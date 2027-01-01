@@ -154,13 +154,13 @@ const AMOUNT_REFUSALS: readonly string[] = ['AmountBelowDust', 'amount-below-dus
 // The refusals a lower fee can resolve: the preselected fee falls back from them (lowerFeeChoice).
 const LOWER_FEE_REFUSALS = FEE_REFUSALS;
 
-export type RefusalRemedy = 'fee' | 'rate' | 'higher' | 'amount';
+export type RefusalRemedy = 'fee' | 'rate' | 'sent' | 'amount';
 
-// What can resolve a refused prepare: another fee or the amount ('fee'), another fee only ('rate'), a higher fee, which
-// wallet-api's sentence names itself, as exactly this payment was sent already ('higher'), the amount only ('amount'), or
-// neither (undefined).
+// What can resolve a refused prepare: another fee or the amount ('fee'), another fee only ('rate'), the amount only
+// ('amount'), or neither (undefined). 'sent': exactly this payment was sent already, so nothing is left to resolve here;
+// another fee or amount would be a second payment, and only a speed-up or a cancellation changes the one that is out.
 export function refusalRemedy(error: unknown): RefusalRemedy | undefined {
-  if (passkeyAlreadySent(error)) return 'higher';
+  if (passkeyAlreadySent(error)) return 'sent';
   const code = passkeyErrorCode(error);
   if (code === undefined) return undefined;
   if (FEE_REFUSALS.includes(code)) return 'fee';
@@ -2241,8 +2241,9 @@ export function PasskeySendPanel({
   const [prepareFinal, setPrepareFinal] = useState(false);
   // The payment prepared again ended as well (sendEnded): the notice says only that, in one sentence of its own.
   const [endedAgain, setEndedAgain] = useState(false);
-  // What can resolve a refused prepare (refusalRemedy): the review keeps the fee choice for all but 'amount', and Change
-  // amount for 'fee' and 'amount', so the screen is never a dead end.
+  // What can resolve a refused prepare (refusalRemedy): the review keeps the fee choice for 'fee' and 'rate', and Change
+  // amount for 'fee' and 'amount', so the screen is never a dead end. 'sent' keeps neither, and no Try again: the payment
+  // is out, and every one of them would prepare a second one.
   const [prepareRemedy, setPrepareRemedy] = useState<RefusalRemedy>();
   // The preselected fee that could not pay the amount and the lower option the payment was prepared at instead.
   const [feeFallback, setFeeFallback] = useState<{ from: FeeChoice; to: FeeChoice }>();
@@ -3050,12 +3051,14 @@ export function PasskeySendPanel({
   if (stage === 'review' || stage === 'submitting' || stage === 'review-error' || stage === 'send-failed') {
     const busyReview = stage === 'submitting' || refreshingReview;
     // A refused custom rate keeps the fee choice on the screen, so another rate (or one of wallet-api's) can be
-    // applied without going back: Back and Continue would prepare the refused rate again.
-    const customRetry = customFeeOn && stage === 'review-error' && customOpen && isCustomFeeRate(feeRate);
+    // applied without going back: Back and Continue would prepare the refused rate again. Not for a payment that was
+    // sent already ('sent'): another rate would pay a second time.
+    const alreadySent = stage === 'review-error' && prepareRemedy === 'sent';
+    const customRetry =
+      customFeeOn && stage === 'review-error' && !alreadySent && customOpen && isCustomFeeRate(feeRate);
     // A refusal another fee or amount can resolve keeps the fee choice too, and every refusal the amount can resolve
     // keeps Change amount at the amount: the screen is never a dead end (DFXswiss/app#2110).
-    const feeRetry =
-      stage === 'review-error' && (prepareRemedy === 'fee' || prepareRemedy === 'rate' || prepareRemedy === 'higher');
+    const feeRetry = stage === 'review-error' && (prepareRemedy === 'fee' || prepareRemedy === 'rate');
     const amountRetry = stage === 'review-error' && (prepareRemedy === 'fee' || prepareRemedy === 'amount');
     // The open Custom option shows a rate the prepared payment does not have yet (none applied, or the field holds
     // another number than the applied one): the review still shows the payment of the earlier rate, so it cannot be
@@ -3160,7 +3163,7 @@ export function PasskeySendPanel({
         }
         actions={
           stage === 'review-error' ? (
-            prepareFinal ? null : (
+            prepareFinal || alreadySent ? null : (
               <button
                 type="button"
                 className={primary}
@@ -3213,9 +3216,9 @@ export function PasskeySendPanel({
           <DangerNotice
             testId="passkey-send-review-error"
             title={t(PREPARE_FAILED)}
-            // No «Nothing was sent» beside the sentence that exactly this payment was sent already ('higher').
+            // No «Nothing was sent» beside the sentence that exactly this payment was sent already ('sent').
             hint={
-              prepareRemedy === 'higher'
+              alreadySent
                 ? undefined
                 : feeRetry
                   ? t(amountRetry ? PREPARE_FAILED_CHOICE_HINT : PREPARE_FAILED_RATE_HINT)

@@ -1677,6 +1677,8 @@ wird nie eine neue vorbereitet. Wird gerade noch eine andere Zahlung deines Kont
 aufgegeben, und es steht **Another payment from your account is still being sent. Please wait until it is sent or has
 failed.** Wurde genau dieselbe Zahlung schon gesendet, sagt wallet-api das mit einem eigenen Satz (er beginnt mit
 **Exactly this payment was already sent, so it is not sent again.**), und keine Seite bereitet sie von selbst neu vor;
+die Seite zum Senden bietet dann weder eine andere Gebühr noch einen anderen Betrag an, denn das wäre eine zweite Zahlung
+(ändern lässt sich die gesendete nur durch Beschleunigen oder Stornieren), und
 ein Verkauf bietet dann weder eine zweite Zahlung noch die Einzahlungsadresse an.
 
 Vor der Signatur fragt die Wallet wallet-api, ob die Zahlung noch gesendet werden kann (`@dfx.swiss/wallet`

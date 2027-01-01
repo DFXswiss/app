@@ -3481,6 +3481,13 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `/v2/**` call outside `/v1/wallet/` gets `404` and fails the test. A green run proves how `/wallet/sell` and
   `/wallet/buy` render their notice instead of the form. It does not prove what the real API reports for a chain;
   the closed-chain case of `e2e-stack/specs/passkey-wallet.spec.ts` drives both notices against the real API.
+- **The visuals of a changed offer on the other sale pages answer the DFX API themselves.** Three cases of
+  `e2e/wallet-sell-flow.spec.ts` pay from the same fixture wallet on the app's sell form (`switchSellFlowOff`), on
+  `/sell/info` with the link parameters the wallet was opened with, and on the sale into a fiat balance. They answer
+  `PUT /v1/sell/paymentInfos` or `PUT /v1/fiatBalance/sell` with an offer and with a lower one at the confirmation, and
+  the question of `/sell/info` whether the sale arrived with `404`. A green run proves that each page shows the new
+  offer with its notice and that no payment is prepared. It does not prove a quote, a balance or a payment of the real
+  APIs.
 - **The wallet sell flow visuals answer the DFX API and wallet-api themselves.** `e2e/wallet-sell-flow.spec.ts` opens
   the fixture wallet of `e2e/helpers/passkey-wallet.ts` and answers the DFX API of `/wallet/sell` with the synthetic
   fixtures of `e2e/helpers/wallet-sell-fixtures.ts`: the DFX sign-in as for the wallet buy (or a `503` for the sign-in

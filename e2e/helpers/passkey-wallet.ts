@@ -802,6 +802,9 @@ export interface DeskRouteOptions {
   // The origin the page is opened on (default the dev server, `localhost`). A passkey challenge names the page host as
   // its RP ID, as wallet-api does for its relying party (helpers/passkey-waystone.ts opens the DEV host this way).
   origin?: string;
+  // Parameters added to the address the wallet is opened with (`&name=value`), which the app keeps for this visit, as
+  // those of a partner's link (wallet-sell-flow.spec.ts opens /sell/info with them later).
+  search?: string;
   // The account's settings of GET and POST /v1/wallet/settings with Expert mode and the network mode (switch
   // walletExpertMode, DFXswiss/wallet-api#232): a POST changes only the fields it names and answers the settings after
   // it. Without it the route is not answered, as before (passkey-expert-mode.spec.ts names it).
@@ -1277,7 +1280,7 @@ export async function openDesk(
   // /wallet opened directly opens the passkey prompt by itself, which the in-page authenticator refuses before the first
   // click: the wallet rests on the choice, whose Log in with existing wallet the cases press themselves. The prompt that
   // opens by itself is the subject of passkey-login.spec.ts ("/wallet opened directly").
-  await page.goto(`${options.origin ?? ''}/wallet?feature=Passkey&lang=en`);
+  await page.goto(`${options.origin ?? ''}/wallet?feature=Passkey&lang=en${options.search ?? ''}`);
   await waitForPlatform(page);
 }
 

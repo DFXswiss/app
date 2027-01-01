@@ -1211,6 +1211,8 @@ cover API data with and without the feature.
   `PaymentCancelled` of a submit are final: the payment was made by a faster version, or cancelled. `PaymentUnresolved`
   with `reason` `alreadySent` (DFXswiss/wallet-api#430: the prepare built exactly a transaction that was sent before) is
   final too: every page shows its own sentence (`passkeyAlreadySent`), and none waits for it or prepares again by itself.
+  The send page then offers no other fee, no other amount and no Try again (`refusalRemedy` `sent`), as each would be a
+  second payment: only a speed-up or a cancellation changes the payment that is out.
   After it, `PaymentSpedUp` or `PrepareAlreadySubmitted` (`paymentAlreadyOut`) a page of a sale offers neither a second payment of that order, also
   not after Back and Continue (`useSellPayment` remembers the order), nor its deposit address. The gate hands these
   refusals of `confirm/begin`, and `SpendLockBusy`, on as they are

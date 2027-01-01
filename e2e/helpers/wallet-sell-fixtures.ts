@@ -216,23 +216,44 @@ export async function installSellRoutes(
   return unexpected;
 }
 
+// An in-app navigation, as the wallet's tiles make it: the wallet stays unlocked.
+export async function navigateInApp(page: Page, path: string): Promise<void> {
+  await page.evaluate((to) => {
+    window.history.pushState({}, '', to);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  }, path);
+}
+
+interface WalletSellOptions {
+  kycLevel?: number;
+  desk?: DeskRouteOptions;
+  hold?: TradeHold;
+}
+
 /**
- * Opens the fixture wallet, then /wallet/sell by an in-app navigation, as the wallet's tile makes it: the wallet stays
- * unlocked and signs in to DFX against the routes above. `desk` names how wallet-api answers the payment.
+ * Opens the fixture wallet, then /wallet/sell by an in-app navigation, and waits for no form: the wallet signs in to DFX
+ * against the routes above. `desk` names how wallet-api answers the payment.
  */
-export async function openWalletSell(
+export async function enterWalletSell(
   page: Page,
   scenario: SellScenario,
-  options: { kycLevel?: number; desk?: DeskRouteOptions; hold?: TradeHold } = {},
+  options: WalletSellOptions = {},
 ): Promise<string[]> {
   await openDesk(page, 'unlocked', true, { prepare: true, submit: 'ok', ...options.desk }, [CHF, EUR]);
   await registerThroughGuidance(page);
   await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
   const unexpected = await installSellRoutes(page, scenario, options);
-  await page.evaluate(() => {
-    window.history.pushState({}, '', '/wallet/sell');
-    window.dispatchEvent(new PopStateEvent('popstate'));
-  });
+  await navigateInApp(page, '/wallet/sell');
+  return unexpected;
+}
+
+/** enterWalletSell, until the wallet's own sale shows what `scenario` names. */
+export async function openWalletSell(
+  page: Page,
+  scenario: SellScenario,
+  options: WalletSellOptions = {},
+): Promise<string[]> {
+  const unexpected = await enterWalletSell(page, scenario, options);
   const first =
     scenario === 'listsFailed'
       ? 'wallet-sell-load-failed'

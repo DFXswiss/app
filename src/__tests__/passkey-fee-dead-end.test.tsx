@@ -352,30 +352,61 @@ describe('a refused prepare keeps every way on (16:05 and 15:54 UTC)', () => {
   });
 
   // DFXswiss/wallet-api#430: the prepare built exactly a transaction that was sent already.
-  it('names a payment that was already sent, prepares nothing by itself and keeps the choice of a higher fee', async () => {
+  describe('a payment that was already sent', () => {
     const sentence =
       'Exactly this payment was already sent, so it is not sent again. If it is not confirmed yet, speed it up or cancel it where the wallet offers this, or choose a higher network fee.';
-    const sent = Object.assign(refusal('PaymentUnresolved', sentence), { statusCode: 409, reason: 'alreadySent' });
-    expect(refusalRemedy(sent)).toBe('higher');
-    expect(refusalRemedy(refusal('PaymentUnresolved', 'Wait.', true))).toBeUndefined();
-    expect(isLowerFeeRefusal(sent)).toBe(false);
-    const send = jest.fn<ReturnType<SendPayment>, Parameters<SendPayment>>(async (input, confirm) => {
-      if (input.feeRate === 'fast') throw sent;
-      await confirm({ destination: ADDR, amount: Number(input.amount), fee: 705, feeRate: 5, change: 0 });
-      return new Promise(() => undefined);
+    const alreadySent = (answer: object = {}) =>
+      Object.assign(refusal('PaymentUnresolved', sentence), { statusCode: 409, reason: 'alreadySent', ...answer });
+
+    // Another fee, another amount or Try again would prepare a second payment beside the one that is out.
+    function expectNoSecondPayment(): void {
+      const notice = screen.getByTestId('passkey-send-review-error');
+      expect(notice).toHaveTextContent(sentence);
+      expect(notice).not.toHaveTextContent('Nothing was sent.');
+      expect(screen.queryByRole('group', { name: 'Network fee' })).not.toBeInTheDocument();
+      for (const name of ['Try again', CHANGE_AMOUNT, 'Apply', 'Confirm and send']) {
+        expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
+      }
+      for (const back of screen.getAllByRole('button', { name: 'Back' })) expect(back).toBeEnabled();
+    }
+
+    it('is told apart from another payment that is still being sent', () => {
+      expect(refusalRemedy(alreadySent())).toBe('sent');
+      expect(refusalRemedy(refusal('PaymentUnresolved', 'Wait.', true))).toBeUndefined();
+      expect(isLowerFeeRefusal(alreadySent())).toBe(false);
     });
-    await renderSend(send);
-    enterAmount('4000');
-    await continueTo('passkey-send-review-error');
-    const notice = screen.getByTestId('passkey-send-review-error');
-    expect(notice).toHaveTextContent(sentence);
-    expect(notice).not.toHaveTextContent('Nothing was sent.');
-    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: CHANGE_AMOUNT })).not.toBeInTheDocument();
-    expect(send).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole('button', { name: /^Ultra/ }));
-    await screen.findByRole('button', { name: 'Confirm and send' });
-    expect(send.mock.calls.map(([input]) => input.feeRate)).toEqual(['fast', { ultra: 5 }]);
+
+    it.each([
+      ['as wallet-api answers it', {}],
+      ['also when the answer does not call itself final', { retryable: undefined }],
+    ])('offers no other fee or amount and prepares nothing again, %s', async (_name, answer) => {
+      const send = jest.fn<ReturnType<SendPayment>, Parameters<SendPayment>>(async () => {
+        throw alreadySent(answer);
+      });
+      await renderSend(send);
+      enterAmount('4000');
+      await continueTo('passkey-send-review-error');
+      expectNoSecondPayment();
+      expect(send).toHaveBeenCalledTimes(1);
+    });
+
+    it('offers no other fee after a custom rate either', async () => {
+      const send = jest.fn<ReturnType<SendPayment>, Parameters<SendPayment>>(async (input, confirm) => {
+        if (typeof input.feeRate === 'object') throw alreadySent();
+        await confirm({ destination: ADDR, amount: Number(input.amount), fee: 705, feeRate: 4, change: 0 });
+        return new Promise(() => undefined);
+      });
+      await renderSend(send);
+      enterAmount('4000');
+      fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+      await screen.findByRole('button', { name: 'Confirm and send' });
+      fireEvent.click(screen.getByRole('button', { name: 'Custom' }));
+      fireEvent.change(screen.getByLabelText('Fee rate (sat/vB)'), { target: { value: '3' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+      await screen.findByTestId('passkey-send-review-error');
+      expectNoSecondPayment();
+      expect(send.mock.calls.map(([input]) => input.feeRate)).toEqual(['fast', { custom: 3 }]);
+    });
   });
 
   it('keeps the screen of a refusal no fee or amount resolves as it was', async () => {

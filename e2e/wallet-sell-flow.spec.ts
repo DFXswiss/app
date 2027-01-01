@@ -7,7 +7,17 @@ import {
   settle,
   type TradeFitOptions,
 } from './helpers/trade-fit';
-import { openWalletSell, SELL_PAYABLE, sellQuote, type SellScenario } from './helpers/wallet-sell-fixtures';
+import {
+  BTC_REGTEST,
+  enterWalletSell,
+  navigateInApp,
+  openWalletSell,
+  SELL_ACCOUNTS,
+  SELL_PAYABLE,
+  sellQuote,
+  switchSellFlowOff,
+  type SellScenario,
+} from './helpers/wallet-sell-fixtures';
 import { fulfillJson, type DeskRouteOptions } from './helpers/passkey-wallet';
 
 /**
@@ -479,6 +489,117 @@ test.describe('wallet sell flow: every step fits the screen without scrolling', 
     await expect(page.getByTestId('sell-kept-order')).toContainText('0.0005 BTC');
     await shot(page, 'wallet-sell-kept-390.png');
     await fits(page, 'kept');
+  });
+});
+
+// The same changed offer on the other three pages the wallet pays a sale from: the app's sell form, /sell/info and the
+// sale into a fiat balance. Each shows the new offer with its notice, ready for a new confirmation, and wallet-api is
+// never asked for a payment. These pages are not the wallet's own sale, so the fit check does not hold for them.
+test.describe('the offer of a sale changed on the other sale pages', () => {
+  test.use({ viewport: { width: 390, height: 844 }, contextOptions: { reducedMotion: 'reduce' } });
+
+  const NOTICE = 'The offer for this sale changed. Nothing was sent. Check it and confirm again.';
+
+  // Registered last, so it answers before the sale's own routes. Returns the switch to the price of CHF 85,940.
+  async function answerQuotes(page: Page, path: RegExp, overrides: Record<string, unknown> = {}): Promise<() => void> {
+    let changed = false;
+    await page.route(path, (route) =>
+      fulfillJson(
+        route,
+        changed
+          ? sellQuote(Number(SELL_PAYABLE), 'CHF', { id: 816, ...overrides }, 85940)
+          : sellQuote(Number(SELL_PAYABLE), 'CHF', overrides),
+      ),
+    );
+    return () => {
+      changed = true;
+    };
+  }
+
+  function preparedPayments(page: Page): string[] {
+    const prepared: string[] = [];
+    page.on('request', (request) => {
+      if (request.url().endsWith('/bitcoin/BitcoinRegtest/prepare')) prepared.push(request.url());
+    });
+    return prepared;
+  }
+
+  test('the sell form of the app', async ({ page }) => {
+    await switchSellFlowOff(page);
+    const unexpected = await enterWalletSell(page, 'ok');
+    const lowerPrice = await answerQuotes(page, /\/v1\/sell\/paymentInfos/);
+    const prepared = preparedPayments(page);
+    const sell = page.getByRole('region', { name: 'Sell' });
+    const amount = sell.getByRole('spinbutton').first();
+    await expect(amount).toBeVisible({ timeout: 30_000 });
+    await amount.fill(SELL_PAYABLE);
+    const confirm = sell.getByRole('button', { name: 'Complete transaction in your wallet' });
+    await expect(confirm).toBeEnabled({ timeout: 30_000 });
+
+    lowerPrice();
+    await confirm.click();
+    const notice = sell.getByTestId('sell-quote-changed');
+    await expect(notice).toHaveText(NOTICE, { timeout: 30_000 });
+    await expect(confirm).toBeEnabled();
+    await notice.scrollIntoViewIfNeeded();
+    await shot(page, 'wallet-sell-quote-changed-app-form-390.png');
+    expect(prepared).toEqual([]);
+    expect(unexpected).toEqual([]);
+  });
+
+  test('/sell/info', async ({ page }) => {
+    const link = `&asset-in=BTC&asset-out=CHF&amount-in=${SELL_PAYABLE}&bank-account=${SELL_ACCOUNTS[0].iban}`;
+    const unexpected = await openWalletSell(page, 'ok', { desk: { search: link } });
+    // The page counts down the 15 minutes of an offer and asks for a new one at their end, so this one is of now.
+    const lowerPrice = await answerQuotes(page, /\/v1\/sell\/paymentInfos/, { timestamp: new Date().toISOString() });
+    // The page asks every few seconds whether the sale arrived; it did not.
+    await page.route(/\/v1\/transaction\//, (route) =>
+      fulfillJson(route, { statusCode: 404, message: 'Transaction not found' }, 404),
+    );
+    const prepared = preparedPayments(page);
+    await navigateInApp(page, '/sell/info');
+    await expect(page.getByText('42.17 CHF')).toBeVisible({ timeout: 30_000 });
+    const confirm = page.getByRole('button', { name: 'Complete transaction in your wallet' });
+    await expect(confirm).toBeEnabled();
+
+    lowerPrice();
+    await confirm.click();
+    await expect(page.getByTestId('sell-info-payment-error')).toHaveText(NOTICE, { timeout: 30_000 });
+    await expect(page.getByText('41.93 CHF')).toBeVisible();
+    await expect(confirm).toBeEnabled();
+    await page.mouse.move(0, 0);
+    // The line with the running countdown differs in every run.
+    await expect(page).toHaveScreenshot('wallet-sell-quote-changed-sell-info-390.png', {
+      fullPage: true,
+      mask: [page.getByText(/is fixed for/)],
+    });
+    expect(prepared).toEqual([]);
+    expect(unexpected).toEqual([]);
+  });
+
+  test('the sale into a fiat balance', async ({ page }) => {
+    // The page needs the DFX sign-in of the wallet, which its sell page makes.
+    const unexpected = await openWalletSell(page, 'ok');
+    // A sale into a balance names no payout account.
+    const lowerPrice = await answerQuotes(page, /\/v1\/fiatBalance\/sell/, { beneficiary: undefined });
+    const prepared = preparedPayments(page);
+    await navigateInApp(page, '/wallet/fiat-balance?action=sell&currency=CHF');
+    await page.getByLabel('Asset', { exact: true }).selectOption(String(BTC_REGTEST.id));
+    await page.getByLabel('Amount of the asset').fill(SELL_PAYABLE);
+    await page.getByRole('button', { name: 'Continue', exact: true }).click();
+    const details = page.getByTestId('fiat-sell-details');
+    await expect(details).toContainText('42.17', { timeout: 30_000 });
+
+    lowerPrice();
+    const pay = page.getByRole('button', { name: 'Pay from wallet' });
+    await pay.click();
+    await expect(page.getByText(NOTICE)).toBeVisible({ timeout: 30_000 });
+    await expect(details).toContainText('41.93');
+    await expect(pay).toBeEnabled();
+    await page.mouse.move(0, 0);
+    await expect(page).toHaveScreenshot('wallet-sell-quote-changed-fiat-balance-390.png', { fullPage: true });
+    expect(prepared).toEqual([]);
+    expect(unexpected).toEqual([]);
   });
 });
 
