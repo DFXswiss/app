@@ -555,6 +555,37 @@ describe('a payment that comes in while Receive is open', () => {
     expect(screen.getByTestId('passkey-send-done')).toHaveTextContent(PAYMENT_INCOMING);
   });
 
+  // The network may also take the first version of a payment into a block after its fee was raised.
+  it.each([
+    ['the first', [firstRaised, secondRaised]],
+    ['the second', [secondRaised, firstRaised]],
+  ])('knows both payments when the block takes one without its raised fee (%s one on top)', async (_case, raised) => {
+    const received: IncomingRow = { ...first, confirmed: true };
+    const { again } = await show('bitcoin', { history: [first, second] });
+    await again('bitcoin', { history: raised });
+    await again('bitcoin', { history: [secondRaised, received] });
+    expect(screen.queryByTestId('passkey-send-done')).toBeNull();
+    await again('bitcoin', { history: [fresh, secondRaised, received] });
+    expect(screen.getByTestId('passkey-send-done')).toHaveTextContent(PAYMENT_INCOMING);
+  });
+
+  it('announces a new payment when a known one of its amount, which had its block, left a cut history', async () => {
+    const cut = { complete: true, historyComplete: false };
+    const { again } = await show('bitcoin', { history: [old, { ...first, confirmed: true }], ...cut });
+    await again('bitcoin', { history: [fresh, old], ...cut });
+    expect(screen.getByTestId('passkey-send-done')).toHaveTextContent(PAYMENT_INCOMING);
+  });
+
+  it('announces a new payment after the block took a payment of the sync without its raised fee', async () => {
+    const received: IncomingRow = { ...first, confirmed: true };
+    const { again } = await show('bitcoin', { history: [first], complete: false });
+    await again('bitcoin', { history: [firstRaised] });
+    await again('bitcoin', { history: [received] });
+    expect(screen.queryByTestId('passkey-send-done')).toBeNull();
+    await again('bitcoin', { history: [fresh, received] });
+    expect(screen.getByTestId('passkey-send-done')).toHaveTextContent(PAYMENT_INCOMING);
+  });
+
   it.each([
     ['waits for its block in a cut history', firstRaised, false],
     ['has its block in a whole history', firstReceived, true],

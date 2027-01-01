@@ -58,6 +58,8 @@ export type IncomingRow = Pick<PasskeyBitcoinHistoryRow, 'txid' | 'netAmount' | 
 
 // What the histories told since the page is open.
 interface SeenPayments {
+  // How often a history was looked at: the time `came` and `blocked` are told in.
+  looks: number;
   txids: Set<string>;
   // The incoming ones by txid, in the order they came in.
   incoming: Map<string, SeenPayment>;
@@ -66,26 +68,30 @@ interface SeenPayments {
 }
 
 interface SeenPayment {
-  // As it stood in the last history that held it.
-  row: IncomingRow;
+  sats: number;
   // Seen up to the first complete history, so it is no news.
   known: boolean;
   // Possibly an older payment that moved in: it came with its block, below every payment the page had seen.
   older: boolean;
-  // Every payment that stood in a history beside it while it waited for its block.
+  // When it was first seen, and when last with its block: undefined while it waits for it.
+  came: number;
+  blocked?: number;
+  // Every payment that ever stood in a history beside it.
   beside: Set<string>;
 }
 
 function see(seen: SeenPayments, history: readonly IncomingRow[], complete: boolean, whole: boolean): void {
   const known = seen.whole === undefined;
+  const now = ++seen.looks;
   const txids = history.map((row) => row.txid);
   const lastSeen = txids.reduce((last, txid, index) => (seen.txids.has(txid) ? index : last), -1);
   history.forEach((row, index) => {
     if (row.direction !== 'incoming') return;
     const older = !seen.whole && row.confirmed && index > lastSeen;
-    const payment = seen.incoming.get(row.txid) ?? { row, known, older, beside: new Set() };
-    payment.row = row;
-    if (!row.confirmed) txids.forEach((txid) => payment.beside.add(txid));
+    const sats = Number(row.netAmount);
+    const payment = seen.incoming.get(row.txid) ?? { sats, known, older, came: now, beside: new Set() };
+    payment.blocked = row.confirmed ? now : undefined;
+    txids.forEach((txid) => payment.beside.add(txid));
     seen.incoming.set(row.txid, payment);
   });
   txids.forEach((txid) => seen.txids.add(txid));
@@ -95,21 +101,23 @@ function see(seen: SeenPayments, history: readonly IncomingRow[], complete: bool
   if (whole) seen.incoming.forEach((payment) => (payment.older = false));
 }
 
-const canReplace = (next: SeenPayment, old: SeenPayment) =>
-  !old.row.confirmed && Number(next.row.netAmount) === Number(old.row.netAmount) && !old.beside.has(next.row.txid);
+const canReplace = (txid: string, next: SeenPayment, old: SeenPayment) =>
+  next.came < (old.blocked ?? Infinity) && next.sats === old.sats && !old.beside.has(txid);
 
 // The txids of the payments that are news. A sender who raises the fee of a payment gives it a new txid: wallet-api drops
-// the old row and names no link between the two. So a payment belongs to a known one that waited for its block when both
-// have the same amount and never stood in a history together, nor with another one that belongs there. It is worked out
-// anew from all that was seen, so a payment taken for a replacement is news once the old one is back beside it.
+// the old row and names no link between the two. So a payment belongs to a known one when that one still waited for its
+// block as it came, both have the same amount and they never stood in a history together, nor with another one that
+// belongs there. It is worked out anew from all that was seen, so a payment taken for a replacement is news once the old
+// one is back beside it, and stays a replacement when the old one is what gets the block.
 function newTxids({ incoming }: SeenPayments): Set<string> {
-  const waiting: SeenPayment[][] = [];
+  const payments: SeenPayment[][] = [];
   const news = new Set<string>();
   for (const [txid, payment] of incoming) {
-    const same = payment.older ? undefined : waiting.find((chain) => chain.every((old) => canReplace(payment, old)));
+    const isNext = (old: SeenPayment) => canReplace(txid, payment, old);
+    const same = payment.older ? undefined : payments.find((chain) => chain.every(isNext));
     if (same) same.push(payment);
-    else if (!payment.known) news.add(txid);
-    else if (!payment.row.confirmed) waiting.push([payment]);
+    else if (payment.known) payments.push([payment]);
+    else news.add(txid);
   }
   return news;
 }
@@ -124,7 +132,7 @@ function useNewIncoming(
   complete: boolean,
   whole: boolean,
 ): IncomingRow | undefined {
-  const seen = useRef<SeenPayments>({ txids: new Set(), incoming: new Map() });
+  const seen = useRef<SeenPayments>({ looks: 0, txids: new Set(), incoming: new Map() });
   const announced = useRef<string | undefined>(undefined);
   if (!history) return undefined;
   see(seen.current, history, complete, whole);
