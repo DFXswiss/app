@@ -3,12 +3,14 @@ import { join } from 'path';
 
 // The Waystone network of the wallet (passkey-waystone.tsx, src/util/waystone-wallet.ts), the wallet's Bitcoin networks
 // and its Lightning on Spark run the published package bytes of @dfx.swiss/wallet 2.0.0-beta.14, @dfx.swiss/core
-// 2.0.0-beta.19 and @dfx.swiss/react 2.0.0-beta.22. Wallet 2.0.0-beta.14 is the release of DFXswiss/packages#410 (merge
+// 2.0.0-beta.43 and @dfx.swiss/react 2.0.0-beta.22. Core 2.0.0-beta.43 (`gitHead` a60d0915) has the ids of the six EVM
+// networks (`WALLET_EVM_NETWORK_IDS`, DFXswiss/packages#454), which Receive names; the ranges of wallet and react take it
+// as the one copy. Wallet 2.0.0-beta.14 is the release of DFXswiss/packages#410 (merge
 // 94366d2b, release commit 2bb56c59, its `gitHead`): a sign-in may start without a click when the caller asks for it
 // (`withoutUserActivation`, the prompt /wallet opens by itself). Since 2.0.0-beta.5 it also has the check between the
 // passkey confirmation and the signature (DFXswiss/packages#405) and the parallel answers to the public-key requests of
-// one poll (DFXswiss/packages#400), and it needs core ^2.0.0-beta.9, which core 2.0.0-beta.19 meets.
-// Core 2.0.0-beta.19 and react 2.0.0-beta.22 (core ^2.0.0-beta.19) are the release of DFXswiss/packages#443 (their
+// one poll (DFXswiss/packages#400), and it needs core ^2.0.0-beta.9, which core 2.0.0-beta.43 meets.
+// Core 2.0.0-beta.19 before it and react 2.0.0-beta.22 (core ^2.0.0-beta.19) are the release of DFXswiss/packages#443 (their
 // `gitHead` 1db70e23): the portfolio by asset (`WalletPortfolioHolding`, the optional `WalletPortfolio.holdings`), the
 // asset of a registry entry (`WalletRegistryAsset.asset`) and the portfolio source `spark`. They differ from core
 // 2.0.0-beta.18 and react 2.0.0-beta.21 before them, built from the base of that pull request (`gitHead` e1110ee7),
@@ -53,7 +55,7 @@ import { join } from 'path';
 // @dfx.swiss/waystone 0.2.0-beta.4 is the release of 48e96ee. Waystone keeps the triple identity of DFX test network v2
 // (WaystoneTripleWallet, DFXswiss/packages#392). The lock file pins each to its registry tarball by its SHA-512 (npm ci
 // refuses a tarball with other bytes). The values below are the registry's `dist.integrity` of these versions, as npm
-// wrote them into the lock file on 2026-12-21 (wallet on 2026-12-26 with DFXswiss/packages#410, core and react on 2026-12-30 with DFXswiss/packages#443) and as the SHA-512 of the downloaded archives confirms; a change of a pin
+// wrote them into the lock file on 2026-12-21 (wallet on 2026-12-26 with DFXswiss/packages#410, react on 2026-12-30 with DFXswiss/packages#443, core on 2026-12-31) and as the SHA-512 of the downloaded archives confirms; a change of a pin
 // or of its bytes shows here as a failing test, never silently.
 
 const ROOT = join(__dirname, '..', '..');
@@ -67,9 +69,9 @@ const PINS = [
   },
   {
     name: '@dfx.swiss/core',
-    version: '2.0.0-beta.19',
+    version: '2.0.0-beta.43',
     direct: true,
-    integrity: 'sha512-P2NZYMawmhPbkww5dSrkS3Y9CotMZwt1uk5We1LSCV6RxAtHhD76+f7vTPcLMVa7cE+4sY29oq4dA3oI6NLfWQ==',
+    integrity: 'sha512-5+FpU3FngzplpLquy0QGQSH2GtaGkXq3g/gJjEx7cxq9k6d7HyEd7EszXPm8nXdA/Bk91kwHcTaL6xgO3ExR6w==',
   },
   {
     name: '@dfx.swiss/react',

@@ -128,7 +128,7 @@ describe('readLightningAddress', () => {
 
 describe('Receive screen with the Lightning address', () => {
   const previousShare = Object.getOwnPropertyDescriptor(navigator, 'share');
-  // Only the Bitcoin and EVM families derive an address on the device; the Spark family shows the receive view of
+  // Of the panel's families only Bitcoin derives an address on the device; the Spark family shows the receive view of
   // wallet-api (passkey-spark-receive.tsx), here a stand-in, and derives nothing.
   const readReceive = (_family: DerivedReceiveFamily) => 'bcrt1qreceive';
   const SPARK_VIEW = <p data-testid="spark-receive-view">Spark receive</p>;
