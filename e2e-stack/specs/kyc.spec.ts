@@ -292,8 +292,10 @@ test.describe('KYC area e2e', () => {
   // (compose.yml, front-api: FRONT_API_DB_ROUTES), read with its read-only login: the browser's requests are answered
   // with `x-front-api: db`, and each body is the API's own answer for the same rows, for a country with the four TIN
   // keys of the tax self-certification (tinIndividual, tinEntity, tinFormat, tinFormatDescription; the API has their
-  // columns since DFXswiss/backend#6927). A signed-in visitor's requests carry a token in their Authorization header,
-  // which front-api always forwards to the API, so this case runs without a session (the header is then empty).
+  // columns since DFXswiss/backend#6927), and with its two CARF settings (carfEnable, carfReciprocal) where the API
+  // sends them: a field that front-api leaves out fails here. A signed-in visitor's requests carry a token in their
+  // Authorization header, which front-api always forwards to the API, so this case runs without a session (the header
+  // is then empty).
   // The case keeps its name, since front-api's offered-routes.json points at it.
   test('/kyc without session loads countries and languages from front-api database routes', async ({ page }) => {
     const answerOf = (path: string) =>

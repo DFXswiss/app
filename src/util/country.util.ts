@@ -6,6 +6,24 @@ import { Country } from '@dfx.swiss/react';
  */
 export type CountryWithNames = Country & { foreignName?: string; symbol3?: string };
 
+/**
+ * `GET /v1/country` also returns the CARF settings of a country (the automatic exchange of information on
+ * crypto-assets): whether Switzerland exchanges with it, and whether the exchange goes both ways. The SDK type
+ * `Country` does not declare them yet; null, or missing in the answer of an older API, means not set.
+ */
+export type CountryWithCarf = CountryWithNames & { carfEnable?: boolean | null; carfReciprocal?: boolean | null };
+
+/**
+ * The states that receive data from Switzerland, sorted by their name in the app language: only a state with both
+ * settings on. A state that takes part without reciprocity sends data and receives none.
+ */
+export function carfReceivingStates(list: readonly CountryWithCarf[], language?: string): CountryWithCarf[] {
+  return sortCountries(
+    list.filter((country) => country.carfEnable === true && country.carfReciprocal === true),
+    language,
+  );
+}
+
 /** The languages of the app; a country field accepts the country name in each of them. */
 export const COUNTRY_NAME_LANGUAGES = ['de', 'en', 'fr', 'it'];
 

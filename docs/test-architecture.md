@@ -1278,7 +1278,17 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   depends on them. The browser reads them through front-api's database route `/v1/country`, which reads the TIN columns
   the API's schema has only from DFXswiss/backend#6927 on: the cases that depend on the levels check the browser's own
   `/v1/country` answer and fail with that cause on an API without them. A green run does **not** prove that the migration writes these values, nor the settings of any other
-  country; they are copied from the migration by hand and change only with this block.
+  country; they are copied from the migration by hand and change only with this block. The same block sets
+  `carfEnable` and `carfReciprocal` of Austria and the Netherlands, for the case of the FAQ below the form.
+- **The FAQ of the tax self-certification depends on what front-api's country list carries.** The FAQ shows only when
+  the browser's `/v1/country` answer names states with `carfEnable` and `carfReciprocal` both true. That answer comes
+  from front-api's database route here, which selects its columns itself. The FAQ case of
+  `e2e-stack/specs/kyc-tax-residence.spec.ts` and the country case of `e2e-stack/specs/kyc.spec.ts` compare that answer
+  with the API's own: both fail when the API sends the two fields and front-api leaves them out. With an API that sends
+  neither (annotation `dfx-api:carfStates=off`), a green run does **not** prove that a customer sees the FAQ, only that
+  it stays away. The settings of the other countries come from the seed the API runs at its boot on `loc`; the case
+  compares the FAQ with them and does **not** prove that they match the official list of states, nor what the migration
+  writes in production.
 - **The full-stack Freigabe test SQL-inserts an open DfxApproval step (SEC-073).**
   `e2e-stack/specs/compliance.spec.ts` (`… saves the Freigabe and shows the generated onboarding PDF …`)
   inserts a `kyc_step` named `DfxApproval` in status `InternalReview` by SQL on a synthetic account at

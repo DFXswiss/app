@@ -1254,7 +1254,14 @@ cover API data with and without the feature.
     the API asks it, the classification and controlling persons of an organization) and asks `GET` and
     `PUT /v2/kyc/data/tax/:id`. The first tax residence is the country of the residence address when the API names it
     (`residenceCountry`) and no earlier self-certification does. The form shows and sends the confirmation unless the API
-    answers `confirmationRequired` false: an API that does not name the field refuses a submission without it.
+    answers `confirmationRequired` false: an API that does not name the field refuses a submission without it. The tick
+    "no tax residence", which replaces the countries and TINs of the account or of a controlling person, shows only when
+    the form info has `noTaxResidenceAllowed` `true` (absent counts as off, `isNoTaxResidenceAllowed` in `src/util/tax-residence-prefill.ts`). The FAQ below the form
+    (`src/components/kyc-tax-residence-faq.tsx`) shows only when the country list has a state with `carfEnable` and
+    `carfReciprocal` both `true` (`carfReceivingStates` in `src/util/country.util.ts`): the states that receive data
+    from Switzerland are listed from it, never from a fixed text. `src/__tests__/kyc-tax-residence.test.tsx`,
+    `src/__tests__/tax-residence-prefill.test.ts` and `src/__tests__/kyc-tax-residence-faq.test.tsx` test both with the
+    fields on, off and absent.
   - Quotes: the error `TaxResidenceRequired` in the `error` field of the quote answer shows its hint with "Declare tax
     residence", which starts the step, on buy, buy-info, sell, sell-info and swap, on the DFX Web Wallet's `/wallet/buy`
     and `/wallet/sell`, and in the order forms of the Safe (`useOrder`).
