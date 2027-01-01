@@ -533,13 +533,18 @@ with `E2E_WALLET_NETWORK_PROFILE`, and removes the stack and the images at the e
 wallet-api's Spark simulator ("Spark in DEV" above): the DEV build on `http://localhost:3003`, two wallets
 (and a third for the wrong key of the passkey confirmation), the camera of Chromium playing a QR code rendered as an image, and play money from the simulator's faucet (an invoice the visitor
 describes `faucet`). The glass design has no invoice form: there a wallet in the look without glass gets that money and
-pays the others at their Spark address (`receiveFromFaucet` of `specs/fixtures/spark.ts`). The harness adds no service for it. A Lightning address or LNURL-pay of a third-party server is a
+pays the others at their Spark address (`receiveFromFaucet` of `specs/fixtures/spark.ts`); while wallet-api offers Lightning but not Spark, the test asks for the
+faucet's invoice with the session of the glass wallet itself. The harness adds no service for it. A Lightning address or LNURL-pay of a third-party server is a
 route of the browser (`specs/fixtures/third-party.ts`), as the harness answers every external host. The spec is part of
 the default project, so every run of the suite runs it; alone:
-`npm run e2e:stack -- specs/spark-lightning.spec.ts`. Each case reads wallet-api's switches in DEV and is skipped with
-the reason while one it needs is off (`destinationCheck` for every payment started from a scan, the LNURL lookup for a
-Lightning address or an LNURL-pay); the case of a DFX payment link runs in both positions of `openCryptoPay`. What it
-leaves out is in the reality declaration of `docs/test-architecture.md`.
+`npm run e2e:stack -- specs/spark-lightning.spec.ts`. Each case reads wallet-api's switches in DEV; cases 1, 3 to 6 and
+8 to 10 are skipped with the reason while one they need is off (`destinationCheck` for every payment started from a scan), cases
+2, 7 and 11 to 17 prove the off position of the spark family, of its networks, of `destinationCheck` and, for a Lightning
+address or an LNURL-pay, of the LNURL lookup instead (12 only for a wallet package without `cancelSend`; it is skipped, as the app
+pins one that has it; what each case proves in which position is in the reality declaration);
+case 7 (a Lightning address and an LNURL-pay) runs in both positions of the lookup, case 8 (a DFX payment link) in both
+positions of `openCryptoPay`, case 18 (**Reload data**) in both positions of `sparkRefresh`. What it leaves out is in
+the reality declaration of `docs/test-architecture.md`.
 
 ### OpenCryptoPay in the DFX Web Wallet
 
@@ -677,7 +682,7 @@ the running stack has no route to the download.
   itself uses the library through `@dfx.swiss/wallet` and overrides `bitcoinjs-lib` below it with its own version.
 
 `specs/bitbox02-simulator.spec.ts` holds the proofs of `docs/own-key-wallets.md`, section 8.2, on
-`@bitboxswiss/bitbox-api`, and proof 1 is in `specs/hardware-wallet.spec.ts`. All have passed but proof 6, a refusal on
+`@bitboxswiss/bitbox-api`, and proof 1 is in `specs/hardware-wallet.spec.ts`, whose second BitBox02 case connects `bitbox02-old` and whose third leaves the page while a request waits at `bitbox02-a` and connects it again. All proofs have passed but proof 6, a refusal on
 the device, which the published simulator cannot make (`test.fixme`). The last case of the file shows the limit of
 `bitbox-api` 0.13.0, on which proof 11 failed. Section 8.2 has the results.
 
@@ -926,13 +931,19 @@ Loading the config refuses a file of `specs/shared/` or one that is `true` for d
   Ethereum key in the test process, only `crypto`, proven against ethers by `specs/evm-signer.unit.spec.ts`),
   `guard-final-url.ts` (the name of the header with which the guard marks an answer after any redirect),
   `run-wallet.ts` (the pure rules of the run's wallet: budget, marker decision, texts of a refused call),
-  `run-wallet-desk.ts` (which desk the glass design owes the run's new wallet, and the ways from it); so no
+  `run-wallet-desk.ts` (which desk the glass design owes the run's new wallet, and the ways from it), `master-data.ts`
+  (the checks of the languages, countries, currencies and assets, which `specs/master-data-proof.spec.ts` proves to
+  fail on a 503, an empty list and a request for the assets without its query), `test-customer.ts` (the sign-in of the
+  dedicated test customer, once per run and never a second time, which `specs/test-environments.unit.spec.ts` proves,
+  and the checks of its pages, which `specs/test-customer-proof.spec.ts` proves likewise); so no
   database helpers, test-data factories, seeding, `regtest.ts` or `api-client.ts`, and no module the list does not know
   yet), or takes
   from `routes.ts` anything but its read-only helpers (`recordVisitedRoute` writes);
 - the spec imports a package outside `@playwright/test` (`expect` and types only), `assert`, `crypto`, `os`, `path`,
   `url` and `util`, so no `fs`, `module`, `vm`, `child_process`, `worker_threads`, `inspector`, `typescript` or network
-  module (the listed modules may also use `fs` and `typescript` to read files);
+  module (the listed modules may also use `fs` and `typescript` to read files; `test-customer.ts` also writes the marker
+  of the run's one sign-in into `environment-results/sign-ins/` and removes those older than a day there), or takes
+  `sendClaimedWrite` or the whole module from `fixtures/environment.ts`;
 - the spec calls `route`/`unroute`, opens a new context, page or browser, or sets `serviceWorkers` or `storageState`;
 - the spec uses code the check cannot follow: `eval`, `Function`, `globalThis`/`global`, `Reflect`,
   `process.getBuiltinModule` or `process.binding`, a member whose key is not a fixed name (`x[name]`,
@@ -951,25 +962,32 @@ a pull request with the owners `.github/CODEOWNERS` names. Its unit tests are `s
 
 To add a test to an environment:
 
-1. Write it as a shared test in a file of `specs/shared/`, without login, database or test data (the exceptions on dev
-   are the passkey wallet, the key pair login and the company sign-in, see
+1. Write it as a shared test in a file of `specs/shared/`, without login, database or test data (the exceptions are
+   on dev the passkey wallet, the key pair login and the company sign-in, on dev and prd the test customer, see
    [docs/test-environments.md](../docs/test-environments.md#when-a-test-may-run-on-dev-stg-or-prd)). Take `test`,
    `expect`, `runEnvironment()` (the addresses), `featureSwitch()` and, for a wallet function that needs a wallet-api
    feature, `walletApiFeature(request, name)` (`GET /v1/wallet/config` of the run's wallet-api; the test stack's runs
    `loc`, whose features differ from dev's) from `../fixtures/environment`, and give it its topic annotations.
 2. Name every request it sends in that environment's list of `allowed-requests.json` (method, host, path, and what it
-   reads). The lists of stg and prd take reads only (`GET`, `HEAD`); loading the config refuses any other method
-   there. The list of dev may also name the writes of the passkey wallet, the key pair login and the company sign-in
+   reads). The list of stg takes reads only (`GET`, `HEAD`), that of prd besides them exactly one write, the sign-in of
+   [the test customer](../docs/test-environments.md#the-dedicated-test-customer) (`ALLOWED_WRITES`); loading the config
+   refuses every other one there. The list of dev may also name the writes of four tests: the passkey wallet, the key
+   pair login, the company sign-in and the sign-in of dev's test customer
    (`WRITING_ENVIRONMENTS`; [the passkey wallet](../docs/test-environments.md#the-passkey-wallet-on-dev),
    [the key pair login](../docs/test-environments.md#the-key-pair-login-on-dev) and
    [the company sign-in](../docs/test-environments.md#the-company-sign-in-on-dev) on dev), each as an entry whose reason
-   says so. A test of the DFX Web Wallet asks for the fixture `runWallet` (the run's one wallet, below); another test
-   that needs a passkey asks for the fixture `virtualPasskey`.
-3. Set the environment to `true` in its line of `test-environments.json`.
+   says so; the last two share one entry. A test of the DFX Web Wallet asks for the fixture `runWallet` (the run's one
+   wallet, below); another test that needs a passkey asks for the fixture `virtualPasskey`.
+3. Set the environment to `true` in its line of `test-environments.json`. For prd, also check what the test does with
+   the switches of `src/config/features/prd.json`, and name the
+   file in [docs/test-environments.md](../docs/test-environments.md#tests-on-prd) under the switch it follows.
+
+prd runs the shared files that only read, without a session or as the test customer; which ones, why the others stay off and what makes a test
+count as live coverage of an endpoint: [docs/test-environments.md](../docs/test-environments.md#what-counts-as-live-coverage-of-an-endpoint).
 
 `price-quote.spec.ts` may not be switched on for dev, stg or prd without an owner decision: `PUT /v1/buy/quote` is
 public, but it can start a background price refresh on the API that stores the price and, rarely, sends a monitoring
-mail, and the lists of stg and prd take reads only (the list of dev names only the writes of the passkey wallet, the key pair login and the company sign-in, see [docs/test-environments.md](../docs/test-environments.md#the-company-sign-in-on-dev)). Its run-mode path is proven against the local stand-in only.
+mail, and no list may name it: stg takes reads only, prd besides them only the sign-in of the test customer, and dev names only the writes of the passkey wallet, the key pair login and the sign-ins of the company wallet and the test customer (see [docs/test-environments.md](../docs/test-environments.md#protection)). Its run-mode path is proven against the local stand-in only.
 
 `specs/shared-run-mode.spec.ts` (ci only, needs the stack) runs every file of `specs/shared/` a second time in the run
 mode, except those it skips with a reason, as a child run with a test-only configuration, never against dev, stg or prd: the stack's app behind a loopback
@@ -990,7 +1008,8 @@ E2E_RUN_ENVIRONMENT=stg npx playwright test -c playwright.environments.config.ts
   context of that wallet, which the earlier tests of the run used, and the end of the test does not wait for the
   requests of its page ([The run's wallet](#the-runs-wallet-runwallet)).
 - Every request of the browser, of `request`, `page.request` and of Node's `fetch` that is not on the list is blocked
-  before it leaves, and the run fails naming it. Every WebSocket is blocked. A request of the request fixtures with
+  before it leaves, and the run fails naming it. On stg and prd a write is blocked also when the list names it, except
+  the sign-in of the test customer as the one request `fixtures/test-customer.ts` claims. Every WebSocket is blocked. A request of the request fixtures with
   `maxRetries` is refused the same way: Playwright would send it again after a reset connection, and the log would
   show one request for two.
 - A spec gets `playwright`, `browser`, `context`, `page` and `request` behind a shield (`SURFACE` in
@@ -1049,13 +1068,17 @@ E2E_RUN_ENVIRONMENT=stg npx playwright test -c playwright.environments.config.ts
     sent again (`keptConnectionClosed`, `answerBegun`). A kept connection
     opens nothing, so the `connect_ms` of its line is null, and its `total_ms` includes the time the request waited
     for a free one. The reporter's two version reads open one connection each.
-- The browser's allowed requests go out through the guard's own client, which follows each redirect itself: it checks
-  every hop against the list before it sends it, stops the request at the first hop that is not on the list (that hop
-  is never sent; the log names the original request, the hop number and the refused address) and fulfils the browser
-  with the final answer only, so no intermediate answer or its cookies reach the browser. After at least one redirect,
+- The browser's allowed requests go out through the guard's own client. It refuses every redirect of a request that
+  carries a credential (`CREDENTIAL_HEADERS` in `specs/fixtures/test-environments.ts`: `authorization`,
+  `proxy-authorization`, `cookie`, `x-kyc-code` and `x-api-key`): the browser's request is aborted, nothing further is
+  sent, and the run fails with the method, the address and the name of the header, never its value. It follows each
+  redirect of any other request itself: it checks every hop against the list before it sends it, stops the request at
+  the first hop that is not on the list (that hop is never sent; the log names the original request, the hop number and
+  the refused address) and fulfils the browser with the final answer only, so no intermediate answer or its cookies reach the browser. After at least one redirect,
   also a round trip back to the address asked, that answer carries the final address in the header
   `x-e2e-guard-final-url` (`specs/fixtures/guard-final-url.ts`); a direct answer never does, a copy the server sent is
-  removed. Each hop is one log line with the guard's times; at most 10 redirects.
+  removed. Each hop is one log line with the guard's times; at most 10 redirects. The request fixtures and Node's `fetch`
+  follow no redirect at all.
 - The Node side is closed below that (`specs/fixtures/node-guard.cjs`): the config installs it in the runner before
   any spec file is loaded, and `NODE_OPTIONS=--require` loads it first in every worker. It refuses a TCP or TLS
   connection, a UDP socket, a child process, a worker thread and `process.binding`/`_linkedBinding`/`dlopen` unless

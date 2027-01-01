@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto';
 import * as path from 'path';
 import { defineConfig, devices } from '@playwright/test';
-import { RUN_STARTED_AT_ENV, runStartedAt } from './specs/fixtures/run-wallet';
+import { newRunId, RUN_ID_ENV, RUN_STARTED_AT_ENV, runId, runStartedAt } from './specs/fixtures/run-wallet';
 import {
   checkEnvironmentSpecs,
   environmentCheckedSpecs,
@@ -39,6 +39,10 @@ process.env.E2E_ENVIRONMENT_CONFIG = '1';
 // value set from outside (a stand-in run that proves the budget) is kept, and checked here before any test.
 if (process.env[RUN_STARTED_AT_ENV] === undefined) process.env[RUN_STARTED_AT_ENV] = String(Date.now());
 runStartedAt(process.env);
+// The ID of the run: new in every runner, whatever the variable held, and inherited by its workers. By it a run knows
+// its own one sign-in of the test customer, also while another run is under way (fixtures/test-customer.ts).
+if (process.env.TEST_WORKER_INDEX === undefined) process.env[RUN_ID_ENV] = newRunId(Date.now(), randomUUID());
+runId(process.env);
 // ws (in Playwright and in node_modules) tries the optional native modules bufferutil and utf-8-validate when it loads;
 // Node finds them in any node_modules above e2e-stack (the repository root installs them), and loading one is a
 // process.dlopen the Node guard refuses. ws's own switches skip both; the workers inherit them before ws loads there.

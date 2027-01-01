@@ -138,6 +138,17 @@ test('a case that follows a switch records its position', () => {
   expect(recorded()).toHaveLength(3);
 });
 
+test('a feature an older wallet-api does not name is off only where the case says so', () => {
+  const older = { absentIsOff: true };
+  expect(followWalletApiFeature({}, 'sparkRefresh', older)).toBe(false);
+  expect(followWalletApiFeature({ sparkRefresh: true }, 'sparkRefresh', older)).toBe(true);
+  expect(recorded().map(({ description }) => description)).toEqual([
+    'wallet-api:sparkRefresh=off',
+    'wallet-api:sparkRefresh=on',
+  ]);
+  expect(() => followWalletApiFeature({ sparkRefresh: 'yes' }, 'sparkRefresh', older)).toThrow('names no feature');
+});
+
 test('the invitation switches are read from the DFX API, and an answer without them is an error', async () => {
   const ask = (status: number, body: string) =>
     withServer({ 'GET /v1/auth/invite/config': [status, body] }, async (base) => {

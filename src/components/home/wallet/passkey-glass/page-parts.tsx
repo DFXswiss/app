@@ -99,9 +99,17 @@ export function GlassDisclosure({
 }
 
 // The copy icon at the right of a value; it has no surface of its own.
-export function CopyIconButton({ name, onCopy }: { name: string; onCopy: () => void }): JSX.Element {
+export function CopyIconButton({
+  name,
+  onCopy,
+  disabled = false,
+}: {
+  name: string;
+  onCopy: () => void;
+  disabled?: boolean;
+}): JSX.Element {
   return (
-    <button type="button" className="passkey-icon-button" aria-label={name} onClick={onCopy}>
+    <button type="button" className="passkey-icon-button" aria-label={name} disabled={disabled} onClick={onCopy}>
       <CopyGlyph />
     </button>
   );

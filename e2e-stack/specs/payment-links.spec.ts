@@ -483,12 +483,45 @@ test.describe('Payment links: EVM payment to the own address of the quote', () =
     expect(payTo.endsWith(shownEnd)).toBe(true);
     await expect(page.getByText('Ethereum', { exact: true }).first()).toBeVisible();
 
+    // the QR code holds the OpenCryptoPay link, so with the switch on the page shows none for this standard
+    const qrRows = followSwitch('paymentPageQrByDevice') ? 0 : 1;
+    await expect(page.getByText('QR Code', { exact: true })).toHaveCount(qrRows);
+    await expect(page.getByText(/scan the QR-Code/i)).toHaveCount(0);
+
     // no other quote holds it
     const holders = await queryRows<{ quoteId: number }>(
       `SELECT "quoteId" FROM payment_evm_address WHERE lower(address) = lower($1)`,
       [payTo],
     );
     expect(holders).toHaveLength(1);
+  });
+
+  // Here and not with the other cases of the QR code, which need a wallet: the stack seeds no wallet app.
+  test.describe('on a phone', () => {
+    test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+    test('without a listed wallet the pay page leads to the QR code in the payment details', async ({ page }) => {
+      test.setTimeout(420_000);
+      const byDevice = followSwitch('paymentPageQrByDevice');
+      // the API lists the wallet of an earlier run of this file for up to five minutes
+      await expect
+        .poll(async () => (await apiGet<unknown[]>('paymentLink/walletApp')).length, {
+          message: 'the API lists no wallet',
+          timeout: 330_000,
+          intervals: [5_000],
+        })
+        .toBe(0);
+      const link = await payableLink('pl-qr-no-wallet');
+
+      await page.goto(`/pl?lightning=${encodeURIComponent(link.lightning)}`);
+
+      const inDetails = page.getByText('The QR code of this payment is in the payment details.', { exact: true });
+      const scan = page.getByText('Scan the QR-Code with a compatible app to complete the payment.', { exact: true });
+      await expect(byDevice ? inDetails : scan).toBeVisible({ timeout: 30_000 });
+      await expect(byDevice ? scan : inDetails).toHaveCount(0);
+      await page.getByText('Payment details', { exact: true }).click();
+      await expect(page.getByText('QR Code', { exact: true })).toBeVisible();
+    });
   });
 
   // The payment expires after a day, so the API ends the first wait after about 110 s with `Pending`
@@ -1126,9 +1159,32 @@ test.describe('Payment links: EVM payment to the own address of the quote', () =
 test.describe.configure({ mode: 'serial' });
 
 test.describe('Payment links / routes / invoice', () => {
+  // The stack seeds no wallet app, and the API keeps its list for five minutes. So the wallet the payer chooses on /pl is
+  // written before the first case, and waitForPayWallet waits until the API lists it.
+  const payWallet = `E2E Pay Wallet ${Date.now()}`;
+
+  test.beforeAll(async () => {
+    const row = await queryOne<{ id: number }>(
+      `INSERT INTO wallet_app (name, "iconUrl", "deepLink", blockchains, recommended, active)
+       VALUES ($1, $2, 'e2e-pay-wallet:', 'Ethereum', true, true) RETURNING id`,
+      [payWallet, `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg"/>')}`],
+    );
+    trackRow('wallet_app', row?.id);
+  });
+
   test.afterAll(async () => {
     await cleanupCreatedData();
   });
+
+  async function waitForPayWallet(): Promise<void> {
+    await expect
+      .poll(async () => (await apiGet<{ name: string }[]>('paymentLink/walletApp')).map(({ name }) => name), {
+        message: 'the API lists the wallet written for this run',
+        timeout: 330_000,
+        intervals: [5_000],
+      })
+      .toContain(payWallet);
+  }
 
   // =========================================================================
   // /routes
@@ -1314,7 +1370,14 @@ test.describe('Payment links / routes / invoice', () => {
     await openScreen(page, '/routes', user.jwt);
     // the row opens with its chevron, not with its text
     await page.getByText('Default configuration', { exact: true }).locator('xpath=..').getByRole('img').click();
+    // with the switch on, "No" leaves the QR code of the payment page to the payer's device, and the setting says so
+    const [shown, absent] = followSwitch('paymentPageQrByDevice')
+      ? ['Always show QR code', 'Display QR code']
+      : ['Display QR code', 'Always show QR code'];
+    await expect(page.getByText(shown, { exact: true })).toBeVisible();
+    await expect(page.getByText(absent, { exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: 'Edit configuration', exact: true }).click();
+    await expect(page.getByText(shown, { exact: true })).toBeVisible();
     // the payment timeout is the only number field of the form, which replaces the list while it is open
     const timeout = page.getByRole('spinbutton');
     await expect(timeout).toBeVisible();
@@ -1334,14 +1397,15 @@ test.describe('Payment links / routes / invoice', () => {
       });
     });
 
-    await timeout.fill('120');
+    // not the default of the API (120 seconds), which the API does not store
+    await timeout.fill('240');
     const save = page.getByRole('button', { name: 'Save', exact: true });
     await expect(save).toBeEnabled({ timeout: 15000 });
     await save.click();
 
     // the form stays open with the typed value and the error, and nothing was stored
     await expect(page.getByText(message, { exact: true })).toBeVisible({ timeout: 15000 });
-    await expect(timeout).toHaveValue('120');
+    await expect(timeout).toHaveValue('240');
     expect(refused).toBe(1);
     expect(await storedConfig()).toBe(before);
 
@@ -1356,7 +1420,7 @@ test.describe('Payment links / routes / invoice', () => {
     await expect(page.getByText('Default configuration', { exact: true })).toBeVisible();
     await expect
       .poll(async () => JSON.parse((await storedConfig()) ?? '{}').paymentTimeout, { timeout: 15000 })
-      .toBe(120);
+      .toBe(240);
   });
 
   // =========================================================================
@@ -1470,6 +1534,108 @@ test.describe('Payment links / routes / invoice', () => {
       expect(Number(pay?.amount)).toBe(19);
       expect(pay?.status).toBe('Pending');
     }
+  });
+
+  // The switch paymentPageQrByDevice: on, the device decides where the QR code of a payment is, and `displayQr` of the
+  // link makes it large on every device; off, `displayQr` alone decides and the page always asks to scan.
+  test.describe('/pl: the QR code of a payment', () => {
+    const SCAN = 'Scan the QR-Code with a compatible app to complete the payment.';
+    const CHOOSE_WALLET = 'Choose your wallet to open the payment.';
+    // the QR code is the only framed drawing of the page
+    const qrCode = (page: Page) => page.locator('div.rounded-md > svg.rounded-sm');
+    const qrRow = (page: Page) => page.getByText('QR Code', { exact: true });
+
+    async function openPayment(page: Page, tag: string, displayQr?: boolean): Promise<void> {
+      await waitForPayWallet();
+      const link = await payableLink(tag);
+      if (displayQr !== undefined) {
+        await queryRows(`UPDATE payment_link SET config = $1 WHERE id = $2`, [
+          JSON.stringify({ displayQr }),
+          link.paymentLinkId,
+        ]);
+      }
+      const answer = page.waitForResponse(
+        (response) => response.url().includes(`/lnurlp/${link.uniqueId}`) && response.request().method() === 'GET',
+      );
+      await page.goto(`/pl?lightning=${encodeURIComponent(link.lightning)}`);
+      const payResponse = await answer;
+      expect(payResponse.status()).toBe(200);
+      await expectPayRequestWithQuote(payResponse, 10);
+      expect(((await payResponse.json()) as { displayQr?: boolean }).displayQr ?? false).toBe(displayQr ?? false);
+      await waitForPublicPath(page, '/pl');
+      await expect(page.getByText(payWallet, { exact: true })).toBeVisible({ timeout: 20_000 });
+    }
+
+    // the rows of the payment details exist only while they are open
+    async function openDetails(page: Page): Promise<void> {
+      await page.getByText('Payment details', { exact: true }).click();
+      await expect(page.getByText('Payment Methods', { exact: true })).toBeVisible();
+    }
+
+    /** No large QR code: it is in its row of the payment details. */
+    async function expectQrOnlyInDetails(page: Page): Promise<void> {
+      await expect(qrCode(page)).toHaveCount(0);
+      await openDetails(page);
+      await qrRow(page).locator('xpath=..').getByRole('img').click();
+      await expect(qrCode(page)).toBeVisible();
+    }
+
+    /** The large QR code, and no second one in the payment details. */
+    async function expectLargeQr(page: Page): Promise<void> {
+      await expect(qrCode(page)).toBeVisible();
+      await openDetails(page);
+      await expect(qrRow(page)).toHaveCount(0);
+    }
+
+    test('a desktop shows it large, without a setting of the merchant', async ({ page }) => {
+      test.setTimeout(420_000);
+      const byDevice = followSwitch('paymentPageQrByDevice');
+      await openPayment(page, 'pl-qr-desktop');
+
+      await expect(page.getByText(SCAN, { exact: true })).toBeVisible();
+      await expect(page.getByText(CHOOSE_WALLET, { exact: true })).toHaveCount(0);
+      if (byDevice) await expectLargeQr(page);
+      else await expectQrOnlyInDetails(page);
+    });
+
+    test('at the counter without a payment the sentence names no QR code', async ({ page }) => {
+      const byDevice = followSwitch('paymentPageQrByDevice');
+      const link = await payableLink('pl-qr-counter');
+      await apiDelete(`paymentLink/payment?linkId=${link.paymentLinkId}`, { jwt: link.ownerJwt });
+
+      await page.goto(`/pl?lightning=${encodeURIComponent(link.lightning)}`);
+
+      const counter = byDevice
+        ? 'Tell the cashier that you want to pay with crypto to start the payment.'
+        : 'Tell the cashier that you want to pay with crypto and then scan the QR-Code with a compatible app to complete the payment.';
+      await expect(page.getByText(counter, { exact: true })).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByText(/scan the QR-Code/i)).toHaveCount(byDevice ? 0 : 1);
+      await expect(qrCode(page)).toHaveCount(0);
+    });
+
+    test.describe('on a phone', () => {
+      test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+      test('the page leads to the wallet choice, and the payment details keep the QR code', async ({ page }) => {
+        test.setTimeout(420_000);
+        const byDevice = followSwitch('paymentPageQrByDevice');
+        await openPayment(page, 'pl-qr-phone');
+
+        await expect(page.getByText(byDevice ? CHOOSE_WALLET : SCAN, { exact: true })).toBeVisible();
+        await expect(page.getByText(byDevice ? SCAN : CHOOSE_WALLET, { exact: true })).toHaveCount(0);
+        await expectQrOnlyInDetails(page);
+      });
+
+      test('it is large when the merchant always shows it', async ({ page }) => {
+        test.setTimeout(420_000);
+        followSwitch('paymentPageQrByDevice'); // both positions show the same
+        await openPayment(page, 'pl-qr-always', true);
+
+        await expect(page.getByText(SCAN, { exact: true })).toBeVisible();
+        await expect(page.getByText(CHOOSE_WALLET, { exact: true })).toHaveCount(0);
+        await expectLargeQr(page);
+      });
+    });
   });
 
   // SEC-080: whoever sends a ?lightning= link chooses the address it decodes to. The page loads a
@@ -1992,6 +2158,106 @@ test.describe('Payment links / routes / invoice', () => {
 
   // /invoice with an unknown recipient from the link (markup, i18next placeholders) and opened directly with Back:
   // shared/invoices.spec.ts.
+
+  // The QR code a merchant prints on paper invoices (`recipient` and `pay=1`). The cases follow the switch
+  // invoicePayerMode in the switch set of the run, recorded on the case: on, the page speaks to the payer; off, `pay` is
+  // ignored and the page is the merchant's. Both positions lead to /pl with the checked payment.
+  test('/invoice: a printed payer code leads to /pl with the checked payment and no other parameter; paid, it is refused', async ({
+    page,
+  }) => {
+    const isPayer = followSwitch('invoicePayerMode');
+    const user = await createUser({ tag: 'pl-payer', language: 'EN', kycLevel: 30, completePersonalData: true });
+    const pl = await createPaymentLink(user.jwt, { tag: 'pl-payer', label: 'e2e-invoice-payer' });
+    await openToAnonymousInvoices(user.userDataId);
+
+    const invoiceNumber = `RE-${pl.routeId}`;
+    const invoiceId = page.getByPlaceholder(isPayer ? 'Invoice number' : 'Invoice ID');
+    const amount = page.getByPlaceholder('Amount');
+    const toPayment = page.getByRole('button', { name: isPayer ? 'Continue to payment' : 'Open invoice', exact: true });
+    const fillInvoice = async (): Promise<void> => {
+      await expect(invoiceId).toBeEnabled({ timeout: 15000 });
+      await invoiceId.fill(invoiceNumber);
+      await amount.fill('22');
+      await amount.blur();
+    };
+
+    // A foreign `lightning` in the opened link: /pl would resolve it before the invoice.
+    const foreignRequests = await recordForeignRequests(page);
+    const foreignLink = lnurlEncode(`${FOREIGN_ORIGIN}/v1/lnurlp/pl_foreign`);
+    const printedCode = `/invoice?recipient=${pl.routeId}&pay=1`;
+    await page.goto(`${printedCode}&lightning=${foreignLink}`);
+    await waitForPublicPath(page, '/invoice');
+
+    await expect(page.getByText(isPayer ? 'Pay invoice' : 'Create Invoice', { exact: true }).first()).toBeVisible();
+    await expect(page.getByText(isPayer ? 'Create Invoice' : 'Pay invoice', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Copy Link', exact: true })).toHaveCount(isPayer ? 0 : 1);
+    await expect(page.getByPlaceholder('John Doe')).toHaveCount(isPayer ? 0 : 1);
+    if (isPayer) {
+      await expect(page.getByRole('group', { name: 'Merchant' })).toContainText(String(pl.routeId));
+      // the page clears the foreign parameter; a reload then opens the same page
+      await expect(page).toHaveURL((url) => url.search === `?recipient=${pl.routeId}&pay=1`);
+      await page.reload();
+      await waitForPublicPath(page, '/invoice');
+      await expect(page.getByText('Pay invoice', { exact: true }).first()).toBeVisible();
+    }
+
+    await fillInvoice();
+    await expect(toPayment).toBeEnabled({ timeout: 15000 });
+
+    // The pay request /pl itself sends: the parameters it was opened with, and its own `timeout`.
+    const payRequest = page.waitForResponse(
+      (response) => response.url().includes('/paymentLink/payment?') && response.request().method() === 'GET',
+    );
+    await toPayment.click();
+    await waitForPublicPath(page, '/pl');
+    const payResponse = await payRequest;
+    expect(payResponse.status(), 'GET /paymentLink/payment must answer with a quote').toBe(200);
+    await expectPayRequestWithQuote(payResponse, 22);
+    const sent = new URL(payResponse.url()).searchParams;
+    expect([...sent.keys()].sort()).toEqual(['amount', 'expiryDate', 'message', 'routeId', 'timeout']);
+    expect(sent.get('routeId')).toBe(String(pl.routeId));
+    expect(sent.get('message')).toBe(invoiceNumber);
+    expect(sent.get('amount')).toBe('22');
+    await expect(page.getByText('Payment details', { exact: true })).toBeVisible({ timeout: 20000 });
+    expect(foreignRequests).toEqual([]);
+
+    // One invoice for both pages, on the route of the merchant.
+    const payments = await queryRows<{ id: number; amount: number; status: string }>(
+      `SELECT p.id, p.amount, p.status FROM payment_link_payment p JOIN payment_link l ON l.id = p."linkId"
+       WHERE l."routeId" = $1 AND l.id <> $2`,
+      [pl.routeId, pl.paymentLinkId],
+    );
+    expect(payments).toHaveLength(1);
+    expect(Number(payments[0].amount)).toBe(22);
+    expect(payments[0].status).toBe('Pending');
+
+    // The same printed code once the invoice is paid. The harness settles no payment, so SQL writes the state.
+    await queryRows(`UPDATE payment_link_payment SET status = 'Completed' WHERE id = $1`, [payments[0].id]);
+    await page.goto(printedCode);
+    await waitForPublicPath(page, '/invoice');
+    const refusal = page.waitForResponse((response) => response.url().includes('/paymentLink/payment?'));
+    await fillInvoice();
+    expect((await refusal).status()).toBe(409);
+    await expect(
+      page.getByText(isPayer ? /This invoice is already paid or cannot be paid here/ : 'Payment complete'),
+    ).toBeVisible();
+    await expect(page.getByText('Payment complete')).toHaveCount(isPayer ? 0 : 1);
+    await expect(toPayment).toBeDisabled();
+  });
+
+  test('/invoice: a printed payer code of an unknown merchant says so and leaves the invoice fields closed', async ({
+    page,
+  }) => {
+    const isPayer = followSwitch('invoicePayerMode');
+    await page.goto('/invoice?recipient=not-a-real-merchant-e2e&pay=1');
+    await waitForPublicPath(page, '/invoice');
+
+    await expect(page.getByText(/DFX does not know this merchant/)).toHaveCount(isPayer ? 1 : 0, { timeout: 15000 });
+    await expect(page.getByText(/DFX does not recognize a recipient with the name/i)).toHaveCount(isPayer ? 0 : 1, {
+      timeout: 15000,
+    });
+    await expect(page.getByPlaceholder(isPayer ? 'Invoice number' : 'Invoice ID')).toBeDisabled();
+  });
 
   // Reached from /routes by "Create Invoice", the first Back returns to /routes (with the push it stayed on /invoice).
   test('/invoice: opened from /routes by Create Invoice, the first Back returns to /routes', async ({ page }) => {
