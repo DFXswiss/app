@@ -11,12 +11,14 @@ import { useContactsVersion } from './passkey-live';
 // again, the browser online again (passkey-live.ts). Never on a timer.
 //
 // A reading that such an occasion announced is owed until a reading answers: the event is not repeated, so a reading
-// that fails must not be the end of it. A failure that passes (no answer, a failing server, too many requests) is read
-// again after CONTACT_RETRY_MS, each delay once; these are repetitions of the one owed reading and end with its answer,
-// no polling. After them, and after any other failure, the reading stays owed and the next occasion or the next reading
-// of the place makes it up.
+// that fails must not be the end of it. A failure that passes (no answer, a timeout, a failing server, too many
+// requests) is read again after the delays of CONTACT_RETRY_MS and from then on after the last of them, for as long as
+// the place shows contacts of that session: these are repetitions of the one owed reading, they end with its answer,
+// and nothing is read while none is owed, so this is no polling. A refusal that says the same the next time ends them;
+// the reading stays owed and the next occasion or the next reading of the place makes it up. While the browser is
+// offline nothing is repeated (the wallet sends nothing then); the `online` event is an occasion of its own.
 
-// The delays before the repetitions of an owed reading that failed in a passing way.
+// The delays before the repetitions of an owed reading that failed in a passing way; the last one holds from then on.
 export const CONTACT_RETRY_MS = [2_000, 4_000, 8_000, 16_000, 32_000];
 
 interface ContactReading {
@@ -54,10 +56,10 @@ export function useContactReading(
     return () => mine === turn.current;
   }
 
-  // Reads the owed list once more after the next delay, while there is one.
+  // Reads the owed list once more after the next delay; after the last delay of the list, after that one each time.
   function repeat(): void {
-    const delay = CONTACT_RETRY_MS[tries.current];
-    if (delay === undefined) return;
+    if (navigator.onLine === false) return;
+    const delay = CONTACT_RETRY_MS[Math.min(tries.current, CONTACT_RETRY_MS.length - 1)];
     timer.current = setTimeout(() => {
       timer.current = undefined;
       tries.current += 1;

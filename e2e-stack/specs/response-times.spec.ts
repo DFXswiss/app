@@ -20,7 +20,7 @@
 import type { Page, Request } from '@playwright/test';
 import { cleanupCreatedData, expect, gotoWithSession, loginAs, normPath, test, type TestRole } from './fixtures';
 import { createCustomer, PAGE_DATA } from './fixtures/page-visit-data';
-import { openPageVisitWallet, walletOrigin } from './fixtures/page-visit-wallet';
+import { openPageVisitWallet, walletOffers, walletOrigin } from './fixtures/page-visit-wallet';
 import pageVisits from './fixtures/page-visits.json';
 import { staffPagesOn } from './fixtures/staff-pages';
 
@@ -51,6 +51,11 @@ interface PageVisit {
   refused?: number | string;
   /** The exact text of an element that shows once the content of this page is there, and not on the page before. */
   text: string;
+  /**
+   * For a wallet page the wallet has only while wallet-api names every feature of `unless` in its config: without them
+   * the wallet leads from the page to `lands`, where `text` shows, and that way is what the visit measures.
+   */
+  closed?: { unless: string[]; lands: string; text: string };
   /** How a status message begins that the loaded page keeps showing; every other one means that it still loads. */
   keeps?: string;
 }
@@ -192,10 +197,13 @@ test.describe('Response times', () => {
   });
 
   for (const [name, visited] of VISITS) {
-    const { as, data, path: pattern = name, before, found, first, loads, refused: expected, text, keeps } = visited;
-    const lands = loads ?? visited.lands;
+    const { as, data, path: pattern = name, before, found, first, loads, refused: expected, keeps } = visited;
     test(`response time of ${name}`, async ({ page }) => {
       test.setTimeout(4 * LIMIT_MS);
+      // A page the wallet-api of the stack does not offer: the wallet leads away from it, and that way is measured.
+      const closed = visited.closed && !(await walletOffers(visited.closed.unless)) ? visited.closed : undefined;
+      const text = closed?.text ?? visited.text;
+      const lands = closed?.lands ?? loads ?? visited.lands;
       if (isStaffPage(name, visited)) {
         const staffPage = (lands ?? pattern).split('?')[0].replace(/\{\w+\}/g, '1');
         if (!(await staffPagesOn(page, as as TestRole, staffPage))) return;
@@ -215,7 +223,7 @@ test.describe('Response times', () => {
       if (as === 'guest') [origin, originText] = ['/support', 'View tickets'];
       // This role may not read bank accounts.
       if (as === 'Debug') originText = 'Danger Zone';
-      if (as === 'wallet') [origin, originText, originKeeps] = walletOrigin(name);
+      if (as === 'wallet') [origin, originText, originKeeps] = closed ? walletOrigin(name, true) : walletOrigin(name);
       const content = page.getByText(text, { exact: true }).filter({ visible: true });
       const refused: string[] = [];
       // Only the requests of the measured visit count, not a late answer to one of the visits before.

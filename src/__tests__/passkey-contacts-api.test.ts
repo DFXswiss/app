@@ -206,6 +206,10 @@ describe('the routes', () => {
     it.each<[string, unknown]>([
       ...broken,
       ['a list without limits', { contacts: [] }],
+      ['limits without their numbers', { contacts: [], limits: {} }],
+      ['limits that are a list', { contacts: [], limits: [200, 10, 64] }],
+      ['a limit that is no number', { contacts: [], limits: { ...book().limits, addressesPerContact: '10' } }],
+      ['a limit that is missing', { contacts: [], limits: { contacts: 200, nameLength: 64 } }],
       ['contacts that are no list', { contacts: {}, limits: book().limits }],
       ['a contact without a version', book(withoutVersion as unknown as Contact)],
       ['a contact without addresses', book({ ...anna, addresses: undefined } as unknown as Contact)],
@@ -495,6 +499,7 @@ it.each<[unknown, boolean]>([
   [refusal('InternalServerError', {}, 500), true],
   [refusal('BadGateway', {}, 502), true],
   [refusal('ContactsRateLimited', {}, 429), true],
+  [refusal('RequestTimeout', {}, 408), true],
   [refusal('SessionInvalid', {}, 401), false],
   [refusal('WalletFeatureDisabled', {}, 403), false],
   [refusal('BadRequest'), false],

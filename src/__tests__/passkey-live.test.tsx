@@ -13,6 +13,7 @@ import { act, render, renderHook } from '@testing-library/react';
 import {
   getLiveVersion,
   LIVE_BACKOFF_MAX_MS,
+  LIVE_BACKOFF_MIN_MS,
   LIVE_DEBOUNCE_MS,
   LIVE_FALLBACK_POLL_MS,
   LIVE_HEARTBEAT_TIMEOUT_MS,
@@ -724,6 +725,96 @@ describe('usePasskeyLiveUpdates', () => {
     await advance(LIVE_DEBOUNCE_MS);
     expect(refreshes).toHaveBeenCalledTimes(1);
     view.unmount();
+  });
+
+  // The desk reads the config on its own and may have opened the contact book meanwhile: the session must not stay
+  // without the stream because this reading failed once.
+  it('reads a config that failed again until it answers, then opens the stream, whose ready loads the contacts', async () => {
+    const config = { networks: {}, families: {}, features: { liveUpdates: true } };
+    const getConfig = jest
+      .fn()
+      .mockRejectedValueOnce(new Error('down'))
+      .mockRejectedValueOnce(new Error('down'))
+      .mockResolvedValue(config);
+    mockUseWalletApi.mockReturnValue({ getConfig });
+    const { result } = renderHook(() => useContactsVersion());
+    const before = result.current;
+    const view = render(<Probe token="t" />);
+    await act(flush);
+    expect(getConfig).toHaveBeenCalledTimes(1);
+    expect(calls).toHaveLength(0);
+    await advance(LIVE_BACKOFF_MIN_MS - 1);
+    expect(getConfig).toHaveBeenCalledTimes(1);
+    await advance(1);
+    expect(getConfig).toHaveBeenCalledTimes(2);
+    expect(calls).toHaveLength(0);
+    await advance(2 * LIVE_BACKOFF_MIN_MS);
+    expect(getConfig).toHaveBeenCalledTimes(3);
+    // The same session token: the stream starts without a new sign-in.
+    expect(calls).toHaveLength(1);
+    expect(lastCall().token).toBe('t');
+    lastCall().handlers.onOpen();
+    lastCall().handlers.onEvent({ event: 'ready', data: '{}' });
+    await advance(LIVE_DEBOUNCE_MS);
+    expect(result.current).toBe(before + 1);
+    // A change of a contact on another device arrives as its event.
+    lastCall().handlers.onEvent({ event: 'changed', data: '{"kinds":["contacts"]}' });
+    await advance(LIVE_DEBOUNCE_MS);
+    expect(result.current).toBe(before + 2);
+    // The config answered: it is not asked again, and the focus refresh is there once, not twice.
+    await advance(LIVE_BACKOFF_MAX_MS);
+    expect(getConfig).toHaveBeenCalledTimes(3);
+    refreshes.mockClear();
+    window.dispatchEvent(new Event('focus'));
+    await advance(LIVE_DEBOUNCE_MS);
+    expect(refreshes).toHaveBeenCalledTimes(1);
+    view.unmount();
+  });
+
+  it('asks a failed config again with growing delays up to the longest, not while offline, and at once when online', async () => {
+    const getConfig = jest.fn().mockRejectedValue(new Error('down'));
+    mockUseWalletApi.mockReturnValue({ getConfig });
+    const view = render(<Probe token="t" />);
+    await act(flush);
+    let asked = 1;
+    for (let delay = LIVE_BACKOFF_MIN_MS; delay < LIVE_BACKOFF_MAX_MS; delay *= 2) {
+      await advance(delay - 1);
+      expect(getConfig).toHaveBeenCalledTimes(asked);
+      await advance(1);
+      expect(getConfig).toHaveBeenCalledTimes(++asked);
+    }
+    await advance(LIVE_BACKOFF_MAX_MS);
+    expect(getConfig).toHaveBeenCalledTimes(++asked);
+    await advance(LIVE_BACKOFF_MAX_MS - 1);
+    setOnline(false);
+    // The delay that was running ends offline: its reading fails, and no further one is planned.
+    await advance(1);
+    expect(getConfig).toHaveBeenCalledTimes(++asked);
+    await advance(10 * LIVE_BACKOFF_MAX_MS);
+    expect(getConfig).toHaveBeenCalledTimes(asked);
+    getConfig.mockResolvedValue({ networks: {}, families: {}, features: { liveUpdates: true } });
+    setOnline(true);
+    await act(flush);
+    expect(getConfig).toHaveBeenCalledTimes(asked + 1);
+    expect(calls).toHaveLength(1);
+    view.unmount();
+    expect(lastCall().handlers.signal.aborted).toBe(true);
+    await advance(10 * LIVE_BACKOFF_MAX_MS);
+    expect(getConfig).toHaveBeenCalledTimes(asked + 1);
+  });
+
+  it('asks no config again after the wallet closed', async () => {
+    const getConfig = jest.fn().mockRejectedValue(new Error('down'));
+    mockUseWalletApi.mockReturnValue({ getConfig });
+    const view = render(<Probe token="t" />);
+    await act(flush);
+    view.unmount();
+    await advance(10 * LIVE_BACKOFF_MAX_MS);
+    expect(getConfig).toHaveBeenCalledTimes(1);
+    setOnline(false);
+    setOnline(true);
+    await act(flush);
+    expect(getConfig).toHaveBeenCalledTimes(1);
   });
 
   it('starts nothing when the wallet closes before the config answers', async () => {

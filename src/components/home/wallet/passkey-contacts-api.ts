@@ -219,8 +219,15 @@ function isContact(value: unknown): value is Contact {
   );
 }
 
+const isCount = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value > 0;
+
+// The three limits the pages count with: without one of them a form would offer no further address, or any number.
+function isLimits(value: unknown): value is ContactBook['limits'] {
+  return isRecord(value) && isCount(value.contacts) && isCount(value.addressesPerContact) && isCount(value.nameLength);
+}
+
 function isBook(value: unknown): value is ContactBook {
-  return isRecord(value) && Array.isArray(value.contacts) && value.contacts.every(isContact) && isRecord(value.limits);
+  return isRecord(value) && Array.isArray(value.contacts) && value.contacts.every(isContact) && isLimits(value.limits);
 }
 
 // A success whose body is not what the route answers (cut off on the way: the pinned DfxHttpClient then resolves with
@@ -333,10 +340,11 @@ export function contactAnswerLost(error: unknown): boolean {
   return typeof status === 'number' && (status === 0 || status >= 500);
 }
 
-// Whether a reading of the list failed in a way that passes: no answer, a failing server, or too many requests. Any
-// other refusal says the same the next time.
+// Whether a reading of the list failed in a way that passes: no answer, a failing server, a request that timed out
+// (408) or too many requests (429). Any other refusal says the same the next time.
 export function contactReadingPasses(error: unknown): boolean {
-  return contactAnswerLost(error) || (error as { statusCode?: unknown } | null)?.statusCode === 429;
+  const status = (error as { statusCode?: unknown } | null)?.statusCode;
+  return contactAnswerLost(error) || status === 408 || status === 429;
 }
 
 // The refusals that are about the entry or the number of requests alone.

@@ -1254,11 +1254,18 @@ Die Zeile **Contacts** in den Einstellungen und die Einträge beim Senden zeigen
   beginnt (`ready`, auch nach einer Unterbrechung), die Seite wieder sichtbar ist oder den Fokus erhält und der Browser
   wieder online ist. Nur das jüngste Lesen zählt, und keines einer früheren Sitzung.
 - **Ein angekündigtes Lesen bleibt offen, bis eines antwortet:** Das Ereignis kommt nur einmal. Schlägt das Lesen fehl,
-  das es auslöst, gilt das Ereignis darum nicht als erledigt. Geht ein Fehler vorüber (keine Antwort, ein Fehler des
-  Servers, zu viele Anfragen), liest die Stelle nach 2, 4, 8, 16 und 32 Sekunden je einmal neu, bis ein Lesen antwortet.
-  Das sind Wiederholungen dieses einen Lesens und keine wiederkehrende Abfrage: Nach der Antwort liest nichts mehr.
-  Danach und nach jedem anderen Fehler bleibt das Lesen offen, und der nächste Anlass holt es nach. So bleibt neben
-  einer Zahlung kein alter Name stehen, nur weil eine Anfrage fehlschlug.
+  das es auslöst, gilt das Ereignis darum nicht als erledigt. Geht ein Fehler vorüber (keine Antwort, eine abgelaufene
+  Anfrage, ein Fehler des Servers, zu viele Anfragen), liest die Stelle nach 2, 4, 8, 16 und 32 Sekunden neu und von da
+  an alle 32 Sekunden, solange sie Kontakte dieser Sitzung zeigt und bis ein Lesen antwortet. Das sind Wiederholungen
+  dieses einen Lesens und keine wiederkehrende Abfrage: Ohne offenes Lesen und nach der Antwort liest nichts. Ist der
+  Browser offline, wird nicht wiederholt; wieder online ist ein eigener Anlass. Nach einem Fehler, der beim nächsten
+  Mal gleich lautet (etwa eine beendete Sitzung), bleibt das Lesen offen, und der nächste Anlass holt es nach. So
+  bleibt neben einer Zahlung kein alter Name stehen, nur weil eine Anfrage fehlschlug.
+- **Der Strom beginnt auch nach einem fehlgeschlagenen Start:** Die Wallet liest die Konfiguration von wallet-api für
+  den Strom getrennt von der Ansicht. Schlägt dieses Lesen fehl, liest sie es nach 1, 2, 4 … bis 30 Sekunden erneut,
+  bis es antwortet (offline nicht; wieder online sofort), und öffnet dann den Strom derselben Sitzung. Dessen `ready`
+  liest die Kontakte neu. Ein offenes Kontaktbuch bleibt so nicht ohne Ereignisse, weil ein einzelnes Lesen
+  fehlschlug (`usePasskeyLiveUpdates` in `passkey-live.ts`).
 - **Ältere wallet-api:** Eine wallet-api, die das Ereignis, die Version oder das Löschen mit Version nicht hat, meldet
   `features.contactEvents` nicht; ohne `features.liveUpdates` gibt es keinen Strom, auf dem das Ereignis käme. In
   beiden Fällen hat die Wallet kein Kontaktbuch: keine Zeile in den Einstellungen, deaktivierte

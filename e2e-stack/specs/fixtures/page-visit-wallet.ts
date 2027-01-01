@@ -22,7 +22,7 @@ import {
   registerWallet,
 } from './passkey-wallet';
 import { testEmail } from './test-data';
-import { REGTEST, waitFor, walletAccountOfCredential, walletDb } from './wallet-api';
+import { REGTEST, waitFor, walletAccountOfCredential, walletApiFeature, walletDb } from './wallet-api';
 
 const CHAIN_SATS = 250_000;
 const LIGHTNING_SATS = 100_000;
@@ -229,9 +229,22 @@ async function chooseTicket(page: Page): Promise<void> {
   await page.getByText(TICKET_MESSAGE).waitFor();
 }
 
-/** The page a visit of the wallet page `name` starts on, with its `text` and `keeps` as in page-visits.json. */
-export function walletOrigin(name: string): [path: string, text: string, keeps?: string] {
-  return name === '/wallet' ? ['/wallet/receive', glassOn() ? 'Copy' : 'Bank purchase'] : ['/wallet', 'Your assets'];
+/**
+ * The page a visit of the wallet page `name` starts on, with its `text` and `keeps` as in page-visits.json.
+ * `home`: the visit ends on the wallet home (the home itself, or a page the wallet leads away from while wallet-api
+ * does not offer it), so it starts on another page.
+ */
+export function walletOrigin(name: string, home = name === '/wallet'): [path: string, text: string, keeps?: string] {
+  return home ? ['/wallet/receive', glassOn() ? 'Copy' : 'Bank purchase'] : ['/wallet', 'Your assets'];
+}
+
+/**
+ * Whether the wallet-api of the stack names every feature of `names` in its GET /v1/wallet/config, as the app reads it.
+ * A wallet page that exists only with them leads elsewhere without (`closed` of its entry in page-visits.json).
+ */
+export async function walletOffers(names: string[]): Promise<boolean> {
+  for (const name of names) if (!(await walletApiFeature(name))) return false;
+  return true;
 }
 
 /** Leaves `page` on the page `origin` of the new wallet; gives `path` with the payment it received as its `{txid}`. */

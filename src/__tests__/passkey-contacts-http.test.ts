@@ -77,6 +77,7 @@ describe('the contact routes through DfxHttpClient', () => {
     ['null', 'null'],
     ['another object', '{}'],
     ['a contact without a version', JSON.stringify({ contacts: [{ ...ANNA, version: undefined }], limits: LIMITS })],
+    ['limits without their numbers', JSON.stringify({ contacts: [ANNA], limits: {} })],
   ])('takes a success with %s for a lost answer of the list, which is read again', async (_name, body) => {
     answers(200, body);
     const error = await loadContacts(TOKEN).catch((caught: unknown) => caught);

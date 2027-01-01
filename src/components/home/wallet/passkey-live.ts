@@ -268,8 +268,11 @@ export function startLiveUpdates(token: string, stream: boolean): () => void {
 
 /**
  * Runs the live updates while the wallet session `token` is open (unlocked) and the switch walletLiveUpdates is on. The
- * stream runs only when wallet-api's config offers it; a config that cannot be read leaves the refresh on focus and
- * visibility.
+ * stream runs only when wallet-api's config offers it. A config that cannot be read leaves the refresh on focus and
+ * visibility for the moment and is read again, after 1 s, 2 s, 4 s ... up to 30 s, until it answers: the desk reads the
+ * config on its own and may open what needs the stream (the contact book) meanwhile, so one failed reading must not
+ * leave the session without it. The stream that then starts sends `ready`, on which everything loads once, the contacts
+ * too. While the browser is offline the config is not asked; the `online` event asks at once.
  */
 export function usePasskeyLiveUpdates(token: string | undefined): void {
   const walletApi = useWalletApi(token);
@@ -280,14 +283,45 @@ export function usePasskeyLiveUpdates(token: string | undefined): void {
     if (token === undefined || !FeatureFlags.walletLiveUpdates) return;
     let stop: (() => void) | undefined;
     let cancelled = false;
-    Promise.resolve()
-      .then(() => walletApiRef.current.getConfig())
-      .then(liveUpdatesOffered, () => false)
-      .then((stream) => {
-        if (!cancelled) stop = startLiveUpdates(token, stream);
-      });
+    let failures = 0;
+    let retryTimer: Timer | undefined;
+
+    function begin(stream: boolean): void {
+      stop?.();
+      stop = startLiveUpdates(token as string, stream);
+    }
+
+    function readConfig(): void {
+      clearTimeout(retryTimer);
+      retryTimer = undefined;
+      Promise.resolve()
+        .then(() => walletApiRef.current.getConfig())
+        .then(
+          (config) => {
+            if (cancelled) return;
+            window.removeEventListener('online', readConfig);
+            begin(liveUpdatesOffered(config));
+          },
+          () => {
+            if (cancelled) return;
+            // Until the config answers: the refresh on focus and visibility, without the stream.
+            if (!stop) {
+              begin(false);
+              window.addEventListener('online', readConfig);
+            }
+            if (navigator.onLine === false) return;
+            const delay = Math.min(LIVE_BACKOFF_MAX_MS, LIVE_BACKOFF_MIN_MS * 2 ** failures);
+            failures += 1;
+            retryTimer = setTimeout(readConfig, delay);
+          },
+        );
+    }
+
+    readConfig();
     return () => {
       cancelled = true;
+      clearTimeout(retryTimer);
+      window.removeEventListener('online', readConfig);
       stop?.();
     };
   }, [token]);

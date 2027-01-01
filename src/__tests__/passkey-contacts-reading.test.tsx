@@ -75,7 +75,7 @@ describe('the name of the contact of a payment', () => {
     return view;
   }
 
-  it.each([0, 500, 503, 429])(
+  it.each([0, 500, 503, 429, 408])(
     'is read again after the reading of an event failed with %s, without a further event',
     async (statusCode) => {
       await shown();
@@ -96,7 +96,7 @@ describe('the name of the contact of a payment', () => {
     },
   );
 
-  it('repeats the owed reading once after each delay and never in a loop', async () => {
+  it('repeats the owed reading once after each delay, then after the last one, until it answers', async () => {
     await shown();
     mockRequest.mockRejectedValue(failure(0));
     await event();
@@ -107,14 +107,35 @@ describe('the name of the contact of a payment', () => {
       await pass(1);
     }
     expect(readings()).toBe(CONTACT_RETRY_MS.length + 1);
-    await pass(10 * ALL_DELAYS);
+    // The list does not answer for longer than all the delays: the reading goes on, once per last delay, with no event.
+    const last = CONTACT_RETRY_MS[CONTACT_RETRY_MS.length - 1];
+    await pass(last - 1);
     expect(readings()).toBe(CONTACT_RETRY_MS.length + 1);
-    expect(name()).toBe(`Anna ${ADDRESS}`);
-    // It is still owed: the next occasion reads, and starts the delays anew when that fails too.
-    await event();
+    await pass(1);
     expect(readings()).toBe(CONTACT_RETRY_MS.length + 2);
+    for (let round = 0; round < 3; round++) await pass(last);
+    expect(readings()).toBe(CONTACT_RETRY_MS.length + 5);
+    expect(name()).toBe(`Anna ${ADDRESS}`);
+    // The list answers again: the change the event announced shows, and nothing is read after it.
     mockRequest.mockResolvedValue(book('Annette'));
-    await pass(CONTACT_RETRY_MS[0]);
+    await pass(last);
+    expect(readings()).toBe(CONTACT_RETRY_MS.length + 6);
+    expect(name()).toBe(`Annette ${ADDRESS}`);
+    await pass(10 * ALL_DELAYS);
+    expect(readings()).toBe(CONTACT_RETRY_MS.length + 6);
+  });
+
+  it('repeats nothing while the browser is offline', async () => {
+    await shown();
+    const onLine = jest.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    mockRequest.mockRejectedValue(failure(0));
+    await event();
+    await pass(10 * ALL_DELAYS);
+    expect(readings()).toBe(1);
+    // Online again is an occasion (passkey-live.ts raises the version): the owed reading is made up.
+    onLine.mockRestore();
+    mockRequest.mockResolvedValue(book('Annette'));
+    await event();
     expect(name()).toBe(`Annette ${ADDRESS}`);
   });
 
