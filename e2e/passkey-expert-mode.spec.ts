@@ -537,6 +537,12 @@ for (const size of Object.keys(SIZES) as Size[]) {
       await send.getByRole('button', { name: 'Continue', exact: true }).click();
       await expect(send.getByTestId('waystone-review-fee')).toHaveText('1670 sats');
       await expect(send.getByTestId('waystone-review-change')).toHaveText('6330 sats');
+      // The steps after the camera stand where every page of the wallet stands: Back, the gutter and the font.
+      const back = await page.locator('[data-glass="back"]').boundingBox();
+      expect(back && [Math.round(back.x), Math.round(back.y)]).toEqual(size === 'phone' ? [16, 12] : [376, 24]);
+      const confirm = await send.getByTestId('waystone-confirm').boundingBox();
+      expect(confirm && Math.round(confirm.x)).toBe(size === 'phone' ? 16 : 376);
+      await expect(page.getByTestId('passkey-deposit-network')).toHaveCSS('font-family', /^"DFX Passkey Inter"/);
       await shot(page, `passkey-expert-${size}-send-waystone-review.png`);
       // The result in the structure of every network's Send.
       await send.getByTestId('waystone-confirm').click();
@@ -770,11 +776,17 @@ for (const size of Object.keys(SIZES) as Size[]) {
       await shot(page, `passkey-expert-${size}-no-network-home.png`);
       await chooseDeskAction(page, 'Receive');
       await expect(walletPage(page, 'Receive').getByTestId('passkey-no-network')).toHaveText(none);
+      // The note stands where Back stands, on Receive and on Send.
+      const edge = size === 'phone' ? 16 : 376;
+      const received = await walletPage(page, 'Receive').getByTestId('passkey-no-network').boundingBox();
+      expect(received && Math.round(received.x)).toBe(edge);
       await expect(choices(page)).toHaveCount(0);
       await shot(page, `passkey-expert-${size}-no-network-receive.png`);
       await walletPage(page, 'Receive').getByRole('button', { name: 'Back' }).click();
       await chooseDeskAction(page, 'Send');
       await expect(walletPage(page, 'Send').getByTestId('passkey-no-network')).toHaveText(none);
+      const sent = await walletPage(page, 'Send').getByTestId('passkey-no-network').boundingBox();
+      expect(sent && Math.round(sent.x)).toBe(edge);
       await expect(choices(page)).toHaveCount(0);
       await expect(page.getByRole('button', { name: 'Enter', exact: true })).toHaveCount(0);
       await expect(page.getByTestId('passkey-send-form')).toHaveCount(0);
@@ -796,6 +808,8 @@ for (const size of Object.keys(SIZES) as Size[]) {
       const failed = walletPage(page, 'Receive').getByTestId('passkey-config-failed');
       await expect(failed).toContainText('This wallet could not be loaded. Please try again.');
       await expect(failed.getByRole('button', { name: 'Try again' })).toBeVisible();
+      const back = await walletPage(page, 'Receive').getByRole('button', { name: 'Back' }).boundingBox();
+      expect(back && [Math.round(back.x), Math.round(back.y)]).toEqual(size === 'phone' ? [16, 12] : [376, 24]);
       await expect(choices(page)).toHaveCount(0);
       await expect(page.getByTestId('passkey-receive-address')).toHaveCount(0);
       await shot(page, `passkey-expert-${size}-config-failed.png`);
