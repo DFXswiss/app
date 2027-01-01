@@ -101,6 +101,11 @@ interface DeletePaymentRoute {
   type: PaymentRouteType;
 }
 
+// With the switch on, the payment page decides by the payer's device where the QR code is, and displayQr only forces it
+function displayQrLabel(): string {
+  return FeatureFlags.paymentPageQrByDevice ? 'Always show QR code' : 'Display QR code';
+}
+
 export default function PaymentRoutesScreen(): JSX.Element {
   const { navigate } = useNavigation();
   const { translate } = useSettingsContext();
@@ -458,7 +463,7 @@ export default function PaymentRoutesScreen(): JSX.Element {
                           ),
                       },
                       {
-                        label: translate('screens/payment', 'Display QR code'),
+                        label: translate('screens/payment', displayQrLabel()),
                         text: translate('general/actions', userPaymentLinksConfig?.displayQr ? 'Yes' : 'No'),
                       },
                       {
@@ -678,7 +683,7 @@ export default function PaymentRoutesScreen(): JSX.Element {
                                       ),
                                   },
                                   {
-                                    label: translate('screens/payment', 'Display QR code'),
+                                    label: translate('screens/payment', displayQrLabel()),
                                     text: translate('general/actions', linkConfig.displayQr ? 'Yes' : 'No'),
                                   },
                                   {
@@ -1357,7 +1362,7 @@ function PaymentLinkForm({
               <StyledDropdown
                 rootRef={rootRef}
                 name="configDisplayQr"
-                label={translate('screens/payment', 'Display QR code')}
+                label={translate('screens/payment', displayQrLabel())}
                 smallLabel
                 full
                 placeholder={translate('general/actions', 'Select...')}
@@ -1427,7 +1432,7 @@ function PaymentLinkForm({
                       text: translate('screens/payment', PaymentQuoteStatusLabels[data.configMinCompletionStatus]),
                     },
                     {
-                      label: translate('screens/payment', 'Display QR code'),
+                      label: translate('screens/payment', displayQrLabel()),
                       text: translate('general/actions', data.configDisplayQr ? 'Yes' : 'No'),
                     },
                     {

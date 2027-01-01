@@ -50,5 +50,6 @@
   "walletGlassDesign": false,
   "walletKyc": false,
   "sparPlaceDetails": false,
+  "paymentPageQrByDevice": false,
   "invoicePayerMode": false
 }
