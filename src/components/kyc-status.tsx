@@ -103,7 +103,7 @@ interface KycStatusProps {
 
 export function KycStatus({ showStartButton = true }: KycStatusProps): JSX.Element | null {
   const { translate } = useSettingsContext();
-  const { user } = useCustomerUser();
+  const { user, isSettled: isUserSettled } = useCustomerUser();
   const { getKycInfo } = useKyc();
   const { navigate } = useNavigation();
   const { levelToString, limitToString, canRequestLimitIncrease } = useKycHelper();
@@ -155,8 +155,10 @@ export function KycStatus({ showStartButton = true }: KycStatusProps): JSX.Eleme
 
   // Without the KYC info the API decides the way of the limit button (capability requestLimitIncrease of /v2/user, read
   // by useKycHelper from the session account's user): the limit request where it is offered, else the KYC flow, which
-  // shows the next step. A capability the API does not send counts as not offered.
+  // shows the next step. A capability the API does not send counts as not offered. While the customer user is not settled
+  // (loading, or disputed with every capability withheld) the button waits: a withheld capability is no denial.
   function onFallbackLimitIncrease() {
+    if (!isUserSettled) return;
     return canRequestLimitIncrease
       ? navigate({ pathname: '/support/issue', search: '?issue-type=LimitRequest' })
       : navigate('/kyc');
@@ -179,7 +181,11 @@ export function KycStatus({ showStartButton = true }: KycStatusProps): JSX.Eleme
         <StyledDataTableRow label={translate('screens/kyc', 'Trading limit')}>
           <div className="flex flex-row gap-1 items-center">
             <p>{limitToString(user.tradingLimit)}</p>
-            <StyledIconButton icon={IconVariant.ARROW_UP} onClick={onFallbackLimitIncrease} isLoading={isLoading} />
+            <StyledIconButton
+              icon={IconVariant.ARROW_UP}
+              onClick={onFallbackLimitIncrease}
+              isLoading={isLoading || !isUserSettled}
+            />
           </div>
         </StyledDataTableRow>
       </StyledDataTable>

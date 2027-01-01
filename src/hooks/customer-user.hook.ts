@@ -55,14 +55,16 @@ function kycReason(info: KycInfo | KycSession): string {
 // user that still grants. The app compares no KYC level of its own, so it cannot tell which user agrees with the answer;
 // while isNeeded, the user is asked for again once per KYC answer (and again after a failed load), and the answer tells
 // whether a load that started after that request has answered. Until it has, what the user grants for this KYC answer is
-// not confirmed: a failed load leaves it unconfirmed (fail closed), a later successful one decides.
+// not confirmed: a failed load leaves it unconfirmed (fail closed), a later successful one decides. A change of the session
+// (another address or role of the same account) drops the confirmation, so the same mounted KYC answer asks again for the
+// new session, and the answer of that session's load confirms it.
 export function useFreshUserForKyc(info: KycInfo | KycSession | undefined, isNeeded: boolean): boolean {
-  const { refreshUser, confirmedReason } = useSessionUser();
+  const { refreshUser, confirmedReason, session } = useSessionUser();
   const reason = info && kycReason(info);
 
   useEffect(() => {
     if (reason !== undefined && isNeeded) refreshUser?.(reason);
-  }, [info, isNeeded]);
+  }, [info, isNeeded, session]);
 
   return reason !== undefined && confirmedReason === reason;
 }

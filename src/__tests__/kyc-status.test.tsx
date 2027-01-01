@@ -32,9 +32,15 @@ jest.mock('@dfx.swiss/react', () => ({
 }));
 // when the provider loads the user again is its own rule: session-user.context.test.tsx and session-user-refresh.test.tsx;
 // confirmedReason names the KYC answer for which a fresh user has answered
-const mockSessionUser: { confirmedReason?: string } = {};
+// confirmedReason names the KYC answer for which a fresh user has answered; isDisputed: the customer user is unsettled and
+// grants nothing
+const mockSessionUser: { confirmedReason?: string; isDisputed?: boolean } = {};
 jest.mock('src/contexts/session-user.context', () => ({
-  useSessionUser: () => ({ refreshUser: mockRefreshUser, confirmedReason: mockSessionUser.confirmedReason }),
+  useSessionUser: () => ({
+    refreshUser: mockRefreshUser,
+    confirmedReason: mockSessionUser.confirmedReason,
+    isDisputed: mockSessionUser.isDisputed,
+  }),
 }));
 jest.mock('@dfx.swiss/react-components', () => ({
   AlignContent: { RIGHT: 'right' },
@@ -117,6 +123,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockKycHelper.canRequestLimitIncrease = false;
   mockSessionUser.confirmedReason = undefined;
+  mockSessionUser.isDisputed = undefined;
   mockCustomer.user = { accountId: 1, kyc: { level: 10, hash: 'HASH' }, tradingLimit: { limit: 100 } };
 });
 
@@ -226,6 +233,36 @@ describe('KycStatus', () => {
     expect(mockNavigate).toHaveBeenCalledTimes(1);
     expect(mockNavigate).toHaveBeenCalledWith(target);
   });
+
+  // After the KYC info failed, the fallback arrow reads the customer user. During a dispute that user is unsettled with
+  // every capability withheld: the arrow waits and leads nowhere, so a verified customer is not sent into the KYC flow;
+  // the settled answer then decides either way.
+  it.each([
+    ['grant', true, LIMIT_REQUEST],
+    ['denial', false, '/kyc'],
+  ])(
+    'lets the fallback limit button wait during a dispute and then follow the settled %s',
+    async (_, allowed, target) => {
+      mockGetKycInfo.mockRejectedValue(new Error('unavailable'));
+      mockSessionUser.isDisputed = true;
+      const view = await renderStatus();
+      const arrow = () => screen.getByRole('button', { name: 'Increase limit' });
+
+      expect(screen.getByText('Level 10')).toBeInTheDocument();
+      expect(arrow()).toHaveAttribute('data-loading', 'true');
+      fireEvent.click(arrow());
+      expect(mockNavigate).not.toHaveBeenCalled();
+
+      mockSessionUser.isDisputed = false;
+      mockKycHelper.canRequestLimitIncrease = allowed;
+      view.rerender(<KycStatus />);
+      await act(async () => undefined);
+      expect(arrow()).toHaveAttribute('data-loading', 'false');
+      fireEvent.click(arrow());
+      expect(mockNavigate).toHaveBeenCalledTimes(1);
+      expect(mockNavigate).toHaveBeenCalledWith(target);
+    },
+  );
 
   it('falls back to the user when the KYC info cannot be read', async () => {
     mockGetKycInfo.mockRejectedValueOnce(new Error('unavailable'));

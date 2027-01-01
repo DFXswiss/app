@@ -24,6 +24,8 @@ const mockSession = { isLoggedIn: true, isInitialized: true, logout: () => undef
 const mockAuth: Record<number, object> = {
   1: { session: { address: 'address', account: 1, role: 'User' } },
   2: { session: { address: 'address', account: 2, role: 'User' } },
+  // another address of account 1
+  3: { session: { address: 'other address', account: 1, role: 'User' } },
 };
 const mockSdk = {
   account: 1,
@@ -395,6 +397,31 @@ describe('the KYC status', () => {
     await visitAgain();
     expect(mockFetches).toHaveLength(3);
   });
+
+  // Another address of the same account: the session changes, the mounted KYC answer and its need do not. The KYC status
+  // asks again for the new session, and the load of that session confirms the answer; before it and after a failed one
+  // nothing is granted.
+  it.each([
+    ['answers', true],
+    ['fails', false],
+  ])(
+    'asks again for the mounted KYC answer after a switch to another address, granting once that load %s',
+    async (_, ok) => {
+      await login(<KycStatus />);
+      await answer(1, user(true));
+      expect(offersLimit()).toBe(true);
+
+      await act(async () => mockSdk.set({ account: 3 }));
+      await settle();
+      expect(mockFetches).toHaveLength(3);
+      expect(offersLimit()).toBe(false);
+
+      await (ok ? answer(2, user(true)) : fail(2));
+      expect(offersLimit()).toBe(ok);
+      await settle();
+      expect(mockFetches).toHaveLength(3);
+    },
+  );
 
   // The account screen mounts KycStatus again while the refresh runs: the new one starts no second load and shows the
   // answer of the running load, also after a later visit.

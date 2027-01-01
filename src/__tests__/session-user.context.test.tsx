@@ -37,6 +37,7 @@ jest.mock('@dfx.swiss/react', () => ({
 }));
 
 import { act, render, renderHook, screen } from '@testing-library/react';
+import { useEffect } from 'react';
 import {
   DISPUTE_RETRY_DELAYS_MS,
   SessionUserProvider,
@@ -66,9 +67,12 @@ function shown(): string | null {
   return screen.getByTestId('user').textContent;
 }
 
+// An answer of the API is the user of the session's account (every session here is of account 1) unless it names another.
 async function answer(index: number, user: object): Promise<void> {
-  await act(async () => mockFetches[index].resolve(user));
+  await act(async () => mockFetches[index].resolve(user && { accountId: 1, ...user }));
 }
+
+const foreignUser = { name: 'foreign user', accountId: 2 };
 
 async function fail(index: number): Promise<void> {
   await act(async () => mockFetches[index].reject(new Error('Network error')));
@@ -419,6 +423,83 @@ describe('SessionUserProvider', () => {
       expect(current.confirmedReason).toBeUndefined();
       await answer(5, partnerUser);
       expect(current.confirmedReason).toBeUndefined();
+    });
+
+    // A reader that asks once per session (useFreshUserForKyc) asks in the very commit of a change of the session, before
+    // the provider took the change, and for the reason it asked for before: the load of the new session carries it.
+    it.each([
+      ['answers', true],
+      ['fails', false],
+    ])(
+      'loads a reason asked in the commit of a change with the new session, confirmed only when it %s',
+      async (_, ok) => {
+        function AskingProbe(): JSX.Element {
+          current = useSessionUser();
+          const { refreshUser, session } = current;
+          useEffect(() => refreshUser?.('kyc'), [session]);
+          return <Probe />;
+        }
+        const askingTree = () => (
+          <SessionUserProvider>
+            <AskingProbe />
+          </SessionUserProvider>
+        );
+
+        // the first commit is a change too, from no session to the first one
+        const view = render(askingTree());
+        expect(mockGetUser).toHaveBeenCalledTimes(1);
+        await answer(0, partnerUser);
+        expect(current.confirmedReason).toBe('kyc');
+
+        // another address of the same account
+        mockSession = userSession;
+        view.rerender(askingTree());
+        expect(mockGetUser).toHaveBeenCalledTimes(2);
+        expect(current.confirmedReason).toBeUndefined();
+        await (ok ? answer(1, plainUser) : fail(1));
+        expect(current.confirmedReason).toBe(ok ? 'kyc' : undefined);
+      },
+    );
+
+    // GET /v2/user answers for the session's token; an answer of another account is never handed out or confirmed, and
+    // counts as a failed load.
+    it('hands out no user when the first load answers with another account, and settles without one', async () => {
+      render(refreshTree());
+      await answer(0, foreignUser);
+      expect(shown()).toBe('none');
+      expect(current).toMatchObject({ user: undefined, isSettled: true });
+    });
+
+    it('keeps the user known so far and confirms nothing when a refresh answers with another account', async () => {
+      render(refreshTree());
+      await answer(0, partnerUser);
+      await refresh('first');
+      await answer(1, foreignUser);
+      expect(shown()).toBe('partner user');
+      expect(current.confirmedReason).toBeUndefined();
+
+      // as after a failure, the same reason loads again
+      await refresh('first');
+      expect(mockGetUser).toHaveBeenCalledTimes(3);
+      await answer(2, { name: 'fresh' });
+      expect(current.confirmedReason).toBe('first');
+    });
+
+    it('keeps the dispute and tries again when the load of a dispute answers with another account', async () => {
+      jest.useFakeTimers();
+      const view = render(refreshTree());
+      await answer(0, partnerUser);
+      mockSdkUser = { name: 'sdk of unknown age', accountId: 1 };
+      view.rerender(refreshTree());
+      await answer(1, foreignUser);
+      expect(shown()).toBe('partner user');
+      expect(current.isDisputed).toBe(true);
+
+      await act(async () => jest.advanceTimersByTime(DISPUTE_RETRY_DELAYS_MS[0]));
+      expect(mockGetUser).toHaveBeenCalledTimes(3);
+      await answer(2, { name: 'fresh' });
+      expect(shown()).toBe('fresh');
+      expect(current.isDisputed).toBe(false);
     });
 
     // A failed load of a dispute is tried again after each wait of DISPUTE_RETRY_DELAYS_MS, so a reader does not wait

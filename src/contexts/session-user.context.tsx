@@ -15,7 +15,8 @@ import { createContext, PropsWithChildren, useContext, useEffect, useRef, useSta
 // - Which answer: the loads are numbered when they start; an answer counts only while no load that
 //   started later has answered. A failed load changes nothing and does not count as done.
 // - For which account: the one of the session the load started in; a change of the session drops
-//   every load before it.
+//   every load before it, and an answer whose accountId is not that session's account counts as a
+//   failed load, so a user of another account is never handed out or confirmed.
 // - When it is loaded again: on a change of the session; on request (refreshUser), once per reason;
 //   and when the SDK replaces its user after a load started here with the SDK's user already known,
 //   or after a load asked for with a reason (the SDK may get its first user only while or after that
@@ -33,7 +34,9 @@ import { createContext, PropsWithChildren, useContext, useEffect, useRef, useSta
 // - Which reason is confirmed: confirmedReason names the last reason for which a load that started
 //   at or after its request has answered, so a reader can withhold what the user grants until the
 //   user is known to be at least as new as the KYC answer behind that reason. Every change of the
-//   session drops it, also when the same session comes back.
+//   session drops it, also when the same session comes back; a reader that asks again in the commit
+//   of the change (useFreshUserForKyc asks once per KYC answer and session) gets the load of the new
+//   session for its reason, whose answer confirms it.
 // A load here leaves the SDK's loading flag alone, so no screen is replaced by a spinner for it.
 
 interface SessionUserInterface {
@@ -57,8 +60,9 @@ interface SessionUserInterface {
   confirmedReason?: string;
   // Whether a later load of the same session is running; the user known so far stays handed out.
   isRefreshing?: boolean;
-  // Loads the user of the current session again, once per reason: a reason whose load is running or has succeeded loads
-  // nothing, one whose load failed loads again.
+  // Loads the user of the current session again, once per reason and session: a reason whose load is running or has
+  // succeeded loads nothing, one whose load failed loads again; asked in the commit of a change of the session, the load of
+  // the new session carries it.
   refreshUser?: (reason: string) => void;
 }
 
@@ -112,6 +116,8 @@ export function SessionUserProvider({ children }: PropsWithChildren): JSX.Elemen
   // was confirmed in and is dropped with every change of the session.
   const pendingReason = useRef<{ reason: string; load: number } | undefined>(undefined);
   const [confirmedReason, setConfirmedReason] = useState<string>();
+  // a reason asked for in the commit of a change of the session, for the session it was asked in
+  const askedInChange = useRef<{ key: string; reason: string } | undefined>(undefined);
 
   function stopRetry(): void {
     clearTimeout(retryTimer.current);
@@ -140,11 +146,14 @@ export function SessionUserProvider({ children }: PropsWithChildren): JSX.Elemen
     const number = ++lastLoad.current;
     const isNewest = sdkUser !== undefined;
     followsSdk.current = isNewest || reason !== undefined;
+    // the account of the session this load is for: an answer of another account is never handed out
+    const account = session?.account;
 
     setRunningLoad(number);
     getUser()
       .then((user) => {
         if (!user) throw new Error('Empty user answer');
+        if (user.accountId !== account) throw new Error('User answer of another account');
         if (number <= outdatedLoad.current) return;
         outdatedLoad.current = number;
         setAnswer({ key, user, isNewest });
@@ -174,7 +183,14 @@ export function SessionUserProvider({ children }: PropsWithChildren): JSX.Elemen
   }
 
   function refreshUser(reason: string): void {
-    if (key === undefined || refreshReason.current === reason) return;
+    if (key === undefined) return;
+    // A reader asks in the commit of a change of the session, before the effect below took the change (the effects of
+    // children run first), also for the reason it asked for in the session before: the load of the new session carries it.
+    if (key !== loadedKey.current) {
+      askedInChange.current = { key, reason };
+      return;
+    }
+    if (refreshReason.current === reason) return;
     refreshReason.current = reason;
     pendingReason.current = { reason, load: load(key, reason) };
   }
@@ -182,9 +198,12 @@ export function SessionUserProvider({ children }: PropsWithChildren): JSX.Elemen
   useEffect(() => {
     if (key !== loadedKey.current) {
       loadedKey.current = key;
+      const ask = askedInChange.current;
+      askedInChange.current = undefined;
+      const asked = ask !== undefined && ask.key === key ? ask.reason : undefined;
       // An answer of a session left behind no longer counts, also if that session comes back.
       outdatedLoad.current = lastLoad.current;
-      refreshReason.current = undefined;
+      refreshReason.current = asked;
       pendingReason.current = undefined;
       setConfirmedReason(undefined);
       followsSdk.current = false;
@@ -192,7 +211,10 @@ export function SessionUserProvider({ children }: PropsWithChildren): JSX.Elemen
       disputeLoad.current = 0;
       setIsDisputed(false);
       setAnswer(undefined);
-      if (key !== undefined) load(key);
+      if (key !== undefined) {
+        const number = load(key, asked);
+        if (asked !== undefined) pendingReason.current = { reason: asked, load: number };
+      }
     } else if (key !== undefined && followsSdk.current && sdkUser?.accountId === session?.account) {
       startDispute(key);
     }
