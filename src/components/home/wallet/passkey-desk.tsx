@@ -1812,7 +1812,7 @@ export default function PasskeyDesk({
   }
 
   // Whether the Bitcoin account of a session on `bitcoinNetwork` is only a part of its asset: Lightning (Spark) is a
-  // second network of the asset Bitcoin, and wallet-api lists Regtest and Testnet4 under one test asset. Only wallet-api's
+  // second network of the asset Bitcoin, and wallet-api lists every test network under one test asset. Only wallet-api's
   // `holdings` answer an asset over its networks, so the account's amount then shows and is stored nowhere on the home.
   function partOfAsset(bitcoinNetwork: PasskeyBitcoinNetwork): boolean {
     return sparkOn(walletConfig) || sharesTestAsset(networkPolicy, bitcoinNetwork);
@@ -2380,7 +2380,7 @@ export default function PasskeyDesk({
   // never by blockchain; the app adds nothing itself). Without the asset list the account's row then shows no amount,
   // and without the portfolio the card shows neither its total nor its chart: each would look like the whole balance.
   // The amounts stay in Receive, Send and the transactions. The same holds for a test chain whose test asset another
-  // chain wallet-api offers shares (Regtest and Testnet4 under test:BTC): its account is one chain of that asset.
+  // network wallet-api offers shares (every test network carries test:BTC): its account is one chain of that asset.
   const accountPartial = partOfAsset(network);
   // The card shows the portfolio's total while the portfolio is on; the account's own row keeps its own value.
   let total = portfolioOn ? portfolioTotal : accountPartial ? undefined : accountTotal;

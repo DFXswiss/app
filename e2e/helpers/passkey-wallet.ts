@@ -152,18 +152,18 @@ export function walletNetworks(...on: WalletNetworkFixtureId[]): Record<WalletNe
 
 // The launch configuration: Bitcoin on-chain only. The app renders what GET /v1/wallet/config enables. wallet-api's
 // transactionPasskeyConfirmation is on, so every payment state passes the passkey gate (its only switch is wallet-api's).
-// Testnet4 is off: it is the other chain of Regtest's test asset, and while wallet-api offers both, the home shows no
-// amount of the Regtest account alone (sharesTestAsset in passkey-network-mode.ts).
+// Testnet4, Mutinynet and Waystone are off: they carry Regtest's test asset too, and while wallet-api offers one of them
+// beside Regtest, the home shows no amount of the Regtest account alone (sharesTestAsset in passkey-network-mode.ts).
 export const BITCOIN_ONLY: WalletConfigFixture = {
   networks: {
     Bitcoin: true,
-    BitcoinMutinynet: true,
+    BitcoinMutinynet: false,
     BitcoinTestnet4: false,
     BitcoinRegtest: true,
     Spark: true,
     Lightning: true,
     Ethereum: true,
-    Waystone: true,
+    Waystone: false,
   },
   families: { bitcoin: true, evm: false, spark: false },
   features: { transactionPasskeyConfirmation: true },

@@ -506,18 +506,19 @@ function actionButton(name: 'Receive' | 'Send'): HTMLElement {
 let accountKind: Partial<OpenPasskey> = {};
 
 // The networks of `networks` a wallet-api with DFXswiss/wallet-api#233 answers where it offers all a Regtest session
-// can use. Testnet4 is off here and in the configs of the cases: it is the other chain of Regtest's test asset, and
-// while wallet-api offers both, the account of the session's chain shows no amount of its own (sharesTestAsset; the
-// cases "while another chain shares the test asset" switch it on).
+// can use. Testnet4, Mutinynet and Waystone are off here and in the configs of the cases: they carry Regtest's test
+// asset too, and while wallet-api offers one of them beside Regtest, the account of the session's chain shows no amount
+// of its own (sharesTestAsset; the cases "while another chain shares the test asset" switch each of them on, and the
+// block "PasskeyDesk in Expert mode" offers the networks of Testnet to its Mainnet sessions).
 const NETWORKS_ALL = {
   Bitcoin: true,
-  BitcoinMutinynet: true,
+  BitcoinMutinynet: false,
   BitcoinTestnet4: false,
   BitcoinRegtest: true,
   Spark: true,
   Lightning: true,
   Ethereum: true,
-  Waystone: true,
+  Waystone: false,
 };
 
 function open(keys: ReturnType<typeof ring> | undefined = ring(), patch: Partial<OpenPasskey> = {}): OpenPasskey {
@@ -714,13 +715,13 @@ describe('PasskeyDesk', () => {
     mockGetConfig.mockResolvedValue({
       networks: {
         Bitcoin: true,
-        BitcoinMutinynet: true,
+        BitcoinMutinynet: false,
         BitcoinTestnet4: false,
         BitcoinRegtest: true,
         Spark: true,
         Lightning: true,
         Ethereum: true,
-        Waystone: true,
+        Waystone: false,
       },
       families: { bitcoin: true, evm: false, spark: false },
     });
@@ -1178,13 +1179,13 @@ describe('PasskeyDesk', () => {
       finishFirst({
         networks: {
           Bitcoin: true,
-          BitcoinMutinynet: true,
+          BitcoinMutinynet: false,
           BitcoinTestnet4: false,
           BitcoinRegtest: true,
           Spark: true,
           Lightning: true,
           Ethereum: true,
-          Waystone: true,
+          Waystone: false,
         },
         families: { bitcoin: true, evm: false, spark: false },
       }),
@@ -1238,13 +1239,13 @@ describe('PasskeyDesk', () => {
       finishReload({
         networks: {
           Bitcoin: true,
-          BitcoinMutinynet: true,
+          BitcoinMutinynet: false,
           BitcoinTestnet4: false,
           BitcoinRegtest: true,
           Spark: true,
           Lightning: true,
           Ethereum: true,
-          Waystone: true,
+          Waystone: false,
         },
         families: { bitcoin: true, evm: false, spark: false },
       }),
@@ -2080,13 +2081,13 @@ describe('PasskeyDesk', () => {
     mockGetConfig.mockResolvedValue({
       networks: {
         Bitcoin: true,
-        BitcoinMutinynet: true,
+        BitcoinMutinynet: false,
         BitcoinTestnet4: false,
         BitcoinRegtest: true,
         Spark: true,
         Lightning: true,
         Ethereum: true,
-        Waystone: true,
+        Waystone: false,
       },
       families: { bitcoin: true, evm: false, spark: false },
       features: { transactionPasskeyConfirmation: on },
@@ -2194,13 +2195,13 @@ describe('PasskeyDesk', () => {
       mockGetConfig.mockResolvedValue({
         networks: {
           Bitcoin: true,
-          BitcoinMutinynet: true,
+          BitcoinMutinynet: false,
           BitcoinTestnet4: false,
           BitcoinRegtest: true,
           Spark: true,
           Lightning: true,
           Ethereum: true,
-          Waystone: true,
+          Waystone: false,
         },
         families: { bitcoin: true, evm: false, spark: false },
         features: { opaqueHistoryIds: true },
@@ -2257,13 +2258,13 @@ describe('PasskeyDesk', () => {
       mockGetConfig.mockResolvedValue({
         networks: {
           Bitcoin: true,
-          BitcoinMutinynet: true,
+          BitcoinMutinynet: false,
           BitcoinTestnet4: false,
           BitcoinRegtest: true,
           Spark: true,
           Lightning: true,
           Ethereum: true,
-          Waystone: true,
+          Waystone: false,
         },
         families: { bitcoin: true, evm: false, spark: false },
       });
@@ -2958,13 +2959,13 @@ describe('PasskeyDesk', () => {
     mockGetConfig.mockResolvedValue({
       networks: {
         Bitcoin: true,
-        BitcoinMutinynet: true,
+        BitcoinMutinynet: false,
         BitcoinTestnet4: false,
         BitcoinRegtest: true,
         Spark: true,
         Lightning: true,
         Ethereum: true,
-        Waystone: true,
+        Waystone: false,
       },
       families: { bitcoin: false, evm: true, spark: false },
     });
@@ -2985,13 +2986,13 @@ describe('PasskeyDesk', () => {
     mockGetConfig.mockResolvedValue({
       networks: {
         Bitcoin: true,
-        BitcoinMutinynet: true,
+        BitcoinMutinynet: false,
         BitcoinTestnet4: false,
         BitcoinRegtest: true,
         Spark: true,
         Lightning: true,
         Ethereum: true,
-        Waystone: true,
+        Waystone: false,
       },
       families: { bitcoin: true },
     });
@@ -3072,13 +3073,13 @@ describe('PasskeyDesk', () => {
     mockGetConfig.mockResolvedValue({
       networks: {
         Bitcoin: true,
-        BitcoinMutinynet: true,
+        BitcoinMutinynet: false,
         BitcoinTestnet4: false,
         BitcoinRegtest: true,
         Spark: true,
         Lightning: true,
         Ethereum: true,
-        Waystone: true,
+        Waystone: false,
       },
       families: { bitcoin: false, evm: true, spark: false },
     });
@@ -3096,13 +3097,13 @@ describe('PasskeyDesk', () => {
     mockGetConfig.mockResolvedValue({
       networks: {
         Bitcoin: true,
-        BitcoinMutinynet: true,
+        BitcoinMutinynet: false,
         BitcoinTestnet4: false,
         BitcoinRegtest: true,
         Spark: true,
         Lightning: true,
         Ethereum: true,
-        Waystone: true,
+        Waystone: false,
       },
       families: { bitcoin: true },
     });
@@ -3174,13 +3175,13 @@ describe('PasskeyDesk', () => {
       finish({
         networks: {
           Bitcoin: true,
-          BitcoinMutinynet: true,
+          BitcoinMutinynet: false,
           BitcoinTestnet4: false,
           BitcoinRegtest: true,
           Spark: true,
           Lightning: true,
           Ethereum: true,
-          Waystone: true,
+          Waystone: false,
         },
         families: { bitcoin: true },
       }),
@@ -4533,13 +4534,13 @@ describe('PasskeyDesk', () => {
       releaseConfig({
         networks: {
           Bitcoin: true,
-          BitcoinMutinynet: true,
+          BitcoinMutinynet: false,
           BitcoinTestnet4: false,
           BitcoinRegtest: true,
           Spark: true,
           Lightning: true,
           Ethereum: true,
-          Waystone: true,
+          Waystone: false,
         },
         families: { bitcoin: true, evm: true, spark: false },
       }),
@@ -4570,13 +4571,13 @@ describe('PasskeyDesk', () => {
       finishReload({
         networks: {
           Bitcoin: true,
-          BitcoinMutinynet: true,
+          BitcoinMutinynet: false,
           BitcoinTestnet4: false,
           BitcoinRegtest: true,
           Spark: true,
           Lightning: true,
           Ethereum: true,
-          Waystone: true,
+          Waystone: false,
         },
         families: { bitcoin: true },
       }),
@@ -4596,13 +4597,13 @@ describe('PasskeyDesk', () => {
       finishSend({
         networks: {
           Bitcoin: true,
-          BitcoinMutinynet: true,
+          BitcoinMutinynet: false,
           BitcoinTestnet4: false,
           BitcoinRegtest: true,
           Spark: true,
           Lightning: true,
           Ethereum: true,
-          Waystone: true,
+          Waystone: false,
         },
         families: { bitcoin: true },
       }),
@@ -4701,13 +4702,13 @@ describe('PasskeyDesk', () => {
     mockGetConfig.mockResolvedValue({
       networks: {
         Bitcoin: true,
-        BitcoinMutinynet: true,
+        BitcoinMutinynet: false,
         BitcoinTestnet4: false,
         BitcoinRegtest: true,
         Spark: true,
         Lightning: true,
         Ethereum: true,
-        Waystone: true,
+        Waystone: false,
       },
       families: { bitcoin: false, evm: true, spark: false },
     });
@@ -4721,13 +4722,13 @@ describe('PasskeyDesk', () => {
     mockGetConfig.mockResolvedValue({
       networks: {
         Bitcoin: true,
-        BitcoinMutinynet: true,
+        BitcoinMutinynet: false,
         BitcoinTestnet4: false,
         BitcoinRegtest: true,
         Spark: true,
         Lightning: true,
         Ethereum: true,
-        Waystone: true,
+        Waystone: false,
       },
       families: { bitcoin: true },
     });
@@ -6503,13 +6504,13 @@ describe('PasskeyDesk', () => {
     mockGetConfig.mockResolvedValue({
       networks: {
         Bitcoin: true,
-        BitcoinMutinynet: true,
+        BitcoinMutinynet: false,
         BitcoinTestnet4: false,
         BitcoinRegtest: true,
         Spark: true,
         Lightning: true,
         Ethereum: true,
-        Waystone: true,
+        Waystone: false,
       },
       families: { bitcoin: true, evm: false, spark: false },
       features: { lightningAddress: true },
@@ -6575,13 +6576,13 @@ describe('PasskeyDesk', () => {
       mockGetConfig.mockResolvedValue({
         networks: {
           Bitcoin: true,
-          BitcoinMutinynet: true,
+          BitcoinMutinynet: false,
           BitcoinTestnet4: false,
           BitcoinRegtest: true,
           Spark: true,
           Lightning: true,
           Ethereum: true,
-          Waystone: true,
+          Waystone: false,
         },
         families: { bitcoin: true, evm: false, spark: false },
         features,
@@ -6600,13 +6601,13 @@ describe('PasskeyDesk', () => {
     mockGetConfig.mockResolvedValue({
       networks: {
         Bitcoin: true,
-        BitcoinMutinynet: true,
+        BitcoinMutinynet: false,
         BitcoinTestnet4: false,
         BitcoinRegtest: true,
         Spark: true,
         Lightning: true,
         Ethereum: true,
-        Waystone: true,
+        Waystone: false,
       },
       families: { bitcoin: true, evm: false, spark: false },
       features: { lightningAddress: true },
@@ -7775,13 +7776,13 @@ describe('PasskeyDesk', () => {
     mockGetConfig.mockResolvedValue({
       networks: {
         Bitcoin: true,
-        BitcoinMutinynet: true,
+        BitcoinMutinynet: false,
         BitcoinTestnet4: false,
         BitcoinRegtest: true,
         Spark: true,
         Lightning: true,
         Ethereum: true,
-        Waystone: true,
+        Waystone: false,
       },
       families: { bitcoin: true, evm: true, spark: false },
     });
@@ -8091,13 +8092,13 @@ describe('PasskeyDesk', () => {
           hold(mockGetConfig, {
             networks: {
               Bitcoin: true,
-              BitcoinMutinynet: true,
+              BitcoinMutinynet: false,
               BitcoinTestnet4: false,
               BitcoinRegtest: true,
               Spark: true,
               Lightning: true,
               Ethereum: true,
-              Waystone: true,
+              Waystone: false,
             },
             families: { bitcoin: true },
           }),
@@ -8321,13 +8322,13 @@ describe('PasskeyDesk', () => {
       mockGetConfig.mockResolvedValue({
         networks: {
           Bitcoin: true,
-          BitcoinMutinynet: true,
+          BitcoinMutinynet: false,
           BitcoinTestnet4: false,
           BitcoinRegtest: true,
           Spark: true,
           Lightning: true,
           Ethereum: true,
-          Waystone: true,
+          Waystone: false,
         },
         families: { bitcoin: true, evm: false, spark: false },
         features: { fiatBalances },
@@ -8764,13 +8765,13 @@ describe('PasskeyDesk', () => {
           config({
             networks: {
               Bitcoin: true,
-              BitcoinMutinynet: true,
+              BitcoinMutinynet: false,
               BitcoinTestnet4: false,
               BitcoinRegtest: true,
               Spark: true,
               Lightning: true,
               Ethereum: true,
-              Waystone: true,
+              Waystone: false,
             },
             families: { bitcoin: true, evm: false, spark: false },
             features: { fiatBalances: true },
@@ -8880,13 +8881,13 @@ describe('PasskeyDesk', () => {
         answer({
           networks: {
             Bitcoin: true,
-            BitcoinMutinynet: true,
+            BitcoinMutinynet: false,
             BitcoinTestnet4: false,
             BitcoinRegtest: true,
             Spark: true,
             Lightning: true,
             Ethereum: true,
-            Waystone: true,
+            Waystone: false,
           },
           families: { bitcoin: true, evm: false, spark: false },
           features: { fiatBalances: true },
@@ -9184,13 +9185,13 @@ describe('PasskeyDesk with the portfolio', () => {
     mockGetConfig.mockResolvedValue({
       networks: {
         Bitcoin: true,
-        BitcoinMutinynet: true,
+        BitcoinMutinynet: false,
         BitcoinTestnet4: false,
         BitcoinRegtest: true,
         Spark: true,
         Lightning: true,
         Ethereum: true,
-        Waystone: true,
+        Waystone: false,
       },
       families: { bitcoin: true, evm: false, spark: false },
       features: PORTFOLIO_ON,
@@ -9249,13 +9250,13 @@ describe('PasskeyDesk with the portfolio', () => {
       {
         networks: {
           Bitcoin: true,
-          BitcoinMutinynet: true,
+          BitcoinMutinynet: false,
           BitcoinTestnet4: false,
           BitcoinRegtest: true,
           Spark: true,
           Lightning: true,
           Ethereum: true,
-          Waystone: true,
+          Waystone: false,
         },
         families: { bitcoin: true },
         features: { portfolioHistory: false },
@@ -9266,13 +9267,13 @@ describe('PasskeyDesk with the portfolio', () => {
       {
         networks: {
           Bitcoin: true,
-          BitcoinMutinynet: true,
+          BitcoinMutinynet: false,
           BitcoinTestnet4: false,
           BitcoinRegtest: true,
           Spark: true,
           Lightning: true,
           Ethereum: true,
-          Waystone: true,
+          Waystone: false,
         },
         families: { bitcoin: true },
       },
@@ -9301,13 +9302,13 @@ describe('PasskeyDesk with the portfolio', () => {
       answer({
         networks: {
           Bitcoin: true,
-          BitcoinMutinynet: true,
+          BitcoinMutinynet: false,
           BitcoinTestnet4: false,
           BitcoinRegtest: true,
           Spark: true,
           Lightning: true,
           Ethereum: true,
-          Waystone: true,
+          Waystone: false,
         },
         families: { bitcoin: true },
         features: PORTFOLIO_ON,
@@ -9556,12 +9557,14 @@ describe('PasskeyDesk with the portfolio', () => {
     });
   });
 
-  // wallet-api lists Regtest and Testnet4 under one test asset (test:BTC). While it offers both, the account of the
-  // session's chain is one chain of that asset: without the asset list the home shows no amount of it, with Lightning off
-  // too. Where wallet-api offers the session's chain alone, the account is the whole asset and its row stays.
+  // wallet-api lists every test network under one test asset (test:BTC). While it offers another one beside the chain
+  // of the session, the account of that chain is one chain of the asset: without the asset list the home shows no amount
+  // of it, with Lightning off too. Where wallet-api offers the session's chain alone, the account is the whole asset and
+  // its row stays. One case per test network that exists today beside Regtest, the chain of these sessions.
   describe('without the asset list while another chain shares the test asset', () => {
-    const chains = (testnet4: boolean, features: Record<string, boolean>) => ({
-      networks: { BitcoinRegtest: true, BitcoinTestnet4: testnet4 },
+    const OTHER_TEST_NETWORKS = ['BitcoinTestnet4', 'BitcoinMutinynet', 'Waystone'] as const;
+    const chains = (other: string | undefined, features: Record<string, boolean>) => ({
+      networks: { BitcoinRegtest: true, ...(other && { [other]: true }) },
       families: { bitcoin: true, evm: false, spark: false },
       features,
     });
@@ -9581,31 +9584,37 @@ describe('PasskeyDesk with the portfolio', () => {
       expect(mockGetBalanceHistory).not.toHaveBeenCalled();
     }
 
-    it('shows the total of the portfolio, and no amount of the Regtest account (switch assetList off)', async () => {
-      mockGetConfig.mockResolvedValue(chains(true, PORTFOLIO_ON));
-      mockGetAssets.mockRejectedValue({ statusCode: 403, code: 'WalletFeatureDisabled' });
-      open();
-      await renderDesk();
-      await waitFor(() => expect(totalButton()).toHaveTextContent(/1,200.*\.00.*CHF/));
-      await expectNoAmountOfTheChain();
-    });
+    it.each(OTHER_TEST_NETWORKS)(
+      'shows the total of the portfolio, and no amount of the Regtest account, beside %s (switch assetList off)',
+      async (other) => {
+        mockGetConfig.mockResolvedValue(chains(other, PORTFOLIO_ON));
+        mockGetAssets.mockRejectedValue({ statusCode: 403, code: 'WalletFeatureDisabled' });
+        open();
+        await renderDesk();
+        await waitFor(() => expect(totalButton()).toHaveTextContent(/1,200.*\.00.*CHF/));
+        await expectNoAmountOfTheChain();
+      },
+    );
 
-    it('shows no total and no chart of the Regtest account alone (switch portfolioHistory off)', async () => {
-      mockGetConfig.mockResolvedValue(chains(true, { portfolioHistory: false }));
-      mockGetBalanceHistory.mockImplementation(balanceHistory);
-      open();
-      await renderDesk();
-      await waitFor(() => expect(mockGetAccount).toHaveBeenCalled());
-      await act(async () => undefined);
-      expect(totalButton()).toHaveTextContent('Not available yet');
-      expect(totalButton()).not.toHaveTextContent('CHF');
-      expect(mockGetPortfolio).not.toHaveBeenCalled();
-      await expectNoAmountOfTheChain();
-      expect(screen.queryByRole('group', { name: 'Period' })).not.toBeInTheDocument();
-    });
+    it.each(OTHER_TEST_NETWORKS)(
+      'shows no total and no chart of the Regtest account alone beside %s',
+      async (other) => {
+        mockGetConfig.mockResolvedValue(chains(other, { portfolioHistory: false }));
+        mockGetBalanceHistory.mockImplementation(balanceHistory);
+        open();
+        await renderDesk();
+        await waitFor(() => expect(mockGetAccount).toHaveBeenCalled());
+        await act(async () => undefined);
+        expect(totalButton()).toHaveTextContent('Not available yet');
+        expect(totalButton()).not.toHaveTextContent('CHF');
+        expect(mockGetPortfolio).not.toHaveBeenCalled();
+        await expectNoAmountOfTheChain();
+        expect(screen.queryByRole('group', { name: 'Period' })).not.toBeInTheDocument();
+      },
+    );
 
     it('keeps the amount of the Regtest account where wallet-api offers no other chain of the test asset', async () => {
-      mockGetConfig.mockResolvedValue(chains(false, { portfolioHistory: false }));
+      mockGetConfig.mockResolvedValue(chains(undefined, { portfolioHistory: false }));
       mockGetBalanceHistory.mockImplementation(balanceHistory);
       open();
       await renderDesk();
@@ -9673,13 +9682,13 @@ describe('PasskeyDesk with the portfolio', () => {
     mockGetConfig.mockResolvedValue({
       networks: {
         Bitcoin: true,
-        BitcoinMutinynet: true,
+        BitcoinMutinynet: false,
         BitcoinTestnet4: false,
         BitcoinRegtest: true,
         Spark: true,
         Lightning: true,
         Ethereum: true,
-        Waystone: true,
+        Waystone: false,
       },
       families: { bitcoin: true, evm: true, spark: false },
       features: PORTFOLIO_ON,
@@ -10154,13 +10163,13 @@ describe('PasskeyDesk with the display currency on wallet-api', () => {
     mockGetConfig.mockResolvedValue({
       networks: {
         Bitcoin: true,
-        BitcoinMutinynet: true,
+        BitcoinMutinynet: false,
         BitcoinTestnet4: false,
         BitcoinRegtest: true,
         Spark: true,
         Lightning: true,
         Ethereum: true,
-        Waystone: true,
+        Waystone: false,
       },
       families: { bitcoin: true, evm: false, spark: false },
     });
