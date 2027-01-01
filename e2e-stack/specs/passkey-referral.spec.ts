@@ -272,7 +272,7 @@ test.describe('Passkey wallet: referral page with the DFX API', () => {
     const refused = await requestRecommendation(ref, 'refuse');
 
     referral = await openReferral(page);
-    await expect(referral.getByText('Referral link')).toBeVisible();
+    await expect(referral.getByText('Referral link', { exact: true })).toBeVisible();
     await expect(referral.getByText(ref, { exact: true })).toBeVisible();
     const requests = referral.locator('section');
     await expect(requests.filter({ hasText: accepted.mail })).toBeVisible();

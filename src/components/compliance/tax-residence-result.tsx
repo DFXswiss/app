@@ -25,6 +25,14 @@ function tinText(residence: ResultResidence): string {
   return residence.noTin ? 'keine TIN erhalten (erklärt)' : 'keine TIN';
 }
 
+// The API stores `confirmed` only when the submission carried the confirmation. Without it the form asked none, which is
+// no refusal of the customer.
+function confirmationText({ confirmed, confirmedAt }: TaxResidenceStepResult): string {
+  if (confirmed == null) return 'nicht abgefragt';
+  if (!confirmed) return 'Nein';
+  return confirmedAt ? `Ja (${formatDateTime(confirmedAt)})` : 'Ja';
+}
+
 interface ResultControllingPerson {
   firstName?: string;
   lastName?: string;
@@ -184,9 +192,7 @@ export function TaxResidenceResult({
             )}
             {result.entityCriterion && <Row label="Kriterium">{result.entityCriterion}</Row>}
             {result.submittedAt && <Row label="Eingereicht am">{formatDateTime(result.submittedAt)}</Row>}
-            <Row label="Bestätigt">
-              {result.confirmed ? `Ja${result.confirmedAt ? ` (${formatDateTime(result.confirmedAt)})` : ''}` : 'Nein'}
-            </Row>
+            <Row label="Bestätigt">{confirmationText(result)}</Row>
           </tbody>
         </table>
 
