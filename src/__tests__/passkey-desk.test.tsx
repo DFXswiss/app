@@ -11818,7 +11818,7 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       }
     });
 
-    // The home page and the layout of the pages follow the same newest answer as the address itself.
+    // The home page follows the same newest answer as the address itself; an open Receive page only loses EVM.
     describe('without Expert mode, when EVM goes off', () => {
       beforeEach(() => {
         FeatureFlags.walletExpertMode = false;
@@ -11847,21 +11847,26 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
         expect(screen.queryByText('Ethereum & EVM')).toBeNull();
       });
 
-      it.each(OFFS)('Receive is the panel of a wallet without EVM while %s', async (_name, fail) => {
+      it.each(OFFS)('Receive keeps its page and open Bitcoin address, without EVM, while %s', async (_name, fail) => {
         offer(...EVM_IDS);
         await home(OFF);
         await click('Receive');
-        expect(networkButtons()).toContain('EVM');
-        expect(screen.queryByTestId('receive-panel')).toBeNull();
+        const offered = networkButtons();
+        expect(offered).toContain('EVM');
+        await click('Bitcoin Onchain');
+        const shown = receiveAddress()?.getAttribute('aria-label');
+        expect(shown).toContain('bcrt1q');
 
         fail();
         await refresh();
-        expect(screen.getByTestId('receive-panel')).toBeInTheDocument();
-        expectNoEvmAddress();
+        expect(screen.queryByTestId('receive-panel')).toBeNull();
+        expect(networkButtons()).toEqual(offered.filter((name) => name !== 'EVM'));
+        expect(receiveAddress()).toHaveAttribute('aria-label', shown);
+        expect(document.body.innerHTML).not.toContain(EVM_ADDRESS);
 
         await refresh();
-        expect(networkButtons()).toContain('EVM');
-        expect(screen.queryByTestId('receive-panel')).toBeNull();
+        expect(networkButtons()).toEqual(offered);
+        expect(receiveAddress()).toHaveAttribute('aria-label', shown);
       });
 
       it.each(OFFS)('a Mainnet with EVM alone offers no network while %s', async (_name, fail) => {

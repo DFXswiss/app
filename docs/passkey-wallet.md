@@ -960,8 +960,9 @@ EVM: `@dfx.swiss/wallet` meldet die Adresse nur mit diesem Netz bei wallet-api a
 Schlägt die neueste Anfrage an `GET /v1/wallet/config` fehl, gilt EVM als aus, auch auf einer offenen Seite: Adresse,
 QR-Code und Hinweis verschwinden, bis eine spätere Antwort EVM wieder anbietet. Eine Antwort ohne das Objekt `families`
 oder mit einem `networks`, das kein Objekt ist, zählt wie eine fehlgeschlagene Anfrage. Bitcoin, Spark und Lightning
-behalten dabei wie bisher die letzte Antwort. Auch der Aufbau der Seiten folgt dieser neuesten Antwort: Ohne EVM zeigt
-die Wallet Startseite und **Receive** wie eine Wallet, der wallet-api kein EVM anbietet. Nur die Kopie für die
+behalten dabei wie bisher die letzte Antwort. Auch die Startseite folgt dieser neuesten Antwort: Ohne EVM zeigt die
+Wallet sie wie eine Wallet, der wallet-api kein EVM anbietet. **Receive** behält nach einer fehlgeschlagenen Anfrage
+seine Seite und verliert nur EVM: Eine offene Bitcoin-Adresse oder Lightning-Rechnung bleibt stehen. Die Kopie für die
 Offline-Ansicht hält den Stand der letzten Synchronisierung, eine fehlgeschlagene Anfrage entfernt sie nicht.
 
 Die EVM-Adresse erscheint auf **Receive** und auf der Startseite erst, wenn die Wallet sie in dieser Sitzung bei

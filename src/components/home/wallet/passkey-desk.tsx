@@ -1786,8 +1786,9 @@ export default function PasskeyDesk({
     return networkPolicy !== undefined && networkPolicy[bitcoinBlockchain(session.bitcoinNetwork)];
   }
 
-  // Whether the last config answer offered EVM. Only the display copy reads it: the copy holds the state of the last sync,
-  // so a config request that fails afterwards neither removes nor hides it. What the desk shows follows evmOffered.
+  // Whether the last successful config answer offered EVM. The display copy reads it: the copy holds the state of the last
+  // sync, so a config request that fails afterwards neither removes nor hides it. So does the choice of the Receive page
+  // (receivePages), which keeps an open address. Whether the desk shows EVM follows evmOffered.
   const evmSynced = families?.includes('evm') === true;
 
   // Whether Mainnet offers anything on `session`: a network of its choice, or the EVM address (network Ethereum).
@@ -2936,9 +2937,8 @@ export default function PasskeyDesk({
     const linked = linkedNetwork(current);
     const unavailableLink = linked && (!mode || !modeNetworks(mode).includes(linked));
     // The glass design and a wallet with an EVM address always receive on the network page: only there does the EVM
-    // address come with the choice of its network and its warning. Without EVM in the newest answer (also a failed config
-    // request) Receive is the page of a wallet without an EVM address.
-    const receivePages = networkPages || glass || evmOffered;
+    // address come with the choice of its network and its warning. A failed config request only takes EVM off that page.
+    const receivePages = networkPages || glass || evmSynced;
     if ((receivePages || unavailableLink) && (current === 'receive' || current === 'receive-address')) {
       return (
         <>
