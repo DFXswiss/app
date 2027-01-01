@@ -1203,9 +1203,10 @@ Kontaktbuch.
 wallet-api speichert die Kontakte bei deinem Wallet-Konto. Der Browser speichert keinen: Er liest die Liste jedes Mal
 neu, und weder Name noch Adresse stehen in der Adresszeile oder in einem Protokoll der App.
 
-**Ausnahme von der Ereignisregel** (`CONTRIBUTING.md`, «Hard rule: every event reaches the user in under one second»,
-Punkt 7): Eine Änderung auf einem anderen Gerät erreicht keine offene Stelle, die Kontakte zeigt, als Ereignis. Das sind
-alle Stellen der Wallet mit Kontakten:
+**Änderungen kommen als Ereignis** (`CONTRIBUTING.md`, «Hard rule: every event reaches the user in under one second»):
+Legst du auf einem anderen Gerät einen Kontakt an, änderst oder löschst ihn, meldet wallet-api das sofort jeder offenen
+Wallet deines Kontos, und jede Stelle, die Kontakte zeigt, liest die Liste neu. Eine Ausnahme von der Regel gibt es
+nicht. Das sind alle Stellen der Wallet mit Kontakten:
 
 1. das Kontaktbuch (`/wallet/contacts`) mit Liste, Suche, Auswahl der Adressen, Formular und Löschen,
 2. **Save as contact** nach einer Zahlung, mit dem Blatt und dem Kontakt, den du darin öffnest,
@@ -1215,16 +1216,20 @@ alle Stellen der Wallet mit Kontakten:
 Die Zeile **Contacts** in den Einstellungen und die Einträge beim Senden zeigen keinen Kontakt. Sie folgen nur
 `features.contacts` aus der Konfiguration von wallet-api.
 
-- **Quelle:** der Kontaktspeicher von wallet-api (Routen `/v1/wallet/contacts`, DFXswiss/wallet-api#416).
-- **Beleg** (wallet-api `develop`, Stand `b99a693b`): `src/live-events/live-events.channel.ts` kennt nur die Arten
-  `chain`, `history`, `fiat`, `portfolio` und `deuroFrankencoin`. `src/contacts/contacts.store.ts` und
-  `src/contacts/contacts.service.ts` senden kein `NOTIFY`, und `src/migrations/1799492160000-WalletContacts.ts` legt für
-  `wallet_contact` und `wallet_contact_address` keinen Trigger an. `GET /v1/wallet/events` meldet deshalb keinen
-  geänderten Kontakt.
-- **Schnellster verbleibender Weg:** Alle drei Stellen lesen die Liste ohne Timer neu, sobald die Seite wieder sichtbar
-  ist oder den Fokus erhält, der Browser wieder online ist, der Ereignisstrom der Wallet neu beginnt oder irgendein
-  Ereignis meldet (`passkey-contacts-reading.ts` über `passkey-live.ts`, Schalter `walletLiveUpdates`). Nur das jüngste
-  Lesen zählt. Bleibt eine Stelle ohne einen solchen Anlass offen, zeigt sie eine fremde Änderung erst beim nächsten.
+- **Quelle:** der Kontaktspeicher von wallet-api (Routen `/v1/wallet/contacts`, DFXswiss/wallet-api#416). Jede
+  Änderung eines Kontakts oder einer seiner Adressen sendet in derselben Datenbanktransaktion das Ereignis `contacts` an
+  die offenen Ströme des Kontos (DFXswiss/wallet-api#474, Migration `1799561300000-ContactLiveEvents`). Es nennt nur das
+  Konto, keinen Namen, keine Adresse und keine Kennung eines Kontakts.
+- **Weg zur App:** Die Wallet nimmt das Ereignis aus dem Strom, den sie ohnehin offen hält (`GET /v1/wallet/events`,
+  Schalter `walletLiveUpdates`): Auf `changed` mit der Art `contacts` lesen alle drei Stellen die Liste neu
+  (`passkey-contacts-reading.ts` über `passkey-live.ts`). Ein Ereignis einer anderen Art, etwa eine Zahlung auf der
+  Chain, liest die Kontakte nicht. Kein Timer liest sie, auch nicht die Sicherheitsabfrage der Wallet.
+- **Nachholen:** Wo ein Ereignis verpasst worden sein kann, lesen die drei Stellen ebenfalls neu: wenn der Strom neu
+  beginnt (`ready`, auch nach einer Unterbrechung), die Seite wieder sichtbar ist oder den Fokus erhält und der Browser
+  wieder online ist. Nur das jüngste Lesen zählt.
+- **Ältere wallet-api:** Eine wallet-api ohne DFXswiss/wallet-api#474 nennt die Art `contacts` nie. Dann bleiben das
+  Nachholen und das Lesen vor einer Zahlung; die Wallet verhält sich sonst gleich (`CONTRIBUTING.md`, «No app pull
+  request waits for the backend»).
   - **Kontaktbuch:** Es liest die Liste auch unmittelbar, bevor eine gewählte Adresse zum Senden geht. Fehlt die Adresse
     dann, sagt die Wallet das und zahlt nicht. Schlägt ein Lesen fehl, bleibt die Liste stehen, und die Seite nennt den
     Grund. **Try again** liest neu und zeigt bis zur Antwort **Loading…**.
@@ -1233,7 +1238,6 @@ Die Zeile **Contacts** in den Einstellungen und die Einträge beim Senden zeigen
     nicht mehr, schliesst das Blatt, und die Wallet sagt das. Schlägt ein Lesen fehl, bleibt das Gezeigte stehen.
   - **Name neben der Adresse:** Er folgt dem Kontakt, der die Adresse jetzt hat. Hat sie keiner mehr, steht sie allein,
     und die Zahlung geht unverändert an dieselbe Adresse. Schlägt ein Lesen fehl, bleibt der Name stehen.
-- **Entscheid:** Der Owner entscheidet über diese Ausnahme vor dem Merge.
 
 ### Zielprüfung und Lightning
 

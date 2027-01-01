@@ -18,10 +18,11 @@ import {
   LIVE_HEARTBEAT_TIMEOUT_MS,
   LIVE_STABLE_MS,
   liveUpdatesOffered,
+  namesContacts,
   publishLiveVersion,
   startLiveUpdates,
   subscribeLiveVersion,
-  useLiveEventVersion,
+  useContactsVersion,
   useLiveVersion,
   usePasskeyLiveUpdates,
 } from '../components/home/wallet/passkey-live';
@@ -125,9 +126,9 @@ describe('the live version', () => {
     expect(result.current).toBe(before + 1);
   });
 
-  // For a screen that no timer may load (the contact book).
+  // For the places that show contacts, which no timer may load.
   it('has a version without the safety poll: an event in its debounce counts, a poll alone does not', async () => {
-    const { result } = renderHook(() => ({ live: useLiveVersion(), event: useLiveEventVersion() }));
+    const { result } = renderHook(() => ({ live: useLiveVersion(), event: useContactsVersion() }));
     const before = result.current;
     stop = startLiveUpdates('token', true);
     await act(async () => {
@@ -149,6 +150,77 @@ describe('the live version', () => {
     window.dispatchEvent(new Event('focus'));
     await advance(LIVE_DEBOUNCE_MS);
     expect(result.current).toEqual({ live: before.live + 3, event: before.event + 2 });
+  });
+
+  // wallet-api names the kind `contacts` when a contact of the account changed (DFXswiss/wallet-api#474).
+  it('raises the contacts version for the event of the contacts and for no event of another kind', async () => {
+    const { result } = renderHook(() => ({ live: useLiveVersion(), contacts: useContactsVersion() }));
+    const before = result.current;
+    stop = startLiveUpdates('token', true);
+    const changed = async (data: string) => {
+      lastCall().handlers.onEvent({ event: 'changed', data });
+      await advance(LIVE_DEBOUNCE_MS);
+    };
+
+    await changed('{"kinds":["chain","history"]}');
+    expect(result.current).toEqual({ live: before.live + 1, contacts: before.contacts });
+    await changed('{"kinds":["swapAssets"]}');
+    expect(result.current).toEqual({ live: before.live + 2, contacts: before.contacts });
+
+    await changed('{"kinds":["contacts"]}');
+    expect(result.current).toEqual({ live: before.live + 3, contacts: before.contacts + 1 });
+    await changed('{"kinds":["chain","contacts"]}');
+    expect(result.current).toEqual({ live: before.live + 4, contacts: before.contacts + 2 });
+
+    // Two events within one debounce are one load; the contacts count when either names them, in any order.
+    lastCall().handlers.onEvent({ event: 'changed', data: '{"kinds":["contacts"]}' });
+    lastCall().handlers.onEvent({ event: 'changed', data: '{"kinds":["chain"]}' });
+    await advance(LIVE_DEBOUNCE_MS);
+    expect(result.current).toEqual({ live: before.live + 5, contacts: before.contacts + 3 });
+    lastCall().handlers.onEvent({ event: 'changed', data: '{"kinds":["chain"]}' });
+    lastCall().handlers.onEvent({ event: 'changed', data: '{"kinds":["contacts"]}' });
+    await advance(LIVE_DEBOUNCE_MS);
+    expect(result.current).toEqual({ live: before.live + 6, contacts: before.contacts + 4 });
+
+    // The load after them is of its own event alone.
+    await changed('{"kinds":["fiat"]}');
+    expect(result.current).toEqual({ live: before.live + 7, contacts: before.contacts + 4 });
+
+    // An event of a name the wallet does not know loads nothing.
+    lastCall().handlers.onEvent({ event: 'message', data: '{"kinds":["contacts"]}' });
+    await advance(LIVE_DEBOUNCE_MS);
+    expect(result.current).toEqual({ live: before.live + 7, contacts: before.contacts + 4 });
+  });
+
+  it('raises the contacts version directly only when asked to, and never for the safety poll', () => {
+    const { result } = renderHook(() => ({ live: useLiveVersion(), contacts: useContactsVersion() }));
+    const before = result.current;
+    act(() => publishLiveVersion(false, false));
+    expect(result.current).toEqual({ live: before.live + 1, contacts: before.contacts });
+    act(() => publishLiveVersion(true, true));
+    expect(result.current).toEqual({ live: before.live + 2, contacts: before.contacts });
+    act(() => publishLiveVersion(false, true));
+    expect(result.current).toEqual({ live: before.live + 3, contacts: before.contacts + 1 });
+  });
+});
+
+describe('namesContacts', () => {
+  it.each([
+    ['{"kinds":["contacts"]}', true],
+    ['{"kinds":["chain","contacts","fiat"]}', true],
+    ['{"kinds":["chain"]}', false],
+    ['{"kinds":[]}', false],
+    ['{"kinds":["Contacts"]}', false],
+    // No list of kinds, or data that cannot be read: it counts as every kind, so no change is lost.
+    ['{}', true],
+    ['{"kinds":"contacts"}', true],
+    ['{"kinds":null}', true],
+    ['null', true],
+    ['[]', true],
+    ['', true],
+    ['not json', true],
+  ])('reads %s as %s', (data, expected) => {
+    expect(namesContacts(data)).toBe(expected);
   });
 });
 

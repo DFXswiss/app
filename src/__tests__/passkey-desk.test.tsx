@@ -12725,8 +12725,8 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
         });
       });
 
-      // wallet-api sends no event for a contact: the name beside the address of the payment is read again at the
-      // occasions the contact book has (useShownContact).
+      // The name beside the address of the payment is read again on the event of the contacts and at the occasions the
+      // contact book has (useShownContact).
       describe.each([
         ['Mainnet', false],
         ['Testnet', true],

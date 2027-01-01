@@ -29,8 +29,14 @@ export const LIVE_BACKOFF_MIN_MS = 1_000;
 export const LIVE_BACKOFF_MAX_MS = 30_000;
 export const LIVE_STABLE_MS = 30_000;
 
+// The contact book has an event of its own: wallet-api names the kind `contacts` in `changed` whenever a contact of the
+// account was created, changed or deleted (DFXswiss/wallet-api#474), on this device or another one. The contacts
+// version below rises on that event alone, not on an event of another kind, and on every occasion on which events may
+// have been missed: each `ready`, the focus, the tab visible again, the browser online again. The safety poll never
+// raises it.
+
 let liveVersion = 0;
-let eventVersion = 0;
+let contactsVersion = 0;
 const liveListeners = new Set<() => void>();
 
 /** Raised by every (debounced) refresh of the open wallet; screens load their data again when it changes. */
@@ -47,11 +53,12 @@ export function subscribeLiveVersion(listener: () => void): () => void {
 
 /**
  * Raises the live version at once: every screen of the open wallet loads its data again. `polled`: only the safety poll
- * asked for it, so the event version stays.
+ * asked for it. `contacts`: the contacts may have changed too (their event, or an occasion on which events may have been
+ * missed), so the contacts version rises as well; never for the safety poll.
  */
-export function publishLiveVersion(polled = false): void {
+export function publishLiveVersion(polled = false, contacts = true): void {
   liveVersion += 1;
-  if (!polled) eventVersion += 1;
+  if (!polled && contacts) contactsVersion += 1;
   liveListeners.forEach((listener) => listener());
 }
 
@@ -60,15 +67,28 @@ export function useLiveVersion(): number {
   return useSyncExternalStore(subscribeLiveVersion, getLiveVersion, getLiveVersion);
 }
 
-const getEventVersion = (): number => eventVersion;
+const getContactsVersion = (): number => contactsVersion;
 
 /**
- * The live version without the safety poll: it changes on every event of the stream, on each `ready`, on focus, when the
- * tab shows again and when the browser is online again. For a screen that no timer may load (the contact book, whose
- * source sends no events).
+ * The version of the contact book, for every place that shows contacts: it changes when wallet-api's stream names the
+ * kind `contacts`, on each `ready`, on focus, when the tab shows again and when the browser is online again. No timer
+ * and no event of another kind changes it.
  */
-export function useLiveEventVersion(): number {
-  return useSyncExternalStore(subscribeLiveVersion, getEventVersion, getEventVersion);
+export function useContactsVersion(): number {
+  return useSyncExternalStore(subscribeLiveVersion, getContactsVersion, getContactsVersion);
+}
+
+/**
+ * Whether a `changed` of the stream concerns the contacts: its `kinds` name `contacts`. Data that cannot be read, or
+ * that names no list of kinds, counts as every kind, so no change is lost to a payload this version does not know.
+ */
+export function namesContacts(data: string): boolean {
+  try {
+    const kinds: unknown = (JSON.parse(data) as { kinds?: unknown }).kinds;
+    return !Array.isArray(kinds) || kinds.includes('contacts');
+  } catch {
+    return true;
+  }
 }
 
 /** Whether wallet-api offers the event stream (its feature `liveUpdates`, passkey-wallet-features.ts). */
@@ -98,23 +118,30 @@ export function startLiveUpdates(token: string, stream: boolean): () => void {
   // no stream, no retry, no poll and no load; the `online` event starts them again.
   const online = () => navigator.onLine !== false;
 
-  // Whether only the safety poll asked for the pending load.
+  // Whether only the safety poll asked for the pending load, and whether it concerns the contacts too.
   let polled = true;
+  let contactsDue = false;
 
   function schedule(): void {
     if (stopped || refreshTimer !== undefined || !online()) return;
     refreshTimer = setTimeout(() => {
       refreshTimer = undefined;
       const onlyPolled = polled;
+      const contacts = contactsDue;
       polled = true;
-      if (online()) publishLiveVersion(onlyPolled);
+      contactsDue = false;
+      if (online()) publishLiveVersion(onlyPolled, contacts);
     }, LIVE_DEBOUNCE_MS);
   }
 
-  function refresh(): void {
+  // `contacts`: false only for an event of the stream that names other kinds than the contacts.
+  function refresh(contacts = true): void {
     polled = false;
+    if (contacts) contactsDue = true;
     schedule();
   }
+
+  const onFocus = (): void => refresh();
 
   function stopPoll(): void {
     clearInterval(pollTimer);
@@ -183,8 +210,10 @@ export function startLiveUpdates(token: string, stream: boolean): () => void {
         stopPoll();
       },
       onActivity: () => armHeartbeat(current),
-      onEvent: ({ event }) => {
-        if (event === 'ready' || event === 'changed') refresh();
+      onEvent: ({ event, data }) => {
+        // `ready`: events may have been missed, so everything loads, the contacts too.
+        if (event === 'ready') refresh();
+        else if (event === 'changed') refresh(namesContacts(data));
       },
     }).then(
       () => ended(current, openedAt, undefined),
@@ -217,7 +246,7 @@ export function startLiveUpdates(token: string, stream: boolean): () => void {
   }
 
   document.addEventListener('visibilitychange', onVisibility);
-  window.addEventListener('focus', refresh);
+  window.addEventListener('focus', onFocus);
   window.addEventListener('offline', onOffline);
   window.addEventListener('online', onOnline);
   connect();
@@ -225,7 +254,7 @@ export function startLiveUpdates(token: string, stream: boolean): () => void {
   return () => {
     stopped = true;
     document.removeEventListener('visibilitychange', onVisibility);
-    window.removeEventListener('focus', refresh);
+    window.removeEventListener('focus', onFocus);
     window.removeEventListener('offline', onOffline);
     window.removeEventListener('online', onOnline);
     disconnect();

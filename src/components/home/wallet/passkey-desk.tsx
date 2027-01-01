@@ -2318,7 +2318,9 @@ export default function PasskeyDesk({
     openPage('support');
     supportFromSettings = getOpenPasskey()?.token;
   };
-  // The contact book, from the settings (Back opens them again), the selection behind Send or the send page.
+  // The contact book. `fromSettings`: it was opened from the settings, which Back opens again (supportFromSettings).
+  // Opened from the selection behind Send or from the send page, nothing is remembered: Back leads to the page
+  // walletParent names, and a memory of the settings left by an earlier opening is dropped.
   const openContacts = (fromSettings: boolean) => {
     openPage('contacts');
     supportFromSettings = fromSettings ? getOpenPasskey()?.token : undefined;

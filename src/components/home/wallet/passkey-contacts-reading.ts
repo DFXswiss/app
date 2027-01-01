@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { chooseContact, chosenContact, forgetChosenContact, type ChosenContact } from './passkey-contact-choice';
 import { contactOf, loadContacts, type ContactBook } from './passkey-contacts-api';
-import { useLiveEventVersion } from './passkey-live';
+import { useContactsVersion } from './passkey-live';
 
 // How every place of the wallet that shows contacts reads them: the contact book (passkey-contacts.tsx), "Save as
 // contact" with its sheet (passkey-contact-save.tsx) and the name beside the address of a payment (useShownContact).
-// wallet-api sends no event when a contact changes (docs/passkey-wallet.md, "Kontakte"), so a change of another device
-// is read at every occasion there is, never on a timer: an event or a new start of the wallet's stream, the page shown
-// or focused again, the browser online again (passkey-live.ts).
+// wallet-api pushes the event `contacts` on the wallet's stream when a contact of the account changes, on this device
+// or another one (DFXswiss/wallet-api#474; docs/passkey-wallet.md, "Kontakte"), and each place reads the list again on
+// it. It reads again too whenever events may have been missed: a new start of the stream, the page shown or focused
+// again, the browser online again (passkey-live.ts). Never on a timer.
 
 interface ContactReading {
   // Reads the list; only the newest reading answers, and none after the place was left.
@@ -46,7 +47,7 @@ export function useContactReading(
     [],
   );
 
-  const version = useLiveEventVersion();
+  const version = useContactsVersion();
   const seen = useRef(version);
   useEffect(() => {
     if (seen.current === version) return;

@@ -985,7 +985,8 @@ describe.each([
     expect(button(/^Anna/)).toBeVisible();
   });
 
-  // wallet-api sends no event for a contact: a change of another device is read at the occasions the page has.
+  // wallet-api sends the event `contacts` for every change of a contact (DFXswiss/wallet-api#474): a change of another
+  // device is read on it, and on every occasion on which an event may have been missed.
   describe('when another device changed the contacts', () => {
     const LIMITED = 'Too many changes in a short time.';
     const limited = () => Promise.reject(refusal('ContactsRateLimited', { statusCode: 429 }));
@@ -997,7 +998,15 @@ describe.each([
       ['the page shows again', () => document.dispatchEvent(new Event('visibilitychange'))],
       ['the browser is online again', () => window.dispatchEvent(new Event('online'))],
       ['the event stream starts again', () => mockSendEvent({ event: 'ready', data: '{}' })],
-      ['the event stream names a change', () => mockSendEvent({ event: 'changed', data: '{"kinds":["chain"]}' })],
+      [
+        'the event stream names the contacts',
+        () => mockSendEvent({ event: 'changed', data: '{"kinds":["contacts"]}' }),
+      ],
+      [
+        'the event stream names the contacts among other kinds',
+        () => mockSendEvent({ event: 'changed', data: '{"kinds":["chain","contacts"]}' }),
+      ],
+      ['the event stream names a change it cannot read', () => mockSendEvent({ event: 'changed', data: '' })],
     ])('shows the list as it is now once %s', async (_occasion, occur) => {
       await open();
       jest.useFakeTimers();
@@ -1010,6 +1019,22 @@ describe.each([
         expect(readings()).toBe(2);
         expect(button('Edit Annette')).toBeVisible();
         expect(screen.queryByRole('button', { name: 'Edit Anna' })).toBeNull();
+      } finally {
+        stop();
+        jest.useRealTimers();
+      }
+    });
+
+    it('is not read for an event of another kind: a payment on the chain is no change of a contact', async () => {
+      await open();
+      jest.useFakeTimers();
+      const stop = startLiveUpdates(TOKEN, true);
+      try {
+        contacts = [ANNETTE];
+        mockSendEvent({ event: 'changed', data: '{"kinds":["chain","history"]}' });
+        await act(async () => void jest.advanceTimersByTime(LIVE_DEBOUNCE_MS));
+        expect(readings()).toBe(1);
+        expect(button('Edit Anna')).toBeVisible();
       } finally {
         stop();
         jest.useRealTimers();
@@ -1400,8 +1425,8 @@ describe.each([
       expect(within(screen.getByRole('dialog', { name: 'Edit contact' })).getByLabelText('Name')).toHaveValue('Anna');
     });
 
-    // wallet-api sends no event for a contact: the offer and its sheet follow the list at the occasions the page of the
-    // contacts has, by the same reading (passkey-contacts-reading.ts).
+    // The offer and its sheet follow the list on the event of the contacts and at the occasions the page of the contacts
+    // has, by the same reading (passkey-contacts-reading.ts).
     describe('when another device changed the contacts', () => {
       const MORE = 'bc1qmore';
       const event = () => act(async () => publishLiveVersion());
