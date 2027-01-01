@@ -1251,8 +1251,10 @@ cover API data with and without the feature.
   - KYC screen: the step `TaxResidence` the API hands out shows its form (tax residences whose TIN follows the level
     the country list gives per person type, `tinRequirement` in `src/util/tax-residence.ts`: Required a TIN, Optional a
     TIN or the tick "no TIN received", which the API sends to manual review, NotIssued neither; the date of birth where
-    the API asks it, the classification and controlling persons of an organization, the confirmation) and asks `GET`
-    and `PUT /v2/kyc/data/tax/:id`.
+    the API asks it, the classification and controlling persons of an organization) and asks `GET` and
+    `PUT /v2/kyc/data/tax/:id`. The first tax residence is the country of the residence address when the API names it
+    (`residenceCountry`) and no earlier self-certification does. The form shows and sends the confirmation unless the API
+    answers `confirmationRequired` false: an API that does not name the field refuses a submission without it.
   - Quotes: the error `TaxResidenceRequired` in the `error` field of the quote answer shows its hint with "Declare tax
     residence", which starts the step, on buy, buy-info, sell, sell-info and swap, on the DFX Web Wallet's `/wallet/buy`
     and `/wallet/sell`, and in the order forms of the Safe (`useOrder`).

@@ -49,8 +49,16 @@ const calls = (url: string): Config[] =>
   mockCall.mock.calls.map(([config]) => config as Config).filter((config) => config.url === url);
 
 const signLogin = jest.fn();
+const sessionEnded = jest.fn();
 const evm = (overrides: Record<string, unknown> = {}) =>
-  ({ address: ADDRESS, loginAddress: 'bc1qlogin', networks: ['Ethereum'], signLogin, ...overrides }) as never;
+  ({
+    address: ADDRESS,
+    loginAddress: 'bc1qlogin',
+    networks: ['Ethereum'],
+    signLogin,
+    sessionEnded,
+    ...overrides,
+  }) as never;
 
 const refuse = (statusCode: number, code?: string) => () => {
   throw Object.assign(new Error('refused'), { statusCode, code });
@@ -61,6 +69,7 @@ beforeEach(() => {
   mockSessionUser = undefined;
   signLogin.mockReset();
   signLogin.mockReturnValue('0xsignature');
+  sessionEnded.mockReset();
   answers = {
     user: () => ({ accountId: 7, activeAddress: { wallet: 'DFX Wallet' } }),
     [`auth/signMessage?address=${ADDRESS}`]: () => ({ message: 'login text', walletTypes: ['MetaMask', 'WebWallet'] }),
@@ -488,6 +497,8 @@ describe('the EVM address with a DFX API that adds it to a named account', () =>
     [409, 'ACCOUNT_UPDATE_IN_PROGRESS', 'busy'],
     [400, 'INVALID_SIGNATURE', 'signature'],
     [401, 'INVALID_CREDENTIALS', 'signature'],
+    [403, 'IP_COUNTRY_NOT_ALLOWED', 'country'],
+    [403, 'LOGIN_DENIED', 'blocked'],
     [403, 'TFA_REQUIRED', 'failed'],
     [401, undefined, 'failed'],
     [409, undefined, 'failed'],
@@ -497,6 +508,8 @@ describe('the EVM address with a DFX API that adds it to a named account', () =>
     await expect(buy()).rejects.toMatchObject({ name: 'EvmLoginError', fault });
     expect(calls('auth').map((config) => config.token)).toEqual([SESSION]);
     expect(calls('buy/paymentInfos')).toHaveLength(0);
+    // Only the two that say so of the wallet's own session end it, and exactly that one.
+    expect(sessionEnded.mock.calls).toEqual(fault === 'session' || fault === 'merged' ? [[SESSION]] : []);
   });
 
   it('passes on that DFX could not be reached', async () => {
@@ -555,7 +568,7 @@ describe('leaving the page', () => {
   async function leaveDuring(url: string, method: 'receiveBuy' | 'confirmBuy' = 'receiveBuy'): Promise<unknown> {
     const answer = answers[url];
     let release: (() => void) | undefined;
-    answers[url] = (config) => new Promise((resolve) => (release = () => resolve(answer(config))));
+    answers[url] = (config) => new Promise<void>((resolve) => (release = () => resolve())).then(() => answer(config));
     const { result, unmount } = renderHook(() => useEvmTrade(evm()));
     const outcome = result.current[method](1 as never).catch((error: unknown) => error);
     for (let i = 0; i < 50 && release === undefined; i++) await Promise.resolve();
@@ -587,6 +600,18 @@ describe('leaving the page', () => {
     expect(calls('buy/paymentInfos')).toHaveLength(0);
     await expect(leaveDuring('auth', 'confirmBuy')).resolves.toMatchObject({ fault: 'failed' });
     expect(calls('buy/paymentInfos/1/confirm')).toHaveLength(0);
+  });
+
+  // The report would keep or sign in again the page the customer opened since then.
+  it.each([
+    ['SESSION_ACCOUNT_MISMATCH', 'session'],
+    ['ACCOUNT_MERGED', 'merged'],
+  ])('does not report the session as ended once %s comes late', async (code, fault) => {
+    answers.user = () => ({ accountId: 7, capabilities: { canAddLoginAddress: true } });
+    answers.auth = refuse(401, code);
+    await expect(leaveDuring('auth')).resolves.toMatchObject({ fault });
+    expect(calls('auth')).toHaveLength(1);
+    expect(sessionEnded).not.toHaveBeenCalled();
   });
 
   it('is not what the second mount of a development build reads as', async () => {
