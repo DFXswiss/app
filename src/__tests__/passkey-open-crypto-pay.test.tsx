@@ -746,6 +746,11 @@ function confirmationLost(): Error {
   });
 }
 
+// A read wallet-api refuses with an answer the same read gets again (liveReadRefused of passkey-live.ts).
+function refusedRead(): Error {
+  return Object.assign(new Error('refused'), { statusCode: 403 });
+}
+
 describe('the reads of a payment on its way', () => {
   const submitted = payment({ status: 'submitted', bitcoin: ONCHAIN });
   const accepted = payment({ status: 'accepted', bitcoin: ONCHAIN });
@@ -770,9 +775,36 @@ describe('the reads of a payment on its way', () => {
     expect(client.read).toHaveBeenCalledTimes(2);
   });
 
-  it('repeats a failed read with no timer, says so, and reads again with the next event', async () => {
+  // A payment over Lightning has no event: without the repetition its end would stay unseen after one failed read.
+  it('repeats a failed read on its own until it is answered, and says so meanwhile', async () => {
     client.create.mockResolvedValue(submitted);
     client.read.mockRejectedValue(new Error('offline'));
+    await show();
+    expect(client.read).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('passkey-ocp-sending')).toBeInTheDocument();
+    expect(screen.getByTestId('passkey-ocp-unread')).toHaveTextContent(OCP_UNREAD);
+    // The first repetition comes within a second, the next one later (liveRetryDelay).
+    await advance(1000);
+    expect(client.read).toHaveBeenCalledTimes(2);
+    expect(client.read).toHaveBeenLastCalledWith('p-1', OCP_WAIT_SECONDS);
+    expect(screen.getByTestId('passkey-ocp-unread')).toBeInTheDocument();
+    await advance(2000);
+    expect(client.read).toHaveBeenCalledTimes(3);
+    client.read.mockResolvedValue(accepted);
+    await advance(4000);
+    expect(screen.getByTestId('passkey-ocp-paid')).toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-ocp-unread')).not.toBeInTheDocument();
+    // The end of the payment ends the reads.
+    const reads = client.read.mock.calls.length;
+    await advance(600_000);
+    expect(client.read).toHaveBeenCalledTimes(reads);
+    expect(client.create).toHaveBeenCalledTimes(1);
+    expect(client.send).not.toHaveBeenCalled();
+  });
+
+  it('does not repeat a read wallet-api refuses for good, and reads again with the next event', async () => {
+    client.create.mockResolvedValue(submitted);
+    client.read.mockRejectedValue(refusedRead());
     await show();
     await advance(600_000);
     expect(client.read).toHaveBeenCalledTimes(1);
@@ -782,6 +814,16 @@ describe('the reads of a payment on its way', () => {
     await act(async () => publishLiveVersion());
     expect(screen.getByTestId('passkey-ocp-paid')).toBeInTheDocument();
     expect(screen.queryByTestId('passkey-ocp-unread')).not.toBeInTheDocument();
+  });
+
+  it('stops the repetition of a failed read when the view is gone', async () => {
+    client.create.mockResolvedValue(submitted);
+    client.read.mockRejectedValue(new Error('offline'));
+    const view = await show();
+    expect(client.read).toHaveBeenCalledTimes(1);
+    view.unmount();
+    await advance(600_000);
+    expect(client.read).toHaveBeenCalledTimes(1);
   });
 
   it('reads at once with Try again after a failed read, and follows the payment further', async () => {
@@ -861,10 +903,29 @@ describe('the reads of a payment on its way', () => {
     expect(screen.getByTestId('passkey-ocp-paid')).toBeInTheDocument();
   });
 
-  it.each(['an event', 'Try again'])('reads what a failed read of an event missed with %s', async (by) => {
+  it('repeats the failed read of an event on its own until it is answered', async () => {
     client.create.mockResolvedValue(accepted);
     await show();
     client.read.mockRejectedValue(new Error('offline'));
+    await act(async () => publishLiveVersion());
+    expect(client.read).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('passkey-ocp-paid')).toContainElement(screen.getByTestId('passkey-ocp-unread'));
+    await advance(1000);
+    expect(client.read).toHaveBeenCalledTimes(2);
+    expect(client.read).toHaveBeenLastCalledWith('p-1', 0);
+    client.read.mockResolvedValue(payment({ status: 'recovered', bitcoin: ONCHAIN }));
+    await advance(2000);
+    expect(client.read).toHaveBeenCalledTimes(3);
+    expect(screen.getByTestId('passkey-ocp-recovered')).toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-ocp-unread')).not.toBeInTheDocument();
+    await advance(600_000);
+    expect(client.read).toHaveBeenCalledTimes(3);
+  });
+
+  it.each(['an event', 'Try again'])('reads what a refused read of an event missed with %s', async (by) => {
+    client.create.mockResolvedValue(accepted);
+    await show();
+    client.read.mockRejectedValue(refusedRead());
     await act(async () => publishLiveVersion());
     await advance(600_000);
     expect(client.read).toHaveBeenCalledTimes(1);

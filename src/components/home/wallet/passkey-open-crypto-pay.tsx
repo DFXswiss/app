@@ -9,7 +9,7 @@ import {
   PASSKEY_ERROR_PAYMENT_MISMATCH,
   passkeyErrorCode,
 } from './passkey-error-text';
-import { useLiveVersion } from './passkey-live';
+import { liveReadRefused, liveRetryDelay, useLiveVersion } from './passkey-live';
 import {
   forgetOpenCryptoPay,
   keepOpenCryptoPay,
@@ -68,7 +68,7 @@ export const OCP_SENDING_HINT = 'Please do not pay again. You can leave this pag
 export const OCP_READING = 'Checking the state of your payment…';
 export const OCP_READING_HINT = 'Its outcome is not known yet. Please do not pay again before it is shown here.';
 export const OCP_UNKNOWN = 'It is not clear yet whether the merchant took your payment. Do not pay again.';
-// A read of a payment that is shown failed, and no timer repeats it: its button reads the state at once.
+// A read of a payment that is shown failed. It is repeated until it is answered; the button reads the state at once.
 export const OCP_UNREAD =
   'The latest state of your payment could not be loaded. Try again only loads it and does not pay again.';
 export const OCP_RECOVER_FROM = 'If this does not clear up, you can take your bitcoin back from {{time}}.';
@@ -413,8 +413,8 @@ export default function PasskeyOpenCryptoPay({
 
   // The read of a payment on its way that wallet-api holds now. It cannot be called back, so a view that follows the
   // payment again (after the review of a recovery) takes its answer instead of starting a second one beside it.
-  // `undefined` is a read that failed.
-  type Answer = { next: WalletOpenCryptoPayPayment; atOnce: boolean } | undefined;
+  // `failed` is what a read that got no answer was refused with.
+  type Answer = { next: WalletOpenCryptoPayPayment; atOnce: boolean } | { failed: unknown };
   const held = useRef<{ id: string; answer: Promise<Answer> } | undefined>(undefined);
   function heldRead(id: string): Promise<Answer> {
     if (held.current?.id !== id) {
@@ -423,7 +423,7 @@ export default function PasskeyOpenCryptoPay({
         .read(id, OCP_WAIT_SECONDS)
         .then(
           (next): Answer => ({ next, atOnce: Date.now() - since < 1000 }),
-          (): Answer => undefined,
+          (failed: unknown): Answer => ({ failed }),
         )
         .finally(() => (held.current = undefined));
       held.current = { id, answer };
@@ -438,9 +438,10 @@ export default function PasskeyOpenCryptoPay({
 
   // The news of a payment come from wallet-api, never from a timer: from its events (passkey-live.ts), one for every
   // change of the status of a Bitcoin transaction, and, while the payment is on its way (`submitted`, also over
-  // Lightning, which has no event), from a read wallet-api holds until the status changes. A read that failed is not
-  // repeated on its own: the next live version reads again (an event, the stream or the network that came back, the
-  // focus of the page), and so does the button of OCP_UNREAD.
+  // Lightning, which has no event), from a read wallet-api holds until the status changes. A read that got no answer is
+  // repeated until it is answered, as every read of the wallet an event announced (liveRetryDelay: 1 s, 2 s ... up to
+  // 30 s): a payment over Lightning has no event that would bring its end later. Only a refusal the same read gets again
+  // (liveReadRefused) ends the repetition; then the next live version reads again, and so does the button of OCP_UNREAD.
   const live = useLiveVersion();
 
   // One held read after the other without a gap. wallet-api holds every read of such a payment; should one come back at
@@ -449,15 +450,22 @@ export default function PasskeyOpenCryptoPay({
   useEffect(() => {
     if (onItsWay === undefined) return undefined;
     let current = true;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const pause = (ms: number): Promise<void> => new Promise((resolve) => (retry = setTimeout(resolve, ms)));
     let shown = JSON.stringify(payment);
     const follow = async (): Promise<void> => {
+      let failures = 0;
       while (current) {
         const answer = await heldRead(onItsWay);
         if (!current) return;
-        if (answer === undefined) {
+        if ('failed' in answer) {
           setUnread(true);
-          return;
+          if (liveReadRefused(answer.failed)) return;
+          await pause(liveRetryDelay(failures));
+          failures += 1;
+          continue;
         }
+        failures = 0;
         take(answer.next);
         const answered = JSON.stringify(answer.next);
         if (answer.next.status !== 'submitted' || (answer.atOnce && answered === shown)) return;
@@ -467,6 +475,7 @@ export default function PasskeyOpenCryptoPay({
     void follow();
     return () => {
       current = false;
+      clearTimeout(retry);
     };
   }, [onItsWay, live, following]);
 
@@ -477,19 +486,26 @@ export default function PasskeyOpenCryptoPay({
   useEffect(() => {
     if (followed === undefined || liveSeen.current === live) return undefined;
     let current = true;
-    const readNews = async (): Promise<void> => {
-      const next = await client.read(followed, 0).catch(() => undefined);
-      if (!current) return;
-      if (next === undefined) {
-        setUnread(true);
-        return;
-      }
-      liveSeen.current = live;
-      take(next);
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    // The read an event asks for is repeated until it is answered or refused for good.
+    const readNews = (failures: number): void => {
+      client.read(followed, 0).then(
+        (next) => {
+          if (!current) return;
+          liveSeen.current = live;
+          take(next);
+        },
+        (error: unknown) => {
+          if (!current) return;
+          setUnread(true);
+          if (!liveReadRefused(error)) retry = setTimeout(() => readNews(failures + 1), liveRetryDelay(failures));
+        },
+      );
     };
-    void readNews();
+    readNews(0);
     return () => {
       current = false;
+      clearTimeout(retry);
     };
   }, [followed, live]);
 
