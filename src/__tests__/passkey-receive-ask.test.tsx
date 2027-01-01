@@ -744,6 +744,31 @@ describe('a payment that comes in while Receive is open', () => {
     expect(screen.getByTestId('passkey-send-done')).toHaveTextContent(SPARK_RECEIVE_PAID);
   });
 
+  it('keeps a payment with its first txid again below a later one, also after another was withdrawn', async () => {
+    const cut = { complete: true, historyComplete: false };
+    const later: IncomingRow = { ...fresh, txid: 'later' };
+    const other: IncomingRow = { ...fresh, txid: 'other', netAmount: 7000 };
+    const { again } = await show('bitcoin', { history: [old], ...cut });
+    await again('bitcoin', { history: [fresh, old], ...cut });
+    await again('bitcoin', { history: [later, fresh, old], ...cut });
+    await again('bitcoin', { history: [later, old], ...cut });
+    await again('bitcoin', { history: [{ ...later, txid: 'later raised' }, old], ...cut });
+    await again('bitcoin', { history: [other, { ...later, confirmed: true }, old], ...cut });
+    expect(screen.getByTestId('passkey-send-done')).toHaveTextContent('+0.0005 BTC');
+    expect(screen.getByTestId('passkey-send-done')).toHaveTextContent(SPARK_RECEIVE_PAID);
+  });
+
+  it('announces a payment it saw waiting in a cut history also when it has its block by then', async () => {
+    const cut = { complete: true, historyComplete: false };
+    const later: IncomingRow = { ...fresh, txid: 'later', netAmount: 7000 };
+    const { again } = await show('bitcoin', { history: [old], ...cut });
+    await again('bitcoin', { history: [fresh, old], ...cut });
+    await again('bitcoin', { history: [later, fresh, old], ...cut });
+    await again('bitcoin', { history: [{ ...later, txid: 'later raised', confirmed: true }, old], ...cut });
+    expect(screen.getByTestId('passkey-send-done')).toHaveTextContent('+0.00007 BTC');
+    expect(screen.getByTestId('passkey-send-done')).toHaveTextContent(SPARK_RECEIVE_PAID);
+  });
+
   it.each([true, false])('follows a raised fee of the payment on screen below a later one (%s)', async (whole) => {
     const state = { complete: true, historyComplete: whole };
     const later: IncomingRow = { ...fresh, txid: 'later', netAmount: 7000 };
