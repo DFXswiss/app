@@ -37,7 +37,14 @@ import {
   SESSIONS,
   type RegisteredWallet,
 } from './fixtures/device-account';
-import { accountWallets, openWallets, submitAdd } from './fixtures/further-wallets';
+import {
+  accountWallets,
+  chooseKind,
+  leaveWallets,
+  openKinds,
+  openWallets,
+  submitAdd,
+} from './fixtures/further-wallets';
 import { HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
 import { followAppSwitch, walletApiFeatureOn } from './fixtures/passkey-send-flow';
 import { expectDesk } from './fixtures/passkey-wallet';
@@ -304,10 +311,8 @@ test.describe('A BitBox02 as a device account', () => {
       };
       await openWallets(page);
       for (const [name, { type }] of Object.entries(keys)) {
-        await page.getByRole('button', { name: 'Add wallet' }).click();
-        await page.getByRole('button', { name: 'Choose type' }).click();
-        await page.getByRole('button', { name: /^Extended public key/ }).click();
-        const sheet = page.getByRole('dialog', { name: 'Add wallet' });
+        const sheet = await openKinds(page);
+        await chooseKind(sheet, 'Extended public key');
         await sheet.getByLabel('Name').fill(`Pasted ${name}`);
         await sheet.getByLabel('Extended public key').fill(regtestAccountTpub(randomMnemonic()));
         await sheet.getByRole('button', { name: 'Add wallet' }).click();
@@ -317,12 +322,7 @@ test.describe('A BitBox02 as a device account', () => {
       }
       const stored = await accountWallets(desk.accountId);
       expect(stored).toHaveLength(Object.keys(keys).length);
-      // The sheet has two buttons named Close, its header's first.
-      await page
-        .getByRole('dialog', { name: 'Wallets' })
-        .getByRole('button', { name: 'Close', exact: true })
-        .first()
-        .click();
+      await leaveWallets(page);
       await expectDesk(page);
       await desk.openPage();
 

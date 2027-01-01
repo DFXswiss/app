@@ -202,6 +202,29 @@ describe('the send of a device account', () => {
     expect(panel().fiat?.currency).toBe('CHF');
   });
 
+  // The page closes the device in the same step. The send of the wallet client hears of the lost internet by itself, but
+  // possibly only after the closed device failed its request; the stand-in here does not hear of it at all.
+  it('ends a payment itself in the step in which the internet is lost', async () => {
+    mockSend.mockImplementation((over: { ended: AbortSignal }) => untilEnded(over));
+    show();
+    const outcome = pay();
+    await act(async () => undefined);
+    expect(send.end).not.toHaveBeenCalled();
+    try {
+      await act(async () => {
+        Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
+        window.dispatchEvent(new Event('offline'));
+      });
+      expect(send.end).toHaveBeenCalledTimes(1);
+      expect(await outcome).toMatchObject({ code: 'sign-check-refused' });
+    } finally {
+      await act(async () => {
+        Object.defineProperty(navigator, 'onLine', { configurable: true, value: true });
+        window.dispatchEvent(new Event('online'));
+      });
+    }
+  });
+
   it('shows no fiat value and asks for no currency while the wallet shows none', () => {
     FeatureFlags.walletFiatValues = false;
     show();

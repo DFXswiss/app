@@ -25,6 +25,7 @@ let mockDeviceWaits = false;
 // The send asks its signer, as the package does; the other cases need no device behind it.
 let mockDeviceSigns = false;
 const mockSignPsbt = jest.fn();
+const mockClose = jest.fn();
 let mockUnplug: () => void = () => undefined;
 let mockOffered = 'on';
 let mockDeviceAccounts = true;
@@ -68,7 +69,7 @@ jest.mock('@dfx.swiss/wallet', () => ({
         const prepared = mockRate === undefined ? mockPrepared : mockPreparedAt(mockRate);
         if (!(await confirm(prepared))) throw Object.assign(new Error('declined'), { code: 'send-cancelled' });
         if (mockDeviceWaits) await ended;
-        if (mockDeviceSigns) await signer.signPsbt('psbt');
+        if (mockDeviceSigns) await Promise.race([ended, signer.signPsbt('psbt')]);
         return mockSubmit();
       },
     };
@@ -86,7 +87,7 @@ jest.mock('../hardware/device-transport', () => ({
       signPsbt: (...args: unknown[]) => mockSignPsbt(...args),
     };
   },
-  closeDeviceTransport: async () => undefined,
+  closeDeviceTransport: async (...args: unknown[]) => mockClose(...args),
 }));
 
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
@@ -103,7 +104,7 @@ import { preloadSendGlass } from '../components/home/wallet/passkey-send-views';
 import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 import { PAYMENT_MAY_HAVE_BEEN_SENT } from '../components/home/wallet/passkey-submit';
 import { FeatureFlags } from '../config/feature-flags';
-import { DEVICE_ERROR_TEXT } from '../hardware/device-transport';
+import { DEVICE_ERROR_TEXT, DeviceTransportError } from '../hardware/device-transport';
 
 const TO = 'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu';
 const TXID = 'a'.repeat(64);
@@ -455,6 +456,90 @@ inBothDesigns('an account that can send no more', () => {
   });
 });
 
+// Another session removed the account. Whoever loses the outcome of a submitted payment may pay twice, so its view stays;
+// the BitBox02 of the account is closed in every case.
+inBothDesigns('a payment whose account the wallet list names no more', () => {
+  let view: ReturnType<typeof page>;
+
+  beforeEach(async () => {
+    view = page();
+    await openAccount();
+    await press('Send');
+  });
+
+  async function removed(): Promise<void> {
+    mockWalletApi.getWallets = async () => ({ items: [] });
+    mockLive += 1;
+    await act(async () => view.rerender(tree()));
+  }
+  const selection = () => screen.queryByRole('heading', { name: 'Choose your hardware wallet' });
+
+  it.each<[string, string, (submit: Submit) => void, string]>([
+    ['was sent', 'Done', (submit) => submit.sent(), 'Payment sent'],
+    ['may have been sent', 'Back', (submit) => submit.fails(failed('submit-unknown')), PAYMENT_MAY_HAVE_BEEN_SENT],
+    [
+      'was refused',
+      'Back',
+      (submit) => submit.fails(failed('submit-refused', { refusal: { userMessage: REFUSED, retryable: false } })),
+      REFUSED,
+    ],
+  ])('keeps its view during the submit until it was seen that it %s', async (_name, leave, answer, text) => {
+    const submit = submitWaits();
+    await pay();
+    await removed();
+    expect(mockClose).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Sending…' })).toBeInTheDocument();
+    await act(async () => answer(submit));
+    expect(screen.getByText(text)).toBeInTheDocument();
+    await removed();
+    expect(screen.getByText(text)).toBeInTheDocument();
+    expect(screen.queryByText(SEND_WITHDRAWN)).not.toBeInTheDocument();
+    await press(leave);
+    expect(selection()).toBeInTheDocument();
+    expect(form()).toBeNull();
+  });
+
+  it('keeps its unknown outcome when the account goes after the answer, and submits the same payment again', async () => {
+    mockSubmit.mockRejectedValueOnce(failed('submit-unknown'));
+    await pay();
+    await removed();
+    expect(mockClose).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(PAYMENT_MAY_HAVE_BEEN_SENT)).toBeInTheDocument();
+    await connection(false);
+    await connection(true);
+    expect(screen.getByText(PAYMENT_MAY_HAVE_BEEN_SENT)).toBeInTheDocument();
+    mockSubmit.mockResolvedValueOnce({ txid: TXID });
+    await press('Try again');
+    expect(await screen.findByText('Payment sent')).toBeInTheDocument();
+    expect(mockPrepare).toHaveBeenCalledTimes(1);
+    await press('Done');
+    expect(selection()).toBeInTheDocument();
+  });
+
+  it('ends before its submit, also while the BitBox02 shows it, and says that nothing was sent', async () => {
+    mockDeviceSigns = true;
+    let fails!: (error: unknown) => void;
+    mockSignPsbt.mockReturnValueOnce(new Promise((_, reject) => (fails = reject)));
+    mockClose.mockImplementation(() => fails(new DeviceTransportError('failed', 'closed')));
+    await pay();
+    await removed();
+    expect(mockClose).toHaveBeenCalledTimes(1);
+    expect(selection()).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent(SEND_WITHDRAWN);
+    expect(mockSubmit).not.toHaveBeenCalled();
+  });
+
+  it('ends with its review, which can be confirmed no more', async () => {
+    await enterAddress();
+    await review();
+    await removed();
+    expect(mockClose).toHaveBeenCalledTimes(1);
+    expect(selection()).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Confirm and send' })).not.toBeInTheDocument();
+    expect(mockSubmit).not.toHaveBeenCalled();
+  });
+});
+
 // The page holds the view for an outcome that is still to be seen, and for nothing else: the form shows the balance.
 inBothDesigns('the page once the outcome of a payment was seen', () => {
   let view: ReturnType<typeof page>;
@@ -559,11 +644,14 @@ inBothDesigns('the page once the outcome of a payment was seen', () => {
         const { getWallets } = mockWalletApi;
         mockWalletApi.getWallets = async () => ({ items: [] });
         await act(async () => answer.fails(failed('submit-unknown')));
+        expect(screen.getByText(PAYMENT_MAY_HAVE_BEEN_SENT)).toBeInTheDocument();
+        await press('Back');
         await screen.findByRole('heading', { name: 'Choose your hardware wallet' });
         mockWalletApi.getWallets = getWallets;
         mockLive += 1;
         await act(async () => view.rerender(tree()));
-        expect(form()).not.toBeNull();
+        expect(screen.getByRole('button', { name: /Bitcoin account/ })).toBeInTheDocument();
+        expect(form()).toBeNull();
       },
     ],
   ];
@@ -613,6 +701,50 @@ inBothDesigns('the page once the outcome of a payment was seen', () => {
     expect(screen.getByRole('button', { name: 'Sending…' })).toBeInTheDocument();
     await act(async () => repeated.fails(failed('submit-unknown')));
     expect(screen.getByText(PAYMENT_MAY_HAVE_BEEN_SENT)).toBeInTheDocument();
+  });
+
+  // The view is kept, never the device (HW-1): the outcome and Try again need none, and the next payment connects again.
+  it.each(losses)(
+    'closes the BitBox02 at once when %s during the submit, and keeps the outcome',
+    async (_n, _l, lose) => {
+      const submit = submitWaits();
+      await pay();
+      expect(mockClose).not.toHaveBeenCalled();
+      await lose();
+      expect(mockClose).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole('button', { name: 'Sending…' })).toBeInTheDocument();
+      await act(async () => submit.fails(failed('submit-unknown')));
+      expect(screen.getByText(PAYMENT_MAY_HAVE_BEEN_SENT)).toBeInTheDocument();
+      mockSubmit.mockResolvedValueOnce({ txid: TXID });
+      await press('Try again');
+      expect(await screen.findByText('Payment sent')).toBeInTheDocument();
+      expect(mockClose).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each(losses)(
+    'closes the BitBox02 at once when %s after the answer, and keeps the outcome',
+    async (_n, _l, lose) => {
+      await unknown();
+      expect(mockClose).not.toHaveBeenCalled();
+      await lose();
+      expect(mockClose).toHaveBeenCalledTimes(1);
+      expect(screen.getByText(PAYMENT_MAY_HAVE_BEEN_SENT)).toBeInTheDocument();
+    },
+  );
+
+  it.each(losses)('says that nothing was sent when %s while the BitBox02 shows the payment', async (_n, _l, lose) => {
+    mockDeviceSigns = true;
+    let fails!: (error: unknown) => void;
+    mockSignPsbt.mockReturnValueOnce(new Promise((_, reject) => (fails = reject)));
+    // The closed device fails the request it still shows.
+    mockClose.mockImplementation(() => fails(new DeviceTransportError('failed', 'closed')));
+    await pay();
+    await lose();
+    expect(mockClose).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('alert')).toHaveTextContent(/Nothing was sent\./);
+    expect(screen.queryByText(DEVICE_ERROR_TEXT.failed)).not.toBeInTheDocument();
+    expect(mockSubmit).not.toHaveBeenCalled();
   });
 
   it('holds nothing in the next session, whose line without internet is its own', async () => {

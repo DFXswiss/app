@@ -211,6 +211,9 @@ function SessionPage({ platform, policy, open, online, ended, onEnded }: Session
     failed: false,
     answered: -1,
   });
+  // The same accounts for an action that waited: what the newest list names now, also before it is rendered.
+  const listed = useRef<HardwareWalletEntry[]>([]);
+  const listedNow = (id: string) => listed.current.find((item) => item.id === id);
   const [account, setAccount] = useState<{ id: string; answered: number } & AccountView>();
   // Every change this page made at wallet-api: the end of such an action reads the data again.
   const [reloads, setReloads] = useState(0);
@@ -246,14 +249,19 @@ function SessionPage({ platform, policy, open, online, ended, onEnded }: Session
   const choices = useRef<HTMLDivElement>(null);
 
   const loads = open !== undefined && online && offered === 'on';
-  const wallet = opened && list.items?.find((item) => item.id === opened.id);
-  const openedId = wallet?.id;
-  // Such a payment keeps its view without internet and while wallet-api offers the page no more, as on the desk
-  // (sendOutcomeShown in passkey-desk.tsx): after a submit without an answer it is the only place that says the payment
-  // may have been sent, and a blank form in its stead would invite a second one. A payment the lost internet ended before
-  // its submit gives the view up itself, after it closed the device that still showed it.
+  const named = opened && list.items?.find((item) => item.id === opened.id);
+  const openedId = named?.id;
+  // A held payment keeps its account as the list named it last, also once the list names it no more.
+  const lastNamed = useRef<HardwareWalletEntry | undefined>(undefined);
+  if (named) lastNamed.current = named;
+  const wallet = named ?? (held && lastNamed.current?.id === opened?.id ? lastNamed.current : undefined);
+  // Such a payment keeps its view without internet, while wallet-api offers the page no more, as on the desk
+  // (sendOutcomeShown in passkey-desk.tsx), and when another session removed its account: after a submit without an
+  // answer it is the only place that says the payment may have been sent, and without it the visitor may pay twice. A
+  // payment that ended before its submit gives the view up itself. Only the view is kept, never a device: an outcome,
+  // and Try again, need none.
   const paying = held && open !== undefined && wallet !== undefined;
-  const devices = useHardwareDevices(loads || paying ? 'shown' : undefined);
+  const devices = useHardwareDevices(loads ? 'shown' : undefined);
   const blockchain = open && bitcoinBlockchain(open.bitcoinNetwork);
   const receive = open && wallet && hardwareReceive(wallet, open.bitcoinNetwork);
   const stillOpen = (session: OpenPasskey): boolean => sameSession(getOpenPasskey(), session);
@@ -291,6 +299,7 @@ function SessionPage({ platform, policy, open, online, ended, onEnded }: Session
     const { items } = await walletApi.getWallets(deviceAccountQuery(bitcoinBlockchain(session.bitcoinNetwork)));
     if (newest()) {
       if (safetyNet) logLostEvent('the hardware wallet accounts', lastShown.current.list, items);
+      listed.current = items;
       setList({ items, failed: false, answered });
     }
     return items;
@@ -330,7 +339,7 @@ function SessionPage({ platform, policy, open, online, ended, onEnded }: Session
   const reading = listPending || accountPending;
 
   // Glass design: the code of the send pages comes with an account that can send, so Send opens without waiting for it.
-  const sends = deviceAccounts && bitbox.supported && sendsFromDevice(wallet);
+  const sends = deviceAccounts && bitbox.supported && sendsFromDevice(named);
   useEffect(() => {
     if (glass && sends) void preloadSendGlass();
   }, [glass, sends]);
@@ -352,6 +361,12 @@ function SessionPage({ platform, policy, open, online, ended, onEnded }: Session
   useEffect(() => {
     if (openedId === undefined) giveUp();
   }, [asked, openedId]);
+
+  // A device belongs to an account of the list: one whose account another session removed is closed. A payment that it
+  // still shows ends in the same step, before the closed device can fail it (`offered` of the send view).
+  useEffect(() => {
+    if (list.items) devices.closeOthers(list.items.map(({ id }) => id));
+  }, [list.items]);
 
   // A guide focuses its heading; Back to the selection focuses the device the visitor left, where the keyboard was.
   useEffect(() => {
@@ -392,7 +407,9 @@ function SessionPage({ platform, policy, open, online, ended, onEnded }: Session
   // A change this page made at wallet-api, shown before the list is read again; a list asked for before it is dropped.
   function changeList(change: (items: HardwareWalletEntry[]) => HardwareWalletEntry[]): void {
     newestList()();
-    setList(({ items = [], ...rest }) => ({ ...rest, items: change(items) }));
+    const items = change(listed.current);
+    listed.current = items;
+    setList((before) => ({ ...before, items }));
     reload();
   }
 
@@ -435,6 +452,12 @@ function SessionPage({ platform, policy, open, online, ended, onEnded }: Session
     }
   }
 
+  // Keeps an open device for an account, unless the list named the account no more while the device connected.
+  async function holdFor(id: string, device: ConnectedDevice): Promise<void> {
+    await devices.hold(id, device);
+    if (!listedNow(id)) await devices.close(device);
+  }
+
   function giveUp(): void {
     if (!asked) return;
     givenUp.current = asked;
@@ -442,16 +465,18 @@ function SessionPage({ platform, policy, open, online, ended, onEnded }: Session
   }
 
   // Binds the account to this wallet account: its BitBox02 signs wallet-api's request, which it shows. Without a valid
-  // signature the account stays watch-only. `still` is the life of the action that asks; each step looks at it, and at
-  // whether wallet-api still offers the proof.
+  // signature the account stays watch-only. `still` is the life of the action that asks; each step looks at it, at
+  // whether wallet-api still offers the proof, and at whether its newest list still names the account with an
+  // unconfirmed key: an account that was removed meanwhile asks no device and binds nothing.
   async function confirmKey(target: HardwareWalletEntry, device: ConnectedDevice, still: () => boolean): Promise<void> {
+    const wanted = () => still() && proofOffered.current && listedNow(target.id)?.device?.bound === false;
     const { challengeId, message } = await walletApi.getWalletDeviceChallenge(target.id);
-    if (!still() || !proofOffered.current) return;
+    if (!wanted()) return;
     const signature = await askDevice(device, (signer) => {
       if (!signer.signKeyProof) throw new DeviceTransportError('failed', `${device.device} signs no key proof`);
       return signer.signKeyProof(message);
     });
-    if (signature === undefined || !still() || !proofOffered.current) return;
+    if (signature === undefined || !wanted()) return;
     replaceWallet(await walletApi.bindWalletDevice(target.id, { challengeId, signature }));
   }
 
@@ -480,11 +505,11 @@ function SessionPage({ platform, policy, open, online, ended, onEnded }: Session
     }
     // wallet-api holds the account now, whatever became of the page.
     replaceWallet(added);
-    await devices.hold(added.id, connected);
+    await holdFor(added.id, connected);
     if (!still()) return;
     setChosen(undefined);
     setOpened({ id: added.id, view: 'overview' });
-    if (proofOffered.current && entry.device === 'bitbox02' && added.device?.bound === false) {
+    if (proofOffered.current && entry.device === 'bitbox02' && listedNow(added.id)?.device?.bound === false) {
       await confirmKey(added, connected, still);
     }
   }
@@ -503,8 +528,8 @@ function SessionPage({ platform, policy, open, online, ended, onEnded }: Session
       await devices.close(connected);
       throw new Error(PASSKEY_ERROR_FOREIGN_DEVICE);
     }
-    await devices.hold(target.id, connected);
-    // None when the page was left while an earlier device still closed.
+    await holdFor(target.id, connected);
+    // None when the page was left while an earlier device still closed, or the account was removed meanwhile.
     return devices.of(target.id);
   }
 
@@ -634,7 +659,11 @@ function SessionPage({ platform, policy, open, online, ended, onEnded }: Session
                 return fresh;
               }}
               onEnded={onEnded}
-              onHeld={setHeld}
+              onHeld={(next) => {
+                setHeld(next);
+                // The view of a removed account does not come back with a later list: that would show a blank form.
+                if (!next && !listedNow(wallet.id)) setOpened(undefined);
+              }}
               onFit={setSendFit}
               onSubmitted={reload}
               onDone={overview}
@@ -765,16 +794,15 @@ function SessionPage({ platform, policy, open, online, ended, onEnded }: Session
         <p className={glass ? 'passkey-lead' : `mt-2 ${HARDWARE_TEXT}`}>
           {t('Your device keeps its keys. Every address check and every payment is confirmed on the device.')}
         </p>
+        {/* With the wallet open: a payment that ended because its account was removed. */}
+        {ended !== undefined && (!open || !guide) && note(ended, 'alert')}
         {!open && (
-          <>
-            {ended !== undefined && note(ended, 'alert')}
-            <div className="mt-4 rounded-[16px] bg-dfxGray-300 p-4">
-              <p className="text-base leading-[1.5]">{t('Open your wallet first to add a hardware wallet.')}</p>
-              <button type="button" className={`${HARDWARE_PRIMARY} mt-4`} onClick={() => navigate('/wallet')}>
-                {t('Open wallet')}
-              </button>
-            </div>
-          </>
+          <div className="mt-4 rounded-[16px] bg-dfxGray-300 p-4">
+            <p className="text-base leading-[1.5]">{t('Open your wallet first to add a hardware wallet.')}</p>
+            <button type="button" className={`${HARDWARE_PRIMARY} mt-4`} onClick={() => navigate('/wallet')}>
+              {t('Open wallet')}
+            </button>
+          </div>
         )}
         {/* Which device this browser can reach is shown also before the wallet is open; connecting needs it open. */}
         {!guide ? (

@@ -45,6 +45,8 @@ The IDs are those `docs/own-key-wallets.md` refers to.
   used index. A connected device belongs to the page from the moment it opened: leaving the page, a lock, a sign-out,
   another session, a lost connection, or a page wallet-api offers no more closes it and gives up the connect that runs.
   Whatever step of the registration was waiting then goes no further: no request to the device, no proof and no binding.
+  The same holds for a proof, and for the check of an address, whose account the newest list names no more, for example
+  because another session removed it; its device is closed then, also when nothing is asked of it.
 - **HW-2 Overview.** The page lists the accounts from the wallet list alone. Opening an account loads its account view
   (`POST /v1/wallet/bitcoin/:blockchain/account` with the wallet's id as `importId`) and shows its balance, its history
   and its outgoing payments as that view answers them; a reload of an open account asks the list and that view side by
@@ -65,10 +67,11 @@ The IDs are those `docs/own-key-wallets.md` refers to.
     device answers later is dropped. The payment is released, or left to the next prepare of the account where wallet-api
     cannot be reached. The page then says that nothing was sent, until a wallet is open and online again. A payment whose
     submit had started keeps wallet-api's answer, and the page does not say that.
-  - From the start of its submit until its outcome was seen, a payment keeps the send view, also without internet and
-    while wallet-api offers the page no more, as the wallet's own Send keeps its page: the view then shows that the
-    payment was sent, that it was refused, or "The payment may have been sent." with "Try again", which submits the same
-    signed payment. The form comes only after that, and with it the view is kept no longer. A lock, another session and a
+  - From the start of its submit until its outcome was seen, a payment keeps the send view, also without internet,
+    while wallet-api offers the page no more, as the wallet's own Send keeps its page, and when the list names the
+    account no more, because a user who loses the outcome may pay twice: the view then shows that the payment was sent,
+    that it was refused, or "The payment may have been sent." with "Try again", which submits the same signed payment. Only the view is kept, not the device: it is closed as HW-1 says, and neither the answer nor "Try
+    again" needs it. The form comes only after that, and with it the view is kept no longer. A lock, another session and a
     reload lose the view; the way to Send then leads through the overview, which lists the payment as soon as wallet-api
     holds it.
   - When the newest list or config no longer lets the account send (the table above), the overview takes the place of the
@@ -76,7 +79,8 @@ The IDs are those `docs/own-key-wallets.md` refers to.
     send with your BitBox02 right now." That sentence goes when Send is offered again. The read before a payment counts
     like every other. A payment that is confirmed
     and not submitted yet ends, also while the BitBox02 shows it, with "This account can no longer send with your
-    BitBox02. Nothing was sent."; one whose submit has started keeps the view as above, and leads to the overview.
+    BitBox02. Nothing was sent."; one whose submit has started keeps the view as above, and leads to the overview. Where
+    the list names the account no more, the device selection takes the place of the overview.
   - Back while the BitBox02 signs ends the send as well and disconnects the device. The next payment, or leaving the
     view, also ends one that still waits for its device.
   - When the confirmation has expired before the submit, or wallet-api refuses it, the send asks for it once more. A

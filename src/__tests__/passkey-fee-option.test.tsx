@@ -14,12 +14,15 @@ jest.mock('@dfx.swiss/wallet', () => ({
 }));
 
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { setFlagsFromString } from 'v8';
+import { runInNewContext } from 'vm';
 import {
   PasskeySendPanel,
   type SendFees,
   type SendPayment,
   type SendResult,
 } from '../components/home/wallet/passkey-transfer';
+import { SendPageStepContext } from '../components/home/wallet/passkey-wallet-page';
 import { FeatureFlags } from '../config/feature-flags';
 
 const ADDR = 'bcrt1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqdku202';
@@ -266,5 +269,109 @@ describe.each([
     await move(5);
     expect(option(preselected)).toHaveTextContent('7 sat/vB');
     expect(note()).toHaveTextContent('5 sat/vB');
+  });
+});
+
+// Every live update reads the fees. Only a running prepare needs more than the newest answer; a panel that stays open on
+// the form, an outcome or a refusal must not keep the answers of hours.
+describe('the fee answers of a long stream of live updates', () => {
+  const UPDATES = 60;
+  // React keeps the state of its last renders; everything beyond these few is kept by the panel.
+  const KEPT = 8;
+  setFlagsFromString('--expose_gc');
+  const collectGarbage = runInNewContext('gc') as () => void;
+
+  let answers: WeakRef<SendFees>[];
+  let prepares: Gate<number>;
+  let back: (() => void) | undefined;
+  let update: () => Promise<void>;
+  const press = (name: string | RegExp) => act(async () => fireEvent.click(screen.getByRole('button', { name })));
+  const goBack = () => act(async () => back?.());
+
+  const send: SendPayment = async (_input, confirm) => {
+    const feeRate = await prepares.wait;
+    const review = { destination: ADDR, amount: 15000, fee: VSIZE * feeRate, feeRate, change: 84859 };
+    if (!(await confirm(review))) throw new Error('declined');
+    return { txid: 'a'.repeat(64) };
+  };
+
+  beforeEach(async () => {
+    FeatureFlags.walletUltraFee = false;
+    FeatureFlags.walletBtcAmount = false;
+    answers = [];
+    prepares = gate();
+    const fees = async (): Promise<SendFees> => {
+      const answer = { rates: { fast: 9, normal: 4, slow: 1 } };
+      answers.push(new WeakRef(answer));
+      return answer;
+    };
+    const step = { report: jest.fn(), setBack: (handler?: () => void) => (back = handler), setBusy: jest.fn() };
+    const tree = (live: number) => (
+      <SendPageStepContext.Provider value={step as never}>
+        <PasskeySendPanel live={live} loadFees={fees} send={send} onDone={jest.fn()} network="regtest" />
+      </SendPageStepContext.Provider>
+    );
+    const { rerender } = render(tree(0));
+    await act(async () => undefined);
+    let live = 0;
+    update = () => act(async () => rerender(tree(++live)));
+    await press('Enter');
+    const dialog = screen.getByRole('dialog', { name: 'Enter address' });
+    fireEvent.change(within(dialog).getByLabelText('Bitcoin address'), { target: { value: ADDR } });
+    await act(async () => fireEvent.click(within(dialog).getByRole('button', { name: 'Continue' })));
+    fireEvent.change(screen.getByLabelText('Amount (sats)'), { target: { value: '15000' } });
+  });
+
+  async function reviewed(): Promise<void> {
+    await press('Continue');
+    await prepares.open(4);
+    expect(screen.getByRole('button', { name: 'Confirm and send' })).toBeEnabled();
+  }
+
+  it.each<[string, () => Promise<void>]>([
+    ['the form, before any payment', async () => undefined],
+    ['the review', reviewed],
+    [
+      'the outcome',
+      async () => {
+        await reviewed();
+        await press('Confirm and send');
+        expect(screen.getByText('Payment sent')).toBeInTheDocument();
+      },
+    ],
+    [
+      'a refused prepare',
+      async () => {
+        await press('Continue');
+        await prepares.fail('InsufficientFunds');
+      },
+    ],
+    [
+      'the scanner, after Back from a prepare that still runs',
+      async () => {
+        await press('Continue');
+        await goBack();
+        expect(screen.getByRole('button', { name: 'Enter' })).toBeInTheDocument();
+      },
+    ],
+    [
+      'the form, after Back from a change of the fee that still runs',
+      async () => {
+        await reviewed();
+        prepares = gate();
+        await press(/^Fast/);
+        await goBack();
+        expect(screen.getByLabelText('Amount (sats)')).toBeInTheDocument();
+      },
+    ],
+  ])('are not kept on %s', async (_screen, reach) => {
+    await reach();
+    answers = [];
+    for (let count = 0; count < UPDATES; count += 1) await update();
+    expect(answers).toHaveLength(UPDATES);
+    // A WeakRef holds its answer until the task that made it has ended.
+    await act(async () => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+    collectGarbage();
+    expect(answers.filter((answer) => answer.deref() !== undefined).length).toBeLessThanOrEqual(KEPT);
   });
 });

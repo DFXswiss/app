@@ -42,6 +42,8 @@ export interface HardwareDevices {
    */
   ask<T>(device: ConnectedDevice, request: (signer: DeviceSigner) => Promise<T>): Promise<T>;
   close(device: ConnectedDevice): Promise<void>;
+  /** Closes every device held for a wallet that is not among `walletIds`. */
+  closeOthers(walletIds: readonly string[]): void;
   /** Taken when an action starts: whether the page still shows what it was started in. */
   life(): () => boolean;
 }
@@ -86,6 +88,10 @@ export function useHardwareDevices(scope: string | undefined): HardwareDevices {
       forget(entry);
       if (asking.current.delete(entry.signer) && entry.device === 'bitbox02') requestGivenUp = true;
       await closeDeviceTransport(entry.signer);
+    }
+
+    function closeOthers(walletIds: readonly string[]): void {
+      for (const [id, entry] of [...current.current]) if (!walletIds.includes(id)) void close(entry);
     }
 
     function giveUpConnect(): void {
@@ -199,6 +205,7 @@ export function useHardwareDevices(scope: string | undefined): HardwareDevices {
       hold,
       ask,
       close,
+      closeOthers,
       leave,
       life,
       of: (walletId: string) => current.current.get(walletId),

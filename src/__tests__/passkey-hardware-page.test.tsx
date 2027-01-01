@@ -1319,6 +1319,65 @@ describe('PasskeyHardwarePage', () => {
       expect(mockCloseDevice.mock.calls).toEqual([[opened]]);
     });
 
+    // No request is on the device yet, so none can be given up: the late answer of wallet-api must ask for none.
+    it.each(['a new account', 'an account of the list'])(
+      'asks the BitBox02 for no proof when %s is removed before the challenge is in',
+      async (which) => {
+        const challenge = deferred<unknown>();
+        if (which === 'an account of the list') {
+          // The first proof is declined; its account offers the proof again.
+          opened.signKeyProof?.mockRejectedValueOnce(
+            Object.assign(new Error('declined'), { code: 'hardware-cancelled', device: 'bitbox02' }),
+          );
+        } else getWalletDeviceChallenge.mockReturnValueOnce(challenge.promise);
+        const view = render(live());
+        await waitFor(() => expect(getWallets).toHaveBeenCalled());
+        await connectDevice('BitBox02');
+        if (which === 'an account of the list') {
+          getWalletDeviceChallenge.mockReturnValueOnce(challenge.promise);
+          await click('Confirm with your BitBox02');
+        }
+        opened.signKeyProof?.mockClear();
+        getWallets.mockResolvedValue({ items: [] });
+        await liveUpdate(view);
+        expect(screen.getByRole('heading', { name: 'Choose your hardware wallet' })).toBeInTheDocument();
+        await act(async () => challenge.resolve({ challengeId: 'c', message: 'm' }));
+        expect(opened.signKeyProof).not.toHaveBeenCalled();
+        expect(bindWalletDevice).not.toHaveBeenCalled();
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      },
+    );
+
+    it('asks for no proof of a key that another session confirmed before the challenge is in', async () => {
+      const challenge = deferred<unknown>();
+      getWalletDeviceChallenge.mockReturnValueOnce(challenge.promise);
+      const view = render(live());
+      await waitFor(() => expect(getWallets).toHaveBeenCalled());
+      await connectDevice('BitBox02');
+      getWallets.mockResolvedValue({ items: [bound()] });
+      await liveUpdate(view);
+      await act(async () => challenge.resolve({ challengeId: 'c', message: 'm' }));
+      expect(opened.signKeyProof).not.toHaveBeenCalled();
+      expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+    });
+
+    it('binds nothing when the list without the account comes together with the signature', async () => {
+      const signature = deferred<string>();
+      opened.signKeyProof?.mockReturnValueOnce(signature.promise);
+      const view = render(live());
+      await waitFor(() => expect(getWallets).toHaveBeenCalled());
+      await connectDevice('BitBox02');
+      const removed = deferred<{ items: HardwareWalletEntry[] }>();
+      getWallets.mockReturnValueOnce(removed.promise);
+      await liveUpdate(view);
+      await act(async () => {
+        removed.resolve({ items: [] });
+        signature.resolve('s');
+      });
+      expect(bindWalletDevice).not.toHaveBeenCalled();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
     it('says that the BitBox02 may still show the request of a wallet that was locked', async () => {
       opened.signKeyProof?.mockReturnValueOnce(new Promise(() => undefined));
       render(<PasskeyHardwarePage platform={CHROME} />);
@@ -1414,6 +1473,34 @@ describe('PasskeyHardwarePage', () => {
       expect(opened.showAddress).not.toHaveBeenCalled();
       expect(mockCloseDevice.mock.calls).toEqual([[opened]]);
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('asks a BitBox02 for no address when the account is removed while it connects', async () => {
+      const connecting = deferred<typeof opened>();
+      mockOpenDevice.mockReturnValueOnce(connecting.promise);
+      const view = render(live());
+      await openAccount();
+      await click('Receive');
+      await click('Check on BitBox02');
+      getWallets.mockResolvedValue({ items: [] });
+      await liveUpdate(view);
+      await act(async () => connecting.resolve(opened));
+      expect(opened.showAddress).not.toHaveBeenCalled();
+      expect(mockCloseDevice.mock.calls).toEqual([[opened]]);
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('closes the idle BitBox02 of an account that another session removed', async () => {
+      const view = render(live());
+      await openAccount();
+      await click('Receive');
+      await click('Check on BitBox02');
+      await liveUpdate(view);
+      expect(mockCloseDevice).not.toHaveBeenCalled();
+      getWallets.mockResolvedValue({ items: [] });
+      await liveUpdate(view);
+      expect(mockCloseDevice.mock.calls).toEqual([[opened]]);
+      expect(screen.getByRole('heading', { name: 'Choose your hardware wallet' })).toBeInTheDocument();
     });
 
     it('asks a BitBox02 for no address when the page is left while an earlier device still closes', async () => {
@@ -2010,6 +2097,7 @@ describe('PasskeyHardwarePage', () => {
     setOpenPasskey(session());
     const { unmount } = render(<PasskeyHardwarePage platform={CHROME} />);
     await waitFor(() => expect(getWallets).toHaveBeenCalled());
+    getWallets.mockResolvedValue({ items: [wallet()] });
     await connectDevice('Ledger');
     expect(mockCloseDevice).not.toHaveBeenCalled();
 

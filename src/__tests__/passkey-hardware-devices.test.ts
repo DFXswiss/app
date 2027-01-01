@@ -90,6 +90,21 @@ describe('the devices of the hardware wallet page', () => {
     expect(mockClose).not.toHaveBeenCalled();
   });
 
+  it('closes the device of a wallet that is named no more, and keeps the one of another wallet', async () => {
+    const view = setup();
+    const first = await connect(view);
+    await act(async () => view.result.current.hold('w1', first));
+    mockOpen.mockResolvedValueOnce(signer('ledger'));
+    const ledger = await connect(view, LEDGER);
+    await act(async () => view.result.current.hold('w2', ledger));
+    await act(async () => view.result.current.closeOthers(['w1', 'w2']));
+    expect(mockClose).not.toHaveBeenCalled();
+    await act(async () => view.result.current.closeOthers(['w2']));
+    expect(mockClose.mock.calls).toEqual([[first.signer]]);
+    expect(view.result.current.of('w1')).toBeUndefined();
+    expect(view.result.current.of('w2')).toBe(ledger);
+  });
+
   it('closes every device when its scope changes and when the page is left', async () => {
     const view = setup();
     const first = await connect(view);

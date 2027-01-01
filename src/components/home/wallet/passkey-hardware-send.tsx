@@ -10,6 +10,7 @@ import { resubmitFromDevice, sendFromDevice } from './passkey-hardware-payment';
 import { HARDWARE_PRIMARY, HARDWARE_SECONDARY } from './passkey-hardware-style';
 import { useLiveVersion } from './passkey-live';
 import { newestAnswers } from './passkey-newest';
+import { useOnline } from './passkey-offline';
 import { isWalletCurrency, readWalletCurrency, type WalletCurrency } from './passkey-price';
 import type { OpenPasskey } from './passkey-session';
 import { submitFailureCode } from './passkey-submit';
@@ -131,6 +132,13 @@ export default function PasskeyHardwareSend({
     withdrawn.current = !offered;
     if (!offered) running.current?.end();
   }, [offered]);
+
+  // The page closes its devices with the lost internet. The payment ends in the same step, before the closed device can
+  // fail its request: what is said then is that the payment ended, not that the device did not answer.
+  const online = useOnline();
+  useEffect(() => {
+    if (!online) running.current?.end();
+  }, [online]);
 
   const payment: SendPayment = async (input, confirm) => {
     const current = takeTurn();

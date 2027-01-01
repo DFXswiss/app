@@ -2305,11 +2305,10 @@ export function PasskeySendPanel({
   // The fees on opening the panel and with every live version. Of reads that overtake each other the one asked last
   // counts; a failed one keeps the fees already shown. Answers the fees that count then, so a read that a later one
   // overtook hands on the later fees, never its own; it fails only while nothing newer is in. `during`: the fees that
-  // counted since the running prepare started.
-  const feeReads = useRef<{ asked: number; shown: number; fees?: SendFees; during: SendFees[] }>({
+  // counted since the running prepare started, kept only until that prepare is settled or given up.
+  const feeReads = useRef<{ asked: number; shown: number; fees?: SendFees; during?: SendFees[] }>({
     asked: 0,
     shown: 0,
-    during: [],
   });
   async function readFees(): Promise<SendFees | undefined> {
     const reads = feeReads.current;
@@ -2317,7 +2316,8 @@ export function PasskeySendPanel({
     try {
       const next = await loadFeesRef.current();
       if (own > reads.shown) {
-        Object.assign(reads, { shown: own, fees: next, during: [...reads.during, next] });
+        Object.assign(reads, { shown: own, fees: next });
+        reads.during?.push(next);
         setFees(next);
         setFeesFailed(false);
       }
@@ -2335,6 +2335,7 @@ export function PasskeySendPanel({
   useEffect(
     () => () => {
       sendGenerationRef.current += 1;
+      feeReads.current.during = undefined;
       decideRef.current?.(false);
       decideRef.current = undefined;
     },
@@ -2574,7 +2575,8 @@ export function PasskeySendPanel({
   // arrives, which can be long after the option was chosen (a device connects first): it is the one the payment pays
   // where that was in since the prepare started, else the newest.
   function settleEstimate(rate: SendFeeRate, paid?: number): void {
-    const estimates = feeReads.current.during.map((read) => estimateOf(rate, read));
+    const estimates = (feeReads.current.during ?? []).map((read) => estimateOf(rate, read));
+    feeReads.current.during = undefined;
     setSettledEstimate(estimates.includes(paid) ? paid : estimates[estimates.length - 1]);
   }
 
@@ -2603,6 +2605,7 @@ export function PasskeySendPanel({
     fallbackFrom?: FeeChoice,
   ): Promise<void> {
     const generation = ++sendGenerationRef.current;
+    feeReads.current.during = undefined;
     confirmedRef.current = false;
     setSendError(undefined);
     setSubmitFailure(undefined);
@@ -2655,6 +2658,7 @@ export function PasskeySendPanel({
       ) {
         // A refused custom rate ends at the field: the review keeps the payment of the last valid rate, which cannot
         // be confirmed any more (its review was declined for the new rate) until a rate is applied again.
+        feeReads.current.during = undefined;
         setFeeRate(previous);
         setReviewStale(true);
         setCustomError({ text: paymentErrorText(caught) });
@@ -2706,6 +2710,7 @@ export function PasskeySendPanel({
     decideRef.current = undefined;
     if (!accepted) {
       sendGenerationRef.current += 1;
+      feeReads.current.during = undefined;
       setRefreshingReview(false);
       setSendError(undefined);
       setSubmitFailure(undefined);
@@ -2961,6 +2966,7 @@ export function PasskeySendPanel({
   function goToScan(): void {
     setHandover(undefined);
     sendGenerationRef.current += 1;
+    feeReads.current.during = undefined;
     const resolve = decideRef.current;
     decideRef.current = undefined;
     resolve?.(false);

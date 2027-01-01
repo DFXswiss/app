@@ -236,7 +236,8 @@ async function createEmailWallet(page: Page): Promise<{ accountId: string; origi
   const origin = await ensureLocalBuildPage(ENV);
   await page.goto(`${origin}/wallet?lang=en`);
   await page.getByRole('button', { name: 'Use e-mail and password' }).click({ timeout: 30_000 });
-  await page.getByRole('button', { name: 'Create a new wallet' }).click();
+  // The glass design keeps the button of the choice behind the e-mail sheet: the one of the sheet is the last.
+  await page.getByRole('button', { name: 'Create a new wallet' }).last().click();
   await page.getByLabel('E-mail address').fill(`e2e-device-${randomBytes(6).toString('hex')}@example.com`);
   await page.getByLabel('Password', { exact: true }).fill(WALLET_PASSWORD);
   await page.getByLabel('Confirm password').fill(WALLET_PASSWORD);

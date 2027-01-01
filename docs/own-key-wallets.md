@@ -512,7 +512,7 @@ for B and C): no further key signs, whatever a device answers later is dropped, 
 A release that cannot reach wallet-api is left to the lifetime of the prepared payment; back online, the next prepare of
 a device account releases it (API-6), and a multisig payment is offered with "Discard" (MS-16). A payment of a device
 account whose submit has started when the browser goes offline keeps its view until its outcome was seen, as a payment of
-the desk does (HW-4 of `docs/hardware-wallets.md`).
+the desk does, also when the account is removed meanwhile (HW-4 of `docs/hardware-wallets.md`).
 
 ## 5. What each part provides
 
