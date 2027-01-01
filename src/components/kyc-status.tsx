@@ -6,6 +6,7 @@ import {
   KycStepStatus,
   TradingLimit,
   useKyc,
+  User,
   useUserContext,
 } from '@dfx.swiss/react';
 import {
@@ -109,8 +110,18 @@ interface KycStatusProps {
   showStartButton?: boolean;
 }
 
-// the completed KYC answers (code and step states) for which the user was loaded again, for the life of the app
-const refreshedKycAnswers = new Set<string>();
+// Per KYC code the last completed KYC answer (level and step states) for which the user was loaded again, with the user
+// held before that load, for the life of the app.
+const refreshedKycAnswers = new Map<string, { answer: string; staleUser: User }>();
+
+// The SDK's reloadUser tells no failure, but a successful load puts a new user object into its context: one that is
+// still the object held before the load was not loaded. Such a load does not count as done, so the next time the status
+// is shown the user is loaded again. The mount that finds the failure only forgets it: loading again right there would
+// repeat without end while the load keeps failing, as every load mounts the status again.
+function forgetFailedReload(user: User): void {
+  if (user.kyc.hash && refreshedKycAnswers.get(user.kyc.hash)?.staleUser === user)
+    refreshedKycAnswers.delete(user.kyc.hash);
+}
 
 export function KycStatus({ showStartButton = true }: KycStatusProps): JSX.Element | null {
   const { translate } = useSettingsContext();
@@ -128,32 +139,46 @@ export function KycStatus({ showStartButton = true }: KycStatusProps): JSX.Eleme
   const canContinue = !allStepsCompleted || canRequestLimitIncrease;
 
   // The KYC info is loaded fresh, the user can be older: an approval after the login completes the KYC while the
-  // user's capabilities still say no. The user of the same account is then loaded again, once per KYC code and state of
-  // its steps. The screen around this component unmounts it while the user loads, so the answers already refreshed
-  // are kept outside of it: a remount with the same answer loads the user no second time.
+  // user's capabilities still say no. The user of the same account is then loaded again, once per KYC code, level and
+  // state of its steps: the level can rise without a step (set by staff, or stored after the last step). The screen
+  // around this component unmounts it while the user loads, so the answers already refreshed are kept outside of it: a
+  // remount with the same answer loads the user no second time.
   const staleCompletedAnswer =
     user?.kyc.hash && kycInfo && allStepsCompleted && !canRequestLimitIncrease
-      ? `${user.kyc.hash}|${kycInfo.kycSteps.map((s) => `${s.name}:${s.status}`).join(',')}`
+      ? `${kycInfo.kycLevel}|${kycInfo.kycSteps.map((s) => `${s.name}:${s.status}`).join(',')}`
       : undefined;
 
   useEffect(() => {
-    if (staleCompletedAnswer === undefined || refreshedKycAnswers.has(staleCompletedAnswer)) return;
-    refreshedKycAnswers.add(staleCompletedAnswer);
+    if (!user?.kyc.hash || staleCompletedAnswer === undefined) return;
+
+    if (refreshedKycAnswers.get(user.kyc.hash)?.answer === staleCompletedAnswer) {
+      forgetFailedReload(user);
+      return;
+    }
+
+    refreshedKycAnswers.set(user.kyc.hash, { answer: staleCompletedAnswer, staleUser: user });
     reloadUser();
-  }, [staleCompletedAnswer]);
+  }, [user?.kyc.hash, staleCompletedAnswer]);
 
   useEffect(() => {
-    if (user?.kyc.hash) {
-      setIsLoading(true);
-      getKycInfo(user.kyc.hash)
-        .then(setKycInfo)
-        .catch(() => {
-          // KYC info not available, will use fallback from user object
-        })
-        .finally(() => setIsLoading(false));
-    } else {
+    if (!user?.kyc.hash) {
       setIsLoading(false);
+      return;
     }
+
+    let isMounted = true;
+    setIsLoading(true);
+    getKycInfo(user.kyc.hash)
+      .then(setKycInfo)
+      .catch(() => {
+        // KYC info not available, will use fallback from user object
+        if (isMounted) forgetFailedReload(user);
+      })
+      .finally(() => setIsLoading(false));
+
+    return () => {
+      isMounted = false;
+    };
   }, [user?.kyc.hash]);
 
   function onLimitIncrease() {

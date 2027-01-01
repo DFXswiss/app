@@ -298,6 +298,8 @@ describe('KycStatus', () => {
     expect(mockReloadUser).toHaveBeenCalledTimes(1);
     first.unmount();
 
+    // a successful load puts a new user object into the SDK's context, here one that still allows no limit request
+    mockUserContext.user = { ...mockUserContext.user };
     const second = await renderStatus();
     second.unmount();
     await renderStatus();
@@ -317,6 +319,73 @@ describe('KycStatus', () => {
     await renderStatus();
 
     expect(mockReloadUser).toHaveBeenCalledTimes(2);
+  });
+
+  // Staff can set the level without a step, and an approval stores the completed step before the level.
+  it('loads the user again when only the level rises and the steps stay the same', async () => {
+    const steps = [step('Ident', 'Completed'), step('DfxApproval', 'Completed')];
+    mockUserContext.user = { kyc: { level: 30, hash: 'LEVEL' }, tradingLimit: { limit: 100 } };
+    mockGetKycInfo.mockResolvedValueOnce(info(steps, 30));
+    const first = await renderStatus();
+    expect(mockReloadUser).toHaveBeenCalledTimes(1);
+    first.unmount();
+
+    mockUserContext.user = { ...mockUserContext.user };
+    mockGetKycInfo.mockResolvedValueOnce(info(steps, 50));
+    await renderStatus();
+
+    expect(mockReloadUser).toHaveBeenCalledTimes(2);
+  });
+
+  // After a failed load the SDK's context still holds the same user object, and the account screen mounts the status
+  // again, as after a successful one. That mount must not load again by itself, or a lasting failure would never end.
+  it.each([
+    ['the KYC info is read again', 'FAILED', true],
+    ['the KYC info cannot be read either', 'FAILED-BOTH', false],
+  ])('loads the user again the next time the status is shown after a failed load: %s', async (_, hash, isInfoRead) => {
+    const completed = info([step('DfxApproval', 'Completed')], 50);
+    mockUserContext.user = { kyc: { level: 30, hash }, tradingLimit: { limit: 100 } };
+    mockGetKycInfo.mockResolvedValueOnce(completed);
+    const first = await renderStatus();
+    expect(mockReloadUser).toHaveBeenCalledTimes(1);
+    first.unmount();
+
+    if (isInfoRead) mockGetKycInfo.mockResolvedValueOnce(completed);
+    else mockGetKycInfo.mockRejectedValueOnce(new Error('unavailable'));
+    const afterFailure = await renderStatus();
+    expect(mockReloadUser).toHaveBeenCalledTimes(1);
+    afterFailure.unmount();
+
+    mockGetKycInfo.mockResolvedValue(completed);
+    const nextVisit = await renderStatus();
+    expect(mockReloadUser).toHaveBeenCalledTimes(2);
+    nextVisit.unmount();
+
+    // this load succeeds: the fresh user offers the limit request and is not loaded again
+    mockUserContext.user = { ...mockUserContext.user };
+    mockKycHelper.canRequestLimitIncrease = true;
+    await renderStatus();
+    expect(screen.getByRole('button', { name: 'Increase limit' })).toBeInTheDocument();
+    expect(mockReloadUser).toHaveBeenCalledTimes(2);
+  });
+
+  // The account screen mounts the status for a moment before it loads its own data: a failure of that abandoned read
+  // says nothing about the status shown now.
+  it('ignores a KYC info read that fails after the status was left', async () => {
+    const completed = info([step('DfxApproval', 'Completed')], 50);
+    mockUserContext.user = { kyc: { level: 30, hash: 'LEFT' }, tradingLimit: { limit: 100 } };
+    mockGetKycInfo.mockResolvedValueOnce(completed);
+    const first = await renderStatus();
+    first.unmount();
+
+    let failAbandoned: (e: Error) => void = () => undefined;
+    mockGetKycInfo.mockReturnValueOnce(new Promise((_, reject) => (failAbandoned = reject)));
+    render(<KycStatus />).unmount();
+    await act(async () => failAbandoned(new Error('unavailable')));
+
+    mockGetKycInfo.mockResolvedValueOnce(completed);
+    await renderStatus();
+    expect(mockReloadUser).toHaveBeenCalledTimes(1);
   });
 
   it.each([
