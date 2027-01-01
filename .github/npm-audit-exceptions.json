@@ -1,4 +1,37 @@
 {
   "description": "High and critical npm audit advisories accepted as exceptions. The test run security/npm audit excludes them from its count and lists them. One entry per package and advisory, with the install paths it is accepted for, whether it is accepted in the dependencies tree, the reason it is acceptable and who decided it when. See CONTRIBUTING.md, npm audit findings.",
-  "exceptions": []
+  "exceptions": [
+    {
+      "advisory": "GHSA-42h4-gpjh-8xhf",
+      "package": "domutils",
+      "paths": ["node_modules/domutils", "node_modules/svgo/node_modules/domutils"],
+      "inDependencies": true,
+      "reason": "Build tooling only: css-select and htmlparser2 use it for svgo and the error page of html-webpack-plugin (react-scripts), and no source file of the app imports it. The build gives it only SVG, CSS and HTML of this repository and its packages. The fix is in domutils 4.1, a major version above what css-select 4 and 5 and htmlparser2 6 accept. Re-check by 2027-03-31.",
+      "decision": "Entered by order of the task of pull request #2764 on 2026-12-31: what has no compatible update is accepted until its re-check date"
+    },
+    {
+      "advisory": "GHSA-67qx-9g9r-35qr",
+      "package": "domutils",
+      "paths": ["node_modules/domutils", "node_modules/svgo/node_modules/domutils"],
+      "inDependencies": true,
+      "reason": "Build tooling only, as for GHSA-42h4-gpjh-8xhf: the advisory is about reading feeds with getFeed(), and the build reads no feed. The fix is in domutils 4.1, a major version above what css-select 4 and 5 and htmlparser2 6 accept. Re-check by 2027-03-31.",
+      "decision": "Entered by order of the task of pull request #2764 on 2026-12-31: what has no compatible update is accepted until its re-check date"
+    },
+    {
+      "advisory": "GHSA-8hjf-fpv2-qp3w",
+      "package": "html-minifier-terser",
+      "paths": ["node_modules/html-minifier-terser"],
+      "inDependencies": true,
+      "reason": "Build tooling only: html-webpack-plugin (react-scripts) minifies the one HTML template of this repository with it, and no source file of the app imports it. It never reads input from outside the repository. No published version has a fix (8.0.0 is the newest and affected). Re-check by 2027-03-31.",
+      "decision": "Entered by order of the task of pull request #2764 on 2026-12-31: what has no compatible update is accepted until its re-check date"
+    },
+    {
+      "advisory": "GHSA-fqqw-8w82-9whr",
+      "package": "html-minifier-terser",
+      "paths": ["node_modules/html-minifier-terser"],
+      "inDependencies": true,
+      "reason": "Build tooling only, as for GHSA-8hjf-fpv2-qp3w: the one HTML template it minifies is written in this repository, so it holds no template text of others. No published version has a fix (8.0.0 is the newest and affected). Re-check by 2027-03-31.",
+      "decision": "Entered by order of the task of pull request #2764 on 2026-12-31: what has no compatible update is accepted until its re-check date"
+    }
+  ]
 }
