@@ -249,7 +249,7 @@ Every send runs through `multisigSend` of `wallet-client.ts` with the payment co
 
 ## Dependencies
 
-- `@dfx.swiss/wallet` `2.0.0-beta.37`, `@dfx.swiss/react` `2.0.0-beta.26` and `@dfx.swiss/core` `2.0.0-beta.43`, the
+- `@dfx.swiss/wallet` `2.0.0-beta.37`, `@dfx.swiss/react` `2.0.0-beta.54` and `@dfx.swiss/core` `2.0.0-beta.54`, the
   pins of the app; the parts below came with DFXswiss/packages#440 (wallet `2.0.0-beta.26`, core `2.0.0-beta.16`): the multisig signer of the BitBox02, the send of a key set (`MultisigSend`), its descriptor
   (`MultisigWallet`), the wallet key, the receive address (`walletReceiveAddress`) and the Ultra calls of `WalletApi`.
 - wallet-api: the feature `ultra`, the Ultra account view with `ownKeys` and the routes below
