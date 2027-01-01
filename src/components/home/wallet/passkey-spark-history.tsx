@@ -52,7 +52,7 @@ export function sparkPaymentParty(
   return target ? shortMiddle(target, 14, 10) : undefined;
 }
 
-// Renders nothing while Spark is off or its session could not be built: the Lightning row of the home page says why.
+// Renders nothing while Spark is off or its session could not be built: the Lightning notice of the home says why.
 export default function PasskeySparkHistory(): JSX.Element | null {
   const spark = usePasskeySpark();
   if (!spark || spark.status !== 'open') return null;
@@ -70,7 +70,7 @@ function SparkPayments({ wallet, running }: { wallet: SparkWalletInterface; runn
   const { payments } = wallet;
   const never = payments.loadedAt === null;
   const failed = payments.errorCode !== undefined;
-  // Nothing was read yet and the session does not run: there is no list, and the Lightning row says why.
+  // Nothing was read yet and the session does not run: there is no list. PasskeySparkNotice says why, where it needs a word.
   if (never && !failed && !running) return null;
   const shown = payments.items.find((payment) => payment.id === openId);
 
