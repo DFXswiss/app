@@ -651,6 +651,9 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
       // The DFX API knows no payment of this link, and the page says so.
       expect(checks).toEqual([200]);
       expect(end.view).toBe('passkey-ocp-failed');
+      expect(end.text).toContain(
+        'There is nothing to pay for this payment link right now. Please ask the receiver for a new one.',
+      );
       expect(payments).not.toHaveLength(0);
     }
     // The page asks for no Lightning lookup of its own in either position.
