@@ -11,7 +11,8 @@ import { join } from 'path';
 // react 2.0.0-beta.26 before it are the release of DFXswiss/packages#446 (release commit bd627712, their `gitHead`): the
 // payment of an OpenCryptoPay link. The versions
 // between these and the ones below also brought the DFX swap a payment names, the cancel of a Lightning send before the
-// yes, the long poll of its status (#434), the direct check of a scanned payment during the confirmation (#435), the
+// yes (`cancelSend` of `useSparkWallet`, DFXswiss/packages#441), the long poll of its status (#434), the direct check of
+// a scanned payment during the confirmation (#435), the
 // signers of own keys on @bitboxswiss/bitbox-api 0.4.0 and the EVM signer. Of these the app offers the device account of
 // /wallet/hardware (DFXswiss/packages#439, first in 2.0.0-beta.25): the BitBox02 signer, the send of an xpub wallet and
 // the receive address the device derives itself; the 2-of-3 wallet and the EVM signer it does not offer yet.
@@ -30,8 +31,8 @@ import { join } from 'path';
 // request of a device), the next receive address of a wallet (`WalletReceive`) and a long poll of a Spark send that an
 // `AbortSignal` ends; a failed asset list of react's asset context is logged and keeps the list loaded before, so it is
 // no uncaught error; and `useSparkWallet` cancels a Lightning send whose view closes before the user's yes
-// (`cancelSend`). Core 2.0.0-beta.13 and react 2.0.0-beta.15 (core ^2.0.0-beta.13) before them were the release of
-// DFXswiss/packages#423 (their
+// (`cancelSend`), whose `cancelled` callback wallet reads since 2.0.0-beta.28. Core 2.0.0-beta.13 and react 2.0.0-beta.15
+// (core ^2.0.0-beta.13) before them were the release of DFXswiss/packages#423 (their
 // `gitHead` d50e51a1): the calls of the key pair login (`getInviteConfig`, `requestKeyPairChallenge`,
 // `signInWithKeyPair`) with their types, and `AccountMergePreview.loginKey`. Against core 2.0.0-beta.9 and react
 // 2.0.0-beta.11 before them their code differed besides only in `Blockchain`, which no longer names Arweave

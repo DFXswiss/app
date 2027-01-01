@@ -28,7 +28,11 @@
  * BitBox02: the maker's library in the page's signer talks to a firmware simulator of the maker (compose.yml,
  * bitbox02-a) through a `navigator.hid` whose reports the test process relays (fixtures/bitbox02-hid.ts). The page
  * pairs, reads the account key and sends it to wallet-api: proof 1 of the harness. What the account can do then is in
- * hardware-account.spec.ts and hardware-account-send.spec.ts.
+ * hardware-account.spec.ts and hardware-account-send.spec.ts. With a simulator whose firmware is below the lowest one
+ * the wallet package supports (bitbox02-old) the page asks for the update and sends wallet-api no account key. In the
+ * last case the relay holds a request of the connect back, as a device that waits for its user, and the visitor leaves
+ * by loading the wallet's address: the device is free, and the page opened again connects it and registers its account
+ * once.
  *
  * A Ledger has no emulator in the harness: its guide is checked, its connection is not (docs/hardware-wallets.md).
  * Nothing is planted but the payments of the regtest node, and no request to wallet-api is answered by the test.
@@ -57,6 +61,7 @@ import {
   expectDesk,
   expectNoSettingsEntry,
   installPrfAuthenticator,
+  loginWallet,
   openSettingsGroup,
   openWallet,
   registerPasswordWallet,
@@ -78,6 +83,8 @@ import { PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
 const DEVICES = ['Ledger', 'Trezor', 'BitBox02'] as const;
+/** What the page shows for a BitBox02 whose firmware is below the lowest one the wallet package supports. */
+const FIRMWARE_OUTDATED = 'Update the firmware of your BitBox02 in the BitBoxApp.';
 
 /** The bodies of the registrations the page sends from now on. */
 function recordRegistrations(page: Page): unknown[] {
@@ -266,5 +273,69 @@ test.describe('Hardware wallets with wallet-api', () => {
     // Exactly one registration: the public account key the simulator's published test seed has, with its origin.
     expect(sent).toEqual([registration(mnemonicFingerprint(PUBLISHED_TEST_MNEMONIC), PUBLISHED_TEST_MNEMONIC)]);
     await expect(page.getByRole('alert')).toHaveCount(0);
+  });
+
+  test('a BitBox02 with a firmware below the lowest supported one shows that it needs the update and registers nothing', async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    const desk = await DeviceDesk.open(page, 'prf');
+    if (!desk) return;
+    const sent = recordRegistrations(page);
+    desk.plugIn('old');
+
+    const bitbox = await desk.choose('BitBox02');
+    await bitbox.getByRole('button', { name: connectWithUsb('BitBox02') }).click();
+    await expect(bitbox.getByRole('alert')).toHaveText(FIRMWARE_OUTDATED, { timeout: 60_000 });
+    // The page connects again after the update: the button is back, and no account key went to wallet-api.
+    await expect(bitbox.getByRole('button', { name: connectWithUsb('BitBox02') })).toBeEnabled();
+    expect(sent).toEqual([]);
+    expect(desk.requests.filter((request) => request.startsWith('POST '))).toEqual([]);
+  });
+
+  test('a BitBox02 left while a request waits at the device connects again, and its account key goes to wallet-api', async ({
+    page,
+  }) => {
+    test.setTimeout(240_000);
+    const desk = await DeviceDesk.open(page, 'prf');
+    if (!desk) return;
+    const sent = recordRegistrations(page);
+    const { relay } = desk;
+    desk.plugIn('a');
+
+    // The device answers the first request of the connect; the next one waits there.
+    const left = await desk.choose('BitBox02');
+    const passedBefore = relay.passed;
+    relay.hold(1);
+    await left.getByRole('button', { name: connectWithUsb('BitBox02') }).click();
+    await relay.requestHeld();
+    expect(relay.passed).toBeGreaterThan(passedBefore);
+    expect(relay.connected).toBe(true);
+    await expect(left.getByRole('button', { name: connectWithUsb('BitBox02') })).toBeDisabled();
+
+    // The visitor leaves by loading the wallet's address, which gives the request up: the device is free again, and
+    // wallet-api got no account key.
+    await page.goto(`${desk.origin}/wallet?lang=en`);
+    await expect.poll(() => relay.connected, { timeout: 30_000 }).toBe(false);
+    expect(sent).toEqual([]);
+    // The relay dropped the held request with the connection; from here on it passes what the page sends.
+    relay.release();
+
+    // The wallet asks for the passkey again unless the switches of the run keep it open.
+    const login = page.getByRole('button', { name: 'Log in' });
+    await login
+      .or(page.getByRole('button', { name: 'Settings' }))
+      .first()
+      .waitFor({ timeout: 60_000 });
+    if (await login.first().isVisible()) await loginWallet(page);
+    await expectDesk(page);
+
+    // The same device connects on the page opened again, and wallet-api registers its account.
+    await desk.openPage();
+    await desk.register('BitBox02');
+
+    // Exactly one registration over both visits: the public account key of the simulator's published test seed.
+    expect(sent).toEqual([registration(mnemonicFingerprint(PUBLISHED_TEST_MNEMONIC), PUBLISHED_TEST_MNEMONIC)]);
+    expect(desk.requests.filter((request) => request === 'POST /v1/wallet/wallets/xpub')).toHaveLength(1);
   });
 });

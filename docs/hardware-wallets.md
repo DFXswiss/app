@@ -181,6 +181,7 @@ also while a request waits there, which `bitbox-api` 0.13.0 could not (`docs/own
 8.2), and refuses a firmware below 9.29.0; the page then asks to update it. The BitBox02 sign-in of the main app
 (`src/hooks/wallets/bitbox.hook.ts`) stays on `bitbox-api` 0.13.0, which npm marks as deprecated in favour of
 `@bitboxswiss/bitbox-api`. Both keep the pairing in the same `localStorage` entry (`bitbox02Config`), so a paired device stays paired.
+The page gives a device up when it is left: a page load frees the device at once.
 `package.json` overrides the `bitcoinjs-lib` 7.0.1 below `@bitboxswiss/bitbox-api` with the version of the app
 (GHSA-8vv3-6qpc-gpw6).
 
@@ -238,7 +239,10 @@ instead of the steps and the button (`UNSUPPORTED_TEXT`).
 
 `e2e-stack/specs/hardware-account.spec.ts`, `hardware-account-send.spec.ts` and `hardware-wallet.spec.ts` drive the page
 against the real wallet-api; their scenarios are in `docs/passkey-wallet-scenarios.md`, section HW, and what they replace
-and do not prove is in `docs/test-architecture.md`. Not proven yet:
+and do not prove is in `docs/test-architecture.md`. Besides the BitBox02 that registers its account,
+`hardware-wallet.spec.ts` connects one with a firmware below 9.29.0 and checks that the page asks for the update and
+sends no account key, and leaves by a page load while a request waits at the device, connects the same device again and
+checks the one account key sent then. Not proven yet:
 
 - **A refusal on the BitBox02** ("You declined on the BitBox02. Nothing was signed or stored."): the published simulator
   confirms every prompt (`docs/own-key-wallets.md`, section 8.2, proof 6). The page shows the sentence, and unit tests
