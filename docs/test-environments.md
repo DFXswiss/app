@@ -406,9 +406,9 @@ status, the settings and the buy form.
   by its workers), and its marker is a file named after it in `e2e-stack/environment-results/sign-ins/`, beside the
   output directory that every start empties. No run reads or removes the marker of another one, except those of runs that
   started more than a day ago. Such a run is refused a sign-in anyway, so removing its marker gives it none.
-- Each sign-in stores one row of table `ip_log` (`IpCountryGuard`), the change log row of that insert where the change log
-  triggers are installed, and one login event at the fraud screening provider where it is configured. No mail, no KYC and
-  no payment follows. From an IP on the DFX API's block list (setting `ipBlacklist`) a sign-in also sets `hasIpRisk` on
+- Each sign-in stores one row of table `ip_log` (`IpCountryGuard`) and the change log row of that insert where the
+  change log triggers are installed. A login event is sent to the fraud screening provider where it is configured: its
+  delivery is attempted once, and a failed delivery can store an error row. No mail, no KYC and no payment follows. From an IP on the DFX API's block list (setting `ipBlacklist`) a sign-in also sets `hasIpRisk` on
   the account, and it stays set. This is the one write on the list of prd, an entry whose reason says
   `a write (owner decision of 2026-12-31, prd: this one write only)`.
 - On prd the entry alone lets nothing through. The guard sends this write only for the one request the helper above starts
