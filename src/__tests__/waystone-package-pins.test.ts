@@ -32,11 +32,11 @@ import { join } from 'path';
 // request of a device), the next receive address of a wallet (`WalletReceive`) and a long poll of a Spark send that an
 // `AbortSignal` ends; a failed asset list of react's asset context is logged and keeps the list loaded before, so it is
 // no uncaught error; and `useSparkWallet` cancels a Lightning send whose view closes before the user's yes
-// (`cancelSend`). Core 2.0.0-beta.13 and react 2.0.0-beta.15 (core ^2.0.0-beta.13) before them were the release of
-// DFXswiss/packages#423 (their
+// (`cancelSend`), whose `cancelled` callback wallet reads since 2.0.0-beta.28. Core 2.0.0-beta.13 and react 2.0.0-beta.15
+// (core ^2.0.0-beta.13) before them were the release of DFXswiss/packages#423 (their
 // `gitHead` d50e51a1): the calls of the key pair login (`getInviteConfig`, `requestKeyPairChallenge`,
 // `signInWithKeyPair`) with their types, and `AccountMergePreview.loginKey`. Against core 2.0.0-beta.9 and react
-// 2.0.0-beta.11 before them their code differs besides only in `Blockchain`, which no longer names Arweave
+// 2.0.0-beta.11 before them their code differed besides only in `Blockchain`, which no longer names Arweave
 // (DFXswiss/packages#417), and in react's exports of types as types. Those were the release of
 // DFXswiss/packages#402 (their `gitHead` 9487fa77): the list of every history API key of the account and
 // the delete of the chosen one (`getKeysCT`, `deleteChosenKeyCT`, `ApiKeyInfo`, `ApiKeyType`, used by the CoinTracking
