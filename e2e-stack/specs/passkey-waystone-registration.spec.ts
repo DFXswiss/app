@@ -194,7 +194,8 @@ async function createWallet(
     return { accountId: await accountOfDevice(device, 'dev') };
   }
   await page.getByRole('button', { name: USE_EMAIL }).click({ timeout: 30_000 });
-  await page.getByRole('button', { name: 'Create a new wallet' }).click();
+  // The glass design shows the e-mail login on a sheet over the choice, whose button of the same name stays behind it.
+  await page.getByRole('button', { name: 'Create a new wallet' }).last().click();
   const email = newAddress();
   await page.getByLabel('E-mail address').fill(email);
   await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
