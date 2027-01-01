@@ -30,6 +30,7 @@ export const FEATURE_FLAG_NAMES = [
   'walletReload', // passkey wallet: a page reload keeps the open wallet while its session is valid (wallet-api sessionReloadSecret)
   'walletPasskeyOnOpen', // passkey wallet: every opening of the app or website asks for the passkey; only a reload of the same tab keeps it open
   'realunitCustomerExport', // RealUnit dashboard: the customer export for HubSpot on /realunit/compliance; off means no panel
+  'internalPages', // the staff pages, every route behind HardwareKeyGate (src/config/internal-pages.ts); off means 404 and no link or redirect to them
   'walletTradePages', // passkey wallet: Bank purchase and To bank open /wallet/buy and /wallet/sell; off means the hand-off to /buy and /sell
   'walletBuyFlow', // with walletTradePages: /wallet/buy is the wallet's own two-step bank purchase; off means the app's buy form in the page
   'walletSellFlow', // with walletTradePages: /wallet/sell is the wallet's own two-step bank sale; off means the app's sell form in the page

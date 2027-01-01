@@ -120,9 +120,11 @@ const NETWORK_MODULES: RegExp[] = [
 const ALLOWED_IMPORTS: Record<string, Set<string>> = {
   // WalletApi itself only in wallet-client.ts (FILE_EXCEPTIONS); as a type it is free like every type-only import.
   // The typed network checks of DFXswiss/packages#398: pure functions of wallet-api's config answer (`networks`), no
-  // request; the wallet reads which network wallet-api offers only through them.
+  // request; the wallet reads which network wallet-api offers only through them. WALLET_EVM_NETWORK_IDS is the list of
+  // the EVM ids among them (DFXswiss/packages#454), a constant.
   '@dfx.swiss/core': new Set([
     'ApiException',
+    'WALLET_EVM_NETWORK_IDS',
     'isWalletNetworkEnabled',
     'isWalletNetworkId',
     'walletNetworkAvailability',
@@ -182,10 +184,10 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
   'hooks/clipboard.hook': new Set(['useClipboard']),
   'components/payment/qr-code': new Set(['QrBasic']),
   'components/home/connect-shared': new Set(['ConnectProps']),
-  // The screen, the cards and the check mark the send shares with Buy and Sell: they only show what they are given, no
-  // request and no DFX API data.
+  // The screen, the cards, the check mark and the clock the wallet's payments share with Buy and Sell: they only show
+  // what they are given, no request and no DFX API data.
   'components/home/wallet-trade-kit/fit-screen': new Set(['FitScreen']),
-  'components/home/wallet-trade-kit/trade-icons': new Set(['CheckIcon']),
+  'components/home/wallet-trade-kit/trade-icons': new Set(['CheckIcon', 'ClockIcon']),
   'components/home/wallet-trade-kit/trade-parts': new Set([
     'AmountCard',
     'CardArrow',

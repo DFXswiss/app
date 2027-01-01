@@ -18,7 +18,8 @@
  * a part of a case, goes on without that part. Wallet management, imported seeds, hardware wallets and DFX Ultra are
  * checked in either position, with no request of a feature that is off.
  *
- * Covered: PW-PW-008 and PW-PF-003 (receive: unconfirmed, then confirmed, the transaction page, the total, the asset
+ * Covered: PW-PW-008 and PW-PF-003 (receive: in the glass design with an asked amount, whose payment the open page shows;
+ * unconfirmed, then confirmed, the transaction page, the total, the asset
  * list and the chart from the portfolio, another currency), PW-PW-009 with BTC and sats, the values in CHF and a custom
  * fee rate (prepared by wallet-api, signed on the device, broadcast by the sync service, confirmed), PW-CA-009 (Cancel
  * payment on the payment's page, opened from its history row: replaced in the mempool, then cancelled for good).
@@ -50,12 +51,17 @@ import { runSwitchSet } from './fixtures/feature-switches';
 import { HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
 import { fillSats, fundedCoinRow, switchAmountUnit, unitButton } from './fixtures/passkey-send-flow';
 import {
+  askForAmount,
   backToDesk,
   expectDesk,
+  expectEmptyWalletLoaded,
+  expectIncomingAfterFocus,
   glassOn,
   installPrfAuthenticator,
+  openHistory,
   openReceiveAddress,
   openSendAmount,
+  openSettingsGroup,
   openWallet,
   reloadUntilShown,
   reviewFeeSats,
@@ -201,6 +207,7 @@ function paymentRow(
 async function reopenPayment(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Back', exact: true }).click();
   await expectDesk(page);
+  await openHistory(page);
   const row = paymentRow(page).first();
   await expect(row).toBeVisible({ timeout: 30_000 });
   await row.click();
@@ -285,14 +292,25 @@ test.describe('Every wallet function with a password account', () => {
     await submitNewPassword(page, PASSWORD);
     await expectDesk(page);
     const accountId = await accountOfDevice(device, LOC_ENV);
+    const glass = switchOn('walletGlassDesign');
+    if (glass) await expectEmptyWalletLoaded(page);
     const address = await openReceiveAddress(page);
-    await backToDesk(page, 'Receive');
+    if (!glass) await backToDesk(page, 'Receive');
     // wallet-api registered the address the desk shows for this account.
     await expect
       .poll(async () => (await registeredAddresses(accountId, LOC_ENV)).bitcoin, { timeout: 30_000 })
       .toBe(address);
 
+    // In the glass design the visitor asks for the amount, and the open Receive page shows the payment with the note.
+    if (glass) await askForAmount(page, '0.001', 'Password run');
     await payTo(address, 100_000);
+    if (glass) {
+      await expectIncomingAfterFocus(page, 'Payment on its way');
+      await expect(page.getByTestId('passkey-send-done-amount')).toHaveText('+0.001 BTC');
+      await expect(page.getByTestId('passkey-send-done')).toContainText('Password run');
+      await page.getByRole('button', { name: 'Done', exact: true }).click();
+      await expectDesk(page);
+    }
     const received = history(page)
       .getByRole('button')
       .filter({ hasText: /Received/ })
@@ -343,6 +361,7 @@ test.describe('Every wallet function with a password account', () => {
     // Another currency: the setting takes EUR, and with the portfolio wallet-api values the same balance in EUR
     // (77 810.20 EUR/BTC).
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Display');
     const eur = page.getByRole('group', { name: 'Currency' }).getByRole('button', { name: 'EUR', exact: true });
     await eur.click();
     await expect(eur).toHaveAttribute('aria-pressed', 'true');

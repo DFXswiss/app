@@ -46,7 +46,22 @@ import {
   TEST_IBAN,
   trackRow,
 } from './fixtures/factories';
+import { testSwitch } from './fixtures/feature-switches';
 import { followSwitch } from './fixtures/follow-switch';
+import { expectStaffPagesClosed } from './fixtures/staff-pages';
+
+/** The pages the cases of this file open, with a placeholder for each parameter. */
+const CASE_PATHS = [
+  '/compliance/user/1',
+  '/compliance/user/1/kyc',
+  '/compliance/bank-tx/unassigned',
+  '/compliance/bank-tx/1',
+  '/compliance/bank-tx/1/recall',
+  '/compliance/bank-tx/1/return',
+  '/compliance/mros/create',
+  '/compliance/call-queues/placeholder-queue',
+  '/compliance/call-queues/placeholder-queue/1',
+] as const;
 
 /** Exact TEST_IBAN text while accepting the UI's optional grouping spaces and letter case. */
 function ibanTextPattern(iban: string): RegExp {
@@ -303,6 +318,20 @@ test.describe('Compliance area (cases)', () => {
       await cleanupCreatedData();
     }
   });
+
+  // Every page of this file is a staff page: each case is a function of the switch internalPages in the switch set of the
+  // run, recorded on it. While it is off, one case per page proves it closed in place of the cases below, which are then
+  // not declared, never skipped.
+  test.beforeEach(() => void followSwitch('internalPages'));
+
+  if (!testSwitch('internalPages')) {
+    for (const path of CASE_PATHS) {
+      test(`${path} is no page of the app while the switch internalPages is off`, async ({ page }) => {
+        await expectStaffPagesClosed(page, 'Admin', [path]);
+      });
+    }
+    return;
+  }
 
   // -------------------------------------------------------------------------
   // /compliance/user/:id/kyc — BankData Approve via UI + DB proof

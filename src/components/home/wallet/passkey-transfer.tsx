@@ -14,7 +14,14 @@ import {
   type JSX,
 } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
-import { ADDRESS_COPIED, COPY_REFUSED_TILE, TXID_COPIED, useCopyFeedback, type CopyFeedback } from './passkey-copy';
+import {
+  ADDRESS_COPIED,
+  COPY_REFUSED_TILE,
+  PAYMENT_REQUEST_COPIED,
+  TXID_COPIED,
+  useCopyFeedback,
+  type CopyFeedback,
+} from './passkey-copy';
 import { QrBasic } from '../../payment/qr-code';
 import { FeatureFlags } from '../../../config/feature-flags';
 import { Lnurl } from '../../../util/lnurl';
@@ -49,7 +56,9 @@ import {
 } from './passkey-send-recipient';
 import { GlassDesignContext } from './passkey-glass/context';
 import { passkeyMessage } from './passkey-host';
+import type { QrSign } from './passkey-qr-mark';
 import PasskeyReceiveCode from './passkey-receive-code';
+import type { ReceiveRequest } from './passkey-receive-request';
 import { bindScannedDestination, DESTINATION_NOT_SCANNED } from './passkey-scanned-destination';
 import {
   LightningAddressNote,
@@ -851,10 +860,13 @@ function CameraSurface({
   );
 }
 
+// The receive panel of a Mainnet with Bitcoin and Spark. The EVM address has its own view on the network page
+// (passkey-evm-receive.tsx).
+type PanelFamily = Exclude<ReceiveFamily, 'evm'>;
+
 export function PasskeyReceivePanel({
   scrollRef,
   families,
-  preferredFamily,
   bitcoinLabel,
   receiveIndex,
   readReceive,
@@ -868,30 +880,28 @@ export function PasskeyReceivePanel({
 }: {
   scrollRef?: RefObject<HTMLDivElement | null>;
   // Only the families GET /v1/wallet/config enables.
-  families: ReceiveFamily[];
-  preferredFamily?: ReceiveFamily;
+  families: PanelFamily[];
   bitcoinLabel: string;
   receiveIndex?: number;
-  readReceive: (family: DerivedReceiveFamily) => string;
+  readReceive: (family: 'bitcoin') => string;
   // The wallet's Lightning address, read while the Spark family is open (passkey-lightning-address.tsx).
   readLightningAddress?: () => Promise<LightningAddressState>;
   onReceiveError: (message?: string) => void;
   onBuy?: () => void;
   buyDisabled?: boolean;
   dfxUnreachable?: boolean;
-  // What the Spark family shows instead of a derived address: wallet-api's invoice or Spark address; null: nothing but
-  // the Lightning address.
+  // What the Spark family shows instead of a derived address: wallet-api's invoice or Spark address.
   spark?: ReactNode;
   // The name of the Spark family's choice: Lightning where wallet-api offers the network Lightning, Spark where it
   // offers only Spark.
   sparkLabel?: 'Lightning' | 'Spark';
 }): JSX.Element {
   const { translate } = useSettingsContext();
-  const [family, setFamily] = useState<ReceiveFamily>();
+  const [family, setFamily] = useState<PanelFamily>();
   // The address is only shown for the family and index that produced it. A new index renders
   // nothing until this effect stores that pair, so the previous address never paints.
   const [received, setReceived] = useState<
-    { family: ReceiveFamily; index: number | undefined; address: string } | undefined
+    { family: PanelFamily; index: number | undefined; address: string } | undefined
   >();
   const readReceiveRef = useRef(readReceive);
   const onReceiveErrorRef = useRef(onReceiveError);
@@ -933,20 +943,18 @@ export function PasskeyReceivePanel({
     setLightningChosen(false);
   }, [family]);
   const lightningAddress = lightning?.status === 'registered' ? lightning.address : undefined;
-  const shownLightning = (lightningChosen || spark === null) && lightningAddress !== undefined;
+  const shownLightning = lightningChosen && lightningAddress !== undefined;
   const shown = shownLightning ? lightningAddress : address;
 
-  const familyLabel: Record<ReceiveFamily, string> = {
-    evm: 'EVM',
+  const familyLabel: Record<PanelFamily, string> = {
     bitcoin: bitcoinLabel,
     spark: sparkLabel,
   };
   useEffect(() => {
     if (family !== undefined && families.includes(family)) return;
     // Choose after the desk clears the previous page's notice, so it cannot clear a new receive error.
-    if (preferredFamily && families.includes(preferredFamily)) setFamily(preferredFamily);
-    else setFamily(families.length === 1 ? families[0] : undefined);
-  }, [families, family, preferredFamily]);
+    setFamily(families.length === 1 ? families[0] : undefined);
+  }, [families, family]);
 
   useReceiveMain(stageRef, scrollRef);
 
@@ -971,7 +979,7 @@ export function PasskeyReceivePanel({
           ))}
         </div>
       ) : null}
-      {lightningAddress !== undefined && family === 'spark' && spark !== null ? (
+      {lightningAddress !== undefined && family === 'spark' ? (
         <LightningAddressSwitch lightning={shownLightning} onChange={setLightningChosen} />
       ) : null}
       <ReceiveDeposit
@@ -1036,10 +1044,18 @@ export function ReceiveDeposit({
   notice,
   buy,
   lead,
+  sign,
+  request,
+  amount,
 }: {
   shown: string | undefined;
   whole: boolean;
   notice?: ReactNode;
+  // Glass design only: the sign of the network in the code, the asked amount, whose payment link Copy and Share then
+  // hand over, and the row that asks for one.
+  sign?: QrSign;
+  request?: ReceiveRequest;
+  amount?: ReactNode;
   buy?: { onClick: () => void; disabled: boolean };
   lead?: ReactNode;
 }): JSX.Element {
@@ -1049,7 +1065,7 @@ export function ReceiveDeposit({
   resetCopiedRef.current = resetCopied;
   useLayoutEffect(() => {
     resetCopiedRef.current();
-  }, [shown]);
+  }, [shown, request?.payload]);
   const share = (navigator as Partial<Pick<Navigator, 'share'>>).share;
   const glass = useContext(GlassDesignContext);
   // The whole sentence for screen readers, without taking room from the fitted page (the button shows it).
@@ -1070,13 +1086,16 @@ export function ReceiveDeposit({
           <PasskeyReceiveCode
             address={shown}
             whole={whole}
+            sign={sign}
+            request={request}
             copied={copied}
-            onCopy={() => void copy(shown, ADDRESS_COPIED)}
+            onCopy={() => void (request ? copy(request.payload, PAYMENT_REQUEST_COPIED) : copy(shown, ADDRESS_COPIED))}
             notice={notice}
           />
         ) : (
           notice
         )}
+        {amount}
         {status}
       </div>
     );
@@ -1626,6 +1645,7 @@ export function PasskeyRecipientCapture({
   onManual?: () => void;
 }): JSX.Element {
   const { translate, locale } = useSettingsContext();
+  const glass = useContext(GlassDesignContext) !== null;
   const t = (key: string) => translate('screens/home', key);
   const [manualOpen, setManualOpen] = useState(false);
   const [entry, setEntry] = useState('');
@@ -1959,7 +1979,10 @@ export function PasskeyRecipientCapture({
             ) : null}
           </div>
         ) : (
-          <p className={CAMERA_HINT}>{t(texts.hint)}</p>
+          // Every scan page of the glass design's Send says the same, whatever the wallet can pay.
+          <p className={CAMERA_HINT}>
+            {t(glass && texts === SEND_RECIPIENT_TEXTS ? SEND_RECIPIENT_TEXTS_ANY.hint : texts.hint)}
+          </p>
         )}
         {!cameraOff ? (
           <div className={CAMERA_FINDER_LAYER}>

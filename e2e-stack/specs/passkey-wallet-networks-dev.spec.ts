@@ -8,14 +8,18 @@
  * This file: the networks of each mode, as wallet-api's DEV profile in the harness offers them (at most Bitcoin, Spark
  * and Lightning on Mainnet, Bitcoin Testnet (Mutinynet) and Waystone on Testnet). What it proves: Receive shows the
  * standard choice of exactly the offered networks of the shown mode; the glass design (switch walletGlassDesign) opens
- * the first of them at once. The account's stored mode decides which mode shows while both offer networks; a link to a
- * network of the other mode says that it is not available and opens no other
- * network. The case of one network per mode is passkey-wallet-networks.spec.ts.
+ * the first of them at once. Without Expert mode the choice leaves out Spark and Lightning where this wallet has nothing
+ * to show there. The account's stored mode decides which mode shows while both offer networks; a link to a network of the
+ * other mode says that it is not available and opens no other network. The case of one network per mode is
+ * passkey-wallet-networks.spec.ts.
  *
- * The case follows the switch walletExpertMode of the switch set of the run and records it. While it is off, Receive
- * offers the choice of the families of the same networks (PasskeyReceivePanel of
- * src/components/home/wallet/passkey-transfer.tsx: Spark and Lightning are one choice), the settings offer no Expert
- * mode, and the case ends after Mainnet: the account cannot choose Testnet.
+ * While wallet-api offers the EVM family with Ethereum, the choice of Mainnet ends with EVM, whose view names its networks
+ * itself (src/components/home/wallet/passkey-evm-receive.tsx).
+ *
+ * The case follows the switch walletExpertMode of the switch set of the run and records it. While it is off, the settings
+ * offer no Expert mode, and the case ends after Mainnet: the account cannot choose Testnet. Without the glass design and
+ * without EVM, Receive then offers the choice of the families of the same networks (PasskeyReceivePanel of
+ * src/components/home/wallet/passkey-transfer.tsx: Spark and Lightning are one choice).
  *
  * Testnet follows the networks wallet-api offers there (Waystone only while its feature waystoneRegtest is on, recorded):
  * with two, Receive shows their choice; with one, it opens that network's deposit view at once, without a choice; with
@@ -52,6 +56,11 @@ const NETWORK_IDS = [
   'Spark',
   'Lightning',
   'Ethereum',
+  'BinanceSmartChain',
+  'Polygon',
+  'Arbitrum',
+  'Optimism',
+  'Base',
   'Waystone',
 ] as const;
 
@@ -67,6 +76,8 @@ const TESTNET_CHOICES: readonly (readonly [string, string])[] = [
   ['BitcoinMutinynet', 'Bitcoin Testnet (Mutinynet)'],
   ['Waystone', 'Waystone'],
 ];
+/** The networks of the EVM address: together one choice of Mainnet, EVM, while the family `evm` and Ethereum are on. */
+const EVM_IDS = ['Ethereum', 'BinanceSmartChain', 'Polygon', 'Arbitrum', 'Optimism', 'Base'] as const;
 
 /** Goes to a path inside the app, as a link of the app does, keeping the open wallet. */
 async function inApp(page: Page, path: string): Promise<void> {
@@ -131,18 +142,38 @@ async function expectReceive(page: Page, names: string[]): Promise<void> {
 }
 
 /**
- * Receive of a build without Expert mode, whose Mainnet offers several networks or an Ethereum address: the choice of
- * the families wallet-api has on and offers a network of (enabledFamilies of passkey-desk.tsx), Bitcoin by its short name, Spark and
- * Lightning as one choice named by Lightning where wallet-api offers it. One family alone opens without a choice. Only
- * the glass design (switch walletGlassDesign) preselects Bitcoin.
+ * Receive of Mainnet as the pages of the networks: the offered `names`, and with `evm` the choice EVM after them. EVM
+ * alone opens at once: with several EVM networks on, their choice, with Ethereum alone its address.
+ */
+async function expectMainnetReceive(
+  page: Page,
+  names: string[],
+  { evm, networks }: { evm: boolean; networks: Record<string, unknown> },
+): Promise<void> {
+  if (names.length > 0 || !evm) {
+    await expectReceive(page, evm ? [...names, 'EVM'] : names);
+    return;
+  }
+  await chooseDeskAction(page, 'Receive');
+  if (EVM_IDS.some((id) => id !== 'Ethereum' && networks[id] === true)) {
+    await expect(page.getByRole('group', { name: 'EVM network' })).toBeVisible({ timeout: 60_000 });
+  } else {
+    await expect(page.getByTestId('passkey-deposit-network')).toHaveText('Ethereum', { timeout: 60_000 });
+  }
+  await expect(page.getByRole('group', { name: 'Network', exact: true })).toHaveCount(0);
+}
+
+/**
+ * Receive of a build without Expert mode and without the glass design, whose Mainnet offers several networks and no EVM
+ * address: the choice of the families wallet-api has on and offers a network of (enabledFamilies of passkey-desk.tsx),
+ * Bitcoin by its short name, Spark and Lightning as one choice named by Lightning where wallet-api offers it. One family
+ * alone opens without a choice; of several none is chosen at first.
  */
 async function expectFamilyChoice(
   page: Page,
   { families: on, networks }: { families: Record<string, unknown>; networks: Record<string, unknown> },
-  bitcoin: boolean,
 ): Promise<void> {
   const families: string[] = [];
-  if (on.evm === true && networks.Ethereum === true) families.push('EVM');
   if (on.bitcoin === true && networks.Bitcoin === true) families.push('Bitcoin');
   if (on.spark === true && networks.Lightning === true) families.push('Lightning');
   else if (on.spark === true && networks.Spark === true) families.push('Spark');
@@ -151,16 +182,14 @@ async function expectFamilyChoice(
   await expect(stage).toBeVisible({ timeout: 60_000 });
   await expect(page.getByRole('group', { name: 'Network' })).toHaveCount(0);
   if (families.length === 1) {
-    for (const name of ['EVM', 'Bitcoin', 'Lightning', 'Spark']) {
+    for (const name of ['Bitcoin', 'Lightning', 'Spark']) {
       await expect(stage.getByRole('button', { name, exact: true })).toHaveCount(0);
     }
     return;
   }
   const choice = stage.locator('button[aria-pressed]');
   await expect(choice).toHaveText(families, { timeout: 60_000 });
-  for (const [index, family] of families.entries()) {
-    await expect(choice.nth(index)).toHaveAttribute('aria-pressed', String(bitcoin && family === 'Bitcoin'));
-  }
+  for (const button of await choice.all()) await expect(button).toHaveAttribute('aria-pressed', 'false');
 }
 
 test.describe('Passkey wallet: the networks wallet-api offers in each mode (DEV)', () => {
@@ -203,18 +232,31 @@ test.describe('Passkey wallet: the networks wallet-api offers in each mode (DEV)
     if (!followWalletApiFeature(features, 'waystoneRegtest')) expect(networks.Waystone).toBe(false);
 
     // The stored mode Mainnet (no Expert mode yet): its offered networks, as the pages of the networks while
-    // walletExpertMode is on or Mainnet has at most one and no Ethereum address, else as the choice of their families
-    // (networkPages of passkey-desk.tsx).
+    // walletExpertMode or the glass design is on, wallet-api offers the EVM address or Mainnet has at most one network,
+    // else as the choice of their families (receivePages of passkey-desk.tsx).
     const bitcoinOn = families.bitcoin === true && networks.Bitcoin === true;
-    const bitcoin = switchOn('walletGlassDesign') && bitcoinOn;
-    const ethereum = families.evm === true && networks.Ethereum === true;
-    if (mainnet.length === 0 && !ethereum) {
+    const evm = families.evm === true && networks.Ethereum === true;
+    if (mainnet.length === 0 && !evm) {
       // Mainnet offers nothing: the wallet shows the networks of Testnet, or that there is none.
       await expectReceive(page, testnet);
       return;
     }
-    if (expertMode || (mainnet.length < 2 && !ethereum)) await expectReceive(page, mainnet);
-    else await expectFamilyChoice(page, { families, networks }, bitcoin);
+    const glass = switchOn('walletGlassDesign');
+    if (expertMode || glass || evm || mainnet.length < 2) {
+      // Without Expert mode Receive names Spark and Lightning beside other choices only where this wallet has them
+      // (networkPage of passkey-desk.tsx): with the family `spark`, Lightning also with the feature lightningAddress or,
+      // without the glass design and the network Spark, for the invoice its page then has.
+      const lightningAddress = followWalletApiFeature(features, 'lightningAddress');
+      const hasLightning = lightningAddress || (!glass && networks.Spark !== true);
+      const isFiltered = !expertMode && (evm || mainnet.length > 1);
+      const received = mainnet.filter(
+        (name) =>
+          !isFiltered || name === BITCOIN || (families.spark === true && (name !== 'Lightning' || hasLightning)),
+      );
+      await expectMainnetReceive(page, received, { evm, networks });
+    } else {
+      await expectFamilyChoice(page, { families, networks });
+    }
     // A link to a network of Testnet: not available here, and no network of Mainnet opens in its place.
     await inApp(page, '/wallet/receive?network=waystone');
     await expect(page.getByTestId('passkey-link-unavailable')).toHaveText(
@@ -270,7 +312,7 @@ test.describe('Passkey wallet: the networks wallet-api offers in each mode (DEV)
     expect(await enterTestnet(page)).toHaveLength(testnet.length);
     if (testnet.length === 0) {
       // Testnet offers nothing, so the wallet shows Mainnet's networks.
-      await expectReceive(page, mainnet);
+      await expectMainnetReceive(page, mainnet, { evm, networks });
       return;
     }
     await expectReceive(page, testnet);

@@ -541,6 +541,9 @@ test.describe('imported wallets (M-03 part B)', () => {
     await reviewPayment(page);
     await page.getByRole('button', { name: 'Confirm and send' }).click();
     await expect(page.getByText(/^Sent\. Transaction: /)).toBeVisible();
+    // The long sentence beside the checkbox does not squeeze it.
+    const box = await page.getByLabel(/Anyone who sees these words/).boundingBox();
+    expect(box?.width).toBe(box?.height);
     await shot(page, 'passkey-imports-sent.png');
   });
 

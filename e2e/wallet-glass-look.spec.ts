@@ -1,11 +1,25 @@
 import jsQR from 'jsqr';
 import { expect, test, type Locator, type Page } from './visual/fixtures';
-import { darkEdges, outlines } from './helpers/glass-look';
-import { openDesk, registerThroughGuidance, SEND_DESTINATION } from './helpers/passkey-wallet';
-import { TO_REVIEW, enterSendAddress, openCameraFixture, openSelection, openSendForm } from './helpers/passkey-spec';
+import { darkEdges, expectSystemEdge, outlines } from './helpers/glass-look';
+import {
+  DESK_CONFIG,
+  fulfillJson,
+  openDesk,
+  openHistory,
+  registerThroughGuidance,
+  SEND_DESTINATION,
+} from './helpers/passkey-wallet';
+import {
+  TO_REVIEW,
+  chooseDeskAction,
+  enterSendAddress,
+  openCameraFixture,
+  openSelection,
+  openSendForm,
+} from './helpers/passkey-spec';
 import { openWalletBuy } from './helpers/wallet-buy-fixtures';
 import { openWalletSell, SELL_PAYABLE } from './helpers/wallet-sell-fixtures';
-import { WALLET_WALKS, walkBackButtons } from './helpers/wallet-walk';
+import { goTo, installDfx, WALLET_WALKS, walkBackButtons } from './helpers/wallet-walk';
 
 /**
  * The glass design of the wallet (switch walletGlassDesign, on in test.json, which this gate builds with), measured in
@@ -17,9 +31,11 @@ import { WALLET_WALKS, walkBackButtons } from './helpers/wallet-walk';
 test.describe.configure({ mode: 'parallel', timeout: 120_000 });
 test.use({ viewport: { width: 390, height: 844 } });
 
-const INK = 'rgb(7, 36, 64)';
-const LABEL = 'rgb(18, 67, 112)';
+const INK = 'rgb(0, 0, 0)';
+// Labels and every other secondary text have one gray.
 const SECONDARY = 'rgb(86, 98, 120)';
+const LABEL = SECONDARY;
+const DANGER = 'rgb(146, 51, 78)';
 const WHITE = 'rgb(255, 255, 255)';
 const GROUND = 'rgb(242, 242, 247)';
 const CLEAR = 'rgba(0, 0, 0, 0)';
@@ -122,6 +138,7 @@ for (const engine of ['chromium', 'webkit'] as const) {
       await openDesk(page, 'unlocked', true);
       await registerThroughGuidance(page);
       await page.getByRole('button', { name: 'Settings' }).click();
+      await page.getByRole('button', { name: 'Display', exact: true }).click();
       const effect = page.getByRole('group', { name: 'Glass effect' });
       const off = effect.getByRole('button', { name: 'Off' });
       const on = effect.getByRole('button', { name: 'On' });
@@ -159,6 +176,8 @@ test.describe('where more contrast is asked for', () => {
       await expect(page.getByTestId('wallet-buy-primary')).toBeEnabled({ timeout: 30_000 });
       const trade = ['.wtk-card', '.wtk-ratebox', '.wtk-seg', '[data-glass="back"]'];
       expect(await outlines(page, trade)).toEqual(trade.map((selector) => `${selector} 1px solid`));
+      // Forced colours take the blue of the main button away, so it has an edge of its own.
+      if (name === 'forced colours') await expectSystemEdge(page.getByTestId('wallet-buy-primary'));
       await page.evaluate(() => document.fonts.ready);
       await expect(page).toHaveScreenshot(`wallet-glass-${name.replace(' ', '-')}-buy.png`);
       await page.getByTestId('wallet-buy-primary').click();
@@ -175,6 +194,7 @@ test.describe('where more contrast is asked for', () => {
       await expect(page).toHaveURL(/\/wallet\/receive\/choice$/);
       await page.getByRole('button', { name: 'Back' }).click();
       const home = ['.passkey-history-card', 'header [role="group"].auto-cols-fr'];
+      await openHistory(page);
       await expect(page.locator(home[0])).toBeVisible();
       expect(await outlines(page, home)).toEqual(home.map((selector) => `${selector} 1px solid`));
       await page.getByRole('button', { name: 'Settings' }).click();
@@ -182,7 +202,8 @@ test.describe('where more contrast is asked for', () => {
         '[role="dialog"] [data-glass="segment"], [aria-labelledby="passkey-settings-currency"]',
         '.passkey-settings-signout',
       ];
-      await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible();
+      await page.getByRole('button', { name: 'Display', exact: true }).click();
+      await expect(page.getByRole('group', { name: 'Currency' })).toBeVisible();
       expect(await outlines(page, sheet)).toEqual(sheet.map((selector) => `${selector} 1px solid`));
     });
 
@@ -199,7 +220,7 @@ test.describe('where more contrast is asked for', () => {
       },
       'the wallets': { wallets: ['ul[aria-label="Wallets"]', back] },
       'the hardware wallets': {
-        'address of a device account': ['dl:has([data-testid="hardware-receive-address"])', back],
+        'address of a device account': ['.passkey-row-card:has([data-hardware-account])', back],
       },
     })) {
       test(`the surfaces are outlined with ${name}: ${walk}`, async ({ page }) => {
@@ -324,7 +345,7 @@ test.describe('Buy and Sell in the glass design', () => {
     const fill = await fillOf(main);
     expect(fill.color).toBe('rgb(227, 227, 233)');
     expect(fill.image).not.toContain('linear-gradient');
-    await expect(main).toHaveCSS('color', 'rgb(86, 97, 116)');
+    await expect(main).toHaveCSS('color', SECONDARY);
   });
 
   for (const currency of ['CHF', 'EUR']) {
@@ -442,8 +463,10 @@ test.describe('Fields and quiet buttons', () => {
     await enterSendAddress(form, SEND_DESTINATION);
 
     const everything = form.getByRole('button', { name: 'Send everything' });
-    await expect(everything).toHaveCSS('background-color', GROUND);
-    await expect(everything).toHaveCSS('box-shadow', 'none');
+    // The gray glass of every button beside a blue one, with its edge.
+    await expect(everything).toHaveCSS('background-color', 'rgba(118, 118, 128, 0.12)');
+    await expect(everything).toHaveCSS('background-image', /linear-gradient/);
+    await expect(everything).toHaveCSS('box-shadow', /inset/);
     await expectText(everything, 14, 600, INK);
     expect((await boxOf(everything)).height).toBeGreaterThanOrEqual(44);
     await expect(form.getByRole('button', { name: TO_REVIEW })).toHaveCSS('font-weight', '600');
@@ -489,6 +512,118 @@ test.describe('Fields and quiet buttons', () => {
   });
 });
 
+// A red notice has a red heading and explains itself in black, like every other text of the wallet.
+test.describe('the red notices', () => {
+  test.use({ contextOptions: { reducedMotion: 'reduce' } });
+
+  const HEADING = 'DFX could not be reached';
+  const HINT = 'Your wallet is fine. Try again in a moment.';
+
+  async function expectNotice(page: Page, notice: Locator, hint = HINT, heading: string | null = HEADING) {
+    await expect(notice).toBeVisible({ timeout: 30_000 });
+    for (const size of [
+      { width: 390, height: 844 },
+      { width: 1280, height: 800 },
+    ]) {
+      await page.setViewportSize(size);
+      if (heading) {
+        await expect(notice.getByText(heading, { exact: true }), `heading at ${size.width}`).toHaveCSS('color', DANGER);
+      }
+      await expect(notice.getByText(hint, { exact: true }), `text at ${size.width}`).toHaveCSS('color', INK);
+    }
+  }
+
+  const failSignIn = (page: Page) =>
+    page.route('**/v1/auth/signMessage*', (route) =>
+      fulfillJson(route, { statusCode: 503, message: 'Service Unavailable' }, 503),
+    );
+
+  async function openHome(page: Page): Promise<void> {
+    await openDesk(page, 'unlocked', true);
+    await registerThroughGuidance(page);
+    await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
+  }
+
+  test('a failed DFX sign-in on the selection of Send', async ({ page }) => {
+    await openHome(page);
+    await failSignIn(page);
+    const send = await openSelection(page, 'Send');
+    await send.getByRole('button', { name: /^Sell / }).click();
+    await expectNotice(page, send.getByRole('alert'));
+  });
+
+  test('a failed DFX sign-in on Buy', async ({ page }) => {
+    await openWalletBuy(page, 'signin-failed', { form: false });
+    await expectNotice(page, page.getByTestId('passkey-trade-dfx').getByRole('alert'));
+  });
+
+  test('a failed DFX sign-in on Sell', async ({ page }) => {
+    await openWalletSell(page, 'signinFailed');
+    await expectNotice(page, page.getByTestId('passkey-trade-dfx').getByRole('alert'));
+  });
+
+  test('a failed DFX sign-in on the page of the identity check', async ({ page }) => {
+    await openHome(page);
+    await failSignIn(page);
+    await goTo(page, '/wallet/kyc?return=buy');
+    await expectNotice(page, page.getByTestId('passkey-trade-dfx').getByRole('alert'));
+  });
+
+  // This notice has no heading.
+  test('a wallet that could not be loaded on Buy', async ({ page }) => {
+    await openWalletBuy(page, 'config-failed', { form: false });
+    const notice = page.getByTestId('passkey-config-failed').getByRole('alert');
+    await expectNotice(page, notice, 'This wallet could not be loaded. Please try again.', null);
+  });
+
+  test('the code of the send pages that did not load', async ({ page }) => {
+    await page.route(/passkey-send-glass[^/]*\.js$/, (route) => route.abort());
+    await openHome(page);
+    const send = await openSelection(page, 'Send');
+    await send.getByRole('button', { name: /^Send Enter/ }).click();
+    await expectNotice(page, page.getByTestId('passkey-send-code-failed').getByRole('alert'));
+  });
+
+  test('a scanned code that is refused, on the page of the camera', async ({ page }) => {
+    await openCameraFixture(page);
+    // The camera reads one code, once: the page starts it again after the refusal.
+    await page.addInitScript(() => {
+      type Detector = { prototype: { detect: () => Promise<{ rawValue: string }[]> } };
+      let codes = [{ rawValue: 'hello' }];
+      (window as unknown as { BarcodeDetector: Detector }).BarcodeDetector.prototype.detect = () => {
+        const found = codes;
+        codes = [];
+        return Promise.resolve(found);
+      };
+    });
+    const hint = 'This is neither a Bitcoin address nor a Lightning invoice.';
+    await openDesk(page, 'unlocked', true, {
+      config: { ...DESK_CONFIG, features: { ...DESK_CONFIG.features, destinationCheck: true } },
+      destination: {
+        statusCode: 400,
+        code: 'DestinationUnrecognized',
+        message: 'DestinationUnrecognized',
+        userMessage: hint,
+        retryable: false,
+      },
+    });
+    await registerThroughGuidance(page);
+    await chooseDeskAction(page, 'Send');
+    const notice = page.locator('.passkey-camera-surface').getByTestId('passkey-send-destination-error');
+    await expectNotice(page, notice, hint, 'This destination cannot be used');
+  });
+
+  test('recommendations that did not load', async ({ page }) => {
+    await openHome(page);
+    await installDfx(page);
+    await page.route('**/v2/user/ref', (route) =>
+      fulfillJson(route, { statusCode: 500, message: 'Internal server error' }, 500),
+    );
+    await goTo(page, '/wallet/referral');
+    await expectNotice(page, page.getByTestId('wallet-referral-failed').getByRole('alert'));
+  });
+});
+
 test.describe('the sliding selection', () => {
   test.use({ contextOptions: { reducedMotion: 'no-preference' } });
 
@@ -512,6 +647,7 @@ test.describe('the sliding selection', () => {
     await openDesk(page, 'unlocked', true);
     await registerThroughGuidance(page);
     await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: 'Display', exact: true }).click();
     const group = page.getByRole('group', { name: 'Currency' });
     await expect(group).toBeVisible();
     await page.clock.runFor(1000);
