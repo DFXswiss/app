@@ -1,6 +1,7 @@
 import { expect, type Locator, type Page, type Request } from '@playwright/test';
 import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS, openWalletAt } from './hosted-wallet';
 import { followSwitch, followWalletApiFeature } from './follow-switch';
+import { fillSecret } from './no-recording';
 import {
   expectNoSettingsEntry,
   glassOn,
@@ -183,9 +184,9 @@ export async function enterWallet(step: Locator, text: string): Promise<void> {
   const proceed = step.getByRole('button', { name: 'Continue' });
   if (glassOn()) {
     await expect(proceed).toBeDisabled();
-    await field.fill(text);
+    await fillSecret(field, text);
     await expect(step.getByTestId('passkey-wallet-recognised')).toContainText('Recognised');
-  } else await field.fill(text);
+  } else await fillSecret(field, text);
   await proceed.click();
 }
 
@@ -196,7 +197,7 @@ export async function enterWallet(step: Locator, text: string): Promise<void> {
 export async function enterRefused(step: Locator, text: string, sentence: string): Promise<void> {
   const field = await anyWalletField(step);
   const proceed = step.getByRole('button', { name: 'Continue' });
-  await field.fill(text);
+  await fillSecret(field, text);
   if (glassOn()) {
     await expect(proceed).toBeDisabled();
     await field.blur();
@@ -272,4 +273,15 @@ export function carries(request: string, secret: string): boolean {
         .match(/[a-z0-9]+/g) ?? []
     ).join(' ');
   return runs(request).includes(runs(secret));
+}
+
+/**
+ * No recorded request carries one of `secrets`. The report names the place of the secret in the list and how many
+ * requests carried it, never the secret or a request, which would hold it.
+ */
+export function expectNotSent(sent: string[], secrets: string[]): void {
+  secrets.forEach((secret, at) => {
+    const carrying = sent.filter((request) => carries(request, secret)).length;
+    expect(carrying, `requests that carried secret ${at + 1} of ${secrets.length}`).toBe(0);
+  });
 }

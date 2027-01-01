@@ -32,8 +32,8 @@ import { expect, test } from './fixtures';
 import { randomRegtestWif } from './fixtures/bip84';
 import {
   accountWallets,
-  carries,
   enterWallet,
+  expectNotSent,
   expectRecognised,
   FURTHER_WALLETS_BROWSER_ARGS,
   FURTHER_WALLETS_ENV as ENV,
@@ -48,10 +48,12 @@ import { followSwitch } from './fixtures/follow-switch';
 import { expectNoSettingsEntry, loginWallet, openSettingsGroup } from './fixtures/passkey-wallet';
 import { passwordWalletOn, walletApiFeatureOn } from './fixtures/password-wallet';
 import { setPriceMockMode, setWalletApiReachable, waitFor, walletApiGet } from './fixtures/wallet-api';
+import { NO_RECORDING } from './fixtures/no-recording';
 
 // The launch arguments of the further-wallets specs (fixtures/further-wallets.ts); the isolated loc build calls its
 // local API http://localhost:3015.
 test.use({ launchOptions: { args: [...FURTHER_WALLETS_BROWSER_ARGS] } });
+test.use(NO_RECORDING);
 
 const IMPORTS_PASSWORD_STEP = 'Enter your password to open your imported wallets.';
 const NAME_WAITS = 'Enter the password to show its name';
@@ -91,15 +93,6 @@ async function openImports(page: Page): Promise<Locator> {
 async function closeImports(sheet: Locator): Promise<void> {
   await sheet.getByRole('button', { name: 'Close', exact: true }).last().click();
   await expect(sheet).toBeHidden();
-}
-
-function expectNotSent(sent: string[], secrets: string[]): void {
-  for (const secret of secrets) {
-    expect(
-      sent.filter((request) => carries(request, secret)),
-      `a request carried ${secret.slice(0, 6)}…`,
-    ).toEqual([]);
-  }
 }
 
 /**
