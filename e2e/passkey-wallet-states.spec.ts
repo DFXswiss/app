@@ -3003,12 +3003,14 @@ test.describe('Passkey speed up', () => {
     await expect(review(page).getByTestId('passkey-speed-up-high-fee')).toBeVisible();
     await expect(review(page).getByRole('button', { name: 'Speed up', exact: true })).toBeDisabled();
     await showReview(page, 'Fee rate', 'New total network fee');
-    await expectWholeInViewport(review(page).getByTestId('passkey-speed-up-high-fee'));
-    await expectWholeInViewport(review(page).getByRole('button', { name: 'Speed up', exact: true }));
-    await expect(review(page).getByTestId('passkey-speed-up-high-fee')).toHaveCSS(
-      'background-color',
-      'rgb(255, 255, 255)',
-    );
+    // The buttons stay at the lower edge and cover what lies behind them: the whole note must stand above them.
+    const highFee = review(page).getByTestId('passkey-speed-up-high-fee');
+    const speedUp = review(page).getByRole('button', { name: 'Speed up', exact: true });
+    await highFee.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+    await expectWholeInViewport(highFee);
+    await expectWholeInViewport(speedUp);
+    await expectOneBelowTheOther(highFee, speedUp);
+    await expect(highFee).toHaveCSS('background-color', 'rgb(255, 255, 255)');
     await shot(page, 'passkey-tx-speed-up-high-fee.png');
   });
 

@@ -1552,6 +1552,7 @@ test.describe('Passkey wallet design', () => {
     await expect(dialog.getByRole('button', { name: 'Recovery words', exact: true })).toBeVisible();
     const exit = dialog.getByRole('button', { name: /^Open in another app/ });
     await expect(exit).toContainText('With your 12 words, also without DFX');
+    await waitForFolds(page);
     await exit.scrollIntoViewIfNeeded();
     await expect(exit).toBeInViewport();
     await expect(dialog.getByRole('button', { name: 'Danger zone' })).toHaveAttribute('aria-expanded', 'false');
