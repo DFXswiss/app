@@ -1984,11 +1984,18 @@ App und wallet-api lassen sich deshalb in jeder Reihenfolge ausliefern; einen ei
   Kommt ein Ereignis oder eine eigene Zahlung während eines Lesens, folgt danach genau ein weiteres. Wurde der
   Start abgelehnt (neue Wallet oder eine des früheren Netzes), führt ein Ereignis ihn sofort neu aus, auch wenn der Knoten
   eine Wartezeit nannte: Es kann das Ereignis sein, dass er wieder antwortet. Nur die Wartezeit für zu viele Aufrufe hält
-  die Wallet ein und startet gleich danach. wallet-api meldet auch jede neue Blockhöhe und lässt 600 Lesungen und 120
-  Schreibaufrufe je Konto und Stunde zu; damit das reicht, stehen für Ereignisse 30 Lesungen (je 15 s eine neue) und 10
-  Starts (je 2 min einer) bereit. Erst wenn sie aufgebraucht sind, teilen sich die Ereignisse den nächsten. Nach Zeitplan (15 s) liest sie nur, wenn die
+  die Wallet ein und startet gleich danach. Jedem Ereignis folgt sofort ein Lesen, zwischen zweien liegen mindestens
+  500 ms: Mit dem Sammeln der Ereignisse (250 ms) hält die Wallet keines länger als 750 ms zurück. Ereignisse, deren Art
+  Waystone nie betrifft (`history`, `fiat`, `portfolio`, `contacts`, `deuroFrankencoin`, `swapAssets`, `spark`), lösen kein
+  Lesen aus. Länger wartet die Wallet nur, wenn wallet-api selbst ablehnt: Es lässt 600 Lesungen und 120 Schreibaufrufe je
+  Konto in einer gleitenden Stunde zu, über alle Fenster und Geräte zusammen, und meldet auch jede neue Blockhöhe. Eine
+  Lesung alle 6 s beantwortet es dauerhaft; kommen sie schneller, lehnt es irgendwann mit 429 ab und nennt die
+  Wartezeit, bis die älteste Lesung eine Stunde alt ist (nach 600 Lesungen in kurzer Zeit fast eine Stunde). So lange
+  zeigt die Wallet den Hinweis mit **Try again** und liest gleich danach; das ist eine Grenze von wallet-api, keine der
+  App. Nach Zeitplan (15 s) liest sie nur, wenn die
   Sitzung keinen Ereignis-Strom hat (`liveUpdates` aus oder abgelehnt) oder um ein abgelehntes Lesen zu wiederholen; ist der
-  Strom unterbrochen, lädt die Wallet wie überall alle 60 s.
+  Strom unterbrochen, lädt die Wallet wie überall alle 60 s. Findet nur dieses Laden etwas Neues, schreibt sie das als
+  Fehler des Ereignisweges in die Konsole, ohne Daten der Wallet (`noteNews` von `passkey-live.ts`).
   Eine erneute Registrierung derselben Adresse ändert bei wallet-api nichts und löst keine zweite Startgutschrift aus.
 - **Guthaben und Verlauf:** Das Guthaben der Zeile ist die Summe der Coins (bestätigt, darunter der noch nicht
   bestätigte Teil). Der gemeinsame Verlauf zeigt die Startgutschrift mit ihrem Zustand, die empfangenen Beträge

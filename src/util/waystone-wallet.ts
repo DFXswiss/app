@@ -216,8 +216,8 @@ function ofGeneration<T extends { rulesVersion?: number }>(answer: T): T {
  * 503, no network, another rules generation), it counts as not answering. A read under way is not known yet: the check
  * waits for it (the wallet reads again whenever an event or the window's focus comes, also while the user confirms).
  * After the confirmation the check makes a read of its own: an event that came while the user confirmed may still wait
- * for its read (the debounce of passkey-live.ts, a running read, the wallet's read budget), and an earlier `ok` would
- * stand until then.
+ * for its read (the debounce of passkey-live.ts, the gap between two event reads, a running read, wallet-api's wait), and
+ * an earlier `ok` would stand until then.
  */
 interface NodeWatch {
   up: Promise<boolean>;

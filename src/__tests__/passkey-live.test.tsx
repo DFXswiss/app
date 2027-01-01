@@ -14,6 +14,7 @@ import {
   accountNews,
   changedKinds,
   getLiveVersion,
+  getWaystoneVersion,
   isLiveStreamOpen,
   LIVE_BACKOFF_MAX_MS,
   LIVE_DEBOUNCE_MS,
@@ -33,6 +34,7 @@ import {
   useLiveStreamRuns,
   useLiveVersion,
   usePasskeyLiveUpdates,
+  useWaystoneVersion,
 } from '../components/home/wallet/passkey-live';
 import { FeatureFlags } from '../config/feature-flags';
 import { WalletStreamRefused, type WalletStreamEvent } from '../util/wallet-event-stream';
@@ -236,6 +238,65 @@ describe('changedKinds', () => {
     ['', undefined],
   ])('reads %s', (data, kinds) => {
     expect(changedKinds(data)).toEqual(kinds);
+  });
+});
+
+// wallet-api counts every account read of Waystone against a limit, so an event that cannot concern it must cost none.
+describe('the version Waystone follows', () => {
+  // The rises of the live version and of Waystone's for what `send` brings.
+  async function rises(send: (onEvent: (event: WalletStreamEvent) => void) => void): Promise<[number, number]> {
+    stop = startLiveUpdates('token', true);
+    lastCall().handlers.onOpen();
+    const live = getLiveVersion();
+    const waystone = getWaystoneVersion();
+    send(lastCall().handlers.onEvent);
+    await advance(LIVE_DEBOUNCE_MS);
+    return [getLiveVersion() - live, getWaystoneVersion() - waystone];
+  }
+  const changed = (...kinds: string[]) => ({ event: 'changed', data: JSON.stringify({ kinds }) });
+
+  it.each(['history', 'fiat', 'portfolio', 'deuroFrankencoin', 'swapAssets', 'contacts'])(
+    'is not raised by an event of the kind %s alone',
+    async (kind) => {
+      expect(await rises((onEvent) => onEvent(changed(kind, 'spark')))).toEqual([1, 0]);
+    },
+  );
+
+  it.each([
+    ['chain', changed('chain', 'portfolio')],
+    ['a kind this app does not know', changed('later')],
+    ['kinds that cannot be read', { event: 'changed', data: '{}' }],
+    ['ready', { event: 'ready', data: '{}' }],
+  ])('is raised by %s', async (_case, event) => {
+    expect(await rises((onEvent) => onEvent(event))).toEqual([1, 1]);
+  });
+
+  it.each([
+    ['before', [changed('chain'), changed('fiat')]],
+    ['after', [changed('fiat'), changed('chain')]],
+  ])('is raised once by a chain event that comes just %s another one', async (_case, events) => {
+    expect(await rises((onEvent) => events.forEach(onEvent))).toEqual([1, 1]);
+  });
+
+  it('carries nothing of an earlier load over to the next one', async () => {
+    expect(await rises((onEvent) => onEvent(changed('chain')))).toEqual([1, 1]);
+    stop?.();
+    expect(await rises((onEvent) => onEvent(changed('fiat')))).toEqual([1, 0]);
+    lastCall().handlers.onEvent(changed('chain'));
+    await advance(LIVE_DEBOUNCE_MS);
+    const waystone = getWaystoneVersion();
+    lastCall().handlers.onEvent(changed('fiat'));
+    await advance(LIVE_DEBOUNCE_MS);
+    expect(getWaystoneVersion()).toBe(waystone);
+  });
+
+  it('is raised by a focus, and renders a screen again', async () => {
+    const { result } = renderHook(() => useWaystoneVersion());
+    const before = result.current;
+    stop = startLiveUpdates('token', false);
+    window.dispatchEvent(new Event('focus'));
+    await advance(LIVE_DEBOUNCE_MS);
+    expect(result.current).toBe(before + 1);
   });
 });
 

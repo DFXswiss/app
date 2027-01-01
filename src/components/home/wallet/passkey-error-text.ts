@@ -1150,7 +1150,6 @@ export function passkeyPasswordWrong(error: unknown): boolean {
 const PASSKEY_WORDED_CONFIRMATION_CODES = new Set([
   'TransactionConfirmationRequired',
   'TransactionConfirmationInvalid',
-  'confirmation-failed',
   'confirmation-mismatch',
   'confirmation-required',
   'confirmation-unavailable',

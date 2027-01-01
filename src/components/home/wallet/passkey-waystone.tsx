@@ -28,7 +28,7 @@ import {
 } from '../../../util/waystone-wallet';
 import { TXID_COPIED, useCopyFeedback } from './passkey-copy';
 import { PASSKEY_ERROR_OUTCOME_UNKNOWN, passkeyErrorMessage } from './passkey-error-text';
-import { getLiveVersion, useLiveStreamRuns, useLiveVersion } from './passkey-live';
+import { getWaystoneVersion, liveVersionPolled, noteNews, useLiveStreamRuns, useWaystoneVersion } from './passkey-live';
 import type { OpenPasskey } from './passkey-session';
 import { PAYMENT_MAY_HAVE_BEEN_SENT } from './passkey-submit';
 import {
@@ -84,21 +84,18 @@ export const WAYSTONE_HISTORY_NETWORK = 'Bitcoin (Waystone)';
 export const WAYSTONE_POLL_MS = 15_000;
 
 /**
- * What events may cause within the same 600 reads an hour: wallet-api sends an event to every account with an address
- * whenever its node's height changes, however often that is. An event is followed at once. Only where more of them come
- * than wallet-api would answer does one wait: WAYSTONE_EVENT_READS reads are ready, each is given back after
- * WAYSTONE_EVENT_READ_MS, and the events that come while none is left share the next one. So events cost one window at
- * most 270 reads an hour, and two windows of the same wallet leave room for the reads of payments.
+ * The shortest time between two events that are followed, by a read or, before the wallet is ready, by a start. The first
+ * event is followed at once, and the next one waits at most this long, so with the debounce of passkey-live.ts
+ * (LIVE_DEBOUNCE_MS) the app holds none back longer than 750 ms (CONTRIBUTING.md, hard rule, points 1 and 8).
+ *
+ * The app keeps no budget of its own. Only wallet-api's refusal makes an event wait longer (`followNotBefore`): of the 600
+ * reads and 120 live writes an hour, counted over all windows and devices of the account, one read every 6 s is answered
+ * for good (a start writes, so one every 30 s); each open window reads for itself. Where more come, wallet-api refuses
+ * with 429 once the hour's reads are used, and its `retryAfter` lasts until the oldest of them is an hour old: after 600
+ * reads in a few minutes that is nearly an hour. wallet-api sends an event to every account with an address whenever its node's height changes, however
+ * often that is, so this is a limit of wallet-api that the app can neither lift nor hide.
  */
-export const WAYSTONE_EVENT_READS = 30;
-export const WAYSTONE_EVENT_READ_MS = 15_000;
-
-/**
- * The same for the starts an event repeats while the wallet is not ready. Each may register the address again, one of
- * the 120 live writes an hour (WAYSTONE_START_REPEAT_MS): at most 40 of them an hour besides those of the timer.
- */
-export const WAYSTONE_EVENT_STARTS = 10;
-export const WAYSTONE_EVENT_START_MS = 120_000;
+export const WAYSTONE_EVENT_GAP_MS = 500;
 
 /**
  * The waits between the repeats of a start that has not ended ready (a refused first start, or a quietly reopened
@@ -971,10 +968,35 @@ export interface WaystoneState {
   confirmationRefused: () => void;
 }
 
+// What an account answer says that wallet-api's events announce (DFXswiss/wallet-api#450): the address, the coins, the
+// payments, the incoming outputs, the grant, and whether the node answers. Not the height of the node and the
+// confirmations that follow from it: an account without an address gets no event for a new block.
+function waystoneNews(account: WaystoneAccount): string {
+  const { address, utxos, payments, incoming, welcomeGrant } = account;
+  return JSON.stringify({ address, utxos, payments, incoming, welcomeGrant, up: waystoneNodeUp(account) }, [
+    'address',
+    'utxos',
+    'payments',
+    'incoming',
+    'welcomeGrant',
+    'up',
+    'id',
+    'txid',
+    'vout',
+    'amountSats',
+    'height',
+    'blockHash',
+    'kind',
+    'status',
+    'reason',
+    'retired',
+  ]);
+}
+
 // The Waystone wallet of the open session: opened while the switch is on, the account read first, the stable address
-// registered, the account read again on every event of wallet-api (the live version, passkey-live.ts), and the payment
-// confirmation. Only a session without an event stream reads every WAYSTONE_POLL_MS while the page is visible.
-// Another session, a lock, the switch going off or leaving the page ends its use. A first start that ended in a refusal
+// registered, the account read again on every event of wallet-api that may concern it (useWaystoneVersion,
+// passkey-live.ts), and the payment confirmation. Only a session without an event stream reads every WAYSTONE_POLL_MS
+// while the page is visible. Another session, a lock, the switch going off or leaving the page ends its use. A first start that ended in a refusal
 // Waystone does not stop at (the server or the network did not answer) is run again by the poll's timer, as the start
 // of a quietly reopened wallet is.
 // Exported for the protocol tests of #2314 (passkey-waystone.test.tsx), which drive it directly.
@@ -1006,16 +1028,18 @@ export function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phas
   // The wallet an event or a payment came for while a read ran: that read may have missed the change, so one more
   // follows it.
   const readAgain = useRef<WaystoneWallet | undefined>(undefined);
-  // The times (Date.now()) at which every read and every start that events have used is given back (WAYSTONE_EVENT_READS,
-  // WAYSTONE_EVENT_STARTS), and the timer of a change that has to wait. The times outlive a new wallet of the page: the
-  // budget is the account's.
-  const eventReadsUntil = useRef(0);
-  const eventStartsUntil = useRef(0);
+  // When (Date.now()) the last event was followed (WAYSTONE_EVENT_GAP_MS), and the timer of a change that has to wait.
+  const eventFollowed = useRef(0);
   const eventTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const liveVersion = useLiveVersion();
+  // What asked for the next read: `news` is an event, the focus or return of the tab, a payment of this page or Try
+  // again, `poll` the safety poll alone (passkey-live.ts), undefined neither. Kept until a read succeeds.
+  const askedBy = useRef<'news' | 'poll' | undefined>(undefined);
+  // What the last account answer said (waystoneNews).
+  const accountSeen = useRef<string | undefined>(undefined);
+  const version = useWaystoneVersion();
   const streamRuns = useLiveStreamRuns();
-  // The live version this hook has followed: the first render is no event.
-  const followedVersion = useRef(getLiveVersion());
+  // The version this hook has followed: the first render is no event.
+  const followedVersion = useRef(getWaystoneVersion());
   // Not before this time (Date.now()) does the poll read again: wallet-api's `retryAfter` of the last refusal.
   const pollNotBefore = useRef(0);
   // The same for a change that came by an event or a payment, but without the wait of a node that did not answer: the
@@ -1070,6 +1094,7 @@ export function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phas
     if (readAgain.current === target) readAgain.current = undefined;
     // This read answers a change that still waits for one, too.
     stopWaiting();
+    const asked = takeAsked();
     let result: Awaited<ReturnType<WaystoneWallet['account']>>;
     try {
       result = await target.account();
@@ -1080,6 +1105,8 @@ export function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phas
     if (live.current !== target) return undefined;
     if (result.kind === 'error' && legacy && result.code === 'waystone-live-address-mismatch') return 'legacy';
     if (result.kind === 'error') {
+      // What asked for this read is still to be read; an event outlasts the poll.
+      if (asked === 'news' || askedBy.current === undefined) askedBy.current = asked;
       refused(target, result);
       return undefined;
     }
@@ -1090,12 +1117,22 @@ export function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phas
     }
     pollNotBefore.current = 0;
     followNotBefore.current = 0;
+    // News only the safety poll asked for was announced by no event (CONTRIBUTING.md, hard rule, point 6), unless one
+    // came while this read ran.
+    noteNews(accountSeen, waystoneNews(result.value), asked === 'poll' && askedBy.current !== 'news');
     setAccount(result.value);
     if (!keepNotice) {
       setNodeDown(!waystoneNodeUp(result.value));
       setNotice(undefined);
     }
     return result.value;
+  }
+
+  // What asked for the read that starts now; what asks while it runs is for the next one.
+  function takeAsked(): 'news' | 'poll' | undefined {
+    const asked = askedBy.current;
+    askedBy.current = undefined;
+    return asked;
   }
 
   function stopWaiting(): void {
@@ -1134,20 +1171,13 @@ export function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phas
     void Promise.resolve().then(() => follow(target));
   }
 
-  // An event of wallet-api, followed at once while a read (or, before the wallet is ready, a start) is left for it, else
-  // as soon as one is back. An event that is already going to be followed (the timer, or the one more read after the
-  // running one) costs none.
+  // An event of wallet-api, followed at once, or WAYSTONE_EVENT_GAP_MS after the last one that was. An event that is
+  // already going to be followed (the timer, or the one more read after the running one) asks for nothing more.
   function followEvent(target: WaystoneWallet): void {
     if (eventTimer.current !== undefined || readAgain.current === target) return;
-    const [until, count, every] =
-      readyWallet.current === target
-        ? ([eventReadsUntil, WAYSTONE_EVENT_READS, WAYSTONE_EVENT_READ_MS] as const)
-        : ([eventStartsUntil, WAYSTONE_EVENT_STARTS, WAYSTONE_EVENT_START_MS] as const);
-    const now = Date.now();
-    const usedUntil = Math.max(until.current, now) + every;
-    const wait = usedUntil - now - count * every;
+    const wait = eventFollowed.current + WAYSTONE_EVENT_GAP_MS - Date.now();
     if (wait > 0) return followLater(wait, () => followEvent(target));
-    until.current = usedUntil;
+    eventFollowed.current = Date.now();
     follow(target);
   }
 
@@ -1241,6 +1271,8 @@ export function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phas
       // wallet-api's wait belongs to the account of the session it named; another session or key ring starts without it.
       pollNotBefore.current = 0;
       followNotBefore.current = 0;
+      askedBy.current = undefined;
+      accountSeen.current = undefined;
       setPhase({ step: 'loading' });
       setAccount(undefined);
       setAddress(undefined);
@@ -1265,13 +1297,15 @@ export function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phas
   }, []);
 
   // wallet-api sends an event when the account changes (an address, payment, grant or output, or the state of the node),
-  // and every refresh of the open wallet raises the live version: it is followed at once, whether the wallet is ready or
-  // its start was refused.
+  // and every refresh of the open wallet that may concern Waystone raises the version: it is followed at once, whether the
+  // wallet is ready or its start was refused.
   useEffect(() => {
-    if (followedVersion.current === liveVersion) return;
-    followedVersion.current = liveVersion;
+    if (followedVersion.current === version) return;
+    followedVersion.current = version;
+    if (!liveVersionPolled()) askedBy.current = 'news';
+    else askedBy.current ??= 'poll';
     if (live.current) followEvent(live.current);
-  }, [liveVersion]);
+  }, [version]);
 
   // The timer is the fallback, never the way of a change while an event stream runs (it has its own safety poll while it
   // is down): it runs for a session without a stream, and after a refusal to repeat what was refused.
@@ -1333,6 +1367,7 @@ export function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phas
   const retry = () => {
     const target = wallet as WaystoneWallet;
     setNotice(undefined);
+    askedBy.current = 'news';
     void (readyWallet.current === target ? read(target) : start(target));
   };
 
@@ -1343,7 +1378,11 @@ export function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phas
     address,
     notice,
     nodeDown,
-    follow,
+    // A payment of this page: what its read finds is no news the events missed.
+    follow: (target) => {
+      askedBy.current = 'news';
+      follow(target);
+    },
     retry,
     stop,
     registerReview: (handler) => {

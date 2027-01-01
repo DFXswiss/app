@@ -99,9 +99,7 @@ import {
   PAYMENT_EARLIER_REJECTED_TEXT,
   PAYMENT_EARLIER_TEXT,
   WAYSTONE_ERROR_TEXT,
-  WAYSTONE_EVENT_READS,
-  WAYSTONE_EVENT_READ_MS,
-  WAYSTONE_EVENT_STARTS,
+  WAYSTONE_EVENT_GAP_MS,
   WAYSTONE_HISTORY_NETWORK,
   WAYSTONE_POLL_MS,
   WAYSTONE_RECIPIENT_TEXTS,
@@ -119,7 +117,12 @@ import {
   waystoneNetwork,
 } from '../components/home/wallet/passkey-waystone';
 import { waystoneEnvironmentAllowed, waystoneIncoming } from '../util/waystone-wallet';
-import { LIVE_DEBOUNCE_MS, startLiveUpdates } from '../components/home/wallet/passkey-live';
+import {
+  LIVE_DEBOUNCE_MS,
+  LIVE_FALLBACK_POLL_MS,
+  LOST_LIVE_EVENT,
+  startLiveUpdates,
+} from '../components/home/wallet/passkey-live';
 import { WalletStreamRefused, type WalletStreamEvent } from '../util/wallet-event-stream';
 import type { PasskeyTx } from '../components/home/wallet/passkey-wallet-history';
 import PasskeyWalletPage, { SendPageStepContext } from '../components/home/wallet/passkey-wallet-page';
@@ -2197,46 +2200,242 @@ describe('the events of wallet-api', () => {
     expect(reads()).toBe(start + 1);
   });
 
-  it('reads the first events at once and those after them together, as soon as a read is given back', async () => {
+  it('holds an event right after another one back only for the rest of the gap', async () => {
     const start = await readyWithStream();
-    for (let event = 0; event < WAYSTONE_EVENT_READS; event += 1) await changed();
-    expect(reads()).toBe(start + WAYSTONE_EVENT_READS);
-    // The first read was made at the end of the first event's debounce, and is given back WAYSTONE_EVENT_READ_MS later.
     await changed();
     await changed();
-    const elapsed = (WAYSTONE_EVENT_READS + 1) * LIVE_DEBOUNCE_MS;
-    expect(reads()).toBe(start + WAYSTONE_EVENT_READS);
-    await advance(WAYSTONE_EVENT_READ_MS - elapsed - 1);
-    expect(reads()).toBe(start + WAYSTONE_EVENT_READS);
+    expect(reads()).toBe(start + 1);
+    await advance(WAYSTONE_EVENT_GAP_MS - LIVE_DEBOUNCE_MS - 1);
+    expect(reads()).toBe(start + 1);
     await advance(1);
-    expect(reads()).toBe(start + WAYSTONE_EVENT_READS + 1);
-    await advance(10 * WAYSTONE_EVENT_READ_MS);
-    expect(reads()).toBe(start + WAYSTONE_EVENT_READS + 1);
+    expect(reads()).toBe(start + 2);
+    await advance(10 * WAYSTONE_POLL_MS);
+    expect(reads()).toBe(start + 2);
   });
 
-  it("keeps two windows within wallet-api's hour when every few seconds bring an event", async () => {
+  // CONTRIBUTING.md, hard rule, points 1 and 8.
+  it('shows the change of the 31st event within a few seconds in under one second', async () => {
     const start = await readyWithStream();
-    for (let elapsed = 0; elapsed < HOUR_MS; elapsed += 5_000) {
-      await changed();
-      await advance(5_000 - LIVE_DEBOUNCE_MS);
-    }
-    const perWindow = reads();
-    expect(perWindow - start).toBeLessThanOrEqual(HOUR_MS / WAYSTONE_EVENT_READ_MS + WAYSTONE_EVENT_READS);
-    expect(perWindow - start).toBeGreaterThanOrEqual(HOUR_MS / WAYSTONE_EVENT_READ_MS);
-    expect(2 * perWindow).toBeLessThanOrEqual(LIVE_READS_PER_HOUR - 50);
-    // The last event is read too.
-    await advance(WAYSTONE_EVENT_READ_MS);
+    for (let event = 0; event < 30; event += 1) await changed();
+    await advance(WAYSTONE_EVENT_GAP_MS);
+    const before = reads();
+    expect(before).toBeGreaterThan(start + 10);
+    await changed();
+    expect(reads()).toBe(before + 1);
+    wallet.account.mockResolvedValue(
+      ok(account({ utxos: [{ txid: TX_A, vout: 0, amountSats: 42_000, height: 106, confirmations: 1 }] })),
+    );
+    // The worst case: the next one right after it.
+    expect(LIVE_DEBOUNCE_MS + WAYSTONE_EVENT_GAP_MS).toBeLessThan(1_000);
+    await changed();
+    await advance(WAYSTONE_EVENT_GAP_MS);
+    expect(screen.getByTestId('waystone-balance')).toHaveTextContent('42000 sats');
     const last = reads();
-    await advance(10 * WAYSTONE_EVENT_READ_MS);
+    await advance(10 * WAYSTONE_POLL_MS);
     expect(reads()).toBe(last);
+  });
+
+  it("makes an event wait longer only for wallet-api's own refusal, and reads once that has passed", async () => {
+    const start = await readyWithStream();
+    // wallet-api's sliding window: the reads of the last hour, and the wait until the oldest of them leaves it.
+    const taken: number[] = Array(start).fill(Date.now());
+    let readAgainAt = 0;
+    wallet.account.mockImplementation(async () => {
+      const recent = taken.filter((time) => time > Date.now() - HOUR_MS);
+      if (recent.length >= LIVE_READS_PER_HOUR) {
+        const retryAfter = Math.ceil((recent[0] + HOUR_MS - Date.now()) / 1000);
+        readAgainAt = Date.now() + retryAfter * 1000;
+        return refused('waystone-request-failed', retryAfter);
+      }
+      taken.push(Date.now());
+      return ok(account());
+    });
+    let events = 0;
+    while (readAgainAt === 0 && events < 2 * LIVE_READS_PER_HOUR) {
+      events += 1;
+      await changed();
+      expect(reads()).toBe(start + events);
+      await advance(1_000 - LIVE_DEBOUNCE_MS);
+    }
+    // Every event was read at once, until wallet-api had answered all the reads of its hour.
+    expect(reads()).toBe(LIVE_READS_PER_HOUR + 1);
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    await changed();
+    await changed();
+    await advance(readAgainAt - Date.now() - 1);
+    expect(reads()).toBe(LIVE_READS_PER_HOUR + 1);
+    await advance(1);
+    expect(reads()).toBe(LIVE_READS_PER_HOUR + 2);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('reads nothing for an event that cannot concern Waystone', async () => {
+    const start = await readyWithStream();
+    act(() => onEvent({ event: 'changed', data: '{"kinds":["fiat","history","portfolio"]}' }));
+    await advance(10 * WAYSTONE_POLL_MS);
+    expect(reads()).toBe(start);
   });
 
   it('reads nothing for a waiting event once the wallet was left', async () => {
     const start = await readyWithStream();
-    for (let event = 0; event <= WAYSTONE_EVENT_READS; event += 1) await changed();
+    await changed();
+    await changed();
     lastView?.unmount();
-    await advance(10 * WAYSTONE_EVENT_READ_MS);
-    expect(reads()).toBe(start + WAYSTONE_EVENT_READS);
+    await advance(10 * WAYSTONE_POLL_MS);
+    expect(reads()).toBe(start + 1);
+  });
+
+  // CONTRIBUTING.md, hard rule, point 6: news only the safety poll finds is a defect of the event path.
+  describe('while the stream is down', () => {
+    let log: jest.SpyInstance;
+    const NEWS = () =>
+      ok(account({ utxos: [{ txid: TX_A, vout: 0, amountSats: 42_000, height: 106, confirmations: 1 }] }));
+    const lost = () => log.mock.calls.filter(([text]) => text === LOST_LIVE_EVENT);
+
+    beforeEach(() => {
+      log = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    });
+
+    afterEach(() => log.mockRestore());
+
+    async function breakStream(): Promise<void> {
+      // The next stream never opens.
+      mockOpenStream.mockImplementation(() => new Promise(() => undefined));
+      await act(async () => refuseStream(new Error('network')));
+      await flush();
+    }
+
+    async function poll(): Promise<void> {
+      await advance(LIVE_FALLBACK_POLL_MS);
+      await advance(LIVE_DEBOUNCE_MS);
+    }
+
+    async function focus(): Promise<void> {
+      act(() => {
+        window.dispatchEvent(new Event('focus'));
+      });
+      await advance(LIVE_DEBOUNCE_MS);
+    }
+
+    it('logs news only the poll found, once and without any data of the wallet', async () => {
+      const start = await readyWithStream();
+      await breakStream();
+      await poll();
+      expect(reads()).toBe(start + 1);
+      expect(lost()).toEqual([]);
+      wallet.account.mockResolvedValue(NEWS());
+      await poll();
+      expect(screen.getByTestId('waystone-balance')).toHaveTextContent('42000 sats');
+      expect(lost()).toEqual([[LOST_LIVE_EVENT]]);
+      await poll();
+      expect(reads()).toBe(start + 3);
+      expect(lost()).toHaveLength(1);
+    });
+
+    it.each([
+      ['a payment', { payments: [] }],
+      ['the grant', { welcomeGrant: { status: 'queued', amountSats: 10_000, txid: TX_A } }],
+      ['an incoming output', { incoming: [{ txid: TX_A, vout: 0, amountSats: 1, height: 9, kind: 'received' }] }],
+      ['the state of the node', { node: { status: 'unavailable', height: 105 } }],
+    ])('counts a change of %s as news', async (_case, patch) => {
+      await readyWithStream();
+      await breakStream();
+      wallet.account.mockResolvedValue(ok(account(patch)));
+      await poll();
+      expect(lost()).toHaveLength(1);
+    });
+
+    it('logs nothing for a new block alone', async () => {
+      await readyWithStream();
+      await breakStream();
+      const utxos = account().utxos.map((utxo) => ({ ...utxo, confirmations: utxo.confirmations && 4 }));
+      wallet.account.mockResolvedValue(ok(account({ utxos, node: { status: 'ok', height: 106 } })));
+      await poll();
+      expect(lost()).toEqual([]);
+    });
+
+    it('logs nothing for news an event or the focus asked for', async () => {
+      await readyWithStream();
+      wallet.account.mockResolvedValue(NEWS());
+      await changed();
+      expect(screen.getByTestId('waystone-balance')).toHaveTextContent('42000 sats');
+      await breakStream();
+      await advance(WAYSTONE_EVENT_GAP_MS);
+      wallet.account.mockResolvedValue(ok(account()));
+      await focus();
+      expect(screen.getByTestId('waystone-balance')).toHaveTextContent('10000 sats');
+      expect(lost()).toEqual([]);
+    });
+
+    it('logs nothing for the news of an event whose read was refused, also when the poll brings it', async () => {
+      const start = await readyWithStream();
+      wallet.account.mockResolvedValue(refused('waystone-request-failed', 70));
+      await changed();
+      await breakStream();
+      await poll();
+      expect(reads()).toBe(start + 1);
+      wallet.account.mockResolvedValue(NEWS());
+      await advance(70_000);
+      expect(screen.getByTestId('waystone-balance')).toHaveTextContent('42000 sats');
+      expect(lost()).toEqual([]);
+    });
+
+    it('logs the news of a refused read of the poll when the timer repeats it', async () => {
+      const start = await readyWithStream();
+      await breakStream();
+      wallet.account.mockResolvedValueOnce(refused('waystone-request-failed'));
+      await poll();
+      expect(reads()).toBe(start + 1);
+      wallet.account.mockResolvedValue(NEWS());
+      await advance(WAYSTONE_POLL_MS);
+      expect(reads()).toBe(start + 2);
+      expect(lost()).toHaveLength(1);
+    });
+
+    it('logs nothing for news Try again asked for', async () => {
+      await readyWithStream();
+      await breakStream();
+      wallet.account.mockResolvedValueOnce(refused('waystone-request-failed'));
+      await poll();
+      wallet.account.mockResolvedValue(NEWS());
+      fireEvent.click(screen.getByTestId('waystone-retry'));
+      await flush();
+      expect(screen.getByTestId('waystone-balance')).toHaveTextContent('42000 sats');
+      expect(lost()).toEqual([]);
+    });
+
+    it('logs nothing where the focus asked while the read of the poll ran', async () => {
+      const start = await readyWithStream();
+      await breakStream();
+      let finish!: (value: WaystoneResult<WaystoneAccount>) => void;
+      wallet.account.mockReturnValueOnce(
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+      );
+      await poll();
+      expect(reads()).toBe(start + 1);
+      await focus();
+      wallet.account.mockResolvedValue(NEWS());
+      await act(async () => finish(NEWS()));
+      await flush();
+      expect(screen.getByTestId('waystone-balance')).toHaveTextContent('42000 sats');
+      expect(lost()).toEqual([]);
+      await advance(WAYSTONE_EVENT_GAP_MS);
+      expect(reads()).toBe(start + 2);
+      expect(lost()).toEqual([]);
+    });
+
+    it('compares nothing with the account of another session', async () => {
+      await readyWithStream();
+      await breakStream();
+      wallet.account.mockResolvedValue(NEWS());
+      reopenWith({ ...SESSION, token: 'token-2' });
+      await flush();
+      await poll();
+      expect(screen.getByTestId('waystone-balance')).toHaveTextContent('42000 sats');
+      expect(lost()).toEqual([]);
+    });
   });
 
   // An account wallet-api answers before the current address is registered.
@@ -2330,17 +2529,33 @@ describe('the events of wallet-api', () => {
     });
   });
 
-  it('leaves the writes of payments their budget when events keep meeting a refused registration', async () => {
-    wallet.address.mockResolvedValue(refused('waystone-request-failed'));
+  it("starts again at once on every event of a refused registration, until wallet-api's writes are used up", async () => {
+    const registrations = () => wallet.address.mock.calls.length;
+    const wait = 3_000;
+    let refusedAt = 0;
+    wallet.address.mockImplementation(async () => {
+      if (registrations() <= LIVE_WRITES_PER_HOUR) return refused('waystone-request-failed');
+      if (refusedAt === 0) {
+        refusedAt = Date.now();
+        return refused('waystone-request-failed', wait);
+      }
+      return ok({ address: OWN, scriptPubKey: '5220', keyType: 'secp256k1+secp521r1+shrincs', welcomeGrant: null });
+    });
     await readyWithStream();
-    for (let event = 0; event < WAYSTONE_EVENT_STARTS + 5; event += 1) await changed();
-    // At once while a start is left, and the events after that wait together for the next one.
-    expect(wallet.address).toHaveBeenCalledTimes(1 + WAYSTONE_EVENT_STARTS);
-    for (let elapsed = 0; elapsed < HOUR_MS; elapsed += 5_000) {
+    for (let event = 0; refusedAt === 0 && event < 2 * LIVE_WRITES_PER_HOUR; event += 1) {
+      const before = registrations();
       await changed();
-      await advance(5_000 - LIVE_DEBOUNCE_MS);
+      expect(registrations()).toBe(before + 1);
+      await advance(1_000 - LIVE_DEBOUNCE_MS);
     }
-    expect(wallet.address.mock.calls.length).toBeLessThanOrEqual(LIVE_WRITES_PER_HOUR / 2);
+    expect(registrations()).toBe(LIVE_WRITES_PER_HOUR + 1);
+    await changed();
+    await changed();
+    await advance(refusedAt + wait * 1_000 - Date.now() - 1);
+    expect(registrations()).toBe(LIVE_WRITES_PER_HOUR + 1);
+    await advance(1);
+    expect(registrations()).toBe(LIVE_WRITES_PER_HOUR + 2);
+    expect(screen.getByTestId('waystone-balance')).toBeInTheDocument();
   });
 
   it('reads the account once more after a payment that ended while an event was read', async () => {
