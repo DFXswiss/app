@@ -581,6 +581,7 @@
       "topics": ["passkey lightning"],
       "files": ["passkey-open-crypto-pay.spec.ts", "pl-lightning-address.spec.ts", "spark-lightning.spec.ts"]
     },
+    { "name": "e2e/master data", "files": ["master-data-proof.spec.ts", "shared/master-data.spec.ts"] },
     {
       "name": "e2e/navigation",
       "topics": ["navigation and layout", "home"],
@@ -649,6 +650,7 @@
       "topics": ["support", "notes"],
       "files": ["support-dashboard.spec.ts", "support-debug.spec.ts", "support-statistics.spec.ts", "support.spec.ts"]
     },
+    { "name": "e2e/test customer", "files": ["shared/test-customer.spec.ts", "test-customer-proof.spec.ts"] },
     {
       "name": "e2e/transactions",
       "topics": ["transactions", "fiat balance"],
