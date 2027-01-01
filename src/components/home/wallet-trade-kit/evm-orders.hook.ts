@@ -163,6 +163,10 @@ export function useEvmTrade(evm: WalletTradeEvm | undefined): EvmTrade {
       // A refusal of the address says nothing about the order that asked for it nor, as a 401, about the wallet's own
       // login: it never reads as either.
       const fault = evmLinkFault(error, named);
+      // The wallet cannot tell by itself that this session is over: its token still names its own address and time. A
+      // refusal that comes after the page was left is not reported: it would sign in again under the page open now, or
+      // keep that one. The next EVM order meets it again.
+      if ((fault === 'session' || fault === 'merged') && unchanged(session, side)) side.sessionEnded(session);
       throw fault === undefined ? error : new EvmLoginError(fault);
     });
 

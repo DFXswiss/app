@@ -874,10 +874,13 @@ function CameraSurface({
   );
 }
 
+// The receive panel of a Mainnet with Bitcoin and Spark. The EVM address has its own view on the network page
+// (passkey-evm-receive.tsx).
+type PanelFamily = Exclude<ReceiveFamily, 'evm'>;
+
 export function PasskeyReceivePanel({
   scrollRef,
   families,
-  preferredFamily,
   bitcoinLabel,
   receiveIndex,
   readReceive,
@@ -891,30 +894,28 @@ export function PasskeyReceivePanel({
 }: {
   scrollRef?: RefObject<HTMLDivElement | null>;
   // Only the families GET /v1/wallet/config enables.
-  families: ReceiveFamily[];
-  preferredFamily?: ReceiveFamily;
+  families: PanelFamily[];
   bitcoinLabel: string;
   receiveIndex?: number;
-  readReceive: (family: DerivedReceiveFamily) => string;
+  readReceive: (family: 'bitcoin') => string;
   // The wallet's Lightning address, read while the Spark family is open (passkey-lightning-address.tsx).
   readLightningAddress?: () => Promise<LightningAddressState>;
   onReceiveError: (message?: string) => void;
   onBuy?: () => void;
   buyDisabled?: boolean;
   dfxUnreachable?: boolean;
-  // What the Spark family shows instead of a derived address: wallet-api's invoice or Spark address; null: nothing but
-  // the Lightning address.
+  // What the Spark family shows instead of a derived address: wallet-api's invoice or Spark address.
   spark?: ReactNode;
   // The name of the Spark family's choice: Lightning where wallet-api offers the network Lightning, Spark where it
   // offers only Spark.
   sparkLabel?: 'Lightning' | 'Spark';
 }): JSX.Element {
   const { translate } = useSettingsContext();
-  const [family, setFamily] = useState<ReceiveFamily>();
+  const [family, setFamily] = useState<PanelFamily>();
   // The address is only shown for the family and index that produced it. A new index renders
   // nothing until this effect stores that pair, so the previous address never paints.
   const [received, setReceived] = useState<
-    { family: ReceiveFamily; index: number | undefined; address: string } | undefined
+    { family: PanelFamily; index: number | undefined; address: string } | undefined
   >();
   const readReceiveRef = useRef(readReceive);
   const onReceiveErrorRef = useRef(onReceiveError);
@@ -956,20 +957,18 @@ export function PasskeyReceivePanel({
     setLightningChosen(false);
   }, [family]);
   const lightningAddress = lightning?.status === 'registered' ? lightning.address : undefined;
-  const shownLightning = (lightningChosen || spark === null) && lightningAddress !== undefined;
+  const shownLightning = lightningChosen && lightningAddress !== undefined;
   const shown = shownLightning ? lightningAddress : address;
 
-  const familyLabel: Record<ReceiveFamily, string> = {
-    evm: 'EVM',
+  const familyLabel: Record<PanelFamily, string> = {
     bitcoin: bitcoinLabel,
     spark: sparkLabel,
   };
   useEffect(() => {
     if (family !== undefined && families.includes(family)) return;
     // Choose after the desk clears the previous page's notice, so it cannot clear a new receive error.
-    if (preferredFamily && families.includes(preferredFamily)) setFamily(preferredFamily);
-    else setFamily(families.length === 1 ? families[0] : undefined);
-  }, [families, family, preferredFamily]);
+    setFamily(families.length === 1 ? families[0] : undefined);
+  }, [families, family]);
 
   useReceiveMain(stageRef, scrollRef);
 
@@ -994,7 +993,7 @@ export function PasskeyReceivePanel({
           ))}
         </div>
       ) : null}
-      {lightningAddress !== undefined && family === 'spark' && spark !== null ? (
+      {lightningAddress !== undefined && family === 'spark' ? (
         <LightningAddressSwitch lightning={shownLightning} onChange={setLightningChosen} />
       ) : null}
       <ReceiveDeposit

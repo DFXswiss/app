@@ -47,7 +47,10 @@ import {
   createUser,
   trackRow,
 } from './fixtures/factories';
+import { testSwitch } from './fixtures/feature-switches';
+import { followSwitch } from './fixtures/follow-switch';
 import { deterministicHardwareKey, serveFakeHelper, tokenClaims } from './fixtures/hardware-key';
+import { expectStaffPagesClosed } from './fixtures/staff-pages';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -184,9 +187,49 @@ const ALL_COMPLIANCE_PATHS = [
 // ---------------------------------------------------------------------------
 
 test.describe('Compliance area (overview)', () => {
+  // Every page of this file is a staff page: each case is a function of the switch internalPages in the switch set of the
+  // run, recorded on it. The API cases hold in both positions.
+  test.beforeEach(() => void followSwitch('internalPages'));
+
   test.afterAll(async () => {
     await cleanupCreatedData();
   });
+
+  // -------------------------------------------------------------------------
+  // Access control (server layer) — the redirect test below only proves the FRONTEND route
+  // guard (useUserRoleGuard, driven by the JWT role claim decoded in the browser) sends a plain
+  // User away from a compliance screen. That says nothing about the server: if the frontend
+  // guard were ever removed while a server-side gap existed, the redirect-only test below would
+  // keep passing regardless. Call a guarded compliance endpoint directly with the same denied
+  // role and assert the server's own status code, so both layers are covered independently.
+  // -------------------------------------------------------------------------
+
+  test('plain User role is denied the underlying compliance API, not just the frontend route', async () => {
+    const { jwt } = await loginAs('User');
+    let status: number | undefined;
+    await apiGet('support/kycFileStats', { jwt, expectOk: false, onStatus: (s) => (status = s) });
+    expect(status, 'GET /v1/support/kycFileStats must reject a plain User role').toBe(403);
+  });
+
+  // Server-layer denial, like the endpoint above: the redirect test only proves the frontend guard, so call the endpoint
+  // directly with a plain User role.
+  test('plain User role is denied GET support/pending-merges', async () => {
+    const { jwt } = await loginAs('User');
+    let status: number | undefined;
+    await apiGet('support/pending-merges', { jwt, expectOk: false, onStatus: (s) => (status = s) });
+    expect(status, 'GET /v1/support/pending-merges must reject a plain User role').toBe(403);
+  });
+
+  // While the switch is off, these cases prove the pages closed in place of the ones below, which are then not declared,
+  // never skipped.
+  if (!testSwitch('internalPages')) {
+    for (const path of ALL_COMPLIANCE_PATHS) {
+      test(`${path} is no page of the app while the switch internalPages is off`, async ({ page }) => {
+        await expectStaffPagesClosed(page, 'Admin', [path]);
+      });
+    }
+    return;
+  }
 
   // -------------------------------------------------------------------------
   // Access control — plain User must not see any of the 26 screens
@@ -205,22 +248,6 @@ test.describe('Compliance area (overview)', () => {
         })
         .not.toBe(normPath(target));
     }
-  });
-
-  // -------------------------------------------------------------------------
-  // Access control (server layer) — the redirect test above only proves the FRONTEND route
-  // guard (useUserRoleGuard, driven by the JWT role claim decoded in the browser) sends a plain
-  // User away from a compliance screen. That says nothing about the server: if the frontend
-  // guard were ever removed while a server-side gap existed, the redirect-only test above would
-  // keep passing regardless. Call a guarded compliance endpoint directly with the same denied
-  // role and assert the server's own status code, so both layers are covered independently.
-  // -------------------------------------------------------------------------
-
-  test('plain User role is denied the underlying compliance API, not just the frontend route', async () => {
-    const { jwt } = await loginAs('User');
-    let status: number | undefined;
-    await apiGet('support/kycFileStats', { jwt, expectOk: false, onStatus: (s) => (status = s) });
-    expect(status, 'GET /v1/support/kycFileStats must reject a plain User role').toBe(403);
   });
 
   // -------------------------------------------------------------------------
@@ -1723,15 +1750,6 @@ test.describe('Compliance area (overview)', () => {
     await expect(page).toHaveURL(new RegExp(`/compliance/user/${master.userDataId}(\\?|$)`));
 
     expect(pageErrors, `uncaught pageerror on pending-merges: ${pageErrors.join('; ')}`).toEqual([]);
-  });
-
-  // Server-layer denial, like the other guarded compliance endpoints above: the redirect test only
-  // proves the frontend guard, so call the endpoint directly with a plain User role.
-  test('plain User role is denied GET support/pending-merges', async () => {
-    const { jwt } = await loginAs('User');
-    let status: number | undefined;
-    await apiGet('support/pending-merges', { jwt, expectOk: false, onStatus: (s) => (status = s) });
-    expect(status, 'GET /v1/support/pending-merges must reject a plain User role').toBe(403);
   });
 
   // -------------------------------------------------------------------------

@@ -857,6 +857,8 @@ function walletConfig(options: DeskRouteOptions): WalletConfigFixture {
 // passkey route prefix of the SDK. The answers follow the wallet-api HTTP contract.
 export async function installDeskRoutes(page: Page, options: DeskRouteOptions = {}): Promise<void> {
   let preparedTxid = '';
+  // The EVM address PUT /v1/wallet/addresses stored, as GET lists it from then on.
+  let storedEvm: { chain: unknown; address: unknown } | undefined;
   // The wallet's first receive address, as the device sent it with the account request.
   let firstReceive = '';
   // The prepared cancellation, and the same once its submit was answered.
@@ -1004,9 +1006,17 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
       ]);
     }
     if (path.endsWith('/addresses')) {
-      if (method !== 'GET') return fulfillJson(route, {});
+      if (method !== 'GET') {
+        // wallet-api stores the EVM address and answers the stored record; the desk shows it only once GET lists it. The
+        // other families are answered without being stored: no page depends on their list.
+        const { chain, address } = parseBody(request.postData());
+        if (method !== 'PUT' || chain !== 'ethereum') return fulfillJson(route, {});
+        storedEvm = { chain, address };
+        return fulfillJson(route, storedEvm);
+      }
       // An address of another seed on the account: the SDK refuses the login as a seed mismatch.
-      return fulfillJson(route, options.foreignAddress ? [{ chain: 'bitcoin', address: SEND_DESTINATION }] : []);
+      const foreign = options.foreignAddress ? [{ chain: 'bitcoin', address: SEND_DESTINATION }] : [];
+      return fulfillJson(route, storedEvm ? [...foreign, storedEvm] : foreign);
     }
     if (method === 'POST' && path.endsWith('/diagnostics')) return fulfillJson(route, {});
     if (method === 'POST' && path.endsWith('/bitcoin/BitcoinMutinynet/account')) {
