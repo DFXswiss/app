@@ -150,21 +150,27 @@ tests:
   The one exception is the run mode for dev, stg or prd
   (`e2e-stack/playwright.environments.config.ts`): it runs only the spec files
   that `e2e-stack/test-environments.json` switches on for that environment,
-  sends only the reads on the versioned allowed list
+  sends only the requests on the versioned allowed list
   (`e2e-stack/allowed-requests.json`), and an environment is switched on only by
   owner decision in a reviewed pull request; see
-  [Test environments](docs/test-environments.md). On dev alone that list also
-  names the writes of three tests: the passkey wallet, which registers at most
+  [Test environments](docs/test-environments.md). The list of stg takes reads
+  only. The list of prd takes reads and exactly one write, the sign-in of the
+  dedicated test customer (`POST /v1/auth/signIn`, owner decision of
+  2026-12-31), and nothing else; only the test itself can send it, once per run,
+  never a page. The list of dev also
+  names the writes of four tests: the passkey wallet, which registers at most
   one fresh wallet per run (at most seven an hour) that the tests of the DFX Web Wallet's
   functions share, the key pair login, which opens a new customer on every
-  run, and the company sign-in of the WalletPartner dashboard, which stores one
+  run, the company sign-in of the WalletPartner dashboard, which stores one
   `ip_log` row per sign-in (owner decisions and order of 2026-12-27, the
-  functions of the wallet by owner order of 2026-12-28); stg and prd keep reads
-  only; see
+  functions of the wallet by owner order of 2026-12-28), and the signed-in test
+  of dev's own test customer, which signs in once per run and never a second
+  time (owner decision of 2026-12-31); see
   [The passkey wallet on dev](docs/test-environments.md#the-passkey-wallet-on-dev),
   [The DFX Web Wallet on dev](docs/test-environments.md#the-dfx-web-wallet-on-dev),
-  [The key pair login on dev](docs/test-environments.md#the-key-pair-login-on-dev)
-  and [The company sign-in on dev](docs/test-environments.md#the-company-sign-in-on-dev).
+  [The key pair login on dev](docs/test-environments.md#the-key-pair-login-on-dev),
+  [The company sign-in on dev](docs/test-environments.md#the-company-sign-in-on-dev)
+  and [The dedicated test customer](docs/test-environments.md#the-dedicated-test-customer).
 - A new end-to-end test that only reads and needs no test data is written as a
   **shared** test in `e2e-stack/specs/shared/` from the start, so the same test
   runs in `ci` and can be switched on for dev, stg and prd; see
