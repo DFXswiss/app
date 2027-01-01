@@ -46,6 +46,7 @@ jest.mock('@dfx.swiss/react', () => {
       return react.useMemo(
         () => ({
           ...state,
+          refresh: store.refresh,
           send: store.send,
           sendDestination: store.sendDestination,
           confirmSend: store.confirmSend,

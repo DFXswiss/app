@@ -343,11 +343,17 @@ jest.mock('src/hooks/layout-config.hook', () => ({
   useLayoutOptions: (...args: unknown[]) => mockUseLayoutOptions(...args),
 }));
 
+let mockWithRouter = false;
 jest.mock('src/hooks/navigation.hook', () => ({
-  useNavigation: () => ({ navigate: mockNavigate }),
+  useNavigation: () =>
+    mockWithRouter ? jest.requireActual('src/hooks/navigation.hook').useNavigation() : { navigate: mockNavigate },
+}));
+jest.mock('src/contexts/app-handling.context', () => ({
+  useAppHandlingContext: () => ({ params: {}, setRedirectPath: jest.fn() }),
 }));
 
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { FeatureFlags } from 'src/config/feature-flags';
 import PaymentRoutesScreen from 'src/screens/payment-routes.screen';
 
@@ -671,7 +677,35 @@ describe('PaymentRoutesScreen route lists', () => {
     expect(screen.queryByText('You have no payment routes yet')).not.toBeInTheDocument();
     expect(screen.queryByText('Create Payment Link')).not.toBeInTheDocument();
     click(screen.getByText('Create Invoice'));
-    expect(mockNavigate).toHaveBeenCalledWith('/invoice');
+    expect(mockNavigate).toHaveBeenCalledWith({ pathname: '/invoice' }, expect.anything());
+  });
+
+  // the real router and the real useNavigation, which carries the parameters of the URL to the next page
+  it.each([
+    [true, '?lang=de'],
+    [false, '?recipient=shop&pay=1&lang=de'],
+  ])('opens the invoice page without the parameters of a printed code (payer mode %s)', (payerMode, search) => {
+    const configured = FeatureFlags.invoicePayerMode;
+    FeatureFlags.invoicePayerMode = payerMode;
+    mockWithRouter = true;
+    setContext({ paymentRoutes: undefined, paymentLinks: undefined });
+    try {
+      const router = createMemoryRouter(
+        [
+          { path: '/routes', element: <PaymentRoutesScreen /> },
+          { path: '/invoice', element: <p>invoice page</p> },
+        ],
+        { initialEntries: ['/routes?recipient=shop&pay=1&lang=de'] },
+      );
+      render(<RouterProvider router={router} />);
+      click(screen.getByText('Create Invoice'));
+
+      expect(router.state.location.pathname).toBe('/invoice');
+      expect(router.state.location.search).toBe(search);
+    } finally {
+      mockWithRouter = false;
+      FeatureFlags.invoicePayerMode = configured;
+    }
   });
 
   it('shows the swap list when only swap routes exist', () => {

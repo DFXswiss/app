@@ -6,6 +6,7 @@ jest.mock('../contexts/settings.context', () => ({
 }));
 jest.mock('../hooks/clipboard.hook', () => ({ useClipboard: () => ({ copy: jest.fn(), isCopying: false }) }));
 jest.mock('@dfx.swiss/react-components', () => ({ CopyButton: () => null }));
+jest.mock('../components/home/wallet/passkey-payment-status', () => ({ useSubmittedPayment: () => undefined }));
 jest.mock('@dfx.swiss/wallet', () => ({
   RP_IDS: { prd: 'app.dfx.swiss', dev: 'dev.app.dfx.swiss', stg: 'stg.app.dfx.swiss', loc: 'localhost' },
   // The recipient field checks a Bitcoin address with the package's own script check, as in passkey-transfer.test.tsx.
@@ -44,9 +45,11 @@ import {
   SEND_ON_CHAIN,
   SEND_ON_CHAIN_HINT,
   AMOUNT_FROM_CODE,
+  BITCOIN_PAYMENT_KEPT,
   DESTINATION_CHECKING,
   DESTINATION_REFUSED,
   DESTINATION_UNSUPPORTED,
+  PAY_WITH_LIGHTNING,
   PasskeySendPanel,
   type SendFees,
 } from '../components/home/wallet/passkey-transfer';
@@ -813,6 +816,141 @@ describe('send page that continues a Lightning payment', () => {
     await renderPanel({ lightningOpen: openHint });
 
     expect(screen.queryByRole('button', { name: 'Unfinished payment' })).not.toBeInTheDocument();
+  });
+
+  // A Bitcoin payment that may have been sent stays on Send. Lightning spends none of its coins and stays reachable.
+  describe('with a kept Bitcoin payment that may have been sent', () => {
+    const progress = {
+      status: 'failed',
+      input: { destination: ADDR, amount: '15000', feeRate: 'normal' },
+      review: { destination: ADDR, amount: 15000, fee: 282, feeRate: 2, change: 1 },
+      error: 'The payment may have been sent.',
+      failure: Object.assign(new Error('no answer'), { code: 'submit-unknown', prepared: {}, signed: {} }),
+    } as unknown as NonNullable<Panel['progress']>;
+    const answers = (answer: WalletDestination): Check => jest.fn().mockResolvedValue(answer);
+    const kept = (extra: Partial<Panel> = {}): Partial<Panel> => ({
+      progress,
+      resubmit: jest.fn(),
+      checkDestination: answers(invoice),
+      lightning: lightningView,
+      ...extra,
+    });
+    const expectKept = () => {
+      expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled();
+      expect(screen.queryByTestId('lightning-view')).not.toBeInTheDocument();
+      expect(screen.queryByLabelText('Amount (sats)')).not.toBeInTheDocument();
+    };
+    const back = () => fireEvent.click(screen.getByRole('button', { name: 'Back to scan' }));
+    const payWithLightning = () => fireEvent.click(screen.getByRole('button', { name: PAY_WITH_LIGHTNING }));
+
+    it('pays an invoice from the kept payment and comes back to it', async () => {
+      const { send } = await renderPanel(kept());
+      expectKept();
+      payWithLightning();
+      typeDestination(INVOICE, 'Address or invoice');
+      expect(await screen.findByTestId('lightning-view')).toHaveAttribute('data-destination', INVOICE);
+      back();
+      expectKept();
+      expect(send).not.toHaveBeenCalled();
+    });
+
+    it('reaches the unfinished Lightning payments from the kept payment', async () => {
+      await renderPanel(kept({ lightningOpen: openHint }));
+      expectKept();
+      fireEvent.click(screen.getByRole('button', { name: 'Unfinished payment' }));
+      expect(screen.getByTestId('lightning-view')).toHaveAttribute('data-destination', 'kept');
+      back();
+      expectKept();
+    });
+
+    it('opens on the unfinished Lightning payments when they were asked for, with the kept payment behind them', async () => {
+      await renderPanel(kept({ lightningResume: true }));
+      expect(screen.getByTestId('lightning-view')).toHaveAttribute('data-destination', 'kept');
+      back();
+      expectKept();
+    });
+
+    it('opens them as well once the wallet knows its configuration', async () => {
+      const view = await renderPanel(kept({ lightning: undefined, lightningResume: true }));
+      expectKept();
+      await rerenderPanel(view, kept({ lightningResume: true }));
+      expect(screen.getByTestId('lightning-view')).toHaveAttribute('data-destination', 'kept');
+      back();
+      expectKept();
+    });
+
+    it('takes no Bitcoin destination, with and without the destination check', async () => {
+      const view = await renderPanel(kept({ checkDestination: answers(bitcoin()) }));
+      payWithLightning();
+      typeDestination(ADDR, 'Address or invoice');
+      expect(await screen.findByTestId('passkey-send-destination-error')).toHaveTextContent(BITCOIN_PAYMENT_KEPT);
+      expect(screen.queryByLabelText('Amount (sats)')).not.toBeInTheDocument();
+
+      // The destination check was switched off meanwhile.
+      await rerenderPanel(view, kept({ checkDestination: undefined }));
+      typeDestination(VALID_ADDR, 'Address or invoice');
+      expect(await screen.findByTestId('passkey-send-destination-error')).toHaveTextContent(BITCOIN_PAYMENT_KEPT);
+      expect(screen.queryByLabelText('Amount (sats)')).not.toBeInTheDocument();
+      expect(view.send).not.toHaveBeenCalled();
+    });
+
+    // The view of an OpenCryptoPay link offers Bitcoin as well, so the link is paid over Lightning or not at all.
+    it('never opens the view of an OpenCryptoPay link, which also pays with Bitcoin', async () => {
+      const link = (family: 'spark' | 'bitcoin') =>
+        ({
+          kind: 'lnurlPay',
+          family,
+          normalized: 'https://api.dfx.swiss/v1/lnurlp/pl_1',
+          resolver: 'service',
+          openCryptoPay: true,
+        }) as WalletDestination;
+      const openCryptoPay = jest.fn(() => <div data-testid="ocp-view" />);
+      const view = await renderPanel(kept({ checkDestination: answers(link('bitcoin')), openCryptoPay }));
+      payWithLightning();
+      typeDestination('lightning:LNURL1TEST', 'Address or invoice');
+      expect(await screen.findByTestId('passkey-send-destination-error')).toHaveTextContent(BITCOIN_PAYMENT_KEPT);
+
+      await rerenderPanel(view, kept({ checkDestination: answers(link('spark')), openCryptoPay }));
+      typeDestination('lightning:LNURL1TEST', 'Address or invoice');
+      expect(await screen.findByTestId('lightning-view')).toBeInTheDocument();
+      back();
+      expectKept();
+      expect(openCryptoPay).not.toHaveBeenCalled();
+    });
+
+    it('leads the Back of the page header from the camera to the kept payment, and from there off the page', async () => {
+      const onBack = jest.fn();
+      render(
+        <PasskeyWalletPage title="Send" onBack={onBack}>
+          <PasskeySendPanel
+            loadFees={async () => FEES}
+            send={jest.fn()}
+            onDone={jest.fn()}
+            onLeave={onBack}
+            network="regtest"
+            {...kept()}
+          />
+        </PasskeyWalletPage>,
+      );
+      await act(async () => undefined);
+      payWithLightning();
+      expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+      fireEvent.click(screen.getAllByRole('button', { name: 'Back' })[0]);
+      expectKept();
+      expect(onBack).not.toHaveBeenCalled();
+      fireEvent.click(screen.getAllByRole('button', { name: 'Back' })[0]);
+      expect(onBack).toHaveBeenCalledTimes(1);
+    });
+
+    it.each<[string, Partial<Panel>]>([
+      ['a Lightning view', { lightning: undefined, lightningOpen: openHint }],
+      ['the destination check', { checkDestination: undefined }],
+    ])('offers no Lightning payment without %s', async (_name, extra) => {
+      await renderPanel(kept(extra));
+      expectKept();
+      expect(screen.queryByRole('button', { name: PAY_WITH_LIGHTNING })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Unfinished payment' })).not.toBeInTheDocument();
+    });
   });
 });
 
