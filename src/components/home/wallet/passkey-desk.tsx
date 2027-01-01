@@ -1632,7 +1632,6 @@ export default function PasskeyDesk({
   // reload keeps.
   const swapServes = {
     bitcoin: open && families?.includes('bitcoin') ? bitcoinBlockchain(open.bitcoinNetwork) : undefined,
-    lightning: sparkOn(walletConfig) && networkPolicy?.Lightning === true,
     spark: sparkOn(walletConfig) && networkPolicy?.Spark === true,
   };
   const swapPairs = useSwapPairs(swapFeature(), token, swapServes, portfolioReload);

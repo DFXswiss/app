@@ -15,7 +15,13 @@ jest.mock('../components/home/wallet/wallet-client', () => ({
 jest.mock('@dfx.swiss/wallet', () => ({ RP_IDS: {} }));
 
 import { PASSKEY_ERROR_NOT_SENT, PASSKEY_ERROR_PAYMENT_MISMATCH } from '../components/home/wallet/passkey-error-text';
-import { keptSwapPayment, setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
+import {
+  dropKeptSwapPayment,
+  keepSwapPayment,
+  keptSwapPayment,
+  setOpenPasskey,
+  type OpenPasskey,
+} from '../components/home/wallet/passkey-session';
 import { PAYMENT_MAY_HAVE_BEEN_SENT, PAYMENT_REFUSED } from '../components/home/wallet/passkey-submit';
 import {
   bitcoinSwapStatus,
@@ -25,6 +31,8 @@ import {
 import type { KeptSwap, SwapOrder, SwapPair } from '../components/home/wallet-swap/wallet-swap-types';
 
 const DEPOSIT = 'bcrt1qorder';
+// The txid of the payment wallet-api prepared, which the signed transaction has.
+const TXID = 'ab'.repeat(32);
 const asset = (network: string, dfxAssetId: number) => ({
   id: `BTC@${network}`,
   symbol: 'BTC',
@@ -53,15 +61,27 @@ const PASSWORD: OpenPasskey = { ...PRF, password: {} as NonNullable<OpenPasskey[
 
 // The payment way of the wallet: it hands the caller what the device read from the PSBT and stops when that throws.
 type Check = (read: { destination: string; amount: bigint }) => void;
+type SignCheck = () => unknown;
 const paying = (destination: string, amount: bigint) =>
   mockSendPayment.mockImplementation(async (...args: unknown[]) => {
     (args[4] as Check)({ destination, amount });
     return 'txid-1';
   });
 
+// A failed submit as BitcoinSend reports it: its code, the prepared payment with the txid and wallet-api's refusal.
+const submitFailure = (code: 'submit-unknown' | 'submit-refused', refusal?: { code: string; retryable: boolean }) =>
+  Object.assign(new Error(code), {
+    code,
+    prepared: { prepare: { prepareId: 'prepare-1', txid: TXID } },
+    signed: {},
+    ...(refusal && { refusal: { ...refusal, userMessage: `${refusal.code}.` } }),
+  });
+
 beforeEach(() => {
   jest.resetAllMocks();
   setOpenPasskey(PRF);
+  // The kept payment lives as long as the session: no case starts with the one of the case before.
+  dropKeptSwapPayment(PRF);
 });
 afterEach(() => setOpenPasskey(undefined));
 
@@ -134,6 +154,57 @@ describe('payBitcoinSwap', () => {
     }
   });
 
+  // The order of events: the order still holds when the device has read the prepared payment and the passkey prompt
+  // (or the password sheet) opens; the person answers it only after the order ran out. The send asks the check of
+  // the signing boundary after the confirmation, as BitcoinSend does (`beforeSign`), and signs only on exactly `true`.
+  describe('an order that runs out during the confirmation', () => {
+    const START = 1_800_000_000_000;
+    let clock: jest.SpyInstance<number, []>;
+    let signed: boolean;
+    // `confirmationMs`: how long the person takes to answer the prompt.
+    const sendWithConfirmation = (confirmationMs: number) =>
+      mockSendPayment.mockImplementation(async (...args: unknown[]) => {
+        (args[4] as Check)({ destination: DEPOSIT, amount: BigInt(1_000_000) });
+        clock.mockReturnValue(START + confirmationMs);
+        if ((await (args[6] as SignCheck)()) !== true) {
+          throw Object.assign(new Error('nothing was signed'), { code: 'sign-check-refused' });
+        }
+        signed = true;
+        return 'txid-1';
+      });
+
+    beforeEach(() => {
+      signed = false;
+      clock = jest.spyOn(Date, 'now').mockReturnValue(START);
+    });
+    afterEach(() => clock.mockRestore());
+
+    it('is not signed: the check at the signing boundary refuses it, and the page asks for a new offer', async () => {
+      sendWithConfirmation(60_000);
+      const order = swapOrder({ expiryDate: new Date(START + 30_000) });
+      await expect(payBitcoinSwap(PAIR, order)).resolves.toEqual({ kind: 'expired' });
+      expect(signed).toBe(false);
+      expect(keptSwapPayment(PRF)).toBeUndefined();
+    });
+
+    it('is not signed at the very moment it runs out', async () => {
+      sendWithConfirmation(30_000);
+      await expect(payBitcoinSwap(PAIR, swapOrder({ expiryDate: new Date(START + 30_000) }))).resolves.toEqual({
+        kind: 'expired',
+      });
+      expect(signed).toBe(false);
+    });
+
+    it('is signed while the order still holds after the confirmation', async () => {
+      sendWithConfirmation(29_999);
+      await expect(payBitcoinSwap(PAIR, swapOrder({ expiryDate: new Date(START + 30_000) }))).resolves.toEqual({
+        kind: 'sent',
+        paymentId: 'txid-1',
+      });
+      expect(signed).toBe(true);
+    });
+  });
+
   it.each([
     ['the closed prompt', Object.assign(new Error('x'), { name: 'NotAllowedError' })],
     ['the closed password sheet', Object.assign(new Error('x'), { code: 'confirmation-cancelled' })],
@@ -157,38 +228,52 @@ describe('payBitcoinSwap', () => {
     expect(text).toBe(PASSKEY_ERROR_NOT_SENT);
   });
 
-  it('keeps a signed payment whose outcome is unknown, and ends one that was refused for good', async () => {
+  it('keeps a signed payment whose outcome is unknown, and pays nothing beside it', async () => {
     const order = swapOrder();
-    const unknown = Object.assign(new Error('x'), { code: 'submit-unknown' });
+    const unknown = submitFailure('submit-unknown');
     mockSendPayment.mockRejectedValueOnce(unknown);
-    const kept = { pair: PAIR, order, text: PAYMENT_MAY_HAVE_BEEN_SENT, failure: unknown };
+    const kept = { pair: PAIR, order, text: PAYMENT_MAY_HAVE_BEEN_SENT, failure: unknown, lost: true };
     await expect(payBitcoinSwap(PAIR, order)).resolves.toEqual({ kind: 'kept', kept });
     expect(keptSwapPayment(PRF)).toEqual(kept);
 
-    mockSendPayment.mockRejectedValueOnce(Object.assign(new Error('x'), { code: 'submit-refused' }));
-    await expect(payBitcoinSwap(PAIR, order)).resolves.toEqual({ kind: 'failed', text: PAYMENT_REFUSED });
+    // While it is kept nothing new is prepared or signed, for this order or another one.
+    mockSendPayment.mockClear();
+    await expect(payBitcoinSwap(PAIR, swapOrder({ id: 6 }))).resolves.toEqual({ kind: 'kept', kept });
+    expect(mockSendPayment).not.toHaveBeenCalled();
+    expect(keptSwapPayment(PRF)).toEqual(kept);
+  });
+
+  it('ends a payment wallet-api refused for good when no answer was lost for it: nothing was sent', async () => {
+    mockSendPayment.mockRejectedValueOnce(submitFailure('submit-refused'));
+    await expect(payBitcoinSwap(PAIR, swapOrder())).resolves.toEqual({ kind: 'failed', text: PAYMENT_REFUSED });
     expect(keptSwapPayment(PRF)).toBeUndefined();
   });
 
-  it('keeps nothing for a wallet that is closed', async () => {
+  it('names no outcome for a wallet that closed while the answer was lost', async () => {
     setOpenPasskey(undefined);
-    mockSendPayment.mockRejectedValue(Object.assign(new Error('x'), { code: 'submit-unknown' }));
-    await expect(payBitcoinSwap(PAIR, swapOrder())).resolves.toEqual({
-      kind: 'failed',
-      text: PAYMENT_MAY_HAVE_BEEN_SENT,
-    });
+    const unknown = submitFailure('submit-unknown');
+    mockSendPayment.mockRejectedValue(unknown);
+    // The page reads a rejection as an unknown outcome and does not offer the order again.
+    await expect(payBitcoinSwap(PAIR, swapOrder())).rejects.toBe(unknown);
   });
 });
 
 describe('resubmitBitcoinSwap', () => {
-  async function keep(): Promise<KeptSwap> {
-    mockSendPayment.mockRejectedValueOnce(Object.assign(new Error('x'), { code: 'submit-unknown' }));
+  // A payment whose first submit got no answer: wallet-api may have queued it.
+  async function keepLost(): Promise<KeptSwap> {
+    mockSendPayment.mockRejectedValueOnce(submitFailure('submit-unknown'));
+    const result = await payBitcoinSwap(PAIR, swapOrder());
+    return (result as { kept: KeptSwap }).kept;
+  }
+  // A payment wallet-api answered with a refusal it allows again: no answer was lost, nothing is queued.
+  async function keepRefused(): Promise<KeptSwap> {
+    mockSendPayment.mockRejectedValueOnce(submitFailure('submit-refused', { code: 'Busy', retryable: true }));
     const result = await payBitcoinSwap(PAIR, swapOrder());
     return (result as { kept: KeptSwap }).kept;
   }
 
   it('submits the same signed payment again, never a new one', async () => {
-    const kept = await keep();
+    const kept = await keepLost();
     mockSendPayment.mockClear();
     mockResubmit.mockResolvedValue('txid-2');
     await expect(resubmitBitcoinSwap(kept)).resolves.toEqual({ kind: 'sent', paymentId: 'txid-2' });
@@ -198,37 +283,147 @@ describe('resubmitBitcoinSwap', () => {
   });
 
   it('keeps the payment while there is no answer about it', async () => {
-    const kept = await keep();
+    const kept = await keepLost();
     mockResubmit.mockRejectedValueOnce(new Error('another payment holds the wallet'));
     await expect(resubmitBitcoinSwap(kept)).resolves.toEqual({ kind: 'kept', kept });
     expect(keptSwapPayment(PRF)).toEqual(kept);
 
-    const again = Object.assign(new Error('x'), {
-      code: 'submit-refused',
-      refusal: { code: 'Busy', userMessage: 'Try later.', retryable: true },
-    });
+    const again = submitFailure('submit-refused', { code: 'Busy', retryable: true });
     mockResubmit.mockRejectedValueOnce(again);
-    const next = { ...kept, text: 'Try later.', failure: again };
+    // It stays a payment an answer was lost for, whatever the later answers are.
+    const next = { ...kept, text: 'Busy.', failure: again, lost: true };
     await expect(resubmitBitcoinSwap(kept)).resolves.toEqual({ kind: 'kept', kept: next });
     expect(keptSwapPayment(PRF)).toEqual(next);
   });
 
-  it('ends a payment that was refused for good', async () => {
-    const kept = await keep();
-    mockResubmit.mockRejectedValue(Object.assign(new Error('x'), { code: 'submit-refused' }));
-    await expect(resubmitBitcoinSwap(kept)).resolves.toEqual({ kind: 'failed', text: PAYMENT_REFUSED });
+  it('ends a payment that was refused for good when no answer was ever lost for it', async () => {
+    const kept = await keepRefused();
+    expect(kept.lost).toBeUndefined();
+    mockResubmit.mockRejectedValue(submitFailure('submit-refused', { code: 'BroadcastRejected', retryable: false }));
+    await expect(resubmitBitcoinSwap(kept)).resolves.toEqual({ kind: 'failed', text: 'BroadcastRejected.' });
     expect(keptSwapPayment(PRF)).toBeUndefined();
+  });
+
+  // The order of events: the submit got no answer, and wallet-api had queued the payment. The next submit is refused
+  // for good with the stored answer of the broadcast: the node refused this version. That happens also when the
+  // payment, or a faster version of it, is already with the network, so it does not say that nothing reaches DFX.
+  describe('after a lost answer, a final refusal', () => {
+    const refused = (code: string) => submitFailure('submit-refused', { code, retryable: false });
+
+    it.each(['BroadcastRejected', 'BroadcastFailed', 'SomeLaterCode'])(
+      'with %s preserves the original and follows it by its txid, and frees no second payment',
+      async (code) => {
+        const kept = await keepLost();
+        mockSendPayment.mockClear();
+        mockResubmit.mockRejectedValueOnce(refused(code));
+
+        const followed = { ...kept, text: `${code}.`, lost: true, follow: TXID };
+        await expect(resubmitBitcoinSwap(kept)).resolves.toEqual({ kind: 'followed', kept: followed });
+        // The signed payment stays kept for the open wallet: a return to the page shows it, not the form.
+        expect(keptSwapPayment(PRF)).toEqual(followed);
+        expect(followed.failure).toBe(kept.failure);
+
+        // It is neither submitted nor paid again.
+        await expect(resubmitBitcoinSwap(followed)).resolves.toEqual({ kind: 'followed', kept: followed });
+        expect(mockResubmit).toHaveBeenCalledTimes(1);
+        expect(mockSendPayment).not.toHaveBeenCalled();
+      },
+    );
+
+    it('stays followed while wallet-api lists it as refused or on its way, until it is in a block', async () => {
+      const kept = await keepLost();
+      mockResubmit.mockRejectedValueOnce(refused('BroadcastRejected'));
+      await resubmitBitcoinSwap(kept);
+
+      mockStatus.mockResolvedValue({ txid: TXID, status: 'rejected' });
+      await expect(bitcoinSwapStatus(TXID)).resolves.toBe('unknown');
+      mockStatus.mockResolvedValue(undefined);
+      await expect(bitcoinSwapStatus(TXID)).resolves.toBeUndefined();
+      mockStatus.mockResolvedValue({ txid: TXID, status: 'broadcast' });
+      await expect(bitcoinSwapStatus(TXID)).resolves.toBe('sent');
+      expect(keptSwapPayment(PRF)).toMatchObject({ follow: TXID });
+
+      mockStatus.mockResolvedValue({ txid: TXID, status: 'confirmed' });
+      await expect(bitcoinSwapStatus(TXID)).resolves.toBe('confirmed');
+      expect(keptSwapPayment(PRF)).toBeUndefined();
+    });
+
+    it('is freed by an explicit cancellation of the original, and by nothing less', async () => {
+      const kept = await keepLost();
+      mockResubmit.mockRejectedValueOnce(refused('BroadcastRejected'));
+      await resubmitBitcoinSwap(kept);
+
+      mockStatus.mockResolvedValue({ txid: TXID, status: 'replaced' });
+      await expect(bitcoinSwapStatus(TXID)).resolves.toBe('unknown');
+      mockStatus.mockResolvedValue({ txid: TXID, status: 'broadcast', cancellation: { state: 'pending' } });
+      await expect(bitcoinSwapStatus(TXID)).resolves.toBe('sent');
+      expect(keptSwapPayment(PRF)).toMatchObject({ follow: TXID });
+
+      mockStatus.mockResolvedValue({ txid: TXID, status: 'replaced', cancellation: { state: 'cancelled' } });
+      await expect(bitcoinSwapStatus(TXID)).resolves.toBe('notSent');
+      expect(keptSwapPayment(PRF)).toBeUndefined();
+    });
+
+    it('leaves the kept payment of another txid alone', async () => {
+      const kept = await keepLost();
+      mockResubmit.mockRejectedValueOnce(refused('BroadcastRejected'));
+      await resubmitBitcoinSwap(kept);
+      mockStatus.mockResolvedValue({ txid: 'other', status: 'confirmed' });
+      await expect(bitcoinSwapStatus('other')).resolves.toBe('confirmed');
+      expect(keptSwapPayment(PRF)).toMatchObject({ follow: TXID });
+    });
+
+    // wallet-api's 409 PaymentSpedUp: the payment reached its destination as its faster version, which is in a block.
+    it('with PaymentSpedUp is a payment that reached DFX, never one that was not sent', async () => {
+      const kept = await keepLost();
+      mockSendPayment.mockClear();
+      mockResubmit.mockRejectedValueOnce(refused('PaymentSpedUp'));
+      await expect(resubmitBitcoinSwap(kept)).resolves.toEqual({ kind: 'sent', paymentId: TXID });
+      expect(keptSwapPayment(PRF)).toBeUndefined();
+      expect(mockSendPayment).not.toHaveBeenCalled();
+    });
+
+    // wallet-api's own word that the payment ended without paying anybody: it never received the signed transaction
+    // (the outcome read of passkey-submit.ts), or its cancelling replacement is in a block.
+    it.each(['PaymentNotSubmitted', 'PrepareExpired', 'PrepareNotFound', 'PaymentCancelled'])(
+      'with %s ends the payment: wallet-api says that nothing was sent',
+      async (code) => {
+        const kept = await keepLost();
+        mockResubmit.mockRejectedValueOnce(refused(code));
+        await expect(resubmitBitcoinSwap(kept)).resolves.toEqual({ kind: 'failed', text: `${code}.` });
+        expect(keptSwapPayment(PRF)).toBeUndefined();
+      },
+    );
+
+    it('reads the code of the refusal from the answer kept as the cause as well', async () => {
+      const kept = await keepLost();
+      const failure = Object.assign(submitFailure('submit-refused'), { cause: { code: 'PaymentNotSubmitted' } });
+      mockResubmit.mockRejectedValueOnce(failure);
+      await expect(resubmitBitcoinSwap(kept)).resolves.toEqual({ kind: 'failed', text: PAYMENT_REFUSED });
+    });
+
+    it('stays kept for Try again when the payment names no txid to follow it by', async () => {
+      const failure = Object.assign(new Error('x'), { code: 'submit-unknown' });
+      const kept: KeptSwap = { pair: PAIR, order: swapOrder(), text: PAYMENT_MAY_HAVE_BEEN_SENT, failure, lost: true };
+      keepSwapPayment(PRF, kept);
+      mockResubmit.mockRejectedValueOnce(Object.assign(new Error('x'), { code: 'submit-refused' }));
+      const result = await resubmitBitcoinSwap(kept);
+      expect(result).toEqual({ kind: 'kept', kept: { ...kept, text: PAYMENT_REFUSED } });
+      expect(keptSwapPayment(PRF)).toEqual({ ...kept, text: PAYMENT_REFUSED });
+    });
   });
 });
 
 describe('bitcoinSwapStatus', () => {
+  // Only an explicit cancellation reads as not sent: `rejected`, `failed` and a `replaced` without a word on what
+  // replaced it do not say that nothing reaches DFX.
   it.each([
     ['confirmed', 'confirmed'],
     ['queued', 'sent'],
     ['broadcast', 'sent'],
-    ['rejected', 'notSent'],
-    ['failed', 'notSent'],
-    ['replaced', 'notSent'],
+    ['rejected', 'unknown'],
+    ['failed', 'unknown'],
+    ['replaced', 'unknown'],
   ])('reads %s of wallet-api as %s', async (status, shown) => {
     mockStatus.mockResolvedValue({ txid: 'txid-1', status });
     await expect(bitcoinSwapStatus('txid-1')).resolves.toBe(shown);
@@ -249,15 +444,26 @@ describe('bitcoinSwapStatus', () => {
     await expect(bitcoinSwapStatus('txid-1')).resolves.toBe('sent');
   });
 
+  // The order of events: the payment was sped up and the faster version is in a block, so DFX is paid. wallet-api
+  // names the faster version (`currentTxid`) only while its bitcoinSpeedUp is on: a row of the same payment without it
+  // is `replaced` and nothing else. It must not read "did not go out", which would invite a second swap.
   it.each([
     ['without a live version', { status: 'replaced' }],
     ['whose live version is itself', { status: 'replaced', currentTxid: 'txid-1' }],
+    ['whose cancellation was only asked for', { status: 'replaced', cancellation: { state: 'pending' } }],
+  ])('never reads a replaced payment %s as not sent', async (_, row) => {
+    mockStatus.mockResolvedValue({ txid: 'txid-1', ...row });
+    await expect(bitcoinSwapStatus('txid-1')).resolves.toBe('unknown');
+  });
+
+  it.each([
+    ['that was replaced by its cancellation', { status: 'replaced', cancellation: { state: 'cancelled' } }],
     [
       'that was cancelled after a speed-up',
       { status: 'replaced', currentTxid: 'txid-2', cancellation: { state: 'cancelled' } },
     ],
     ['whose cancellation is in a block', { status: 'broadcast', cancellation: { state: 'cancelled' } }],
-  ])('reads a replaced payment %s as not sent', async (_, row) => {
+  ])('reads a payment %s as not sent: wallet-api names the cancellation', async (_, row) => {
     mockStatus.mockResolvedValue({ txid: 'txid-1', ...row });
     await expect(bitcoinSwapStatus('txid-1')).resolves.toBe('notSent');
   });

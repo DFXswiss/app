@@ -5246,22 +5246,23 @@ describe('PasskeyDesk', () => {
     const REGISTRY = {
       networks: [
         { id: 'Bitcoin', name: 'Bitcoin' },
-        { id: 'Lightning', name: 'Lightning' },
+        { id: 'Spark', name: 'Spark' },
       ],
       assets: [
         { id: 'Bitcoin:BTC', symbol: 'BTC', decimals: 8 },
         { id: 'Spark:BTC', symbol: 'BTC', decimals: 8 },
       ],
     };
+    // The wallet pays a swap from its Bitcoin; DFX pays out to its Spark address (the Lightning balance).
     const PAIRS = {
-      sources: [{ assetId: 'Spark:BTC', networkId: 'Lightning', dfxAssetId: 2, payment: 'lightning' }],
-      targets: [{ assetId: 'Bitcoin:BTC', networkId: 'Bitcoin', dfxAssetId: 1, login: 'bitcoin' }],
+      sources: [{ assetId: 'Bitcoin:BTC', networkId: 'Bitcoin', dfxAssetId: 1, payment: 'bitcoin' }],
+      targets: [{ assetId: 'Spark:BTC', networkId: 'Spark', dfxAssetId: 3, login: 'spark' }],
     };
     const PAIR = {
-      source: { id: 'Spark:BTC@Lightning', symbol: 'BTC', network: 'Lightning', decimals: 8, dfxAssetId: 2 },
-      target: { id: 'Bitcoin:BTC@Bitcoin', symbol: 'BTC', network: 'Bitcoin', decimals: 8, dfxAssetId: 1 },
-      payment: 'lightning',
-      login: 'bitcoin',
+      source: { id: 'Bitcoin:BTC@Bitcoin', symbol: 'BTC', network: 'Bitcoin', decimals: 8, dfxAssetId: 1 },
+      target: { id: 'Spark:BTC@Spark', symbol: 'BTC', network: 'Spark', decimals: 8, dfxAssetId: 3 },
+      payment: 'bitcoin',
+      login: 'spark',
     };
     const REQUEST = { sourceAssetId: 2, targetAssetId: 1, amount: 0.01, login: 'bitcoin' as const };
     const PASSWORD_LOCK = { lock: jest.fn() } as unknown as NonNullable<OpenPasskey['password']>;
@@ -5373,9 +5374,10 @@ describe('PasskeyDesk', () => {
       await expectNoSwap(1);
     });
 
-    it('does not exist while Lightning is not offered', async () => {
+    // The one pair the wallet pays goes from Bitcoin into the Lightning balance, which the wallet receives over Spark.
+    it('does not exist while Spark is not offered', async () => {
       mockGetConfig.mockResolvedValue({
-        networks: { ...NETWORKS_ALL, Lightning: false },
+        networks: { ...NETWORKS_ALL, Spark: false },
         families: { bitcoin: true, evm: false, spark: true },
         features: { dfxSwap: true, assetList: true },
       });

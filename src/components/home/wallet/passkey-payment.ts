@@ -16,6 +16,7 @@ import type { SendFees, SendInput, SendReview } from './passkey-transfer';
 import {
   createWalletClient,
   type BitcoinSendParams,
+  type BitcoinSignCheck,
   type BitcoinSubmitFailure,
   type PreparedBitcoinSend,
 } from './wallet-client';
@@ -92,6 +93,9 @@ export type LoadBitcoinFees = (blockchain: PasskeyBitcoinBlockchain) => Promise<
 // fee), before the payment slot is taken and anything is signed; it throws to sign nothing. The deposit of a swap
 // through DFX compares it with its order there (wallet-swap-bitcoin.ts).
 // `swap`: the order of a swap the payment pays (paymentSwap of wallet-swap-deposit.ts); wallet-api keeps it like a sale.
+// `beforeSign`: a check of the caller after the confirmation (the passkey prompt or the password sheet, which can stay
+// open for any time) and directly before the signature; anything but `true` signs nothing and releases the prepared
+// payment (`sign-check-refused` of BitcoinSend). `check` runs before the confirmation and cannot know how long it takes.
 export async function sendPasskeyPayment(
   depositAddress: string,
   amountBtc: number | string,
@@ -99,6 +103,7 @@ export async function sendPasskeyPayment(
   sale?: PasskeySale,
   check?: (read: SendReview) => void,
   swap?: WalletPaymentSwap,
+  beforeSign?: BitcoinSignCheck,
 ): Promise<string> {
   const session = getOpenPasskey();
   if (!session?.keys) throw new Error(PASSKEY_LOCKED);
@@ -107,17 +112,21 @@ export async function sendPasskeyPayment(
   const input: SendInput = { destination: depositAddress, amount: satsFromBtc(amountBtc), feeRate: 'normal' };
   let held = false;
   const slot: { operation?: Promise<{ txid: string; alreadySubmitted?: boolean }> } = {};
-  const operation = passkeySend({ ...input, ...(sale && { sale }), swap }, async (prepared, changeAddress) => {
-    const read = checkPaymentFee(prepared, { ...input, changeAddress }, fees);
-    check?.(read);
-    // Let sendPasskeyPayment store the promise before the confirmation reserves it. No signing or
-    // submission follows when another payment or a revoke took the slot in the meantime.
-    await Promise.resolve();
-    const reserved = slot.operation as Promise<{ txid: string; alreadySubmitted?: boolean }>;
-    if (!reserveSellPayment(session, reserved)) throw new Error(PASSKEY_PAYMENT_IN_FLIGHT);
-    held = true;
-    return true;
-  });
+  const operation = passkeySend(
+    { ...input, ...(sale && { sale }), swap },
+    async (prepared, changeAddress) => {
+      const read = checkPaymentFee(prepared, { ...input, changeAddress }, fees);
+      check?.(read);
+      // Let sendPasskeyPayment store the promise before the confirmation reserves it. No signing or
+      // submission follows when another payment or a revoke took the slot in the meantime.
+      await Promise.resolve();
+      const reserved = slot.operation as Promise<{ txid: string; alreadySubmitted?: boolean }>;
+      if (!reserveSellPayment(session, reserved)) throw new Error(PASSKEY_PAYMENT_IN_FLIGHT);
+      held = true;
+      return true;
+    },
+    beforeSign,
+  );
   slot.operation = operation;
   try {
     const result = await operation;
@@ -150,11 +159,14 @@ export function sendAmount(amount: string): bigint | 'max' {
 export async function passkeySend(
   input: Pick<SendInput, 'destination' | 'amount' | 'feeRate'> & { sale?: PasskeySale; swap?: WalletPaymentSwap },
   confirm: PasskeySendConfirm,
+  beforeSign?: BitcoinSignCheck,
 ): Promise<{ txid: string; alreadySubmitted?: boolean }> {
   const session = getOpenPasskey();
   if (!session?.keys) throw new Error(PASSKEY_LOCKED);
   const keys = session.keys;
-  const sender = createWalletClient().bitcoinSend(session, keys);
+  // The caller's check before the signature goes to the send only when there is one (sendPasskeyPayment).
+  const client = createWalletClient();
+  const sender = beforeSign ? client.bitcoinSend(session, keys, beforeSign) : client.bitcoinSend(session, keys);
   const answer = await sender.receiveAccount();
   const receiveIndex = answeredReceiveIndex(keys, answer) ?? session.receiveIndex;
   if (receiveIndex === undefined) throw new Error(RECEIVE_PENDING);

@@ -202,25 +202,6 @@ describe('PasskeySparkScope', () => {
     expect(session.disconnect).not.toHaveBeenCalled();
   });
 
-  // wallet-api sends no live event for a Spark send: a page that shows one follows it through the session's held
-  // request, which only reads and leaves the wallet's own send alone.
-  it('hands the held request for one send of the session to the desk, the same one while the session stays', async () => {
-    const result = { outcome: 'expired', final: true, mayPayAgain: true };
-    const session = { ...device(), followSend: jest.fn().mockResolvedValue(result) };
-    mockSparkSession.mockReturnValue(session);
-    const view = render(scope(passkey(), SPARK_ON));
-    await settle();
-
-    const { followSend } = seen as Extract<PasskeySpark, { status: 'open' }>;
-    await expect(followSend?.('send-1')).resolves.toBe(result);
-    expect(session.followSend.mock.calls).toEqual([['send-1']]);
-    // A new state of the wallet keeps it: a page that holds a request open must not start it again.
-    mockUseSparkWallet.mockReturnValue(walletState({ balance: { sats: 1 } }));
-    view.rerender(scope(passkey(), SPARK_ON));
-    await settle();
-    expect((seen as Extract<PasskeySpark, { status: 'open' }>).followSend).toBe(followSend);
-  });
-
   // Owner decision of 2026-12-15: an e-mail account has no passkey and confirms a Lightning send with its wallet
   // password (sparkSession of wallet-client.ts), so the send page must not name a passkey for it.
   it('names the wallet password as the confirmation of an e-mail session, the passkey for every other', async () => {

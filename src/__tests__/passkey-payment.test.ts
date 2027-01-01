@@ -225,6 +225,27 @@ describe('passkey payment', () => {
     expect(mockSend.mock.calls[1][0]).not.toHaveProperty('swap');
   });
 
+  // The check of a caller for the moment between the confirmation and the signature (the order of a swap can run out
+  // while the passkey prompt is open): it goes to the send of the wallet client, which asks it there. A payment
+  // without one builds its send as before.
+  it('hands the check before the signature to the send, and none for a payment without one', async () => {
+    setOpenPasskey(session);
+    const loadFees = jest.fn(async () => ({ rates: { fast: 5, normal: 3, slow: 1 } }));
+    mockSend.mockImplementation(async (_params: unknown, confirm: Confirm) => {
+      await confirm(prepared([20000], 141, 3));
+      return { txid: 'txid-1' };
+    });
+    const beforeSign = jest.fn(() => true);
+    await sendPasskeyPayment(DEPOSIT, 0.00012345, loadFees, undefined, undefined, undefined, beforeSign);
+    expect(mockBitcoinSend).toHaveBeenLastCalledWith(session, keys, beforeSign);
+    // Asking it is the send's part, after the confirmation: the payment way itself never calls it.
+    expect(beforeSign).not.toHaveBeenCalled();
+    expect(mockSend.mock.calls[0][0]).not.toHaveProperty('beforeSign');
+
+    await sendPasskeyPayment(DEPOSIT, 0.00012345, loadFees);
+    expect(mockBitcoinSend).toHaveBeenLastCalledWith(session, keys);
+  });
+
   // The further check of a caller (the deposit of a swap): it reads what the device read from the PSBT, before the slot
   // is taken; when it throws, nothing is confirmed, so nothing is signed or submitted.
   it.each([

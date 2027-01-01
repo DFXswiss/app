@@ -1695,8 +1695,9 @@ bezahlen und empfangen kann. Dazu muss auch das Merkmal `assetList` an sein: Ohn
 Startseite keinen Eintrag, und der Link `/wallet/swap` führt auf die Startseite, ohne Anmeldung bei DFX. Ist eines der
 beiden Merkmale aus, fragt die App auch die Paare nicht ab. Die App hat keinen eigenen Schalter dafür.
 
-Getauscht wird vom Lightning-Guthaben (über Lightning oder Spark bezahlt) in Bitcoin und von Bitcoin in das
-Lightning-Guthaben. DFX zahlt an die Adresse aus, mit der sich die Wallet für den Auftrag angemeldet hat. Für einen
+Getauscht wird von Bitcoin in das Lightning-Guthaben. Ein Tausch, den die Wallet aus dem Lightning-Guthaben bezahlen
+müsste, wird noch nicht angeboten: wallet-api meldet den Stand einer solchen Zahlung nicht mit einem Live-Ereignis. DFX
+zahlt an die Adresse aus, mit der sich die Wallet für den Auftrag angemeldet hat. Für einen
 Tausch in das Lightning-Guthaben meldet die Wallet deshalb zusätzlich ihre Spark-Adresse bei DFX an, über dieselbe
 Anmeldung und im selben DFX-Konto, mit dessen Verifizierung und Limits. Du musst dafür nichts tun. Diese Anmeldung dient
 nur solchen Aufträgen, bleibt im Arbeitsspeicher und ersetzt die Sitzung von Kauf und Verkauf nicht. Gehört die
@@ -1707,22 +1708,21 @@ Spark-Adresse schon zu einem anderen DFX-Konto, sagt die Seite das und legt kein
    der Antwort kommen der Kurs, alle Gebühren und die Grenzen. Fehlt eine Angabe zu deiner Person, führt der Knopf auf
    **Verify identity** (`/wallet/kyc`) und von dort zurück. Läuft das Angebot ab, holt **New offer** ein neues.
 2. **Check the swap:** was du sendest, was du ungefähr bekommst, der Kurs und jede Gebühr.
-3. **Bezahlen:** wallet-api bereitet die Zahlung an DFX vor und schickt sie ab. Vor der Signatur prüft das Gerät, dass
-   Empfänger und Betrag genau dem Auftrag entsprechen und der Auftrag noch gilt; sonst wird nichts signiert. Bei
-   Lightning zeigt ein eigener Schritt vorher die verbindliche Netzwerkgebühr. Mit einer Passwort-Wallet bestätigst du
-   mit dem Passwort statt mit dem Passkey.
+3. **Bezahlen:** wallet-api bereitet die Zahlung an DFX vor und schickt sie ab. Das Gerät prüft, dass Empfänger und
+   Betrag genau dem Auftrag entsprechen, und nach deiner Bestätigung, unmittelbar vor der Signatur, noch einmal, dass
+   der Auftrag noch gilt; sonst wird nichts signiert. Mit einer Passwort-Wallet bestätigst du mit dem Passwort statt mit
+   dem Passkey.
 4. **Ergebnis:** **Sent to DFX**. DFX zahlt an die eigene Adresse der Wallet aus. Den weiteren Verlauf, auch eine
-   Rückzahlung, zeigt der eine Eintrag im Verlauf der Wallet (wallet-api), nie eine Abfrage bei DFX. Die Seite folgt dem
-   Stand der Zahlung bei wallet-api, solange sie offen ist: Lehnt das Netzwerk eine Bitcoin-Zahlung später ab oder
-   meldet wallet-api eine Lightning- oder Spark-Zahlung, die noch unterwegs war, als nicht bezahlt, steht dort **The
-   payment to DFX did not go out**. Für eine Lightning- oder Spark-Zahlung sendet wallet-api kein Live-Ereignis; die
-   Seite hält deshalb die Anfrage von wallet-api zu dieser Zahlung offen, die antwortet, sobald sich ihr Stand ändert,
-   und stellt sie neu, bis die Zahlung endgültig ist. Eine Bitcoin-Zahlung, die mit **Speed up** durch ihre schnellere Fassung bestätigt
-   wurde, gilt als gesendet; nur eine stornierte nicht.
+   Rückzahlung, zeigt der eine Eintrag im Verlauf der Wallet (wallet-api), nie eine Abfrage bei DFX. Die Seite liest den
+   Stand der Zahlung bei wallet-api: **The payment to DFX did not go out** steht dort nur, wenn die Zahlung ausdrücklich
+   storniert wurde. Eine Zahlung, die mit **Speed up** durch ihre schnellere Fassung bestätigt wurde, gilt als gesendet.
+   Nennt wallet-api eine Zahlung abgelehnt, fehlgeschlagen oder ersetzt, ohne dass eine Stornierung feststeht, steht
+   dort **The payment may have been sent** mit dem Verweis auf den Verlauf.
 
 Eine signierte Zahlung, deren Absenden keine Antwort bekam, bleibt auf der Seite und wird mit **Try again** noch einmal
-abgeschickt, nie neu erstellt. Ist unklar, ob eine Zahlung hinausging, bietet die Seite sie nicht noch einmal an und
-verweist auf den Verlauf.
+abgeschickt, nie neu erstellt. Nimmt wallet-api sie danach nicht mehr an, ohne zu sagen, dass sie nie hinausging, folgt
+die Seite genau dieser Zahlung unter ihrer eigenen Transaktion, bis die Kette sie bestätigt oder wallet-api ihre
+Stornierung meldet. Bis dahin bietet die Seite keine zweite Zahlung an und verweist auf den Verlauf.
 
 ### Prüfung vor der Signatur
 

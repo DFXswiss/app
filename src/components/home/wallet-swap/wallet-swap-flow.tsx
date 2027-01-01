@@ -32,8 +32,6 @@ import type {
   KeptSwap,
   SwapAsset,
   SwapClient,
-  SwapConfirmation,
-  SwapLightningBalance,
   SwapOrder,
   SwapPair,
   SwapPayResult,
@@ -43,6 +41,8 @@ import type {
 const OFFER_EXPIRED = 'This offer has expired. Request a new offer.';
 const PAYMENT_UNKNOWN =
   'It is not known whether the payment to DFX went out. Check the history of this wallet before you swap again.';
+// The title above it (a text of `screens/home`, the one of a kept payment whose answer was lost).
+const PAYMENT_MAY_BE_OUT = 'The payment may have been sent.';
 
 // An order with the pair it was made for: what the review shows and the payment pays, whatever is chosen later.
 interface ReviewedSwap {
@@ -56,13 +56,6 @@ export interface WalletSwapFlowProps {
   // The pairs the wallet offers (useSwapPairs of passkey-swap.ts).
   pairs: readonly SwapPair[];
   client: SwapClient;
-  lightning: SwapLightningBalance;
-  // Set while a prepared Lightning or Spark payment waits for the person's yes.
-  confirmation?: SwapConfirmation;
-  // The state of a Lightning or Spark payment as the wallet's Spark session names it with this render (wallet-api's
-  // held request for the send, and the session's sends): the result page follows it, so a payment that was on its way
-  // and is refused or confirmed later does not stay "sent".
-  lightningStatus?: (paymentId: string) => SwapPaymentStatus | undefined;
   // Back into the wallet.
   onDone: () => void;
   // A payment runs or waits to be submitted again: the wallet page holds its Back.
@@ -73,16 +66,7 @@ export interface WalletSwapFlowProps {
 
 // The passkey wallet's swap through DFX: the amount (step 1), the review (step 2) and the result, in the design of the
 // wallet's sale and without a way into the main app.
-export default function WalletSwapFlow({
-  pairs,
-  client,
-  lightning,
-  confirmation,
-  lightningStatus,
-  onDone,
-  onBusy,
-  onVerify,
-}: WalletSwapFlowProps): JSX.Element {
+export default function WalletSwapFlow({ pairs, client, onDone, onBusy, onVerify }: WalletSwapFlowProps): JSX.Element {
   const { translate } = useSettingsContext();
   const pageStep = useSendPageStep();
   const [choice, setChoice] = useState<{ sourceId?: string; targetId?: string }>({});
@@ -96,19 +80,27 @@ export default function WalletSwapFlow({
   const running = useRef(false);
 
   const pair = choosePair(pairs, choice);
-  const quote = useWalletSwapQuote(client, pair, amount, kept !== undefined || sent !== undefined, lightning);
+  const quote = useWalletSwapQuote(client, pair, amount, kept !== undefined || sent !== undefined);
 
-  const held = paying || kept !== undefined;
+  // A kept payment wallet-api takes no second time after a lost answer: it is followed by its txid on the result page
+  // until wallet-api names its end. While it is kept the page offers no order, neither its own nor a new one.
+  const followed =
+    kept?.follow === undefined ? undefined : { pair: kept.pair, order: kept.order, paymentId: kept.follow };
+  const ended = sent ?? followed;
+
+  // A payment that runs or waits to be submitted again holds the page; one that is only followed does not.
+  const held = paying || (kept !== undefined && !followed);
   useEffect(() => onBusy(held), [held, onBusy]);
   useEffect(() => () => onBusy(false), [onBusy]);
 
   // The title bar names the review. Its Back returns to the amount, not while the payment runs; Back of the result
   // leaves the page.
   const reviewing = reviewed !== undefined && !sent && !kept;
+  const shown = ended !== undefined;
   useEffect(() => {
     pageStep?.report(reviewing ? 'Check the swap' : undefined);
-    pageStep?.setBack(sent ? onDone : reviewing && !paying ? () => closeReview() : undefined);
-  }, [reviewing, sent, paying]);
+    pageStep?.setBack(shown ? onDone : reviewing && !paying ? () => closeReview() : undefined);
+  }, [reviewing, shown, paying]);
   useEffect(
     () => () => {
       pageStep?.report(undefined);
@@ -134,6 +126,8 @@ export default function WalletSwapFlow({
         setSent({ ...swap, paymentId: result.paymentId });
         return;
       case 'kept':
+      case 'followed':
+        // `followed`: the payment stays kept and the result page follows it (above); nothing is paid again.
         setKept(result.kept);
         return;
       case 'expired':
@@ -169,16 +163,11 @@ export default function WalletSwapFlow({
     }
   }
 
-  if (sent) {
-    // A Bitcoin payment has no state in the Spark session: wallet-api's account names it (client.paymentStatus).
-    const listed = sent.pair.payment === 'bitcoin' ? undefined : lightningStatus?.(sent.paymentId);
-    return <SwapDone sent={sent} client={client} listed={listed} onDone={onDone} />;
+  if (ended) {
+    return <SwapDone sent={ended} client={client} unknown={sent === undefined} onDone={onDone} />;
   }
   if (kept) {
     return <SwapKept kept={kept} busy={paying} onResubmit={() => void run(kept, () => client.resubmit(kept))} />;
-  }
-  if (reviewed && paying && confirmation) {
-    return <SwapPaymentConfirm swap={reviewed} confirmation={confirmation} />;
   }
   if (reviewed) {
     return (
@@ -466,7 +455,8 @@ function SwapReview({
   onNewOffer: () => void;
 }): JSX.Element {
   const { translate } = useSettingsContext();
-  // While the payment runs its own check decides (checkBeforeSigning): the page does not take the review away under it.
+  // While the payment runs its own checks decide (before the confirmation and again directly before the signature,
+  // payBitcoinSwap): the page does not take the review away under it.
   const ranOut = useOrderExpired(order);
   const expired = foundExpired || (ranOut && !busy);
   const s = (text: string, values?: Record<string, string | number>) => translate('screens/sell', text, values);
@@ -474,8 +464,6 @@ function SwapReview({
   const fees = swapFeeRows(order, pair);
   // An e-mail account confirms with its password, never with a passkey (CONTRIBUTING.md, e-mail and password account).
   const emailAccount = getOpenPasskey()?.email !== undefined;
-  // A Lightning or Spark payment shows its binding fee in a step of its own first (SwapPaymentConfirm).
-  const paysAtOnce = pair.payment === 'bitcoin';
   const notice = expired ? w(OFFER_EXPIRED) : error;
 
   const row = (key: string, label: string, value: ReactNode, sub: ReactNode) => (
@@ -540,14 +528,12 @@ function SwapReview({
       actions={
         <>
           <p className="wtk-micro">
-            {paysAtOnce
-              ? s(
-                  emailAccount
-                    ? 'Confirm with your password. Your {{asset}} is sent to DFX at once.'
-                    : 'Confirm with your passkey. Your {{asset}} is sent to DFX at once.',
-                  { asset: pair.source.symbol },
-                )
-              : translate('screens/home', 'The amount in sats and the fee are shown before you confirm.')}
+            {s(
+              emailAccount
+                ? 'Confirm with your password. Your {{asset}} is sent to DFX at once.'
+                : 'Confirm with your passkey. Your {{asset}} is sent to DFX at once.',
+              { asset: pair.source.symbol },
+            )}
           </p>
           <button
             type="button"
@@ -557,66 +543,7 @@ function SwapReview({
             onClick={expired ? onNewOffer : onSwap}
             data-testid="wallet-swap-confirm"
           >
-            {expired
-              ? translate('screens/buy', 'New offer')
-              : paysAtOnce
-                ? w('Swap now')
-                : translate('screens/home', 'Continue')}
-          </button>
-        </>
-      }
-    />
-  );
-}
-
-// The prepared Lightning or Spark payment to DFX with its binding fee: the person's yes signs exactly it.
-function SwapPaymentConfirm({
-  swap: { pair, order },
-  confirmation: { amountSats, feeSats, totalSats, notes, onConfirm, onCancel },
-}: {
-  swap: ReviewedSwap;
-  confirmation: SwapConfirmation;
-}): JSX.Element {
-  const { translate } = useSettingsContext();
-  const h = (text: string, values?: Record<string, string | number>) => translate('screens/home', text, values);
-  const row = (key: string, label: string, sats: number, sub?: string) => (
-    <div className="wtk-list-row" data-testid={`wallet-swap-payment-${key}`}>
-      <div className="wtk-list-text">
-        <dt>{label}</dt>
-        <dd>
-          {sats} {h('sats')}
-          {sub ? <span className="wsf-list-sub">{sub}</span> : null}
-        </dd>
-      </div>
-    </div>
-  );
-  return (
-    <FitScreen
-      testId="wallet-swap-payment"
-      main={
-        <dl className="wtk-list">
-          {row(
-            'amount',
-            translate('screens/sell', 'You send to DFX'),
-            amountSats,
-            `${translate('screens/buy', 'You get about')} ${swapAmountText(order.estimatedAmount, pair.target, pair)}`,
-          )}
-          {row('fee', h('Network fee'), feeSats)}
-          {row('total', h('Total'), totalSats)}
-        </dl>
-      }
-      side={notes.map(({ text, values }) => (
-        <p key={text} className="wtk-micro wsf-left">
-          {h(text, values)}
-        </p>
-      ))}
-      actions={
-        <>
-          <button type="button" className="wtk-primary" onClick={onConfirm} data-testid="wallet-swap-payment-confirm">
-            {h('Confirm and send')}
-          </button>
-          <button type="button" className="wtk-quiet" onClick={onCancel} data-testid="wallet-swap-payment-back">
-            {h('Back')}
+            {expired ? translate('screens/buy', 'New offer') : w('Swap now')}
           </button>
         </>
       }
@@ -665,13 +592,13 @@ function SwapKept({ kept, busy, onResubmit }: { kept: KeptSwap; busy: boolean; o
 function SwapDone({
   sent: { pair, order, paymentId },
   client,
-  listed,
+  unknown: followed,
   onDone,
 }: {
   sent: ReviewedSwap & { paymentId: string };
   client: SwapClient;
-  // The state of a Lightning or Spark payment in the Spark session's sends, as of this render.
-  listed?: SwapPaymentStatus;
+  // The payment is followed after a lost answer: until wallet-api names its state, nobody knows whether it went out.
+  unknown: boolean;
   onDone: () => void;
 }): JSX.Element {
   const { translate } = useSettingsContext();
@@ -695,28 +622,34 @@ function SwapDone({
       current = false;
     };
   }, [client, pair, paymentId, live]);
-  // wallet-api sends no live event for a Spark send: the read above starts the held request for this payment, which
-  // answers as soon as its status changes and is asked again until the payment is final. What the Spark session names
-  // of the payment is taken over when it changes.
-  useEffect(() => {
-    if (listed !== undefined) setStatus(listed);
-  }, [listed]);
 
+  // Only a cancelled payment "did not go out" (SwapPaymentStatus): that sentence invites a second swap. A state that
+  // does not say whether DFX is paid, and a followed payment wallet-api has named no state of yet, promise nothing and
+  // point to the history.
   const notSent = status === 'notSent';
+  const unknown = status === 'unknown' || (followed && status === undefined);
+  const out = !notSent && !unknown;
   return (
     <FitScreen
       testId="wallet-swap-done"
       main={
         <div className="wtk-done" role="status">
-          {notSent ? null : (
+          {out ? (
             <div className="wtk-done-check">
               <CheckIcon size={24} strokeWidth={2.4} />
             </div>
-          )}
+          ) : null}
           <h2 className="wtk-done-title" data-testid="wallet-swap-done-title">
-            {w(notSent ? 'The payment to DFX did not go out' : 'Sent to DFX')}
+            {unknown
+              ? translate('screens/home', PAYMENT_MAY_BE_OUT)
+              : w(notSent ? 'The payment to DFX did not go out' : 'Sent to DFX')}
           </h2>
-          {notSent ? null : (
+          {unknown ? (
+            <p className="wtk-done-text" data-testid="wallet-swap-done-unknown">
+              {w(PAYMENT_UNKNOWN)}
+            </p>
+          ) : null}
+          {!out ? null : (
             <>
               {/* With the network beside the symbol the line is longer than an amount of buy or sell: where it is still
                   too long at the smallest size (a phone held across, two columns), it breaks instead of being cut off. */}

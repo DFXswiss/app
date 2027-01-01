@@ -542,9 +542,9 @@ Lightning address or an LNURL-pay); the case of a DFX payment link runs in both 
 leaves out is in the reality declaration of `docs/test-architecture.md`.
 
 `specs/passkey-swap.spec.ts` checks the swap through DFX on the same pair, in the position wallet-api's features
-`dfxSwap` and `assetList` have: no entry and no page, or the swap of a Lightning balance into Bitcoin with the order of
-the DFX API answered in the browser. Alone: `npm run e2e:stack -- specs/passkey-swap.spec.ts`. While the swap is on, the
-first case may wait up to five and a half minutes for wallet-api's first read of the asset list.
+`dfxSwap` and `assetList` have: no entry, no page and no order in both, because the wallet pays a swap only from Bitcoin
+and the harness names no pair paid from Bitcoin. Alone: `npm run e2e:stack -- specs/passkey-swap.spec.ts`. While the
+swap is on, the case may wait up to five and a half minutes for wallet-api's first read of the asset list.
 
 ### OpenCryptoPay in the DFX Web Wallet
 

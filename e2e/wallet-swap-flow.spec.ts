@@ -11,9 +11,10 @@ import {
 
 /**
  * The DFX Web Wallet's swap through DFX on /wallet/swap (wallet-api's feature dfxSwap; the app has no switch of its
- * own): the entry on the home, the amount, the review, the confirmation of the Lightning payment and the result. Every
- * screen fits the display in every state, measured as the bank sale is (e2e/helpers/trade-fit.ts). wallet-api and the
- * DFX API are answered by the synthetic fixtures of helpers/wallet-swap-fixtures.ts.
+ * own): the entry on the home, the amount, the review, the wallet's Bitcoin payment to DFX and the result, for a swap
+ * of Bitcoin into the wallet's Lightning balance. Every screen fits the display in every state, measured as the bank
+ * sale is (e2e/helpers/trade-fit.ts). wallet-api and the DFX API are answered by the synthetic fixtures of
+ * helpers/wallet-swap-fixtures.ts.
  *
  * Counter-checks as in e2e/wallet-sell-flow.spec.ts: WALLET_SWAP_FIT_OFF=1 and WALLET_SWAP_TOP_OFF=1 must fail. A run
  * without either variable is the gate.
@@ -74,12 +75,6 @@ async function openReview(page: Page): Promise<void> {
   await expect(page.getByTestId('wallet-swap-review')).toBeVisible();
 }
 
-async function openConfirmation(page: Page): Promise<void> {
-  await openReview(page);
-  await page.getByTestId('wallet-swap-confirm').click();
-  await expect(page.getByTestId('wallet-swap-payment')).toBeVisible({ timeout: 30_000 });
-}
-
 test.describe('wallet swap: every step fits the screen without scrolling', () => {
   test.use({ contextOptions: { reducedMotion: 'reduce' } });
   test.describe.configure({ timeout: 300_000 });
@@ -98,14 +93,14 @@ test.describe('wallet swap: every step fits the screen without scrolling', () =>
 
   test('step 1 without an amount, and with an offer: the details closed and open', async ({ page }) => {
     const requests = await openForm(page);
-    await expect(page.getByTestId('wallet-swap-amount-line')).toContainText('Available 0.00021 BTC');
-    await expect(page.getByTestId('wallet-swap-target-network')).toHaveText('Bitcoin Regtest');
+    await expect(page.getByTestId('wallet-swap-amount-line')).toContainText('Bitcoin Regtest · Available 0.0015 BTC');
+    await expect(page.getByTestId('wallet-swap-target-network')).toHaveText('Spark');
     await expect(page.getByTestId('wallet-swap-primary')).toBeDisabled();
     await shot(page, 'wallet-swap-empty-390.png');
     await fits(page, 'empty');
 
     await quoted(page);
-    await expect(page.getByTestId('wallet-swap-rate')).toContainText('1 BTC (Lightning) = 1 BTC (Bitcoin Regtest)');
+    await expect(page.getByTestId('wallet-swap-rate')).toContainText('1 BTC (Bitcoin Regtest) = 1 BTC (Spark)');
     await shot(page, 'wallet-swap-form-390.png');
     await fits(page, 'form');
     await page.setViewportSize({ width: 320, height: 568 });
@@ -124,7 +119,7 @@ test.describe('wallet swap: every step fits the screen without scrolling', () =>
     // The one call to the DFX API names both assets and the amount given, and asks for no transaction.
     expect(requests.orders.length).toBeGreaterThan(0);
     for (const order of requests.orders) {
-      expect(order).toMatchObject({ sourceAsset: { id: 335 }, targetAsset: { id: 334 }, amount: 0.0002 });
+      expect(order).toMatchObject({ sourceAsset: { id: 334 }, targetAsset: { id: 336 }, amount: 0.0005 });
       expect(order).not.toHaveProperty('includeTx');
     }
     expect(requests.unexpected).toEqual([]);
@@ -149,7 +144,7 @@ test.describe('wallet swap: every step fits the screen without scrolling', () =>
     await fits(page, 'minimum');
 
     await amountField(page).fill('0.002');
-    await expect(line).toHaveText('More than your balance of 0.00021 BTC');
+    await expect(line).toHaveText('More than your balance of 0.0015 BTC');
     await expect(page.getByTestId('wallet-swap-rate')).toContainText('Enter another amount');
     await shot(page, 'wallet-swap-over-390.png');
     await fits(page, 'above the balance');
@@ -179,11 +174,12 @@ test.describe('wallet swap: every step fits the screen without scrolling', () =>
     await fits(page, 'expired');
   });
 
-  test('step 2, the confirmation of the payment and the result', async ({ page }) => {
+  test('step 2 and the result', async ({ page }) => {
     const requests = await openForm(page);
     await openReview(page);
     await expect(page.getByRole('heading', { level: 1, name: 'Check the swap' })).toBeVisible();
-    await expect(page.getByTestId('wallet-swap-send')).toContainText('0.0002 BTC (Lightning)');
+    await expect(page.getByTestId('wallet-swap-send')).toContainText('0.0005 BTC (Bitcoin Regtest)');
+    await expect(page.getByTestId('wallet-swap-confirm')).toHaveText('Swap now');
     await shot(page, 'wallet-swap-review-390.png');
     await fits(page, 'review');
     await page.setViewportSize({ width: 320, height: 568 });
@@ -192,13 +188,8 @@ test.describe('wallet swap: every step fits the screen without scrolling', () =>
     await page.setViewportSize({ width: 390, height: 844 });
     await settle(page);
 
+    // The passkey of the fixture wallet confirms the Bitcoin payment; no step of its own stands between.
     await page.getByTestId('wallet-swap-confirm').click();
-    await expect(page.getByTestId('wallet-swap-payment-amount')).toContainText('20000 sats', { timeout: 30_000 });
-    await expect(page.getByTestId('wallet-swap-payment-total')).toContainText('20012 sats');
-    await shot(page, 'wallet-swap-payment-390.png');
-    await fits(page, 'payment');
-
-    await page.getByTestId('wallet-swap-payment-confirm').click();
     await expect(page.getByTestId('wallet-swap-done-title')).toHaveText('Sent to DFX', { timeout: 30_000 });
     await shot(page, 'wallet-swap-done-390.png');
     await fits(page, 'done');
@@ -209,10 +200,10 @@ test.describe('wallet swap: every step fits the screen without scrolling', () =>
     expect(requests.unexpected).toEqual([]);
   });
 
-  test('step 2 after a payment that did not go out', async ({ page }) => {
-    await openForm(page, { payment: 'failed' });
-    await openConfirmation(page);
-    await page.getByTestId('wallet-swap-payment-confirm').click();
+  test('step 2 after a payment wallet-api refused for good', async ({ page }) => {
+    await openForm(page, { payment: 'refused' });
+    await openReview(page);
+    await page.getByTestId('wallet-swap-confirm').click();
     await expect(page.getByTestId('wallet-swap-review-notice')).toBeVisible({ timeout: 30_000 });
     await shot(page, 'wallet-swap-send-error-390.png');
     await fits(page, 'send error');

@@ -1,14 +1,23 @@
 import { expect, type Page, type Route } from '@playwright/test';
 import { BTC, CHF, EUR } from './handbook-api-fixtures';
-import { fulfillJson, openDesk, registerThroughGuidance, WALLET_NETWORK_IDS, walletNetworks } from './passkey-wallet';
+import {
+  fulfillJson,
+  openDesk,
+  registerThroughGuidance,
+  SEND_DESTINATION,
+  WALLET_NETWORK_IDS,
+  walletNetworks,
+} from './passkey-wallet';
 
 /**
  * The swap page of the DFX Web Wallet (/wallet/swap, wallet-api's feature dfxSwap) for the visual gate. Every answer is
  * a synthetic fixture (docs/test-architecture.md, "The wallet swap visuals answer the DFX API and wallet-api
- * themselves"): wallet-api's swap assets (`GET /v1/wallet/swap/assets`) name one source, the wallet's Lightning Bitcoin,
- * and one target, its Bitcoin Onchain; the DFX API answers the wallet's login, the user, the catalogues and the swap
- * order (`PUT /v1/swap/paymentInfos`). The Spark session is a scripted one (window.__dfxHandbookSpark, passkey-spark.tsx).
- * A green run proves the screens' layout and states, not a rate, a fee, an invoice or a payment of the real services.
+ * themselves"): wallet-api's swap assets (`GET /v1/wallet/swap/assets`) name one source, the wallet's Bitcoin Onchain,
+ * and one target, its Lightning balance (the Spark address); the DFX API answers the wallet's logins, the user, the
+ * catalogues and the swap order (`PUT /v1/swap/paymentInfos`). The payment to DFX is the wallet's Bitcoin payment, which
+ * the desk fixture of helpers/passkey-wallet.ts prepares and submits as for the wallet's sale (helpers/
+ * wallet-sell-fixtures.ts). The Spark session is a scripted one (window.__dfxHandbookSpark, passkey-spark.tsx); it sends
+ * nothing here. A green run proves the screens' layout and states, not a rate, a fee or a payment of the real services.
  */
 
 // The local API's login text (as wallet-sell-fixtures.ts).
@@ -16,22 +25,20 @@ const LOGIN_TEXT =
   '[loc]_By_signing_this_message,_you_confirm_that_you_are_the_sole_owner_of_the_provided_Blockchain_address._Your_ID:_';
 
 const BTC_REGTEST = { ...BTC, id: 334, uniqueName: 'BitcoinRegtest/BTC', blockchain: 'BitcoinRegtest' };
-const BTC_LIGHTNING = { ...BTC, id: 335, uniqueName: 'Lightning/BTC', blockchain: 'Lightning' };
+const BTC_SPARK = { ...BTC, id: 336, uniqueName: 'Spark/BTC', blockchain: 'Spark' };
 
 const SWAP_ASSETS = {
   updated: '2026-12-30T09:00:00.000Z',
-  sources: [{ assetId: 'Spark:BTC', networkId: 'Lightning', dfxAssetId: BTC_LIGHTNING.id, payment: 'lightning' }],
-  targets: [
-    { assetId: 'BitcoinRegtest:BTC', networkId: 'BitcoinRegtest', dfxAssetId: BTC_REGTEST.id, login: 'bitcoin' },
+  sources: [
+    { assetId: 'BitcoinRegtest:BTC', networkId: 'BitcoinRegtest', dfxAssetId: BTC_REGTEST.id, payment: 'bitcoin' },
   ],
+  targets: [{ assetId: 'Spark:BTC', networkId: 'Spark', dfxAssetId: BTC_SPARK.id, login: 'spark' }],
 };
 
-// The scripted Lightning balance, and an amount of it that can be swapped.
+// The scripted Lightning balance of the wallet, into which the swap pays.
 const LIGHTNING_SATS = 21000;
-export const SWAP_PAYABLE = '0.0002';
-
-// A placeholder of an invoice; the scripted session names the same one in its prepared payment.
-const INVOICE = `lnbcrt200u1p${'5qqqsyqcyq5rqwzqfqqqsyqcyq'.repeat(9)}`;
+// The amount the desk fixture's prepared payment pays (SEND_AMOUNT of helpers/passkey-wallet.ts), to SEND_DESTINATION.
+export const SWAP_PAYABLE = '0.0005';
 
 // What the order answers: an offer, the amount below the minimum, a verification first, a trading limit, DFX
 // unreachable, a refusal of DFX, an offer that runs out at once, or no answer at all.
@@ -39,8 +46,8 @@ export type SwapScenario = 'ok' | 'min' | 'kyc' | 'limit' | 'dfx' | 'refused' | 
 
 export interface SwapFixture {
   scenario?: SwapScenario;
-  // How the scripted Lightning payment ends after the confirmation.
-  payment?: 'published' | 'failed';
+  // How wallet-api answers the submit of the signed Bitcoin payment: it takes it, or refuses it for good.
+  payment?: 'sent' | 'refused';
   // wallet-api's feature; without it the config reports the switch as off.
   feature?: boolean;
   // wallet-api names no asset to swap.
@@ -76,7 +83,7 @@ function dfxUser(address: string): Record<string, unknown> {
   };
 }
 
-// An order of `amount` BTC over Lightning, its fees in the asset given.
+// An order of `amount` BTC paid to the fixture wallet's payment destination, its fees in the asset given.
 function swapOrder(amount: number, lifeMs: number, overrides: Record<string, unknown> = {}): Record<string, unknown> {
   const round = (value: number) => Number(value.toFixed(8));
   const dfx = round(amount * 0.0099);
@@ -88,8 +95,7 @@ function swapOrder(amount: number, lifeMs: number, overrides: Record<string, unk
     uid: 'W0000000000000000',
     timestamp: '2026-12-30T09:00:00.000Z',
     routeId: 44,
-    depositAddress: 'LNURL000000000000000000',
-    paymentRequest: INVOICE,
+    depositAddress: SEND_DESTINATION,
     fees: { ...fees, platform: 0 },
     feesTarget: { ...fees, platform: 0 },
     minVolume: 0.0001,
@@ -97,8 +103,8 @@ function swapOrder(amount: number, lifeMs: number, overrides: Record<string, unk
     minVolumeTarget: 0.0001,
     maxVolumeTarget: 0.1,
     amount,
-    sourceAsset: BTC_LIGHTNING,
-    targetAsset: BTC_REGTEST,
+    sourceAsset: BTC_REGTEST,
+    targetAsset: BTC_SPARK,
     exchangeRate: 1,
     rate: 1,
     exactPrice: true,
@@ -110,15 +116,10 @@ function swapOrder(amount: number, lifeMs: number, overrides: Record<string, unk
   };
 }
 
-// The scripted Spark session: running, with a balance; a send is prepared for exactly the invoice it is given, waits for
-// the confirmation and ends as `payment` says.
-async function installLightning(page: Page, payment: 'published' | 'failed'): Promise<void> {
+// The scripted Spark session: running, with a balance. The swap sends nothing through it.
+async function installLightning(page: Page): Promise<void> {
   await page.addInitScript(
-    ({ sats, end }) => {
-      const sendId = '8a1e4c0d-5b7f-4f43-b1de-6c2a9d7e0b22';
-      const clientRequestId = '3f2b0c9e-6d55-4c57-9a55-0d1f6f1f2a01';
-      const amountSat = 20000;
-      const feeSat = 12;
+    ({ sats }) => {
       (window as unknown as { __dfxHandbookSpark?: unknown }).__dfxHandbookSpark = {
         sessionState: { status: 'running', attempt: 0 },
         on: () => () => undefined,
@@ -130,44 +131,11 @@ async function installLightning(page: Page, payment: 'published' | 'failed'): Pr
         payments: () => Promise.resolve({ payments: [] }),
         sends: () => Promise.resolve({ sends: [] }),
         declineSend: (id: string) => Promise.resolve({ id, status: 'refused' }),
-        followSend: () => new Promise(() => undefined),
         receive: () => new Promise(() => undefined),
-        send: async (
-          request: { destination?: string },
-          confirm: (prepared: unknown, approval: { passkeyRequired: boolean; approve: () => void }) => Promise<unknown>,
-          options: { onProgress: (progress: unknown) => void },
-        ) => {
-          options.onProgress({ stage: 'preparing', clientRequestId, sendId });
-          const yes = await confirm(
-            {
-              id: sendId,
-              clientRequestId,
-              destination: { kind: 'bolt11', invoice: request.destination },
-              amountSat,
-              feeSat,
-              totalSat: amountSat + feeSat,
-              swapSats: null,
-              amountFiat: null,
-              rate: null,
-              invoiceExpiresAt: '2099-01-01T00:00:00.000Z',
-              expiresAt: '2099-01-01T00:00:00.000Z',
-              renewals: 0,
-              lnurl: null,
-            },
-            { passkeyRequired: false, approve: () => undefined },
-          );
-          if (yes === false) return new Promise(() => undefined);
-          options.onProgress({ stage: 'signing', clientRequestId, sendId });
-          return {
-            send: { id: sendId, amountSat, feeSat, errorCode: null },
-            outcome: end,
-            final: true,
-            mayPayAgain: end === 'failed',
-          };
-        },
+        send: () => new Promise(() => undefined),
       };
     },
-    { sats: LIGHTNING_SATS, end: payment },
+    { sats: LIGHTNING_SATS },
   );
 }
 
@@ -201,9 +169,9 @@ export interface SwapRequests {
   unexpected: string[];
 }
 
-/** Opens the fixture wallet with its Lightning balance at its home. */
+/** Opens the fixture wallet with its Bitcoin and its Lightning balance at its home. */
 export async function openSwapWallet(page: Page, fixture: SwapFixture = {}): Promise<SwapRequests> {
-  const { scenario = 'ok', payment = 'published', feature = true, noPair = false } = fixture;
+  const { scenario = 'ok', payment = 'sent', feature = true, noPair = false } = fixture;
   const requests: SwapRequests = { assets: 0, orders: [], unexpected: [] };
   // The wallet stores its Spark address when it opens (once by the sign-in, once by the desk): a picture waits for it.
   let stored = 0;
@@ -211,12 +179,15 @@ export async function openSwapWallet(page: Page, fixture: SwapFixture = {}): Pro
     if (request.method() !== 'PUT' || !new URL(request.url()).pathname.endsWith('/wallet/addresses')) return;
     if ((request.postData() ?? '').includes('"spark"')) stored += 1;
   });
-  await installLightning(page, payment);
+  await installLightning(page);
   await openDesk(
     page,
     'unlocked',
     true,
     {
+      // wallet-api prepares the Bitcoin payment to DFX and answers its submit.
+      prepare: true,
+      submit: payment === 'sent' ? 'ok' : 'refused',
       portfolio: 'lightning',
       sparkAccount: true,
       config: {
@@ -254,7 +225,7 @@ export async function openSwapWallet(page: Page, fixture: SwapFixture = {}): Pro
       return fulfillJson(route, { accessToken: unsignedToken(body.address ?? address) }, 201);
     }
     if (method === 'GET' && path === '/v2/user') return fulfillJson(route, dfxUser(address));
-    if (method === 'GET' && path === '/v1/asset') return fulfillJson(route, [BTC_REGTEST, BTC_LIGHTNING]);
+    if (method === 'GET' && path === '/v1/asset') return fulfillJson(route, [BTC_REGTEST, BTC_SPARK]);
     if (method === 'GET' && path === '/v1/fiat') return fulfillJson(route, [CHF, EUR]);
     if (method === 'GET' && path === '/v1/bankAccount') return fulfillJson(route, []);
     if (method === 'POST' && path === '/v1/log/clientError') return route.fulfill({ status: 204, body: '' });

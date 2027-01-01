@@ -5350,7 +5350,7 @@
       "id": "wallet-swap-empty",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "wallet-swap-flow.spec.ts-wallet-swap-empty-390",
-      "description": "/wallet/swap without an amount: both assets with their network, the Lightning balance, the main button disabled"
+      "description": "/wallet/swap without an amount: both assets with their network, the Bitcoin balance, the main button disabled"
     },
     {
       "id": "wallet-swap-form",
@@ -5437,12 +5437,6 @@
       "description": "Check the swap, 320 × 568"
     },
     {
-      "id": "wallet-swap-payment",
-      "source": "src/components/home/wallet/passkey-desk.tsx",
-      "baseline": "wallet-swap-flow.spec.ts-wallet-swap-payment-390",
-      "description": "The prepared Lightning payment of a swap: amount, binding network fee and total before the confirmation"
-    },
-    {
       "id": "wallet-swap-done",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "wallet-swap-flow.spec.ts-wallet-swap-done-390",
@@ -5458,7 +5452,7 @@
       "id": "wallet-swap-send-error",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "wallet-swap-flow.spec.ts-wallet-swap-send-error-390",
-      "description": "Check the swap after a payment that did not go out"
+      "description": "Check the swap after a payment wallet-api refused"
     },
     {
       "id": "expert-desk-settings-off",

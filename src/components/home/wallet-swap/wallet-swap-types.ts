@@ -24,11 +24,19 @@ export interface KeptSwap {
   text: string;
   // The failure with the signed payment, which the resubmit needs.
   failure: unknown;
+  // An answer to a submit of this payment was lost once: wallet-api may have queued it then, whatever it answers later.
+  lost?: boolean;
+  // The txid of the signed payment, once wallet-api takes no further submit of it after a lost answer: the payment is
+  // no longer submitted but followed under this txid until wallet-api names its end (`followed` below).
+  follow?: string;
 }
 
 export type SwapPayResult =
   | { kind: 'sent'; paymentId: string }
   | { kind: 'kept'; kept: KeptSwap }
+  // A signed payment whose answer was lost and which wallet-api takes no second time: it may have reached DFX. It
+  // stays kept and is followed by its own txid; its order is never paid a second time while its end is not known.
+  | { kind: 'followed'; kept: KeptSwap & { follow: string } }
   // The offer ran out before the signature: nothing was signed.
   | { kind: 'expired' }
   // The person closed the confirmation: nothing was signed.
@@ -36,7 +44,9 @@ export type SwapPayResult =
   // Nothing was sent; `text` is an English text of `screens/home`.
   | { kind: 'failed'; text: string };
 
-export type SwapPaymentStatus = 'sent' | 'confirmed' | 'notSent';
+// `notSent`: the payment was cancelled, and only that. `unknown`: wallet-api names a state that does not say whether
+// DFX is paid (refused by the network, not sent, replaced without a word on what replaced it).
+export type SwapPaymentStatus = 'sent' | 'confirmed' | 'notSent' | 'unknown';
 
 // What the page needs from outside. The page decides nothing about keys: `pay` prepares, checks on the device
 // (checkBeforeSigning of wallet-swap-deposit.ts) and signs.
@@ -54,20 +64,8 @@ export interface SwapClient {
   paymentStatus(pair: SwapPair, paymentId: string): Promise<SwapPaymentStatus | undefined>;
 }
 
-// The Lightning balance of the open wallet, in BTC, as the Spark session of the wallet holds it.
-export interface SwapLightningBalance {
+// A balance of the open wallet, in BTC, while it is read.
+export interface SwapBalance {
   value?: number;
   loading: boolean;
-}
-
-// A prepared Lightning or Spark payment that waits for the person's yes: its fee is known only now and binding.
-export interface SwapConfirmation {
-  amountSats: number;
-  feeSats: number;
-  totalSats: number;
-  // Sentences of `screens/home` the person reads before the yes; `values` fills their placeholders.
-  notes: { text: string; values?: Record<string, number> }[];
-  // Runs in the click itself: it opens the passkey prompt.
-  onConfirm: () => void;
-  onCancel: () => void;
 }

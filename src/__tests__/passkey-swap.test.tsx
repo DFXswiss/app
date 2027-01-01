@@ -40,32 +40,32 @@ const FROM_SPARK = { assetId: 'Spark:BTC', networkId: 'Spark', dfxAssetId: 3, pa
 const FROM_USDT = { assetId: 'Ethereum:USDT', networkId: 'Ethereum', dfxAssetId: 4, payment: 'evm' };
 const TO_BITCOIN = { assetId: 'Bitcoin:BTC', networkId: 'Bitcoin', dfxAssetId: 1, login: 'bitcoin' };
 const TO_SPARK = { assetId: 'Spark:BTC', networkId: 'Spark', dfxAssetId: 3, login: 'spark' };
+const TO_USDT = { ...TO_BITCOIN, assetId: 'Ethereum:USDT', dfxAssetId: 4 };
 
-const answer = (sources: unknown[], targets: unknown[] = [TO_BITCOIN]) => ({ updated: 'now', sources, targets });
-const ALL: SwapServes = { bitcoin: 'Bitcoin', lightning: true, spark: true };
+const answer = (sources: unknown[], targets: unknown[] = [TO_SPARK]) => ({ updated: 'now', sources, targets });
+const ALL: SwapServes = { bitcoin: 'Bitcoin', spark: true };
 
 const BITCOIN = { id: 'Bitcoin:BTC@Bitcoin', symbol: 'BTC', network: 'Bitcoin', decimals: 8, dfxAssetId: 1 };
-const LIGHTNING = { id: 'Spark:BTC@Lightning', symbol: 'BTC', network: 'Lightning', decimals: 8, dfxAssetId: 2 };
-const LIGHTNING_PAIR: SwapPair = { source: LIGHTNING, target: BITCOIN, payment: 'lightning', login: 'bitcoin' };
+const SPARK = { id: 'Spark:BTC@Spark', symbol: 'BTC', network: 'Spark', decimals: 8, dfxAssetId: 3 };
+const BITCOIN_PAIR: SwapPair = { source: BITCOIN, target: SPARK, payment: 'bitcoin', login: 'spark' };
 
 const names = (value: unknown, serves: SwapServes = ALL) =>
   swapPairs(value, REGISTRY, serves).map(({ source, target }) => `${source.id} > ${target.id}`);
 
 describe('swapPairs', () => {
   it('describes a pair with the registry and names both assets by their id at DFX', () => {
-    expect(swapPairs(answer([FROM_LIGHTNING]), REGISTRY, ALL)).toEqual([LIGHTNING_PAIR]);
+    expect(swapPairs(answer([FROM_BITCOIN]), REGISTRY, ALL)).toEqual([BITCOIN_PAIR]);
   });
 
-  it('pairs every source with every target of another asset, in the order of wallet-api', () => {
-    expect(names(answer([FROM_BITCOIN, FROM_SPARK, FROM_LIGHTNING]))).toEqual([
-      'Spark:BTC@Spark > Bitcoin:BTC@Bitcoin',
-      'Spark:BTC@Lightning > Bitcoin:BTC@Bitcoin',
+  it('pairs a source with every target of another asset, in the order of wallet-api', () => {
+    expect(names(answer([FROM_BITCOIN], [TO_BITCOIN, TO_USDT, TO_SPARK]))).toEqual([
+      'Bitcoin:BTC@Bitcoin > Ethereum:USDT@Bitcoin',
+      'Bitcoin:BTC@Bitcoin > Spark:BTC@Spark',
     ]);
   });
 
   it('follows the list: another target of wallet-api is offered without a change of the page', () => {
-    const usdt = { ...TO_BITCOIN, assetId: 'Ethereum:USDT', dfxAssetId: 4 };
-    expect(swapPairs(answer([FROM_BITCOIN], [TO_BITCOIN, usdt]), REGISTRY, ALL)).toEqual([
+    expect(swapPairs(answer([FROM_BITCOIN], [TO_BITCOIN, TO_USDT]), REGISTRY, ALL)).toEqual([
       {
         source: BITCOIN,
         target: { id: 'Ethereum:USDT@Bitcoin', symbol: 'USDT', network: 'Bitcoin', decimals: 6, dfxAssetId: 4 },
@@ -76,27 +76,25 @@ describe('swapPairs', () => {
   });
 
   it('offers the Lightning balance as the target of Bitcoin, over the sign-in of the Spark address', () => {
-    const [pair, ...others] = swapPairs(answer([FROM_BITCOIN], [TO_BITCOIN, TO_SPARK]), REGISTRY, ALL);
-    expect(pair).toEqual({
-      source: BITCOIN,
-      target: { id: 'Spark:BTC@Spark', symbol: 'BTC', network: 'Spark', decimals: 8, dfxAssetId: 3 },
-      payment: 'bitcoin',
-      login: 'spark',
-    });
-    expect(others).toEqual([]);
-    // Lightning and Spark are the same balance: neither is swapped into the other.
-    expect(names(answer([FROM_LIGHTNING, FROM_SPARK], [TO_SPARK]))).toEqual([]);
+    expect(swapPairs(answer([FROM_BITCOIN], [TO_BITCOIN, TO_SPARK]), REGISTRY, ALL)).toEqual([BITCOIN_PAIR]);
     expect(names(answer([FROM_BITCOIN], [TO_SPARK]), { ...ALL, spark: false })).toEqual([]);
   });
 
+  // wallet-api sends no live event for the status of a Spark send, so the page could follow such a payment only on a
+  // timer: it is not offered, whatever wallet-api names and the wallet serves.
+  it('leaves out every source that is paid over Lightning or Spark, and keeps the Bitcoin source beside them', () => {
+    expect(names(answer([FROM_LIGHTNING, FROM_SPARK], [TO_BITCOIN]))).toEqual([]);
+    expect(names(answer([FROM_LIGHTNING, FROM_BITCOIN, FROM_SPARK], [TO_BITCOIN, TO_SPARK]))).toEqual([
+      'Bitcoin:BTC@Bitcoin > Spark:BTC@Spark',
+    ]);
+  });
+
   it.each([
-    ['Lightning is not served', [FROM_LIGHTNING], { ...ALL, lightning: false }],
-    ['Spark is not served', [FROM_SPARK], { ...ALL, spark: false }],
-    ['Bitcoin is not served', [FROM_LIGHTNING], { ...ALL, bitcoin: undefined }],
-    ['the wallet is on another Bitcoin network', [FROM_LIGHTNING], { ...ALL, bitcoin: 'BitcoinTestnet4' }],
+    ['Bitcoin is not served', [FROM_BITCOIN], { ...ALL, bitcoin: undefined }],
+    ['the wallet is on another Bitcoin network', [FROM_BITCOIN], { ...ALL, bitcoin: 'BitcoinTestnet4' }],
     ['the way to pay is not built', [FROM_USDT], ALL],
-    ['the way to pay is not known', [{ ...FROM_LIGHTNING, payment: 'pigeon' }], ALL],
-    ['the registry does not describe the source', [{ ...FROM_LIGHTNING, assetId: 'Spark:NEW' }], ALL],
+    ['the way to pay is not known', [{ ...FROM_BITCOIN, payment: 'pigeon' }], ALL],
+    ['the registry does not describe the source', [{ ...FROM_BITCOIN, assetId: 'Bitcoin:NEW' }], ALL],
     ['there is no source', [], ALL],
   ])('offers nothing while %s', (_, sources, serves) => {
     expect(names(answer(sources), serves)).toEqual([]);
@@ -104,12 +102,12 @@ describe('swapPairs', () => {
 
   it('leaves out a target that needs another DFX sign-in, or that the registry does not describe', () => {
     expect(names(answer([FROM_BITCOIN], [{ ...TO_SPARK, login: 'evm' }]))).toEqual([]);
-    expect(names(answer([FROM_LIGHTNING], [{ ...TO_BITCOIN, assetId: 'Bitcoin:NEW' }]))).toEqual([]);
+    expect(names(answer([FROM_BITCOIN], [{ ...TO_SPARK, assetId: 'Spark:NEW' }]))).toEqual([]);
   });
 
   it('names a network the registry does not describe by its id', () => {
-    const pairs = swapPairs(answer([FROM_LIGHTNING]), { ...REGISTRY, networks: [] }, ALL);
-    expect(pairs.map(({ source, target }) => [source.network, target.network])).toEqual([['Lightning', 'Bitcoin']]);
+    const pairs = swapPairs(answer([FROM_BITCOIN]), { ...REGISTRY, networks: [] }, ALL);
+    expect(pairs.map(({ source, target }) => [source.network, target.network])).toEqual([['Bitcoin', 'Spark']]);
   });
 
   it.each([
@@ -118,9 +116,9 @@ describe('swapPairs', () => {
     ['an empty object', {}],
     ['lists that are none', { sources: 'x', targets: 1 }],
     ['a null row', answer([null])],
-    ['a row without ids', answer([{ payment: 'lightning' }])],
-    ['a network that is no text', answer([{ ...FROM_LIGHTNING, networkId: 7 }])],
-    ['a DFX id that is no whole number', answer([{ ...FROM_LIGHTNING, dfxAssetId: '2' }])],
+    ['a row without ids', answer([{ payment: 'bitcoin' }])],
+    ['a network that is no text', answer([{ ...FROM_BITCOIN, networkId: 7 }])],
+    ['a DFX id that is no whole number', answer([{ ...FROM_BITCOIN, dfxAssetId: '1' }])],
   ])('reads %s as no pair', (_, value) => {
     expect(names(value)).toEqual([]);
   });
@@ -129,7 +127,7 @@ describe('swapPairs', () => {
 describe('useSwapPairs', () => {
   beforeEach(() => {
     mockApi.mockReset();
-    mockAssets.mockReset().mockResolvedValue(answer([FROM_LIGHTNING]));
+    mockAssets.mockReset().mockResolvedValue(answer([FROM_BITCOIN]));
     mockRegistry.mockReset().mockResolvedValue(REGISTRY);
   });
 
@@ -155,7 +153,7 @@ describe('useSwapPairs', () => {
   ])('drops the pairs when %s was switched off since', async (_, route) => {
     const view = hook({ on: true, token: 'a' });
     await settle();
-    expect(view.result.current).toEqual([LIGHTNING_PAIR]);
+    expect(view.result.current).toEqual([BITCOIN_PAIR]);
     route.mockRejectedValue(Object.assign(new Error('WalletFeatureDisabled'), { statusCode: 403 }));
     view.rerender({ on: true, token: 'a', reload: 1 });
     await settle();
@@ -179,12 +177,12 @@ describe('useSwapPairs', () => {
     const view = hook({ on: true, token: 'a' });
     expect(view.result.current).toBeUndefined();
     await settle();
-    expect(view.result.current).toEqual([LIGHTNING_PAIR]);
+    expect(view.result.current).toEqual([BITCOIN_PAIR]);
     expect(mockAssets).toHaveBeenCalledTimes(1);
     expect(mockRegistry).toHaveBeenCalledTimes(1);
 
     // The served networks change the pairs without another request.
-    view.rerender({ on: true, token: 'a', serves: { ...ALL, lightning: false } });
+    view.rerender({ on: true, token: 'a', serves: { ...ALL, spark: false } });
     expect(view.result.current).toEqual([]);
     expect(mockAssets).toHaveBeenCalledTimes(1);
 
@@ -211,9 +209,9 @@ describe('useSwapPairs', () => {
     let fail: (error: Error) => void = () => undefined;
     mockAssets.mockReturnValue(new Promise((_, reject) => (fail = reject)));
     view.rerender({ on: true, token: 'a', reload: 1 });
-    expect(view.result.current).toEqual([LIGHTNING_PAIR]);
+    expect(view.result.current).toEqual([BITCOIN_PAIR]);
     await act(async () => fail(new Error('offline')));
-    expect(view.result.current).toEqual([LIGHTNING_PAIR]);
+    expect(view.result.current).toEqual([BITCOIN_PAIR]);
 
     mockAssets.mockResolvedValue(answer([]));
     view.rerender({ on: true, token: 'a', reload: 2 });
@@ -228,7 +226,7 @@ describe('useSwapPairs', () => {
     expect(view.result.current).toEqual([]);
     view.rerender({ on: true, token: 'a', reload: 1 });
     await settle();
-    expect(view.result.current).toEqual([LIGHTNING_PAIR]);
+    expect(view.result.current).toEqual([BITCOIN_PAIR]);
   });
 
   it.each(['resolve', 'reject'])('ignores an answer of a session that is over (%s)', async (way) => {
@@ -241,8 +239,8 @@ describe('useSwapPairs', () => {
     const view = hook({ on: true, token: 'a' });
     view.rerender({ on: true, token: 'b' });
     await settle();
-    expect(view.result.current).toEqual([LIGHTNING_PAIR]);
+    expect(view.result.current).toEqual([BITCOIN_PAIR]);
     await act(async () => end());
-    expect(view.result.current).toEqual([LIGHTNING_PAIR]);
+    expect(view.result.current).toEqual([BITCOIN_PAIR]);
   });
 });

@@ -4,7 +4,7 @@ import { useLiveVersion } from '../wallet/passkey-live';
 import { isOrderExpired, orderExpiresAt } from './wallet-swap-deposit';
 import { judgeSwapOrder, swapRequestFailure, type SwapQuoteState } from './wallet-swap-quote';
 import { swapAmount } from './wallet-swap-texts';
-import type { SwapClient, SwapLightningBalance, SwapOrder, SwapPair, SwapRequest } from './wallet-swap-types';
+import type { SwapBalance, SwapClient, SwapOrder, SwapPair, SwapRequest } from './wallet-swap-types';
 
 // How long the typing settles before an order is asked for: every request creates an order at DFX.
 export const SWAP_QUOTE_DEBOUNCE_MS = 500;
@@ -38,22 +38,21 @@ export interface WalletSwapQuote {
 }
 
 // The balance and the order of one pair and amount. A change of either asks anew and drops an answer on its way;
-// without a pair, or `paused` (a payment is kept or went through), no order is asked for. `lightning`: the balance of
-// a source paid over Lightning or Spark, which the open Spark session holds; the Bitcoin one is asked for here, again
-// with every change of the wallet's live version.
+// without a pair, or `paused` (a payment is kept or went through), no order is asked for. Every source is paid from the
+// wallet's Bitcoin (swapPairs of passkey-swap.ts): its balance is asked for here, again with every change of the
+// wallet's live version.
 export function useWalletSwapQuote(
   client: SwapClient,
   pair: SwapPair | undefined,
   amountText: string,
   paused: boolean,
-  lightning: SwapLightningBalance,
 ): WalletSwapQuote {
-  const [bitcoin, setBitcoin] = useState<SwapLightningBalance>({ loading: true });
+  const [balance, setBalance] = useState<SwapBalance>({ loading: true });
   const [state, setState] = useState<SwapQuoteState>({ kind: 'idle' });
   const [round, setRound] = useState(0);
 
   const source = pair?.source;
-  const paysBitcoin = pair?.payment === 'bitcoin';
+  const paysBitcoin = pair !== undefined;
   // The Bitcoin balance follows the open wallet's live version (passkey-live.ts), like every screen that shows
   // wallet-api data: an event of the account (a receipt, a payment from another device) and every `ready` of the event
   // stream, also after a reconnect, read it again in the background. The balance shown stays until the answer is in,
@@ -63,7 +62,7 @@ export function useWalletSwapQuote(
     if (!paysBitcoin) return;
     let current = true;
     const answer = (value?: number) => {
-      if (current) setBitcoin((shown) => ({ value: value ?? shown.value, loading: false }));
+      if (current) setBalance((shown) => ({ value: value ?? shown.value, loading: false }));
     };
     client.balance().then(answer, () => answer());
     return () => {
@@ -71,7 +70,6 @@ export function useWalletSwapQuote(
     };
   }, [client, paysBitcoin, live]);
 
-  const balance = paysBitcoin ? bitcoin : lightning;
   const available = balance.value;
   const amount = source && swapAmount(amountText, source.decimals);
   const overBalance = available !== undefined && amount !== undefined && amount > available;

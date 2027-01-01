@@ -72,7 +72,7 @@ export interface SwapOrder {
 export interface SwapServes {
   // The registry network of the wallet's Bitcoin; undefined while Bitcoin Onchain is not offered.
   bitcoin?: string;
-  lightning: boolean;
+  // The Spark address of the wallet, to which DFX pays out a swap into the Lightning balance.
   spark: boolean;
 }
 
@@ -96,9 +96,12 @@ function rowsOf(answer: unknown, list: 'sources' | 'targets', way: 'payment' | '
 }
 
 // The pairs the page offers, in wallet-api's order: every source this wallet can pay with every other asset DFX can pay
-// out to it. DFX pays out to the address of the sign-in: the wallet's Bitcoin address, or its Spark address for its
-// Lightning balance (passkey-dfx-account.ts). A target that needs another sign-in is left out, and so is an asset
-// wallet-api's registry does not describe. Lightning and Spark are one balance and one asset, so they are never a pair.
+// out to it. The wallet pays a swap from its Bitcoin only: a source wallet-api names as paid over Lightning or Spark is
+// left out, because the page cannot follow such a payment to its end yet (wallet-api sends no live event for the status
+// of a Spark send, and the page follows nothing on a timer; CONTRIBUTING.md, hard rule on events). DFX pays out to the
+// address of the sign-in: the wallet's Bitcoin address, or its Spark address for its Lightning balance
+// (passkey-dfx-account.ts). A target that needs another sign-in is left out, and so is an asset wallet-api's registry
+// does not describe.
 export function swapPairs(answer: unknown, registry: WalletAssetRegistry, serves: SwapServes): SwapPair[] {
   const asset = ({ assetId, networkId, dfxAssetId }: SwapAssetRow): SwapAsset | undefined => {
     const known = registry.assets.find((entry) => entry.id === assetId);
@@ -108,10 +111,7 @@ export function swapPairs(answer: unknown, registry: WalletAssetRegistry, serves
     return { id: `${assetId}@${networkId}`, symbol, network, decimals, dfxAssetId };
   };
   const onBitcoin = (row: SwapAssetRow) => serves.bitcoin !== undefined && row.networkId === serves.bitcoin;
-  const payable = (row: SwapAssetRow) =>
-    row.way === 'bitcoin'
-      ? onBitcoin(row)
-      : (row.way === 'lightning' && serves.lightning) || (row.way === 'spark' && serves.spark);
+  const payable = (row: SwapAssetRow) => row.way === 'bitcoin' && onBitcoin(row);
 
   const receivable = (row: SwapAssetRow) =>
     row.way === 'bitcoin' ? onBitcoin(row) : row.way === 'spark' && serves.spark;
@@ -143,7 +143,7 @@ type SwapData = { token: string; answer: unknown; registry: WalletAssetRegistry 
 export function useSwapPairs(
   on: boolean | undefined,
   token: string | undefined,
-  { bitcoin, lightning, spark }: SwapServes,
+  { bitcoin, spark }: SwapServes,
   reload: number,
 ): readonly SwapPair[] | undefined {
   const [data, setData] = useState<SwapData>();
@@ -170,6 +170,6 @@ export function useSwapPairs(
   return useMemo(() => {
     if (on === false) return NO_PAIRS;
     if (!on || data === undefined || data.token !== token) return undefined;
-    return 'failed' in data ? NO_PAIRS : swapPairs(data.answer, data.registry, { bitcoin, lightning, spark });
-  }, [on, token, data, bitcoin, lightning, spark]);
+    return 'failed' in data ? NO_PAIRS : swapPairs(data.answer, data.registry, { bitcoin, spark });
+  }, [on, token, data, bitcoin, spark]);
 }

@@ -58,8 +58,6 @@ import { SWAP_QUOTE_DEBOUNCE_MS, SWAP_QUOTE_TIMEOUT_MS } from '../components/hom
 import type {
   KeptSwap,
   SwapAsset,
-  SwapConfirmation,
-  SwapLightningBalance,
   SwapOrder,
   SwapPair,
   SwapPayResult,
@@ -93,7 +91,7 @@ const USDT: SwapAsset = {
   decimals: 6,
   dfxAssetId: 3,
 };
-const TO_BITCOIN: SwapPair = { source: LIGHTNING, target: BITCOIN, payment: 'lightning', login: 'bitcoin' };
+// Every pair is paid from the wallet's Bitcoin (swapPairs of passkey-swap.ts).
 const TO_LIGHTNING: SwapPair = { source: BITCOIN, target: LIGHTNING, payment: 'bitcoin', login: 'spark' };
 const TO_USDT: SwapPair = { source: BITCOIN, target: USDT, payment: 'bitcoin', login: 'bitcoin' };
 const FEES = { rate: 0.005, fixed: 0, min: 0, dfx: 0.00005, bank: 0, network: 0.00001, total: 0.00006, platform: 0 };
@@ -135,33 +133,17 @@ function swapClient() {
 
 let client: ReturnType<typeof swapClient>;
 let glass = false;
-let lightning: SwapLightningBalance;
-let confirmation: SwapConfirmation | undefined;
-// What the Spark session names of a Lightning or Spark payment with each render; unset as long as a test sets none.
-let lightningStatus: ((paymentId: string) => SwapPaymentStatus | undefined) | undefined;
-afterEach(() => {
-  lightningStatus = undefined;
-});
 const onDone = jest.fn();
 const onBusy = jest.fn();
 const onVerify = jest.fn();
 
 const page = (pairs: SwapPair[], verify?: () => void) => (
   <GlassDesignContext.Provider value={glass ? { current: new Set<string>() } : null}>
-    <WalletSwapFlow
-      pairs={pairs}
-      client={client}
-      lightning={lightning}
-      confirmation={confirmation}
-      lightningStatus={lightningStatus}
-      onDone={onDone}
-      onBusy={onBusy}
-      onVerify={verify}
-    />
+    <WalletSwapFlow pairs={pairs} client={client} onDone={onDone} onBusy={onBusy} onVerify={verify} />
   </GlassDesignContext.Provider>
 );
 
-async function show(pairs: SwapPair[] = [TO_BITCOIN], verify: (() => void) | undefined = onVerify) {
+async function show(pairs: SwapPair[] = [TO_LIGHTNING], verify: (() => void) | undefined = onVerify) {
   const view = render(page(pairs, verify));
   await act(async () => undefined);
   return view;
@@ -200,8 +182,6 @@ beforeEach(() => {
   jest.clearAllMocks();
   client = swapClient();
   glass = false;
-  lightning = { value: 0.05, loading: false };
-  confirmation = undefined;
   mockPageStep = { report: mockReport, setBack: mockSetBack };
   mockOpenPasskey = {};
 });
@@ -219,8 +199,8 @@ describe('the amount of a swap', () => {
 
   it('shows the assets, their networks and the balance, and asks for an amount', async () => {
     await show();
-    expect(screen.getByTestId('wallet-swap-amount-line')).toHaveTextContent('Lightning · Available 0.05 BTC');
-    expect(screen.getByTestId('wallet-swap-target-network')).toHaveTextContent('Bitcoin');
+    expect(screen.getByTestId('wallet-swap-amount-line')).toHaveTextContent('Bitcoin · Available 0.04 BTC');
+    expect(screen.getByTestId('wallet-swap-target-network')).toHaveTextContent('Lightning');
     expect(screen.getByTestId('wallet-swap-rate')).toHaveTextContent('Enter an amount');
     expect(primary()).toBeDisabled();
     expect(client.order).not.toHaveBeenCalled();
@@ -234,9 +214,9 @@ describe('the amount of a swap', () => {
     expect(screen.getByTestId('wallet-swap-rate')).toHaveTextContent('Loading offer');
     await wait(SWAP_QUOTE_DEBOUNCE_MS);
     expect(client.order).toHaveBeenCalledTimes(1);
-    expect(client.order).toHaveBeenCalledWith({ ...TO_BITCOIN, amount: 0.01 });
+    expect(client.order).toHaveBeenCalledWith({ ...TO_LIGHTNING, amount: 0.01 });
     expect(screen.getByTestId('wallet-swap-received')).toHaveTextContent('0.00994');
-    expect(screen.getByTestId('wallet-trade-rate')).toHaveTextContent('1 BTC (Lightning) = 1 BTC (Bitcoin)');
+    expect(screen.getByTestId('wallet-trade-rate')).toHaveTextContent('1 BTC (Bitcoin) = 1 BTC (Lightning)');
     fireEvent.click(screen.getByRole('button', { name: /Exchange rate/ }));
     expect(screen.getByTestId('wallet-trade-fees')).toHaveTextContent('Total fee0.00006 BTC');
     expect(primary()).toBeEnabled();
@@ -248,7 +228,7 @@ describe('the amount of a swap', () => {
     await show();
     await type('0.01');
     await type('0.02');
-    await act(async () => answer(swapOrder({ ...TO_BITCOIN, amount: 0.01 }, { estimatedAmount: 0.5 })));
+    await act(async () => answer(swapOrder({ ...TO_LIGHTNING, amount: 0.01 }, { estimatedAmount: 0.5 })));
     expect(screen.getByTestId('wallet-swap-received')).toHaveTextContent('0.00994');
     expect(client.order).toHaveBeenCalledTimes(2);
   });
@@ -256,27 +236,23 @@ describe('the amount of a swap', () => {
   it('asks for no order above the balance, and for one while the balance is unknown', async () => {
     const view = await show();
     await type('0.06');
-    expect(screen.getByRole('alert')).toHaveTextContent('More than your balance of 0.05 BTC');
+    expect(screen.getByRole('alert')).toHaveTextContent('More than your balance of 0.04 BTC');
     expect(screen.getByTestId('wallet-swap-rate')).toHaveTextContent('Enter another amount');
     expect(client.order).not.toHaveBeenCalled();
     view.unmount();
 
-    lightning = { loading: false };
+    client.balance.mockResolvedValue(undefined);
     await show();
-    expect(screen.getByTestId('wallet-swap-amount-line')).toHaveTextContent(/^Lightning$/);
+    expect(screen.getByTestId('wallet-swap-amount-line')).toHaveTextContent(/^Bitcoin$/);
     await type('0.06');
     expect(client.order).toHaveBeenCalledTimes(1);
   });
 
-  it('asks wallet-api for the balance only of a Bitcoin source', async () => {
-    const view = await show();
-    expect(client.balance).not.toHaveBeenCalled();
-    view.unmount();
-
-    const bitcoin = await show([TO_USDT]);
+  it('asks wallet-api for the balance once, and shows none when it gives no answer', async () => {
+    const view = await show([TO_USDT]);
     expect(client.balance).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId('wallet-swap-amount-line')).toHaveTextContent('Bitcoin · Available 0.04 BTC');
-    bitcoin.unmount();
+    view.unmount();
 
     client.balance.mockRejectedValue(new Error('no answer'));
     await show([TO_USDT]);
@@ -304,17 +280,16 @@ describe('the amount of a swap', () => {
     expect(primary()).toBeDisabled();
   });
 
-  it('changes the source and the target within the pairs, and asks anew', async () => {
-    await show([TO_BITCOIN, TO_LIGHTNING, TO_USDT]);
+  it('changes the target within the pairs, and asks anew', async () => {
+    await show([TO_LIGHTNING, TO_USDT]);
     await type('0.01');
-    fireEvent.click(screen.getByRole('button', { name: 'Lightning, change' }));
-    await press(screen.getByRole('option', { name: /Bitcoin/ }));
-    expect(client.balance).toHaveBeenCalledTimes(1);
-    expect(screen.getByTestId('wallet-swap-target-network')).toHaveTextContent('Lightning');
-    // The order of the pair before is never reviewed.
-    expect(primary()).toBeDisabled();
+    expect(primary()).toBeEnabled();
     fireEvent.click(screen.getByRole('button', { name: 'Lightning, change' }));
     await press(screen.getByRole('option', { name: /USDT/ }));
+    expect(client.balance).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('wallet-swap-target-network')).toHaveTextContent('Ethereum');
+    // The order of the pair before is never reviewed.
+    expect(primary()).toBeDisabled();
     await wait(SWAP_QUOTE_DEBOUNCE_MS);
     expect(client.order).toHaveBeenLastCalledWith({ ...TO_USDT, amount: 0.01 });
     expect(screen.getByTestId('wallet-trade-rate')).toHaveTextContent('1 BTC = 1 USDT');
@@ -322,7 +297,7 @@ describe('the amount of a swap', () => {
 
   it('keeps the place of the values on their way in the glass design', async () => {
     glass = true;
-    lightning = { loading: true };
+    client.balance.mockReturnValue(new Promise(() => undefined));
     client.order.mockReturnValue(new Promise(() => undefined));
     await show();
     expect(screen.getByTestId('wallet-swap-amount-line').querySelector('.wtk-placeholder')).toBeInTheDocument();
@@ -348,7 +323,7 @@ describe('what stands before a swap', () => {
 
   it('names the reason only where the wallet has no verification page', async () => {
     client.order.mockImplementation(async (request) => swapOrder(request, { isValid: false, error: 'KycRequired' }));
-    render(page([TO_BITCOIN]));
+    render(page([TO_LIGHTNING]));
     await type('0.01');
     expect(screen.getByTestId('wallet-swap-wall')).toHaveTextContent('This swap needs a verified account.');
     expect(screen.queryByRole('button', { name: 'Complete KYC' })).not.toBeInTheDocument();
@@ -404,7 +379,7 @@ describe('what stands before a swap', () => {
     await type('0.01');
     await wait(SWAP_QUOTE_TIMEOUT_MS);
     expect(screen.getByTestId('wallet-swap-fault')).toHaveTextContent('DFX could not be reached');
-    await act(async () => answer(swapOrder({ ...TO_BITCOIN, amount: 0.01 })));
+    await act(async () => answer(swapOrder({ ...TO_LIGHTNING, amount: 0.01 })));
     expect(screen.getByTestId('wallet-swap-fault')).toBeInTheDocument();
   });
 
@@ -425,9 +400,9 @@ describe('the review and the payment', () => {
     await show();
     await review();
     expect(mockReport).toHaveBeenLastCalledWith('Check the swap');
-    expect(screen.getByTestId('wallet-swap-send')).toHaveTextContent('0.01 BTC (Lightning)');
-    expect(screen.getByTestId('wallet-swap-receive')).toHaveTextContent('0.00994 BTC (Bitcoin)');
-    expect(screen.getByTestId('wallet-swap-rate')).toHaveTextContent('1 BTC (Lightning) = 1 BTC (Bitcoin)');
+    expect(screen.getByTestId('wallet-swap-send')).toHaveTextContent('0.01 BTC (Bitcoin)');
+    expect(screen.getByTestId('wallet-swap-receive')).toHaveTextContent('0.00994 BTC (Lightning)');
+    expect(screen.getByTestId('wallet-swap-rate')).toHaveTextContent('1 BTC (Bitcoin) = 1 BTC (Lightning)');
     expect(screen.getByTestId('wallet-swap-fees')).toHaveTextContent(
       'Total fee0.00006 BTCDFX fee 0.00005 BTC (0.50%) · Platform fee 0 BTC · Network fee 0.00001 BTC',
     );
@@ -448,37 +423,6 @@ describe('the review and the payment', () => {
     expect(confirm()).toHaveTextContent('Swap now');
   });
 
-  it('shows the binding fee of a Lightning payment before the yes', async () => {
-    client.pay.mockReturnValue(new Promise(() => undefined));
-    const view = await show();
-    await review();
-    expect(screen.getByText('The amount in sats and the fee are shown before you confirm.')).toBeInTheDocument();
-    expect(confirm()).toHaveTextContent('Continue');
-    const shown = {
-      amountSats: 1_000_000,
-      feeSats: 12,
-      totalSats: 1_000_012,
-      notes: [{ text: 'Exchanges {{sats}} sats.', values: { sats: 5 } }, { text: 'The fee is binding.' }],
-      onConfirm: jest.fn(),
-      onCancel: jest.fn(),
-    };
-    confirmation = shown;
-    // Only the payment of this page is confirmed here.
-    view.rerender(page([TO_BITCOIN], onVerify));
-    expect(screen.queryByTestId('wallet-swap-payment')).not.toBeInTheDocument();
-    await press(confirm());
-    expect(screen.getByTestId('wallet-swap-payment-amount')).toHaveTextContent('1000000 sats');
-    expect(screen.getByTestId('wallet-swap-payment-amount')).toHaveTextContent('0.00994 BTC (Bitcoin)');
-    expect(screen.getByTestId('wallet-swap-payment-fee')).toHaveTextContent('12 sats');
-    expect(screen.getByTestId('wallet-swap-payment-total')).toHaveTextContent('1000012 sats');
-    expect(screen.getByText('Exchanges 5 sats.')).toBeInTheDocument();
-    expect(screen.getByText('The fee is binding.')).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId('wallet-swap-payment-confirm'));
-    expect(shown.onConfirm).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByTestId('wallet-swap-payment-back'));
-    expect(shown.onCancel).toHaveBeenCalledTimes(1);
-  });
-
   it('pays the reviewed order once, holds the page and shows the result', async () => {
     let finish: (result: SwapPayResult) => void = () => undefined;
     client.pay.mockImplementation(() => new Promise((resolve) => (finish = resolve)));
@@ -489,18 +433,18 @@ describe('the review and the payment', () => {
       fireEvent.click(confirm());
     });
     expect(client.pay).toHaveBeenCalledTimes(1);
-    expect(client.pay).toHaveBeenCalledWith(TO_BITCOIN, await client.order.mock.results[0].value);
+    expect(client.pay).toHaveBeenCalledWith(TO_LIGHTNING, await client.order.mock.results[0].value);
     expect(confirm()).toBeDisabled();
     expect(onBusy).toHaveBeenLastCalledWith(true);
     expect(lastBack()).toBeUndefined();
     // The page does not take the review away while the payment runs.
     await wait(VALID_MS);
-    expect(confirm()).toHaveTextContent('Continue');
+    expect(confirm()).toHaveTextContent('Swap now');
 
     await act(async () => finish({ kind: 'sent', paymentId: 'payment-1' }));
-    expect(client.paymentStatus).toHaveBeenCalledWith(TO_BITCOIN, 'payment-1');
+    expect(client.paymentStatus).toHaveBeenCalledWith(TO_LIGHTNING, 'payment-1');
     expect(screen.getByTestId('wallet-swap-done-title')).toHaveTextContent('Sent to DFX');
-    expect(screen.getByTestId('wallet-swap-done')).toHaveTextContent('≈ 0.00994 BTC (Bitcoin)');
+    expect(screen.getByTestId('wallet-swap-done')).toHaveTextContent('≈ 0.00994 BTC (Lightning)');
     expect(onBusy).toHaveBeenLastCalledWith(false);
     expect(lastBack()).toBe(onDone);
     fireEvent.click(screen.getByTestId('wallet-swap-to-wallet'));
@@ -587,8 +531,8 @@ describe('the review and the payment', () => {
 
 describe('a signed payment whose submit failed', () => {
   const kept = (): KeptSwap => ({
-    pair: TO_BITCOIN,
-    order: swapOrder({ ...TO_BITCOIN, amount: 0.01 }),
+    pair: TO_LIGHTNING,
+    order: swapOrder({ ...TO_LIGHTNING, amount: 0.01 }),
     text: 'The payment could not be sent.',
     failure: new Error('submit'),
   });
@@ -601,7 +545,7 @@ describe('a signed payment whose submit failed', () => {
     await review();
     await press(confirm());
     expect(screen.getByTestId('wallet-swap-kept')).toHaveTextContent('The payment could not be sent.');
-    expect(screen.getByTestId('wallet-swap-kept')).toHaveTextContent('0.01 BTC (Lightning) → 0.00994 BTC (Bitcoin)');
+    expect(screen.getByTestId('wallet-swap-kept')).toHaveTextContent('0.01 BTC (Bitcoin) → 0.00994 BTC (Lightning)');
     expect(onBusy).toHaveBeenLastCalledWith(true);
     await press(screen.getByTestId('wallet-swap-resubmit'));
     expect(screen.getByTestId('wallet-swap-kept')).toBeInTheDocument();
@@ -661,12 +605,6 @@ describe('a live change of the open wallet', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('More than your balance of 0.01 BTC');
   });
 
-  it('reads no Bitcoin balance for a source paid over Lightning', async () => {
-    await show();
-    await live();
-    expect(client.balance).not.toHaveBeenCalled();
-  });
-
   it('takes "Sent to DFX" back when the payment is refused later, and keeps the state without an answer', async () => {
     await show([TO_LIGHTNING]);
     await review();
@@ -694,53 +632,102 @@ describe('a live change of the open wallet', () => {
     expect(client.paymentStatus).toHaveBeenCalledTimes(5);
     expect(screen.getByTestId('wallet-swap-done-title')).toHaveTextContent('The payment to DFX did not go out');
   });
+
+  // wallet-api lists the payment as refused by the network or as replaced without naming what replaced it: neither says
+  // that nothing reaches DFX, so the page invites no second swap.
+  it('names a state that does not say whether DFX is paid as unknown, never as not sent', async () => {
+    await show();
+    await review();
+    await press(confirm());
+    client.paymentStatus.mockResolvedValue('unknown');
+    await live();
+    expect(screen.getByTestId('wallet-swap-done-title')).toHaveTextContent('The payment may have been sent.');
+    expect(screen.getByTestId('wallet-swap-done-unknown')).toHaveTextContent('Check the history of this wallet');
+    expect(screen.getByTestId('wallet-swap-done')).not.toHaveTextContent('did not go out');
+    expect(screen.getByTestId('wallet-swap-done')).not.toHaveTextContent('come into this wallet');
+
+    // The chain names its end later.
+    client.paymentStatus.mockResolvedValue('confirmed');
+    await live();
+    expect(screen.getByTestId('wallet-swap-done-title')).toHaveTextContent('Sent to DFX');
+  });
 });
 
-// A Lightning or Spark payment can end `pending`: signed and on its way. The Spark session names what becomes of it with
-// its sends, which it reads again by itself; the result page follows that with every render, without a live event.
-describe('the state of a Lightning payment in the Spark session', () => {
-  async function paid(view: Awaited<ReturnType<typeof show>>, state: SwapPaymentStatus | undefined) {
-    lightningStatus = jest.fn(() => state);
-    await act(async () => view.rerender(page([TO_BITCOIN], onVerify)));
+// The order of events of a lost answer: the submit of the signed payment got no answer (wallet-api may have queued
+// it), and a later submit of it is refused for good (the node refuses the broadcast; a speed-up of it is in a block).
+// The refusal does not say that nothing reaches DFX: the payment is followed by its own txid until wallet-api names its
+// end, and the page offers neither its order nor any other one meanwhile.
+describe('a payment whose answer was lost and which wallet-api takes no second time', () => {
+  const lost = (): KeptSwap => ({
+    pair: TO_LIGHTNING,
+    order: swapOrder({ ...TO_LIGHTNING, amount: 0.01 }),
+    text: 'The payment may have been sent.',
+    failure: new Error('submit-unknown'),
+    lost: true,
+  });
+  const followed = (payment: KeptSwap) => ({ ...payment, text: 'The payment was refused.', follow: 'txid-lost' });
+  async function live() {
+    await act(async () => publishLiveVersion());
   }
+  const payable = () =>
+    ['wallet-swap-confirm', 'wallet-swap-resubmit', 'wallet-swap-primary'].filter((id) => screen.queryByTestId(id));
 
-  it('takes "Sent to DFX" back when the session names the payment as not sent, and keeps it without a state', async () => {
+  it('is followed by its txid after the refusal, with no way to pay the order or another one', async () => {
+    const payment = lost();
+    client.pay.mockResolvedValueOnce({ kind: 'kept', kept: payment });
+    client.resubmit.mockResolvedValueOnce({ kind: 'followed', kept: followed(payment) });
     client.paymentStatus.mockResolvedValue(undefined);
-    lightningStatus = jest.fn(() => 'sent' as const);
-    const view = await show();
+    await show();
     await review();
     await press(confirm());
-    expect(screen.getByTestId('wallet-swap-done-title')).toHaveTextContent('Sent to DFX');
-    expect(lightningStatus).toHaveBeenLastCalledWith('payment-1');
+    await press(screen.getByTestId('wallet-swap-resubmit'));
 
-    // wallet-api refused the payment that was on its way: the session's sends name it with their next read.
-    await paid(view, 'notSent');
-    expect(screen.getByTestId('wallet-swap-done-title')).toHaveTextContent('The payment to DFX did not go out');
-    expect(screen.getByTestId('wallet-swap-done')).not.toHaveTextContent('come into this wallet');
-    // No live event was needed for it.
-    expect(client.paymentStatus).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('wallet-swap-done-title')).toHaveTextContent('The payment may have been sent.');
+    expect(screen.getByTestId('wallet-swap-done-unknown')).toHaveTextContent(
+      'It is not known whether the payment to DFX went out.',
+    );
+    expect(screen.getByTestId('wallet-swap-done')).not.toHaveTextContent('did not go out');
+    expect(payable()).toEqual([]);
+    expect(client.paymentStatus).toHaveBeenLastCalledWith(TO_LIGHTNING, 'txid-lost');
+    expect(client.pay).toHaveBeenCalledTimes(1);
+    expect(client.resubmit).toHaveBeenCalledTimes(1);
+    expect(client.order).toHaveBeenCalledTimes(1);
+    // The page is left like a result, not held like a payment that waits to be submitted again.
+    expect(onBusy).toHaveBeenLastCalledWith(false);
+    expect(lastBack()).toBe(onDone);
 
-    // A session that names no state of it (its list could not be read) keeps what is known.
-    await paid(view, undefined);
-    expect(screen.getByTestId('wallet-swap-done-title')).toHaveTextContent('The payment to DFX did not go out');
+    // wallet-api lists it as refused by the network: still no word that nothing reaches DFX.
+    client.paymentStatus.mockResolvedValue('unknown');
+    await live();
+    expect(screen.getByTestId('wallet-swap-done-title')).toHaveTextContent('The payment may have been sent.');
+    expect(payable()).toEqual([]);
   });
 
-  it('shows a payment the session names as paid later as sent', async () => {
+  it.each([
+    ['in a block', 'confirmed', 'Sent to DFX'],
+    ['on its way', 'sent', 'Sent to DFX'],
+    ['cancelled', 'notSent', 'The payment to DFX did not go out'],
+  ] as const)('shows its end once wallet-api names it: %s', async (_, status, title) => {
+    client.kept.mockReturnValue(followed(lost()));
     client.paymentStatus.mockResolvedValue(undefined);
-    const view = await show();
-    await review();
-    await press(confirm());
-    await paid(view, 'notSent');
-    await paid(view, 'confirmed');
-    expect(screen.getByTestId('wallet-swap-done-title')).toHaveTextContent('Sent to DFX');
+    await show();
+    expect(screen.getByTestId('wallet-swap-done-title')).toHaveTextContent('The payment may have been sent.');
+    client.paymentStatus.mockResolvedValue(status);
+    await live();
+    expect(screen.getByTestId('wallet-swap-done-title')).toHaveTextContent(title);
   });
 
-  it('asks the session nothing about a Bitcoin payment', async () => {
-    lightningStatus = jest.fn(() => 'notSent' as const);
-    await show([TO_LIGHTNING]);
-    await review();
-    await press(confirm());
-    expect(screen.getByTestId('wallet-swap-done-title')).toHaveTextContent('Sent to DFX');
-    expect(lightningStatus).not.toHaveBeenCalled();
+  it('shows again on a return to the page while its end is not known, and asks for no order', async () => {
+    client.kept.mockReturnValue(followed(lost()));
+    client.paymentStatus.mockResolvedValue(undefined);
+    await show();
+    await wait(SWAP_QUOTE_DEBOUNCE_MS);
+    expect(screen.getByTestId('wallet-swap-done-unknown')).toBeInTheDocument();
+    expect(payable()).toEqual([]);
+    expect(client.order).not.toHaveBeenCalled();
+    expect(client.resubmit).not.toHaveBeenCalled();
+    expect(client.paymentStatus).toHaveBeenCalledWith(TO_LIGHTNING, 'txid-lost');
+    fireEvent.click(screen.getByTestId('wallet-swap-to-wallet'));
+    expect(onDone).toHaveBeenCalledTimes(1);
   });
 });

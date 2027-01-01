@@ -180,6 +180,8 @@ function passwordConfirmationUnavailable(): Error {
 
 type DiagnosticPayload = Parameters<WalletApi['diagnostics']>[0];
 export type BitcoinSendParams = Parameters<BitcoinSend['send']>[0];
+// A check between the confirmation and the signature: only exactly `true` signs (gatedSend).
+export type BitcoinSignCheck = BeforeSignCheck;
 export type BitcoinSendConfirm = NonNullable<Parameters<BitcoinSend['send']>[1]>;
 // What BitcoinSend hands to confirm(): the wallet-api prepare response plus the verified summary.
 export type PreparedBitcoinSend = Parameters<BitcoinSendConfirm>[0];
@@ -460,14 +462,22 @@ export function createWalletClient() {
   // again and confirms. Nothing was queued (the package released the payment); the refusal stands for this one.
   // It carries the app's check before the signature as well (openSessionCheck), for a send of the desk, a sale, the
   // cancellation of a payment and a send of an imported wallet alike.
+  // `further`: a check of the caller for the same moment, asked only while the session check answers `true`. The payment
+  // of a swap asks there whether its order still holds (wallet-swap-bitcoin.ts): the confirmation can outlast the order.
   function gatedSend(
     session: OpenPasskey,
     options: Omit<BitcoinSendKeyOptions, 'confirmTransaction' | 'beforeSign'>,
+    further?: BeforeSignCheck,
   ): WalletBitcoinSend {
+    const open = openSessionCheck(session, options.keys);
+    const beforeSign: BeforeSignCheck = further
+      ? async (...args: Parameters<BeforeSignCheck>) =>
+          (await open(...args)) === true && (await further(...args)) === true
+      : open;
     const send = new BitcoinSend<WalletSubmitConfirmation>({
       ...options,
       ...transactionGate(session),
-      beforeSign: openSessionCheck(session, options.keys),
+      beforeSign,
     });
     const submit = send.submit.bind(send);
     send.submit = (async (...args: Parameters<WalletBitcoinSend['submit']>) => {
@@ -1137,8 +1147,9 @@ export function createWalletClient() {
     // Prepare, verify, confirm, sign and submit run inside the SDK; the seed never leaves this ring. Every payment it
     // signs passes the gate first (transactionGate), which follows wallet-api's transactionPasskeyConfirmation: the
     // session's passkey, or the wallet password of an e-mail session.
-    bitcoinSend: (session: OpenPasskey, keys: KeyRing): WalletBitcoinSend =>
-      gatedSend(session, { api, keys, token: session.token }),
+    // `beforeSign`: the caller's own check between the confirmation and the signature (gatedSend).
+    bitcoinSend: (session: OpenPasskey, keys: KeyRing, beforeSign?: BeforeSignCheck): WalletBitcoinSend =>
+      gatedSend(session, { api, keys, token: session.token }, beforeSign),
     // OpenCryptoPay (wallet-api feature openCryptoPay): the payment of a link as wallet-api reads and follows it. The
     // device asks wallet-api only; which methods there are and how the payment ended is wallet-api's answer.
     openCryptoPay: (session: OpenPasskey) => ({
