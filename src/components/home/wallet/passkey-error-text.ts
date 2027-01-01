@@ -599,9 +599,6 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   WalletNameInvalid: PASSKEY_ERROR_WALLET_NAME,
   WalletNameNotSupported: null,
   WalletSettingsRateLimited: PASSKEY_ERROR_RATE_LIMITED,
-  // Listed by @dfx.swiss/core 2.0.0-beta.20. An asset key wallet-api does not list: the page of an asset
-  // (passkey-asset-details.tsx) reads the code itself and shows its own sentence.
-  AssetNotFound: null,
   // The Waystone routes (wallet-api switch waystoneRegtest, @dfx.swiss/core 1.2.0-beta.4): only the Waystone network of
   // the wallet (passkey-waystone.tsx) calls them, through the package, and it reads the package's own codes
   // (src/util/waystone-wallet.ts) and shows its own sentences. Should one reach the general text, the general sentence
@@ -657,7 +654,8 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   EvmNetworkUnknown: null,
   AddressNotRegistered: null,
   AssetUnsupported: null,
-  // The price, chart and position of one asset: no asset with this key is listed, or it has no price source.
+  // The price, chart and position of one asset: no asset with this key is listed, or it has no price source. The page of
+  // an asset (passkey-asset-details.tsx) reads AssetNotFound itself and shows its own sentence.
   AssetNotFound: null,
   AssetWithoutPrice: null,
   // A `swap` of a prepare that wallet-api refuses, as SaleInvalid for a `sale`.

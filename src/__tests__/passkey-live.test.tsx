@@ -637,7 +637,7 @@ describe('startLiveUpdates with the stream', () => {
   it.each([
     [401, 'SessionRequired', 1],
     [403, 'WalletFeatureDisabled', 0],
-  ])('ends the stream for the session on %s %s, with no retry and no poll, and %s load', async (status, code, loads) => {
+  ])('ends the stream for the session on %s %s: no retry, no poll, %s load', async (status, code, loads) => {
     const { result } = renderHook(() => usePushedVersion());
     const before = result.current;
     stop = startLiveUpdates('token', true);

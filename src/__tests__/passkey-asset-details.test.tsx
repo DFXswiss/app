@@ -928,6 +928,7 @@ describe('the page of an open wallet', () => {
       const late = deferred<never>();
       api[call].mockReturnValueOnce(late.promise);
       act(() => publishLiveVersion());
+      await settle();
       act(() => {
         jest.advanceTimersByTime(OUTDATED_AFTER_MS);
       });
@@ -954,6 +955,7 @@ describe('the page of an open wallet', () => {
       const late = deferred<never>();
       api.getAssetPosition.mockReturnValueOnce(late.promise);
       act(() => publishLiveVersion());
+      await settle();
       act(() => {
         jest.advanceTimersByTime(OUTDATED_AFTER_MS);
       });
@@ -967,8 +969,8 @@ describe('the page of an open wallet', () => {
     }
   });
 
-  // The chart is marked; with `retrying` its Try again has no answer yet. What the customer then chooses is a new question:
-  // it has neither the mark nor the late answer of the one before.
+  // The chart is marked; with `retrying` its Try again has no answer yet. What the customer then chooses is a new
+  // question: it has neither the mark nor the late answer of the one before.
   async function markedChart(api: jest.Mocked<AssetApi>, retrying: boolean) {
     api.getAssetPriceHistory.mockRejectedValueOnce(BROKEN);
     act(() => publishLiveVersion());
@@ -990,7 +992,7 @@ describe('the page of an open wallet', () => {
     ['its retry has no answer yet, which then fails', true, 'fails'],
   ] as const;
 
-  it.each(changes)('shows another period without the mark of the former one while %s', async (_when, retrying, end) => {
+  it.each(changes)('shows another period without the former mark while %s', async (_when, retrying, end) => {
     const api = client();
     await show();
     const late = await markedChart(api, retrying);
@@ -1008,7 +1010,7 @@ describe('the page of an open wallet', () => {
     expect(marks()).toEqual([]);
   });
 
-  it.each(changes)('shows another currency without the mark of the former one while %s', async (_when, retrying, end) => {
+  it.each(changes)('shows another currency without the former mark while %s', async (_when, retrying, end) => {
     FeatureFlags.walletDataCentral = true;
     noteWalletCurrency('wallet-token', 'CHF');
     mockWalletSettings.mockResolvedValue({ currency: 'CHF' });
