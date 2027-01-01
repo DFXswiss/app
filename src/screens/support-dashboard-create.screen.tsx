@@ -1,7 +1,8 @@
-import { SupportIssueReason } from '@dfx.swiss/react';
+import { SupportIssueReason, SupportIssueType } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ErrorHint } from 'src/components/error-hint';
+import { useSessionUser } from 'src/contexts/session-user.context';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { useSupportDashboardGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
@@ -9,16 +10,17 @@ import { useNavigation } from 'src/hooks/navigation.hook';
 import { useStaffVerifiedName } from 'src/hooks/staff-verified-name.hook';
 import { ASSIGNABLE_DEPARTMENTS, UserSearchResult, useSupportDashboard } from 'src/hooks/support-dashboard.hook';
 import { STAFF_NAME_MISSING, staffNameLoadError } from 'src/components/compliance/staff-identity';
-import { offeredIssueTypes, reasonLabel, typeLabel } from 'src/util/support-helpers';
+import { reasonLabel, typeLabel } from 'src/util/support-helpers';
+import { supportIssueTypes } from 'src/util/support-issue-type.util';
 import { toBase64 } from 'src/util/utils';
 
-const ISSUE_TYPES = offeredIssueTypes();
 const ISSUE_REASONS = Object.values(SupportIssueReason);
 
 export default function SupportDashboardCreateScreen(): JSX.Element {
   useSupportDashboardGuard();
 
   const { translate } = useSettingsContext();
+  const { user: staffUser } = useSessionUser();
   const { createIssue, searchUsers } = useSupportDashboard();
   const { navigate } = useNavigation();
   const { name: clerk, isLoading: isLoadingClerk, error: clerkError } = useStaffVerifiedName();
@@ -36,7 +38,7 @@ export default function SupportDashboardCreateScreen(): JSX.Element {
   const debounceRef = useRef<ReturnType<typeof setTimeout>>();
 
   // Form fields
-  const [type, setType] = useState<string>(ISSUE_TYPES[0]);
+  const [type, setType] = useState<string>(SupportIssueType.GENERIC_ISSUE);
   const [reason, setReason] = useState<string>(ISSUE_REASONS[0]);
   const [name, setName] = useState('');
   const [department, setDepartment] = useState<string>(ASSIGNABLE_DEPARTMENTS[0]);
@@ -212,7 +214,7 @@ export default function SupportDashboardCreateScreen(): JSX.Element {
             value={type}
             onChange={(e) => setType(e.target.value)}
           >
-            {ISSUE_TYPES.map((t) => (
+            {supportIssueTypes(staffUser).map((t) => (
               <option key={t} value={t}>
                 {translate('screens/support', typeLabel(t))}
               </option>
@@ -260,9 +262,7 @@ export default function SupportDashboardCreateScreen(): JSX.Element {
         </FormField>
 
         <FormField label="Clerk">
-          <p className="w-full px-3 py-2 text-sm text-dfxBlue-800">
-            {isLoadingClerk ? '…' : (clerk ?? '—')}
-          </p>
+          <p className="w-full px-3 py-2 text-sm text-dfxBlue-800">{isLoadingClerk ? '…' : (clerk ?? '—')}</p>
           {!isLoadingClerk && !clerk && (
             <ErrorHint message={clerkError ? staffNameLoadError(clerkError) : STAFF_NAME_MISSING} />
           )}
@@ -304,7 +304,8 @@ export default function SupportDashboardCreateScreen(): JSX.Element {
                   className="text-dfxGray-700 hover:text-dfxBlue-800"
                   onClick={() => {
                     setSelectedFile(undefined);
-                    if (fileInputRef.current) fileInputRef.current.value = '';
+                    // the input above is always mounted with this button
+                    (fileInputRef.current as HTMLInputElement).value = '';
                   }}
                 >
                   x

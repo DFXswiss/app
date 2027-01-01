@@ -10,14 +10,6 @@ export function typeLabel(type: string): string {
   return IssueTypeLabels[type as SupportIssueType] ?? type;
 }
 
-/**
- * The issue types a form or a filter offers. `SECURITY_ISSUE`, new in the SDK, is left out: the API may not take tickets of
- * that type yet. A ticket that has the type still shows its label.
- */
-export function offeredIssueTypes(): SupportIssueType[] {
-  return Object.values(SupportIssueType).filter((type) => type !== SupportIssueType.SECURITY_ISSUE);
-}
-
 export function reasonLabel(reason: string): string {
   return IssueReasonLabels[reason as keyof typeof IssueReasonLabels] ?? reason;
 }

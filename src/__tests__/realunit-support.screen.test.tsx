@@ -6,6 +6,7 @@ const mockNavigate = jest.fn();
 const mockGetIssueList = jest.fn();
 const mockGetIssueCounts = jest.fn();
 const mockGetIssueActivity = jest.fn();
+let mockStaffUser: { capabilities: object } | undefined;
 
 jest.mock('@dfx.swiss/react', () => ({
   SupportIssueInternalState: {
@@ -20,6 +21,7 @@ jest.mock('@dfx.swiss/react', () => ({
     GENERIC_ISSUE: 'GenericIssue',
     TRANSACTION_ISSUE: 'TransactionIssue',
     LIMIT_REQUEST: 'LimitRequest',
+    SECURITY_ISSUE: 'SecurityIssue',
   },
   Department: {},
   UserRole: {},
@@ -49,6 +51,8 @@ jest.mock('src/hooks/navigation.hook', () => ({
 jest.mock('src/hooks/layout-config.hook', () => ({
   useLayoutOptions: () => undefined,
 }));
+
+jest.mock('src/contexts/session-user.context', () => ({ useSessionUser: () => ({ user: mockStaffUser }) }));
 
 jest.mock('src/contexts/settings.context', () => ({
   useSettingsContext: () => ({
@@ -123,6 +127,7 @@ describe('RealunitSupportScreen', () => {
   beforeEach(() => {
     jest.useFakeTimers();
     jest.clearAllMocks();
+    mockStaffUser = undefined;
     mockGetIssueList.mockResolvedValue({ data: [], total: 0 });
     mockGetIssueCounts.mockResolvedValue({ OnHold: 2, Canceled: 0, Completed: 5 });
     mockGetIssueActivity.mockResolvedValue({ count: 0 });
@@ -209,6 +214,21 @@ describe('RealunitSupportScreen', () => {
     expect(filterSelect('State').value).toBe('');
     expect(filterSelect('Type').value).toBe('');
     expect(screen.getByText('Created ticket')).toBeInTheDocument();
+  });
+
+  it('filters by the security type only when the API signals it', async () => {
+    const { unmount } = render(<RealunitSupportScreen />);
+    await flushDebounce();
+    expect(filterSelect('Type').querySelector('option[value="SecurityIssue"]')).toBeNull();
+    unmount();
+
+    mockStaffUser = { capabilities: { canCreateSecurityIssue: true } };
+    render(<RealunitSupportScreen />);
+    await flushDebounce();
+    mockGetIssueList.mockClear();
+    fireEvent.change(filterSelect('Type'), { target: { value: 'SecurityIssue' } });
+    await flushDebounce();
+    expect(mockGetIssueList).toHaveBeenCalledWith({ states: 'Created,Pending', type: 'SecurityIssue' });
   });
 
   it('passes the search query to the open list and to the paged tab', async () => {

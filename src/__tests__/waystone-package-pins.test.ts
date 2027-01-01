@@ -7,7 +7,7 @@ import { join } from 'path';
 // @dfx.swiss/waystone 1.0.0-beta.1 (`gitHead` ae8e4889). Wallet and react need core ^2.0.0-beta.59, the wallet also
 // waystone ^1.0.0-beta.1. Since this release `WaystoneTripleWallet` opens on STG and PRD as well, where the app names the
 // environment (DFXswiss/packages#470); 2.0.0-beta.58 still refuses both. It brings the support issue type
-// `SECURITY_ISSUE`, which no form or filter of the app offers yet (`offeredIssueTypes` in support-helpers.ts). An error
+// `SECURITY_ISSUE`, which the app offers only where the API signals it (support-issue-type.util.ts). An error
 // answer whose body names another status than its own leaves the outcome of a payment open (DFXswiss/packages#467), and a
 // Waystone payment is refused before the confirmation while the account names its node as anything but `ok`.
 // Wallet, core and react 2.0.0-beta.51 and waystone 1.0.0-beta.0 before them were the release of DFXswiss/packages#459

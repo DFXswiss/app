@@ -23,8 +23,8 @@ import {
 // self-certification: the optional field `prefill` of the form info (GET data/tax/:id). The SDK's KycTaxResidenceInfo
 // does not declare the field yet, and an older API leaves it out: the reader below treats a missing or malformed
 // prefill as "nothing known", so the form asks everything, and drops each malformed part on its own (fail closed). The
-// prefill only fills the form in advance: the customer sees, corrects and confirms every value, and the API validates
-// what the form sends. It is personal data and is never logged or stored.
+// prefill only fills the form in advance: the customer sees and can correct every value, and the API validates what
+// the form sends. It is personal data and is never logged or stored.
 
 export enum TaxPrefillSource {
   ONBOARDING = 'Onboarding',
@@ -146,9 +146,29 @@ export function readTaxResidencePrefill(info: unknown, countries: Country[]): Ta
     : undefined;
 }
 
-// The form as it opens: empty, or with what is known. The confirmation is never set in advance.
-export function initialTaxResidenceForm(prefill: TaxResidencePrefill | undefined): TaxResidenceForm {
-  const form = emptyTaxResidenceForm();
+// The other optional fields of the form info the SDK's type does not declare.
+
+// Whether the submission needs the confirmation: only an API that answers confirmationRequired false takes one without.
+export function isConfirmationRequired(info: unknown): boolean {
+  return toFields(info).confirmationRequired !== false;
+}
+
+// The country of the residence address (of an organization: of its address), a suggestion for the first tax residence.
+export function hasResidenceCountry(info: unknown): boolean {
+  return toFields(toFields(info).residenceCountry).id !== undefined;
+}
+
+export function readResidenceCountry(info: unknown, countries: Country[]): Country | undefined {
+  return readCountry(toFields(info).residenceCountry, countries);
+}
+
+// The form as it opens: with what is known, else empty. The first tax residence is the residence country, unless an
+// earlier self-certification names the tax residences itself. The confirmation is never set in advance.
+export function initialTaxResidenceForm(prefill?: TaxResidencePrefill, residenceCountry?: Country): TaxResidenceForm {
+  const form = {
+    ...emptyTaxResidenceForm(),
+    taxResidences: [{ ...emptyResidence(), country: residenceCountry }],
+  };
   if (!prefill) return form;
 
   const { entityType, entityCriterion, taxResidences, controllingPersons } = prefill;

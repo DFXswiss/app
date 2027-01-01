@@ -23,16 +23,10 @@ jest.mock('@dfx.swiss/react', () => ({
     OTHER: 'Other',
     TRANSACTION_MISSING: 'TransactionMissing',
   },
-  SupportIssueType: {
-    GENERIC_ISSUE: 'GenericIssue',
-    BUG_REPORT: 'BugReport',
-    SECURITY_ISSUE: 'SecurityIssue',
-  },
 }));
 
 import {
   listReasonLabel,
-  offeredIssueTypes,
   reasonLabel,
   typeLabel,
   waitTierBadgeClasses,
@@ -63,11 +57,5 @@ describe('typeLabel / reasonLabel', () => {
     expect(typeLabel('SomethingNew')).toBe('SomethingNew');
     expect(reasonLabel('TransactionMissing')).toBe('Transaction missing');
     expect(reasonLabel('SomethingNew')).toBe('SomethingNew');
-  });
-});
-
-describe('offeredIssueTypes', () => {
-  it('leaves out the security type, which the API may not take yet', () => {
-    expect(offeredIssueTypes()).toEqual(['GenericIssue', 'BugReport']);
   });
 });

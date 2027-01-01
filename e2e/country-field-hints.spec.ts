@@ -150,11 +150,6 @@ async function fulfillJson(route: Route, body: unknown, status = 200): Promise<v
 async function installSyntheticApi(page: Page): Promise<string[]> {
   const unexpected: string[] = [];
 
-  // The KYC forms prefill the country from the IP geolocation; it answers with no country of the list.
-  await page.route('https://geolocation-db.com/**', (route) =>
-    fulfillJson(route, { IPv4: '192.0.2.1', country_code: 'XX', country_name: 'Not found' }),
-  );
-
   await page.route(/\/v[12]\//, async (route) => {
     if (isInviteConfigRequest(route)) return fulfillInviteSwitchesOff(route);
     const request = route.request();
@@ -211,6 +206,7 @@ async function installSyntheticApi(page: Page): Promise<string[]> {
       if (path === '/v2/kyc') return fulfillJson(route, kycInfo('PersonalData'));
       const step = /^\/v2\/kyc\/([A-Za-z]+)$/.exec(path)?.[1];
       if (step && step !== 'data') {
+        // without `connectionCountry` the KYC forms preselect no country
         return fulfillJson(route, {
           ...kycInfo(step),
           currentStep: kycStep(step, url.origin, url.searchParams.get('type') ?? undefined),
@@ -244,7 +240,7 @@ async function submitEmpty(page: Page, button: Locator): Promise<void> {
 async function openKycStep(page: Page, step: string, lastField: Locator): Promise<void> {
   await page.goto(`/kyc?code=${KYC_CODE}&step=${step}`);
   await expect(lastField).toBeVisible({ timeout: 15_000 });
-  // the country list and the geolocation arrive after the form
+  // the country list arrives after the form
   await page.waitForLoadState('networkidle');
 }
 

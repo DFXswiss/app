@@ -46,7 +46,7 @@ import { useLayoutOptions } from '../hooks/layout-config.hook';
 import { useNavigation } from '../hooks/navigation.hook';
 import { SUPPORT_MESSAGE_MAX_LENGTH, useSupportTicket } from '../hooks/support-ticket.hook';
 import { customerKycCapabilities, isMissing, MissingPrerequisite } from '../util/customer-kyc-capability.util';
-import { offeredIssueTypes } from '../util/support-helpers';
+import { SECURITY_ISSUE, supportIssueTypes } from '../util/support-issue-type.util';
 import { blankedAddress, toBase64 } from '../util/utils';
 import { TransactionList } from './transaction.screen';
 
@@ -62,12 +62,12 @@ const IssueReasons: { [t in SupportIssueType]: SupportIssueReason[] } = {
   [SupportIssueType.PARTNERSHIP_REQUEST]: [SupportIssueReason.OTHER],
   [SupportIssueType.NOTIFICATION_OF_CHANGES]: [SupportIssueReason.CIVIL_STATUS_CHANGED, SupportIssueReason.OTHER],
   [SupportIssueType.BUG_REPORT]: [SupportIssueReason.OTHER],
-  [SupportIssueType.SECURITY_ISSUE]: [SupportIssueReason.OTHER],
   [SupportIssueType.VERIFICATION_CALL]: [
     SupportIssueReason.REJECT_CALL,
     SupportIssueReason.REPEAT_CALL,
     SupportIssueReason.OTHER,
   ],
+  [SECURITY_ISSUE]: [SupportIssueReason.OTHER],
 };
 
 interface FormData {
@@ -180,7 +180,6 @@ export default function SupportIssueScreen(): JSX.Element {
   const normalizedReceiver = normalizeIban(selectedReceiver);
   const debouncedReceiver = useDebounce(normalizedReceiver, ReceiverIbanCheckDelay);
 
-  const issues = offeredIssueTypes();
   const reasons = IssueReasons[selectedType] ?? [];
   const isRequestOnly = selectedTxState === TransactionState.WAITING_FOR_PAYMENT;
 
@@ -205,7 +204,8 @@ export default function SupportIssueScreen(): JSX.Element {
   }, []);
 
   useEffect(() => {
-    const issueType = issueTypeParam && issues.find((t) => t === issueTypeParam);
+    // every type with reasons, also one the API may not offer: the user's capabilities are not loaded yet
+    const issueType = (Object.keys(IssueReasons) as SupportIssueType[]).find((t) => t === issueTypeParam);
     if (issueType) {
       setValue('type', issueType);
     }
@@ -238,12 +238,13 @@ export default function SupportIssueScreen(): JSX.Element {
   // Read from the current API answer on every render, so a refused or withdrawn limit request never shows its fields,
   // not even for the render before the effect below leaves or resets the form.
   const limitRequestAvailable = capabilities?.requestLimitIncrease.available === true;
+  const securityIssueAvailable = capabilities?.canCreateSecurityIssue === true;
   const ticketRefused = !isQuotePath && isLoggedIn && ticketUnavailable;
 
   // The one answer to "may this form be submitted now" for a ticket of the given type, taken from everything that
   // decides whether the form is shown: a signed-in session whose own user answer has arrived, the ticket offered
-  // by the API, the mail it asks for, a draft of the session's own account, and for a limit request the limit request
-  // offered by the API. A submission also names the account and the token of the render that showed the form
+  // by the API, the mail it asks for, a draft of the session's own account, and for a limit request or a security issue
+  // that type offered by the API. A submission also names the account and the token of the render that showed the form
   // (`madeIn`): the account's ticket goes out only while both are still the session's, so it never reaches another
   // account that signed in meanwhile. The token is compared with the one the SDK sends with now (getAuthToken), because
   // the SDK sends with a new token at once and changes `session` only with the next render, as passkey-dfx-account.ts
@@ -262,7 +263,8 @@ export default function SupportIssueScreen(): JSX.Element {
         draftAccount === session?.account &&
         madeIn.account === session?.account &&
         madeIn.token === getAuthToken())) &&
-    (type !== SupportIssueType.LIMIT_REQUEST || limitRequestAvailable);
+    (type !== SupportIssueType.LIMIT_REQUEST || limitRequestAvailable) &&
+    (type !== SECURITY_ISSUE || securityIssueAvailable);
   const formOpen = formSubmittable(selectedType);
 
   // The same answer for a submission that resumes after an await: it is set while rendering (as buy.screen.tsx sets
@@ -309,6 +311,9 @@ export default function SupportIssueScreen(): JSX.Element {
       // no prerequisite named: the limit request is not offered, so a link that selected it opens the empty form
       reset(formDefaultValues);
     }
+
+    // the API does not offer the security type, so a link that selected it opens the empty form
+    if (capabilities?.canCreateSecurityIssue === false && selectedType === SECURITY_ISSUE) reset(formDefaultValues);
   }, [user, isUserSettled, selectedType]);
 
   // Only the account's own ticket waits for the mail the API asks for; a ticket about a quote or a transaction goes
@@ -574,7 +579,9 @@ export default function SupportIssueScreen(): JSX.Element {
             <StyledDropdown<SupportIssueType>
               rootRef={rootRef}
               label={translate('screens/support', 'Issue type')}
-              items={issues.filter((t) => t !== SupportIssueType.LIMIT_REQUEST || limitRequestAvailable)}
+              items={supportIssueTypes(user).filter(
+                (t) => t !== SupportIssueType.LIMIT_REQUEST || limitRequestAvailable,
+              )}
               labelFunc={(item) => item && translate('screens/support', IssueTypeLabels[item])}
               name="type"
               placeholder={translate('general/actions', 'Select') + '...'}

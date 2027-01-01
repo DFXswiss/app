@@ -13,7 +13,8 @@ import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { SupportIssueListItem, useSupportDashboard } from 'src/hooks/support-dashboard.hook';
 import { staffSessionCapabilities } from 'src/util/staff-action-capability.util';
-import { offeredIssueTypes, typeLabel } from 'src/util/support-helpers';
+import { typeLabel } from 'src/util/support-helpers';
+import { supportIssueTypes } from 'src/util/support-issue-type.util';
 import { countOpenIssueGroups, groupOpenIssues } from 'src/util/support-stats';
 
 type PagedTab = 'OnHold' | 'Canceled' | 'Completed';
@@ -451,7 +452,7 @@ export default function SupportDashboardScreen(): JSX.Element {
               label="Type"
               value={typeFilter}
               onChange={setTypeFilter}
-              options={offeredIssueTypes().map((t) => ({
+              options={supportIssueTypes(staffUser).map((t) => ({
                 value: t,
                 label: translate('screens/support', typeLabel(t)),
               }))}
