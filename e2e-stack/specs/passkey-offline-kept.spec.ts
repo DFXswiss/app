@@ -169,7 +169,8 @@ async function removeOwnTitleFlags(page: Page): Promise<void> {
               const record = cursor.value;
               const copy = record?.value ?? record;
               if (typeof copy?.syncedAt !== 'number' || typeof copy.accountId !== 'string') return cursor.continue();
-              if (copy.v !== 2 || copy.history?.list !== 'merged') return transaction.abort();
+              // The version the desk writes today (DISPLAY_VERSION, as the wait before this call expects).
+              if (copy.v !== 3 || copy.history?.list !== 'merged') return transaction.abort();
               for (const row of copy.history.rows) delete row.ownTitle;
               cursor.update(record);
             };
@@ -322,7 +323,7 @@ test.describe('Offline view of a kept passkey wallet', () => {
       ? { title, amount: expect.stringContaining(amount), pending: false }
       : { netAmount: sats, confirmed: true };
     const rows = expect.arrayContaining([expect.objectContaining(payment)]);
-    const expected = { v: 2, history: { list: merged ? 'merged' : 'bitcoin', rows } };
+    const expected = { v: 3, history: { list: merged ? 'merged' : 'bitcoin', rows } };
     const readCopy = async () => JSON.parse((await keptDisplayCopy(page))?.text ?? 'null');
     await expect.poll(readCopy, { timeout: 30_000 }).toMatchObject(expected);
     if (merged) await removeOwnTitleFlags(page);

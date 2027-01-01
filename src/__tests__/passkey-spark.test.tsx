@@ -613,6 +613,77 @@ describe('the comparison with the Spark network', () => {
     expect(screen.getByRole('status')).toHaveTextContent(/^Updated /);
   });
 
+  describe('on the home, which shows no balance of Lightning', () => {
+    function home(comparing?: boolean): JSX.Element {
+      return (
+        <PasskeySparkScope open={passkey()} config={OFFERED}>
+          <PasskeySparkNotice comparing={comparing} />
+          <PasskeySparkIncoming />
+        </PasskeySparkScope>
+      );
+    }
+
+    it('says without the asset list that it runs, without an amount, until it ends', async () => {
+      const session = device();
+      mockSparkSession.mockReturnValue(session);
+      mockRequestRefresh.mockResolvedValue({ refresh: RUNNING, joined: false });
+      const view = render(home(true));
+      await settle();
+      expect(screen.getByRole('status')).toHaveTextContent(SPARK_COMPARING);
+      expect(screen.getByTestId('passkey-spark-notice')).not.toHaveTextContent('sats');
+
+      await read(session, { wallet: { incoming: null }, refresh: DONE });
+      view.rerender(home(true));
+      await settle();
+      expect(view.container).toBeEmptyDOMElement();
+    });
+
+    it('says nothing of it beside the asset list', async () => {
+      mockSparkSession.mockReturnValue(device());
+      mockRequestRefresh.mockResolvedValue({ refresh: RUNNING, joined: false });
+      const view = render(home());
+      await settle();
+      expect(mockRequestRefresh).toHaveBeenCalledTimes(1);
+      expect(view.container).toBeEmptyDOMElement();
+    });
+
+    it('says only why Lightning stopped while the session does not run', async () => {
+      mockSparkSession.mockReturnValue(device());
+      mockRequestRefresh.mockResolvedValue({ refresh: RUNNING, joined: false });
+      const view = render(home(true));
+      await settle();
+      expect(screen.getByRole('status')).toHaveTextContent(SPARK_COMPARING);
+      mockUseSparkWallet.mockReturnValue(walletState({ session: { status: 'retrying' } }));
+      view.rerender(home(true));
+      await settle();
+      expect(screen.getByRole('status')).toHaveTextContent(SPARK_RETRYING);
+      expect(view.container).not.toHaveTextContent(SPARK_COMPARING);
+    });
+
+    it('says each thing once: the comparison, the amount that arrives and why it waits', async () => {
+      const session = device();
+      mockSparkSession.mockReturnValue(session);
+      mockRequestRefresh.mockResolvedValue({ refresh: RUNNING, joined: false });
+      const view = render(home(true));
+      await settle();
+      await read(session, { wallet: { incoming: { count: 1, amountSats: 700 } }, refresh: RUNNING });
+      mockUseSparkWallet.mockReturnValue(walletState({ balance: { walletErrorCode: 'claim-sign-context' } as never }));
+      view.rerender(home(true));
+      await settle();
+
+      expect(screen.getAllByRole('status').map((item) => item.textContent)).toEqual([
+        SPARK_COMPARING,
+        'Incoming: 700 sats, not part of the balance yet.',
+      ]);
+      expect(screen.getAllByRole('alert').map((item) => item.textContent)).toEqual([
+        'An incoming payment could not be added to your balance yet. It is added with a later update.',
+      ]);
+      // The one amount is the one of the payment that arrives, never the balance.
+      expect(screen.getByTestId('passkey-spark-notice')).not.toHaveTextContent('sats');
+      expect(view.container).not.toHaveTextContent('2100');
+    });
+  });
+
   it('shows what is incoming only while there is something', () => {
     const { container } = render(<PasskeySparkIncoming />);
     expect(container).toBeEmptyDOMElement();
@@ -698,6 +769,41 @@ describe('PasskeySparkNotice', () => {
     expect(screen.getByRole('status')).toHaveTextContent(SPARK_STOP_TEXTS['identity-in-use'] as string);
     expect(screen.getByTestId('passkey-spark-notice')).not.toHaveTextContent('sats');
     expect(screen.queryByTestId('passkey-spark-claim')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['is not reachable', walletState({ session: { status: 'retrying' } }), SPARK_RETRYING],
+    ['stopped without a reason', walletState({ session: { status: 'stopped' } }), SPARK_UNAVAILABLE],
+  ])('says so while Lightning %s', async (_case, wallet, text) => {
+    await renderNotice(wallet);
+    expect(screen.getByRole('status')).toHaveTextContent(text);
+    expect(screen.getByTestId('passkey-spark-notice')).not.toHaveTextContent('sats');
+  });
+
+  it('says that Lightning is unavailable where its session could not be built', async () => {
+    mockSparkSession.mockImplementation(() => {
+      throw new Error('unknown network');
+    });
+    mockUseSparkWallet.mockReturnValue(walletState());
+    render(
+      <PasskeySparkScope open={passkey()} config={SPARK_ON}>
+        <PasskeySparkNotice />
+      </PasskeySparkScope>,
+    );
+    await settle();
+    expect(screen.getByRole('status')).toHaveTextContent(SPARK_UNAVAILABLE);
+    expect(screen.queryByTestId('passkey-spark-claim')).not.toBeInTheDocument();
+  });
+
+  it('says both while Lightning is not reachable and an incoming payment waits', async () => {
+    await renderNotice(
+      walletState({ session: { status: 'retrying' }, balance: { walletErrorCode: 'claim-sign-context' } as never }),
+    );
+    expect(screen.getByRole('status')).toHaveTextContent(SPARK_RETRYING);
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'An incoming payment could not be added to your balance yet. It is added with a later update.',
+    );
+    expect(screen.getByTestId('passkey-spark-notice')).not.toHaveTextContent('sats');
   });
 
   it('says that an incoming payment waits, beside a session that runs', async () => {
