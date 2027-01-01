@@ -846,7 +846,8 @@ build with the switch off has it.
   the amount step also offers CHF, EUR and USD (the display currency first, each only once wallet-api's value route
   answered its price of one bitcoin). A fiat amount shows the BTC it sends, is turned into whole sats once at Continue,
   and review, a change of the fee and Try again keep those sats. The amount step also refuses more than the balance in
-  every unit. When it is off, the unit button switches BTC and sats only and the amount step asks for no price, as
+  every unit. The send form of the glass design (`walletGlassDesign`) offers only BTC and the display currency, no sats
+  and no further currency. When `walletFiatAmount` is off, the unit button switches BTC and sats only and the amount step asks for no price, as
   before; `src/__tests__/passkey-fiat-amount.test.tsx` tests both positions, and
   `src/__tests__/passkey-send-amount-unit.test.tsx` and `src/__tests__/passkey-fiat-value.test.tsx` run with it off.
 - `languageFromAccount` (the language of the app comes from the DFX account, owner decision of 2026-12-12): when it is
@@ -1035,6 +1036,23 @@ build with the switch off has it.
   path. While it is off, or the config names no features, the send page takes the text as the Bitcoin destination
   unchanged, as before, and sends no request to that route. `src/__tests__/passkey-send-destination.test.tsx` and
   `src/__tests__/passkey-desk.test.tsx` test both positions.
+- OpenCryptoPay has no switch in these files: it follows wallet-api's feature `openCryptoPay` (`features.openCryptoPay`
+  of `GET /v1/wallet/config`), and it needs the destination check above, whose answer names such a link
+  (`openCryptoPay: true`). While both are on, the send page opens its own view for the link
+  (`passkey-open-crypto-pay.tsx`): merchant, amount, time left and every way to pay the link offers and this wallet
+  serves, Lightning and Bitcoin on-chain. The view asks wallet-api only (`/v1/wallet/open-crypto-pay/*`). Lightning is
+  the Lightning send of the page on the lookup wallet-api made, with the device's own check of the invoice (D1)
+  unchanged. Bitcoin on-chain is signed as every Bitcoin payment (`gatedSend`), and the provider of the link broadcasts
+  it, never this device; the device cannot compare its address and amount with the DFX API, since the wallet client rule
+  names no exception for it. The app stores no payment: after a reload the transaction page of an on-chain payment that
+  is still on its way opens the view again by the `openCryptoPayId` of wallet-api's account answer
+  (`src/__tests__/passkey-tx-detail.test.tsx`), and a failed read of the config counts as off there. While the feature
+  is off, nothing of it shows, no request goes to its routes and a payment link goes where the destination check sends
+  it, as before. A PRF, a password and an e-mail account pay alike; only the confirmation of the gate differs.
+  `src/__tests__/passkey-desk.test.tsx` and `src/__tests__/passkey-send-destination.test.tsx` test both positions,
+  `src/__tests__/passkey-open-crypto-pay-send.test.ts` and `src/__tests__/wallet-client-before-sign.test.ts` the kinds
+  of account, and `e2e-stack/specs/passkey-open-crypto-pay.spec.ts` runs both positions against wallet-api in the
+  harness; its two paying cases wait for a method the services of the harness offer (`docs/test-architecture.md`).
 - `walletReferral` (the referral link and the invitations of the account page in the DFX Web Wallet): when it is on, the
   DFX Web Wallet settings show the row Recommendations right below the passkey tile, for every kind of account, and it
   opens `/wallet/referral`, which signs in to the DFX API the way the trade pages do and shows the referral and
@@ -4892,6 +4910,11 @@ Run the files in question with `prd`:
 E2E_SWITCH_SET=prd npm run e2e:stack -- specs/smoke.spec.ts
 ```
 
+A spec file directly in `e2e-stack/specs/` that has recovery words or a private key on its pages keeps no trace,
+screenshot or video of a failure, and its steps name no such secret (`e2e-stack/specs/fixtures/no-recording.ts`). The
+shared `e2e-stack/specs/shared/wallet-security.spec.ts` shows the words of a test wallet without value and keeps its
+recordings.
+
 A pull request that adds or changes a website function must add or update the
 real test of that function in this harness. See
 [Real tests](#real-tests). Opening the route, or injecting a finished session,
@@ -4959,7 +4982,8 @@ the total need an account without a Spark holding and run on the loc pair), `pas
 `passkey-business-history.spec.ts`, `passkey-business-history-cases.spec.ts`, `passkey-offline-kept.spec.ts`,
 `passkey-offline-password.spec.ts`, the link case of `passkey-fiat-balances.spec.ts`, `offline-start.spec.ts`,
 `passkey-email.spec.ts`, `passkey-transaction-confirmation.spec.ts`, whose case with STG's switches runs on
-`frontend-locstg`, `passkey-btc-amount.spec.ts`, `passkey-fiat-values-cases.spec.ts`,
+`frontend-locstg`, the Bitcoin case of `passkey-open-crypto-pay.spec.ts`, whose case with STG's switches runs on
+`frontend-locstg` too, `passkey-btc-amount.spec.ts`, `passkey-fiat-values-cases.spec.ts`,
 `passkey-custom-fee-cases.spec.ts` and `passkey-cancel-cases.spec.ts`, whose send flow is
 `e2e-stack/specs/fixtures/passkey-send-flow.ts`, the password case of `passkey-spark-identity-proof.spec.ts`, the
 password wallet cases of `passkey-last-passkey.spec.ts` and `passkey-exit.spec.ts`, and the password wallet case of
@@ -5006,4 +5030,5 @@ runs it. The DEV build of the app scans, receives, pays and confirms as a visito
 receives inside its own ledger, with the shapes of mainnet, and the harness runs no Spark network, Lightning node or
 Breez key of its own. Each case follows wallet-api's switches in DEV and is skipped with its reason while one it needs
 is off. What the cases leave out, and what a green run does not prove, is in the reality declaration of
-`docs/test-architecture.md`.
+`docs/test-architecture.md`. The OpenCryptoPay view of a payment link has its own spec on the same pair and on the
+isolated loc builds, `e2e-stack/specs/passkey-open-crypto-pay.spec.ts`.

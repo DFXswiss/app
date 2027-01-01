@@ -37,8 +37,10 @@ export async function switchExpertModeOn(page: Page): Promise<void> {
 export async function enterTestnet(page: Page): Promise<readonly TestnetNetwork[]> {
   await page.getByRole('button', { name: 'Settings' }).click();
   const sheet = page.getByRole('dialog', { name: 'Settings' });
-  await sheet.getByRole('button', { name: 'Expert mode' }).click();
-  const on = sheet.getByRole('group', { name: 'Additional features' }).getByRole('button', { name: 'On', exact: true });
+  // The glass design has a row for it that unfolds the choice; without the design the choice stands open.
+  if (glassOn()) await sheet.getByRole('button', { name: 'Expert mode' }).click();
+  const choice = sheet.getByRole('group', { name: glassOn() ? 'Additional features' : 'Expert mode' });
+  const on = choice.getByRole('button', { name: 'On', exact: true });
   await on.click({ timeout: 60_000 });
   await expect(on).toHaveAttribute('aria-pressed', 'true', { timeout: 60_000 });
   const network = sheet.getByRole('group', { name: 'Network' });
