@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type JSX, type ReactNode, type Ref, type RefObject } from 'react';
+import { useEffect, useRef, useState, type JSX, type ReactNode, type Ref } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { FitScreen } from '../wallet-trade-kit/fit-screen';
 import { CheckIcon, ClockIcon } from '../wallet-trade-kit/trade-icons';
@@ -242,7 +242,8 @@ export function PasskeySendForm({
                     if (event.key === 'Enter') enter(entry);
                   }}
                   onBlur={() => {
-                    if (entry !== asked) enter(entry);
+                    // Leaving the empty field keeps what the clipboard button said.
+                    if (entry !== '' && entry !== asked) enter(entry);
                   }}
                 />
                 {/* A press on these buttons leaves the focus in the field: leaving it starts the check of its text, which
@@ -430,7 +431,7 @@ export function SendDoneScreen({
   status,
   onDone,
 }: {
-  headingRef: RefObject<HTMLHeadingElement | null>;
+  headingRef: Ref<HTMLHeadingElement>;
   headingId?: string;
   // The translated heading of an incoming payment; absent: Payment sent.
   title?: string;

@@ -424,6 +424,9 @@ test.describe('Passkey login', () => {
     const back = second.getByTestId('passkey-flow-back').getByRole('button', { name: 'Back', exact: true });
     await expect(back).toBeVisible();
     await expect(second.getByRole('button', { name: 'Back to DFX', exact: true })).toHaveCount(0);
+    // The neutral notice stands out from the white card, and the title keeps its distance from the round button.
+    await expect(second.getByTestId('passkey-login-notice')).toHaveCSS('background-color', 'rgb(242, 242, 247)');
+    await expect(second.locator('.dfx-wallet-auth-header')).toHaveCSS('column-gap', '12px');
     await expect(second).toHaveScreenshot('passkey-login-elsewhere.png', { fullPage: true });
     await second.getByRole('button', { name: 'Use here' }).click();
     await expect(second.getByRole('button', { name: 'Settings' })).toBeVisible();

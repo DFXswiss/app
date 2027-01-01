@@ -55,11 +55,11 @@ wallet-api; it is **bound** once its keys have proven it (4.4).
 - The DFX sign-in with a BitBox02 (`src/hooks/wallets/bitbox.hook.ts`) signs the sign-in message with the key of the
   account, address type and index the user chooses, by default account 0, native segwit and index 0, always with
   coin type 0.
-- `bitbox-api` keeps the pairing of the browser with each BitBox02 it has paired with in `localStorage` (key
+- The maker's library keeps the pairing of the browser with each BitBox02 it has paired with in `localStorage` (key
   `bitbox02Config`: the browser's key of the encrypted channel and the public key of each device), so a paired device
-  connects without the pairing code. `/wallet/hardware` and the BitBox02 sign-in of the main app share that entry,
-  nothing removes it, and the list of places in CONTRIBUTING.md, "The device never stores wallet data", item 4, does not
-  name it.
+  connects without the pairing code. `/wallet/hardware` with `@bitboxswiss/bitbox-api` and the BitBox02 sign-in of the
+  main app with `bitbox-api` share that entry, nothing removes it, and the list of places in CONTRIBUTING.md,
+  "The device never stores wallet data", item 4, does not name it.
 
 **wallet-api** (the names in quotes are sections of its `README.md`)
 
@@ -96,12 +96,13 @@ wallet-api; it is **bound** once its keys have proven it (4.4).
 **DFX packages**
 
 - `@dfx.swiss/core` has the five Ultra calls and the wallet list calls.
-- `BitBox02Signer` of `@dfx.swiss/wallet/hardware` connects with `bitbox02ConnectAuto` of `bitbox-api`, reads the
+- `BitBox02Signer` of `@dfx.swiss/wallet/hardware` connects through `@bitboxswiss/bitbox-api`, reads the
   BIP-84 account key, and shows and signs P2WPKH only. `BitcoinSend` signs through a signer for a public-only account;
-  it sends the caller's addresses and change address and checks the prepared payment against them. While a request waits
-  at the device, `disconnect` of the signer leaves the device open: `close` of `bitbox-api` 0.13.0 throws then
-  (section 8.2, proof 11), and the signer drops that error.
-- `@dfx.swiss/wallet` derives no BIP-48 key and signs no multisig input. `@dfx.swiss/bip322-multisig` reads
+  it prepares from a wallet of the wallet list by its id and checks the prepared payment against the account. The signer
+  closes the device also while a request waits there, and refuses a firmware below 9.29.0.
+- `@dfx.swiss/wallet` in the pinned 2.0.0-beta.37 derives a BIP-48 key of the open wallet
+  (`KeyRing.bitcoinMultisigAccount()`, `m/48'/0'/0'/2'`, on the test networks `m/48'/1'/0'/2'`) and signs the multisig
+  inputs of a PSBT with it (`signMultisigPsbt()`). The app does not use either yet. `@dfx.swiss/bip322-multisig` reads
   `wsh(sortedmulti(…))` descriptors of mainnet keys for its own purpose, the signed message of a multisig address.
 
 **Tests**
@@ -919,8 +920,9 @@ hardware wallet and activating DFX Ultra as gaps.
   `e2e-stack/allowed-requests.json` and in the pinned set of `e2e-stack/specs/test-environments.unit.spec.ts` and adds
   them to the table of writes of `docs/test-environments.md`; step 8 also adds the tile to the inventory there. The line
   of the new file in `e2e-stack/test-environments.json` starts as every line does; switching it on for the development
-  environment is a change of its own, ordered by the owner. The lists of the other deployed environments take reads
-  only, so the file stays off there.
+  environment is a change of its own, ordered by the owner. The list of stg takes reads only, and
+  the list of prd takes besides reads only the sign-in of the dedicated test customer (`POST /v1/auth/signIn`), so the
+  file stays off on both.
 
 No live check connects a device, and none pays, so a binding with a device and sending have no tile in any configuration
 (the binding by the wallet key is what the new tile checks), and connecting a hardware wallet stays a gap of the
@@ -1051,15 +1053,17 @@ list (6.5), the account view with step 7 and the writes of the new tile with ste
 
 **Every proof but proof 6 has passed, proofs 2 to 5 and 7 to 11 with `@bitboxswiss/bitbox-api` 0.4.0.** Proof 6 cannot
 be shown with the published simulator, so nothing of steps 2 to 8 may rest on a refusal at the device, nor on a hold
-longer than proof 9 shows. **Proof 11 has failed on `bitbox-api` 0.13.0**, the library of today's signer: the signers of
-PKG-3 (steps 3 and 6 of section 7) have to be built on `@bitboxswiss/bitbox-api`, the maker's successor package. That
-version pins `bitcoinjs-lib` 7.0.1, which has a published advisory; PKG-3 settles it before the library reaches the
-product (`e2e-stack/README.md`, "BitBox02 simulators").
+longer than proof 9 shows. **Proof 11 has failed on `bitbox-api` 0.13.0**, the library of the signer at the time of
+the proofs. `BitBox02Signer` of `/wallet/hardware` now uses `@bitboxswiss/bitbox-api` 0.4.0, the maker's successor
+package, and only the BitBox02 sign-in of the main app still uses `bitbox-api` 0.13.0. The signers of PKG-3 (steps 3 and
+6 of section 7) have to be built on the successor too. That version pins `bitcoinjs-lib` 7.0.1, which has a published
+advisory; the app overrides it with its own `bitcoinjs-lib` (`e2e-stack/README.md`, "BitBox02 simulators").
 
 Results of the test run `tr-bced037fd92b` of commit `5bcf4d2f` (2026-12-29, an arm64 test VM with 8 cores, the
 simulators under emulation; 41 cases passed, none failed, 3 are `test.fixme`):
 
-- **Proof 1: passed, on `bitbox-api` 0.13.0,** because today's product page uses it. `/wallet/hardware` paired with a
+- **Proof 1: passed, on `bitbox-api` 0.13.0,** because the product page used it at the time of this run; it now uses
+  `@bitboxswiss/bitbox-api` 0.4.0, on which this result has not been repeated yet. `/wallet/hardware` paired with a
   simulator of 9.29.0, whose only screen was the pairing code, and sent wallet-api the account key of the published test
   seed with its origin `[4c00739d/84'/1'/0']`. So 9.29.0 accepts the order of that library, which sends the unlock
   before the pairing, although the maker's Go library sends it after the pairing from 9.28.0 on. The simulator is
@@ -1110,7 +1114,7 @@ Results on `bitbox-api` 0.13.0:
   there, because the two cases of proof 11 were red; every case ended within its limit.
 
 Step 1 of section 7 proves each of these in the harness, with `@bitboxswiss/bitbox-api` on a page of the harness where
-the product has no code for it yet. Proof 1 is the BitBox02 case of `e2e-stack/specs/hardware-wallet.spec.ts`; the
+the product has no code for it yet. Proof 1 is the first BitBox02 case of `e2e-stack/specs/hardware-wallet.spec.ts`; the
 others are the cases of `e2e-stack/specs/bitbox02-simulator.spec.ts` that carry their numbers, and proof 5 is a green
 run of both on the arm64 machine that makes the row of `e2e/wallet connections` (`CONTRIBUTING.md`, "Heavy tests and
 response times"): the test VM of `scripts/test-runs/start.js`. Where one fails, the work stops there and the finding
@@ -1118,7 +1122,7 @@ goes to the owner with the alternatives; nothing is built on an assumption.
 
 | #   | Proof                                                                                                                                  | Passed when                                                                                                                                                                                                                                                                                                                             |
 | --- | -------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | The `navigator.hid` fixture and the relay connect the page's `bitbox-api` to a simulator                                               | today's `/wallet/hardware` pairs and reads the account key of a simulator                                                                                                                                                                                                                                                               |
+| 1   | The `navigator.hid` fixture and the relay connect the page's BitBox02 library to a simulator                                           | the product's `/wallet/hardware` pairs and reads the account key of a simulator                                                                                                                                                                                                                                                         |
 | 2   | Three simulator instances hold three different seeds                                                                                   | their master fingerprints differ                                                                                                                                                                                                                                                                                                        |
 | 3   | The firmware shows the message of POP-2 and signs it with the keys of POP-3, below `m/84'` and `m/48'`                                 | the simulator printed the message, and a verification against the key derived from the account key accepts both signatures                                                                                                                                                                                                              |
 | 4   | The firmware registers the account of KEY-4, signs its payment on regtest and takes its change as the wallet's own                     | Bitcoin Core accepts a payment signed by two instances, and each instance printed the recipient, the amount and the fee and no screen for the change output                                                                                                                                                                             |

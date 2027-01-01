@@ -14,7 +14,6 @@ import {
   UserAddress,
   UserRole,
 } from '@dfx.swiss/react';
-import { SECURITY_ISSUE } from '../util/support-issue-type.util';
 
 // --- PAYMENTS --- //
 export const PaymentMethodLabels = {
@@ -140,7 +139,7 @@ export const IssueTypeLabels = {
   [SupportIssueType.NOTIFICATION_OF_CHANGES]: 'Notification of changes',
   [SupportIssueType.BUG_REPORT]: 'Bug report',
   [SupportIssueType.VERIFICATION_CALL]: 'Verification call',
-  [SECURITY_ISSUE]: 'Security',
+  [SupportIssueType.SECURITY_ISSUE]: 'Security',
 };
 
 export const IssueReasonLabels = {

@@ -1477,6 +1477,70 @@ describe('PasskeyDesk', () => {
       expect(pathname()).toBe('/wallet');
     });
 
+    // OpenCryptoPay: wallet-api's feature openCryptoPay decides alone; the app has no switch of its own.
+    describe('OpenCryptoPay', () => {
+      const LINK = 'https://api.dfx.swiss/v1/lnurlp/pl_1';
+      const destination = { kind: 'lnurlPay', family: 'spark', normalized: LINK, openCryptoPay: true };
+      type Ocp = (link: object, back: () => void) => React.ReactElement;
+      const view = () => (sendProps() as { openCryptoPay?: Ocp }).openCryptoPay;
+      const config = (features: object, spark = true, networks: object = NETWORKS_ALL) => ({
+        networks,
+        families: { bitcoin: true, evm: false, spark },
+        features: { destinationCheck: true, ...features },
+      });
+
+      it.each([
+        ['absent', {}],
+        ['off', { openCryptoPay: false }],
+      ])('shows nothing of it while the feature is %s', async (_name, features) => {
+        mockGetConfig.mockResolvedValue(config(features));
+        open(ring(), { accountId: 'account-1' });
+        await renderDesk({}, '/wallet/send');
+        expect(sendProps().checkDestination).toBeDefined();
+        expect(view()).toBeUndefined();
+      });
+
+      it('gives the send page its view while the feature is on, with the Lightning send for its Lightning method', async () => {
+        mockGetConfig.mockResolvedValue(config({ openCryptoPay: true }));
+        open(ring(), { accountId: 'account-1' });
+        await renderDesk({}, '/wallet/send');
+        const back = jest.fn();
+        const element = view()?.({ input: 'scanned', receiver: LINK, destination }, back) as React.ReactElement<{
+          input: string;
+          receiver: string;
+          onBack: () => void;
+          onDone: () => void;
+          lightning: (lookup: object, leave: () => void) => React.ReactElement;
+        }>;
+        expect(element.props).toMatchObject({ input: 'scanned', receiver: LINK, onBack: back });
+        const lookup = { id: 'lookup-1', onRenew: jest.fn() };
+        render(element.props.lightning(lookup, back));
+        expect(mockSparkSend).toHaveBeenLastCalledWith(
+          expect.objectContaining({ destination, lookup, networks: { Spark: true, Lightning: true } }),
+        );
+        fireEvent.click(screen.getByRole('button', { name: 'Lightning back' }));
+        expect(back).toHaveBeenCalledTimes(1);
+        await click('Lightning done');
+        expect(pathname()).toBe('/wallet');
+      });
+
+      it.each([
+        ['the spark family', false, NETWORKS_ALL],
+        ['the network Lightning', true, { ...NETWORKS_ALL, Lightning: false }],
+      ])('gives the view no Lightning send without %s, and leads home at its end', async (_name, spark, networks) => {
+        mockGetConfig.mockResolvedValue(config({ openCryptoPay: true }, spark, networks));
+        open(ring(), { accountId: 'account-1' });
+        await renderDesk({}, '/wallet/send');
+        const element = view()?.({ input: 'scanned', receiver: LINK, destination }, jest.fn()) as React.ReactElement<{
+          onDone: () => void;
+          lightning?: unknown;
+        }>;
+        expect(element.props.lightning).toBeUndefined();
+        await act(async () => element.props.onDone());
+        expect(pathname()).toBe('/wallet');
+      });
+    });
+
     // The value of a leaf swap in the display currency comes from wallet-api's value route, as the Bitcoin send's
     // values do (switch walletFiatValues): the Lightning view gets the same fiat as the send page, or none.
     it('gives the Lightning view the fiat values of the send page, and none while walletFiatValues is off', async () => {
@@ -4091,6 +4155,8 @@ describe('PasskeyDesk', () => {
       try {
         await browse('/wallet/ultra');
         expect(page('DFX Ultra').closest('main')).not.toHaveClass('passkey-page-top');
+        // The frame wallet-glass.css gives its distance from the edges.
+        expect(page('DFX Ultra').closest('main')).toHaveClass('passkey-page-main');
       } finally {
         FeatureFlags.ultra = ultra;
       }
@@ -9669,6 +9735,23 @@ describe('PasskeyDesk with the portfolio', () => {
     expect(pathname()).toBe('/wallet/receive');
   });
 
+  it('leads to no code from the glass list while a payment is being submitted', async () => {
+    const session = open();
+    await renderDesk({}, '/wallet', true);
+    const row = within(screen.getByRole('region', { name: 'Your assets' })).getByTestId('passkey-asset-row');
+    await click(/^Test Bitcoin/, row);
+    const operation = new Promise(() => undefined);
+    await act(async () => {
+      reserveDeskSend(session, operation, { status: 'submitting' });
+      // Before the button is gone from the screen.
+      fireEvent.click(within(row).getByRole('button', { name: /^Show QR code/ }));
+    });
+    expect(pathname()).toBe('/wallet');
+    expect(within(row).queryByRole('button', { name: /^Show QR code/ })).toBeNull();
+    await act(async () => settleDeskSend(session, operation, undefined));
+    expect(within(row).getByRole('button', { name: /^Show QR code/ })).toBeInTheDocument();
+  });
+
   it('says why the address of a family cannot be shown, without a copy button', async () => {
     open();
     await renderDesk({ receiveError: 'bitcoin' });
@@ -12811,6 +12894,47 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
         await waitFor(() => expect(welcome()).toBeNull());
         expect(dock()).toBeInTheDocument();
       });
+    });
+
+    it.each([
+      ['a passkey wallet', {}],
+      ['a password wallet', { password: {} }],
+    ])('asks for an amount and shows the incoming payment beside an EVM address: %s', async (_kind, patch) => {
+      await sendGlassCode.load();
+      FeatureFlags.walletExpertMode = false;
+      offer('Bitcoin', 'Ethereum');
+      open(ring(), { bitcoinNetwork: 'mainnet', ...(patch as Partial<OpenPasskey>) });
+      await renderDesk({}, '/wallet/receive?network=bitcoin', true);
+      expect(networkButtons()).toEqual(['On-Chain', 'EVM']);
+      expect(await screen.findByRole('button', { name: 'Set an amount' })).toBeInTheDocument();
+      expect(screen.getByTestId('passkey-qr-mark')).toHaveAttribute('data-sign', 'onchain');
+      mockGetAccount.mockImplementation(async (_blockchain: string, body: { receiveAddresses?: string[] }) => {
+        const answer = await account(2)(body);
+        const incoming = { txid: 't2', confirmed: false, time: null, netAmount: 5000, direction: 'incoming' };
+        return { ...answer, history: [incoming, ...answer.history] };
+      });
+      await act(async () => publishLiveVersion());
+      expect(await screen.findByText('Payment on its way')).toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-receive-address')).toBeNull();
+      await click('Done');
+      expect(pathname()).toBe('/wallet');
+    });
+
+    // wallet-api offers Lightning and an EVM address but not the network Spark: Lightning says what it waits for.
+    it.each([
+      ['off', async () => ({ status: 'off' }), /not available for this wallet right now/],
+      ['pending', async () => ({ status: 'pending' }), /Your Lightning address is being set up/],
+      ['unreadable', () => Promise.reject(new Error('offline')), /Your Lightning address could not be loaded/],
+    ])('never leaves Lightning empty while its address is %s', async (_state, answer, text) => {
+      FeatureFlags.walletExpertMode = false;
+      offer('Lightning', 'Ethereum');
+      mockClient.lightningAddress.mockImplementation(answer);
+      open(ring(), { bitcoinNetwork: 'mainnet' });
+      await renderDesk({}, '/wallet/receive', true);
+      expect(networkButtons()).toEqual(['Lightning', 'EVM']);
+      const stage = screen.getByTestId('passkey-receive-stage');
+      await waitFor(() => expect(stage).toHaveTextContent(text));
+      expect(stage).not.toHaveTextContent('Spark');
     });
 
     it.each([true, false])(
