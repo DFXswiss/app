@@ -12,7 +12,7 @@ import { SPARK_RECEIVE_PAID } from './passkey-spark-receive';
 // amount is the standard payment link, built on the device from the address on screen. A Spark address carries no amount,
 // and Lightning shows the wallet's Lightning address alone.
 
-export interface AskView {
+interface AskView {
   state: DepositState;
   request?: ReceiveRequest;
   amount?: ReactNode;

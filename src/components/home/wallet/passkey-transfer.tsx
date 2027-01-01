@@ -970,10 +970,7 @@ export function PasskeyReceivePanel({
   return (
     <div ref={stageRef} className="passkey-receive-stage" data-testid="passkey-receive-stage">
       {families.length > 1 ? (
-        <div
-          data-testid="passkey-receive-families"
-          className="flex shrink-0 items-center justify-center gap-2 px-5 pb-3"
-        >
+        <div className="flex shrink-0 items-center justify-center gap-2 px-5 pb-3">
           {families.map((item) => (
             <button
               key={item}
@@ -997,7 +994,6 @@ export function PasskeyReceivePanel({
       <ReceiveDeposit
         shown={shown}
         whole={shownLightning}
-        sign={shownLightning ? 'lightning' : family === 'bitcoin' ? 'onchain' : undefined}
         notice={
           <>
             <LightningAddressNote state={lightning} />

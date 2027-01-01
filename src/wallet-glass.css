@@ -2925,7 +2925,6 @@
     :is(
       .passkey-page-head,
       [data-testid='passkey-network-choice'],
-      [data-testid='passkey-receive-families'],
       [data-testid='passkey-deposit-network'],
       [data-testid='passkey-receive-reuse']
     ) {
