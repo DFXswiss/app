@@ -854,11 +854,8 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   'hardware-address-mismatch': null,
   'hardware-cancelled': null,
   'hardware-device-error': null,
-  'hardware-firmware-outdated': null,
   'hardware-invalid-answer': null,
-  'hardware-invalid-message': null,
   'hardware-not-connected': null,
-  'hardware-not-selected': null,
   'hardware-sdk-unavailable': null,
   'hardware-unsupported-output': null,
   'invalid-device-unlock-days': null,
@@ -1027,22 +1024,6 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   'prepare-expired': PASSKEY_ERROR_EXPIRED,
   'prepare-changed': PASSKEY_ERROR_SWAP_CHANGED,
   'sign-check-refused': PASSKEY_ERROR_SIGN_CHECK_REFUSED,
-  // Added in @dfx.swiss/wallet 2.0.0-beta.25 and 2.0.0-beta.26: a payment an external signer signs, and the multisig of
-  // own keys. No screen of the app uses either yet.
-  'account-mismatch': null,
-  'combine-mismatch': null,
-  'confirmation-failed': null,
-  'multisig-already-signed': null,
-  'multisig-key-origin-missing': null,
-  'multisig-key-repeated': null,
-  'multisig-not-supported': null,
-  'multisig-signer-unknown': null,
-  'multisig-wallet-key-missing': null,
-  'receive-address-mismatch': null,
-  'receive-address-used': null,
-  // Added in @dfx.swiss/wallet 2.0.0-beta.28: a Lightning payment left before the yes. `useSparkWallet` keeps the end of a
-  // cancelled send off the screen.
-  'spark-send-cancelled': null,
 };
 
 // A wrapper whose cause names the reason better: `submit-refused` carries wallet-api's refusal (for example
