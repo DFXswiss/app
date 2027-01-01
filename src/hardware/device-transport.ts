@@ -14,7 +14,8 @@ import type { DeviceTransport, HardwareDevice } from './platform-support';
 // the device, and makes its own backend calls for the device flow. Wallet data still comes only from wallet-api, and the signer hands Connect every
 // previous transaction of a payment (`refTxs`), so Connect needs no blockchain backend to sign.
 
-export type DeviceErrorCode = 'cancelled' | 'busy' | 'pairing-rejected' | 'unavailable' | 'mismatch' | 'failed';
+export type DeviceErrorCode =
+  'cancelled' | 'busy' | 'pairing-rejected' | 'outdated' | 'unavailable' | 'mismatch' | 'failed';
 
 export class DeviceTransportError extends Error {
   constructor(
@@ -40,6 +41,7 @@ export const DEVICE_ERROR_TEXT: Record<DeviceErrorCode, string> = {
   cancelled: 'No device was selected. Connect your device and try again.',
   busy: 'Another app is using the device. Close Ledger Live, BitBoxApp or Trezor Suite and try again.',
   'pairing-rejected': 'The pairing was not confirmed on the device. Try again and confirm the code.',
+  outdated: 'The firmware of this BitBox02 is too old. Update it in the BitBoxApp and try again.',
   unavailable: 'The device connection could not be started. Reload the page and try again.',
   mismatch: 'The device shows another address. Do not use this address.',
   failed: 'The device did not answer. Unlock it, open the Bitcoin app and try again.',
@@ -82,8 +84,15 @@ export function deviceError(error: unknown): DeviceTransportError {
     return new DeviceTransportError('mismatch', text);
   }
   if (code === 'hardware-sdk-unavailable') return new DeviceTransportError('unavailable', text);
+  // The BitBox02 signer refuses a firmware below its lowest one (9.29.0) before it reads anything.
+  if (code === 'hardware-firmware-outdated') return new DeviceTransportError('outdated', text);
   if (/pairing-rejected/i.test(text)) return new DeviceTransportError('pairing-rejected', text);
-  if (code === 'hardware-cancelled' || /cancel|user-abort|NotFoundError|No device selected/i.test(text)) {
+  // `hardware-not-selected`: the chooser of the BitBox02 was closed.
+  if (
+    code === 'hardware-cancelled' ||
+    code === 'hardware-not-selected' ||
+    /cancel|user-abort|NotFoundError|No device selected/i.test(text)
+  ) {
     return new DeviceTransportError('cancelled', text);
   }
   if (/could-not-open|already open|InvalidStateError|TransportRaceCondition|in use/i.test(text)) {
