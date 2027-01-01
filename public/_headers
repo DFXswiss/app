@@ -188,6 +188,14 @@
 /wallet-manifest.json
   Cache-Control: no-cache, must-revalidate
 
+# The app shell loads /boot-recovery.js ahead of the build's main script (public/index.html): it loads the page again
+# when the main script or style does not load, which happens when a page is handed out a moment before its files are
+# reachable after a deployment. The file has the same address in every deployment, so the browser asks on every load
+# whether it changed. It is listed in public/_routes.json include: a missing one is answered 404 with no-store by
+# functions/[[path]].js instead of the app shell, exactly like a missing /static/* file, so neither answer is stored.
+/boot-recovery.js
+  Cache-Control: no-cache, must-revalidate
+
 # Crawler directives in robots.txt must always revalidate so they take effect on the next
 # request — and, per the file-top note, this specific rule is also one the CDN edge raises
 # to max-age=14400 in practice, so a missing robots.txt served as the SPA fallback would sit
