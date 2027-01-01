@@ -1742,6 +1742,12 @@ Bitcoin network** oder **Could not be sent**: Sie führen zu keiner zweiten Zahl
 einer importierten Wallet zeigt keinen Stand einer Zahlung; dort sagt die Seite, dass die Zahlung im Verlauf steht, wenn
 sie bestätigt ist und du die Wallet erneut öffnest.
 
+Wird eine Zahlung storniert, zählt die Stornierung, auch wenn wallet-api die Zahlung selbst noch als gesendet führt:
+Unter **Status** steht **Cancelling…** und danach **Cancelled**. Bei einem Verkauf zeigen die Seiten statt der
+Bestätigung **Sale is being cancelled…** und danach **Sale cancelled**, ohne Häkchen und ohne Zusage einer Auszahlung,
+denn DFX erhält aus einer stornierten Zahlung nichts. Das gilt auch, wenn die Antwort auf das Senden verloren ging und
+die Seite den Stand erst danach von wallet-api erfährt.
+
 ![Zahlung gesendet, Ausgang offen](../screenshots/baseline/passkey-payment-open.spec.ts-passkey-phone-send-not-final-chromium-linux.png)
 
 ![Transaktionsseite einer Zahlung mit offenem Ausgang](../screenshots/baseline/passkey-payment-open.spec.ts-passkey-tx-open-chromium-linux.png)

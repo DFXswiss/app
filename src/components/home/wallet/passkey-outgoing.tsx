@@ -63,6 +63,15 @@ export function saleOutgoingTitle(row: WalletBitcoinOutgoing): string {
   return titleOf(row, true);
 }
 
+// The title of a sale whose payment is being or was cancelled, for a page that shows the sale as paid (/sell, /sell/info;
+// the fiat balance page and the wallet's sell page decide the same way): DFX receives nothing from a cancelled payment,
+// so the page shows this state instead of its success. Undefined for every other payment. A cancellation that waits or
+// is done decides over a refusal by the network, as in outcomeOpen.
+export function saleCancellationTitle(row: WalletBitcoinOutgoing | undefined): string | undefined {
+  const state = row?.cancellation?.state;
+  return row && (state === 'cancelled' || state === 'pending') ? saleOutgoingTitle(row) : undefined;
+}
+
 // The title of wallet-api's status alone. A `replaced` payment was cancelled only when wallet-api names its cancellation
 // as done, which it does whatever its switches say. Otherwise its faster version is in a block and reached the
 // recipient, also while wallet-api's bitcoinSpeedUp is off and the row has no `currentTxid`: «Cancelled» would invite a

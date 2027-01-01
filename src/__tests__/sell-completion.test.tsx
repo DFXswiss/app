@@ -83,6 +83,33 @@ describe('SellCompletion', () => {
     expect(mockCloseServices).toHaveBeenCalledTimes(1);
   });
 
+  // Review 2 at b82aa665: a payment that is being or was cancelled pays nothing to DFX.
+  it.each(['Sale cancelled', 'Sale is being cancelled…'])(
+    'shows «%s» alone for a cancelled payment: no success, no promise, and it decides over an open outcome',
+    (title) => {
+      render(
+        <SellCompletion
+          paymentInfo={{ id: 1, routeId: 88 } as never}
+          navigateOnClose={false}
+          txId="t-1"
+          cancelled={title}
+          notFinal
+        />,
+      );
+      expect(screen.getByTestId('sell-cancelled')).toHaveTextContent(title);
+      expect(screen.getByRole('status')).toHaveTextContent(title);
+      expect(screen.getByText('t-1')).toBeInTheDocument();
+      expect(screen.queryByTestId('sell-not-final')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('completion-icon')).not.toBeInTheDocument();
+      expect(screen.queryByText(/You are all set/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/We will inform you by email/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/we will transfer your money/)).not.toBeInTheDocument();
+      expect(screen.queryByTestId('simulate-payout')).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+      expect(mockCloseServices).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it('explains the payout while no transaction hash exists', () => {
     render(<SellCompletion paymentInfo={{ id: 1, routeId: 5 } as never} navigateOnClose />);
     expect(

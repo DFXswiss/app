@@ -2386,6 +2386,11 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   spend; it proves that a refusal after signing (`BroadcastRejected`) shows as **Payment sent, outcome open** without
   **Try again** or a new payment, and the same words in the history row and on the transaction page of a payment that
   is only in wallet-api's outbox, not another reason of the node.
+  The `/sell/info` case holds the submit of the signed payment, spends the coin the same way and mines the spend, lets
+  wallet-api answer and loses that answer on the way to the page; it proves that the page follows wallet-api's row of
+  the prepared transaction to **Sale sent, outcome open** without a success and without a new payment. It does not
+  prove whether that row reached the page by an event or by the first read, and no cancellation of that payment (Jest:
+  `sell-info-screen`, `sell-screen-cleared-amount`, `sell-shared`, `sell-completion`).
   A green run does not prove the row **Being sent** or a prepare refused with `PaymentUnresolved` while a payment is
   queued: the sync service's broadcaster runs every 5 seconds and the harness has no switch for its node access, so
   a check would race the job. It does not prove a payment wallet-api calls `failed`, which wallet-api reaches only after

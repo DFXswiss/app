@@ -714,6 +714,11 @@ describe('review and result', () => {
     // Replaced by its faster version; wallet-api names no `currentTxid` while its bitcoinSpeedUp is off.
     ['replaced', undefined, 'Confirmed'],
     ['replaced', { state: 'confirmedFirst' }, 'Confirmed'],
+    // Review 2 at b82aa665: the cancellation decides while wallet-api still names the payment `broadcast`, and over a
+    // refusal by the network.
+    ['broadcast', { state: 'cancelled' }, 'Cancelled'],
+    ['broadcast', { state: 'pending' }, 'Cancelling…'],
+    ['rejected', { state: 'cancelled' }, 'Cancelled'],
   ])(
     'names a followed payment that is %s (cancellation %j), no longer as waiting',
     async (status, cancellation, shown) => {
@@ -728,6 +733,8 @@ describe('review and result', () => {
       expect(within(done).getByText(shown)).toBeInTheDocument();
       expect(within(done).queryByText(shown === 'Cancelled' ? 'Confirmed' : 'Cancelled')).not.toBeInTheDocument();
       expect(done).not.toHaveTextContent('Waiting for confirmation');
+      expect(done).not.toHaveTextContent('Outcome open');
+      expect(within(done).queryByRole('alert')).not.toBeInTheDocument();
     },
   );
 

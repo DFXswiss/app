@@ -86,12 +86,12 @@ import {
   trackRow,
   waitForRow,
 } from './fixtures';
-import type { BrowserContext, Page, Request } from '@playwright/test';
+import type { BrowserContext, Page, Request, Route } from '@playwright/test';
 import { apiGet, apiPut } from './fixtures/api-client';
 import { loginAs } from './fixtures/auth';
 import { runSwitchSet } from './fixtures/feature-switches';
 import { followAccountChoice, followSwitch } from './fixtures/follow-switch';
-import { allowHostedNames } from './fixtures/hosted-wallet';
+import { allowHostedNames, pageApiFetch } from './fixtures/hosted-wallet';
 import { queryRows } from './fixtures/db';
 import { cleanupCreatedData, createBankAccount, createUser, ensurePersonalDataComplete } from './fixtures/factories';
 import { TEST_COUNTERPARTY_IBAN, TEST_IBAN } from './fixtures/test-data';
@@ -203,6 +203,7 @@ import {
 } from './fixtures/regtest';
 import {
   countPaymentConfirmations,
+  isSubmit,
   whileSubmitUnreachable,
   outgoingTransactions,
   registeredAddresses,
@@ -4661,6 +4662,88 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     // wallet-api holds the one payment as refused, and it never reached the node.
     const rows = await waitFor(
       'the kept sale to be rejected',
+      () => outgoingTransactions(account!.wallet_account_id),
+      (found) => found[0]?.status === 'rejected',
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0].destination).toBe(deposit);
+    expect(await mempoolTxids()).not.toContain(rows[0].txid);
+  });
+
+  // Review 2 at b82aa665. /sell/info prepares, signs and submits in one click and has no Try again: a submit whose
+  // answer is lost leaves only wallet-api's row of the prepared transaction to tell the outcome. Here wallet-api takes
+  // the payment, its answer never reaches the page, and the node refuses the payment because its coin was spent
+  // elsewhere after the prepare. The page follows the row, by wallet-api's event or its first read, and shows the open
+  // outcome: no success, no new payment.
+  it('/sell/info shows the open outcome of a payment whose submit answer was lost and that the Bitcoin network refuses', async ({
+    page,
+  }) => {
+    test.setTimeout(480_000);
+    await setWalletApiReachable(true);
+    const device = await installPrfAuthenticator(page);
+    await openWallet(page);
+    await registerWallet(page, 'E2E sell info refused wallet');
+    const mnemonic = await recoveryWords(page);
+    const address = await openReceiveAddress(page);
+    await backToDesk(page, 'Receive');
+    await payForSale(address, 300_000);
+    const account = await walletAccountOfCredential(await device.onlyCredentialId());
+    await waitForAccountSynced(account!.wallet_account_id);
+
+    await openSellFromDesk(page);
+    await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 60_000 });
+    const deposit = await seedRegtestDeposit();
+    const quotes = recordQuotes(page, '/v1/sell/paymentInfos');
+    // /sell/info takes its order from the parameters of the address a page load opened (app-handling.context.tsx). They
+    // are put on the address of the wallet's sell page, whose reload in makeTradeReady is that page load; the open
+    // wallet then reaches /sell/info inside the app, without a further load that would close it.
+    await page.evaluate((search) => {
+      window.history.replaceState(window.history.state, '', `${window.location.pathname}?${search}`);
+    }, `asset-in=BTC&asset-out=CHF&amount-in=0.001&bank-account=${TEST_IBAN}&lang=en`);
+    await makeTradeReady(page, address, [], { sell: true });
+    await page.evaluate(() => {
+      window.history.pushState({}, '', '/sell/info');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    await expect(page).toHaveURL(/\/sell\/info(\?|$)/, { timeout: 30_000 });
+    const pay = page.getByRole('button', { name: 'Complete transaction in your wallet' });
+    await expect(pay).toBeVisible({ timeout: 60_000 });
+    await expect.poll(() => quotes.some((quote) => quote.depositAddress === deposit), { timeout: 30_000 }).toBe(true);
+
+    // The submit of the signed payment is held: its coin is spent elsewhere with the wallet's own key (from its recovery
+    // words) and the spend is mined. Then wallet-api gets the submit, and its answer is lost on the way to the page.
+    const lostAnswers: number[] = [];
+    let spent: Promise<void> | undefined;
+    const loseAnswer = async (route: Route, request: Request): Promise<void> => {
+      if (request.method() !== 'POST') return route.continue();
+      spent ??= (async () => {
+        await spendAccountElsewhere(regtestAccountTprv(mnemonic), await receiverAddress());
+        await mineBlocks(1);
+        await waitForChainTip(await blockCount());
+      })();
+      await spent;
+      const answer = await route.fetch(pageApiFetch(request));
+      lostAnswers.push(answer.status());
+      await route.abort('failed');
+    };
+    await page.route(isSubmit, loseAnswer);
+    const open = page.getByTestId('sell-not-final');
+    try {
+      await pay.click();
+      await expect(open).toContainText('Sale sent, outcome open', { timeout: 180_000 });
+    } finally {
+      await page.unroute(isSubmit, loseAnswer);
+    }
+    expect(lostAnswers.length, 'wallet-api answered the submit whose answer was lost').toBeGreaterThan(0);
+    await expect(open).toContainText('please do not pay again');
+    await expect(page.getByText(/Nice! You are all set!|Nothing left your wallet|BroadcastRejected/)).toHaveCount(0);
+    await expect(page.getByTestId('sell-info-payment-error')).toHaveCount(0);
+    await expect(pay).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+
+    // wallet-api holds the one payment as refused, and it never reached the node.
+    const rows = await waitFor(
+      'the payment of /sell/info to be rejected',
       () => outgoingTransactions(account!.wallet_account_id),
       (found) => found[0]?.status === 'rejected',
     );

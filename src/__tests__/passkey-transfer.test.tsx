@@ -2084,6 +2084,11 @@ describe('PasskeySendPanel', () => {
     // Replaced by its faster version; wallet-api names no `currentTxid` while its bitcoinSpeedUp is off.
     ['replaced', undefined, 'Confirmed'],
     ['replaced', { state: 'confirmedFirst' }, 'Confirmed'],
+    // Review 2 at b82aa665: the cancellation decides while wallet-api still names the payment `broadcast`, and over a
+    // refusal by the network.
+    ['broadcast', { state: 'cancelled' }, 'Cancelled'],
+    ['broadcast', { state: 'pending' }, 'Cancelling…'],
+    ['rejected', { state: 'cancelled' }, 'Cancelled'],
   ])('names a followed payment that is %s (cancellation %j), no longer as waiting', (status, cancellation, shown) => {
     const panel = () => (
       <PasskeySendPanel

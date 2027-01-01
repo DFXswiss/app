@@ -417,6 +417,9 @@ export function useSellPayment({
   const arrivedTxid = keptTxid === undefined ? undefined : sentPayment?.txid;
 
   // Not while Try again runs: its answer settles the payment itself, and this runs again when it ends.
+  // The row that names the payment can also say that it is being or was cancelled. The sale then leaves the kept view
+  // all the same (Try again would submit a payment that is over), and the row stays followed as `sentPayment`: the page
+  // shows its cancellation instead of a success (saleCancellationTitle).
   useEffect(() => {
     if (arrivedTxid === undefined || !keptPayment || isProcessing) return;
     setKeptPayment(undefined);

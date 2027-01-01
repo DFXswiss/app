@@ -502,6 +502,59 @@ describe('SellInfoScreen', () => {
         mockRow = undefined;
       }
     });
+
+    // Review 2 at b82aa665: the row that ends a lost submit can say that the payment is being or was cancelled. DFX
+    // receives nothing from it, so the page shows that state and never its success.
+    it.each([
+      ['replaced', 'cancelled', 'Sale cancelled'],
+      ['broadcast', 'cancelled', 'Sale cancelled'],
+      ['rejected', 'cancelled', 'Sale cancelled'],
+      ['broadcast', 'pending', 'Sale is being cancelled…'],
+    ])(
+      'shows the cancellation, not a success, when the row of a lost submit is %s with a cancellation %s',
+      async (status, state, title) => {
+        mockSendTransaction.mockRejectedValueOnce(unknownWithTxid());
+        await renderRunningQuote();
+        await clickButton(confirmLabel);
+        mockRow = { txid: 'txid-9', status, broadcastAt: '2026-12-30T10:00:00.000Z', cancellation: { state } };
+        try {
+          await advance(1000);
+          expect(screen.getByTestId('sell-cancelled')).toHaveTextContent(title);
+          expect(screen.queryByText(completionText)).not.toBeInTheDocument();
+          expect(screen.queryByText(/We will inform you by email/)).not.toBeInTheDocument();
+          expect(screen.queryByTestId('sell-not-final')).not.toBeInTheDocument();
+          expect(screen.queryByTestId('sell-info-payment-error')).not.toBeInTheDocument();
+          expect(screen.queryByRole('button', { name: confirmLabel })).not.toBeInTheDocument();
+          expect(mockFollowed.txid).toBe('txid-9');
+          expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+        } finally {
+          mockRow = undefined;
+        }
+      },
+    );
+
+    it.each([
+      ['cancelled', 'Sale cancelled'],
+      ['pending', 'Sale is being cancelled…'],
+    ])('replaces the success of a submitted payment once its cancellation is %s', async (state, title) => {
+      mockSendTransaction.mockResolvedValueOnce('txid-1');
+      await renderRunningQuote();
+      await clickButton(confirmLabel);
+      expect(screen.getByText(completionText)).toBeInTheDocument();
+      mockRow = {
+        txid: 'txid-1',
+        status: 'broadcast',
+        broadcastAt: '2026-12-30T10:00:00.000Z',
+        cancellation: { state },
+      };
+      try {
+        await advance(1000);
+        expect(screen.getByTestId('sell-cancelled')).toHaveTextContent(title);
+        expect(screen.queryByText(completionText)).not.toBeInTheDocument();
+      } finally {
+        mockRow = undefined;
+      }
+    });
   });
 
   it('offers the manual transfer after a failed payment of another wallet', async () => {

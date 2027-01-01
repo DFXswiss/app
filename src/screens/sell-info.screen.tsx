@@ -37,6 +37,7 @@ import {
 import { useEffect, useState, type JSX } from 'react';
 import { BankAccountParamConfirmation } from 'src/components/payment/bank-account-param-confirmation';
 import { PaymentInformationContent } from 'src/components/payment/payment-info-sell';
+import { saleCancellationTitle } from 'src/components/home/wallet/passkey-outgoing';
 import { useSubmittedPayment } from 'src/components/home/wallet/passkey-payment-status';
 import {
   keptPaymentTxid,
@@ -278,6 +279,9 @@ export default function SellInfoScreen(): JSX.Element {
   const followedTxid = showsCompletion ? sellTxId : keptPaymentTxid(unknownFailure);
   const sentPayment = useSubmittedPayment(activeWallet === WalletType.PASSKEY ? followedTxid : undefined);
   const arrivedTxid = showsCompletion ? undefined : sentPayment?.txid;
+  // A payment that is being or was cancelled pays nothing to DFX, also one that is completed here from wallet-api's row
+  // after a lost submit: the completion shows that state instead of its success, and it decides over an open outcome.
+  const cancelled = saleCancellationTitle(sentPayment);
 
   useEffect(() => {
     if (arrivedTxid === undefined || !paymentInfo) return;
@@ -327,7 +331,8 @@ export default function SellInfoScreen(): JSX.Element {
           paymentInfo={confirmedPaymentInfo}
           navigateOnClose={false}
           txId={sellTxId}
-          notFinal={sentNotFinal(sentPayment)}
+          notFinal={!cancelled && sentNotFinal(sentPayment)}
+          cancelled={cancelled}
         />
       ) : errorMessage ? (
         <StyledVerticalStack center className="text-center">

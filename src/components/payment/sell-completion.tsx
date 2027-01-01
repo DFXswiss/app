@@ -29,6 +29,9 @@ interface SellCompletionProps {
   onClose?: () => void;
   // The payment was sent and refused later, and may still be confirmed (sentNotFinal): no check mark and no promise.
   notFinal?: boolean;
+  // The payment is being or was cancelled (saleCancellationTitle): this title of its state alone. DFX receives nothing
+  // from a cancelled payment, so no check mark and no promise of a payout; it decides over notFinal.
+  cancelled?: string;
 }
 
 export function SellCompletion({
@@ -37,6 +40,7 @@ export function SellCompletion({
   txId,
   onClose,
   notFinal,
+  cancelled,
 }: SellCompletionProps): JSX.Element {
   const { copy } = useClipboard();
   const { translate } = useSettingsContext();
@@ -55,7 +59,11 @@ export function SellCompletion({
     <></>
   ) : (
     <StyledVerticalStack gap={4}>
-      {notFinal ? (
+      {cancelled ? (
+        <p role="status" className="text-center text-base font-bold text-dfxBlue-800" data-testid="sell-cancelled">
+          {translate('screens/home', cancelled)}
+        </p>
+      ) : notFinal ? (
         <div role="alert" className="text-center text-dfxBlue-800" data-testid="sell-not-final">
           <p className="text-base font-bold">{translate('screens/home', SALE_NOT_FINAL)}</p>
           <p>{translate('screens/home', PAYMENT_NOT_FINAL_HINT)}</p>
@@ -80,7 +88,7 @@ export function SellCompletion({
         </StyledHorizontalStack>
       )}
 
-      {!notFinal && (
+      {!notFinal && !cancelled && (
         <>
           <p className="text-center text-dfxBlue-800">
             {!txId &&

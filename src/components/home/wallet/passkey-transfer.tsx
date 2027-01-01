@@ -3040,9 +3040,15 @@ export function PasskeySendPanel({
     const result = done.result;
     const review = done.review;
     const doneFiat = fiatOf(review);
-    const notFinal = sentNotFinal(followed);
-    // Once a block holds the payment, or a version that took its place, the page names that state as the history does.
-    const settled = followed && ['confirmed', 'replaced'].includes(followed.status) ? followed : undefined;
+    // A cancellation that waits or is done decides, also while wallet-api still names the payment `broadcast`, and over
+    // a refusal by the network (outcomeOpen): the payment does not reach its recipient.
+    const cancel = followed?.cancellation?.state;
+    const cancelling = cancel === 'pending' || cancel === 'cancelled';
+    const notFinal = !cancelling && sentNotFinal(followed);
+    // Once a block holds the payment, or a version that took its place, or the payment is being or was cancelled, the
+    // page names that state as the history does.
+    const settled =
+      followed && (cancelling || ['confirmed', 'replaced'].includes(followed.status)) ? followed : undefined;
     const waiting = settled ? outgoingTitle(settled) : 'Waiting for confirmation';
     const state = t(notFinal ? PAYMENT_NOT_FINAL_STATUS : waiting);
     const headingId = sendPageStep?.barHidden ? 'passkey-wallet-page-title' : undefined;
