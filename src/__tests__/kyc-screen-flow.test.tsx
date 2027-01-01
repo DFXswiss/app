@@ -1209,6 +1209,23 @@ describe('KycScreen overview actions and load protection', () => {
     expect(mockReloadUser).toHaveBeenCalledTimes(1);
   });
 
+  // As in the SDK, a step in review counts as done: the user is loaded again once, the KYC stays on the screen.
+  it('loads the user again only once for an own KYC whose last step is in review', async () => {
+    mockIsStepDone.mockImplementation((value: any) => ['Completed', 'InReview', 'OnHold'].includes(value?.status));
+    signInOwnAccount();
+    const rendered = await overview(
+      info({
+        kycLevel: 30,
+        kycSteps: [step('ContactData', { status: 'Completed' }), step('Ident', { status: 'InReview' })],
+      }),
+      '/kyc',
+    );
+    rendered.rerender(tree('/kyc'));
+    await settle();
+    expect(mockReloadUser).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('kyc-status')).toBeInTheDocument();
+  });
+
   it('does not load the user again for a completed KYC of another account or a signed-out visitor', async () => {
     const first = await overview(info({ kycLevel: 50, kycSteps: [step('ContactData', { status: 'Completed' })] }));
     first.unmount();

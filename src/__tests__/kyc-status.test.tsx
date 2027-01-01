@@ -27,7 +27,8 @@ jest.mock('@dfx.swiss/react', () => ({
     DATA_REQUESTED: 'DataRequested',
     ON_HOLD: 'OnHold',
   },
-  isStepDone: (step: { status: string }) => step.status === 'Completed',
+  // as in the SDK, a step in review or on hold counts as done
+  isStepDone: (step: { status: string }) => ['Completed', 'InReview', 'OnHold'].includes(step.status),
   useKyc: () => ({ getKycInfo: mockGetKycInfo }),
   useUserContext: () => mockUserContext,
 }));
@@ -273,7 +274,9 @@ describe('KycStatus', () => {
 
   // An approval after the login: the KYC info loaded now is complete, the user loaded at the login still says no.
   // The user of the same account is loaded again, and its fresh capability offers the limit request in this session.
+  // The answers already refreshed live for the whole app, so each of these tests uses a KYC code of its own.
   it('loads the user again when a fresh KYC info is complete and offers the limit request of the fresh user', async () => {
+    mockUserContext.user = { kyc: { level: 10, hash: 'APPROVED' }, tradingLimit: { limit: 100 } };
     mockGetKycInfo.mockResolvedValue(info([step('ContactData', 'Completed'), step('DfxApproval', 'Completed')], 50));
     const { rerender } = await renderStatus();
 
@@ -287,20 +290,40 @@ describe('KycStatus', () => {
     expect(mockReloadUser).toHaveBeenCalledTimes(1);
   });
 
-  it('loads the user again only once per KYC code when the fresh user still does not allow the limit request', async () => {
-    mockGetKycInfo.mockResolvedValue(info([step('ContactData', 'Completed')], 50));
-    const { rerender } = await renderStatus();
-    rerender(<KycStatus />);
-    await act(async () => undefined);
+  // The account screen shows a spinner while the user loads and mounts the status again afterwards.
+  it('loads the user again only once when the screen mounts the status again after the reload', async () => {
+    mockUserContext.user = { kyc: { level: 10, hash: 'REMOUNT' }, tradingLimit: { limit: 100 } };
+    mockGetKycInfo.mockResolvedValue(info([step('ContactData', 'Completed'), step('Ident', 'InReview')], 30));
+    const first = await renderStatus();
+    expect(mockReloadUser).toHaveBeenCalledTimes(1);
+    first.unmount();
 
+    const second = await renderStatus();
+    second.unmount();
+    await renderStatus();
+
+    expect(mockGetKycInfo).toHaveBeenCalledTimes(3);
     expect(mockReloadUser).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('button', { name: 'Increase limit' })).not.toBeInTheDocument();
   });
 
+  it('loads the user again for a new state of the steps of the same KYC code', async () => {
+    mockUserContext.user = { kyc: { level: 10, hash: 'PROGRESS' }, tradingLimit: { limit: 100 } };
+    mockGetKycInfo.mockResolvedValueOnce(info([step('Ident', 'InReview')], 30));
+    const first = await renderStatus();
+    first.unmount();
+
+    mockGetKycInfo.mockResolvedValueOnce(info([step('Ident', 'Completed')], 50));
+    await renderStatus();
+
+    expect(mockReloadUser).toHaveBeenCalledTimes(2);
+  });
+
   it.each([
-    ['open steps', info([step('ContactData', 'Completed'), step('Ident', 'InReview')]), false],
-    ['a limit request the user already allows', info([step('ContactData', 'Completed')]), true],
-  ])('does not load the user again for %s', async (_, kycInfo, allowed) => {
+    ['open steps', 'OPEN', info([step('ContactData', 'Completed'), step('Ident', 'InProgress')]), false],
+    ['a limit request the user already allows', 'ALLOWED', info([step('ContactData', 'Completed')]), true],
+  ])('does not load the user again for %s', async (_, hash, kycInfo, allowed) => {
+    mockUserContext.user = { kyc: { level: 10, hash }, tradingLimit: { limit: 100 } };
     mockKycHelper.canRequestLimitIncrease = allowed;
     mockGetKycInfo.mockResolvedValueOnce(kycInfo);
     await renderStatus();

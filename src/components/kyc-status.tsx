@@ -19,7 +19,7 @@ import {
   StyledDataTableRow,
   StyledIconButton,
 } from '@dfx.swiss/react-components';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useSettingsContext } from '../contexts/settings.context';
 import { useKycHelper } from '../hooks/kyc-helper.hook';
 import { useNavigation } from '../hooks/navigation.hook';
@@ -109,6 +109,9 @@ interface KycStatusProps {
   showStartButton?: boolean;
 }
 
+// the completed KYC answers (code and step states) for which the user was loaded again, for the life of the app
+const refreshedKycAnswers = new Set<string>();
+
 export function KycStatus({ showStartButton = true }: KycStatusProps): JSX.Element | null {
   const { translate } = useSettingsContext();
   const { user, reloadUser } = useUserContext();
@@ -118,7 +121,6 @@ export function KycStatus({ showStartButton = true }: KycStatusProps): JSX.Eleme
 
   const [kycInfo, setKycInfo] = useState<KycInfo>();
   const [isLoading, setIsLoading] = useState(true);
-  const refreshedForHash = useRef<string | undefined>(undefined);
 
   const kycStarted = kycInfo?.kycSteps.some((s) => s.status !== KycStepStatus.NOT_STARTED);
   const allStepsCompleted = kycInfo?.kycSteps.every((s) => isStepDone(s));
@@ -126,14 +128,19 @@ export function KycStatus({ showStartButton = true }: KycStatusProps): JSX.Eleme
   const canContinue = !allStepsCompleted || canRequestLimitIncrease;
 
   // The KYC info is loaded fresh, the user can be older: an approval after the login completes the KYC while the
-  // user's capabilities still say no. The user of the same account is then loaded again, once per KYC code, so the
-  // requestLimitIncrease is fresh before the limit request is decided.
+  // user's capabilities still say no. The user of the same account is then loaded again, once per KYC code and state of
+  // its steps. The screen around this component unmounts it while the user loads, so the answers already refreshed
+  // are kept outside of it: a remount with the same answer loads the user no second time.
+  const staleCompletedAnswer =
+    user?.kyc.hash && kycInfo && allStepsCompleted && !canRequestLimitIncrease
+      ? `${user.kyc.hash}|${kycInfo.kycSteps.map((s) => `${s.name}:${s.status}`).join(',')}`
+      : undefined;
+
   useEffect(() => {
-    const hash = user?.kyc.hash;
-    if (!hash || !allStepsCompleted || canRequestLimitIncrease || refreshedForHash.current === hash) return;
-    refreshedForHash.current = hash;
+    if (staleCompletedAnswer === undefined || refreshedKycAnswers.has(staleCompletedAnswer)) return;
+    refreshedKycAnswers.add(staleCompletedAnswer);
     reloadUser();
-  }, [allStepsCompleted, canRequestLimitIncrease, user?.kyc.hash]);
+  }, [staleCompletedAnswer]);
 
   useEffect(() => {
     if (user?.kyc.hash) {
