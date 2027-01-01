@@ -84,6 +84,19 @@ export function followSelfApproval(status: { keySelfApproval?: unknown }): boole
 }
 
 /**
+ * Whether the DFX API takes support tickets of the type SecurityIssue: `capabilities.canCreateSecurityIssue` of its
+ * GET /v2/user, read as the app reads it (src/util/customer-kyc-capability.util.ts: only a literal true counts, a DFX API
+ * without the field is off). Recorded as `api:canCreateSecurityIssue=on|off`.
+ */
+export async function followSecurityIssue(token: string): Promise<boolean> {
+  const base = (process.env.E2E_API_URL ?? 'http://api:3000').replace(/\/$/, '');
+  const response = await fetch(`${base}/v2/user`, { headers: { Authorization: `Bearer ${token}` } });
+  if (response.status !== 200) throw new Error(`GET /v2/user of the DFX API: HTTP ${response.status}`);
+  const { capabilities } = (await response.json()) as { capabilities?: Record<string, unknown> };
+  return record('api:canCreateSecurityIssue', capabilities?.canCreateSecurityIssue === true);
+}
+
+/**
  * Whether the DFX API lets the account of this session take a further login address: `capabilities.canAddLoginAddress` of
  * its GET /v2/user, read as the app reads it (src/util/login-address.util.ts: only a literal true counts, a DFX API
  * without the field is off). Recorded as `api:canAddLoginAddress=on|off`. `question` is what the wallet then asks before

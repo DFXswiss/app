@@ -76,6 +76,36 @@ describe('hardwareKeyTarget', () => {
       FeatureFlags.internalPages = false;
       expect(hardwareKeyTarget({ hardwareKeyTarget: HARDWARE_KEY_APPROVE_ROUTE })).toBe(HARDWARE_KEY_APPROVE_ROUTE);
     });
+
+    it.each([
+      '/%63ompliance',
+      '/%43ompliance/?tab=kyc#files',
+      '/support//%64ashboard',
+      '/buy/../compliance',
+      '/compliance/%2e/..',
+      '/compliance/%2E%2e/..?tab=kyc',
+      '/buy/.%2e/compliance',
+      '/compliance/%2e.',
+    ])('has the staff page %s, which a router opens, as target only while the switch is on', (target) => {
+      FeatureFlags.internalPages = true;
+      expect(hardwareKeyTarget({ hardwareKeyTarget: target })).toBe(target);
+      FeatureFlags.internalPages = false;
+      expect(hardwareKeyTarget({ hardwareKeyTarget: target })).toBeUndefined();
+    });
+
+    it.each([
+      '/compliance%2Fuser',
+      '/%2563ompliance',
+      '/%zz',
+      '/buy?next=/%63ompliance',
+      '/sell/%2e/..',
+      '/buy/%2e%2e/../compliance',
+    ])('keeps %s, which is no staff page to the router, in both positions', (target) => {
+      for (const on of [true, false]) {
+        FeatureFlags.internalPages = on;
+        expect(hardwareKeyTarget({ hardwareKeyTarget: target })).toBe(target);
+      }
+    });
   });
 });
 

@@ -81,24 +81,43 @@ describe('NavigationLink', () => {
       expect(screen.getByTestId('location')).toHaveTextContent('/compliance');
     });
 
-    it('shows no entry of a staff page while the switch is off', () => {
+    it.each([
+      '/compliance',
+      '/%63ompliance?tab=kyc',
+      '/compliance/%2e/..',
+      'compliance/%2E%2e/..',
+      '/buy/.%2e/compliance',
+      '/compliance/%2e.',
+    ])('shows the entry of the staff page %s only while the switch is on', (url) => {
+      FeatureFlags.internalPages = true;
+      const { unmount } = renderLink(url, jest.fn(), '/buy');
+      expect(screen.getByTestId('styled-link')).toBeInTheDocument();
+      unmount();
+
       FeatureFlags.internalPages = false;
-      renderLink('/compliance', jest.fn(), '/buy');
+      renderLink(url, jest.fn(), '/buy');
 
       expect(screen.queryByTestId('styled-link')).not.toBeInTheDocument();
       expect(screen.queryByTestId('icon-wallet')).not.toBeInTheDocument();
     });
 
-    it.each(['/account', '/support', '/hardware-key', '/hardware-key/add', 'https://dfx.swiss/compliance'])(
-      'shows the entry %s in both positions',
-      (url) => {
-        for (const on of [true, false]) {
-          FeatureFlags.internalPages = on;
-          const { unmount } = renderLink(url, jest.fn(), '/buy');
-          expect(screen.getByTestId('styled-link')).toBeInTheDocument();
-          unmount();
-        }
-      },
-    );
+    it.each([
+      '/account',
+      '/support',
+      '/hardware-key',
+      '/hardware-key/add',
+      'https://dfx.swiss/compliance',
+      '/compliance%2Fuser',
+      '/%zz',
+      '/sell/%2e/..',
+      '/buy/%2e%2e/../compliance',
+    ])('shows the entry %s in both positions', (url) => {
+      for (const on of [true, false]) {
+        FeatureFlags.internalPages = on;
+        const { unmount } = renderLink(url, jest.fn(), '/buy');
+        expect(screen.getByTestId('styled-link')).toBeInTheDocument();
+        unmount();
+      }
+    });
   });
 });
