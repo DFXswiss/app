@@ -25,7 +25,7 @@
 
 import type { Browser, Page, Request } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { testnetRow } from './fixtures/expert-mode';
+import { expectTestnetNetwork } from './fixtures/expert-mode';
 import { runSwitchSet } from './fixtures/feature-switches';
 import { followSwitch } from './fixtures/follow-switch';
 import { allowHostedNames, HOSTED, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
@@ -268,16 +268,14 @@ if (profile === 'none' || profile === 'waystone') {
           } else {
             const account = await walletAccountOfCredential(await device.onlyCredentialId(), 'dev');
             expect(account).toBeDefined();
-            // A wallet-api without the app's rules generation: the one row is there, unavailable, and nothing registers.
+            // A wallet-api without the app's rules generation: Waystone is unavailable, and nothing registers.
             if (await generationMissing(page, live)) {
-              await expect(page.getByTestId('passkey-asset-row')).toHaveCount(1);
               await noPicker();
               expect(await waystoneAddresses(account!.wallet_account_id)).toEqual([]);
               expect(requests).toEqual([]);
               return;
             }
-            await expect(testnetRow(page, 'waystone')).toHaveAttribute('data-state', 'ready', { timeout: 120_000 });
-            await expect(page.getByTestId('passkey-asset-row')).toHaveCount(1);
+            await expectTestnetNetwork(page, 'waystone', 'ready', { timeout: 120_000 });
             const addresses = await waystoneAddresses(account!.wallet_account_id);
             expect(addresses).toHaveLength(1);
             expect(addresses[0].address).toMatch(waystoneAddress());

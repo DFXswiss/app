@@ -13,6 +13,7 @@ import {
 import {
   answerSparkChallenge,
   BITCOIN_ONLY,
+  installSparkSession,
   openDesk,
   openHistory,
   registerThroughGuidance,
@@ -20,6 +21,7 @@ import {
   walletNetworks,
   type WalletConfigFixture,
 } from './helpers/passkey-wallet';
+import type { PortfolioFixture } from './helpers/passkey-portfolio';
 import {
   DEV_ORIGIN,
   installWaystoneRoutes,
@@ -83,43 +85,6 @@ const BITCOIN_AND_SPARK: WalletConfigFixture = {
 const MAINNET = { currency: 'CHF', expertMode: false, networkMode: 'mainnet' };
 const TESTNET = { currency: 'CHF', expertMode: true, networkMode: 'testnet' };
 
-// The Spark session of the handbook (window.__dfxHandbookSpark, passkey-spark.tsx): running, with a balance, as the
-// package's hook takes it; no device session runs. Spark's receive on the network page is then the Spark
-// address of wallet-api's receive answer.
-async function installSparkSession(page: Page): Promise<void> {
-  await page.addInitScript(() => {
-    (window as unknown as { __dfxHandbookSpark?: unknown }).__dfxHandbookSpark = {
-      sessionState: { status: 'running', attempt: 0 },
-      on: () => () => undefined,
-      state: () =>
-        Promise.resolve({
-          session: null,
-          wallet: { status: 'idle', errorCode: null, balanceSats: 21000, syncedAt: '2026-12-01T10:00:00.000Z' },
-        }),
-      payments: () => Promise.resolve({ payments: [] }),
-      sends: () => Promise.resolve({ sends: [] }),
-      receive: (request: { method: string }) =>
-        Promise.resolve({
-          id: '5d0c7a52-7a0f-4a0e-9c53-2f1d8e3b6a11',
-          method: request.method,
-          amountSats: null,
-          amountFiat: null,
-          rate: null,
-          description: null,
-          status: 'ready',
-          paymentRequest: `sparkrt1pgss${'9qxpqysgqumsaedlu'.repeat(3)}xk7sz8`,
-          errorCode: null,
-          invoiceExpiresAt: null,
-          paid: null,
-          paidAt: null,
-          paymentId: null,
-          createdAt: '2026-12-01T10:00:00.000Z',
-          updatedAt: '2026-12-01T10:00:01.000Z',
-        }),
-    };
-  });
-}
-
 /** The switch walletExpertMode as test.json has it: on, without the gate's runtime switch-off. */
 async function switchOn(page: Page): Promise<void> {
   await page.addInitScript(() => {
@@ -134,12 +99,13 @@ async function openExpert(
   mutinynet?: { balanceSats: number },
   answers?: (page: Page) => Promise<void>,
   config: WalletConfigFixture = BITCOIN_AND_SPARK,
+  portfolio?: PortfolioFixture,
 ): Promise<void> {
   await page.setViewportSize(SIZES[size]);
   await switchOn(page);
   await openCameraFixture(page);
   // The session names its account (slotKey), which the Spark identity proof binds.
-  await openDesk(page, 'unlocked', true, { config, settings, slotKey: true, mutinynet });
+  await openDesk(page, 'unlocked', true, { config, settings, slotKey: true, mutinynet, portfolio });
   // Answers of the case registered after the gate's own, so they answer their paths first.
   await answers?.(page);
   await answerSparkChallenge(page);
@@ -170,30 +136,44 @@ function choices(page: Page) {
   return page.getByRole('group', { name: 'Network' });
 }
 
-/** The rows of the wallet's one asset list. */
+/** The rows of the wallet's one asset list: one per asset, none of a network. */
 function assetRows(page: Page) {
   return page.getByRole('region', { name: 'Your assets' }).getByTestId('passkey-asset-row');
 }
 
-function assetRow(page: Page, network: string) {
-  return page.getByRole('region', { name: 'Your assets' }).locator(`[data-network="${network}"]`);
+/** Waits until the Testnet home has read a test network that far. */
+async function expectNetwork(page: Page, network: string, state: 'loading' | 'ready' | 'unavailable' | 'error') {
+  await expect(page.locator(`[data-testid="passkey-testnet"][data-networks~="${network}=${state}"]`)).toHaveCount(1);
+}
+
+/** The notice of a test network that is not available or failed, below the asset list. */
+function networkNotice(page: Page, network: string) {
+  return page.locator(`[data-testid="passkey-testnet-network-notice"][data-network="${network}"]`);
+}
+
+/** The one row of Testnet with wallet-api's balance of its test coins. */
+async function expectTestBitcoin(page: Page, balance: string): Promise<void> {
+  await expect(assetRows(page)).toHaveCount(1);
+  await expect(assetRows(page)).toHaveAttribute('data-asset', 'test:BTC');
+  await expect(assetRows(page).getByTestId('passkey-asset-value')).toHaveText(balance);
 }
 
 /**
- * The desk on the DEV host on Testnet, where the wallet offers Waystone, with the Waystone answers of `patch` and
- * wallet-api's `config` (WAYSTONE_CONFIG unless named).
+ * The desk on the DEV host on Testnet, where the wallet offers Waystone, with the Waystone answers of `patch`,
+ * wallet-api's `config` (WAYSTONE_CONFIG unless named) and its `portfolio` (coins on both test networks unless named).
  */
 async function openDevTestnet(
   page: Page,
   size: Size,
   patch: Partial<WaystoneFixture> = {},
   config: WalletConfigFixture = WAYSTONE_CONFIG,
+  portfolio: PortfolioFixture = 'testnets',
 ): Promise<WaystoneRoutes> {
   await page.setViewportSize(SIZES[size]);
   await switchOn(page);
   await openCameraFixture(page);
   await serveDevHost(page);
-  await openDesk(page, 'unlocked', true, { origin: DEV_ORIGIN, config, settings: TESTNET });
+  await openDesk(page, 'unlocked', true, { origin: DEV_ORIGIN, config, settings: TESTNET, portfolio });
   const routes = await installWaystoneRoutes(page, patch);
   await registerThroughGuidance(page);
   return routes;
@@ -327,12 +307,14 @@ for (const size of Object.keys(SIZES) as Size[]) {
 
       await page.keyboard.press('Escape');
       await expect(sheet).toHaveCount(0);
-      // Testnet on the wallet's one desk: the same asset list as Mainnet with Mutinynet and Waystone as its rows (both
-      // unavailable on the gate's local host), the one Testnet warning, nothing of Mainnet.
+      // Testnet on the wallet's one desk: the asset list with the test coins of wallet-api's answer as one row, a notice
+      // each of Mutinynet and Waystone (both unavailable on the gate's local host), the one Testnet warning, nothing of
+      // Mainnet.
       await expect(page.getByText('Received Bitcoin', { exact: true })).toHaveCount(0);
-      await expect(assetRows(page)).toHaveCount(2);
-      await expect(assetRow(page, 'mutinynet')).toHaveAttribute('data-state', 'unavailable');
-      await expect(assetRow(page, 'waystone')).toHaveAttribute('data-state', 'unavailable');
+      await expectTestBitcoin(page, '0.0015 BTC');
+      await expectNetwork(page, 'mutinynet', 'unavailable');
+      await expectNetwork(page, 'waystone', 'unavailable');
+      await expect(page.getByTestId('passkey-testnet-network-notice')).toHaveCount(2);
       await expect(page.getByTestId('passkey-testnet-notice')).toHaveText('Testnet · coins without value');
       await shot(page, `passkey-expert-${size}-testnet-home.png`);
 
@@ -385,9 +367,10 @@ for (const size of Object.keys(SIZES) as Size[]) {
     test('Receive and Send on Testnet: Mutinynet with its balance and deposit view, no Bank purchase', async ({
       page,
     }) => {
-      await openExpert(page, size, TESTNET, { balanceSats: 125000 });
-      await expect(assetRow(page, 'mutinynet')).toHaveAttribute('data-state', 'ready');
-      await expect(assetRow(page, 'mutinynet').getByTestId('passkey-asset-balance')).toHaveText('0.00125 BTC');
+      await openExpert(page, size, TESTNET, { balanceSats: 125000 }, undefined, BITCOIN_AND_SPARK, 'mutinynet');
+      await expectNetwork(page, 'mutinynet', 'ready');
+      await expectTestBitcoin(page, '0.00125 BTC');
+      await expect(networkNotice(page, 'mutinynet')).toHaveCount(0);
       await shot(page, `passkey-expert-${size}-testnet-home-mutinynet.png`);
       // The wallet's one Receive: the choice of Testnet's networks, then the deposit view of every network.
       await chooseDeskAction(page, 'Receive');
@@ -412,15 +395,20 @@ for (const size of Object.keys(SIZES) as Size[]) {
       await shot(page, `passkey-expert-${size}-send-testnet.png`);
     });
 
-    test('Testnet home while Mutinynet loads, then its read fails: the loading row, then the error with Try again', async ({
+    test('Testnet home while Mutinynet loads, then its read fails: the loading list, then the notice with Try again', async ({
       page,
     }) => {
       await page.setViewportSize(SIZES[size]);
       await switchOn(page);
       await openCameraFixture(page);
-      await openDesk(page, 'unlocked', true, { config: BITCOIN_AND_SPARK, settings: TESTNET, slotKey: true });
-      // Mutinynet's account read waits (the loading row), then answers with a server error (the error row). Registered
-      // after the gate's own answers, so it is the one that answers this path.
+      await openDesk(page, 'unlocked', true, {
+        config: BITCOIN_AND_SPARK,
+        settings: TESTNET,
+        slotKey: true,
+        portfolio: 'none',
+      });
+      // wallet-api names no holding, so the list waits for Mutinynet's account read, which then answers with a server
+      // error: whether there are test coins is not known. Registered after the gate's own answers, so it is the one that answers this path.
       let release: (() => Promise<void>) | undefined;
       await page.route('**/bitcoin/BitcoinMutinynet/account', (route) => {
         release = () =>
@@ -433,43 +421,53 @@ for (const size of Object.keys(SIZES) as Size[]) {
       await answerSparkChallenge(page);
       await registerThroughGuidance(page);
       await expect(page.getByTestId('passkey-mode-loading')).toHaveCount(0);
-      await expect(assetRow(page, 'mutinynet')).toHaveAttribute('data-state', 'loading');
-      await expect(assetRow(page, 'mutinynet').locator('.animate-pulse')).toHaveCSS(
-        'background-color',
-        'rgb(182, 188, 198)',
-      );
-      await expect(assetRow(page, 'waystone')).toHaveAttribute('data-state', 'unavailable');
+      await expectNetwork(page, 'mutinynet', 'loading');
+      await expect(assetRows(page)).toHaveCount(0);
+      await expect(page.getByTestId('passkey-assets-error')).toHaveCount(0);
+      await expectNetwork(page, 'waystone', 'unavailable');
       await shot(page, `passkey-expert-${size}-testnet-home-loading.png`);
       await expect.poll(() => release !== undefined).toBe(true);
       await release?.();
-      const row = assetRow(page, 'mutinynet');
-      await expect(row).toHaveAttribute('data-state', 'error');
-      await expect(row.getByRole('alert')).toHaveText('Your Bitcoin Testnet address could not be loaded.');
-      await expect(row.getByRole('button', { name: 'Try again' })).toBeVisible();
+      const notice = networkNotice(page, 'mutinynet');
+      await expect(notice).toHaveAttribute('data-state', 'error');
+      await expect(notice.getByRole('alert')).toHaveText('Your Bitcoin Testnet address could not be loaded.');
+      await expect(notice.getByRole('button', { name: 'Try again' })).toBeVisible();
+      await expect(page.getByTestId('passkey-assets-error')).toHaveText('Assets not available');
       await shot(page, `passkey-expert-${size}-testnet-home-error.png`);
     });
 
-    test('Waystone of Testnet on the DEV host: its asset row, the common history, its deposit view and its Send', async ({
+    test('Waystone of Testnet on the DEV host: the one row of test coins, the common history, its deposit view and its Send', async ({
       page,
     }) => {
       await page.setViewportSize(SIZES[size]);
       await switchOn(page);
       await openCameraFixture(page);
       await serveDevHost(page);
-      await openDesk(page, 'unlocked', true, { origin: DEV_ORIGIN, config: WAYSTONE_CONFIG, settings: TESTNET });
+      await openDesk(page, 'unlocked', true, {
+        origin: DEV_ORIGIN,
+        config: WAYSTONE_CONFIG,
+        settings: TESTNET,
+        portfolio: 'testnets',
+      });
       const routes = await installWaystoneRoutes(page);
       await registerThroughGuidance(page);
-      // Mutinynet is not offered there (DEV syncs no Bitcoin chain), Waystone is: each row on its own, no section.
-      await expect(assetRow(page, 'waystone')).toHaveAttribute('data-state', 'ready');
-      await expect(assetRow(page, 'waystone').getByTestId('passkey-asset-balance')).toHaveText('13000 sats');
-      await expect(assetRow(page, 'mutinynet')).toHaveAttribute('data-state', 'unavailable');
+      // Mutinynet is not offered there (DEV syncs no Bitcoin chain), Waystone is. wallet-api's holding of the test coins,
+      // which is not the sum of its parts in the fixture, is the one row.
+      await expectNetwork(page, 'waystone', 'ready');
+      await expectTestBitcoin(page, '0.001385 BTC');
+      await expect(page.getByTestId('passkey-testnet-incomplete')).toHaveCount(0);
+      await expectNetwork(page, 'mutinynet', 'unavailable');
       await expect(page.getByTestId('waystone')).toHaveCount(0);
       await expect(page.getByTestId('passkey-testnet-notice')).toHaveCount(1);
       await shot(page, `passkey-expert-${size}-testnet-home-waystone.png`);
-      // The same row as every asset: it expands to the wallet's Waystone address with Copy.
-      await assetRow(page, 'waystone').getByRole('button', { expanded: false }).click();
-      await expect(assetRow(page, 'waystone').getByTestId('passkey-asset-address')).toBeVisible();
-      await expect(assetRow(page, 'waystone').getByRole('button', { name: /^Copy address/ })).toBeVisible();
+      // The same row as every asset: its details name the networks, and the wallet's Waystone address with Copy.
+      await assetRows(page).getByRole('button', { expanded: false }).click();
+      await expect(assetRows(page).getByTestId('passkey-asset-network')).toHaveText([
+        'Bitcoin Mutinynet0.00125 BTC',
+        'Waystone0.00013 BTC',
+      ]);
+      await expect(assetRows(page).getByTestId('passkey-asset-address')).toBeVisible();
+      await expect(assetRows(page).getByRole('button', { name: /^Copy address/ })).toBeVisible();
       await shot(page, `passkey-expert-${size}-testnet-waystone-expanded.png`);
       // The common history: Waystone's rows with their transactions on the explorer of waystone.info.
       const history = page.getByRole('region', { name: 'History' });
@@ -554,8 +552,14 @@ for (const size of Object.keys(SIZES) as Size[]) {
     test('Send on Waystone: the amount step, its two refusals by wallet-api and the payment while it is confirmed', async ({
       page,
     }) => {
-      const routes = await openDevTestnet(page, size);
-      await expect(assetRow(page, 'waystone')).toHaveAttribute('data-state', 'ready');
+      // A wallet-api whose holdings name the test coins on Mutinynet only: the list says that coins are missing.
+      const routes = await openDevTestnet(page, size, {}, WAYSTONE_CONFIG, 'mutinynet');
+      await expectNetwork(page, 'waystone', 'ready');
+      await expectTestBitcoin(page, '0.00125 BTC');
+      await expect(page.getByTestId('passkey-testnet-incomplete')).toHaveText(
+        'Some of your test coins are not in this list yet.',
+      );
+      await shot(page, `passkey-expert-${size}-testnet-home-incomplete.png`);
       await chooseDeskAction(page, 'Send');
       const send = page.getByTestId('waystone-send-inline');
       await send.getByRole('button', { name: 'Enter', exact: true }).click();
@@ -601,7 +605,7 @@ for (const size of Object.keys(SIZES) as Size[]) {
     // The submission ends without a clear answer: the payment is open, never "nothing was sent", and is not sent again.
     test('Send on Waystone: a payment that may have been sent stays open and is not repeated', async ({ page }) => {
       const routes = await openDevTestnet(page, size, { submit: 'unknown' });
-      await expect(assetRow(page, 'waystone')).toHaveAttribute('data-state', 'ready');
+      await expectNetwork(page, 'waystone', 'ready');
       await chooseDeskAction(page, 'Send');
       const send = page.getByTestId('waystone-send-inline');
       await send.getByRole('button', { name: 'Enter', exact: true }).click();
@@ -621,7 +625,7 @@ for (const size of Object.keys(SIZES) as Size[]) {
     for (const grant of ['pending', 'failed', 'retired'] as const) {
       test(`the welcome grant of Waystone in the common history while it is ${grant}`, async ({ page }) => {
         await openDevTestnet(page, size, { grant });
-        await expect(assetRow(page, 'waystone')).toHaveAttribute('data-state', 'ready');
+        await expectNetwork(page, 'waystone', 'ready');
         const history = page.getByRole('region', { name: 'History' });
         const row = history.locator('[data-network="waystone"][data-kind="welcomeGrant"]');
         await expect(row).toHaveCount(1);
@@ -641,13 +645,14 @@ for (const size of Object.keys(SIZES) as Size[]) {
     }
 
     // A wallet-api that does not offer the app's rules generation yet: Waystone is unavailable without an error, and the
-    // page only read the account. The look is that of every unavailable row, so it needs no picture of its own.
+    // page only read the account. The look is that of every unavailable network, so it needs no picture of its own.
     test('Waystone is unavailable, not an error, while wallet-api names no rules generation', async ({ page }) => {
       const routes = await openDevTestnet(page, size, { generation: undefined });
-      const row = assetRow(page, 'waystone');
-      await expect(row).toHaveAttribute('data-state', 'unavailable');
-      await expect(row.getByRole('alert')).toHaveCount(0);
-      await expect(row.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+      await expectNetwork(page, 'waystone', 'unavailable');
+      const notice = networkNotice(page, 'waystone');
+      await expect(notice).toHaveAttribute('data-state', 'unavailable');
+      await expect(notice.getByRole('alert')).toHaveCount(0);
+      await expect(notice.getByRole('button', { name: 'Try again' })).toHaveCount(0);
       expect(routes.requests.length).toBeGreaterThan(0);
       expect(routes.requests.every((request) => request === 'GET account')).toBe(true);
       expect(routes.own()).toBeUndefined();
@@ -886,10 +891,12 @@ for (const size of Object.keys(SIZES) as Size[]) {
         size,
         {},
         { ...WAYSTONE_CONFIG, networks: walletNetworks('Bitcoin', 'Spark', 'Lightning', 'Ethereum', 'Waystone') },
+        'none',
       );
-      await expect(assetRow(page, 'waystone')).toHaveAttribute('data-state', 'ready');
-      await expect(assetRows(page)).toHaveCount(1);
-      await expect(assetRow(page, 'mutinynet')).toHaveCount(0);
+      await expect(page.getByTestId('passkey-testnet')).toHaveAttribute('data-networks', 'waystone=ready');
+      // wallet-api names no holding of Waystone's coins yet: no row of the network and no amount in its place.
+      await expect(page.getByTestId('passkey-assets-error')).toHaveText('Assets not available');
+      await expect(assetRows(page)).toHaveCount(0);
       await expect(page.getByTestId('passkey-testnet-notice')).toHaveCount(1);
       await shot(page, `passkey-expert-${size}-testnet-home-waystone-only.png`);
 

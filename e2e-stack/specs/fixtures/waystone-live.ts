@@ -1,5 +1,5 @@
 import { expect, test, type Page, type Request } from '@playwright/test';
-import { testnetRow } from './expert-mode';
+import { expectTestnetNetwork, testnetNotice } from './expert-mode';
 import { waystoneStandard } from './waystone-standard';
 
 /** wallet-api's live Waystone routes. */
@@ -51,10 +51,11 @@ export async function generationMissing(page: Page, live: LiveCall[]): Promise<b
   test.info().annotations.push({ type: 'wallet-api rulesVersion', description: String(generation ?? 'none') });
   // The app's own generation (WAYSTONE_RULES_VERSION) is held to the same copy by src/__tests__/waystone-standard.test.ts.
   if (generation === waystoneStandard().rulesVersion) return false;
-  const row = testnetRow(page, 'waystone');
-  await expect(row).toHaveAttribute('data-state', 'unavailable', { timeout: 60_000 });
-  await expect(row.getByRole('alert')).toHaveCount(0);
-  await expect(row.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+  await expectTestnetNetwork(page, 'waystone', 'unavailable', { timeout: 60_000 });
+  const notice = testnetNotice(page, 'waystone');
+  await expect(notice).toHaveCount(1);
+  await expect(notice.getByRole('alert')).toHaveCount(0);
+  await expect(notice.getByRole('button', { name: 'Try again' })).toHaveCount(0);
   expect(live.filter((call) => call.path !== 'account' || call.method !== 'GET')).toEqual([]);
   return true;
 }
