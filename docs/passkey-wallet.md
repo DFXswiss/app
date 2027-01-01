@@ -321,7 +321,9 @@ Netzwerknamens über der Adresse; andere Zeilen behalten dort den Namen ihrer Ad
 Token auf Ethereum.
 Ohne Liste der Vermögenswerte (wenn wallet-api sie abgeschaltet hat) öffnest du über **Show wallet** die
 Wallet-Zeilen mit den Adressen. Ist dabei Lightning an, steht dort **Assets not available** statt des Betrags des
-Bitcoin-Kontos, denn er wäre nur ein Teil deiner Bitcoin; auch die Guthabengrafik des Kontos fehlt dann. In den
+Bitcoin-Kontos, denn er wäre nur ein Teil deiner Bitcoin; auch die Guthabengrafik des Kontos fehlt dann. Dasselbe gilt
+auf einer Testkette, solange wallet-api neben der Kette der Sitzung (Regtest oder Testnet4) auch die andere anbietet:
+Beide gehören zu einem Test-Vermögenswert, und das Konto einer Kette wäre nur ein Teil davon. In den
 Einstellungen kannst du die Anzeige zwischen CHF, EUR und USD umstellen.
 
 Mit `walletGlassDesign` begrüsst dich eine Wallet, die sicher leer und unbenutzt ist und in der keine Zahlung unterwegs

@@ -609,7 +609,7 @@ function portfolioOnInWalletApi(): void {
     networks: {
       Bitcoin: true,
       BitcoinMutinynet: true,
-      BitcoinTestnet4: true,
+      BitcoinTestnet4: false,
       BitcoinRegtest: true,
       Spark: true,
       Lightning: true,
@@ -649,7 +649,7 @@ describe('PasskeyDesk offline', () => {
       networks: {
         Bitcoin: true,
         BitcoinMutinynet: true,
-        BitcoinTestnet4: true,
+        BitcoinTestnet4: false,
         BitcoinRegtest: true,
         Spark: true,
         Lightning: true,
@@ -938,7 +938,7 @@ describe('PasskeyDesk offline', () => {
       networks: {
         Bitcoin: true,
         BitcoinMutinynet: true,
-        BitcoinTestnet4: true,
+        BitcoinTestnet4: false,
         BitcoinRegtest: true,
         Spark: true,
         Lightning: true,
@@ -1078,7 +1078,7 @@ describe('PasskeyDesk offline', () => {
       networks: {
         Bitcoin: true,
         BitcoinMutinynet: true,
-        BitcoinTestnet4: true,
+        BitcoinTestnet4: false,
         BitcoinRegtest: true,
         Spark: true,
         Lightning: true,
@@ -1108,7 +1108,7 @@ describe('PasskeyDesk offline', () => {
       networks: {
         Bitcoin: true,
         BitcoinMutinynet: true,
-        BitcoinTestnet4: true,
+        BitcoinTestnet4: false,
         BitcoinRegtest: true,
         Spark: true,
         Lightning: true,
@@ -1454,7 +1454,7 @@ describe('PasskeyDesk offline', () => {
       networks: {
         Bitcoin: true,
         BitcoinMutinynet: true,
-        BitcoinTestnet4: true,
+        BitcoinTestnet4: false,
         BitcoinRegtest: true,
         Spark: true,
         Lightning: true,
@@ -1595,7 +1595,7 @@ describe('PasskeyDesk offline', () => {
       networks: {
         Bitcoin: true,
         BitcoinMutinynet: true,
-        BitcoinTestnet4: true,
+        BitcoinTestnet4: false,
         BitcoinRegtest: true,
         Spark: true,
         Lightning: true,
@@ -1691,6 +1691,33 @@ describe('PasskeyDesk offline', () => {
     expect(within(desk).getByTestId('passkey-assets-error')).toHaveTextContent('Assets not available');
     expect(document.getElementById('passkey-wallet-details')).not.toHaveTextContent('BTC');
   });
+
+  // Regtest and Testnet4 are chains of one test asset of wallet-api: while it offers both, the account of the session's
+  // chain is only a part of that asset, so neither its amount nor its value is kept, with Lightning off too.
+  it.each([
+    ['the portfolio off', false, undefined],
+    ['the asset list off', true, 1200],
+  ])(
+    'keeps no amount of the Regtest account while Testnet4 shares its test asset, with %s',
+    async (_case, portfolioOn, total) => {
+      if (portfolioOn) mockGetAssets.mockRejectedValue({ statusCode: 403, code: 'WalletFeatureDisabled' });
+      mockGetConfig.mockResolvedValue({
+        networks: { BitcoinRegtest: true, BitcoinTestnet4: true },
+        families: { bitcoin: true, evm: false, spark: false },
+        features: { portfolioHistory: portfolioOn },
+      });
+      open();
+      await renderDesk();
+      await waitFor(() => expect(getWalletDisplay()?.display.holdingsMissing).toBe(true));
+      await waitFor(() => expect(getWalletDisplay()?.display.total).toBe(total));
+      expect(getWalletDisplay()?.display.bitcoin).toBeUndefined();
+      setOnline(false);
+      await click('Show wallet');
+      const desk = screen.getByTestId('passkey-offline-desk');
+      expect(within(desk).getByTestId('passkey-assets-error')).toHaveTextContent('Assets not available');
+      expect(document.getElementById('passkey-wallet-details')).not.toHaveTextContent('BTC');
+    },
+  );
 
   // The history list the home page shows decides the history of the copy: the merged history of wallet-api while it
   // shows (switch walletBusinessHistory), else the Bitcoin history, never a list the wallet does not show.

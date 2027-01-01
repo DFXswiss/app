@@ -505,11 +505,14 @@ function actionButton(name: 'Receive' | 'Send'): HTMLElement {
 // PRF wallet unless a block runs its cases for every kind (Expert mode below).
 let accountKind: Partial<OpenPasskey> = {};
 
-// Every network of `networks` on, as a wallet-api with DFXswiss/wallet-api#233 answers where all are offered.
+// The networks of `networks` a wallet-api with DFXswiss/wallet-api#233 answers where it offers all a Regtest session
+// can use. Testnet4 is off here and in the configs of the cases: it is the other chain of Regtest's test asset, and
+// while wallet-api offers both, the account of the session's chain shows no amount of its own (sharesTestAsset; the
+// cases "while another chain shares the test asset" switch it on).
 const NETWORKS_ALL = {
   Bitcoin: true,
   BitcoinMutinynet: true,
-  BitcoinTestnet4: true,
+  BitcoinTestnet4: false,
   BitcoinRegtest: true,
   Spark: true,
   Lightning: true,
@@ -712,7 +715,7 @@ describe('PasskeyDesk', () => {
       networks: {
         Bitcoin: true,
         BitcoinMutinynet: true,
-        BitcoinTestnet4: true,
+        BitcoinTestnet4: false,
         BitcoinRegtest: true,
         Spark: true,
         Lightning: true,
@@ -1176,7 +1179,7 @@ describe('PasskeyDesk', () => {
         networks: {
           Bitcoin: true,
           BitcoinMutinynet: true,
-          BitcoinTestnet4: true,
+          BitcoinTestnet4: false,
           BitcoinRegtest: true,
           Spark: true,
           Lightning: true,
@@ -1236,7 +1239,7 @@ describe('PasskeyDesk', () => {
         networks: {
           Bitcoin: true,
           BitcoinMutinynet: true,
-          BitcoinTestnet4: true,
+          BitcoinTestnet4: false,
           BitcoinRegtest: true,
           Spark: true,
           Lightning: true,
@@ -2014,7 +2017,7 @@ describe('PasskeyDesk', () => {
       networks: {
         Bitcoin: true,
         BitcoinMutinynet: true,
-        BitcoinTestnet4: true,
+        BitcoinTestnet4: false,
         BitcoinRegtest: true,
         Spark: true,
         Lightning: true,
@@ -2128,7 +2131,7 @@ describe('PasskeyDesk', () => {
         networks: {
           Bitcoin: true,
           BitcoinMutinynet: true,
-          BitcoinTestnet4: true,
+          BitcoinTestnet4: false,
           BitcoinRegtest: true,
           Spark: true,
           Lightning: true,
@@ -2191,7 +2194,7 @@ describe('PasskeyDesk', () => {
         networks: {
           Bitcoin: true,
           BitcoinMutinynet: true,
-          BitcoinTestnet4: true,
+          BitcoinTestnet4: false,
           BitcoinRegtest: true,
           Spark: true,
           Lightning: true,
@@ -2892,7 +2895,7 @@ describe('PasskeyDesk', () => {
       networks: {
         Bitcoin: true,
         BitcoinMutinynet: true,
-        BitcoinTestnet4: true,
+        BitcoinTestnet4: false,
         BitcoinRegtest: true,
         Spark: true,
         Lightning: true,
@@ -2919,7 +2922,7 @@ describe('PasskeyDesk', () => {
       networks: {
         Bitcoin: true,
         BitcoinMutinynet: true,
-        BitcoinTestnet4: true,
+        BitcoinTestnet4: false,
         BitcoinRegtest: true,
         Spark: true,
         Lightning: true,
@@ -3006,7 +3009,7 @@ describe('PasskeyDesk', () => {
       networks: {
         Bitcoin: true,
         BitcoinMutinynet: true,
-        BitcoinTestnet4: true,
+        BitcoinTestnet4: false,
         BitcoinRegtest: true,
         Spark: true,
         Lightning: true,
@@ -3030,7 +3033,7 @@ describe('PasskeyDesk', () => {
       networks: {
         Bitcoin: true,
         BitcoinMutinynet: true,
-        BitcoinTestnet4: true,
+        BitcoinTestnet4: false,
         BitcoinRegtest: true,
         Spark: true,
         Lightning: true,
@@ -3108,7 +3111,7 @@ describe('PasskeyDesk', () => {
         networks: {
           Bitcoin: true,
           BitcoinMutinynet: true,
-          BitcoinTestnet4: true,
+          BitcoinTestnet4: false,
           BitcoinRegtest: true,
           Spark: true,
           Lightning: true,
@@ -4467,7 +4470,7 @@ describe('PasskeyDesk', () => {
         networks: {
           Bitcoin: true,
           BitcoinMutinynet: true,
-          BitcoinTestnet4: true,
+          BitcoinTestnet4: false,
           BitcoinRegtest: true,
           Spark: true,
           Lightning: true,
@@ -4504,7 +4507,7 @@ describe('PasskeyDesk', () => {
         networks: {
           Bitcoin: true,
           BitcoinMutinynet: true,
-          BitcoinTestnet4: true,
+          BitcoinTestnet4: false,
           BitcoinRegtest: true,
           Spark: true,
           Lightning: true,
@@ -4530,7 +4533,7 @@ describe('PasskeyDesk', () => {
         networks: {
           Bitcoin: true,
           BitcoinMutinynet: true,
-          BitcoinTestnet4: true,
+          BitcoinTestnet4: false,
           BitcoinRegtest: true,
           Spark: true,
           Lightning: true,
@@ -4635,7 +4638,7 @@ describe('PasskeyDesk', () => {
       networks: {
         Bitcoin: true,
         BitcoinMutinynet: true,
-        BitcoinTestnet4: true,
+        BitcoinTestnet4: false,
         BitcoinRegtest: true,
         Spark: true,
         Lightning: true,
@@ -4655,7 +4658,7 @@ describe('PasskeyDesk', () => {
       networks: {
         Bitcoin: true,
         BitcoinMutinynet: true,
-        BitcoinTestnet4: true,
+        BitcoinTestnet4: false,
         BitcoinRegtest: true,
         Spark: true,
         Lightning: true,
@@ -4818,7 +4821,11 @@ describe('PasskeyDesk', () => {
 
   // The EVM networks are main networks: a wallet whose Bitcoin is a test network trades none of their assets.
   it.each(['regtest', 'testnet4'] as const)('hands a %s wallet no EVM side', async (bitcoinNetwork) => {
-    mockGetConfig.mockResolvedValue({ networks: NETWORKS_ALL, families: { bitcoin: true, evm: true, spark: false } });
+    mockGetConfig.mockResolvedValue({
+      // The chain of the session is offered, Testnet4 too.
+      networks: { ...NETWORKS_ALL, BitcoinTestnet4: true },
+      families: { bitcoin: true, evm: true, spark: false },
+    });
     mockOwnSession = true;
     open(ring(), { bitcoinNetwork });
     await renderDesk({}, '/wallet/buy');
@@ -6433,7 +6440,7 @@ describe('PasskeyDesk', () => {
       networks: {
         Bitcoin: true,
         BitcoinMutinynet: true,
-        BitcoinTestnet4: true,
+        BitcoinTestnet4: false,
         BitcoinRegtest: true,
         Spark: true,
         Lightning: true,
@@ -6505,7 +6512,7 @@ describe('PasskeyDesk', () => {
         networks: {
           Bitcoin: true,
           BitcoinMutinynet: true,
-          BitcoinTestnet4: true,
+          BitcoinTestnet4: false,
           BitcoinRegtest: true,
           Spark: true,
           Lightning: true,
@@ -6530,7 +6537,7 @@ describe('PasskeyDesk', () => {
       networks: {
         Bitcoin: true,
         BitcoinMutinynet: true,
-        BitcoinTestnet4: true,
+        BitcoinTestnet4: false,
         BitcoinRegtest: true,
         Spark: true,
         Lightning: true,
@@ -7705,7 +7712,7 @@ describe('PasskeyDesk', () => {
       networks: {
         Bitcoin: true,
         BitcoinMutinynet: true,
-        BitcoinTestnet4: true,
+        BitcoinTestnet4: false,
         BitcoinRegtest: true,
         Spark: true,
         Lightning: true,
@@ -8021,7 +8028,7 @@ describe('PasskeyDesk', () => {
             networks: {
               Bitcoin: true,
               BitcoinMutinynet: true,
-              BitcoinTestnet4: true,
+              BitcoinTestnet4: false,
               BitcoinRegtest: true,
               Spark: true,
               Lightning: true,
@@ -8251,7 +8258,7 @@ describe('PasskeyDesk', () => {
         networks: {
           Bitcoin: true,
           BitcoinMutinynet: true,
-          BitcoinTestnet4: true,
+          BitcoinTestnet4: false,
           BitcoinRegtest: true,
           Spark: true,
           Lightning: true,
@@ -8694,7 +8701,7 @@ describe('PasskeyDesk', () => {
             networks: {
               Bitcoin: true,
               BitcoinMutinynet: true,
-              BitcoinTestnet4: true,
+              BitcoinTestnet4: false,
               BitcoinRegtest: true,
               Spark: true,
               Lightning: true,
@@ -8810,7 +8817,7 @@ describe('PasskeyDesk', () => {
           networks: {
             Bitcoin: true,
             BitcoinMutinynet: true,
-            BitcoinTestnet4: true,
+            BitcoinTestnet4: false,
             BitcoinRegtest: true,
             Spark: true,
             Lightning: true,
@@ -9114,7 +9121,7 @@ describe('PasskeyDesk with the portfolio', () => {
       networks: {
         Bitcoin: true,
         BitcoinMutinynet: true,
-        BitcoinTestnet4: true,
+        BitcoinTestnet4: false,
         BitcoinRegtest: true,
         Spark: true,
         Lightning: true,
@@ -9179,7 +9186,7 @@ describe('PasskeyDesk with the portfolio', () => {
         networks: {
           Bitcoin: true,
           BitcoinMutinynet: true,
-          BitcoinTestnet4: true,
+          BitcoinTestnet4: false,
           BitcoinRegtest: true,
           Spark: true,
           Lightning: true,
@@ -9196,7 +9203,7 @@ describe('PasskeyDesk with the portfolio', () => {
         networks: {
           Bitcoin: true,
           BitcoinMutinynet: true,
-          BitcoinTestnet4: true,
+          BitcoinTestnet4: false,
           BitcoinRegtest: true,
           Spark: true,
           Lightning: true,
@@ -9231,7 +9238,7 @@ describe('PasskeyDesk with the portfolio', () => {
         networks: {
           Bitcoin: true,
           BitcoinMutinynet: true,
-          BitcoinTestnet4: true,
+          BitcoinTestnet4: false,
           BitcoinRegtest: true,
           Spark: true,
           Lightning: true,
@@ -9485,6 +9492,66 @@ describe('PasskeyDesk with the portfolio', () => {
     });
   });
 
+  // wallet-api lists Regtest and Testnet4 under one test asset (test:BTC). While it offers both, the account of the
+  // session's chain is one chain of that asset: without the asset list the home shows no amount of it, with Lightning off
+  // too. Where wallet-api offers the session's chain alone, the account is the whole asset and its row stays.
+  describe('without the asset list while another chain shares the test asset', () => {
+    const chains = (testnet4: boolean, features: Record<string, boolean>) => ({
+      networks: { BitcoinRegtest: true, BitcoinTestnet4: testnet4 },
+      families: { bitcoin: true, evm: false, spark: false },
+      features,
+    });
+
+    async function walletDetails(): Promise<HTMLElement> {
+      await click('Show wallet');
+      return document.getElementById('passkey-wallet-details') as HTMLElement;
+    }
+
+    async function expectNoAmountOfTheChain(): Promise<void> {
+      const details = await walletDetails();
+      expect(within(details).getByTestId('passkey-assets-error')).toHaveTextContent('Assets not available');
+      expect(details).not.toHaveTextContent('BTC');
+      expect(details).not.toHaveTextContent('CHF');
+      // The addresses are no balance and stay.
+      expect(within(details).getByTitle('bcrt1qreceiveaddress2')).toBeInTheDocument();
+      expect(mockGetBalanceHistory).not.toHaveBeenCalled();
+    }
+
+    it('shows the total of the portfolio, and no amount of the Regtest account (switch assetList off)', async () => {
+      mockGetConfig.mockResolvedValue(chains(true, PORTFOLIO_ON));
+      mockGetAssets.mockRejectedValue({ statusCode: 403, code: 'WalletFeatureDisabled' });
+      open();
+      await renderDesk();
+      await waitFor(() => expect(totalButton()).toHaveTextContent(/1,200.*\.00.*CHF/));
+      await expectNoAmountOfTheChain();
+    });
+
+    it('shows no total and no chart of the Regtest account alone (switch portfolioHistory off)', async () => {
+      mockGetConfig.mockResolvedValue(chains(true, { portfolioHistory: false }));
+      mockGetBalanceHistory.mockImplementation(balanceHistory);
+      open();
+      await renderDesk();
+      await waitFor(() => expect(mockGetAccount).toHaveBeenCalled());
+      await act(async () => undefined);
+      expect(totalButton()).toHaveTextContent('Not available yet');
+      expect(totalButton()).not.toHaveTextContent('CHF');
+      expect(mockGetPortfolio).not.toHaveBeenCalled();
+      await expectNoAmountOfTheChain();
+      expect(screen.queryByRole('group', { name: 'Period' })).not.toBeInTheDocument();
+    });
+
+    it('keeps the amount of the Regtest account where wallet-api offers no other chain of the test asset', async () => {
+      mockGetConfig.mockResolvedValue(chains(false, { portfolioHistory: false }));
+      mockGetBalanceHistory.mockImplementation(balanceHistory);
+      open();
+      await renderDesk();
+      await waitFor(() => expect(mockGetBalanceHistory).toHaveBeenCalled());
+      const details = await walletDetails();
+      expect(within(details).queryByTestId('passkey-assets-error')).not.toBeInTheDocument();
+      expect(details).toHaveTextContent('BTC');
+    });
+  });
+
   it('keeps the shown asset list when the registry read of a live event fails', async () => {
     open();
     await renderDesk();
@@ -9543,7 +9610,7 @@ describe('PasskeyDesk with the portfolio', () => {
       networks: {
         Bitcoin: true,
         BitcoinMutinynet: true,
-        BitcoinTestnet4: true,
+        BitcoinTestnet4: false,
         BitcoinRegtest: true,
         Spark: true,
         Lightning: true,
@@ -10024,7 +10091,7 @@ describe('PasskeyDesk with the display currency on wallet-api', () => {
       networks: {
         Bitcoin: true,
         BitcoinMutinynet: true,
-        BitcoinTestnet4: true,
+        BitcoinTestnet4: false,
         BitcoinRegtest: true,
         Spark: true,
         Lightning: true,
@@ -10440,7 +10507,7 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       networks: {
         Bitcoin: true,
         BitcoinMutinynet: true,
-        BitcoinTestnet4: true,
+        BitcoinTestnet4: false,
         BitcoinRegtest: true,
         Spark: true,
         Lightning: true,
@@ -10739,7 +10806,7 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       networks: {
         Bitcoin: true,
         BitcoinMutinynet: true,
-        BitcoinTestnet4: true,
+        BitcoinTestnet4: false,
         BitcoinRegtest: true,
         Spark: true,
         Lightning: true,
@@ -10875,7 +10942,7 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
         networks: {
           Bitcoin: false,
           BitcoinMutinynet: true,
-          BitcoinTestnet4: true,
+          BitcoinTestnet4: false,
           BitcoinRegtest: true,
           Spark: true,
           Lightning: true,
@@ -11280,7 +11347,7 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       networks: {
         Bitcoin: true,
         BitcoinMutinynet: true,
-        BitcoinTestnet4: true,
+        BitcoinTestnet4: false,
         BitcoinRegtest: true,
         Spark: true,
         Lightning: true,

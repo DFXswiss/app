@@ -26,6 +26,7 @@ import {
   resetModeState,
   saveMode,
   savedModeSettings,
+  sharesTestAsset,
   shownMode,
   soleNetwork,
   subscribeModeState,
@@ -170,6 +171,24 @@ describe('offersMode', () => {
     expect(offersMode('testnet', only('Waystone'), 'mainnet', false)).toBe(true);
     expect(offersMode('testnet', only('Bitcoin'), 'mainnet', true)).toBe(false);
     expect(offersMode('testnet', undefined, 'mainnet', true)).toBe(false);
+  });
+});
+
+describe('sharesTestAsset', () => {
+  it('a test chain shares its asset while wallet-api offers the other chain of the test asset', () => {
+    expect(sharesTestAsset(only('BitcoinRegtest', 'BitcoinTestnet4'), 'regtest')).toBe(true);
+    expect(sharesTestAsset(only('BitcoinRegtest', 'BitcoinTestnet4'), 'testnet4')).toBe(true);
+    // The other chain counts also where wallet-api does not offer the session's own.
+    expect(sharesTestAsset(only('BitcoinTestnet4'), 'regtest')).toBe(true);
+    expect(sharesTestAsset(ALL, 'regtest')).toBe(true);
+  });
+
+  it('a chain stands for its asset alone where no other chain of it is offered, on Mainnet and on Mutinynet', () => {
+    expect(sharesTestAsset(only('BitcoinRegtest'), 'regtest')).toBe(false);
+    expect(sharesTestAsset(only('BitcoinTestnet4', 'Bitcoin'), 'testnet4')).toBe(false);
+    expect(sharesTestAsset(ALL, 'mainnet')).toBe(false);
+    expect(sharesTestAsset(ALL, 'mutinynet')).toBe(false);
+    expect(sharesTestAsset(undefined, 'regtest')).toBe(false);
   });
 });
 

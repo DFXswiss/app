@@ -169,7 +169,8 @@ async function removeOwnTitleFlags(page: Page): Promise<void> {
               const record = cursor.value;
               const copy = record?.value ?? record;
               if (typeof copy?.syncedAt !== 'number' || typeof copy.accountId !== 'string') return cursor.continue();
-              if (copy.v !== 2 || copy.history?.list !== 'merged') return transaction.abort();
+              // The version the desk writes today (DISPLAY_VERSION, as the wait before this call expects).
+              if (copy.v !== 3 || copy.history?.list !== 'merged') return transaction.abort();
               for (const row of copy.history.rows) delete row.ownTitle;
               cursor.update(record);
             };

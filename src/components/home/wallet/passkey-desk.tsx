@@ -243,6 +243,7 @@ import {
   NO_NETWORK,
   offeredMode,
   offersMode,
+  sharesTestAsset,
   saveMode,
   shownMode,
   useModeState,
@@ -1675,11 +1676,13 @@ export default function PasskeyDesk({
   // before. An answer for a key that is no longer shown is only cached, and only while its source is
   // the current one and its session is still open. While the portfolio is on, it is read only for the account's own
   // wallet row, and only while wallet-api has the registry off (403), because only then that row shows. While Lightning
-  // is on, neither that row nor the card shows the account's value (accountPartial), so it is not read at all.
+  // is on, or the session's test chain shares its asset with another chain wallet-api offers, neither that row nor the
+  // card shows the account's value (accountPartial), so it is not read at all.
   // The whole wallet renders again for each of these answers and those of the portfolio below: they render in the
   // background (renderBehind), so the selection that was just tapped keeps its frames.
   const balanceChartRead =
-    (!portfolioOn || registry?.disabled === true) && (!sparkOn(walletConfig) || balance !== undefined);
+    (!portfolioOn || registry?.disabled === true) &&
+    (!(open && partOfAsset(open.bitcoinNetwork)) || balance !== undefined);
   useEffect(() => {
     if (!chartSource || !balanceChartRead) return;
     // Every account load sets a new source; one of the same session and wallet (a live event, the poll while wallet-api
@@ -1806,6 +1809,13 @@ export default function PasskeyDesk({
     );
   }
 
+  // Whether the Bitcoin account of a session on `bitcoinNetwork` is only a part of its asset: Lightning (Spark) is a
+  // second network of the asset Bitcoin, and wallet-api lists Regtest and Testnet4 under one test asset. Only wallet-api's
+  // `holdings` answer an asset over its networks, so the account's amount then shows and is stored nowhere on the home.
+  function partOfAsset(bitcoinNetwork: PasskeyBitcoinNetwork): boolean {
+    return sparkOn(walletConfig) || sharesTestAsset(networkPolicy, bitcoinNetwork);
+  }
+
   // What the home page shows of wallet-api's answers, as the display copy of the offline view: the total and the rows of
   // the shown currency, and the rows of the shown history list. The chart is left out. Only what the desk itself shows:
   // wallet-api's portfolio (which answers only the holdings of its effective networks, one per asset, with their total),
@@ -1819,8 +1829,9 @@ export default function PasskeyDesk({
         : undefined;
     const listShown = portfolioOn && !registry?.disabled;
     const bitcoinShown = families?.includes('bitcoin') === true;
-    // The Bitcoin account alone is not the whole asset while Lightning is on (accountPartial below).
-    const partial = sparkOn(walletConfig);
+    // The Bitcoin account alone is not the whole asset while Lightning is on or another chain shares its test asset
+    // (accountPartial below).
+    const partial = partOfAsset(session.bitcoinNetwork);
     return {
       v: DISPLAY_VERSION,
       accountId: session.accountId as string,
@@ -2366,8 +2377,9 @@ export default function PasskeyDesk({
   // network, and only wallet-api's `holdings` answers the asset over both (owner's rule: a balance is listed by asset,
   // never by blockchain; the app adds nothing itself). Without the asset list the account's row then shows no amount,
   // and without the portfolio the card shows neither its total nor its chart: each would look like the whole balance.
-  // The amounts stay in Receive, Send and the transactions.
-  const accountPartial = sparkOn(walletConfig);
+  // The amounts stay in Receive, Send and the transactions. The same holds for a test chain whose test asset another
+  // chain wallet-api offers shares (Regtest and Testnet4 under test:BTC): its account is one chain of that asset.
+  const accountPartial = partOfAsset(network);
   // The card shows the portfolio's total while the portfolio is on; the account's own row keeps its own value.
   let total = portfolioOn ? portfolioTotal : accountPartial ? undefined : accountTotal;
   if (balance) total = balance[fiatKey(currentSymbol)];

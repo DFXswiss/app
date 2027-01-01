@@ -128,6 +128,20 @@ export function offersMode(
   return (mode === 'mainnet' && ethereumOffered) || networksOf(mode, policy, bitcoinNetwork).length > 0;
 }
 
+// The chains wallet-api lists under its one test asset of Bitcoin (test:BTC): a holding of it is the sum over both.
+const TEST_ASSET_CHAINS: readonly PasskeyBitcoinNetwork[] = ['regtest', 'testnet4'];
+
+// Whether the session's Bitcoin chain shares its asset with another chain wallet-api offers: the account of the
+// session's chain is then only a part of that asset, and no amount of it stands for the asset (a balance is listed by
+// asset, never by blockchain). Mainnet has its asset alone; a chain wallet-api does not offer holds nothing it answers.
+export function sharesTestAsset(
+  policy: WalletNetworkAvailability | undefined,
+  bitcoinNetwork: PasskeyBitcoinNetwork,
+): boolean {
+  if (!policy || !TEST_ASSET_CHAINS.includes(bitcoinNetwork)) return false;
+  return TEST_ASSET_CHAINS.some((chain) => chain !== bitcoinNetwork && policy[bitcoinBlockchain(chain)]);
+}
+
 // The state of a network page while no network of its mode is offered.
 export const NO_NETWORK = 'No network is available for this wallet right now.';
 
