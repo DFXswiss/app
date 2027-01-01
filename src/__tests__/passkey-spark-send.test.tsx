@@ -1105,6 +1105,24 @@ describe('PasskeySparkSend: a failed payment', () => {
     expect(screen.getByRole('alert')).not.toHaveTextContent('something-new');
   });
 
+  // Below the figures of a long payment the failure would stay under the edge of the screen: its last button is brought
+  // into view, and with it the sentence and the buttons above.
+  it('scrolls the end of a failed payment into view', async () => {
+    const shown: string[] = [];
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value(this: HTMLElement) {
+        shown.push(this.textContent ?? '');
+      },
+    });
+    try {
+      await show(spark(failed({ code: 'spark-swap-changed' })), invoice);
+      expect(shown).toEqual(['Back']);
+    } finally {
+      Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+    }
+  });
+
   // The codes of a send that ended without a payment, each with its own sentence.
   it.each([
     ['spark-send-too-large', 'This amount is too large to send in one payment. Enter a smaller amount.'],
@@ -2066,6 +2084,57 @@ describe('PasskeySparkSend: scan to pay', () => {
     );
     expect(screen.getByRole('alert')).toHaveTextContent(PASSKEY_ERROR_LNURL_MISMATCH);
     expect(screen.getByRole('alert')).not.toHaveTextContent('spark-lnurl-mismatch');
+  });
+
+  // OpenCryptoPay: wallet-api made the lookup of the payment before this view opened.
+  describe('with a lookup that is already there', () => {
+    const onRenew = jest.fn();
+    const viewOf = (state: PasskeySpark) => {
+      mockUsePasskeySpark.mockReturnValue(holding(withLookups(state), payLink));
+      return (
+        <PasskeySparkSend
+          destination={payLink}
+          currency="CHF"
+          networks={networks}
+          lookup={{ id: 'lookup-1', onRenew }}
+          onBack={onBack}
+          onDone={onDone}
+        />
+      );
+    };
+
+    it('pays its invoice at once with the scanned text, and looks nothing up', async () => {
+      const view = render(viewOf(spark()));
+      await act(async () => undefined);
+      expect(actions.send).toHaveBeenCalledTimes(1);
+      expect(actions.send).toHaveBeenCalledWith({ lookupId: 'lookup-1', scanned: 'scanned text' });
+      expect(screen.getByTestId('passkey-spark-send-starting')).toBeInTheDocument();
+      view.rerender(viewOf(spark()));
+      expect(actions.send).toHaveBeenCalledTimes(1);
+      expect(mockLookupView).not.toHaveBeenCalled();
+    });
+
+    it('asks for a new offer, not for a new lookup, once the invoice ran out at the confirm step', async () => {
+      const view = render(viewOf(spark(lookupConfirming({ expiresAt: '2026-12-01T10:00:00.000Z' }))));
+      await act(async () => undefined);
+      fireEvent.click(screen.getByRole('button', { name: SPARK_LOOKUP_RENEW }));
+      expect(actions.declineSend).toHaveBeenCalledTimes(1);
+      expect(onRenew).not.toHaveBeenCalled();
+      const request = { lookupId: 'lookup-1', scanned: 'scanned text' };
+      view.rerender(viewOf(spark({ stage: 'failed', request, code: 'spark-send-declined' } as unknown as Sending)));
+      expect(onRenew).toHaveBeenCalledTimes(1);
+      expect(mockLookupView).not.toHaveBeenCalled();
+    });
+
+    it('asks for a new offer after the send ended because the invoice ran out', async () => {
+      const request = { lookupId: 'lookup-1', scanned: 'scanned text' };
+      render(viewOf(spark({ stage: 'failed', request, code: 'SparkInvoiceExpired' } as unknown as Sending)));
+      await act(async () => undefined);
+      actions.resetSend.mockClear();
+      fireEvent.click(screen.getByRole('button', { name: SPARK_LOOKUP_RENEW }));
+      expect(actions.resetSend).toHaveBeenCalledTimes(1);
+      expect(onRenew).toHaveBeenCalledTimes(1);
+    });
   });
 });
 

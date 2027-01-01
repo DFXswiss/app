@@ -25,7 +25,8 @@
  * for the feature: it shows the step, the quote
  * hint and the review tab whenever the API hands out the step or sends the error. Starting states written by SQL
  * (docs/test-architecture.md): the open step, the account type and date of birth of the account, the organization row
- * of an organization account, the setting `taxResidenceCutOffDate` of the gate, the funded Safe of the withdrawal and
+ * of an organization account, the setting `taxResidenceCutOffDate` of the gate and the creation date of the account that
+ * probes it, the outdated first attempt of a renewal, the funded Safe of the withdrawal and
  * the swap (a completed custody order of the type Deposit and its balance row), and for the staff decisions the review
  * job's write (status ManualReview with its reason code) on a step the customer submitted through the API's own route,
  * as the harness runs no KYC job. The country settings are the ones
@@ -144,6 +145,18 @@ function tinField(page: Page, row: number, person?: number): Locator {
 function noTinBox(page: Page, row: number, person?: number): Locator {
   return page.getByRole('checkbox', {
     name: `${rowName(row, person)}: I have not received a TIN from this country`,
+    exact: true,
+  });
+}
+
+// The ticks of the declaration "no tax residence", of an organization and of a controlling person.
+function organizationNoneBox(page: Page): Locator {
+  return page.getByRole('checkbox', { name: 'The organisation has no tax residence', exact: true });
+}
+
+function personNoneBox(page: Page, person: number): Locator {
+  return page.getByRole('checkbox', {
+    name: `Controlling person ${person}: This person has no tax residence`,
     exact: true,
   });
 }
@@ -282,8 +295,11 @@ async function openStep(
     description: `dfx-api:taxResidenceConfirmation=${asksConfirmation(page) ? 'on' : 'off'}`,
   });
 
-  // the account's own first row: the row of a known controlling person is named after the person
-  await expect(countryField(page, 1)).toBeVisible({ timeout: 20000 });
+  // the account's own first row: the row of a known controlling person is named after the person. An organization whose
+  // earlier self-certification declares no tax residence has no row: its tick is set instead
+  const isDeclaredNone = info.prefill?.source === 'SelfCertification' && info.prefill.noTaxResidence === true;
+  if (isDeclaredNone) await expect(organizationNoneBox(page)).toBeChecked({ timeout: 20000 });
+  else await expect(countryField(page, 1)).toBeVisible({ timeout: 20000 });
   // the form asks the confirmation and the date of birth where the API requires them, and selects the country of the
   // address the API names, unless an earlier self-certification names the tax residences
   await expect(confirmationBox(page)).toHaveCount(asksConfirmation(page) ? 1 : 0);
@@ -576,7 +592,8 @@ const STORED_DIRECTOR = {
 interface Prefill {
   source?: string;
   entityType?: string;
-  controllingPersons?: { roles?: string[] }[];
+  noTaxResidence?: boolean;
+  controllingPersons?: { roles?: string[]; noTaxResidence?: boolean }[];
 }
 
 /**
@@ -897,8 +914,41 @@ test.describe('KYC step TaxResidence', () => {
     await expect(page.getByRole('cell', { name: 'Österreich (AT)', exact: true })).toBeVisible();
     const confirmation = page.getByRole('row', { name: /^Bestätigt / });
     await expect(confirmation).toHaveText(
-      isConfirmed ? /^BestätigtJa \(\d{2}\.\d{2}\.\d{4}, \d{2}:\d{2}:\d{2}\)$/ : 'BestätigtNein',
+      isConfirmed ? /^BestätigtJa \(\d{2}\.\d{2}\.\d{4}, \d{2}:\d{2}:\d{2}\)$/ : 'Bestätigtnicht abgefragt',
     );
+    // the submission time has a row of its own, also where the API asks no confirmation
+    await expect(page.getByRole('row', { name: /^Eingereicht am \d{2}\.\d{2}\.\d{4}, [\d:]{8}$/ })).toHaveCount(
+      result.submittedAt ? 1 : 0,
+    );
+  });
+
+  test('a customer whose country list did not load tries again and gets the form with the known country', async ({
+    page,
+  }) => {
+    const user = await createUser({ country: 'CH', tag: 'tax-residence-countries' });
+    await setPersonalAccount(user.userDataId, '1980-01-31');
+    await createKycStep(user.userDataId, { name: 'TaxResidence', status: 'InProgress' });
+
+    // the country list does not reach the browser until the customer tries again; everything else is the real stack
+    let isReachable = false;
+    await page.route(
+      (url) => url.pathname === '/v1/country',
+      (route) => (isReachable ? route.continue() : route.abort('connectionfailed')),
+    );
+    await gotoWithSession(page, '/kyc?step=TaxResidence', user.jwt);
+    const formInfo = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'GET' && /^\/v2\/kyc\/data\/tax\/\d+$/.test(new URL(response.url()).pathname),
+      { timeout: 60000 },
+    );
+    await page.getByRole('button', { name: 'Start' }).click();
+    const info = (await (await formInfo).json()) as FormInfo;
+    test.skip(!info.residenceCountry, 'the API names no residence country, so the form does not wait for the list');
+
+    await expect(page.getByText('The countries could not be loaded.', { exact: true })).toBeVisible({ timeout: 20000 });
+    isReachable = true;
+    await page.getByRole('button', { name: 'Try again', exact: true }).click();
+    await expect(countryField(page, 1)).toHaveValue('Switzerland', { timeout: 20000 });
   });
 
   test('staff see no tab Steuerlicher Wohnsitz for an account without the step, also when the URL names it', async ({
@@ -992,7 +1042,7 @@ test.describe('KYC step TaxResidence', () => {
     const customer = await createOrganizationCustomer('tax-residence-declared-none');
     const { kycStepId } = await createKycStep(customer.userDataId, { name: 'TaxResidence', status: 'InProgress' });
     await openStep(page, customer.jwt);
-    const none = page.getByRole('checkbox', { name: 'The organisation has no tax residence', exact: true });
+    const none = organizationNoneBox(page);
     if (!takesNoTaxResidence(page)) {
       await expect(none).toHaveCount(0);
       return;
@@ -1002,9 +1052,7 @@ test.describe('KYC step TaxResidence', () => {
     await expect(countryField(page, 1)).toHaveCount(0);
     await chooseClassification(page, /^Passive entity/);
     await fillControllingPerson(page, 1, ERIKA);
-    await page
-      .getByRole('checkbox', { name: 'Controlling person 1: This person has no tax residence', exact: true })
-      .check();
+    await personNoneBox(page, 1).check();
     await expect(countryField(page, 1, 1)).toHaveCount(0);
     await confirmAndSubmit(page);
 
@@ -1017,6 +1065,61 @@ test.describe('KYC step TaxResidence', () => {
     const staff = await loginAs('Compliance');
     await gotoWithSession(page, `/compliance/user/${customer.userDataId}/kyc?tab=taxResidence`, staff.jwt);
     await expect(page.getByText('kein steuerlicher Wohnsitz (erklärt)')).toHaveCount(2, { timeout: 20000 });
+  });
+
+  // The renewal: the form of the next attempt opens with the last self-certification, which the API hands it (`prefill`).
+  // An API that loses the declaration of the organization on the way would let the form suggest the country of the
+  // address, and one that loses the declaration of the person would leave an empty country row for that person.
+  test('a passive entity renews its declaration of no tax residence, which the form already holds', async ({
+    page,
+  }) => {
+    test.setTimeout(180000);
+    const customer = await createOrganizationCustomer('tax-residence-renewed-none');
+    const first = await createKycStep(customer.userDataId, { name: 'TaxResidence', status: 'InProgress' });
+    await openStep(page, customer.jwt);
+    if (!takesNoTaxResidence(page)) {
+      await expect(organizationNoneBox(page)).toHaveCount(0);
+      return;
+    }
+
+    await organizationNoneBox(page).check();
+    await chooseClassification(page, /^Passive entity/);
+    await fillControllingPerson(page, 1, ERIKA);
+    await personNoneBox(page, 1).check();
+    await confirmAndSubmit(page);
+    const declared = await submittedResult(first.kycStepId);
+
+    // what the API's job writes at a change of circumstances, which does not run here: the last attempt is outdated and
+    // a new one is open
+    await queryRows(`UPDATE kyc_step SET status = 'Outdated', comment = 'ChangeOfCircumstances' WHERE id = $1`, [
+      first.kycStepId,
+    ]);
+    const renewed = await createKycStep(customer.userDataId, { name: 'TaxResidence', status: 'InProgress' });
+    await openStep(page, customer.jwt);
+
+    const { prefill } = required(formInfos.get(page), 'the form info of the renewed step');
+    expect(prefill).toEqual(
+      expect.objectContaining({ source: 'SelfCertification', entityType: 'PassiveEntity', noTaxResidence: true }),
+    );
+    expect(prefill?.controllingPersons).toEqual([expect.objectContaining({ noTaxResidence: true })]);
+
+    // both ticks are set and no country is suggested, neither for the organization nor for the person
+    await expect(organizationNoneBox(page)).toBeChecked();
+    await expect(countryField(page, 1)).toHaveCount(0);
+    await expect(personField(page, 1, 'Last name')).toHaveValue(ERIKA.lastName);
+    await expect(personNoneBox(page, 1)).toBeChecked();
+    await expect(countryField(page, 1, 1)).toHaveCount(0);
+
+    // the customer sends it as it opened, and the API stores the same declaration for the new attempt
+    await confirmAndSubmit(page);
+    const result = await submittedResult(renewed.kycStepId);
+    expect(result).toEqual(
+      expect.objectContaining({ entityType: 'PassiveEntity', taxResidences: [], noTaxResidence: true }),
+    );
+    expect(result.controllingPersons).toEqual(declared.controllingPersons);
+    expect(result.controllingPersons).toEqual([
+      expect.objectContaining({ lastName: ERIKA.lastName, taxResidences: [], noTaxResidence: true }),
+    ]);
   });
 
   test('the FAQ below the form lists the states that receive data from the country list', async ({ page }) => {
@@ -1907,7 +2010,15 @@ test.describe('KYC step TaxResidence', () => {
         completePersonalData: true,
         language: 'EN',
       });
-      await queryRows(`UPDATE user_data SET "tradeApprovalDate" = NOW() WHERE id = $1`, [probe.userDataId]);
+      // The probe is an existing customer: older than the cut-off the API seeds (2027-01-01T00:00:00Z), so only the
+      // cut-off of this setup gates it. An account created now is a new customer of the seeded cut-off as well, and its
+      // refusal would never end after the restore. The seeded deadline (taxResidenceDeadline, 2027-12-31) is the last
+      // day without a gate for existing customers: from 2028-01-01T00:00:00Z on the API gates every account, and this
+      // probe needs another way to tell the two cut-offs apart.
+      await queryRows(
+        `UPDATE user_data SET "tradeApprovalDate" = NOW(), created = '2026-01-01T00:00:00Z' WHERE id = $1`,
+        [probe.userDataId],
+      );
       const chf = required(
         (await apiGet<{ id: number; name: string }[]>('/fiat')).find((f) => f.name === 'CHF'),
         'CHF',
@@ -2210,6 +2321,8 @@ test.describe('KYC step TaxResidence', () => {
       const wallet = await tradeReadyWallet(page, 'E2E tax sell wallet');
       if (!wallet) return;
 
+      // Leave Receive before the payment: the open page would show the payment in place of its code, a view without Back.
+      await backToDesk(page, 'Receive');
       // the sale lies within the wallet's balance and has a deposit address to quote
       await payForSale(wallet.address, 300_000);
       const account = required(
@@ -2229,7 +2342,6 @@ test.describe('KYC step TaxResidence', () => {
       trackRow('deposit', deposit.id);
 
       const answers = recordAnswers(page, 'PUT', (pathname) => pathname === '/v1/sell/paymentInfos');
-      await backToDesk(page, 'Receive');
       await openSellFromDesk(page);
       await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 60_000 });
       const sell = walletPage(page, 'Sell');

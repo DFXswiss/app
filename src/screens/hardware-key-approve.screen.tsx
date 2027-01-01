@@ -300,6 +300,15 @@ function useStepContent(approve: HardwareKeyApprove): StepContent | undefined {
         primary: signInAgain,
       };
 
+    case 'session-changed':
+      return {
+        title: t('Your sign-in changed in another tab'),
+        text: t(
+          'You signed in or out in another tab of this browser. Nothing was approved, and that change stays as it is. Load this page again to go on.',
+        ),
+        primary: { label: t('Load the page again'), onClick: approve.reloadPage },
+      };
+
     case 'error':
       return {
         title: t('This step could not be completed'),

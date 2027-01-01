@@ -51,8 +51,9 @@ import { useNavigation } from './navigation.hook';
 //
 // Everything the page shows belongs to one session. Another token (another sign-in, another account, a renewed proof)
 // ends every running attempt, clears the list and the choice and loads the page again; the one exception is the token of
-// the page's own sign-in in the browser, after which the approval goes on. A sign-in in another tab does not reach this
-// one (the SDK reads the stored token once), but the page's own sign-in never replaces a session stored meanwhile.
+// the page's own sign-in in the browser, after which the approval goes on. A sign-in or sign-out in another tab does not
+// reach this one (the SDK reads the stored token once), but the page's own sign-in never overwrites it: it starts, and
+// stores its token, only while the stored session is the one this tab holds.
 export type HardwareKeyApproveStep =
   | 'checking'
   | 'not-offered' // the API does not offer the approval, or this session has no key to prove (a customer)
@@ -71,6 +72,7 @@ export type HardwareKeyApproveStep =
   | 'gone' // the key is no key of this account any more
   | 'not-allowed' // an admin has to approve this key
   | 'session-expired'
+  | 'session-changed' // another tab signed in or out: this tab goes on only after a reload
   | 'error';
 
 interface ApproveState {
@@ -89,6 +91,7 @@ export interface HardwareKeyApprove extends ApproveState {
   tryAgain: () => void; // the same confirmation again, after a cancelled touch or a wrong key
   reload: () => void; // reads the status and the list again
   signInAgain: () => void;
+  reloadPage: () => void; // loads the page with the session that is stored now
   prove: () => void; // the staff sign-in proves the session and leads back here
 }
 
@@ -419,17 +422,19 @@ export function useHardwareKeyApprove(): HardwareKeyApprove {
   );
 
   // The approval in the browser needs a session proven there. The new token reaches the API client with the next render,
-  // so the approval follows in the effect of the session below.
+  // so the approval follows in the effect of the session below. It takes the place of the stored session, which must be
+  // the one of this tab: when another tab signed in or out, before the start or meanwhile, its session stays. A new try
+  // in this tab would meet the same difference, so the page asks for a reload.
   const signInInBrowser = useCallback(
     async (keyId: number) => {
       inBrowser.current = true;
       const guard = startAttempt();
-      const storedBefore = storedSessionToken();
+      const ownToken = latest.current.getAuthToken();
+      if (storedSessionToken() !== ownToken) return move('session-changed');
       try {
         const assertion = await askForTouch(guard, () => latest.current.auth.createWebAuthnLoginOptions(), 'first');
         const { accessToken } = await guard(latest.current.auth.verifyWebAuthnLogin(assertion));
-        // another tab signed in or out meanwhile: its session stays, and a new try starts from the list
-        if (storedSessionToken() !== storedBefore) return move('error');
+        if (storedSessionToken() !== ownToken) return move('session-changed');
         followUp.current = { token: accessToken, keyId };
         latest.current.setAuthToken(accessToken);
       } catch (e) {
@@ -486,6 +491,7 @@ export function useHardwareKeyApprove(): HardwareKeyApprove {
     tryAgain: () => run(inBrowser.current),
     reload: () => void load(),
     signInAgain: () => void signInAgain(),
+    reloadPage: () => window.location.reload(),
     prove,
   };
 }

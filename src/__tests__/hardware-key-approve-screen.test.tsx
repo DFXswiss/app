@@ -166,7 +166,12 @@ const replaceSession = (token?: string) => act(() => setSession(token));
 function Auth({ children, initial, isLoggedIn }: PropsWithChildren<{ initial?: string; isLoggedIn: boolean }>) {
   const [token, setRendered] = useState(initial);
   const live = useRef(initial);
+  // as the SDK does: every token the tab holds is the stored one as well
+  const store = (next?: string) =>
+    next ? localStorage.setItem(SESSION_KEY, next) : localStorage.removeItem(SESSION_KEY);
+  useState(() => store(initial));
   const setToken = (next?: string) => {
+    store(next);
     live.current = next;
     setRendered(next);
   };
@@ -219,6 +224,7 @@ const TITLES = {
   none: 'No registration waits for you',
   notOffered: 'This is not available at the moment',
   prove: 'First confirm who you are',
+  sessionChanged: 'Your sign-in changed in another tab',
   signIn: 'Please sign in again',
   touch: 'Touch your YubiKey',
   wrongKey: 'This is not your registered YubiKey',
@@ -435,26 +441,67 @@ describe('a session replaced while the page is open', () => {
   });
 
   // the SDK of this tab does not see a sign-in of another one: only the stored token tells
-  it('never replaces a session that another tab stored meanwhile', async () => {
-    mockHelper.getHelperStatus.mockRejectedValue(helperError('unreachable'));
-    localStorage.setItem(SESSION_KEY, PIV_SESSION);
-    const signIn = deferred<unknown>();
-    mockAuth.verifyWebAuthnLogin.mockReturnValueOnce(signIn.promise);
-    await confirm();
-    await click('Confirm with two touches');
-    await waitFor(() => expect(mockAuth.verifyWebAuthnLogin).toHaveBeenCalled());
+  describe.each([
+    ['signed in', OTHER_SESSION],
+    ['signed out', null],
+  ])('in another tab, which %s', (_, stored) => {
+    const changeInOtherTab = () =>
+      stored ? localStorage.setItem(SESSION_KEY, stored) : localStorage.removeItem(SESSION_KEY);
 
-    localStorage.setItem(SESSION_KEY, OTHER_SESSION);
-    await act(async () => signIn.resolve({ accessToken: BROWSER_SESSION }));
+    const expectChangeKept = async (): Promise<void> => {
+      expect(await heading(TITLES.sessionChanged)).toHaveFocus();
+      expect(buttons()).toEqual(['Load the page again']);
+      expect(mockSetToken).not.toHaveBeenCalled();
+      expect(localStorage.getItem(SESSION_KEY)).toBe(stored);
+      expect(mockApproval.createSelfApprovalWebAuthnOptions).not.toHaveBeenCalled();
+    };
 
-    expect(await heading(TITLES.error)).toBeInTheDocument();
-    expect(mockSetToken).not.toHaveBeenCalled();
-    expect(localStorage.getItem(SESSION_KEY)).toBe(OTHER_SESSION);
-    expect(mockApproval.createSelfApprovalWebAuthnOptions).not.toHaveBeenCalled();
+    it('before the sign-in starts: asks for no touch and keeps that session', async () => {
+      mockHelper.getHelperStatus.mockRejectedValue(helperError('unreachable'));
+      await confirm();
+      await heading(TITLES.browser);
 
-    await click('Try again');
-    expect(await heading(TITLES.choose)).toBeInTheDocument();
-    expect(screen.getByRole('radio')).not.toBeChecked();
+      changeInOtherTab();
+      await click('Confirm with two touches');
+
+      await expectChangeKept();
+      expect(mockAuth.createWebAuthnLoginOptions).not.toHaveBeenCalled();
+      expect(mockWebAuthn.get).not.toHaveBeenCalled();
+      expect(mockAuth.verifyWebAuthnLogin).not.toHaveBeenCalled();
+    });
+
+    it('before the sign-in is stored: drops its token and keeps that session', async () => {
+      mockHelper.getHelperStatus.mockRejectedValue(helperError('unreachable'));
+      const signIn = deferred<unknown>();
+      mockAuth.verifyWebAuthnLogin.mockReturnValueOnce(signIn.promise);
+      await confirm();
+      await click('Confirm with two touches');
+      await waitFor(() => expect(mockAuth.verifyWebAuthnLogin).toHaveBeenCalled());
+
+      changeInOtherTab();
+      await act(async () => signIn.resolve({ accessToken: BROWSER_SESSION }));
+
+      await expectChangeKept();
+    });
+
+    it('offers to load the page again, which takes the session that is stored now', async () => {
+      const { location } = window;
+      const reload = jest.fn();
+      Object.defineProperty(window, 'location', { value: { ...location, reload }, writable: true, configurable: true });
+      try {
+        mockHelper.getHelperStatus.mockRejectedValue(helperError('unreachable'));
+        await confirm();
+        await heading(TITLES.browser);
+        changeInOtherTab();
+        await click('Confirm with two touches');
+        await click('Load the page again');
+
+        expect(reload).toHaveBeenCalledTimes(1);
+        await expectChangeKept();
+      } finally {
+        Object.defineProperty(window, 'location', { value: location, writable: true, configurable: true });
+      }
+    });
   });
 
   it('starts no approval when another token arrives in place of the one of its own sign-in', async () => {

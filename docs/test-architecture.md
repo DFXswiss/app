@@ -1180,11 +1180,22 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   and BeneficialOwner in the real app (both open steps are inserted by SQL as well) and then completes the tax step.
   Each records whether the API handed these answers to the form (`prefill` of `GET /v2/kyc/data/tax/:id`, annotation
   `dfx-api:taxResidencePrefill`): with them it enters only what is missing, without them everything, so a green run
-  proves the prefilled form only with the annotation `on`. Every case also follows the form info on the confirmation
+  proves the prefilled form only with the annotation `on`. One case keeps the country list from the browser: it aborts
+  `GET /v1/country` (`page.route`, a failed connection) until the error of the form shows, then lets the request through
+  to the real stack and clicks "Try again". It is skipped when the API names no residence country, as the form then does
+  not wait for the list. A green run does **not** prove how the form meets a list the server answers with an error, nor
+  that the button alone loaded it, as the app's automatic tries go on beside it; the unit tests cover the button. Every
+  case that opens the form through the spec's `openStep` also follows the form info on the confirmation
   (annotation `dfx-api:taxResidenceConfirmation`), the date of birth of an individual and the country of the address: it
   enters the first two only where the API requires them, and finds the third selected where the API names it, so a green
-  run proves the form without a confirmation only with the annotation `off`. A self-certification that is renewed is **not** proven here:
-  the unit tests cover its form. Its quote-gate cases write the setting `taxResidenceCutOffDate` by SQL; there the real API refuses the quote of
+  run proves the form without a confirmation only with the annotation `off`. One case renews a self-certification: a
+  passive entity that declared no tax residence, as did its controlling person, finds both ticks set in the form of its
+  next attempt and sends them again (only where the API takes the declaration, annotation `dfx-api:noTaxResidence`). The
+  renewal itself is written by SQL (the first attempt `Outdated` with the comment `ChangeOfCircumstances`, a new open
+  step), as the harness runs no KYC job. The API itself renews a completed attempt after a change of the country and
+  writes its step log and the snapshot with it; here the first attempt is as the submission left it, and neither is
+  written. So a green run does **not** prove that the API starts a renewal, nor the form of a renewal with countries and
+  TINs, which the unit tests cover. Its quote-gate cases write the setting `taxResidenceCutOffDate` by SQL; there the real API refuses the quote of
   `/buy`, `/buy/info`, `/sell` and `/sell/info` with
   `TaxResidenceRequired` and opens the step when the customer clicks "Declare tax residence"; the two sale cases
   create the customer's bank account through the API first. The case of `/swap` is written the same way and does
@@ -1233,7 +1244,10 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   the case asks `PUT /v1/buy/paymentInfos` of a probe account without the self-certification every 5 seconds, for at
   most 6 minutes, until it answers `TaxResidenceRequired`; after it restores the previous value (or removes the row)
   it waits, with the same bound, until the probe's quote is no longer refused with it, so no later case of the shard
-  gets the cached cut-off. The teardown restores only what the setup captured: when the setup fails before it has read
+  gets the cached cut-off. The creation date of the probe is set before the cut-off the API seeds
+  (`2027-01-01T00:00:00Z`), as an account created now stays gated after the restore; from the end of the seeded
+  deadline (`taxResidenceDeadline`, 2027-12-31) on the API gates every account, and the probe no longer tells the two
+  cut-offs apart. The teardown restores only what the setup captured: when the setup fails before it has read
   the setting, the teardown leaves the setting and the probe alone, so a value of the shared harness is never removed.
   Its case of an optional
   TIN sets the TIN level of individuals of Germany (`country."taxTinIndividual"`) to `Optional` by SQL, waits until
@@ -1272,6 +1286,17 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   later spec of the shard meets the step. A green run does **not** prove that the KYC flow or the invitation job of the API opens that step
   for an account without a quote, nor that the review job sends a submitted step to `ManualReview`, nor that the API
   mails the customer the rejection (the harness sends no KYC mail).
+- **The tax residence visual spec answers every API request itself.** `e2e/kyc-tax-residence.spec.ts` uses a synthetic
+  KYC code or unsigned JWTs and fulfils all `/v1/**` and `/v2/**` calls with synthetic fixtures; a call it does not know
+  gets `501`. For the form it answers the KYC step, the form info (also as `404` and `500`), the country list (also as
+  `500`, for the error with "Try again") and the submission, which it always refuses, with findings or with a `409`. For
+  the quote hint it answers the quotes of buy, sell and swap and the orders of the Safe with `TaxResidenceRequired`. For
+  staff it answers the customer's dossier with a stored self-certification, among them one without a confirmation, the
+  clerk's name, the save of the decision and the KYC log entry (each also as an error), and the pending reviews. A green
+  run proves that the screens render these fixtures. It does **not** prove production auth, that the API sends such
+  answers, refusals or findings, that it stores a submission or a decision, or that its country list holds these
+  countries and TIN settings; `e2e-stack/specs/kyc-tax-residence.spec.ts` checks the flow against the real API within
+  the limits above.
 - **The full-stack harness writes the TIN settings of four countries at boot.** The API's migration
   `SeedCountryTaxSettings1797900000001` (DFXswiss/backend#6927) writes the TIN settings of the tax self-certification,
   and this harness builds its schema by synchronize and runs no migrations, so every country would keep the column
@@ -1912,7 +1937,7 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   through `POST /v1/bankAccount` before a reload, and inserts one unused
   `BitcoinRegtest` deposit (an address of the regtest receiver wallet), because the stack seeds EVM deposits only. Two
   failures are planted in the browser: the DFX sign-in gets a 503 for its message to sign (`page.route`), first
-  at the To bank tile and then on the sell page opened directly by a link inside the app, and the first submission of the signed sell payment switches wallet-api off for front-api
+  at the To bank tile (Sell of the choice page in the glass design) and then on the sell page opened directly by a link inside the app, and the first submission of the signed sell payment switches wallet-api off for front-api
   (`setWalletApiReachable(false)`) the moment the request leaves the page, so front-api answers 503. A
   green run proves that the tiles open the wallet pages on the wallet's chain, that the sign-in uses the wallet's own
   address, that a failed sign-in keeps the tile on Send, that a failed sign-in of the page is tried again with Try
@@ -2189,14 +2214,36 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   real Lightning network or service provider, Breez, mainnet, nor how the app ends when a real third-party server's
   CORS refuses the device's request (Chromium applies no CORS check to the answer of a route, so that case is not
   here; `src/__tests__/passkey-spark-device-lnurl.test.tsx` covers the sentence). A DFX payment link (OpenCryptoPay)
-  scanned from the camera runs with what the harness answers today: while the lookup is off, wallet-api's destination
-  check refuses it and nothing is looked up or created; while it is on, the lookup ends without an offer and nothing is
-  signed. The pair runs as `loc`, which lists no DFX host of its own, so `compose.yml` names the DFX API of DEV as a local
+  scanned from the camera follows wallet-api's feature `openCryptoPay`: while it is off, wallet-api's destination check
+  refuses it and nothing is looked up or created; while it is on, the link opens the OpenCryptoPay view, which ends
+  without an offer for the link of that case, and nothing is signed. The pair runs as `loc`, which lists no DFX host of its own, so `compose.yml` names the DFX API of DEV as a local
   origin (`LNURL_LOCAL_ORIGINS`); that a deployed wallet-api lists its own host is wallet-api's own unit test. A DFX payment link
   paid over Lightning is not here: the DFX API of the harness issues no Lightning invoice for a payment link (that needs a change of the private DFX API for its local environment); the lookup view of a paid
   link is covered by `src/__tests__/passkey-spark-lookup.test.tsx` and `passkey-spark-merchant.test.tsx` only.
   Cases 9 and 10 also open the QR code's `/pl` link in a second page, as a phone camera does, with the stand-in of the
-  Lightning wallet of `e2e-stack/specs/pl-lightning-address.spec.ts` (next entry).
+  Lightning wallet of `e2e-stack/specs/pl-lightning-address.spec.ts` (the entry after the next).
+- **`e2e-stack/specs/passkey-open-crypto-pay.spec.ts`: a payment link in the DFX Web Wallet, whose paying cases wait for
+  a method the harness offers.** The cases scan a pending payment of a payment link of the harness's DFX API from the
+  camera; the account, the link and the payment are planted (`createUser`, `createPaymentLink`), everything after the
+  scan is the app's, wallet-api's and the DFX API's own. No case switches `openCryptoPay`: its position is fixed in
+  wallet-api's code, on in DEV's profile and off in STG's, and each case follows and records what it finds. A green run
+  proves today: with the feature on, wallet-api reads the link at the DFX API, finds no method the wallet serves, keeps
+  that result, and the page says that the link has no way to pay, without a new offer and without a payment; with it
+  off, wallet-api refuses the routes, the scanned link opens no OpenCryptoPay view and asks for no payment, and a
+  scanned Bitcoin address is paid on the regtest chain as before. One value is replaced on the way: the DFX API of the
+  harness runs as `loc` and names itself `http://localhost:3000` in the callback of a link, where the deployed one names
+  `https://dev.api.dfx.swiss`; for the DEV build `tls-edge` writes the deployed name into those answers
+  (`e2e-stack/images/tls-edge/nginx.conf`), so a green run does not prove which name the deployed DFX API writes. It does
+  not prove the offer with merchant, amount,
+  time left and methods, nor a payment by either method: case 1 asserts the offer and cases 2 and 3 pay only once the
+  services offer a method, and until then cases 2 and 3 are skipped with that reason. The DFX API's `loc` environment
+  offers a payment link neither Bitcoin (no fee for it on `loc`) nor Lightning (no payout over Lightning and no stand-in
+  for the wallet that issues the invoice), and wallet-api serves the Bitcoin method on mainnet only, not on
+  BitcoinRegtest; the head of the spec names the files. Once case 2 runs, it proves the payment as far as the Spark
+  simulator, which settles an invoice inside its own ledger: that the DFX API sees the invoice paid and completes the
+  payment stays unproven. Until then the offer, both payments and their endings are covered by
+  `src/__tests__/passkey-open-crypto-pay*.test.*` and the pictures of `e2e/passkey-wallet-states.spec.ts`, whose
+  wallet-api is a stand-in.
 - **`e2e-stack/specs/pl-lightning-address.spec.ts`: `/pl` with the Lightning address of a DFX Web Wallet, the
   Lightning wallet of the device a stand-in.** The cases open `/pl?lightning=` on the DEV and the STG build of the
   harness, served on http://localhost (`ensureLocalBuildPage`), with the LNURL of
@@ -2790,7 +2837,7 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   plugged in at once.
 
 - **`e2e-stack/specs/passkey-wallet.spec.ts`: Bitcoin Core stands in for the other wallet of "Open your wallet
-  outside DFX".** The case gives the descriptors of the sheet to the harness's bitcoind, which plays the standard
+  outside DFX" ("Open in another app" in the glass design).** The case gives the descriptors of the sheet or page to the harness's bitcoind, which plays the standard
   wallet (Sparrow, BlueWallet, Electrum or Blockstream App) a user would open. A green run proves that Bitcoin Core
   accepts the multipath descriptor and both single descriptors with their checksums, derives the same first
   receive address as the desk and wallet-api, and sees a payment to it in a watch-only wallet without private keys.
@@ -4222,7 +4269,9 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `src/__tests__/hardware-key-approve-screen.test.tsx` does so for the page that approves a YubiKey registered on the
   dashboard, with a stubbed signal `keySelfApproval`, stubbed approval routes, helper, browser prompt and open connection
   of the list; a green run proves which screen each answer, refusal code and new list leads to and that nothing of a
-  session stays or arrives late once the test's auth state holds another token, not that the API offers the routes, that
+  session stays or arrives late once the test's auth state holds another token. The other tab of its cases is a token
+  written to or removed from `localStorage` by the test: they prove that the page's own sign-in leaves that change as it
+  is, not how a real second tab behaves. They do not prove that the API offers the routes, that
   a helper signs the namespace of the approval or that the approved key opens the dashboard.
   `src/__tests__/hardware-key-approval-stream.test.ts` runs the real reader of that connection against a stubbed `fetch`
   in the API's format: the reconnect, its delays, the refusals and the stop. It does not prove that the API sends a list

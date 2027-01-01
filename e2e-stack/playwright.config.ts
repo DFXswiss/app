@@ -53,7 +53,9 @@ const ciSpecs = (only: RegExp = /./): RegExp[] =>
  */
 const WAYSTONE_DEV_ACCEPTANCE = process.env.E2E_WAYSTONE_DEV_ACCEPTANCE === '1';
 
-if (WAYSTONE_DEV_ACCEPTANCE) process.env.PLAYWRIGHT_NO_COPY_PROMPT = '1';
+// No page snapshot of a failure (error-context.md): Playwright writes it for every test, and it would hold the recovery
+// words or the key a test of the wallet has on its page (fixtures/no-recording.ts switches the rest off per file).
+process.env.PLAYWRIGHT_NO_COPY_PROMPT = '1';
 const WAYSTONE_DEV_OUTPUT_DIR = WAYSTONE_DEV_ACCEPTANCE ? waystoneDevOutputDir(process.env) : './test-results';
 
 const waystoneDevProjects: Project[] = WAYSTONE_DEV_ACCEPTANCE
@@ -62,8 +64,8 @@ const waystoneDevProjects: Project[] = WAYSTONE_DEV_ACCEPTANCE
         name: 'waystone-dev',
         testMatch: /waystone-dev\.acceptance\.ts$/,
         // Authenticated pages of the live DEV service: no trace, video or screenshot of them, real certificates
-        // only, and the output (where Playwright also writes the page snapshot of a failure, error-context.md,
-        // which it cannot be told to skip) goes to the run's own directory, which the script removes afterwards.
+        // only, no page snapshot of a failure (PLAYWRIGHT_NO_COPY_PROMPT above), and the output goes to the run's own
+        // directory, which the script removes afterwards.
         use: {
           ...devices['Desktop Chrome'],
           baseURL: 'https://dev-app.dfx.swiss',

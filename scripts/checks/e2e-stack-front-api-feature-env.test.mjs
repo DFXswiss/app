@@ -9,6 +9,8 @@ import path from 'node:path';
 import test from 'node:test';
 // The app builds of the same harness (as many at once as fit into the memory), run by the same step of .github/workflows/pr.yml.
 import './e2e-stack-app-builds.test.mjs';
+// The CPU feature the tests image of the same harness hides from its browser, run by the same step.
+import './e2e-stack-hide-sme.test.mjs';
 // The --no-deps starts of the same harness (every dependency started and healthy before), run by the same step.
 import './e2e-stack-no-deps-starts.test.mjs';
 // The build of the same harness with one switch off (images/frontend-pages/switch-off.mjs), run by the same step.

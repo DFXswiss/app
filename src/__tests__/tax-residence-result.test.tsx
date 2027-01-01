@@ -274,7 +274,10 @@ describe('TaxResidenceResult', () => {
     );
 
     expect(within(rowValue('Steuerliche Wohnsitze')).getAllByRole('row')[1]).toHaveTextContent('Schweiz (CH)keine TIN');
-    expect(rowValue('Bestätigt')).toHaveTextContent(/^Nein$/);
+    // the form asked no confirmation, so the tab does not say that the customer refused one
+    expect(rowValue('Bestätigt')).toHaveTextContent(/^nicht abgefragt$/);
+    // the time of the submission shows although nothing was confirmed
+    expect(rowValue('Eingereicht am').textContent).toBe(formatDateTime('2027-01-15T10:00:00.000Z'));
     expect(screen.queryByText('Geburtsdatum')).not.toBeInTheDocument();
   });
 
@@ -283,7 +286,9 @@ describe('TaxResidenceResult', () => {
 
     expect(rowValue('Kontotyp bei Abgabe')).toHaveTextContent('-');
     expect(rowValue('Steuerliche Wohnsitze')).toHaveTextContent('-');
-    expect(rowValue('Bestätigt')).toHaveTextContent('Nein');
+    expect(rowValue('Bestätigt')).toHaveTextContent(/^Nein$/);
+    // a result of an older API names no submission time
+    expect(screen.queryByText('Eingereicht am')).not.toBeInTheDocument();
   });
 
   describe('the account type of the account now', () => {
