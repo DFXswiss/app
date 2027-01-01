@@ -543,7 +543,8 @@ the default project, so every run of the suite runs it; alone:
 address or an LNURL-pay, of the LNURL lookup instead (12 only for a wallet package without `cancelSend`; it is skipped, as the app
 pins one that has it; what each case proves in which position is in the reality declaration);
 case 7 (a Lightning address and an LNURL-pay) runs in both positions of the lookup, case 8 (a DFX payment link) in both
-positions of `openCryptoPay`. What it leaves out is in the reality declaration of `docs/test-architecture.md`.
+positions of `openCryptoPay`, case 18 (**Reload data**) in both positions of `sparkRefresh`. What it leaves out is in
+the reality declaration of `docs/test-architecture.md`.
 
 ### OpenCryptoPay in the DFX Web Wallet
 

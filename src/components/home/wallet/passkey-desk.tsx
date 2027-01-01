@@ -150,15 +150,18 @@ import { PasskeyPasswordSheet, passkeyPasswordError } from './passkey-password';
 import PasskeySettingsSheet from './passkey-settings-sheet';
 import { spendableSats } from './passkey-spendable';
 import {
+  PasskeySparkIncoming,
   PasskeySparkNotice,
   PasskeySparkScope,
   sparkNetworkFor,
   sparkOn,
+  type SparkCompare,
   type SparkDestinationCheck,
 } from './passkey-spark';
 import PasskeySparkHistory from './passkey-spark-history';
 import { askSparkOpenSends, PasskeySparkOpenHint, sparkOpenSendsAsked } from './passkey-spark-open';
 import PasskeySparkReceive, { sparkReceiveMethods } from './passkey-spark-receive';
+import { SPARK_COMPARING, sparkRefreshText } from './passkey-spark-refresh';
 import PasskeyOpenCryptoPay, { OPEN_CRYPTO_PAY_FEATURE } from './passkey-open-crypto-pay';
 import { openCryptoPayClient } from './passkey-open-crypto-pay-send';
 import PasskeySparkSend from './passkey-spark-send';
@@ -750,6 +753,9 @@ export default function PasskeyDesk({
   const [reloading, setReloading] = useState(false);
   // Switch walletPullToRefresh: the reload of the home's reload button or of a pull runs (refreshHome).
   const [refreshing, setRefreshing] = useState(false);
+  // How many comparisons of the Spark wallet with the Spark network the visitor waits for (compareSpark): the reload
+  // shows as running until each has ended, while the rest of the desk stays usable.
+  const [comparisons, setComparisons] = useState(0);
   // The reload button and pull to reload only where the browser has no reload of its own: the installed app.
   const standalone = useStandaloneDisplay();
   const homeReload = FeatureFlags.walletPullToRefresh && standalone;
@@ -818,6 +824,8 @@ export default function PasskeyDesk({
   }, [page]);
   // The destination check of the Spark wallet, set by the Spark scope while Lightning is on.
   const sparkCheckRef = useRef<SparkDestinationCheck | undefined>(undefined);
+  // The comparison with the Spark network, set by the Spark scope while Lightning is on and wallet-api offers it.
+  const sparkCompareRef = useRef<SparkCompare | undefined>(undefined);
   const [account, setAccount] = useState<BitcoinAccount>();
   // Whether wallet-api offers the EUR and CHF balances (its switch fiatBalances in GET /v1/wallet/config), from the same
   // config answer as the families; the app has no switch of its own for them.
@@ -1366,10 +1374,48 @@ export default function PasskeyDesk({
     if (session) reloadWallet(session).catch(() => undefined);
   }
 
+  // A reload of the visitor also compares the Spark wallet with the Spark network (passkey-spark-refresh.ts), beside the
+  // reload of what wallet-api stores: wallet-api takes the request at once, and its end arrives as a live event. Resolves
+  // with the sentence for the visitor, undefined for a comparison that is done; undefined at once where there is none to
+  // ask for (Lightning off, or a wallet-api without it). It does not hold the desk (`busy`).
+  function compareSpark(): Promise<string | undefined> | undefined {
+    const compared = sparkCompareRef.current?.();
+    if (!compared) return undefined;
+    setComparisons((count) => count + 1);
+    return compared.then((outcome) => {
+      if (mounted.current) setComparisons((count) => count - 1);
+      const said = sparkRefreshText(outcome);
+      return said && translate('screens/home', said.text, said.values);
+    });
+  }
+
+  // «Reload data» in the settings: its note says that the comparison runs until that has ended, then how it ended.
+  function reloadData(): void {
+    const compared = busyRef.current ? undefined : compareSpark();
+    void run(async (_client, session, isCurrent) => {
+      // A refused account answer reaches the note of run(): wallet-api's sentence, never its code.
+      await reloadWallet(session);
+      if (!isCurrent()) return;
+      const done = translate('screens/home', 'Data reloaded.');
+      setNote(compared ? translate('screens/home', SPARK_COMPARING) : done, 'refresh');
+      void compared?.then((failure) => {
+        // Another action of the sheet has taken the note since.
+        if (!isCurrent() || noteKindRef.current !== 'refresh') return;
+        setNote(failure ?? done, failure === undefined ? 'refresh' : 'message');
+      });
+    });
+  }
+
   // Switch walletPullToRefresh: the reload button and a pull on the home of the installed app run the reload of
   // «Reload data» (run and reloadWallet). No sheet is open to hold a note, so a failure shows as a toast, as the first
-  // load's does; a reload the visitor left (another page or session) shows nothing.
+  // load's does; a reload the visitor left (another page or session) shows nothing. While the desk is busy nothing
+  // reloads, so nothing is compared either.
   function refreshHome(): void {
+    if (busyRef.current) return;
+    const asked = getOpenPasskey();
+    void compareSpark()?.then((failure) => {
+      if (failure !== undefined && asked && isLive(asked) && currentPage.current === 'home') displayToast(failure);
+    });
     void run(async (_client, session, isCurrent) => {
       setRefreshing(true);
       try {
@@ -2981,6 +3027,8 @@ export default function PasskeyDesk({
         <>
           {pageAlert()}
           {networkPage(current, <></>)}
+          {/* The page shows an address and no balance in the glass design: a payment that arrives still shows at once. */}
+          {glass ? <PasskeySparkIncoming className="shrink-0 pb-6 text-center" /> : null}
         </>
       );
     }
@@ -3175,7 +3223,7 @@ export default function PasskeyDesk({
   // The Spark session of the open wallet lives around both views, so it survives a change of page; with wallet-api's
   // spark family off the scope only renders the view.
   const withSpark = (view: JSX.Element): JSX.Element => (
-    <PasskeySparkScope open={open} config={walletConfig} checkRef={sparkCheckRef}>
+    <PasskeySparkScope open={open} config={walletConfig} checkRef={sparkCheckRef} compareRef={sparkCompareRef}>
       {view}
     </PasskeySparkScope>
   );
@@ -3324,7 +3372,7 @@ export default function PasskeyDesk({
 
   return withSpark(
     <main className="mx-auto mt-2 w-full max-w-[520px] pb-10 text-left text-dfxBlue-800 [.p-5_&]:mt-[calc(8px_-_var(--dfx-page-padding-top,20px))] sm:mt-8 sm:[.p-5_&]:mt-[calc(32px_-_var(--dfx-page-padding-top,20px))] [font-family:var(--passkey-font)] [will-change:opacity]">
-      {homeReload && <PasskeyPullIndicator pull={pull} reloading={refreshing} />}
+      {homeReload && <PasskeyPullIndicator pull={pull} reloading={refreshing || comparisons > 0} />}
       <PasskeyWalletCard
         onHome={onHome}
         // Mainnet's total and chart only while the wallet shows Mainnet (switch walletExpertMode): not on Testnet, and not
@@ -3368,7 +3416,7 @@ export default function PasskeyDesk({
         // DFX Ultra and the referral page open from the settings; coming back from them focuses Settings again.
         focusSettings={leftPage !== undefined && opensFromSettings(leftPage)}
         onReload={homeReload ? refreshHome : undefined}
-        reloading={refreshing}
+        reloading={refreshing || comparisons > 0}
       />
       {welcome ? (
         <section aria-labelledby="passkey-welcome-start">
@@ -3449,7 +3497,10 @@ export default function PasskeyDesk({
             />
           )}
           {/* Lightning (wallet-api's spark family, with the network Spark or Lightning) belongs to Mainnet. */}
+          {/* No home has a Lightning row with a balance of its own (balances go by asset), but a payment that arrives
+              shows on each at once, also on the welcome view. */}
           {!welcome && <PasskeySparkNotice />}
+          <PasskeySparkIncoming />
           <PasskeySparkOpenHint
             onShow={() => {
               askSparkOpenSends(true);
@@ -3629,13 +3680,7 @@ export default function PasskeyDesk({
           }
           onWallets={open.wallets ? () => openSettingsEntry('wallets') : undefined}
           onPassword={open.password ? () => openSheet('password') : undefined}
-          onRefresh={() =>
-            void run(async (_client, session, isCurrent) => {
-              // A refused account answer reaches the note of run(): wallet-api's sentence, never its code.
-              await reloadWallet(session);
-              if (isCurrent()) setNote(t('Data reloaded.'), 'refresh');
-            })
-          }
+          onRefresh={reloadData}
           onStatus={() =>
             void run(async (client, session, isCurrent) => {
               const rows = await client.credentials(session);
