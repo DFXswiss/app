@@ -805,7 +805,7 @@ export function sendRecipientLabel(config: unknown): string {
  * Whether the Bitcoin account of a Regtest session is only a part of its asset for a wallet-api answering `config`
  * (partOfAsset of src/components/home/wallet/passkey-desk.tsx): Lightning is on (as in sendRecipientLabel), or wallet-api
  * offers another network of the test asset (sharesTestAsset of passkey-network-mode.ts). Without wallet-api's portfolio
- * the home then shows no amount of that account.
+ * the home then shows neither the total nor the chart of that account.
  */
 export function regtestAccountPartial(config: unknown): boolean {
   const { networks } = (config ?? {}) as { networks?: unknown };

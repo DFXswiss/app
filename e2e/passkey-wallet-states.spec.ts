@@ -485,15 +485,19 @@ test.describe('Passkey wallet home states', () => {
     await shot(page, 'passkey-home-chart-gaps.png');
   });
 
-  test('keeps the wallet rows and shows no asset list while wallet-api has the registry off', async ({ page }) => {
+  test('says that the assets are not available while wallet-api has the registry off', async ({ page }) => {
     await openWallet(page, { portfolio: 'registryOff' });
     await expect(page.getByTestId('passkey-portfolio-chart')).toBeVisible();
     await expect(page.getByRole('region', { name: 'Your assets' })).toHaveCount(0);
     await expandWallet(page);
-    await expect(page.getByText('0.0015 BTC', { exact: true }).first()).toBeVisible();
-    // The card shows the portfolio's total and the account's row the account's value; the fixture tells them apart.
+    // The card shows the portfolio's total, which the fixture tells apart from the account's value (CHF 120.00). No amount
+    // of the account shows; its address stays.
     await expect(page.getByRole('button', { name: /^Total balance/ })).toContainText(/126\s*\.00\s*CHF/);
-    await expect(page.locator('#passkey-wallet-details')).toContainText('CHF 120.00');
+    const details = page.locator('#passkey-wallet-details');
+    await expect(details.getByTestId('passkey-assets-error')).toHaveText('Assets not available');
+    await expect(details).not.toContainText('BTC');
+    await expect(details).not.toContainText('CHF');
+    await expect(details.getByRole('button', { name: /^Copy address/ })).toBeVisible();
     await shot(page, 'passkey-home-registry-off.png');
   });
 

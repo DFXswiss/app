@@ -194,8 +194,8 @@ function totalOf(currency: string, fixture: PortfolioFixture): number {
   const fiat = DESK_FIAT[currency];
   if (fixture === 'assets') return 2 * fiat;
   if (fixture === 'fiat') return cents(FIAT_VALUES[currency].eur + FIAT_VALUES[currency].chf);
-  // Only here the home shows the account's own value beside the portfolio's total. They differ, which wallet-api's answers
-  // would not, so a case can tell which of the two the card reads.
+  // The portfolio's total differs here from the value of the Bitcoin account, which wallet-api's answers would not, so a
+  // case can tell which of the two the card reads: without the asset list the home shows no value of the account.
   if (fixture === 'registryOff') return cents(fiat * 1.05);
   // The Lightning wallet's 21 000 sats, worth 14 % of the 150 000 sats on the chain, in the same total.
   return fixture === 'lightning' ? cents(fiat + cents(fiat * 0.14)) : fiat;
