@@ -2222,8 +2222,8 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   time left and methods, nor a payment by either method, nor the payment opened again from its transaction (case 4) or
   its bitcoin taken back (case 5): case 1 asserts the offer and cases 2 to 5 pay only once the services offer a method,
   and until then cases 2 to 5 are skipped with that reason. Case 5 then makes the regtest node refuse the transaction and
-  moves the time of its hand-over back by SQL, so it does not prove the hour wallet-api waits. The DFX API's `loc` environment
-  offers a payment link neither Bitcoin (no fee for it on `loc`) nor Lightning (no payout over Lightning and no stand-in
+  moves the time of its hand-over back by SQL, so it does not prove the hour wallet-api waits. The DFX API's `loc`
+  environment offers a payment link neither Bitcoin (no fee for it on `loc`) nor Lightning (no payout over Lightning and no stand-in
   for the wallet that issues the invoice), and wallet-api serves the Bitcoin method on mainnet only, not on
   BitcoinRegtest; the head of the spec names the files. Once case 2 runs, it proves the payment as far as the Spark
   simulator, which settles an invoice inside its own ledger: that the DFX API sees the invoice paid and completes the

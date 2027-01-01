@@ -6539,6 +6539,48 @@ test.describe('Passkey OpenCryptoPay states', () => {
     await shot(page, 'passkey-ocp-recover-review.png');
   });
 
+  // wallet-api refuses a step of the recovery: its preparation, or the signed transaction for now.
+  async function refuseRecovery(page: Page, step: 'prepare' | 'submit', refusal: Record<string, unknown>) {
+    const txid = 'ab'.repeat(32);
+    const payment = onChain('submitted', { txid, outcomeUnknown: true, recoverableAt: '2026-12-01T10:00:00.000Z' });
+    const view = await openOcp(page, payment);
+    await page.route('**/v1/wallet/open-crypto-pay/payments/*/recover/prepare', (route) => {
+      if (step === 'prepare') return fulfillJson(route, refusal, Number(refusal.statusCode));
+      const prepared = preparedCancel(txid, String(route.request().postDataJSON().changeAddress));
+      return fulfillJson(route, { ...prepared, paymentId: OCP_ID, amount: prepared.refund }, 201);
+    });
+    await page.route('**/v1/wallet/open-crypto-pay/payments/*/recover/submit', (route) =>
+      fulfillJson(route, refusal, Number(refusal.statusCode)),
+    );
+    await view.getByRole('button', { name: 'Take the bitcoin back', exact: true }).click();
+    return view;
+  }
+
+  test('says that the bitcoin could not be taken back', async ({ page }) => {
+    const view = await refuseRecovery(page, 'prepare', {
+      statusCode: 409,
+      code: 'OpenCryptoPayNotRecoverable',
+      message: 'OpenCryptoPayNotRecoverable',
+      userMessage: 'The bitcoin of this payment cannot be taken back right now.',
+      retryable: false,
+    });
+    await expect(view.getByTestId('passkey-ocp-error')).toContainText('Your bitcoin could not be taken back');
+    await shot(page, 'passkey-ocp-recover-failed.png');
+  });
+
+  test('offers to hand the same signed recovery in again while wallet-api did not take it', async ({ page }) => {
+    const view = await refuseRecovery(page, 'submit', {
+      statusCode: 409,
+      code: 'PaymentUnresolved',
+      message: 'PaymentUnresolved',
+      userMessage: 'Another payment is still being sent.',
+      retryable: true,
+    });
+    await view.getByRole('button', { name: 'Confirm and send', exact: true }).click();
+    await expect(view.getByTestId('passkey-ocp-unsent')).toContainText('submits the same transaction again.');
+    await shot(page, 'passkey-ocp-recover-unsent.png');
+  });
+
   // After a reload the text of the link is gone: the page of the transaction leads back to its payment.
   async function openSentPayment(page: Page, answer: (route: Route) => unknown): Promise<Locator> {
     const sent = { ...deskOutgoing(SENT_TXID, 'broadcast'), openCryptoPayId: OCP_ID };
@@ -6598,6 +6640,11 @@ test.describe('Passkey OpenCryptoPay states', () => {
       'Take the bitcoin back',
     ],
     ['paid', onChain('accepted', { txid: 'ab'.repeat(32) }), 'Paid to Café Paradeplatz'],
+    [
+      'missing',
+      onChain('accepted', { txid: 'ab'.repeat(32), recoverableAt: '2026-12-01T10:00:00.000Z' }),
+      'it has not reached the Bitcoin network',
+    ],
     ['recovered', onChain('recovered', { txid: 'cd'.repeat(32) }), 'Your bitcoin is back in your wallet.'],
     ['rejected', onChain('rejected'), 'The merchant did not accept this payment'],
     ['already-paid', ocpPayment({ status: 'failed', errorCode: 'alreadyPaid' }), 'has already been paid'],

@@ -290,9 +290,9 @@ payment link, on `/wallet/send` or on the page of its transaction:
 | `POST /:id/recover/prepare` | the review after **Take the bitcoin back**             |                 32.6 |        500 |
 | `POST /:id/recover/submit`  | the end of that recovery, after **Confirm and send**   |                 29.8 |        500 |
 
-- The times are single measurements of DFXswiss/wallet-api (`docs/response-times.csv` at `d81c6465`, 2026-12-31) on its
-  small test data, which is no proof for production's volume. The `GET` is a long poll; its maximum and reason stand
-  under [Calls with a higher maximum](#calls-with-a-higher-maximum).
+- The times are single measurements of DFXswiss/wallet-api (the files of `docs/response-times/` at `d81c6465`,
+  2026-12-31) on its small test data, which is no proof for production's volume. The `GET` is a long poll; its maximum
+  and reason stand under [Calls with a higher maximum](#calls-with-a-higher-maximum).
 - Reason they are not measured here: the time at front-api at a volume like production's comes only from a full-stack run
   with such a volume, a heavy run the owner holds. In the harness the DFX API offers a payment link no way to pay that
   the wallet serves, so only the first two calls are reached there at all (`e2e-stack/specs/passkey-open-crypto-pay.spec.ts`).

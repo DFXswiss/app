@@ -1207,8 +1207,8 @@ Anfrage an diese Route.
   Zahlung an, sondern ab dem genannten Zeitpunkt **Take the bitcoin back**. Dasselbe gilt für eine Zahlung, die der
   Händler angenommen hat und die das Bitcoin-Netzwerk trotzdem nicht erreicht hat, sobald wallet-api es erlaubt. Ist
   eine Zahlung fertig und scannst du denselben Code noch einmal, beginnt ein neuer Kauf. Eine On-chain-Zahlung, die
-  noch unterwegs ist, findest du auch nach einem Neuladen im Verlauf: Auf ihrer Transaktionsseite öffnet **Show the state of this
-  payment** dieselbe Ansicht wieder. Bis der Stand einer schon bestätigten Zahlung gelesen ist, steht **Checking the
+  noch unterwegs ist, findest du auch nach einem Neuladen im Verlauf: Auf ihrer Transaktionsseite öffnet **Show the
+  state of this payment** dieselbe Ansicht wieder. Bis der Stand einer schon bestätigten Zahlung gelesen ist, steht **Checking the
   state of your payment…** und dass ihr Ausgang noch nicht bekannt ist. Ist die Funktion aus, zeigt die App nichts davon.
 
 Mit `walletGlassDesign`, und ohne ihn, wenn beide Familien bezahlt werden können, nennt die Kameraseite kein Netz:

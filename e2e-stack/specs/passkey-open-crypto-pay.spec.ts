@@ -23,16 +23,17 @@
  * then. They need no change here, but these in other repositories:
  * - Lightning (2): the DFX API's `loc` environment (src/config/environments/loc.ts) has no Lightning for a payment link
  *   on a sell route (`sellBlockchains`), and `loc` has no stand-in for the wallet that issues the invoice.
- * - Bitcoin (3 to 5), the DFX API: src/subdomains/core/payment-link/services/payment-link-fee.service.ts gives Bitcoin no fee
- *   on `loc`, so no link offers it. With one, compose.yml has to give `api-dev-login` the regtest node of the payments
- *   and an address for them (`NODE_BTC_OUT_URL_ACTIVE`, `PAYMENT_BITCOIN_ADDRESS`).
- * - Bitcoin (3 to 5), wallet-api: src/open-crypto-pay/open-crypto-pay.ts, src/open-crypto-pay/open-crypto-pay.service.ts and
+ * - Bitcoin (3 to 5), the DFX API: src/subdomains/core/payment-link/services/payment-link-fee.service.ts gives Bitcoin
+ *   no fee on `loc`, so no link offers it. With one, compose.yml has to give `api-dev-login` the regtest node of the
+ *   payments and an address for them (`NODE_BTC_OUT_URL_ACTIVE`, `PAYMENT_BITCOIN_ADDRESS`).
+ * - Bitcoin (3 to 5), wallet-api: src/open-crypto-pay/open-crypto-pay.ts, open-crypto-pay.service.ts beside it and
  *   src/sync/open-crypto-pay/open-crypto-pay-resolver.ts serve it on Bitcoin mainnet only; `loc` needs BitcoinRegtest.
  *
  * What the cases plant: a DFX account with a payment link and its pending payment (createUser, createPaymentLink), the
  * play money of the Spark simulator's faucet, and coins of the regtest chain. Case 5 also makes the regtest node refuse
  * the payment's transaction and moves the time of its hand-over back, because wallet-api lets the bitcoin be taken back
- * only an hour after it. The wallets, the scans, the offers, the payments and the recovery are the services' own. docs/test-architecture.md says what a green run does not prove.
+ * only an hour after it. The wallets, the scans, the offers, the payments and the recovery are the services' own.
+ * docs/test-architecture.md says what a green run does not prove.
  *
  * Owns no route: everything happens on /wallet, which auth.spec.ts claims (registry/auth-account.ts).
  */
@@ -394,12 +395,8 @@ test.describe('OpenCryptoPay of the passkey wallet on the regtest chain', () => 
       timeout: 60_000,
     });
     await confirm(recovery);
-    await expect(page.getByTestId('passkey-ocp-progress')).toHaveText(
-      'Your bitcoin is on its way back to your wallet…',
-      {
-        timeout: 60_000,
-      },
-    );
+    const progress = page.getByTestId('passkey-ocp-progress');
+    await expect(progress).toHaveText('Your bitcoin is on its way back to your wallet…', { timeout: 60_000 });
     const sent = await waitFor(
       'the transaction that takes the bitcoin back to be broadcast',
       () => outbox(accountId),
