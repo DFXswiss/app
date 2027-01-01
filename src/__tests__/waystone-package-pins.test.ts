@@ -19,7 +19,10 @@ import { join } from 'path';
 // bd627712, their `gitHead`): the payment of an OpenCryptoPay link. The versions between these and the ones below also
 // brought the DFX swap a payment names, the cancel of a Lightning send before the yes, the long poll of its status
 // (#434), the direct check of a scanned payment during the confirmation (#435), the signers of own keys (device account,
-// 2-of-3) on @bitboxswiss/bitbox-api and the EVM signer, which the app does not offer yet.
+// 2-of-3) on @bitboxswiss/bitbox-api and the EVM signer, which the app does not offer yet. Core and react 2.0.0-beta.54
+// between them were the release of DFXswiss/packages#468 (their `gitHead` 27114649): the status of a login address and
+// the sign-in that adds one to exactly one account (`addressStatus`, `accountId` and `token` of `authenticate`), which
+// 2.0.0-beta.59 keeps.
 // Before them, wallet 2.0.0-beta.14 was the release of DFXswiss/packages#410 (merge
 // 94366d2b, release commit 2bb56c59, its `gitHead`): a sign-in may start without a click when the caller asks for it
 // (`withoutUserActivation`, the prompt /wallet opens by itself). Since 2.0.0-beta.5 it also has the check between the
