@@ -79,6 +79,14 @@ const addedHomeKeys = [
   // The Copy tile of Receive after a refused copy (DFXswiss/app#2111).
   'Not copied',
   'EVM',
+  // A change of a balance without a transaction that explains it (passkey-business.ts).
+  'Balance adjustment',
+  // The EVM address of Receive with the choice of its network (passkey-evm-receive.tsx).
+  'EVM network',
+  'Change network',
+  'This address receives on: {{networks}}. Assets on other networks and assets DFX does not list do not show in this wallet.',
+  'Test environment with simulated networks: {{networks}}. Only test coins without value arrive at this address. Do not send real funds to it.',
+  'Your EVM address could not be confirmed. It shows here once DFX has registered it.',
   'Bitcoin',
   'Spark',
   'Paste',

@@ -102,10 +102,13 @@ export interface ControllingPersonForm {
   birthday?: string;
   roles?: ControllingPersonRole[];
   taxResidences: TaxResidenceRow[];
+  noTaxResidence?: boolean;
 }
 
 export interface TaxResidenceForm {
   taxResidences: TaxResidenceRow[];
+  // "I have no tax residence": it replaces the rows, which stay in the form (not shown, not sent) until it is taken back
+  noTaxResidence?: boolean;
   birthday?: string;
   entityType?: TaxEntityType;
   entityCriterion?: TaxEntityCriterion;
@@ -135,12 +138,24 @@ export function emptyControllingPerson(): ControllingPersonForm {
     birthday: '',
     roles: [],
     taxResidences: [emptyResidence()],
+    noTaxResidence: false,
   };
 }
 
 export function emptyTaxResidenceForm(): TaxResidenceForm {
-  return { taxResidences: [emptyResidence()], controllingPersons: [], confirmed: false };
+  return { taxResidences: [emptyResidence()], noTaxResidence: false, controllingPersons: [], confirmed: false };
 }
+
+// The request with the declaration "no tax residence" (noTaxResidence), which the SDK's types do not declare yet: it is
+// sent instead of the list `taxResidences`, never with it, for the account and for each controlling person.
+type Declaration = { taxResidences: KycTaxResidenceEntry[] } | { noTaxResidence: true };
+
+export type TaxControllingPersonRequest = Omit<KycTaxControllingPerson, 'taxResidences'> & Declaration;
+
+// The SDK type declares the confirmation as mandatory; an API that answers confirmationRequired false takes the request
+// without it.
+export type TaxResidenceRequest = Omit<KycTaxResidenceData, 'taxResidences' | 'controllingPersons' | 'confirmed'> &
+  Declaration & { controllingPersons?: TaxControllingPersonRequest[]; confirmed?: boolean };
 
 // The countries chosen in a list of tax residences, except the one of the row `except`, so each country is chosen once.
 export function chosenCountryIds(rows: TaxResidenceRow[] | undefined, except?: number): number[] {
@@ -166,7 +181,16 @@ function toEntries(rows: TaxResidenceRow[], isEntity: boolean): KycTaxResidenceE
   });
 }
 
-function toControllingPerson(person: ControllingPersonForm): KycTaxControllingPerson {
+interface Declarant {
+  taxResidences: TaxResidenceRow[];
+  noTaxResidence?: boolean;
+}
+
+function toDeclaration({ taxResidences, noTaxResidence }: Declarant, isEntity: boolean): Declaration {
+  return noTaxResidence ? { noTaxResidence: true } : { taxResidences: toEntries(taxResidences, isEntity) };
+}
+
+function toControllingPerson(person: ControllingPersonForm): TaxControllingPersonRequest {
   const trim = (value: string | undefined) => (value ?? '').trim();
   const houseNumber = trim(person.houseNumber);
 
@@ -183,18 +207,17 @@ function toControllingPerson(person: ControllingPersonForm): KycTaxControllingPe
     birthday: trim(person.birthday),
     roles: person.roles ?? [],
     // a controlling person is a natural person: the individuals setting applies
-    taxResidences: toEntries(person.taxResidences, false),
+    ...toDeclaration(person, false),
   };
 }
 
 // The request of a validated form: only the fields of the account type and of the chosen classification are sent, and
-// the confirmation only when the form asked for it. The SDK type declares the confirmation as mandatory; an API that
-// answers confirmationRequired false takes the request without it.
-export function toTaxResidenceData(form: TaxResidenceForm, context: TaxResidenceFormContext): KycTaxResidenceData {
-  const data = {
-    taxResidences: toEntries(form.taxResidences, context.isOrganization),
+// the confirmation only when the form asked for it.
+export function toTaxResidenceData(form: TaxResidenceForm, context: TaxResidenceFormContext): TaxResidenceRequest {
+  const data: TaxResidenceRequest = {
+    ...toDeclaration(form, context.isOrganization),
     ...(context.confirmationRequired ? { confirmed: form.confirmed } : {}),
-  } as KycTaxResidenceData;
+  };
 
   if (context.isOrganization) {
     data.entityType = form.entityType;
@@ -209,7 +232,10 @@ export function toTaxResidenceData(form: TaxResidenceForm, context: TaxResidence
   return data;
 }
 
-function isResidenceListComplete(rows: TaxResidenceRow[] | undefined, isEntity: boolean): boolean {
+// The declaration "no tax residence", or 1 to MaxTaxResidences complete rows with each country once.
+function isDeclarationComplete({ taxResidences: rows, noTaxResidence }: Declarant, isEntity: boolean): boolean {
+  if (noTaxResidence) return true;
+
   return (
     !!rows?.length &&
     rows.length <= MaxTaxResidences &&
@@ -232,7 +258,7 @@ function isControllingPersonComplete(person: ControllingPersonForm): boolean {
     !!person.country &&
     isValidBirthday(person.birthday) &&
     !!person.roles?.length &&
-    isResidenceListComplete(person.taxResidences, false)
+    isDeclarationComplete(person, false)
   );
 }
 
@@ -240,7 +266,7 @@ function isControllingPersonComplete(person: ControllingPersonForm): boolean {
 // The field rules of the form (a mandatory field filled, the date format) still run on submit.
 export function isTaxResidenceFormComplete(form: TaxResidenceForm, context: TaxResidenceFormContext): boolean {
   if (context.confirmationRequired && !form.confirmed) return false;
-  if (!isResidenceListComplete(form.taxResidences, context.isOrganization)) return false;
+  if (!isDeclarationComplete(form, context.isOrganization)) return false;
 
   if (!context.isOrganization) return !context.birthdayRequired || isValidBirthday(form.birthday);
 
@@ -301,16 +327,21 @@ export interface ShownFinding {
 }
 
 // The shape the row numbers of a submission depend on: the classification (it decides whether controlling persons are
-// sent) and the number of rows of every list.
+// sent) and the number of rows of every list, which is 0 with the declaration "no tax residence".
 function formStructure(form: TaxResidenceForm): string {
-  return JSON.stringify([
-    form.entityType ?? null,
-    form.taxResidences.length,
-    form.controllingPersons.map((person) => person.taxResidences.length),
-  ]);
+  const sentRows = ({ taxResidences, noTaxResidence }: Declarant) => (noTaxResidence ? 0 : taxResidences.length);
+  return JSON.stringify([form.entityType ?? null, sentRows(form), form.controllingPersons.map(sentRows)]);
 }
 
-const FormFields = ['taxResidences', 'birthday', 'entityType', 'entityCriterion', 'controllingPersons', 'confirmed'];
+const FormFields = [
+  'taxResidences',
+  'noTaxResidence',
+  'birthday',
+  'entityType',
+  'entityCriterion',
+  'controllingPersons',
+  'confirmed',
+];
 const PersonFields = Object.keys(emptyControllingPerson());
 const ResidenceFields = Object.keys(emptyResidence());
 

@@ -777,6 +777,21 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   `Kyc`; `kyc.level` and `mail` stay as the API answers them. A green visual run therefore does not
   prove that the API offers this account a ticket, the mail-first redirect, the closed form of an
   account the API offers no ticket, nor which limit request the API offers the account.
+- **The support form security-type visual spec answers GET /v2/user itself.**
+  `e2e/support-issue-security-type.spec.ts` fulfils `/v2/user` with a synthetic user with and without
+  `capabilities.canCreateSecurityIssue`, and the bootstrap GETs with fixtures; unmatched `/v1/**` and `/v2/**`
+  calls get `501`, and the session is a synthetic unsigned JWT. A green run proves only that the open type list
+  shows or leaves out "Security" for such an answer, in each language. It does not prove that the API sends the
+  signal or takes a ticket of that type.
+- **The staff security-type visual spec answers every request itself.** `e2e/support-staff-security-type.spec.ts` fulfils
+  the staff user with `capabilities.canCreateSecurityIssue: true`, the ticket lists and the bootstrap GETs with fixtures.
+  A green run proves only how the two filters and the create form look with "Security" chosen, not that the API filters by
+  the type.
+- **The full-stack cases of the ticket type SecurityIssue follow the signal of the harness's API.**
+  `e2e-stack/specs/support.spec.ts`, `support-dashboard.spec.ts` and `realunit.spec.ts` read
+  `capabilities.canCreateSecurityIssue` of the real `GET /v2/user` and record `api:canCreateSecurityIssue=on|off`. While the
+  API does not send it, a green run proves only that no screen offers the type; it does not prove that a security ticket
+  is created or found by the filter. The RealUnit case sets the customer's service provider by SQL as its starting row.
 - **The closed support ticket form visual spec answers GET /v2/user itself.**
   `e2e/support-issue-ticket-closed.spec.ts` fulfils `/v2/user` with a synthetic user with a mail whose
   `capabilities.createSupportTicket` and `capabilities.requestLimitIncrease` are unavailable without a
@@ -1004,12 +1019,17 @@ beneficial owner …`, `/kyc manual identification …`) inserts, through `creat
   `e2e-stack/specs/fixtures/factories.ts`, an InProgress `kyc_step` NationalityData, BeneficialOwner or Ident of
   type Manual as the starting state and opens it with `/kyc?code=…&step=…`. A green run does **not** prove that the
   API opens these steps for a customer after the earlier steps of the KYC ladder.
-- **The KYC connection country case adds the country to the API's answer.** `e2e-stack/specs/kyc.spec.ts` (`/kyc
-nationality preselects the country of the connection …`) fetches the real answer of `GET /v2/kyc/NationalityData`
-  and adds `connectionCountry: 'CH'`, because the stack's requests come from private addresses, for which the API
-  names no country. A green run proves that the form preselects this country and that the API stores it on Next. It
-  does **not** prove that the API sends the field or that it derives the right country from a real client address;
-  DFXswiss/backend tests both with one Swiss address in `kyc-ident-type.customer-flow.spec.ts`.
+- **The KYC connection country cases name the client address themselves.** The four cases of
+  `e2e-stack/specs/kyc.spec.ts` whose names end in `preselects the country of the connection and stores it`
+  (nationality, personal data, manual identification, address change) add the header `CF-Connecting-IP` with a Swiss
+  address to the page's KYC requests, as the edge does in production; the stack has no edge, and its own addresses are
+  private. The API trusts the header from the stack's private addresses (`TRUSTED_PROXY_IPS` in
+  `e2e-stack/compose.yml`), looks the country up itself, and its answer reaches the page unchanged. Each case follows
+  the answer: the field shows the country the API names, or stays empty where the API names none, and the annotation
+  `api:connectionCountry=on|off` records which of the two the run found; only a run with `on` proves the
+  preselection. The cases without the header cover the empty field for a connection without a known country. A green
+  run does **not** prove that the edge names the right client address,
+  that production trusts only its front-api, or that the database locates every address correctly.
 - **The beneficial owner cases SQL-seed a strict 2FA.** `e2e-stack/specs/kyc.spec.ts` and the two onboarding cases of
   `e2e-stack/specs/kyc-tax-residence.spec.ts` (`seedStrictTfa` in `e2e-stack/specs/fixtures/strict-tfa.ts`) insert a
   `kyc_log` TfaLog `Strict (App)` for the addresses the browser's requests reach the API from (front-api, or the
@@ -1263,7 +1283,17 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   depends on them. The browser reads them through front-api's database route `/v1/country`, which reads the TIN columns
   the API's schema has only from DFXswiss/backend#6927 on: the cases that depend on the levels check the browser's own
   `/v1/country` answer and fail with that cause on an API without them. A green run does **not** prove that the migration writes these values, nor the settings of any other
-  country; they are copied from the migration by hand and change only with this block.
+  country; they are copied from the migration by hand and change only with this block. The same block sets
+  `carfEnable` and `carfReciprocal` of Austria and the Netherlands, for the case of the FAQ below the form.
+- **The FAQ of the tax self-certification depends on what front-api's country list carries.** The FAQ shows only when
+  the browser's `/v1/country` answer names states with `carfEnable` and `carfReciprocal` both true. That answer comes
+  from front-api's database route here, which selects its columns itself. The FAQ case of
+  `e2e-stack/specs/kyc-tax-residence.spec.ts` and the country case of `e2e-stack/specs/kyc.spec.ts` compare that answer
+  with the API's own: both fail when the API sends the two fields and front-api leaves them out. With an API that sends
+  neither (annotation `dfx-api:carfStates=off`), a green run does **not** prove that a customer sees the FAQ, only that
+  it stays away. The settings of the other countries come from the seed the API runs at its boot on `loc`; the case
+  compares the FAQ with them and does **not** prove that they match the official list of states, nor what the migration
+  writes in production.
 - **The full-stack Freigabe test SQL-inserts an open DfxApproval step (SEC-073).**
   `e2e-stack/specs/compliance.spec.ts` (`… saves the Freigabe and shows the generated onboarding PDF …`)
   inserts a `kyc_step` named `DfxApproval` in status `InternalReview` by SQL on a synthetic account at
