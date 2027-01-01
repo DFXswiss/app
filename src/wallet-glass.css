@@ -1269,6 +1269,8 @@
     font-weight: 600;
     line-height: 1.25;
     filter: var(--dock-lift, drop-shadow(0 0 0.5px rgb(0 0 0 / 35%)) drop-shadow(0 2px 4px rgb(0 0 0 / 10%)));
+    /* A layer of its own: drawn with the page, the half-pixel shadow leaves a dark line at the left end in some paints. */
+    will-change: filter;
     border-radius: 26px;
 
     &:last-child {
