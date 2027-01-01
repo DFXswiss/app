@@ -14,7 +14,13 @@ import {
 } from '../wallet/passkey-session';
 import { loadPasskeyPayment, readPasskeySwapPayments } from '../wallet/passkey-spendable';
 import { spedUp } from '../wallet/passkey-speed-up-state';
-import { PAYMENT_MAY_HAVE_BEEN_SENT, paymentCause, paymentFailure, submitFailureCode } from '../wallet/passkey-submit';
+import {
+  PAYMENT_MAY_HAVE_BEEN_SENT,
+  paymentCause,
+  paymentFailure,
+  sentNotFinal,
+  submitFailureCode,
+} from '../wallet/passkey-submit';
 import { createWalletApi, createWalletClient } from '../wallet/wallet-client';
 import {
   assetIdOf,
@@ -50,23 +56,21 @@ function refusedWith(error: unknown): string | undefined {
 // wallet-api's words that a payment ended without paying anybody, which stay true whatever was lost before:
 // - it never received the signed transaction (PaymentNotSubmitted, PrepareExpired and PrepareNotFound, the outcomes
 //   passkey-submit.ts reads);
-// - the payment was cancelled and its cancelling replacement is in a block (PaymentCancelled);
-// - the network refused the payment (BroadcastRejected) or no node took it within 24 hours (BroadcastFailed). These
-//   two are the stored state of the payment's one row at wallet-api, not the answer to one attempt: every submit of the
-//   prepared payment, also one after a lost answer or one the package repeated itself, is answered from that row
-//   (wallet-api's BitcoinSendService.answer), and its broadcaster counts a node that already has the transaction as
-//   broadcast, never as refused (bitcoin-broadcaster.ts, ALREADY_KNOWN). wallet-api's sentence for both says that
-//   nothing left the wallet.
+// - the payment was cancelled and its cancelling replacement is in a block (PaymentCancelled).
 const ENDED_UNPAID: readonly string[] = [
   'PaymentNotSubmitted',
   'PrepareExpired',
   'PrepareNotFound',
   'PaymentCancelled',
-  'BroadcastRejected',
-  'BroadcastFailed',
 ];
 // wallet-api's word that a payment reached its destination as its faster version, which is in a block.
 const PAID_AS_FASTER_VERSION = 'PaymentSpedUp';
+// wallet-api's words that the network did not accept the last attempt to send a payment it had taken (its rows
+// `rejected` and `failed`). That never proves that no node has the transaction: it can still be confirmed
+// (passkey-submit.ts, PAYMENT_NOT_FINAL). So the payment is neither done nor unsent, and its order is not paid a second time. The payment
+// way itself answers a submit so refused as sent and keeps the payment's row (checkedSubmit); here the codes only
+// reach the question for a stored outcome (outcomeOf).
+const NOT_FINAL: readonly string[] = ['BroadcastRejected', 'BroadcastFailed'];
 
 // wallet-api's ids of a kept signed payment: the ones of its prepare. The signed transaction has that txid (wallet-api
 // takes no other), and wallet-api lists the payment in the account under it.
@@ -126,11 +130,14 @@ function submitFailed(
   if (code === PAID_AS_FASTER_VERSION) {
     return sentAs(session, follow);
   }
-  if (!lost || (code !== undefined && ENDED_UNPAID.includes(code))) {
+  // The network did not accept the last attempt (NOT_FINAL): the payment can still be confirmed, so it is followed
+  // whatever was lost before, and never ended as unsent.
+  const open = code !== undefined && NOT_FINAL.includes(code);
+  if (!open && (!lost || (code !== undefined && ENDED_UNPAID.includes(code)))) {
     releaseSwapPayment(session);
     return { kind: 'failed', text };
   }
-  const kept = { pair, order, text, failure: swap.failure ?? error, lost, follow };
+  const kept = { pair, order, text, failure: swap.failure ?? error, lost: true, follow };
   keepSwapPayment(session, kept);
   return { kind: 'followed', kept };
 }
@@ -217,10 +224,10 @@ export async function resubmitBitcoinSwap(kept: KeptSwap): Promise<SwapPayResult
 
 // wallet-api's state of the payment to DFX, for the result page. "Did not go out" invites a second swap, so it needs
 // wallet-api's word that nothing reaches DFX.
-// - A completed cancellation, and the rows `rejected` (the network refused the payment) and `failed` (no node took it
-//   within 24 hours): the payment ended unpaid (ENDED_UNPAID above says why these two are the state of the payment and
-//   not of one attempt). Should the chain show such a payment after all, wallet-api's chain sync makes its row
-//   `confirmed` and sends the event, and the page reads it again.
+// - A completed cancellation: the payment ended unpaid.
+// - The rows `rejected` and `failed` do not say whether DFX is paid (NOT_FINAL above): the payment can still be
+//   confirmed, and wallet-api's chain sync then makes its row `confirmed` and sends the event, and the page reads it
+//   again. Until then the page promises nothing and offers no second payment for it.
 // - `replaced` names two ends, a cancellation and a faster version in a block (wallet-api's bitcoinSpeedUp), which
 //   pays DFX. wallet-api names the faster version (`currentTxid`) only while that feature is on, but it names the
 //   cancellation of a payment whatever the feature says. So a replaced payment whose cancellation is not completed
@@ -233,7 +240,7 @@ function statusOf(row: WalletBitcoinOutgoing): SwapPaymentStatus {
   if (row.status === 'replaced') {
     return spedUp(row) || row.cancellation?.state !== 'pending' ? 'confirmed' : 'unknown';
   }
-  if (row.status === 'rejected' || row.status === 'failed') return 'notSent';
+  if (sentNotFinal(row)) return 'unknown';
   // On its way, also while a faster version or a cancellation waits for its block.
   return 'sent';
 }
@@ -247,6 +254,9 @@ function statusOf(row: WalletBitcoinOutgoing): SwapPaymentStatus {
 // - A payment wallet-api never received has no row: nothing was sent, and nothing is kept.
 // - A payment this tab saw go out itself (sentAs) is not handed back: the page said "Sent to DFX" for it already.
 // - A payment whose target no pair of `pairs` names is left to the history: the page could not show it.
+// - A payment wallet-api names `rejected` or `failed` is left to the history as well, which shows it as open and asks
+//   not to pay again: its row stays so for good unless the chain shows it after all, and kept here it would hold the
+//   page in every later session.
 // Answers the payment the session keeps afterwards, also one it kept before. A read wallet-api did not answer rejects,
 // and nothing counts as read.
 export async function restoreBitcoinSwap(pairs: readonly SwapPair[]): Promise<KeptSwap | undefined> {
@@ -262,7 +272,8 @@ export async function restoreBitcoinSwap(pairs: readonly SwapPair[]): Promise<Ke
   if (kept) return kept;
   for (const row of rows) {
     const status = statusOf(row);
-    if (!row.swap || swapPaymentSent(session, row.txid) || (status !== 'sent' && status !== 'unknown')) continue;
+    if (!row.swap || swapPaymentSent(session, row.txid) || sentNotFinal(row)) continue;
+    if (status !== 'sent' && status !== 'unknown') continue;
     const target = row.swap.targetAssetId;
     const pair = pairs.find((candidate) => candidate.payment === 'bitcoin' && assetIdOf(candidate.target) === target);
     if (!pair) continue;
@@ -298,8 +309,9 @@ function restoredOrder(pair: SwapPair, sats: number, swap: { orderUid: string; t
 // wallet-api's stored outcome of a prepared payment (`outcome(prepareId)`, a submit without a signed transaction), for a
 // followed payment the account answer does not list: `sent` once wallet-api has it, `notSent` with its word that it
 // ended unpaid (a payment it never received is ended by this very question, which is right for a payment that is never
-// submitted again), `confirmed` when it paid as its faster version. Undefined without an id or an unlocked wallet; an
-// answer that names no end rejects, like a read without an answer.
+// submitted again), `confirmed` when it paid as its faster version, `unknown` when the network did not accept its last
+// attempt (NOT_FINAL). Undefined without an id or an unlocked wallet; an answer that names no state rejects, like a
+// read without an answer.
 async function outcomeOf(
   session: OpenPasskey | undefined,
   prepareId: string | undefined,
@@ -312,6 +324,7 @@ async function outcomeOf(
     const code = (error as Coded)?.code;
     if (code === PAID_AS_FASTER_VERSION) return 'confirmed';
     if (typeof code === 'string' && ENDED_UNPAID.includes(code)) return 'notSent';
+    if (typeof code === 'string' && NOT_FINAL.includes(code)) return 'unknown';
     throw error;
   }
 }
@@ -338,7 +351,8 @@ export async function bitcoinSwapStatus(paymentId: string): Promise<SwapPaymentS
 
 // wallet-api's word about a kept payment that waits for Try again, read with every event of the open wallet: the
 // payment may have been queued by the attempt whose answer was lost, and then it goes its way (or ends) without a
-// further click. `sent`: wallet-api has it on its way or in a block. `failed`: it ended unpaid. Undefined while
+// further click. `sent`: wallet-api has it on its way or in a block, or took it and names it `rejected` or `failed`
+// (nothing is left to submit, and the result page shows its open outcome). `failed`: it ended unpaid. Undefined while
 // wallet-api lists no such payment or names no end of it: it stays kept. A read without an answer rejects.
 export async function bitcoinKeptOutcome(kept: KeptSwap): Promise<SwapPayResult | undefined> {
   const txid = keptTxid(kept.failure);
@@ -350,7 +364,7 @@ export async function bitcoinKeptOutcome(kept: KeptSwap): Promise<SwapPayResult 
   // Only while exactly this payment is still the kept one (a Try again may have settled it meanwhile).
   const held = heldSwapPayment(session);
   if (!held || held.follow !== undefined || keptTxid(held.failure) !== txid) return undefined;
-  if (status === 'sent' || status === 'confirmed') return sentAs(session, txid);
+  if (status === 'sent' || status === 'confirmed' || sentNotFinal(row)) return sentAs(session, txid);
   if (status === 'notSent') {
     releaseSwapPayment(session);
     return { kind: 'failed', text: PASSKEY_ERROR_NOT_SENT };

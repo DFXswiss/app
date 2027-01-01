@@ -335,10 +335,28 @@ describe('resubmitBitcoinSwap', () => {
   it('ends a payment that was refused for good when no answer was ever lost for it', async () => {
     const kept = await keepRefused();
     expect(kept.lost).toBeUndefined();
-    mockResubmit.mockRejectedValue(submitFailure('submit-refused', { code: 'BroadcastRejected', retryable: false }));
-    await expect(resubmitBitcoinSwap(kept)).resolves.toEqual({ kind: 'failed', text: 'BroadcastRejected.' });
+    mockResubmit.mockRejectedValue(submitFailure('submit-refused', { code: 'AmountInvalid', retryable: false }));
+    await expect(resubmitBitcoinSwap(kept)).resolves.toEqual({ kind: 'failed', text: 'AmountInvalid.' });
     expect(keptSwapPayment(PRF)).toBeUndefined();
   });
+
+  // wallet-api's word that the network did not accept the last attempt to send a payment it had taken. The payment way
+  // answers it as sent with the payment's row (checkedSubmit of passkey-submit.ts); should the refusal reach this page
+  // all the same, the payment is followed and never ended as unsent, also when no answer was ever lost for it: it can
+  // still be confirmed.
+  it.each(['BroadcastRejected', 'BroadcastFailed'])(
+    'follows a payment refused with %s, also when no answer was ever lost for it',
+    async (code) => {
+      const kept = await keepRefused();
+      mockSendPayment.mockClear();
+      mockResubmit.mockRejectedValue(submitFailure('submit-refused', { code, retryable: false }));
+      const followed = { ...kept, text: `${code}.`, lost: true, follow: TXID };
+      await expect(resubmitBitcoinSwap(kept)).resolves.toEqual({ kind: 'followed', kept: followed });
+      expect(keptSwapPayment(PRF)).toEqual(followed);
+      await expect(payBitcoinSwap(PAIR, swapOrder({ id: 9 }))).resolves.toEqual({ kind: 'followed', kept: followed });
+      expect(mockSendPayment).not.toHaveBeenCalled();
+    },
+  );
 
   // The order of events: the submit got no answer, and wallet-api may have queued the payment. The next submit is
   // refused for good with a code that speaks of that later attempt alone (a confirmation that is used up, a code this
@@ -403,13 +421,24 @@ describe('resubmitBitcoinSwap', () => {
         expect(keptSwapPayment(PRF)).toMatchObject({ follow: TXID });
       });
 
-      it.each(['PaymentNotSubmitted', 'PrepareExpired', 'PrepareNotFound', 'PaymentCancelled', 'BroadcastRejected'])(
+      it.each(['PaymentNotSubmitted', 'PrepareExpired', 'PrepareNotFound', 'PaymentCancelled'])(
         'is released with %s: wallet-api says that it ended unpaid',
         async (code) => {
           await follow();
           mockOutcome.mockRejectedValue(Object.assign(new Error(code), { code }));
           await expect(bitcoinSwapStatus(TXID)).resolves.toBe('notSent');
           expect(keptSwapPayment(PRF)).toBeUndefined();
+        },
+      );
+
+      // The network did not accept the last attempt: the payment can still be confirmed, so it is not "not sent".
+      it.each(['BroadcastRejected', 'BroadcastFailed'])(
+        'stays followed with %s, its outcome open and never "not sent"',
+        async (code) => {
+          await follow();
+          mockOutcome.mockRejectedValue(Object.assign(new Error(code), { code }));
+          await expect(bitcoinSwapStatus(TXID)).resolves.toBe('unknown');
+          expect(keptSwapPayment(PRF)).toMatchObject({ follow: TXID });
         },
       );
 
@@ -429,14 +458,22 @@ describe('resubmitBitcoinSwap', () => {
       });
     });
 
-    // wallet-api's rows `rejected` and `failed` are the stored end of the payment, not of one attempt: the network
-    // refused it, or no node took it within 24 hours. Nothing reaches DFX, and the page is free again.
-    it.each(['rejected', 'failed'])('is released when wallet-api lists the original as %s', async (status) => {
+    // wallet-api's rows `rejected` and `failed` say that the network did not accept the last attempt, which never proves
+    // that no node has the transaction: the payment can still be confirmed. It stays followed, no second payment is
+    // prepared, and the row that becomes `confirmed` releases it.
+    it.each(['rejected', 'failed'])('stays followed while wallet-api lists the original as %s', async (status) => {
       const kept = await keepLost();
       mockResubmit.mockRejectedValueOnce(refused(LATER));
       await resubmitBitcoinSwap(kept);
+      mockSendPayment.mockClear();
       mockStatus.mockResolvedValue({ txid: TXID, status });
-      await expect(bitcoinSwapStatus(TXID)).resolves.toBe('notSent');
+      await expect(bitcoinSwapStatus(TXID)).resolves.toBe('unknown');
+      expect(keptSwapPayment(PRF)).toMatchObject({ follow: TXID });
+      await expect(payBitcoinSwap(PAIR, swapOrder({ id: 9 }))).resolves.toMatchObject({ kind: 'followed' });
+      expect(mockSendPayment).not.toHaveBeenCalled();
+
+      mockStatus.mockResolvedValue({ txid: TXID, status: 'confirmed' });
+      await expect(bitcoinSwapStatus(TXID)).resolves.toBe('confirmed');
       expect(keptSwapPayment(PRF)).toBeUndefined();
     });
 
@@ -509,21 +546,24 @@ describe('resubmitBitcoinSwap', () => {
     });
 
     // wallet-api's own word that the payment ended without paying anybody: it never received the signed transaction
-    // (the outcome read of passkey-submit.ts), its cancelling replacement is in a block, or the network refused it or
-    // no node took it (the stored state of the payment's one row, whatever attempt asks; a node that already has the
-    // transaction counts as broadcast at wallet-api, never as refused).
-    it.each([
-      'PaymentNotSubmitted',
-      'PrepareExpired',
-      'PrepareNotFound',
-      'PaymentCancelled',
-      'BroadcastRejected',
-      'BroadcastFailed',
-    ])('with %s ends the payment: wallet-api says that nothing was sent', async (code) => {
+    // (the outcome read of passkey-submit.ts), or its cancelling replacement is in a block.
+    it.each(['PaymentNotSubmitted', 'PrepareExpired', 'PrepareNotFound', 'PaymentCancelled'])(
+      'with %s ends the payment: wallet-api says that nothing was sent',
+      async (code) => {
+        const kept = await keepLost();
+        mockResubmit.mockRejectedValueOnce(refused(code));
+        await expect(resubmitBitcoinSwap(kept)).resolves.toEqual({ kind: 'failed', text: `${code}.` });
+        expect(keptSwapPayment(PRF)).toBeUndefined();
+      },
+    );
+
+    // The network did not accept the last attempt: that is no word that nothing was sent. The payment is followed.
+    it.each(['BroadcastRejected', 'BroadcastFailed'])('with %s follows the payment, never ends it', async (code) => {
       const kept = await keepLost();
       mockResubmit.mockRejectedValueOnce(refused(code));
-      await expect(resubmitBitcoinSwap(kept)).resolves.toEqual({ kind: 'failed', text: `${code}.` });
-      expect(keptSwapPayment(PRF)).toBeUndefined();
+      const followed = { ...kept, text: `${code}.`, lost: true, follow: TXID };
+      await expect(resubmitBitcoinSwap(kept)).resolves.toEqual({ kind: 'followed', kept: followed });
+      expect(keptSwapPayment(PRF)).toEqual(followed);
     });
 
     it('reads the code of the refusal from the answer kept as the cause as well', async () => {
@@ -553,15 +593,15 @@ describe('resubmitBitcoinSwap', () => {
 });
 
 describe('bitcoinSwapStatus', () => {
-  // wallet-api's word that the payment ended unpaid reads as not sent: `rejected` (the network refused it) and `failed`
-  // (no node took it within 24 hours) are the stored end of the payment. A `replaced` without a completed cancellation
-  // was replaced by its faster version, which paid DFX.
+  // `rejected` and `failed` (the network did not accept the last attempt) do not say whether DFX is paid: the payment
+  // can still be confirmed, so they never read "not sent", which would invite a second swap. A `replaced` without a
+  // completed cancellation was replaced by its faster version, which paid DFX.
   it.each([
     ['confirmed', 'confirmed'],
     ['queued', 'sent'],
     ['broadcast', 'sent'],
-    ['rejected', 'notSent'],
-    ['failed', 'notSent'],
+    ['rejected', 'unknown'],
+    ['failed', 'unknown'],
     ['replaced', 'confirmed'],
   ])('reads %s of wallet-api as %s', async (status, shown) => {
     mockStatus.mockResolvedValue({ txid: 'txid-1', status });
@@ -822,15 +862,22 @@ describe('bitcoinKeptOutcome', () => {
     expect(keptSwapPayment(PRF)).toBeUndefined();
   });
 
-  it.each([
-    ['cancelled', { status: 'replaced', cancellation: { state: 'cancelled' } }],
-    ['refused by the network', { status: 'rejected' }],
-    ['never taken by a node', { status: 'failed' }],
-  ])('ends a payment wallet-api lists as %s: nothing was sent', async (_, row) => {
+  it('ends a payment wallet-api lists as cancelled: nothing was sent', async () => {
     const kept = await keepLost();
-    mockStatus.mockResolvedValue({ txid: TXID, ...row });
+    mockStatus.mockResolvedValue({ txid: TXID, status: 'replaced', cancellation: { state: 'cancelled' } });
     await expect(bitcoinKeptOutcome(kept)).resolves.toEqual({ kind: 'failed', text: PASSKEY_ERROR_NOT_SENT });
     expect(keptSwapPayment(PRF)).toBeUndefined();
+  });
+
+  // wallet-api took the payment and the network did not accept the last attempt: nothing is left to submit, and the
+  // payment can still be confirmed. It is never ended as "nothing was sent"; the result page follows its row, which
+  // reads as an open outcome.
+  it.each(['rejected', 'failed'])('is a payment to follow once wallet-api lists it as %s', async (status) => {
+    const kept = await keepLost();
+    mockStatus.mockResolvedValue({ txid: TXID, status });
+    await expect(bitcoinKeptOutcome(kept)).resolves.toEqual({ kind: 'sent', paymentId: TXID });
+    expect(keptSwapPayment(PRF)).toBeUndefined();
+    await expect(bitcoinSwapStatus(TXID)).resolves.toBe('unknown');
   });
 
   it('stays kept while wallet-api lists no such payment or names no end of it', async () => {

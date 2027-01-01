@@ -158,7 +158,8 @@ describe('Try again after a lost answer and a refused confirmation: wallet-api i
     expect(mockOutcome).toHaveBeenCalledTimes(1);
     expect(mockSubmit).not.toHaveBeenCalled();
     expect(keptSwapPayment(SESSION)).toBeUndefined();
-    await expect(bitcoinSwapStatus(TXID)).resolves.toBe('notSent');
+    // The row does not say whether DFX is paid: the payment can still be confirmed, so it never reads "not sent".
+    await expect(bitcoinSwapStatus(TXID)).resolves.toBe('unknown');
   });
 
   // Without the row nothing is known of the payment: the signed payment stays kept, and no second one is paid.
@@ -239,7 +240,7 @@ describe('Try again after a lost answer: the same signed payment is submitted ag
     mockReceiveAccount.mockResolvedValue({ outgoing: [{ txid: TXID, status: row }] });
     await expect(resubmitBitcoinSwap(kept)).resolves.toEqual({ kind: 'sent', paymentId: TXID });
     expect(keptSwapPayment(SESSION)).toBeUndefined();
-    await expect(bitcoinSwapStatus(TXID)).resolves.toBe('notSent');
+    await expect(bitcoinSwapStatus(TXID)).resolves.toBe('unknown');
   });
 
   it.each(['BroadcastRejected', 'BroadcastFailed'])(

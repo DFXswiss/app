@@ -48,9 +48,9 @@ export type SwapPayResult =
   // Nothing was sent; `text` is an English text of `screens/home`.
   | { kind: 'failed'; text: string };
 
-// `notSent`: wallet-api's word that the payment ended without paying DFX (cancelled, refused by the network, never taken
-// by a node, or never received by wallet-api at all). `unknown`: wallet-api names a state that does not say whether DFX
-// is paid (replaced while its cancellation still waits for its block).
+// `notSent`: wallet-api's word that the payment ended without paying DFX (cancelled, or never received by wallet-api at all).
+// `unknown`: wallet-api names a state that does not say whether DFX is paid: replaced while its cancellation still waits
+// for its block, or `rejected` or `failed`, which can still be confirmed (sentNotFinal of passkey-submit.ts).
 export type SwapPaymentStatus = 'sent' | 'confirmed' | 'notSent' | 'unknown';
 
 // What the page needs from outside. The page decides nothing about keys: `pay` prepares, checks on the device
