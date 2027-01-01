@@ -2081,7 +2081,10 @@ describe('PasskeySendPanel', () => {
   it.each([
     ['confirmed', undefined, 'Confirmed'],
     ['replaced', { state: 'cancelled' }, 'Cancelled'],
-  ])('names a followed payment that is %s, no longer as waiting', (status, cancellation, shown) => {
+    // Replaced by its faster version; wallet-api names no `currentTxid` while its bitcoinSpeedUp is off.
+    ['replaced', undefined, 'Confirmed'],
+    ['replaced', { state: 'confirmedFirst' }, 'Confirmed'],
+  ])('names a followed payment that is %s (cancellation %j), no longer as waiting', (status, cancellation, shown) => {
     const panel = () => (
       <PasskeySendPanel
         loadFees={async () => FEES}
@@ -2097,6 +2100,7 @@ describe('PasskeySendPanel', () => {
       mockRow = { ...mockRow, status, cancellation };
       rerender(panel());
       expect(screen.getByText(shown)).toBeInTheDocument();
+      expect(screen.queryByText(shown === 'Cancelled' ? 'Confirmed' : 'Cancelled')).not.toBeInTheDocument();
       expect(screen.queryByText('Waiting for confirmation')).not.toBeInTheDocument();
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     } finally {

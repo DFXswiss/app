@@ -503,9 +503,11 @@ describe('the history list of a sale', () => {
   });
 
   it('names the state of the payment of a sale as a sale in every outbox state and cancellation', () => {
-    for (const status of ['queued', 'broadcast', 'confirmed', 'replaced'] as const) {
+    for (const status of ['queued', 'broadcast', 'confirmed'] as const) {
       expect(outgoingTitle(payment({ status }) as never)).toBe(SALE_OUTGOING_TITLES[status]);
     }
+    // Replaced without a named cancellation: the faster version reached DFX.
+    expect(outgoingTitle(payment({ status: 'replaced' }) as never)).toBe(SALE_OUTGOING_TITLES.confirmed);
     for (const status of ['rejected', 'failed'] as const) {
       expect(outgoingTitle(payment({ status }) as never)).toBe(SALE_NOT_FINAL);
       // A faster version of it: refused itself.

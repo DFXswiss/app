@@ -213,6 +213,28 @@ describe('cancelPair: the original and the cancellation transaction of a cancell
     expect(cancelPair(waiting, [waiting])?.state).toBe('pending');
   });
 
+  // wallet-api's bitcoinSpeedUp off: a faster version has no `replacementKind`, and its payment names no cancellation.
+  it.each(['queued', 'broadcast', 'confirmed', 'replaced'] as const)(
+    'makes no cancellation of a faster version that is %s and that wallet-api does not name as one',
+    (status) => {
+      const faster = replacement({ status });
+      const paid = payment({ status: status === 'confirmed' ? 'replaced' : 'broadcast', cancellation: null });
+      expect(cancelPair(faster, [paid, faster])).toBeUndefined();
+      expect(cancelPair(faster, [faster])).toBeUndefined();
+      // Named by its payment or by its own kind it is one.
+      expect(cancelPair(faster, [payment(), faster])?.state).toBe('cancelled');
+      const named = replacement({ status, replacementKind: 'cancel' });
+      expect(cancelPair(named, [named])?.state).toBe(status === 'confirmed' ? 'cancelled' : 'pending');
+    },
+  );
+
+  it('names the payment of an older refused cancellation by what replaced it', () => {
+    const refused = replacement({ txid: 'd'.repeat(64), status: 'rejected' });
+    const spedUp = payment({ cancellation: null });
+    expect(cancelPair(refused, [spedUp, refused])?.original.status).toBe('Confirmed');
+    expect(cancelPair(refused, [payment(), refused, replacement()])?.original.status).toBe('Cancelled');
+  });
+
   it('keeps the payment status of a refused cancellation', () => {
     const queued = payment({
       status: 'queued',
@@ -232,16 +254,18 @@ describe('cancelPair: the original and the cancellation transaction of a cancell
   });
 
   it('derives the cancellation from the replacement when the answer lacks its payment', () => {
-    expect(cancelPair(replacement(), [replacement()])).toEqual({
+    const cancelling = (patch: Partial<WalletBitcoinOutgoing> = {}) =>
+      replacement({ replacementKind: 'cancel', ...patch });
+    expect(cancelPair(cancelling(), [cancelling()])).toEqual({
       state: 'cancelled',
       original: { txid: ORIGINAL_TXID, fee: undefined, status: 'Cancelled', sent: null },
       replacement: { txid: REPLACEMENT_TXID, fee: 251, status: 'Confirmed', sent: at('2026-12-08T10:20:02.000Z') },
       refund: 38_181,
     });
-    expect(cancelPair(replacement({ status: 'broadcast' }), [])).toEqual(
+    expect(cancelPair(cancelling({ status: 'broadcast' }), [])).toEqual(
       expect.objectContaining({ state: 'pending', refund: 38_181 }),
     );
-    expect(cancelPair(replacement({ status: 'queued' }), [])?.state).toBe('pending');
+    expect(cancelPair(cancelling({ status: 'queued' }), [])?.state).toBe('pending');
     expect(cancelPair(replacement({ status: 'rejected' }), [])).toEqual(
       expect.objectContaining({ state: 'failed', refund: undefined }),
     );

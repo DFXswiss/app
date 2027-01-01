@@ -28,6 +28,8 @@ export const OUTGOING_TITLES: Record<WalletBitcoinOutgoing['status'], string> = 
   replaced: 'Cancelled',
 };
 export const CANCELLING_TITLE = 'Cancelling…';
+// A replacement another version of its payment beat: it was sent (or refused), but it never will be in a block.
+export const NOT_CONFIRMED = 'Not confirmed';
 
 // A payment to a recipient wallet-api names as refused or not sent, which can still be confirmed (sentNotFinal of
 // passkey-submit.ts): the history and its transaction page say so in the words of the page after the send. While its
@@ -50,32 +52,35 @@ export function outcomeOpen(row: WalletBitcoinOutgoing | undefined): boolean {
 // (`cancellation` of the account answer, feature walletBitcoinCancel). A payment of a sale (`sale` of the outbox row,
 // passkey-sale.ts) is named as a sale in every state.
 // With wallet-api's bitcoinSpeedUp a faster version on its way reads «Speeding up…» (of a sale: «Sale is being sped
-// up…»), and a payment replaced by its faster version that is in a block (wallet-api's live version `currentTxid` is
-// another transaction) reads «Confirmed» (of a sale: its confirmed title).
+// up…»). A `replaced` payment is named by `statusTitle`.
 export function outgoingTitle(row: WalletBitcoinOutgoing): string {
   return titleOf(row, saleOf(row) !== undefined);
 }
 
 // The title of a sale's payment on the confirmation of the sale (wallet-sell-flow.tsx), also when wallet-api names no
-// sale on the row. A `replaced` payment was cancelled only when wallet-api names its cancellation; otherwise its faster
-// version is in a block and reached DFX, also while wallet-api's bitcoinSpeedUp is off and the row has no `currentTxid`.
+// sale on the row.
 export function saleOutgoingTitle(row: WalletBitcoinOutgoing): string {
-  if (row.status === 'replaced' && row.cancellation?.state !== 'cancelled') return SALE_OUTGOING_TITLES.confirmed;
   return titleOf(row, true);
 }
 
+// The title of wallet-api's status alone. A `replaced` payment was cancelled only when wallet-api names its cancellation
+// as done, which it does whatever its switches say. Otherwise its faster version is in a block and reached the
+// recipient, also while wallet-api's bitcoinSpeedUp is off and the row has no `currentTxid`: «Cancelled» would invite a
+// second payment. A replacement (`replacesTxid`) that is `replaced` lost to a newer version of the payment, and its row
+// does not say to which: it names only itself.
+export function statusTitle(row: WalletBitcoinOutgoing, sale: boolean): string {
+  const titles = sale ? SALE_OUTGOING_TITLES : OUTGOING_TITLES;
+  if (row.status !== 'replaced' || row.cancellation?.state === 'cancelled') return titles[row.status];
+  return row.replacesTxid ? NOT_CONFIRMED : titles.confirmed;
+}
+
 function titleOf(row: WalletBitcoinOutgoing, sale: boolean): string {
+  if (row.status === 'replaced') return statusTitle(row, sale);
   if (row.cancellation?.state === 'cancelled') return sale ? SALE_OUTGOING_TITLES.replaced : OUTGOING_TITLES.replaced;
   if (row.cancellation?.state === 'pending') return sale ? SALE_CANCELLING : CANCELLING_TITLE;
   if (speedingUp(row)) return sale ? SALE_SPEEDING_UP : SPEEDING_UP_TITLE;
   if (outcomeOpen(row)) return sale ? SALE_NOT_FINAL : PAYMENT_NOT_FINAL;
-  const titles = sale ? SALE_OUTGOING_TITLES : OUTGOING_TITLES;
-  if (row.status === 'replaced' && spedUp(row)) return titles.confirmed;
-  return titles[row.status];
-}
-
-function spedUp(row: WalletBitcoinOutgoing): boolean {
-  return typeof row.currentTxid === 'string' && row.currentTxid !== row.txid;
+  return statusTitle(row, sale);
 }
 
 // Whether the app offers Cancel payment for a row: wallet-api decides (`cancellable`), the switch decides whether the
@@ -92,9 +97,9 @@ export function cancelTxid(row: WalletBitcoinOutgoing): string {
   return typeof row.currentTxid === 'string' && row.currentTxid !== '' ? row.currentTxid : row.txid;
 }
 
-// A payment whose cancelling replacement is in a block (wallet-api's status `replaced`, or its cancellation `cancelled`):
-// it never reaches the chain, and the history shows only the replacement with its fee.
-function cancelled(row: WalletBitcoinOutgoing): boolean {
+// A payment whose replacement is in a block (wallet-api's status `replaced`: its cancellation or its faster version; or its
+// cancellation `cancelled`): it never reaches the chain itself, and the history shows only the replacement with its fee.
+function replacedInBlock(row: WalletBitcoinOutgoing): boolean {
   return row.status === 'replaced' || row.cancellation?.state === 'cancelled';
 }
 
@@ -107,7 +112,7 @@ export function shownOutgoing(
   unresolved: WalletBitcoinOutgoing | undefined,
   outgoing: WalletBitcoinOutgoing[],
 ): WalletBitcoinOutgoing[] {
-  const listed = (row: WalletBitcoinOutgoing) => !row.replacesTxid && !cancelled(row) && !isChildRow(row);
+  const listed = (row: WalletBitcoinOutgoing) => !row.replacesTxid && !replacedInBlock(row) && !isChildRow(row);
   const rows = outgoing.filter((row) => row.status !== 'confirmed' && listed(row));
   if (unresolved && listed(unresolved) && !rows.some((row) => row.txid === unresolved.txid)) {
     rows.unshift(unresolved);

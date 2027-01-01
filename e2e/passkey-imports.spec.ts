@@ -50,6 +50,22 @@ const CHANGE = [
   'bcrt1qdz50mh3c5n2nyhazlxcum3ckwd7vppfh3r8tkx',
   'bcrt1qw3xfnyuspj8qnr2envc448mxwam7f7p249rqs0',
 ];
+// The same paths of WORDS with PASSPHRASE: another wallet.
+const PASSPHRASE = 'extra words';
+const PASSPHRASE_RECEIVE = [
+  'bcrt1q998546tsc6rc02jd84rhcxhh4eqtm7njze7vv9',
+  'bcrt1qpjswrarqd2ealm88982nhj3c4vnnnn02znwk55',
+  'bcrt1qswdz0357d0rp09x8alta85tphp9ch2t3dsxhgj',
+  'bcrt1quxw0dr6jak28ututlv55dw48z8zaqcn02eajse',
+  'bcrt1q8spdx9gmyd9qx3a9euq9tx0e3vrwk5t3tqmt0p',
+];
+const PASSPHRASE_CHANGE = [
+  'bcrt1q0twe6zg2kz48nu0f2hnjzndfcfds3rhwryn7da',
+  'bcrt1q4ewa82re2f0cnrv6t0yc00v8hknh09j0ywj2hg',
+  'bcrt1qjwljx6w5huvp7e5k75enwlnmr5pns3qku2h0cv',
+  'bcrt1qgfp43we8pl82llegsj5ruc22rp0g4j2vvs57x4',
+  'bcrt1q0yvz6jwz7wwjy87fmayeqk75l4tgrm0sq7tvfa',
+];
 // Sats per address type of the import: BIP-84 holds coins on its first receive address; Taproot holds coins this app
 // shows but does not send (the read-only note).
 const BALANCES: Record<string, number> = { wpkh: SAVINGS_BALANCE, tr: 12000, 'sh-wpkh': 0, pkh: 0 };
@@ -89,6 +105,8 @@ interface ImportRouteState {
   descriptor: 'ok' | 'hold' | 'elsewhere' | 'in-account';
   // The import's account: with coins, without any coins or history, or its addresses still being read.
   account: 'ok' | 'empty' | 'syncing';
+  // The import's BIP-84 addresses, receive before change; its coins lie on the first one.
+  addresses: string[];
   // `expired`: the prepared payment's `expiresAt` has passed, so the device refuses to sign it after the review
   // (`prepare-expired` of @dfx.swiss/wallet 2.0.0-beta.10, DFXswiss/packages#405).
   prepare: 'ok' | 'insufficient' | 'expired';
@@ -115,7 +133,10 @@ function body(raw: string | null): Record<string, unknown> {
   }
 }
 
-function importAccount(scriptType: unknown, kind: ImportRouteState['account'] = 'ok'): Record<string, unknown> {
+function importAccount(
+  scriptType: unknown,
+  { account: kind, addresses: own }: Pick<ImportRouteState, 'account' | 'addresses'>,
+): Record<string, unknown> {
   const balance = (type: string) => (kind === 'empty' ? 0 : (BALANCES[type] ?? 0));
   const total =
     typeof scriptType === 'string'
@@ -123,8 +144,8 @@ function importAccount(scriptType: unknown, kind: ImportRouteState['account'] = 
       : Object.keys(BALANCES).reduce((sum, type) => sum + balance(type), 0);
   const addresses =
     scriptType === 'wpkh'
-      ? [...RECEIVE, ...CHANGE].map((address) => {
-          const value = address === RECEIVE[0] ? total : 0;
+      ? own.map((address) => {
+          const value = address === own[0] ? total : 0;
           return {
             address,
             confirmed: value,
@@ -206,6 +227,7 @@ async function installImportRoutes(page: Page, options: ImportRouteOptions = {})
     store: 'ok',
     descriptor: 'ok',
     account: 'ok',
+    addresses: [...RECEIVE, ...CHANGE],
     prepare: 'ok',
     submit: 'ok',
     confirm: 'ok',
@@ -266,7 +288,7 @@ async function installImportRoutes(page: Page, options: ImportRouteOptions = {})
     if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/account') && posted.importId) {
       // A payment the network refused stays in the account answer as rejected.
       const outgoing = state.sentRow ? [{ ...deskOutgoing(preparedTxid, 'rejected'), ...state.sentRow }] : [];
-      return fulfillJson(route, { ...importAccount(posted.scriptType, state.account), outgoing });
+      return fulfillJson(route, { ...importAccount(posted.scriptType, state), outgoing });
     }
     if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/prepare')) {
       if (state.prepare === 'insufficient') return fulfillJson(route, refusal(400, 'InsufficientFunds'), 400);
@@ -371,8 +393,12 @@ async function openSavings(page: Page): Promise<void> {
   await addSavings(page);
   await page.getByRole('button', { name: 'Savings' }).click();
   await expect(page.getByText(RECEIVE[1], { exact: true })).toBeVisible();
-  // The receive address shows as soon as the wallet is open; its balances, note and history come together after every
-  // account answer. Until then they are '…' and an empty history, and their arrival moves everything below them.
+  await expectAccountLoaded(page);
+}
+
+// The receive address shows as soon as the wallet is open; its balances, note and history come together after every
+// account answer. Until then they are '…' and an empty history, and their arrival moves everything below them.
+async function expectAccountLoaded(page: Page): Promise<void> {
   await expect(page.getByRole('list', { name: 'Balance' })).not.toContainText('…');
   await expect(page.getByRole('list', { name: 'History' })).toBeVisible();
 }
@@ -776,14 +802,17 @@ test.describe('imported wallets (M-03 part B)', () => {
   });
 
   test('shows the recovery words of an import with their BIP39 passphrase', async ({ page }) => {
-    await openImports(page);
+    const state = await openImports(page);
+    state.addresses = [...PASSPHRASE_RECEIVE, ...PASSPHRASE_CHANGE];
     await fillWords(page, WORDS);
     await page.getByLabel('This wallet uses a BIP39 passphrase (advanced)').check();
-    await page.getByRole('textbox', { name: /^BIP39 passphrase/ }).fill('extra words');
+    await page.getByRole('textbox', { name: /^BIP39 passphrase/ }).fill(PASSPHRASE);
     await page.getByLabel('Name').fill('Savings');
     await page.getByRole('button', { name: 'Add', exact: true }).click();
     await page.getByRole('button', { name: 'Savings' }).click();
-    await expect(page.getByRole('heading', { name: 'Savings' })).toBeVisible();
+    await expect(page.getByText(PASSPHRASE_RECEIVE[1], { exact: true })).toBeVisible();
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await expectAccountLoaded(page);
     await page.getByLabel(/Anyone who sees these words/).check();
     await page.getByRole('button', { name: 'Show recovery words' }).click();
     await expect(page.getByText('extra words')).toBeVisible();

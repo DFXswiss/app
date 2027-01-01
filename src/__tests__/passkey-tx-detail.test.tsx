@@ -1129,7 +1129,7 @@ describe('PasskeyTxDetail', () => {
             },
           ],
           { historyComplete: true },
-          { outgoing: [replacement('confirmed')] },
+          { outgoing: [{ ...replacement('confirmed'), replacementKind: 'cancel' }] },
         ),
       );
       open();

@@ -120,6 +120,7 @@ import {
   CANCEL_PAYMENT,
   CANCELLING_TITLE,
   cancelTxid,
+  NOT_CONFIRMED,
   OUTGOING_TITLES,
   outgoingOfHistoryRow,
   outgoingTitle,
@@ -221,7 +222,7 @@ import {
   speedUpEnabled,
   type SpeedUpState,
 } from '../components/home/wallet/passkey-speed-up-state';
-import { NOT_CONFIRMED, REPLACED_BY_FASTER, speedUpPair } from '../components/home/wallet/passkey-tx-breakdown';
+import { REPLACED_BY_FASTER, speedUpPair } from '../components/home/wallet/passkey-tx-breakdown';
 import PasskeyTxDetail, {
   CANCELLATION_TEXTS,
   entryStatus,

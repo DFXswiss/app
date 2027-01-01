@@ -7,6 +7,7 @@ import {
   CANCEL_PAYMENT,
   CANCELLING_TITLE,
   cancelTxid,
+  NOT_CONFIRMED,
   OUTGOING_TITLES,
   historyWithPayments,
   offersCancel,
@@ -311,8 +312,6 @@ describe("wallet-api payments with Speed up (wallet-api's bitcoinSpeedUp)", () =
     expect(outgoingTitle(original)).toBe(SPEEDING_UP_TITLE);
     // wallet-api marks the payment replaced once its faster version is in a block: the payment reached its recipient.
     expect(outgoingTitle({ ...original, status: 'replaced' as never })).toBe('Confirmed');
-    // Replaced by itself (no other live version): a cancellation, as before.
-    expect(outgoingTitle({ ...original, status: 'replaced' as never, currentTxid: 'b' })).toBe('Cancelled');
     expect(outgoingTitle({ ...original, currentTxid: 'b' })).toBe('Sent, waiting for confirmation');
     // A payment the network refused, or that could not be sent, while wallet-api still names its faster version as the
     // live one (the broadcaster sends the payment again once it left the mempool, and the node may refuse it): its
@@ -326,6 +325,27 @@ describe("wallet-api payments with Speed up (wallet-api's bitcoinSpeedUp)", () =
         cancellation: { txid: 'r'.repeat(64), state: 'pending', fee: 392, refund: 1, reason: null },
       }),
     ).toBe(CANCELLING_TITLE);
+  });
+
+  it('names a replaced payment cancelled only when wallet-api names its cancellation', () => {
+    const cancellation = (state: 'cancelled' | 'confirmedFirst' | 'failed') => ({
+      txid: 'r'.repeat(64),
+      state,
+      fee: 392,
+      refund: 1,
+      reason: null,
+    });
+    // wallet-api's bitcoinSpeedUp on and off: with the live version, and without the field.
+    for (const row of [original, { ...payment('b', 'broadcast'), replacesTxid: null }]) {
+      const replaced = { ...row, status: 'replaced' as never };
+      expect(outgoingTitle(replaced)).toBe('Confirmed');
+      expect(outgoingTitle({ ...replaced, cancellation: null })).toBe('Confirmed');
+      expect(outgoingTitle({ ...replaced, cancellation: cancellation('confirmedFirst') })).toBe('Confirmed');
+      expect(outgoingTitle({ ...replaced, cancellation: cancellation('failed') })).toBe('Confirmed');
+      expect(outgoingTitle({ ...replaced, cancellation: cancellation('cancelled') })).toBe('Cancelled');
+    }
+    // A replacement that lost to a newer version: its row does not say whether that one is a cancellation.
+    expect(outgoingTitle({ ...plainReplacement, status: 'replaced' as never })).toBe(NOT_CONFIRMED);
   });
 
   it('names a replaced payment of a sale cancelled only when wallet-api names its cancellation', () => {
@@ -374,9 +394,9 @@ describe("wallet-api payments with Speed up (wallet-api's bitcoinSpeedUp)", () =
       read();
       expect(outgoingTitle(original)).toBe(SPEEDING_UP_TITLE);
       expect(outgoingTitle({ ...original, status: 'replaced' as never })).toBe('Confirmed');
-      // The rows of wallet-api with its switch off read as on develop.
+      // The rows of wallet-api with its switch off: without a named cancellation the payment reached its recipient.
       expect(outgoingTitle(plain as never)).toBe('Sent, waiting for confirmation');
-      expect(outgoingTitle({ ...plain, status: 'replaced' } as never)).toBe('Cancelled');
+      expect(outgoingTitle({ ...plain, status: 'replaced' } as never)).toBe('Confirmed');
     }
   });
 

@@ -23,6 +23,7 @@
   "kyc.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "live-topics.unit.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "network-quiet.unit.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
+  "no-recording.unit.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "offline-start.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "partner-dashboard.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "partner.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },

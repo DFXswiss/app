@@ -179,8 +179,8 @@ async function settle(): Promise<void> {
   await act(async () => undefined);
 }
 
-async function renderPage() {
-  const view = render(<PasskeyTxDetail id={TXID} onBack={jest.fn()} onUnknown={jest.fn()} />);
+async function renderPage(id = TXID) {
+  const view = render(<PasskeyTxDetail id={id} onBack={jest.fn()} onUnknown={jest.fn()} />);
   await settle();
   return view;
 }
@@ -1039,6 +1039,36 @@ describe('Cancel payment on the transaction page', () => {
     expect(screen.queryByRole('button', { name: CANCEL_PAYMENT })).not.toBeInTheDocument();
     expect(screen.queryByTestId('passkey-cancel-payment')).not.toBeInTheDocument();
     expect(mockPrepare).not.toHaveBeenCalled();
+  });
+
+  // wallet-api's bitcoinSpeedUp off: no `currentTxid`, no `replacementKind`, and no cancellation of the payment.
+  it('shows a payment whose faster version is in a block as confirmed, on its page and on that version’s', async () => {
+    const FASTER = 'f'.repeat(64);
+    const paid = payment({ status: 'replaced', cancellable: false, cancellation: null });
+    const faster = payment({ txid: FASTER, status: 'confirmed', cancellable: false, replacesTxid: TXID, fee: 900 });
+    mockReceiveAccount.mockResolvedValue({
+      history: [
+        {
+          txid: FASTER,
+          confirmed: true,
+          height: 120,
+          time: 1_765_756_800,
+          netAmount: -40_900,
+          fee: 900,
+          direction: 'outgoing',
+        },
+      ],
+      historyComplete: true,
+      outgoing: [faster, paid],
+    });
+    const { unmount } = await renderPage();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Confirmed');
+    expect(document.body).not.toHaveTextContent('Cancelled');
+    unmount();
+    await renderPage(FASTER);
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Sent Bitcoin');
+    expect(screen.queryByTestId('passkey-cancel-txs')).not.toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent('Cancelled');
   });
 
   it('shows a cancelled payment that is no longer in the chain view as cancelled', async () => {

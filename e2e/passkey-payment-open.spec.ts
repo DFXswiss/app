@@ -136,6 +136,8 @@ test('shows the payments wallet-api still sends, or whose outcome is open, as ro
   await expect(page.getByTestId('passkey-outgoing')).toHaveCount(0);
   const history = page.getByRole('region', { name: 'History' });
   const rows = history.getByRole('button').and(history.getByTestId('passkey-history-row'));
+  // The entries are there before the list unfolds (openHistory).
+  await expect(history.getByTestId('passkey-history-row')).toHaveCount(3);
   await openHistory(page);
   await expect(rows).toHaveCount(3);
   await expect(rows.nth(0)).toHaveAccessibleName(/Being sent/);
