@@ -3461,10 +3461,11 @@ test.describe('Passkey sale', () => {
     const cancelling = paid({ cancellable: false, cancellation: cancellation('pending') });
     await openLoadedWallet(page, { account: { outgoing: [cancelling], history: [row(false), DESK_RECEIVED] } });
     await navigateInApp(page, `/wallet/tx/${TXID}?feature=Passkey`);
-    await expect(page.getByTestId('passkey-cancellation')).toHaveText(
-      'A cancellation of this sale is being sent. It waits for confirmation.',
-    );
+    const note = page.getByTestId('passkey-cancellation');
+    await expect(note).toHaveText('A cancellation of this sale is being sent. It waits for confirmation.');
     await expect(page.getByTestId('passkey-tx-original-status')).toHaveText('Sale is being cancelled…');
+    await note.evaluate((node) => node.scrollIntoView({ block: 'center' }));
+    await expect(note).toBeInViewport({ ratio: 1 });
     await shot(page, 'passkey-tx-sale-cancelling.png');
   });
 });
@@ -5662,8 +5663,12 @@ test.describe('Passkey Lightning payment states', () => {
     await expect(swap.getByText('32768 sats', { exact: true })).toBeVisible();
     await expect(page.getByTestId('passkey-spark-send-swap-limit')).toContainText('1,000,000 sats');
     await expect(page.getByTestId('passkey-spark-send-fee-binding')).toBeVisible();
+    // The button stands below the figures of the swap: the picture shows it whole.
+    const confirm = view.getByRole('button', { name: 'Confirm and send', exact: true });
+    await confirm.evaluate((node) => node.scrollIntoView({ block: 'center' }));
+    await expect(confirm).toBeInViewport({ ratio: 1 });
     await shot(page, 'passkey-lightning-confirm-swap.png');
-    await view.getByRole('button', { name: 'Confirm and send', exact: true }).click();
+    await confirm.click();
     await expect(page.getByTestId('passkey-spark-send-swapping')).toHaveText(
       'Exchanging sats with the service provider…',
     );
