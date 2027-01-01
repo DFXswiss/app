@@ -14,7 +14,8 @@ export interface HistoryFold {
 const FOLLOW_MS = 500;
 
 // The history of the glass home page: one centred line that unfolds the list below it. While the list opens the page
-// follows, only as far as the list would otherwise lie under the dock, and stops as soon as the customer scrolls.
+// follows, only as far as the list would otherwise lie under the dock, and stops as soon as the customer scrolls. Where
+// the customer asks for less motion the list is open at once, so the page moves at most once.
 export default function PasskeyHistoryFold({
   open,
   onToggle,
@@ -30,17 +31,18 @@ export default function PasskeyHistoryFold({
     shown.current = open;
     if (!open) return;
     const start = performance.now();
+    const once = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     let frame = requestAnimationFrame(function follow() {
       section.current?.scrollIntoView?.({ block: 'nearest' });
-      if (performance.now() - start < FOLLOW_MS) frame = requestAnimationFrame(follow);
+      if (!once && performance.now() - start < FOLLOW_MS) frame = requestAnimationFrame(follow);
     });
     const stop = () => cancelAnimationFrame(frame);
-    window.addEventListener('wheel', stop, { passive: true });
-    window.addEventListener('touchstart', stop, { passive: true });
+    // Every way to scroll: the wheel, a finger or the scrollbar, the keyboard.
+    const ways = ['wheel', 'touchstart', 'pointerdown', 'keydown'];
+    ways.forEach((way) => window.addEventListener(way, stop, { passive: true }));
     return () => {
       stop();
-      window.removeEventListener('wheel', stop);
-      window.removeEventListener('touchstart', stop);
+      ways.forEach((way) => window.removeEventListener(way, stop));
     };
   }, [open]);
 

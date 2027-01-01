@@ -4,6 +4,7 @@ import {
   WalletApi,
   type WalletDisplayCurrency,
   type WalletNetworkMode,
+  type WalletOpenCryptoPayPayment,
   type WalletSessionReloadSecret,
   type WalletSubmitConfirmation,
 } from '@dfx.swiss/core';
@@ -23,6 +24,9 @@ import {
   KeyRing,
   LIGHTNING_ADDRESS_DOMAINS,
   lightningAddressOf,
+  openCryptoPayRecoveryApi,
+  openCryptoPaySendApi,
+  openCryptoPaySendParams,
   PasskeyCeremonies,
   PasswordWallet,
   RP_IDS,
@@ -36,6 +40,8 @@ import {
   type BeforeSignCheck,
   type BitcoinSendKeyOptions,
   type ConfirmableBitcoinPayment,
+  type OpenCryptoPayRecoveryOptions,
+  type OpenCryptoPaySendOptions,
   type OpenedImportedWallet,
   type PreparedSparkConfirmation,
   type TransactionConfirmer,
@@ -261,6 +267,19 @@ export function walletDataRoutes() {
     rename: (token: string, id: string, name: string | null) =>
       call<unknown>(token, { url: `wallet/wallets/${encodeURIComponent(id)}/name`, method: 'POST', data: { name } }),
   };
+}
+
+// The comparison of the Spark wallet with the Spark network (DFXswiss/wallet-api#444), for which @dfx.swiss/core has no
+// WalletApi method yet; DFXswiss/packages has to add `sparkRefresh`, and the fields `refresh` and `wallet.incoming` to
+// WalletSparkState and to useSparkWallet. Until a release with them is pinned it goes through the same DfxHttpClient on
+// the same versioned URL that WalletApi uses, with the wallet session token and only below `wallet/` (a declared
+// deviation of the wallet client rule in the pull request), and passkey-spark-refresh.ts reads the two fields from the
+// state; then it moves to that WalletApi method and this goes away.
+//   POST wallet/spark/refresh (no body) -> 202 { refresh: { id, status, requestedAt, finishedAt, errorCode }, joined }
+//        at once, the comparison runs outside the request   404 from an older wallet-api, 409 while wallet-api does not
+//        know the device's Spark session, 429 SparkRefreshRateLimited with retryAfter
+export function requestSparkRefresh(token: string): Promise<unknown> {
+  return walletHttp().request<unknown>({ url: 'wallet/spark/refresh', method: 'POST', token });
 }
 
 // What the reload entry (passkey-reload.ts) needs to be written and removed, without the whole client: the device store,
@@ -1186,6 +1205,30 @@ export function createWalletClient() {
     // session's passkey, or the wallet password of an e-mail session.
     bitcoinSend: (session: OpenPasskey, keys: KeyRing): WalletBitcoinSend =>
       gatedSend(session, { api, keys, token: session.token }),
+    // OpenCryptoPay (wallet-api feature openCryptoPay): the payment of a link as wallet-api reads and follows it. The
+    // device asks wallet-api only; which methods there are and how the payment ended is wallet-api's answer.
+    openCryptoPay: (session: OpenPasskey) => ({
+      create: (input: string) => api.openCryptoPayCreate({ input }, session.token),
+      read: (id: string, waitSeconds: number) => api.openCryptoPayPayment(id, { waitSeconds }, session.token),
+      renew: (id: string) => api.openCryptoPayRenew(id, session.token),
+      select: (id: string, methodId: string) => api.openCryptoPaySelect(id, { methodId }, session.token),
+    }),
+    // Its Bitcoin payment: the send of the wallet with the same gate, on the payment's own prepare and submit routes. The
+    // package binds the transaction to the payment (its address and amount); the provider broadcasts it, never this
+    // device.
+    openCryptoPaySend: (session: OpenPasskey, keys: KeyRing, payment: WalletOpenCryptoPayPayment) => ({
+      sender: gatedSend(session, { api: openCryptoPaySendApi(api, payment), keys, token: session.token }),
+      params: (own: OpenCryptoPaySendOptions) => openCryptoPaySendParams(payment, own),
+    }),
+    // The recovery of its coins, with the same gate: `cancelPayment` of this send, which the package binds to
+    // `changeAddress`, an address of this wallet.
+    openCryptoPayRecovery: (
+      session: OpenPasskey,
+      keys: KeyRing,
+      payment: WalletOpenCryptoPayPayment,
+      options: OpenCryptoPayRecoveryOptions,
+    ): WalletBitcoinSend =>
+      gatedSend(session, { api: openCryptoPayRecoveryApi(api, payment, options), keys, token: session.token }),
     // Mutinynet of the Testnet (switch walletExpertMode): registers the Bitcoin addresses of its ring once (no other
     // family), then reads the account on BitcoinMutinynet. Undefined where wallet-api does not offer it; any other
     // failure is thrown, for Try again.

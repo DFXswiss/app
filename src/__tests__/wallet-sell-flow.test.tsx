@@ -4,7 +4,6 @@ const mockQuote = jest.fn();
 const mockPayment = jest.fn();
 const mockReport = jest.fn();
 const mockSetBack = jest.fn();
-const mockStatus = jest.fn();
 let mockPageStep: { report: jest.Mock; setBack: jest.Mock } | undefined;
 let mockIsComplete = false;
 let mockLikelyReturn = false;
@@ -82,9 +81,6 @@ jest.mock('../hooks/sell-shared.hook', () => ({
 jest.mock('../hooks/sell-address-check.hook', () => ({
   ...jest.requireActual('../hooks/sell-address-check.hook'),
   useSellAddressCheck: () => mockLikelyReturn,
-}));
-jest.mock('../components/home/wallet/passkey-spendable', () => ({
-  loadPasskeyPaymentStatus: (...args: unknown[]) => mockStatus(...args),
 }));
 jest.mock('../components/home/wallet/passkey-session', () => ({
   ...jest.requireActual('../components/home/wallet/passkey-session'),
@@ -211,10 +207,16 @@ function payment(overrides: Record<string, unknown> = {}) {
     isTxDone: false,
     confirmedPaymentInfo: undefined,
     sellTxId: undefined,
+    sentPayment: undefined,
     pay: jest.fn().mockResolvedValue('done'),
     resubmitKept: jest.fn().mockResolvedValue('done'),
     ...overrides,
   };
+}
+
+// wallet-api's row of the sale's payment, as the payment hook hands it on.
+function sentRow(overrides: Record<string, unknown> = {}) {
+  return { txid: 'txid-3', status: 'broadcast', broadcastAt: '2026-12-30T10:00:00.000Z', ...overrides };
 }
 
 // The glass design (switch walletGlassDesign) around the flow.
@@ -245,7 +247,6 @@ beforeEach(() => {
   mockIsComplete = false;
   mockLikelyReturn = false;
   mockOpenPasskey = {};
-  mockStatus.mockResolvedValue(undefined);
   // jsdom draws nothing: no text width, so an IBAN shows whole unless a case measures one.
   mockTextWidth = undefined;
 });
@@ -441,7 +442,11 @@ describe('WalletSellFlow', () => {
     expect(within(frame).getByRole('button', { name: 'Continue to review' })).toBeDisabled();
     expect(screen.queryByText('note')).not.toBeInTheDocument();
 
-    rerender(<TradeSignInFrame content={<p>note</p>} action={{ label: 'Try again', disabled: false, onClick }} />);
+    rerender(
+      <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+        <TradeSignInFrame content={<p>note</p>} action={{ label: 'Try again', disabled: false, onClick }} />
+      </GlassDesignContext.Provider>,
+    );
     expect(screen.getByText('note')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(onClick).toHaveBeenCalledTimes(1);
@@ -889,12 +894,43 @@ describe('WalletSellFlow', () => {
     expect(screen.getByTestId('sell-kept-order')).toHaveTextContent('0.001 BTC → (CHF)');
   });
 
-  it("confirms with the payment's real state at wallet-api and the e-mail note of an account with a mail", async () => {
-    mockStatus.mockResolvedValue('broadcast');
-    const { onDone } = show(quote(), payment({ isTxDone: true, confirmedPaymentInfo: sale(), sellTxId: 'txid-1' }));
+  // wallet-api can lose the answer of the attempt the network took and store only the refusal of the next one.
+  it('never brings the review back when the network refuses a payment after its submit, and names its confirmation', async () => {
+    const pay = payment({ pay: jest.fn().mockResolvedValue('done') });
+    mockQuote.mockReturnValue(quote());
+    mockPayment.mockReturnValue(pay);
+    const flow = () => <WalletSellFlow blockchain={'BitcoinRegtest' as never} onDone={jest.fn()} onBusy={jest.fn()} />;
+    const { rerender } = render(flow());
+    fireEvent.click(primary());
+    await act(async () => fireEvent.click(screen.getByTestId('wallet-sell-confirm')));
+    for (const [status, title] of [
+      ['queued', 'Sale is being sent to DFX'],
+      ['rejected', 'Sale sent, outcome open'],
+      ['confirmed', 'Sale confirmed, DFX is processing it'],
+    ]) {
+      const sentPayment = sentRow({ status, broadcastAt: null });
+      mockPayment.mockReturnValue({
+        ...pay,
+        isTxDone: true,
+        confirmedPaymentInfo: sale(),
+        sellTxId: 'txid',
+        sentPayment,
+      });
+      rerender(flow());
+      expect(screen.getByTestId('wallet-sell-done-title')).toHaveTextContent(title);
+      expect(screen.queryByTestId('wallet-sell-confirm')).not.toBeInTheDocument();
+      expect(screen.queryByText(/Nothing left your wallet/)).not.toBeInTheDocument();
+    }
+    expect(pay.pay).toHaveBeenCalledTimes(1);
+  });
+
+  it("confirms with the payment's real state at wallet-api and the e-mail note of an account with a mail", () => {
+    const done = { isTxDone: true, confirmedPaymentInfo: sale(), sellTxId: 'txid-1' };
+    const { onDone, onBusy, rerender } = show(quote(), payment(done));
     expect(screen.getByTestId('wallet-sell-done-title')).toHaveTextContent('Sale of Bitcoin');
-    expect(await screen.findByText('Sale waits for confirmation')).toBeInTheDocument();
-    expect(mockStatus).toHaveBeenCalledWith('txid-1');
+    mockPayment.mockReturnValue(payment({ ...done, sentPayment: sentRow() }));
+    rerender(<WalletSellFlow blockchain={'BitcoinRegtest' as never} onDone={onDone} onBusy={onBusy} />);
+    expect(screen.getByText('Sale waits for confirmation')).toBeInTheDocument();
     expect(screen.getByText('≈ 84.95 CHF')).toBeInTheDocument();
     expect(screen.getByText('Payout in preparation')).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent(
@@ -912,29 +948,69 @@ describe('WalletSellFlow', () => {
     );
     expect(screen.getByRole('status')).not.toHaveTextContent('by email');
     expect(screen.getByTestId('wallet-sell-done-title')).toHaveTextContent('Sale of Bitcoin');
-    expect(mockStatus).not.toHaveBeenCalled();
   });
 
   it.each([
-    ['rejected', 'Sale refused by the Bitcoin network'],
-    ['failed', 'Sale could not be sent'],
-    ['replaced', 'Sale cancelled'],
-  ])('promises no payout for a payment wallet-api names as %s', async (status, title) => {
-    mockStatus.mockResolvedValue(status);
-    show(quote(), payment({ isTxDone: true, confirmedPaymentInfo: sale(), sellTxId: 'txid-3' }));
-    expect(await screen.findByText(title)).toBeInTheDocument();
+    ['cancelled', { status: 'replaced', cancellation: { state: 'cancelled' } }, 'Sale cancelled'],
+    ['cancelled, its row not marked yet', { cancellation: { state: 'cancelled' } }, 'Sale cancelled'],
+    ['cancelled after a refusal', { status: 'rejected', cancellation: { state: 'cancelled' } }, 'Sale cancelled'],
+    ['being cancelled', { cancellation: { state: 'pending' } }, 'Sale is being cancelled…'],
+    // Review 2 at 292cb89e: a cancellation that waits decides over a refusal, as one that is done.
+    [
+      'being cancelled after a refusal',
+      { status: 'rejected', cancellation: { state: 'pending' } },
+      'Sale is being cancelled…',
+    ],
+    [
+      'being cancelled after it was not sent',
+      { status: 'failed', broadcastAt: null, cancellation: { state: 'pending' } },
+      'Sale is being cancelled…',
+    ],
+    ['refused after the network had taken it', { status: 'rejected' }, 'Sale sent, outcome open'],
+    ['refused without a known answer', { status: 'rejected', broadcastAt: null }, 'Sale sent, outcome open'],
+    ['not sent within 24 hours', { status: 'failed', broadcastAt: null }, 'Sale sent, outcome open'],
+  ])('promises no payout for a sale %s', (_name, row, title) => {
+    show(
+      quote(),
+      payment({ isTxDone: true, confirmedPaymentInfo: sale(), sellTxId: 'txid-3', sentPayment: sentRow(row) }),
+    );
+    expect(screen.getByTestId('wallet-sell-done-title')).toHaveTextContent(title);
     expect(screen.queryByText('Payout in preparation')).not.toBeInTheDocument();
     expect(screen.queryByText('≈ 84.95 CHF')).not.toBeInTheDocument();
     expect(screen.getByRole('status')).not.toHaveTextContent('on its way to DFX');
-    expect(screen.getByRole('button', { name: 'To the wallet' })).toBeEnabled();
+    expect(screen.queryByText(/Nothing left your wallet/)).not.toBeInTheDocument();
+    if (title === 'Sale sent, outcome open') {
+      expect(screen.getByRole('status')).toHaveTextContent('please do not pay again');
+    } else {
+      expect(screen.getByRole('status')).not.toHaveTextContent('please do not pay again');
+    }
+    // No new sale from here: the only way on is the wallet.
+    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual(['To the wallet']);
   });
 
-  it('drops a status that arrives after the confirmation left the screen', async () => {
-    let answer: (status: string) => void = () => undefined;
-    mockStatus.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+  it.each([
+    ['with the live version', { currentTxid: 'faster' }],
+    ["without it (wallet-api's bitcoinSpeedUp off)", {}],
+    ['after a cancellation that failed', { currentTxid: 'faster', cancellation: { state: 'failed' } }],
+  ])('confirms a sale whose faster version is in a block, %s', (_name, row) => {
+    show(
+      quote(),
+      payment({
+        isTxDone: true,
+        confirmedPaymentInfo: sale(),
+        sellTxId: 'txid-3',
+        sentPayment: sentRow({ status: 'replaced', ...row }),
+      }),
+    );
+    expect(screen.getByTestId('wallet-sell-done-title')).toHaveTextContent('Sale confirmed, DFX is processing it');
+    expect(screen.getByText('≈ 84.95 CHF')).toBeInTheDocument();
+    expect(screen.getByText('Payout in preparation')).toBeInTheDocument();
+    expect(screen.queryByText('Sale cancelled')).not.toBeInTheDocument();
+  });
+
+  it('gives the title bar back when the confirmation is left', () => {
     const { unmount } = show(quote(), payment({ isTxDone: true, confirmedPaymentInfo: sale(), sellTxId: 'txid-2' }));
     unmount();
-    await act(async () => answer('confirmed'));
     expect(mockReport).toHaveBeenLastCalledWith(undefined);
     expect(mockSetBack).toHaveBeenLastCalledWith(undefined);
   });
@@ -980,15 +1056,35 @@ describe('WalletSellFlow in the glass design', () => {
   beforeEach(() => (glass = true));
 
   it.each([
-    ['broadcast', 'Bitcoin sent to DFX', 'Waiting for the Bitcoin network'],
-    ['queued', 'Sale is being sent to DFX', 'Payout in preparation'],
-    ['confirmed', 'Sale confirmed, DFX is processing it', 'Payout in preparation'],
-  ])('names a sale whose payment is %s', async (status, title, state) => {
-    mockStatus.mockResolvedValue(status);
-    show(quote(), payment({ isTxDone: true, confirmedPaymentInfo: sale(), sellTxId: 'txid-1' }));
-    expect(await screen.findByText(title)).toBeInTheDocument();
+    ['broadcast', {}, 'Bitcoin sent to DFX', 'Waiting for the Bitcoin network'],
+    ['queued', { status: 'queued' }, 'Sale is being sent to DFX', 'Payout in preparation'],
+    ['confirmed', { status: 'confirmed' }, 'Sale confirmed, DFX is processing it', 'Payout in preparation'],
+    [
+      'replaced by its faster version',
+      { status: 'replaced', currentTxid: 'faster' },
+      'Sale confirmed, DFX is processing it',
+      'Payout in preparation',
+    ],
+  ])('names a sale whose payment is %s', (_name, row, title, state) => {
+    show(quote(), payment({ isTxDone: true, confirmedPaymentInfo: sale(), sentPayment: sentRow(row) }));
+    expect(screen.getByTestId('wallet-sell-done-title')).toHaveTextContent(title);
     expect(screen.getByRole('status').querySelector('.wtk-status')).toHaveTextContent(state);
   });
+
+  it.each([
+    ['cancelled', { status: 'replaced', cancellation: { state: 'cancelled' } }, 'Sale cancelled'],
+    ['being cancelled', { cancellation: { state: 'pending' } }, 'Sale is being cancelled…'],
+    ['refused after the network had taken it', { status: 'rejected' }, 'Sale sent, outcome open'],
+    ['refused without a known answer', { status: 'rejected', broadcastAt: null }, 'Sale sent, outcome open'],
+    ['not sent within 24 hours', { status: 'failed', broadcastAt: null }, 'Sale sent, outcome open'],
+  ])('promises no payout for a sale %s', (_name, row, title) => {
+    show(quote(), payment({ isTxDone: true, confirmedPaymentInfo: sale(), sentPayment: sentRow(row) }));
+    expect(screen.getByTestId('wallet-sell-done-title')).toHaveTextContent(title);
+    expect(screen.getByRole('status').querySelector('.wtk-status')).toBeNull();
+    expect(screen.getByRole('status')).not.toHaveTextContent('on its way to DFX');
+    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual(['Done']);
+  });
+
   const note = () => screen.getByTestId('wallet-sell-amount-note');
   const field = () => screen.getByRole('textbox', { name: 'You sell' });
 
@@ -1269,7 +1365,6 @@ describe('WalletSellFlow for an EVM asset', () => {
     show(evmQuote(), done());
     expect(await screen.findByText(title)).toBeInTheDocument();
     expect(mockTrade.payments.status).toHaveBeenCalledWith('0xhash');
-    expect(mockStatus).not.toHaveBeenCalled();
     expect(screen.getByRole('status')).not.toHaveTextContent('Bitcoin');
     if (on) expect(screen.getByText('Waiting for the Ethereum network')).toBeInTheDocument();
   });
@@ -1279,6 +1374,18 @@ describe('WalletSellFlow for an EVM asset', () => {
     show(evmQuote(), done());
     await act(async () => undefined);
     expect(screen.getByTestId('wallet-sell-done-title')).toHaveTextContent('Sale of USDC');
+  });
+
+  it('asks for the state of an EVM payment only, and drops an answer after the confirmation is left', async () => {
+    show(quote(), payment({ isTxDone: true, confirmedPaymentInfo: sale(), sellTxId: 'txid' })).unmount();
+    expect(mockTrade.payments.status).not.toHaveBeenCalled();
+    let answer: (status: string) => void = () => undefined;
+    mockTrade.payments.status.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const { unmount } = show(evmQuote(), done());
+    expect(mockTrade.payments.status).toHaveBeenCalledTimes(1);
+    unmount();
+    await act(async () => answer('broadcast'));
+    expect(screen.queryByText('Sale waits for confirmation')).not.toBeInTheDocument();
   });
 });
 

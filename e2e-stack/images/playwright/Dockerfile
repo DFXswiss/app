@@ -1,3 +1,10 @@
+# hide-sme.c says why. Built on the Ubuntu release of the Playwright image (noble), which has no compiler.
+FROM ubuntu:24.04 AS hide-sme
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends gcc libc6-dev
+COPY e2e-stack/images/playwright/hide-sme.c /hide-sme.c
+RUN gcc -O2 -Wall -Werror -shared -fPIC -o /hide-sme.so /hide-sme.c
+
 FROM mcr.microsoft.com/playwright:v1.56.0-noble
 
 WORKDIR /work
@@ -41,6 +48,10 @@ COPY src/__fixtures__/waystone-standard ./app-source/waystone-standard/
 COPY scripts/build.sh ./app-source/build.sh
 # The default maximum response time, by which the run on a real environment marks a request as slow (SLOW_MS there).
 COPY scripts/test-runs/entries.js ./app-source/entries.js
+
+# Every process of the container, so each browser a spec starts has it.
+COPY --from=hide-sme /hide-sme.so /usr/local/lib/hide-sme.so
+ENV LD_PRELOAD=/usr/local/lib/hide-sme.so
 
 ENTRYPOINT ["/entrypoint.sh"]
 # No default args: a bare `docker compose run --rm tests` runs every project, the route-coverage

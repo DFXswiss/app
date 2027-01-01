@@ -46,6 +46,7 @@ import {
   displayHoldings,
   displayHistoryRows,
   formatSyncedTime,
+  isOnline,
   showWalletDisplay,
   unreachableError,
   useOnline,
@@ -55,7 +56,14 @@ import {
   type WalletDisplayHistory,
 } from './passkey-offline';
 import { historyWithPayments, outgoingOfHistoryRow, pendingBitcoinRow, shownOutgoing } from './passkey-outgoing';
-import { useLiveVersion } from './passkey-live';
+import {
+  accountNews,
+  liveReadRefused,
+  liveRetryDelay,
+  liveVersionPolled,
+  noteNews,
+  useLiveVersion,
+} from './passkey-live';
 import { followWalletConfig } from './passkey-speed-up-state';
 import {
   DEFAULT_PERIOD,
@@ -93,7 +101,7 @@ import { renderBehind } from './passkey-glass/shown-choice';
 import { isWalletFeatureEnabled } from './passkey-wallet-features';
 import { passkeyExitGuideUrl } from './passkey-help-links';
 import { PASSKEY_NOW_ONLY_ONE, passkeyLastCredential, passkeyMessage, walletEnvForHost } from './passkey-host';
-import { walletAnswerText } from './passkey-submit';
+import { PAYMENT_NOT_FINAL, sentNotFinal, walletAnswerText } from './passkey-submit';
 import { PASSKEY_LOCKED, PASSKEY_PAYMENT_IN_FLIGHT, passkeyResubmit, passkeySend } from './passkey-payment';
 import {
   FEATURE_DISABLED,
@@ -130,6 +138,7 @@ import PasskeyRevokeSheet from './passkey-revoke-sheet';
 import type { PasskeySale } from './passkey-sale';
 import {
   clearDeskSendProgress,
+  deskOutcomeBehindSale,
   getDeskSend,
   getOpenPasskey,
   keptSellPayment,
@@ -137,6 +146,7 @@ import {
   sameSession,
   setOpenPasskey,
   settleDeskSend,
+  submittedPayment,
   subscribeDeskSend,
   subscribeOpenPasskey,
   updateOpenPasskey,
@@ -149,18 +159,25 @@ import PasskeySettingsSheet from './passkey-settings-sheet';
 import { spendableSats } from './passkey-spendable';
 import {
   PasskeySparkBalance,
+  PasskeySparkIncoming,
   PasskeySparkNotice,
   PasskeySparkScope,
   sparkNetworkFor,
   sparkOn,
+  type SparkCompare,
   type SparkDestinationCheck,
 } from './passkey-spark';
 import PasskeySparkHistory from './passkey-spark-history';
 import { askSparkOpenSends, PasskeySparkOpenHint, sparkOpenSendsAsked } from './passkey-spark-open';
 import PasskeySparkReceive, { sparkReceiveMethods } from './passkey-spark-receive';
+import { SPARK_COMPARING, sparkRefreshText } from './passkey-spark-refresh';
+import PasskeyOpenCryptoPay, { OPEN_CRYPTO_PAY_FEATURE } from './passkey-open-crypto-pay';
+import { openCryptoPayClient } from './passkey-open-crypto-pay-send';
 import PasskeySparkSend from './passkey-spark-send';
 import {
   DangerNotice,
+  keepsPayment,
+  keptFailure,
   PasskeyReceivePanel,
   PasskeySendPanel,
   paymentErrorText,
@@ -746,6 +763,9 @@ export default function PasskeyDesk({
   const [reloading, setReloading] = useState(false);
   // Switch walletPullToRefresh: the reload of the home's reload button or of a pull runs (refreshHome).
   const [refreshing, setRefreshing] = useState(false);
+  // How many comparisons of the Spark wallet with the Spark network the visitor waits for (compareSpark): the reload
+  // shows as running until each has ended, while the rest of the desk stays usable.
+  const [comparisons, setComparisons] = useState(0);
   // The reload button and pull to reload only where the browser has no reload of its own: the installed app.
   const standalone = useStandaloneDisplay();
   const homeReload = FeatureFlags.walletPullToRefresh && standalone;
@@ -814,6 +834,8 @@ export default function PasskeyDesk({
   }, [page]);
   // The destination check of the Spark wallet, set by the Spark scope while Lightning is on.
   const sparkCheckRef = useRef<SparkDestinationCheck | undefined>(undefined);
+  // The comparison with the Spark network, set by the Spark scope while Lightning is on and wallet-api offers it.
+  const sparkCompareRef = useRef<SparkCompare | undefined>(undefined);
   const [account, setAccount] = useState<BitcoinAccount>();
   // Whether wallet-api offers the EUR and CHF balances (its switch fiatBalances in GET /v1/wallet/config), from the same
   // config answer as the families; the app has no switch of its own for them.
@@ -842,6 +864,11 @@ export default function PasskeyDesk({
   // meanwhile; see foregroundLoad.
   const foregroundLoads = useRef(0);
   const livePending = useRef(false);
+  // Whether the running background load was asked for by the safety poll, and what the last account answer said.
+  const livePolled = useRef(false);
+  // The failed loads since the last live event, until a load succeeds (undefined: every event is delivered).
+  const undelivered = useRef<number | undefined>(undefined);
+  const accountSeen = useRef<string | undefined>(undefined);
   const noteKindRef = useRef(noteKind);
   const shownPage = useRef(page);
   const currentPage = useRef(page);
@@ -1172,13 +1199,34 @@ export default function PasskeyDesk({
           setFiat('failed');
         }
       }
+      repeatLiveLoad(session, caught);
       throw caught;
     }
     if (newest() && isLive(session)) {
+      undelivered.current = undefined;
       setUnreachable(false);
       setReloading(false);
       setSyncedAt(Date.now());
     }
+  }
+
+  // The change a live event announced is still to be shown: the failed load is repeated in the background until one
+  // succeeds. A newer load replaces the repetition (clearAccountTimer), and offline nothing is sent: the live updates
+  // load again when the browser is online.
+  function repeatLiveLoad(session: OpenPasskey, error: unknown): void {
+    const failures = undelivered.current;
+    if (failures === undefined || !isLive(session)) return;
+    // A refusal that no repetition changes ends the delivery of what was announced: nothing is owed any more, so a
+    // change only the safety poll finds later is named as one (noteNews), as in passkey-payment-status.ts.
+    if (liveReadRefused(error)) {
+      undelivered.current = undefined;
+      return;
+    }
+    undelivered.current = failures + 1;
+    accountTimer.current = setTimeout(() => {
+      accountTimer.current = undefined;
+      if (isLive(session) && isOnline()) liveRefresh();
+    }, liveRetryDelay(failures));
   }
 
   async function loadAccount(
@@ -1259,6 +1307,7 @@ export default function PasskeyDesk({
       });
     }
     if (!isLive(session)) return;
+    noteNews(accountSeen, accountNews(answer), background && livePolled.current);
     setAccount(answer);
     setChartSource({ blockchain, addresses: answer.addresses.map((row) => row.address), session });
     if (answer.complete === false && attempt < ACCOUNT_RETRIES) {
@@ -1303,6 +1352,8 @@ export default function PasskeyDesk({
       foregroundLoads.current -= 1;
       if (foregroundLoads.current === 0 && livePending.current) {
         livePending.current = false;
+        // The foreground load may have started before the event: only the load that follows delivers it.
+        if (!livePolled.current) undelivered.current = 0;
         liveRefresh();
       }
     }
@@ -1362,10 +1413,48 @@ export default function PasskeyDesk({
     if (session) reloadWallet(session).catch(() => undefined);
   }
 
+  // A reload of the visitor also compares the Spark wallet with the Spark network (passkey-spark-refresh.ts), beside the
+  // reload of what wallet-api stores: wallet-api takes the request at once, and its end arrives as a live event. Resolves
+  // with the sentence for the visitor, undefined for a comparison that is done; undefined at once where there is none to
+  // ask for (Lightning off, or a wallet-api without it). It does not hold the desk (`busy`).
+  function compareSpark(): Promise<string | undefined> | undefined {
+    const compared = sparkCompareRef.current?.();
+    if (!compared) return undefined;
+    setComparisons((count) => count + 1);
+    return compared.then((outcome) => {
+      if (mounted.current) setComparisons((count) => count - 1);
+      const said = sparkRefreshText(outcome);
+      return said && translate('screens/home', said.text, said.values);
+    });
+  }
+
+  // «Reload data» in the settings: its note says that the comparison runs until that has ended, then how it ended.
+  function reloadData(): void {
+    const compared = busyRef.current ? undefined : compareSpark();
+    void run(async (_client, session, isCurrent) => {
+      // A refused account answer reaches the note of run(): wallet-api's sentence, never its code.
+      await reloadWallet(session);
+      if (!isCurrent()) return;
+      const done = translate('screens/home', 'Data reloaded.');
+      setNote(compared ? translate('screens/home', SPARK_COMPARING) : done, 'refresh');
+      void compared?.then((failure) => {
+        // Another action of the sheet has taken the note since.
+        if (!isCurrent() || noteKindRef.current !== 'refresh') return;
+        setNote(failure ?? done, failure === undefined ? 'refresh' : 'message');
+      });
+    });
+  }
+
   // Switch walletPullToRefresh: the reload button and a pull on the home of the installed app run the reload of
   // «Reload data» (run and reloadWallet). No sheet is open to hold a note, so a failure shows as a toast, as the first
-  // load's does; a reload the visitor left (another page or session) shows nothing.
+  // load's does; a reload the visitor left (another page or session) shows nothing. While the desk is busy nothing
+  // reloads, so nothing is compared either.
   function refreshHome(): void {
+    if (busyRef.current) return;
+    const asked = getOpenPasskey();
+    void compareSpark()?.then((failure) => {
+      if (failure !== undefined && asked && isLive(asked) && currentPage.current === 'home') displayToast(failure);
+    });
     void run(async (_client, session, isCurrent) => {
       setRefreshing(true);
       try {
@@ -1465,6 +1554,7 @@ export default function PasskeyDesk({
     offerEvm(++configRequests.current, undefined);
     setConfigFailed(undefined);
     setAccountReading(true);
+    undelivered.current = undefined;
     setNetworkPolicy(undefined);
     setBitcoinFamily(false);
     setWalletConfig(undefined);
@@ -1507,9 +1597,10 @@ export default function PasskeyDesk({
   // A live event of wallet-api (switch walletLiveUpdates, passkey-live.ts) loads the wallet again in the background:
   // account with its outgoing payments and Bitcoin history, portfolio and registry (the merged history follows the
   // events itself). Unlike a reload it clears nothing, so the desk keeps what it shows until the answers are in;
-  // loadWallet's newest-load rule keeps a slow older answer away, and a failure is not shown (the next event, the poll
-  // or the next focus loads again). During the first load of a session or a reload it waits for that load to end
-  // (liveRefresh), so that load still shows its own failure.
+  // loadWallet's newest-load rule keeps a slow older answer away, and a failure is not shown: the load is repeated until
+  // it succeeds (repeatLiveLoad). A failed load of the safety poll is not, since it announced nothing, unless an event is
+  // still to be delivered. During the first load of a session or a reload it waits for that load to end (liveRefresh), so
+  // that load still shows its own failure.
   const live = useLiveVersion();
   // wallet-api's bitcoinSpeedUp changes nothing the desk renders: the hand-off of a pending entry reads it on the click
   // (pendingBitcoinRow), and the history reads every row by its own fields.
@@ -1517,6 +1608,8 @@ export default function PasskeyDesk({
   useEffect(() => {
     if (liveSeen.current === live) return;
     liveSeen.current = live;
+    livePolled.current = liveVersionPolled() && undelivered.current === undefined;
+    if (!livePolled.current) undelivered.current = 0;
     liveRefresh();
   }, [live]);
 
@@ -1786,21 +1879,24 @@ export default function PasskeyDesk({
     return networkPolicy !== undefined && networkPolicy[bitcoinBlockchain(session.bitcoinNetwork)];
   }
 
+  // Whether the last successful config answer offered EVM. The display copy reads it: the copy holds the state of the last
+  // sync, so a config request that fails afterwards neither removes nor hides it. So does the choice of the Receive page
+  // (receivePages), which keeps an open address. Whether the desk shows EVM follows evmOffered.
+  const evmSynced = families?.includes('evm') === true;
+
   // Whether Mainnet offers anything on `session`: a network of its choice, or the EVM address (network Ethereum).
-  function mainnetOffered(session: OpenPasskey): boolean {
-    return offersMode('mainnet', networkPolicy, session.bitcoinNetwork, families?.includes('evm') === true);
+  function mainnetOffered(session: OpenPasskey, evm = evmOffered === true): boolean {
+    return offersMode('mainnet', networkPolicy, session.bitcoinNetwork, evm);
   }
 
   // The mode the wallet shows for `session`, undefined while the account's mode is read: the account's mode (switch
   // walletExpertMode; Mainnet without it), or, once wallet-api named its networks, the other mode where only that one
   // offers any (offeredMode), also with the switch off, which only decides whether the account can choose a mode in the
   // settings. The account's stored mode itself never changes by it.
-  function deskMode(session: OpenPasskey): NetworkMode | undefined {
+  function deskMode(session: OpenPasskey, evm = evmOffered === true): NetworkMode | undefined {
     const chosen = shownMode(modeState, session.token);
     if (networkPolicy === undefined) return chosen;
-    return offeredMode(chosen, (shown) =>
-      offersMode(shown, networkPolicy, session.bitcoinNetwork, families?.includes('evm') === true),
-    );
+    return offeredMode(chosen, (shown) => offersMode(shown, networkPolicy, session.bitcoinNetwork, evm));
   }
 
   // What the home page shows of wallet-api's answers, as the display copy of the offline view: the total and the rows of
@@ -1848,9 +1944,9 @@ export default function PasskeyDesk({
     // The copy holds Mainnet's state: where the wallet does not show Mainnet, or Mainnet offers nothing, by wallet-api's
     // networks of this sync, no copy stays (also none of an earlier state, on the device either). While the account's
     // mode is still read, the copy is neither written nor removed.
-    const shown = deskMode(session);
+    const shown = deskMode(session, evmSynced);
     if (shown === undefined) return;
-    if (shown !== 'mainnet' || !mainnetOffered(session)) {
+    if (shown !== 'mainnet' || !mainnetOffered(session, evmSynced)) {
       void forgetWalletDisplay(session);
       return;
     }
@@ -1901,16 +1997,22 @@ export default function PasskeyDesk({
   const sendProgress =
     open && deskSend?.kind === 'desk' && sameSession(deskSend.session, open)
       ? (deskSend.progress as SendProgress | undefined)
-      : undefined;
+      : // While a sale holds the payment slot, the outcome the desk showed before it stays the outcome of Send.
+        (deskOutcomeBehindSale(open) as SendProgress | undefined);
 
   // The outcome lives outside this instance, so a desk that mounts after the send settles still announces it
   // once. The send pages show the result themselves; every other page uses the toast.
   useEffect(() => {
     if (!sendProgress || sendProgress.status === 'submitting') return;
     if (!claimSendToast(sendProgress)) return;
+    // A payment wallet-api took and the network refused is known by its row (checkedSubmit): it may still be confirmed
+    // and is announced with its open outcome, as the Send page shows it, never as sent.
+    const refused = sendProgress.status === 'done' && sentNotFinal(submittedPayment(sendProgress.result.txid));
     displayPaymentToast(
       sendProgress.status === 'done'
-        ? `${translate('screens/home', 'Sent')}: ${sendProgress.result.txid}`
+        ? refused
+          ? translate('screens/home', PAYMENT_NOT_FINAL)
+          : `${translate('screens/home', 'Sent')}: ${sendProgress.result.txid}`
         : translate('screens/home', sendProgress.error),
     );
   }, [sendProgress]);
@@ -1945,7 +2047,7 @@ export default function PasskeyDesk({
     !tradeOutcomeShown &&
     // The display copy holds Mainnet's state: it never shows while the wallet shows Testnet (also where only Testnet is
     // offered, deskMode) or reads its mode.
-    deskMode(open) === 'mainnet' &&
+    deskMode(open, evmSynced) === 'mainnet' &&
     !hostedTestChain(open.bitcoinNetwork)
       ? shownDisplay?.token === open.token && shownDisplay.display
       : undefined;
@@ -2191,6 +2293,7 @@ export default function PasskeyDesk({
           input,
           review: held.review,
           error: paymentErrorText(caught),
+          ...keptFailure(caught),
         });
         // wallet-api may hold the payment although the answer was lost: its account answer says so at once.
         reloadOpenWallet();
@@ -2220,7 +2323,13 @@ export default function PasskeyDesk({
       reloadOpenWallet();
       return sent;
     } catch (caught) {
-      settleDeskSend(paymentSession, operation, { status: 'failed', input, review, error: paymentErrorText(caught) });
+      settleDeskSend(paymentSession, operation, {
+        status: 'failed',
+        input,
+        review,
+        error: paymentErrorText(caught),
+        ...keptFailure(caught, failure),
+      });
       // As after the first attempt: wallet-api may hold the resubmitted payment although the answer was lost.
       if (held) reloadOpenWallet();
       throw caught;
@@ -2297,7 +2406,8 @@ export default function PasskeyDesk({
     const openNow = getOpenPasskey();
     if (!openNow || !canUseKeys(openNow)) return;
     const bitcoin = fromChoice && mainnetShown;
-    if (action === 'Send') clearDeskSendProgress(openNow);
+    // A payment that may have been sent stays: the send page shows it with Try again, never a form for a new payment.
+    if (action === 'Send' && !keepsPayment(sendProgress)) clearDeskSendProgress(openNow);
     // The camera of the glass design leaves the linked network of the desk behind as well.
     if (action === 'Send') openPage(bitcoin ? 'send-address' : 'send', glass !== null && mainnetShown);
     else openPage('receive', bitcoin);
@@ -2390,20 +2500,24 @@ export default function PasskeyDesk({
       </p>
     ) : null;
   // The row of an asset expands to the receive address of every family it has a network of and the wallet offers (a
-  // Bitcoin address only for the wallet's own Bitcoin network); there is no address section of its own beside the list.
+  // Bitcoin address only for the wallet's own Bitcoin network, the EVM address only for a network of the newest offer: a
+  // holding read earlier stays in the list when its network goes off). There is no address section beside the list.
   const assetAddresses: AssetAddresses | undefined = sessionKeys && {
     // Spark has no derived address: the row offers none (Receive shows wallet-api's invoice or Spark address).
     offers: (assetNetwork, family) =>
       (shownFamilies as string[]).includes(family) &&
       derivedFamily(family as ReceiveFamily) &&
       addressUsable(family) &&
-      (family !== 'bitcoin' || assetNetwork === bitcoinBlockchain(network)),
+      (family === 'evm' ? evmNetworks.some((id) => id === assetNetwork) : assetNetwork === bitcoinBlockchain(network)),
     read: (family) => readAddress(sessionKeys, family as DerivedReceiveFamily),
     note: (family) => (family === 'bitcoin' ? reuseHint('passkey-address-reuse') : evmTestNote),
     onCopy: (address) => void copyAddress(address),
-    // Only Bitcoin has a Receive page of this very address.
+    // Only Bitcoin has a Receive page of this very address. It opens like every other way to Receive: not while a payment
+    // is being submitted.
     onShowCode: (family) =>
-      glass && family === 'bitcoin' && networkSources.bitcoin ? () => openPage('receive', true) : undefined,
+      glass && family === 'bitcoin' && networkSources.bitcoin && !busy && !submissionPending
+        ? () => onAction('Receive', true)
+        : undefined,
   };
   const toastView = toast && (
     <div
@@ -2934,12 +3048,14 @@ export default function PasskeyDesk({
     const unavailableLink = linked && (!mode || !modeNetworks(mode).includes(linked));
     // The glass design and a wallet with an EVM address always receive on the network page: only there does the EVM
     // address come with the choice of its network and its warning. A failed config request only takes EVM off that page.
-    const receivePages = networkPages || glass || families?.includes('evm') === true;
+    const receivePages = networkPages || glass || evmSynced;
     if ((receivePages || unavailableLink) && (current === 'receive' || current === 'receive-address')) {
       return (
         <>
           {pageAlert()}
           {networkPage(current, <></>)}
+          {/* The page shows an address and no balance in the glass design: a payment that arrives still shows at once. */}
+          {glass ? <PasskeySparkIncoming className="shrink-0 pb-6 text-center" /> : null}
         </>
       );
     }
@@ -2969,7 +3085,11 @@ export default function PasskeyDesk({
       );
     }
     // Sending starts with the camera and keeps preparation, review and signing on the existing wallet-api path.
-    const notSending = <p className="pt-4 text-dfxGray-700">{t('Sending is not available for this wallet yet.')}</p>;
+    const notSending = (
+      <p data-testid="passkey-send-none" className="pt-4 text-dfxGray-700">
+        {t('Sending is not available for this wallet yet.')}
+      </p>
+    );
     // On Send every link that names a network (`?network=`, offered or not) is the network page: the family path takes
     // no network links. On the network page a link to a network the mode does not offer wins: NoChoice says that the
     // linked network is not available. Otherwise the page opens the mode's one Send field (on Testnet Waystone's panel)
@@ -3065,10 +3185,42 @@ export default function PasskeyDesk({
                 )
             : undefined
         }
+        // An OpenCryptoPay link with every way to pay it, only while wallet-api's config has its feature on. Its Lightning
+        // method is the Lightning send above on the lookup wallet-api made, so it needs the network Lightning.
+        openCryptoPay={
+          isWalletFeatureEnabled(walletConfig, OPEN_CRYPTO_PAY_FEATURE)
+            ? ({ input, receiver, destination }, back) => (
+                <PasskeyOpenCryptoPay
+                  input={input}
+                  receiver={receiver}
+                  client={openCryptoPayClient}
+                  lightning={
+                    sparkOn(walletConfig) && networkPolicy?.Lightning === true
+                      ? (lookup, leave) => (
+                          <PasskeySparkSend
+                            destination={destination}
+                            currency={currentSymbol}
+                            fiat={sendFiat}
+                            networks={{ Spark: networkPolicy.Spark === true, Lightning: true }}
+                            lookup={lookup}
+                            onBack={leave}
+                            onDone={() => navigate(WALLET_PATHS.home)}
+                          />
+                        )
+                      : undefined
+                  }
+                  onSent={reloadOpenWallet}
+                  onBack={back}
+                  onDone={() => navigate(WALLET_PATHS.home)}
+                />
+              )
+            : undefined
+        }
         // An unfinished Lightning payment is what wallet-api lists (the hint reads the list of the Spark session);
         // the page opens on that list when the hint of the wallet home led here.
         lightningResume={sparkOn(walletConfig) && sparkOpenSendsAsked()}
         lightningOpen={(show) => <PasskeySparkOpenHint onShow={show} />}
+        onLeave={() => leavePage(page as WalletSubpage)}
         onDone={() => {
           clearDeskSendProgress(getOpenPasskey());
           navigate(WALLET_PATHS.home);
@@ -3099,7 +3251,7 @@ export default function PasskeyDesk({
   // The Spark session of the open wallet lives around both views, so it survives a change of page; with wallet-api's
   // spark family off the scope only renders the view.
   const withSpark = (view: JSX.Element): JSX.Element => (
-    <PasskeySparkScope open={open} config={walletConfig} checkRef={sparkCheckRef}>
+    <PasskeySparkScope open={open} config={walletConfig} checkRef={sparkCheckRef} compareRef={sparkCompareRef}>
       {view}
     </PasskeySparkScope>
   );
@@ -3135,7 +3287,7 @@ export default function PasskeyDesk({
               ? 'passkey-support-main'
               : tradeFit || sendFit
                 ? 'passkey-fit-main'
-                : 'mx-auto w-full max-w-[560px] pb-10'
+                : 'passkey-page-main mx-auto w-full max-w-[560px] pb-10'
         }${pageFont}`}
       >
         <PasskeyWalletPage
@@ -3248,7 +3400,7 @@ export default function PasskeyDesk({
 
   return withSpark(
     <main className="mx-auto mt-2 w-full max-w-[520px] pb-10 text-left text-dfxBlue-800 [.p-5_&]:mt-[calc(8px_-_var(--dfx-page-padding-top,20px))] sm:mt-8 sm:[.p-5_&]:mt-[calc(32px_-_var(--dfx-page-padding-top,20px))] [font-family:var(--passkey-font)] [will-change:opacity]">
-      {homeReload && <PasskeyPullIndicator pull={pull} reloading={refreshing} />}
+      {homeReload && <PasskeyPullIndicator pull={pull} reloading={refreshing || comparisons > 0} />}
       <PasskeyWalletCard
         onHome={onHome}
         // Mainnet's total and chart only while the wallet shows Mainnet (switch walletExpertMode): not on Testnet, and not
@@ -3292,7 +3444,7 @@ export default function PasskeyDesk({
         // DFX Ultra and the referral page open from the settings; coming back from them focuses Settings again.
         focusSettings={leftPage !== undefined && opensFromSettings(leftPage)}
         onReload={homeReload ? refreshHome : undefined}
-        reloading={refreshing}
+        reloading={refreshing || comparisons > 0}
       />
       {welcome ? (
         <section aria-labelledby="passkey-welcome-start">
@@ -3367,7 +3519,16 @@ export default function PasskeyDesk({
             />
           )}
           {/* Lightning (wallet-api's spark family, with the network Spark or Lightning) belongs to Mainnet. */}
-          {!welcome && (assetOverview ? <PasskeySparkNotice /> : <PasskeySparkBalance currency={currentSymbol} />)}
+          {/* The welcome view and a home with the asset list have no Lightning row, but a payment that arrives shows there
+              at once too. */}
+          {!welcome && !assetOverview ? (
+            <PasskeySparkBalance currency={currentSymbol} />
+          ) : (
+            <>
+              {!welcome && <PasskeySparkNotice />}
+              <PasskeySparkIncoming />
+            </>
+          )}
           <PasskeySparkOpenHint
             onShow={() => {
               askSparkOpenSends(true);
@@ -3539,13 +3700,7 @@ export default function PasskeyDesk({
           }
           onWallets={open.wallets ? () => openSettingsEntry('wallets') : undefined}
           onPassword={open.password ? () => openSheet('password') : undefined}
-          onRefresh={() =>
-            void run(async (_client, session, isCurrent) => {
-              // A refused account answer reaches the note of run(): wallet-api's sentence, never its code.
-              await reloadWallet(session);
-              if (isCurrent()) setNote(t('Data reloaded.'), 'refresh');
-            })
-          }
+          onRefresh={reloadData}
           onStatus={() =>
             void run(async (client, session, isCurrent) => {
               const rows = await client.credentials(session);

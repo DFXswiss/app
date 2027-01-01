@@ -1,0 +1,22 @@
+d97c0e7d,2027-01-01T05:37:36Z,511.353,8,pass,,e2e/lightning
+d97c0e7d,2027-01-01T05:49:01Z,304.165,8,pass,,e2e/passkey confirmation
+d97c0e7d,2027-01-01T06:18:44Z,302.572,8,pass,,e2e/passkey contacts and invitation
+d97c0e7d,2027-01-01T04:49:59Z,271.773,8,pass,,e2e/passkey imports
+d97c0e7d,2027-01-01T04:54:32Z,557.050,8,pass,,e2e/passkey password
+d97c0e7d,2027-01-01T05:03:50Z,210.940,8,pass,,e2e/passkey protection
+d97c0e7d,2027-01-01T05:07:22Z,263.579,8,pass,,e2e/passkey several wallets
+d97c0e7d,2027-01-01T05:54:06Z,87.439,8,pass,,e2e/passkey wallet functions
+d97c0e7d,2027-01-01T05:57:13Z,1322.107,8,pass,,e2e/stack setup
+d97c0e7d,2027-01-01T05:46:08Z,172.944,8,pass,,e2e/wallet entry points
+d97c0e7d,2027-01-01T05:15:24Z,12.885,8,pass,,handbook image
+d97c0e7d,2027-01-01T03:51:09Z,65.762,8,pass,,jest/passkey desk
+d97c0e7d,2027-01-01T03:52:43Z,8.010,8,pass,,jest/passkey lightning
+d97c0e7d,2027-01-01T03:53:20Z,7.009,8,pass,,jest/passkey networks
+d97c0e7d,2027-01-01T03:53:53Z,8.838,8,pass,,jest/passkey send
+d97c0e7d,2027-01-01T03:54:28Z,10.204,8,pass,,jest/passkey wallet
+d97c0e7d,2027-01-01T03:55:04Z,4.917,8,pass,,jest/wallet client
+d97c0e7d,2027-01-01T03:55:11Z,493.738,8,pass,,visual/passkey settings
+d97c0e7d,2027-01-01T04:03:25Z,178.524,8,pass,,visual/passkey sign-in
+d97c0e7d,2027-01-01T04:06:24Z,451.887,8,pass,,visual/passkey wallet
+d97c0e7d,2027-01-01T04:13:56Z,425.604,8,pass,,visual/passkey wallet states
+d97c0e7d,2027-01-01T04:21:02Z,131.986,8,pass,,visual/wallet support

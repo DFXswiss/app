@@ -461,6 +461,8 @@ jest.mock('../components/home/wallet/passkey-host', () => ({
   PASSKEY_GENERIC_ERROR: 'Something went wrong. Please try again.',
   passkeyMessage: (error: unknown) => (error instanceof Error ? error.message : 'Something went wrong.'),
 }));
+let mockSentRow: Record<string, unknown> | undefined;
+jest.mock('../components/home/wallet/passkey-payment-status', () => ({ useSubmittedPayment: () => mockSentRow }));
 jest.mock('../hooks/tx-helper.hook', () => ({
   useTxHelper: () => ({
     getBalances: (...args: unknown[]) => mockGetBalances(...args),
@@ -2569,6 +2571,76 @@ describe('SellScreen', () => {
       expect(onDone).toHaveBeenCalledTimes(1);
       expect(mockCloseServices).not.toHaveBeenCalled();
     });
+
+    it.each([
+      ['rejected', '2026-12-30T10:00:00.000Z'],
+      ['rejected', null],
+      ['failed', null],
+    ])('names the open outcome of a %s payment (broadcast at %s), without a new sale', async (status, broadcastAt) => {
+      mockCanSendTransaction.mockReturnValue(true);
+      mockSendTransaction.mockResolvedValue('wallet-txid');
+      mockSentRow = { txid: 'wallet-txid', status, broadcastAt };
+      try {
+        renderWallet();
+        await flushQuote();
+        await act(async () => {
+          screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+          await Promise.resolve();
+        });
+        expect(screen.getByTestId('sell-not-final')).toHaveTextContent('Sale sent, outcome open');
+        expect(mockLayoutOptions).toHaveBeenLastCalledWith(expect.objectContaining({ title: 'Sell' }));
+        expect(screen.queryByRole('button', { name: 'Complete transaction in your wallet' })).not.toBeInTheDocument();
+        expect(screen.queryByTestId('input-amount')).not.toBeInTheDocument();
+      } finally {
+        mockSentRow = undefined;
+      }
+    });
+
+    // Review 2 at b82aa665: a lost submit is completed from wallet-api's row of the prepared transaction. That row can
+    // say that the payment is being or was cancelled: DFX receives nothing, so the page shows that state, not a success.
+    it.each([
+      ['replaced', 'cancelled', 'Sale cancelled'],
+      ['broadcast', 'cancelled', 'Sale cancelled'],
+      ['rejected', 'cancelled', 'Sale cancelled'],
+      ['broadcast', 'pending', 'Sale is being cancelled…'],
+    ])(
+      'shows the cancellation, not a success, when the row of a lost submit is %s with a cancellation %s',
+      async (status, state, title) => {
+        mockCanSendTransaction.mockReturnValue(true);
+        mockSendTransaction.mockRejectedValue({
+          code: 'submit-unknown',
+          prepared: { prepare: { prepareId: 'p-1', txid: 'lost-txid' } },
+          signed: {},
+        });
+        mockSentRow = {
+          txid: 'lost-txid',
+          status,
+          broadcastAt: '2026-12-30T10:00:00.000Z',
+          cancellation: { state },
+        };
+        try {
+          renderWallet();
+          await flushQuote();
+          await act(async () => {
+            screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+            await Promise.resolve();
+          });
+          await act(async () => undefined);
+          expect(screen.getByTestId('sell-cancelled')).toHaveTextContent(title);
+          expect(screen.getByText('lost-txid')).toBeInTheDocument();
+          expect(screen.queryByText(/You are all set/)).not.toBeInTheDocument();
+          expect(screen.queryByText(/We will inform you by email/)).not.toBeInTheDocument();
+          expect(screen.queryByTestId('sell-not-final')).not.toBeInTheDocument();
+          expect(screen.queryByTestId('sell-kept-payment')).not.toBeInTheDocument();
+          expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+          expect(mockLayoutOptions).toHaveBeenLastCalledWith(expect.objectContaining({ title: 'Sell' }));
+          expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+          expect(mockResubmitTransaction).not.toHaveBeenCalled();
+        } finally {
+          mockSentRow = undefined;
+        }
+      },
+    );
 
     it('never ends in a manual transfer when the wallet cannot pay', async () => {
       mockCanSendTransaction.mockReturnValue(false);

@@ -9,6 +9,8 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { JSX } from 'react';
 
 const mockStore: { current: unknown } = { current: undefined };
+// `cancelSend` of the wallet; undefined as in a package without it, where a payment waits for Continue.
+const mockCancelSend: { current?: jest.Mock } = {};
 
 // The package's hook, bound to the real store of the package (useSparkWallet is that binding); the store starts with
 // the session the scope hands it. Only the HTTP routes of wallet-api are not there.
@@ -44,10 +46,12 @@ jest.mock('@dfx.swiss/react', () => {
       return react.useMemo(
         () => ({
           ...state,
+          refresh: store.refresh,
           send: store.send,
           sendDestination: store.sendDestination,
           confirmSend: store.confirmSend,
           declineSend: store.declineSend,
+          cancelSend: mockCancelSend.current,
           renewSend: store.renewSend,
           retrySend: store.retrySend,
           followSend: store.followSend,
@@ -82,6 +86,7 @@ jest.mock('../components/home/wallet/passkey-scanned-destination', () => ({
   bindScannedDestination: (_input: string, destination: { normalized: string }) => ({
     paid: { kind: 'bolt11', invoice: destination.normalized },
   }),
+  scannedInvoiceExpiresAt: () => undefined,
   scannedReceiver: (paid: { invoice: string }) => paid.invoice,
 }));
 
@@ -105,6 +110,7 @@ import PasskeySparkSend, {
 const INVOICE = `lnbc10u1p${'a'.repeat(120)}`;
 const mockAnswers: Record<string, WalletDestination> = {
   'code A': { kind: 'bolt11', family: 'spark', normalized: INVOICE, amountSats: 1000, amountSource: 'invoice' },
+  'code B': { kind: 'bolt11', family: 'spark', normalized: INVOICE, amountSats: 1000, amountSource: 'invoice' },
 };
 const SPARK_ON = { families: { spark: true }, sparkNetwork: 'regtest', networks: { Spark: true, Lightning: true } };
 const keys = { wipe: jest.fn() } as unknown as NonNullable<OpenPasskey['keys']>;
@@ -216,6 +222,7 @@ async function confirmStep(open: OpenPasskey, ending: Ending): Promise<HTMLEleme
 
 afterEach(() => {
   delete window.__dfxHandbookSpark;
+  mockCancelSend.current = undefined;
 });
 
 describe('the Lightning send of an e-mail account', () => {
@@ -261,6 +268,28 @@ describe('the Lightning send of an e-mail account', () => {
     await settle();
     expect(screen.getByTestId('passkey-spark-send-passkey-restart')).toHaveTextContent(PASSWORD_RESTART);
     expect(page).not.toHaveTextContent(/passkey/i);
+  });
+
+  it('prepares a fixed amount without Continue and cancels it when the page is left, with a package that can cancel', async () => {
+    mockCancelSend.current = jest.fn();
+    window.__dfxHandbookSpark = gatedSession({ kind: 'hold' }) as unknown as NonNullable<Window['__dfxHandbookSpark']>;
+    const scope = (page: JSX.Element | null) => (
+      <PasskeySparkScope open={emailSession} config={SPARK_ON}>
+        {page}
+      </PasskeySparkScope>
+    );
+    const view = render(scope(<Page />));
+    await settle();
+    await act(async () => {
+      await (mockStore.current as SparkWalletStore).checkDestination('code B');
+    });
+    await settle();
+    expect(screen.getByTestId('passkey-spark-send-confirm')).toBeInTheDocument();
+    expect(screen.getByTestId('passkey-spark-send-passkey-asked')).toHaveTextContent(PASSWORD_REQUIRED_HINT);
+    expect(mockCancelSend.current).not.toHaveBeenCalled();
+    view.rerender(scope(null));
+    await settle();
+    expect(mockCancelSend.current).toHaveBeenCalledTimes(1);
   });
 
   it('reuses the texts of the password prompt of the app, which are translated', () => {

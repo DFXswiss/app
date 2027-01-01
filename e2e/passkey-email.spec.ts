@@ -383,7 +383,6 @@ async function openLightningConfirm(page: Page, restart: boolean): Promise<void>
   );
   await createAccount(page);
   await enterSendAddress(await openSendForm(page), LN_INVOICE);
-  await page.getByTestId('passkey-spark-send-entry').getByRole('button', { name: 'Continue', exact: true }).click();
   await expect(page.getByTestId('passkey-spark-send-confirm')).toBeVisible({ timeout: 60000 });
 }
 

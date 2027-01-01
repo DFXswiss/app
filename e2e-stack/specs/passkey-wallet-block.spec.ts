@@ -43,6 +43,10 @@ import {
   wordsStep,
 } from './fixtures/passkey-wallet';
 import { setPriceMockMode, setWalletApiReachable, walletAccountOfCredential, walletDb } from './fixtures/wallet-api';
+import { NO_RECORDING } from './fixtures/no-recording';
+
+// Recovery words or keys are on the page: a failure keeps no recording of it.
+test.use(NO_RECORDING);
 
 const ONLY_ONE =
   'This is your only passkey. After this, nothing opens this wallet in the DFX app. You can then reach your Bitcoin only with your 12 recovery words in another app.';

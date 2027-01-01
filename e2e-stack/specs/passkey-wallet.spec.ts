@@ -86,12 +86,12 @@ import {
   trackRow,
   waitForRow,
 } from './fixtures';
-import type { BrowserContext, Page, Request } from '@playwright/test';
+import type { BrowserContext, Page, Request, Route } from '@playwright/test';
 import { apiGet, apiPut } from './fixtures/api-client';
 import { loginAs } from './fixtures/auth';
 import { runSwitchSet } from './fixtures/feature-switches';
 import { followAccountChoice, followSwitch } from './fixtures/follow-switch';
-import { allowHostedNames } from './fixtures/hosted-wallet';
+import { allowHostedNames, pageApiFetch } from './fixtures/hosted-wallet';
 import { queryRows } from './fixtures/db';
 import { cleanupCreatedData, createBankAccount, createUser, ensurePersonalDataComplete } from './fixtures/factories';
 import { TEST_COUNTERPARTY_IBAN, TEST_IBAN } from './fixtures/test-data';
@@ -203,6 +203,7 @@ import {
 } from './fixtures/regtest';
 import {
   countPaymentConfirmations,
+  isSubmit,
   whileSubmitUnreachable,
   outgoingTransactions,
   registeredAddresses,
@@ -225,6 +226,10 @@ import {
 } from './fixtures/wallet-api';
 import { createInvitationWallet, expectWalletInvitation, storedInviteKey } from './fixtures/invitation';
 import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
+import { clickAt, NO_RECORDING } from './fixtures/no-recording';
+
+// Recovery words or keys are on the page: a failure keeps no recording of it.
+test.use(NO_RECORDING);
 
 /**
  * wallet-api as the page reaches it: front-api at REACT_APP_API_URL of the stack's frontend build
@@ -433,6 +438,21 @@ function wordsIn(text: string, words: readonly string[]): string[] {
   return words.filter((word) => new RegExp(`\\b${word.replace(/[^A-Za-z]/g, '')}\\b`, 'i').test(text));
 }
 
+/**
+ * `text` as the report of a failed check may name it: one that holds a shown word, also URL-encoded, is left out, with the
+ * number of the words in it (fixtures/no-recording.ts).
+ */
+function reportable(text: string, words: readonly string[]): string {
+  let decoded = text;
+  try {
+    decoded = decodeURIComponent(text);
+  } catch {
+    // A text that does not decode is scanned as it is.
+  }
+  const held = wordsIn(`${text}\n${decoded}`, words).length;
+  return held > 0 ? `[left out, ${held} of the shown words in it]` : text;
+}
+
 /** The requests of `requests` grouped by kindOf. */
 function byKind(requests: readonly Request[]): Map<string, Request[]> {
   const groups = new Map<string, Request[]>();
@@ -511,6 +531,7 @@ async function requestsOutsideTheWallet(
     return headers;
   };
   const found: string[] = [];
+  const told = (text: string): string => reportable(text, words);
   for (const request of judged) {
     const problems: string[] = [];
     const url = new URL(request.url());
@@ -520,18 +541,18 @@ async function requestsOutsideTheWallet(
     const postData = request.postData();
 
     const origin = shape?.origin ?? PAGE_WALLET_API_ORIGIN;
-    if (url.origin !== origin) problems.push(`origin ${url.origin} is not ${origin}`);
+    if (url.origin !== origin) problems.push(`origin ${told(url.origin)} is not ${origin}`);
     if (url.username !== '' || url.password !== '' || url.hash !== '') {
       problems.push('credentials or a fragment in the URL');
     }
-    if (!shape) problems.push(`no quiet request is ${method} ${url.pathname}`);
+    if (!shape) problems.push(`no quiet request is ${method} ${told(url.pathname)}`);
     if (shape) {
       const query = shape.query ?? {};
       const seen: string[] = [];
       for (const [key, value] of queryEntries(url)) {
-        if (!Object.keys(query).includes(key)) problems.push(`query key ${key} is not allowed`);
+        if (!Object.keys(query).includes(key)) problems.push(`query key ${told(key)} is not allowed`);
         else if (seen.includes(key)) problems.push(`query key ${key} twice`);
-        else if (!query[key](value)) problems.push(`query ${key}=${value} is not allowed`);
+        else if (!query[key](value)) problems.push(`query ${key}=${told(value)} is not allowed`);
         seen.push(key);
       }
       for (const key of Object.keys(query)) {
@@ -547,7 +568,7 @@ async function requestsOutsideTheWallet(
         const entries = Object.entries(value);
         const keys = shape.body;
         for (const [key, item] of entries) {
-          if (!Object.keys(keys).includes(key)) problems.push(`body key ${key} is not allowed`);
+          if (!Object.keys(keys).includes(key)) problems.push(`body key ${told(key)} is not allowed`);
           else if (!keys[key](item)) problems.push(`body ${key} is not allowed`);
         }
         for (const key of Object.keys(keys)) {
@@ -567,7 +588,7 @@ async function requestsOutsideTheWallet(
     const headers = await readHeaders(request);
     const allowed = [...BROWSER_HEADERS, ...Object.keys(shape?.headers ?? {})];
     for (const name of Object.keys(headers)) {
-      if (!allowed.includes(name)) problems.push(`header ${name} is not allowed`);
+      if (!allowed.includes(name)) problems.push(`header ${told(name)} is not allowed`);
     }
     for (const [name, rule] of Object.entries(shape?.headers ?? {})) {
       if (!rule(headers[name])) problems.push(`header ${name} has a value that is not allowed`);
@@ -578,7 +599,7 @@ async function requestsOutsideTheWallet(
     const earlier = earlyKinds.get(kind) ?? [];
     const earlierHeaders: Record<string, string>[] = [];
     for (const previous of earlier) earlierHeaders.push(await readHeaders(previous));
-    if (earlier.length === 0) problems.push(`no request of the kind ${kind} before the reveal to compare it with`);
+    if (earlier.length === 0) problems.push('no request of this kind before the reveal to compare it with');
     if (earlier.length > 0) {
       const parts = exactParts(request);
       const earlierParts = earlier.map(exactParts);
@@ -601,7 +622,7 @@ async function requestsOutsideTheWallet(
           .filter((name) => !earlierHeaders.some((item) => item[name] === headers[name]));
         problems.push(
           differing.length > 0
-            ? `header ${differing.join(', ')} differs from every earlier request of this kind`
+            ? `header ${differing.map(told).join(', ')} differs from every earlier request of this kind`
             : 'its header set equals no earlier request of this kind',
         );
       }
@@ -630,9 +651,12 @@ async function requestsOutsideTheWallet(
         .filter(([name, value]) => !earlierHeaders.some((item) => item[name] === value))
         .map(([, value]) => value),
     ];
-    for (const word of wordsIn(scanned.join('\n'), words)) problems.push(`the shown word "${word}" goes out`);
+    // Their number only: the report keeps what a check says. A part of the request that holds one is left out (told).
+    const goingOut = wordsIn(scanned.join('\n'), words).length;
+    if (goingOut > 0) problems.push(`${goingOut} of the shown words go out`);
 
-    if (problems.length > 0) found.push(`${kindOf(request)}${url.search}: ${problems.join('; ')}`);
+    const query = goingOut > 0 ? '' : told(url.search);
+    if (problems.length > 0) found.push(`${told(kind)}${query}: ${problems.join('; ')}`);
   }
   return found;
 }
@@ -647,7 +671,8 @@ type Cookie = Awaited<ReturnType<BrowserContext['cookies']>>[number];
  */
 function cookieChanges(before: readonly Cookie[], after: readonly Cookie[], words: readonly string[]): string[] {
   const key = (cookie: Cookie): string => JSON.stringify([cookie.name, cookie.value, cookie.domain, cookie.path]);
-  const where = (cookie: Cookie): string => `cookie ${cookie.name} on ${cookie.domain}${cookie.path}`;
+  const where = (cookie: Cookie): string =>
+    `cookie ${reportable(cookie.name, words)} on ${reportable(`${cookie.domain}${cookie.path}`, words)}`;
   const keysBefore = before.map(key);
   const keysAfter = after.map(key);
   const changes: string[] = [];
@@ -658,9 +683,8 @@ function cookieChanges(before: readonly Cookie[], after: readonly Cookie[], word
     if (!keysAfter.includes(key(cookie))) changes.push(`${where(cookie)} is gone or changed since before the reveal`);
   }
   for (const cookie of [...before, ...after]) {
-    for (const word of wordsIn(`${cookie.name}\n${cookie.value}`, words)) {
-      changes.push(`the shown word "${word}" is in ${where(cookie)}`);
-    }
+    const shown = wordsIn(`${cookie.name}\n${cookie.value}`, words).length;
+    if (shown > 0) changes.push(`${shown} of the shown words are in ${where(cookie)}`);
   }
   return changes.filter((item, index) => changes.indexOf(item) === index);
 }
@@ -1958,41 +1982,38 @@ test.describe('Passkey wallet with wallet-api', () => {
     await mineBlocks(1);
     await waitForChainTip(await blockCount());
 
-    // wallet-api takes the signed payment; the node refuses it (its coin is spent), and wallet-api answers
-    // BroadcastRejected, final. The page shows its sentence after signing and offers no Try again.
+    // wallet-api takes the signed payment; the node refuses it (its coin is spent). wallet-api says so in its answer to
+    // the submit (BroadcastRejected, final) or, when it answered before the node did, in the payment's row, which the
+    // page follows. Neither proves that no attempt before it reached the network, so either way the page names the
+    // outcome as open and offers no new payment and no Try again.
     await review.getByRole('button', { name: 'Confirm and send' }).click();
-    const failed = page.getByTestId('passkey-send-confirmed-error');
-    await expect(failed).toContainText(
-      'The Bitcoin network refused this payment. Nothing left your wallet. Please start a new payment.',
-      { timeout: 90_000 },
-    );
-    await expect(failed).not.toContainText('BroadcastRejected');
-    await expect(review.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+    const done = page.getByTestId('passkey-send-done');
+    await expect(done.getByText('Payment sent, outcome open', { exact: true })).toBeVisible({ timeout: 90_000 });
+    await expect(done.getByRole('alert')).toContainText('please do not pay again');
+    await expect(page.getByText(/Nothing left your wallet|BroadcastRejected/)).toHaveCount(0);
+    await expect(page.getByTestId('passkey-send-confirmed-error')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
     const [rejected] = await waitFor(
       'the payment to be rejected',
       () => outgoingTransactions(account!.wallet_account_id),
       (rows) => rows[0]?.status === 'rejected',
     );
 
-    // In the history the payment's row says it was refused; it never reached the chain, so its page comes from
-    // wallet-api's outbox, with wallet-api's status and the time it was made.
-    // Back in the header of each send step (the region is named after the step's title) leads to the desk.
-    for (let step = 0; step < 4 && !(await page.getByRole('button', { name: 'Settings' }).isVisible()); step++) {
-      await page.getByRole('button', { name: 'Back', exact: true }).first().click();
-      await page.waitForTimeout(300);
-    }
+    // The history and the payment's page name the same open outcome. The chain view does not hold the payment, so its
+    // page comes from wallet-api's outbox, with the time it was made.
+    await done.getByRole('button', { name: 'Done' }).click();
     await expectDesk(page);
-    const refusedRow = page
+    const openRow = page
       .getByRole('region', { name: 'History' })
       .getByRole('button')
-      .filter({ hasText: 'Refused by the Bitcoin network' });
-    await reloadUntilShown(page, refusedRow);
-    await refusedRow.click();
+      .filter({ hasText: 'Payment sent, outcome open' });
+    await reloadUntilShown(page, openRow);
+    await openRow.click();
     await expect(page).toHaveURL(new RegExp(`/wallet/tx/${rejected.txid}`));
-    await expect(page.getByRole('heading', { level: 1, name: 'Refused by the Bitcoin network' })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: 'Payment sent, outcome open' })).toBeVisible({
       timeout: 30_000,
     });
-    await expect(page.getByText('Not yet in a block')).toHaveCount(0);
+    await expect(page.getByTestId('passkey-tx-open')).toContainText('please do not pay again');
   });
 
   it('Receive shows no address while wallet-api has not named the receive index', async ({ page }) => {
@@ -2553,18 +2574,24 @@ test.describe('Passkey wallet with wallet-api', () => {
       expect(asked).not.toContain(position);
       const expected = words[position - 1];
       const options = (await check.getByRole('button').allInnerTexts()).map((text) => text.trim());
-      expect(options).toContain(expected);
+      // No assertion and no locator names a word: the report would show it (fixtures/no-recording.ts).
+      expect(options.includes(expected), 'the asked word is one of the options').toBe(true);
       // Every option is a word of the same list: nothing on the screen gives the answer away.
-      for (const option of options) expect(words).toContain(option);
+      expect(
+        options.every((option) => words.includes(option)),
+        'every option is one of the 12 words',
+      ).toBe(true);
       if (!wrongTried) {
         wrongTried = true;
-        const wrong = options.find((option) => option !== expected) as string;
-        await check.getByRole('button', { name: wrong, exact: true }).click();
+        await clickAt(
+          check.getByRole('button'),
+          options.findIndex((option) => option !== expected),
+        );
         await expect(feedback).toHaveText('That is not right. Look at your paper again.');
         await expect(check.locator('legend')).toHaveText(legend);
       }
       asked.push(position);
-      await check.getByRole('button', { name: expected, exact: true }).click();
+      await clickAt(check.getByRole('button'), options.indexOf(expected));
       await answered(legend);
     }
     // Twelve words: the check asks RECOVERY_CHALLENGE_SIZE (3) different positions.
@@ -2584,7 +2611,8 @@ test.describe('Passkey wallet with wallet-api', () => {
       const position = Number(/(\d+)/.exec(legend)?.[1]);
       expect(askedAgain).not.toContain(position);
       askedAgain.push(position);
-      await check.getByRole('button', { name: words[position - 1], exact: true }).click();
+      const options = (await check.getByRole('button').allInnerTexts()).map((text) => text.trim());
+      await clickAt(check.getByRole('button'), options.indexOf(words[position - 1]));
       await answered(legend);
     }
     expect(askedAgain).toHaveLength(3);
@@ -2597,20 +2625,23 @@ test.describe('Passkey wallet with wallet-api', () => {
 
     // The recording ends once Done has closed the sheet. The app opens no WebSocket at all
     // (passkey-wallet-api-only.test.ts forbids one in the wallet), so every socket opened and every frame sent is listed,
-    // a frame with the shown words it carries. The cookies are the same as before the reveal and carry no shown word.
+    // a frame with its length and the number of shown words it carries, never its text. The cookies are the same as before the reveal and carry no shown word.
     phase = 'after';
     const cookiesAfter = await context.cookies();
     expect(
       await requestsOutsideTheWallet(beforeReveal, judged, words),
       'requests from the reveal until Done closed the sheet that the open wallet does not send anyway',
     ).toEqual([]);
-    expect(socketsJudged, 'WebSockets opened from the reveal until Done closed the sheet').toEqual([]);
+    expect(
+      socketsJudged.map((address) => reportable(address, words)),
+      'WebSockets opened from the reveal until Done closed the sheet',
+    ).toEqual([]);
     expect(
       cookieChanges(cookiesBefore, cookiesAfter, words),
       'cookies changed since before the reveal, or with a shown word in them',
     ).toEqual([]);
     expect(
-      framesJudged.map((frame) => `${frame} (shown words in it: ${wordsIn(frame, words).join(', ') || 'none'})`),
+      framesJudged.map((frame) => `${frame.length} characters, ${wordsIn(frame, words).length} shown words in them`),
       'WebSocket frames sent from the reveal until Done closed the sheet',
     ).toEqual([]);
   });
@@ -4570,7 +4601,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     expect(await mempoolTxids()).toContain(sent[0].txid);
   });
 
-  it("the wallet's own sale ends a kept payment the Bitcoin network refuses for good: the amount step comes back with the reason", async ({
+  it("the wallet's own sale leaves a kept payment the Bitcoin network refuses with an open outcome and offers no new sale", async ({
     page,
   }) => {
     test.setTimeout(480_000);
@@ -4616,19 +4647,17 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await expect(kept).toBeVisible({ timeout: 60_000 });
     await expect(page.getByTestId('wallet-sell-form')).toHaveCount(0);
 
-    // Try again submits the kept payment; the node refuses it and wallet-api answers BroadcastRejected, final. Nothing
-    // was sent, so the kept payment ends and the amount step comes back with wallet-api's sentence, never its code.
+    // Try again submits the kept payment; the node refuses it. wallet-api says so in its answer (BroadcastRejected) or,
+    // when it answered before the node did, in the payment's row, which the confirmation follows. Neither proves that no
+    // attempt before it reached the network: the sale stays with its open outcome, and neither the amount step nor Try
+    // again comes back.
     await page.getByTestId('wallet-sell-resubmit').click();
-    const form = page.getByTestId('wallet-sell-form');
-    await expect(form).toBeVisible({ timeout: 90_000 });
-    const refused = page.getByTestId('wallet-sell-send-error');
-    await expect(refused).toHaveText(
-      'The Bitcoin network refused this payment. Nothing left your wallet. Please start a new payment.',
-    );
-    await expect(refused).not.toContainText('BroadcastRejected');
+    await expect(page.getByTestId('wallet-sell-done-title')).toHaveText('Sale sent, outcome open', { timeout: 90_000 });
+    await expect(page.getByTestId('wallet-sell-done')).toContainText('please do not pay again');
+    await expect(page.getByText(/Nothing left your wallet|BroadcastRejected|Payout in preparation/)).toHaveCount(0);
     await expect(kept).toHaveCount(0);
     await expect(page.getByTestId('wallet-sell-resubmit')).toHaveCount(0);
-    await expect(page.getByTestId('wallet-sell-done')).toHaveCount(0);
+    await expect(page.getByTestId('wallet-sell-form')).toHaveCount(0);
 
     // wallet-api holds the one payment as refused, and it never reached the node.
     const rows = await waitFor(
@@ -4639,10 +4668,88 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0].destination).toBe(deposit);
     expect(await mempoolTxids()).not.toContain(rows[0].txid);
+  });
 
-    // A new amount takes the sentence away: the sale starts over from the amount.
-    await form.getByRole('textbox', { name: 'You sell' }).fill('0.0005');
-    await expect(refused).toHaveCount(0);
+  // Review 2 at b82aa665. /sell/info prepares, signs and submits in one click and has no Try again: a submit whose
+  // answer is lost leaves only wallet-api's row of the prepared transaction to tell the outcome. Here wallet-api takes
+  // the payment, its answer never reaches the page, and the node refuses the payment because its coin was spent
+  // elsewhere after the prepare. The page follows the row, by wallet-api's event or its first read, and shows the open
+  // outcome: no success, no new payment.
+  it('/sell/info shows the open outcome of a payment whose submit answer was lost and that the Bitcoin network refuses', async ({
+    page,
+  }) => {
+    test.setTimeout(480_000);
+    await setWalletApiReachable(true);
+    const device = await installPrfAuthenticator(page);
+    await openWallet(page);
+    await registerWallet(page, 'E2E sell info refused wallet');
+    const mnemonic = await recoveryWords(page);
+    const address = await openReceiveAddress(page);
+    await backToDesk(page, 'Receive');
+    await payForSale(address, 300_000);
+    const account = await walletAccountOfCredential(await device.onlyCredentialId());
+    await waitForAccountSynced(account!.wallet_account_id);
+
+    await openSellFromDesk(page);
+    await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 60_000 });
+    const deposit = await seedRegtestDeposit();
+    const quotes = recordQuotes(page, '/v1/sell/paymentInfos');
+    // /sell/info takes its order from the parameters of the address a page load opened (app-handling.context.tsx). They
+    // are put on the address of the wallet's sell page, whose reload in makeTradeReady is that page load; the open
+    // wallet then reaches /sell/info inside the app, without a further load that would close it.
+    await page.evaluate((search) => {
+      window.history.replaceState(window.history.state, '', `${window.location.pathname}?${search}`);
+    }, `asset-in=BTC&asset-out=CHF&amount-in=0.001&bank-account=${TEST_IBAN}&lang=en`);
+    await makeTradeReady(page, address, [], { sell: true });
+    await page.evaluate(() => {
+      window.history.pushState({}, '', '/sell/info');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    await expect(page).toHaveURL(/\/sell\/info(\?|$)/, { timeout: 30_000 });
+    const pay = page.getByRole('button', { name: 'Complete transaction in your wallet' });
+    await expect(pay).toBeVisible({ timeout: 60_000 });
+    await expect.poll(() => quotes.some((quote) => quote.depositAddress === deposit), { timeout: 30_000 }).toBe(true);
+
+    // The submit of the signed payment is held: its coin is spent elsewhere with the wallet's own key (from its recovery
+    // words) and the spend is mined. Then wallet-api gets the submit, and its answer is lost on the way to the page.
+    const lostAnswers: number[] = [];
+    let spent: Promise<void> | undefined;
+    const loseAnswer = async (route: Route, request: Request): Promise<void> => {
+      if (request.method() !== 'POST') return route.continue();
+      spent ??= (async () => {
+        await spendAccountElsewhere(regtestAccountTprv(mnemonic), await receiverAddress());
+        await mineBlocks(1);
+        await waitForChainTip(await blockCount());
+      })();
+      await spent;
+      const answer = await route.fetch(pageApiFetch(request));
+      lostAnswers.push(answer.status());
+      await route.abort('failed');
+    };
+    await page.route(isSubmit, loseAnswer);
+    const open = page.getByTestId('sell-not-final');
+    try {
+      await pay.click();
+      await expect(open).toContainText('Sale sent, outcome open', { timeout: 180_000 });
+    } finally {
+      await page.unroute(isSubmit, loseAnswer);
+    }
+    expect(lostAnswers.length, 'wallet-api answered the submit whose answer was lost').toBeGreaterThan(0);
+    await expect(open).toContainText('please do not pay again');
+    await expect(page.getByText(/Nice! You are all set!|Nothing left your wallet|BroadcastRejected/)).toHaveCount(0);
+    await expect(page.getByTestId('sell-info-payment-error')).toHaveCount(0);
+    await expect(pay).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+
+    // wallet-api holds the one payment as refused, and it never reached the node.
+    const rows = await waitFor(
+      'the payment of /sell/info to be rejected',
+      () => outgoingTransactions(account!.wallet_account_id),
+      (found) => found[0]?.status === 'rejected',
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0].destination).toBe(deposit);
+    expect(await mempoolTxids()).not.toContain(rows[0].txid);
   });
 });
 

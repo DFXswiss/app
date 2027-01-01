@@ -55,11 +55,11 @@ wallet-api; it is **bound** once its keys have proven it (4.4).
 - The DFX sign-in with a BitBox02 (`src/hooks/wallets/bitbox.hook.ts`) signs the sign-in message with the key of the
   account, address type and index the user chooses, by default account 0, native segwit and index 0, always with
   coin type 0.
-- `bitbox-api` keeps the pairing of the browser with each BitBox02 it has paired with in `localStorage` (key
+- The maker's library keeps the pairing of the browser with each BitBox02 it has paired with in `localStorage` (key
   `bitbox02Config`: the browser's key of the encrypted channel and the public key of each device), so a paired device
-  connects without the pairing code. `/wallet/hardware` and the BitBox02 sign-in of the main app share that entry,
-  nothing removes it, and the list of places in CONTRIBUTING.md, "The device never stores wallet data", item 4, does not
-  name it.
+  connects without the pairing code. `/wallet/hardware` with `@bitboxswiss/bitbox-api` and the BitBox02 sign-in of the
+  main app with `bitbox-api` share that entry, nothing removes it, and the list of places in CONTRIBUTING.md,
+  "The device never stores wallet data", item 4, does not name it.
 
 **wallet-api** (the names in quotes are sections of its `README.md`)
 
@@ -89,19 +89,36 @@ wallet-api; it is **bound** once its keys have proven it (4.4).
   the accounts whose wallet holds an address when a transaction of that address is seen and at the end of an address
   sync.
 - The sync service derives and watches 20 unused addresses after the last used one on each chain of a descriptor.
-- wallet-api's `docs/response-time-rule.md` listed two routes these flows use as known violations before 2026-12-30:
-  `submit`, of the Bitcoin and of the Ultra routes, waits inside the request for the broadcaster of the sync service,
-  and `POST account` of the Bitcoin routes writes on every request.
+- A 2xx of `submit`, of the Bitcoin and of the Ultra routes, says that wallet-api took the payment, not that the network
+  did: the sync service broadcasts it, and a refusal can come later. The payment's row in `outgoing` of the account answer
+  names it (`rejected`, `failed`), so a page that shows a payment as sent follows that row
+  (`src/components/home/wallet/passkey-payment-status.ts`). No field of a refused row proves that the payment never
+  reached the network: `broadcastAt` is set only by an answer the sync service received, and `attempts` does not count
+  an attempt whose outcome it could not store. A refused payment can still be confirmed, and no page offers a new
+  payment for it (`sentNotFinal` of `src/components/home/wallet/passkey-submit.ts`). The same holds for
+  `BroadcastRejected` and `BroadcastFailed` of `submit`, which repeat the state of that row.
+- wallet-api's `docs/response-time-rule.md`, read at `875a3a6`, when the bound of every call was still 100 ms, listed two
+  routes these flows use as known violations:
+  - `POST account` of the Bitcoin routes writes on every request, so its COMMIT waits for the disk (137.1 ms once in 70
+    runs, DFXswiss/wallet-api#250). With the feature `bitcoinSpeedUp` on, single requests took 110.5 to 163.4 ms, and
+    their cause is not established (DFXswiss/wallet-api#251). Its count of the waiting address requests grows with the
+    requests of the last 24 hours (92.3 to 105.2 ms at 50,000 of them). All of it is within the default maximum of
+    500 ms.
+  - `submit` of the Ultra routes with 200 inputs, the most a payment has, took 627.3 to 1,316.4 ms in 15 of 15 runs (8.2
+    to 19.1 ms with one input), over the default maximum of 500 ms too. The PSBT library validates the public keys of
+    every input each time it decodes, updates or encodes the PSBT. The wait for the broadcast is not the cause: `submit`
+    has none.
 
 **DFX packages**
 
 - `@dfx.swiss/core` has the five Ultra calls and the wallet list calls.
-- `BitBox02Signer` of `@dfx.swiss/wallet/hardware` connects through `@bitboxswiss/bitbox-api` (since `2.0.0-beta.25`),
-  reads the BIP-84 account key, and shows and signs P2WPKH only. `BitcoinSend` signs through a signer for a public-only
-  account; it sends the caller's addresses and change address and checks the prepared payment against them. Until then
-  the signer used `bitbox-api` 0.13.0, whose `close` throws while a request waits at the device, so `disconnect` left the
-  device open (section 8.2, proof 11).
-- `@dfx.swiss/wallet` derives no BIP-48 key and signs no multisig input. `@dfx.swiss/bip322-multisig` reads
+- `BitBox02Signer` of `@dfx.swiss/wallet/hardware` connects through `@bitboxswiss/bitbox-api`, reads the
+  BIP-84 account key, and shows and signs P2WPKH only. `BitcoinSend` signs through a signer for a public-only account;
+  it prepares from a wallet of the wallet list by its id and checks the prepared payment against the account. The signer
+  closes the device also while a request waits there, and refuses a firmware below 9.29.0.
+- `@dfx.swiss/wallet` in the pinned 2.0.0-beta.51 derives a BIP-48 key of the open wallet
+  (`KeyRing.bitcoinMultisigAccount()`, `m/48'/0'/0'/2'`, on the test networks `m/48'/1'/0'/2'`) and signs the multisig
+  inputs of a PSBT with it (`signMultisigPsbt()`). The app does not use either yet. `@dfx.swiss/bip322-multisig` reads
   `wsh(sortedmulti(…))` descriptors of mainnet keys for its own purpose, the signed message of a multisig address.
 
 **Tests**
@@ -354,10 +371,11 @@ What the checks of the client do not find, and what does:
   `scanning` the view loads the wallet again every five seconds by itself, also without live updates: an `xpub` wallet
   that was used before advances by one window of addresses with each read.
   Under the [hard rule on events](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based)
-  both timed loads are defects to be repaired. The load every 60 seconds does not yet meet point 6 of that rule: it runs
-  in place of the stream while the stream is down, so the user depends on it, and no event it finds is logged. The load
-  every five seconds stands in for an event: the end of a scan has to reach the view as an event of wallet-api, and no
-  read of the view may be what drives the scan.
+  the load every 60 seconds is the safety net of point 6: a broken stream is opened again after at most 30 seconds and
+  delivers what was missed, and a change of the balance, the chain rows or a payment that the load finds first is logged
+  as a defect of the event path (`noteNews` of `passkey-live.ts`). The load every five seconds is a defect to be
+  repaired. It stands in for an event: the end of a scan has to reach the view as an event of wallet-api, and no read of
+  the view may be what drives the scan.
 - **RCV-5** "Check on BitBox02" shows the same address on the device: for A the address of the account, for B and C the
   address of the registered multisig account. The page compares the address the device returns with the address of its
   request, the one at the index it asked for, and not with the address the view shows by then; a difference reads "The
@@ -550,7 +568,7 @@ a device account releases it (API-6), and a multisig payment is offered with "Di
 Every route answers from the database of wallet-api only and within its maximum response time, that of its row in
 wallet-api's list (section 6.6). The two calls that 6.6 names were recorded as violations before 2026-12-30, against the
 bounds of that time; since then they are judged like every other one, by the maximum of their row. The recorded figure
-of the account view is within it, and that of `submit` stays a violation (`docs/response-time-inventory.md`). A new
+of the account view is within it, and that of `submit` of the Ultra routes with 200 inputs stays over it. A new
 field and a new route change nothing for an app that does not know them. These items change what an existing route does:
 API-1 (the account view of an account without a key set), API-3 (a key set without a proof no longer prepares, and the
 refusal of KEY-6), API-4 (the fields `watchOnly`, `readOnlyReason` and `spendableScriptTypes` of a bound `xpub` wallet),
@@ -919,8 +937,9 @@ hardware wallet and activating DFX Ultra as gaps.
   `e2e-stack/allowed-requests.json` and in the pinned set of `e2e-stack/specs/test-environments.unit.spec.ts` and adds
   them to the table of writes of `docs/test-environments.md`; step 8 also adds the tile to the inventory there. The line
   of the new file in `e2e-stack/test-environments.json` starts as every line does; switching it on for the development
-  environment is a change of its own, ordered by the owner. The lists of the other deployed environments take reads
-  only, so the file stays off there.
+  environment is a change of its own, ordered by the owner. The list of stg takes reads only, and
+  the list of prd takes besides reads only the sign-in of the dedicated test customer (`POST /v1/auth/signIn`), so the
+  file stays off on both.
 
 No live check connects a device, and none pays, so a binding with a device and sending have no tile in any configuration
 (the binding by the wallet key is what the new tile checks), and connecting a hardware wallet stays a gap of the
@@ -946,11 +965,13 @@ exactly.
   The pull requests of steps 4 and 7 measure each one at a volume like production's and enter it in
   `docs/response-time-inventory.md`, with its figures or, where only a held heavy run delivers them, under "Not measured
   while the heavy runs are held" (CONTRIBUTING.md, "Every page and every API call within its maximum response time").
-- Two requests of these flows were recorded as violations of wallet-api's rule before 2026-12-30 (section 2): `submit`,
-  which waits for the broadcaster, and the account view of the Bitcoin routes. Where they are over the maximum
-  of their endpoint, the pull requests of steps 4 and 7 enter them in `docs/response-time-inventory.md` under "Known
-  violations", with the figures wallet-api publishes, their source and their cause, as the existing row of `POST submit`
-  does, and under "Not measured while the heavy runs are held" where none is published.
+- Two requests of these flows were recorded as violations of wallet-api's rule before 2026-12-30 (section 2): the account
+  view of the Bitcoin routes (`POST account`), whose figures are within its maximum, and `submit` of the Ultra routes
+  with many inputs, whose PSBT library validates the public keys of every input again and again. No `submit` waits for
+  the broadcast. Where they are over the maximum of their endpoint, the pull requests of steps 4 and 7 enter them in
+  `docs/response-time-inventory.md` under "Known violations", with the figures wallet-api publishes, their source and
+  their cause, and under "Not measured while the heavy runs are held" where none is published. `combine` goes through the
+  same library calls and is not measured yet at wallet-api.
 - A prompt on a device is no request and has no bound.
 
 ### 6.7 What the tests do not prove
@@ -1051,16 +1072,17 @@ list (6.5), the account view with step 7 and the writes of the new tile with ste
 
 **Every proof but proof 6 has passed, proofs 2 to 5 and 7 to 11 with `@bitboxswiss/bitbox-api` 0.4.0.** Proof 6 cannot
 be shown with the published simulator, so nothing of steps 2 to 8 may rest on a refusal at the device, nor on a hold
-longer than proof 9 shows. **Proof 11 has failed on `bitbox-api` 0.13.0**, the library of the signer until `2.0.0-beta.24`: the signers of
-PKG-3 (steps 3 and 6 of section 7) have to be built on `@bitboxswiss/bitbox-api`, the maker's successor package. That
-version pins `bitcoinjs-lib` 7.0.1, which has a published advisory (GHSA-8vv3-6qpc-gpw6). The library is in the product
-since the app pins `@dfx.swiss/wallet` `2.0.0-beta.51`; an override in `package.json` installs it with the app's own,
-fixed `bitcoinjs-lib` (`e2e-stack/README.md`, "BitBox02 simulators").
+longer than proof 9 shows. **Proof 11 has failed on `bitbox-api` 0.13.0**, the library of the signer at the time of
+the proofs. `BitBox02Signer` of `/wallet/hardware` now uses `@bitboxswiss/bitbox-api` 0.4.0, the maker's successor
+package, and only the BitBox02 sign-in of the main app still uses `bitbox-api` 0.13.0. The signers of PKG-3 (steps 3 and
+6 of section 7) have to be built on the successor too. That version pins `bitcoinjs-lib` 7.0.1, which has a published
+advisory; the app overrides it with its own `bitcoinjs-lib` (`e2e-stack/README.md`, "BitBox02 simulators").
 
 Results of the test run `tr-bced037fd92b` of commit `5bcf4d2f` (2026-12-29, an arm64 test VM with 8 cores, the
 simulators under emulation; 41 cases passed, none failed, 3 are `test.fixme`):
 
-- **Proof 1: passed, on `bitbox-api` 0.13.0,** because the product page used it then. `/wallet/hardware` paired with a
+- **Proof 1: passed, on `bitbox-api` 0.13.0,** because the product page used it at the time of this run; it now uses
+  `@bitboxswiss/bitbox-api` 0.4.0, on which this result has not been repeated yet. `/wallet/hardware` paired with a
   simulator of 9.29.0, whose only screen was the pairing code, and sent wallet-api the account key of the published test
   seed with its origin `[4c00739d/84'/1'/0']`. So 9.29.0 accepts the order of that library, which sends the unlock
   before the pairing, although the maker's Go library sends it after the pairing from 9.28.0 on. The simulator is
@@ -1111,7 +1133,7 @@ Results on `bitbox-api` 0.13.0:
   there, because the two cases of proof 11 were red; every case ended within its limit.
 
 Step 1 of section 7 proves each of these in the harness, with `@bitboxswiss/bitbox-api` on a page of the harness where
-the product has no code for it yet. Proof 1 is the BitBox02 case of `e2e-stack/specs/hardware-wallet.spec.ts`; the
+the product has no code for it yet. Proof 1 is the first BitBox02 case of `e2e-stack/specs/hardware-wallet.spec.ts`; the
 others are the cases of `e2e-stack/specs/bitbox02-simulator.spec.ts` that carry their numbers, and proof 5 is a green
 run of both on the arm64 machine that makes the row of `e2e/wallet connections` (`CONTRIBUTING.md`, "Heavy tests and
 response times"): the test VM of `scripts/test-runs/start.js`. Where one fails, the work stops there and the finding
@@ -1119,7 +1141,7 @@ goes to the owner with the alternatives; nothing is built on an assumption.
 
 | #   | Proof                                                                                                                                  | Passed when                                                                                                                                                                                                                                                                                                                             |
 | --- | -------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | The `navigator.hid` fixture and the relay connect the page's `bitbox-api` to a simulator                                               | today's `/wallet/hardware` pairs and reads the account key of a simulator                                                                                                                                                                                                                                                               |
+| 1   | The `navigator.hid` fixture and the relay connect the page's BitBox02 library to a simulator                                           | the product's `/wallet/hardware` pairs and reads the account key of a simulator                                                                                                                                                                                                                                                         |
 | 2   | Three simulator instances hold three different seeds                                                                                   | their master fingerprints differ                                                                                                                                                                                                                                                                                                        |
 | 3   | The firmware shows the message of POP-2 and signs it with the keys of POP-3, below `m/84'` and `m/48'`                                 | the simulator printed the message, and a verification against the key derived from the account key accepts both signatures                                                                                                                                                                                                              |
 | 4   | The firmware registers the account of KEY-4, signs its payment on regtest and takes its change as the wallet's own                     | Bitcoin Core accepts a payment signed by two instances, and each instance printed the recipient, the amount and the fee and no screen for the change output                                                                                                                                                                             |
