@@ -9,6 +9,7 @@
 import type { Page } from '@playwright/test';
 import { decryptPii, expect, gotoWithSession, normPath, openScreen, queryOne, test, waitForRow } from './fixtures';
 import { cleanupCreatedData, createSupportIssue, createUser } from './fixtures/factories';
+import { followSecurityIssue } from './fixtures/follow-switch';
 
 const MINIMAL_PNG_BASE64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
@@ -172,6 +173,51 @@ test.describe('Support (customer)', () => {
 
     // Seeded message should render in the chat UI after create.
     await expect(page.getByText(issueMessage)).toBeVisible({ timeout: 15000 });
+  });
+
+  // The API signals whether it takes tickets of this type (CONTRIBUTING.md, "No app pull request waits for the backend"):
+  // the form offers the type exactly then, in the list and through a link.
+  test('/support/issue offers and creates a SecurityIssue exactly when the API signals the type', async ({ page }) => {
+    const user = await createUser({ tag: 'sup-issue-security', language: 'EN' });
+    const isOffered = await followSecurityIssue(user.jwt);
+    const issueTypeField = page.getByText('Issue type', { exact: true }).locator('xpath=../..');
+    const issueTypeButton = issueTypeField.locator('#dropDownButton');
+
+    await openScreen(page, '/support/issue', user.jwt);
+    await page.goto('/support/issue?issue-type=SecurityIssue');
+    await expect(issueTypeButton).toContainText(isOffered ? 'Security' : 'Select...', { timeout: 15000 });
+
+    await openScreen(page, '/support/issue', user.jwt);
+    await issueTypeButton.click();
+    await expect(issueTypeField.getByRole('button', { name: 'Bug report', exact: true })).toBeVisible();
+    const option = issueTypeField.getByRole('button', { name: 'Security', exact: true });
+    await expect(option).toHaveCount(isOffered ? 1 : 0);
+    if (!isOffered) return;
+
+    await option.click();
+    const issueName = 'E2E security issue name';
+    const issueMessage = 'E2E security issue description body';
+    await page.getByPlaceholder('John Doe').fill(issueName);
+    await page
+      .getByText('Description', { exact: true })
+      .locator('xpath=ancestor::*[.//textarea][1]//textarea')
+      .fill(issueMessage);
+    await page.getByRole('button', { name: 'Next' }).click();
+
+    await expect
+      .poll(() => normPath(new URL(page.url()).pathname), {
+        message: 'creating a security issue should navigate into the chat flow',
+        timeout: 20000,
+      })
+      .toBe('/support/chat');
+    await expect(page.getByText(issueMessage)).toBeVisible({ timeout: 15000 });
+
+    const issue = await waitForRow<{ type: string; reason: string }>(
+      `SELECT type, reason FROM support_issue WHERE name = $1 AND "userDataId" = $2 ORDER BY id DESC LIMIT 1`,
+      [issueName, user.userDataId],
+      20000,
+    );
+    expect(issue).toEqual({ type: 'SecurityIssue', reason: 'Other' });
   });
 
   test('/support/chat/:id and /support/chat load conversation and accept a new message', async ({ page }) => {

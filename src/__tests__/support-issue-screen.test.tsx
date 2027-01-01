@@ -41,6 +41,7 @@ jest.mock('@dfx.swiss/react', () => ({
     PARTNERSHIP_REQUEST: 'PartnershipRequest',
     NOTIFICATION_OF_CHANGES: 'NotificationOfChanges',
     BUG_REPORT: 'BugReport',
+    SECURITY_ISSUE: 'SecurityIssue',
   },
   SupportIssueReason: {
     OTHER: 'Other',
@@ -538,6 +539,61 @@ describe('SupportIssueScreen', () => {
         fundOrigin: 'Savings',
         fundOriginText: 'From my savings',
       },
+    });
+  });
+
+  describe('security type', () => {
+    const issueTypes = () =>
+      Array.from(screen.getByRole('combobox', { name: 'Issue type' }).querySelectorAll('option')).map(
+        (option) => option.textContent,
+      );
+
+    function withSignal(canCreateSecurityIssue?: boolean): void {
+      mockUser = {
+        user: {
+          accountId: MOCK_ACCOUNT,
+          mail: 'name@example.com',
+          kyc: { level: 50 },
+          capabilities: { ...VERIFIED, canCreateSecurityIssue },
+        },
+        isUserLoading: false,
+      };
+    }
+
+    it.each([
+      ['picked in the form', ''],
+      ['selected by a link', '?issue-type=SecurityIssue'],
+    ])('sends a security issue %s, without asking for a reason', async (_, search) => {
+      withSignal(true);
+      await renderScreen(search);
+      if (!search) pick('Issue type', 'Security');
+      expect(screen.queryByRole('combobox', { name: 'Reason' })).not.toBeInTheDocument();
+      fill('John Doe', 'Name');
+      fillMessage('My account was taken over');
+      await next();
+
+      expect(sentRequest()).toEqual({
+        type: 'SecurityIssue',
+        name: 'Name',
+        reason: 'Other',
+        message: 'My account was taken over',
+        file: undefined,
+        fileName: undefined,
+      });
+      expect(mockNavigate).toHaveBeenCalledWith({ pathname: '/support/chat/uid-1' });
+    });
+
+    it.each([
+      ['an older API sends no signal', undefined],
+      ['the API signals off', false],
+    ])('is not offered while %s, and its link opens the empty form', async (_, signal) => {
+      withSignal(signal);
+      await renderScreen('?issue-type=SecurityIssue');
+
+      expect(issueTypes()).toContain('Bug report');
+      expect(issueTypes()).not.toContain('Security');
+      expect(screen.getByRole('combobox', { name: 'Issue type' })).toHaveValue('');
+      expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
     });
   });
 

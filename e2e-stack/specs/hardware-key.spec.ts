@@ -99,6 +99,10 @@
  * helper, an account whose only key is revoked is offered the registration at once (no connection problem) and its new
  * YubiKey waits; with the switch off, a key without approval signs in at once. No case skips. See
  * docs/test-architecture.md.
+ *
+ * The app's switch internalPages, in the position of the set of the run: while it is off, the sign-in cases run and land
+ * on the account page in place of the staff home, and a case that needs a staff page proves that page closed
+ * (fixtures/staff-pages.ts).
  */
 
 import type { Page, Route } from '@playwright/test';
@@ -142,6 +146,7 @@ import {
   webAuthnApiUrl,
 } from './fixtures/hardware-key-webauthn';
 import { loginStaffSwitchOff, switchOffStatus, useSwitchOffApi } from './fixtures/hardware-key-switch-off';
+import { staffPagesOn } from './fixtures/staff-pages';
 import type { HardwareKeyStaffWallet } from './fixtures/test-data';
 import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 
@@ -187,8 +192,24 @@ async function provenByHelper(page: Page): Promise<void> {
   await expect(page.locator(GATE_SCREEN)).toHaveCount(0, { timeout: 15000 });
 }
 
-/** The compliance dashboard is on screen, with no screen of the gate left over it. */
+/**
+ * Where the staff sign-in lands after the proof: `home`, or the account page while the switch internalPages is off and
+ * the staff page `home` is no page of the app. The root is no staff page.
+ */
+function staffLanding(home: string): string {
+  return followSwitch('internalPages') || home === '/' ? home : '/account';
+}
+
+/**
+ * The compliance dashboard is on screen, with no screen of the gate left over it. While the switch internalPages is off,
+ * the staff sign-in opens the account page in its place, which has no gate.
+ */
 async function expectComplianceDashboard(page: Page): Promise<void> {
+  if (staffLanding('/compliance') === '/account') {
+    await waitForPath(page, '/account', 'the account page opens after the proof');
+    await expect(page.locator(GATE_SCREEN)).toHaveCount(0);
+    return;
+  }
   await waitForPath(page, '/compliance', 'the compliance dashboard opens after the proof');
   await expect(page.getByText('Database search', { exact: true })).toBeVisible({ timeout: 15000 });
   await expect(page.locator(GATE_SCREEN)).toHaveCount(0);
@@ -366,13 +387,14 @@ test.describe('Staff hardware-key login', () => {
 
     await gotoWithSession(page, '/hardware-key', staff.jwt);
 
-    await waitForPath(page, '/compliance', 'the staff sign-in opens the compliance dashboard after the proof');
+    await waitForPath(page, staffLanding('/compliance'), 'the staff sign-in opens the staff home after the proof');
     expect(staff.signed).toEqual(['login@api.dfx.swiss']);
     await expect.poll(() => loginRecorded(staff.keyId)).toBe(true);
     await expect(page.getByTestId('hardware-key-gate-confirm')).toHaveCount(0);
   });
 
   test('the gate of a staff area signs in with the active key while the API requires the proof', async ({ page }) => {
+    if (!(await staffPagesOn(page, 'Compliance', '/compliance'))) return;
     const staff = await staffWithKey(page, 81);
     // the api service runs the loc file, where the switch is on
     expect(await proofRequired(staff.jwt)).toBe(true);
@@ -779,7 +801,8 @@ test.describe('Staff hardware-key login', () => {
     }) => {
       const staff = await staffWithHelper(page, 32, 'Active', 'outdated');
 
-      await gotoWithSession(page, '/compliance', staff.jwt);
+      // with internalPages off the staff area is no page: the staff sign-in is where the helper signs in
+      await gotoWithSession(page, followSwitch('internalPages') ? '/compliance' : '/hardware-key', staff.jwt);
 
       await expectComplianceDashboard(page);
       expect(staff.signed).toEqual(['login@api.dfx.swiss']);
@@ -1160,7 +1183,7 @@ test.describe('Staff hardware-key login', () => {
       await page.getByRole('button', { name: 'Continue' }).click();
 
       // an admin: the staff sign-in proves with the new key by itself and opens the admin home
-      await waitForPath(page, '/sitemap', 'the staff sign-in opens the admin home after the proof');
+      await waitForPath(page, staffLanding('/sitemap'), 'the staff sign-in opens the admin home after the proof');
       await expect(page.locator(GATE_SCREEN)).toHaveCount(0);
       expect(signed).toEqual(['enrollment@api.dfx.swiss', 'login@api.dfx.swiss']);
       await expect.poll(() => loginRecorded(stored.id)).toBe(true);
@@ -1323,6 +1346,9 @@ test.describe('Staff hardware-key login', () => {
       const { accessToken } = (await (await verified).json()) as { accessToken: string };
       await expectComplianceDashboard(page);
       await expect.poll(() => loginCount(keyId)).toBe(1);
+      // the gate of a staff page renews the proof; with internalPages off there is none, and the case ends with the proof
+      // that the staff page is closed
+      if (!(await staffPagesOn(page, 'Compliance', '/compliance'))) return;
       // a mark in the page: a reload or a new navigation would drop it
       await page.evaluate(() => ((window as unknown as { e2eMark: string }).e2eMark = 'kept'));
 
@@ -1475,6 +1501,9 @@ test.describe('Staff hardware-key login', () => {
       await gotoWithSession(page, '/hardware-key', staff.jwt);
       const { accessToken } = (await (await verified).json()) as { accessToken: string };
       await expectComplianceDashboard(page);
+      // the gate of a staff page renews the proof; with internalPages off there is none, and the case ends with the proof
+      // that the staff page is closed
+      if (!(await staffPagesOn(page, 'Compliance', '/compliance'))) return;
 
       const exp = tokenClaims(accessToken).exp;
       if (exp == null) throw new Error('the proven token has no expiry');
@@ -1494,6 +1523,7 @@ test.describe('Staff hardware-key login', () => {
   // the switch-off position: the page talks to api-switch-off, whose login gives the role token itself
   test.describe('API switch hardwareKeyLogin off', () => {
     test('a staff area opens without the gate while the API does not require the proof', async ({ page }) => {
+      if (!(await staffPagesOn(page, 'Support', '/support/dashboard'))) return;
       const { jwt, account } = await loginStaffSwitchOff(88);
       expect(tokenClaims(jwt)).toEqual(expect.objectContaining({ role: 'Support' }));
       expect(tokenClaims(jwt).hardwareKeyUser).toBeUndefined();
@@ -1547,6 +1577,7 @@ test.describe('Staff hardware-key login', () => {
     });
 
     test('/admin/hardware-keys makes an Admin prove the role token before the key administration', async ({ page }) => {
+      if (!(await staffPagesOn(page, 'Admin', '/admin/hardware-keys'))) return;
       const { jwt, account } = await loginStaffSwitchOff(48);
       expect(tokenClaims(jwt)).toEqual(expect.objectContaining({ role: 'Admin' }));
       expect(tokenClaims(jwt).hardwareKeyUser).toBeUndefined();
@@ -1601,6 +1632,7 @@ test.describe('Staff hardware-key login', () => {
     }
 
     test('the sitemap link "Hardware keys" proves the role token before the key list shows', async ({ page }) => {
+      if (!(await staffPagesOn(page, 'Admin', '/sitemap', '/admin/hardware-keys'))) return;
       const admin = await adminOnSitemap(page, 38);
 
       await page.getByRole('link', { name: /^Hardware keys/ }).click();
@@ -1622,6 +1654,7 @@ test.describe('Staff hardware-key login', () => {
     });
 
     test('the sitemap link "Staff sign-in" proves the role token before the staff home', async ({ page }) => {
+      if (!(await staffPagesOn(page, 'Admin', '/sitemap'))) return;
       const admin = await adminOnSitemap(page, 39);
       const verified = page.waitForResponse((r) => r.url().includes('auth/hardwareKey/verify') && r.ok());
 
@@ -1810,7 +1843,8 @@ test.describe('Staff hardware-key login', () => {
         await gotoWithSession(page, '/', jwt);
 
         await expect.poll(() => visited.includes('/hardware-key'), { timeout: 15000 }).toBe(true);
-        await waitForPath(page, home, `the staff sign-in opens the first page of ${role} after the proof`);
+        const landing = staffLanding(home);
+        await waitForPath(page, landing, `the staff sign-in opens the first page of ${role} after the proof`);
         expect(signed).toEqual(['enrollment@api.dfx.swiss', 'login@api.dfx.swiss']);
         const stored = await queryOne<{ id: number; status: string; method: string }>(
           'SELECT id, status, method FROM hardware_key WHERE "userDataId" = $1 AND fingerprint = $2',
@@ -1822,7 +1856,7 @@ test.describe('Staff hardware-key login', () => {
         await expect(page.locator(GATE_SCREEN)).toHaveCount(0);
         await expectProvenSession(page, role);
 
-        await expectReloadKeepsSession(page, home, role);
+        await expectReloadKeepsSession(page, landing, role);
         // the reload proved nothing again: the session was still proven
         expect(signed).toEqual(['enrollment@api.dfx.swiss', 'login@api.dfx.swiss']);
       });
@@ -1843,7 +1877,8 @@ test.describe('Staff hardware-key login', () => {
         expect(visited).toContain('/hardware-key');
         await page.getByRole('button', { name: 'Add this YubiKey' }).click();
 
-        await waitForPath(page, home, `the staff sign-in opens the first page of ${role} after the touch`);
+        const landing = staffLanding(home);
+        await waitForPath(page, landing, `the staff sign-in opens the first page of ${role} after the touch`);
         const stored = await webAuthnKeyOf(staff.account, staff.webAuthn.key);
         if (!stored) throw new Error('the registration stored no key');
         expect(stored).toEqual(expect.objectContaining({ status: 'Active', method: 'WebAuthn' }));
@@ -1852,7 +1887,7 @@ test.describe('Staff hardware-key login', () => {
         await expect(page.locator(GATE_SCREEN)).toHaveCount(0);
         await expectProvenSession(page, role);
 
-        await expectReloadKeepsSession(page, home, role);
+        await expectReloadKeepsSession(page, landing, role);
         // the reload asked for no touch: the session was still proven
         expect(staff.webAuthn.created).toHaveLength(1);
         expect(staff.webAuthn.asserted).toEqual([]);
@@ -1878,6 +1913,15 @@ test.describe('Staff hardware-key login', () => {
 
   test.describe('menu', () => {
     test('"Hardware keys" leads a proven admin to the key administration', async ({ page }) => {
+      if (!(await staffPagesOn(page, 'Admin', '/admin/hardware-keys'))) {
+        // the menu of the proven admin has no entry to the closed page; the one for a further YubiKey shows it is there
+        await page.goto('/account');
+        await page.getByRole('button', { name: 'Open menu' }).click();
+        const menu = page.locator('#dfx-navigation-menu');
+        await expect(menu.getByText('Add a further YubiKey', { exact: true })).toBeVisible();
+        await expect(menu.getByText('Hardware keys', { exact: true })).toHaveCount(0);
+        return;
+      }
       const admin = await staffWithKey(page, 73);
 
       await gotoWithSession(page, '/hardware-key', admin.jwt);
@@ -1891,6 +1935,7 @@ test.describe('Staff hardware-key login', () => {
   });
 
   test('/admin/hardware-keys is denied to a non-admin role', async ({ page }) => {
+    if (!(await staffPagesOn(page, 'Admin', '/admin/hardware-keys'))) return;
     const staff = await staffWithKey(page, 89);
 
     await gotoWithSession(page, '/admin/hardware-keys', staff.jwt);
@@ -1926,6 +1971,7 @@ test.describe('Staff hardware-key login', () => {
     }
 
     test('approves a Pending key after the confirmation', async ({ page }) => {
+      if (!(await staffPagesOn(page, 'Admin', '/admin/hardware-keys'))) return;
       const pending = await plantStaffKey(83, 'Pending');
       await openAsProvenAdmin(page, 82);
 
@@ -1939,6 +1985,7 @@ test.describe('Staff hardware-key login', () => {
     });
 
     test('rejects a Pending key after the confirmation', async ({ page }) => {
+      if (!(await staffPagesOn(page, 'Admin', '/admin/hardware-keys'))) return;
       const pending = await plantStaffKey(85, 'Pending');
       await openAsProvenAdmin(page, 84);
 
@@ -1950,6 +1997,7 @@ test.describe('Staff hardware-key login', () => {
     });
 
     test('revokes an active key (a lost YubiKey) after the confirmation', async ({ page }) => {
+      if (!(await staffPagesOn(page, 'Admin', '/admin/hardware-keys'))) return;
       const active = await plantStaffKey(87, 'Active');
       await openAsProvenAdmin(page, 86);
 
@@ -2011,6 +2059,7 @@ test.describe('Staff hardware-key login', () => {
     }
 
     test('the admin page approves the waiting key of another account and names who approved it', async ({ page }) => {
+      if (!(await staffPagesOn(page, 'Admin', '/admin/hardware-keys'))) return;
       const { account } = await loginStaff(9400);
       const waiting = createFakeHardwareKey();
       const keyId = await plantHardwareKey(account, waiting, 'Active', false);
@@ -2040,6 +2089,7 @@ test.describe('Staff hardware-key login', () => {
     });
 
     test('the admin page refuses to approve a key of the admin’s own account and says so', async ({ page }) => {
+      if (!(await staffPagesOn(page, 'Admin', '/admin/hardware-keys'))) return;
       const admin = await staffWithKey(page, 9402);
       const own = createFakeHardwareKey();
       const keyId = await plantHardwareKey(admin.account, own, 'Active', false);
@@ -2078,6 +2128,7 @@ test.describe('Staff hardware-key login', () => {
     test('the admin page says so when another admin approved the waiting key meanwhile', async ({ page }) => {
       // the approval of the other admin is sent again for up to 60 seconds (approveAsOtherAdmin)
       test.setTimeout(150000);
+      if (!(await staffPagesOn(page, 'Admin', '/admin/hardware-keys'))) return;
       const { account } = await loginStaff(9412);
       const waiting = createFakeHardwareKey();
       const keyId = await plantHardwareKey(account, waiting, 'Active', false);
@@ -2117,6 +2168,7 @@ test.describe('Staff hardware-key login', () => {
     test('the admin page shows the general text for a refusal without its own text, and the lists stay usable', async ({
       page,
     }) => {
+      if (!(await staffPagesOn(page, 'Admin', '/admin/hardware-keys'))) return;
       const { account } = await loginStaff(9416);
       const waiting = createFakeHardwareKey();
       const keyId = await plantHardwareKey(account, waiting, 'Active', false);
@@ -2173,6 +2225,7 @@ test.describe('Staff hardware-key login', () => {
       page,
     }) => {
       test.setTimeout(120000);
+      if (!(await staffPagesOn(page, 'Admin', '/admin/hardware-keys'))) return;
       const { account } = await loginStaff(9423);
       const waiting = createFakeHardwareKey();
       const keyId = await plantHardwareKey(account, waiting, 'Active', false);
@@ -2236,6 +2289,7 @@ test.describe('Staff hardware-key login', () => {
     test('the admin page approves a waiting browser (WebAuthn) key after the confirmation of its registration', async ({
       page,
     }) => {
+      if (!(await staffPagesOn(page, 'Admin', '/admin/hardware-keys'))) return;
       const { account } = await loginStaff(9414);
       const credential = new FakeYubiKey();
       const keyId = await plantWebAuthnKey(account, credential, false);
@@ -3564,7 +3618,8 @@ test.describe('Staff hardware-key login', () => {
       });
       expect(status).toEqual(expect.objectContaining({ approvalRequired: false, nextStep: 'Login' }));
 
-      await gotoWithSession(page, '/compliance', staff.jwt);
+      // with internalPages off the staff area is no page: the staff sign-in is where the key signs in
+      await gotoWithSession(page, followSwitch('internalPages') ? '/compliance' : '/hardware-key', staff.jwt);
 
       await expectComplianceDashboard(page);
       expect(signed).toEqual(['login@api.dfx.swiss']);
