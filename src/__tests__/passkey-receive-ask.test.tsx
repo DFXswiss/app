@@ -787,6 +787,33 @@ describe('a payment that comes in while Receive is open', () => {
     expect(screen.getByTestId('passkey-send-done')).toHaveTextContent('Waiting for confirmation');
   });
 
+  it('follows the raised fee of a new payment beside the raised fee of a known one', async () => {
+    const freshRaised: IncomingRow = { ...fresh, txid: 'fresh raised' };
+    const { again } = await show('bitcoin', { history: [first] });
+    await again('bitcoin', { history: [firstRaised] });
+    expect(screen.queryByTestId('passkey-send-done')).toBeNull();
+    await again('bitcoin', { history: [fresh, firstRaised] });
+    await again('bitcoin', { history: [freshRaised, firstRaised] });
+    // Only the known one has its block, so the payment on screen is the new one.
+    await again('bitcoin', { history: [freshRaised, firstReceived] });
+    expect(screen.getByTestId('passkey-send-done')).toHaveTextContent('Waiting for confirmation');
+    await again('bitcoin', { history: [firstReceived] });
+    expect(screen.queryByTestId('passkey-send-done')).toBeNull();
+  });
+
+  it('keeps a new payment on screen when a history holds it without its raised fee again', async () => {
+    const freshRaised: IncomingRow = { ...fresh, txid: 'fresh raised' };
+    const { again } = await show('bitcoin', { history: [first, second] });
+    await again('bitcoin', { history: [firstRaised] });
+    await again('bitcoin', { history: [fresh, firstRaised] });
+    await again('bitcoin', { history: [fresh, second] });
+    await again('bitcoin', { history: [freshRaised, first, second] });
+    expect(screen.getByTestId('passkey-send-done')).toHaveTextContent(PAYMENT_INCOMING);
+    // Both known ones are told apart from it, so the earlier txid is the same new payment.
+    await again('bitcoin', { history: [fresh, second] });
+    expect(screen.getByTestId('passkey-send-done')).toHaveTextContent(PAYMENT_INCOMING);
+  });
+
   it('keeps the payment on screen when the page gave up drawing an answer without it', async () => {
     const later: IncomingRow = { ...fresh, txid: 'later', netAmount: 7000 };
     const never = new Promise<void>(() => undefined);

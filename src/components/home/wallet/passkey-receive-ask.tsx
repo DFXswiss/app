@@ -117,49 +117,45 @@ const canReplace = (txid: string, next: SeenPayment, old: SeenPayment) =>
 // tried. After this many steps the best one found counts.
 const MOST_STEPS = 10_000;
 
-// The news among the payments of one amount, in the order they came in. Each belongs to a known one or is news. Of all
-// ways to read them the one with the fewest known payments counts, then with the fewest news, then one that keeps the
-// payment on screen, then the one in which each belongs to the first known one it can.
-function newOfOneAmount(payments: readonly (readonly [string, SeenPayment])[], announced?: string): readonly string[] {
-  const chains: SeenPayment[][] = [];
-  const news: string[] = [];
+// The txids that are news among the payments of one amount, in the order they came in. Each txid is a raised fee of a
+// payment before it, or a payment of its own, which is news when its first txid is not known. Of all ways to read them
+// the one with the fewest known payments counts, then with the fewest news, then one that keeps the payment on screen,
+// then the one in which each txid belongs to the first payment it can.
+function newOfOneAmount(txids: readonly (readonly [string, SeenPayment])[], announced?: string): readonly string[] {
+  const payments: (readonly [string, SeenPayment])[][] = [];
+  const isKnown = ([[, first]]: (typeof payments)[number]) => first.known;
   let best: readonly string[] = [];
   let least = Infinity;
   let steps = 0;
   const place = (index: number, hidden: boolean): void => {
-    const cost = (chains.length * (payments.length + 1) + news.length) * 2 + Number(hidden);
+    const known = payments.filter(isKnown).length;
+    const cost = (known * txids.length + payments.length) * 2 + Number(hidden);
     if (cost >= least || (steps >= MOST_STEPS && least < Infinity)) return;
     steps += 1;
-    if (index === payments.length) {
-      best = [...news];
+    if (index === txids.length) {
+      best = payments.filter((payment) => !isKnown(payment)).flatMap((payment) => payment.map(([txid]) => txid));
       least = cost;
       return;
     }
-    const [txid, payment] = payments[index];
-    for (const chain of payment.older ? [] : chains) {
-      if (!chain.every((old) => canReplace(txid, payment, old))) continue;
-      chain.push(payment);
-      place(index + 1, hidden || txid === announced);
-      chain.pop();
+    const [txid, next] = txids[index];
+    for (const payment of next.older ? [] : payments) {
+      if (!payment.every(([, old]) => canReplace(txid, next, old))) continue;
+      payment.push(txids[index]);
+      place(index + 1, hidden || (txid === announced && isKnown(payment)));
+      payment.pop();
     }
-    if (payment.known) {
-      chains.push([payment]);
-      place(index + 1, hidden);
-      chains.pop();
-    } else {
-      news.push(txid);
-      place(index + 1, hidden);
-      news.pop();
-    }
+    payments.push([txids[index]]);
+    place(index + 1, hidden);
+    payments.pop();
   };
   place(0, false);
   return best;
 }
 
 // The txids of the payments that are news. A sender who raises the fee of a payment gives it a new txid: wallet-api drops
-// the old row and names no link between the two. So a payment belongs to a known one when that one still waited for its
-// block as it came, both have the same amount and they never stood in a history together, nor with another one that
-// belongs there. It is worked out anew from all that was seen, so a payment taken for a replacement is news once the old
+// the old row and names no link between the two. So a txid can be the raised fee of an earlier one when that one still
+// waited for its block as it came, both have the same amount and they never stood in a history together, nor with another
+// txid of that payment. That holds for a new payment as for a known one. It is worked out anew from all that was seen, so a payment taken for a replacement is news once the old
 // one is back beside it, and stays a replacement when the old one is what gets the block.
 function newTxids({ incoming, announced }: SeenPayments): Set<string> {
   const byAmount = new Map<number, [string, SeenPayment][]>();
