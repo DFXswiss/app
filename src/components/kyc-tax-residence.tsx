@@ -94,7 +94,7 @@ export interface KycTaxResidenceProps {
 // the country of the residence address and, for an organization, what is known already); a 404 means the step is
 // switched off or no longer open.
 export function KycTaxResidence(props: KycTaxResidenceProps): JSX.Element {
-  const { translate, countries } = useSettingsContext();
+  const { translate, countries, countriesFailed, reloadCountries } = useSettingsContext();
   const { getTaxResidenceData } = useKyc();
   const { code, step, onBack } = props;
 
@@ -152,10 +152,34 @@ export function KycTaxResidence(props: KycTaxResidenceProps): JSX.Element {
   }
 
   // the form takes what is known once, when it opens: a prefill and the residence country name countries by id, so they
-  // wait for the country list
-  if (!info || (!countries.length && (hasTaxResidencePrefill(info.data) || hasResidenceCountry(info.data)))) {
-    return <StyledLoadingSpinner size={SpinnerSize.LG} />;
+  // wait for the country list; when that did not load, the customer can try again
+  const waitsForCountries =
+    info && !countries.length && (hasTaxResidencePrefill(info.data) || hasResidenceCountry(info.data));
+  if (waitsForCountries && countriesFailed) {
+    return (
+      <StyledVerticalStack gap={6} full center>
+        <p role="alert" className="text-dfxRed-100">
+          {translate('screens/kyc', 'The countries could not be loaded.')}
+        </p>
+        <StyledHorizontalStack gap={4} center>
+          <StyledButton
+            type="button"
+            color={StyledButtonColor.STURDY_WHITE}
+            width={StyledButtonWidth.MIN}
+            label={translate('general/actions', 'Back')}
+            onClick={onBack}
+          />
+          <StyledButton
+            type="button"
+            width={StyledButtonWidth.MIN}
+            label={translate('general/actions', 'Try again')}
+            onClick={reloadCountries}
+          />
+        </StyledHorizontalStack>
+      </StyledVerticalStack>
+    );
   }
+  if (!info || waitsForCountries) return <StyledLoadingSpinner size={SpinnerSize.LG} />;
 
   return <TaxResidenceFormView {...props} url={info.url} info={info.data} />;
 }
