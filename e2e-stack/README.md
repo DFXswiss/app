@@ -723,6 +723,8 @@ The harness does not use the `@dfx.swiss/react` SDK that `CONTRIBUTING.md` other
 
 The tests container starts a `socat`-based TCP forwarder on `127.0.0.1:3000` (override listen port with `E2E_LOOPBACK_PORT`, upstream with `E2E_LOOPBACK_UPSTREAM`, default `http://front-api:3000`; `E2E_API_URL` is the upstream only when `E2E_LOOPBACK_UPSTREAM` is unset) that relays to front-api, which sends `/v1/wallet/*` to wallet-api and every other path it does not answer itself to the real API service. Under `Environment.LOC` the API builds some URLs (notably KYC-step endpoints) as `http://localhost:3000/...` because it assumes frontend and API share a host; without the forwarder, the browser inside the Playwright container would hit itself and fail with `net::ERR_CONNECTION_REFUSED`.
 
+The tests image hides the CPU feature SME from its browser (`images/playwright/hide-sme.c`, loaded with `LD_PRELOAD`). The Chromium of the pinned Playwright image crashes at the first camera frame on a machine with SME but without SVE, as a Linux VM on an Apple M4 or M5 can be, and every case that scans a code fails there. Chromium 155 has the fix (<https://issues.chromium.org/558654023>); the library goes once the image has that version. The container prints at its start whether the machine has SME and SVE. `scripts/checks/e2e-stack-hide-sme.test.mjs` tests the library.
+
 The `/wallet` unlock-form cases and the payment simulation cases start a second forwarder on `127.0.0.1:3001` to the frontend. That page has to be the relying party `localhost`. The shared address `http://frontend.e2e.test` is a different host, and the ceremony form stays hidden there. The other specs keep using `http://frontend.e2e.test`.
 
 ### Encrypted columns
