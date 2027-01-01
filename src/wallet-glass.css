@@ -238,6 +238,12 @@
     padding-inline-start: 6px;
   }
 
+  /* The transaction hash after a sale or a swap goes below its label where both do not fit: in one line they would reach
+     over the margins of a phone. */
+  .dfx-wallet-glass .dfx-wallet-content .flex.justify-center:has(> p + span.font-bold) {
+    flex-wrap: wrap;
+  }
+
   .dfx-wallet-glass :is(.bg-dfxGray-300, .passkey-action-choice) button > span.grid.h-10.w-10,
   .dfx-wallet-glass [data-testid='passkey-history-icon']:is(.bg-white, .bg-dfxGray-300) {
     background: var(--glass-ground);
