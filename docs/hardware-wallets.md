@@ -242,7 +242,7 @@ instead of the steps and the button (`UNSUPPORTED_TEXT`).
 
 ## Dependencies
 
-- `@dfx.swiss/wallet` `2.0.0-beta.37`, `@dfx.swiss/react` `2.0.0-beta.54` and `@dfx.swiss/core` `2.0.0-beta.54`, which
+- `@dfx.swiss/wallet` `2.0.0-beta.37`, `@dfx.swiss/react` `2.0.0-beta.63` and `@dfx.swiss/core` `2.0.0-beta.63`, which
   keep the calls of DFXswiss/packages#439 (first in wallet `2.0.0-beta.25`): the signers of
   `@dfx.swiss/wallet/hardware` (`connect`, `showAddress`, `signPsbt`, `disconnect`, and `signKeyProof` of the BitBox02),
   the send of a device account in `BitcoinSend`, the receive address (`walletReceiveAddress`, `hardwareCanShowAddress`)

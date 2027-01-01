@@ -3,11 +3,13 @@ import { join } from 'path';
 
 // The Waystone network of the wallet (passkey-waystone.tsx, src/util/waystone-wallet.ts), the wallet's Bitcoin networks
 // and its Lightning on Spark run the published package bytes of @dfx.swiss/wallet 2.0.0-beta.37, @dfx.swiss/core
-// 2.0.0-beta.54 and @dfx.swiss/react 2.0.0-beta.54. Core and react 2.0.0-beta.54 are the release of DFXswiss/packages#468
+// 2.0.0-beta.63 and @dfx.swiss/react 2.0.0-beta.63. Core and react 2.0.0-beta.63 (their `gitHead` cd5790b8) bring the
+// support ticket type `SupportIssueType.SECURITY_ISSUE` (DFXswiss/packages#472); the code of react is the one of
+// 2.0.0-beta.54. Core and react 2.0.0-beta.54 before them are the release of DFXswiss/packages#468
 // (their `gitHead` 27114649): the status of a login address and the sign-in that adds one to exactly one account
 // (`addressStatus`, `accountId` and `token` of `authenticate`). Core 2.0.0-beta.43 (`gitHead` a60d0915) before it has the
 // ids of the six EVM networks (`WALLET_EVM_NETWORK_IDS`, DFXswiss/packages#454), which Receive names; the ranges of wallet
-// (core ^2.0.0-beta.23) and react (core ^2.0.0-beta.54) take core 2.0.0-beta.54 as the one copy. Wallet 2.0.0-beta.37 and
+// (core ^2.0.0-beta.23) and react (core ^2.0.0-beta.63) take core 2.0.0-beta.63 as the one copy. Wallet 2.0.0-beta.37 and
 // react 2.0.0-beta.26 before it are the release of DFXswiss/packages#446 (release commit bd627712, their `gitHead`): the
 // payment of an OpenCryptoPay link. The versions
 // between these and the ones below also brought the DFX swap a payment names, the cancel of a Lightning send before the
@@ -78,15 +80,15 @@ const PINS = [
   },
   {
     name: '@dfx.swiss/core',
-    version: '2.0.0-beta.54',
+    version: '2.0.0-beta.63',
     direct: true,
-    integrity: 'sha512-MfDLLthucs8LbI7yzBrxLjqXBcvjTVqeEhXF79uwWwxkXX9zZISgcFKL77CDd9tz+aprLVKvB6u+MThK6+SteQ==',
+    integrity: 'sha512-15eePKi3uHxsMhnv1ffN13Ehzj0EEJmn1eoLnubEnyM0kYlh5k2oIVDuwPbc2WTVeXv21HZIH+dtuX434kaHdA==',
   },
   {
     name: '@dfx.swiss/react',
-    version: '2.0.0-beta.54',
+    version: '2.0.0-beta.63',
     direct: true,
-    integrity: 'sha512-kwZvYg84DKyugcdRilxSChBG+FnCpquChMpaLSDCAvhIOvDd9/5bgezZAe31XtGp78cXltNgA5csWLf/rILblQ==',
+    integrity: 'sha512-qqW1TGLvRgDJYzKZS0oMrT5UrETAOgfwavDCWI21nl5rEHJOfmUr5NUTGhfXCOo+str74Q9DDDHg8MR5eikZ/A==',
   },
   {
     name: '@dfx.swiss/waystone',
@@ -149,6 +151,6 @@ describe('the pinned package bytes of the Waystone network', () => {
       string,
       LockEntry & { dependencies?: Record<string, string> },
     ][];
-    expect(react.dependencies?.['@dfx.swiss/core']).toBe('^2.0.0-beta.54');
+    expect(react.dependencies?.['@dfx.swiss/core']).toBe('^2.0.0-beta.63');
   });
 });
