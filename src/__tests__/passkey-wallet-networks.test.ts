@@ -6,6 +6,7 @@ import {
   enabledWalletNetworks,
   isWalletNetworkEnabled,
   isWalletNetworkId,
+  WALLET_EVM_NETWORK_IDS,
   WALLET_NETWORK_IDS,
   walletNetworkAvailability,
   type WalletConfig,
@@ -19,7 +20,7 @@ function config(value: unknown): WalletConfig | undefined {
 }
 
 describe('walletNetworkAvailability of @dfx.swiss/core', () => {
-  it('names exactly the eight networks of the registry', () => {
+  it('names exactly the thirteen networks of the registry', () => {
     expect(WALLET_NETWORK_IDS).toEqual([
       'Bitcoin',
       'BitcoinMutinynet',
@@ -28,8 +29,25 @@ describe('walletNetworkAvailability of @dfx.swiss/core', () => {
       'Spark',
       'Lightning',
       'Ethereum',
+      'BinanceSmartChain',
+      'Polygon',
+      'Arbitrum',
+      'Optimism',
+      'Base',
       'Waystone',
     ]);
+  });
+
+  it('names the six EVM networks, each one of the registry', () => {
+    expect(WALLET_EVM_NETWORK_IDS).toEqual([
+      'Ethereum',
+      'BinanceSmartChain',
+      'Polygon',
+      'Arbitrum',
+      'Optimism',
+      'Base',
+    ]);
+    expect(WALLET_NETWORK_IDS).toEqual(expect.arrayContaining([...WALLET_EVM_NETWORK_IDS]));
   });
 
   it.each([
@@ -57,7 +75,7 @@ describe('walletNetworkAvailability of @dfx.swiss/core', () => {
           Lightning: true,
           Waystone: true,
           // Unknown identifiers are ignored and grant nothing.
-          Polygon: true,
+          Gnosis: true,
           waystone: true,
         },
       }),
@@ -94,10 +112,10 @@ describe('walletNetworkAvailability of @dfx.swiss/core', () => {
 
 describe('isWalletNetworkEnabled and isWalletNetworkId of @dfx.swiss/core', () => {
   it('offers a registry network only where it is known and on', () => {
-    const answer = config({ networks: { Ethereum: true, Spark: false, Polygon: true } });
+    const answer = config({ networks: { Ethereum: true, Spark: false, Gnosis: true } });
     expect(isWalletNetworkEnabled(answer, 'Ethereum')).toBe(true);
     expect(isWalletNetworkEnabled(answer, 'Spark')).toBe(false);
-    expect(isWalletNetworkEnabled(answer, 'Polygon' as never)).toBe(false);
+    expect(isWalletNetworkEnabled(answer, 'Gnosis' as never)).toBe(false);
     expect(isWalletNetworkEnabled(undefined, 'Ethereum')).toBe(false);
     expect(isWalletNetworkId('Waystone')).toBe(true);
     expect(isWalletNetworkId('waystone')).toBe(false);

@@ -118,7 +118,7 @@ export function offeredMode(
 }
 
 // The desk and transaction links must resolve a stored preference against the same available networks.
-// Ethereum is served by the family panel and does not have its own network page.
+// The EVM address is a choice of its own on Mainnet's Receive page (passkey-evm-receive.tsx) and no network of the list.
 export function offersMode(
   mode: NetworkMode,
   policy: WalletNetworkAvailability | undefined,
