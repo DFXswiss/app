@@ -31,9 +31,10 @@ This rule binds every change in this repository. Nothing is exempt from it witho
    justifies nothing. A path that is added or changed and breaks the rule is a blocking defect in every review.
 
 **What this means in this repository.** The app may hold an event stream only to an API it is allowed to call. It has
-to display what arrives without delay, restore a broken stream and fetch what it missed. Today it opens one such stream,
+to display what arrives without delay, restore a broken stream and fetch what it missed. Today it opens two such streams:
 wallet-api's `GET /v1/wallet/events` for the DFX Web Wallet, the third named exception of the
-[Wallet client rule](#wallet-client-rule). On a reload the app has to order a fresh comparison from the API and show
+[Wallet client rule](#wallet-client-rule), and the DFX API's `GET /v1/auth/hardwareKey/selfApproval/wait` for the page
+`/hardware-key/approve`. On a reload the app has to order a fresh comparison from the API and show
 that it is running; the API has to accept the order and answer immediately, compare with the source outside the
 request, and deliver the result over the stream. No such call exists yet: today a reload reads only what the API stored
 last, which is a defect. This section loosens no other rule: the response times, the
@@ -476,14 +477,15 @@ build with the switch off has it.
   `src/App.tsx`), so the staff page never mounts and sends no request to `POST /v1/support/debug`, and the sitemap
   does not list it; `src/__tests__/app-routes.test.tsx` and `src/__tests__/sitemap-personal-iban.test.tsx` test both
   positions.
-- `internalPages`: the staff pages, which are all routes behind `HardwareKeyGate` in `src/App.tsx`. While it is on, they
+- `internalPages`: the staff pages, which are all routes behind `HardwareKeyGate` in `src/App.tsx` with one exception:
+  `/hardware-key/approve`, which staff need to move to the dashboard, stays open in both positions. While it is on, they
   work as the gate and the API decide. While it is off, each of them answers 404 like an unknown path (`featureRoute`),
   before the gate, the screen or a request of either starts, and nothing of the app leads there: `NavigationLink` shows
   no menu entry for them, and a redirect to one of them (the landing after the hardware-key proof, a stored return path,
   the `redirect` parameter) opens `/account` instead. The staff sign-in (`/hardware-key`, `/hardware-key/add`), `/staff-kyc-required` and every
   customer and partner page are the same in both positions. `/support/debug` needs `debugQuery` as well. One place ties
-  the switch to the routes (`switchInternalPages` in `src/App.tsx`): it covers every route with the gate in its element,
-  so a new staff route names no switch. The links and redirects know only an address; `src/config/internal-pages.ts`
+  the switch to the routes (`switchInternalPages` in `src/App.tsx`): it covers every other route with the gate in its
+  element, so a new staff route names no switch. The links and redirects know only an address; `src/config/internal-pages.ts`
   lists the addresses for them. `src/__tests__/app-routes.test.tsx` walks the route table in both positions and fails
   when a gated route is not covered or its address is not in that list. It is an app switch although the pages need the
   API: see the exception in [A feature switch exists only once](#a-feature-switch-exists-only-once).
@@ -499,7 +501,7 @@ build with the switch off has it.
   every page sends such a session to `/hardware-key`, right after the sign-in as well, except `/hardware-key` itself
   and every path below it (a page there may work with the first factor alone), and the staff sign-in opens the page
   the session wanted after the proof (from a sign-in page the page that sent the person to sign in, else the staff
-  home of the role; never a page under `/hardware-key`) (`usePendingHardwareKeyRedirect`,
+  home of the role; never a page under `/hardware-key` except `/hardware-key/approve`) (`usePendingHardwareKeyRedirect`,
   `src/__tests__/pending-hardware-key-redirect.hook.test.tsx`). No screen asks
   the API for another token with a pending one (`usePendingHardwareKeySession`): neither `/connect`
   (`POST /v1/user/change`, a custody address) nor the Safe (custody address and switch), the address choice of
@@ -517,6 +519,34 @@ build with the switch off has it.
   screen. Through the DFX YubiKey app the sign-in still registers only the first YubiKey of an account without a key and
   the account's own Pending key; in the browser it registers the first YubiKey and, for an account whose key works only
   through the app, its YubiKey for this browser ("Add your YubiKey", owner decision 2026-12-12).
+- `/hardware-key/approve` (staff approve the YubiKey they registered on the dashboard with the YubiKey that already
+  counts) has no switch and no role list of this app; it follows `GET /v1/auth/hardwareKey/status` alone. The approval
+  is offered only while the answer has `keySelfApproval: true`; absent, `false` or malformed means not offered: the page
+  says so and calls no approval route, and the menu entry ("Approve your YubiKey for the dashboard") is not shown. The
+  menu asks for the status when it opens, and only with a session the API marked with a hardware key (claim
+  `hardwareKey` or `hardwareKeyUser`), so the menu of a customer sends no request; no answer means no entry
+  (`useSelfApprovalOffered`). The gate of the page asks for the proof while the status says `required`. A session
+  the API asks for no proof (`required` and `proven` false) is led to the staff sign-in and back when its account has a
+  key that counts and the API gives the session a login challenge; else (for example a customer) it sees that the
+  approval is not available. The app reads no role for this. Everything the page shows belongs to one session: another
+  token than the one of its own sign-in in the browser ends what runs, drops the list and the choice and loads the page
+  again, and a late answer of the session before changes nothing. Its own sign-in starts, and stores its token, and
+  "Sign in again" signs out, only while the stored session is the one the tab holds: a sign-in or sign-out in another
+  tab, before the start or meanwhile, stays, and the page says so and asks for a reload. The menu entry counts an answer
+  only for the change of the token it was asked after. The page says "approved" only for an answer that names
+  the key it sent. The same signal offers the open connection `GET /v1/auth/hardwareKey/selfApproval/wait`
+  (`src/util/hardware-key-approval-stream.ts`), which sends the list of the waiting keys at once and again with every
+  change: a key registered while the page is open appears without a reload. The page opens it after its own read of the
+  list, opens it again by itself when it ends or breaks (never after a 401 or 403), and closes it when it goes away or
+  gets another token. A change of the list never touches the chosen key or a running confirmation; a chosen key that
+  waits no more ends the choice, at once while nothing runs, else when the confirmation ends without a result, and the
+  page says so. Without the connection the page works from its read and "Check again"; nothing polls. The sitemap entry is always there. The page has a `HardwareKeyGate` of its own in `src/App.tsx` and
+  is the one deliberate exception to the switch `internalPages` (`switchInternalPages` skips it): it stays reachable
+  while the staff pages are off, because staff need it to move to the dashboard. `src/__tests__/app-routes.test.tsx`
+  opens it with every switch of the app on and off. It is also the one page under `/hardware-key` the staff sign-in returns to
+  after the proof (`HARDWARE_KEY_APPROVE_ROUTE` in `src/util/hardware-key-session.ts`, tested in
+  `src/__tests__/hardware-key-session.test.ts`). The page serves the move only and is removed later by an order of its
+  own.
 - `walletManagement` (the wallet list and Add wallet: addresses, extended public keys, descriptors, private keys and
   recovery words, recognised from what is pasted, typed or scanned): when it is off, the session builds no
   `WalletManagement`, so the passkey settings show no Wallets entry, the wallets sheet cannot open and no request goes
