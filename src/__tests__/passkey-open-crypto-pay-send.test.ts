@@ -50,6 +50,7 @@ import {
 import { PASSKEY_LOCKED, PASSKEY_PAYMENT_IN_FLIGHT } from '../components/home/wallet/passkey-payment';
 import { FEE_RATE_TOO_HIGH, PAYMENT_MISMATCH } from '../components/home/wallet/passkey-send-review';
 import {
+  clearDeskSendProgress,
   getDeskSend,
   reserveDeskSend,
   setOpenPasskey,
@@ -103,6 +104,8 @@ beforeEach(() => {
     else settleSellPayment(pending.session, pending.operation);
   }
   setOpenPasskey(session);
+  // A finished outcome in the slot comes back after a payment: none is left from the case before.
+  clearDeskSendProgress(session);
   mockSender.receiveAccount.mockResolvedValue(account(0));
   mockSender.fees.mockResolvedValue({ rates: { fast: 2, normal: 1, slow: 1 } });
   mockParams.mockImplementation((options: object) => ({ ...options, destination: MERCHANT, amount: BigInt(21000) }));

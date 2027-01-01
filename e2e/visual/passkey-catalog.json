@@ -6,11 +6,13 @@
     "passkey-wallet-states.spec.ts",
     "passkey-offline.spec.ts",
     "passkey-pull-refresh.spec.ts",
+    "passkey-spark-live.spec.ts",
     "wallet-entry.spec.ts",
     "passkey-imports.spec.ts",
     "passkey-email.spec.ts",
     "wallet-buy-flow.spec.ts",
     "passkey-new-entry.spec.ts",
+    "passkey-payment-open.spec.ts",
     "passkey-expert-mode.spec.ts",
     "passkey-wallet-support.spec.ts",
     "passkey-evm-receive.spec.ts",
@@ -885,6 +887,60 @@
       "source": "src/components/home/wallet/passkey-pull-indicator.tsx",
       "baseline": "passkey-pull-refresh.spec.ts-passkey-pull-reloading",
       "description": "Installed app: the reload of a pull runs"
+    },
+    {
+      "id": "spark-incoming",
+      "source": "src/components/home/wallet/passkey-spark.tsx",
+      "baseline": "passkey-spark-live.spec.ts-passkey-spark-incoming",
+      "description": "Lightning row of the home: a transfer arrived and is not part of the balance yet"
+    },
+    {
+      "id": "spark-comparing",
+      "source": "src/components/home/wallet/passkey-spark.tsx",
+      "baseline": "passkey-spark-live.spec.ts-passkey-spark-comparing",
+      "description": "Lightning row of the home: the comparison with the Spark network runs"
+    },
+    {
+      "id": "spark-incoming-assets",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-spark-live.spec.ts-passkey-home-spark-incoming",
+      "description": "Home with the asset list: a transfer arrived and is not in the row of Bitcoin yet"
+    },
+    {
+      "id": "spark-incoming-welcome",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-spark-live.spec.ts-passkey-welcome-spark-incoming",
+      "description": "Welcome view of an empty wallet: the first Lightning or Spark payment arrived and is not part of the balance yet"
+    },
+    {
+      "id": "spark-incoming-receive",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-spark-live.spec.ts-passkey-receive-spark-incoming",
+      "description": "Receive with the Spark address: a transfer arrived and is not part of the balance yet"
+    },
+    {
+      "id": "settings-spark-comparing",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-spark-live.spec.ts-passkey-settings-comparing",
+      "description": "Settings after Reload data: the comparison with the Spark network runs"
+    },
+    {
+      "id": "settings-spark-compare-limit",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-spark-live.spec.ts-passkey-settings-compare-limit",
+      "description": "Settings after Reload data: wallet-api refuses the comparison because the account asked too often"
+    },
+    {
+      "id": "settings-spark-compare-failed",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-spark-live.spec.ts-passkey-settings-compare-failed",
+      "description": "Settings after Reload data: the comparison with the Spark network failed"
+    },
+    {
+      "id": "settings-spark-compare-timeout",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-spark-live.spec.ts-passkey-settings-compare-timeout",
+      "description": "Settings after Reload data: the comparison with the Spark network took too long"
     },
     {
       "id": "assets-syncing",
@@ -2171,6 +2227,12 @@
       "description": "Payment sent (desktop)"
     },
     {
+      "id": "desk-send-not-final",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-payment-open.spec.ts-passkey-desk-send-not-final",
+      "description": "The network refused the last attempt to send the payment and may have received it before: sent, outcome open, no new payment (desktop)"
+    },
+    {
       "id": "desk-send-error",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-desk-send-error",
@@ -2445,6 +2507,18 @@
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-phone-send-done",
       "description": "Payment sent (phone)"
+    },
+    {
+      "id": "phone-send-not-final",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-payment-open.spec.ts-passkey-phone-send-not-final",
+      "description": "The network refused the last attempt to send the payment and may have received it before: sent, outcome open, no new payment (phone)"
+    },
+    {
+      "id": "phone-send-kept-lightning",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-payment-open.spec.ts-passkey-phone-send-kept-lightning",
+      "description": "The payment may have been sent, in a wallet with Lightning: Try again, or pay with Lightning (phone)"
     },
     {
       "id": "phone-send-done-h560",
@@ -2755,8 +2829,14 @@
     {
       "id": "home-outgoing",
       "source": "src/components/home/wallet/passkey-outgoing.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-home-outgoing",
-      "description": "Payments wallet-api still sends or could not send, as rows of the history on the home page"
+      "baseline": "passkey-payment-open.spec.ts-passkey-home-outgoing",
+      "description": "Payments wallet-api still sends or whose outcome is open, as rows of the history on the home page"
+    },
+    {
+      "id": "tx-open",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-payment-open.spec.ts-passkey-tx-open",
+      "description": "The transaction page of a payment whose outcome is open: it can still be confirmed, so do not pay again"
     },
     {
       "id": "tx-sending",
@@ -4661,6 +4741,12 @@
       "description": "A payment from an import that was sent"
     },
     {
+      "id": "imports-not-final",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-imports.spec.ts-passkey-imports-not-final",
+      "description": "A payment from an import whose last attempt the network refused and which it may have received before: sent, outcome open, no new payment"
+    },
+    {
       "id": "imports-confirmation-failed",
       "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
       "baseline": "passkey-imports.spec.ts-passkey-imports-confirmation-failed",
@@ -4694,7 +4780,7 @@
       "id": "imports-kept-refused",
       "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
       "baseline": "passkey-imports.spec.ts-passkey-imports-kept-refused",
-      "description": "A kept payment from an import that was refused"
+      "description": "A payment from an import wallet-api refused without taking it (its prepare expired): nothing was sent, no Try again"
     },
     {
       "id": "imports-kept-unknown-reason",

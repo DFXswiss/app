@@ -29,7 +29,7 @@ test.describe('Key pair login page', () => {
     {
       annotation: [
         { type: 'topic-group', description: 'App / Login' },
-        { type: 'topic-label', description: 'Key pair login opens and leads back' },
+        { type: 'topic-label', description: 'Key pair login leads back, or is absent if not offered' },
       ],
     },
     async ({ page }) => {
@@ -70,7 +70,7 @@ test.describe('Key pair login page', () => {
     {
       annotation: [
         { type: 'topic-group', description: 'App / Login' },
-        { type: 'topic-label', description: 'Key pair login follows the API' },
+        { type: 'topic-label', description: 'Key pair login shows only what is offered' },
       ],
     },
     async ({ page }) => {

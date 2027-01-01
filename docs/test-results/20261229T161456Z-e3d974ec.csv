@@ -1,7 +1,0 @@
-e3d974ec,2026-12-29T15:50:43Z,49.664,8,pass,,build/app
-e3d974ec,2026-12-29T15:51:53Z,42.247,8,pass,,build/widget
-e3d974ec,2026-12-29T15:53:42Z,908.403,8,pass,,e2e/stack setup
-e3d974ec,2026-12-29T16:08:19Z,107.766,8,pass,,e2e/widget
-e3d974ec,2026-12-29T15:53:17Z,5.572,8,pass,,jest/passkey lightning
-e3d974ec,2026-12-29T15:53:39Z,1.508,8,pass,,jest/styles and translations
-e3d974ec,2026-12-29T15:52:55Z,4.355,8,pass,,tooling/prd deploy by hand

@@ -1,8 +1,16 @@
 import type { WalletBitcoinCancellation, WalletBitcoinCancellationState, WalletBitcoinOutgoing } from '@dfx.swiss/core';
 import type { PasskeyBitcoinHistoryRow } from './passkey-bitcoin';
-import { CANCELLING_TITLE, OUTGOING_TITLES } from './passkey-outgoing';
+import { CANCELLING_TITLE, NOT_CONFIRMED, outcomeOpen, OUTGOING_TITLES, statusTitle } from './passkey-outgoing';
 import { isCancellationRow, type ChildView, type SpeedUpView } from './passkey-speed-up-state';
-import { SALE_CANCELLING, SALE_CONFIRMED, SALE_OUTGOING_TITLES, SALE_UNCONFIRMED, saleOf } from './passkey-sale';
+import {
+  SALE_CANCELLING,
+  SALE_CONFIRMED,
+  SALE_NOT_FINAL,
+  SALE_OUTGOING_TITLES,
+  SALE_UNCONFIRMED,
+  saleOf,
+} from './passkey-sale';
+import { PAYMENT_NOT_FINAL } from './passkey-submit';
 
 // What the transaction page shows of a payment beyond its status: the payment amount, the network fee and the total as
 // rows of their own, the recipient with the exact amount it got, and for a cancelled payment both transactions. Every
@@ -138,6 +146,10 @@ function spedUpReplacementStatus(
 // (`unresolvedPayment` and `outgoing`). Undefined for a payment without a cancellation. `shownState` replaces the state
 // of the answer where the page knows better: a chain row of the payment in a block while wallet-api's outbox still
 // says the cancellation waits (the two are updated by separate jobs) is `confirmedFirst`.
+// While wallet-api's bitcoinSpeedUp is off a faster version has no `replacementKind` and looks like a cancellation. A
+// replacement that waits or is in a block is one only when wallet-api says so (`replacementKind`, or the `cancellation` of
+// its payment, which names every cancellation that waits or is in a block): without that there is no pair, so the page
+// never calls a payment cancelled whose faster version reached the recipient.
 export function cancelPair(
   payment: WalletBitcoinOutgoing | undefined,
   payments: WalletBitcoinOutgoing[],
@@ -160,6 +172,8 @@ export function cancelPair(
     replacement = payment;
     originalTxid = payment.replacesTxid as string;
     original = payments.find((candidate) => candidate.txid === originalTxid);
+    const named = payment.replacementKind === 'cancel' || original?.cancellation?.txid === payment.txid;
+    if (!named && stateOf(payment) !== 'failed') return undefined;
     cancellation =
       original?.cancellation?.txid === payment.txid
         ? original.cancellation
@@ -176,7 +190,10 @@ export function cancelPair(
   const first = faster ?? original;
   // The original payment of a sale is named in the words of a sale (passkey-sale.ts).
   const sale = saleOf(original) !== undefined;
-  const titles = sale ? SALE_OUTGOING_TITLES : OUTGOING_TITLES;
+  // A payment with an open outcome reads as on its page and in the history (outcomeOpen).
+  const notFinal = sale ? SALE_NOT_FINAL : PAYMENT_NOT_FINAL;
+  // Without its row the payment is not known as a sale (saleOf above), so it reads as a payment.
+  const status = outcomeOpen(first) ? notFinal : first ? statusTitle(first, sale) : OUTGOING_TITLES.broadcast;
   const own = sale ? SALE_ORIGINAL_STATUS[state] : ORIGINAL_STATUS[state];
   return {
     state,
@@ -195,7 +212,7 @@ export function cancelPair(
           ? sale
             ? SALE_UNCONFIRMED
             : 'Unconfirmed'
-          : titles[first?.status ?? 'broadcast']),
+          : status),
       sent: sentAt(first),
     },
     replacement: {
@@ -215,8 +232,6 @@ export function cancelPair(
 // wallet-api's bitcoinSpeedUp: the two transactions of a payment with a speed-up (speedUpOf), or of an incoming payment
 // with the child that pays for it (childOf), as the page shows them, one card each.
 export const REPLACED_BY_FASTER = 'Replaced by the faster transaction';
-// A faster version the payment beat: it was sent (or refused), but it never will be in a block.
-export const NOT_CONFIRMED = 'Not confirmed';
 
 export interface TxPair {
   original: CancelTx;
