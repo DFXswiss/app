@@ -107,9 +107,9 @@ async function clearMail(userDataId: number): Promise<void> {
 const SUBMIT_REASON = 'Please complete the marked fields.';
 
 /**
- * Chooses the account type Personal in the personal data form. The form shows its fields with the choice and sets its values up
- * right after that, in an effect of the same change; a field filled within these milliseconds, which only a test can do,
- * is emptied again. Two frames after the first field is there the effect has run.
+ * Chooses the account type Personal in the personal data form. The form shows its fields with the choice and sets its
+ * values up right after that, in an effect of the same change; a field filled within these milliseconds, which only a
+ * test can do, is emptied again. Two frames after the first field is there the effect has run.
  */
 async function choosePersonalAccount(page: Page): Promise<void> {
   await page.getByText('Personal', { exact: true }).click();
