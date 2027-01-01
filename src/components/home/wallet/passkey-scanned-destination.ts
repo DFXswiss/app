@@ -1,5 +1,10 @@
 import type { WalletDestination } from '@dfx.swiss/core';
-import { bindSparkScannedDestination, type SparkBoundDestination } from '@dfx.swiss/wallet';
+import {
+  bindSparkScannedDestination,
+  bolt11ExpiresAt,
+  decodeBolt11,
+  type SparkBoundDestination,
+} from '@dfx.swiss/wallet';
 import type { PasskeyBitcoinNetwork } from './passkey-bitcoin';
 import { PASSKEY_ERROR_DESTINATION_NOT_SCANNED } from './passkey-error-text';
 import { walletEnvForHost } from './passkey-host';
@@ -28,6 +33,14 @@ export function bindScannedDestination(
     env: walletEnvForHost(window.location.hostname),
     ...(network ? { bitcoinNetwork: network } : {}),
   });
+}
+
+/**
+ * When the scanned invoice runs out (Unix milliseconds), as the package reads it on this device; undefined for anything
+ * but an invoice, and for one whose expiry it cannot read beyond doubt.
+ */
+export function scannedInvoiceExpiresAt(paid: SparkBoundDestination['paid'] | undefined): number | undefined {
+  return paid?.kind === 'bolt11' ? bolt11ExpiresAt(decodeBolt11(paid.invoice, paid.network)) : undefined;
 }
 
 /** The receiver the device read, in full: the invoice, the Spark or Bitcoin address, or the Lightning address or link. */
