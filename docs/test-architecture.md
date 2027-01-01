@@ -777,6 +777,21 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   `Kyc`; `kyc.level` and `mail` stay as the API answers them. A green visual run therefore does not
   prove that the API offers this account a ticket, the mail-first redirect, the closed form of an
   account the API offers no ticket, nor which limit request the API offers the account.
+- **The support form security-type visual spec answers GET /v2/user itself.**
+  `e2e/support-issue-security-type.spec.ts` fulfils `/v2/user` with a synthetic user with and without
+  `capabilities.canCreateSecurityIssue`, and the bootstrap GETs with fixtures; unmatched `/v1/**` and `/v2/**`
+  calls get `501`, and the session is a synthetic unsigned JWT. A green run proves only that the open type list
+  shows or leaves out "Security" for such an answer, in each language. It does not prove that the API sends the
+  signal or takes a ticket of that type.
+- **The staff security-type visual spec answers every request itself.** `e2e/support-staff-security-type.spec.ts` fulfils
+  the staff user with `capabilities.canCreateSecurityIssue: true`, the ticket lists and the bootstrap GETs with fixtures.
+  A green run proves only how the two filters and the create form look with "Security" chosen, not that the API filters by
+  the type.
+- **The full-stack cases of the ticket type SecurityIssue follow the signal of the harness's API.**
+  `e2e-stack/specs/support.spec.ts`, `support-dashboard.spec.ts` and `realunit.spec.ts` read
+  `capabilities.canCreateSecurityIssue` of the real `GET /v2/user` and record `api:canCreateSecurityIssue=on|off`. While the
+  API does not send it, a green run proves only that no screen offers the type; it does not prove that a security ticket
+  is created or found by the filter. The RealUnit case sets the customer's service provider by SQL as its starting row.
 - **The closed support ticket form visual spec answers GET /v2/user itself.**
   `e2e/support-issue-ticket-closed.spec.ts` fulfils `/v2/user` with a synthetic user with a mail whose
   `capabilities.createSupportTicket` and `capabilities.requestLimitIncrease` are unavailable without a
@@ -1165,7 +1180,10 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   and BeneficialOwner in the real app (both open steps are inserted by SQL as well) and then completes the tax step.
   Each records whether the API handed these answers to the form (`prefill` of `GET /v2/kyc/data/tax/:id`, annotation
   `dfx-api:taxResidencePrefill`): with them it enters only what is missing, without them everything, so a green run
-  proves the prefilled form only with the annotation `on`. A self-certification that is renewed is **not** proven here:
+  proves the prefilled form only with the annotation `on`. Every case also follows the form info on the confirmation
+  (annotation `dfx-api:taxResidenceConfirmation`), the date of birth of an individual and the country of the address: it
+  enters the first two only where the API requires them, and finds the third selected where the API names it, so a green
+  run proves the form without a confirmation only with the annotation `off`. A self-certification that is renewed is **not** proven here:
   the unit tests cover its form. Its quote-gate cases write the setting `taxResidenceCutOffDate` by SQL; there the real API refuses the quote of
   `/buy`, `/buy/info`, `/sell` and `/sell/info` with
   `TaxResidenceRequired` and opens the step when the customer clicks "Declare tax residence"; the two sale cases
@@ -2052,6 +2070,8 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   `useAuthContext`, `useSessionContext`, `useUserContext` and `useApi().call` are stubs, and the signature is a placeholder string. A green run proves when the open account is offered to a new login address (the token this tab and the device hold, the loaded user of that token's account, a literal `capabilities.canAddLoginAddress`), that the hook waits for the load of that user as the stub reports it and for nothing else, that the address probe leaves the session out and accepts only a boolean; it does not prove that the DFX API has the capability or the route, or what it answers (`e2e-stack/specs/wallet-entry-points.spec.ts` follows its position).
 - **`src/__tests__/passkey-replace-session.test.tsx`: DFX session and sign-in substitutes.**
   The real desk, the real `usePasskeyDfxAccount` and the real `useLoginAddress` run; the DFX session (`useAuthContext`, `useSessionContext`, `useUserContext`), `useApi().call`, `useWalletContext().login`, `LoginAutoSigner`, wallet-api and the receive and send panels are stubs. A green run proves that the wallet asks before its DFX sign-in replaces the live session of another account, that Continue hands the wallet context a sign-in with `replacesSession` true, that a wallet DFX does not know gets the choice of the account, handed over with exactly that account and asked only after the user of the open session is loaded, that after a failed add only a click that names it opens a separate account, and that Cancel calls no login or logout; it does not prove what the DFX API does with that sign-in or that the SDK replaces its stored session (`e2e-stack/specs/passkey-wallet.spec.ts` covers both against the DFX API).
+- **`src/__tests__/passkey-ended-session.test.tsx`: DFX session, API and sign-in substitutes.**
+  The real desk, the real `usePasskeyDfxAccount` and the real `useEvmTrade` run; the DFX session, `useApi().call`, `useWalletContext().login`, `LoginAutoSigner` and wallet-api are stubs, and a small component that orders and shows the fault stands for the buy and sell form. A green run proves that after `SESSION_ACCOUNT_MISMATCH` or `ACCOUNT_MERGED` the page stays, the next trade page signs in once without the refused session, it asks first when another account's session is stored, and a refusal that arrives after its page was left changes nothing until the next order meets it; it does not prove when the DFX API answers with these codes or that it accepts the new sign-in.
 - **`src/__tests__/passkey-replace-session-two-tabs.test.tsx`: sign-in substitute, real DFX session.**
   The SDK's `DfxContextProvider`, the real `usePasskeyDfxAccount` and the real stored-session check (`src/util/stored-session.ts`) run; `useWalletContext().login` and `LoginAutoSigner` are stubs, and the other tab is a token written to `localStorage`. A green run proves that a session another tab stored, which this tab's SDK does not see, makes the wallet ask and that `connect` refuses it without the yes; it does not prove how a real second tab or the DFX API behaves.
 - **`src/__tests__/test-simulation.test.tsx` and `src/__tests__/sell-completion.test.tsx`: SDK and gate substitutes.**

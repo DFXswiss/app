@@ -263,7 +263,10 @@ import { KycStepSession } from '@dfx.swiss/react';
 import { KycTaxResidence, KycTaxResidenceProps } from '../components/kyc-tax-residence';
 
 const STEP = { name: 'TaxResidence', status: 'InProgress', session: { url: 'tax-url' } } as unknown as KycStepSession;
+// the form info of an API that requires the confirmation: it does not name confirmationRequired
 const PERSONAL = { accountType: 'Personal', birthdayRequired: false };
+// the form info of an API that takes the self-certification without the confirmation
+const UNCONFIRMED = { ...PERSONAL, confirmationRequired: false };
 
 function deferred<T>() {
   let resolve: (value: T) => void = () => undefined;
@@ -443,7 +446,10 @@ describe('an individual', () => {
   it('declares Switzerland only: no TIN, the confirmation required', async () => {
     await openForm();
 
-    expect(screen.getByText(/DFX must know every country in which you are resident/)).toBeInTheDocument();
+    // the personal form has no introduction, no section heading and no title of its only row
+    expect(screen.queryByText(/^Under the automatic exchange of information/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Tax residences')).not.toBeInTheDocument();
+    expect(screen.queryByText('Tax residence 1')).not.toBeInTheDocument();
     expect(screen.getByTestId('taxResidences.0.country-value')).toHaveTextContent('');
     expect(screen.queryByTestId('birthday')).not.toBeInTheDocument();
     expect(screen.queryByTestId('entityType-field')).not.toBeInTheDocument();
@@ -491,6 +497,10 @@ describe('an individual', () => {
     expect(screen.queryByRole('button', { name: 'Remove' })).not.toBeInTheDocument();
 
     await click('Add another country of tax residence');
+    // every row can be removed now; only the rows from the second on have a title
+    expect(screen.getAllByRole('button', { name: 'Remove' })).toHaveLength(2);
+    expect(screen.queryByText('Tax residence 1')).not.toBeInTheDocument();
+    expect(screen.getByText('Tax residence 2')).toBeInTheDocument();
     // Switzerland is chosen already and not offered again
     expect(screen.queryByTestId('taxResidences.1.country:CH')).not.toBeInTheDocument();
     await pick('taxResidences.1.country:FR');
@@ -647,9 +657,142 @@ describe('an individual', () => {
   });
 });
 
+describe('an API that requires no confirmation', () => {
+  it('shows neither the confirmation nor the date of birth and sends neither', async () => {
+    await openForm(UNCONFIRMED);
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+    expect(screen.queryByText(/^I confirm/)).not.toBeInTheDocument();
+    expect(screen.queryByTestId('birthday')).not.toBeInTheDocument();
+    expect(next()).toBeDisabled();
+
+    await pick('taxResidences.0.country:CH');
+    await waitFor(() => expect(next()).toBeEnabled());
+    await click('Next');
+
+    expect(mockSetTaxResidenceData).toHaveBeenCalledWith('CODE', 'tax-url', {
+      taxResidences: [{ country: { id: 1 } }],
+    });
+  });
+
+  it('asks the confirmation for any other value of the signal', async () => {
+    await openForm({ ...PERSONAL, confirmationRequired: true });
+    expect(confirmBox()).not.toBeChecked();
+  });
+});
+
+describe('the country of the residence address', () => {
+  const at = (country: unknown, info: object = UNCONFIRMED) => ({ ...info, residenceCountry: country });
+
+  it('selects a country that issues no TIN, so the form can be sent at once', async () => {
+    await openForm(at({ id: 1, symbol: 'CH' }));
+
+    expect(screen.getByTestId('taxResidences.0.country-value')).toHaveTextContent('CH');
+    expect(screen.queryByTestId('taxResidences.0.tin')).not.toBeInTheDocument();
+    await waitFor(() => expect(next()).toBeEnabled());
+    await click('Next');
+    expect(mockSetTaxResidenceData.mock.calls[0][2]).toEqual({ taxResidences: [{ country: { id: 1 } }] });
+  });
+
+  it('asks the TIN of the selected country as after a selection by hand, without a message', async () => {
+    await openForm(at({ id: 2, symbol: 'DE' }));
+
+    expect(screen.getByTestId('taxResidences.0.tin')).toHaveAttribute('placeholder', '11 digits');
+    expect(screen.getByText('Format: 11 digits')).toBeInTheDocument();
+    expect(screen.queryByTestId('taxResidences.0.tin-error')).not.toBeInTheDocument();
+    expect(next()).toBeDisabled();
+
+    await type('taxResidences.0.tin', '12345678901');
+    await waitFor(() => expect(next()).toBeEnabled());
+  });
+
+  it('offers the tick "no TIN received", not ticked, where the TIN of the selected country is optional', async () => {
+    await openForm(at({ id: 8, symbol: 'OP' }));
+    expect(screen.getByRole('checkbox', { name: NO_TIN_BOX })).not.toBeChecked();
+  });
+
+  it('can be changed, and another country can be added', async () => {
+    await openForm(at({ id: 2, symbol: 'DE' }));
+    await pick('taxResidences.0.country:CH');
+    await click('Add another country of tax residence');
+
+    expect(screen.getByTestId('taxResidences.0.country-value')).toHaveTextContent('CH');
+    expect(screen.getByTestId('taxResidences.1.country-value')).toHaveTextContent('');
+    expect(screen.queryByTestId('taxResidences.0.tin')).not.toBeInTheDocument();
+  });
+
+  it.each([undefined, null, {}, { id: 999, symbol: 'ZZ' }, 'CH'])('selects nothing for %j', async (country) => {
+    await openForm(at(country));
+    expect(screen.getByTestId('taxResidences.0.country-value')).toHaveTextContent('');
+  });
+
+  it('is selected for an organization known from the onboarding, not for its controlling person', async () => {
+    const prefill = { source: 'Onboarding', entityType: 'PassiveEntity' };
+    await openForm(at({ id: 2, symbol: 'DE' }, { ...UNCONFIRMED, accountType: 'Organization', prefill }));
+
+    expect(screen.getByTestId('taxResidences.0.country-value')).toHaveTextContent('DE');
+    expect(await screen.findByTestId('controllingPersons.0.taxResidences.0.country-value')).toHaveTextContent('');
+  });
+
+  it('leaves the tax residences of an earlier self-certification as they are', async () => {
+    const prefill = { source: 'SelfCertification', taxResidences: [{ country: { id: 3 }, tin: 'FR1' }] };
+    await openForm(at({ id: 2, symbol: 'DE' }, { ...UNCONFIRMED, accountType: 'Organization', prefill }));
+
+    expect(screen.getByTestId('taxResidences.0.country-value')).toHaveTextContent('FR');
+    expect(screen.getByTestId('taxResidences.0.tin')).toHaveValue('FR1');
+    expect(screen.queryByTestId('taxResidences.1.country-field')).not.toBeInTheDocument();
+  });
+
+  it('waits for the country list', async () => {
+    mockSettings.countries = [];
+    try {
+      mockGetTaxResidenceData.mockResolvedValue(at({ id: 1, symbol: 'CH' }));
+      const view = renderStep();
+      await waitFor(() => expect(mockGetTaxResidenceData).toHaveBeenCalled());
+      await act(async () => undefined);
+      expect(screen.getByTestId('loading-spinner')).toBeInTheDocument();
+
+      mockSettings.countries = COUNTRIES;
+      view.rerender(
+        <KycTaxResidence
+          rootRef={{ current: null }}
+          code="CODE"
+          isLoading={false}
+          step={STEP}
+          onDone={onDone}
+          onBack={onBack}
+        />,
+      );
+      expect(await screen.findByTestId('taxResidences.0.country-value')).toHaveTextContent('CH');
+    } finally {
+      mockSettings.countries = COUNTRIES;
+    }
+  });
+});
+
+describe('the country fields in the app language', () => {
+  const settings = mockSettings as typeof mockSettings & { language?: { symbol: string } };
+  afterEach(() => {
+    delete settings.language;
+  });
+
+  it('shows the names in the app language, of a tax residence and of a controlling person', async () => {
+    settings.language = { symbol: 'DE' };
+    await openForm({ ...UNCONFIRMED, accountType: 'Organization' });
+    await pick('entityType:PassiveEntity');
+
+    for (const name of [
+      'taxResidences.0.country',
+      'controllingPersons.0.country',
+      'controllingPersons.0.taxResidences.0.country',
+    ]) {
+      expect(screen.getByTestId(`${name}:CH`)).toHaveTextContent('Schweiz');
+      expect(screen.getByTestId(`${name}:DE`)).toHaveTextContent('Deutschland');
+    }
+  });
+});
+
 describe('an optional TIN', () => {
   const NO_TIN = 'I have not received a TIN from this country';
-  const REVIEW_HINT = 'A declaration without a TIN is reviewed by DFX.';
   const TIN_OR_NO_TIN = 'Enter the TIN or confirm that you have not received one.';
   const ORGANIZATION_INFO = { accountType: 'Organization', birthdayRequired: false };
 
@@ -660,7 +803,7 @@ describe('an optional TIN', () => {
     });
   }
 
-  it('offers the TIN or the tick "no TIN received" with the review hint, and sends a valid TIN', async () => {
+  it('offers the TIN or the tick "no TIN received" without a further hint, and sends a valid TIN', async () => {
     await openForm();
     await pick('taxResidences.0.country:OP');
 
@@ -669,7 +812,7 @@ describe('an optional TIN', () => {
     expect(noTinBox()).toHaveAccessibleName(`Tax residence 1: ${NO_TIN}`);
     expect(screen.getByText(NO_TIN)).toBeInTheDocument();
     expect(noTinBox()).not.toBeChecked();
-    expect(screen.getByText(REVIEW_HINT)).toBeInTheDocument();
+    expect(screen.queryByText(/is reviewed by DFX/)).not.toBeInTheDocument();
 
     await type('taxResidences.0.tin', '123 456 789');
     await confirmAndSubmit();
@@ -740,7 +883,6 @@ describe('an optional TIN', () => {
     await pick('taxResidences.0.country:DE');
     expect(screen.getByTestId('taxResidences.0.tin')).toBeInTheDocument();
     expect(screen.queryByRole('checkbox', { name: NO_TIN_BOX })).not.toBeInTheDocument();
-    expect(screen.queryByText(REVIEW_HINT)).not.toBeInTheDocument();
 
     await pick('taxResidences.0.country:CH');
     expect(screen.queryByTestId('taxResidences.0.tin')).not.toBeInTheDocument();

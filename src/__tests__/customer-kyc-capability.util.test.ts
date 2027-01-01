@@ -15,6 +15,7 @@ describe('customerKycCapabilities', () => {
         canRecommend: true,
         createSupportTicket: { available: true },
         requestLimitIncrease: { available: true },
+        canCreateSecurityIssue: true,
       },
     };
 
@@ -23,6 +24,7 @@ describe('customerKycCapabilities', () => {
       canRecommend: true,
       createSupportTicket: { available: true },
       requestLimitIncrease: { available: true },
+      canCreateSecurityIssue: true,
     });
   });
 
@@ -41,6 +43,7 @@ describe('customerKycCapabilities', () => {
       canRecommend: false,
       createSupportTicket: { available: false, missingPrerequisite: MissingPrerequisite.EMAIL },
       requestLimitIncrease: { available: false, missingPrerequisite: MissingPrerequisite.KYC },
+      canCreateSecurityIssue: false,
     });
   });
 
@@ -63,11 +66,12 @@ describe('customerKycCapabilities', () => {
       canRecommend: false,
       createSupportTicket: { available: false },
       requestLimitIncrease: { available: false },
+      canCreateSecurityIssue: false,
     });
   });
 
   it.each([
-    ['a string flag', { screeningNoticeRequired: 'true', canRecommend: 1 }],
+    ['a string flag', { screeningNoticeRequired: 'true', canRecommend: 1, canCreateSecurityIssue: 'true' }],
     ['null discoverables', { createSupportTicket: null, requestLimitIncrease: null }],
     ['non-boolean availability', { createSupportTicket: { available: 'yes' }, requestLimitIncrease: { available: 1 } }],
   ])('treats %s as missing', (_, capabilities) => {
@@ -76,6 +80,7 @@ describe('customerKycCapabilities', () => {
       canRecommend: false,
       createSupportTicket: { available: false },
       requestLimitIncrease: { available: false },
+      canCreateSecurityIssue: false,
     });
   });
 
