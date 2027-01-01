@@ -57,11 +57,12 @@ import {
   type WalletChart,
   type WalletPeriod,
 } from './passkey-chart';
-import { chooseContact, chosenContact, forgetChosenContact, type ChosenContact } from './passkey-contact-choice';
+import { chooseContact, forgetChosenContact, type ChosenContact } from './passkey-contact-choice';
 import { PasskeyContactSaving } from './passkey-contact-save';
 import PasskeySaveSparkContact from './passkey-contact-spark';
 import PasskeyContacts from './passkey-contacts';
 import { CONTACTS_FEATURE } from './passkey-contacts-api';
+import { useShownContact } from './passkey-contacts-reading';
 import { accountQuestion, needsAccountQuestion, type AccountQuestion } from './passkey-account-question';
 import PasskeyAccountQuestionSheet from './passkey-account-question-sheet';
 import {
@@ -1896,6 +1897,7 @@ export default function PasskeyDesk({
   useEffect(() => {
     if (mode !== undefined && page !== contactSendPage) forgetChosenContact();
   }, [page, mode, contactSendPage]);
+  const contactShown = useShownContact(contactsOn && page === contactSendPage ? open?.token : undefined);
 
   if (!open) return <StyledVerticalStack gap={2} center />;
 
@@ -1906,7 +1908,6 @@ export default function PasskeyDesk({
   const modeNetworks = (shown: NetworkMode) => networksOf(shown, networkPolicy, network);
   const shownFamilies = families ?? [];
   const mainnetShown = mode === 'mainnet';
-  const contactShown = contactsOn && page === contactSendPage ? chosenContact(open.token) : undefined;
   // Receive and Send as the pages of the networks wallet-api offers (networkPage): always in Expert mode; without it
   // wherever wallet-api's networks decide the page - Testnet, or a Mainnet with one network or none and no EVM address
   // (one opens at once, none says so). A Mainnet that also offers the EVM address (network Ethereum, which has no page of

@@ -12052,6 +12052,135 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
         },
       );
 
+      // The contact book can be read, but nothing is chosen while the wallet cannot send (contactsPage).
+      describe.each([true, false])('while the wallet cannot send (glass design: %s)', (glass) => {
+        const row = () => screen.getByRole('button', { name: /^Bitcoin address/ });
+
+        // The one address of Anna is shown instead of being chosen.
+        async function choosesNothing(): Promise<void> {
+          await click(/^Anna/);
+          expect(screen.getByRole('heading', { name: 'Choose an address' })).toBeVisible();
+          expect(row()).toBeDisabled();
+          await act(async () => void fireEvent.click(row()));
+          expect(pathname()).toBe('/wallet/contacts');
+        }
+
+        // `free` lets the wallet send again: the address shown can be chosen then.
+        async function choosesOnlyAfter(free: () => void): Promise<void> {
+          await choosesNothing();
+          await act(async () => free());
+          expect(row()).toBeEnabled();
+          await act(async () => void fireEvent.click(row()));
+          expect(pathname()).toBe('/wallet/send/address');
+          expect(panel().contact).toEqual(ANNA);
+        }
+
+        it('chooses nothing while the desk is busy', async () => {
+          let finish: () => void = () => undefined;
+          mockInvitationPending = true;
+          mockConnect.mockImplementationOnce(() => new Promise<void>((resolve) => (finish = resolve)));
+          await start('/wallet/contacts', glass);
+          await waitFor(() => expect(mockConnect).toHaveBeenCalledTimes(1));
+          await choosesOnlyAfter(() => finish());
+        });
+
+        it('chooses nothing while a payment is being sent', async () => {
+          await start('/wallet/contacts', glass);
+          const session = getOpenPasskey() as OpenPasskey;
+          const operation = new Promise(() => undefined);
+          await act(async () => {
+            expect(reserveDeskSend(session, operation, { status: 'submitting' })).toBe(true);
+          });
+          await choosesOnlyAfter(() => settleDeskSend(session, operation, undefined));
+        });
+
+        it('chooses nothing for a session without keys', async () => {
+          await start('/wallet/contacts', glass);
+          const session = getOpenPasskey() as OpenPasskey;
+          await act(async () => setOpenPasskey({ ...session, keys: undefined }));
+          await choosesNothing();
+          // The unlocked desk reads the config again, and its page starts with the list.
+          await act(async () => setOpenPasskey(session));
+          fireEvent.click(await screen.findByRole('button', { name: /^Anna/ }));
+          await waitFor(() => expect(pathname()).toBe('/wallet/send/address'));
+          expect(panel().contact).toEqual(ANNA);
+        });
+      });
+
+      // wallet-api sends no event for a contact: the name beside the address of the payment is read again at the
+      // occasions the contact book has (useShownContact).
+      describe.each([
+        ['Mainnet', false],
+        ['Testnet', true],
+      ])('when another device changed the contact of the payment on %s', (_mode, testnet) => {
+        const live = () => act(async () => publishLiveVersion());
+        const listOf = (...contacts: [string, string][]) => ({
+          contacts: contacts.map(([name, address]) => ({
+            id: `id-${name}`,
+            name,
+            addresses: [{ id: address, address, kind: 'bitcoinAddress', usable: true }],
+          })),
+          limits: { contacts: 200, addressesPerContact: 10, nameLength: 64 },
+        });
+        const shown = () =>
+          ((testnet ? mockWaystoneSend : mockSendPanel).mock.calls.at(-1)?.[0] as Panel | undefined)?.contact;
+        const path = `/wallet/contacts${testnet ? '?network=mutinynet' : ''}`;
+
+        beforeEach(async () => {
+          await start(path, true, true, testnet ? TESTNET : MAINNET);
+          await click(/^Anna/);
+          expect(shown()).toEqual(ANNA);
+        });
+
+        it('shows the name of now: a new one, or the one of the contact that has the address by now', async () => {
+          mockContactRequest.mockResolvedValue(listOf(['Annette', ANNA.address]));
+          await live();
+          expect(shown()).toEqual({ name: 'Annette', address: ANNA.address });
+          mockContactRequest.mockResolvedValue(listOf(['Annette', 'bc1qother'], ['Ben', ANNA.address]));
+          await live();
+          expect(shown()).toEqual({ name: 'Ben', address: ANNA.address });
+        });
+
+        it('takes the name away once no contact has the address, and reads no more', async () => {
+          mockContactRequest.mockResolvedValue(listOf(['Anna', 'bc1qother']));
+          await live();
+          expect(shown()).toBeUndefined();
+          const readings = mockContactRequest.mock.calls.length;
+          mockContactRequest.mockResolvedValue(listOf(['Anna', ANNA.address]));
+          await live();
+          expect(shown()).toBeUndefined();
+          expect(mockContactRequest).toHaveBeenCalledTimes(readings);
+        });
+
+        it('keeps the name when the reading fails, and reads nothing on the safety poll', async () => {
+          const readings = mockContactRequest.mock.calls.length;
+          await act(async () => publishLiveVersion(true));
+          expect(mockContactRequest).toHaveBeenCalledTimes(readings);
+          mockContactRequest.mockRejectedValue(new Error('offline'));
+          await live();
+          expect(mockContactRequest).toHaveBeenCalledTimes(readings + 1);
+          expect(shown()).toEqual(ANNA);
+        });
+
+        it('drops an answer that is overtaken, or that comes after another choice', async () => {
+          const old = deferred<unknown>();
+          mockContactRequest.mockReturnValueOnce(old.promise);
+          await live();
+          mockContactRequest.mockResolvedValue(listOf(['Annette', ANNA.address]));
+          await live();
+          await act(async () => old.resolve(listOf(['Old', ANNA.address])));
+          expect(shown()).toEqual({ name: 'Annette', address: ANNA.address });
+
+          const late = deferred<unknown>();
+          mockContactRequest.mockReturnValueOnce(late.promise);
+          await live();
+          await browse(path);
+          await click(/^Annette/);
+          await act(async () => late.resolve(listOf(['Late', ANNA.address])));
+          expect(shown()).toEqual({ name: 'Annette', address: ANNA.address });
+        });
+      });
+
       it('follows a Lightning payment to a destination for "Save as contact"', async () => {
         await start('/wallet/send', false);
         const { lightning } = mockSendPanel.mock.calls.at(-1)?.[0] as {

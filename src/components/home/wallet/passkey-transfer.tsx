@@ -3650,13 +3650,13 @@ export function PasskeySendPanel({
       >
         <div className="grid min-h-[52px] grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-[16px] bg-dfxGray-300 px-4 py-2">
           <span className="text-sm text-dfxBlue-400">{t('To')}</span>
-          {/* Beside a contact's name the address stands in full. */}
+          {/* Beside a contact's name, and while the address of a contact is checked, the address stands in full. */}
           <span
-            className={`passkey-amount-address block min-w-0 font-mono text-sm font-normal leading-[1.43] text-dfxBlue-800 ${contactName === undefined ? 'truncate' : 'break-all'}`}
+            className={`passkey-amount-address block min-w-0 font-mono text-sm font-normal leading-[1.43] text-dfxBlue-800 ${contactName === undefined && !checking ? 'truncate' : 'break-all'}`}
           >
             {contactLine}
             <span data-testid="passkey-send-recipient">
-              {contactName === undefined ? shortMiddle(destination) : destination || recipientText}
+              {contactName === undefined && !checking ? shortMiddle(destination) : destination || recipientText}
             </span>
           </span>
           <button type="button" className="min-h-[44px] px-2 text-sm font-semibold text-dfxBlue-800" onClick={goToScan}>

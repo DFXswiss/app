@@ -22,18 +22,17 @@ import {
   type ContactBook,
   type ContactRefusal,
 } from './passkey-contacts-api';
+import { useContactReading } from './passkey-contacts-reading';
 import { GlassDesignContext } from './passkey-glass/context';
 import { GlassIcon } from './passkey-glass/page-parts';
-import { useLiveEventVersion } from './passkey-live';
 import PasskeySheet from './passkey-sheet';
 import { GLASS_CONTACT_ICON, GLASS_EDIT_ICON } from './passkey-wallet-icons';
 
 // The contact book of the wallet (/wallet/contacts, both designs): the list with its search, a contact's addresses to
 // choose from, adding, editing and deleting. wallet-api stores and checks everything (passkey-contacts-api.ts); this
 // page keeps the list only while it is shown. It needs no key of the wallet, so every kind of account has it alike.
-// wallet-api sends no event when a contact changes (docs/passkey-wallet.md, "Kontakte"), so a change of another device
-// is read at every occasion there is, never on a timer: an event or a new start of the wallet's stream, the page shown
-// or focused again, the browser online again (passkey-live.ts), and before an address goes to the send page.
+// A change of another device is read at the occasions of passkey-contacts-reading.ts, and before an address goes to the
+// send page.
 
 const PRIMARY =
   'min-h-[52px] w-full rounded-[12px] border-0 bg-dfxBlue-800 px-4 text-base font-semibold text-white disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dfxBlue-800';
@@ -394,8 +393,6 @@ export default function PasskeyContacts({ token, onChoose }: PasskeyContactsProp
   // What just happened, for the live region of the list.
   const [message, setMessage] = useState<string>();
   const [busy, setBusy] = useState(false);
-  // Only the newest answer counts, and none after the page was left.
-  const turn = useRef(0);
   // A change failed in a way that leaves the list known here in doubt (contactListStale).
   const stale = useRef(false);
   // The last reading failed or counts no longer, so the list may miss a change: the way back to it reads again.
@@ -444,36 +441,20 @@ export default function PasskeyContacts({ token, onChoose }: PasskeyContactsProp
     });
   }
 
-  // `quiet`: nobody asked for it, so the page keeps what it says until the answer.
-  async function load(quiet = false): Promise<void> {
-    const mine = ++turn.current;
-    if (!quiet) setError(undefined);
-    try {
-      const answer = await loadContacts(token);
-      if (mine === turn.current) take(answer);
-    } catch (caught) {
-      if (mine !== turn.current) return;
-      behind.current = true;
-      settle();
-      setError(contactRefusal(caught).text);
-    }
+  // A reading nobody asked for leaves what the page says until its answer. While a contact is being deleted nothing is
+  // read: the list is read after it anyway.
+  const { read, begin } = useContactReading(busy ? undefined : token, take, (caught) => {
+    behind.current = true;
+    settle();
+    setError(contactRefusal(caught).text);
+  });
+
+  function load(): void {
+    setError(undefined);
+    void read(token);
   }
 
-  useEffect(() => {
-    void load();
-    return () => {
-      turn.current += 1;
-    };
-  }, []);
-
-  // While a contact is being deleted nothing is read: the list is read after it anyway.
-  const live = useLiveEventVersion();
-  const seen = useRef(live);
-  useEffect(() => {
-    if (seen.current === live) return;
-    seen.current = live;
-    if (!busy) void load(true);
-  }, [live]);
+  useEffect(load, []);
 
   function show(next: View): void {
     setError(undefined);
@@ -498,7 +479,7 @@ export default function PasskeyContacts({ token, onChoose }: PasskeyContactsProp
   function reread(): void {
     if (stale.current) setBook(undefined);
     stale.current = false;
-    void load();
+    load();
   }
 
   // Back to the list without a change.
@@ -517,18 +498,18 @@ export default function PasskeyContacts({ token, onChoose }: PasskeyContactsProp
   }
 
   async function remove(contact: Contact): Promise<void> {
-    const mine = ++turn.current;
+    const isNewest = begin();
     behind.current = true;
     setBusy(true);
     setRefused(undefined);
     try {
       await deleteContact(token, contact.id);
-      if (mine !== turn.current) return;
+      if (!isNewest()) return;
       setBook((shown) => shown && { ...shown, contacts: shown.contacts.filter((item) => item.id !== contact.id) });
       changed('Contact deleted.');
     } catch (caught) {
       stale.current = stale.current || contactListStale(caught);
-      if (mine === turn.current) setRefused(contactRefusal(caught).text);
+      if (isNewest()) setRefused(contactRefusal(caught).text);
     }
     setBusy(false);
   }
@@ -538,7 +519,7 @@ export default function PasskeyContacts({ token, onChoose }: PasskeyContactsProp
   function pay({ id }: Contact, address: string): void {
     wanted.current = { id, address };
     setWaiting(address);
-    void load();
+    load();
   }
 
   // One address that can be paid goes on at once; several, or one that cannot, are shown to choose from.
@@ -573,7 +554,7 @@ export default function PasskeyContacts({ token, onChoose }: PasskeyContactsProp
         }}
         onOpen={(owner) => {
           // The form just read this contact: a reading requested before may not know it yet and counts no longer.
-          turn.current += 1;
+          begin();
           behind.current = true;
           put(owner);
           show({ name: 'form', contact: owner });
@@ -674,7 +655,7 @@ export default function PasskeyContacts({ token, onChoose }: PasskeyContactsProp
             className={SECONDARY}
             onClick={() => {
               setAgain(true);
-              void load();
+              load();
             }}
           >
             {t('Try again')}

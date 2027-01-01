@@ -1400,6 +1400,210 @@ describe.each([
       expect(within(screen.getByRole('dialog', { name: 'Edit contact' })).getByLabelText('Name')).toHaveValue('Anna');
     });
 
+    // wallet-api sends no event for a contact: the offer and its sheet follow the list at the occasions the page of the
+    // contacts has, by the same reading (passkey-contacts-reading.ts).
+    describe('when another device changed the contacts', () => {
+      const MORE = 'bc1qmore';
+      const event = () => act(async () => publishLiveVersion());
+      const offered = () => screen.queryByRole('button', { name: 'Save as contact' });
+      const answers = (...now: Contact[]) => {
+        contacts = now;
+        read = () => Promise.resolve({ contacts: now, limits });
+      };
+
+      it('takes the offer away once the address is saved, and brings it back once it is not', async () => {
+        answers(BEN);
+        offer(BTC);
+        await settle();
+        answers(ANNA, BEN);
+        // The safety poll of the wallet leaves the contacts alone.
+        await act(async () => publishLiveVersion(true));
+        expect(readings()).toBe(1);
+        expect(offered()).toBeVisible();
+        await event();
+        expect(readings()).toBe(2);
+        expect(offered()).toBeNull();
+        expect(screen.queryByRole('alert')).toBeNull();
+        answers(BEN);
+        await event();
+        expect(offered()).toBeVisible();
+      });
+
+      it('counts only the newest reading', async () => {
+        answers(BEN);
+        offer(BTC);
+        await settle();
+        const old = deferred<unknown>();
+        read = () => old.promise;
+        await event();
+        answers(BEN);
+        await event();
+        await act(async () => old.resolve({ contacts: [ANNA, BEN], limits }));
+        expect(offered()).toBeVisible();
+      });
+
+      it('keeps what it shows when the reading fails, and offers once one answers', async () => {
+        read = () => Promise.reject(new Error('offline'));
+        offer(BTC);
+        await settle();
+        expect(offered()).toBeNull();
+        answers(BEN);
+        await event();
+        expect(offered()).toBeVisible();
+        read = () => Promise.reject(new Error('offline'));
+        await event();
+        expect(offered()).toBeVisible();
+        expect(screen.queryByRole('alert')).toBeNull();
+      });
+
+      it('drops the answer of the session before', async () => {
+        const late = deferred<unknown>();
+        mockRequest.mockImplementation((token: string) =>
+          token === TOKEN ? late.promise : Promise.resolve({ contacts: [ANNA, BEN], limits }),
+        );
+        const at = (token: string) =>
+          design(
+            glass,
+            <PasskeyContactSaving token={token}>
+              <PasskeySaveContact address={BTC} />
+            </PasskeyContactSaving>,
+          );
+        const view = render(at(TOKEN));
+        view.rerender(at('other-token'));
+        await settle();
+        expect(mockRequest).toHaveBeenLastCalledWith('other-token', expect.anything());
+        await act(async () => late.resolve({ contacts: [BEN], limits }));
+        expect(offered()).toBeNull();
+        await event();
+        expect(mockRequest).toHaveBeenLastCalledWith('other-token', expect.anything());
+      });
+
+      it('names the address as saved until a list requested after the save lacks it', async () => {
+        answers(BEN);
+        offer(BTC);
+        await settle();
+        await press('Save as contact');
+        type('Name', 'Anna');
+        const before = deferred<unknown>();
+        read = () => before.promise;
+        await event();
+        await press('Save');
+        expect(screen.getByRole('status')).toHaveTextContent('Contact saved.');
+        await act(async () => before.resolve({ contacts: [BEN], limits }));
+        expect(screen.getByRole('status')).toHaveTextContent('Contact saved.');
+        answers(ANNA, BEN);
+        await event();
+        expect(screen.getByRole('status')).toHaveTextContent('Contact saved.');
+        answers(BEN);
+        await event();
+        expect(screen.queryByText('Contact saved.')).toBeNull();
+        expect(offered()).toBeVisible();
+      });
+
+      it('leaves the sheet of a new contact as it was typed', async () => {
+        answers(BEN);
+        offer(BTC);
+        await settle();
+        await press('Save as contact');
+        type('Name', 'Someone');
+        answers(ANNA, BEN);
+        await event();
+        expect(within(screen.getByRole('dialog', { name: 'Add contact' })).getByLabelText('Name')).toHaveValue(
+          'Someone',
+        );
+        await press('Close');
+        expect(offered()).toBeNull();
+      });
+
+      describe('with the contact opened in the sheet', () => {
+        // The address was saved meanwhile, so the sheet opens the contact that has it. `until` runs before that.
+        async function openAnna(until: () => Promise<void> = async () => undefined) {
+          answers(BEN);
+          const view = offer(BTC);
+          await settle();
+          button('Save as contact').focus();
+          await press('Save as contact');
+          type('Name', 'Someone');
+          answers(ANNA, BEN);
+          change.mockRejectedValueOnce(refusal('ContactAddressDuplicate', { statusCode: 409 }));
+          await press('Save');
+          await until();
+          await press('Open Anna');
+          expect(screen.getByRole('dialog', { name: 'Edit contact' })).toBeVisible();
+          change.mockClear();
+          return view;
+        }
+        const both: Contact = { ...ANNA, addresses: [address(BTC), address(MORE)] };
+        const overtaken = () => screen.queryByTestId('passkey-contact-overtaken');
+        const sent = () => Array.from(change.mock.calls, ([request]) => [request.url, request.data]);
+
+        it('shows an address that was added, and a save of the name leaves it alone', async () => {
+          await openAnna();
+          answers(both, BEN);
+          await event();
+          expect(screen.getByLabelText('Address 2')).toHaveValue(MORE);
+          expect(overtaken()).toBeNull();
+          type('Name', 'Annabel');
+          await press('Save');
+          expect(sent()).toEqual([['wallet/contacts/c1', { name: 'Annabel' }]]);
+          expect(screen.getByRole('status')).toHaveTextContent('Contact saved.');
+        });
+
+        it('says what a save would replace when the addresses were changed on both', async () => {
+          await openAnna();
+          await press('Add another address');
+          type('Address 2', 'bc1qown');
+          answers({ ...both, name: 'Annette' }, BEN);
+          await event();
+          expect(screen.getByLabelText('Name')).toHaveValue('Annette');
+          expect(screen.getByLabelText('Address 2')).toHaveValue('bc1qown');
+          expect(overtaken()).toHaveTextContent(MORE);
+          expect(overtaken()).toHaveAttribute('role', 'alert');
+          await press('Save');
+          expect(sent()).toEqual([['wallet/contacts/c1', { addresses: [{ address: BTC }, { address: 'bc1qown' }] }]]);
+        });
+
+        it('ends when the contact is gone, says so and offers the address again', async () => {
+          await openAnna();
+          type('Name', 'Annabel');
+          answers(BEN);
+          await event();
+          expect(screen.queryByRole('dialog')).toBeNull();
+          expect(screen.getByRole('alert')).toHaveTextContent('This contact no longer exists.');
+          expect(offered()).toHaveFocus();
+          expect(change).not.toHaveBeenCalled();
+          await press('Save as contact');
+          expect(screen.queryByText('This contact no longer exists.')).toBeNull();
+          expect(within(screen.getByRole('dialog', { name: 'Add contact' })).getByLabelText('Name')).toHaveValue('');
+        });
+
+        it('keeps the contact when a reading fails or was requested before it was opened', async () => {
+          const before = deferred<unknown>();
+          await openAnna(async () => {
+            read = () => before.promise;
+            await event();
+            answers(ANNA, BEN);
+          });
+          await act(async () => before.resolve({ contacts: [BEN], limits }));
+          read = () => Promise.reject(new Error('offline'));
+          await event();
+          expect(within(screen.getByRole('dialog', { name: 'Edit contact' })).getByLabelText('Name')).toHaveValue(
+            'Anna',
+          );
+          expect(screen.queryByRole('alert')).toBeNull();
+        });
+
+        it('ends with the result it belongs to, and reads nothing after', async () => {
+          const view = await openAnna();
+          view.rerender(design(glass, <PasskeyContactSaving token={TOKEN}>{null}</PasskeyContactSaving>));
+          expect(screen.queryByRole('dialog')).toBeNull();
+          const known = readings();
+          await event();
+          expect(readings()).toBe(known);
+        });
+      });
+    });
+
     it('offers nothing for a saved address, without the list and without the contact book', async () => {
       const saved = offer(BTC);
       await settle();

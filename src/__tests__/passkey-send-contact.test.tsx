@@ -383,6 +383,58 @@ describe.each([
     expect(name()).toHaveTextContent('Anna');
   });
 
+  // Another device renamed the contact, or took the address out of it (useShownContact): the payment stays as it is.
+  it('follows a new name in form, review and result, and pays the same address', async () => {
+    const checkDestination = jest.fn(bitcoin);
+    const { rerender } = await open({ checkDestination });
+    const rename = async (to: string) => {
+      rerender(sendPage({ checkDestination, contact: { name: to, address: ADDR } }, 'wallet-token'));
+      await act(async () => undefined);
+      expect(name()).toHaveTextContent(to);
+    };
+    await rename('Anne');
+    await toReview();
+    await rename('Annette');
+    await press('Confirm and send');
+    await rename('Annabel');
+    expect(checkDestination).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ destination: ADDR }), expect.any(Function));
+  });
+
+  it('keeps the payment without a name when no contact has the address any more, and offers to save it after', async () => {
+    const { rerender } = await open({ checkDestination: bitcoin });
+    await amount('15000');
+    rerender(sendPage({ checkDestination: bitcoin, contact: undefined }, 'wallet-token'));
+    expect(name()).toBeNull();
+    expect(screen.getByTestId('passkey-send-recipient')).toHaveTextContent(
+      glass ? shortMiddle(ADDR, 8, 8) : shortMiddle(ADDR),
+    );
+    expect(screen.getByLabelText('Amount (sats)')).toHaveValue('15000');
+    await press(glass ? 'Continue to review' : 'Continue');
+    expect(name()).toBeNull();
+    expect(document.querySelector(`[aria-label="${ADDR}"]`)?.textContent?.replace(/\s/g, '')).toBe(ADDR);
+    await press('Confirm and send');
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ destination: ADDR }), expect.any(Function));
+    expect(screen.getByTestId('passkey-save-contact')).toBeVisible();
+  });
+
+  it('goes on with the check of the address when its name goes meanwhile', async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    const checkDestination = () => new Promise((resolve) => (answer = resolve as typeof answer));
+    const extra = { checkDestination: checkDestination as Panel['checkDestination'] };
+    const { rerender } = await open(extra);
+    rerender(sendPage({ ...extra, contact: undefined }, 'wallet-token'));
+    expect(name()).toBeNull();
+    expect(screen.getByTestId('passkey-send-checking')).toBeVisible();
+    // The design without glass names the address while it is checked: in full, also without the name.
+    if (!glass) expect(screen.getByTestId('passkey-send-recipient').textContent).toBe(ADDR);
+    await act(async () => answer(await bitcoin(ADDR)));
+    expect(screen.getByTestId('passkey-send-recipient')).toHaveTextContent(
+      glass ? shortMiddle(ADDR, 8, 8) : shortMiddle(ADDR),
+    );
+  });
+
   it('drops the name with the address it stood for', async () => {
     await open({ checkDestination: bitcoin });
     await press('Change');

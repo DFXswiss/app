@@ -1,7 +1,8 @@
 import { createContext, useContext, useEffect, useRef, useState, type JSX, type ReactNode } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { PasskeyContactForm } from './passkey-contacts';
-import { contactOf, loadContacts, type Contact, type ContactBook } from './passkey-contacts-api';
+import { CONTACT_GONE, contactOf, type Contact, type ContactBook } from './passkey-contacts-api';
+import { useContactReading } from './passkey-contacts-reading';
 
 // The contact book on the send page: the name beside the address of a chosen contact, and "Save as contact" after a
 // payment to an address that is in no contact yet.
@@ -22,61 +23,125 @@ interface ContactSaving {
   token: string;
   // The address that was saved from this page.
   saved?: string;
-  // Counts the sheets that left the list in doubt: with each the offer reads it again.
-  round: number;
+  // The offer the list is read for, and the list.
+  watched?: string;
+  book?: ContactBook;
+  // The sheet is open, or it ended because its contact no longer exists.
+  sheet?: 'open' | 'gone';
+  // Reads the list for an offer, now and whenever it may have changed, until the returned function ends it.
+  watch: (offer: string) => () => void;
   open: (address: string, limits: ContactBook['limits']) => void;
 }
 
 // Absent while wallet-api offers no contact book: nothing is offered and no route is asked.
 const ContactSavingContext = createContext<ContactSaving | undefined>(undefined);
 
-// Around the send page: it holds the sheet with the name of the new contact, outside the frames of the send steps.
-// `token` is undefined while wallet-api offers no contact book. That can change under an open payment, so the children
-// stand at the same place with and without it: the send page keeps its recipient, its amount and its open review.
+// `contact`: the contact opened from the notice of a duplicate, in the newest state of the list; none adds one.
+interface Sheet {
+  address: string;
+  limits: ContactBook['limits'];
+  contact?: Contact;
+}
+
+// Around the send page: it holds the sheet with the name of the new contact, outside the frames of the send steps, and
+// the list the offer and the sheet stand on. `token` is undefined while wallet-api offers no contact book. That can
+// change under an open payment, so the children stand at the same place with and without it: the send page keeps its
+// recipient, its amount and its open review.
 export function PasskeyContactSaving({ token, children }: { token?: string; children: ReactNode }): JSX.Element {
-  const [asked, setAsked] = useState<{ address: string; limits: ContactBook['limits']; contact?: Contact }>();
+  const [watched, setWatched] = useState<string>();
+  const [book, setBook] = useState<ContactBook>();
+  const [asked, setAsked] = useState<Sheet | 'gone'>();
   const [saved, setSaved] = useState<string>();
-  const [round, setRound] = useState(0);
+  // A save of the open sheet failed in a way that leaves the list in doubt: it is read again when the sheet closes.
   const stale = useRef(false);
-  // The sheet and the result end with the contact book and do not come back with it.
-  useEffect(() => {
-    if (token !== undefined) return;
-    setAsked(undefined);
-    setSaved(undefined);
-    stale.current = false;
-  }, [token]);
+  // The list is in doubt until it is read: a reading that fails takes it away, as nothing is offered without it.
+  const doubt = useRef(false);
+
+  const { read, begin } = useContactReading(
+    watched === undefined ? undefined : token,
+    (answer) => {
+      doubt.current = false;
+      setBook(answer);
+      // Only a list requested after the save says that the address is saved no more.
+      if (saved !== undefined && !contactOf(answer.contacts, saved)) setSaved(undefined);
+      // The open contact goes on as it is now, and its sheet ends when it is gone, as on the page of the contacts.
+      setAsked((sheet) => {
+        if (typeof sheet !== 'object' || !sheet.contact) return sheet;
+        const { id } = sheet.contact;
+        const contact = answer.contacts.find((item) => item.id === id);
+        return contact ? { ...sheet, contact } : 'gone';
+      });
+    },
+    () => {
+      if (doubt.current) setBook(undefined);
+    },
+  );
+
+  // The result ends with the contact book and the session, and does not come back with them.
+  useEffect(() => () => setSaved(undefined), [token]);
+
+  // The sheet belongs to the offer and ends with it.
+  function watch(offer: string): () => void {
+    setWatched(offer);
+    void read(token as string);
+    return () => {
+      begin();
+      setWatched(undefined);
+      setBook(undefined);
+      setAsked(undefined);
+      stale.current = false;
+      doubt.current = false;
+    };
+  }
 
   function end(): void {
     setAsked(undefined);
-    if (stale.current) setRound((count) => count + 1);
+    if (!stale.current) return;
     stale.current = false;
+    doubt.current = true;
+    // The offer stays until the answer, so the button keeps the focus the sheet gave back.
+    void read(token as string);
   }
 
+  const sheet = typeof asked === 'object' ? asked : undefined;
   return (
     <ContactSavingContext.Provider
       value={
         token === undefined
           ? undefined
-          : { token, saved, round, open: (address, limits) => setAsked({ address, limits }) }
+          : {
+              token,
+              saved,
+              watched,
+              book,
+              sheet: sheet ? 'open' : (asked as 'gone' | undefined),
+              watch,
+              open: (address, limits) => setAsked({ address, limits }),
+            }
       }
     >
       {children}
-      {asked && token !== undefined ? (
+      {sheet && token !== undefined ? (
         <PasskeyContactForm
-          key={asked.contact?.id ?? 'new'}
+          key={sheet.contact?.id ?? 'new'}
           token={token}
-          contact={asked.contact}
-          address={asked.address}
-          limits={asked.limits}
+          contact={sheet.contact}
+          address={sheet.address}
+          limits={sheet.limits}
           onSaved={(contact) => {
             // The user may have saved another address than the paid one, which stays offered then.
-            if (contactOf([contact], asked.address)) setSaved(asked.address);
+            if (contactOf([contact], sheet.address)) setSaved(sheet.address);
             end();
           }}
           onStale={() => {
             stale.current = true;
           }}
-          onOpen={(contact) => setAsked({ ...asked, contact })}
+          onOpen={(contact) => {
+            // The form just read this contact: a reading requested before may not know it yet and counts no longer.
+            begin();
+            stale.current = true;
+            setAsked({ ...sheet, contact });
+          }}
           onClose={end}
         />
       ) : null}
@@ -88,27 +153,27 @@ export function PasskeyContactSaving({ token, children }: { token?: string; chil
 // answers; without that answer nothing is offered.
 export function PasskeySaveContact({ address }: { address: string }): JSX.Element | null {
   const saving = useContext(ContactSavingContext);
+  if (!saving) return null;
   // Another address or session starts without a list.
-  return saving ? <SaveOffer key={`${saving.token} ${address}`} {...saving} address={address} /> : null;
+  const offer = `${saving.token} ${address}`;
+  return <SaveOffer key={offer} {...saving} offer={offer} address={address} />;
 }
 
-function SaveOffer({ token, saved, round, open, address }: ContactSaving & { address: string }): JSX.Element | null {
+function SaveOffer({
+  saved,
+  watched,
+  book,
+  sheet,
+  watch,
+  open,
+  offer,
+  address,
+}: ContactSaving & { offer: string; address: string }): JSX.Element {
   const { translate } = useSettingsContext();
-  const [book, setBook] = useState<ContactBook>();
   const status = useRef<HTMLParagraphElement>(null);
   const done = saved === address;
 
-  useEffect(() => {
-    let current = true;
-    const show = (answer?: ContactBook) => {
-      if (current) setBook(answer);
-    };
-    // Read again, the offer stays until the answer, so the button keeps the focus the sheet gave back.
-    loadContacts(token).then(show, () => show());
-    return () => {
-      current = false;
-    };
-  }, [token, address, round]);
+  useEffect(() => watch(offer), []);
   // The button that opened the sheet is gone: the result takes the focus.
   useEffect(() => {
     if (done) status.current?.focus();
@@ -126,15 +191,26 @@ function SaveOffer({ token, saved, round, open, address }: ContactSaving & { add
       </p>
     );
   }
-  if (!book || contactOf(book.contacts, address)) return null;
+  // Under the open sheet the button stays, so the focus comes back to it.
+  const limits =
+    watched === offer && book && (sheet === 'open' || !contactOf(book.contacts, address)) ? book.limits : undefined;
   return (
-    <button
-      type="button"
-      data-testid="passkey-save-contact"
-      className="min-h-[44px] w-full rounded-[12px] border-0 bg-[transparent] px-4 text-sm font-semibold text-dfxBlue-800 underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800"
-      onClick={() => open(address, book.limits)}
-    >
-      {translate('screens/home', 'Save as contact')}
-    </button>
+    <>
+      {sheet === 'gone' ? (
+        <p role="alert" className="my-3 break-words text-center text-dfxRedBlue-400">
+          {translate('screens/home', CONTACT_GONE)}
+        </p>
+      ) : null}
+      {limits ? (
+        <button
+          type="button"
+          data-testid="passkey-save-contact"
+          className="min-h-[44px] w-full rounded-[12px] border-0 bg-[transparent] px-4 text-sm font-semibold text-dfxBlue-800 underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800"
+          onClick={() => open(address, limits)}
+        >
+          {translate('screens/home', 'Save as contact')}
+        </button>
+      ) : null}
+    </>
   );
 }
