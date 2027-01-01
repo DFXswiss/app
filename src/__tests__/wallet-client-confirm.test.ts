@@ -40,7 +40,7 @@ jest.mock('@dfx.swiss/wallet', () => ({
       send: pay,
       cancelPayment: pay,
       speedUp: pay,
-      cancel: (...args: unknown[]) => mockCancel(...args),
+      cancel: async (...args: unknown[]) => mockCancel(...args),
     };
   },
   PasswordWallet: function PasswordWallet() {
@@ -562,6 +562,7 @@ describe('a payment the package ends and keeps prepared', () => {
 
   beforeEach(() => {
     mockPay.mockReset();
+    mockSubmit.mockReset();
     mockCancel.mockReset().mockResolvedValue(undefined);
   });
 
@@ -606,6 +607,79 @@ describe('a payment the package ends and keeps prepared', () => {
     mockPay.mockRejectedValue(failed);
     mockCancel.mockRejectedValue(new Error('offline'));
     await expect(sendOf().send()).rejects.toBe(failed);
+  });
+
+  // wallet-api refused the confirmation, the package asked for a new one, and wallet-api refused that one as well: the
+  // package keeps the signed payment and asks no third time.
+  const SESSIONS: [string, OpenPasskey][] = [
+    ['a passkey session', passkey],
+    ['a password session', { ...passkey, token: 'password-token', password: wallet }],
+    ['an e-mail session', emailSession()],
+  ];
+  const refusedWith = (code: string, outcome = 'submit-refused') =>
+    Object.assign(failure(outcome), { refusal: { code, userMessage: 'Nothing was sent.', retryable: false } });
+  const paymentsOf = (session: OpenPasskey) =>
+    createWalletClient().bitcoinSend(session, keys) as unknown as Record<string, Pay>;
+
+  describe.each(SESSIONS)('whose confirmation wallet-api refused, in %s', (_name, session) => {
+    it.each(METHODS)('is given up once and the refusal handed on (%s)', async (method) => {
+      const refused = refusedWith('TransactionConfirmationInvalid');
+      mockPay.mockRejectedValue(refused);
+      await expect(paymentsOf(session)[method]('params', () => true)).rejects.toBe(refused);
+      expect(mockPay).toHaveBeenCalledTimes(1);
+      expect(mockSubmit).not.toHaveBeenCalled();
+      expect(mockCancel.mock.calls).toEqual([['prepare-1']]);
+    });
+
+    it('is given up after Try again of a kept payment, which asks for no new confirmation', async () => {
+      const refused = refusedWith('TransactionConfirmationInvalid');
+      mockSubmit.mockRejectedValue(refused);
+      await expect(paymentsOf(session).submit('prepared', 'signed')).rejects.toBe(refused);
+      expect(mockSubmit).toHaveBeenCalledTimes(1);
+      expect(mockCancel.mock.calls).toEqual([['prepare-1']]);
+    });
+
+    it('hands on the refusal, which offers no retry, when the payment cannot be given up', async () => {
+      const refused = refusedWith('TransactionConfirmationInvalid');
+      mockCancel.mockRejectedValue(new Error('offline'));
+      mockPay.mockRejectedValue(refused);
+      mockSubmit.mockRejectedValue(refused);
+      const send = paymentsOf(session);
+      await expect(send.send('params', () => true)).rejects.toBe(refused);
+      await expect(send.submit('prepared', 'signed')).rejects.toBe(refused);
+      expect(paymentFailure(refused).retry).toBe(false);
+      expect(mockCancel).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it('stays prepared after the first refusal, while the package asks for the new confirmation', async () => {
+    const refused = refusedWith('TransactionConfirmationInvalid');
+    mockSubmit.mockRejectedValueOnce(refused).mockResolvedValueOnce({ txid: 't' });
+    const send = sendOf();
+    mockPay.mockImplementation(async () => {
+      // As the package does: its submits go through the public submit of the instance.
+      await expect(send.submit('prepared', 'signed', { confirmation: 'first' })).rejects.toBe(refused);
+      expect(mockCancel).not.toHaveBeenCalled();
+      return send.submit('prepared', 'signed', { confirmation: 'new' });
+    });
+    await expect(send.send('params', () => true)).resolves.toEqual({ txid: 't' });
+    expect(mockCancel).not.toHaveBeenCalled();
+    // The payment is over: from here on a refused submit is one of the app again.
+    mockSubmit.mockRejectedValueOnce(refused);
+    await expect(send.submit('prepared', 'signed')).rejects.toBe(refused);
+    expect(mockCancel.mock.calls).toEqual([['prepare-1']]);
+  });
+
+  it.each([
+    ['an unknown outcome', refusedWith('TransactionConfirmationInvalid', 'submit-unknown')],
+    ['a refusal the package released the payment for', refusedWith('TransactionConfirmationRequired')],
+    ['another final refusal', refusedWith('BroadcastRejected')],
+  ])('gives nothing up for %s of a submit', async (_case, error) => {
+    mockPay.mockRejectedValue(error);
+    mockSubmit.mockRejectedValue(error);
+    await expect(sendOf().send()).rejects.toBe(error);
+    await expect(sendOf().submit('prepared', 'signed')).rejects.toBe(error);
+    expect(mockCancel).not.toHaveBeenCalled();
   });
 
   it.each([

@@ -1205,6 +1205,11 @@ cover API data with and without the feature.
     earlier version of the app) refuses every payment with "Nothing was sent. To confirm payments, sign out and open
     your wallet again with your passkey."; a retry of a payment signed already sends the same confirmation again and
     asks no second ceremony.
+  - wallet-api refuses a confirmation at submit (400 `TransactionConfirmationInvalid`, for example because it ran out
+    during the signature): nothing is queued, and the package asks for a new confirmation of the same payment, once. Only
+    that new confirmation goes with the second submit, never the refused one. When the new one is declined, fails or is
+    refused as well, the client releases the prepared payment on wallet-api (`giveUpUnsent` of `wallet-client.ts`, which
+    also covers Try again of a kept payment), and the page says that nothing was sent.
   - The switch changes while the tab is open: switched off after the gate read it as on, wallet-api refuses the begin
     (403 `WalletFeatureDisabled`, the package's `confirmation-unavailable`): the gate fails closed as above and forgets
     the state, so the next payment reads it again and goes as before. Switched on after the tab read it as off,
