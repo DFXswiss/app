@@ -102,9 +102,10 @@ wallet-api; it is **bound** once its keys have proven it (4.4).
 
 - `@dfx.swiss/core` has the Ultra calls, the wallet list calls and the client types of a device account and of a key set
   (PKG-6).
-- `BitBox02Signer` of `@dfx.swiss/wallet/hardware`, on `@bitboxswiss/bitbox-api`, reads the BIP-84 account key, shows
-  and signs P2WPKH only and signs the proof of 4.4 (PKG-3). `BitcoinSend` sends from a device account (PKG-8), and
-  `walletReceiveAddress` and `hardwareCanShowAddress` answer PKG-9 for an `xpub` wallet.
+- `BitBox02Signer` of `@dfx.swiss/wallet/hardware`, on `@bitboxswiss/bitbox-api` 0.4.0 (in the pinned `2.0.0-beta.37`),
+  reads the BIP-84 account key, shows and signs P2WPKH only and signs the proof of 4.4 (PKG-3). `disconnect` of the
+  signer closes the device also while a request waits there (section 8.2, proof 11). `BitcoinSend` sends from a device
+  account (PKG-8), and `walletReceiveAddress` and `hardwareCanShowAddress` answer PKG-9 for an `xpub` wallet.
 - `@dfx.swiss/wallet` reads and writes the descriptor of a key set (PKG-1), derives the wallet key and signs with it
   (PKG-2), drives the BitBox02 as a multisig signer (PKG-3) and sends from a key set (`MultisigSend`, PKG-4 and PKG-5).
   `@dfx.swiss/bip322-multisig` reads `wsh(sortedmulti(…))` descriptors of mainnet keys for its own purpose, the signed

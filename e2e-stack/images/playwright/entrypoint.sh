@@ -94,4 +94,11 @@ else
   echo "No certificate authority of tls-edge at ${TLS_CA}: the hosted-name specs cannot open their pages." >&2
 fi
 
+# The machine of the run, for a browser crash that depends on it (hide-sme.c).
+_sme=no
+_sve=no
+if grep -qw sme /proc/cpuinfo; then _sme="yes, hidden from the browser"; fi
+if grep -qw sve /proc/cpuinfo; then _sve=yes; fi
+echo "Machine of the tests: $(uname -m), $(nproc) cores, SME: ${_sme}, SVE: ${_sve}"
+
 exec npx playwright test "$@"
