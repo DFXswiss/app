@@ -137,7 +137,7 @@ whole file (a PDF, a receipt, a CSV export) keeps the default unless its row giv
 `docs/response-time-inventory.md`); no row of these calls gives one. The stream is judged by its opening and not by how
 long it stays open, the call for a send without its wait of at most 20 s for a change, both by the measure
 DFXswiss/wallet-api defines for them ([response-time-rule.md](response-time-rule.md), section 1). The app follows
-a send through `SparkDeviceSession` of `@dfx.swiss/wallet`, which since DFXswiss/app#2731 asks with `waitSeconds` (at
+a send through `SparkDeviceSession` of `@dfx.swiss/wallet`, which since DFXswiss/app#2698 asks with `waitSeconds` (at
 most 20) and `knownStatus`, so wallet-api holds the request until the send changes. The time a browser shows for such a
 request includes that wait and is no figure of this rule. The
 [hard rule on events](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based)
