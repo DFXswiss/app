@@ -320,8 +320,7 @@ describe('wallet package codes', () => {
       // SparkLnurlMismatchError takes the part of a scan-to-pay check that failed (for example `lnurl-offer`) under its
       // fixed code `spark-lnurl-mismatch`.
       'SparkLnurlMismatch',
-      // EvmDestinationMismatchError takes the part that differs (for example `kind`) under its fixed code
-      // `evm-destination-mismatch`.
+      // EvmDestinationMismatchError takes the part that differs (for example `kind`) under `evm-destination-mismatch`.
       'EvmDestinationMismatch',
     ];
     const codes = new Set<string>();
@@ -384,6 +383,16 @@ describe('wallet package codes', () => {
       'spark-send-too-large',
       new WalletError('spark-send-too-large', 'leaves'),
       'This amount is too large to send in one payment.',
+    ],
+    [
+      'spark-send-cancelled',
+      new WalletError('spark-send-cancelled', 'cancelled'),
+      'The payment was cancelled. Nothing was sent.',
+    ],
+    [
+      'confirmation-failed',
+      new WalletError('confirmation-failed', 'second confirmation'),
+      'The payment could not be confirmed. Nothing was sent. Please try again.',
     ],
   ])('shows its own sentence for %s', (_code, error, sentence) => {
     expect(passkeyErrorMessage(error)).toContain(sentence);
@@ -598,8 +607,8 @@ describe('wrapped errors', () => {
   it('says that the quote of a payment request ended, also as the final refusal of a submit', () => {
     const ended = apiError('OpenCryptoPayExpired', 410);
     const refused = new BitcoinSubmitError('submit-refused', 'refused', signed, signed, { cause: ended });
-    expect(passkeyMessage(ended)).toBe('This request has expired. Please start again.');
-    expect(passkeyMessage(refused)).toBe('This request has expired. Please start again.');
+    expect(passkeyMessage(ended)).toBe('This offer has run out. Nothing was paid.');
+    expect(passkeyMessage(refused)).toBe('This offer has run out. Nothing was paid.');
   });
 
   it('takes the refusal under submit-refused', () => {
@@ -675,11 +684,9 @@ describe('wrapped errors', () => {
     expect(passkeyErrorMessage(new WalletError('send-cancelled'))).not.toBe(
       PASSKEY_ERROR_PASSWORD_CONFIRMATION_CANCELLED,
     );
-    // Nothing known below it: the general text of a failed confirmation, without the passkey for an e-mail session.
+    // Nothing known below it: the general text of a failed confirmation, which names no passkey for any session.
     const unknown = failed(new Error('internal detail'));
-    expect(passkeyErrorMessage(unknown)).toBe(
-      'Your passkey could not confirm this. Nothing was sent. Please try again.',
-    );
+    expect(passkeyErrorMessage(unknown)).toBe(PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED);
     markPasswordConfirmation(unknown);
     expect(passkeyErrorMessage(unknown)).toBe(PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED);
     expect(lastUnshownErrorCode()).toBeUndefined();

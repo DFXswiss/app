@@ -1483,6 +1483,70 @@ describe('PasskeyDesk', () => {
       expect(pathname()).toBe('/wallet');
     });
 
+    // OpenCryptoPay: wallet-api's feature openCryptoPay decides alone; the app has no switch of its own.
+    describe('OpenCryptoPay', () => {
+      const LINK = 'https://api.dfx.swiss/v1/lnurlp/pl_1';
+      const destination = { kind: 'lnurlPay', family: 'spark', normalized: LINK, openCryptoPay: true };
+      type Ocp = (link: object, back: () => void) => React.ReactElement;
+      const view = () => (sendProps() as { openCryptoPay?: Ocp }).openCryptoPay;
+      const config = (features: object, spark = true, networks: object = NETWORKS_ALL) => ({
+        networks,
+        families: { bitcoin: true, evm: false, spark },
+        features: { destinationCheck: true, ...features },
+      });
+
+      it.each([
+        ['absent', {}],
+        ['off', { openCryptoPay: false }],
+      ])('shows nothing of it while the feature is %s', async (_name, features) => {
+        mockGetConfig.mockResolvedValue(config(features));
+        open(ring(), { accountId: 'account-1' });
+        await renderDesk({}, '/wallet/send');
+        expect(sendProps().checkDestination).toBeDefined();
+        expect(view()).toBeUndefined();
+      });
+
+      it('gives the send page its view while the feature is on, with the Lightning send for its Lightning method', async () => {
+        mockGetConfig.mockResolvedValue(config({ openCryptoPay: true }));
+        open(ring(), { accountId: 'account-1' });
+        await renderDesk({}, '/wallet/send');
+        const back = jest.fn();
+        const element = view()?.({ input: 'scanned', receiver: LINK, destination }, back) as React.ReactElement<{
+          input: string;
+          receiver: string;
+          onBack: () => void;
+          onDone: () => void;
+          lightning: (lookup: object, leave: () => void) => React.ReactElement;
+        }>;
+        expect(element.props).toMatchObject({ input: 'scanned', receiver: LINK, onBack: back });
+        const lookup = { id: 'lookup-1', onRenew: jest.fn() };
+        render(element.props.lightning(lookup, back));
+        expect(mockSparkSend).toHaveBeenLastCalledWith(
+          expect.objectContaining({ destination, lookup, networks: { Spark: true, Lightning: true } }),
+        );
+        fireEvent.click(screen.getByRole('button', { name: 'Lightning back' }));
+        expect(back).toHaveBeenCalledTimes(1);
+        await click('Lightning done');
+        expect(pathname()).toBe('/wallet');
+      });
+
+      it.each([
+        ['the spark family', false, NETWORKS_ALL],
+        ['the network Lightning', true, { ...NETWORKS_ALL, Lightning: false }],
+      ])('gives the view no Lightning send without %s, and leads home at its end', async (_name, spark, networks) => {
+        mockGetConfig.mockResolvedValue(config({ openCryptoPay: true }, spark, networks));
+        open(ring(), { accountId: 'account-1' });
+        await renderDesk({}, '/wallet/send');
+        const element = view()?.({ input: 'scanned', receiver: LINK, destination }, jest.fn()) as React.ReactElement<{
+          onDone: () => void;
+          lightning?: unknown;
+        }>;
+        expect(element.props.lightning).toBeUndefined();
+        await act(async () => element.props.onDone());
+        expect(pathname()).toBe('/wallet');
+      });
+    });
+
     // The value of a leaf swap in the display currency comes from wallet-api's value route, as the Bitcoin send's
     // values do (switch walletFiatValues): the Lightning view gets the same fiat as the send page, or none.
     it('gives the Lightning view the fiat values of the send page, and none while walletFiatValues is off', async () => {
