@@ -354,7 +354,7 @@ describe('a refused prepare keeps every way on (16:05 and 15:54 UTC)', () => {
   // DFXswiss/wallet-api#430: the prepare built exactly a transaction that was sent already.
   describe('a payment that was already sent', () => {
     const sentence =
-      'Exactly this payment was already sent, so it is not sent again. If it is not confirmed yet, speed it up or cancel it where the wallet offers this, or choose a higher network fee.';
+      'This payment is already on its way, so it is not sent a second time. If it is not confirmed yet, you can speed it up or cancel it where the wallet offers this.';
     const alreadySent = (answer: object = {}) =>
       Object.assign(refusal('PaymentUnresolved', sentence), { statusCode: 409, reason: 'alreadySent', ...answer });
 

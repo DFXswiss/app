@@ -688,7 +688,7 @@ describe('wrapped errors', () => {
   // DFXswiss/wallet-api#430, src/common/wallet-error-catalog.ts: the reason decides between waiting and the ways on.
   it('says that exactly this payment was already sent, only with the reason alreadySent', () => {
     const sentence =
-      'Exactly this payment was already sent, so it is not sent again. If it is not confirmed yet, speed it up or cancel it where the wallet offers this, or choose a higher network fee.';
+      'This payment is already on its way, so it is not sent a second time. If it is not confirmed yet, you can speed it up or cancel it where the wallet offers this.';
     const sent = Object.assign(apiError('PaymentUnresolved', 409), { reason: 'alreadySent' });
     for (const error of [sent, { cause: sent }, new WalletError('confirmation-failed', 'x', { cause: sent })]) {
       expect(passkeyErrorMessage(error)).toBe(sentence);

@@ -52,7 +52,7 @@ export const PASSKEY_ERROR_ALREADY_SUBMITTED =
 // wallet-api's own sentence of 409 PaymentUnresolved with `reason` `alreadySent` (DFXswiss/wallet-api#430): the prepare
 // built exactly a transaction that was sent already. Waiting, as the code's own text asks, may never end for it.
 export const PASSKEY_ERROR_ALREADY_SENT =
-  'Exactly this payment was already sent, so it is not sent again. If it is not confirmed yet, speed it up or cancel it where the wallet offers this, or choose a higher network fee.';
+  'This payment is already on its way, so it is not sent a second time. If it is not confirmed yet, you can speed it up or cancel it where the wallet offers this.';
 export const PASSKEY_ERROR_CANCELLED = 'The payment was cancelled. Nothing was sent.';
 export const PASSKEY_ERROR_INVOICE_OPEN = 'This invoice is already being paid.';
 // A custom fee rate (switch walletCustomFee) that the device refuses before wallet-api is asked (no multiple of 0.1

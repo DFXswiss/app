@@ -776,7 +776,7 @@ it('translates the STG/DEV simulation texts in German, French and Italian', () =
 const walletApiRefusalKeys = [
   'Another payment from your account is still being sent. Please wait until it is sent or has failed.',
   // PaymentUnresolved with the reason alreadySent (DFXswiss/wallet-api#430, src/common/wallet-error-catalog.ts).
-  'Exactly this payment was already sent, so it is not sent again. If it is not confirmed yet, speed it up or cancel it where the wallet offers this, or choose a higher network fee.',
+  'This payment is already on its way, so it is not sent a second time. If it is not confirmed yet, you can speed it up or cancel it where the wallet offers this.',
   'This payment was already submitted and can no longer be cancelled.',
   'This payment was already submitted. Please check its status before you pay again.',
   'Another version of this payment takes its place.',
@@ -807,6 +807,8 @@ it("translates wallet-api's added and reworded refusal sentences in German, Fren
     expect(
       home['Another payment from this wallet is still being sent. Please wait until it is sent or has failed.'],
     ).toBeUndefined();
+    // The earlier wording named a higher network fee, which can be a second payment.
+    expect(Object.keys(home).filter((key) => key.startsWith('Exactly this payment was already sent'))).toEqual([]);
   }
 });
 

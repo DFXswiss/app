@@ -955,7 +955,7 @@ describe('FiatBalanceScreen', () => {
       ],
       [
         'at the prepare',
-        'Exactly this payment was already sent, so it is not sent again.',
+        'This payment is already on its way, so it is not sent a second time.',
         (userMessage: string) =>
           Object.assign(new Error('PaymentUnresolved'), {
             statusCode: 409,

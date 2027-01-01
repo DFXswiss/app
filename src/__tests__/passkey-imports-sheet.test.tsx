@@ -839,7 +839,7 @@ describe('imported wallets sheet (M-03 part B)', () => {
   // DFXswiss/wallet-api#430: the prepare built exactly a transaction that was sent already.
   it('says that exactly this payment was already sent, and prepares nothing by itself', async () => {
     const sentence =
-      'Exactly this payment was already sent, so it is not sent again. If it is not confirmed yet, speed it up or cancel it where the wallet offers this, or choose a higher network fee.';
+      'This payment is already on its way, so it is not sent a second time. If it is not confirmed yet, you can speed it up or cancel it where the wallet offers this.';
     mockSend.mockRejectedValueOnce(
       Object.assign(new Error('PaymentUnresolved'), {
         statusCode: 409,
