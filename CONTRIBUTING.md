@@ -1448,9 +1448,10 @@ How the API signals availability today:
   switch the answer names as `true` is on; an absent `features` or switch (an older wallet-api), a config not loaded yet
   and a failed load are off.
 - DFX API: it has no general list of features. It signals availability through fields of the answers the app loads
-  anyway, and these are the forms that count: the `capabilities` of every UserV2 answer (`GET /v2/user`) and the
-  `permissions` of `GET support/:id`, read by fail-closed readers such as `src/util/realunit-capability.util.ts` and
-  `src/util/staff-action-capability.util.ts`, where a missing or malformed field grants nothing; and the data itself (a
+  anyway, and these are the forms that count: the `capabilities` of every UserV2 answer (`GET /v2/user`), the
+  `permissions` of `GET support/:id` and the `walletTypes` of `GET auth/signMessage`, read by fail-closed readers such
+  as `src/util/realunit-capability.util.ts`, `src/util/staff-action-capability.util.ts` and
+  `src/util/wallet-type-capability.util.ts`, where a missing or malformed field grants nothing; and the data itself (a
   KYC step the API hands out, an error code of a quote answer, review entries), where the app shows the feature only
   where the data carries it. A new feature of the DFX API that the app uses comes with such a field. A 404 is no signal:
   a route the API does not have or has switched off answers 404 (`e2e-stack/README.md`, "Switches"), which a call cannot
