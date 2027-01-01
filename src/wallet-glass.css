@@ -330,7 +330,8 @@
     font-weight: 600;
   }
 
-  /* The quiet buttons of a Send ("Send everything", "Back") are plain text with a 44px hit area. */
+  /* Text size and weight of the quiet buttons of a Send ("Send everything", "Back"); .passkey-quiet gives them the
+     surface of a glass button. */
   .dfx-wallet-glass button.w-full.border-0.px-4.py-1.text-dfxBlue-800 {
     font-size: 14px;
     font-weight: 600;

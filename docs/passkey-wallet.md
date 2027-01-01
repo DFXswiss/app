@@ -845,7 +845,8 @@ zeigt sie ganz in Vierergruppen. Darunter stehen **Copy** und, wenn dein Browser
 **Copy** kopierst du die vollständige Adresse, mit einem verlangten Betrag den Zahlungslink. Die Schaltfläche sagt danach
 vier Sekunden lang **Copied**; lehnt der Browser das Kopieren ab, sagt sie **Not copied**. Screenreader hören den ganzen
 Satz, **Address copied** oder **Clipboard is not available.** Zeigt die Seite eine andere Adresse (eine andere Familie
-oder ein neuer Empfangsindex), beginnt sie ohne diese Rückmeldung, denn diese Adresse ist nicht kopiert. Ohne `walletGlassDesign` steht die Adresse ganz in Vierergruppen da, und die Aktionen sind Kacheln.
+oder ein neuer Empfangsindex), beginnt sie ohne diese Rückmeldung, denn diese Adresse ist nicht kopiert. Ohne
+`walletGlassDesign` steht die Adresse ganz in Vierergruppen da, und die Aktionen sind Kacheln.
 
 Mit `walletGlassDesign` klappt bei **On-Chain** unter der Karte die Zeile **Set an amount** auf. Dort gibst du einen
 Betrag in BTC oder, solange wallet-api einen Preis nennt, in deiner Anzeigewährung ein und, wenn du willst, eine **Note

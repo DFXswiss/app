@@ -5346,6 +5346,10 @@ test.describe('Passkey Lightning payment states', () => {
       'rgb(182, 188, 198)',
     );
     await expect(page.getByRole('button', { name: 'Confirm and send', exact: true })).toHaveCount(0);
+    // The progress is a card like the others of the glass design.
+    const progress = page.getByTestId('passkey-spark-progress');
+    await expect(progress).toHaveCSS('border-radius', '26px');
+    await expect(progress).toHaveCSS('padding-left', '16px');
     await shot(page, 'passkey-lightning-preparing.png');
   });
 
