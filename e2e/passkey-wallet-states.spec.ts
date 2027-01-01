@@ -5298,7 +5298,7 @@ test.describe('Passkey Lightning payment states', () => {
       );
       await page.evaluate(() => window.dispatchEvent(new Event('focus')));
     };
-    await offer(...GATE_BITCOIN, 'Spark');
+    await offer(...WALLET_NETWORK_IDS.filter((id) => id !== 'Lightning'));
     await expect(gone.getByRole('status')).toHaveText('Lightning is not available for this wallet right now.');
     await offer(...WALLET_NETWORK_IDS);
     await expect(gone).toHaveCount(0);
