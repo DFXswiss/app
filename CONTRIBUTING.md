@@ -923,7 +923,9 @@ build with the switch off has it.
   it. Every place that shows contacts loads them when the stream names the kind `contacts` (DFXswiss/wallet-api#474;
   `docs/passkey-wallet.md`, "Kontakte"), not on an event of another kind, and on the occasions on which an event may
   have been missed (`ready`, focus, visible, online), never on the 60 seconds (`passkey-contacts-reading.ts`); the
-  contact book says when a load failed. While the browser is offline none of this runs, so the offline view sends nothing: the stream
+  contact book says when a load failed. A load such an occasion announced stays owed until one answers: after a failure
+  that passes it is repeated five times at most, each after a longer delay, and then made up on the next occasion, so
+  no periodic load reads contacts. While the browser is offline none of this runs, so the offline view sends nothing: the stream
   closes, no retry, poll or load starts, and back online the stream opens again and the screens load once. It has no route and no menu entry; `src/__tests__/passkey-live.test.tsx` tests both positions, and
   `src/__tests__/passkey-desk.test.tsx`, `src/__tests__/passkey-tx-detail.test.tsx`,
   `src/__tests__/passkey-business-detail.test.tsx` and `src/__tests__/passkey-business-history.test.tsx` the background

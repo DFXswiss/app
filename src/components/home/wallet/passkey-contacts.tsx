@@ -1,11 +1,11 @@
 import { useContext, useEffect, useId, useRef, useState, type JSX, type ReactNode } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
-import { shortMiddle } from './passkey-bitcoin';
 import type { ChosenContact } from './passkey-contact-choice';
 import {
   CONTACT_ADDRESS_GONE,
   CONTACT_GONE,
   contactAnswerLost,
+  contactChanged,
   contactKind,
   contactListStale,
   contactReason,
@@ -94,6 +94,8 @@ interface ContactFormProps {
   onSaved: (contact: Contact, sent: boolean) => void;
   // A save failed in a way that leaves the list known before in doubt (contactListStale).
   onStale: () => void;
+  // wallet-api saved nothing because another device changed the contact first: the list is to be read now.
+  onConflict: () => void;
   // The contact that has an address already, loaded to be changed.
   onOpen: (contact: Contact) => void;
   onDelete?: () => void;
@@ -115,6 +117,7 @@ export function PasskeyContactForm({
   returnFocus,
   onSaved,
   onStale,
+  onConflict,
   onOpen,
   onDelete,
   onBack,
@@ -209,11 +212,18 @@ export function PasskeyContactForm({
       }
       let saved: Contact;
       try {
+        // With the version of the state the fields were made from: the one the form shows and warns about. wallet-api
+        // then saves nothing when another device saved a change that has not arrived here yet.
         saved = contact
-          ? await updateContact(token, contact.id, {
-              ...(changed.name ? { name } : {}),
-              ...(changed.addresses ? { addresses: entry.addresses } : {}),
-            })
+          ? await updateContact(
+              token,
+              contact.id,
+              {
+                ...(changed.name ? { name } : {}),
+                ...(changed.addresses ? { addresses: entry.addresses } : {}),
+              },
+              contact.version,
+            )
           : await createContact(token, entry, retry.current);
       } catch (caught) {
         if (contactAnswerLost(caught)) {
@@ -221,6 +231,9 @@ export function PasskeyContactForm({
           setUnsure(changed);
         }
         if (contactListStale(caught)) onStale();
+        // The entry stays as the user typed it, and the list is read now: the form then shows the contact as it is
+        // saved and names what a save would replace, and the user decides.
+        if (contactChanged(caught)) onConflict();
         return entryRefusal(token, caught, entry, contact);
       }
       if (mounted.current) onSaved(saved, true);
@@ -552,6 +565,7 @@ export default function PasskeyContacts({ token, onChoose }: PasskeyContactsProp
         onStale={() => {
           stale.current = true;
         }}
+        onConflict={load}
         onOpen={(owner) => {
           // The form just read this contact: a reading requested before may not know it yet and counts no longer.
           begin();
@@ -574,6 +588,14 @@ export default function PasskeyContacts({ token, onChoose }: PasskeyContactsProp
       <PasskeySheet title={t('Delete contact')} busy={busy} onBack={back} onClose={back}>
         <div>
           <p className="text-base [overflow-wrap:anywhere]">{t('Delete {{name}}?', { name: contact.name })}</p>
+          {/* The whole addresses: a name alone does not say which contact goes. */}
+          <ul aria-label={t('Addresses')} className="mt-2 grid gap-1">
+            {contact.addresses.map((item) => (
+              <li key={item.id} className="break-all font-mono text-sm leading-[1.43]">
+                {item.address}
+              </li>
+            ))}
+          </ul>
           <p className="mt-2 text-sm leading-[1.43] text-dfxGray-800">
             {t('Only the contact is deleted. Your payments stay as they are.')}
           </p>
@@ -738,8 +760,8 @@ function AddressText({ item, waiting }: { item: ContactAddress; waiting: boolean
   );
 }
 
-// A contact in the list: its name and its one address, or how many it has. While the list is read before `waiting` is
-// paid, the line of that address says so in its place, so no row moves under the finger.
+// A contact in the list: its name and its one address in full, or how many it has. While the list is read before
+// `waiting` is paid, the line of that address says so in its place.
 function ContactText({ contact, waiting }: { contact: Contact; waiting?: string }): JSX.Element {
   const t = useText();
   const [only, ...more] = contact.addresses;
@@ -750,8 +772,8 @@ function ContactText({ contact, waiting }: { contact: Contact; waiting?: string 
         <span className={SUB}>{t('{{count}} addresses', { count: String(contact.addresses.length) })}</span>
       ) : only ? (
         <>
-          <span className={`${SUB} font-mono`}>
-            {waiting === only.address ? t('Loading…') : shortMiddle(only.address)}
+          <span className={`${SUB} break-all font-mono`}>
+            {waiting === only.address ? t('Loading…') : only.address}
           </span>
           {contactUsable(only) ? null : <span className={SUB}>{t(contactReason(only.reason))}</span>}
         </>

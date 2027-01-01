@@ -160,6 +160,9 @@ describe.each([
       expect.stringContaining('Belongs to a network that is not in use now.'),
       'Dora',
     ]);
+    // The one address of a contact stands there whole, not shortened: the name alone does not say who is paid.
+    expect(rows[0].textContent).toBe(`Anna${BTC}`);
+    expect(rows[2]).toHaveTextContent('Clarabcrt1qclara');
     expect(heading()).toHaveTextContent('Contacts');
     expect(heading()).toHaveFocus();
     await press('Back');
@@ -389,6 +392,156 @@ describe.each([
       expect(screen.getByText('Delete Benjamin?')).toBeVisible();
       await press('Cancel');
       expect(screen.getByLabelText('Address')).toHaveValue(NEWER);
+    });
+  });
+
+  // wallet-api answers a version with each contact and makes a change only while the contact still has the version the
+  // change names (409 ContactChanged): the later of two devices that start from one state overwrites nothing.
+  describe('when another device saved a change of the contact that has not arrived here', () => {
+    const MINE = 'bc1qmine';
+    const THEIRS = 'bc1qtheirs';
+    const START: Contact = { ...ANNA, version: 'v0' };
+    const SAVED: Contact = { ...ANNA, version: 'v1', addresses: [address(BTC), address(THEIRS)] };
+    const CONFLICT = 'This contact was changed on another device. Nothing was saved. Check it and save again.';
+    const changedElsewhere = () => refusal('ContactChanged', { statusCode: 409 });
+    const lost = () => Object.assign(new Error('Network error: x'), { statusCode: 0 });
+    const sent = () => Array.from(change.mock.calls, ([request]) => request.data);
+    const overtaken = () => screen.queryByTestId('passkey-contact-overtaken');
+    const list = (...texts: string[]) => texts.map((text) => ({ address: text }));
+
+    // Both devices read the contact with its one address. This one adds an address and saves after the other did.
+    async function addMine() {
+      contacts = [START];
+      const view = await open();
+      await press('Edit Anna');
+      await press('Add another address');
+      type('Address 2', MINE);
+      change.mockRejectedValueOnce(changedElsewhere());
+      contacts = [SAVED];
+      await press('Save');
+      return view;
+    }
+
+    it('saves nothing over it, keeps the entry and names what a save would replace', async () => {
+      await addMine();
+      // The save named the version it was made from, and wallet-api refused it.
+      expect(sent()).toStrictEqual([{ addresses: list(BTC, MINE), version: 'v0' }]);
+      expect(heading()).toHaveTextContent('Edit contact');
+      expect(screen.getByText(CONFLICT).parentElement).toHaveAttribute('role', 'alert');
+      expect(screen.queryByText('Contact saved.')).toBeNull();
+      // The entry is as the user typed it.
+      expect(screen.getByLabelText('Name')).toHaveValue('Anna');
+      expect(screen.getByLabelText('Address 1')).toHaveValue(BTC);
+      expect(screen.getByLabelText('Address 2')).toHaveValue(MINE);
+      // The list was read at once, without an event: the form shows the address of the other device.
+      expect(readings()).toBe(2);
+      expect(within(overtaken() as HTMLElement).getByText(THEIRS)).toBeVisible();
+    });
+
+    it('lets the user take the other change in and saves from the state that is saved now', async () => {
+      await addMine();
+      await press('Add another address');
+      type('Address 3', THEIRS);
+      await press('Save');
+      expect(sent()[1]).toStrictEqual({ addresses: list(BTC, MINE, THEIRS), version: 'v1' });
+      expect(screen.getByText('Contact saved.')).toBeVisible();
+    });
+
+    it('replaces the other change only by a second save the user decides on', async () => {
+      await addMine();
+      await press('Save');
+      expect(sent()[1]).toStrictEqual({ addresses: list(BTC, MINE), version: 'v1' });
+      expect(screen.getByText('Contact saved.')).toBeVisible();
+    });
+
+    it('shows the other change in a field the user left alone and sends only the own field again', async () => {
+      contacts = [START];
+      await open();
+      await press('Edit Anna');
+      type('Name', 'Anne');
+      change.mockRejectedValueOnce(changedElsewhere());
+      contacts = [SAVED];
+      await press('Save');
+      expect(screen.getByText(CONFLICT)).toBeVisible();
+      expect(screen.getByLabelText('Name')).toHaveValue('Anne');
+      expect(screen.getByLabelText('Address 2')).toHaveValue(THEIRS);
+      expect(overtaken()).toBeNull();
+      await press('Save');
+      expect(sent()).toStrictEqual([
+        { name: 'Anne', version: 'v0' },
+        { name: 'Anne', version: 'v1' },
+      ]);
+    });
+
+    it('ends the form when the contact is gone by then', async () => {
+      contacts = [START];
+      await open();
+      await press('Edit Anna');
+      type('Name', 'Anne');
+      change.mockRejectedValueOnce(changedElsewhere());
+      contacts = [BEN];
+      await press('Save');
+      expect(heading()).toHaveTextContent('Contacts');
+      expect(screen.getByRole('alert')).toHaveTextContent('This contact no longer exists.');
+    });
+
+    it('keeps the entry when the list cannot be read after the refusal, and reads it on the way back', async () => {
+      contacts = [START];
+      await open();
+      await press('Edit Anna');
+      type('Name', 'Anne');
+      change.mockRejectedValueOnce(changedElsewhere());
+      read = () => Promise.reject(refusal('ContactsRateLimited', { statusCode: 429 }));
+      await press('Save');
+      expect(screen.getByText(CONFLICT)).toBeVisible();
+      expect(screen.getByLabelText('Name')).toHaveValue('Anne');
+      expect(readings()).toBe(2);
+      read = () => Promise.resolve({ contacts: [SAVED], limits });
+      await press('Back');
+      expect(readings()).toBe(3);
+      expect(button(/^Anna/)).toHaveTextContent('2 addresses');
+    });
+
+    it('repeats a save whose answer was lost with the same version', async () => {
+      contacts = [START];
+      await open();
+      await press('Edit Anna');
+      type('Name', 'Anne');
+      change.mockRejectedValueOnce(lost());
+      await press('Save');
+      expect(screen.getByRole('alert')).toBeVisible();
+      // wallet-api answers the repeated request with the contact when the first one arrived.
+      await press('Save');
+      expect(sent()).toStrictEqual([
+        { name: 'Anne', version: 'v0' },
+        { name: 'Anne', version: 'v0' },
+      ]);
+      expect(screen.getByText('Contact saved.')).toBeVisible();
+    });
+
+    it('keeps the entry when the repeated save finds the contact changed by another device', async () => {
+      contacts = [START];
+      await open();
+      await press('Edit Anna');
+      type('Address', MINE);
+      change.mockRejectedValueOnce(lost());
+      await press('Save');
+      change.mockRejectedValueOnce(changedElsewhere());
+      contacts = [SAVED];
+      await press('Save');
+      expect(screen.getByText(CONFLICT)).toBeVisible();
+      expect(screen.getByLabelText('Address')).toHaveValue(MINE);
+      expect(within(overtaken() as HTMLElement).getByText(THEIRS)).toBeVisible();
+      expect(screen.queryByText('Contact saved.')).toBeNull();
+    });
+
+    it('sends no version to a wallet-api that answers none, and saves as before', async () => {
+      await open();
+      await press('Edit Anna');
+      type('Name', 'Anne');
+      await press('Save');
+      expect(sent()).toStrictEqual([{ name: 'Anne' }]);
+      expect(screen.getByText('Contact saved.')).toBeVisible();
     });
   });
 
@@ -952,6 +1105,21 @@ describe.each([
     await press('Delete contact');
     expect(heading()).toHaveTextContent('Delete contact');
     expect(screen.getByText('Delete Anna?')).toBeVisible();
+    // The question shows every address of the contact in full, so the user sees which one goes.
+    const shown = () =>
+      within(screen.getByRole('list', { name: 'Addresses' }))
+        .getAllByRole('listitem')
+        .map((item) => item.textContent);
+    expect(shown()).toEqual([BTC]);
+    await press('Cancel');
+    await press('Back');
+    await press('Edit Ben');
+    await press('Delete contact');
+    expect(shown()).toEqual(['ben@dfx.swiss', 'bcrt1qben', SPARK, 'new-kind']);
+    await press('Cancel');
+    await press('Back');
+    await press('Edit Anna');
+    await press('Delete contact');
     await press('Cancel');
     expect(heading()).toHaveTextContent('Edit contact');
     expect(change).not.toHaveBeenCalled();
@@ -1586,6 +1754,22 @@ describe.each([
           expect(overtaken()).toHaveAttribute('role', 'alert');
           await press('Save');
           expect(sent()).toEqual([['wallet/contacts/c1', { addresses: [{ address: BTC }, { address: 'bc1qown' }] }]]);
+        });
+
+        it('reads the list at once when wallet-api refuses a save made from an older state', async () => {
+          await openAnna();
+          type('Name', 'Annabel');
+          change.mockRejectedValueOnce(refusal('ContactChanged', { statusCode: 409 }));
+          answers({ ...both, name: 'Annette' }, BEN);
+          const known = readings();
+          await press('Save');
+          // No event has come: the sheet read the list itself, keeps the entry and names what a save would replace.
+          expect(readings()).toBe(known + 1);
+          expect(screen.getByRole('dialog', { name: 'Edit contact' })).toBeVisible();
+          expect(screen.getByText(/^This contact was changed on another device\./)).toBeVisible();
+          expect(screen.getByLabelText('Name')).toHaveValue('Annabel');
+          expect(screen.getByLabelText('Address 2')).toHaveValue(MORE);
+          expect(overtaken()).toHaveTextContent('Annette');
         });
 
         it('ends when the contact is gone, says so and offers the address again', async () => {

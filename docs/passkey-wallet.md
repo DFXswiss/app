@@ -1177,7 +1177,18 @@ steht der Grund im Formular, und ihr Feld ist markiert. Gehört die Adresse scho
 Kontakt von dort. **Save** sendet nur, was du geändert hast. Hat inzwischen ein anderes Gerät dasselbe Feld geändert,
 nennt das Formular den Stand, den dein Speichern ersetzen würde. Hat es den Kontakt gelöscht, führt die Wallet zur Liste
 zurück und sagt, dass es ihn nicht mehr gibt. **Delete contact** fragt auf der Seite nach, bevor der Kontakt gelöscht
-ist; deine Zahlungen bleiben, wie sie sind.
+ist, und zeigt dabei den Namen und alle Adressen des Kontakts ganz; deine Zahlungen bleiben, wie sie sind. Auch die
+Liste zeigt die eine Adresse eines Kontakts ganz, nicht gekürzt.
+
+**Zwei Geräte ändern denselben Kontakt:** wallet-api gibt jedem Kontakt eine `version`, und **Save** nennt die Version
+des Stands, von dem deine Eingabe ausging. Hat ein anderes Gerät inzwischen gespeichert und ist das hier noch nicht
+angekommen, speichert wallet-api nichts (`ContactChanged`). Deine Eingabe bleibt im Formular stehen, die Wallet sagt,
+dass der Kontakt auf einem anderen Gerät geändert wurde, und liest die Liste sofort neu. Das Formular zeigt dann den
+gespeicherten Stand in den Feldern, die du nicht geändert hast, und nennt für die anderen, was dein Speichern ersetzen
+würde. Du entscheidest: Du übernimmst die fremde Änderung in deine Eingabe oder speicherst noch einmal. Geht die Antwort
+auf ein Speichern verloren, sendet **Save** dasselbe mit derselben Version erneut; wallet-api antwortet dann mit dem
+Kontakt, wenn das erste Speichern angekommen ist. Eine wallet-api ohne `version` kennt das Feld nicht. Die Wallet sendet
+ihr keines, und dort ersetzt das spätere Speichern eines Feldes das frühere, wie bisher.
 
 ![Add contact mit einer abgelehnten Adresse und markiertem Feld](../screenshots/baseline/passkey-contacts.spec.ts-passkey-contacts-add-refused-chromium-linux.png)
 
@@ -1226,7 +1237,13 @@ Die Zeile **Contacts** in den Einstellungen und die Einträge beim Senden zeigen
   Chain, liest die Kontakte nicht. Kein Timer liest sie, auch nicht die Sicherheitsabfrage der Wallet.
 - **Nachholen:** Wo ein Ereignis verpasst worden sein kann, lesen die drei Stellen ebenfalls neu: wenn der Strom neu
   beginnt (`ready`, auch nach einer Unterbrechung), die Seite wieder sichtbar ist oder den Fokus erhält und der Browser
-  wieder online ist. Nur das jüngste Lesen zählt.
+  wieder online ist. Nur das jüngste Lesen zählt, und keines einer früheren Sitzung.
+- **Ein angekündigtes Lesen bleibt offen, bis eines antwortet:** Das Ereignis kommt nur einmal. Schlägt das Lesen fehl,
+  das es auslöst, gilt das Ereignis darum nicht als erledigt. Geht ein Fehler vorüber (keine Antwort, ein Fehler des
+  Servers, zu viele Anfragen), liest die Stelle nach 2, 4, 8, 16 und 32 Sekunden je einmal neu, bis ein Lesen antwortet.
+  Das sind Wiederholungen dieses einen Lesens und keine wiederkehrende Abfrage: Nach der Antwort liest nichts mehr.
+  Danach und nach jedem anderen Fehler bleibt das Lesen offen, und der nächste Anlass holt es nach. So bleibt neben
+  einer Zahlung kein alter Name stehen, nur weil eine Anfrage fehlschlug.
 - **Ältere wallet-api:** Eine wallet-api ohne DFXswiss/wallet-api#474 nennt die Art `contacts` nie. Dann bleiben das
   Nachholen und das Lesen vor einer Zahlung; die Wallet verhält sich sonst gleich (`CONTRIBUTING.md`, «No app pull
   request waits for the backend»).
@@ -1237,7 +1254,8 @@ Die Zeile **Contacts** in den Einstellungen und die Einträge beim Senden zeigen
     sie mehr hat. Ein im Blatt geöffneter Kontakt bleibt aktuell wie im Kontaktbuch, mit derselben Warnung. Gibt es ihn
     nicht mehr, schliesst das Blatt, und die Wallet sagt das. Schlägt ein Lesen fehl, bleibt das Gezeigte stehen.
   - **Name neben der Adresse:** Er folgt dem Kontakt, der die Adresse jetzt hat. Hat sie keiner mehr, steht sie allein,
-    und die Zahlung geht unverändert an dieselbe Adresse. Schlägt ein Lesen fehl, bleibt der Name stehen.
+    und die Zahlung geht unverändert an dieselbe Adresse. Schlägt ein Lesen fehl, bleibt der Name stehen, bis das
+    offene Lesen antwortet.
 
 ### Zielprüfung und Lightning
 

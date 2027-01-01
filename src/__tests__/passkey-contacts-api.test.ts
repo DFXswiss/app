@@ -6,13 +6,16 @@ jest.mock('../components/home/wallet/wallet-client', () => ({
 import { ApiException } from '@dfx.swiss/core';
 import { chooseContact, chosenContact, forgetChosenContact } from '../components/home/wallet/passkey-contact-choice';
 import {
+  CONTACT_CHANGED,
   CONTACT_GONE,
   CONTACT_OTHER_NETWORK,
   CONTACT_UNSUPPORTED,
   contactAnswerLost,
+  contactChanged,
   contactKind,
   contactListStale,
   contactOf,
+  contactReadingPasses,
   contactReason,
   contactRefusal,
   contactUsable,
@@ -293,6 +296,54 @@ it('finds the contact of an address letter by letter and normalises nothing', ()
   expect(contactOf(contacts, 'bc1q')).toBe(ben);
   for (const other of ['BC1Q', ' bc1q', 'bitcoin:bc1q', 'bc1', '']) expect(contactOf(contacts, other)).toBeUndefined();
   expect(contactOf([], 'bc1q')).toBeUndefined();
+});
+
+describe('the version of a change', () => {
+  it('goes with the changed fields when wallet-api answered one, and as no key at all when it did not', async () => {
+    mockRequest.mockResolvedValue({ id: 'c1' });
+    await updateContact(TOKEN, 'c1', { addresses: ['bc1q'] }, 'v1');
+    expect(mockRequest.mock.calls.at(-1)?.[1].data).toStrictEqual({ addresses: [{ address: 'bc1q' }], version: 'v1' });
+    await updateContact(TOKEN, 'c1', { name: 'Anne' }, 'v2');
+    expect(mockRequest.mock.calls.at(-1)?.[1].data).toStrictEqual({ name: 'Anne', version: 'v2' });
+    // A wallet-api that does not know the field refuses it as an unknown one: nothing of it is sent.
+    await updateContact(TOKEN, 'c1', { name: 'Anne' }, undefined);
+    expect(mockRequest.mock.calls.at(-1)?.[1].data).toStrictEqual({ name: 'Anne' });
+    // A new contact has none.
+    await createContact(TOKEN, { name: 'Anna', addresses: ['bc1q'] }, false);
+    expect(mockRequest.mock.calls.at(-1)?.[1].data).toStrictEqual({ name: 'Anna', addresses: [{ address: 'bc1q' }] });
+  });
+
+  it('tells the refusal of a contact that was changed elsewhere, which leaves the list in doubt', async () => {
+    const changed = refusal('ContactChanged', {}, 409);
+    expect(contactChanged(changed)).toBe(true);
+    expect(contactListStale(changed)).toBe(true);
+    expect(contactRefusal(changed)).toEqual({ text: CONTACT_CHANGED });
+    expect(await entryRefusal(TOKEN, changed, { name: 'Anna', addresses: ['a', 'b'] })).toEqual({
+      text: CONTACT_CHANGED,
+    });
+    expect(CONTACT_CHANGED).toBe(
+      'This contact was changed on another device. Nothing was saved. Check it and save again.',
+    );
+    expect((de['screens/home'] as Record<string, string>)[CONTACT_CHANGED]).toMatch(/anderen Gerät/);
+    for (const other of [refusal('ContactNotFound', {}, 404), new Error('offline'), undefined, null]) {
+      expect(contactChanged(other)).toBe(false);
+    }
+  });
+});
+
+it.each<[unknown, boolean]>([
+  [Object.assign(new Error('Network error'), { statusCode: 0 }), true],
+  [refusal('InternalServerError', {}, 500), true],
+  [refusal('BadGateway', {}, 502), true],
+  [refusal('ContactsRateLimited', {}, 429), true],
+  [refusal('SessionInvalid', {}, 401), false],
+  [refusal('WalletFeatureDisabled', {}, 403), false],
+  [refusal('BadRequest'), false],
+  [new Error('no status'), false],
+  [undefined, false],
+  [null, false],
+])('a failed reading of the list %p passes: %p', (error, passes) => {
+  expect(contactReadingPasses(error)).toBe(passes);
 });
 
 it('keeps the chosen contact in memory for its own session only, until it is forgotten', () => {

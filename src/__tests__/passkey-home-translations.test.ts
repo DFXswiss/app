@@ -735,6 +735,7 @@ const contactKeys = [
   'This contact no longer exists.',
   'This address is no longer saved in this contact. Choose an address.',
   'This contact was changed in the meantime. If you save, your entry replaces what is saved now:',
+  'This contact was changed on another device. Nothing was saved. Check it and save again.',
   'This name is too long or not valid. Enter another name.',
   'Enter at least one address.',
   'This contact has too many addresses.',

@@ -11,6 +11,10 @@ import { walletContactRequest } from './wallet-client';
 //   POST wallet/contacts             -> the contact   400 the codes of MESSAGES, 409 ContactLimit, ContactAddressDuplicate
 //   POST wallet/contacts/:id         -> the contact; `addresses` replaces the whole list   the same, 404 ContactNotFound
 //        A field that is left out stays as wallet-api has it; at least one has to be there.
+//        `version`: the version of the contact the change was made from. wallet-api then makes the change only while
+//        the contact still has it (409 ContactChanged), and answers a repeated request with the contact. A wallet-api
+//        that answers no `version` with its contacts does not know the field and refuses it, so none is sent to it:
+//        there the later of two changes of a field replaces the earlier one.
 //   POST wallet/contacts/:id/delete  -> nothing       404 ContactNotFound
 // Every route: 429 ContactsRateLimited.
 
@@ -35,6 +39,8 @@ export interface ContactAddress {
 export interface Contact {
   id: string;
   name: string;
+  // Another text whenever the name or the addresses are other ones; absent from a wallet-api that does not know it.
+  version?: string;
   addresses: ContactAddress[];
 }
 
@@ -75,6 +81,8 @@ export function contactUsable({ usable }: ContactAddress): boolean {
 
 export const CONTACT_GONE = 'This contact no longer exists.';
 export const CONTACT_ADDRESS_GONE = 'This address is no longer saved in this contact. Choose an address.';
+export const CONTACT_CHANGED =
+  'This contact was changed on another device. Nothing was saved. Check it and save again.';
 
 // wallet-api's refusals, each with what the user can do. A code that is not here shows wallet-api's own sentence.
 const MESSAGES: Record<string, string> = {
@@ -87,6 +95,7 @@ const MESSAGES: Record<string, string> = {
   ContactAddressDuplicate: 'This address is entered twice or already saved.',
   ContactLimit: 'Your contact book is full. Delete a contact to add another.',
   ContactNotFound: CONTACT_GONE,
+  ContactChanged: CONTACT_CHANGED,
   ContactsRateLimited: 'Too many changes in a short time. Please wait a moment and try again.',
   PlaintextSecretRefused: 'This looks like a private key or recovery words. It was not saved.',
 };
@@ -213,9 +222,23 @@ export async function createContact(token: string, entry: ContactEntry, retry: b
   }
 }
 
-// `change` names only what the user changed: a field that is sent replaces what another device saved meanwhile.
-export function updateContact(token: string, id: string, change: Partial<ContactEntry>): Promise<Contact> {
-  return walletContactRequest<Contact>(token, { url: contactUrl(id), method: 'POST', data: body(change) });
+// `change` names only what the user changed. `version`: the version of the contact the user made the change from, as
+// wallet-api answered it. With it wallet-api refuses the change when another device saved one meanwhile (ContactChanged,
+// contactChanged below). Without it, for a wallet-api that answers none, a field that is sent replaces what another
+// device saved meanwhile.
+export function updateContact(
+  token: string,
+  id: string,
+  change: Partial<ContactEntry>,
+  version?: string,
+): Promise<Contact> {
+  const data = { ...body(change), ...(version !== undefined ? { version } : {}) };
+  return walletContactRequest<Contact>(token, { url: contactUrl(id), method: 'POST', data });
+}
+
+// Whether wallet-api refused a change because the contact is no longer the one it was made from.
+export function contactChanged(error: unknown): boolean {
+  return passkeyErrorCode(error) === 'ContactChanged';
 }
 
 // A contact wallet-api no longer knows (deleted on another device) is gone as well.
@@ -231,6 +254,12 @@ export async function deleteContact(token: string, id: string): Promise<void> {
 export function contactAnswerLost(error: unknown): boolean {
   const status = (error as { statusCode?: unknown } | null)?.statusCode;
   return typeof status === 'number' && (status === 0 || status >= 500);
+}
+
+// Whether a reading of the list failed in a way that passes: no answer, a failing server, or too many requests. Any
+// other refusal says the same the next time.
+export function contactReadingPasses(error: unknown): boolean {
+  return contactAnswerLost(error) || (error as { statusCode?: unknown } | null)?.statusCode === 429;
 }
 
 // The refusals that are about the entry or the number of requests alone.

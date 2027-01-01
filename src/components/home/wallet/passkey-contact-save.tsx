@@ -136,6 +136,7 @@ export function PasskeyContactSaving({ token, children }: { token?: string; chil
           onStale={() => {
             stale.current = true;
           }}
+          onConflict={() => void read(token)}
           onOpen={(contact) => {
             // The form just read this contact: a reading requested before may not know it yet and counts no longer.
             begin();
