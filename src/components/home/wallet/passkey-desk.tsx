@@ -2,6 +2,7 @@ import {
   isWalletNetworkEnabled,
   walletNetworkAvailability,
   type WalletBitcoinOutgoing,
+  type WalletEvmNetworkId,
   type WalletNetworkAvailability,
   type WalletNetworkId,
 } from '@dfx.swiss/core';
@@ -9,7 +10,16 @@ import { useWalletApi } from '@dfx.swiss/react';
 import type { WalletAssetRegistry, WalletPortfolio, WalletPortfolioHistory } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner, StyledVerticalStack } from '@dfx.swiss/react-components';
 import { checkPasskeyPlatform, passkeyDiagnostic, type KeyRing, type PlatformReport } from '@dfx.swiss/wallet';
-import { useContext, useEffect, useRef, useState, useSyncExternalStore, type RefObject, type JSX } from 'react';
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type RefObject,
+  type JSX,
+} from 'react';
 import { useLocation } from 'react-router-dom';
 import { FEATURE_ENVIRONMENT, FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
@@ -68,6 +78,8 @@ import {
 } from './passkey-dfx-account';
 import { walletEmpty } from './passkey-empty-wallet';
 import { lastUnshownErrorCode, resetUnshownErrorCode } from './passkey-error-text';
+import { evmNetworksOf, evmSimulated, PasskeyEvmReceive, PasskeyEvmWarning } from './passkey-evm-receive';
+import { confirmEvmAddress, noteSignInSync, useEvmRegistration } from './passkey-evm-registration';
 import { exitDetails, type ExitDetails } from './passkey-exit';
 import PasskeyExitSheet from './passkey-exit-sheet';
 import PasskeyFiatBalances, {
@@ -284,6 +296,9 @@ export interface WalletTradeActions {
 // to DFX (evmLogin of passkey-dfx-account.ts), and the networks wallet-api offers, by their DFX blockchain names.
 export interface WalletTradeEvm extends EvmLogin {
   networks: string[];
+  // DFX refused this session of the wallet as ended, or its account as merged, when the address was to be added: the
+  // wallet signs in to DFX again at its next use of it, never while this page is still open.
+  sessionEnded: (session: string) => void;
   // The wallet's own EVM payments. Without them the wallet can receive but not pay: the sale offers no EVM asset.
   payments?: WalletEvmPayments;
 }
@@ -559,8 +574,10 @@ function canUseKeys(open: OpenPasskey): open is OpenPasskey & { keys: KeyRing } 
   return open.keys !== undefined;
 }
 
-// The networks a family serves on this session: Bitcoin on the chain the session runs on, the EVM address on Ethereum,
-// and the Spark family (one wallet-api session and balance) both Spark and Lightning.
+// The networks a family serves on this session: Bitcoin on the chain the session runs on, the EVM address with Ethereum
+// (it is the same on every EVM network, but @dfx.swiss/wallet registers it at wallet-api only while Ethereum is on; the
+// Receive page then names every EVM network that is on, evmNetworksOf), and the Spark family (one wallet-api session and
+// balance) both Spark and Lightning.
 export function familyNetworks(family: ReceiveFamily, bitcoinNetwork: PasskeyBitcoinNetwork): WalletNetworkId[] {
   if (family === 'bitcoin') return [bitcoinBlockchain(bitcoinNetwork)];
   return family === 'spark' ? ['Spark', 'Lightning'] : ['Ethereum'];
@@ -576,6 +593,27 @@ export function enabledFamilies(config: WalletConfig, bitcoinNetwork: PasskeyBit
       config.families[family] === true &&
       familyNetworks(family, bitcoinNetwork).some((network) => isWalletNetworkEnabled(config, network)),
   );
+}
+
+const isRecord = (value: unknown): boolean => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+// What a config answer offers. An answer without the record `families`, or whose `networks` is no record, says nothing
+// about the offer: it throws and counts like a failed request, so nothing of an earlier answer is taken as confirmed. An
+// answer without `networks` is a valid one that offers no network.
+export function walletOffer(
+  config: WalletConfig,
+  bitcoinNetwork: PasskeyBitcoinNetwork,
+): { enabled: ReceiveFamily[]; policy: WalletNetworkAvailability } {
+  const { families, networks }: { families?: unknown; networks?: unknown } = config ?? {};
+  if (!isRecord(families) || (networks !== undefined && !isRecord(networks))) {
+    throw new Error('wallet-api answered a malformed config');
+  }
+  return { enabled: enabledFamilies(config, bitcoinNetwork), policy: walletNetworkAvailability(config) };
+}
+
+// The EVM networks an offer has on, none while it does not offer the family (enabledFamilies).
+function offeredEvmNetworks({ enabled, policy }: ReturnType<typeof walletOffer>): readonly WalletEvmNetworkId[] {
+  return enabled.includes('evm') ? evmNetworksOf(policy) : [];
 }
 
 // The Lightning address: wallet-api's feature lightningAddress and its own network Lightning (independent of the network
@@ -741,6 +779,14 @@ export default function PasskeyDesk({
   // The public exit data, derived once when its sheet opens.
   const [exit, setExit] = useState<ExitDetails>();
   const [families, setFamilies] = useState<ReceiveFamily[]>();
+  // The EVM networks of wallet-api's newest config answer, none once the newest request for one failed or answered a
+  // malformed one: an address that takes payments shows only while wallet-api confirms its networks. Unknown before the
+  // first answer. Bitcoin, Spark and Lightning keep the last answer (`families`, `networkPolicy`). Two reads ask for it,
+  // the load of the wallet and the registration of the EVM address (readEvmOffer), so the requests are numbered: an
+  // answer never replaces the one of a later request.
+  const [evmNetworksOn, setEvmNetworksOn] = useState<readonly WalletEvmNetworkId[]>();
+  const configRequests = useRef(0);
+  const evmAnswered = useRef(0);
   // The session (token) whose last config read failed, until a read answers: its network and bank pages offer Try again.
   const [configFailed, setConfigFailed] = useState<string>();
   // Whether the read of the Bitcoin account (which names the receive index) has not yet ended for this session: until
@@ -810,6 +856,9 @@ export default function PasskeyDesk({
   const [tradeHolding, setTradeHolding] = useState(false);
   // The trade or support page that held during this visit of it: it shows that result until it is left.
   const [tradeRun, setTradeRun] = useState<WalletPage>();
+  // The page that was open when DFX refused the wallet's session as ended (WalletTradeEvm.sessionEnded): it keeps its
+  // form with that message, or with a transfer already shown, until it is left.
+  const [endedOn, setEndedOn] = useState<WalletPage>();
   // Back from the support list opened from the settings (supportFromSettings) carries that to the wallet home.
   const reopenSettings = useRef(false);
   // A settings page this wallet does not have left for the wallet home: the settings stay closed.
@@ -1002,6 +1051,7 @@ export default function PasskeyDesk({
     answerAccount();
     closeSheet();
     setTradeRun(undefined);
+    setEndedOn(undefined);
     if (!isSupportPage(page)) supportFromSettings = undefined;
     if (glass && opensFromSettings(left)) reopenSettings.current = !settingsRefused.current;
     settingsRefused.current = false;
@@ -1026,6 +1076,39 @@ export default function PasskeyDesk({
   function isLive(session: OpenPasskey): boolean {
     return mounted.current && sameSession(getOpenPasskey(), session);
   }
+
+  function offerEvm(request: number, networks: readonly WalletEvmNetworkId[] | undefined): void {
+    if (request < evmAnswered.current) return;
+    evmAnswered.current = request;
+    setEvmNetworksOn(networks);
+  }
+
+  // Who waits for an offer to be on screen: answered once the render that holds it is committed, or the desk is gone.
+  const [evmOfferReads, setEvmOfferReads] = useState(0);
+  const evmOfferShown = useRef<(() => void)[]>([]);
+  useEffect(() => {
+    const shown = () => evmOfferShown.current.splice(0).forEach((resolve) => resolve());
+    shown();
+    return shown;
+  }, [evmOfferReads]);
+
+  // The offer as the registration of the EVM address needs it (passkey-evm-registration.ts): read anew and on screen when
+  // this resolves. The result of the registration is a store of its own and could otherwise render before it.
+  const readEvmOffer = useCallback(async (session: OpenPasskey): Promise<void> => {
+    const request = ++configRequests.current;
+    let networks: readonly WalletEvmNetworkId[] = [];
+    try {
+      networks = offeredEvmNetworks(walletOffer(await walletApiRef.current.getConfig(), session.bitcoinNetwork));
+    } catch {
+      // No answer, or a malformed one: EVM is off until a later one offers it.
+    }
+    if (!isLive(session)) return;
+    await new Promise<void>((resolve) => {
+      evmOfferShown.current.push(resolve);
+      offerEvm(request, networks);
+      setEvmOfferReads((reads) => reads + 1);
+    });
+  }, []);
 
   async function run(
     action: (client: WalletClient, session: OpenPasskey, isCurrent: () => boolean) => Promise<void>,
@@ -1111,14 +1194,18 @@ export default function PasskeyDesk({
     // wallet-api's switch bitcoinSpeedUp decides what is offered: a failed read of the newest load switches the offer
     // off, as without the feature; an older load answering late leaves it as it is. No read changes how shown rows are
     // read (passkey-speed-up-state.ts).
-    let config: Awaited<ReturnType<typeof api.getConfig>>;
+    let config: WalletConfig;
+    let offer: ReturnType<typeof walletOffer>;
+    const request = ++configRequests.current;
     try {
       config = await api.getConfig();
+      offer = walletOffer(config, session.bitcoinNetwork);
     } catch (caught) {
-      // No config answer: the network and bank pages say so with Try again instead of loading without end.
+      // No config answer, or a malformed one: the network and bank pages say so with Try again instead of loading without end.
       if (newest() && isLive(session)) {
         followWalletConfig(undefined);
         setConfigFailed(session.token);
+        offerEvm(request, []);
         setAccountReading(false);
       }
       throw caught;
@@ -1129,9 +1216,10 @@ export default function PasskeyDesk({
     if (!newest() || !isLive(session)) return;
     setConfigFailed(undefined);
     followWalletConfig(config);
-    const enabled = enabledFamilies(config, session.bitcoinNetwork);
+    const { enabled, policy } = offer;
     setFamilies(enabled);
-    setNetworkPolicy(walletNetworkAvailability(config));
+    setNetworkPolicy(policy);
+    offerEvm(request, offeredEvmNetworks(offer));
     setBitcoinFamily(config.families.bitcoin === true);
     setOpaqueIds(opaqueTxLinks(config));
     setWalletConfig(config);
@@ -1375,6 +1463,8 @@ export default function PasskeyDesk({
     const session = getOpenPasskey();
     if (!session) return;
     setFamilies(undefined);
+    // No answer to a request from before counts for this session.
+    offerEvm(++configRequests.current, undefined);
     setConfigFailed(undefined);
     setAccountReading(true);
     setNetworkPolicy(undefined);
@@ -1397,13 +1487,16 @@ export default function PasskeyDesk({
     });
     if (session.keys && !addressSyncStarted.has(session.keys)) {
       addressSyncStarted.add(session.keys);
-      createWalletClient()
-        .syncAddresses(session, session.keys)
-        .catch((caught: unknown) => {
-          if (isLive(session)) displayToast(translate('screens/home', passkeyMessage(caught)));
-        });
+      const signIn = createWalletClient().syncAddresses(session, session.keys);
+      noteSignInSync(session.keys, signIn);
+      signIn.catch((caught: unknown) => {
+        if (isLive(session)) displayToast(translate('screens/home', passkeyMessage(caught)));
+      });
     }
   }, [token, keys]);
+
+  const evmOffered = evmNetworksOn && evmNetworksOn.length > 0;
+  const evmRegistration = useEvmRegistration(keys, evmOffered, readEvmOffer);
 
   // #2149: after the DFX link of this session, its balances read wallet-api once more while they say the account is not
   // linked (fiatAfterLink), also in a desk the sign-in mounted anew. No poll: one read, whatever it answers.
@@ -1501,8 +1594,9 @@ export default function PasskeyDesk({
   }
 
   // The DFX session is this wallet's own (signed in with its DFX login address): only then does a trade page show its
-  // form, so a buy always pays out to this wallet and a sell is always paid by it.
-  const ownDfx = keys !== undefined && dfxAccount.isOwnSession(keys);
+  // form, so a buy always pays out to this wallet and a sell is always paid by it. One that DFX refused as ended is no
+  // longer enough for any page opened after that: such a page signs in again.
+  const ownDfx = keys !== undefined && dfxAccount.isOwnSession(keys, endedOn === page);
 
   // A support page requests its code on arrival, before the sign-in below starts, so code and sign-in run side by side
   // (the code is requested once; a later support page finds it). The KYC page does the same with the code of its flow.
@@ -1876,15 +1970,19 @@ export default function PasskeyDesk({
   const receiveIndex = open.receiveIndex;
   // The networks wallet-api offers in a mode on this session (none before its config answered).
   const modeNetworks = (shown: NetworkMode) => networksOf(shown, networkPolicy, network);
-  const shownFamilies = families ?? [];
+  // EVM by the newest answer (evmNetworksOn), the other families by the last one.
+  const shownFamilies = RECEIVE_FAMILIES.filter((family) =>
+    family === 'evm' ? evmOffered : families?.includes(family),
+  );
+  const evmNetworks = evmNetworksOn ?? [];
   // The mode the wallet shows (deskMode).
   const mode = deskMode(open);
   const mainnetShown = mode === 'mainnet';
   // Receive and Send as the pages of the networks wallet-api offers (networkPage): always in Expert mode; without it
   // wherever wallet-api's networks decide the page - Testnet, or a Mainnet with one network or none and no EVM address
-  // (one opens at once, none says so). A Mainnet that also offers the EVM address (network Ethereum, which has no page of
-  // its own) keeps the receive panel of the families, so that address stays reachable, and so does a Mainnet with
-  // several networks; the Bitcoin send panel stays with it.
+  // (one opens at once, none says so). A Mainnet with several networks keeps the receive panel of the families and the
+  // Bitcoin send panel; one that also offers the EVM address keeps that send panel and receives on the network page
+  // (receivePages).
   const mainnetOptions = modeNetworks('mainnet').length + (shownFamilies.includes('evm') ? 1 : 0);
   const networkPages =
     expertModeOn() ||
@@ -2233,10 +2331,21 @@ export default function PasskeyDesk({
       return { family, label, error: t(passkeyMessage(caught)) };
     }
   };
+  // The EVM address shows nowhere before wallet-api has stored it (passkey-evm-registration.ts), and wherever it shows
+  // on simulated networks, the warning stands with it.
+  const addressUsable = (family: string) => family !== 'evm' || evmRegistration === 'confirmed';
+  const evmTestNote = evmSimulated() ? (
+    <div className="px-4 pb-3">
+      <PasskeyEvmWarning networks={evmNetworks} />
+    </div>
+  ) : null;
   // The details of the account's own rows list every address; the asset list shows each in the rows of its family.
   const receiveRows: ShownReceive[] =
     expanded && sessionKeys !== undefined
-      ? shownFamilies.filter(derivedFamily).map((family) => readAddress(sessionKeys, family))
+      ? shownFamilies
+          .filter(derivedFamily)
+          .filter(addressUsable)
+          .map((family) => readAddress(sessionKeys, family))
       : [];
   // The total is the fiat value of the last wallet-api balance point for the shown currency and
   // period; wallet-api marks a test network's value. The state of an older key is not shown.
@@ -2289,9 +2398,10 @@ export default function PasskeyDesk({
     offers: (assetNetwork, family) =>
       (shownFamilies as string[]).includes(family) &&
       derivedFamily(family as ReceiveFamily) &&
+      addressUsable(family) &&
       (family !== 'bitcoin' || assetNetwork === bitcoinBlockchain(network)),
     read: (family) => readAddress(sessionKeys, family as DerivedReceiveFamily),
-    note: (family) => (family === 'bitcoin' ? reuseHint('passkey-address-reuse') : null),
+    note: (family) => (family === 'bitcoin' ? reuseHint('passkey-address-reuse') : evmTestNote),
     onCopy: (address) => void copyAddress(address),
     // Only Bitcoin has a Receive page of this very address.
     onShowCode: (family) =>
@@ -2342,8 +2452,17 @@ export default function PasskeyDesk({
   // main networks, so a wallet that shows Testnet, or whose Bitcoin is a test network, trades no EVM asset.
   function tradeEvm(session: OpenPasskey & { keys: KeyRing }): WalletTradeEvm | undefined {
     if (!shownFamilies.includes('evm') || !mainnetShown || session.bitcoinNetwork !== 'mainnet') return undefined;
-    const networks = familyNetworks('evm', session.bitcoinNetwork).filter((id) => networkPolicy?.[id] === true);
-    return { ...evmLogin(session.keys), networks };
+    const networks = familyNetworks('evm', session.bitcoinNetwork).filter((id) =>
+      evmNetworks.some((network) => network === id),
+    );
+    return {
+      ...evmLogin(session.keys),
+      networks,
+      sessionEnded: (token) => {
+        dfxAccount.sessionEnded(token);
+        setEndedOn(currentPage.current);
+      },
+    };
   }
 
   // /wallet/buy and /wallet/sell, and the support pages: the DFX form or the support once the DFX session is the
@@ -2493,6 +2612,18 @@ export default function PasskeyDesk({
       bitcoinFamily && keys && networkPolicy?.BitcoinMutinynet === true
         ? (): Promise<MutinynetAccount | undefined> => createWalletClient().mutinynetAccount(open, keys)
         : undefined,
+    // The one EVM address of the wallet with the choice of its network, for the networks wallet-api reports as on.
+    evm:
+      evmNetworks.length > 0 ? (
+        <PasskeyEvmReceive
+          key={evmNetworks.join(',')}
+          networks={evmNetworks}
+          registration={evmRegistration}
+          onRegister={confirmEvmAddress}
+          read={() => readReceive('evm')}
+          dfxUnreachable={noteKind === 'dfx'}
+        />
+      ) : undefined,
     waystone: { open, walletApi },
   };
   // The network a link names (`?network=`), whatever the mode or the policy; the Bitcoin address pages
@@ -2614,23 +2745,24 @@ export default function PasskeyDesk({
   function networkPage(current: WalletSubpage, sendPanel: JSX.Element): JSX.Element {
     // Nothing of a network before wallet-api named the networks it offers.
     if (mode === undefined || networkPolicy === undefined) return waitingView;
-    // Without Expert mode's pages the glass design shows Receive here too (receivePages): its choice then names Spark and
-    // Lightning only where this wallet has them, as the receive panel of the families does.
+    // Without Expert mode's pages the glass design and a wallet with an EVM address show Receive here too (receivePages):
+    // its choice then names Spark and Lightning only where this wallet has them, as the receive panel of the families
+    // does. Without the glass design the Lightning page also has the invoice of the Spark session (`invoice`).
     const receiving = current === 'receive' || current === 'receive-address';
     const linked = linkedNetwork(current);
     const networks = modeNetworks(mode).filter(
       (item) =>
-        !glass ||
         networkPages ||
         !receiving ||
         (item !== 'spark' && item !== 'lightning') ||
         item === linked ||
-        networkSources[item] !== undefined,
+        networkSources[item] !== undefined ||
+        (item === 'lightning' && !glass && networkSources.invoice !== undefined),
     );
     // A new page for each mode, each set of offered networks and each linked network: nothing of another mode or network
-    // stays, and a link that changes on the same page (`?network=`) starts the page again: Receive never shows
-    // another network than the one its link names, and Send shows the mode's sending network for an offered link and
-    // the unavailable note for one that is not offered (PasskeyNetworkSend).
+    // stays (the EVM view starts anew by itself, so EVM going off leaves an open view of another network alone), and a link that changes on the same page (`?network=`) starts the page again: Receive
+    // never shows another network than the one its link names, and Send shows the mode's sending network for an offered
+    // link and the unavailable note for one that is not offered (PasskeyNetworkSend).
     const pageKey = `${open?.token}:${mode}:${networks.join(',')}:${linked ?? ''}`;
     return receiving ? (
       <PasskeyNetworkReceive
@@ -2802,8 +2934,9 @@ export default function PasskeyDesk({
     // Ethereum address for /wallet/receive/address). Use the same unavailable view as the network pages.
     const linked = linkedNetwork(current);
     const unavailableLink = linked && (!mode || !modeNetworks(mode).includes(linked));
-    // The glass design always receives on the network page, but for a wallet with an EVM address, which has none.
-    const receivePages = networkPages || (glass && !shownFamilies.includes('evm'));
+    // The glass design and a wallet with an EVM address always receive on the network page: only there does the EVM
+    // address come with the choice of its network and its warning. A failed config request only takes EVM off that page.
+    const receivePages = networkPages || glass || families?.includes('evm') === true;
     if ((receivePages || unavailableLink) && (current === 'receive' || current === 'receive-address')) {
       return (
         <>
@@ -2818,8 +2951,7 @@ export default function PasskeyDesk({
           {pageAlert()}
           <PasskeyReceivePanel
             scrollRef={scrollRef}
-            families={shownFamilies}
-            preferredFamily={glass && linked === 'bitcoin' ? 'bitcoin' : undefined}
+            families={shownFamilies.filter((family): family is Exclude<ReceiveFamily, 'evm'> => family !== 'evm')}
             bitcoinLabel={bitcoinLabel(network)}
             receiveIndex={receiveIndex}
             readReceive={readReceive}
@@ -2831,11 +2963,7 @@ export default function PasskeyDesk({
             onBuy={bankBuy}
             buyDisabled={busy || submissionPending}
             dfxUnreachable={noteKind === 'dfx'}
-            spark={
-              glass && sparkMethods.length === 0 ? null : (
-                <PasskeySparkReceive currency={currentSymbol} methods={sparkMethods} />
-              )
-            }
+            spark={<PasskeySparkReceive currency={currentSymbol} methods={sparkMethods} />}
             sparkLabel={networkPolicy?.Lightning === true ? 'Lightning' : 'Spark'}
           />
           <div className="shrink-0">{reuseHint('passkey-receive-reuse')}</div>
@@ -3349,6 +3477,7 @@ export default function PasskeyDesk({
                     </li>
                   ))}
                 </ul>
+                {receiveRows.some((row) => row.family === 'evm' && 'address' in row) && evmTestNote}
                 {reuseHint('passkey-address-reuse')}
               </div>
             </section>

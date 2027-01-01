@@ -945,12 +945,48 @@ kennt oder in diesem Build nicht zulässt, baut die Wallet keine Spark-Sitzung a
 
 Mit `walletGlassDesign` zeigt **Receive** unter **Spark** die Spark-Adresse und unter **Lightning** die
 Lightning-Adresse der Wallet, beide mit QR-Code, **Copy** und **Share**; eine Lightning-Rechnung erstellt die Wallet
-dort nicht. Der QR-Code der Lightning-Adresse enthält ihren Zahlungslink (Abschnitt Expertenmodus). Eine Wallet mit einer
-EVM-Adresse behält die Wahl der Familien und zeigt dort unter **Spark** die Spark-Adresse.
+dort nicht. Der QR-Code der Lightning-Adresse enthält ihren Zahlungslink (Abschnitt Expertenmodus).
 
-Ohne `walletGlassDesign` steht ohne Expertenmodus auf **Receive** neben Bitcoin die Wahl **Lightning**. Mit dem Schalter
-`walletExpertMode` (auf
-DEV an) ist **Receive** für jedes Konto die Wahl der Netze (Abschnitt Expertenmodus), und dieselbe Ansicht steht dort
+Bietet wallet-api die Familie `evm` und das Netz `Ethereum` an, hat **Receive** auf Mainnet zusätzlich die Wahl
+**EVM**, mit und ohne `walletGlassDesign` und ohne Schalter der App. Die Wallet hat auf allen EVM-Netzen dieselbe
+Adresse. Sind in `networks` mehrere EVM-Netze an (Ethereum, BNB Smart Chain, Polygon, Arbitrum, Optimism, Base), wählt
+man zuerst das Netz, danach stehen dessen Name, der QR-Code und die Adresse; **Change network** führt zur Wahl zurück.
+Unter der Adresse nennt ein Hinweis alle EVM-Netze, die wallet-api als an meldet, und sagt, dass Assets auf anderen
+Netzen und Assets, die DFX nicht führt, in dieser Wallet nicht erscheinen. Ist `Ethereum` aus, zeigt die Wallet nichts von
+EVM: `@dfx.swiss/wallet` meldet die Adresse nur mit diesem Netz bei wallet-api an.
+
+Schlägt die neueste Anfrage an `GET /v1/wallet/config` fehl, gilt EVM als aus, auch auf einer offenen Seite: Adresse,
+QR-Code und Hinweis verschwinden, bis eine spätere Antwort EVM wieder anbietet. Eine Antwort ohne das Objekt `families`
+oder mit einem `networks`, das kein Objekt ist, zählt wie eine fehlgeschlagene Anfrage. Bitcoin, Spark und Lightning
+behalten dabei wie bisher die letzte Antwort.
+
+Die EVM-Adresse erscheint auf **Receive** und auf der Startseite erst, wenn die Wallet sie in dieser Sitzung bei
+wallet-api angemeldet, danach die gespeicherten Adressen mit `GET /v1/wallet/addresses` gelesen und darin genau diese
+Adresse gefunden hat; wallet-api zeigt nur Zahlungen an Adressen, die es gespeichert hat. Das Ergebnis von
+`syncAddresses` aus `@dfx.swiss/wallet` genügt dafür nicht: Nennt die Antwort auf die Anmeldung keine Adresse, setzt das
+Paket die angefragte ein. Schaltet wallet-api EVM erst nach der Anmeldung in der Wallet ein, meldet die Wallet die
+Adresse dann an und liest sie ebenso zurück. Bis zur Bestätigung steht **Loading address …**, nach einem Fehler oder bei einer abweichenden Adresse **Your EVM
+address could not be confirmed. It shows here once DFX has registered it.** mit **Try again**, nie die Adresse.
+
+Nach jeder Anmeldung der EVM-Adresse und ihrem Zurücklesen liest die Wallet `GET /v1/wallet/config` noch einmal und
+zeigt das Ergebnis erst danach: Die Adresse erscheint nur mit den Netzen dieser neuesten Antwort. Ist das gewählte Netz
+darin aus, steht wieder die Wahl der übrigen Netze; ist EVM aus, schlägt die Anfrage fehl oder ist die Antwort
+fehlerhaft, verschwindet EVM wie oben. Nur EVM folgt dieser Anfrage. Von selbst meldet die Wallet die Adresse an, wenn
+wallet-api EVM zum ersten Mal oder nach einer Unterbrechung wieder anbietet; nach einem Fehler wiederholt es sonst nur
+**Try again**, nicht jede neu geöffnete Seite.
+
+Ausserhalb der Produktion sind die EVM-Netze simuliert (DFXswiss/wallet-api, `docs/evm-foundation.md`, Abschnitt 2),
+tragen aber die Namen der echten. Der Hinweis sagt dort, dass die Netze simuliert sind, nur Testmünzen ohne Wert ankommen
+und kein echtes Geld an die Adresse gehört; er steht auch auf der Startseite bei der Adresse. `GET /v1/wallet/config` und
+die Registry der Vermögenswerte melden die Simulation nicht. Die App liest darum die Umgebung, die sie auch
+`@dfx.swiss/wallet` übergibt (`walletEnvForHost`): Nur `prd` zeigt den Hinweis der echten Netze.
+
+Ohne `walletGlassDesign` steht ohne Expertenmodus auf **Receive** neben Bitcoin die Wahl **Lightning**, solange
+wallet-api die EVM-Adresse nicht anbietet. Bietet wallet-api sie an, ist **Receive** auch dort die Wahl der Netze: jedes
+angebotene Netz von Mainnet einzeln, danach **EVM**. Ohne Expertenmodus nennt diese Wahl in beiden Designs **Spark** und
+**Lightning** nur, wo die Wallet dort etwas zeigen kann: **Lightning** mit der Funktion `lightningAddress` von
+wallet-api, ohne `walletGlassDesign` auch ohne sie, solange das Netz `Spark` aus ist, denn dann steht die
+Lightning-Rechnung auf dieser Seite. Mit dem Schalter `walletExpertMode` (auf DEV an) ist **Receive** für jedes Konto die Wahl der Netze (Abschnitt Expertenmodus), und dieselbe Ansicht steht dort
 unter der Wahl **Spark**. Das Gerät leitet nie eine Spark-Adresse aus dem Schlüsselbund ab. Diese Ansicht bietet
 **Lightning invoice** und **Spark address**:
 
@@ -2001,16 +2037,54 @@ einem Testnetz, bietet sie kein EVM-Asset an, denn die angebotenen EVM-Netze sin
   Seite zeigt **The EVM address of this wallet already belongs to another DFX account. Nothing was changed. Choose
   Bitcoin, or contact DFX support.** Bitcoin lässt sich weiter handeln. Die Wallet meldet sich nie von selbst am
   anderen Konto an und verlangt keine Zusammenführung.
-- **Abgelaufene Sitzung:** Die DFX API behandelt ein ungültiges Token bei `POST /v1/auth` wie keine Anmeldung und würde ein
-  zweites Konto anlegen. Darum muss die Sitzung noch mindestens eine Minute gelten und mit der eigenen Bitcoin-Adresse
-  der Wallet angemeldet sein. Die Wallet holt den Anmeldetext, signiert ihn und prüft die Sitzung als letzte Anfrage
-  davor (`GET /v2/user`, höchstens zehn Sekunden). Danach prüft sie, dass das neue Token zum selben Konto und zur eigenen
-  EVM-Adresse gehört; sonst fragt sie keinen Auftrag an. Ein Auftrag gehört zu der Sitzung und der Wallet, mit denen er
-  begann: Wechselt eine davon, wird nichts mehr signiert, hinzugefügt oder angefragt, auch nicht im zweiten Versuch nach
-  einem abgelehnten Token.
+- **Genau dieses Konto (`accountId`):** Meldet `GET /v2/user` `capabilities.canAddLoginAddress` als `true`, schickt die
+  Wallet bei `POST /v1/auth` die Nummer des Kontos ihrer Sitzung als `accountId` mit. Die DFX API prüft dann Sitzung,
+  Konto und Adresse in einem Schritt: Sie fügt die Adresse genau diesem Konto hinzu oder lehnt mit einem Code ab und legt
+  nichts an. Endet die Sitzung zwischen den beiden Anfragen, entsteht so weder ein zweites Konto noch ein Auftrag. Jede
+  Ablehnung hat ihren eigenen Text, und auf keine folgt eine Anmeldung ohne die Sitzung:
+
+  | Code der DFX API                                                | Die Seite zeigt                                                                                                                                                       | Weiter mit         |
+  | --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
+  | `ADDRESS_LINKED_TO_OTHER_ACCOUNT` (409)                         | den Text oben zum anderen DFX-Konto                                                                                                                                   | Bitcoin            |
+  | `ACCOUNT_CANNOT_ADD_ADDRESS` (403)                              | **The EVM address of this wallet cannot be added to your DFX account. Nothing was changed. Choose Bitcoin, or contact DFX support.**                                  | Bitcoin            |
+  | `SESSION_ACCOUNT_MISMATCH` (401)                                | **Your DFX login ended before the EVM address of this wallet was added. Nothing was ordered. Go back to the wallet to sign in again.**                                | **Back to wallet** |
+  | `ACCOUNT_MERGED` (401)                                          | **Your DFX account was merged with another one. Nothing was ordered. Go back to the wallet to sign in again.**                                                        | **Back to wallet** |
+  | `ACCOUNT_UPDATE_IN_PROGRESS` (409)                              | **Your DFX account is being updated, so the EVM address of this wallet was not added yet. Nothing was ordered. Please try again.**                                    | **Try again**      |
+  | `INVALID_SIGNATURE` (400), `INVALID_CREDENTIALS` (401)          | **DFX did not accept the signature of the EVM address of this wallet. Nothing was ordered. Please try again.**                                                        | **Try again**      |
+  | `IP_COUNTRY_NOT_ALLOWED` (403)                                  | **DFX does not allow a sign-in from the country of your internet connection, so the EVM address of this wallet cannot be used.** mit dem Hinweis auf den DFX-Support  | nichts             |
+  | `LOGIN_DENIED` (403)                                            | **DFX does not allow a sign-in with the EVM address of this wallet. Nothing was ordered. If you have questions, contact DFX support.**                                | nichts             |
+  | jede andere Ablehnung, auch ohne Code (zum Beispiel 401 allein) | **The EVM address of this wallet could not be added to your DFX account.** mit dem Rest dieses allgemeinen Textes; die Anmeldung der Wallet gilt nicht als abgelaufen | **Try again**      |
+
+  Meldet die DFX API `false`, schickt die Wallet nichts und zeigt den Text von `ACCOUNT_CANNOT_ADD_ADDRESS`. Hat das
+  Konto die EVM-Adresse schon, meldet sie sich damit an, ohne `accountId`, denn dabei wird nichts hinzugefügt.
+
+  `IP_COUNTRY_NOT_ALLOWED` und `LOGIN_DENIED` gelten für jede Anmeldung, auch ohne `accountId`. Die DFX API schickt sie nur,
+  solange ihr Schalter `signInErrorCodes` an ist; ohne Code zeigt die Seite den allgemeinen Text.
+
+- **Nach `SESSION_ACCOUNT_MISMATCH` und `ACCOUNT_MERGED` meldet sich die Wallet wirklich neu an:** Das Token der beendeten
+  Sitzung nennt noch immer die eigene Bitcoin-Adresse und ist noch nicht abgelaufen, deshalb merkt sich die Wallet genau
+  dieses Token. Die Seite mit der Meldung bleibt stehen, auch mit einer schon gezeigten Überweisung. Erst die nächste Seite,
+  die DFX braucht, meldet die Wallet neu an, und zwar ohne die alte Sitzung, wie die Support-Seiten nach einer
+  Zusammenführung. Hat inzwischen ein anderer Tab ein anderes DFX-Konto angemeldet, fragt sie vorher wie immer. Gemerkt
+  wird das Token nur, bis die App neu geladen wird; danach meldet erst die nächste Ablehnung die Sitzung wieder als
+  beendet. Kommt die Ablehnung erst, wenn die Seite schon verlassen ist, bleibt sie ohne Folge: Die jetzt offene Seite
+  ändert sich nicht und meldet sich nicht neu an, und erst der nächste EVM-Auftrag trifft wieder auf die Ablehnung.
+
+- **Eine DFX API ohne `canAddLoginAddress`:** Sie kennt `accountId` nicht, behandelt ein ungültiges Token bei
+  `POST /v1/auth` wie keine Anmeldung und würde ein zweites Konto anlegen. Dort gilt der eigene Schutz der Wallet: Die
+  Sitzung muss noch mindestens eine Minute gelten, und die Wallet prüft sie als letzte Anfrage davor (`GET /v2/user`,
+  höchstens zehn Sekunden). Eine Lücke von Sekunden bleibt dabei, etwa wenn das Konto genau dazwischen gesperrt wird. Sie
+  schliesst sich erst mit einer DFX API, die das Feld meldet; bis sie überall ausgeliefert ist, bleibt dieser Schutz im
+  Code. Mit dem Feld entscheidet die DFX API, und die beiden Fristen halten nichts auf.
+- **In beiden Fällen:** Die Sitzung muss mit der eigenen Bitcoin-Adresse der Wallet angemeldet sein. Die Wallet holt den
+  Anmeldetext, signiert ihn und liest danach `GET /v2/user`. Sie prüft, dass das neue Token zum selben Konto und zur
+  eigenen EVM-Adresse gehört; sonst fragt sie keinen Auftrag an. Ein Auftrag gehört zu der Seite, der Sitzung und der
+  Wallet, mit denen er begann: Wird die Seite verlassen oder wechselt eine der beiden anderen, wird nichts mehr signiert,
+  hinzugefügt oder angefragt, auch nicht im zweiten Versuch nach einem abgelehnten Token.
 - **DFX nimmt das neue Token der EVM-Adresse nicht an (401):** Die Seite zeigt **DFX did not accept the EVM address of
   this wallet for this order. Nothing was ordered. Please try again.** Die Anmeldung der Wallet gilt nur dann als
-  abgelaufen, wenn DFX ihre eigene Sitzung ablehnt oder diese in weniger als einer Minute endet. Scheitert die Anmeldung
+  abgelaufen, wenn DFX ihre eigene Sitzung bei `GET /v2/user` ablehnt oder diese, bei einer DFX API ohne
+  `canAddLoginAddress`, in weniger als einer Minute endet. Scheitert die Anmeldung
   der EVM-Adresse bei **I have transferred**, steht dort, dass diese Bestätigung nicht ausgeführt wurde, statt eines
   unbekannten Ergebnisses.
 - **Verkauf:** EVM-Assets erscheinen erst, wenn die Wallet sie auch bezahlen kann (`payments` von `WalletTradeEvm` in
@@ -2019,8 +2093,14 @@ einem Testnetz, bietet sie kein EVM-Asset an, denn die angebotenen EVM-Netze sin
   (`checkEvmSale` in `wallet-trade-kit/evm-trade.ts`). Passt etwas nicht, wird nichts signiert. Fehlt die Münze des
   Netzes für die Gebühr, steht dort **This sale needs … on … for the network fee, and this wallet does not hold enough
   of it.** Die Prüfung öffnet sich erst, wenn die Wallet das beantwortet hat; kann sie es nicht, steht dort **This wallet
-  could not check the network fee for this sale. Please try again.** mit **Try again**. Verglichen wird mit dem
-  eingegebenen Betrag, nicht mit dem Betrag, den der Auftrag nennt. Rundet DFX den Betrag ab, bietet die Seite den gerundeten Betrag an (**Use …**).
+  could not check the network fee for this sale. Please try again.** mit **Try again**. Die Wallet wird bei jedem neuen
+  Betrag, sobald die Eingabe ruht, und bei jeder Wahl eines Assets neu gefragt; bis zur Antwort öffnet sich die Prüfung
+  nicht. Ihre Antwort hängt noch nicht vom Betrag ab, denn `spendable` von `WalletEvmPayments` nennt ihn nicht. Die Wahl
+  von Bitcoin fragt ebenso neu nach dem Guthaben, weil die Seite nur die Antwort zum zuletzt gewählten Asset behält; die
+  Prüfung wartet dort nicht darauf. Bietet die Seite nur Bitcoin an, gibt es keine Wahl und damit keine zweite Frage.
+  Verglichen wird mit dem eingegebenen Betrag, nicht mit dem Betrag, den der Auftrag nennt. Einen Betrag, den eine Zahl
+  nicht genau trägt (`999999999.99999999` würde zu `1000000000`), nimmt das Feld nicht an, auch nicht bei Bitcoin. Rundet
+  DFX den Betrag ab, bietet die Seite den gerundeten Betrag an (**Use …**).
 
 Die Aufnahmen von Kamera, Betrag, Prüfung, Abschluss und Empfangen stehen bei 1280×720 und 390×844, dieselben
 Schritte zusätzlich bei 390×667 und 390×560.
@@ -2356,14 +2436,15 @@ bietet nur im anderen Modus Netze an (unten, «Welche Netze angeboten werden»).
   (404 `EsploraNotConfigured`, 403 `WalletFamilyDisabled`) oder ist die Wallet gesperrt, ist es nicht verfügbar.
 - **Welche Netze angeboten werden, entscheidet allein wallet-api:** `GET /v1/wallet/config` nennt in `networks` jedes
   Netz der Registry mit seinem Bezeichner (`Bitcoin`, `BitcoinMutinynet`, `BitcoinTestnet4`, `BitcoinRegtest`, `Spark`,
-  `Lightning`, `Ethereum`, `Waystone`) und seinem wirksamen Zustand; die App liest ihn nur mit den Prüfungen von
+  `Lightning`, `Ethereum`, `BinanceSmartChain`, `Polygon`, `Arbitrum`, `Optimism`, `Base`, `Waystone`) und seinem
+  wirksamen Zustand; die App liest ihn nur mit den Prüfungen von
   `@dfx.swiss/core` (`walletNetworkAvailability`, `isWalletNetworkEnabled`, DFXswiss/packages#398), und
   `@dfx.swiss/wallet` meldet bei wallet-api Adressen nur für die Netze an, deren Eintrag `true` ist, sobald die Antwort
   `networks` enthält; ohne Tabelle (eine wallet-api vor DFXswiss/wallet-api#233) meldet das Paket wie zuvor nach
   `families` an, und die App bietet trotzdem kein Netz an. Die App hat dafür keinen Schalter, keine Liste und keinen Vorgabewert: ein fehlender, ungültiger, unbekannter oder falscher Eintrag gibt
   keinen Zugang, und eine wallet-api ohne `networks` bietet kein Netz an. Bitcoin Onchain gilt mit dem Eintrag der Kette,
   auf der die Sitzung läuft (`Bitcoin`, auf einer Regtest-Sitzung `BitcoinRegtest`), Spark und Lightning je mit ihrem
-  eigenen Eintrag, die EVM-Adresse mit `Ethereum`, Waystone mit `Waystone` (zusätzlich zu `waystoneRegtest` und dem
+  eigenen Eintrag, die EVM-Adresse mit `Ethereum` (Receive nennt dazu jedes EVM-Netz, dessen Eintrag `true` ist), Waystone mit `Waystone` (zusätzlich zu `waystoneRegtest` und dem
   DEV-Host). `families` und `features` behalten ihre Bedeutung: ein Netz braucht seinen Eintrag zusätzlich. Ein Netz,
   das nicht angeboten wird, hat keine Wahl, keine Zeile, kein Guthaben, keinen Verlauf, kein Linkziel und keine Anfrage
   (kein Konto von Bitcoin beim Start und bei jedem Neuladen, kein Mutinynet-Konto, kein Waystone-Konto, keine
@@ -2375,14 +2456,16 @@ bietet nur im anderen Modus Netze an (unten, «Welche Netze angeboten werden»).
   anderes Netz an seiner Stelle. Der Schalter `walletExpertMode` entscheidet nur, ob das Konto in den Einstellungen
   einen Modus wählen kann: auch ohne ihn zeigt die Wallet ein einziges angebotenes Netz sofort und ohne Wahl (etwa nur
   Waystone, nur Lightning ohne Spark), und Receive und Send sind die Netzseiten, sobald wallet-api dem gezeigten Modus
-  höchstens ein Netz lässt oder Testnet zeigt. Wird Bitcoin Onchain nicht (mehr) angeboten, auch bei einem Neuladen
+  höchstens ein Netz lässt oder Testnet zeigt; Receive ist es mit `walletGlassDesign` oder mit der EVM-Adresse auch bei
+  mehreren Netzen. Wird Bitcoin Onchain nicht (mehr) angeboten, auch bei einem Neuladen
   oder einem Live-Ereignis, verschwinden das Bitcoin-Konto, seine Zahlungen, sein Saldo-Diagramm und der Verlauf; die
   Seiten für Kaufen und Verkaufen mit der Bank sagen, dass Bitcoin Onchain nicht verfügbar ist. Summe und Diagramm des
   Portfolios bleiben, wie wallet-api sie für seine wirksamen Netze antwortet (DFXswiss/wallet-api#233: nur deren
   Bestände und ihre Summe, keine Punkte des Diagramms, solange ein Bestand zurückgehalten wird), und die Anlagenliste
   zeigt die Vermögenswerte dieser Antwort; ist im Modus kein Netz angeboten, fehlt sie ganz. Schlägt das Lesen von `GET /v1/wallet/config` fehl, öffnen Receive, Send und
   die Seiten für Kaufen und Verkaufen kein Netz, sondern sagen **This wallet could not be loaded. Please try again.** mit
-  **Try again**, das die Daten der Wallet neu lädt wie «Reload data». Lehnt wallet-api eine Anfrage an ein abgeschaltetes
+  **Try again**, das die Daten der Wallet neu lädt wie «Reload data». Schlägt es erst bei einem späteren Lesen fehl, ist
+  allein EVM bis zur nächsten Antwort aus (Abschnitt zu Receive oben). Lehnt wallet-api eine Anfrage an ein abgeschaltetes
   Netz mit 403 `WalletNetworkDisabled` ab (etwa, weil es nach der letzten Antwort abgeschaltet wurde), gilt das Netz als
   nicht verfügbar, wie bei `WalletFamilyDisabled`: Mutinynet und die Lightning-Adresse zeigen den Zustand «nicht
   verfügbar», jede andere Anfrage den Text, dass es nicht verfügbar ist.
@@ -2432,7 +2515,7 @@ bietet nur im anderen Modus Netze an (unten, «Welche Netze angeboten werden»).
   zuerst. Die Startseite zeigt Receive und Send für jedes Netz, mit `walletGlassDesign` auch Scan.
 
 Ist der Schalter aus, gibt es keine Wahl in den Einstellungen. Bietet wallet-api auf Mainnet mehrere Netze an, zeigt
-die Empfangsseite die verfügbaren Familien. Bietet wallet-api nur Testnet an, öffnet die Wallet Testnet.
+die Empfangsseite ohne `walletGlassDesign` und ohne EVM-Adresse die verfügbaren Familien, sonst die Wahl der Netze. Bietet wallet-api nur Testnet an, öffnet die Wallet Testnet.
 Auf Receive entscheidet die Anzahl der dort aktiven Netze über die Anzeige: bei mehreren gibt es eine Auswahl, bei
 einem öffnet sich dieses Netz direkt, bei keinem erscheint ein Hinweis auf die fehlende Verfügbarkeit. Send zeigt keine
 Auswahl, sondern das Netz, das im Modus sendet (Mainnet Bitcoin Onchain, Testnet Waystone), oder den Hinweis, dass es

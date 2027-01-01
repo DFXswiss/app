@@ -82,7 +82,6 @@ jest.mock('../components/error-hint', () => ({
   ErrorHint: ({ message }: { message: string }) => <div>{message}</div>,
 }));
 jest.mock('../components/kyc-status', () => ({ KycStatusTable: () => null }));
-jest.mock('../hooks/geo-location.hook', () => ({ useGeoLocation: () => ({ countryCode: 'CH' }) }));
 jest.mock('../hooks/guard.hook', () => ({ useUserGuard: () => undefined }));
 jest.mock('../hooks/kyc-helper.hook', () => ({
   useKycHelper: () => ({ nameToString: (name: string) => name, accountTypeToString: (type: string) => type }),

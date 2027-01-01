@@ -54,6 +54,11 @@ services:
       # answered after 9-22 s late in a full run and the sell hand-off reload case timed out. A larger pool keeps them
       # from blocking the rest; production resolves host names at once.
       UV_THREADPOOL_SIZE: "64"
+      # The API takes the client address from CF-Connecting-IP only when its peer is a trusted proxy hop. In production
+      # that is front-api at its fixed address; here Docker gives front-api an address of a private range, so those are
+      # the trusted hops. A request without the header keeps the address of its peer, as before: the stack's other
+      # addresses are private and the API takes no private address from X-Forwarded-For.
+      TRUSTED_PROXY_IPS: "127.0.0.0/8,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
       # Overrides DISABLED_PROCESSES of env/api.env as a whole (environment wins over env_file), so it carries the full
       # list: Scorechain, UserDataRiskStatus, Buy, Sell, SupportDebug, which opens POST /v1/support/debug for the staff
       # page /support/debug (support-debug.spec.ts switches it off once on purpose through the disabledProcess
