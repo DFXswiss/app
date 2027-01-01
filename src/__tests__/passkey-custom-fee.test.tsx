@@ -330,7 +330,7 @@ describe('the custom fee rate on "Check the payment"', () => {
 
   it('shows the rates below 1 sat/vB that wallet-api answers on a quiet network', async () => {
     FeatureFlags.walletCustomFee = false;
-    const { send } = reviewingSend([REVIEW]);
+    const { send } = reviewingSend([{ ...REVIEW, feeRate: 0.7 }]);
     await renderSend(send, async () => QUIET_FEES);
     await toReview();
     expect(feeOptions().map((button) => button.textContent)).toEqual([
@@ -343,7 +343,10 @@ describe('the custom fee rate on "Check the payment"', () => {
   it('writes and takes the rates with the decimal comma of German, and applies 0,2 as 0.2 sat/vB', async () => {
     mockLocale = 'de';
     FeatureFlags.walletCustomFee = true;
-    const { send } = reviewingSend([REVIEW, { ...REVIEW, fee: 29, feeRate: 0.2 }]);
+    const { send } = reviewingSend([
+      { ...REVIEW, feeRate: 0.7 },
+      { ...REVIEW, fee: 29, feeRate: 0.2 },
+    ]);
     await renderSend(send, async () => QUIET_FEES);
     await toReview();
     expect(feeOptions().map((button) => button.textContent)).toEqual([

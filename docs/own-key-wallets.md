@@ -345,8 +345,9 @@ What the checks of the client do not find, and what does:
   waits for runs, the first one or the opening of the view, the view shows "Loading…", which is announced to a screen
   reader; a failure shows its sentence. Two things are defects under the
   [hard rule on events](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based). The
-  load every 60 seconds does not yet meet point 6 of that rule: it runs in place of the stream while the stream is down,
-  so the user depends on it, and no event it finds is logged. And a read still drives the scan of an `xpub` wallet that
+  load every 60 seconds does not yet meet point 6 of that rule in full: it runs only while the stream is down, so the
+  user depends on it until the stream is open again, which the app tries after at most 30 seconds. What it finds changed
+  on the page of the hardware wallets is logged as a defect of the event path. And a read still drives the scan of an `xpub` wallet that
   was used before: wallet-api adds the next window of addresses only while it answers a read of the wallet. It sends a
   `chain` event when an address has finished its sync, which brings the next read while the stream is up; no event says
   that the scan has ended, and without the stream it goes on only when the view is opened or gets the focus. wallet-api

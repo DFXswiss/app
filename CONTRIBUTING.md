@@ -927,9 +927,11 @@ build with the switch off has it.
   `src/__tests__/passkey-business-detail.test.tsx` and `src/__tests__/passkey-business-history.test.tsx` the background
   loads. `e2e-stack/specs/passkey-wallet.spec.ts` shows a payment unconfirmed and then confirmed without a page reload.
   Under the [hard rule on events](#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based) an open wallet
-  that runs without the stream is a defect. The load every 60 seconds does not yet meet point 6 of that rule and is a
-  defect under point 8: it runs in place of the stream while the stream is down, so the user depends on it, and no event
-  it finds is logged.
+  that runs without the stream is a defect. A config that cannot be read counts as a failed stream: it is asked again
+  with the delays of the stream until it answers. The load every 60 seconds does not yet meet point 6 of that rule and is
+  a defect under point 8: it runs in place of the stream while the stream is down, so the user depends on it. What it
+  finds changed on `/wallet/hardware` is logged (`logLostEvent` of `passkey-live.ts`); the other screens of the wallet
+  do not log it yet.
 - `buyPriceEstimate` (price on the buy page while verification is required): when it is on and the account's quote is
   refused with a quote error that verification, personal data, a limit request, a recommendation or an email lifts
   (`ESTIMATE_QUOTE_ERRORS` in `src/hooks/buy-estimate.hook.ts`), the buy page still shows "You get about", the rate and

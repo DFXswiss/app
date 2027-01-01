@@ -49,7 +49,7 @@ import PasskeyHardwareReceive, {
 import PasskeyHardwareSend from './passkey-hardware-send';
 import { HARDWARE_ALERT, HARDWARE_PRIMARY, HARDWARE_SECONDARY, HARDWARE_TEXT } from './passkey-hardware-style';
 import { passkeyMessage } from './passkey-host';
-import { useLiveVersion, usePasskeyLiveUpdates } from './passkey-live';
+import { logLostEvent, raisedBySafetyNet, useLiveVersion, usePasskeyLiveUpdates } from './passkey-live';
 import { newestAnswers } from './passkey-newest';
 import { useOnline } from './passkey-offline';
 import { preloadSendGlass } from './passkey-send-views';
@@ -234,6 +234,10 @@ function SessionPage({ platform, policy, open, online, ended, onEnded }: Session
   const column = glass ? GLASS_MAIN : COLUMN;
   const [newestList] = useState(newestAnswers);
   const [newestAccount] = useState(newestAnswers);
+  // The answers shown now, and the live version the reads below ran for last: one that the safety net raised compares.
+  const lastShown = useRef<{ list?: HardwareWalletEntry[]; account?: AccountView['account'] }>({});
+  const listLive = useRef(live);
+  const accountLive = useRef(live);
   const stepHeading = useRef<HTMLHeadingElement>(null);
   // Set by a step change of the visitor: the heading of the new step takes the focus, so a screen reader announces it.
   const focusStep = useRef(false);
@@ -265,25 +269,37 @@ function SessionPage({ platform, policy, open, online, ended, onEnded }: Session
   // page, on every change wallet-api reports (passkey-live.ts), after an action of this page and on opening Receive. No
   // timer of this page asks again, also not while an account is scanned. The page offers no reload of its own: wallet-api
   // has no call that compares a Bitcoin account with the node anew (the hard rule on events, CONTRIBUTING.md, point 4).
+  // What the safety net of the live updates finds changed here is logged as a defect of the event path (point 6).
   useEffect(() => {
+    const safetyNet = listLive.current !== live && raisedBySafetyNet(live);
+    listLive.current = live;
     if (!loads || !open) return;
     const newest = newestList();
     const answered = wanted.current.list;
-    readList(open, newest).catch(() => {
+    readList(open, newest, safetyNet).catch(() => {
       if (newest()) setList(({ items }) => ({ items, failed: true, answered }));
     });
   }, [loads, live, reloads, receives]);
 
   // The list as wallet-api answers it now, which the page shows as well: whatever it offers follows the newest answer.
-  async function readList(session: OpenPasskey, newest: () => boolean): Promise<HardwareWalletEntry[]> {
+  async function readList(
+    session: OpenPasskey,
+    newest: () => boolean,
+    safetyNet = false,
+  ): Promise<HardwareWalletEntry[]> {
     const answered = wanted.current.list;
     const { items } = await walletApi.getWallets(deviceAccountQuery(bitcoinBlockchain(session.bitcoinNetwork)));
-    if (newest()) setList({ items, failed: false, answered });
+    if (newest()) {
+      if (safetyNet) logLostEvent('the hardware wallet accounts', lastShown.current.list, items);
+      setList({ items, failed: false, answered });
+    }
     return items;
   }
 
   // Balance, history and payments of the opened account, asked beside the list and not after it.
   useEffect(() => {
+    const safetyNet = accountLive.current !== live && raisedBySafetyNet(live);
+    accountLive.current = live;
     if (!loads || !open || !blockchain || openedId === undefined) return;
     const newest = newestAccount();
     const answered = wanted.current.account;
@@ -292,7 +308,10 @@ function SessionPage({ platform, policy, open, online, ended, onEnded }: Session
       setAccount((before) => ({ id: openedId, answered, ...view(before?.id === openedId ? before : undefined) }));
     };
     walletApi.getBitcoinAccount(blockchain, { importId: openedId }).then(
-      (answer) => show(() => ({ account: answer })),
+      (answer) => {
+        if (safetyNet && newest()) logLostEvent('a hardware wallet account', lastShown.current.account, answer);
+        show(() => ({ account: answer }));
+      },
       (error: unknown) =>
         show((before) =>
           errorCode(error) === 'TooManyAddresses'
@@ -306,6 +325,7 @@ function SessionPage({ platform, policy, open, online, ended, onEnded }: Session
   // until the answer or the failure is in. A later read that a live update started answers it as well.
   const listPending = list.answered < reloads + receives;
   const ownAccount = account !== undefined && account.id === openedId ? account : undefined;
+  lastShown.current = { list: list.items, account: ownAccount?.account };
   const accountPending = openedId !== undefined && (ownAccount === undefined || ownAccount.answered < reloads);
   const reading = listPending || accountPending;
 

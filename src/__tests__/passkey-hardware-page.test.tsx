@@ -30,6 +30,8 @@ jest.mock('react-qr-code', () => ({
 let mockManagement: 'loading' | 'on' | 'off' = 'on';
 let mockDeviceAccounts = true;
 let mockLive = 0;
+// The live version the safety net of the live updates raised, not an event.
+let mockSafetyNet: number | undefined;
 const mockLiveUpdates = jest.fn();
 jest.mock('../components/home/wallet/passkey-wallet-features', () => ({
   useWalletFeature: (name: string) => name === 'hardwareWallets' && mockDeviceAccounts,
@@ -38,6 +40,8 @@ jest.mock('../components/home/wallet/passkey-wallet-features', () => ({
 jest.mock('../components/home/wallet/passkey-live', () => ({
   useLiveVersion: () => mockLive,
   usePasskeyLiveUpdates: (token: string | undefined) => mockLiveUpdates(token),
+  raisedBySafetyNet: (version: number) => version === mockSafetyNet,
+  logLostEvent: jest.requireActual('../components/home/wallet/passkey-live').logLostEvent,
 }));
 // The send view has its own tests (passkey-hardware-send.test.tsx); here only what the page hands it.
 let mockSendProps: Record<string, unknown> = {};
@@ -293,6 +297,7 @@ describe('PasskeyHardwarePage', () => {
     mockManagement = 'on';
     mockDeviceAccounts = true;
     mockLive = 0;
+    mockSafetyNet = undefined;
     mockSendProps = {};
     resetRequestGivenUp();
     opened = signer();
@@ -716,6 +721,86 @@ describe('PasskeyHardwarePage', () => {
       getWallets.mockReturnValueOnce(new Promise(() => undefined));
       await liveUpdate(view);
       expectRead();
+    });
+  });
+
+  // The hard rule on events (CONTRIBUTING.md, point 6): a change only the periodic comparison finds is a lost event.
+  describe('what the safety net of the live updates finds', () => {
+    const LOST = (what: string) =>
+      `Defect of the event path: the periodic comparison found a change of ${what} that no event announced.`;
+    const ACCOUNT = { balance: BALANCE, history: [], historyComplete: true };
+    const later = (confirmations: number, tipHeight: number) => ({
+      ...ACCOUNT,
+      history: [{ txid: 'aa', confirmed: true, confirmations, netAmount: 1000, direction: 'incoming' }],
+      tipHeight,
+    });
+    let logged: jest.SpyInstance;
+    beforeEach(() => {
+      logged = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+      getWallets.mockResolvedValue({ items: [wallet()] });
+      setOpenPasskey(session());
+    });
+    afterEach(() => logged.mockRestore());
+
+    async function safetyNet(view: ReturnType<typeof render>): Promise<void> {
+      mockSafetyNet = mockLive + 1;
+      await liveUpdate(view);
+    }
+
+    it('is shown, and a change of the account is logged once, without its data', async () => {
+      const view = render(live());
+      await openAccount();
+      await safetyNet(view);
+      expect(logged).not.toHaveBeenCalled();
+
+      getBitcoinAccount.mockResolvedValue({ ...ACCOUNT, balance: { ...BALANCE, total: 300_000 } });
+      await safetyNet(view);
+      expect(screen.getByTestId('hardware-balance')).toHaveTextContent('0.003');
+      expect(logged.mock.calls).toEqual([[LOST('a hardware wallet account')]]);
+      await safetyNet(view);
+      expect(logged).toHaveBeenCalledTimes(1);
+    });
+
+    it('is shown on Receive, and a change of the address is logged once', async () => {
+      const view = render(live());
+      await openAccount();
+      await click('Receive');
+      // The second address of the account of BIP-84's test vectors (public test data, no funds).
+      const next = 'bc1qnjg0jd8228aq7egyzacy8cys3knf9xvrerkf9g';
+      getWallets.mockResolvedValue({
+        items: [
+          wallet({
+            receive: { index: 1, address: next },
+            addresses: [{ blockchain: 'Bitcoin', address: ADDRESS, chain: 0, index: 0, syncing: false, used: true }],
+          }),
+        ],
+      });
+      await safetyNet(view);
+      expect(mockQr).toHaveBeenLastCalledWith(expect.stringContaining(next));
+      expect(logged.mock.calls).toEqual([[LOST('the hardware wallet accounts')]]);
+    });
+
+    it('is no defect where only the chain went on', async () => {
+      getBitcoinAccount.mockResolvedValue(later(1, 100));
+      const view = render(live());
+      await openAccount();
+      getBitcoinAccount.mockResolvedValue(later(2, 101));
+      await safetyNet(view);
+      expect(getBitcoinAccount).toHaveBeenCalledTimes(2);
+      expect(logged).not.toHaveBeenCalled();
+    });
+
+    it('is not what an event, or an action of this page after it, finds', async () => {
+      const view = render(live());
+      await openAccount();
+      getBitcoinAccount.mockResolvedValue({ ...ACCOUNT, balance: { ...BALANCE, total: 300_000 } });
+      await liveUpdate(view);
+      await safetyNet(view);
+      // Receive reads the list again, in the live version the safety net raised last.
+      getWallets.mockResolvedValue({ items: [wallet({ syncState: 'syncing' })] });
+      await click('Receive');
+      expect(getWallets).toHaveBeenCalledTimes(4);
+      expect(logged).not.toHaveBeenCalled();
     });
   });
 

@@ -24,7 +24,8 @@ A missing field is no error, and the page sends no request to a route of the fun
 follows the newest answer: what a later list or config no longer says is offered no more, also in a view that is open.
 The page reads the list and the open account when it is opened, with every live update of the open session (an event of
 wallet-api, `ready` after a reconnect, focus) and after an action of its own, and the list also on opening Receive; no
-timer of its own asks wallet-api again (RCV-4). "Loading…" shows while a read runs that the user waits for: the first
+timer of its own asks wallet-api again (RCV-4). What the load every 60 seconds of `passkey-live.ts` finds changed in the
+list or the open account, the page logs as a defect of the event path. "Loading…" shows while a read runs that the user waits for: the first
 one, the one of an opened Receive and the one after an action, not one that a live update starts. A list that fails shows
 "Your hardware wallet accounts could not be loaded. Try again later." in the list, the overview and Receive. The page
 offers no manual reload: wallet-api has no call that orders a fresh comparison of a Bitcoin account with the node, and a
@@ -89,9 +90,11 @@ The IDs are those `docs/own-key-wallets.md` refers to.
     send reads them when it opens and again with every event of the open session (`ready` after a reconnect included) and
     on focus; no timer of its own asks for them. Every successful answer counts unless a later one is in already, so
     events that never rest hold none of them back, and a failed read keeps the value before. An amount typed in a
-    currency keeps that currency and the price it was typed at. A prepared payment keeps its fee, which the review and
-    the BitBox02 show, and its fee option keeps the rate it was prepared at. When the estimate of that option changes,
-    the review says so; choosing the option again prepares a new payment and leads to its review.
+    currency keeps that currency and the price it was typed at. The chosen fee option shows the newest estimate until a
+    payment is prepared, also while the BitBox02 connects, because wallet-api takes its own estimate when the request
+    arrives. From the review to the outcome it shows the rate the payment itself pays, and the payment keeps its fee,
+    which the review and the BitBox02 show. When the estimate of that option changes after the prepare, the review says
+    so; choosing the option again prepares a new payment and leads to its review.
   - A reload loses the send; the next prepare of the account releases an earlier payment that was not submitted.
 - **HW-5 The device of the account.** A connected BitBox02 whose account key is not the account's reads "This BitBox02
   does not belong to this account."; it signs nothing and shows no address. Checking an address, or sending, without a

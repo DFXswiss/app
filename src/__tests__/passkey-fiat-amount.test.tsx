@@ -783,7 +783,10 @@ describe('the send amount in fiat', () => {
     });
 
     it('keeps the rate the payment was prepared at on its option, says the new estimate and prepares anew with it', async () => {
-      const send = reviewingSend();
+      // wallet-api prepares at its estimate of that moment.
+      const send = jest.fn<ReturnType<SendPayment>, Parameters<SendPayment>>((input, confirm) =>
+        reviewingSend({ ...REVIEW, feeRate: fees.rates.normal })(input, confirm),
+      );
       const next = await open(send);
       type('Amount (BTC)', '0.00015');
       fireEvent.click(continueButton());

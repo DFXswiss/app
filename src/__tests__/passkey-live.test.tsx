@@ -18,7 +18,9 @@ import {
   LIVE_HEARTBEAT_TIMEOUT_MS,
   LIVE_STABLE_MS,
   liveUpdatesOffered,
+  logLostEvent,
   publishLiveVersion,
+  raisedBySafetyNet,
   startLiveUpdates,
   subscribeLiveVersion,
   useLiveVersion,
@@ -256,6 +258,14 @@ describe('startLiveUpdates without the stream', () => {
     await advance(LIVE_DEBOUNCE_MS);
     expect(refreshes).toHaveBeenCalledTimes(1);
     expect(mockOpenStream).not.toHaveBeenCalled();
+  });
+
+  it('drops a pending load when the network goes before the browser tells it', async () => {
+    stop = startLiveUpdates('token', false);
+    window.dispatchEvent(new Event('focus'));
+    onLine = false;
+    await advance(LIVE_DEBOUNCE_MS);
+    expect(refreshes).not.toHaveBeenCalled();
   });
 
   it('stops listening and drops a pending load when it stops', async () => {
@@ -545,6 +555,66 @@ describe('startLiveUpdates with the stream', () => {
   });
 });
 
+// The hard rule on events (CONTRIBUTING.md, point 6): what only the periodic comparison finds is a defect of the events.
+describe('the safety net', () => {
+  const LOST =
+    'Defect of the event path: the periodic comparison found a change of the account that no event announced.';
+
+  async function down(): Promise<void> {
+    stop = startLiveUpdates('token', true);
+    await act(async () => {
+      lastCall().reject(new Error('network'));
+      await flush();
+    });
+  }
+
+  it('marks the versions only it raises, not one an event, the focus or a new stream asked for too', async () => {
+    await down();
+    await advance(LIVE_FALLBACK_POLL_MS);
+    await advance(LIVE_DEBOUNCE_MS);
+    expect(refreshes).toHaveBeenCalledTimes(1);
+    const found = getLiveVersion();
+    expect(raisedBySafetyNet(found)).toBe(true);
+
+    await act(async () => {
+      lastCall().reject(new Error('network'));
+      await flush();
+    });
+    window.dispatchEvent(new Event('focus'));
+    await advance(LIVE_DEBOUNCE_MS);
+    expect(getLiveVersion()).toBe(found + 1);
+    expect(raisedBySafetyNet(getLiveVersion())).toBe(false);
+  });
+
+  it.each([
+    ['before', -100],
+    ['after', 100],
+  ])('leaves a refresh the focus asks for just %s it to the focus', async (_when, offset) => {
+    await down();
+    const at = LIVE_FALLBACK_POLL_MS + offset;
+    await advance(at);
+    window.dispatchEvent(new Event('focus'));
+    await advance(LIVE_DEBOUNCE_MS);
+    expect(refreshes).toHaveBeenCalledTimes(1);
+    expect(raisedBySafetyNet(getLiveVersion())).toBe(false);
+  });
+
+  it('logs a change once per finding, without the data, and nothing else', () => {
+    const logged = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const before = { total: 1, tipHeight: 100, history: [{ txid: 'secret', confirmations: 1 }] };
+    logLostEvent('the account', undefined, before);
+    logLostEvent('the account', before, { ...before });
+    logLostEvent('the account', before, {
+      ...before,
+      tipHeight: 101,
+      history: [{ txid: 'secret', confirmations: 2 }],
+    });
+    expect(logged).not.toHaveBeenCalled();
+    logLostEvent('the account', before, { ...before, total: 2 });
+    expect(logged.mock.calls).toEqual([[LOST]]);
+  });
+});
+
 describe('usePasskeyLiveUpdates', () => {
   function Probe({ token }: { token?: string }): null {
     usePasskeyLiveUpdates(token);
@@ -615,6 +685,101 @@ describe('usePasskeyLiveUpdates', () => {
     expect(calls).toHaveLength(0);
     window.dispatchEvent(new Event('focus'));
     await advance(LIVE_DEBOUNCE_MS);
+    expect(refreshes).toHaveBeenCalledTimes(1);
+    view.unmount();
+  });
+
+  const OFFERED = { networks: {}, families: {}, features: { liveUpdates: true } };
+  const config = (answer: () => Promise<unknown>) => {
+    const getConfig = jest.fn(answer);
+    mockUseWalletApi.mockReturnValue({ getConfig });
+    return getConfig;
+  };
+
+  // A failed read says nothing of what wallet-api offers.
+  it('asks a config that failed again until it answers, and then opens the stream without the visitor', async () => {
+    const getConfig = config(() => Promise.reject(new Error('down')));
+    const view = render(<Probe token="t" />);
+    await act(flush);
+    await advance(499);
+    expect(getConfig).toHaveBeenCalledTimes(1);
+    await advance(1);
+    expect(getConfig).toHaveBeenCalledTimes(2);
+    expect(calls).toHaveLength(0);
+
+    getConfig.mockResolvedValue(OFFERED);
+    await advance(1000);
+    expect(getConfig).toHaveBeenCalledTimes(3);
+    expect(calls).toHaveLength(1);
+    lastCall().handlers.onOpen();
+    lastCall().handlers.onEvent({ event: 'ready', data: '{}' });
+    await advance(LIVE_DEBOUNCE_MS);
+    expect(refreshes).toHaveBeenCalledTimes(1);
+
+    // The stream is offered: a stream that ends is opened again without the question.
+    await act(async () => {
+      lastCall().resolve();
+      await flush();
+    });
+    await advance(LIVE_BACKOFF_MAX_MS);
+    expect(calls).toHaveLength(2);
+    expect(getConfig).toHaveBeenCalledTimes(3);
+    view.unmount();
+  });
+
+  it('loads every 60 s while the config cannot be read, and asks it again at once when the tab shows or is online', async () => {
+    const getConfig = config(() => Promise.reject(new Error('down')));
+    const view = render(<Probe token="t" />);
+    await act(flush);
+    for (let waited = 0; waited < LIVE_FALLBACK_POLL_MS + LIVE_DEBOUNCE_MS; waited += 250) await advance(250);
+    expect(refreshes).toHaveBeenCalledTimes(1);
+    expect(raisedBySafetyNet(getLiveVersion())).toBe(true);
+
+    for (const back of [() => setVisibility('hidden'), () => setOnline(false)]) {
+      const asked = getConfig.mock.calls.length;
+      back();
+      await advance(LIVE_FALLBACK_POLL_MS * 2);
+      expect(getConfig).toHaveBeenCalledTimes(asked);
+      if (!onLine) setOnline(true);
+      else setVisibility('visible');
+      expect(getConfig).toHaveBeenCalledTimes(asked + 1);
+      await act(flush);
+    }
+    view.unmount();
+  });
+
+  it('counts a config that never answers as a dead stream, and drops its late answer', async () => {
+    let late: (config: unknown) => void = () => undefined;
+    const getConfig = config(() => new Promise((resolve) => (late = resolve)));
+    const view = render(<Probe token="t" />);
+    await act(flush);
+    const first = late;
+    await advance(LIVE_HEARTBEAT_TIMEOUT_MS);
+    await advance(500);
+    expect(getConfig).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      first(OFFERED);
+      await flush();
+    });
+    expect(calls).toHaveLength(0);
+    await act(async () => {
+      late(OFFERED);
+      await flush();
+    });
+    expect(calls).toHaveLength(1);
+    view.unmount();
+  });
+
+  it('asks a config that does not offer the stream once, and loads nothing by a timer', async () => {
+    const getConfig = config(() => Promise.resolve({ networks: {}, families: {}, features: { liveUpdates: false } }));
+    const view = render(<Probe token="t" />);
+    await act(flush);
+    await advance(LIVE_FALLBACK_POLL_MS * 2);
+    setVisibility('hidden');
+    setVisibility('visible');
+    await advance(LIVE_DEBOUNCE_MS);
+    expect(getConfig).toHaveBeenCalledTimes(1);
+    expect(calls).toHaveLength(0);
     expect(refreshes).toHaveBeenCalledTimes(1);
     view.unmount();
   });

@@ -604,11 +604,11 @@ describe('fresh fees before every prepare (switch walletUltraFee)', () => {
   // The desk reports the outcome of a payment to the panel, also when the visitor went back and prepared another one at
   // the same option meanwhile. The option then shows the rate of the payment that ended.
   it.each([
-    ['keeps the estimate the payment was prepared at when it fails', true, 'Fast9 sat/vB'],
+    ['keeps the rate the payment pays when it fails', true, 'Fast9 sat/vB'],
     ['shows the rate an earlier payment pays when it fails after another one was prepared', false, 'Fast7.5 sat/vB'],
   ])('%s', async (_name, own, shown) => {
     FeatureFlags.walletUltraFee = true;
-    const prepared = { ...reviewAt(9), feeRate: 9.04 };
+    const prepared = reviewAt(9);
     const send: SendPayment = async (_input, confirm) => {
       await confirm(prepared);
       return new Promise(() => undefined);

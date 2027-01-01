@@ -2217,10 +2217,9 @@ export function PasskeySendPanel({
   const customFieldId = useId();
   const [fees, setFees] = useState<SendFees>();
   const [feesFailed, setFeesFailed] = useState(false);
-  // The option the last prepare was asked at and wallet-api's estimate of it at that moment. `fees` moves on with every
-  // live version; the payment does not, so its option shows this estimate until another prepare. `review` is the payment
-  // that prepare brought.
-  const [askedRate, setAskedRate] = useState<{ choice: SendFeeRate; estimate?: number; review?: SendReview }>();
+  // wallet-api's estimate of the chosen option that the last prepare ended with (settleEstimate): an estimate that differs
+  // from it is a new one. undefined where no estimate was in.
+  const [settledEstimate, setSettledEstimate] = useState<number>();
   const [stage, setStage] = useState<PanelStage>(() => {
     if (progress?.status === 'submitting') return 'submitting';
     if (progress?.status === 'done') return 'done';
@@ -2281,7 +2280,7 @@ export function PasskeySendPanel({
   // dropped as well.
   useEffect(() => {
     if (progress?.status === 'done' && progressStatusRef.current === 'submitting') {
-      restoreFeeRate(progress.input.feeRate, progress.review);
+      restoreFeeRate(progress.input.feeRate);
       setSendMax(progress.input.amount === 'max');
       setUnit(inputUnit(progress.input));
       setFiatUnit(undefined);
@@ -2291,7 +2290,7 @@ export function PasskeySendPanel({
       setSendError(undefined);
       setStage('done');
     } else if (progress?.status === 'failed' && progressStatusRef.current === 'submitting') {
-      restoreFeeRate(progress.input.feeRate, progress.review);
+      restoreFeeRate(progress.input.feeRate);
       setSendMax(progress.input.amount === 'max');
       setUnit(inputUnit(progress.input));
       setFiatUnit(undefined);
@@ -2306,15 +2305,20 @@ export function PasskeySendPanel({
 
   // The fees on opening the panel and with every live version. Of reads that overtake each other the one asked last
   // counts; a failed one keeps the fees already shown. Answers the fees that count then, so a read that a later one
-  // overtook hands on the later fees, never its own; it fails only while nothing newer is in.
-  const feeReads = useRef<{ asked: number; shown: number; fees?: SendFees }>({ asked: 0, shown: 0 });
+  // overtook hands on the later fees, never its own; it fails only while nothing newer is in. `during`: the fees that
+  // counted since the running prepare started.
+  const feeReads = useRef<{ asked: number; shown: number; fees?: SendFees; during: SendFees[] }>({
+    asked: 0,
+    shown: 0,
+    during: [],
+  });
   async function readFees(): Promise<SendFees | undefined> {
     const reads = feeReads.current;
     const own = ++reads.asked;
     try {
       const next = await loadFeesRef.current();
       if (own > reads.shown) {
-        Object.assign(reads, { shown: own, fees: next });
+        Object.assign(reads, { shown: own, fees: next, during: [...reads.during, next] });
         setFees(next);
         setFeesFailed(false);
       }
@@ -2561,12 +2565,18 @@ export function PasskeySendPanel({
   }, [amount, sendMax, stage, unit]);
 
   // The fee of a payment the page shows again (its outcome arrived after a remount): a custom rate opens its option.
-  function restoreFeeRate(rate: SendFeeRate, payment: SendReview): void {
+  function restoreFeeRate(rate: SendFeeRate): void {
     setFeeRate(rate);
-    // The estimate of another payment, prepared since, is not the one of this payment.
-    setAskedRate((asked) => (asked?.review === payment ? asked : undefined));
     setCustomOpen(isCustomFeeRate(rate));
     if (isCustomFeeRate(rate)) setCustomEntry(feeRateText(rate.custom, separator));
+  }
+
+  // A prepare ended, with a payment that pays `paid` or with a refusal. wallet-api takes its own estimate when the request
+  // arrives, which can be long after the option was chosen (a device connects first): it is the one the payment pays
+  // where that was in since the prepare started, else the newest.
+  function settleEstimate(rate: SendFeeRate, paid?: number): void {
+    const estimates = feeReads.current.during.map((read) => estimateOf(rate, read));
+    setSettledEstimate(estimates.includes(paid) ? paid : estimates[estimates.length - 1]);
   }
 
   // Switch walletUltraFee: wallet-api's fees again before every prepare, so the options, the warning for a high custom
@@ -2610,17 +2620,16 @@ export function PasskeySendPanel({
     }
     setRefreshingReview(keepReview);
     if (!keepReview) setStage('preparing');
-    const askedBefore = askedRate;
+    feeReads.current.during = feeReads.current.fees ? [feeReads.current.fees] : [];
+    let rate = choice;
     try {
-      const rate = ultraFeeOn ? await freshFeeRate(choice) : choice;
+      if (ultraFeeOn) rate = await freshFeeRate(choice);
       if (generation !== sendGenerationRef.current) return;
-      const asked = { choice: rate, estimate: estimateOf(rate, feeReads.current.fees) };
-      setAskedRate(asked);
       const input: SendInput = { destination: destination.trim(), amount: requested, feeRate: rate, ...unitInput };
       const sent = await send(input, (prepared) => {
         if (generation !== sendGenerationRef.current) return Promise.resolve(false);
         setReview(prepared);
-        setAskedRate({ ...asked, review: prepared });
+        settleEstimate(rate, Number(prepared.feeRate));
         setRefreshingReview(false);
         setReviewStale(false);
         setCustomError(undefined);
@@ -2648,7 +2657,6 @@ export function PasskeySendPanel({
         // A refused custom rate ends at the field: the review keeps the payment of the last valid rate, which cannot
         // be confirmed any more (its review was declined for the new rate) until a rate is applied again.
         setFeeRate(previous);
-        setAskedRate(askedBefore);
         setReviewStale(true);
         setCustomError({ text: paymentErrorText(caught) });
         setStage('review');
@@ -2672,6 +2680,7 @@ export function PasskeySendPanel({
         setStage('send-failed');
       } else {
         setReview(undefined);
+        settleEstimate(rate);
         setPrepareFinal(paymentRefusal(caught)?.retryable === false);
         setPrepareRemedy(refusalRemedy(caught));
         setStage('review-error');
@@ -2742,18 +2751,24 @@ export function PasskeySendPanel({
     }
   }
 
-  // The rate the chosen option shows: the estimate its payment was prepared at. Where that is not known (a payment the
-  // page shows again after a remount, or no estimates at the prepare), the rate the verified payment itself pays.
+  // The rate the chosen option shows, one rule for every step: the one its payment pays, read from the payment itself
+  // (sendReview), from its review to its outcome. Without a payment, also while one is prepared and a device connects for
+  // it, there is none yet and the option shows wallet-api's newest estimate (undefined here). Ultra and Custom ask for a
+  // rate of their own, which is the rate at every step.
   const preparedRate = isUltraFeeRate(feeRate)
     ? feeRate.ultra
-    : askedRate !== undefined && askedRate.estimate !== undefined && sameFeeRate(askedRate.choice, feeRate)
-      ? askedRate.estimate
-      : review && !refreshingReview
-        ? Number(review.feeRate)
-        : undefined;
+    : review && !refreshingReview
+      ? Number(review.feeRate)
+      : undefined;
   const newEstimate = estimateOf(feeRate, fees);
-  // wallet-api's estimate of the chosen option moved since the payment was prepared at it.
-  const estimateChanged = newEstimate !== undefined && preparedRate !== undefined && newEstimate !== preparedRate;
+  // wallet-api's estimate of the chosen option moved since the prepare. A payment can pay another rate than its estimate
+  // without that, as one that pays for unconfirmed parents too.
+  const estimateBefore = isUltraFeeRate(feeRate) ? feeRate.ultra : (settledEstimate ?? preparedRate);
+  const estimateChanged =
+    newEstimate !== undefined &&
+    estimateBefore !== undefined &&
+    newEstimate !== estimateBefore &&
+    newEstimate !== preparedRate;
 
   function changeFee(choice: SendFeeRate): void {
     // The rate of a review that can no longer be confirmed (reviewStale) prepares again, and so does the chosen option

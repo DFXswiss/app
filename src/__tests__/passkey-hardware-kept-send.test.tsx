@@ -5,17 +5,22 @@
 const mockPrepare = jest.fn();
 const mockSubmit = jest.fn();
 const mockConfirmAndSubmit = jest.fn();
-const mockPrepared = {
+// A payment of 141 vB at the rate wallet-api estimates when the request arrives.
+const mockPreparedAt = (rate: number) => ({
   prepare: { prepareId: 'prep-1' },
   summary: {
     inputs: [{ amount: BigInt(100_000) }],
     outputs: [
       { address: 'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu', amount: BigInt(15_000) },
-      { address: 'bc1qnjg0jd8228aq7egyzacy8cys3knf9xvrerkf9g', amount: BigInt(84_859), change: true },
+      { address: 'bc1qnjg0jd8228aq7egyzacy8cys3knf9xvrerkf9g', amount: BigInt(85_000 - 141 * rate), change: true },
     ],
-    fee: BigInt(141),
+    fee: BigInt(141 * rate),
   },
-};
+});
+const mockPrepared = mockPreparedAt(1);
+let mockRate: number | undefined;
+// What a prepare waits for, as the connect of a device.
+let mockPrepareWaits: Promise<void> | undefined;
 let mockDeviceWaits = false;
 // The send asks its signer, as the package does; the other cases need no device behind it.
 let mockDeviceSigns = false;
@@ -44,6 +49,7 @@ jest.mock('../components/home/wallet/passkey-wallet-features', () => ({
 jest.mock('../components/home/wallet/passkey-live', () => ({
   useLiveVersion: () => mockLive,
   usePasskeyLiveUpdates: () => undefined,
+  raisedBySafetyNet: () => false,
 }));
 jest.mock('@dfx.swiss/wallet', () => ({
   ...jest.requireActual('@dfx.swiss/wallet'),
@@ -58,7 +64,9 @@ jest.mock('@dfx.swiss/wallet', () => ({
       confirmAndSubmit: (...args: unknown[]) => mockConfirmAndSubmit(...args),
       send: async (params: unknown, confirm: (prepared: unknown) => Promise<boolean>) => {
         mockPrepare(params);
-        if (!(await confirm(mockPrepared))) throw Object.assign(new Error('declined'), { code: 'send-cancelled' });
+        await mockPrepareWaits;
+        const prepared = mockRate === undefined ? mockPrepared : mockPreparedAt(mockRate);
+        if (!(await confirm(prepared))) throw Object.assign(new Error('declined'), { code: 'send-cancelled' });
         if (mockDeviceWaits) await ended;
         if (mockDeviceSigns) await signer.signPsbt('psbt');
         return mockSubmit();
@@ -218,6 +226,8 @@ beforeEach(async () => {
   jest.resetAllMocks();
   mockDeviceWaits = false;
   mockDeviceSigns = false;
+  mockRate = undefined;
+  mockPrepareWaits = undefined;
   mockOffered = 'on';
   mockDeviceAccounts = true;
   FeatureFlags.walletDataCentral = false;
@@ -679,7 +689,27 @@ inBothDesigns('a payment whose BitBox02 is unplugged during the review', () => {
 
 // wallet-api's estimates move on with every live update, the prepared payment does not.
 inBothDesigns('a prepared payment whose fee estimate changes', () => {
+  it('shows the rate it pays when the estimates moved while the BitBox02 was not ready yet', async () => {
+    const view = page();
+    await openAccount();
+    await press('Send');
+    await enterAddress();
+    let ready!: () => void;
+    mockPrepareWaits = new Promise((resolve) => (ready = resolve));
+    fireEvent.change(screen.getByLabelText('Amount (sats)'), { target: { value: '15000' } });
+    await press(glass ? 'Continue to review' : 'Continue');
+    mockRate = 2;
+    mockWalletApi.getBitcoinFees = async () => ({ rates: { fast: 2, normal: 1, slow: 1 } });
+    mockLive += 1;
+    await act(async () => view.rerender(tree()));
+    await act(async () => ready());
+    expect(await screen.findByRole('button', { name: 'Confirm and send' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /^Fast/ })).toHaveTextContent('2 sat/vB');
+    expect(screen.queryByTestId('passkey-send-fee-changed')).not.toBeInTheDocument();
+  });
+
   it('keeps the rate it was prepared at, and prepares a new one for a new review when that option is chosen', async () => {
+    mockRate = 9;
     const view = page();
     await openAccount();
     await press('Send');
@@ -687,6 +717,7 @@ inBothDesigns('a prepared payment whose fee estimate changes', () => {
     await review();
     const fast = () => screen.getByRole('button', { name: /^Fast/ });
     expect(fast()).toHaveTextContent('9 sat/vB');
+    mockRate = 2;
     mockWalletApi.getBitcoinFees = async () => ({ rates: { fast: 2, normal: 1, slow: 1 } });
     mockLive += 1;
     await act(async () => view.rerender(tree()));
