@@ -12987,6 +12987,23 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       });
     });
 
+    // wallet-api offers Lightning and an EVM address but not the network Spark: Lightning says what it waits for.
+    it.each([
+      ['off', async () => ({ status: 'off' }), /not available for this wallet right now/],
+      ['pending', async () => ({ status: 'pending' }), /Your Lightning address is being set up/],
+      ['unreadable', () => Promise.reject(new Error('offline')), /Your Lightning address could not be loaded/],
+    ])('never leaves Lightning empty while its address is %s', async (_state, answer, text) => {
+      FeatureFlags.walletExpertMode = false;
+      offer('Lightning', 'Ethereum');
+      mockClient.lightningAddress.mockImplementation(answer);
+      open(ring(), { bitcoinNetwork: 'mainnet' });
+      await renderDesk({}, '/wallet/receive', true);
+      expect(networkButtons()).toEqual(['Lightning', 'EVM']);
+      const stage = screen.getByTestId('passkey-receive-stage');
+      await waitFor(() => expect(stage).toHaveTextContent(text));
+      expect(stage).not.toHaveTextContent('Spark');
+    });
+
     it.each([true, false])(
       'opens Bitcoin for its link and keeps the EVM address a choice (glass %s)',
       async (glass) => {

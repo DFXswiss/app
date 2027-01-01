@@ -1921,7 +1921,7 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   through `POST /v1/bankAccount` before a reload, and inserts one unused
   `BitcoinRegtest` deposit (an address of the regtest receiver wallet), because the stack seeds EVM deposits only. Two
   failures are planted in the browser: the DFX sign-in gets a 503 for its message to sign (`page.route`), first
-  at the To bank tile and then on the sell page opened directly by a link inside the app, and the first submission of the signed sell payment switches wallet-api off for front-api
+  at the To bank tile (Sell of the choice page in the glass design) and then on the sell page opened directly by a link inside the app, and the first submission of the signed sell payment switches wallet-api off for front-api
   (`setWalletApiReachable(false)`) the moment the request leaves the page, so front-api answers 503. A
   green run proves that the tiles open the wallet pages on the wallet's chain, that the sign-in uses the wallet's own
   address, that a failed sign-in keeps the tile on Send, that a failed sign-in of the page is tried again with Try
@@ -2828,7 +2828,7 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   plugged in at once.
 
 - **`e2e-stack/specs/passkey-wallet.spec.ts`: Bitcoin Core stands in for the other wallet of "Open your wallet
-  outside DFX".** The case gives the descriptors of the sheet to the harness's bitcoind, which plays the standard
+  outside DFX" ("Open in another app" in the glass design).** The case gives the descriptors of the sheet or page to the harness's bitcoind, which plays the standard
   wallet (Sparrow, BlueWallet, Electrum or Blockstream App) a user would open. A green run proves that Bitcoin Core
   accepts the multipath descriptor and both single descriptors with their checksums, derives the same first
   receive address as the desk and wallet-api, and sees a payment to it in a watch-only wallet without private keys.
