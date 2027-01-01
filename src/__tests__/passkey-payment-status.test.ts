@@ -299,7 +299,9 @@ describe('useSubmittedPayment', () => {
     await advance(1);
     expect(mockLoad).toHaveBeenCalledTimes(4);
     expect(sentNotFinal(result.current)).toBe(true);
-    await advance(HOUR);
+    // Longer than the longest pause of a repetition (30 s), and shorter than the 45 s after which a stream without a
+    // byte counts as dead and is opened again: the event below arrives on the stream that is open.
+    await advance(40_000);
     expect(mockLoad).toHaveBeenCalledTimes(4);
 
     // The transaction is confirmed later: wallet-api announces it, and the page has it with that event.
