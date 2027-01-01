@@ -844,7 +844,8 @@ build with the switch off has it.
   the amount step also offers CHF, EUR and USD (the display currency first, each only once wallet-api's value route
   answered its price of one bitcoin). A fiat amount shows the BTC it sends, is turned into whole sats once at Continue,
   and review, a change of the fee and Try again keep those sats. The amount step also refuses more than the balance in
-  every unit. When it is off, the unit button switches BTC and sats only and the amount step asks for no price, as
+  every unit. The send form of the glass design (`walletGlassDesign`) offers only BTC and the display currency, no sats
+  and no further currency. When `walletFiatAmount` is off, the unit button switches BTC and sats only and the amount step asks for no price, as
   before; `src/__tests__/passkey-fiat-amount.test.tsx` tests both positions, and
   `src/__tests__/passkey-send-amount-unit.test.tsx` and `src/__tests__/passkey-fiat-value.test.tsx` run with it off.
 - `languageFromAccount` (the language of the app comes from the DFX account, owner decision of 2026-12-12): when it is
@@ -1020,8 +1021,9 @@ build with the switch off has it.
   payment (`passkey-spark-send.tsx`) calls `wallet.confirmSend()`, whose first statement opens the passkey prompt
   (`navigator.credentials.get`) with the challenge wallet-api bound to the destination, the amount, the fee and the
   request of that payment, with nothing awaited before it; wallet-api refuses the signature of a send without that
-  confirmation. While it is off, nothing is asked and no confirmation route is called. A PRF session and a password
-  session confirm with the passkey of the session alike. An e-mail account has no passkey: its Spark session gets the
+  confirmation. While it is off, nothing is asked and `POST /v1/wallet/spark/send/:id/confirm/begin` is not called;
+  after the click the package still sends `POST /v1/wallet/spark/send/:id/confirm`, with an empty body. A PRF session
+  and a password session confirm with the passkey of the session alike. An e-mail account has no passkey: its Spark session gets the
   package's `emailSparkSendConfirmer`, so the confirming click asks the wallet password (the prompt of
   `passkey-confirm-password.tsx`, checked on the device, asked again after a wrong one) and its key signs the challenge
   bound to the send, as for a Bitcoin payment. The send page then names the wallet password, never the passkey, on the
@@ -1033,6 +1035,23 @@ build with the switch off has it.
   path. While it is off, or the config names no features, the send page takes the text as the Bitcoin destination
   unchanged, as before, and sends no request to that route. `src/__tests__/passkey-send-destination.test.tsx` and
   `src/__tests__/passkey-desk.test.tsx` test both positions.
+- OpenCryptoPay has no switch in these files: it follows wallet-api's feature `openCryptoPay` (`features.openCryptoPay`
+  of `GET /v1/wallet/config`), and it needs the destination check above, whose answer names such a link
+  (`openCryptoPay: true`). While both are on, the send page opens its own view for the link
+  (`passkey-open-crypto-pay.tsx`): merchant, amount, time left and every way to pay the link offers and this wallet
+  serves, Lightning and Bitcoin on-chain. The view asks wallet-api only (`/v1/wallet/open-crypto-pay/*`). Lightning is
+  the Lightning send of the page on the lookup wallet-api made, with the device's own check of the invoice (D1)
+  unchanged. Bitcoin on-chain is signed as every Bitcoin payment (`gatedSend`), and the provider of the link broadcasts
+  it, never this device; the device cannot compare its address and amount with the DFX API, since the wallet client rule
+  names no exception for it. The app stores no payment: after a reload the transaction page of an on-chain payment that
+  is still on its way opens the view again by the `openCryptoPayId` of wallet-api's account answer
+  (`src/__tests__/passkey-tx-detail.test.tsx`), and a failed read of the config counts as off there. While the feature
+  is off, nothing of it shows, no request goes to its routes and a payment link goes where the destination check sends
+  it, as before. A PRF, a password and an e-mail account pay alike; only the confirmation of the gate differs.
+  `src/__tests__/passkey-desk.test.tsx` and `src/__tests__/passkey-send-destination.test.tsx` test both positions,
+  `src/__tests__/passkey-open-crypto-pay-send.test.ts` and `src/__tests__/wallet-client-before-sign.test.ts` the kinds
+  of account, and `e2e-stack/specs/passkey-open-crypto-pay.spec.ts` runs both positions against wallet-api in the
+  harness; its two paying cases wait for a method the services of the harness offer (`docs/test-architecture.md`).
 - `walletReferral` (the referral link and the invitations of the account page in the DFX Web Wallet): when it is on, the
   DFX Web Wallet settings show the row Recommendations right below the passkey tile, for every kind of account, and it
   opens `/wallet/referral`, which signs in to the DFX API the way the trade pages do and shows the referral and
@@ -1254,7 +1273,14 @@ cover API data with and without the feature.
     the API asks it, the classification and controlling persons of an organization) and asks `GET` and
     `PUT /v2/kyc/data/tax/:id`. The first tax residence is the country of the residence address when the API names it
     (`residenceCountry`) and no earlier self-certification does. The form shows and sends the confirmation unless the API
-    answers `confirmationRequired` false: an API that does not name the field refuses a submission without it.
+    answers `confirmationRequired` false: an API that does not name the field refuses a submission without it. The tick
+    "no tax residence", which replaces the countries and TINs of the account or of a controlling person, shows only when
+    the form info has `noTaxResidenceAllowed` `true` (absent counts as off, `isNoTaxResidenceAllowed` in `src/util/tax-residence-prefill.ts`). The FAQ below the form
+    (`src/components/kyc-tax-residence-faq.tsx`) shows only when the country list has a state with `carfEnable` and
+    `carfReciprocal` both `true` (`carfReceivingStates` in `src/util/country.util.ts`): the states that receive data
+    from Switzerland are listed from it, never from a fixed text. `src/__tests__/kyc-tax-residence.test.tsx`,
+    `src/__tests__/tax-residence-prefill.test.ts` and `src/__tests__/kyc-tax-residence-faq.test.tsx` test both with the
+    fields on, off and absent.
   - Quotes: the error `TaxResidenceRequired` in the `error` field of the quote answer shows its hint with "Declare tax
     residence", which starts the step, on buy, buy-info, sell, sell-info and swap, on the DFX Web Wallet's `/wallet/buy`
     and `/wallet/sell`, and in the order forms of the Safe (`useOrder`).
@@ -1752,7 +1778,9 @@ judgement at a time for all release pull requests in a job-level group with `can
 group; see [Test and review protocol](#test-and-review-protocol)).
 
 **Deploy workflows** (`dev.yml`, `stg.yml`, `prd.yml`, `handbook-deploy.yaml`) build and publish, and install
-packages without a dependency audit like every other workflow. Each keeps
+packages without a dependency audit like every other workflow. `prd.yml` names its actions by commit, with the version
+as a comment, and one exact Wrangler version; `scripts/deploy-prd-by-hand.sh` names the same one, which its test
+compares, so whoever raises the version changes both. Each keeps
 its own repository-wide group per environment, in which a newer push cancels the older run (newest push wins, so an
 older deploy never goes live after a newer one).
 
@@ -2050,10 +2078,13 @@ package working, or by an accepted exception. An exception is an entry in
   "package": "the package that carries the advisory",
   "paths": ["node_modules/the-package"],
   "inDependencies": true,
-  "reason": "why it is acceptable, for example where the code runs and why it is not reachable",
+  "reason": "why it is acceptable, for example where the code runs and why it is not reachable. Re-check by YYYY-MM-DD.",
   "decision": "who accepted it, and when"
 }
 ```
+
+`reason` ends with the date by which the entry is checked again: whether a fixed version exists now, and whether the
+reason still holds.
 
 `paths` lists the install paths `npm audit --json` names for the package (its
 `nodes`; npm names them per package, not per advisory), as they were when the
@@ -2584,7 +2615,8 @@ callback only on the pay request's own origin. Both servers must allow the reque
 (`send({ lnurlInvoice })`), and the package signs only a package that pays it.
 
 The device pays the destination that was scanned, not the one wallet-api names. `passkey-scanned-destination.ts` (its
-only `@dfx.swiss/wallet` name is `bindSparkScannedDestination`, which reads and compares and sends nothing) binds
+only `@dfx.swiss/wallet` names are `bindSparkScannedDestination`, which reads and compares, and `decodeBolt11` and
+`bolt11ExpiresAt`, which read when the scanned invoice runs out; none of them sends anything) binds
 wallet-api's destination answer to the scanned text: the package reads the text on the device, and an answer that
 names another invoice, Spark or Bitcoin address, pay request or amount is refused with `DESTINATION_NOT_SCANNED`.
 The path of a payment and the receiver the page shows (in full) come from the device's read; the send carries the
@@ -2602,6 +2634,15 @@ and when the passkey is blocked (`forgetSparkPayments`), not at the idle lock, a
 last activity. The merchant confirmation of scan to pay shows only what the device verified: the sats first, then the
 fiat amount of the bound invoice text ("Amount in the invoice text") and the host of the scanned code; never the
 merchant name, fiat amount or host of wallet-api's offer.
+
+A payment whose amount the scanned code fixes is prepared by itself once per scan, and only with a package that has
+`cancelSend`. Leaving the view of a scan in any way (Back, the page header, Home, another page) calls `cancelSend()`
+and then `declineSend()`, whatever the page shows and whoever started the payment: the package decides by its own
+state, so what waits for the user's yes ends unsigned, and a confirmation that still stands is never ended. When the
+confirmation ran out and the wallet asks again, leaving declines that new offer. An older unsigned payment of the same
+invoice that the session goes on with ends the same way; left before its offer, it may end up closed or stay open, and
+no code tracks which. The view of the unfinished payments has no scan: a payment left there while it is prepared stays,
+and Back at its offer declines it.
 
 **Release note: the package versions.** This code needs the `@dfx.swiss/core`, `@dfx.swiss/react` and
 `@dfx.swiss/wallet` of DFXswiss/packages#380. `package.json` pins exactly the versions published from the develop
@@ -2921,17 +2962,19 @@ instead ("Which DFX account should this wallet use?", `passkey-account-choice-sh
   (`accountLoaded`); it sends no request of its own and sets no timer. A missing or malformed field, a failed load or a
   session another tab stored, whose user this tab never loads, means the default question. The app checks no role.
 - The DFX API does not know the wallet's login address: `POST /v1/auth/addressStatus` with the login text signed on the
-  device (`isAddressKnown`, `src/hooks/login-address.hook.ts`, sent by the bridge `src/hooks/sign-in-challenge.hook.ts`).
-  It goes without the session, opens none and runs only when the first condition holds. When it fails, the sign-in fails
-  with Try again; it never goes on into a separate account.
+  device (`isAddressKnown`, `src/hooks/login-address.hook.ts`), sent by the bridge `src/hooks/sign-in-challenge.hook.ts`
+  with the SDK's `addressStatus` (`useAuth` of `@dfx.swiss/react`). It goes without the session, opens none and runs
+  only when the first condition holds. When it fails, the sign-in fails with Try again; it never goes on into a
+  separate account.
 - It is no renewal after an account merge and no invitation is due.
 
 Neither option is preselected, and the open account is named only masked, whatever the length and form of its mail or
 login address (`accountHint`): never in full, because the device may be shared. "Open a separate account" is the default
 sign-in. "Add to this account" sends `POST /v1/auth` with the token and the `accountId` the customer saw
-(`addToAccount` in `src/hooks/sign-in-challenge.hook.ts`), only while that session is still the open one, never repeated
-without it, and accepts only a session of that account. When it is refused, nothing else is sent: the wallet says why and
-asks again as things stand then. An account the DFX API refused is not offered again for that session.
+(`addToAccount` in `src/hooks/sign-in-challenge.hook.ts`, over the SDK's `authenticate`), only while that session is
+still the open one, never repeated without it, and accepts only a session of that account. When it is refused, nothing
+else is sent: the wallet says why and asks again as things stand then. An account the DFX API refused is not offered
+again for that session.
 
 After an add that failed for any reason, a wallet DFX still does not know opens a separate account only after a click
 that names it ("Open a separate account" with the reason, `passkey-separate-account-sheet.tsx`), also when no session is
@@ -4868,6 +4911,11 @@ Run the files in question with `prd`:
 E2E_SWITCH_SET=prd npm run e2e:stack -- specs/smoke.spec.ts
 ```
 
+A spec file directly in `e2e-stack/specs/` that has recovery words or a private key on its pages keeps no trace,
+screenshot or video of a failure, and its steps name no such secret (`e2e-stack/specs/fixtures/no-recording.ts`). The
+shared `e2e-stack/specs/shared/wallet-security.spec.ts` shows the words of a test wallet without value and keeps its
+recordings.
+
 A pull request that adds or changes a website function must add or update the
 real test of that function in this harness. See
 [Real tests](#real-tests). Opening the route, or injecting a finished session,
@@ -4935,7 +4983,8 @@ the total need an account without a Spark holding and run on the loc pair), `pas
 `passkey-business-history.spec.ts`, `passkey-business-history-cases.spec.ts`, `passkey-offline-kept.spec.ts`,
 `passkey-offline-password.spec.ts`, the link case of `passkey-fiat-balances.spec.ts`, `offline-start.spec.ts`,
 `passkey-email.spec.ts`, `passkey-transaction-confirmation.spec.ts`, whose case with STG's switches runs on
-`frontend-locstg`, `passkey-btc-amount.spec.ts`, `passkey-fiat-values-cases.spec.ts`,
+`frontend-locstg`, the Bitcoin case of `passkey-open-crypto-pay.spec.ts`, whose case with STG's switches runs on
+`frontend-locstg` too, `passkey-btc-amount.spec.ts`, `passkey-fiat-values-cases.spec.ts`,
 `passkey-custom-fee-cases.spec.ts` and `passkey-cancel-cases.spec.ts`, whose send flow is
 `e2e-stack/specs/fixtures/passkey-send-flow.ts`, the password case of `passkey-spark-identity-proof.spec.ts`, the
 password wallet cases of `passkey-last-passkey.spec.ts` and `passkey-exit.spec.ts`, and the password wallet case of
@@ -4980,6 +5029,9 @@ test-only start command `sync-hermetic` of wallet-api's build target `e2e`; e2e-
 `e2e-stack/specs/spark-lightning.spec.ts`, in the default project with every other spec, so a run of `Full-stack E2E`
 runs it. The DEV build of the app scans, receives, pays and confirms as a visitor does; the simulator pays and
 receives inside its own ledger, with the shapes of mainnet, and the harness runs no Spark network, Lightning node or
-Breez key of its own. Each case follows wallet-api's switches in DEV and is skipped with its reason while one it needs
-is off. What the cases leave out, and what a green run does not prove, is in the reality declaration of
-`docs/test-architecture.md`.
+Breez key of its own. Each case follows wallet-api's switches in DEV: cases 1, 3 to 6 and 8 to 10 are skipped with their
+reason while one they need is off, cases 2, 7 and 11 to 17 prove the off position instead (12 only for a wallet
+package without `cancelSend`; it is skipped, as the app pins one that has it; the reality declaration names what each
+proves in which position). What the cases leave out, and what a green run does not prove, is in the reality declaration of
+`docs/test-architecture.md`. The OpenCryptoPay view of a payment link has its own spec on the same pair and on the
+isolated loc builds, `e2e-stack/specs/passkey-open-crypto-pay.spec.ts`.

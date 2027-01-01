@@ -6,12 +6,23 @@
  * money is play money in its own ledger.
  *
  * Spark is on exactly when wallet-api's config has the spark family on: the app has no switch of its own for it. Every
- * case reads wallet-api in DEV first and follows what it finds: without the spark family nothing here runs; the cases
- * that scan a code to pay need wallet-api's destination check (`features.destinationCheck`), as the send page otherwise
- * takes every scanned text as a Bitcoin address; the cases of a Lightning address or an LNURL-pay need its LNURL lookup
+ * case reads wallet-api in DEV first and follows what it finds: without the spark family only the off positions below
+ * run; the cases that scan a code to pay need wallet-api's destination check (`features.destinationCheck`), as the send
+ * page otherwise takes Bitcoin recipients only; the case of a Lightning address and an LNURL-pay needs its LNURL lookup
  * (`walletLookups.lnurl`), without which its destination check refuses such a code; the passkey confirmation needs
- * `transactionPasskeyConfirmation` and the e-mail account `emailPasswordLogin`. While one of them is off, the case is
- * skipped with that reason; the payment link case runs in both positions of the lookup.
+ * `transactionPasskeyConfirmation` and the e-mail account `emailPasswordLogin`. While one of them is off, cases 1,
+ * 3 to 6 and 8 to 10 are skipped with that reason, while case 7 runs in both positions of the lookup
+ * (it refuses its codes while it is off and pays them while it is on) and case 8 in both positions of `openCryptoPay`. Cases 2, 7 and 11 to 17 never skip for a
+ * switch: while the spark family, the destination check or the network Lightning is off, cases 11 to 15 and 17 prove that a
+ * scanned invoice is refused, case 16 a pasted and an entered one, case 7, also while the LNURL lookup is off, a Lightning address and an LNURL-pay, and all
+ * that no Lightning payment starts. While only the network Spark is off, cases 2 and 14 prove the same for a Spark
+ * address in place of paying it. While only the network Lightning is off, cases 2 and 14 also prove that wallet-api
+ * takes the payment to a Spark address; it ends unsigned for want of money, because the faucet, which pays only
+ * invoices, can bring the payer none. The spark family counts as off while wallet-api offers neither network, as in the
+ * app. Case 2 proves that a BIP-21 code with an address goes on-chain only while the destination check is off; with only
+ * the spark family or the network Lightning off it accepts the amount screen or a refusal. While the account of case 13
+ * or 15 is off, that case scans nothing and proves only that this build offers no such account. Only the pinned wallet
+ * package skips one of them: it can cancel (`CANCEL_SEND` below), so case 12 is skipped and cases 11 and 13 to 16 run.
  *
  * Owns no route: everything happens on /wallet, which auth.spec.ts claims (registry/auth-account.ts).
  *
@@ -23,20 +34,21 @@
  * 1. receive by a Lightning invoice in sats and one in CHF, which the simulator's faucet pays (the visitor describes
  *    them `faucet`), until the screen says paid by itself; the Lightning balance in sats and CHF and the history (in the
  *    glass design: two payments to the wallet's Spark address, and no invoice form on Receive);
- * 2. send by a QR code rendered as an image and played as the camera: a BOLT11 invoice of R, BIP-21 with
- *    `lightning=`, R's Spark address; a plain Bitcoin address is labelled on-chain;
+ * 2. send by a QR code rendered as an image and played as the camera: a BOLT11 invoice of R, BIP-21 with an
+ *    address and `lightning=`, prepared only after the answer of its destination check, R's Spark address; a plain Bitcoin address is labelled on-chain;
  * 3. the passkey confirmation of a Lightning send (wallet-api feature `transactionPasskeyConfirmation`, the DFX
  *    TransactionConfirmer of the session): the right passkey pays; a wrong key is refused and nothing is signed;
  * 4. an e-mail account confirms its Lightning send with its wallet password (no passkey on the device);
  * 5. unfinished payments: taken up only with the record this device holds; without it the row can only be declined;
  * 6. the refusal of an invoice that expired before it was scanned;
  * 7. a third-party LNURL server (a stand-in of the browser, fixtures/third-party.ts): a Lightning address and a plain
- *    LNURL-pay, whose invoice the device fetches itself and pays exactly; an LNURL-pay over plain http is refused and
- *    never asked;
- * 8. a DFX payment link (OpenCryptoPay) scanned from the camera: what the harness answers today. While the lookup is
- *    off, wallet-api's destination check refuses it and nothing is looked up or created; while it is on, the lookup ends
- *    without an offer, because the DFX API of the harness issues no Lightning invoice for a payment link, and nothing is
- *    signed;
+ *    LNURL-pay, whose invoice the device fetches itself and pays exactly; one left at its offer is closed unsigned: by the
+ *    browser's back where the pinned package can cancel (`CANCEL_SEND` below), else by the Back of the offer; an
+ *    LNURL-pay over plain http is refused and never asked;
+ * 8. a DFX payment link (OpenCryptoPay) that has no payment, scanned from the camera. While wallet-api's feature
+ *    `openCryptoPay` is off, its destination check refuses the link and nothing is asked for or created; while it is on,
+ *    the OpenCryptoPay view says that there is nothing to pay. Nothing is signed. A link with a payment is
+ *    passkey-open-crypto-pay.spec.ts;
  * 9. the wallet's own Lightning address on Receive (wallet-api feature `lightningAddress`): its QR code decodes to the
  *    DEV build's `https://<app host>/pl?lightning=` link with the LNURL of `https://<domain>/.well-known/lnurlp/<name>`,
  *    and Copy hands over the plain address; that link, opened as a phone camera opens it, shows the address on /pl with
@@ -44,7 +56,28 @@
  *    build's own domain `dev.dfx.swiss` (compose.yml, wallet-sync-dev); the case is skipped only while the feature is off;
  * 10. the same checks as 9 for a password session: an e-mail account, whose seed its wallet password opens
  *    (CONTRIBUTING.md, "Password wallets are equal to PRF wallets"); also skipped while `emailPasswordLogin` is off;
- * 11. the steady payment screen of a scanned invoice of R: while it is prepared the receiver and the amount of the
+ * 11. an invoice with an amount is prepared by itself after the answer of its destination check, not before; left while
+ *    it is prepared, its send is closed unsigned; so is one that failed and was started again with Try again, and left in
+ *    the same moment that one is never created; left at the offer and scanned again while that close is still on its way,
+ *    the same invoice is paid; a payment whose close never arrived is what the next scan of its invoice goes on with: left
+ *    at its offer it is closed unsigned, and the scan after that pays the invoice by a new send; skipped while the app's
+ *    pinned wallet package cannot cancel (`CANCEL_SEND` below);
+ * 12. the position without `cancelSend`: such an invoice waits for Continue, and nothing is created before it; skipped
+ *    once the pinned package can cancel;
+ * 13. case 11 for a password session: an e-mail account leaves while the payment is prepared, scans the same invoice
+ *    again and pays, with its wallet password where `transactionPasskeyConfirmation` is on, else by the click alone
+ *    (no `confirm/begin`, one `confirm` with an empty body, as in case 15); skipped as 11. While
+ *    `passwordWallet` of the app or `emailPasswordLogin` of wallet-api is off it proves instead that the sign-in offers no
+ *    e-mail account;
+ * 14. BIP-21 codes without a Bitcoin address are prepared by themselves as well: an invoice with its own amount (paid,
+ *    not the amount of the code), an invoice without one and a Spark address (both over the amount of the code); skipped
+ *    as 11;
+ * 15. case 11 for a password wallet, whose passkey has no PRF: left while it is prepared, scanned again and paid,
+ *    confirmed with that passkey where `transactionPasskeyConfirmation` is on; skipped as 11. While `passwordWallet` is
+ *    off in the app or in wallet-api it proves instead that a passkey without PRF holds no wallet on this build;
+ * 16. case 11's start for an invoice pasted from the clipboard and one entered by hand: prepared after the answer of the
+ *    held check, not before, and closed unsigned when it is left; skipped as 11;
+ * 17. the steady payment screen of a scanned invoice of R: while it is prepared the receiver and the amount of the
  *    invoice stand as values with fee and total as grey bars, the progress and no confirm button and, after about
  *    ten seconds, that it takes longer and nothing was sent; after the yes the confirmed total and fee stay without a
  *    grey bar while the signature is on its way, never saying nothing was sent; the end says Payment sent with the
@@ -52,25 +85,30 @@
  *    prepared send and of the signature reach the page only after the visitor waited.
  *
  * Not here, each for its reason (docs/test-architecture.md, the reality declaration of this file):
- * - a DFX payment link paid over Lightning: the DFX API of the harness issues no Lightning invoice for a payment link
- *   (it needs a change of the private DFX API for its local environment);
+ * - a DFX payment link paid over Lightning: passkey-open-crypto-pay.spec.ts, once the DFX API of the harness offers it;
  * - a third-party server whose CORS refuses the device's request: the harness runs no third-party server, and Chromium
  *   applies no CORS check to the answer of the browser's stand-in;
  * - real Spark leaves, leaf swaps, the cryptographic check of the device's transfer signature, a real Lightning
  *   network, a real passkey provider, and mainnet: the simulator stands in for all of them.
  */
 
-import type { Browser, Locator, Page, Route } from '@playwright/test';
+import type { Browser, Locator, Page, Request, Route } from '@playwright/test';
 import jsQR from 'jsqr';
 import { expect, isolateFromExternalHosts, test } from './fixtures';
 import { btc, BUSINESS_HISTORY_SWITCH, followAppSwitch, historyRegion } from './fixtures/business-history';
+import { followWalletApiFeature } from './fixtures/follow-switch';
 import { allowHostedNames, HOSTED, pageApiFetch } from './fixtures/hosted-wallet';
 import { expectLightningAddressPage, recordOpenedUris, recordRequestsTo } from './fixtures/lightning-address-page';
 import {
   chooseDeskAction,
   expectDesk,
   glassOn,
+  installPrfAuthenticator,
   loginWallet,
+  openManualRecipient,
+  openSendForm,
+  registerPasswordWallet,
+  registerWallet,
   reloadUntilShown,
   sendAmountStep,
 } from './fixtures/passkey-wallet';
@@ -102,6 +140,7 @@ import {
   sparkConfig,
   sparkLookupsOn,
   sparkOrigin,
+  sparkPage,
   sparkPayments,
   sparkSendEnd,
   sparkSends,
@@ -109,8 +148,11 @@ import {
   SPARK_ENV,
   type SparkWalletPage,
 } from './fixtures/spark';
+import { expectNoEmailLogin } from './fixtures/email-login';
+import { followSwitch } from './fixtures/follow-switch';
+import { expectNoPasswordWallet } from './fixtures/password-wallet';
 import { lnurlEncode, MERCHANT_HOST, mainnetInvoice, standInLnurlServer } from './fixtures/third-party';
-import { walletApiFeature } from './fixtures/wallet-api';
+import { walletAccountOfCredential, walletApiFeature } from './fixtures/wallet-api';
 
 test.use({ launchOptions: { args: sparkBrowserArgs() } });
 
@@ -118,9 +160,89 @@ test.use({ launchOptions: { args: sparkBrowserArgs() } });
 // mainnet address, which nothing here pays.
 const MAINNET_ADDRESS = 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq';
 
+/** wallet-api in DEV itself, past front-api (compose.tests.yml), as fixtures/wallet-api.ts names it. */
+const WALLET_API_DEV_URL = process.env.E2E_WALLET_API_DEV_URL ?? 'http://wallet-api-dev:3000';
+
+// Whether the `@dfx.swiss/react` the app pins has `cancelSend` (DFXswiss/packages#441): 2.0.0-beta.22 has it. It is never
+// read from the screen: with the wrong value case 12 fails, or cases 11 and 13 to 16.
+const CANCEL_SEND: boolean = true;
+
+// The cases that prove what a scan does while the spark family, the destination check or a network is off (scanPaysOn);
+// the others are skipped without the spark family.
+const PROVES_OFF = /^(2|7|1[1-7])\. /;
+
+/** A Spark address of mainnet (src/__tests__/passkey-scanned-destination.test.ts), which nothing here pays. */
+const SPARK_ADDRESS = 'spark1pgss9wdyrkavuyyv32hv5zyqqjp8d5zsrj4z2s8c5uzf6x9lg6t6qn8gdpffdh';
+
 const SIGNATURE = /^\/v1\/wallet\/spark\/send\/[^/]+\/signature$/;
 const CONFIRM = /^\/v1\/wallet\/spark\/send\/[^/]+\/confirm$/;
 const CONFIRM_BEGIN = /^\/v1\/wallet\/spark\/send\/[^/]+\/confirm\/begin$/;
+const DESTINATION = /^\/v1\/wallet\/destination$/;
+const CREATE = /^\/v1\/wallet\/spark\/send$/;
+const SEND = /^\/v1\/wallet\/spark\/send\/[^/]+$/;
+const REFUSAL = /^\/v1\/wallet\/spark\/send\/[^/]+\/refusal$/;
+
+/**
+ * Holds the `method` requests of `page` to the DEV build's API host whose path matches `path`, until `release` lets
+ * them go on to wallet-api unchanged.
+ */
+async function holdRequests(
+  page: Page,
+  method: string,
+  path: RegExp,
+): Promise<{ held: () => number; release: () => Promise<void> }> {
+  let held = 0;
+  let open: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  const matches = (url: URL): boolean => url.hostname === HOSTED[SPARK_ENV].apiHost && path.test(url.pathname);
+  const hold = async (route: Route): Promise<void> => {
+    if (route.request().method() === method) {
+      held += 1;
+      await gate;
+    }
+    await route.continue();
+  };
+  await page.route(matches, hold);
+  return {
+    held: () => held,
+    release: async () => {
+      open();
+      await page.unroute(matches, hold);
+    },
+  };
+}
+
+/** wallet-api's route of the LNURL lookup. */
+const LNURL_LOOKUPS = '/v1/wallet/lnurl/lookups';
+
+/** A request as the page sent it; `body` is its text, null without one. */
+type SentRequest = { host: string; method: string; path: string; body: string | null };
+
+/** Records what `page` sends to the DEV build's API host and the merchant from now on until `stop`, answered or not. */
+function recordSent(page: Page): { sent: SentRequest[]; stop: () => void } {
+  const sent: SentRequest[] = [];
+  const record = (request: Request): void => {
+    const url = new URL(request.url());
+    if ([HOSTED[SPARK_ENV].apiHost, MERCHANT_HOST].includes(url.hostname)) {
+      sent.push({ host: url.hostname, method: request.method(), path: url.pathname, body: request.postData() });
+    }
+  };
+  page.on('request', record);
+  return { sent, stop: () => page.off('request', record) };
+}
+
+/**
+ * While wallet-api's `transactionPasskeyConfirmation` is off, the click alone confirms: no confirmation is begun, and
+ * wallet-api gets the yes once, with an empty body.
+ */
+function expectConfirmedByClick(sent: SentRequest[]): void {
+  expect(sent.filter(({ path }) => CONFIRM_BEGIN.test(path))).toEqual([]);
+  expect(sent.filter(({ path }) => CONFIRM.test(path)).map(({ method, body }) => [method, body])).toEqual([
+    ['POST', '{}'],
+  ]);
+}
 
 /** Standard base64 of a base64url text (the virtual authenticator takes credential ids in standard base64). */
 const base64 = (url: string): string => {
@@ -160,19 +282,18 @@ async function followDestinationCheck(): Promise<void> {
 }
 
 /**
- * Skips the case while wallet-api in DEV has its LNURL lookup off: its destination check then refuses a Lightning address
- * and an LNURL-pay. Records the position on the case.
+ * Whether wallet-api in DEV has `feature` on, as the app reads it: one it names no signal for is off. Records the
+ * position on the case.
  */
-async function followLookups(): Promise<void> {
-  const on = await sparkLookupsOn();
-  test.info().annotations.push({ type: 'switch', description: `wallet-api:walletLookups.lnurl=${on ? 'on' : 'off'}` });
-  test.skip(!on, `wallet-api in ${SPARK_ENV} has its LNURL lookup off: a Lightning address or an LNURL-pay is refused`);
+async function featureOn(feature: string): Promise<boolean> {
+  const on = await walletApiFeature(feature, SPARK_ENV);
+  test.info().annotations.push({ type: 'switch', description: `wallet-api:${feature}=${on ? 'on' : 'off'}` });
+  return on;
 }
 
 /** Skips the case while wallet-api in DEV has `feature` off. Records the position on the case. */
 async function followFeature(feature: string): Promise<void> {
-  const on = await walletApiFeature(feature, SPARK_ENV);
-  test.info().annotations.push({ type: 'switch', description: `wallet-api:${feature}=${on ? 'on' : 'off'}` });
+  const on = await featureOn(feature);
   test.skip(!on, `wallet-api in ${SPARK_ENV} has ${feature} off`);
 }
 
@@ -193,6 +314,8 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
   let browser: Browser;
   let a: SparkWalletPage;
   let r: SparkWalletPage;
+  // Whether wallet-api in DEV has the spark family on; without it A and R do not exist.
+  let sparkFamily = false;
   const awake: (() => void)[] = [];
   const extra: { close: () => Promise<void> }[] = [];
 
@@ -201,15 +324,233 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     return createSparkInvoice(r.page, String(sats), 'sats', description);
   }
 
+  /**
+   * Whether a scan can start a payment on `network`: wallet-api in DEV has the spark family and its destination check on
+   * and offers that network. All three are recorded on the case, which never skips for them. While one is off this proves
+   * what a scan then does, and what the case would pay on that network ends there: an invoice, or for Spark a Spark
+   * address with an amount, is refused, or, with `onChain`, the address of a BIP-21 code is taken while the check is off
+   * (with the check on, taken or refused), and no Lightning payment is offered or requested. With `lnurl` it needs the
+   * LNURL lookup as well, and a Lightning address and an LNURL-pay are refused, their server and the lookup never asked.
+   * `give` hands the code to the page, by the camera unless the case names another way. Without the spark family the wallet is a new one, else A.
+   */
+  async function scanPaysOn({
+    network = 'Lightning',
+    onChain = false,
+    lnurl = false,
+    give = scanCode,
+  }: {
+    network?: 'Lightning' | 'Spark';
+    onChain?: boolean;
+    lnurl?: boolean;
+    give?: (page: Page, text: string) => Promise<void>;
+  } = {}): Promise<boolean> {
+    test.info().annotations.push({ type: 'switch', description: `wallet-api:spark=${sparkFamily ? 'on' : 'off'}` });
+    const check = await featureOn('destinationCheck');
+    const offered = (await sparkConfig()).networks?.[network] === true;
+    test
+      .info()
+      .annotations.push({ type: 'switch', description: `wallet-api:networks.${network}=${offered ? 'on' : 'off'}` });
+    const lookups = !lnurl || (await sparkLookupsOn());
+    if (lnurl) {
+      const position = lookups ? 'on' : 'off';
+      test.info().annotations.push({ type: 'switch', description: `wallet-api:walletLookups.lnurl=${position}` });
+    }
+    if (sparkFamily && check && offered && lookups) return true;
+    const page = sparkFamily ? a.page : await walletWithoutSpark();
+    const { sent, stop } = recordSent(page);
+    const invoice = mainnetInvoice({ sats: 1_100, description: 'nothing pays it' });
+    let codes = [onChain ? `bitcoin:${MAINNET_ADDRESS}?amount=0.000011&lightning=${invoice}` : invoice];
+    if (network === 'Spark') codes = [`bitcoin:?amount=0.000011&lightning=${SPARK_ADDRESS}`];
+    if (lnurl) codes = [`shop@${MERCHANT_HOST}`, lnurlEncode(`https://${MERCHANT_HOST}/lnurlp/plain`)];
+    // The refusal of the send page (a text entered by hand: of its field), or, where only the network is off, the page
+    // that names it as not available.
+    const refused = page
+      .getByTestId(
+        sparkFamily && check && !offered
+          ? /^passkey-(send-(recipient-invalid|destination-error)|spark-destination-unavailable)$/
+          : /^passkey-send-(recipient-invalid|destination-error)$/,
+      )
+      .or(page.getByTestId(/^passkey-send-address-(error|note)$/).filter({ hasText: /\S/ }));
+    const amount = sendAmountStep(page);
+    // With the check on, wallet-api decides whether such a code still pays its address.
+    const end = !onChain ? refused : check ? amount.or(refused) : amount;
+    for (const code of codes) {
+      await give(page, code);
+      await expect(end.first()).toBeVisible({ timeout: 90_000 });
+      await page.waitForTimeout(5_000);
+      await expect(page.getByTestId(/^passkey-spark-send-/)).toHaveCount(0);
+      const entered = page.getByRole('dialog', { name: 'Enter address' });
+      if (await entered.isVisible()) await page.keyboard.press('Escape');
+      await backToDesk(page);
+    }
+    stop();
+    // The session of a wallet with the spark family asks wallet-api by itself; only a send is barred there.
+    const barred = sparkFamily ? '/v1/wallet/spark/send' : '/v1/wallet/spark';
+    expect(sent.filter(({ method, path }) => path.startsWith(barred) && (!sparkFamily || method === 'POST'))).toEqual(
+      [],
+    );
+    if (!check) expect(sent.filter(({ path }) => DESTINATION.test(path))).toEqual([]);
+    // Such a code ends before its server or wallet-api's lookup is asked.
+    expect(sent.filter(({ host, path }) => host === MERCHANT_HOST || path.startsWith(LNURL_LOOKUPS))).toEqual([]);
+    return false;
+  }
+
+  /**
+   * What is left of a case that has just proved what an invoice does (scanPaysOn): while only the network Lightning is
+   * off, a payment of A to the Spark address of R still starts: by itself from a BIP-21 code with an amount
+   * (`amountInCode`), else from the plain address on Continue. The faucet pays only an invoice, and wallet-api issues none
+   * then, so A has no money and no offer can come. The proof is wallet-api's one row: the scanned address and amount,
+   * taken by the sync service, which ends it for want of money and nothing else, never signed.
+   */
+  async function sparkStartsWithoutLightning({ amountInCode }: { amountInCode: boolean }): Promise<void> {
+    // Without the family or the check, scanPaysOn was the whole proof.
+    if (!sparkFamily || !(await featureOn('destinationCheck'))) return;
+    if (!(await scanPaysOn({ network: 'Spark' }))) return;
+    const { page, accountId } = a;
+    expect(await sparkBalance(page)).toBe(0);
+    const before = (await sparkSends(accountId)).length;
+    const address = await openSparkAddress(r.page);
+    expect(address).toMatch(/^spark1/);
+    await leaveReceive(r.page);
+    const rows = async (): Promise<(string | null)[][]> =>
+      (await sparkSendsSince(accountId, before)).map((send) => [
+        send.destination,
+        send.amount_sats,
+        send.status,
+        send.error_code,
+        send.signed_at,
+      ]);
+    const unpaid = [[address, amountInCode ? '1550' : '1500', 'failed', 'insufficient-funds', null]];
+    if (amountInCode) {
+      await scanCode(page, `bitcoin:?amount=0.0000155&lightning=${address}`);
+      await expect.poll(rows, { timeout: 90_000 }).toEqual(unpaid);
+    } else {
+      await scanCode(page, address);
+      const entry = page.getByTestId('passkey-spark-send-entry');
+      await expect(entry).toBeVisible({ timeout: 90_000 });
+      await entry.getByRole('textbox').first().fill('1500');
+      expect(await rows()).toEqual([]);
+      await entry.getByRole('button', { name: 'Continue', exact: true }).click();
+      await expect.poll(rows, { timeout: 60_000 }).toEqual(unpaid);
+    }
+    await expect(page.getByTestId(/^passkey-spark-send-(failed|done)$/).first()).toBeVisible({ timeout: 120_000 });
+    await backToDesk(page);
+    expect(await rows()).toEqual(unpaid);
+  }
+
+  /** Opens Send with `text` as a QR code in front of the camera. */
+  async function scanCode(page: Page, text: string): Promise<void> {
+    await showOnCamera(text);
+    await scan(page);
+  }
+
+  /**
+   * Opens Send with nothing in front of the camera and pastes `text` from the browser's clipboard: on the camera page, in
+   * the glass design in the form with the address.
+   */
+  async function pasteCode(page: Page, text: string): Promise<void> {
+    await page
+      .context()
+      .grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(await sparkOrigin()).origin });
+    clearCamera();
+    if (glassOn()) await openSendForm(page);
+    else await scan(page);
+    await page.evaluate((copied) => navigator.clipboard.writeText(copied), text);
+    await page.getByRole('button', { name: 'Paste', exact: true }).click();
+  }
+
+  /**
+   * The same with `text` typed into the field of Enter; one the field itself refuses cannot be continued. In the glass
+   * design it is typed into the field of the form, which takes it over with Enter.
+   */
+  async function enterCode(page: Page, text: string): Promise<void> {
+    clearCamera();
+    if (glassOn()) {
+      const field = (await openSendForm(page)).getByRole('textbox', { name: /^(Bitcoin address|Address or invoice)$/ });
+      await field.fill(text);
+      await field.press('Enter');
+      return;
+    }
+    await scan(page);
+    const { dialog, field } = await openManualRecipient(page, SPARK_ENV);
+    await field.fill(text);
+    const go = dialog.getByRole('button', { name: 'Continue', exact: true });
+    if (await go.isEnabled()) await go.click();
+  }
+
+  /** A new passkey wallet of the DEV build while wallet-api has the spark family off, on its desk. */
+  async function walletWithoutSpark(): Promise<Page> {
+    const { context, page } = await sparkPage(browser);
+    extra.push(context);
+    await installPrfAuthenticator(page);
+    await openSparkWallet(page);
+    await registerWallet(page, 'Lightning off');
+    return page;
+  }
+
+  /** A new e-mail account on a device of its own, up to its desk with the Lightning balance. */
+  async function newEmailWallet(name: string): Promise<{
+    page: Page;
+    accountId: string;
+    password: string;
+    requests: ReturnType<typeof recordApiAnswers>;
+  }> {
+    const password = 'correct horse battery';
+    const context = await browser.newContext();
+    extra.push({ close: () => context.close() });
+    const page = await context.newPage();
+    await isolateFromExternalHosts(page);
+    await allowHostedNames(page);
+    await standInLnurlServer(page);
+    const requests = recordApiAnswers(page);
+    // No authenticator on this device: nothing of the e-mail account asks the browser for a passkey.
+    await page.goto(`${await sparkOrigin()}/wallet?lang=en`);
+    await page.getByRole('button', { name: 'Use e-mail and password' }).click({ timeout: 30_000 });
+    await page.getByRole('button', { name: 'Create a new wallet' }).last().click();
+    await page.getByLabel('E-mail address').fill(`spark-${Date.now()}-${Math.floor(Math.random() * 1e6)}@example.com`);
+    await page.getByLabel('Password', { exact: true }).fill(password);
+    await page.getByLabel('Confirm password').fill(password);
+    await page.getByLabel('Wallet name').fill(name);
+    const registered = page.waitForResponse((response) => response.url().endsWith('/v1/wallet/email/register'));
+    await page.getByRole('button', { name: 'Create wallet' }).click();
+    const { accountId } = (await (await registered).json()) as { accountId: string };
+    await expectDesk(page);
+    await expect(sparkBalanceShown(page)).toBeVisible({ timeout: 120_000 });
+    return { page, accountId, password, requests };
+  }
+
+  /**
+   * The confirming click asks the wallet password; the device checks it and signs the challenge bound to the send.
+   * `prompted` runs while the prompt is open.
+   */
+  async function confirmWithPassword(page: Page, password: string, prompted?: () => Promise<void>): Promise<void> {
+    await page
+      .getByTestId(/^passkey-spark-(send|merchant)-confirm$/)
+      .getByRole('button', { name: 'Confirm and send', exact: true })
+      .click();
+    const prompt = page.getByRole('dialog', { name: 'Confirm the payment' });
+    await expect(prompt).toBeVisible({ timeout: 30_000 });
+    await prompted?.();
+    await prompt.getByLabel('Password', { exact: true }).fill(password);
+    await prompt.getByRole('button', { name: 'Confirm', exact: true }).click();
+  }
+
   test.beforeAll(async ({ browser: shared }) => {
     test.setTimeout(600_000);
-    const config = await sparkConfig();
-    test.skip(config.families?.spark !== true, `wallet-api in ${SPARK_ENV} has the spark family off`);
     browser = shared;
+    // As the app reads it (sparkOn of passkey-spark.tsx): the family with at least one of its networks.
+    const { families, networks } = await sparkConfig();
+    sparkFamily = families?.spark === true && (networks?.Spark === true || networks?.Lightning === true);
+    if (!sparkFamily) return;
     a = await newSparkWallet(browser, 'Lightning A');
     await a.context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: await sparkOrigin() });
     r = await newSparkWallet(browser, 'Lightning R', true);
     awake.push(keepWalletAwake(a.page), keepWalletAwake(r.page));
+  });
+
+  test.beforeEach(() => {
+    const proves = PROVES_OFF.test(test.info().title);
+    test.skip(!sparkFamily && !proves, `wallet-api in ${SPARK_ENV} has the spark family off`);
   });
 
   test.afterAll(async () => {
@@ -300,7 +641,7 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
 
   test('2. send by a scanned QR image: BOLT11, BIP-21 with lightning=, Spark address; a Bitcoin address is on-chain', async () => {
     test.setTimeout(900_000);
-    await followDestinationCheck();
+    if (!(await scanPaysOn({ onChain: true }))) return sparkStartsWithoutLightning({ amountInCode: false });
     const page = a.page;
     const aStart = await sparkBalance(page);
     const rStart = await sparkBalance(r.page);
@@ -318,9 +659,18 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
 
     // BIP-21 with an address and a BOLT11 of R in lightning=: Lightning is paid, the on-chain address is not.
     const bip21 = await invoiceOfR(1_300, 'scan bip21');
-    const bip = await payScanned(a, `bitcoin:${MAINNET_ADDRESS}?amount=0.000013&lightning=${bip21.invoice}`);
-    expect(bip.offer.amount).toBe(1_300);
-    expect(bip.end.outcome).toBe('published');
+    // wallet-api decides which part is paid: nothing starts before the answer of its check, which is held for it, and
+    // with a package that can cancel the offer then comes without Continue.
+    const check = await holdRequests(page, 'POST', DESTINATION);
+    await showOnCamera(`bitcoin:${MAINNET_ADDRESS}?amount=0.000013&lightning=${bip21.invoice}`);
+    await scan(page);
+    await expect.poll(check.held, { timeout: 90_000 }).toBe(1);
+    await page.waitForTimeout(5_000);
+    expect(await sparkSendsSince(a.accountId, sendsBefore)).toHaveLength(1);
+    await check.release();
+    const bipOffer = CANCEL_SEND ? await readSparkOffer(page) : await scannedOffer(page);
+    expect(bipOffer.amount).toBe(1_300);
+    expect((await confirmOffer(page)).outcome).toBe('published');
     await expectReceivePaid(bip21.receive);
     await leaveReceive(r.page);
     await backToDesk(page);
@@ -328,23 +678,26 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     // The Spark address of R: R's balance grows by exactly the amount, A's falls by the total of the offer. A desk reads
     // its balance only every few seconds, so both first show the two payments above, and only the desk shows it: A leaves
     // the send page before its balance is read.
-    const sparkAddress = await openSparkAddress(r.page);
-    expect(sparkAddress).toMatch(/^spark1/);
-    await leaveReceive(r.page);
     const rBefore = rStart + 1_000 + 1_300;
-    const aBefore = aStart + 20_000 - b.offer.total - bip.offer.total;
+    const aBefore = aStart + 20_000 - b.offer.total - bipOffer.total;
     await expectSparkBalance(r.page, rBefore);
     await expectSparkBalance(page, aBefore);
-    const sp = await payScanned(a, sparkAddress, 1_500);
-    expect(sp.offer.amount).toBe(1_500);
-    expect(sp.end.outcome).toBe('published');
-    await backToDesk(page);
-    await expectSparkBalance(r.page, rBefore + 1_500);
-    await expectSparkBalance(page, aBefore - sp.offer.total);
+    const amounts = ['1000', '1300'];
+    if (await scanPaysOn({ network: 'Spark' })) {
+      const sparkAddress = await openSparkAddress(r.page);
+      expect(sparkAddress).toMatch(/^spark1/);
+      await leaveReceive(r.page);
+      const sp = await payScanned(a, sparkAddress, 1_500);
+      expect(sp.offer.amount).toBe(1_500);
+      expect(sp.end.outcome).toBe('published');
+      await backToDesk(page);
+      await expectSparkBalance(r.page, rBefore + 1_500);
+      await expectSparkBalance(page, aBefore - sp.offer.total);
+      amounts.push('1500');
+    }
 
     const sends = await sparkSendsSince(a.accountId, sendsBefore);
-    expect(sends.map((send) => send.status)).toEqual(Array(3).fill('published'));
-    expect(sends.map((send) => send.amount_sat)).toEqual(['1000', '1300', '1500']);
+    expect(sends.map((send) => [send.status, send.amount_sat])).toEqual(amounts.map((sats) => ['published', sats]));
 
     // A plain Bitcoin address: the on-chain send of the wallet, labelled as not Lightning; the form of the glass design
     // names the Bitcoin address it recognised.
@@ -364,7 +717,7 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
       );
     }
     await expect(sendAmountStep(page)).toBeVisible();
-    expect(await sparkSendsSince(a.accountId, sendsBefore)).toHaveLength(3);
+    expect(await sparkSendsSince(a.accountId, sendsBefore)).toHaveLength(amounts.length);
     await backToDesk(page);
   });
 
@@ -428,27 +781,7 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     test.setTimeout(600_000);
     await followDestinationCheck();
     await followFeature('emailPasswordLogin');
-    const password = 'correct horse battery';
-    const context = await browser.newContext();
-    extra.push({ close: () => context.close() });
-    const page = await context.newPage();
-    await isolateFromExternalHosts(page);
-    await allowHostedNames(page);
-    await standInLnurlServer(page);
-    const requests = recordApiAnswers(page);
-    // No authenticator on this device: nothing of the e-mail account asks the browser for a passkey.
-    await page.goto(`${await sparkOrigin()}/wallet?lang=en`);
-    await page.getByRole('button', { name: 'Use e-mail and password' }).click({ timeout: 30_000 });
-    await page.getByRole('button', { name: 'Create a new wallet' }).last().click();
-    await page.getByLabel('E-mail address').fill(`spark-${Date.now()}-${Math.floor(Math.random() * 1e6)}@example.com`);
-    await page.getByLabel('Password', { exact: true }).fill(password);
-    await page.getByLabel('Confirm password').fill(password);
-    await page.getByLabel('Wallet name').fill('Lightning e-mail');
-    const registered = page.waitForResponse((response) => response.url().endsWith('/v1/wallet/email/register'));
-    await page.getByRole('button', { name: 'Create wallet' }).click();
-    const { accountId } = (await (await registered).json()) as { accountId: string };
-    await expectDesk(page);
-    await expect(sparkBalanceShown(page)).toBeVisible({ timeout: 120_000 });
+    const { page, accountId, password, requests } = await newEmailWallet('Lightning e-mail');
     await receiveFromFaucet({ page, accountId }, 10_000);
 
     const invoice = await invoiceOfR(1_000, 'e-mail account');
@@ -456,24 +789,17 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     await showOnCamera(invoice.invoice);
     await scan(page);
     const offer = await scannedOffer(page);
-    // The confirming click asks the wallet password; the device checks it and signs the challenge bound to the send.
-    await page
-      .getByTestId(/^passkey-spark-(send|merchant)-confirm$/)
-      .getByRole('button', { name: 'Confirm and send', exact: true })
-      .click();
-    const prompt = page.getByRole('dialog', { name: 'Confirm the payment' });
-    await expect(prompt).toBeVisible({ timeout: 30_000 });
-    // Behind the prompt the confirmed total stays without a grey bar, the progress names the password step in the words
-    // of the password, and no confirm button is shown.
-    const payment = page.getByTestId('passkey-spark-send-payment');
-    await expect(payment.getByTestId('passkey-spark-payment-total')).toHaveText(`${offer.total} sats`);
-    await expect(payment.getByTestId('passkey-spark-unknown')).toHaveCount(0);
-    await expect(page.getByTestId('passkey-spark-send-verifying')).toContainText(
-      'Enter the password of your wallet to confirm this payment.',
-    );
-    await expect(page.getByRole('button', { name: 'Confirm and send', exact: true })).toHaveCount(0);
-    await prompt.getByLabel('Password', { exact: true }).fill(password);
-    await prompt.getByRole('button', { name: 'Confirm', exact: true }).click();
+    await confirmWithPassword(page, password, async () => {
+      // Behind the prompt the confirmed total stays without a grey bar, the progress names the password step in the words
+      // of the password, and no confirm button is shown.
+      const payment = page.getByTestId('passkey-spark-send-payment');
+      await expect(payment.getByTestId('passkey-spark-payment-total')).toHaveText(`${offer.total} sats`);
+      await expect(payment.getByTestId('passkey-spark-unknown')).toHaveCount(0);
+      await expect(page.getByTestId('passkey-spark-send-verifying')).toContainText(
+        'Enter the password of your wallet to confirm this payment.',
+      );
+      await expect(page.getByRole('button', { name: 'Confirm and send', exact: true })).toHaveCount(0);
+    });
     const end = await sparkSendEnd(page);
     expect(end.outcome).toBe('published');
     const done = page.getByTestId('passkey-spark-send-done');
@@ -582,8 +908,8 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
 
   test('7. a third-party LNURL server: Lightning address and LNURL-pay paid with the invoice the device fetched; plain http refused', async () => {
     test.setTimeout(900_000);
-    await followDestinationCheck();
-    await followLookups();
+    test.info().annotations.push({ type: 'switch', description: `app:cancelSend=${CANCEL_SEND ? 'on' : 'off'}` });
+    if (!(await scanPaysOn({ lnurl: true }))) return;
     const page = a.page;
     if ((await sparkBalance(page)) < 10_000) await receiveFromFaucet(a, 10_000);
     const sendsBefore = (await sparkSends(a.accountId)).length;
@@ -615,6 +941,32 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
       ['published', '2100'],
     ]);
 
+    // Left at the offer: wallet-api closes the prepared payment unsigned. With cancelSend by the browser's back, which
+    // declines nothing itself; without it only the Back of the offer closes a payment.
+    await showOnCamera(lnurlEncode(`https://${MERCHANT_HOST}/lnurlp/plain`));
+    await scan(page);
+    expect((await scannedOffer(page, 2_100)).amount).toBe(2_100);
+    clearCamera();
+    if (CANCEL_SEND) {
+      // Behind the camera page stands the desk, in the glass design the selection of Send before it.
+      await page.goBack();
+      await expect(page.getByTestId(/^passkey-spark-(send|merchant)-confirm$/)).toHaveCount(0);
+      await backToDesk(page);
+    } else {
+      await page
+        .getByTestId(/^passkey-spark-(send|merchant)-confirm$/)
+        .getByRole('button', { name: 'Back', exact: true })
+        .click();
+    }
+    await expect
+      .poll(async () => (await sparkSendsSince(a.accountId, sendsBefore)).map((send) => send.status), {
+        timeout: 60_000,
+      })
+      .toEqual(['published', 'published', 'refused']);
+    const left = (await sparkSendsSince(a.accountId, sendsBefore))[2];
+    expect([left.signed_at, left.published_at]).toEqual([null, null]);
+    await backToDesk(page);
+
     // An LNURL-pay over plain http: the wallet does not pay such a server, and the browser never asks it.
     const asked = a.lnurlServer.requests.length;
     await showOnCamera(lnurlEncode(`http://${MERCHANT_HOST}/lnurlp/plain`));
@@ -623,17 +975,13 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     expect(host.text).toContain('leads to a server the wallet does not pay');
     expect(a.lnurlServer.requests.slice(asked)).toHaveLength(0);
     await backToDesk(page);
-    expect(await sparkSendsSince(a.accountId, sendsBefore)).toHaveLength(2);
+    expect(await sparkSendsSince(a.accountId, sendsBefore)).toHaveLength(3);
   });
 
-  test('8. a DFX payment link scanned from the camera: refused while the lookup is off, no offer while it is on; nothing signed', async () => {
+  test('8. a DFX payment link without a payment, scanned from the camera: refused while openCryptoPay is off, nothing to pay while it is on; nothing signed', async () => {
     test.setTimeout(600_000);
     await followDestinationCheck();
-    const lookupsOn = await sparkLookupsOn();
-    test.info().annotations.push({
-      type: 'switch',
-      description: `wallet-api:walletLookups.lnurl=${lookupsOn ? 'on' : 'off'}`,
-    });
+    const openCryptoPayOn = followWalletApiFeature((await sparkConfig()).features ?? {}, 'openCryptoPay');
     const page = a.page;
     const sendsBefore = (await sparkSends(a.accountId)).length;
     const since = a.requests.length;
@@ -644,18 +992,21 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     await scan(page);
     const end = await scanEnd(page, 180_000);
     const checks = statuses(a.requests, since, /^\/v1\/wallet\/destination$/);
-    const lookups = statuses(a.requests, since, /^\/v1\/wallet\/lnurl\/lookups/);
-    if (!lookupsOn) {
-      // wallet-api's destination check refuses the code (400 DestinationUnsupported) and the send page says so; no
-      // lookup is asked for.
+    const payments = statuses(a.requests, since, /^\/v1\/wallet\/open-crypto-pay\//);
+    if (!openCryptoPayOn) {
+      // wallet-api's destination check refuses the code (400 DestinationUnsupported) and the send page says so; the
+      // payment is not asked for.
       expect(checks).toEqual([400]);
       expect(end.view).toBe('alert');
-      expect(lookups).toHaveLength(0);
+      expect(payments).toHaveLength(0);
     } else {
-      // The lookup of the link ends without an offer: no Lightning invoice of the payment link.
+      // The DFX API knows no payment of this link, and the page says so.
       expect(checks).toEqual([200]);
-      expect(end.view).toMatch(/^passkey-spark-lookup-(failed|error)$/);
+      expect(end.view).toBe('passkey-ocp-failed');
+      expect(payments).not.toHaveLength(0);
     }
+    // The page asks for no Lightning lookup of its own in either position.
+    expect(statuses(a.requests, since, /^\/v1\/wallet\/lnurl\/lookups/)).toHaveLength(0);
     await expect(page.getByTestId(/^passkey-spark-(send|merchant)-confirm$/)).toHaveCount(0);
     await backToDesk(page);
     expect(await sparkSendsSince(a.accountId, sendsBefore)).toHaveLength(0);
@@ -695,9 +1046,392 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     await expectOwnLightningAddressQr(page);
   });
 
-  test('11. the steady payment screen: the facts known in each stage up to Payment sent, the progress and no confirm button while it waits', async () => {
+  test('11. an invoice with an amount left before the confirmation is closed unsigned, and the same invoice scanned again is paid', async () => {
     test.setTimeout(600_000);
-    await followDestinationCheck();
+    test.info().annotations.push({ type: 'switch', description: `app:cancelSend=${CANCEL_SEND ? 'on' : 'off'}` });
+    test.skip(!CANCEL_SEND, 'the pinned @dfx.swiss/react has no cancelSend: case 12 checks this position');
+    if (!(await scanPaysOn())) return;
+    const page = a.page;
+    if ((await sparkBalance(page)) < 10_000) await receiveFromFaucet(a, 10_000);
+    const sendsBefore = (await sparkSends(a.accountId)).length;
+    const { invoice, receive } = await invoiceOfR(1_700, 'left and scanned again');
+
+    // The answer of the destination check starts the preparation, without Continue: while the check is held nothing is
+    // created or shown. The device's reads of the send are held too, so it is still being prepared for the wallet when
+    // the view is left; once they go on, the device closes it unsigned.
+    const payment = page.getByTestId('passkey-spark-send-payment');
+    const offer = page.getByTestId('passkey-spark-send-confirm');
+    const preparation = await holdRequests(page, 'GET', SEND);
+    const check = await holdRequests(page, 'POST', DESTINATION);
+    await showOnCamera(invoice);
+    await scan(page);
+    await expect.poll(check.held, { timeout: 90_000 }).toBe(1);
+    await page.waitForTimeout(5_000);
+    expect(await sparkSendsSince(a.accountId, sendsBefore)).toHaveLength(0);
+    await expect(payment.or(offer)).toHaveCount(0);
+    await check.release();
+    await expect(payment).toBeVisible({ timeout: 90_000 });
+    await expect(payment).toContainText(invoice);
+    await expect(payment).toContainText('1700 sats');
+    await expect.poll(preparation.held, { timeout: 60_000 }).toBeGreaterThan(0);
+    await expect(offer).toHaveCount(0);
+    await backToDesk(page);
+    await preparation.release();
+    await expect
+      .poll(async () => (await sparkSendsSince(a.accountId, sendsBefore)).map((send) => send.status), {
+        timeout: 60_000,
+      })
+      .toEqual(['refused']);
+
+    // The next payment fails: none of its requests to create it arrives.
+    const isCreate = (url: URL): boolean => url.hostname === HOSTED[SPARK_ENV].apiHost && CREATE.test(url.pathname);
+    const lose = (route: Route): Promise<void> =>
+      route.request().method() === 'POST' ? route.abort('connectionfailed') : route.fallback();
+    const failed = page.getByTestId('passkey-spark-send-failed');
+    const failToStart = async (): Promise<void> => {
+      await page.route(isCreate, lose);
+      await showOnCamera(invoice);
+      await scan(page);
+      await expect(failed).toBeVisible({ timeout: 90_000 });
+      clearCamera();
+      await page.unroute(isCreate, lose);
+      expect(await sparkSendsSince(a.accountId, sendsBefore)).toHaveLength(1);
+    };
+
+    // Try again and Back in one task of the browser: the wallet has started the payment anew, and the page still shows the
+    // failed one. Leaving cancels the new one, so it is never created; one that was not cancelled would stay prepared.
+    await failToStart();
+    const stillFailed = await failed.evaluate((view) => {
+      const press = (name: string): void => {
+        const button = Array.from(view.querySelectorAll('button')).find(
+          (candidate) => candidate.textContent?.trim() === name,
+        );
+        if (!button) throw new Error(`the failed payment has no button ${name}`);
+        button.click();
+      };
+      press('Try again');
+      const shown = view.isConnected && view.getClientRects().length > 0;
+      press('Back');
+      return shown;
+    });
+    expect(stillFailed).toBe(true);
+    await backToDesk(page);
+    await page.waitForTimeout(10_000);
+    expect((await sparkSendsSince(a.accountId, sendsBefore)).map((send) => send.status)).toEqual(['refused']);
+
+    // Left once the page shows the new attempt, while the device's reads of its send are held: it is closed unsigned.
+    await failToStart();
+    const replacement = await holdRequests(page, 'GET', SEND);
+    await failed.getByRole('button', { name: 'Try again', exact: true }).click();
+    await expect
+      .poll(async () => (await sparkSendsSince(a.accountId, sendsBefore)).length, { timeout: 60_000 })
+      .toBe(2);
+    await expect.poll(replacement.held, { timeout: 60_000 }).toBeGreaterThan(0);
+    await expect(offer).toHaveCount(0);
+    await backToDesk(page);
+    await replacement.release();
+    await expect
+      .poll(async () => (await sparkSendsSince(a.accountId, sendsBefore)).map((send) => send.status), {
+        timeout: 60_000,
+      })
+      .toEqual(['refused', 'refused']);
+
+    // Left at the offer by its Back, with the same code still in front of the camera and the close of the send held on
+    // its way: the new scan is prepared by itself, and is paid by a send of its own once the close arrived.
+    await showOnCamera(invoice);
+    await scan(page);
+    expect((await readSparkOffer(page)).amount).toBe(1_700);
+    const close = await holdRequests(page, 'POST', REFUSAL);
+    await offer.getByRole('button', { name: 'Back', exact: true }).click();
+    await expect(payment).toBeVisible({ timeout: 90_000 });
+    await expect.poll(close.held, { timeout: 60_000 }).toBe(1);
+    await expect
+      .poll(async () => (await sparkSendsSince(a.accountId, sendsBefore)).map((send) => send.status), {
+        timeout: 60_000,
+      })
+      .toEqual(['refused', 'refused', 'prepared']);
+    await close.release();
+    expect((await readSparkOffer(page)).amount).toBe(1_700);
+    expect((await confirmOffer(page)).outcome).toBe('published');
+    await expectReceivePaid(receive);
+    await leaveReceive(r.page);
+    await backToDesk(page);
+    await expect
+      .poll(async () => (await sparkSendsSince(a.accountId, sendsBefore)).map((send) => send.status), {
+        timeout: 60_000,
+      })
+      .toEqual(['refused', 'refused', 'refused', 'published']);
+    const left = (await sparkSendsSince(a.accountId, sendsBefore)).slice(0, 3);
+    expect(left.map((send) => [send.signed_at, send.published_at])).toEqual([
+      [null, null],
+      [null, null],
+      [null, null],
+    ]);
+
+    // A cancelled payment whose close never arrives (the device asks three times) stays open. The next scan of its invoice
+    // goes on with it, and leaving that offer closes it unsigned like any other; the scan after that gets a new payment.
+    const stored = await invoiceOfR(1_750, 'stored before the scan');
+    const older = async (): Promise<(string | null)[][]> =>
+      (await sparkSendsSince(a.accountId, sendsBefore + 4)).map((send) => [send.id, send.status, send.signed_at]);
+    const isRefusal = (url: URL): boolean => url.hostname === HOSTED[SPARK_ENV].apiHost && REFUSAL.test(url.pathname);
+    let dropped = 0;
+    const drop = (route: Route): Promise<void> => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      dropped += 1;
+      return route.abort('connectionfailed');
+    };
+    await page.route(isRefusal, drop);
+    await showOnCamera(stored.invoice);
+    await scan(page);
+    expect((await readSparkOffer(page)).amount).toBe(1_750);
+    const [[olderId]] = await older();
+    clearCamera();
+    await offer.getByRole('button', { name: 'Back', exact: true }).click();
+    await expect.poll(() => dropped, { timeout: 60_000 }).toBe(3);
+    await backToDesk(page);
+    await page.unroute(isRefusal, drop);
+    await showOnCamera(stored.invoice);
+    await scan(page);
+    expect((await readSparkOffer(page)).amount).toBe(1_750);
+    expect(await older()).toEqual([[olderId, 'prepared', null]]);
+    clearCamera();
+    await offer.getByRole('button', { name: 'Back', exact: true }).click();
+    await expect.poll(older, { timeout: 60_000 }).toEqual([[olderId, 'refused', null]]);
+    await backToDesk(page);
+    await showOnCamera(stored.invoice);
+    await scan(page);
+    expect((await readSparkOffer(page)).amount).toBe(1_750);
+    expect((await confirmOffer(page)).outcome).toBe('published');
+    await expectReceivePaid(stored.receive);
+    await leaveReceive(r.page);
+    await backToDesk(page);
+    const [first, second, ...more] = await older();
+    expect(first).toEqual([olderId, 'refused', null]);
+    expect(second[0]).not.toBe(olderId);
+    expect(second[1]).toBe('published');
+    expect(more).toEqual([]);
+  });
+
+  test('12. without cancelSend in the pinned package an invoice with an amount waits for Continue, and nothing is created before it', async () => {
+    test.setTimeout(600_000);
+    test.info().annotations.push({ type: 'switch', description: `app:cancelSend=${CANCEL_SEND ? 'on' : 'off'}` });
+    test.skip(CANCEL_SEND, 'the pinned @dfx.swiss/react has cancelSend: case 11 checks this position');
+    if (!(await scanPaysOn())) return;
+    const page = a.page;
+    const sendsBefore = (await sparkSends(a.accountId)).length;
+    const { invoice } = await invoiceOfR(1_700, 'waits for Continue');
+    await showOnCamera(invoice);
+    await scan(page);
+    const entry = page.getByTestId('passkey-spark-send-entry');
+    await expect(entry.getByRole('button', { name: 'Continue', exact: true })).toBeEnabled({ timeout: 90_000 });
+    await page.waitForTimeout(5_000);
+    expect(await sparkSendsSince(a.accountId, sendsBefore)).toHaveLength(0);
+    await backToDesk(page);
+    await leaveReceive(r.page);
+  });
+
+  test('13. an e-mail account: an invoice with an amount left while it is prepared is closed unsigned, scanned again it is paid with the password', async () => {
+    test.setTimeout(600_000);
+    test.info().annotations.push({ type: 'switch', description: `app:cancelSend=${CANCEL_SEND ? 'on' : 'off'}` });
+    test.skip(!CANCEL_SEND, 'the pinned @dfx.swiss/react has no cancelSend: case 4 pays after Continue');
+    // Both positions are recorded before either ends the case. The e-mail sign-in needs the app's switch and wallet-api's.
+    const app = followSwitch('passwordWallet');
+    const walletApi = await featureOn('emailPasswordLogin');
+    if (!app || !walletApi) {
+      const context = await browser.newContext();
+      extra.push(context);
+      const signIn = await context.newPage();
+      await isolateFromExternalHosts(signIn);
+      await expectNoEmailLogin(signIn, SPARK_ENV);
+      return;
+    }
+    if (!(await scanPaysOn())) return;
+    const asks = await featureOn('transactionPasskeyConfirmation');
+    const { page, accountId, password, requests } = await newEmailWallet('Lightning e-mail scan');
+    await receiveFromFaucet({ page, accountId }, 10_000);
+    const { invoice, receive } = await invoiceOfR(1_900, 'e-mail account scan');
+
+    // Prepared by itself, and left while the device's reads of the send are held. What the page sends is recorded from
+    // here to the end.
+    const { sent, stop } = recordSent(page);
+    const preparation = await holdRequests(page, 'GET', SEND);
+    await showOnCamera(invoice);
+    await scan(page);
+    await expect(page.getByTestId('passkey-spark-send-payment')).toContainText('1900 sats', { timeout: 90_000 });
+    await expect.poll(preparation.held, { timeout: 60_000 }).toBeGreaterThan(0);
+    await backToDesk(page);
+    await preparation.release();
+    await expect
+      .poll(async () => (await sparkSends(accountId)).map((send) => send.status), { timeout: 60_000 })
+      .toEqual(['refused']);
+
+    // Scanned again: the offer comes without Continue, and the password confirms it where wallet-api asks for a
+    // confirmation; else the click alone sends it, without the prompt.
+    await showOnCamera(invoice);
+    await scan(page);
+    expect((await readSparkOffer(page)).amount).toBe(1_900);
+    const since = requests.length;
+    if (asks) await confirmWithPassword(page, password);
+    expect((await (asks ? sparkSendEnd(page) : confirmOffer(page))).outcome).toBe('published');
+    stop();
+    if (!asks) expectConfirmedByClick(sent);
+    await expect(page.getByRole('dialog', { name: 'Confirm the payment' })).toHaveCount(0);
+    expect(statuses(requests, since, CONFIRM).filter((status) => status < 300)).toHaveLength(1);
+    await expectReceivePaid(receive);
+    await leaveReceive(r.page);
+    const sends = await sparkSends(accountId);
+    expect(sends.map((send) => send.status)).toEqual(['refused', 'published']);
+    expect([sends[0].signed_at, sends[0].published_at]).toEqual([null, null]);
+  });
+
+  test('14. BIP-21 codes without a Bitcoin address are prepared without Continue and paid over their fixed amount', async () => {
+    test.setTimeout(900_000);
+    test.info().annotations.push({ type: 'switch', description: `app:cancelSend=${CANCEL_SEND ? 'on' : 'off'}` });
+    test.skip(!CANCEL_SEND, 'the pinned @dfx.swiss/react has no cancelSend: nothing is prepared before Continue');
+    if (!(await scanPaysOn())) return sparkStartsWithoutLightning({ amountInCode: true });
+    const page = a.page;
+    if ((await sparkBalance(page)) < 10_000) await receiveFromFaucet(a, 10_000);
+    const sendsBefore = (await sparkSends(a.accountId)).length;
+
+    /** Scans the code: the offer over `sats` comes without Continue, with the note on the amount, and is paid. */
+    const payCode = async (code: string, sats: number, note: string): Promise<void> => {
+      await showOnCamera(code);
+      await scan(page);
+      expect((await readSparkOffer(page)).amount).toBe(sats);
+      await expect(page.getByTestId(note)).toBeVisible();
+      expect((await confirmOffer(page)).outcome).toBe('published');
+      await backToDesk(page);
+    };
+
+    // The amount of the invoice is paid, and the page says that the code names another one.
+    const own = await invoiceOfR(1_250, 'bip21 without an address');
+    await payCode(`bitcoin:?amount=0.00001&lightning=${own.invoice}`, 1_250, 'passkey-spark-send-amount-other');
+    await expectReceivePaid(own.receive);
+    await leaveReceive(r.page);
+
+    // An invoice without an amount and a Spark address: the amount of the code is paid.
+    const none = await createSparkInvoice(r.page, undefined, 'sats', 'bip21 amount of the code');
+    const fromCode = 'passkey-spark-send-amount-from-code';
+    await payCode(`bitcoin:?amount=0.0000135&lightning=${none.invoice}`, 1_350, fromCode);
+    await expectReceivePaid(none.receive);
+    await leaveReceive(r.page);
+    const spark = await scanPaysOn({ network: 'Spark' });
+    if (spark) {
+      const sparkAddress = await openSparkAddress(r.page);
+      await leaveReceive(r.page);
+      await payCode(`bitcoin:?amount=0.0000155&lightning=${sparkAddress}`, 1_550, fromCode);
+    }
+
+    const sends = await sparkSendsSince(a.accountId, sendsBefore);
+    expect(sends.map((send) => [send.status, send.amount_sat])).toEqual([
+      ['published', '1250'],
+      ['published', '1350'],
+      ...(spark ? [['published', '1550']] : []),
+    ]);
+  });
+
+  test('15. a password wallet: an invoice with an amount left while it is prepared is closed unsigned, scanned again it is paid with the passkey', async () => {
+    test.setTimeout(600_000);
+    test.info().annotations.push({ type: 'switch', description: `app:cancelSend=${CANCEL_SEND ? 'on' : 'off'}` });
+    test.skip(!CANCEL_SEND, 'the pinned @dfx.swiss/react has no cancelSend: nothing is prepared before Continue');
+    // Both positions are recorded before either ends the case.
+    const app = followSwitch('passwordWallet');
+    const signal = (await sparkConfig()).features?.passwordWallet;
+    const walletApi = signal === true;
+    test
+      .info()
+      .annotations.push({ type: 'switch', description: `wallet-api:passwordWallet=${walletApi ? 'on' : 'off'}` });
+    // A passkey without PRF: the personal password opens the seed, the passkey confirms the payments.
+    const { context, page } = await sparkPage(browser);
+    extra.push(context);
+    const device = await installPrfAuthenticator(page, { prf: false });
+    await openSparkWallet(page);
+    if (!app || !walletApi) {
+      const name = 'Lightning password wallet off';
+      // wallet-api refuses its seed route as switched off only where it names the feature and has it off.
+      await expectNoPasswordWallet(page, device, name, signal !== false, SPARK_ENV, WALLET_API_DEV_URL);
+      return;
+    }
+    if (!(await scanPaysOn())) return;
+    await registerPasswordWallet(page, 'Lightning password wallet', 'correct horse battery');
+    await expect(sparkBalanceShown(page)).toBeVisible({ timeout: 120_000 });
+    const account = await walletAccountOfCredential(await device.onlyCredentialId(), SPARK_ENV);
+    if (!account) throw new Error(`wallet-api ${SPARK_ENV} keeps no account for the password wallet`);
+    const accountId = account.wallet_account_id;
+    await receiveFromFaucet({ page, accountId }, 10_000);
+    const { invoice, receive } = await invoiceOfR(1_650, 'password wallet scan');
+
+    // Prepared by itself, and left while the device's reads of the send are held. What the page sends is recorded from
+    // here to the end.
+    const asks = await featureOn('transactionPasskeyConfirmation');
+    const { sent, stop } = recordSent(page);
+    const preparation = await holdRequests(page, 'GET', SEND);
+    await showOnCamera(invoice);
+    await scan(page);
+    await expect(page.getByTestId('passkey-spark-send-payment')).toContainText('1650 sats', { timeout: 90_000 });
+    await expect.poll(preparation.held, { timeout: 60_000 }).toBeGreaterThan(0);
+    await backToDesk(page);
+    await preparation.release();
+    await expect
+      .poll(async () => (await sparkSends(accountId)).map((send) => send.status), { timeout: 60_000 })
+      .toEqual(['refused']);
+
+    // Scanned again: the offer comes without Continue, and the passkey confirms it where wallet-api asks for it.
+    const assertions = async (): Promise<number> => (await device.passkeys())[0].signCount;
+    const before = await assertions();
+    await showOnCamera(invoice);
+    await scan(page);
+    expect((await readSparkOffer(page)).amount).toBe(1_650);
+    expect(await assertions()).toBe(before);
+    expect((await confirmOffer(page)).outcome).toBe('published');
+    stop();
+    if (!asks) expectConfirmedByClick(sent);
+    expect((await assertions()) - before).toBe(asks ? 1 : 0);
+    await expectReceivePaid(receive);
+    await leaveReceive(r.page);
+    const sends = await sparkSends(accountId);
+    expect(sends.map((send) => send.status)).toEqual(['refused', 'published']);
+    expect([sends[0].signed_at, sends[0].published_at]).toEqual([null, null]);
+  });
+
+  test('16. an invoice with an amount pasted or entered is prepared after the destination check without Continue, and closed unsigned when it is left', async () => {
+    test.setTimeout(600_000);
+    test.info().annotations.push({ type: 'switch', description: `app:cancelSend=${CANCEL_SEND ? 'on' : 'off'}` });
+    test.skip(!CANCEL_SEND, 'the pinned @dfx.swiss/react has no cancelSend: nothing is prepared before Continue');
+    if (!(await scanPaysOn({ give: pasteCode }))) {
+      await scanPaysOn({ give: enterCode });
+      return;
+    }
+    const { page, accountId } = a;
+    if ((await sparkBalance(page)) < 10_000) await receiveFromFaucet(a, 10_000);
+    const { invoice } = await invoiceOfR(1_950, 'pasted and entered');
+    for (const give of [pasteCode, enterCode]) {
+      const before = (await sparkSends(accountId)).length;
+      // While the check is held the page asks wallet-api for no payment and shows none.
+      const { sent, stop } = recordSent(page);
+      const check = await holdRequests(page, 'POST', DESTINATION);
+      await give(page, invoice);
+      await expect.poll(check.held, { timeout: 90_000 }).toBe(1);
+      await page.waitForTimeout(5_000);
+      stop();
+      expect(sent.filter(({ method, path }) => method === 'POST' && CREATE.test(path))).toEqual([]);
+      expect(await sparkSendsSince(accountId, before)).toHaveLength(0);
+      await expect(page.getByTestId(/^passkey-spark-send-(payment|confirm)$/)).toHaveCount(0);
+      await check.release();
+      expect((await readSparkOffer(page)).amount).toBe(1_950);
+      await backToDesk(page);
+      await expect
+        .poll(async () => (await sparkSendsSince(accountId, before)).map((send) => send.status), { timeout: 60_000 })
+        .toEqual(['refused']);
+      const [left] = await sparkSendsSince(accountId, before);
+      expect([left.signed_at, left.published_at]).toEqual([null, null]);
+    }
+    await leaveReceive(r.page);
+  });
+
+  test('17. the steady payment screen: the facts known in each stage up to Payment sent, the progress and no confirm button while it waits', async () => {
+    test.setTimeout(600_000);
+    if (!(await scanPaysOn())) return;
     const page = a.page;
     if ((await sparkBalance(page)) < 10_000) await receiveFromFaucet(a, 10_000);
     const invoice = await invoiceOfR(1_200, 'steady screen');
@@ -709,10 +1443,13 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     const prepare = await holdAnswer(page, 'POST', /^\/v1\/wallet\/spark\/send$/);
     await showOnCamera(invoice.invoice);
     await scan(page);
-    // The scanned invoice opens its entry step; Continue starts the prepared send, as in scannedOffer.
-    const entry = page.getByTestId('passkey-spark-send-entry');
-    await expect(entry).toBeVisible({ timeout: 90_000 });
-    await entry.getByRole('button', { name: 'Continue', exact: true }).click();
+    // With cancelSend the scanned invoice is prepared by itself; without it the invoice opens its entry step and
+    // Continue starts the prepared send, as in scannedOffer.
+    if (!CANCEL_SEND) {
+      const entry = page.getByTestId('passkey-spark-send-entry');
+      await expect(entry).toBeVisible({ timeout: 90_000 });
+      await entry.getByRole('button', { name: 'Continue', exact: true }).click();
+    }
     await expect.poll(prepare.reached, { timeout: 90_000 }).toBe(true);
     await expect(page.getByTestId('passkey-spark-send-preparing')).toContainText('Preparing the payment…');
     await expect(payment.locator('dt').first()).toHaveText('To');

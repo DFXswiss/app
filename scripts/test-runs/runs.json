@@ -323,6 +323,7 @@
     {
       "name": "jest/passkey networks",
       "tests": [
+        "passkey-evm",
         "passkey-hardware",
         "passkey-network",
         "passkey-onchain-icon",
@@ -338,6 +339,7 @@
         "passkey-bitcoin",
         "passkey-confirm-host",
         "passkey-lnurl",
+        "passkey-open-crypto-pay",
         "passkey-outgoing",
         "passkey-payment",
         "passkey-qr-decoder",
@@ -576,7 +578,7 @@
     {
       "name": "e2e/lightning",
       "topics": ["passkey lightning"],
-      "files": ["pl-lightning-address.spec.ts", "spark-lightning.spec.ts"]
+      "files": ["passkey-open-crypto-pay.spec.ts", "pl-lightning-address.spec.ts", "spark-lightning.spec.ts"]
     },
     {
       "name": "e2e/navigation",
@@ -935,7 +937,7 @@
     {
       "name": "visual/passkey wallet states",
       "topics": ["passkey desk", "passkey speed-up"],
-      "files": ["passkey-wallet-states.spec.ts"]
+      "files": ["passkey-evm-receive.spec.ts", "passkey-wallet-states.spec.ts"]
     },
     {
       "name": "visual/payment links",

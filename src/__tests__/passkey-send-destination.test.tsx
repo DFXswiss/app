@@ -29,6 +29,7 @@ jest.mock('../components/home/wallet/passkey-scanned-destination', () => ({
         ? { uriAmountSats: answer.amountSats }
         : {}),
     },
+  scannedReceiver: (paid: { address: string }) => paid.address,
 }));
 
 import type { WalletDestination } from '@dfx.swiss/core';
@@ -408,14 +409,18 @@ describe('send page with the destination check', () => {
   it('hands a Spark answer to the Lightning view and comes back to the camera from it', async () => {
     const checkDestination: Check = jest.fn().mockResolvedValue(invoice);
     const lightning = jest.fn(lightningView);
-    const { send } = await renderPanel({ checkDestination, lightning });
+    const scrollRef = { current: document.createElement('div') };
+    const { send } = await renderPanel({ checkDestination, lightning, scrollRef });
 
     typeDestination(INVOICE, 'Address or invoice');
     const view = await screen.findByTestId('lightning-view');
 
     expect(view).toHaveAttribute('data-destination', INVOICE);
     expect(lightning).toHaveBeenLastCalledWith(invoice, expect.any(Function));
-    expect(screen.getByTestId('passkey-send-lightning')).toContainElement(view);
+    const stage = screen.getByTestId('passkey-send-lightning');
+    expect(stage).toContainElement(view);
+    // The page scrolls: no frame of the send steps sets a height, which would cut off a payment longer than the screen.
+    expect(stage).not.toHaveAttribute('style');
     expect(screen.queryByLabelText('Amount (sats)')).not.toBeInTheDocument();
     expect(send).not.toHaveBeenCalled();
 
@@ -473,6 +478,50 @@ describe('send page with the destination check', () => {
     expect(lightning).toHaveBeenLastCalledWith(answer, expect.any(Function));
     expect(screen.queryByTestId('passkey-send-on-chain')).not.toBeInTheDocument();
     expect(send).not.toHaveBeenCalled();
+  });
+
+  // OpenCryptoPay: the view is there only while wallet-api's feature is on (passkey-desk.test.tsx).
+  describe('an OpenCryptoPay link', () => {
+    const LINK = 'https://api.dfx.swiss/v1/lnurlp/pl_1';
+    const link = (family: 'spark' | 'bitcoin') =>
+      ({ kind: 'lnurlPay', family, normalized: LINK, resolver: 'service', openCryptoPay: true }) as WalletDestination;
+    const openCryptoPay: NonNullable<Panel['openCryptoPay']> = ({ input, receiver, destination }, back) => (
+      <div data-testid="ocp-view" data-input={input} data-receiver={receiver} data-family={destination.family}>
+        <button type="button" onClick={back}>
+          Back to scan
+        </button>
+      </div>
+    );
+
+    it.each(['spark', 'bitcoin'] as const)('opens its view for the family %s and comes back', async (family) => {
+      const onFit = jest.fn();
+      const checkDestination: Check = jest.fn().mockResolvedValue(link(family));
+      await renderPanel({ checkDestination, openCryptoPay, onFit });
+      typeDestination('lightning:LNURL1TEST');
+      const view = await screen.findByTestId('ocp-view');
+      expect(view).toHaveAttribute('data-input', 'lightning:LNURL1TEST');
+      expect(view).toHaveAttribute('data-receiver', LINK);
+      expect(view).toHaveAttribute('data-family', family);
+      expect(onFit).not.toHaveBeenCalledWith(true);
+      fireEvent.click(screen.getByRole('button', { name: 'Back to scan' }));
+      expect(screen.queryByTestId('ocp-view')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Paste' })).toBeInTheDocument();
+    });
+
+    it('is paid over Lightning as any payment link without the view', async () => {
+      const checkDestination: Check = jest.fn().mockResolvedValue(link('spark'));
+      await renderPanel({ checkDestination, lightning: lightningView });
+      typeDestination('lightning:LNURL1TEST', 'Address or invoice');
+      expect(await screen.findByTestId('lightning-view')).toBeInTheDocument();
+    });
+
+    it('keeps the way of every other payment link while the view is there', async () => {
+      const checkDestination: Check = jest.fn().mockResolvedValue({ ...link('spark'), openCryptoPay: undefined });
+      await renderPanel({ checkDestination, lightning: lightningView, openCryptoPay });
+      typeDestination('lightning:LNURL1TEST', 'Address or invoice');
+      expect(await screen.findByTestId('lightning-view')).toBeInTheDocument();
+      expect(screen.queryByTestId('ocp-view')).not.toBeInTheDocument();
+    });
   });
 
   it('labels a plain Bitcoin address as on-chain while the wallet also pays Lightning', async () => {
@@ -789,6 +838,17 @@ describe('send page with the destination check and the amount in BTC (switch wal
         expect.any(Function),
       ),
     );
+  });
+
+  it('no longer says that the amount comes from the code once it is changed by hand', async () => {
+    const checkDestination: Check = jest.fn().mockResolvedValue(bitcoin({ amountSats: 10000 }));
+    await renderPanel({ checkDestination });
+    typeDestination(`bitcoin:${ADDR}?amount=0.0001`);
+    const amount = await screen.findByLabelText('Amount (BTC)');
+    expect(screen.getByTestId('passkey-send-amount-from-code')).toBeInTheDocument();
+
+    fireEvent.change(amount, { target: { value: '0.0002' } });
+    expect(screen.queryByTestId('passkey-send-amount-from-code')).not.toBeInTheDocument();
   });
 });
 

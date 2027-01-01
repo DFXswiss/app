@@ -46,6 +46,8 @@ import {
   resetUnshownErrorCode,
   SPARK_SEND_REFUSAL_TEXTS,
   SPARK_SEND_SWAP_ERROR_TEXTS,
+  SPEED_UP_ERROR_TEXTS,
+  speedUpErrorMessage,
   WALLET_API_ERROR_TEXTS,
   WALLET_PACKAGE_ERROR_TEXTS,
 } from '../components/home/wallet/passkey-error-text';
@@ -319,6 +321,8 @@ describe('wallet package codes', () => {
       // SparkLnurlMismatchError takes the part of a scan-to-pay check that failed (for example `lnurl-offer`) under its
       // fixed code `spark-lnurl-mismatch`.
       'SparkLnurlMismatch',
+      // EvmDestinationMismatchError takes the part that differs (for example `kind`) under `evm-destination-mismatch`.
+      'EvmDestinationMismatch',
     ];
     const codes = new Set<string>();
     for (const file of files) {
@@ -380,6 +384,16 @@ describe('wallet package codes', () => {
       'spark-send-too-large',
       new WalletError('spark-send-too-large', 'leaves'),
       'This amount is too large to send in one payment.',
+    ],
+    [
+      'spark-send-cancelled',
+      new WalletError('spark-send-cancelled', 'cancelled'),
+      'The payment was cancelled. Nothing was sent.',
+    ],
+    [
+      'confirmation-failed',
+      new WalletError('confirmation-failed', 'second confirmation'),
+      'The payment could not be confirmed. Nothing was sent. Please try again.',
     ],
   ])('shows its own sentence for %s', (_code, error, sentence) => {
     expect(passkeyErrorMessage(error)).toContain(sentence);
@@ -549,6 +563,21 @@ describe('errors without a code', () => {
 
   it('shows the texts the wallet throws itself', () => {
     for (const text of PASSKEY_APP_ERROR_TEXTS) expect(passkeyMessage(new Error(text))).toBe(text);
+  });
+});
+
+describe('speedUpErrorMessage', () => {
+  it.each(Object.entries(SPEED_UP_ERROR_TEXTS))('has its own text of a speed-up for %s', (code, text) => {
+    expect(speedUpErrorMessage(apiError(code))).toBe(text);
+    expect(passkeyErrorMessage(apiError(code))).not.toBe(text);
+  });
+
+  it('shows the common text for every other error', () => {
+    expect(speedUpErrorMessage(apiError('PaymentSpedUp'))).toBe(
+      'A faster version of this transaction takes its place.',
+    );
+    expect(speedUpErrorMessage(apiError('toString'))).toBe(PASSKEY_ERROR_FALLBACK);
+    expect(speedUpErrorMessage(new Error('no code'))).toBe(PASSKEY_ERROR_FALLBACK);
   });
 });
 

@@ -145,9 +145,17 @@ test('the test run security/npm audit reports the findings of both trees and sta
 });
 
 test('the test run security/npm audit says so when there is nothing to report', () => {
-  const clean = JSON.stringify(report({}));
-  const { status, stdout } = runAudit([clean, clean]);
+  // The run reads the committed exceptions, so npm finds what they accept and nothing else.
+  const { exceptions } = parseExceptions(fs.readFileSync(new URL(`../../${EXCEPTIONS_FILE}`, import.meta.url), 'utf8'));
+  const vulnerabilities = {};
+  for (const { package: name, advisory: id, paths } of exceptions) {
+    vulnerabilities[name] ??= entry(name, 'high', false, [], paths);
+    vulnerabilities[name].via.push(advisory(name, id, 'high'));
+  }
+  const accepted = JSON.stringify(report(vulnerabilities, { high: Object.keys(vulnerabilities).length }));
+  const { status, stdout } = runAudit([accepted, accepted]);
   assert.equal(status, 0);
+  assert.match(stdout, new RegExp(`^npm audit: 0 critical, 0 high after ${exceptions.length} accepted exceptions `));
   assert.match(stdout, /\nnpm audit: no high or critical finding beyond the accepted exceptions\.\n$/);
 });
 

@@ -945,12 +945,48 @@ kennt oder in diesem Build nicht zulässt, baut die Wallet keine Spark-Sitzung a
 
 Mit `walletGlassDesign` zeigt **Receive** unter **Spark** die Spark-Adresse und unter **Lightning** die
 Lightning-Adresse der Wallet, beide mit QR-Code, **Copy** und **Share**; eine Lightning-Rechnung erstellt die Wallet
-dort nicht. Der QR-Code der Lightning-Adresse enthält ihren Zahlungslink (Abschnitt Expertenmodus). Eine Wallet mit einer
-EVM-Adresse behält die Wahl der Familien und zeigt dort unter **Spark** die Spark-Adresse.
+dort nicht. Der QR-Code der Lightning-Adresse enthält ihren Zahlungslink (Abschnitt Expertenmodus).
 
-Ohne `walletGlassDesign` steht ohne Expertenmodus auf **Receive** neben Bitcoin die Wahl **Lightning**. Mit dem Schalter
-`walletExpertMode` (auf
-DEV an) ist **Receive** für jedes Konto die Wahl der Netze (Abschnitt Expertenmodus), und dieselbe Ansicht steht dort
+Bietet wallet-api die Familie `evm` und das Netz `Ethereum` an, hat **Receive** auf Mainnet zusätzlich die Wahl
+**EVM**, mit und ohne `walletGlassDesign` und ohne Schalter der App. Die Wallet hat auf allen EVM-Netzen dieselbe
+Adresse. Sind in `networks` mehrere EVM-Netze an (Ethereum, BNB Smart Chain, Polygon, Arbitrum, Optimism, Base), wählt
+man zuerst das Netz, danach stehen dessen Name, der QR-Code und die Adresse; **Change network** führt zur Wahl zurück.
+Unter der Adresse nennt ein Hinweis alle EVM-Netze, die wallet-api als an meldet, und sagt, dass Assets auf anderen
+Netzen und Assets, die DFX nicht führt, in dieser Wallet nicht erscheinen. Ist `Ethereum` aus, zeigt die Wallet nichts von
+EVM: `@dfx.swiss/wallet` meldet die Adresse nur mit diesem Netz bei wallet-api an.
+
+Schlägt die neueste Anfrage an `GET /v1/wallet/config` fehl, gilt EVM als aus, auch auf einer offenen Seite: Adresse,
+QR-Code und Hinweis verschwinden, bis eine spätere Antwort EVM wieder anbietet. Eine Antwort ohne das Objekt `families`
+oder mit einem `networks`, das kein Objekt ist, zählt wie eine fehlgeschlagene Anfrage. Bitcoin, Spark und Lightning
+behalten dabei wie bisher die letzte Antwort.
+
+Die EVM-Adresse erscheint auf **Receive** und auf der Startseite erst, wenn die Wallet sie in dieser Sitzung bei
+wallet-api angemeldet, danach die gespeicherten Adressen mit `GET /v1/wallet/addresses` gelesen und darin genau diese
+Adresse gefunden hat; wallet-api zeigt nur Zahlungen an Adressen, die es gespeichert hat. Das Ergebnis von
+`syncAddresses` aus `@dfx.swiss/wallet` genügt dafür nicht: Nennt die Antwort auf die Anmeldung keine Adresse, setzt das
+Paket die angefragte ein. Schaltet wallet-api EVM erst nach der Anmeldung in der Wallet ein, meldet die Wallet die
+Adresse dann an und liest sie ebenso zurück. Bis zur Bestätigung steht **Loading address …**, nach einem Fehler oder bei einer abweichenden Adresse **Your EVM
+address could not be confirmed. It shows here once DFX has registered it.** mit **Try again**, nie die Adresse.
+
+Nach jeder Anmeldung der EVM-Adresse und ihrem Zurücklesen liest die Wallet `GET /v1/wallet/config` noch einmal und
+zeigt das Ergebnis erst danach: Die Adresse erscheint nur mit den Netzen dieser neuesten Antwort. Ist das gewählte Netz
+darin aus, steht wieder die Wahl der übrigen Netze; ist EVM aus, schlägt die Anfrage fehl oder ist die Antwort
+fehlerhaft, verschwindet EVM wie oben. Nur EVM folgt dieser Anfrage. Von selbst meldet die Wallet die Adresse an, wenn
+wallet-api EVM zum ersten Mal oder nach einer Unterbrechung wieder anbietet; nach einem Fehler wiederholt es sonst nur
+**Try again**, nicht jede neu geöffnete Seite.
+
+Ausserhalb der Produktion sind die EVM-Netze simuliert (DFXswiss/wallet-api, `docs/evm-foundation.md`, Abschnitt 2),
+tragen aber die Namen der echten. Der Hinweis sagt dort, dass die Netze simuliert sind, nur Testmünzen ohne Wert ankommen
+und kein echtes Geld an die Adresse gehört; er steht auch auf der Startseite bei der Adresse. `GET /v1/wallet/config` und
+die Registry der Vermögenswerte melden die Simulation nicht. Die App liest darum die Umgebung, die sie auch
+`@dfx.swiss/wallet` übergibt (`walletEnvForHost`): Nur `prd` zeigt den Hinweis der echten Netze.
+
+Ohne `walletGlassDesign` steht ohne Expertenmodus auf **Receive** neben Bitcoin die Wahl **Lightning**, solange
+wallet-api die EVM-Adresse nicht anbietet. Bietet wallet-api sie an, ist **Receive** auch dort die Wahl der Netze: jedes
+angebotene Netz von Mainnet einzeln, danach **EVM**. Ohne Expertenmodus nennt diese Wahl in beiden Designs **Spark** und
+**Lightning** nur, wo die Wallet dort etwas zeigen kann: **Lightning** mit der Funktion `lightningAddress` von
+wallet-api, ohne `walletGlassDesign` auch ohne sie, solange das Netz `Spark` aus ist, denn dann steht die
+Lightning-Rechnung auf dieser Seite. Mit dem Schalter `walletExpertMode` (auf DEV an) ist **Receive** für jedes Konto die Wahl der Netze (Abschnitt Expertenmodus), und dieselbe Ansicht steht dort
 unter der Wahl **Spark**. Das Gerät leitet nie eine Spark-Adresse aus dem Schlüsselbund ab. Diese Ansicht bietet
 **Lightning invoice** und **Spark address**:
 
@@ -1160,17 +1196,32 @@ Anfrage an diese Route.
   die Familie `spark` von wallet-api und eine laufende Spark-Sitzung; sonst steht **This destination
   cannot be paid from this wallet.**, und die App versucht nichts.
 
+- Meldet wallet-api in seiner Konfiguration `features.openCryptoPay`, öffnet ein OpenCryptoPay-Zahlungslink eine eigene
+  Ansicht mit allen Zahlungsarten, die der Link anbietet und die Wallet bezahlen kann. Sie zeigt Händler, Betrag und
+  **Valid for** mit der Restzeit und fragt **How do you want to pay?**: **Lightning** oder **Bitcoin (on-chain)**. Eine
+  Zahlungsart, die gerade nicht geht, ist deaktiviert und nennt den Grund. Lightning läuft weiter wie unten beschrieben.
+  On-chain zeigt die Prüfung Betrag, Netzwerkgebühr, Gesamtbetrag und Adresse; **Confirm and send** signiert auf dem
+  Gerät, und der Zahlungsanbieter des Händlers sendet die Transaktion ins Netzwerk. Ist das Angebot abgelaufen, holt
+  **Get a new offer** ein neues; hat sich der Betrag geändert, steht das da, und du bestätigst neu. Nach dem Bestätigen
+  steht **Your payment is being sent…**, bis wallet-api den Ausgang kennt. Ist er unklar, bietet die Seite keine zweite
+  Zahlung an, sondern ab dem genannten Zeitpunkt **Take the bitcoin back**. Eine On-chain-Zahlung, die noch unterwegs
+  ist, findest du auch nach einem Neuladen im Verlauf: Auf ihrer Transaktionsseite öffnet **Show the state of this
+  payment** dieselbe Ansicht wieder. Bis der Stand einer schon bestätigten Zahlung gelesen ist, steht **Checking the
+  state of your payment…** und dass ihr Ausgang noch nicht bekannt ist. Ist die Funktion aus, zeigt die App nichts davon.
+
 Mit `walletGlassDesign`, und ohne ihn, wenn beide Familien bezahlt werden können, nennt die Kameraseite kein Netz:
 **Point the camera at a QR code**. Ohne `walletGlassDesign` heisst dann im Blatt **Enter address** das Feld **Address or invoice**, ohne den Hinweis
 auf das Bitcoin-Präfix, und bei leerer Zwischenablage steht **Nothing to paste**.
 
-Die Lightning-Zahlung zeigt zuerst **Payment** (Lightning invoice oder Spark address), **To**, bei einer Rechnung
-mit Betrag den Betrag in Sats und **Expires** mit dem Ablauf aus der Antwort von wallet-api. Eine Rechnung ohne
-Betrag und eine Spark-Adresse fragen nach dem Betrag: in Sats oder, solange wallet-api einen Preis der
+Steht der Betrag fest (Rechnung mit Betrag, Betrag aus dem Code), beginnt die Lightning-Zahlung gleich auf der ruhigen
+Seite des Vorbereitens: Ihre Zeilen beginnen mit **To** und **Amount** in Sats, und sie fragt nach nichts.
+
+Fehlt der Betrag (Rechnung ohne Betrag, Spark-Adresse), zeigt die Zahlung zuerst **Payment** (Lightning invoice oder
+Spark address), **To** und **Expires** mit dem Ablauf aus der Antwort von wallet-api, wenn sie einen nennt, und fragt
+nach dem Betrag: in Sats oder, solange wallet-api einen Preis der
 Anzeigewährung nennt (`GET /v1/wallet/prices`), in CHF, EUR oder USD. Einen Betrag in der Anzeigewährung schickt die
-App so, wie du ihn eingibst (`amountFiat`); wallet-api rechnet um, die App rundet und rechnet nichts. Eine Rechnung
-mit Betrag fragt nach nichts. Eine Obergrenze gibst du nicht ein: Gebühr und Gesamtbetrag stehen in der
-vorbereiteten Zahlung, bevor du bestätigst.
+App so, wie du ihn eingibst (`amountFiat`); wallet-api rechnet um, die App rundet und rechnet nichts. Eine Obergrenze
+gibst du nicht ein: Gebühr und Gesamtbetrag stehen in der vorbereiteten Zahlung, bevor du bestätigst.
 
 Steht eine Rechnung ohne Betrag oder eine Spark-Adresse in einem Code, der einen Betrag nennt (BIP-21), meldet
 wallet-api diesen Betrag mit der Herkunft `uri` (Entscheid vom 11.12.2026). Die Seite zeigt ihn dann als **Amount**
@@ -1180,12 +1231,66 @@ Betrag als die Rechnung selbst, steht der Hinweis **The code names another amoun
 is paid.**, und bezahlt wird der Betrag der Rechnung.
 
 Solange Lightning an ist, läuft die Zielprüfung über die Spark-Sitzung der Wallet (dieselbe Route von wallet-api),
-und **Continue** lässt das Wallet-Paket genau diese Antwort bezahlen (`sendDestination`): Welcher Betrag mitgeht, der
-der Rechnung, der des Codes oder der eingegebene, entscheidet das Paket aus der Antwort von wallet-api, nicht die App.
+und das Wallet-Paket bereitet genau diese Antwort vor (`sendDestination`): Welcher Betrag mitgeht, der der Rechnung,
+der des Codes oder der eingegebene, entscheidet das Paket aus der Antwort von wallet-api, nicht die App. Steht der
+Betrag fest (Rechnung mit Betrag, Betrag aus dem Code), beginnt das Vorbereiten von selbst, sobald die Zielprüfung geantwortet hat und die Antwort zum
+gescannten Text passt, den das Gerät selbst liest, ohne **Continue** und einmal je Scan. Ein Konto mit Passwort geht
+denselben Weg und bestätigt wie sonst mit seinem Passkey; ein Konto mit E-Mail und Passwort ebenso, es bestätigt mit
+seinem Wallet-Passwort. Ein LNURL und eine Lightning-Adresse fragen wie bisher zuerst ihren Server. Fehlt der Betrag, gibst du ihn ein, und das Vorbereiten beginnt erst mit
+**Continue**, nie beim Tippen. Scheitert das Vorbereiten, beginnt es nicht von selbst neu, sondern nur mit **Try again**.
 
-Danach steht **Preparing the payment…**, dann die vorbereitete Zahlung: der Gesamtbetrag gross, darunter **Amount**,
-**Network fee**, **Total**, bei einem Betrag in der Anzeigewährung **Amount you entered** und **Price of 1 BTC** mit
-dem Kurs und Zeitpunkt von wallet-api, **Expires** und **Offer valid until**. Nennt die vorbereitete Zahlung Betrag,
+Auch bei festem Betrag kann **Continue** erscheinen: wenn die unbestätigte Zahlung dieses Scans weg ist, ohne dass du die
+Seite verlassen hast. Meldet wallet-api zum Beispiel das Netz der Zahlung kurz als nicht verfügbar, endet sie unsigniert.
+Ist das Netz wieder da, zeigt die Seite Empfänger und Betrag des Codes, dazu **Expires**, wenn die Zielprüfung einen Ablauf
+nennt. Eine neue Zahlung beginnt erst mit **Continue**, nicht von selbst. Hat die App inzwischen die Lightning-Sitzung der
+Wallet neu aufgebaut, hält diese die Antwort der Zielprüfung nicht mehr: **To** bleibt leer, **Continue** ist gesperrt, und
+du scannst den Code neu. Hast du den Code nicht gescannt, sondern auf der Seite mit dem Adressfeld eingegeben, beginnt diese
+Seite von vorn, sobald sich die angebotenen Netze ändern, mit `walletExpertMode` auch die Scan-Seite: Dann gibst du den
+Code neu ein.
+
+![Rechnung mit festem Betrag, deren Zahlung weg ist: Empfänger, Betrag, Ablauf und Continue](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-lightning-invoice-chromium-linux.png)
+
+Während des Vorbereitens stehen Empfänger und Betrag der gescannten Rechnung oder Spark-Adresse schon auf der
+Zahlungsseite, die weiter unten beschrieben ist, dazu der Ablauf, wenn die Zielprüfung einen nennt. Zurück führt der
+Pfeil der Kopfzeile. Danach folgt die vorbereitete Zahlung: der Gesamtbetrag gross, darunter
+**Amount**, **Network fee**, **Total**, bei einem Betrag in der Anzeigewährung **Amount you entered** und **Price of 1
+BTC** mit dem Kurs und Zeitpunkt von wallet-api, **Expires** (fehlt der Ablauf in der vorbereiteten Zahlung, der, den das Gerät
+selbst aus der gescannten Rechnung liest) und **Offer valid until**. Die Hinweise zum Betrag des Codes
+stehen während des Vorbereitens, vor der Bestätigung und bis die Zahlung gesendet ist.
+
+Verlässt du nach einem Scan die Seite vor deiner Bestätigung (**Back**, die Kopfzeile oder eine andere Seite der Wallet),
+endet die unbestätigte Zahlung, auf der die Wallet gerade steht (`cancelSend` und `declineSend` von `@dfx.swiss/react`),
+gleich wer sie begonnen hat: dieser Scan, **Try again**, **Show the new offer**, der Neustart für die Bestätigung mit
+dem Passkey oder eine ältere offene Zahlung derselben Rechnung. Es wird nichts signiert, das Paket schliesst sie bei
+wallet-api, sobald sie vorbereitet ist, und dieselbe Rechnung lässt sich wieder scannen. Eine Bestätigung, die noch
+gilt, beendet das Verlassen nie. Ist sie abgelaufen und fragt die Wallet neu, lehnt das Verlassen dieses neue Angebot
+ab.
+
+Eine Zahlung, die du ohne Scan aus **Unfinished Lightning payments** fortsetzt, bleibt bestehen, wenn du die Seite während
+des Vorbereitens verlässt; **Back** an ihrem Angebot lehnt sie ab. Eine Zahlung von vor dem Scan, die du mit **Show the
+payment that is on its way** öffnest, zeigt nur die eigenen Angaben, nie Betrag, Hinweise oder Ablauf des gerade
+gescannten Codes.
+
+Scannst du dieselbe Rechnung wieder, während deine abgebrochene Zahlung noch geschlossen wird, wartet das Wallet-Paket
+darauf und bereitet dann eine neue vor. Verlässt du die Seite vorher, entsteht keine. Einen anderen Code, den du
+während des Schliessens scannst, bereitet das Paket sofort vor; das Schliessen läuft daneben weiter.
+
+Hat die gescannte Rechnung schon eine andere offene, unsignierte Zahlung (etwa von vor einem Neuladen, aus einer früheren
+Sitzung der Wallet oder weil das Schliessen einer abgebrochenen Zahlung scheiterte), legt wallet-api keine
+zweite an, und das Wallet-Paket führt die ältere fort. Die Seite erkennt das nicht: Während des Vorbereitens zeigt sie
+Betrag und Ablauf des Scans, und die Hinweise zum Betrag des Codes stehen auch bei der älteren Zahlung. Zur Bestätigung
+zeigt sie die Beträge der Zahlung selbst; das Paket bietet sie nur an, wenn ihr Betrag dem des Scans gleicht, sonst
+endet sie unsigniert. Verlässt du ihr Angebot, wird sie unsigniert geschlossen, und der
+nächste Scan der Rechnung bekommt eine neue. Verlässt du die Seite, während das Paket noch klärt, ob eine ältere Zahlung
+die Rechnung hält, kann diese geschlossen werden oder offen bleiben; bezahlt ist in beiden Fällen nichts.
+
+Nach einem Neuladen mitten im Vorbereiten kann die Zahlung in dieser Liste stehen, nach dem Verlassen
+nur, wenn wallet-api sie nicht innert fünf Minuten vorbereitet oder das Schliessen scheitert.
+Sperrt oder schliesst sich die Wallet vor deiner Bestätigung oder schaltet wallet-api Lightning aus, wird die Zahlung nie
+signiert; sie kann aber in dieser Liste stehen bleiben, bis sie abläuft, weil die Sitzung endet, bevor wallet-api sie
+schliesst.
+
+Nennt die vorbereitete Zahlung Betrag,
 Gebühr oder Gesamtbetrag nicht, bleibt **Confirm and send** deaktiviert, und es steht **This payment cannot be
 confirmed: its amount, fee or total is missing.** **Confirm and send** lässt das Gerät genau die gezeigten Sats
 signieren und nichts darüber, **Refresh the offer** holt ein aktuelles Angebot, **Back** lehnt ab und führt zum Anfang
@@ -2387,14 +2492,15 @@ bietet nur im anderen Modus Netze an (unten, «Welche Netze angeboten werden»).
   (404 `EsploraNotConfigured`, 403 `WalletFamilyDisabled`) oder ist die Wallet gesperrt, ist es nicht verfügbar.
 - **Welche Netze angeboten werden, entscheidet allein wallet-api:** `GET /v1/wallet/config` nennt in `networks` jedes
   Netz der Registry mit seinem Bezeichner (`Bitcoin`, `BitcoinMutinynet`, `BitcoinTestnet4`, `BitcoinRegtest`, `Spark`,
-  `Lightning`, `Ethereum`, `Waystone`) und seinem wirksamen Zustand; die App liest ihn nur mit den Prüfungen von
+  `Lightning`, `Ethereum`, `BinanceSmartChain`, `Polygon`, `Arbitrum`, `Optimism`, `Base`, `Waystone`) und seinem
+  wirksamen Zustand; die App liest ihn nur mit den Prüfungen von
   `@dfx.swiss/core` (`walletNetworkAvailability`, `isWalletNetworkEnabled`, DFXswiss/packages#398), und
   `@dfx.swiss/wallet` meldet bei wallet-api Adressen nur für die Netze an, deren Eintrag `true` ist, sobald die Antwort
   `networks` enthält; ohne Tabelle (eine wallet-api vor DFXswiss/wallet-api#233) meldet das Paket wie zuvor nach
   `families` an, und die App bietet trotzdem kein Netz an. Die App hat dafür keinen Schalter, keine Liste und keinen Vorgabewert: ein fehlender, ungültiger, unbekannter oder falscher Eintrag gibt
   keinen Zugang, und eine wallet-api ohne `networks` bietet kein Netz an. Bitcoin Onchain gilt mit dem Eintrag der Kette,
   auf der die Sitzung läuft (`Bitcoin`, auf einer Regtest-Sitzung `BitcoinRegtest`), Spark und Lightning je mit ihrem
-  eigenen Eintrag, die EVM-Adresse mit `Ethereum`, Waystone mit `Waystone` (zusätzlich zu `waystoneRegtest` und dem
+  eigenen Eintrag, die EVM-Adresse mit `Ethereum` (Receive nennt dazu jedes EVM-Netz, dessen Eintrag `true` ist), Waystone mit `Waystone` (zusätzlich zu `waystoneRegtest` und dem
   DEV-Host). `families` und `features` behalten ihre Bedeutung: ein Netz braucht seinen Eintrag zusätzlich. Ein Netz,
   das nicht angeboten wird, hat keine Wahl, keine Zeile, kein Guthaben, keinen Verlauf, kein Linkziel und keine Anfrage
   (kein Konto von Bitcoin beim Start und bei jedem Neuladen, kein Mutinynet-Konto, kein Waystone-Konto, keine
@@ -2406,14 +2512,16 @@ bietet nur im anderen Modus Netze an (unten, «Welche Netze angeboten werden»).
   anderes Netz an seiner Stelle. Der Schalter `walletExpertMode` entscheidet nur, ob das Konto in den Einstellungen
   einen Modus wählen kann: auch ohne ihn zeigt die Wallet ein einziges angebotenes Netz sofort und ohne Wahl (etwa nur
   Waystone, nur Lightning ohne Spark), und Receive und Send sind die Netzseiten, sobald wallet-api dem gezeigten Modus
-  höchstens ein Netz lässt oder Testnet zeigt. Wird Bitcoin Onchain nicht (mehr) angeboten, auch bei einem Neuladen
+  höchstens ein Netz lässt oder Testnet zeigt; Receive ist es mit `walletGlassDesign` oder mit der EVM-Adresse auch bei
+  mehreren Netzen. Wird Bitcoin Onchain nicht (mehr) angeboten, auch bei einem Neuladen
   oder einem Live-Ereignis, verschwinden das Bitcoin-Konto, seine Zahlungen, sein Saldo-Diagramm und der Verlauf; die
   Seiten für Kaufen und Verkaufen mit der Bank sagen, dass Bitcoin Onchain nicht verfügbar ist. Summe und Diagramm des
   Portfolios bleiben, wie wallet-api sie für seine wirksamen Netze antwortet (DFXswiss/wallet-api#233: nur deren
   Bestände und ihre Summe, keine Punkte des Diagramms, solange ein Bestand zurückgehalten wird), und die Anlagenliste
   zeigt die Vermögenswerte dieser Antwort; ist im Modus kein Netz angeboten, fehlt sie ganz. Schlägt das Lesen von `GET /v1/wallet/config` fehl, öffnen Receive, Send und
   die Seiten für Kaufen und Verkaufen kein Netz, sondern sagen **This wallet could not be loaded. Please try again.** mit
-  **Try again**, das die Daten der Wallet neu lädt wie «Reload data». Lehnt wallet-api eine Anfrage an ein abgeschaltetes
+  **Try again**, das die Daten der Wallet neu lädt wie «Reload data». Schlägt es erst bei einem späteren Lesen fehl, ist
+  allein EVM bis zur nächsten Antwort aus (Abschnitt zu Receive oben). Lehnt wallet-api eine Anfrage an ein abgeschaltetes
   Netz mit 403 `WalletNetworkDisabled` ab (etwa, weil es nach der letzten Antwort abgeschaltet wurde), gilt das Netz als
   nicht verfügbar, wie bei `WalletFamilyDisabled`: Mutinynet und die Lightning-Adresse zeigen den Zustand «nicht
   verfügbar», jede andere Anfrage den Text, dass es nicht verfügbar ist.
@@ -2463,7 +2571,7 @@ bietet nur im anderen Modus Netze an (unten, «Welche Netze angeboten werden»).
   zuerst. Die Startseite zeigt Receive und Send für jedes Netz, mit `walletGlassDesign` auch Scan.
 
 Ist der Schalter aus, gibt es keine Wahl in den Einstellungen. Bietet wallet-api auf Mainnet mehrere Netze an, zeigt
-die Empfangsseite die verfügbaren Familien. Bietet wallet-api nur Testnet an, öffnet die Wallet Testnet.
+die Empfangsseite ohne `walletGlassDesign` und ohne EVM-Adresse die verfügbaren Familien, sonst die Wahl der Netze. Bietet wallet-api nur Testnet an, öffnet die Wallet Testnet.
 Auf Receive entscheidet die Anzahl der dort aktiven Netze über die Anzeige: bei mehreren gibt es eine Auswahl, bei
 einem öffnet sich dieses Netz direkt, bei keinem erscheint ein Hinweis auf die fehlende Verfügbarkeit. Send zeigt keine
 Auswahl, sondern das Netz, das im Modus sendet (Mainnet Bitcoin Onchain, Testnet Waystone), oder den Hinweis, dass es

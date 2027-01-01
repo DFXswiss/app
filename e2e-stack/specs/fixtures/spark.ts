@@ -14,7 +14,8 @@
  * Lightning address, and the simulator pays neither from outside: its faucet pays only an invoice the wallet asked for
  * itself, and nothing outside its process reaches its LNURL server. So the counterparts of a glass wallet, the one that
  * pays it (`receiveFromFaucet`) and the one whose invoices it pays, show the same build in the look without glass
- * (`sparkPage`), which has the form.
+ * (`sparkPage`), which has the form. While wallet-api offers Lightning but not Spark, no counterpart can pay a glass
+ * wallet; the test then asks for the faucet's invoice with the wallet's own session (`requestFaucetInvoice`).
  */
 
 import { writeFileSync } from 'node:fs';
@@ -58,10 +59,11 @@ export async function sparkOrigin(): Promise<string> {
 export async function sparkConfig(): Promise<{
   families?: Record<string, unknown>;
   features?: Record<string, unknown>;
+  networks?: Record<string, unknown>;
 }> {
   const answer = await walletApiGet('/v1/wallet/config', SPARK_ENV);
   if (answer.status !== 200) throw new Error(`GET /v1/wallet/config of wallet-api ${SPARK_ENV}: HTTP ${answer.status}`);
-  return answer.body as { families?: Record<string, unknown>; features?: Record<string, unknown> };
+  return answer.body as Awaited<ReturnType<typeof sparkConfig>>;
 }
 
 /**
@@ -393,7 +395,8 @@ export async function createSparkInvoice(
 
 /**
  * Receive -> the Spark session's receive (openSparkReceive) -> Spark address: the address wallet-api answered. Stays
- * there. The glass design asks for the address by itself and shows it in the code card, as every other address.
+ * there. Where wallet-api offers no Lightning, the page has no choice and asks for the address by itself. The glass design
+ * always asks for it by itself and shows it in the code card, as every other address.
  */
 export async function openSparkAddress(page: Page): Promise<string> {
   if (glassOn(page)) {
@@ -403,8 +406,11 @@ export async function openSparkAddress(page: Page): Promise<string> {
     return (await address.getAttribute('aria-label')) ?? '';
   }
   const receive = await openSparkReceive(page);
-  await receive.getByRole('button', { name: 'Spark address', exact: true }).click();
+  const choice = receive.getByRole('button', { name: 'Spark address', exact: true });
   const request = receive.getByTestId('passkey-spark-receive-request');
+  // Before the Spark session is open the page shows neither.
+  await expect(choice.or(request).first()).toBeVisible({ timeout: 120_000 });
+  if (await choice.isVisible()) await choice.click();
   await expect(request).toBeVisible({ timeout: 120_000 });
   return (await request.getAttribute('aria-label')) ?? '';
 }
@@ -440,9 +446,29 @@ function sparkPayer(browser: Browser): Promise<SparkWalletPage> {
 }
 
 /**
+ * Asks wallet-api for an invoice over `sats` described `faucet` with the wallet session of `page`, taken from the next
+ * request the page sends by itself. Only the request is the test's: the wallet's own device on `page` claims the money.
+ */
+async function requestFaucetInvoice(page: Page, sats: number): Promise<void> {
+  const request = await page.waitForRequest(
+    (sent) => new URL(sent.url()).hostname === HOSTED[SPARK_ENV].apiHost && !!sent.headers().authorization,
+    { timeout: 60_000 },
+  );
+  const answer = await walletApiPost(
+    '/v1/wallet/spark/receive',
+    { method: 'bolt11', amountSats: sats, description: FAUCET },
+    SPARK_ENV,
+    request.headers().authorization,
+  );
+  if (answer.status >= 300) throw new Error(`POST /v1/wallet/spark/receive of wallet-api: HTTP ${answer.status}`);
+}
+
+/**
  * Play money for `wallet`, then back to its desk. With the invoice form: an invoice over `sats` described `faucet`, which
  * the simulator's faucet pays at the wallet's next sync, until the receive page shows it paid. In the glass design: the
  * payer (`sparkPayer`) scans the wallet's Spark address and pays `sats` to it, until wallet-api stored them as received.
+ * Where wallet-api does not offer the network Spark, a glass wallet has no address the payer can pay: then the faucet
+ * pays an invoice of the wallet that only the test asks for (`requestFaucetInvoice`), which needs Lightning alone.
  */
 export async function receiveFromFaucet(
   wallet: Pick<SparkWalletPage, 'page' | 'accountId'>,
@@ -455,13 +481,18 @@ export async function receiveFromFaucet(
     await leaveReceive(page);
     return;
   }
-  const address = await openSparkAddress(page);
-  await leaveReceive(page);
   const received = async (): Promise<number> =>
     (await sparkPayments(accountId)).filter(
       (row) => row.direction === 'receive' && row.status === 'completed' && row.amount_sats === String(sats),
     ).length;
   const before = await received();
+  if ((await sparkConfig()).networks?.Spark !== true) {
+    await requestFaucetInvoice(page, sats);
+    await expect.poll(received, { timeout: 180_000, intervals: [1_000] }).toBe(before + 1);
+    return;
+  }
+  const address = await openSparkAddress(page);
+  await leaveReceive(page);
   const payer = await sparkPayer(page.context().browser() as Browser);
   await showOnCamera(address);
   await scan(payer.page);
@@ -474,6 +505,50 @@ export async function receiveFromFaucet(
 /** Send from the desk: the camera opens by itself and reads the image the case put in front of it. */
 export async function scan(page: Page): Promise<void> {
   await chooseDeskAction(page, 'Send');
+}
+
+/**
+ * What the page and its camera are at: whether the camera runs, its picture size and the mean brightness of its frame
+ * (255 is the white camera of `clearCamera`; a code in front of it is darker), then the start of the visible text.
+ */
+async function scanState(page: Page): Promise<string> {
+  const state = await page.evaluate(() => {
+    const text = `text "${document.body.innerText.slice(0, 400)}"`;
+    const video = document.querySelector<HTMLVideoElement>('[data-testid="passkey-send-scan"]');
+    if (!video) return `no running camera; ${text}`;
+    const track = (video.srcObject as MediaStream | null)?.getVideoTracks()[0];
+    const size = `${video.videoWidth}x${video.videoHeight}`;
+    let brightness = 'unknown';
+    const canvas = document.createElement('canvas');
+    canvas.width = 64;
+    canvas.height = 48;
+    const context = canvas.getContext('2d');
+    if (context && video.videoWidth > 0) {
+      context.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+      let sum = 0;
+      for (let i = 0; i < data.length; i += 4) sum += data[i];
+      brightness = String(Math.round(sum / (data.length / 4)));
+    }
+    return (
+      `camera ${size}, brightness ${brightness}, readyState ${video.readyState}, paused ${video.paused}, ` +
+      `track ${track ? `${track.readyState}${track.muted ? ' muted' : ''}` : 'none'}; ${text}`
+    );
+  });
+  return flat(state);
+}
+
+/**
+ * Waits for what a scan leads to. A camera that is refused, missing or without a picture shows no alert, so a failure
+ * here names the state of the page and its camera (`scanState`).
+ */
+export async function expectAfterScan(page: Page, shown: Locator, timeout: number): Promise<void> {
+  try {
+    await expect(shown).toBeVisible({ timeout });
+  } catch (error) {
+    const state = await scanState(page).catch((reason) => `not readable: ${String(reason)}`);
+    throw new Error(`${error instanceof Error ? error.message : String(error)}\n\nAfter the scan: ${state}`);
+  }
 }
 
 export type SparkOffer = { amount: number; fee: number; total: number; text: string };
@@ -506,7 +581,7 @@ export async function scannedOffer(page: Page, sats?: number): Promise<SparkOffe
   const deviceAmount = page.getByTestId('passkey-spark-device-amount');
   const confirm = page.getByTestId(/^passkey-spark-(send|merchant)-confirm$/);
   const ended = page.getByTestId(/^passkey-spark-(send-failed|send-off|device-error|lookup-failed|send-not-scanned)$/);
-  await expect(entry.or(deviceAmount).or(confirm).or(ended).first()).toBeVisible({ timeout: 90_000 });
+  await expectAfterScan(page, entry.or(deviceAmount).or(confirm).or(ended).first(), 90_000);
   const step = (await entry.isVisible()) ? entry : (await deviceAmount.isVisible()) ? deviceAmount : undefined;
   if (step) {
     if (sats !== undefined) await step.getByRole('textbox').first().fill(String(sats));
@@ -576,14 +651,14 @@ export async function backToDesk(page: Page): Promise<void> {
 
 /**
  * The first view the scan ended on that is no offer: a refusal of the destination check on the send page (an alert),
- * or a Lightning view that ends without an offer, with its test id, text and code.
+ * or a Lightning or OpenCryptoPay view that ends without an offer, with its test id, text and code.
  */
 export async function scanEnd(page: Page, timeout = 120_000): Promise<{ view: string; text: string; code?: string }> {
   const ends = page.getByTestId(
-    /^passkey-spark-(lookup-failed|lookup-error|device-error|send-off|send-failed|send-not-scanned)$|^passkey-send-(fallback|on-chain)$/,
+    /^passkey-spark-(lookup-failed|lookup-error|device-error|send-off|send-failed|send-not-scanned)$|^passkey-ocp-(failed|error|slow)$|^passkey-send-(fallback|on-chain)$/,
   );
   const refused = page.getByRole('alert');
-  await expect(ends.or(refused).first()).toBeVisible({ timeout });
+  await expectAfterScan(page, ends.or(refused).first(), timeout);
   if (
     await ends
       .first()
@@ -606,8 +681,12 @@ export async function scanEnd(page: Page, timeout = 120_000): Promise<{ view: st
 
 export type SparkSendFacts = {
   id: string;
+  /** What the device asked wallet-api to pay: the destination, and the amount where the destination names none. */
+  destination: string;
+  amount_sats: string | null;
   status: string;
   error_code: string | null;
+  /** The amount and fee of the prepared send. */
   amount_sat: string | null;
   fee_sat: string | null;
   signed_at: string | null;
@@ -617,7 +696,8 @@ export type SparkSendFacts = {
 /** The send requests of an account, oldest first, without their package, signature and target. */
 export async function sparkSends(accountId: string): Promise<SparkSendFacts[]> {
   return walletDb<SparkSendFacts>(
-    `SELECT id::text, status, error_code, amount_sat::text, fee_sat::text, signed_at::text, published_at::text
+    `SELECT id::text, destination, amount_sats::text, status, error_code, amount_sat::text, fee_sat::text,
+            signed_at::text, published_at::text
        FROM spark_send_request WHERE wallet_account_id = $1 ORDER BY created_at`,
     [accountId],
     SPARK_ENV,

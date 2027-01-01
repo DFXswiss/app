@@ -166,6 +166,28 @@ const VALUE_LABELS: Record<AddKind, string> = {
 // The kinds whose value is a secret: masked, named (the name is encrypted with it), encrypted on this device.
 const SECRET_KINDS: AddKind[] = ['private-key', 'seed'];
 const SECRET_TARGETS: WalletImportTarget['kind'][] = ['private-key', 'seed'];
+// Why the package refuses a text that holds a secret all the same.
+const SECRET_REASONS: WalletImportUnsupportedReason[] = [
+  'descriptor-private-key',
+  'extended-private-key',
+  'seed-checksum',
+];
+// What reads like a secret, also while it is not complete yet: more than one word, also numbered or with commas; the
+// beginning of a private key (WIF), alone, behind a prefix (`p2wpkh:`), one of several or in a descriptor, but no number or
+// public key in hex; an extended private key. A key with a mistyped character (0, O, I or l) stays covered.
+const LOOKS_SECRET = [
+  /^\W*(?:\d+\W*)?[a-z]+[\s.,;-]\W*(?:\d+\W*)?[a-z]/i,
+  /(?:^|[\s:(,{\]])(?![\da-f]+(?:$|[\s:),}]))[59KLc][\dA-Za-z]{4,}(?:$|[\s:),}])/,
+  /[tuvxyz]prv/i,
+];
+
+function holdsSecret(found: ReturnType<typeof recognizeWalletImport>): boolean {
+  return found.kind === 'unsupported' ? SECRET_REASONS.includes(found.reason) : SECRET_TARGETS.includes(found.kind);
+}
+
+function looksSecret(text: string): boolean {
+  return LOOKS_SECRET.some((pattern) => pattern.test(text));
+}
 
 // A descriptor wallet gets no name (CONTRIBUTING.md, the device never stores wallet data): the name of a watch-only
 // wallet would stay on this device (`dfx.wallet.labels.v1`), and the descriptor kind is new, so it adds no such datum.
@@ -687,6 +709,12 @@ export default function PasskeyWalletsSheet({
     return found.kind === 'unsupported' ? unsupportedMessage(found.reason) : undefined;
   }
 
+  // What the visitor types is newer than a clipboard that has not answered yet, so its answer is dropped.
+  function typeValue(text: string): void {
+    checkAttempt.current += 1;
+    setValue(text);
+  }
+
   async function paste(): Promise<void> {
     // The answer belongs to the step that asked for it.
     const attempt = ++checkAttempt.current;
@@ -1077,6 +1105,8 @@ export default function PasskeyWalletsSheet({
     if (view.name === 'enter') {
       const found = recognizeWalletImport(value.trim(), session.bitcoinNetwork);
       const recognised = value.trim() !== '' && found.kind !== 'unsupported' ? found.kind : undefined;
+      // Words and private keys are masked like in the fields of their own kind; an address or a public key stays readable.
+      const secret = value.trim() !== '' && (holdsSecret(found) || looksSecret(value.trim()));
       return (
         <div className={step}>
           <p id="passkey-wallet-enter-hint" className="mb-4 text-base leading-[1.5]">
@@ -1086,12 +1116,12 @@ export default function PasskeyWalletsSheet({
             <label className="block text-sm font-semibold">
               {t('Words, key or address')}
               <textarea
-                className={`${field} min-h-[120px] break-all font-mono text-sm`}
+                className={`${field} min-h-[120px] break-all font-mono text-sm${secret ? ' [-webkit-text-security:disc]' : ''}`}
                 aria-describedby="passkey-wallet-enter-hint"
                 value={value}
                 {...secretProps}
                 onChange={(event) => {
-                  setValue(event.target.value);
+                  typeValue(event.target.value);
                   setError(undefined);
                 }}
                 onBlur={() => setError((shown) => refusedText(value) ?? shown)}
@@ -1294,7 +1324,7 @@ export default function PasskeyWalletsSheet({
               value={value}
               {...secretProps}
               disabled={busy}
-              onChange={(event) => setValue(event.target.value)}
+              onChange={(event) => typeValue(event.target.value)}
             />
           ) : (
             <textarea
@@ -1302,7 +1332,7 @@ export default function PasskeyWalletsSheet({
               value={value}
               {...secretProps}
               disabled={busy}
-              onChange={(event) => setValue(event.target.value)}
+              onChange={(event) => typeValue(event.target.value)}
             />
           )}
         </label>
