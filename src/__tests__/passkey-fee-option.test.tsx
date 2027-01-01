@@ -8,6 +8,8 @@ jest.mock('../contexts/settings.context', () => ({
   }),
 }));
 jest.mock('../hooks/clipboard.hook', () => ({ useClipboard: () => ({ copy: jest.fn(), isCopying: false }) }));
+// The payment the page follows after its submit (passkey-payment-status.ts, with its own test).
+jest.mock('../components/home/wallet/passkey-payment-status', () => ({ useSubmittedPayment: () => undefined }));
 jest.mock('@dfx.swiss/wallet', () => ({
   RP_IDS: { prd: 'app.dfx.swiss', dev: 'dev.app.dfx.swiss', stg: 'stg.app.dfx.swiss', loc: 'localhost' },
   bitcoinOutputScript: jest.requireActual('@dfx.swiss/wallet').bitcoinOutputScript,
