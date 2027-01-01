@@ -30,7 +30,7 @@ import { queryOne } from './fixtures/db';
 import { evmSigner, randomPrivateKey } from './fixtures/evm-signer';
 import { cleanupCreatedData, trackRow } from './fixtures/factories';
 import { trackRequests } from './fixtures/network-quiet';
-import { type Fault, NOT_SERVED, plant, UNCHANGED } from './fixtures/planted-answer';
+import { endPlantedAnswers, type Fault, NOT_SERVED, plant, UNCHANGED } from './fixtures/planted-answer';
 import {
   checkAccount,
   checkBuyForm,
@@ -149,6 +149,8 @@ test.describe('The live tests of the signed-in test customer turn red', () => {
   });
 
   test.beforeEach(({ page }) => trackRequests(page));
+
+  test.afterEach(({ page }) => endPlantedAnswers(page));
 
   for (const { page: name, check, endpoints } of PAGES) {
     test(`${name}: the real answers pass`, async ({ page, request }) => {

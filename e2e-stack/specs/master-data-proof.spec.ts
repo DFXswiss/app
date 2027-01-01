@@ -31,7 +31,7 @@ import {
   expectIbanCheckedByCountry,
   openOrderTicket,
 } from './fixtures/master-data';
-import { type Fault, NOT_SERVED, plant, UNCHANGED } from './fixtures/planted-answer';
+import { endPlantedAnswers, type Fault, NOT_SERVED, plant, UNCHANGED } from './fixtures/planted-answer';
 
 const EMPTY: Fault = (real) => ({ ...real, json: [] });
 const NO_HEADER: Fault = (real) => {
@@ -48,22 +48,24 @@ const CHECKS = [
 ];
 
 test.describe('The live tests of the master data turn red', () => {
+  test.afterEach(({ page }) => endPlantedAnswers(page));
+
   for (const { path, check, frontApi } of CHECKS) {
     test(`GET ${path}: the real answer passes, a 503 and an empty list fail`, async ({ page }) => {
       const control = await plant(page, path, UNCHANGED);
       await check(page);
       expect(control.answers, 'the control went through the interception').toBeGreaterThan(0);
-      await page.unrouteAll({ behavior: 'wait' });
+      await endPlantedAnswers(page);
 
       const refused = await plant(page, path, NOT_SERVED);
       await expect(check(page)).rejects.toThrow(`GET ${path}: status`);
       expect(refused.answers).toBeGreaterThan(0);
-      await page.unrouteAll({ behavior: 'wait' });
+      await endPlantedAnswers(page);
 
       const empty = await plant(page, path, EMPTY);
       await expect(check(page)).rejects.toThrow(`GET ${path}: number of entries`);
       expect(empty.answers).toBeGreaterThan(0);
-      await page.unrouteAll({ behavior: 'wait' });
+      await endPlantedAnswers(page);
 
       if (frontApi) {
         const unmarked = await plant(page, path, NO_HEADER);

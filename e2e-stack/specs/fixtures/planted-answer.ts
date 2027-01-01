@@ -20,7 +20,19 @@ export type Fault = (real: PlantedAnswer) => PlantedAnswer;
 export const UNCHANGED: Fault = (real) => real;
 export const NOT_SERVED: Fault = (real) => ({ ...real, status: 503, json: { statusCode: 503, message: 'not served' } });
 
-/** Answers every GET of `path` with the stack's real answer changed by `fault`, and counts the answers. */
+/**
+ * Ends every planted answer while its page is still open: no further request reaches one, and those in flight are given
+ * first. A page may ask for a path again after the check has its verdict, and a page that closed under that request would
+ * fail the test. An error of an answer still fails the test. Every spec that plants calls this after each test.
+ */
+export async function endPlantedAnswers(page: Page): Promise<void> {
+  await page.unrouteAll({ behavior: 'wait' });
+}
+
+/**
+ * Answers every GET of `path` with the stack's real answer changed by `fault`, and counts the answers, each one when it
+ * is ready and before the page can see it. It lasts until endPlantedAnswers.
+ */
 export async function plant(page: Page, path: string, fault: Fault): Promise<{ answers: number }> {
   const planted = { answers: 0 };
   await page.route(
@@ -32,8 +44,9 @@ export async function plant(page: Page, path: string, fault: Fault): Promise<{ a
       // They describe the body as it was sent, and the body is written anew here.
       delete headers['content-length'];
       delete headers['content-encoding'];
+      const answer = fault({ status: response.status(), json: await response.json(), headers });
       planted.answers += 1;
-      await route.fulfill(fault({ status: response.status(), json: await response.json(), headers }));
+      await route.fulfill(answer);
     },
   );
   return planted;
