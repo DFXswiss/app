@@ -20,7 +20,6 @@ import {
   type RefObject,
   type JSX,
 } from 'react';
-import { flushSync } from 'react-dom';
 import { useLocation } from 'react-router-dom';
 import { FEATURE_ENVIRONMENT, FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
@@ -1082,8 +1081,17 @@ export default function PasskeyDesk({
     setEvmNetworksOn(networks);
   }
 
+  // Who waits for an offer to be on screen: answered once the render that holds it is committed, or the desk is gone.
+  const [evmOfferReads, setEvmOfferReads] = useState(0);
+  const evmOfferShown = useRef<(() => void)[]>([]);
+  useEffect(() => {
+    const shown = () => evmOfferShown.current.splice(0).forEach((resolve) => resolve());
+    shown();
+    return shown;
+  }, [evmOfferReads]);
+
   // The offer as the registration of the EVM address needs it (passkey-evm-registration.ts): read anew and on screen when
-  // this resolves. Without flushSync the result of the registration, a store of its own, could render before it.
+  // this resolves. The result of the registration is a store of its own and could otherwise render before it.
   const readEvmOffer = useCallback(async (session: OpenPasskey): Promise<void> => {
     const request = ++configRequests.current;
     let networks: readonly WalletEvmNetworkId[] = [];
@@ -1092,7 +1100,12 @@ export default function PasskeyDesk({
     } catch {
       // No answer, or a malformed one: EVM is off until a later one offers it.
     }
-    if (isLive(session)) flushSync(() => offerEvm(request, networks));
+    if (!isLive(session)) return;
+    await new Promise<void>((resolve) => {
+      evmOfferShown.current.push(resolve);
+      offerEvm(request, networks);
+      setEvmOfferReads((reads) => reads + 1);
+    });
   }, []);
 
   async function run(

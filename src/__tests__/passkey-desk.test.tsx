@@ -11952,6 +11952,21 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
           expect(seen()).toEqual([]);
         });
 
+        it('takes no offer for a wallet that is closed before the answer', async () => {
+          await failedOn(undefined, ...EVM_IDS);
+          const answer = await mockGetConfig();
+          const slow = deferred<unknown>();
+          const calls = mockGetConfig.mock.calls.length;
+          mockGetConfig.mockReturnValueOnce(slow.promise);
+          const seen = watchForAddress();
+          await click('Try again');
+          expect(mockGetConfig.mock.calls.length).toBe(calls + 1);
+          await act(async () => setOpenPasskey(undefined));
+          await act(async () => slow.resolve(answer));
+          expectNoEvmAddress();
+          expect(seen()).toEqual([]);
+        });
+
         it('leaves a repeat after a failure to Try again when the desk mounts anew', async () => {
           offer(...EVM_IDS);
           mockClient.syncAddresses.mockRejectedValue(new Error('no answer'));
