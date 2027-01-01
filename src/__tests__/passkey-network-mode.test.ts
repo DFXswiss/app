@@ -1,4 +1,9 @@
-import { WALLET_NETWORK_IDS, walletNetworkAvailability, type WalletConfig } from '@dfx.swiss/core';
+import {
+  WALLET_EVM_NETWORK_IDS,
+  WALLET_NETWORK_IDS,
+  walletNetworkAvailability,
+  type WalletConfig,
+} from '@dfx.swiss/core';
 import { act, renderHook } from '@testing-library/react';
 import {
   DEFAULT_MODE,
@@ -27,9 +32,11 @@ import {
   resetModeState,
   saveMode,
   savedModeSettings,
+  sharesTestAsset,
   shownMode,
   soleNetwork,
   subscribeModeState,
+  testAssetNetworks,
   useModeState,
 } from '../components/home/wallet/passkey-network-mode';
 import { FeatureFlags } from '../config/feature-flags';
@@ -171,6 +178,45 @@ describe('offersMode', () => {
     expect(offersMode('testnet', only('Waystone'), 'mainnet', false)).toBe(true);
     expect(offersMode('testnet', only('Bitcoin'), 'mainnet', true)).toBe(false);
     expect(offersMode('testnet', undefined, 'mainnet', true)).toBe(false);
+  });
+});
+
+describe('sharesTestAsset', () => {
+  // The test networks of wallet-api's registry today; each carries test:BTC. The function derives them from the
+  // registry's network table, so this list is only what the cases below run over.
+  const TEST_NETWORKS = ['BitcoinMutinynet', 'BitcoinTestnet4', 'BitcoinRegtest', 'Waystone'] as const;
+  const CHAINS = { regtest: 'BitcoinRegtest', testnet4: 'BitcoinTestnet4', mutinynet: 'BitcoinMutinynet' } as const;
+
+  it('takes the networks of the test asset from the registry table: all but those of Mainnet and the EVM networks', () => {
+    expect([...testAssetNetworks()].sort()).toEqual([...TEST_NETWORKS].sort());
+    const others = WALLET_NETWORK_IDS.filter((id) => !testAssetNetworks().includes(id));
+    expect(others.sort()).toEqual(['Bitcoin', 'Spark', 'Lightning', ...WALLET_EVM_NETWORK_IDS].sort());
+  });
+
+  describe.each(TEST_NETWORKS)('while wallet-api offers %s', (offered) => {
+    it.each(Object.entries(CHAINS))(
+      'a %s session shares its test asset with it, unless it is its own chain',
+      (session, own) => {
+        const network = session as keyof typeof CHAINS;
+        expect(sharesTestAsset(only(own, offered), network)).toBe(offered !== own);
+        // The other network counts also where wallet-api does not offer the session's own chain.
+        expect(sharesTestAsset(only(offered), network)).toBe(offered !== own);
+      },
+    );
+
+    it('a mainnet session has its asset alone', () => {
+      expect(sharesTestAsset(only('Bitcoin', offered), 'mainnet')).toBe(false);
+    });
+  });
+
+  it('a test chain stands for its asset alone where wallet-api offers only networks of Mainnet and EVM beside it', () => {
+    expect(sharesTestAsset(only('BitcoinRegtest'), 'regtest')).toBe(false);
+    expect(
+      sharesTestAsset(only('BitcoinRegtest', 'Bitcoin', 'Spark', 'Lightning', ...WALLET_EVM_NETWORK_IDS), 'regtest'),
+    ).toBe(false);
+    expect(sharesTestAsset(ALL, 'regtest')).toBe(true);
+    expect(sharesTestAsset(ALL, 'mainnet')).toBe(false);
+    expect(sharesTestAsset(undefined, 'regtest')).toBe(false);
   });
 });
 
