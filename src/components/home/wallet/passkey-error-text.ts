@@ -367,11 +367,14 @@ export const PASSKEY_ERROR_MULTISIG_LIMIT =
 export const PASSKEY_ERROR_PAYMENT_NOT_ENTERED = 'This payment does not match what you entered. Nothing was signed.';
 export const PASSKEY_ERROR_PAYMENT_PREPARED =
   'Another payment of this wallet is prepared. Discard it before you start a new one.';
+export const PASSKEY_ERROR_PAYMENT_OPEN =
+  'An earlier payment of this wallet was not accepted by the Bitcoin network and can still be confirmed. No new payment can be started until it is confirmed or replaced.';
 // Those the pages throw themselves; the others come from the codes below.
 export const PASSKEY_MULTISIG_ERROR_TEXTS: readonly string[] = [
   PASSKEY_ERROR_DEVICE_REPEATED,
   PASSKEY_ERROR_PAYMENT_NOT_ENTERED,
   PASSKEY_ERROR_PAYMENT_PREPARED,
+  PASSKEY_ERROR_PAYMENT_OPEN,
 ];
 export const PASSKEY_DEVICE_ERROR_TEXTS: readonly string[] = [
   'No device was selected. Connect your device and try again.',

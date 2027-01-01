@@ -142,7 +142,11 @@ the next answer: after another event of the account, or when the page is shown a
   keeps its send page. "Try again" after a failed submit first reads the account; each further step starts only while
   this view still runs the payment, its session is open and the browser is online, and a new confirmation also needs a
   key set that may send and a payment that has not expired. Where one of these is missing nothing starts, and the
-  outcome of a payment that may have been submitted stays unknown.
+  outcome of a payment that may have been submitted stays unknown. A payment the account lists as refused by the
+  network (`rejected`) or as not sent (`failed`) has not ended: wallet-api turns both back when a block or another node
+  shows the transaction. While the account lists such a payment of the key set, Send shows it with its transaction and no
+  form, and no other payment is prepared, whatever the page has drawn: the fresh account answer decides before the
+  prepare. A payment listed as replaced is over and holds nothing.
 - **MS-16 Lifetime.** A prepared payment can be signed as long as wallet-api keeps it (60 minutes by default). At that
   moment the review, the confirmation, the signing and "Confirm again" end with the sentence for an expired payment, also
   while an answer of wallet-api to one of them is still to come; no submit starts after it. A payment wallet-api
@@ -189,6 +193,7 @@ Every refusal of wallet-api is read by its code (`passkey-error-text.ts`); the d
 | The limit of key sets is reached (`TooManyDescriptors`, MS-8)                       | This account already has the most multisig wallets. Remove one to add another.                                                                                                                                                                                 |
 | The proof message has not the form of POP-2                                         | This request could not be checked. Nothing was signed.                                                                                                                                                                                                         |
 | The prepared payment does not match the entry (PKG-4)                               | This payment does not match what you entered. Nothing was signed.                                                                                                                                                                                              |
+| A payment of the key set is listed as refused or not sent (MS-15)                   | An earlier payment of this wallet was not accepted by the Bitcoin network and can still be confirmed. No new payment can be started until it is confirmed or replaced.                                                                                         |
 | The multisig wallet holds coins and none can be spent now (MS-11)                   | Your coins cannot be sent yet: they are unconfirmed or held by a payment that is not final.                                                                                                                                                                    |
 | The address differs (RCV-3, RCV-5)                                                  | The texts of RCV-3 and RCV-5.                                                                                                                                                                                                                                  |
 | The receive address has changed (RCV-4)                                             | The previous address was used. This is your new address.                                                                                                                                                                                                       |

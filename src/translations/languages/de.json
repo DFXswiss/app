@@ -1585,6 +1585,7 @@
     "This account already has the most multisig wallets. Remove one to add another.": "Dieses Konto hat bereits die höchste Zahl an Multisig-Wallets. Entferne eine, um eine andere hinzuzufügen.",
     "This payment does not match what you entered. Nothing was signed.": "Diese Zahlung stimmt nicht mit Deiner Eingabe überein. Es wurde nichts signiert.",
     "Another payment of this wallet is prepared. Discard it before you start a new one.": "Eine andere Zahlung dieser Wallet ist vorbereitet. Verwirf sie, bevor Du eine neue startest.",
+    "An earlier payment of this wallet was not accepted by the Bitcoin network and can still be confirmed. No new payment can be started until it is confirmed or replaced.": "Eine frühere Zahlung dieser Wallet wurde vom Bitcoin-Netzwerk nicht angenommen und kann noch bestätigt werden. Eine neue Zahlung ist erst möglich, wenn sie bestätigt oder ersetzt ist.",
     "Send the highest possible amount: {{amount}}": "Höchstmöglichen Betrag senden: {{amount}}",
     "Devices": "Geräte",
     "Connect with USB": "Mit USB verbinden",

@@ -7,10 +7,11 @@ import { useLayoutContext } from '../../../contexts/layout.context';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { bitcoinBlockchain } from './passkey-bitcoin';
 import { formatTime } from './passkey-business';
-import { PASSKEY_ERROR_PAYMENT_PREPARED } from './passkey-error-text';
+import { PASSKEY_ERROR_PAYMENT_OPEN, PASSKEY_ERROR_PAYMENT_PREPARED } from './passkey-error-text';
 import { WALLET_IDLE_MINUTES } from './passkey-guard';
 import { liveVersionFromPoll, reportPollFinding, useLiveVersion } from './passkey-live';
 import { setEndedPayment } from './passkey-lock';
+import { outgoingTitle } from './passkey-outgoing';
 import { isWalletCurrency, readWalletCurrency, type WalletCurrency } from './passkey-price';
 import { getOpenPasskey, type OpenPasskey } from './passkey-session';
 import { submitFailureCode } from './passkey-submit';
@@ -45,6 +46,7 @@ import {
   type KeySetSigners,
   type KeySetSubmitFailure,
   listsPayment,
+  openPayments,
   resubmitKeySet,
   sendFromKeySet,
   sentStatusOf,
@@ -158,6 +160,13 @@ export default function PasskeyHardwareMultisigSend({
   const settled =
     outcome?.failed && listsPayment(wallet, outcome.txid) ? { txid: outcome.txid, alreadySubmitted: true } : undefined;
   const sentStatus = outcome && (listed ? sentStatusOf(wallet, outcome.txid) : null);
+  // A payment runs in this view, from its start to its end.
+  const [paying, setPaying] = useState(false);
+  // The payments of this wallet the network refused or wallet-api gave up: they can still confirm, so the view shows them
+  // and no form while it runs no payment and shows no outcome of its own. A new payment is refused by the fresh account
+  // answer as well (`payment` below), whatever this view has drawn.
+  const stillOpen = listed ? openPayments(wallet) : [];
+  const blocked = stillOpen.length > 0 && !paying && outcome === undefined;
 
   // That the page keeps this view for a payment is no permission to sign it. What is not submitted ends here, with the
   // request on its device; a submit that has started is left to its answer.
@@ -248,18 +257,29 @@ export default function PasskeyHardwareMultisigSend({
     forget();
     setWithWallet(holdsWalletKey);
     setOutcome(undefined);
+    setPaying(true);
     const stay = () => {
       if (!current()) throw coded('sign-check-refused');
     };
-    const { ownKeys, wallets } = await load();
-    const fresh = wallets.find(({ id }) => id === wallet.id);
-    stay();
-    if (!ownKeys || !fresh) throw coded('DescriptorNotRegistered');
-    if (!fresh.bound) throw coded('ProofRequired');
-    await releaseMine(fresh);
-    stay();
-
-    const send = createWalletClient().multisigSend(session);
+    let send: KeySetSend;
+    let fresh: KeySet;
+    try {
+      const { ownKeys, wallets } = await load();
+      const found = wallets.find(({ id }) => id === wallet.id);
+      stay();
+      if (!ownKeys || !found) throw coded('DescriptorNotRegistered');
+      if (!found.bound) throw coded('ProofRequired');
+      // A payment the network refused, or wallet-api gave up, can still confirm: a second one from other coins could pay
+      // the recipient twice, so none is prepared beside it.
+      if (openPayments(found).length > 0) throw new Error(PASSKEY_ERROR_PAYMENT_OPEN);
+      await releaseMine(found);
+      stay();
+      fresh = found;
+      send = createWalletClient().multisigSend(session);
+    } catch (error) {
+      if (current()) setPaying(false);
+      throw error;
+    }
     running.current = send;
     let askWallet = false;
     let expired = false;
@@ -353,6 +373,7 @@ export default function PasskeyHardwareMultisigSend({
     } finally {
       stopExpiry?.();
       if (current()) {
+        setPaying(false);
         forget();
         void load().catch(() => undefined);
       }
@@ -511,7 +532,15 @@ export default function PasskeyHardwareMultisigSend({
     </div>
   );
 
-  const panel = (
+  const panel = blocked ? (
+    <div className="grid gap-2" data-testid="multisig-send-open">
+      <DangerNotice title={t(PASSKEY_ERROR_PAYMENT_OPEN)} />
+      <SendLines lines={stillOpen.map((row) => ({ label: t(outgoingTitle(row)), value: row.txid }))} />
+      <button type="button" className={HARDWARE_SECONDARY} onClick={onDone}>
+        {t('Back')}
+      </button>
+    </div>
+  ) : (
     <PasskeySendPanel
       // Glass design: the page opens on the form with the amount and the address, as the send of the wallet.
       form

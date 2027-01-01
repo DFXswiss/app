@@ -128,6 +128,18 @@ export interface KeySetSubmitFailure {
 // An outgoing payment with one of these states did not reach the chain.
 const NOT_SENT: readonly KeySet['outgoing'][number]['status'][] = ['rejected', 'failed', 'replaced'];
 
+// Of these, a payment the network refused and one wallet-api gave up have not ended: wallet-api turns both back when a
+// block or another node shows the transaction. Only a replaced one is over, because the chain holds what replaced it.
+const STILL_OPEN: readonly KeySet['outgoing'][number]['status'][] = ['rejected', 'failed'];
+
+/**
+ * The payments of this wallet that did not reach the chain and can still confirm, as the account view lists them. While
+ * there is one, the wallet starts no other payment: it would spend other coins, and the recipient could be paid twice.
+ */
+export function openPayments({ outgoing }: KeySet): KeySet['outgoing'] {
+  return outgoing.filter(({ status }) => STILL_OPEN.includes(status));
+}
+
 /** Whether the account view lists the payment `txid` of this wallet as sent: on its way, or in the history. */
 export function listsPayment({ outgoing, history }: KeySet, txid: string): boolean {
   const sent = outgoing.filter(({ status }) => !NOT_SENT.includes(status));

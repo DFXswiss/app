@@ -4,6 +4,7 @@ import { PASSKEY_ERROR_PAYMENT_NOT_ENTERED } from '../components/home/wallet/pas
 import { THREE_DEVICES, accountView, coded, listed } from '../test-utils/multisig';
 import {
   keySetReview,
+  openPayments,
   type KeySetSend,
   type KeySetSubmitFailure,
   type PreparedKeySetPayment,
@@ -162,6 +163,18 @@ describe('a payment of a 2-of-3 wallet', () => {
     await expect(sendFromKeySet(send, SET, INPUT, confirm, signers, again)).rejects.toMatchObject({
       code: 'multisig-signer-unknown',
     });
+  });
+});
+
+describe('the payments of a wallet that can still confirm', () => {
+  it('are those the network refused or wallet-api gave up, and no other', () => {
+    const rows = ['queued', 'broadcast', 'confirmed', 'rejected', 'failed', 'replaced'].map((status, index) => ({
+      txid: String(index),
+      status,
+    }));
+    const open = openPayments(listed(THREE_DEVICES, { outgoing: rows } as never));
+    expect(open.map(({ status }) => status)).toEqual(['rejected', 'failed']);
+    expect(openPayments(SET)).toEqual([]);
   });
 });
 

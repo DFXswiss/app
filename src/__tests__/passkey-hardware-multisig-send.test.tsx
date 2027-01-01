@@ -51,6 +51,7 @@ import { act, render, screen } from '@testing-library/react';
 import {
   PASSKEY_ERROR_DEVICE_SIGNED,
   PASSKEY_ERROR_NOT_IN_WALLET,
+  PASSKEY_ERROR_PAYMENT_OPEN,
   PASSKEY_ERROR_PAYMENT_PREPARED,
 } from '../components/home/wallet/passkey-error-text';
 import PasskeyHardwareMultisigSend, {
@@ -88,6 +89,7 @@ import { COMPARE_BEFORE_ADDING } from '../components/home/wallet/passkey-hardwar
 const CONNECT = 'Connect BitBox02';
 const INPUT = { destination: 'bc1qto', amount: '15000', feeRate: 'normal' };
 const SENT = { txid: 'a'.repeat(64) };
+const OTHER_TXID = 'c'.repeat(64);
 const SIGNED = { psbt: 'signed' };
 const ENDED = 'This payment can no longer be signed. Nothing was sent. Please start it again.';
 
@@ -1048,6 +1050,57 @@ describe('one payment after the other', () => {
     expect(paymentErrorText(await done())).toBe(PASSKEY_ERROR_PAYMENT_PREPARED);
     expect(mockClient.ultraDiscard).not.toHaveBeenCalled();
     expect(sends).toHaveLength(0);
+  });
+
+  it.each(['rejected', 'failed'])(
+    'is not prepared while the account lists a payment of the wallet as %s, which can still confirm',
+    async (status) => {
+      const { wallet } = await open(THREE_DEVICES);
+      load.mockResolvedValueOnce(accountView([{ ...wallet, outgoing: [{ txid: OTHER_TXID, status } as never] }]));
+      const { done } = await pay();
+      expect(paymentErrorText(await done())).toBe(PASSKEY_ERROR_PAYMENT_OPEN);
+      expect(mockClient.ultraDiscard).not.toHaveBeenCalled();
+      expect(sends).toHaveLength(0);
+    },
+  );
+
+  it('is prepared beside a payment that was replaced: the chain holds what replaced it', async () => {
+    const { wallet } = await open(THREE_DEVICES);
+    load.mockResolvedValueOnce(
+      accountView([{ ...wallet, outgoing: [{ txid: OTHER_TXID, status: 'replaced' } as never] }]),
+    );
+    await pay();
+    expect(sends).toHaveLength(1);
+    expect(screen.queryByTestId('multisig-send-open')).not.toBeInTheDocument();
+  });
+
+  it('shows a payment the network refused and no form, until the account lists it as sent', async () => {
+    const { answer } = await open(THREE_DEVICES, { outgoing: [{ txid: OTHER_TXID, status: 'rejected' } as never] });
+    const shown = screen.getByTestId('multisig-send-open');
+    expect(shown).toHaveTextContent(PASSKEY_ERROR_PAYMENT_OPEN);
+    expect(shown).toHaveTextContent('Refused by the Bitcoin network');
+    expect(shown).toHaveTextContent(OTHER_TXID);
+    await click('Back');
+    expect(onDone).toHaveBeenCalledTimes(1);
+    answer({ outgoing: [{ txid: OTHER_TXID, status: 'broadcast' } as never] });
+    expect(screen.queryByTestId('multisig-send-open')).not.toBeInTheDocument();
+  });
+
+  it('keeps the outcome of its own payment when the network refuses it, and starts no second one', async () => {
+    const { wallet, answer } = await open(THREE_DEVICES);
+    const { done } = await pay();
+    await plug(0);
+    await plug(1);
+    expect(await done()).toBe(SENT);
+    const refused = { outgoing: [{ ...SENT, status: 'rejected' } as never] };
+    answer(refused);
+    expect(screen.queryByTestId('multisig-send-open')).not.toBeInTheDocument();
+    expect(mockPanel.sentStatus).toBe('Refused by the Bitcoin network');
+    load.mockResolvedValueOnce(accountView([{ ...wallet, ...refused }]));
+    const next = await pay();
+    expect(paymentErrorText(await next.done())).toBe(PASSKEY_ERROR_PAYMENT_OPEN);
+    expect(sends).toHaveLength(1);
+    expect(screen.getByTestId('multisig-send-open')).toHaveTextContent(SENT.txid);
   });
 
   it('never releases one that may have been sent', async () => {
