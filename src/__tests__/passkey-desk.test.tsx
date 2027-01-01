@@ -375,7 +375,7 @@ import {
 import * as walletActionsModule from '../components/home/wallet/passkey-wallet-actions';
 import { HISTORY_TRUNCATED } from '../components/home/wallet/passkey-wallet-history';
 import { lastUnshownErrorCode, resetUnshownErrorCode } from '../components/home/wallet/passkey-error-text';
-import { dropWalletDisplay } from '../components/home/wallet/passkey-offline';
+import { dropWalletDisplay, getWalletDisplay } from '../components/home/wallet/passkey-offline';
 import * as featureFlagsModule from '../config/feature-flags';
 import { resetModeState } from '../components/home/wallet/passkey-network-mode';
 import { retryKeptPayment, walletAnswerText } from '../components/home/wallet/passkey-submit';
@@ -9716,6 +9716,8 @@ describe('PasskeyDesk with the portfolio', () => {
   // its row stays. One case per test network that exists today beside Regtest, the chain of these sessions.
   describe('without the asset list while another chain shares the test asset', () => {
     const OTHER_TEST_NETWORKS = ['BitcoinTestnet4', 'BitcoinMutinynet', 'Waystone'] as const;
+    // The display copy of the case with walletOfflineView stays in its module's memory otherwise.
+    afterEach(() => dropWalletDisplay());
     const chains = (other: string | undefined, features: Record<string, boolean>) => ({
       networks: { BitcoinRegtest: true, ...(other && { [other]: true }) },
       families: { bitcoin: true, evm: false, spark: false },
@@ -9765,6 +9767,40 @@ describe('PasskeyDesk with the portfolio', () => {
         expect(screen.queryByRole('group', { name: 'Period' })).not.toBeInTheDocument();
       },
     );
+
+    // wallet-api switches another chain on while the wallet is open: the account was the whole asset and is a part of it
+    // from that answer on, so the amount, the total and the chart on the screen go, and so does the kept copy's.
+    it.each([
+      ['Lightning off', false],
+      ['Lightning on as well', true],
+    ])('takes the amount of the Regtest account away once wallet-api offers Testnet4, %s', async (_case, spark) => {
+      FeatureFlags.walletOfflineView = true;
+      mockGetConfig.mockResolvedValue(chains(undefined, { portfolioHistory: false }));
+      mockGetBalanceHistory.mockImplementation(balanceHistory);
+      open(undefined, { accountId: 'account-1' });
+      await renderDesk();
+      await waitFor(() => expect(totalButton()).toHaveTextContent('CHF'));
+      const details = await walletDetails();
+      expect(details).toHaveTextContent('BTC');
+      await waitFor(() => expect(getWalletDisplay()?.display.bitcoin?.sats).toBe('15000'));
+
+      const config = chains('BitcoinTestnet4', { portfolioHistory: false });
+      mockGetConfig.mockResolvedValue({
+        ...config,
+        networks: { ...config.networks, Spark: spark },
+        families: { ...config.families, spark },
+      });
+      await act(async () => publishLiveVersion());
+      await waitFor(() =>
+        expect(within(details).getByTestId('passkey-assets-error')).toHaveTextContent('Assets not available'),
+      );
+      expect(details).not.toHaveTextContent('BTC');
+      expect(details).not.toHaveTextContent('CHF');
+      expect(totalButton()).toHaveTextContent('Not available yet');
+      expect(screen.queryByRole('group', { name: 'Period' })).not.toBeInTheDocument();
+      await waitFor(() => expect(getWalletDisplay()?.display.holdingsMissing).toBe(true));
+      expect(getWalletDisplay()?.display).toMatchObject({ bitcoin: undefined, total: undefined });
+    });
 
     it('keeps the amount of the Regtest account where wallet-api offers no other chain of the test asset', async () => {
       mockGetConfig.mockResolvedValue(chains(undefined, { portfolioHistory: false }));

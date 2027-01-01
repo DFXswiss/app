@@ -491,6 +491,9 @@ test.describe('Passkey wallet home states', () => {
     await expect(page.getByRole('region', { name: 'Your assets' })).toHaveCount(0);
     await expandWallet(page);
     await expect(page.getByText('0.0015 BTC', { exact: true }).first()).toBeVisible();
+    // The card shows the portfolio's total and the account's row the account's value; the fixture tells them apart.
+    await expect(page.getByRole('button', { name: /^Total balance/ })).toContainText(/126\s*\.00\s*CHF/);
+    await expect(page.locator('#passkey-wallet-details')).toContainText('CHF 120.00');
     await shot(page, 'passkey-home-registry-off.png');
   });
 
@@ -523,7 +526,13 @@ test.describe('Passkey wallet home states', () => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await openLoadedWallet(page);
     await expandAsset(page, 'Test Bitcoin');
-    await page.getByRole('button', { name: /^Copy address/ }).click();
+    // The click scrolls a button it cannot reach, by a way that depends on how far the row has unfolded: the page rests
+    // and stands at one place before it.
+    await waitForGlassRest(page);
+    const copy = page.getByRole('button', { name: /^Copy address/ });
+    await copy.evaluate((element) => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    await expect(copy).toBeInViewport({ ratio: 1 });
+    await copy.click();
     await expect(page.getByRole('status').filter({ hasText: 'Address copied' })).toBeVisible();
     await shot(page, 'passkey-home-address-copied.png');
   });
@@ -4741,6 +4750,8 @@ test.describe('Passkey Spark states', () => {
     await expandWallet(page);
     await expect(page.getByTestId('passkey-assets-error')).toHaveText('Assets not available');
     await expect(page.locator('#passkey-wallet-details')).not.toContainText('BTC');
+    // The portfolio's total, not the account's value (120.00) of the fixture.
+    await expect(page.getByRole('button', { name: /^Total balance/ })).toContainText(/126\s*\.00\s*CHF/);
     await expect(page.getByText('21000 sats')).toHaveCount(0);
     await expect(notice).toHaveCount(0);
     await shot(page, 'passkey-spark-home-no-list.png');
