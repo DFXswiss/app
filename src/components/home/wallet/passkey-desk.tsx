@@ -2,6 +2,7 @@ import {
   isWalletNetworkEnabled,
   walletNetworkAvailability,
   type WalletBitcoinOutgoing,
+  type WalletEvmNetworkId,
   type WalletNetworkAvailability,
   type WalletNetworkId,
 } from '@dfx.swiss/core';
@@ -9,7 +10,17 @@ import { useWalletApi } from '@dfx.swiss/react';
 import type { WalletAssetRegistry, WalletPortfolio, WalletPortfolioHistory } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner, StyledVerticalStack } from '@dfx.swiss/react-components';
 import { checkPasskeyPlatform, passkeyDiagnostic, type KeyRing, type PlatformReport } from '@dfx.swiss/wallet';
-import { useContext, useEffect, useRef, useState, useSyncExternalStore, type RefObject, type JSX } from 'react';
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type RefObject,
+  type JSX,
+} from 'react';
+import { flushSync } from 'react-dom';
 import { useLocation } from 'react-router-dom';
 import { FEATURE_ENVIRONMENT, FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
@@ -596,6 +607,11 @@ export function walletOffer(
   return { enabled: enabledFamilies(config, bitcoinNetwork), policy: walletNetworkAvailability(config) };
 }
 
+// The EVM networks an offer has on, none while it does not offer the family (enabledFamilies).
+function offeredEvmNetworks({ enabled, policy }: ReturnType<typeof walletOffer>): readonly WalletEvmNetworkId[] {
+  return enabled.includes('evm') ? evmNetworksOf(policy) : [];
+}
+
 // The Lightning address: wallet-api's feature lightningAddress and its own network Lightning (independent of the network
 // Spark). wallet-api refuses it itself where the Spark family it is made with is off (passkey-lightning-address.tsx).
 export function lightningOffered(config: WalletConfig): boolean {
@@ -759,6 +775,14 @@ export default function PasskeyDesk({
   // The public exit data, derived once when its sheet opens.
   const [exit, setExit] = useState<ExitDetails>();
   const [families, setFamilies] = useState<ReceiveFamily[]>();
+  // The EVM networks of wallet-api's newest config answer, none once the newest request for one failed or answered a
+  // malformed one: an address that takes payments shows only while wallet-api confirms its networks. Unknown before the
+  // first answer. Bitcoin, Spark and Lightning keep the last answer (`families`, `networkPolicy`). Two reads ask for it,
+  // the load of the wallet and the registration of the EVM address (readEvmOffer), so the requests are numbered: an
+  // answer never replaces the one of a later request.
+  const [evmNetworksOn, setEvmNetworksOn] = useState<readonly WalletEvmNetworkId[]>();
+  const configRequests = useRef(0);
+  const evmAnswered = useRef(0);
   // The session (token) whose last config read failed, until a read answers: its network and bank pages offer Try again.
   const [configFailed, setConfigFailed] = useState<string>();
   // Whether the read of the Bitcoin account (which names the receive index) has not yet ended for this session: until
@@ -1045,6 +1069,25 @@ export default function PasskeyDesk({
     return mounted.current && sameSession(getOpenPasskey(), session);
   }
 
+  function offerEvm(request: number, networks: readonly WalletEvmNetworkId[] | undefined): void {
+    if (request < evmAnswered.current) return;
+    evmAnswered.current = request;
+    setEvmNetworksOn(networks);
+  }
+
+  // The offer as the registration of the EVM address needs it (passkey-evm-registration.ts): read anew and on screen when
+  // this resolves. Without flushSync the result of the registration, a store of its own, could render before it.
+  const readEvmOffer = useCallback(async (session: OpenPasskey): Promise<void> => {
+    const request = ++configRequests.current;
+    let networks: readonly WalletEvmNetworkId[] = [];
+    try {
+      networks = offeredEvmNetworks(walletOffer(await walletApiRef.current.getConfig(), session.bitcoinNetwork));
+    } catch {
+      // No answer, or a malformed one: EVM is off until a later one offers it.
+    }
+    if (isLive(session)) flushSync(() => offerEvm(request, networks));
+  }, []);
+
   async function run(
     action: (client: WalletClient, session: OpenPasskey, isCurrent: () => boolean) => Promise<void>,
     kind: NoteKind = 'message',
@@ -1131,6 +1174,7 @@ export default function PasskeyDesk({
     // read (passkey-speed-up-state.ts).
     let config: WalletConfig;
     let offer: ReturnType<typeof walletOffer>;
+    const request = ++configRequests.current;
     try {
       config = await api.getConfig();
       offer = walletOffer(config, session.bitcoinNetwork);
@@ -1139,6 +1183,7 @@ export default function PasskeyDesk({
       if (newest() && isLive(session)) {
         followWalletConfig(undefined);
         setConfigFailed(session.token);
+        offerEvm(request, []);
         setAccountReading(false);
       }
       throw caught;
@@ -1152,6 +1197,7 @@ export default function PasskeyDesk({
     const { enabled, policy } = offer;
     setFamilies(enabled);
     setNetworkPolicy(policy);
+    offerEvm(request, offeredEvmNetworks(offer));
     setBitcoinFamily(config.families.bitcoin === true);
     setOpaqueIds(opaqueTxLinks(config));
     setWalletConfig(config);
@@ -1395,6 +1441,8 @@ export default function PasskeyDesk({
     const session = getOpenPasskey();
     if (!session) return;
     setFamilies(undefined);
+    // No answer to a request from before counts for this session.
+    offerEvm(++configRequests.current, undefined);
     setConfigFailed(undefined);
     setAccountReading(true);
     setNetworkPolicy(undefined);
@@ -1425,11 +1473,8 @@ export default function PasskeyDesk({
     }
   }, [token, keys]);
 
-  // The EVM family of wallet-api's newest config answer. Once the newest request for one has failed, EVM is off until a
-  // later answer says that it is on: an address that takes payments shows only while wallet-api confirms its networks.
-  // Bitcoin, Spark and Lightning keep the last answer, as before.
-  const evmOffered = families?.includes('evm') === true && configFailed !== token;
-  const evmRegistration = useEvmRegistration(keys, evmOffered);
+  const evmOffered = evmNetworksOn && evmNetworksOn.length > 0;
+  const evmRegistration = useEvmRegistration(keys, evmOffered, readEvmOffer);
 
   // #2149: after the DFX link of this session, its balances read wallet-api once more while they say the account is not
   // linked (fiatAfterLink), also in a desk the sign-in mounted anew. No poll: one read, whatever it answers.
@@ -1902,9 +1947,11 @@ export default function PasskeyDesk({
   const receiveIndex = open.receiveIndex;
   // The networks wallet-api offers in a mode on this session (none before its config answered).
   const modeNetworks = (shown: NetworkMode) => networksOf(shown, networkPolicy, network);
-  const shownFamilies = (families ?? []).filter((family) => family !== 'evm' || evmOffered);
-  // The EVM networks wallet-api reports as on, none while the family is not offered (enabledFamilies, evmOffered).
-  const evmNetworks = networkPolicy && evmOffered ? evmNetworksOf(networkPolicy) : [];
+  // EVM by the newest answer (evmNetworksOn), the other families by the last one.
+  const shownFamilies = RECEIVE_FAMILIES.filter((family) =>
+    family === 'evm' ? evmOffered : families?.includes(family),
+  );
+  const evmNetworks = evmNetworksOn ?? [];
   // The mode the wallet shows (deskMode).
   const mode = deskMode(open);
   const mainnetShown = mode === 'mainnet';
@@ -2382,7 +2429,9 @@ export default function PasskeyDesk({
   // main networks, so a wallet that shows Testnet, or whose Bitcoin is a test network, trades no EVM asset.
   function tradeEvm(session: OpenPasskey & { keys: KeyRing }): WalletTradeEvm | undefined {
     if (!shownFamilies.includes('evm') || !mainnetShown || session.bitcoinNetwork !== 'mainnet') return undefined;
-    const networks = familyNetworks('evm', session.bitcoinNetwork).filter((id) => networkPolicy?.[id] === true);
+    const networks = familyNetworks('evm', session.bitcoinNetwork).filter((id) =>
+      evmNetworks.some((network) => network === id),
+    );
     return { ...evmLogin(session.keys), networks };
   }
 

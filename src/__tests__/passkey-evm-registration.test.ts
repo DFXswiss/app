@@ -27,7 +27,11 @@ const stored = (address: unknown) => [
 type Keys = NonNullable<OpenPasskey['keys']>;
 const ring = () => ({ evm: () => ({ address: ADDRESS }), wipe: jest.fn() }) as unknown as Keys;
 
+// The desk's read of wallet-api's newest offer.
+const readOffer = jest.fn();
+
 beforeEach(() => {
+  readOffer.mockReset().mockResolvedValue(undefined);
   mockSyncAddresses.mockReset();
   mockStoredAddresses.mockReset().mockResolvedValue(stored(ADDRESS));
   mockCreateWalletClient.mockReset();
@@ -45,8 +49,11 @@ describe.each<[string, Partial<OpenPasskey>]>([
     setOpenPasskey(session);
     return { session, keys };
   }
-  async function hook(keys: Keys | undefined, offered = true) {
-    const view = renderHook((on: boolean) => useEvmRegistration(keys, on), { initialProps: offered });
+  async function hook(keys: Keys | undefined, offered: boolean | 'unknown' = true, read = readOffer) {
+    const view = renderHook(
+      (on: boolean | 'unknown') => useEvmRegistration(keys, on === 'unknown' ? undefined : on, read),
+      { initialProps: offered },
+    );
     await act(async () => undefined);
     return view;
   }
@@ -172,6 +179,84 @@ describe.each<[string, Partial<OpenPasskey>]>([
     },
   );
 
+  it.each([
+    ['confirmed', stored(ADDRESS)],
+    ['failed', []],
+  ])('is %s only once the desk shows the offer read after the readback', async (status, listed) => {
+    const { session, keys } = open();
+    let offerShown: () => void = () => undefined;
+    readOffer.mockReturnValue(new Promise<void>((resolve) => (offerShown = resolve)));
+    mockSyncAddresses.mockResolvedValue(stored(ADDRESS));
+    mockStoredAddresses.mockResolvedValue(listed);
+    const { result } = await hook(keys);
+    expect(readOffer.mock.calls).toEqual([[session]]);
+    expect(readOffer.mock.invocationCallOrder[0]).toBeGreaterThan(mockStoredAddresses.mock.invocationCallOrder[0]);
+    expect(result.current).toBe('waiting');
+    await act(async () => offerShown());
+    expect(result.current).toBe(status);
+    expect(readOffer).toHaveBeenCalledTimes(1);
+  });
+
+  it('brings a desk that mounts meanwhile to the newest offer as well', async () => {
+    const { session, keys } = open();
+    let offerShown: () => void = () => undefined;
+    readOffer.mockReturnValue(new Promise<void>((resolve) => (offerShown = resolve)));
+    mockSyncAddresses.mockResolvedValue(stored(ADDRESS));
+    await hook(keys);
+    const readLater = jest.fn().mockResolvedValue(undefined);
+    const { result } = await hook(keys, 'unknown', readLater);
+    expect(readLater).not.toHaveBeenCalled();
+    await act(async () => offerShown());
+    expect(readLater.mock.calls).toEqual([[session]]);
+    expect(readOffer).toHaveBeenCalledTimes(1);
+    expect(result.current).toBe('confirmed');
+  });
+
+  it('starts again with the next desk when none was there to take the newest offer', async () => {
+    const { keys } = open();
+    let registered: (value: unknown) => void = () => undefined;
+    mockSyncAddresses.mockReturnValueOnce(new Promise((resolve) => (registered = resolve)));
+    mockSyncAddresses.mockResolvedValue(stored(ADDRESS));
+    const first = await hook(keys);
+    first.unmount();
+    await act(async () => registered(stored(ADDRESS)));
+    expect(readOffer).not.toHaveBeenCalled();
+    const { result, rerender } = await hook(keys, 'unknown');
+    expect(result.current).toBe('waiting');
+    expect(mockSyncAddresses).toHaveBeenCalledTimes(1);
+    await act(async () => rerender(true));
+    expect(result.current).toBe('confirmed');
+    expect(mockSyncAddresses).toHaveBeenCalledTimes(2);
+  });
+
+  it('is not registered again by each desk that mounts after a failure, only by Try again', async () => {
+    const { keys } = open();
+    mockSyncAddresses.mockRejectedValueOnce(new Error('no answer')).mockResolvedValue(stored(ADDRESS));
+    const first = await hook(keys);
+    expect(first.result.current).toBe('failed');
+    first.unmount();
+    // The next desk mounts before its config answered.
+    const { result, rerender } = await hook(keys, 'unknown');
+    await act(async () => rerender(true));
+    expect(result.current).toBe('failed');
+    expect(mockSyncAddresses).toHaveBeenCalledTimes(1);
+    await act(async () => confirmEvmAddress());
+    expect(result.current).toBe('confirmed');
+    expect(mockSyncAddresses).toHaveBeenCalledTimes(2);
+  });
+
+  it('is registered again after a failure once wallet-api offers EVM anew', async () => {
+    const { keys } = open();
+    mockSyncAddresses.mockRejectedValueOnce(new Error('no answer')).mockResolvedValue(stored(ADDRESS));
+    const { result, rerender } = await hook(keys);
+    await act(async () => rerender(false));
+    expect(result.current).toBe('failed');
+    expect(mockSyncAddresses).toHaveBeenCalledTimes(1);
+    await act(async () => rerender(true));
+    expect(result.current).toBe('confirmed');
+    expect(mockSyncAddresses).toHaveBeenCalledTimes(2);
+  });
+
   it('belongs to its key ring: a new sign-in confirms anew', async () => {
     const first = open();
     noteSignInSync(first.keys, Promise.resolve(stored(ADDRESS)));
@@ -183,7 +268,7 @@ describe.each<[string, Partial<OpenPasskey>]>([
 });
 
 it('registers nothing for a closed or a locked wallet, which has no address', async () => {
-  const { result } = renderHook(() => useEvmRegistration(undefined, true));
+  const { result } = renderHook(() => useEvmRegistration(undefined, true, readOffer));
   expect(result.current).toBe('failed');
   setOpenPasskey({ token: 'token', bitcoinNetwork: 'mainnet' } as OpenPasskey);
   await act(async () => confirmEvmAddress());

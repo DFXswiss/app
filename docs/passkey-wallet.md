@@ -968,6 +968,13 @@ Paket die angefragte ein. Schaltet wallet-api EVM erst nach der Anmeldung in der
 Adresse dann an und liest sie ebenso zurück. Bis zur Bestätigung steht **Loading address …**, nach einem Fehler oder bei einer abweichenden Adresse **Your EVM
 address could not be confirmed. It shows here once DFX has registered it.** mit **Try again**, nie die Adresse.
 
+Nach jeder Anmeldung der EVM-Adresse und ihrem Zurücklesen liest die Wallet `GET /v1/wallet/config` noch einmal und
+zeigt das Ergebnis erst danach: Die Adresse erscheint nur mit den Netzen dieser neuesten Antwort. Ist das gewählte Netz
+darin aus, steht wieder die Wahl der übrigen Netze; ist EVM aus, schlägt die Anfrage fehl oder ist die Antwort
+fehlerhaft, verschwindet EVM wie oben. Nur EVM folgt dieser Anfrage. Von selbst meldet die Wallet die Adresse an, wenn
+wallet-api EVM zum ersten Mal oder nach einer Unterbrechung wieder anbietet; nach einem Fehler wiederholt es sonst nur
+**Try again**, nicht jede neu geöffnete Seite.
+
 Ausserhalb der Produktion sind die EVM-Netze simuliert (DFXswiss/wallet-api, `docs/evm-foundation.md`, Abschnitt 2),
 tragen aber die Namen der echten. Der Hinweis sagt dort, dass die Netze simuliert sind, nur Testmünzen ohne Wert ankommen
 und kein echtes Geld an die Adresse gehört; er steht auch auf der Startseite bei der Adresse. `GET /v1/wallet/config` und

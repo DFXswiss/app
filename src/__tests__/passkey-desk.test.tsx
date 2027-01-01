@@ -11783,6 +11783,166 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
         expectNoEvmAddress();
         expect(document.body.innerHTML).not.toContain('0x00000000000000000000000000000000000000ff');
       });
+
+      // wallet-api may change its offer between the desk's config read and the registration: what shows with the
+      // confirmed address is the offer read after the registration, never the earlier one.
+      describe('with an offer that changed meanwhile', () => {
+        const OTHERS = ['Bitcoin Onchain', 'Spark', 'Lightning'];
+        // Every state the page goes through, so that an address shown for one render counts as well.
+        const watchForAddress = () => {
+          const seen: string[] = [];
+          const note = () => {
+            if (document.body.innerHTML.includes(EVM_ADDRESS)) {
+              seen.push(screen.queryByTestId('passkey-evm-warning')?.textContent ?? 'without a warning');
+            }
+          };
+          const observer = new MutationObserver(note);
+          observer.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
+          return () => {
+            note();
+            observer.disconnect();
+            return seen;
+          };
+        };
+        // The open Receive page of an address whose registration failed, on `network` where there is a choice.
+        const failedOn = async (network: string | undefined, ...ids: string[]) => {
+          await evmOffer(true, ...ids);
+          mockClient.syncAddresses.mockRejectedValue(new Error('no answer'));
+          await home(MAINNET);
+          await openEvm();
+          if (network) await click(network);
+          expect(screen.getByTestId('passkey-deposit-error')).toHaveTextContent(EVM_REGISTRATION_FAILED);
+          mockClient.syncAddresses.mockResolvedValue(STORED);
+        };
+        // The open Receive page while EVM, switched on after the sign-in, registers; `finish` ends the registration.
+        const enabledLater = async (...ids: string[]) => {
+          await evmOffer(false, ...ids);
+          mockClient.syncAddresses.mockResolvedValue([STORED[0]]);
+          await home(MAINNET);
+          await click('Receive');
+          const registered = deferred<unknown>();
+          mockClient.syncAddresses.mockReturnValueOnce(registered.promise);
+          await evmOffer(true, ...ids);
+          await act(async () => publishLiveVersion());
+          await waitFor(() => expect(networkButtons()).toContain('EVM'));
+          await click('EVM');
+          return () => act(async () => registered.resolve(STORED));
+        };
+
+        it('drops the chosen network that is switched off before Try again, and keeps the others', async () => {
+          await failedOn('Base', ...EVM_IDS, 'Polygon', 'Base');
+          await evmOffer(true, ...EVM_IDS, 'Polygon');
+          const seen = watchForAddress();
+          await click('Try again');
+          // The choice of the networks that are left, not the view of Base.
+          const choice = screen.getByRole('group', { name: 'EVM network' });
+          expect(within(choice).queryByRole('button', { name: 'Base' })).toBeNull();
+          expect(screen.queryByTestId('passkey-deposit-network')).toBeNull();
+          expectNoEvmAddress();
+          expect(seen()).toEqual([]);
+
+          await click('Ethereum');
+          expect(receiveAddress()).toHaveAttribute('aria-label', EVM_ADDRESS);
+          expect(screen.getByTestId('passkey-evm-warning')).toHaveTextContent('Ethereum, Polygon.');
+        });
+
+        it('takes EVM off the page when the family is switched off before Try again', async () => {
+          await failedOn(undefined, ...EVM_IDS);
+          await evmOffer(false, ...EVM_IDS);
+          const seen = watchForAddress();
+          await click('Try again');
+          expect(networkButtons()).toEqual(OTHERS);
+          expectNoEvmAddress();
+          expect(seen()).toEqual([]);
+        });
+
+        it('takes EVM off the page when the config fails during Try again, until a later one offers it', async () => {
+          await failedOn(undefined, ...EVM_IDS);
+          mockGetConfig.mockRejectedValueOnce(new Error('server error'));
+          const seen = watchForAddress();
+          await click('Try again');
+          expect(networkButtons()).toEqual(OTHERS);
+          expectNoEvmAddress();
+          expect(seen()).toEqual([]);
+
+          await refresh();
+          await click('EVM');
+          expect(receiveAddress()).toHaveAttribute('aria-label', EVM_ADDRESS);
+        });
+
+        it.each(MALFORMED)('takes EVM off the page on a config %s during Try again', async (_name, malformed) => {
+          await failedOn(undefined, ...EVM_IDS);
+          mockGetConfig.mockResolvedValueOnce(malformed);
+          const seen = watchForAddress();
+          await click('Try again');
+          expect(networkButtons()).toEqual(OTHERS);
+          expectNoEvmAddress();
+          expect(seen()).toEqual([]);
+        });
+
+        it('drops the chosen network switched off while the address registers after EVM came on', async () => {
+          const finish = await enabledLater(...EVM_IDS, 'Base');
+          await click('Base');
+          expect(screen.getByText('Loading address …')).toBeInTheDocument();
+          await evmOffer(true, ...EVM_IDS, 'Polygon');
+          const seen = watchForAddress();
+          await finish();
+          const choice = screen.getByRole('group', { name: 'EVM network' });
+          expect(within(choice).queryByRole('button', { name: 'Base' })).toBeNull();
+          expectNoEvmAddress();
+          expect(seen()).toEqual([]);
+          await click('Polygon');
+          expect(screen.getByTestId('passkey-evm-warning')).toHaveTextContent('Ethereum, Polygon.');
+        });
+
+        it.each<[string, () => unknown]>([
+          ['the family is switched off', () => evmOffer(false, ...EVM_IDS)],
+          ['the config fails', () => mockGetConfig.mockRejectedValueOnce(new Error('server error'))],
+          ['the config is malformed', () => mockGetConfig.mockResolvedValueOnce({ families: null, networks: {} })],
+        ])('takes EVM off the page when %s while the address registers after EVM came on', async (_name, change) => {
+          const finish = await enabledLater(...EVM_IDS);
+          await change();
+          const seen = watchForAddress();
+          await finish();
+          expect(networkButtons()).toEqual(OTHERS);
+          expectNoEvmAddress();
+          expect(seen()).toEqual([]);
+        });
+
+        it('keeps the newest offer when an earlier config request answers after it', async () => {
+          await failedOn('Base', ...EVM_IDS, 'Base');
+          const earlier = await mockGetConfig();
+          const slow = deferred<unknown>();
+          const calls = mockGetConfig.mock.calls.length;
+          mockGetConfig.mockReturnValueOnce(slow.promise);
+          await act(async () => publishLiveVersion());
+          await waitFor(() => expect(mockGetConfig.mock.calls.length).toBeGreaterThan(calls));
+          await evmOffer(false, ...EVM_IDS, 'Base');
+          const seen = watchForAddress();
+          await click('Try again');
+          expectNoEvmAddress();
+          await act(async () => slow.resolve(earlier));
+          expect(networkButtons()).toEqual(OTHERS);
+          expectNoEvmAddress();
+          expect(seen()).toEqual([]);
+        });
+
+        it('leaves a repeat after a failure to Try again when the desk mounts anew', async () => {
+          offer(...EVM_IDS);
+          mockClient.syncAddresses.mockRejectedValue(new Error('no answer'));
+          const session = open(ring(), { bitcoinNetwork: 'mainnet' });
+          const evmTries = () =>
+            mockClient.syncAddresses.mock.calls.filter(([, , families]: unknown[]) => families !== undefined).length;
+          const first = await renderDesk({}, '/wallet/receive');
+          await waitFor(() => expect(evmTries()).toBe(1));
+          first.unmount();
+          await renderDesk({}, '/wallet/receive');
+          await click('EVM');
+          expect(getOpenPasskey()?.keys).toBe(session.keys);
+          expect(screen.getByTestId('passkey-deposit-error')).toHaveTextContent(EVM_REGISTRATION_FAILED);
+          expect(evmTries()).toBe(1);
+        });
+      });
     });
 
     // The four combinations of the networks Spark and Lightning: the one Spark session serves either; a Lightning

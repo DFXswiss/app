@@ -1,6 +1,6 @@
 import type { KeyRing } from '@dfx.swiss/wallet';
 import { useEffect, useSyncExternalStore } from 'react';
-import { getOpenPasskey } from './passkey-session';
+import { getOpenPasskey, type OpenPasskey } from './passkey-session';
 import { createWalletClient } from './wallet-client';
 
 // Whether wallet-api has stored the EVM address of the open wallet. wallet-api shows only payments to an address it has
@@ -9,9 +9,15 @@ import { createWalletClient } from './wallet-client';
 // offers Try again.
 export type EvmRegistration = 'waiting' | 'confirmed' | 'failed';
 
+// Reads wallet-api's config anew and applies what it offers of EVM to the desk, on screen before it resolves. It never
+// rejects: a config that fails or is malformed takes EVM off that desk.
+export type EvmOfferReader = (session: OpenPasskey) => Promise<void>;
+
 interface RingRegistration {
   status: EvmRegistration;
   running: boolean;
+  // wallet-api did not offer EVM since the last try: with its next offer the registration starts again by itself.
+  withdrawn: boolean;
   // The address registration of the sign-in (passkey-desk.tsx), until its answer was looked at once.
   signIn?: Promise<unknown>;
 }
@@ -19,6 +25,8 @@ interface RingRegistration {
 // One per key ring, shared by every desk in this tab: a desk mounts anew with its page, a new sign-in replaces the ring.
 const registrations = new WeakMap<KeyRing, RingRegistration>();
 const listeners = new Set<() => void>();
+// One per mounted desk.
+const offerReaders = new Set<EvmOfferReader>();
 
 // Only the EVM address, so that a refused proof of another family does not keep it back.
 const EVM_ONLY = { bitcoin: false, spark: false, evm: true };
@@ -26,7 +34,7 @@ const EVM_ONLY = { bitcoin: false, spark: false, evm: true };
 function registrationOf(keys: KeyRing): RingRegistration {
   let registration = registrations.get(keys);
   if (!registration) {
-    registration = { status: 'waiting', running: false };
+    registration = { status: 'waiting', running: false, withdrawn: false };
     registrations.set(keys, registration);
   }
   return registration;
@@ -42,6 +50,29 @@ function holdsOwnAddress(keys: KeyRing, stored: unknown): boolean {
       (item) => item?.chain === 'ethereum' && typeof item.address === 'string' && item.address.toLowerCase() === own,
     )
   );
+}
+
+// Registers the address and reads it back; `signIn` is the registration of the sign-in, where it was not looked at yet.
+async function register(session: OpenPasskey, keys: KeyRing, signIn?: Promise<unknown>): Promise<boolean> {
+  const client = createWalletClient();
+  // The result of `syncAddresses` alone proves nothing: where wallet-api's answer to the registration names no address,
+  // the package fills in the one it asked for. Only what wallet-api then lists counts.
+  const isStored = async (synced: unknown): Promise<boolean> =>
+    holdsOwnAddress(keys, synced) && holdsOwnAddress(keys, await client.storedAddresses(session));
+  if (signIn && (await isStored(await signIn.catch(() => undefined)))) return true;
+  return isStored(await client.syncAddresses(session, keys, EVM_ONLY));
+}
+
+// Brings every mounted desk to wallet-api's newest offer, also one that mounts meanwhile. Resolves with whether there was
+// a desk at all.
+async function renewOffers(session: OpenPasskey): Promise<boolean> {
+  const asked = new Set<EvmOfferReader>();
+  const open = () => [...offerReaders].filter((reader) => !asked.has(reader));
+  for (let readers = open(); readers.length > 0; readers = open()) {
+    readers.forEach((reader) => asked.add(reader));
+    await Promise.all(readers.map((reader) => reader(session)));
+  }
+  return asked.size > 0;
 }
 
 // The registration of the sign-in: where wallet-api had EVM on at that time, it needs only the readback.
@@ -60,26 +91,25 @@ export function confirmEvmAddress(): void {
   const signIn = registration.signIn;
   registration.signIn = undefined;
   registration.running = true;
+  registration.withdrawn = false;
   const settle = (status: EvmRegistration) => {
     registration.status = status;
     listeners.forEach((listener) => listener());
   };
-  const confirm = async (): Promise<boolean> => {
-    const client = createWalletClient();
-    // The result of `syncAddresses` alone proves nothing: where wallet-api's answer to the registration names no address,
-    // the package fills in the one it asked for. Only what wallet-api then lists counts.
-    const isStored = async (synced: unknown): Promise<boolean> =>
-      holdsOwnAddress(keys, synced) && holdsOwnAddress(keys, await client.storedAddresses(session));
-    if (signIn && (await isStored(await signIn.catch(() => undefined)))) return true;
-    return isStored(await client.syncAddresses(session, keys, EVM_ONLY));
+  const confirm = async (): Promise<EvmRegistration> => {
+    const stored = await register(session, keys, signIn).catch(() => false);
+    // wallet-api may have switched a network or the family off since the desk read its config, and `syncAddresses` names
+    // only addresses, not the config it read. So the offer is read after the registration and is on screen before its
+    // result: an address shows only with the networks of this answer. Without a desk nothing took the offer, so the next
+    // one starts again.
+    if (!(await renewOffers(session))) return 'waiting';
+    return stored ? 'confirmed' : 'failed';
   };
   settle('waiting');
-  void confirm()
-    .catch(() => false)
-    .then((confirmed) => {
-      registration.running = false;
-      settle(confirmed ? 'confirmed' : 'failed');
-    });
+  void confirm().then((status) => {
+    registration.running = false;
+    settle(status);
+  });
 }
 
 function subscribe(listener: () => void): () => void {
@@ -87,11 +117,26 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-// The registration of the EVM address of `keys`. It starts when wallet-api offers EVM (`offered`), also when it does so
-// only after the sign-in, and again with each new offer or desk while it is not confirmed. A locked wallet has no address.
-export function useEvmRegistration(keys: KeyRing | undefined, offered: boolean): EvmRegistration {
+// The registration of the EVM address of `keys`. `offered` is whether wallet-api offers EVM, undefined before its config
+// answered. The registration starts by itself with the first offer and with an offer after wallet-api had EVM off; after
+// a failure only Try again repeats it, not each desk that mounts. A locked wallet has no address. `readOffer` stays the
+// same function as long as the desk is mounted.
+export function useEvmRegistration(
+  keys: KeyRing | undefined,
+  offered: boolean | undefined,
+  readOffer: EvmOfferReader,
+): EvmRegistration {
   useEffect(() => {
-    if (offered) confirmEvmAddress();
+    offerReaders.add(readOffer);
+    return () => {
+      offerReaders.delete(readOffer);
+    };
+  }, [readOffer]);
+  useEffect(() => {
+    if (!keys || offered === undefined) return;
+    const registration = registrationOf(keys);
+    if (!offered) registration.withdrawn = true;
+    else if (registration.status === 'waiting' || registration.withdrawn) confirmEvmAddress();
   }, [offered, keys]);
   return useSyncExternalStore(subscribe, () => (keys ? registrationOf(keys).status : 'failed'));
 }

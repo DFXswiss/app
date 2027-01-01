@@ -85,7 +85,9 @@ describe.each<[string, Partial<OpenPasskey>]>([
     keys.wipe();
   });
 
-  const show = () => renderHook(() => registration.useEvmRegistration(keys, true)).result;
+  // The desk's read of the offer is left out here: passkey-desk.test.tsx.
+  const readOffer = async () => undefined;
+  const show = () => renderHook(() => registration.useEvmRegistration(keys, true, readOffer)).result;
   // The registration the desk starts at the sign-in (passkey-desk.tsx).
   const signIn = () => registration.noteSignInSync(keys, createWalletClient().syncAddresses(session, keys));
 
