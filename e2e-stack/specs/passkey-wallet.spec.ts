@@ -90,7 +90,7 @@ import type { BrowserContext, Page, Request, Route } from '@playwright/test';
 import { apiGet, apiPut } from './fixtures/api-client';
 import { loginAs } from './fixtures/auth';
 import { runSwitchSet } from './fixtures/feature-switches';
-import { followAccountChoice, followSwitch } from './fixtures/follow-switch';
+import { followAccountChoice, followSwitch, followWebWalletType } from './fixtures/follow-switch';
 import { allowHostedNames, pageApiFetch } from './fixtures/hosted-wallet';
 import { queryRows } from './fixtures/db';
 import { cleanupCreatedData, createBankAccount, createUser, ensurePersonalDataComplete } from './fixtures/factories';
@@ -226,7 +226,7 @@ import {
 } from './fixtures/wallet-api';
 import { createInvitationWallet, expectWalletInvitation, storedInviteKey } from './fixtures/invitation';
 import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
-import { clickAt, NO_RECORDING } from './fixtures/no-recording';
+import { clickAt, NO_RECORDING, reportable, wordsIn } from './fixtures/no-recording';
 
 // Recovery words or keys are on the page: a failure keeps no recording of it.
 test.use(NO_RECORDING);
@@ -431,26 +431,6 @@ function sentAddresses(requests: readonly Request[]): Set<string> {
     }
   }
   return known;
-}
-
-/** The shown words that occur as a whole token (\b<word>\b, any case) in `text`. */
-function wordsIn(text: string, words: readonly string[]): string[] {
-  return words.filter((word) => new RegExp(`\\b${word.replace(/[^A-Za-z]/g, '')}\\b`, 'i').test(text));
-}
-
-/**
- * `text` as the report of a failed check may name it: one that holds a shown word, also URL-encoded, is left out, with the
- * number of the words in it (fixtures/no-recording.ts).
- */
-function reportable(text: string, words: readonly string[]): string {
-  let decoded = text;
-  try {
-    decoded = decodeURIComponent(text);
-  } catch {
-    // A text that does not decode is scanned as it is.
-  }
-  const held = wordsIn(`${text}\n${decoded}`, words).length;
-  return held > 0 ? `[left out, ${held} of the shown words in it]` : text;
 }
 
 /** The requests of `requests` grouped by kindOf. */
@@ -3010,8 +2990,15 @@ test.describe('Passkey wallet through an invitation link', () => {
     // no buy or sell: the open wallet signs in on its own
     const response = await signIn;
     expect(response.ok(), `POST /v1/auth returned ${response.status()}`).toBe(true);
-    const body = response.request().postDataJSON() as { address: string; wallet?: unknown; inviteKey?: unknown };
+    const body = response.request().postDataJSON() as {
+      address: string;
+      wallet?: unknown;
+      walletType?: unknown;
+      inviteKey?: unknown;
+    };
     expect(body.wallet).toBe(walletName);
+    // the invitation names the wallet; the wallet type says that the user came with the web wallet where the API takes it
+    expect(body.walletType).toBe(await followWebWalletType(body.address));
     expect(body.inviteKey).toMatch(INVITE_KEY_FORMAT);
     // the sign-in has redeemed the invite: the device deletes the key and never kept the invite
     await expect.poll(() => storedInviteKey(page), { timeout: 30_000 }).toBeNull();
@@ -3548,10 +3535,10 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     // (expectBuyOpen), and the case ends there.
     const ownPages = switchOn('walletTradePages');
     const device = await installPrfAuthenticator(page);
-    const signIns: string[] = [];
+    const signIns: { address: string; wallet?: unknown; walletType?: unknown }[] = [];
     page.on('request', (request) => {
       if (request.method() === 'POST' && new URL(request.url()).pathname === '/v1/auth')
-        signIns.push((request.postDataJSON() as { address: string }).address);
+        signIns.push(request.postDataJSON() as { address: string; wallet?: unknown; walletType?: unknown });
     });
     await openWallet(page);
     await registerWallet(page, 'E2E trade wallet');
@@ -3563,7 +3550,23 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await openBankPurchase(page);
     await expectBuyOpen(page, ownPages);
     await expect.poll(() => signIns.length, { timeout: 60_000 }).toBe(1);
-    expect(signIns[0]).toBe(address);
+    // Without a link the sign-in names the web wallet and its wallet type where the DFX API takes the type, else neither.
+    // The API stores the named wallet with the new address if it has it, else its default one.
+    const walletType = await followWebWalletType(address);
+    expect(signIns[0].address).toBe(address);
+    expect(signIns[0].wallet).toBe(walletType && 'WebWallet');
+    expect(signIns[0].walletType).toBe(walletType);
+    const [webWallet] = await queryRows<{ name: string }>(`SELECT name FROM wallet WHERE name = 'WebWallet'`);
+    const signedIn = await waitForRow<{ userDataId: number; walletType: string | null; wallet: string | null }>(
+      `SELECT u."userDataId" AS "userDataId", u."walletType" AS "walletType", w.name AS wallet
+         FROM "user" u LEFT JOIN wallet w ON w.id = u."walletId" WHERE u.address = $1`,
+      [address],
+      20_000,
+    );
+    trackRow('user_data', signedIn.userDataId);
+    expect(signedIn.walletType).toBe(walletType ?? null);
+    if (walletType && webWallet) expect(signedIn.wallet).toBe('WebWallet');
+    else expect(signedIn.wallet).not.toBe('WebWallet');
     if (!ownPages) return;
     const buy = walletPage(page, 'Buy');
     await expect(buy.getByRole('heading', { name: 'You spend' })).toBeVisible({ timeout: 30_000 });
