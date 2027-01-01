@@ -37,7 +37,12 @@ jest.mock('@dfx.swiss/react', () => ({
 }));
 
 import { act, render, renderHook, screen } from '@testing-library/react';
-import { SessionUserProvider, sessionIdentity, useSessionUser } from 'src/contexts/session-user.context';
+import {
+  DISPUTE_RETRY_DELAYS_MS,
+  SessionUserProvider,
+  sessionIdentity,
+  useSessionUser,
+} from 'src/contexts/session-user.context';
 
 const partnerSession: MockSession = { address: '0xa', user: 1, account: 1, role: 'Partner' };
 const userSession: MockSession = { address: '0xb', user: 2, account: 1, role: 'User' };
@@ -281,6 +286,8 @@ describe('SessionUserProvider', () => {
 
     const refresh = (reason: string) => act(async () => current.refreshUser?.(reason));
 
+    afterEach(() => jest.useRealTimers());
+
     it('once per reason, keeps the user meanwhile and names it the newest', async () => {
       mockSdkUser = undefined;
       const view = render(refreshTree());
@@ -381,6 +388,100 @@ describe('SessionUserProvider', () => {
       mockSession = userSession;
       view.rerender(refreshTree());
       expect(current.confirmedReason).toBeUndefined();
+    });
+
+    // A confirmed reason belongs to the session it was confirmed in: neither a logout and a login with the same identity
+    // nor a way to another session and back brings it back before a load of the new session confirms it again.
+    it('drops the confirmed reason at a logout and login of the same session and on a way back to it', async () => {
+      const view = render(refreshTree());
+      await answer(0, partnerUser);
+      await refresh('first');
+      await answer(1, { name: 'fresh' });
+      expect(current.confirmedReason).toBe('first');
+
+      mockIsLoggedIn = false;
+      view.rerender(refreshTree());
+      mockIsLoggedIn = true;
+      view.rerender(refreshTree());
+      expect(current.confirmedReason).toBeUndefined();
+      await answer(2, partnerUser);
+      expect(current.confirmedReason).toBeUndefined();
+
+      await refresh('first');
+      expect(mockGetUser).toHaveBeenCalledTimes(4);
+      await answer(3, { name: 'fresh again' });
+      expect(current.confirmedReason).toBe('first');
+
+      mockSession = userSession;
+      view.rerender(refreshTree());
+      mockSession = partnerSession;
+      view.rerender(refreshTree());
+      expect(current.confirmedReason).toBeUndefined();
+      await answer(5, partnerUser);
+      expect(current.confirmedReason).toBeUndefined();
+    });
+
+    // A failed load of a dispute is tried again after each wait of DISPUTE_RETRY_DELAYS_MS, so a reader does not wait
+    // forever; after the last try the dispute stays until the next request loads, and nothing loads in a loop.
+    it('tries a failed load of a dispute again a bounded number of times, then loads with the next request', async () => {
+      jest.useFakeTimers();
+      const view = render(refreshTree());
+      await answer(0, partnerUser);
+      mockSdkUser = { name: 'sdk of unknown age', accountId: 1 };
+      view.rerender(refreshTree());
+      expect(mockGetUser).toHaveBeenCalledTimes(2);
+
+      for (let i = 0; i < DISPUTE_RETRY_DELAYS_MS.length; i++) {
+        await fail(i + 1);
+        await act(async () => jest.advanceTimersByTime(DISPUTE_RETRY_DELAYS_MS[i] - 1));
+        expect(mockGetUser).toHaveBeenCalledTimes(i + 2);
+        await act(async () => jest.advanceTimersByTime(1));
+        expect(mockGetUser).toHaveBeenCalledTimes(i + 3);
+      }
+      await fail(DISPUTE_RETRY_DELAYS_MS.length + 1);
+      await act(async () => jest.advanceTimersByTime(600000));
+      expect(mockGetUser).toHaveBeenCalledTimes(DISPUTE_RETRY_DELAYS_MS.length + 2);
+      expect(current.isDisputed).toBe(true);
+
+      await refresh('next');
+      expect(mockGetUser).toHaveBeenCalledTimes(DISPUTE_RETRY_DELAYS_MS.length + 3);
+      await answer(DISPUTE_RETRY_DELAYS_MS.length + 2, { name: 'fresh' });
+      expect(shown()).toBe('fresh');
+      expect(current.isDisputed).toBe(false);
+    });
+
+    it('ends the dispute with a try that answers, and plans no try for a session left or a provider gone', async () => {
+      jest.useFakeTimers();
+      const view = render(refreshTree());
+      await answer(0, partnerUser);
+      mockSdkUser = { name: 'sdk of unknown age', accountId: 1 };
+      view.rerender(refreshTree());
+      await fail(1);
+      await act(async () => jest.advanceTimersByTime(DISPUTE_RETRY_DELAYS_MS[0]));
+      expect(mockGetUser).toHaveBeenCalledTimes(3);
+      await answer(2, { name: 'fresh' });
+      expect(current.isDisputed).toBe(false);
+
+      // a new dispute whose load fails, then a change of the session: its planned try is dropped
+      mockSdkUser = { name: 'sdk again', accountId: 1 };
+      view.rerender(refreshTree());
+      expect(mockGetUser).toHaveBeenCalledTimes(4);
+      await fail(3);
+      mockSession = userSession;
+      view.rerender(refreshTree());
+      expect(mockGetUser).toHaveBeenCalledTimes(5);
+      await act(async () => jest.advanceTimersByTime(600000));
+      expect(mockGetUser).toHaveBeenCalledTimes(5);
+
+      // the same after the provider is gone
+      await answer(4, plainUser);
+      mockSdkUser = { name: 'sdk for the user session', accountId: 1 };
+      view.rerender(refreshTree());
+      expect(mockGetUser).toHaveBeenCalledTimes(6);
+      await fail(5);
+      view.unmount();
+      await act(async () => jest.advanceTimersByTime(600000));
+      expect(mockGetUser).toHaveBeenCalledTimes(6);
     });
 
     it('keeps the dispute when a load that started before the SDK replaced its user answers', async () => {

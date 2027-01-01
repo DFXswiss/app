@@ -53,12 +53,13 @@ describe('useCustomerUser', () => {
     expect(renderHook(() => useCustomerUser()).result.current).toEqual({ user: undefined, isSettled: false });
   });
 
-  // In a dispute neither the provider's answer nor the SDK's user is known to be the newest: the user is settled and
-  // keeps its other fields, but grants no capability, whichever of the two held a grant.
-  it("withholds every capability of the provider's answer while it is disputed, with a stable object", () => {
+  // In a dispute neither the provider's answer nor the SDK's user is known to be the newest: the user keeps its other
+  // fields but grants no capability, whichever of the two held a grant, and it is not settled, so a reader waits as while
+  // loading instead of reading a refusal.
+  it("withholds every capability of the provider's answer while it is disputed, unsettled, with a stable object", () => {
     mockSessionUser = { user: providerUser, isSettled: true, isDisputed: true };
     const { result, rerender } = renderHook(() => useCustomerUser());
-    expect(result.current).toEqual({ user: { ...providerUser, capabilities: undefined }, isSettled: true });
+    expect(result.current).toEqual({ user: { ...providerUser, capabilities: undefined }, isSettled: false });
 
     const first = result.current.user;
     rerender();
@@ -69,14 +70,14 @@ describe('useCustomerUser', () => {
     mockSessionUser = { isDisputed: true };
     expect(renderHook(() => useCustomerUser()).result.current).toEqual({
       user: { ...sdkUser, capabilities: undefined },
-      isSettled: true,
+      isSettled: false,
     });
   });
 
   it('hands out no user in a dispute without an answer and without an SDK user of the account', () => {
     mockSessionUser = { isDisputed: true };
     mockSdk.user = { ...sdkUser, accountId: 2 };
-    expect(renderHook(() => useCustomerUser()).result.current).toEqual({ user: undefined, isSettled: true });
+    expect(renderHook(() => useCustomerUser()).result.current).toEqual({ user: undefined, isSettled: false });
   });
 });
 

@@ -24,13 +24,16 @@ import { createContext, PropsWithChildren, useContext, useEffect, useRef, useSta
 //   it is a reason to load, never a newer answer.
 // - What holds meanwhile: from the moment the SDK replaced its user, the answer here is disputed
 //   (isDisputed): neither this answer nor the SDK's user of unknown age is known to be the newest, so
-//   a reader grants no capability at all (useCustomerUser). Only the answer of a load that started at
-//   or after that moment ends the dispute; a failed load leaves it, so neither an old grant of this
-//   provider nor an older grant of the SDK outlives a later denial, and after it the next request
-//   loads again whatever its reason.
+//   a reader waits as while loading and grants nothing (useCustomerUser). Only the answer of a load
+//   that started at or after that moment ends the dispute; a failed load leaves it, so neither an old
+//   grant of this provider nor an older grant of the SDK outlives a later denial. A failed load of the
+//   dispute is tried again after DISPUTE_RETRY_DELAYS_MS, at most that many times; after the last one
+//   the dispute stays (a reader keeps waiting, it is never refused wrongly) until the next request,
+//   whatever its reason, or the next replacement of the SDK's user loads again.
 // - Which reason is confirmed: confirmedReason names the last reason for which a load that started
 //   at or after its request has answered, so a reader can withhold what the user grants until the
-//   user is known to be at least as new as the KYC answer behind that reason.
+//   user is known to be at least as new as the KYC answer behind that reason. Every change of the
+//   session drops it, also when the same session comes back.
 // A load here leaves the SDK's loading flag alone, so no screen is replaced by a spinner for it.
 
 interface SessionUserInterface {
@@ -49,7 +52,8 @@ interface SessionUserInterface {
   // Whether the SDK replaced its user after the answer held here and no load that started since has answered: then no
   // user of this session is known to be the newest.
   isDisputed?: boolean;
-  // The last reason of refreshUser whose load (or a later one) has answered; undefined before and after a switch.
+  // The last reason of refreshUser whose load (or a later one) of the current session has answered; undefined until then,
+  // and dropped by every change of the session (a switch, a logout), also when the same session comes back.
   confirmedReason?: string;
   // Whether a later load of the same session is running; the user known so far stays handed out.
   isRefreshing?: boolean;
@@ -59,6 +63,9 @@ interface SessionUserInterface {
 }
 
 const SessionUserContext = createContext<SessionUserInterface>({});
+
+// The waits before a failed load of a dispute is tried again; after the last one the next request or replacement loads.
+export const DISPUTE_RETRY_DELAYS_MS = [1000, 5000, 15000];
 
 export function useSessionUser(): SessionUserInterface {
   return useContext(SessionUserContext);
@@ -98,9 +105,36 @@ export function SessionUserProvider({ children }: PropsWithChildren): JSX.Elemen
   // The SDK replaced its user after the answer held here: that answer is disputed until a load from this one on answers.
   const [isDisputed, setIsDisputed] = useState(false);
   const disputeLoad = useRef(0);
-  // The reason asked for last and the first load whose answer confirms it; the confirmed one belongs to its session.
+  // how many times the load of the current dispute was tried again, and the timer of the next try
+  const disputeRetries = useRef(0);
+  const retryTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // The reason asked for last and the first load whose answer confirms it; the confirmed one belongs to the session it
+  // was confirmed in and is dropped with every change of the session.
   const pendingReason = useRef<{ reason: string; load: number } | undefined>(undefined);
-  const [confirmed, setConfirmed] = useState<{ key: string; reason: string }>();
+  const [confirmedReason, setConfirmedReason] = useState<string>();
+
+  function stopRetry(): void {
+    clearTimeout(retryTimer.current);
+    retryTimer.current = undefined;
+  }
+
+  function startDispute(key: string): void {
+    stopRetry();
+    disputeRetries.current = 0;
+    setIsDisputed(true);
+    disputeLoad.current = load(key);
+  }
+
+  // A failed load of the dispute is tried again a bounded number of times; the reader waits meanwhile.
+  function retryDispute(key: string): void {
+    const delay = DISPUTE_RETRY_DELAYS_MS[disputeRetries.current];
+    if (delay === undefined) return;
+    disputeRetries.current++;
+    retryTimer.current = setTimeout(() => {
+      retryTimer.current = undefined;
+      disputeLoad.current = load(key);
+    }, delay);
+  }
 
   function load(key: string, reason?: string): number {
     const number = ++lastLoad.current;
@@ -115,11 +149,14 @@ export function SessionUserProvider({ children }: PropsWithChildren): JSX.Elemen
         outdatedLoad.current = number;
         setAnswer({ key, user, isNewest });
         // an answer of a load that started before the SDK replaced its user settles nothing about it
-        if (number >= disputeLoad.current) setIsDisputed(false);
+        if (number >= disputeLoad.current) {
+          setIsDisputed(false);
+          stopRetry();
+        }
         const pending = pendingReason.current;
         if (pending !== undefined && number >= pending.load) {
           pendingReason.current = undefined;
-          setConfirmed({ key, reason: pending.reason });
+          setConfirmedReason(pending.reason);
         }
       })
       .catch(() => {
@@ -127,6 +164,7 @@ export function SessionUserProvider({ children }: PropsWithChildren): JSX.Elemen
         // the reason of a failed load may load again, and so may any reason after the load of a dispute failed
         if (number === disputeLoad.current || (reason !== undefined && refreshReason.current === reason))
           refreshReason.current = undefined;
+        if (number === disputeLoad.current) retryDispute(key);
         // A failed first load hands out no user; a user known already stays.
         setAnswer((current) => current ?? { key, user: undefined, isNewest: false });
       })
@@ -148,16 +186,20 @@ export function SessionUserProvider({ children }: PropsWithChildren): JSX.Elemen
       outdatedLoad.current = lastLoad.current;
       refreshReason.current = undefined;
       pendingReason.current = undefined;
+      setConfirmedReason(undefined);
       followsSdk.current = false;
+      stopRetry();
       disputeLoad.current = 0;
       setIsDisputed(false);
       setAnswer(undefined);
       if (key !== undefined) load(key);
     } else if (key !== undefined && followsSdk.current && sdkUser?.accountId === session?.account) {
-      setIsDisputed(true);
-      disputeLoad.current = load(key);
+      startDispute(key);
     }
   }, [key, sdkUser]);
+
+  // a try still planned when the provider goes
+  useEffect(() => stopRetry, []);
 
   // The answer is checked against the session of this render too: in the render of a switch, before
   // the effect cleared it, the previous session's answer is already withheld.
@@ -168,7 +210,8 @@ export function SessionUserProvider({ children }: PropsWithChildren): JSX.Elemen
     session: key,
     isNewest: current?.isNewest === true && !isDisputed,
     isDisputed: key !== undefined && isDisputed,
-    confirmedReason: confirmed !== undefined && confirmed.key === key ? confirmed.reason : undefined,
+    // in the render of a change of the session, before the effect dropped it, the reason of the session before is withheld
+    confirmedReason: current !== undefined ? confirmedReason : undefined,
     isRefreshing: current !== undefined && runningLoad !== undefined,
     refreshUser,
   };

@@ -22,9 +22,10 @@ function withoutCapabilities(user: User | undefined): User | undefined {
 // top of a signed-in session, the SDK keeps the previous account's user and loads no new one
 // (src/contexts/session-user.context.tsx); then the answer SessionUserProvider loaded for the current session itself is
 // read, so a gate neither decides on another account's data nor waits for an answer nobody fetches. While the provider
-// names its answer disputed, neither its answer nor the SDK's user is known to be the newest: the user is settled, but
-// grants nothing, until a load started after the dispute has answered. It holds no access rule: the API decides, this
-// only picks the newest answer of the right account.
+// names its answer disputed, neither its answer nor the SDK's user is known to be the newest: the user is not settled (a
+// reader waits as while loading, and refuses nothing) and grants nothing, until a load started after the dispute has
+// answered; the provider tries a failed load of the dispute again. It holds no access rule: the API decides, this only
+// picks the newest answer of the right account.
 export function useCustomerUser(): CustomerUser {
   const { user: sdkUser, isUserLoading } = useUserContext();
   const { session } = useAuthContext();
@@ -36,7 +37,7 @@ export function useCustomerUser(): CustomerUser {
 
   const disputed = sessionUser.isDisputed ? (sessionUser.user ?? (isSdkOfAccount ? sdkUser : undefined)) : undefined;
   const withheld = useMemo(() => withoutCapabilities(disputed), [disputed]);
-  if (sessionUser.isDisputed) return { user: withheld, isSettled: true };
+  if (sessionUser.isDisputed) return { user: withheld, isSettled: false };
 
   if (isSdkOfAccount && !sessionUser.isNewest) return { user: sdkUser, isSettled: !isUserLoading };
 

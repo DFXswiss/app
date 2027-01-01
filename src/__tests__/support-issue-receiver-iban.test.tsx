@@ -73,13 +73,14 @@ const mockUseSessionContext = jest.fn(() => ({
 // real provider it does not follow the SDK's updates within a session; it is not in until a test names it
 // (setMockSessionAnswer). The screen reads it only while the SDK holds no user of the session's account
 // (useCustomerUser).
-let mockSessionAnswer: { user?: object } | undefined;
+// isDisputed: the SDK replaced its user after that answer and no load since has answered (the provider's own rule).
+let mockSessionAnswer: { user?: object; isDisputed?: boolean } | undefined;
 const mockSessionAnswerListeners = new Set<() => void>();
-function setMockSessionAnswer(answer: { user?: object } | undefined) {
+function setMockSessionAnswer(answer: { user?: object; isDisputed?: boolean } | undefined) {
   mockSessionAnswer = answer;
   mockSessionAnswerListeners.forEach((listener) => listener());
 }
-function mockUseSessionUser(): { user?: object; isSettled: boolean } {
+function mockUseSessionUser(): { user?: object; isSettled: boolean; isDisputed?: boolean } {
   // called only while a component renders, after the imports below are loaded
   const named = useSyncExternalStore(
     (listener: () => void) => {
@@ -88,7 +89,11 @@ function mockUseSessionUser(): { user?: object; isSettled: boolean } {
     },
     () => mockSessionAnswer,
   );
-  return { user: named?.user, isSettled: named !== undefined && mockUseSessionContext().isLoggedIn };
+  return {
+    user: named?.user,
+    isSettled: named !== undefined && mockUseSessionContext().isLoggedIn,
+    isDisputed: named?.isDisputed,
+  };
 }
 
 jest.mock('src/contexts/session-user.context', () => ({
@@ -1616,6 +1621,25 @@ describe('SupportIssueScreen limit increase gate', () => {
     expect(screen.getByRole('button', { name: 'Limit increase request' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Set limit' })).toBeInTheDocument();
     expect(mockLimitFieldsRendered).toHaveBeenCalled();
+  });
+
+  // While SessionUserProvider names its answer disputed (the SDK replaced its user with one of unknown age and no load
+  // since has answered, also after that load failed), no user of the session is known to be the newest. The screen waits
+  // as while the user loads: it neither refuses the ticket nor drops the limit request the link selected, and the answer
+  // that ends the dispute decides.
+  it('neither refuses the ticket nor drops a limit request draft while the user is disputed', () => {
+    withLimitIncrease({ available: true }, 50);
+    setMockSessionAnswer({ user: { accountId: MOCK_USER_ACCOUNT, kyc: { level: 50 } }, isDisputed: true });
+    renderScreen(`?issue-type=${SupportIssueType.LIMIT_REQUEST}`);
+
+    expect(screen.queryByText('A support ticket cannot be created for this account.')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Set limit' })).not.toBeInTheDocument();
+    expect(mockNavigate).not.toHaveBeenCalledWith('/kyc');
+
+    act(() => setMockSessionAnswer(undefined));
+    expect(screen.queryByText('A support ticket cannot be created for this account.')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Limit increase request' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Set limit' })).toBeInTheDocument();
   });
 
   // A user context the test changes while the screen stays mounted, as a reload of the user changes the API's answer.
