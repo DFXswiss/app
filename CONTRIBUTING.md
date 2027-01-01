@@ -2951,17 +2951,19 @@ instead ("Which DFX account should this wallet use?", `passkey-account-choice-sh
   (`accountLoaded`); it sends no request of its own and sets no timer. A missing or malformed field, a failed load or a
   session another tab stored, whose user this tab never loads, means the default question. The app checks no role.
 - The DFX API does not know the wallet's login address: `POST /v1/auth/addressStatus` with the login text signed on the
-  device (`isAddressKnown`, `src/hooks/login-address.hook.ts`, sent by the bridge `src/hooks/sign-in-challenge.hook.ts`).
-  It goes without the session, opens none and runs only when the first condition holds. When it fails, the sign-in fails
-  with Try again; it never goes on into a separate account.
+  device (`isAddressKnown`, `src/hooks/login-address.hook.ts`), sent by the bridge `src/hooks/sign-in-challenge.hook.ts`
+  with the SDK's `addressStatus` (`useAuth` of `@dfx.swiss/react`). It goes without the session, opens none and runs
+  only when the first condition holds. When it fails, the sign-in fails with Try again; it never goes on into a
+  separate account.
 - It is no renewal after an account merge and no invitation is due.
 
 Neither option is preselected, and the open account is named only masked, whatever the length and form of its mail or
 login address (`accountHint`): never in full, because the device may be shared. "Open a separate account" is the default
 sign-in. "Add to this account" sends `POST /v1/auth` with the token and the `accountId` the customer saw
-(`addToAccount` in `src/hooks/sign-in-challenge.hook.ts`), only while that session is still the open one, never repeated
-without it, and accepts only a session of that account. When it is refused, nothing else is sent: the wallet says why and
-asks again as things stand then. An account the DFX API refused is not offered again for that session.
+(`addToAccount` in `src/hooks/sign-in-challenge.hook.ts`, over the SDK's `authenticate`), only while that session is
+still the open one, never repeated without it, and accepts only a session of that account. When it is refused, nothing
+else is sent: the wallet says why and asks again as things stand then. An account the DFX API refused is not offered
+again for that session.
 
 After an add that failed for any reason, a wallet DFX still does not know opens a separate account only after a click
 that names it ("Open a separate account" with the reason, `passkey-separate-account-sheet.tsx`), also when no session is
