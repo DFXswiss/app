@@ -200,11 +200,13 @@ export const DESK_CHALLENGE = {
 
 // The launch configuration: Bitcoin on-chain only. The app renders what GET /v1/wallet/config enables.
 // wallet-api's feature portfolioHistory on, as the portfolio routes answer (portfolioRoute).
+// Testnet4 is off: it is the other chain of Regtest's test asset, and while wallet-api offers both, the home shows no
+// amount of the Regtest account alone (sharesTestAsset in passkey-network-mode.ts).
 const BITCOIN_ONLY = {
   networks: {
     Bitcoin: true,
     BitcoinMutinynet: true,
-    BitcoinTestnet4: true,
+    BitcoinTestnet4: false,
     BitcoinRegtest: true,
     Spark: true,
     Lightning: true,
