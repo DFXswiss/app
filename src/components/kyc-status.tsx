@@ -19,7 +19,7 @@ import {
   StyledDataTableRow,
   StyledIconButton,
 } from '@dfx.swiss/react-components';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSettingsContext } from '../contexts/settings.context';
 import { useKycHelper } from '../hooks/kyc-helper.hook';
 import { useNavigation } from '../hooks/navigation.hook';
@@ -111,18 +111,29 @@ interface KycStatusProps {
 
 export function KycStatus({ showStartButton = true }: KycStatusProps): JSX.Element | null {
   const { translate } = useSettingsContext();
-  const { user } = useUserContext();
+  const { user, reloadUser } = useUserContext();
   const { getKycInfo } = useKyc();
   const { navigate } = useNavigation();
   const { levelToString, limitToString, canRequestLimitIncrease } = useKycHelper();
 
   const [kycInfo, setKycInfo] = useState<KycInfo>();
   const [isLoading, setIsLoading] = useState(true);
+  const refreshedForHash = useRef<string | undefined>(undefined);
 
   const kycStarted = kycInfo?.kycSteps.some((s) => s.status !== KycStepStatus.NOT_STARTED);
   const allStepsCompleted = kycInfo?.kycSteps.every((s) => isStepDone(s));
   // open steps continue the KYC; after the last one the API's requestLimitIncrease decides whether a request is offered
   const canContinue = !allStepsCompleted || canRequestLimitIncrease;
+
+  // The KYC info is loaded fresh, the user can be older: an approval after the login completes the KYC while the
+  // user's capabilities still say no. The user of the same account is then loaded again, once per KYC code, so the
+  // requestLimitIncrease is fresh before the limit request is decided.
+  useEffect(() => {
+    const hash = user?.kyc.hash;
+    if (!hash || !allStepsCompleted || canRequestLimitIncrease || refreshedForHash.current === hash) return;
+    refreshedForHash.current = hash;
+    reloadUser();
+  }, [allStepsCompleted, canRequestLimitIncrease, user?.kyc.hash]);
 
   useEffect(() => {
     if (user?.kyc.hash) {

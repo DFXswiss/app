@@ -767,6 +767,8 @@ describe('KycScreen links with the code of another account', () => {
   it('loads the own code when the user belongs to the session account', async () => {
     mockAuth.session = { account: 1 };
     mockUser.user = { accountId: 1, kyc: { hash: 'USER' } };
+    // the user already allows the limit request, so a completed KYC needs no fresh user either
+    mockKycHelper.canRequestLimitIncrease = true;
     await overview(info(), '/kyc');
     expect(mockGetKycInfo).toHaveBeenCalledWith('USER');
     expect(mockReloadUser).not.toHaveBeenCalled();
@@ -1176,6 +1178,42 @@ describe('KycScreen overview actions and load protection', () => {
       'false',
     );
     expect(screen.queryByRole('button', { name: 'Start' })).not.toBeInTheDocument();
+  });
+
+  // An approval after the login within one session: the KYC answer is complete, the user loaded at the login still says
+  // no. The user of the same account is loaded again, and its fresh capability offers the limit request.
+  it('loads the user again for a completed own KYC and offers the limit request of the fresh user', async () => {
+    signInOwnAccount();
+    const rendered = await overview(
+      info({ kycLevel: 50, kycSteps: [step('ContactData', { status: 'Completed' })] }),
+      '/kyc',
+    );
+    expect(mockReloadUser).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('kyc-status')).toHaveAttribute('data-has-limit-increase', 'false');
+
+    mockKycHelper.canRequestLimitIncrease = true;
+    rendered.rerender(tree('/kyc'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Increase limit' }, { timeout: 10000 }));
+    expect(mockNavigate).toHaveBeenCalledWith({ pathname: '/support/issue', search: '?issue-type=LimitRequest' });
+    expect(mockReloadUser).toHaveBeenCalledTimes(1);
+  });
+
+  it('loads the user again only once for the same completed answer when the fresh user still says no', async () => {
+    signInOwnAccount();
+    const rendered = await overview(
+      info({ kycLevel: 50, kycSteps: [step('ContactData', { status: 'Completed' })] }),
+      '/kyc',
+    );
+    rendered.rerender(tree('/kyc'));
+    await settle();
+    expect(mockReloadUser).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not load the user again for a completed KYC of another account or a signed-out visitor', async () => {
+    const first = await overview(info({ kycLevel: 50, kycSteps: [step('ContactData', { status: 'Completed' })] }));
+    first.unmount();
+    await openOtherAccountCode(info({ kycLevel: 50, kycSteps: [step('ContactData', { status: 'Completed' })] }));
+    expect(mockReloadUser).not.toHaveBeenCalled();
   });
 
   // A visitor of a KYC code link without a session has no account whose capability could be read: the level of the

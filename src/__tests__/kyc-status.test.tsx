@@ -8,7 +8,11 @@ import { KycStatus, KycStatusTable, useKycStepIcon } from '../components/kyc-sta
 
 const mockNavigate = jest.fn();
 const mockGetKycInfo = jest.fn();
-const mockUserContext: { user?: { kyc: { level: number; hash?: string }; tradingLimit: unknown } } = {};
+const mockReloadUser = jest.fn();
+const mockUserContext: {
+  user?: { kyc: { level: number; hash?: string }; tradingLimit: unknown };
+  reloadUser: jest.Mock;
+} = { reloadUser: mockReloadUser };
 const mockKycHelper = { canRequestLimitIncrease: false };
 
 // The SDK ships ES modules that Jest does not transform, so its enums and isStepDone are mirrored here.
@@ -265,5 +269,42 @@ describe('KycStatus', () => {
 
     expect(screen.queryByRole('button', { name: 'Increase limit' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Start' })).not.toBeInTheDocument();
+  });
+
+  // An approval after the login: the KYC info loaded now is complete, the user loaded at the login still says no.
+  // The user of the same account is loaded again, and its fresh capability offers the limit request in this session.
+  it('loads the user again when a fresh KYC info is complete and offers the limit request of the fresh user', async () => {
+    mockGetKycInfo.mockResolvedValue(info([step('ContactData', 'Completed'), step('DfxApproval', 'Completed')], 50));
+    const { rerender } = await renderStatus();
+
+    expect(mockReloadUser).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: 'Increase limit' })).not.toBeInTheDocument();
+
+    mockKycHelper.canRequestLimitIncrease = true;
+    rerender(<KycStatus />);
+    fireEvent.click(screen.getByRole('button', { name: 'Increase limit' }));
+    expect(mockNavigate).toHaveBeenCalledWith(LIMIT_REQUEST);
+    expect(mockReloadUser).toHaveBeenCalledTimes(1);
+  });
+
+  it('loads the user again only once per KYC code when the fresh user still does not allow the limit request', async () => {
+    mockGetKycInfo.mockResolvedValue(info([step('ContactData', 'Completed')], 50));
+    const { rerender } = await renderStatus();
+    rerender(<KycStatus />);
+    await act(async () => undefined);
+
+    expect(mockReloadUser).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: 'Increase limit' })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['open steps', info([step('ContactData', 'Completed'), step('Ident', 'InReview')]), false],
+    ['a limit request the user already allows', info([step('ContactData', 'Completed')]), true],
+  ])('does not load the user again for %s', async (_, kycInfo, allowed) => {
+    mockKycHelper.canRequestLimitIncrease = allowed;
+    mockGetKycInfo.mockResolvedValueOnce(kycInfo);
+    await renderStatus();
+
+    expect(mockReloadUser).not.toHaveBeenCalled();
   });
 });
