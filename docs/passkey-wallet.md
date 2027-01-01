@@ -1047,6 +1047,13 @@ Konfiguration, an der fehlenden Route des Abgleichs (404) und an einem Stand ohn
 bei offener Wallet auf eine ältere Version zurückgeht. Schlägt ein Lesen fehl, wiederholt sie es nach 1, 2, 4 bis 15
 Sekunden, ohne es zu melden; was sie zuletzt las, bleibt stehen. Ein Lesen ohne Antwort gilt nach 15 Sekunden als
 fehlgeschlagen, und seine spätere Antwort zählt nicht mehr: So hält es weder das nächste Ereignis noch den Zeitplan auf.
+Das gilt auch für das erste Lesen einer offenen Rechnung: Kam es nicht an, fragt die Wallet beim nächsten Ereignis
+und spätestens nach 5 Sekunden erneut und zeigt eine inzwischen bezahlte Rechnung als bezahlt.
+
+Auf ein Ereignis wartet die Wallet nur auf die neueste Seite der Zahlungen. Ältere, schon gelesene Seiten zeigt sie
+sofort so, wie sie sie zuletzt las, verschoben um das, was die neueste Seite brachte, und liest sie dahinter neu. Sagt
+eine davon etwas anderes, liest die Wallet einmal mehr und zeigt es. So bleibt auch mit vielen geladenen Zahlungen ein
+Eingang nicht hinter den älteren Seiten zurück.
 
 Bekannter Mangel: Dieses Lesen nach Zeitplan verletzt die
 [harte Regel zu Ereignissen](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based).

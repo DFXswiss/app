@@ -500,6 +500,26 @@ test.describe('Comparison of the Spark wallet with the Spark network', () => {
     await expect(page).toHaveScreenshot('passkey-settings-compare-failed.png');
   });
 
+  test('says that a comparison took too long, in words of its own', async ({ page }) => {
+    const comparison = await openHome(page);
+    await expectAtRest(page);
+    comparison.answer = 'running';
+    const settings = await reloadData(page);
+    await expect(settings.getByText('Comparing with the Spark network…')).toBeVisible();
+    // wallet-api ends a comparison that got no end in its time with this code; the page's own deadline names the same.
+    await measure(
+      page,
+      'comparison took too long',
+      { refresh: { ...comparison.last, status: 'failed', finishedAt: T0, errorCode: 'timeout' } },
+      { text: 'The comparison with the Spark network took too long. Please try again in a moment.' },
+    );
+    await settings
+      .getByText('The comparison with the Spark network took too long. Please try again in a moment.')
+      .scrollIntoViewIfNeeded();
+    await waitForGlassRest(page);
+    await expect(page).toHaveScreenshot('passkey-settings-compare-timeout.png');
+  });
+
   test('shows a comparison another device of the account started', async ({ page }) => {
     await openHome(page);
     await expectAtRest(page);

@@ -2,6 +2,7 @@ import type {
   SparkWalletFollowReceiveOptions,
   SparkWalletReceiveResult,
   SparkWalletSession,
+  WalletSparkPayment,
   WalletSparkReceive,
   WalletSparkState,
 } from '@dfx.swiss/core';
@@ -57,6 +58,8 @@ export interface SparkLink {
   /** The route of the comparison is missing: an older wallet-api, for as long as this session lasts. */
   markOlder: () => void;
   subscribeOlder: (listener: () => void) => () => void;
+  /** An older page of payments turned out to be another than the one the wallet was answered with: read it again. */
+  subscribePayments: (listener: () => void) => () => void;
 }
 
 function pageReads(): boolean {
@@ -83,7 +86,8 @@ async function bounded<T>(read: Promise<T>): Promise<T> {
 /**
  * Wraps the device's session: every read of the state is kept with its extras, and an invoice is followed by events
  * while `eventDriven()` and wallet-api is no older one, else every SPARK_FALLBACK_RECEIVE_MS. Every read has a deadline
- * (`bounded`), so one that never ends holds up no other. Everything else goes to the session as it is; each read of an
+ * (`bounded`), so one that never ends holds up no other. Of the payments only the newest page is waited for; the older
+ * pages are answered with what was read before and read again behind that. Everything else goes to the session as it is; each read of an
  * invoice is the session's own, with its check of the payment request.
  */
 export function linkSparkSession(session: SparkWalletSession, eventDriven: () => boolean): SparkLink {
@@ -122,7 +126,66 @@ export function linkSparkSession(session: SparkWalletSession, eventDriven: () =>
     return answer;
   }
 
-  const payments: SparkWalletSession['payments'] = (query) => bounded(session.payments(query));
+  // The package reads every page of payments the list shows again with each read of the wallet, one after the other,
+  // and shows the balance only when all of them answered. So only the newest page is waited for: an older page is
+  // answered at once with what was read before, moved by what the newest page brought, and is read again behind that
+  // answer. Where that read says something else, the wallet is read once more, and then shows it.
+  let known: WalletSparkPayment[] = [];
+  // No payment follows the known ones: the last page read at their end was not full.
+  let ended = false;
+  // Counts the reads of the newest page that arrived: each may have moved every older page.
+  let newest = 0;
+  const rereads = new Set<string>();
+  const paymentsListeners = new Set<() => void>();
+  const paymentsChanged = (): void => [...paymentsListeners].forEach((listener) => listener());
+
+  function keep(offset: number, limit: number, page: WalletSparkPayment[]): void {
+    // A page behind a gap has no place among the known ones.
+    if (offset > known.length) return;
+    const read = new Set(page.map(({ id }) => id));
+    const unread = ({ id }: WalletSparkPayment): boolean => !read.has(id);
+    const full = page.length >= limit;
+    const after = full ? known.slice(offset).filter(unread) : [];
+    known = [...known.slice(0, offset).filter(unread), ...page, ...after];
+    ended = full ? ended && after.length > 0 : true;
+    if (offset === 0) newest += 1;
+  }
+
+  async function readPage(offset: number, limit: number): Promise<WalletSparkPayment[]> {
+    const answer = await bounded(session.payments({ offset, limit }));
+    keep(offset, limit, answer.payments);
+    return answer.payments;
+  }
+
+  // Reads an older page behind the answer that `served` gave for it.
+  function reread(offset: number, limit: number, served: WalletSparkPayment[]): void {
+    const key = `${offset}:${limit}`;
+    if (rereads.has(key)) return;
+    rereads.add(key);
+    const since = newest;
+    void bounded(session.payments({ offset, limit }))
+      .then((answer) => {
+        // The newest page was read meanwhile: this answer is of the list before it, so the wallet asks once more.
+        if (since !== newest) return paymentsChanged();
+        keep(offset, limit, answer.payments);
+        if (JSON.stringify(answer.payments) !== JSON.stringify(served)) paymentsChanged();
+      })
+      // A read that did not arrive changes nothing; the next read of the wallet asks again.
+      .catch(() => undefined)
+      .finally(() => rereads.delete(key));
+  }
+
+  const payments: SparkWalletSession['payments'] = async (query) => {
+    const { offset = 0, limit } = query ?? {};
+    // The package always names the size of a page; a read without one is none of its list.
+    if (limit === undefined) return bounded(session.payments(query));
+    if (offset === 0) return { payments: await readPage(0, limit) };
+    const served = known.slice(offset, offset + limit);
+    // Not read before, or not to its end: there is nothing to answer with yet.
+    if (served.length === 0 || (served.length < limit && !ended)) return { payments: await readPage(offset, limit) };
+    reread(offset, limit, served);
+    return { payments: served };
+  };
   const sends: SparkWalletSession['sends'] = (query) => bounded(session.sends(query));
 
   // Reads the invoice once: the session's own follow, stopped after its first read.
@@ -163,10 +226,10 @@ export function linkSparkSession(session: SparkWalletSession, eventDriven: () =>
     follows.add(follow);
     // Waits for the next event; without events, and after a read that did not arrive, at most the fallback's pause.
     // With events only the end of the invoice, which no event announces, ends the wait by the clock.
-    const pause = (seen: number, receive: WalletSparkReceive, lost: boolean): Promise<void> =>
+    const pause = (seen: number, receive: WalletSparkReceive | undefined, lost: boolean): Promise<void> =>
       new Promise((resolve) => {
         if (events !== seen) return resolve();
-        const expiry = Date.parse(receive.invoiceExpiresAt ?? '');
+        const expiry = Date.parse(receive?.invoiceExpiresAt ?? '');
         const end = Number.isNaN(expiry) ? MAX_TIMEOUT_MS : expiry + RECEIVE_GRACE_MS - Date.now();
         const timer = setTimeout(
           () => wake?.(),
@@ -182,23 +245,29 @@ export function linkSparkSession(session: SparkWalletSession, eventDriven: () =>
       });
     try {
       let seen = events;
-      let lost = false;
-      let last = await readOnce(id, onUpdate);
-      // Asked before each wait, since the caller may have left during the read, and again after it.
-      while (last.outcome === 'stopped' && !stopped?.()) {
-        await pause(seen, last.receive, lost);
-        if (stopped?.()) break;
-        seen = events;
-        if (!pageReads()) continue;
+      let last: SparkWalletReceiveResult | undefined;
+      let lost: unknown;
+      // The first read like every later one: one that did not arrive is asked again, so its late answer is not needed.
+      const read = async (): Promise<void> => {
         try {
           last = await readOnce(id, onUpdate);
-          lost = false;
+          lost = undefined;
         } catch (error) {
           // A read that did not arrive is asked again; any other failure ends the follow, as in the package.
           if ((error as { statusCode?: unknown } | null)?.statusCode !== 0) throw error;
-          lost = true;
+          lost = error;
         }
+      };
+      await read();
+      // Asked before each wait, since the caller may have left during the read, and again after it.
+      while ((last === undefined || last.outcome === 'stopped') && !stopped?.()) {
+        await pause(seen, last?.receive, lost !== undefined);
+        if (stopped?.()) break;
+        seen = events;
+        if (pageReads()) await read();
       }
+      // The caller left before any read arrived: there is no invoice to answer with.
+      if (last === undefined) throw lost;
       return last;
     } finally {
       follows.delete(follow);
@@ -226,6 +295,12 @@ export function linkSparkSession(session: SparkWalletSession, eventDriven: () =>
       olderListeners.add(listener);
       return () => {
         olderListeners.delete(listener);
+      };
+    },
+    subscribePayments: (listener) => {
+      paymentsListeners.add(listener);
+      return () => {
+        paymentsListeners.delete(listener);
       };
     },
   };
@@ -355,6 +430,7 @@ export function useSparkLive(
   const read = useMemo(() => singleFlight(() => refreshRef.current()), [link]);
 
   useEffect(() => (link ? subscribeSparkEvents(read) : undefined), [link, read]);
+  useEffect(() => link?.subscribePayments(read), [link, read]);
 
   useEffect(() => {
     if (!link || !offered) return undefined;

@@ -337,6 +337,217 @@ describe('linkSparkSession', () => {
     await advance(SPARK_FALLBACK_RECEIVE_MS);
     await expect(end).resolves.toBe(paid);
   });
+
+  it('asks again for a first read without an answer, so an invoice paid meanwhile still shows paid', async () => {
+    let late: (answer: Outcome) => void = () => undefined;
+    const followReceive = jest.fn().mockReturnValueOnce(new Promise<Outcome>((resolve) => (late = resolve)));
+    followReceive.mockResolvedValue(paid);
+    const onUpdate = jest.fn();
+    const end = linked({ followReceive }).session.followReceive('i1', { onUpdate });
+    const ended = jest.fn();
+    void end.then(ended, ended);
+    await advance(SPARK_READ_DEADLINE_MS);
+    // The follow goes on: it still hears the events, and nothing ended it.
+    expect(ended).not.toHaveBeenCalled();
+    expect(mockEvents.size).toBe(1);
+    expect(followReceive).toHaveBeenCalledTimes(1);
+    // The answer of the first read arrives after all; nobody needs it.
+    late(paid);
+    followReceive.mock.calls[0][1].onUpdate(RECEIVE);
+    await flush();
+    expect(ended).not.toHaveBeenCalled();
+    expect(onUpdate).not.toHaveBeenCalled();
+    await advance(SPARK_FALLBACK_RECEIVE_MS);
+    expect(followReceive).toHaveBeenCalledTimes(2);
+    await expect(end).resolves.toBe(paid);
+    expect(mockEvents.size).toBe(0);
+  });
+
+  it('asks again for a first read that was lost on the way, also on an event, and then follows as always', async () => {
+    const lost = Object.assign(new Error('lost'), { statusCode: 0 });
+    const followReceive = jest.fn().mockRejectedValueOnce(lost).mockResolvedValueOnce(open).mockResolvedValue(paid);
+    const end = linked({ followReceive }).session.followReceive('i1');
+    await flush();
+    expect(followReceive).toHaveBeenCalledTimes(1);
+    // An event asks at once, before the pause of a lost read is over.
+    event();
+    await flush();
+    expect(followReceive).toHaveBeenCalledTimes(2);
+    await advance(10 * SPARK_FALLBACK_RECEIVE_MS);
+    expect(followReceive).toHaveBeenCalledTimes(2);
+    event();
+    await flush();
+    await expect(end).resolves.toBe(paid);
+  });
+
+  it('ends on any other failure of the first read, and for who left before a first read arrived', async () => {
+    const lost = Object.assign(new Error('lost'), { statusCode: 0 });
+    const refused = Object.assign(new Error('gone'), { statusCode: 404 });
+    const first = linked({ followReceive: jest.fn().mockRejectedValue(refused) });
+    await expect(first.session.followReceive('i1')).rejects.toBe(refused);
+    expect(mockEvents.size).toBe(0);
+
+    let stopped = false;
+    const followReceive = jest.fn().mockRejectedValue(lost);
+    const link = linked({ followReceive });
+    const end = link.session.followReceive('i1', { stopped: () => stopped });
+    const ended = end.catch((error: unknown) => error);
+    await flush();
+    stopped = true;
+    link.leaveStopped();
+    await expect(ended).resolves.toBe(lost);
+    expect(followReceive).toHaveBeenCalledTimes(1);
+    expect(mockEvents.size).toBe(0);
+  });
+
+  it('holds the repeat of a first read that was lost while the page is hidden', async () => {
+    const lost = Object.assign(new Error('lost'), { statusCode: 0 });
+    const followReceive = jest.fn().mockRejectedValueOnce(lost).mockResolvedValue(paid);
+    const end = linked({ followReceive }).session.followReceive('i1');
+    await flush();
+    const visibility = jest.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    await advance(SPARK_FALLBACK_RECEIVE_MS);
+    expect(followReceive).toHaveBeenCalledTimes(1);
+    visibility.mockRestore();
+    await advance(SPARK_FALLBACK_RECEIVE_MS);
+    await expect(end).resolves.toBe(paid);
+  });
+
+  describe('the pages of payments', () => {
+    type Payment = { id: string; status: string };
+    const READ_MS = 400;
+    const pay = (id: string, status = 'completed'): Payment => ({ id, status });
+    const many = (count: number): Payment[] => Array.from({ length: count }, (_, index) => pay(`p${index + 1}`));
+
+    // wallet-api as the package asks it: a page of the list as it is when the request arrives, answered READ_MS later,
+    // or not at all while `lost`.
+    function api(list: Payment[]) {
+      const server = { list, lost: false, calls: [] as string[] };
+      const payments = jest.fn(({ offset, limit }: { offset: number; limit: number }) => {
+        server.calls.push(`${offset}:${limit}`);
+        const page = server.list.slice(offset, offset + limit);
+        const lost = server.lost;
+        return new Promise((resolve, reject) =>
+          setTimeout(
+            () => (lost ? reject(Object.assign(new Error('lost'), { statusCode: 0 })) : resolve({ payments: page })),
+            READ_MS,
+          ),
+        );
+      });
+      const link = linked({ payments });
+      const changed = jest.fn();
+      link.subscribePayments(changed);
+      // One read of the wallet as the package's store does it: page after page, each after the answer of the one before.
+      const read = async (count: number, size: number): Promise<string[]> => {
+        const ids: string[] = [];
+        for (let offset = 0; offset < count; offset += size) {
+          const page = await link.session.payments({ offset, limit: Math.min(size, count - offset) });
+          ids.push(...page.payments.map(({ id }) => id));
+          if (page.payments.length < Math.min(size, count - offset)) break;
+        }
+        return ids;
+      };
+      return { server, link, changed, read };
+    }
+    const names = (list: Payment[]): string[] => list.map(({ id }) => id);
+
+    // The answer of `promise` after `reads` reads of wallet-api in a row; it fails where that is not enough.
+    async function settled<T>(promise: Promise<T>, reads: number): Promise<T> {
+      let value: { answer: T } | undefined;
+      void promise.then((answer) => (value = { answer }));
+      for (let read = 0; read < reads; read++) {
+        await advance(READ_MS);
+        await act(flush);
+      }
+      if (!value) throw new Error(`no answer after ${reads} reads`);
+      return value.answer;
+    }
+
+    it('waits for the newest page only with 220 payments loaded, and reads the older pages behind the answer', async () => {
+      const { server, changed, read } = api(many(220));
+      // Nothing is known yet: every page is waited for.
+      expect(await settled(read(220, 100), 3)).toEqual(names(many(220)));
+      expect(server.calls).toEqual(['0:100', '100:100', '200:20']);
+
+      // A payment arrives: the wallet has its list after one read, moved by the new payment.
+      server.list = [pay('new'), ...many(220)];
+      const shown = await settled(read(220, 100), 1);
+      expect(shown).toEqual(['new', ...names(many(219))]);
+      expect(server.calls.slice(3)).toEqual(['0:100', '100:100', '200:20']);
+      // The older pages arrive behind it and say what was shown: nothing is read again.
+      await advance(READ_MS);
+      expect(changed).not.toHaveBeenCalled();
+      expect(server.calls).toHaveLength(6);
+    });
+
+    it('has the wallet read again when an older page says something else than what was shown', async () => {
+      const { server, link, changed, read } = api(many(5));
+      await settled(read(6, 2), 3);
+      // The last page was not full, so the list ends there: it is answered from what is known too.
+      server.list = [...many(3), pay('p4', 'failed'), pay('p5')];
+      expect(await settled(read(6, 2), 1)).toEqual(names(many(5)));
+      expect(changed).not.toHaveBeenCalled();
+      await advance(READ_MS);
+      expect(changed).toHaveBeenCalledTimes(1);
+      // The read that follows shows it, and asks again behind it.
+      const calls = server.calls.length;
+      await settled(read(6, 2), 1);
+      expect(server.calls.slice(calls)).toEqual(['0:2', '2:2', '4:2']);
+      expect((await link.session.payments({ offset: 2, limit: 2 })).payments).toEqual([pay('p3'), pay('p4', 'failed')]);
+      await advance(READ_MS);
+      expect(changed).toHaveBeenCalledTimes(1);
+    });
+
+    it('drops an older page that answers after a newer read of the newest page, and has the wallet read again', async () => {
+      const { server, link, changed, read } = api(many(4));
+      await settled(read(4, 2), 2);
+      // Two reads of the newest page are on their way, the second a little later and with a new payment.
+      const first = read(4, 2);
+      await advance(100);
+      server.list = [pay('new'), ...many(4)];
+      void link.session.payments({ offset: 0, limit: 2 });
+      // The first arrives: the older page is answered and asked for behind that.
+      await advance(READ_MS - 100);
+      await first;
+      // The second arrives before the older page does.
+      await advance(100);
+      expect(changed).not.toHaveBeenCalled();
+      await advance(READ_MS);
+      expect(changed).toHaveBeenCalledTimes(1);
+      // What the older page said of the list before moved nothing: the next read shows the list of now.
+      expect(await settled(read(4, 2), 1)).toEqual(['new', 'p1', 'p2', 'p3']);
+    });
+
+    it('asks for an older page once at a time, and again after a read that did not arrive', async () => {
+      const { server, link, changed } = api(many(4));
+      await settled(link.session.payments({ offset: 0, limit: 2 }), 1);
+      await settled(link.session.payments({ offset: 2, limit: 2 }), 1);
+      server.lost = true;
+      await link.session.payments({ offset: 2, limit: 2 });
+      await link.session.payments({ offset: 2, limit: 2 });
+      expect(server.calls).toEqual(['0:2', '2:2', '2:2']);
+      await advance(READ_MS);
+      expect(changed).not.toHaveBeenCalled();
+      server.lost = false;
+      expect((await link.session.payments({ offset: 2, limit: 2 })).payments).toEqual([pay('p3'), pay('p4')]);
+      expect(server.calls).toHaveLength(4);
+      await advance(READ_MS);
+      expect(changed).not.toHaveBeenCalled();
+    });
+
+    it('waits for a page that is not known to its end, and keeps none that lies behind a gap', async () => {
+      const { server, link } = api(many(6));
+      await settled(link.session.payments({ offset: 0, limit: 2 }), 1);
+      // One of its two payments is known, and whether the list ends there is not.
+      const partly = await settled(link.session.payments({ offset: 1, limit: 2 }), 1);
+      expect(partly.payments).toEqual([pay('p2'), pay('p3')]);
+      // Behind a gap: read, answered, and not kept.
+      const apart = await settled(link.session.payments({ offset: 5, limit: 2 }), 1);
+      expect(apart.payments).toEqual([pay('p6')]);
+      await settled(link.session.payments({ offset: 5, limit: 2 }), 1);
+      expect(server.calls).toEqual(['0:2', '1:2', '5:2', '5:2']);
+    });
+  });
 });
 
 describe('useQuietSparkWallet', () => {
@@ -474,6 +685,33 @@ describe('useSparkLive', () => {
 
     view.unmount();
     expect(mockEvents.size + mockStreams.size).toBe(0);
+  });
+
+  it('reads the wallet once more when an older page of payments says something else than what was shown', async () => {
+    const older = { id: 'p2', status: 'pending' };
+    const payments = jest.fn(({ offset }: { offset: number }) =>
+      Promise.resolve({ payments: [offset ? { ...older } : { id: 'p1', status: 'completed' }] }),
+    );
+    session = { state, payments } as unknown as SparkWalletSession;
+    const view = show(true);
+    await act(flush);
+    await link?.session.payments({ offset: 0, limit: 1 });
+    await link?.session.payments({ offset: 1, limit: 1 });
+    // The older page is answered with what was read, and read again behind that: it says the same.
+    await link?.session.payments({ offset: 1, limit: 1 });
+    await act(flush);
+    expect(refresh).not.toHaveBeenCalled();
+    // Now it says something else.
+    older.status = 'completed';
+    await link?.session.payments({ offset: 1, limit: 1 });
+    await act(flush);
+    expect(refresh).toHaveBeenCalledTimes(1);
+
+    view.unmount();
+    older.status = 'failed';
+    await link?.session.payments({ offset: 1, limit: 1 });
+    await act(flush);
+    expect(refresh).toHaveBeenCalledTimes(1);
   });
 
   it('shows what is incoming with the read that names it, and drops it when it is credited', async () => {

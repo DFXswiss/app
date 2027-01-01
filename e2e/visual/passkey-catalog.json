@@ -936,6 +936,12 @@
       "description": "Settings after Reload data: the comparison with the Spark network failed"
     },
     {
+      "id": "settings-spark-compare-timeout",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-spark-live.spec.ts-passkey-settings-compare-timeout",
+      "description": "Settings after Reload data: the comparison with the Spark network took too long"
+    },
+    {
       "id": "assets-syncing",
       "source": "src/components/home/wallet/passkey-asset-list.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-home-syncing",
