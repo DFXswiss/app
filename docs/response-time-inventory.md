@@ -334,6 +334,16 @@ it does, those entries stay here, and DFXswiss/app#2601 names them as gaps.
   like production's can only come from a full-stack E2E run with such a volume, and those runs are held. Run that
   delivers the figure: the full-stack E2E with a volume like production's, through the wallet's confirmation of a
   purchase, once the owner releases the heavy runs. Entered by DFXswiss/app#2174.
+- **Page `/invoice?recipient=<route>&pay=1` (the invoice page for the payer, switch invoicePayerMode), with the call it
+  waits for, `GET /v1/paymentLink/recipient`.** Reason: the row `/invoice` of `docs/response-times.csv` times the page of
+  the merchant on the small page stack (31.4 ms); a figure of the payer's page at a volume like production's can only
+  come from a full-stack E2E run with such a volume, and those runs are held. Run that delivers the figure: the
+  full-stack E2E with a volume like production's, through the payer cases of `e2e-stack/specs/payment-links.spec.ts`,
+  once the owner releases the heavy runs. Entered by DFXswiss/app#2737.
+- **`GET /v1/paymentLink/payment` from `/invoice` (the check of the typed invoice, which opens it).** Reason: only the
+  typed invoice sends it, so the page visit above does not, and its figure at a volume like production's can only come
+  from a full-stack E2E run with such a volume, and those runs are held. Its maximum stands in "Calls with a higher
+  maximum". Run that delivers the figure: as for the page above. Entered by DFXswiss/app#2737.
 - **`POST /v1/auth/addressStatus`, with the `GET /v1/auth/signMessage` before it (whether DFX knows the login address of
   a new passkey wallet; asked over the DFX session of an account with `capabilities.canAddLoginAddress`, and again after
   an add that failed).** Maximum 500 ms. Reason: only an action of the visitor sends it (Buy, Sell and the other DFX

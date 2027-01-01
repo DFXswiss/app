@@ -799,7 +799,13 @@ export default function PaymentRoutesScreen(): JSX.Element {
               label={translate('screens/payment', 'Create Invoice')}
               width={StyledButtonWidth.FULL}
               color={StyledButtonColor.STURDY_WHITE}
-              onClick={() => navigate('/invoice')}
+              onClick={() =>
+                // the parameters of a printed code opened before would show the page of the payer
+                navigate(
+                  { pathname: '/invoice' },
+                  { clearParams: FeatureFlags.invoicePayerMode ? ['recipient', 'pay'] : [] },
+                )
+              }
               hidden={paymentRoutesLoading}
             />
           </StyledVerticalStack>
