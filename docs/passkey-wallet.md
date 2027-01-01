@@ -1244,7 +1244,8 @@ Seite verlassen hast. Meldet wallet-api zum Beispiel das Netz der Zahlung kurz a
 Ist das Netz wieder da, zeigt die Seite Empfänger und Betrag des Codes, dazu **Expires**, wenn die Zielprüfung einen Ablauf
 nennt. Eine neue Zahlung beginnt erst mit **Continue**, nicht von selbst. Hat die App inzwischen die Lightning-Sitzung der
 Wallet neu aufgebaut, hält diese die Antwort der Zielprüfung nicht mehr: **To** bleibt leer, **Continue** ist gesperrt, und
-du scannst den Code neu.
+du scannst den Code neu. Mit `walletExpertMode` beginnt die Senden-Seite von vorn, sobald sich die angebotenen Netze
+ändern; auch dann scannst du den Code neu.
 
 ![Rechnung mit festem Betrag, deren Zahlung weg ist: Empfänger, Betrag, Ablauf und Continue](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-lightning-invoice-chromium-linux.png)
 

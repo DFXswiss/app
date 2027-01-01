@@ -5282,10 +5282,14 @@ const openSend = (patch: Record<string, unknown> = {}): Record<string, unknown> 
 test.describe('Passkey Lightning payment states', () => {
   // The payment of a scan starts by itself once. When it is gone while the page stays open, a new one waits for Continue:
   // here wallet-api switches Lightning off, which ends the payment, and on again; the refresh on focus of the live updates
-  // (switch walletLiveUpdates, passkey-live.ts) reads the config each time.
+  // (switch walletLiveUpdates, passkey-live.ts) reads the config each time. Without Expert mode, as in Staging and
+  // Production: with it the send page starts anew whenever the offered networks change, and the code is gone.
   test('waits for Continue after Lightning was switched off and on again during a payment with a fixed amount', async ({
     page,
   }) => {
+    await page.addInitScript(() => {
+      (window as unknown as { __dfxWalletExpertModeOff?: boolean }).__dfxWalletExpertModeOff = true;
+    });
     const view = await openLightning(page, SPARK_RUNNING, LN_FIXED);
     await expect(view.getByTestId('passkey-spark-send-preparing')).toBeVisible();
 
