@@ -65,7 +65,7 @@
       "passkey-words-page",
       "passkey-words-sheet"
     ],
-    "payment links": ["payment-status-tile", "stickers."],
+    "payment links": ["device.hook", "payment-status-tile", "stickers."],
     "prd deploy by hand": ["scripts/deploy-prd-by-hand"],
     "quotes and orders": ["order."],
     "realunit": ["src/components/realunit/"],
@@ -947,6 +947,7 @@
         "merchant-page.spec.ts",
         "payment-link-assign.spec.ts",
         "payment-link-in-app-wallet.spec.ts",
+        "payment-link-qr-device.spec.ts",
         "payment-routes-deposit.spec.ts"
       ]
     },

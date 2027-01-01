@@ -534,33 +534,67 @@ describe('PasskeyHardwarePage', () => {
       const shown = within(panel()).getByTestId('hardware-receive-address');
       expect(shown).toBeVisible();
       // In full, in groups of four.
-      expect(shown).toHaveAttribute('aria-label', ADDRESS);
+      expect(within(panel()).getByRole('group', { name: ADDRESS })).toBe(shown);
       expect(shown.textContent?.split(' ').join('')).toBe(ADDRESS);
       expect(shown.textContent?.split(' ')[0]).toBe(ADDRESS.slice(0, 4));
+      const writeText = jest.fn().mockResolvedValue(undefined);
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+      const copyAddress = within(panel()).getByRole('button', { name: 'Copy address' });
+      await act(async () => fireEvent.click(copyAddress));
+      expect(panel()).toHaveTextContent('Address copied');
       const checking = deferred<string>();
       device.showAddress.mockReturnValueOnce(checking.promise);
       const check = within(panel()).getByRole('button', { name: 'Check the address on the device' });
       fireEvent.click(check);
+      // While the device checks the address, it cannot be copied and nothing says that it was.
+      expect(copyAddress).toBeDisabled();
+      expect(panel()).not.toHaveTextContent('Address copied');
       expect(panel()).toHaveTextContent('Compare the address on the device with the one shown here.');
       expect(check).toBeDisabled();
       expect(row()).toBeDisabled();
       expect(screen.getByRole('button', { name: 'Back' })).toBeDisabled();
       await act(async () => checking.resolve(ADDRESS));
       expect(panel()).toHaveTextContent('The device shows the same address.');
+      expect(copyAddress).toBeEnabled();
 
-      // Another address on the device keeps its warning.
+      // Another address on the device keeps its warning, and the address of the page cannot be copied.
       device.showAddress.mockResolvedValueOnce('bc1qsomethingelse');
       await act(async () => fireEvent.click(check));
       expect(within(panel()).getByRole('alert')).toHaveTextContent(
         'The device shows another address. Do not use this address.',
       );
+      expect(copyAddress).toBeDisabled();
+      // A check that then matches gives it back.
+      device.showAddress.mockResolvedValueOnce(ADDRESS);
+      await act(async () => fireEvent.click(check));
+      expect(copyAddress).toBeEnabled();
+      device.showAddress.mockResolvedValueOnce('bc1qsomethingelse');
+      await act(async () => fireEvent.click(check));
 
-      // Closed and opened again, the row shows the address without the last answer.
+      // Closed and opened again, and after a check that was cancelled, the warning stands and the address stays locked.
       fireEvent.click(row());
       expect(panel()).not.toBeVisible();
       fireEvent.click(row());
       expect(panel()).toBeVisible();
+      const warning = 'The device shows another address. Do not use this address.';
+      expect(within(panel()).getByRole('alert')).toHaveTextContent(warning);
+      expect(copyAddress).toBeDisabled();
+      device.showAddress.mockRejectedValueOnce(new DeviceTransportError('cancelled', 'x'));
+      await act(async () => fireEvent.click(check));
+      const alerts = within(panel()).getAllByRole('alert');
+      expect(alerts.map((note) => note.textContent)).toEqual([
+        warning,
+        'No device was selected. Connect your device and try again.',
+      ]);
+      expect(copyAddress).toBeDisabled();
+      // Only a match takes the warning away. The answer of a match is not kept over a closed row.
+      device.showAddress.mockResolvedValueOnce(ADDRESS);
+      await act(async () => fireEvent.click(check));
       expect(within(panel()).queryByRole('alert')).not.toBeInTheDocument();
+      fireEvent.click(row());
+      fireEvent.click(row());
+      expect(panel()).not.toHaveTextContent('The device shows the same address.');
+      expect(copyAddress).toBeEnabled();
       expect(mockNavigate).not.toHaveBeenCalled();
     });
 

@@ -1,6 +1,6 @@
 import { useId, useRef, useState, type JSX, type KeyboardEvent } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
-import { browserLanguages, decimalSeparator, formatBtc, typedSeparator } from './passkey-bitcoin';
+import { browserLanguages, btcText, decimalSeparator, formatBtc, typedSeparator } from './passkey-bitcoin';
 import {
   entrySats,
   isFiatUnit,
@@ -41,15 +41,16 @@ export default function PasskeyReceiveAmount({
   const t = (key: string) => translate('screens/home', key);
   const id = useId();
   const row = useRef<HTMLButtonElement>(null);
+  const separator = decimalSeparator(locale);
   const [open, setOpen] = useState(false);
   const [unit, setUnit] = useState<EntryUnit>('btc');
-  const [input, setInput] = useState('');
+  // The form is built again when an announced payment is withdrawn: it then starts with the amount still asked for.
+  const [input, setInput] = useState(() => btcText(asked?.sats ?? '', separator) ?? '');
   // The sats of the last switch of the unit, while the field still holds what that switch wrote.
-  const [kept, setKept] = useState<string>();
-  const [note, setNote] = useState('');
+  const [kept, setKept] = useState(asked?.sats);
+  const [note, setNote] = useState(asked?.note ?? '');
   const prices = useBtcPrices(fiat, open);
   const price = fiat && prices[fiat.currency];
-  const separator = decimalSeparator(locale);
   const typed = typedSeparator([locale, ...browserLanguages()]);
   const sats = kept ?? entrySats(input, unit, price?.price, typed);
   const usable = sats !== undefined && !/^0*$/.test(sats);
@@ -123,11 +124,14 @@ export default function PasskeyReceiveAmount({
                 </button>
               ))}
             </div>
-          ) : null}
+          ) : (
+            <span id={`${id}-unit`}>BTC</span>
+          )}
         </div>
         <div className="passkey-receive-form-amount">
           <input
             id={`${id}-amount`}
+            aria-describedby={price ? undefined : `${id}-unit`}
             className="wtk-amount"
             type="text"
             inputMode="decimal"

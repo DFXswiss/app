@@ -53,8 +53,9 @@ export const FIELD =
 export const LABEL = 'grid gap-2 text-sm font-semibold leading-[1.43] text-dfxBlue-800';
 export const PRIMARY =
   'min-h-[52px] w-full rounded-[12px] border border-[transparent] bg-dfxBlue-800 px-4 py-2 text-base font-semibold leading-[1.5] text-white disabled:border-dfxGray-400 disabled:bg-dfxGray-400 disabled:text-dfxGray-800';
+// Plain text on its ground; the glass design makes it a glass button (`passkey-quiet` in wallet-glass.css).
 export const QUIET =
-  'min-h-[44px] w-full rounded-[12px] border-0 bg-white px-4 py-1 text-sm font-semibold leading-[1.43] text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800';
+  'passkey-quiet min-h-[44px] w-full rounded-[12px] border-0 bg-[transparent] px-4 py-1 text-sm font-semibold leading-[1.43] text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800';
 
 // The amount field takes whole sats, as the send page does; an empty field asks for an invoice without an amount.
 // Anything else is not sent: whether an amount can be received is wallet-api's decision.
