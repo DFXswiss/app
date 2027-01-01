@@ -955,6 +955,17 @@ describe('WalletSellFlow', () => {
     ['cancelled, its row not marked yet', { cancellation: { state: 'cancelled' } }, 'Sale cancelled'],
     ['cancelled after a refusal', { status: 'rejected', cancellation: { state: 'cancelled' } }, 'Sale cancelled'],
     ['being cancelled', { cancellation: { state: 'pending' } }, 'Sale is being cancelled…'],
+    // Review 2 at 292cb89e: a cancellation that waits decides over a refusal, as one that is done.
+    [
+      'being cancelled after a refusal',
+      { status: 'rejected', cancellation: { state: 'pending' } },
+      'Sale is being cancelled…',
+    ],
+    [
+      'being cancelled after it was not sent',
+      { status: 'failed', broadcastAt: null, cancellation: { state: 'pending' } },
+      'Sale is being cancelled…',
+    ],
     ['refused after the network had taken it', { status: 'rejected' }, 'Sale sent, outcome open'],
     ['refused without a known answer', { status: 'rejected', broadcastAt: null }, 'Sale sent, outcome open'],
     ['not sent within 24 hours', { status: 'failed', broadcastAt: null }, 'Sale sent, outcome open'],

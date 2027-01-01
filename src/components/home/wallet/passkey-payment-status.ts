@@ -94,7 +94,13 @@ export function useSubmittedPayment(
         },
         (error: unknown) => {
           // The safety poll announced nothing: its next load or the stream's return reads again.
-          if (stopped || polled || liveReadRefused(error)) return;
+          if (stopped || polled) return;
+          // A refusal that no repetition changes ends the delivery of what was announced: nothing is owed any more, so
+          // a change only the safety poll finds later is named as one (noteNews).
+          if (liveReadRefused(error)) {
+            undelivered.current = false;
+            return;
+          }
           retry = setTimeout(() => read(failures + 1), liveRetryDelay(failures));
         },
       );

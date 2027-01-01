@@ -28,7 +28,7 @@ jest.mock('@dfx.swiss/react-components', () => ({
 
 jest.mock('src/contexts/window.context', () => ({ useWindowContext: () => ({ width: 1000 }) }));
 jest.mock('../contexts/app-handling.context', () => ({
-  CloseType: { SELL: 'sell' },
+  CloseType: { SELL: 'sell', CANCEL: 'cancel' },
   useAppHandlingContext: () => ({ closeServices: mockCloseServices }),
 }));
 jest.mock('../contexts/settings.context', () => ({
@@ -105,8 +105,10 @@ describe('SellCompletion', () => {
       expect(screen.queryByText(/We will inform you by email/)).not.toBeInTheDocument();
       expect(screen.queryByText(/we will transfer your money/)).not.toBeInTheDocument();
       expect(screen.queryByTestId('simulate-payout')).not.toBeInTheDocument();
+      // Review 2 at 292cb89e: the caller learns of no sale, neither an executed one nor one it has to pay.
       fireEvent.click(screen.getByRole('button', { name: 'Close' }));
       expect(mockCloseServices).toHaveBeenCalledTimes(1);
+      expect(mockCloseServices).toHaveBeenCalledWith({ type: 'cancel' }, false);
     },
   );
 

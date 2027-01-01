@@ -146,10 +146,23 @@ export default function SellInfoScreen(): JSX.Element {
     const priceTimestamp = new Date(paymentInfo.timestamp);
     const expiration = priceTimestamp.setMinutes(priceTimestamp.getMinutes() + 15);
     startTimer(new Date(expiration));
+  }, [paymentInfo, isLoading]);
+
+  // The order is asked for a payment the customer makes outside this page (the manual transfer below). A payment of
+  // the passkey wallet has one source, wallet-api's row of its transaction (useSubmittedPayment below): while the
+  // wallet sends it and from the moment the page follows its transaction, also after a submit without an answer, the
+  // order is not asked, and an answer that is still on its way is dropped, so it can neither open the completion nor
+  // replace the transaction the page follows. Only a payment without a known transaction still waits for the order.
+  const followedTxid = showsCompletion ? sellTxId : keptPaymentTxid(unknownFailure);
+  const ownPayment = activeWallet === WalletType.PASSKEY && (isProcessing || followedTxid !== undefined);
+  useEffect(() => {
+    if (!paymentInfo || isLoading || ownPayment) return;
+    let current = true;
 
     const checkTransactionInterval = setInterval(() => {
       getTransactionByRequestId(paymentInfo.id)
         .then((tx) => {
+          if (!current) return;
           setSellTxId(tx.inputTxId);
           setConfirmedPaymentInfo(paymentInfo);
           setShowsCompletion(true);
@@ -161,12 +174,12 @@ export default function SellInfoScreen(): JSX.Element {
     }, 5000);
 
     return () => {
+      current = false;
       clearInterval(checkTransactionInterval);
     };
-  }, [paymentInfo, isLoading]);
+  }, [paymentInfo, isLoading, ownPayment]);
 
-  // A payment that may be on its way keeps its order: the polling above waits for it, and a new quote would watch
-  // another order.
+  // A payment that may be on its way keeps its order and its prepared transaction: a new quote would be another order.
   useEffect(() => {
     if (remainingSeconds <= 1 && !isProcessing && !showsCompletion && !paymentMayBeSent) fetchData();
   }, [remainingSeconds, isProcessing, showsCompletion]);
@@ -274,9 +287,8 @@ export default function SellInfoScreen(): JSX.Element {
   // is not offered again (sentNotFinal).
   // A payment whose outcome is not known is followed as well, from the moment it failed, by the transaction it was
   // prepared as: wallet-api's row of it says that the payment was sent, and the completion opens with it. A failed read
-  // of that row is repeated by the hook, and a later change reaches the page on wallet-api's live events; the poll of
-  // the order above is no replacement for either.
-  const followedTxid = showsCompletion ? sellTxId : keptPaymentTxid(unknownFailure);
+  // of that row is repeated by the hook, and a later change reaches the page on wallet-api's live events; the order
+  // is not asked for such a payment (ownPayment above).
   const sentPayment = useSubmittedPayment(activeWallet === WalletType.PASSKEY ? followedTxid : undefined);
   const arrivedTxid = showsCompletion ? undefined : sentPayment?.txid;
   // A payment that is being or was cancelled pays nothing to DFX, also one that is completed here from wallet-api's row
@@ -296,9 +308,9 @@ export default function SellInfoScreen(): JSX.Element {
   // order and its rate: wallet-api's sentence or the text of the error's code (the device's refusals before the
   // signature included), else the general failure; nothing was signed or sent, and the next click prepares a new
   // payment. A signed payment whose submit got no answer (submit-unknown) may be on its way: its sentence stays and the
-  // button goes, so that no second payment follows; its prepared transaction is followed at wallet-api from then on
-  // (above), and the completion opens once wallet-api names it or the order's poll finds it. Another wallet shows the
-  // manual transfer, whose Retry loads the order again.
+  // button and the manual transfer go, so that no second payment follows; its prepared transaction is followed at
+  // wallet-api from then on (above), and the completion opens once wallet-api names it; only a payment without a known
+  // transaction waits for the order instead. Another wallet shows the manual transfer, whose Retry loads the order again.
   function showPaymentFailure(error: unknown): void {
     if (hasUserRejectedCode(error)) return;
     if (activeWallet !== WalletType.PASSKEY) {
@@ -411,7 +423,7 @@ export default function SellInfoScreen(): JSX.Element {
                 </StyledInfoText>
               </StyledVerticalStack>
 
-              {!isLoading ? (
+              {paymentMayBeSent ? null : !isLoading ? (
                 <PaymentInformationContent
                   info={paymentInfo}
                   infoText={getPaymentInfoString(paymentInfo, bankAccount)}

@@ -2089,6 +2089,7 @@ describe('PasskeySendPanel', () => {
     ['broadcast', { state: 'cancelled' }, 'Cancelled'],
     ['broadcast', { state: 'pending' }, 'Cancelling…'],
     ['rejected', { state: 'cancelled' }, 'Cancelled'],
+    ['rejected', { state: 'pending' }, 'Cancelling…'],
   ])('names a followed payment that is %s (cancellation %j), no longer as waiting', (status, cancellation, shown) => {
     const panel = () => (
       <PasskeySendPanel
@@ -2104,7 +2105,13 @@ describe('PasskeySendPanel', () => {
       expect(screen.getByText('Waiting for confirmation')).toBeInTheDocument();
       mockRow = { ...mockRow, status, cancellation };
       rerender(panel());
-      expect(screen.getByText(shown)).toBeInTheDocument();
+      // Review 2 at 292cb89e: heading, check mark and status name the same state. A cancellation is the heading itself,
+      // without the check mark; a payment whose faster version is in a block stays «Payment sent».
+      const cancelled = shown !== 'Confirmed';
+      expect(screen.getAllByText(shown)).toHaveLength(cancelled ? 2 : 1);
+      expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent(cancelled ? shown : 'Payment sent');
+      expect(screen.queryAllByText('Payment sent')).toHaveLength(cancelled ? 0 : 1);
+      expect(document.querySelectorAll('.passkey-send-done-check')).toHaveLength(cancelled ? 0 : 1);
       expect(screen.queryByText(shown === 'Cancelled' ? 'Confirmed' : 'Cancelled')).not.toBeInTheDocument();
       expect(screen.queryByText('Waiting for confirmation')).not.toBeInTheDocument();
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();

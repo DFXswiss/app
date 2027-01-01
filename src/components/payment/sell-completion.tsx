@@ -49,9 +49,16 @@ export function SellCompletion({
 
   const [isClosed, setIsClosed] = useState(false);
 
+  // What the page that called the service learns (README.md, "Closing"): `isComplete: true` says that the payment was
+  // executed, and `false` asks the caller to make it. A payment that is being or was cancelled is neither: DFX receives
+  // nothing, and a second payment must not follow while the cancellation can still lose against the payment. So its
+  // close names no sale at all (`cancel`), the same message as a service left without a payment.
   function close() {
     if (onClose) return onClose();
-    closeServices({ type: CloseType.SELL, isComplete: true, sell: paymentInfo }, navigateOnClose);
+    closeServices(
+      cancelled ? { type: CloseType.CANCEL } : { type: CloseType.SELL, isComplete: true, sell: paymentInfo },
+      navigateOnClose,
+    );
     setIsClosed(true);
   }
 

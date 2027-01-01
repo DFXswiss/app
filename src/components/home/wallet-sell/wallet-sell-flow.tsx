@@ -26,7 +26,7 @@ import { AddBankAccount } from '../../payment/add-bank-account';
 import { walletFeeRows } from '../../exchange-rate';
 import { quoteErrorAction, useQuoteErrorText, type QuoteErrorAction } from '../../quote-error-hint';
 import { GlassDesignContext } from '../wallet/passkey-glass/context';
-import { saleOutgoingTitle } from '../wallet/passkey-outgoing';
+import { saleCancellationTitle, saleOutgoingTitle } from '../wallet/passkey-outgoing';
 import {
   PAYMENT_NOT_FINAL_HINT,
   PAYMENT_RESUBMIT_HINT,
@@ -1165,12 +1165,13 @@ function SellDone({
   const payoutAccount = maskedPayoutAccount(iban) ?? Utils.formatIban(iban) ?? '';
   // A payment that is being or was cancelled pays out nothing. A `replaced` one without a cancellation was sped up: its
   // faster version is in a block and reached DFX (saleOutgoingTitle). One the network refused after its submit stays
-  // with its open outcome: no payout is promised and no new sale is offered.
-  const cancelled = sent?.cancellation?.state === 'cancelled';
+  // with its open outcome: no payout is promised and no new sale is offered. A cancellation that waits or is done
+  // decides over that refusal, as on /sell, /sell/info and the fiat balance page (saleCancellationTitle).
+  const cancelled = saleCancellationTitle(sent) !== undefined;
   const notFinal = !cancelled && sentNotFinal(sent);
   // wallet-api's states of an EVM payment that did not go to DFX: refused by the network, not sent, or cancelled.
   const notSent = status === 'rejected' || status === 'failed' || status === 'replaced';
-  const noPayout = cancelled || notFinal || notSent || sent?.cancellation?.state === 'pending';
+  const noPayout = cancelled || notFinal || notSent;
   const state = notFinal
     ? SALE_NOT_FINAL
     : sent

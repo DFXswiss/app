@@ -433,7 +433,8 @@ export function SendDoneScreen({
 }: {
   headingRef: RefObject<HTMLHeadingElement | null>;
   headingId?: string;
-  // The title of a payment whose outcome is open (sentNotFinal of passkey-submit.ts): it shows without the check mark.
+  // The title of a payment whose outcome is open (sentNotFinal of passkey-submit.ts), or that is being or was
+  // cancelled: it shows without the check mark.
   openTitle?: string;
   // The translated heading of an incoming payment; absent: Payment sent.
   title?: string;

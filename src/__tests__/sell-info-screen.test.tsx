@@ -409,6 +409,13 @@ describe('SellInfoScreen', () => {
       await clickButton(confirmLabel);
       expect(screen.getByText(completionText)).toBeInTheDocument();
       expect(mockFollowed.txid).toBe('txid-1');
+
+      // Review 2 at 292cb89e: wallet-api's row is the one source of this payment, the order is not asked any more.
+      const asked = mockGetTransactionByRequestId.mock.calls.length;
+      mockGetTransactionByRequestId.mockResolvedValue({ inputTxId: '0xother' });
+      await advance(15000);
+      expect(mockGetTransactionByRequestId).toHaveBeenCalledTimes(asked);
+      expect(mockFollowed.txid).toBe('txid-1');
     });
 
     it.each([
@@ -436,6 +443,7 @@ describe('SellInfoScreen', () => {
       }
     });
 
+    // A payment without a known transaction has no row to follow at wallet-api: only this one still waits for the order.
     it('hides the button for a payment that may have been sent and completes once it arrives', async () => {
       mockSendTransaction.mockRejectedValueOnce(coded('submit-unknown'));
       await renderScreen();
@@ -444,6 +452,8 @@ describe('SellInfoScreen', () => {
 
       expect(screen.getByTestId('sell-info-payment-error')).toHaveTextContent(PAYMENT_MAY_HAVE_BEEN_SENT);
       expect(screen.queryByRole('button', { name: confirmLabel })).not.toBeInTheDocument();
+      // The manual transfer with its address goes too: it would be a second payment.
+      expect(screen.queryByTestId('payment-info')).not.toBeInTheDocument();
       expect(mockSendTransaction).toHaveBeenCalledTimes(1);
       expect(screen.queryByText(completionText)).not.toBeInTheDocument();
 
@@ -488,6 +498,87 @@ describe('SellInfoScreen', () => {
       }
     });
 
+    // Review 2 at 292cb89e: the followed transaction has one source. The order is not asked once the page follows it,
+    // and an answer of the order that was on its way neither opens the completion nor replaces the transaction.
+    it('asks the order no more once it follows the prepared transaction, and drops a late answer of it', async () => {
+      let answerOrder: (tx: unknown) => void = () => undefined;
+      await renderRunningQuote();
+      mockGetTransactionByRequestId.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            answerOrder = resolve;
+          }),
+      );
+      await advance(5000);
+      const asked = mockGetTransactionByRequestId.mock.calls.length;
+      expect(asked).toBeGreaterThan(0);
+
+      mockSendTransaction.mockRejectedValueOnce(unknownWithTxid());
+      await clickButton(confirmLabel);
+      expect(mockFollowed.txid).toBe('txid-9');
+      // The waiting page offers neither the button nor the manual transfer.
+      expect(screen.queryByRole('button', { name: confirmLabel })).not.toBeInTheDocument();
+      expect(screen.queryByTestId('payment-info')).not.toBeInTheDocument();
+
+      // The late answer of the order, before wallet-api named the transaction.
+      await act(async () => {
+        answerOrder({ inputTxId: '0xother' });
+      });
+      await flush();
+      expect(screen.queryByText(completionText)).not.toBeInTheDocument();
+      expect(mockFollowed.txid).toBe('txid-9');
+
+      mockGetTransactionByRequestId.mockResolvedValue({ inputTxId: '0xother' });
+      await advance(15000);
+      expect(mockGetTransactionByRequestId).toHaveBeenCalledTimes(asked);
+      expect(screen.queryByText(completionText)).not.toBeInTheDocument();
+      expect(mockFollowed.txid).toBe('txid-9');
+
+      // wallet-api names the transaction as refused: the open outcome of that transaction, and still no order.
+      mockRow = { txid: 'txid-9', status: 'rejected', broadcastAt: null };
+      try {
+        await advance(15000);
+        expect(screen.getByTestId('sell-not-final')).toHaveTextContent('Sale sent, outcome open');
+        expect(screen.queryByText(completionText)).not.toBeInTheDocument();
+        expect(mockGetTransactionByRequestId).toHaveBeenCalledTimes(asked);
+        expect(mockFollowed.txid).toBe('txid-9');
+      } finally {
+        mockRow = undefined;
+      }
+    });
+
+    it('drops an answer of the order that arrives while the wallet sends', async () => {
+      let answerOrder: (tx: unknown) => void = () => undefined;
+      let resolveSend: (value: unknown) => void = () => undefined;
+      await renderRunningQuote();
+      mockGetTransactionByRequestId.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            answerOrder = resolve;
+          }),
+      );
+      await advance(5000);
+      mockSendTransaction.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveSend = resolve;
+          }),
+      );
+      await clickButton(confirmLabel);
+      await act(async () => {
+        answerOrder({ inputTxId: '0xother' });
+      });
+      await flush();
+      expect(screen.queryByText(completionText)).not.toBeInTheDocument();
+
+      await act(async () => {
+        resolveSend('txid-1');
+      });
+      await flush();
+      expect(screen.getByText(completionText)).toBeInTheDocument();
+      expect(mockFollowed.txid).toBe('txid-1');
+    });
+
     it('shows the open outcome when wallet-api names the followed transaction as refused', async () => {
       mockSendTransaction.mockRejectedValueOnce(unknownWithTxid());
       await renderRunningQuote();
@@ -527,6 +618,12 @@ describe('SellInfoScreen', () => {
           expect(screen.queryByRole('button', { name: confirmLabel })).not.toBeInTheDocument();
           expect(mockFollowed.txid).toBe('txid-9');
           expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+
+          // Review 2 at 292cb89e: the page that called the service learns of no sale, neither an executed one nor one
+          // it has to pay.
+          await clickButton('Close');
+          expect(mockCloseServices).toHaveBeenCalledTimes(1);
+          expect(mockCloseServices).toHaveBeenCalledWith({ type: 'cancel' }, false);
         } finally {
           mockRow = undefined;
         }

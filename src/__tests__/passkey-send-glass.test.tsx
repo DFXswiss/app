@@ -719,6 +719,7 @@ describe('review and result', () => {
     ['broadcast', { state: 'cancelled' }, 'Cancelled'],
     ['broadcast', { state: 'pending' }, 'Cancelling…'],
     ['rejected', { state: 'cancelled' }, 'Cancelled'],
+    ['rejected', { state: 'pending' }, 'Cancelling…'],
   ])(
     'names a followed payment that is %s (cancellation %j), no longer as waiting',
     async (status, cancellation, shown) => {
@@ -730,7 +731,13 @@ describe('review and result', () => {
 
       mockRow = { ...mockRow, status, cancellation };
       await again({});
-      expect(within(done).getByText(shown)).toBeInTheDocument();
+      // Review 2 at 292cb89e: heading, check mark and status name the same state. A cancellation is the heading itself,
+      // without the check mark; a payment whose faster version is in a block stays «Payment sent».
+      const cancelled = shown !== 'Confirmed';
+      expect(within(done).getAllByText(shown)).toHaveLength(cancelled ? 2 : 1);
+      expect(within(done).getByRole('heading')).toHaveTextContent(cancelled ? shown : 'Payment sent');
+      expect(within(done).queryAllByText('Payment sent')).toHaveLength(cancelled ? 0 : 1);
+      expect(done.querySelectorAll('.wtk-done-check')).toHaveLength(cancelled ? 0 : 1);
       expect(within(done).queryByText(shown === 'Cancelled' ? 'Confirmed' : 'Cancelled')).not.toBeInTheDocument();
       expect(done).not.toHaveTextContent('Waiting for confirmation');
       expect(done).not.toHaveTextContent('Outcome open');

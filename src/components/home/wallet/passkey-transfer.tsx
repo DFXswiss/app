@@ -1564,7 +1564,7 @@ export function SendDoneFrame({
   headingRef?: RefObject<HTMLHeadingElement | null>;
   headingId?: string;
   title: string;
-  // The payment was sent and its outcome is open: no check mark.
+  // The payment was sent and its outcome is open, or it is being or was cancelled: no check mark.
   notFinal?: boolean;
   amount: ReactNode;
   extra?: ReactNode;
@@ -3051,6 +3051,10 @@ export function PasskeySendPanel({
       followed && (cancelling || ['confirmed', 'replaced'].includes(followed.status)) ? followed : undefined;
     const waiting = settled ? outgoingTitle(settled) : 'Waiting for confirmation';
     const state = t(notFinal ? PAYMENT_NOT_FINAL_STATUS : waiting);
+    // The heading and the check mark follow the same state as the status: a payment that is being or was cancelled is
+    // named by its cancellation, without the check mark, never as «Payment sent». A payment whose faster version is in
+    // a block (`replaced` without a cancellation that is done) reached its recipient and keeps heading and check.
+    const plainTitle = notFinal ? t(PAYMENT_NOT_FINAL) : cancelling ? state : undefined;
     const headingId = sendPageStep?.barHidden ? 'passkey-wallet-page-title' : undefined;
     if (glass) {
       const copyOf = (value: string, label: string, done: string) => ({
@@ -3062,7 +3066,7 @@ export function PasskeySendPanel({
         <SendDoneScreen
           headingRef={doneHeadingRef}
           headingId={headingId}
-          openTitle={notFinal ? t(PAYMENT_NOT_FINAL) : undefined}
+          openTitle={plainTitle}
           amount={shownAmount(review.amount)}
           counter={
             doneFiat
@@ -3109,8 +3113,8 @@ export function PasskeySendPanel({
         scrollRef={scrollRef}
         headingRef={doneHeadingRef}
         headingId={headingId}
-        title={t(notFinal ? PAYMENT_NOT_FINAL : 'Payment sent')}
-        notFinal={notFinal}
+        title={plainTitle ?? t('Payment sent')}
+        notFinal={plainTitle !== undefined}
         amount={shownAmount(review.amount)}
         extra={
           doneFiat
