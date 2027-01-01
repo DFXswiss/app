@@ -1368,6 +1368,8 @@
     "The balance is not current.": "Le solde n'est pas à jour.",
     "The latest update has not arrived.": "La dernière mise à jour n'est pas arrivée.",
     "Live updates are interrupted. New data may be missing.": "Les mises à jour en direct sont interrompues. De nouvelles données peuvent manquer.",
+    "Checking the prices against their source …": "Les prix sont comparés à leur source …",
+    "The prices could not be checked against their source.": "Les prix n'ont pas pu être comparés à leur source.",
     "The chart shows simulated prices.": "Le graphique montre des prix simulés.",
     "Your position": "Votre position",
     "Loading your position": "Chargement de votre position",

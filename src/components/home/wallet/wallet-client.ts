@@ -249,6 +249,12 @@ async function notingCurrency<T>(session: OpenPasskey, asked: Promise<T>): Promi
   return settings;
 }
 
+// The newest reload of the prices an account asked wallet-api for; both times are ISO 8601, null while there is none.
+export interface PriceReloadProgress {
+  requestedAt: string | null;
+  doneAt: string | null;
+}
+
 // One request of a wallet-api route of the switch walletDataCentral, with the wallet session token.
 type WalletDataRequest = { url: string; method: 'GET' | 'POST'; data?: unknown };
 
@@ -265,10 +271,18 @@ type WalletDataRequest = { url: string; method: 'GET' | 'POST'; data?: unknown }
 // CurrencyInvalid, ExpertModeInvalid, NetworkModeInvalid, NetworkModeRequiresExpertMode, SettingsEmpty.
 //   POST wallet/wallets/:id/name { name: string | null } -> the wallet   400 WalletNameInvalid, 404 WalletNotFound,
 //        409 WalletNameNotSupported, 403 WalletFeatureDisabled
+//
+// The reload of the prices (DFXswiss/wallet-api#422, docs/asset-prices.md "Reload"), for which the pinned package has no
+// method either, goes the same way until it has one:
+//   POST wallet/prices/reload (no body) -> 202 { requestedAt, doneAt: null }: asks wallet-api for a fresh comparison of
+//        the prices with their source   401, 429 PriceReloadRateLimited, 404 from a wallet-api without the route
+//   GET  wallet/prices/reload -> { requestedAt, doneAt }: the newest reload of the account; `doneAt` is null while it runs
 export function walletDataRoutes() {
   const http = walletHttp();
   const call = <T>(token: string, request: WalletDataRequest): Promise<T> => http.request<T>({ ...request, token });
   return {
+    reloadPrices: (token: string) => call<PriceReloadProgress>(token, { url: 'wallet/prices/reload', method: 'POST' }),
+    priceReload: (token: string) => call<PriceReloadProgress>(token, { url: 'wallet/prices/reload', method: 'GET' }),
     settings: (token: string) => call<WalletDataSettings>(token, { url: 'wallet/settings', method: 'GET' }),
     rename: (token: string, id: string, name: string | null) =>
       call<unknown>(token, { url: `wallet/wallets/${encodeURIComponent(id)}/name`, method: 'POST', data: { name } }),

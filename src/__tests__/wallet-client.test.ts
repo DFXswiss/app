@@ -169,6 +169,7 @@ import {
   createWalletClient,
   forgetSparkPayments,
   reloadDevice,
+  walletDataRoutes,
 } from '../components/home/wallet/wallet-client';
 import { Api } from '../config/api';
 import { FeatureFlags } from '../config/feature-flags';
@@ -219,6 +220,25 @@ describe('createWalletClient', () => {
   describe('switch walletDataCentral on', () => {
     beforeEach(() => {
       FeatureFlags.walletDataCentral = true;
+    });
+
+    it('asks wallet-api for a reload of the prices and follows it, below wallet/ with the session token', async () => {
+      apiConfig.url = 'https://api.example.test/';
+      const asked = { requestedAt: '2027-01-01T06:00:00.000Z', doneAt: null };
+      const done = { ...asked, doneAt: '2027-01-01T06:00:01.000Z' };
+      mockHttpRequest.mockResolvedValueOnce(asked).mockResolvedValueOnce(done);
+      const routes = walletDataRoutes();
+
+      await expect(routes.reloadPrices('wallet-token')).resolves.toEqual(asked);
+      await expect(routes.priceReload('wallet-token')).resolves.toEqual(done);
+
+      expect(mockHttpRequest.mock.calls.map(([config]) => config)).toEqual([
+        { url: 'wallet/prices/reload', method: 'POST', token: 'wallet-token' },
+        { url: 'wallet/prices/reload', method: 'GET', token: 'wallet-token' },
+      ]);
+      expect(mockHttpCreated.mock.calls.map(([options]) => options)).toEqual([
+        { apiUrl: `https://api.example.test/${Api.version}` },
+      ]);
     });
 
     it('reads the settings as answered and renames a wallet below wallet/, and saves the currency with WalletApi', async () => {

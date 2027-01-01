@@ -1,6 +1,8 @@
 const mockUseWalletApi = jest.fn();
 const mockWalletSettings = jest.fn();
 const mockOpenStream = jest.fn();
+const mockReloadPrices = jest.fn();
+const mockPriceReload = jest.fn();
 
 jest.mock('../util/wallet-event-stream', () => ({
   ...jest.requireActual('../util/wallet-event-stream'),
@@ -18,8 +20,13 @@ jest.mock('../contexts/settings.context', () => ({
   }),
 }));
 // The display currency on wallet-api (switch walletDataCentral): GET /v1/wallet/settings of the wallet client.
+// And the reload of the prices: POST and GET /v1/wallet/prices/reload.
 jest.mock('../components/home/wallet/wallet-client', () => ({
   createWalletClient: () => ({ walletSettings: (...args: unknown[]) => mockWalletSettings(...args) }),
+  walletDataRoutes: () => ({
+    reloadPrices: (...args: unknown[]) => mockReloadPrices(...args),
+    priceReload: (...args: unknown[]) => mockPriceReload(...args),
+  }),
 }));
 // Opening a session keeps it for a reload (passkey-reload.ts, loaded through the wallet's lock): that is a write of the
 // session and not of this page, so the module stays out and every write these tests see is one of the page.
@@ -38,6 +45,8 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import PasskeyAssetDetails, {
   BALANCE_NOT_CURRENT,
   CHART_NOT_CURRENT,
+  COMPARE_FAILED,
+  COMPARING,
   LIVE_INTERRUPTED,
   OUTDATED_AFTER_MS,
   POSITION_UNAVAILABLE,
@@ -187,6 +196,9 @@ beforeEach(() => {
   FeatureFlags.walletDataCentral = false;
   localStorage.removeItem(WALLET_CURRENCY_KEY);
   mockWalletSettings.mockReset();
+  // A wallet-api without the reload of the prices, as before it: the cases of the reload set their own.
+  mockReloadPrices.mockReset().mockRejectedValue({ statusCode: 404, message: 'Cannot POST /v1/wallet/prices/reload' });
+  mockPriceReload.mockReset().mockResolvedValue({ requestedAt: null, doneAt: null });
   onBack.mockReset();
   setOpenPasskey({ token: 'wallet-token', bitcoinNetwork: 'mainnet' });
 });
@@ -1198,5 +1210,182 @@ describe('the page of an open wallet', () => {
     expect(screen.getAllByTestId('passkey-asset-network')).toHaveLength(2);
     expect(store).not.toHaveBeenCalled();
     store.mockRestore();
+  });
+});
+
+// CONTRIBUTING.md, hard rule on events, point 4: a reload starts a fresh comparison with the source and shows that it
+// runs until its result has arrived.
+describe('the comparison of the prices with their source', () => {
+  const ASKED = '2027-01-01T06:00:00.000Z';
+  const running = { requestedAt: ASKED, doneAt: null };
+  const done = { requestedAt: ASKED, doneAt: '2027-01-01T06:00:01.000Z' };
+  const comparison = () => screen.queryByTestId('passkey-asset-comparison');
+
+  it('asks wallet-api for it when the page opens and says that it runs until wallet-api says that it ended', async () => {
+    const asked = deferred<typeof running>();
+    mockReloadPrices.mockReturnValue(asked.promise);
+    mockPriceReload.mockResolvedValue(running);
+    const api = client();
+    await show();
+    expect(mockReloadPrices.mock.calls).toEqual([['wallet-token']]);
+    // Before wallet-api has answered the request, and beside what it has stored.
+    expect(comparison()).toHaveTextContent(COMPARING);
+    expect(comparison()).toHaveAttribute('aria-busy', 'true');
+    expect(priceText()).toHaveTextContent('CHF 80,000.00');
+    expect(mockPriceReload).not.toHaveBeenCalled();
+
+    await act(async () => asked.resolve(running));
+    expect(mockPriceReload.mock.calls).toEqual([['wallet-token']]);
+    expect(comparison()).toHaveTextContent(COMPARING);
+
+    // The live event of the accepted request: still running.
+    act(() => publishLiveVersion());
+    await settle();
+    expect(mockPriceReload).toHaveBeenCalledTimes(2);
+    expect(comparison()).toHaveTextContent(COMPARING);
+
+    // The live event of its end: the page reads what the comparison stored and says no more that it compares.
+    mockPriceReload.mockResolvedValue(done);
+    api.getAssetPrice.mockResolvedValue({ ...price, chf: 81000 });
+    act(() => publishLiveVersion());
+    await settle();
+    expect(comparison()).not.toBeInTheDocument();
+    expect(priceText()).toHaveTextContent('CHF 81,000.00');
+    // No timer asked: one read of the progress per event, and none after the end.
+    expect(mockPriceReload).toHaveBeenCalledTimes(3);
+    act(() => publishLiveVersion());
+    await settle();
+    expect(mockPriceReload).toHaveBeenCalledTimes(3);
+    expect(mockReloadPrices).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not take the end of an earlier reload for its own', async () => {
+    mockReloadPrices.mockResolvedValue(running);
+    mockPriceReload.mockResolvedValue({ requestedAt: '2027-01-01T05:00:00.000Z', doneAt: '2027-01-01T05:00:01.000Z' });
+    client();
+    await show();
+    expect(comparison()).toHaveTextContent(COMPARING);
+    // Another device asked later: the end of that request counts.
+    mockPriceReload.mockResolvedValue({ requestedAt: '2027-01-01T06:00:05.000Z', doneAt: '2027-01-01T06:00:06.000Z' });
+    act(() => publishLiveVersion());
+    await settle();
+    expect(comparison()).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['the price', 'getAssetPrice'],
+    ['the chart', 'getAssetPriceHistory'],
+    ['the position', 'getAssetPosition'],
+  ] as const)('asks for it again with Try again of %s, not only for the stored answer', async (_part, call) => {
+    mockReloadPrices.mockResolvedValue(running);
+    mockPriceReload.mockResolvedValue(done);
+    const answer = { getAssetPrice: price, getAssetPriceHistory: history, getAssetPosition: position }[call];
+    const api = client({ [call]: jest.fn().mockRejectedValueOnce(BROKEN).mockResolvedValue(answer) });
+    await show();
+    expect(comparison()).not.toBeInTheDocument();
+    expect(mockReloadPrices).toHaveBeenCalledTimes(1);
+
+    mockPriceReload.mockResolvedValue(running);
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(comparison()).toHaveTextContent(COMPARING);
+    await settle();
+    expect(mockReloadPrices).toHaveBeenCalledTimes(2);
+    expect(api[call]).toHaveBeenCalledTimes(2);
+    expect(comparison()).toHaveTextContent(COMPARING);
+    mockPriceReload.mockResolvedValue(done);
+    act(() => publishLiveVersion());
+    await settle();
+    expect(comparison()).not.toBeInTheDocument();
+  });
+
+  it('asks for it again with Try again of a part that is marked as not current', async () => {
+    mockReloadPrices.mockResolvedValue(running);
+    mockPriceReload.mockResolvedValue(done);
+    const api = client();
+    await show();
+    api.getAssetPosition.mockRejectedValueOnce(BROKEN);
+    act(() => publishLiveVersion());
+    await settle();
+    fireEvent.click(within(screen.getByTestId('passkey-asset-outdated')).getByRole('button', { name: 'Try again' }));
+    await settle();
+    expect(mockReloadPrices).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['does not serve the route', { statusCode: 404, message: 'Cannot POST /v1/wallet/prices/reload' }],
+    ['has it switched off', DISABLED],
+    ['says that the session ended', SESSION_ENDED],
+  ])('shows what is stored without a word while wallet-api %s', async (_case, error) => {
+    mockReloadPrices.mockRejectedValue(error);
+    client();
+    await show();
+    expect(comparison()).not.toBeInTheDocument();
+    expect(mockPriceReload).not.toHaveBeenCalled();
+    expect(priceText()).toHaveTextContent('CHF 80,000.00');
+  });
+
+  it('says that the prices could not be compared when the request fails, and compares with Try again', async () => {
+    mockReloadPrices.mockRejectedValueOnce(BROKEN).mockResolvedValue(running);
+    mockPriceReload.mockResolvedValue(done);
+    const getAssetPrice = jest.fn().mockRejectedValueOnce(BROKEN).mockResolvedValue(price);
+    client({ getAssetPrice });
+    await show();
+    expect(comparison()).toHaveTextContent(COMPARE_FAILED);
+    expect(comparison()).toHaveAttribute('aria-busy', 'false');
+    expect(mockPriceReload).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await settle();
+    expect(comparison()).not.toBeInTheDocument();
+    expect(priceText()).toHaveTextContent('CHF 80,000.00');
+  });
+
+  it('follows the reload that runs once the account has used up its budget', async () => {
+    mockReloadPrices.mockRejectedValue({ statusCode: 429, code: 'PriceReloadRateLimited' });
+    mockPriceReload.mockResolvedValue(running);
+    client();
+    await show();
+    expect(comparison()).toHaveTextContent(COMPARING);
+    mockPriceReload.mockResolvedValue(done);
+    act(() => publishLiveVersion());
+    await settle();
+    expect(comparison()).not.toBeInTheDocument();
+  });
+
+  it('keeps saying that it compares while the progress cannot be read', async () => {
+    mockReloadPrices.mockResolvedValue(running);
+    mockPriceReload.mockRejectedValue(BROKEN);
+    client();
+    await show();
+    expect(comparison()).toHaveTextContent(COMPARING);
+  });
+
+  it('asks nothing offline, and compares once the connection is back', async () => {
+    Object.defineProperty(navigator, 'onLine', { value: false, configurable: true });
+    mockReloadPrices.mockResolvedValue(running);
+    mockPriceReload.mockResolvedValue(running);
+    client();
+    await show();
+    expect(mockReloadPrices).not.toHaveBeenCalled();
+    expect(comparison()).not.toBeInTheDocument();
+    goOnline(true);
+    await settle();
+    expect(mockReloadPrices).toHaveBeenCalledTimes(1);
+    expect(comparison()).toHaveTextContent(COMPARING);
+    // Offline again the offline sentence stands alone, and no progress is read.
+    goOnline(false);
+    expect(comparison()).not.toBeInTheDocument();
+    act(() => publishLiveVersion());
+    await settle();
+    expect(mockPriceReload).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores the answers that arrive after the page was left', async () => {
+    const asked = deferred<typeof running>();
+    mockReloadPrices.mockReturnValue(asked.promise);
+    client();
+    const view = await show();
+    view.unmount();
+    await act(async () => asked.resolve(running));
+    expect(mockPriceReload).not.toHaveBeenCalled();
   });
 });

@@ -40,7 +40,7 @@ import {
 } from './passkey-price';
 import { getOpenPasskey } from './passkey-session';
 import { PASSKEY_CARD_BACKGROUND } from './passkey-wallet-card';
-import { createWalletClient } from './wallet-client';
+import { createWalletClient, walletDataRoutes } from './wallet-client';
 
 type Translate = (key: string, values?: Record<string, string>) => string;
 
@@ -109,6 +109,76 @@ function useAssetRead<T>(
   return { ...shown, retry: () => setAttempt((n) => n + 1) };
 }
 
+export const COMPARING = 'Checking the prices against their source …';
+export const COMPARE_FAILED = 'The prices could not be checked against their source.';
+
+// The comparison of the prices with their source that the page asked wallet-api for. `running`: asked for and not ended
+// yet, with the time of the request (empty while only wallet-api knows it). `asking`: the request has no answer yet.
+// `failed`: it could not be asked for.
+type Comparison = { status: 'none' | 'asking' | 'failed' } | { status: 'running'; requestedAt: string };
+
+const NO_COMPARISON: Comparison = { status: 'none' };
+const ASKING: Comparison = { status: 'asking' };
+
+// A reload compares for real (CONTRIBUTING.md, hard rule on events, point 4): opening the page, which a reload of the
+// browser does as well, and every "Try again" ask wallet-api for a fresh comparison of the prices with their source
+// (POST wallet/prices/reload), and the page says that it runs until wallet-api says that it ended. No timer asks: the
+// live kind `priceReload` of the account raises `refresh` with the request and with its end, and only then, and once when
+// the request is answered, the page reads the progress. The end needs no read of its own: the same event reads price,
+// chart and position again. A wallet-api without the route (404), or with it switched off (403), compares nothing and the
+// page shows what is stored, as before; an ended session is found by the reads. Whoever used up the budget of the
+// account (429) follows the reload that is there. Offline nothing is asked.
+function usePriceComparison(
+  token: string,
+  online: boolean,
+  refresh: number,
+): { comparison: Comparison; compare: () => void } {
+  const [asked, setAsked] = useState(0);
+  const [comparison, setComparison] = useState<Comparison>(NO_COMPARISON);
+  const requestedAt = comparison.status === 'running' ? comparison.requestedAt : undefined;
+
+  useEffect(() => {
+    if (!online) return;
+    let cancelled = false;
+    const failed = (error: unknown): Comparison => {
+      const { statusCode } = (error ?? {}) as { statusCode?: unknown };
+      if (statusCode === 429) return { status: 'running', requestedAt: '' };
+      return statusCode === 401 || statusCode === 403 || statusCode === 404 ? NO_COMPARISON : { status: 'failed' };
+    };
+    // At once, before wallet-api has answered: the user sees that the page compares.
+    setComparison((shown) => (shown.status === 'running' ? shown : ASKING));
+    walletDataRoutes()
+      .reloadPrices(token)
+      .then((progress): Comparison => ({ status: 'running', requestedAt: progress.requestedAt ?? '' }), failed)
+      .then((next) => {
+        if (!cancelled) setComparison(next);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token, online, asked]);
+
+  useEffect(() => {
+    if (requestedAt === undefined || !online) return;
+    let cancelled = false;
+    walletDataRoutes()
+      .priceReload(token)
+      .then(
+        // A later request, of another device, ends later: its end is the one that counts.
+        (progress) => progress.doneAt !== null && (progress.requestedAt ?? '') >= requestedAt,
+        () => false,
+      )
+      .then((done) => {
+        if (done && !cancelled) setComparison(NO_COMPARISON);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token, online, refresh, requestedAt]);
+
+  return { comparison, compare: () => setAsked((n) => n + 1) };
+}
+
 // The display currency where it is known without a request: this device's choice while walletDataCentral is off, else
 // what wallet-api answered for the session before (a page of the wallet that was open, or the desk). Without a session
 // nobody can be asked: CHF.
@@ -164,6 +234,12 @@ export default function PasskeyAssetDetails({
   const openedAt = useRef(refresh);
   const apiRef = useRef(api);
   apiRef.current = api;
+  const { comparison, compare } = usePriceComparison(token, online, refresh);
+  // "Try again" asks the source, not only the store of wallet-api, and reads the part again.
+  const again = (retry: () => void) => () => {
+    compare();
+    retry();
+  };
 
   const price = useAssetRead(online ? () => api.getAssetPrice(asset) : undefined, asset, priceRefresh);
   const history = useAssetRead(
@@ -284,6 +360,16 @@ export default function PasskeyAssetDetails({
           {t(LIVE_INTERRUPTED)}
         </p>
       )}
+      {online && !sessionEnded && comparison.status !== 'none' && (
+        <p
+          role="status"
+          data-testid="passkey-asset-comparison"
+          aria-busy={comparison.status !== 'failed'}
+          className="mt-2 text-sm leading-[1.43] text-dfxGray-800"
+        >
+          {t(comparison.status === 'failed' ? COMPARE_FAILED : COMPARING)}
+        </p>
+      )}
       {sessionEnded ? (
         <div className="py-5 text-dfxRed-150">
           <p role="alert">{t(PASSKEY_ERROR_SESSION)}</p>
@@ -316,7 +402,7 @@ export default function PasskeyAssetDetails({
                   <button
                     type="button"
                     className="min-h-[44px] font-semibold underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
-                    onClick={price.retry}
+                    onClick={again(price.retry)}
                   >
                     {t('Try again')}
                   </button>
@@ -325,7 +411,7 @@ export default function PasskeyAssetDetails({
             ) : price.status === 'ready' && currency ? (
               <>
                 <CurrentPrice price={price.data} currency={currency} locale={locale} t={t} />
-                {price.outdated && <Outdated what={PRICES_NOT_CURRENT} onRetry={price.retry} onCard t={t} />}
+                {price.outdated && <Outdated what={PRICES_NOT_CURRENT} onRetry={again(price.retry)} onCard t={t} />}
               </>
             ) : (
               <p data-testid="passkey-asset-price-skeleton" aria-busy="true" className="mt-1 h-10">
@@ -337,7 +423,7 @@ export default function PasskeyAssetDetails({
               <>
                 <PeriodChange history={history.data} currency={currency} period={period} locale={locale} t={t} />
                 {/* Above the chart: it holds for the change as well. */}
-                {history.outdated && <Outdated what={CHART_NOT_CURRENT} onRetry={history.retry} onCard t={t} />}
+                {history.outdated && <Outdated what={CHART_NOT_CURRENT} onRetry={again(history.retry)} onCard t={t} />}
               </>
             )}
             {/* The line of the change keeps its place while another period loads. */}
@@ -346,7 +432,7 @@ export default function PasskeyAssetDetails({
               <PasskeyAssetPriceChart
                 chart={history.status === 'ready' && currency ? { history: history.data, currency } : undefined}
                 failed={history.status === 'failed'}
-                onRetry={history.status === 'failed' && history.failure === 'error' ? history.retry : undefined}
+                onRetry={history.status === 'failed' && history.failure === 'error' ? again(history.retry) : undefined}
                 period={period}
                 onPeriodChange={setPeriod}
               />
@@ -357,7 +443,7 @@ export default function PasskeyAssetDetails({
             {position.status === 'failed' && position.failure === 'error' ? (
               <div className="text-dfxRed-150">
                 <p role="alert">{t('Could not load your position.')}</p>
-                <button type="button" className={`${button} -ml-4 underline`} onClick={position.retry}>
+                <button type="button" className={`${button} -ml-4 underline`} onClick={again(position.retry)}>
                   {t('Try again')}
                 </button>
               </div>
@@ -367,7 +453,7 @@ export default function PasskeyAssetDetails({
               </p>
             ) : position.status === 'ready' && currency ? (
               <>
-                {position.outdated && <Outdated what={BALANCE_NOT_CURRENT} onRetry={position.retry} t={t} />}
+                {position.outdated && <Outdated what={BALANCE_NOT_CURRENT} onRetry={again(position.retry)} t={t} />}
                 <Position position={position.data} names={names} currency={currency} locale={locale} t={t} />
               </>
             ) : (
