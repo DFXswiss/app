@@ -42,7 +42,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { publishLiveVersion } from '../components/home/wallet/passkey-live';
 import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 import { historyWithPayments, paymentRow } from '../components/home/wallet/passkey-outgoing';
-import PasskeyTxDetail, { CANCELLATION_TEXTS, TX_REFRESH_MS } from '../components/home/wallet/passkey-tx-detail';
+import PasskeyTxDetail, { CANCELLATION_TEXTS } from '../components/home/wallet/passkey-tx-detail';
 import { FeatureFlags } from '../config/feature-flags';
 
 const P = 'a'.repeat(64);
@@ -324,36 +324,29 @@ describe.each([
 });
 
 // The payment in a block by its chain row and by the outbox while the outbox still says its cancellation waits: the page
-// reads wallet-api again until the outbox follows, as on develop (`overOf`).
+// reads wallet-api again when it announces that the outbox followed.
 describe.each([
   ['switch off, rows without its fields', false, false],
   ['switch on, rows with its fields, never sped up', true, true],
-])('a cancellation the outbox still says waits keeps the page reading (%s)', (_name, on, fields) => {
-  it('reads wallet-api again after the refresh interval', async () => {
-    jest.useFakeTimers();
-    try {
-      mockGetConfig.mockResolvedValue({
-        networks: NETWORKS_ALL,
-        families: { bitcoin: true },
-        ...(on ? { features: { bitcoinSpeedUp: true } } : {}),
-      });
-      mockReceiveAccount.mockResolvedValue({
-        history: [chain(P, true, 282)],
-        historyComplete: true,
-        outgoing: rows('pending', 'confirmed', 'broadcast', fields),
-      });
-      render(<PasskeyTxDetail id={P} onBack={jest.fn()} onUnknown={jest.fn()} />);
-      for (let i = 0; i < 4; i += 1) await act(async () => undefined);
-      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Sent Bitcoin');
-      const reads = mockReceiveAccount.mock.calls.length;
-      await act(async () => {
-        jest.advanceTimersByTime(TX_REFRESH_MS);
-      });
-      for (let i = 0; i < 4; i += 1) await act(async () => undefined);
-      expect(mockReceiveAccount.mock.calls.length).toBeGreaterThan(reads);
-    } finally {
-      jest.useRealTimers();
-    }
+])('a cancellation the outbox still says waits is followed by the live events (%s)', (_name, on, fields) => {
+  it('reads wallet-api again on an event', async () => {
+    mockGetConfig.mockResolvedValue({
+      networks: NETWORKS_ALL,
+      families: { bitcoin: true },
+      ...(on ? { features: { bitcoinSpeedUp: true } } : {}),
+    });
+    mockReceiveAccount.mockResolvedValue({
+      history: [chain(P, true, 282)],
+      historyComplete: true,
+      outgoing: rows('pending', 'confirmed', 'broadcast', fields),
+    });
+    render(<PasskeyTxDetail id={P} onBack={jest.fn()} onUnknown={jest.fn()} />);
+    for (let i = 0; i < 4; i += 1) await act(async () => undefined);
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Sent Bitcoin');
+    const reads = mockReceiveAccount.mock.calls.length;
+    await act(async () => publishLiveVersion());
+    for (let i = 0; i < 4; i += 1) await act(async () => undefined);
+    expect(mockReceiveAccount.mock.calls.length).toBeGreaterThan(reads);
   });
 });
 

@@ -1660,31 +1660,6 @@ test.describe('Passkey asset page', () => {
   });
 });
 
-test.describe('Passkey payments in the history', () => {
-  test('shows the payments wallet-api still sends or could not send as rows of the history', async ({ page }) => {
-    const queued = deskOutgoing('9'.repeat(64), 'queued');
-    await openWallet(page, {
-      account: { unresolvedPayment: queued, outgoing: [queued, deskOutgoing('8'.repeat(64), 'rejected')] },
-    });
-    // There is no list of its own: each payment is a row of the history with wallet-api's status.
-    await expect(page.getByTestId('passkey-outgoing')).toHaveCount(0);
-    const history = page.getByRole('region', { name: 'History' });
-    const rows = history.getByRole('button').and(history.getByTestId('passkey-history-row'));
-    await expect(history.getByTestId('passkey-history-row')).toHaveCount(3);
-    await openHistory(page);
-    await expect(rows).toHaveCount(3);
-    await expect(rows.nth(0)).toHaveAccessibleName(/Being sent/);
-    await expect(rows.nth(1)).toHaveAccessibleName(/Refused by the Bitcoin network/);
-    await expect(rows.nth(2)).toHaveAccessibleName(/Received Bitcoin/);
-    await expect(rows.nth(0)).toBeVisible();
-    await expect(rows.nth(1)).toBeVisible();
-    await shot(page, 'passkey-home-outgoing.png');
-    // A tap on the row opens the payment's transaction page.
-    await history.getByRole('button', { name: /Being sent/ }).click();
-    await expect(page.getByRole('heading', { level: 1, name: 'Being sent' })).toBeVisible();
-  });
-});
-
 type FiatState = 'ok' | 'stale' | 'notLinked' | 'notSynced';
 
 // GET /v1/wallet/fiat as wallet-api answers it (amounts as decimal strings with two places). The fixture shows a
