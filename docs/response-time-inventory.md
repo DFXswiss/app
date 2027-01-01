@@ -136,8 +136,10 @@ that serve them hold them at the default of 500 ms, and so does this document. D
 whole file (a PDF, a receipt, a CSV export) keeps the default unless its row gives a reason." (its
 `docs/response-time-inventory.md`); no row of these calls gives one. The stream is judged by its opening and not by how
 long it stays open, the call for a send without its wait of at most 20 s for a change, both by the measure
-DFXswiss/wallet-api defines for them ([response-time-rule.md](response-time-rule.md), section 1). The app asks for a
-send through `SparkDeviceSession` of `@dfx.swiss/wallet`, which names no wait, so such a request holds none. The
+DFXswiss/wallet-api defines for them ([response-time-rule.md](response-time-rule.md), section 1). The app follows
+a send through `SparkDeviceSession` of `@dfx.swiss/wallet`, which since DFXswiss/app#2698 asks with `waitSeconds` (at
+most 20) and `knownStatus`, so wallet-api holds the request until the send changes. The time a browser shows for such a
+request includes that wait and is no figure of this rule. The
 [hard rule on events](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based)
 requires the open event stream of wallet-api; its response time is bound as the response-time rule of this repository
 defines it: 500 ms to the first event.
@@ -388,6 +390,28 @@ maximum of 500 ms and is entered by DFXswiss/app#2729:
   as above, and only the confirmation of the person sends them, so no page visit does. Run that delivers the figure: a
   full-stack run outside the CI with such an API, whose describe "approval of a YubiKey registered on the dashboard" in
   `e2e-stack/specs/hardware-key.spec.ts` then approves a key on each path.
+
+The Lightning payments of the wallet (DFXswiss/app#2731):
+
+- **The Lightning send view of `/wallet/send` after a scan (its preparing screen) and the call that prepares the
+  payment, `POST /v1/wallet/spark/send`.** Maximum: 500 ms each. The view sends the call by itself for a code with a
+  fixed amount, after `POST /v1/wallet/destination` has answered and the answer matches the scanned code. The owner
+  exempts this one wait (the destination check, then the preparation) from the rule of [REVIEW.md](../REVIEW.md) that a
+  page that waits for one request before it starts the next is a defect (Daniel-DFX, 2026-12-29,
+  [comment on DFXswiss/app#2609](https://github.com/DFXswiss/app/pull/2609#issuecomment-8194330117)); the decision covers
+  no other wait and raises no maximum. Receiver and amount show with the first answer; the fee, the total and
+  **Offer valid until** wait for the preparation, and for an amount entered in fiat its sats and **Price of 1 BTC** as
+  well. Reason: the view needs a signed-in passkey wallet, a scanned code and wallet-api's Spark service, which the stack
+  of `scripts/response-times/measure.js` does not have; at a volume like production's only the full-stack harness
+  delivers the figure, a heavy run the owner holds. Run that delivers the figure: a full-stack run outside the CI on
+  `develop` at a volume like production's that records these times, once the owner releases the heavy runs; case 11 of
+  `e2e-stack/specs/spark-lightning.spec.ts` opens the preparing screen and sends the call. Entered by
+  DFXswiss/app#2731.
+- **The call that closes such a payment unsigned, `POST /v1/wallet/spark/send/:id/refusal`.** Maximum: 500 ms. The
+  wallet package also sends it when the view of the payment is left before the confirmation. No view waits for it.
+  Reason: as for the entry above, only the full-stack harness has the signed-in wallet and wallet-api's Spark service.
+  Run that delivers the figure: the same full-stack run outside the CI, once the owner releases the heavy runs; cases 7,
+  11, 13, 15 and 16 of `e2e-stack/specs/spark-lightning.spec.ts` send the call. Entered by DFXswiss/app#2731.
 
 ## Calls with a higher maximum
 
