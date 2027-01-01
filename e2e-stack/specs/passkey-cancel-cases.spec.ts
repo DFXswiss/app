@@ -523,8 +523,8 @@ test.describe('Passkey wallet: further cases of Cancel payment with wallet-api',
       await review.getByRole('button', { name: 'Close' }).click();
       await expect(review).toHaveCount(0);
 
-      // Close reads wallet-api again; once that answer is in (or after the page's own re-read, every 30 seconds, or a
-      // reopen of the payment from its history row) the first device's page shows one state: the payment is being
+      // Close reads wallet-api again; once that answer is in (or that of the page's re-read on a live event, or a reopen
+      // of the payment from its history row) the first device's page shows one state: the payment is being
       // cancelled, with no Cancel payment. A tap on a page that still offers it from wallet-api's earlier answer
       // (409 CancelPending) is not automated: the re-read cannot be held back without a mock (#2093).
       const heading = page.getByRole('heading', { level: 1 });

@@ -1,8 +1,11 @@
 import {
   clearDeskSendProgress,
+  deskOutcomeBehindSale,
   dropKeptSellPayment,
+  dropSubmittedPayment,
   getDeskSend,
   keepSellPayment,
+  keepSubmittedPayment,
   keptSellPayment,
   getOpenPasskey,
   installHandbookSessionHook,
@@ -15,6 +18,7 @@ import {
   settleDeskSend,
   settleEvmPayment,
   settleSellPayment,
+  submittedPayment,
   subscribeDeskSend,
   subscribeOpenPasskey,
   updateOpenPasskey,
@@ -138,6 +142,30 @@ it('holds the one payment slot for a payment on an EVM network until its own end
   expect(getDeskSend()).toEqual(expect.objectContaining({ kind: 'evm', operation }));
   settleEvmPayment(own, operation);
   expect(getDeskSend()?.operation).toBeUndefined();
+  setOpenPasskey(undefined);
+});
+
+it('keeps the rows of submitted payments for the open session only, each until it is dropped', () => {
+  const own: OpenPasskey = { token: 'rows-a', bitcoinNetwork: 'regtest' };
+  const row = (txid: string) => ({ txid, status: 'rejected' }) as never;
+  keepSubmittedPayment(undefined, row('a'));
+  keepSubmittedPayment(own, row('a'));
+  expect(submittedPayment('a')).toBeUndefined();
+
+  setOpenPasskey(own);
+  keepSubmittedPayment({ ...own, token: 'rows-b' }, row('a'));
+  expect(submittedPayment('a')).toBeUndefined();
+  keepSubmittedPayment(own, row('a'));
+  keepSubmittedPayment(own, row('b'));
+  updateOpenPasskey(own, { receiveIndex: 1 });
+  expect(submittedPayment('a')).toEqual(row('a'));
+  expect(submittedPayment(undefined)).toBeUndefined();
+  dropSubmittedPayment('a');
+  expect(submittedPayment('a')).toBeUndefined();
+  expect(submittedPayment('b')).toEqual(row('b'));
+
+  setOpenPasskey({ ...own, token: 'rows-b' });
+  expect(submittedPayment('b')).toBeUndefined();
   setOpenPasskey(undefined);
 });
 
@@ -405,6 +433,58 @@ describe('desk send lock', () => {
     expect(reserveDeskSend(session, newerDesk, 'submitting')).toBe(true);
     settleSellPayment(session, sellOperation);
     expect(getDeskSend()?.operation).toBe(newerDesk);
+  });
+
+  // The outcome of a desk payment, settled, with a sale running in front of it.
+  const saleOver = (progress: unknown) => {
+    setOpenPasskey(session);
+    const deskOperation = Promise.resolve('desk');
+    expect(reserveDeskSend(session, deskOperation, 'submitting')).toBe(true);
+    settleDeskSend(session, deskOperation, progress);
+    const sale = Promise.resolve('sale');
+    expect(reserveSellPayment(session, sale)).toBe(true);
+    return sale;
+  };
+
+  it('gives the outcome a sale found in the slot back once the sale settled', () => {
+    const kept = { status: 'failed', failure: { code: 'submit-unknown' } };
+    expect(deskOutcomeBehindSale(session)).toBeUndefined();
+    const sale = saleOver(kept);
+    expect(getDeskSend()?.kind).toBe('sell');
+    expect(deskOutcomeBehindSale(session)).toBe(kept);
+    expect(deskOutcomeBehindSale({ ...session, token: 'other' })).toBeUndefined();
+    expect(deskOutcomeBehindSale(undefined)).toBeUndefined();
+
+    settleSellPayment(session, sale);
+    expect(getDeskSend()).toEqual({ kind: 'desk', session, progress: kept });
+    expect(deskOutcomeBehindSale(session)).toBeUndefined();
+
+    // A second sale puts it aside again; nothing of it is lost.
+    const next = Promise.resolve('next');
+    expect(reserveSellPayment(session, next)).toBe(true);
+    settleSellPayment(session, next);
+    expect(getDeskSend()?.progress).toBe(kept);
+  });
+
+  it('drops the outcome behind a sale with its session, and when it is dismissed during the sale', () => {
+    const sale = saleOver('kept');
+    setOpenPasskey({ ...session, receiveIndex: 5 });
+    expect(deskOutcomeBehindSale(session)).toBe('kept');
+    setOpenPasskey({ ...session, token: 'newer' });
+    setOpenPasskey(session);
+    expect(deskOutcomeBehindSale(session)).toBeUndefined();
+    settleSellPayment(session, sale);
+    expect(getDeskSend()).toBeUndefined();
+
+    const second = saleOver('done');
+    clearDeskSendProgress({ ...session, token: 'other' });
+    clearDeskSendProgress(undefined);
+    expect(deskOutcomeBehindSale(session)).toBe('done');
+    clearDeskSendProgress(session);
+    expect(deskOutcomeBehindSale(session)).toBeUndefined();
+    expect(getDeskSend()?.operation).toBe(second);
+    settleSellPayment(session, second);
+    expect(getDeskSend()).toBeUndefined();
   });
 });
 

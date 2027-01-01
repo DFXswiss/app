@@ -46,6 +46,7 @@ import {
   displayHoldings,
   displayHistoryRows,
   formatSyncedTime,
+  isOnline,
   showWalletDisplay,
   unreachableError,
   useOnline,
@@ -55,7 +56,14 @@ import {
   type WalletDisplayHistory,
 } from './passkey-offline';
 import { historyWithPayments, outgoingOfHistoryRow, pendingBitcoinRow, shownOutgoing } from './passkey-outgoing';
-import { useLiveVersion } from './passkey-live';
+import {
+  accountNews,
+  liveReadRefused,
+  liveRetryDelay,
+  liveVersionPolled,
+  noteNews,
+  useLiveVersion,
+} from './passkey-live';
 import { followWalletConfig } from './passkey-speed-up-state';
 import {
   DEFAULT_PERIOD,
@@ -93,7 +101,7 @@ import { renderBehind } from './passkey-glass/shown-choice';
 import { isWalletFeatureEnabled } from './passkey-wallet-features';
 import { passkeyExitGuideUrl } from './passkey-help-links';
 import { PASSKEY_NOW_ONLY_ONE, passkeyLastCredential, passkeyMessage, walletEnvForHost } from './passkey-host';
-import { walletAnswerText } from './passkey-submit';
+import { PAYMENT_NOT_FINAL, sentNotFinal, walletAnswerText } from './passkey-submit';
 import { PASSKEY_LOCKED, PASSKEY_PAYMENT_IN_FLIGHT, passkeyResubmit, passkeySend } from './passkey-payment';
 import {
   FEATURE_DISABLED,
@@ -130,6 +138,7 @@ import PasskeyRevokeSheet from './passkey-revoke-sheet';
 import type { PasskeySale } from './passkey-sale';
 import {
   clearDeskSendProgress,
+  deskOutcomeBehindSale,
   getDeskSend,
   getOpenPasskey,
   keptSellPayment,
@@ -137,6 +146,7 @@ import {
   sameSession,
   setOpenPasskey,
   settleDeskSend,
+  submittedPayment,
   subscribeDeskSend,
   subscribeOpenPasskey,
   updateOpenPasskey,
@@ -166,6 +176,8 @@ import { openCryptoPayClient } from './passkey-open-crypto-pay-send';
 import PasskeySparkSend from './passkey-spark-send';
 import {
   DangerNotice,
+  keepsPayment,
+  keptFailure,
   PasskeyReceivePanel,
   PasskeySendPanel,
   paymentErrorText,
@@ -857,6 +869,11 @@ export default function PasskeyDesk({
   // meanwhile; see foregroundLoad.
   const foregroundLoads = useRef(0);
   const livePending = useRef(false);
+  // Whether the running background load was asked for by the safety poll, and what the last account answer said.
+  const livePolled = useRef(false);
+  // The failed loads since the last live event, until a load succeeds (undefined: every event is delivered).
+  const undelivered = useRef<number | undefined>(undefined);
+  const accountSeen = useRef<string | undefined>(undefined);
   const noteKindRef = useRef(noteKind);
   const shownPage = useRef(page);
   const currentPage = useRef(page);
@@ -1187,13 +1204,34 @@ export default function PasskeyDesk({
           setFiat('failed');
         }
       }
+      repeatLiveLoad(session, caught);
       throw caught;
     }
     if (newest() && isLive(session)) {
+      undelivered.current = undefined;
       setUnreachable(false);
       setReloading(false);
       setSyncedAt(Date.now());
     }
+  }
+
+  // The change a live event announced is still to be shown: the failed load is repeated in the background until one
+  // succeeds. A newer load replaces the repetition (clearAccountTimer), and offline nothing is sent: the live updates
+  // load again when the browser is online.
+  function repeatLiveLoad(session: OpenPasskey, error: unknown): void {
+    const failures = undelivered.current;
+    if (failures === undefined || !isLive(session)) return;
+    // A refusal that no repetition changes ends the delivery of what was announced: nothing is owed any more, so a
+    // change only the safety poll finds later is named as one (noteNews), as in passkey-payment-status.ts.
+    if (liveReadRefused(error)) {
+      undelivered.current = undefined;
+      return;
+    }
+    undelivered.current = failures + 1;
+    accountTimer.current = setTimeout(() => {
+      accountTimer.current = undefined;
+      if (isLive(session) && isOnline()) liveRefresh();
+    }, liveRetryDelay(failures));
   }
 
   async function loadAccount(
@@ -1274,6 +1312,7 @@ export default function PasskeyDesk({
       });
     }
     if (!isLive(session)) return;
+    noteNews(accountSeen, accountNews(answer), background && livePolled.current);
     setAccount(answer);
     setChartSource({ blockchain, addresses: answer.addresses.map((row) => row.address), session });
     if (answer.complete === false && attempt < ACCOUNT_RETRIES) {
@@ -1318,6 +1357,8 @@ export default function PasskeyDesk({
       foregroundLoads.current -= 1;
       if (foregroundLoads.current === 0 && livePending.current) {
         livePending.current = false;
+        // The foreground load may have started before the event: only the load that follows delivers it.
+        if (!livePolled.current) undelivered.current = 0;
         liveRefresh();
       }
     }
@@ -1518,6 +1559,7 @@ export default function PasskeyDesk({
     offerEvm(++configRequests.current, undefined);
     setConfigFailed(undefined);
     setAccountReading(true);
+    undelivered.current = undefined;
     setNetworkPolicy(undefined);
     setBitcoinFamily(false);
     setWalletConfig(undefined);
@@ -1560,9 +1602,10 @@ export default function PasskeyDesk({
   // A live event of wallet-api (switch walletLiveUpdates, passkey-live.ts) loads the wallet again in the background:
   // account with its outgoing payments and Bitcoin history, portfolio and registry (the merged history follows the
   // events itself). Unlike a reload it clears nothing, so the desk keeps what it shows until the answers are in;
-  // loadWallet's newest-load rule keeps a slow older answer away, and a failure is not shown (the next event, the poll
-  // or the next focus loads again). During the first load of a session or a reload it waits for that load to end
-  // (liveRefresh), so that load still shows its own failure.
+  // loadWallet's newest-load rule keeps a slow older answer away, and a failure is not shown: the load is repeated until
+  // it succeeds (repeatLiveLoad). A failed load of the safety poll is not, since it announced nothing, unless an event is
+  // still to be delivered. During the first load of a session or a reload it waits for that load to end (liveRefresh), so
+  // that load still shows its own failure.
   const live = useLiveVersion();
   // wallet-api's bitcoinSpeedUp changes nothing the desk renders: the hand-off of a pending entry reads it on the click
   // (pendingBitcoinRow), and the history reads every row by its own fields.
@@ -1570,6 +1613,8 @@ export default function PasskeyDesk({
   useEffect(() => {
     if (liveSeen.current === live) return;
     liveSeen.current = live;
+    livePolled.current = liveVersionPolled() && undelivered.current === undefined;
+    if (!livePolled.current) undelivered.current = 0;
     liveRefresh();
   }, [live]);
 
@@ -1957,16 +2002,22 @@ export default function PasskeyDesk({
   const sendProgress =
     open && deskSend?.kind === 'desk' && sameSession(deskSend.session, open)
       ? (deskSend.progress as SendProgress | undefined)
-      : undefined;
+      : // While a sale holds the payment slot, the outcome the desk showed before it stays the outcome of Send.
+        (deskOutcomeBehindSale(open) as SendProgress | undefined);
 
   // The outcome lives outside this instance, so a desk that mounts after the send settles still announces it
   // once. The send pages show the result themselves; every other page uses the toast.
   useEffect(() => {
     if (!sendProgress || sendProgress.status === 'submitting') return;
     if (!claimSendToast(sendProgress)) return;
+    // A payment wallet-api took and the network refused is known by its row (checkedSubmit): it may still be confirmed
+    // and is announced with its open outcome, as the Send page shows it, never as sent.
+    const refused = sendProgress.status === 'done' && sentNotFinal(submittedPayment(sendProgress.result.txid));
     displayPaymentToast(
       sendProgress.status === 'done'
-        ? `${translate('screens/home', 'Sent')}: ${sendProgress.result.txid}`
+        ? refused
+          ? translate('screens/home', PAYMENT_NOT_FINAL)
+          : `${translate('screens/home', 'Sent')}: ${sendProgress.result.txid}`
         : translate('screens/home', sendProgress.error),
     );
   }, [sendProgress]);
@@ -2255,6 +2306,7 @@ export default function PasskeyDesk({
           input,
           review: held.review,
           error: paymentErrorText(caught),
+          ...keptFailure(caught),
         });
         // wallet-api may hold the payment although the answer was lost: its account answer says so at once.
         reloadOpenWallet();
@@ -2284,7 +2336,13 @@ export default function PasskeyDesk({
       reloadOpenWallet();
       return sent;
     } catch (caught) {
-      settleDeskSend(paymentSession, operation, { status: 'failed', input, review, error: paymentErrorText(caught) });
+      settleDeskSend(paymentSession, operation, {
+        status: 'failed',
+        input,
+        review,
+        error: paymentErrorText(caught),
+        ...keptFailure(caught, failure),
+      });
       // As after the first attempt: wallet-api may hold the resubmitted payment although the answer was lost.
       if (held) reloadOpenWallet();
       throw caught;
@@ -2361,7 +2419,8 @@ export default function PasskeyDesk({
     const openNow = getOpenPasskey();
     if (!openNow || !canUseKeys(openNow)) return;
     const bitcoin = fromChoice && mainnetShown;
-    if (action === 'Send') clearDeskSendProgress(openNow);
+    // A payment that may have been sent stays: the send page shows it with Try again, never a form for a new payment.
+    if (action === 'Send' && !keepsPayment(sendProgress)) clearDeskSendProgress(openNow);
     // The camera of the glass design leaves the linked network of the desk behind as well.
     if (action === 'Send') openPage(bitcoin ? 'send-address' : 'send', glass !== null && mainnetShown);
     else openPage('receive', bitcoin);
@@ -3217,6 +3276,7 @@ export default function PasskeyDesk({
         // the page opens on that list when the hint of the wallet home led here.
         lightningResume={sparkOn(walletConfig) && sparkOpenSendsAsked()}
         lightningOpen={(show) => <PasskeySparkOpenHint onShow={show} />}
+        onLeave={() => leavePage(page as WalletSubpage)}
         onDone={() => {
           clearDeskSendProgress(getOpenPasskey());
           navigate(WALLET_PATHS.home);
