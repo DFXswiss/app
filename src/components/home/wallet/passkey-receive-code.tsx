@@ -25,7 +25,7 @@ export default function PasskeyReceiveCode({
   notice,
   locked = false,
 }: {
-  // The address is not to be handed on now: Copy and Share are off.
+  // The address is not to be handed on now: no code is drawn, and Copy and Share are off.
   locked?: boolean;
   address: string;
   whole: boolean;
@@ -60,7 +60,7 @@ export default function PasskeyReceiveCode({
           ) : null}
         </div>
         <div className="passkey-receive-qr" data-testid="passkey-receive-qr">
-          {address !== '' ? <QrBasic data={code} frame={false} mark={sign && <PasskeyQrMark sign={sign} />} /> : null}
+          {address !== '' && !locked ? <QrBasic data={code} frame={false} mark={sign && <PasskeyQrMark sign={sign} />} /> : null}
         </div>
         <button
           type="button"

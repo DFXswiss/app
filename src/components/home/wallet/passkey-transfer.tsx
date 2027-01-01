@@ -1084,8 +1084,8 @@ export function ReceiveDeposit({
   shown: string | undefined;
   whole: boolean;
   notice?: ReactNode;
-  // The address is not to be handed on now (a device still checks it, or showed another one): Copy and Share are off,
-  // and nothing says that it was copied.
+  // The address is not to be handed on now (a device still checks it, or showed another one): no code is drawn, Copy and
+  // Share are off, and nothing says that it was copied.
   locked?: boolean;
   // Glass design only: the sign of the network in the code, the asked amount, whose payment link Copy and Share then
   // hand over, and the row that asks for one.
@@ -1143,7 +1143,7 @@ export function ReceiveDeposit({
       {shown !== undefined ? (
         <div className="passkey-receive-card" data-testid="passkey-receive-card">
           <div className="passkey-receive-qr" data-testid="passkey-receive-qr">
-            {shown !== '' ? <QrBasic data={whole ? Lnurl.addressToPaymentLink(shown) : shown} frame={false} /> : null}
+            {shown !== '' && !locked ? <QrBasic data={whole ? Lnurl.addressToPaymentLink(shown) : shown} frame={false} /> : null}
           </div>
           {whole ? (
             <p

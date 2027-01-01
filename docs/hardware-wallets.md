@@ -62,6 +62,9 @@ The IDs are those `docs/own-key-wallets.md` refers to.
   again in a moment." and reads again on every event of wallet-api, on focus and when it is opened, never by itself
   (RCV-4 names what wallet-api still lacks there). "Check on BitBox02" shows it on the device, and the page compares the
   device's answer with the address it asked for. The answer for an address that was replaced meanwhile is dropped.
+  While the device checks an address, and after it showed another one for it, the view hands that address to nobody:
+  no code is drawn and Copy and Share are off. Only a check that matches gives it back; a check that failed or was
+  given up and a view that was left do not.
 - **HW-4 Send.** The form, the destination check, the fee choice and "Check the payment" are those of the DFX Web
   Wallet's own send. wallet-api prepares the payment from the coins of that account and chooses its change address. The
   send (`deviceSend` of `wallet-client.ts`, PKG-8) checks the prepared payment, runs the confirmation with the passkey or
