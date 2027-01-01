@@ -31,10 +31,13 @@ const mockClient = {
   walletSettings: jest.fn(),
 };
 
+// The SDK's own sign-in calls (`useAuth`) run as published; only the request function below them is replaced.
+jest.mock('@dfx.swiss/react/dist/hooks/api.hook', () => ({ useApi: () => ({ call: mockCall }) }));
 jest.mock('@dfx.swiss/react', () => ({
   Blockchain: { BITCOIN: 'Bitcoin' },
   useWalletApi: (token?: string) => mockUseWalletApi(token),
   useApi: () => ({ call: mockCall }),
+  useAuth: jest.requireActual('@dfx.swiss/react/dist/hooks/auth.hook').useAuth,
   useUserContext: () => ({ user: mockUser, isUserLoading: mockUserLoading }),
   useAuthContext: () => ({
     session: mockSessionAddress ? { address: mockSessionAddress } : undefined,

@@ -844,7 +844,8 @@ build with the switch off has it.
   the amount step also offers CHF, EUR and USD (the display currency first, each only once wallet-api's value route
   answered its price of one bitcoin). A fiat amount shows the BTC it sends, is turned into whole sats once at Continue,
   and review, a change of the fee and Try again keep those sats. The amount step also refuses more than the balance in
-  every unit. When it is off, the unit button switches BTC and sats only and the amount step asks for no price, as
+  every unit. The send form of the glass design (`walletGlassDesign`) offers only BTC and the display currency, no sats
+  and no further currency. When `walletFiatAmount` is off, the unit button switches BTC and sats only and the amount step asks for no price, as
   before; `src/__tests__/passkey-fiat-amount.test.tsx` tests both positions, and
   `src/__tests__/passkey-send-amount-unit.test.tsx` and `src/__tests__/passkey-fiat-value.test.tsx` run with it off.
 - `languageFromAccount` (the language of the app comes from the DFX account, owner decision of 2026-12-12): when it is
@@ -2951,17 +2952,19 @@ instead ("Which DFX account should this wallet use?", `passkey-account-choice-sh
   (`accountLoaded`); it sends no request of its own and sets no timer. A missing or malformed field, a failed load or a
   session another tab stored, whose user this tab never loads, means the default question. The app checks no role.
 - The DFX API does not know the wallet's login address: `POST /v1/auth/addressStatus` with the login text signed on the
-  device (`isAddressKnown`, `src/hooks/login-address.hook.ts`, sent by the bridge `src/hooks/sign-in-challenge.hook.ts`).
-  It goes without the session, opens none and runs only when the first condition holds. When it fails, the sign-in fails
-  with Try again; it never goes on into a separate account.
+  device (`isAddressKnown`, `src/hooks/login-address.hook.ts`), sent by the bridge `src/hooks/sign-in-challenge.hook.ts`
+  with the SDK's `addressStatus` (`useAuth` of `@dfx.swiss/react`). It goes without the session, opens none and runs
+  only when the first condition holds. When it fails, the sign-in fails with Try again; it never goes on into a
+  separate account.
 - It is no renewal after an account merge and no invitation is due.
 
 Neither option is preselected, and the open account is named only masked, whatever the length and form of its mail or
 login address (`accountHint`): never in full, because the device may be shared. "Open a separate account" is the default
 sign-in. "Add to this account" sends `POST /v1/auth` with the token and the `accountId` the customer saw
-(`addToAccount` in `src/hooks/sign-in-challenge.hook.ts`), only while that session is still the open one, never repeated
-without it, and accepts only a session of that account. When it is refused, nothing else is sent: the wallet says why and
-asks again as things stand then. An account the DFX API refused is not offered again for that session.
+(`addToAccount` in `src/hooks/sign-in-challenge.hook.ts`, over the SDK's `authenticate`), only while that session is
+still the open one, never repeated without it, and accepts only a session of that account. When it is refused, nothing
+else is sent: the wallet says why and asks again as things stand then. An account the DFX API refused is not offered
+again for that session.
 
 After an add that failed for any reason, a wallet DFX still does not know opens a separate account only after a click
 that names it ("Open a separate account" with the reason, `passkey-separate-account-sheet.tsx`), also when no session is
@@ -4897,6 +4900,11 @@ Run the files in question with `prd`:
 ```
 E2E_SWITCH_SET=prd npm run e2e:stack -- specs/smoke.spec.ts
 ```
+
+A spec file directly in `e2e-stack/specs/` that has recovery words or a private key on its pages keeps no trace,
+screenshot or video of a failure, and its steps name no such secret (`e2e-stack/specs/fixtures/no-recording.ts`). The
+shared `e2e-stack/specs/shared/wallet-security.spec.ts` shows the words of a test wallet without value and keeps its
+recordings.
 
 A pull request that adds or changes a website function must add or update the
 real test of that function in this harness. See

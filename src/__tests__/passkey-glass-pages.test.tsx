@@ -114,8 +114,12 @@ describe('the recovery words on their page', () => {
     confirmAll();
     press('Show words');
     again({ words: WORDS });
+    // The word check names words too: it opens only once they are uncovered.
+    expect(screen.getByRole('button', { name: 'Check my words' })).toBeDisabled();
+    press('Check my words');
     for (const word of WORDS) expect(document.body).not.toHaveTextContent(word);
     press('Tap to show');
+    expect(screen.getByRole('button', { name: 'Check my words' })).toBeEnabled();
     const list = screen.getByTestId('passkey-recovery-words');
     expect(list).toHaveFocus();
     expect(

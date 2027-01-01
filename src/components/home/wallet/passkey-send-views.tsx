@@ -118,11 +118,11 @@ function SendCodeFailure({ retry }: { retry: () => void }): JSX.Element {
 }
 
 // Until the code is there the page shows nothing in the form's place, and nothing moves when it arrives; a screen reader
-// hears that it loads (as TradeCodePending of wallet-trade.tsx).
+// hears that it loads, and a load that takes longer says so on the page too (as TradeCodePending of wallet-trade.tsx).
 function SendCodePending(): JSX.Element {
   const { translate } = useSettingsContext();
   return (
-    <p role="status" className="sr-only" data-testid="passkey-send-code-pending">
+    <p role="status" className="passkey-code-pending" data-testid="passkey-send-code-pending">
       {translate('screens/home', 'Loading…')}
     </p>
   );

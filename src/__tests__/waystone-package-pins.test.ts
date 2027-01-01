@@ -3,13 +3,14 @@ import { join } from 'path';
 
 // The Waystone network of the wallet (passkey-waystone.tsx, src/util/waystone-wallet.ts), the wallet's Bitcoin networks
 // and its Lightning on Spark run the published package bytes of @dfx.swiss/wallet 2.0.0-beta.37, @dfx.swiss/core
-// 2.0.0-beta.56 and @dfx.swiss/react 2.0.0-beta.56. Core has the ids of the six EVM networks
-// (`WALLET_EVM_NETWORK_IDS`, DFXswiss/packages#454) since 2.0.0-beta.43 (`gitHead` a60d0915), which Receive names; the
-// ranges of wallet (core ^2.0.0-beta.23) and react (core ^2.0.0-beta.56) take core as the one copy. Core and react
-// 2.0.0-beta.56 are the release of DFXswiss/packages#471 (their `gitHead` ea2236d8): `AuthWalletType.WEB_WALLET`, the
-// wallet type the passkey wallet names at its DFX sign-in (wallet-type-capability.util.ts), besides optional arguments
-// of the DFX sign-in calls (DFXswiss/packages#468). Wallet 2.0.0-beta.37 is the release of
-// DFXswiss/packages#446 (release commit bd627712, its `gitHead`), as react 2.0.0-beta.26 before this pin was: the
+// 2.0.0-beta.56 and @dfx.swiss/react 2.0.0-beta.56. Core and react 2.0.0-beta.56 are the release of DFXswiss/packages#471
+// (their `gitHead` ea2236d8): `AuthWalletType.WEB_WALLET`, the wallet type the passkey wallet names at its DFX sign-in
+// (wallet-type-capability.util.ts). Core and react 2.0.0-beta.54 before them were the release of DFXswiss/packages#468
+// (their `gitHead` 27114649): the status of a login address and the sign-in that adds one to exactly one account
+// (`addressStatus`, `accountId` and `token` of `authenticate`). Core 2.0.0-beta.43 (`gitHead` a60d0915) before it has the
+// ids of the six EVM networks (`WALLET_EVM_NETWORK_IDS`, DFXswiss/packages#454), which Receive names; the ranges of wallet
+// (core ^2.0.0-beta.23) and react (core ^2.0.0-beta.56) take core 2.0.0-beta.56 as the one copy. Wallet 2.0.0-beta.37 and
+// react 2.0.0-beta.26 before it are the release of DFXswiss/packages#446 (release commit bd627712, their `gitHead`): the
 // payment of an OpenCryptoPay link. The versions
 // between these and the ones below also brought the DFX swap a payment names, the cancel of a Lightning send before the
 // yes, the long poll of its status (#434), the direct check of a scanned payment during the confirmation (#435), the
