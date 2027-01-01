@@ -8,27 +8,11 @@ import {
   evmAssetOf,
   evmAssets,
   evmNetworkLabel,
-  evmNetworks,
-  evmSimulated,
   nativeAmount,
   parseAssetAmount,
   reviewAmount,
 } from '../components/home/wallet/passkey-evm-assets';
-import { evmConfig, evmReview, REGISTRY, registryAsset, TOKEN } from '../__fixtures__/evm-wallet';
-
-describe('evmNetworks', () => {
-  it('names exactly the EVM networks the config reports as on while the family is on', () => {
-    expect(evmNetworks(evmConfig(['Polygon', 'Ethereum']))).toEqual(['Ethereum', 'Polygon']);
-    expect(evmNetworks(evmConfig([]))).toEqual([]);
-  });
-
-  it('is empty while the family is off or absent, and without a config', () => {
-    expect(evmNetworks(evmConfig(['Ethereum'], false))).toEqual([]);
-    expect(evmNetworks(evmConfig(['Ethereum'], null))).toEqual([]);
-    expect(evmNetworks({} as never)).toEqual([]);
-    expect(evmNetworks(undefined)).toEqual([]);
-  });
-});
+import { evmReview, REGISTRY, registryAsset, TOKEN } from '../__fixtures__/evm-wallet';
 
 describe('evmAssets', () => {
   it('lists the registry’s EVM assets of the offered networks with the registry’s names', () => {
@@ -124,22 +108,13 @@ it('takes the decimals of a network’s own coin from the registry, and names no
   expect(reviewAmount(evmReview(), [])).toBeUndefined();
 });
 
-// Outside Production the package signs for simulated chains with ids of their own.
-describe('the simulated networks', () => {
-  const label = (network: 'Ethereum') =>
-    evmNetworkLabel(network, 'Ethereum', (key, values) => key.replace('{{network}}', values.network));
-
-  it.each(['loc', 'dev', 'stg'])('are named as simulated on %s', (env) => {
-    mockEnv = env;
-    expect(evmSimulated('Ethereum')).toBe(true);
-    expect(label('Ethereum')).toBe('Ethereum (simulated)');
-  });
-
-  it('are the real ones in Production, and a network the package does not sign for is none', () => {
-    mockEnv = 'prd';
-    expect(evmSimulated('Ethereum')).toBe(false);
-    expect(label('Ethereum')).toBe('Ethereum');
-    mockEnv = 'dev';
-    expect(evmSimulated('Unknown' as never)).toBe(false);
-  });
+// The networks are simulated everywhere but in Production (evmSimulated of passkey-evm-receive.tsx).
+it.each([
+  ['loc', 'Ethereum (simulated)'],
+  ['dev', 'Ethereum (simulated)'],
+  ['stg', 'Ethereum (simulated)'],
+  ['prd', 'Ethereum'],
+])('names a network on %s as %s', (env, name) => {
+  mockEnv = env;
+  expect(evmNetworkLabel('Ethereum', (key, values) => key.replace('{{network}}', values.network))).toBe(name);
 });

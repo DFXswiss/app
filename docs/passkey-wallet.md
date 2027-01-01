@@ -1692,11 +1692,13 @@ nicht, nennt die Meldung diese Währung und den fehlenden Betrag.
 
 Ausserhalb der Produktion signiert `@dfx.swiss/wallet` für simulierte Netze mit eigenen Chain-IDs. Dort steht hinter
 jedem Netzwerk **(simulated)**, und das Formular und die Prüfung sagen, dass kein echtes Geld bewegt wird und diese
-Coins keinen Wert haben. Die App liest das aus der Netztabelle des Pakets und führt keine eigene Liste.
+Coins keinen Wert haben. Massgebend ist wie auf **Receive** allein die Umgebung der Seite.
 
-Vor der ersten Abfrage eines Kontos bestätigt die Wallet, dass wallet-api die EVM-Adresse dieser Wallet kennt, und
-registriert sie sonst. Wie auf **Receive** zählt erst, dass die Liste der gespeicherten Adressen von wallet-api danach
-genau diese Adresse nennt. So geht es auch, wenn wallet-api die Familie `evm` erst nach dem Öffnen der Wallet einschaltet.
+Das Angebot und die Registrierung der EVM-Adresse sind dieselben wie auf **Receive**: Das Formular, **Speed up** und
+**Cancel payment** erscheinen nur auf den Netzen der neusten Antwort von wallet-api und erst, wenn deren Liste der
+gespeicherten Adressen genau die Adresse dieser Wallet nennt. Bis dahin wartet die Seite; schlägt die Registrierung fehl,
+sagt sie das und bietet **Try again** an. Schaltet wallet-api das Netz einer Zahlung ab, die noch nicht bestätigt ist,
+gilt diese als abgelehnt. Eine bestätigte Zahlung ohne bekannten Ausgang bleibt in jedem Fall sichtbar.
 
 `EvmSend` von `@dfx.swiss/wallet` führt jede Zahlung in einem Aufruf aus: wallet-api bereitet die Transaktion vor, das
 Gerät prüft sie gegen das Eingegebene, die Wallet zeigt sie zur Prüfung, die Bestätigung mit dem Passkey oder in einem

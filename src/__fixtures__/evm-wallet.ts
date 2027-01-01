@@ -1,6 +1,5 @@
 import type {
   WalletAssetRegistry,
-  WalletConfig,
   WalletEvmAccount,
   WalletEvmNetworkId,
   WalletEvmPayment,
@@ -13,14 +12,6 @@ import type { EvmPaymentReview } from '@dfx.swiss/wallet';
 export const RECIPIENT = '0x1111111111111111111111111111111111111111';
 export const TOKEN = '0xAbCdEf2222222222222222222222222222222222';
 export const HASH = `0x${'ab'.repeat(32)}`;
-
-export function evmConfig(networks: WalletEvmNetworkId[] = ['Ethereum', 'Polygon'], evm: boolean | null = true) {
-  return {
-    // `null`: a wallet-api that does not name the family.
-    families: { bitcoin: true, spark: false, ...(evm === null ? {} : { evm }) },
-    networks: Object.fromEntries(networks.map((network) => [network, true])),
-  } as unknown as WalletConfig;
-}
 
 export function registryAsset(change: Partial<WalletRegistryAsset> = {}): WalletRegistryAsset {
   return {

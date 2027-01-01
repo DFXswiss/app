@@ -383,13 +383,7 @@ const FILE_EXCEPTIONS: Record<string, Record<string, Set<string>>> = {
   'passkey-spark-send.tsx': {
     '@dfx.swiss/core': new Set(['sparkSendSizeError', 'sparkSendSwapError']),
   },
-  // Which ids of the config's `networks` are EVM networks, and which chain the package signs for on each of them here (a
-  // simulated one everywhere but in Production): constant tables, and nothing of them sends anything.
-  'passkey-evm-assets.ts': {
-    '@dfx.swiss/core': new Set(['WALLET_EVM_NETWORK_IDS']),
-    '@dfx.swiss/wallet': new Set(['evmNetworksOf', 'findEvmNetwork']),
-  },
-  // The same list of ids (DFXswiss/packages#454) for the networks Receive names.
+  // Which ids of the config's `networks` are EVM networks (DFXswiss/packages#454): a constant list that sends nothing.
   'passkey-evm-receive.tsx': {
     '@dfx.swiss/core': new Set(['WALLET_EVM_NETWORK_IDS']),
   },
@@ -1960,8 +1954,6 @@ describe('wallet client rule: the passkey wallet of this app talks to wallet-api
     ['a.ts', "import { RP_IDS, type KeyRing } from '@dfx.swiss/wallet';"],
     ['wallet-client.ts', "import { BitcoinSend, WalletApiAuth } from '@dfx.swiss/wallet';"],
     ['wallet-client.ts', "import { EvmSend, emailEvmConfirmer } from '@dfx.swiss/wallet';"],
-    ['passkey-evm-assets.ts', "import { WALLET_EVM_NETWORK_IDS } from '@dfx.swiss/core';"],
-    ['passkey-evm-assets.ts', "import { evmNetworksOf, findEvmNetwork } from '@dfx.swiss/wallet';"],
     ['passkey-evm-receive.tsx', "import { WALLET_EVM_NETWORK_IDS } from '@dfx.swiss/core';"],
     ['wallet-client.ts', "import { SparkDeviceSession, sparkNetworkOf } from '@dfx.swiss/wallet';"],
     ['passkey-spark.tsx', "import { useSparkWallet } from '@dfx.swiss/react';"],

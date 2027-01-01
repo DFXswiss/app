@@ -12499,6 +12499,29 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
         await waitFor(() => expect(screen.getByTestId('evm-page')).toBeInTheDocument());
       });
 
+      // One registration for Receive and Send: the page gets its state, and the networks of the newest offer.
+      it('gives the page the networks of the newest offer and the confirmed registration', async () => {
+        evmConfig(true, 'Ethereum', 'Base');
+        await openOn('/wallet/send/evm', false);
+        await waitFor(() => expect(mockEvmPage.mock.calls.at(-1)?.[0].registration).toBe('confirmed'));
+        expect(mockClient.storedAddresses).toHaveBeenCalled();
+        const { onChanged } = mockEvmPage.mock.calls.at(-1)?.[0] as { onChanged: () => void };
+        evmConfig(true, 'Ethereum');
+        await act(async () => onChanged());
+        await waitFor(() => expect(screen.getByTestId('evm-page')).toHaveTextContent(/^Ethereum$/));
+      });
+
+      it('gives the page a failed registration, whose Try again registers the address anew', async () => {
+        evmConfig(true, 'Ethereum');
+        mockClient.storedAddresses.mockResolvedValue([]);
+        await openOn('/wallet/send/evm', false);
+        const props = () => mockEvmPage.mock.calls.at(-1)?.[0] as { registration: string; onRegister: () => void };
+        await waitFor(() => expect(props().registration).toBe('failed'));
+        mockClient.storedAddresses.mockResolvedValue(STORED);
+        await act(async () => props().onRegister());
+        await waitFor(() => expect(props().registration).toBe('confirmed'));
+      });
+
       it('waits while another payment of the wallet is being submitted', async () => {
         evmConfig(true, 'Ethereum');
         const { unmount } = await openOn('/wallet/send/choice', true);

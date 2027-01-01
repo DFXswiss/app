@@ -165,7 +165,7 @@ function PaymentHead({ payment, assets }: { payment: WalletEvmPayment; assets: r
         <span className="min-w-0 break-all font-semibold text-dfxBlue-800">
           {asset && action.amount !== null ? formatAssetBalance(action.amount, asset) : action.assetId}
         </span>
-        <span className="text-sm text-dfxGray-800">{asset?.networkName ?? evmNetworkLabel(network, network, t)}</span>
+        <span className="text-sm text-dfxGray-800">{asset?.networkName ?? evmNetworkLabel(network, t)}</span>
       </div>
       <GroupedAddress address={action.recipient} />
     </>

@@ -15,13 +15,17 @@ import {
   evmAssetOf,
   evmAssets,
   evmNetworkLabel,
-  evmSimulated,
   nativeAmount,
   parseAssetAmount,
   reviewAmount,
   type EvmAsset,
 } from './passkey-evm-assets';
-import { EVM_RECORDS_UNAVAILABLE, evmErrorText, type EvmText } from './passkey-evm-error-text';
+import {
+  EVM_ERROR_NOT_REGISTERED,
+  EVM_RECORDS_UNAVAILABLE,
+  evmErrorText,
+  type EvmText,
+} from './passkey-evm-error-text';
 import EvmOutgoing from './passkey-evm-outgoing';
 import {
   clearEvmProgress,
@@ -35,7 +39,9 @@ import {
   type EvmProgress,
   type EvmReplaced,
 } from './passkey-evm-payment';
+import { evmSimulated } from './passkey-evm-receive';
 import type { EvmShown } from './passkey-evm-records';
+import type { EvmRegistration } from './passkey-evm-registration';
 import {
   PASSKEY_ERROR_AMOUNT,
   PASSKEY_ERROR_DESTINATION,
@@ -105,6 +111,7 @@ type FieldError = { field: 'recipient' | 'amount'; text: string };
 // is declined, and the package releases what it prepared.
 interface Run {
   open: boolean;
+  network?: WalletEvmNetworkId;
   answer?: (confirmed: boolean) => void;
 }
 
@@ -112,17 +119,24 @@ interface Run {
  * Sending on the EVM networks: the asset, the network, the recipient, the amount and the fee choice on one page, then
  * the review of the transaction this device checked, the confirmation and the result, and the payments that are still on
  * their way with Speed up and Cancel. wallet-api names the assets, balances, fees and the maximum; the wallet package
- * checks and signs. The page computes and decides nothing of a payment.
+ * checks and signs. The page computes and decides nothing of a payment. The form, Speed up and Cancel show only on the
+ * networks of wallet-api's newest offer and once the EVM address is confirmed (passkey-evm-registration.ts); a payment
+ * the user confirmed shows until its outcome is known, whatever wallet-api offers.
  */
 export default function PasskeyEvmSend({
   networks,
+  registration,
+  onRegister,
   loadRegistry,
   currency,
   onChanged,
   onDone,
 }: {
-  /** The EVM networks wallet-api offers now (evmNetworks). */
+  /** The EVM networks of wallet-api's newest offer. */
   networks: readonly WalletEvmNetworkId[];
+  registration: EvmRegistration;
+  /** Try again after a failed registration. */
+  onRegister: () => void;
   loadRegistry: () => Promise<WalletAssetRegistry>;
   currency: WalletCurrency;
   /** A payment was sent, or may have been: the wallet reads its balances again. */
@@ -149,12 +163,13 @@ export default function PasskeyEvmSend({
   const run = useRef<Run>({ open: false });
   const id = useId();
   const networkList = networks.join(',');
+  const registered = registration === 'confirmed';
 
   const assets = useMemo(
     () =>
       (registry?.value ? evmAssets(registry.value, networks) : []).map((asset) => ({
         ...asset,
-        networkName: evmNetworkLabel(asset.network, asset.networkName, t),
+        networkName: evmNetworkLabel(asset.networkName, t),
       })),
     // `networks` is new on every render of the desk; its content decides.
     [registry, networkList, translate],
@@ -174,9 +189,10 @@ export default function PasskeyEvmSend({
     };
   }, [attempt]);
 
-  // The balances and the payments on their way, of every offered network: read when the page opens, on wallet-api's live
-  // event and after a payment.
+  // The balances and the payments on their way, of every offered network: read once the address is confirmed, on
+  // wallet-api's live event and after a payment.
   useEffect(() => {
+    if (!registered) return;
     let alive = true;
     for (const network of networks) {
       const set = (loaded: Loaded<WalletEvmAccount>) =>
@@ -189,7 +205,7 @@ export default function PasskeyEvmSend({
     return () => {
       alive = false;
     };
-  }, [networkList, live, attempt, progress?.status]);
+  }, [networkList, registered, live, attempt, progress?.status]);
 
   function leaveRun(): void {
     run.current.open = false;
@@ -207,6 +223,14 @@ export default function PasskeyEvmSend({
     [],
   );
 
+  // wallet-api no longer offers the network of the payment that is being prepared or reviewed: it is declined. One the
+  // user confirmed goes on to its outcome.
+  useEffect(() => {
+    const { open, network } = run.current;
+    if (!open || network === undefined || networks.includes(network)) return;
+    if (getEvmProgress()?.status !== 'submitting') leaveRun();
+  }, [networkList]);
+
   const submitting = progress?.status === 'submitting';
   const setBack = step?.setBack;
   const canLeaveRun = (preparing || review !== undefined) && !submitting;
@@ -216,10 +240,14 @@ export default function PasskeyEvmSend({
     return () => setBack?.(undefined);
   }, [setBack, canLeaveRun]);
 
-  async function pay(start: Parameters<typeof payEvm>[0], replaced?: EvmReplaced): Promise<void> {
+  async function pay(
+    network: WalletEvmNetworkId,
+    start: Parameters<typeof payEvm>[0],
+    replaced?: EvmReplaced,
+  ): Promise<void> {
     // A second tap before the page changed starts nothing.
     if (run.current.open) return;
-    const own: Run = { open: true };
+    const own: Run = { open: true, network };
     run.current = own;
     setFailure(undefined);
     setFieldError(undefined);
@@ -291,8 +319,8 @@ export default function PasskeyEvmSend({
       </p>
     );
   }
-  if (registry?.value === undefined) {
-    return registry === undefined ? (
+  if (registry?.value === undefined || registration === 'waiting') {
+    return registry === undefined || registry.value !== undefined ? (
       <p role="status" className="px-4 pt-6 text-base text-dfxGray-800">
         {t('Loading assets')}
       </p>
@@ -333,9 +361,25 @@ export default function PasskeyEvmSend({
     const { network, prepareId } = payment;
     const target = { network, prepareId, kept: keptEvmPayment(prepareId) };
     void pay(
+      network,
       (send, confirm) =>
         kind === 'speedUp' ? send.speedUp({ ...target, fee: 'fast' }, confirm) : send.cancelPayment(target, confirm),
       { kind, prepareIds: payment.replaces ? [payment.replaces, prepareId] : [prepareId] },
+    );
+  }
+
+  // wallet-api has not confirmed this wallet's address: no form, no Speed up and no Cancel.
+  if (!registered) {
+    return (
+      <div className="grid gap-4 px-4 pt-4" data-testid="passkey-evm-unregistered">
+        {notice}
+        <p role="alert" className="text-base text-dfxGray-800">
+          {t(EVM_ERROR_NOT_REGISTERED)}
+        </p>
+        <button type="button" className={SEND_PRIMARY} onClick={onRegister}>
+          {t('Try again')}
+        </button>
+      </div>
     );
   }
 
@@ -371,13 +415,15 @@ export default function PasskeyEvmSend({
       return;
     }
     const { network, asset: contract } = asset;
-    void pay((send, confirm) => send.send({ network, asset: contract, recipient: to, amount: units, fee }, confirm));
+    void pay(network, (send, confirm) =>
+      send.send({ network, asset: contract, recipient: to, amount: units, fee }, confirm),
+    );
   }
 
   return (
     <section className="mx-auto grid w-full max-w-[520px] gap-5 px-4 pb-6 pt-4" data-testid="passkey-evm-send">
       {notice}
-      {networks.some(evmSimulated) && <SimulatedNotice />}
+      {evmSimulated() && <SimulatedNotice />}
       {unresolved && (
         <p role="status" className="text-base text-dfxGray-800" data-testid="passkey-evm-unresolved">
           {t(PASSKEY_ERROR_PAYMENT_IN_FLIGHT)}
@@ -573,7 +619,7 @@ function paymentAmount(review: EvmShown, assets: readonly EvmAsset[]): string | 
 }
 
 function networkName({ network }: EvmShown, assets: readonly EvmAsset[], t: Translate): string {
-  return assets.find((asset) => asset.network === network)?.networkName ?? evmNetworkLabel(network, network, t);
+  return assets.find((asset) => asset.network === network)?.networkName ?? evmNetworkLabel(network, t);
 }
 
 // Every figure is the package's review of the transaction it will sign; the values in the display currency are
@@ -637,7 +683,7 @@ function EvmReview({
           {t(EVM_L1_FEE, { fee: l1Fee })}
         </p>
       )}
-      {(evmSimulated(review.network) || review.fiat?.testValue) && <SimulatedNotice />}
+      {(evmSimulated() || review.fiat?.testValue) && <SimulatedNotice />}
       {values && fiat?.stale && <p className="text-sm text-dfxGray-800">{t(PRICES_NOT_CURRENT)}</p>}
       <button
         type="button"

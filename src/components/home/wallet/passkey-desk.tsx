@@ -198,7 +198,6 @@ import type { HistoryFold } from './passkey-history-fold';
 import PasskeyWalletHistory, { PasskeyHistory } from './passkey-wallet-history';
 import { walletSupportEntryOn } from './passkey-support-switch';
 import PasskeyUltra from './passkey-ultra';
-import { evmNetworks as evmNetworksToSendOn } from './passkey-evm-assets';
 import { endEvmPayments, getEvmProgress, subscribeEvmPayment } from './passkey-evm-payment';
 import PasskeyEvmSend from './passkey-evm-send';
 import EvmSendEntry from './passkey-evm-entry';
@@ -1203,13 +1202,7 @@ export default function PasskeyDesk({
     const request = ++configRequests.current;
     try {
       config = await api.getConfig();
-      try {
-        offer = walletOffer(config, session.bitcoinNetwork);
-      } catch (malformed) {
-        // An answer without a readable offer is no config: nothing of the answer before it stays.
-        if (newest() && isLive(session)) setWalletConfig(undefined);
-        throw malformed;
-      }
+      offer = walletOffer(config, session.bitcoinNetwork);
     } catch (caught) {
       // No config answer, or a malformed one: the network and bank pages say so with Try again instead of loading without end.
       if (newest() && isLive(session)) {
@@ -2719,10 +2712,10 @@ export default function PasskeyDesk({
       <DangerNotice title={t('DFX could not be reached')} hint={t('Your wallet is fine. Try again in a moment.')} />
     </div>
   );
-  // Sending on the EVM networks: offered only on Mainnet and only while wallet-api's config reports the family `evm` and
-  // at least one of its networks as on: a failed newest config read confirms neither, so nothing is offered on the answer
-  // before it. A payment of this session keeps its page until its outcome is known.
-  const evmSendNetworks = mainnetShown && !newestConfigFailed ? evmNetworksToSendOn(walletConfig) : [];
+  // Sending on the EVM networks: offered only on Mainnet, on the networks of wallet-api's newest offer (evmNetworksOn, as
+  // on Receive; none after a failed or malformed config answer). The page uses the address only once its registration is
+  // confirmed. A payment of this session keeps its page until its outcome is known.
+  const evmSendNetworks = mainnetShown ? evmNetworks : [];
   const openEvmSend = (): void => {
     const session = getOpenPasskey();
     if (!getDeskSend()?.operation && session && canUseKeys(session)) openPage('send-evm', true);
@@ -2730,7 +2723,7 @@ export default function PasskeyDesk({
   const evmSendPage = (): JSX.Element => {
     if (evmSendNetworks.length === 0 && evmProgress === undefined) {
       if (newestConfigFailed) return configFailedView;
-      return mode === undefined || walletConfig === undefined ? (
+      return mode === undefined || evmNetworksOn === undefined ? (
         waitingView
       ) : (
         <p role="status" data-testid="passkey-evm-unavailable" className="px-4 pt-4 text-base text-dfxGray-800">
@@ -2741,6 +2734,8 @@ export default function PasskeyDesk({
     return (
       <PasskeyEvmSend
         networks={evmSendNetworks}
+        registration={evmRegistration}
+        onRegister={confirmEvmAddress}
         loadRegistry={() => walletApiRef.current.getAssets()}
         currency={currentSymbol}
         onChanged={reloadOpenWallet}

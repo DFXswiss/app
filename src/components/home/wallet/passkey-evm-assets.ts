@@ -1,24 +1,11 @@
-import {
-  isWalletNetworkEnabled,
-  WALLET_EVM_NETWORK_IDS,
-  type WalletAssetRegistry,
-  type WalletConfig,
-  type WalletEvmNetworkId,
-  type WalletRegistryAsset,
-} from '@dfx.swiss/core';
-import { evmNetworksOf, findEvmNetwork, type EvmKeptPayment, type EvmPaymentReview } from '@dfx.swiss/wallet';
-import { walletEnvForHost } from './passkey-host';
+import type { WalletAssetRegistry, WalletEvmNetworkId, WalletRegistryAsset } from '@dfx.swiss/core';
+import type { EvmKeptPayment, EvmPaymentReview } from '@dfx.swiss/wallet';
+import { evmSimulated } from './passkey-evm-receive';
 import { formatAssetBalance } from './passkey-portfolio';
 
 // What the wallet can send on the EVM networks: the assets of wallet-api's registry (GET /v1/wallet/assets) on the
-// networks its config reports as on. The app keeps no list of networks, assets or contracts of its own.
-// `WALLET_EVM_NETWORK_IDS` of @dfx.swiss/core names which ids of the config's `networks` are EVM networks.
-
-/** The EVM networks wallet-api offers now: none while the family `evm` is off or absent, or no config was loaded. */
-export function evmNetworks(config: WalletConfig | undefined): WalletEvmNetworkId[] {
-  if (config?.families?.evm !== true) return [];
-  return WALLET_EVM_NETWORK_IDS.filter((network) => isWalletNetworkEnabled(config, network));
-}
+// networks of its newest offer, which the desk hands over (evmNetworksOn in passkey-desk.tsx). The app keeps no list of
+// networks, assets or contracts of its own.
 
 /** One asset on one network, as the registry names it and as the wallet package takes it. */
 export interface EvmAsset {
@@ -105,22 +92,10 @@ export function reviewAmount(
 
 export const EVM_SIMULATED_NETWORK = '{{network}} (simulated)';
 
-/**
- * Whether `network` is a simulated chain here. The package signs for the mainnets in Production only and for simulated
- * chains with ids of their own everywhere else, and it refuses an account or a payment of any other chain; so its table
- * for this environment says which one a payment goes to.
- */
-export function evmSimulated(network: WalletEvmNetworkId): boolean {
-  const env = walletEnvForHost(window.location.hostname);
-  const own = evmNetworksOf(env).find(({ blockchain }) => blockchain === network);
-  return own !== undefined && findEvmNetwork(own.chainId) === undefined;
-}
-
-/** `name` of `network` as the pages show it: a simulated chain never reads like the real network. */
+/** The name of a network as the pages of a payment show it: a simulated chain never reads like the real network. */
 export function evmNetworkLabel(
-  network: WalletEvmNetworkId,
   name: string,
   translate: (key: string, values: Record<string, string>) => string,
 ): string {
-  return evmSimulated(network) ? translate(EVM_SIMULATED_NETWORK, { network: name }) : name;
+  return evmSimulated() ? translate(EVM_SIMULATED_NETWORK, { network: name }) : name;
 }
