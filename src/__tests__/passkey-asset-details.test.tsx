@@ -156,7 +156,7 @@ async function settle(): Promise<void> {
 
 async function show(asset = 'BTC', glass = false) {
   const view = render(
-    <GlassDesignContext.Provider value={glass}>
+    <GlassDesignContext.Provider value={glass ? { current: new Set<string>() } : null}>
       <PasskeyAssetDetails asset={asset} token="wallet-token" onBack={onBack} />
     </GlassDesignContext.Provider>,
   );
