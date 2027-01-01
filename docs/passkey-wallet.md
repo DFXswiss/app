@@ -1248,12 +1248,13 @@ payment that is on its way** öffnest, zeigt nur die eigenen Angaben, nie Betrag
 gescannten Codes.
 
 Scannst du dieselbe Rechnung wieder, während deine abgebrochene Zahlung noch geschlossen wird, wartet das Wallet-Paket
-darauf und bereitet dann eine neue vor. Verlässt du die Seite vorher, entsteht keine. Auch ein anderer Code, den du
-während des Schliessens scannst, wird erst vorbereitet, wenn dieses Schliessen beendet ist.
+darauf und bereitet dann eine neue vor. Verlässt du die Seite vorher, entsteht keine. Ein anderer Code, den du während
+des Schliessens scannst, wird sofort vorbereitet.
 
 Hat die gescannte Rechnung schon eine andere offene, unsignierte Zahlung (etwa von vor einem Neuladen, aus einer früheren
 Sitzung der Wallet oder weil das Schliessen einer abgebrochenen Zahlung scheiterte), legt wallet-api keine
-zweite an, und das Wallet-Paket führt die ältere fort. Verlässt du ihr Angebot, wird sie unsigniert geschlossen, und der
+zweite an, und das Wallet-Paket führt die ältere fort. Betrag, Gebühr und Gesamtbetrag der Bestätigung sind dann die
+der älteren Zahlung; der Ablauf während des Vorbereitens und die Hinweise zum Betrag des Codes stammen vom neuen Scan. Verlässt du ihr Angebot, wird sie unsigniert geschlossen, und der
 nächste Scan der Rechnung bekommt eine neue. Verlässt du die Seite, während das Paket noch klärt, ob eine ältere Zahlung
 die Rechnung hält, kann diese geschlossen werden oder offen bleiben; bezahlt ist in beiden Fällen nichts.
 
