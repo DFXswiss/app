@@ -30,7 +30,9 @@ export const LIVE_BACKOFF_MAX_MS = 30_000;
 export const LIVE_STABLE_MS = 30_000;
 
 // The contact book has an event of its own: wallet-api names the kind `contacts` in `changed` whenever a contact of the
-// account was created, changed or deleted (DFXswiss/wallet-api#474), on this device or another one. The contacts
+// account was created, changed or deleted (DFXswiss/wallet-api#474), on this device or another one. A wallet-api that
+// sends it says so in `features.contactEvents` of its config, and the wallet has a contact book only then
+// (passkey-contacts-api.ts, CONTACTS_FEATURE): the routes of an instance without the event open nothing. The contacts
 // version below rises on that event alone, not on an event of another kind, and on every occasion on which events may
 // have been missed: each `ready`, the focus, the tab visible again, the browser online again. The safety poll never
 // raises it.

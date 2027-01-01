@@ -24,6 +24,7 @@ const book = (name?: string): ContactBook => ({
         {
           id: 'c1',
           name,
+          version: `v-${name}`,
           addresses: [{ id: 'a1', address: ADDRESS } as Contact['addresses'][number]],
         },
       ]

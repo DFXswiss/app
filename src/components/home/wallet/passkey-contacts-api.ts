@@ -1,5 +1,7 @@
+import { FeatureFlags } from '../../../config/feature-flags';
 import { passkeyErrorCode } from './passkey-error-text';
 import { walletAnswerText } from './passkey-submit';
+import { isWalletFeatureEnabled } from './passkey-wallet-feature-switch';
 import { walletContactRequest } from './wallet-client';
 
 // The contact book of wallet-api (DFXswiss/wallet-api#416), for which the pinned @dfx.swiss/core has no WalletApi method
@@ -11,17 +13,36 @@ import { walletContactRequest } from './wallet-client';
 //   POST wallet/contacts             -> the contact   400 the codes of MESSAGES, 409 ContactLimit, ContactAddressDuplicate
 //   POST wallet/contacts/:id         -> the contact; `addresses` replaces the whole list   the same, 404 ContactNotFound
 //        A field that is left out stays as wallet-api has it; at least one has to be there.
-//        `version`: the version of the contact the change was made from. wallet-api then makes the change only while
-//        the contact still has it (409 ContactChanged), and answers a repeated request with the contact. A wallet-api
-//        that answers no `version` with its contacts does not know the field and refuses it, so none is sent to it:
-//        there the later of two changes of a field replaces the earlier one.
-//   POST wallet/contacts/:id/delete  -> nothing       404 ContactNotFound
-//        `version`, under the same condition: the version of the contact the user was asked about. wallet-api then
-//        deletes it only while it still has that version (409 ContactChanged).
+//        `version`, always: the version of the contact the change was made from. wallet-api makes the change only while
+//        the contact still has it (409 ContactChanged), and answers a repeated request with the contact. An instance
+//        of wallet-api that does not know the field refuses it (400) and writes nothing.
+//   POST wallet/contacts/:id/delete-unchanged { version } -> nothing   404 ContactNotFound, 409 ContactChanged
+//        The version of the contact the user was asked about: wallet-api deletes it only while it still has that
+//        version. An instance that does not know the conditional delete has no such route: it answers 404 without the
+//        code ContactNotFound and deletes nothing.
 // Every route: 429 ContactsRateLimited.
+// The version and the conditional delete are DFXswiss/wallet-api#477. The app never sends a change or a delete of a
+// contact without its version, and never repeats a refused one without: the unconditional
+// `POST wallet/contacts/:id/delete` and a change without `version` are not used (two devices would overwrite each other
+// without a word).
 
-// wallet-api's signal of the contact book in `features` of GET /v1/wallet/config.
-export const CONTACTS_FEATURE = 'contacts';
+// wallet-api's signal in `features` of GET /v1/wallet/config that every change of a contact is pushed as the event
+// `contacts` (passkey-live.ts). The wallet-api that names it is the one whose contacts have a `version` and that has
+// `delete-unchanged` (DFXswiss/wallet-api#477). The older signal `contacts` names the routes alone; a wallet-api with
+// only that one neither pushes nor compares.
+export const CONTACTS_FEATURE = 'contactEvents';
+
+// Whether the wallet has a contact book with this config of wallet-api: only where a change of a contact reaches every
+// open wallet as an event. That takes wallet-api's signal above, its event stream (`liveUpdates`, which the event
+// travels on) and the app's own use of that stream (switch walletLiveUpdates, which is no switch of the contact book).
+// Where one of them is missing the wallet works as without a contact book, and asks no contact route.
+export function contactBookOffered(config: unknown): boolean {
+  return (
+    FeatureFlags.walletLiveUpdates &&
+    isWalletFeatureEnabled(config, CONTACTS_FEATURE) &&
+    isWalletFeatureEnabled(config, 'liveUpdates')
+  );
+}
 
 export interface ContactAddress {
   id: string;
@@ -41,8 +62,8 @@ export interface ContactAddress {
 export interface Contact {
   id: string;
   name: string;
-  // Another text whenever the name or the addresses are other ones; absent from a wallet-api that does not know it.
-  version?: string;
+  // Another text whenever the name or the addresses are other ones. Every change and delete names it.
+  version: string;
   addresses: ContactAddress[];
 }
 
@@ -89,8 +110,13 @@ export const CONTACT_CHANGED =
 export const CONTACT_DELETE_CHANGED =
   'This contact was changed on another device. It was not deleted. Check it and delete again.';
 
+// An instance of wallet-api that does not know the version of a change or the conditional delete refused the request
+// and wrote nothing (a rolling deployment or a rollback). The app does not send the request in another form.
+export const CONTACT_UNAVAILABLE = 'Your contacts cannot be changed at the moment. Please try again later.';
+
 // wallet-api's refusals, each with what the user can do. A code that is not here shows wallet-api's own sentence.
 const MESSAGES: Record<string, string> = {
+  BadRequest: CONTACT_UNAVAILABLE,
   ContactNameInvalid: 'This name is too long or not valid. Enter another name.',
   ContactAddressesInvalid: 'Enter at least one address.',
   ContactAddressLimit: 'This contact has too many addresses.',
@@ -118,9 +144,20 @@ export interface ContactRefusal {
 
 const ANOTHER_CONTACT = 'This address is already saved in another contact.';
 
+// Whether the instance that answered has no such route: a 404 that is not wallet-api's own ContactNotFound.
+function contactRouteMissing(error: unknown): boolean {
+  return (
+    (error as { statusCode?: unknown } | null)?.statusCode === 404 && passkeyErrorCode(error) !== 'ContactNotFound'
+  );
+}
+
 export function contactRefusal(error: unknown): ContactRefusal {
   const code = passkeyErrorCode(error) ?? '';
-  const text = Object.prototype.hasOwnProperty.call(MESSAGES, code) ? MESSAGES[code] : walletAnswerText(error);
+  const text = contactRouteMissing(error)
+    ? CONTACT_UNAVAILABLE
+    : Object.prototype.hasOwnProperty.call(MESSAGES, code)
+      ? MESSAGES[code]
+      : walletAnswerText(error);
   // The two fields wallet-api puts beside the code. The pinned @dfx.swiss/core does not pass them on (its ApiException
   // knows neither); entryRefusal finds the same without them.
   const { index, contact: owner } = (error ?? {}) as { index?: number; contact?: { id: string; name: string } };
@@ -167,8 +204,34 @@ export async function entryRefusal(
   return more.length === 0 ? { ...refusal, index: only } : refusal;
 }
 
-export function loadContacts(token: string): Promise<ContactBook> {
-  return walletContactRequest<ContactBook>(token, { url: 'wallet/contacts', method: 'GET' });
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
+const isText = (value: unknown): value is string => typeof value === 'string' && value !== '';
+
+// Whether an answer is a contact the app can show, change and delete: its id, its name, its version and its addresses.
+function isContact(value: unknown): value is Contact {
+  return (
+    isRecord(value) &&
+    isText(value.id) &&
+    typeof value.name === 'string' &&
+    isText(value.version) &&
+    Array.isArray(value.addresses) &&
+    value.addresses.every((item) => isRecord(item) && isText(item.id) && isText(item.address))
+  );
+}
+
+function isBook(value: unknown): value is ContactBook {
+  return isRecord(value) && Array.isArray(value.contacts) && value.contacts.every(isContact) && isRecord(value.limits);
+}
+
+// A success whose body is not what the route answers (cut off on the way: the pinned DfxHttpClient then resolves with
+// undefined or with a part) is a lost answer: what wallet-api did is not known, and nothing of it is shown or kept.
+function read<T>(answer: unknown, isRight: (value: unknown) => value is T): T {
+  if (isRight(answer)) return answer;
+  throw Object.assign(new Error('Network error: the answer of the contact book cannot be read'), { statusCode: 0 });
+}
+
+export async function loadContacts(token: string): Promise<ContactBook> {
+  return read(await walletContactRequest<unknown>(token, { url: 'wallet/contacts', method: 'GET' }), isBook);
 }
 
 // The contact that has an address, compared letter by letter: `address` is one wallet-api answered (a payment, or
@@ -201,13 +264,13 @@ function contactUrl(id: string): `wallet/contacts/${string}` {
   return `wallet/contacts/${encodeURIComponent(id)}`;
 }
 
-// Whether a contact of wallet-api's list is exactly the entry: its name and all its addresses, letter by letter. The
-// addresses of a contact differ from each other, so with the same count none of the entry is missing.
+// Whether a contact of wallet-api's list is exactly the entry: its name and its addresses in their order, letter by
+// letter. wallet-api keeps the order it was given, so the same addresses in another order are another contact.
 function isEntry({ name, addresses }: Contact, entry: ContactEntry): boolean {
   return (
     name === entry.name.trim() &&
     addresses.length === entry.addresses.length &&
-    addresses.every((item) => entry.addresses.includes(item.address))
+    addresses.every((item, position) => item.address === entry.addresses[position])
   );
 }
 
@@ -217,7 +280,8 @@ function isEntry({ name, addresses }: Contact, entry: ContactEntry): boolean {
 // be read prove nothing: the refusal stands.
 export async function createContact(token: string, entry: ContactEntry, retry: boolean): Promise<Contact> {
   try {
-    return await walletContactRequest<Contact>(token, { url: 'wallet/contacts', method: 'POST', data: body(entry) });
+    const request = { url: 'wallet/contacts', method: 'POST', data: body(entry) } as const;
+    return read(await walletContactRequest<unknown>(token, request), isContact);
   } catch (caught) {
     if (!retry || passkeyErrorCode(caught) !== 'ContactAddressDuplicate') throw caught;
     const book = await loadContacts(token).catch(() => undefined);
@@ -228,17 +292,17 @@ export async function createContact(token: string, entry: ContactEntry, retry: b
 }
 
 // `change` names only what the user changed. `version`: the version of the contact the user made the change from, as
-// wallet-api answered it. With it wallet-api refuses the change when another device saved one meanwhile (ContactChanged,
-// contactChanged below). Without it, for a wallet-api that answers none, a field that is sent replaces what another
-// device saved meanwhile.
-export function updateContact(
+// wallet-api answered it. wallet-api refuses the change when another device saved one meanwhile (ContactChanged,
+// contactChanged below). There is no change without it: an instance that does not know the field refuses the request,
+// and the refusal stands.
+export async function updateContact(
   token: string,
   id: string,
   change: Partial<ContactEntry>,
-  version?: string,
+  version: string,
 ): Promise<Contact> {
-  const data = { ...body(change), ...(version !== undefined ? { version } : {}) };
-  return walletContactRequest<Contact>(token, { url: contactUrl(id), method: 'POST', data });
+  const data = { ...body(change), version };
+  return read(await walletContactRequest<unknown>(token, { url: contactUrl(id), method: 'POST', data }), isContact);
 }
 
 // Whether wallet-api refused a change or a delete because the contact is no longer the one it was made from.
@@ -247,15 +311,16 @@ export function contactChanged(error: unknown): boolean {
 }
 
 // A contact wallet-api no longer knows (deleted on another device) is gone as well. `version`: the version of the
-// contact the user was asked about, as wallet-api answered it. With it wallet-api deletes nothing when another device
-// changed the contact meanwhile (ContactChanged). Without it, for a wallet-api that answers none, the request has no
-// body, as before, and the contact is deleted whatever it is now.
-export async function deleteContact(token: string, id: string, version?: string): Promise<void> {
+// contact the user was asked about, as wallet-api answered it: wallet-api deletes nothing when another device changed
+// the contact meanwhile (ContactChanged). The request goes to the conditional route alone. An instance without it
+// answers 404 without wallet-api's code, which is no deleted contact and is handed on; the unconditional delete is
+// never sent instead.
+export async function deleteContact(token: string, id: string, version: string): Promise<void> {
   try {
     await walletContactRequest<unknown>(token, {
-      url: `${contactUrl(id)}/delete`,
+      url: `${contactUrl(id)}/delete-unchanged`,
       method: 'POST',
-      ...(version !== undefined ? { data: { version } } : {}),
+      data: { version },
     });
   } catch (caught) {
     if (passkeyErrorCode(caught) !== 'ContactNotFound') throw caught;

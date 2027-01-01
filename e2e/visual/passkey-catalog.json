@@ -46,7 +46,7 @@
       "id": "contacts-settings",
       "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
       "baseline": "passkey-contacts.spec.ts-passkey-contacts-settings",
-      "description": "Settings with the entry Contacts (wallet-api names features.contacts)"
+      "description": "Settings with the entry Contacts (wallet-api names features.contactEvents)"
     },
     {
       "id": "contacts-desk-choice",

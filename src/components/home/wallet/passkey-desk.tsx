@@ -71,7 +71,7 @@ import { chooseContact, forgetChosenContact, type ChosenContact } from './passke
 import { PasskeyContactSaving } from './passkey-contact-save';
 import PasskeySaveSparkContact from './passkey-contact-spark';
 import PasskeyContacts from './passkey-contacts';
-import { CONTACTS_FEATURE } from './passkey-contacts-api';
+import { contactBookOffered } from './passkey-contacts-api';
 import { useShownContact } from './passkey-contacts-reading';
 import { accountQuestion, needsAccountQuestion, type AccountQuestion } from './passkey-account-question';
 import PasskeyAccountQuestionSheet from './passkey-account-question-sheet';
@@ -807,9 +807,12 @@ export default function PasskeyDesk({
   const [opaqueIds, setOpaqueIds] = useState(false);
   // wallet-api's config of the open session: the Spark scope reads its spark family and its Spark network.
   const [walletConfig, setWalletConfig] = useState<WalletConfig>();
-  // The contact book exists only while wallet-api says so (`features.contacts`); the app has no switch of its own for
-  // it. Without that answer the entries stay the disabled ones and its page leads to the wallet home.
-  const contactsOn = walletConfig !== undefined && isWalletFeatureEnabled(walletConfig, CONTACTS_FEATURE);
+  // The contact book exists only where every change of a contact reaches the open wallets as an event: wallet-api
+  // names `features.contactEvents` and offers the stream the event travels on (contactBookOffered); the app has no
+  // switch of its own for it. The routes alone (`features.contacts`) are not enough: without the event another device
+  // would show an old list, and without the version a change could write over one it has not seen. Without that answer
+  // the entries stay the disabled ones and its page leads to the wallet home.
+  const contactsOn = walletConfig !== undefined && contactBookOffered(walletConfig);
   useEffect(() => {
     if (page === 'contacts' && walletConfig !== undefined && !contactsOn) {
       navigate(WALLET_PATHS.home, { replace: true });

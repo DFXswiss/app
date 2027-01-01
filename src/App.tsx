@@ -278,7 +278,7 @@ export const Routes = [
       },
       {
         // The contact book of the wallet, in both designs. The app has no switch for it: the wallet follows wallet-api's
-        // `features.contacts` and leads to its home while wallet-api does not offer it.
+        // `features.contactEvents` and leads to its home while wallet-api does not offer it.
         path: 'wallet/contacts',
         element: <HomeScreen />,
       },

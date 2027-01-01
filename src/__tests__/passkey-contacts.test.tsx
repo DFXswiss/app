@@ -54,10 +54,13 @@ const address = (text: string, more: Partial<Row> = {}): Row => ({
   created: '2026-12-30T10:00:00.000Z',
   ...more,
 });
-const ANNA: Contact = { id: 'c1', name: 'Anna', addresses: [address(BTC)] };
+// The version wallet-api answers with a contact; a case that follows versions sets its own.
+const V = 'v';
+const ANNA: Contact = { id: 'c1', name: 'Anna', version: V, addresses: [address(BTC)] };
 const BEN: Contact = {
   id: 'c2',
   name: 'Ben',
+  version: V,
   addresses: [
     address('ben@dfx.swiss', { kind: 'lightningAddress', family: 'spark', network: 'Lightning' }),
     address('bcrt1qben', { usable: false, reason: 'otherNetwork' }),
@@ -68,9 +71,10 @@ const BEN: Contact = {
 const CLOSED: Contact = {
   id: 'c3',
   name: 'Clara',
+  version: V,
   addresses: [address('bcrt1qclara', { usable: false, reason: 'otherNetwork' })],
 };
-const NONE: Contact = { id: 'c4', name: 'Dora', addresses: [] };
+const NONE: Contact = { id: 'c4', name: 'Dora', version: V, addresses: [] };
 const limits = { contacts: 200, addressesPerContact: 3, nameLength: 64 };
 
 function deferred<T>() {
@@ -91,14 +95,24 @@ let read: () => Promise<unknown>;
 const change = jest.fn();
 interface Change {
   url: string;
-  data?: { name?: string; addresses?: { address: string }[] };
+  data?: { name?: string; addresses?: { address: string }[]; version?: string };
 }
+// Every contact wallet-api answers has a version: one a case built without gets V.
+const versioned = (value: unknown): unknown =>
+  typeof value === 'object' && value !== null && 'addresses' in value && !('version' in value)
+    ? { ...value, version: V }
+    : value;
+const stamped = (answer: unknown): unknown => {
+  const list = (answer as { contacts?: unknown } | null)?.contacts;
+  return Array.isArray(list) ? { ...(answer as object), contacts: list.map(versioned) } : versioned(answer);
+};
 beforeEach(() => {
   contacts = [ANNA, BEN, CLOSED, NONE];
   mockSpark = undefined;
   const changed = new Map<string, Contact>();
   change.mockReset().mockImplementation(async ({ url, data }: Change) => {
-    if (!data) return undefined;
+    // A delete answers nothing.
+    if (!data || url.endsWith('/delete-unchanged')) return undefined;
     const id = url.split('/')[2] ?? 'new';
     const before = changed.get(id) ?? contacts.find((contact) => contact.id === id);
     const contact = {
@@ -112,7 +126,7 @@ beforeEach(() => {
   read = () => Promise.resolve({ contacts, limits });
   mockRequest.mockReset().mockImplementation((token: string, request: { method: string }) => {
     expect(token).toBe(TOKEN);
-    return request.method === 'GET' ? read() : change(request);
+    return Promise.resolve(request.method === 'GET' ? read() : change(request)).then(stamped);
   });
 });
 
@@ -280,7 +294,7 @@ describe.each([
     expect(change).toHaveBeenCalledWith({
       url: 'wallet/contacts/c1',
       method: 'POST',
-      data: { addresses: [{ address: 'ben@dfx.swiss' }] },
+      data: { addresses: [{ address: 'ben@dfx.swiss' }], version: V },
     });
   });
 
@@ -338,7 +352,7 @@ describe.each([
         expect(screen.getByLabelText('Address')).toHaveValue(NEWER);
         expect(overtaken()).toBeNull();
         await press('Save');
-        expect(sent()).toStrictEqual([['wallet/contacts/c2', { name: 'Benno' }]]);
+        expect(sent()).toStrictEqual([['wallet/contacts/c2', { name: 'Benno', version: V }]]);
         read = () => Promise.resolve({ contacts: [ben('Benno', NEWER)], limits });
         await press(/^Benno/);
         expect(onChoose.mock.calls).toEqual([[{ name: 'Benno', address: NEWER }]]);
@@ -355,7 +369,7 @@ describe.each([
       expect(notice).not.toHaveTextContent('Ben');
       expect(change).not.toHaveBeenCalled();
       await press('Save');
-      expect(sent()).toStrictEqual([['wallet/contacts/c2', { addresses: [{ address: 'bc1qmine' }] }]]);
+      expect(sent()).toStrictEqual([['wallet/contacts/c2', { addresses: [{ address: 'bc1qmine' }], version: V }]]);
     });
 
     it('sends no address once the user takes the one that is saved now', async () => {
@@ -364,7 +378,7 @@ describe.each([
       expect(overtaken()).toBeNull();
       type('Name', 'Benno');
       await press('Save');
-      expect(sent()).toStrictEqual([['wallet/contacts/c2', { name: 'Benno' }]]);
+      expect(sent()).toStrictEqual([['wallet/contacts/c2', { name: 'Benno', version: V }]]);
     });
 
     it('keeps a changed name, says the one that is saved now and shows every newer address', async () => {
@@ -375,7 +389,7 @@ describe.each([
       expect(overtaken()).toHaveTextContent('Benjamin');
       expect(overtaken()).not.toHaveTextContent(NEWER);
       await press('Save');
-      expect(sent()).toStrictEqual([['wallet/contacts/c2', { name: 'Benno' }]]);
+      expect(sent()).toStrictEqual([['wallet/contacts/c2', { name: 'Benno', version: V }]]);
     });
 
     it('shows a newer name where the user changed the address alone, and does not send it', async () => {
@@ -383,7 +397,7 @@ describe.each([
       expect(screen.getByLabelText('Name')).toHaveValue('Benjamin');
       expect(overtaken()).toBeNull();
       await press('Save');
-      expect(sent()).toStrictEqual([['wallet/contacts/c2', { addresses: [{ address: 'bc1qmine' }] }]]);
+      expect(sent()).toStrictEqual([['wallet/contacts/c2', { addresses: [{ address: 'bc1qmine' }], version: V }]]);
     });
 
     it('asks to delete the contact by its newest name', async () => {
@@ -535,13 +549,25 @@ describe.each([
       expect(screen.queryByText('Contact saved.')).toBeNull();
     });
 
-    it('sends no version to a wallet-api that answers none, and saves as before', async () => {
+    // An instance of wallet-api without versions refuses the unknown field (a rolling deployment or a rollback).
+    it('saves nothing when the instance that answers knows no version, and sends no change without one', async () => {
+      contacts = [START];
       await open();
       await press('Edit Anna');
       type('Name', 'Anne');
+      change.mockRejectedValueOnce(refusal('BadRequest'));
       await press('Save');
-      expect(sent()).toStrictEqual([{ name: 'Anne' }]);
-      expect(screen.getByText('Contact saved.')).toBeVisible();
+      expect(sent()).toStrictEqual([{ name: 'Anne', version: 'v0' }]);
+      expect(heading()).toHaveTextContent('Edit contact');
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Your contacts cannot be changed at the moment. Please try again later.',
+      );
+      expect(screen.getByLabelText('Name')).toHaveValue('Anne');
+      expect(screen.queryByText('Contact saved.')).toBeNull();
+      // The next attempt names the version again.
+      await press('Save');
+      expect(sent()[1]).toStrictEqual({ name: 'Anne', version: 'v0' });
+      expect(change.mock.calls.every(([request]) => request.data.version === 'v0')).toBe(true);
     });
 
     // A delete names the version of the contact the question showed, as a change does.
@@ -549,9 +575,13 @@ describe.each([
       const NOT_DELETED = 'This contact was changed on another device. It was not deleted. Check it and delete again.';
       const deletes = () =>
         Array.from(
-          change.mock.calls.filter(([request]) => request.url.endsWith('/delete')),
+          change.mock.calls.filter(([request]) => request.url.endsWith('/delete-unchanged')),
           ([request]) => request.data,
         );
+      // The unconditional delete of wallet-api is never asked for.
+      afterEach(() => {
+        expect(change.mock.calls.filter(([request]) => request.url.endsWith('/delete'))).toEqual([]);
+      });
       const asked = () =>
         within(screen.getByRole('list', { name: 'Addresses' }))
           .getAllByRole('listitem')
@@ -650,15 +680,28 @@ describe.each([
         expect(screen.getByText('Contact deleted.')).toBeVisible();
       });
 
-      it('sends no version and no body to a wallet-api that answers none, and deletes as before', async () => {
+      // An instance of wallet-api without the conditional delete has no such route (a rolling deployment or a rollback).
+      it('deletes nothing when the instance that answers has no conditional delete, and asks for no other', async () => {
+        contacts = [START];
         await open();
         await press('Edit Anna');
         await press('Delete contact');
-        contacts = [BEN];
+        const noRoute = Object.assign(new Error('Cannot POST /v1/wallet/contacts/c1/delete-unchanged'), {
+          statusCode: 404,
+        });
+        change.mockRejectedValueOnce(noRoute);
         await press('Delete');
-        expect(deletes()).toStrictEqual([undefined]);
-        expect(Object.keys(change.mock.calls[0][0])).toEqual(['url', 'method']);
-        expect(screen.getByText('Contact deleted.')).toBeVisible();
+        expect(Array.from(change.mock.calls, ([request]) => [request.url, request.data])).toStrictEqual([
+          ['wallet/contacts/c1/delete-unchanged', { version: 'v0' }],
+        ]);
+        expect(heading()).toHaveTextContent('Delete contact');
+        const alert = screen.getByRole('alert');
+        expect(alert).toHaveTextContent('Your contacts cannot be changed at the moment. Please try again later.');
+        expect(alert).not.toHaveTextContent('Cannot POST');
+        expect(screen.queryByText('Contact deleted.')).toBeNull();
+        // The contact is still there after the way back, which reads the list.
+        await press('Cancel');
+        expect(button(/^Anna/)).toBeVisible();
       });
     });
   });
@@ -759,7 +802,7 @@ describe.each([
       expect(change).toHaveBeenLastCalledWith({
         url: 'wallet/contacts/c1',
         method: 'POST',
-        data: { name: 'Zora' },
+        data: { name: 'Zora', version: V },
       });
       expect(names()).toEqual(['Edit Ben', 'Edit Clara', 'Edit Dora', 'Edit Zora']);
     });
@@ -1162,8 +1205,8 @@ describe.each([
       type('Address', BTC);
       await press('Save');
       expect(Array.from(change.mock.calls, ([request]) => request.data)).toStrictEqual([
-        { addresses: [{ address: 'bc1qnew' }] },
-        { addresses: [{ address: BTC }] },
+        { addresses: [{ address: 'bc1qnew' }], version: V },
+        { addresses: [{ address: BTC }], version: V },
       ]);
     });
 
@@ -1252,7 +1295,11 @@ describe.each([
     expect(button('Back')).toBeDisabled();
     contacts = [BEN];
     await act(async () => answer.resolve(undefined));
-    expect(change).toHaveBeenLastCalledWith({ url: 'wallet/contacts/c1/delete', method: 'POST' });
+    expect(change).toHaveBeenLastCalledWith({
+      url: 'wallet/contacts/c1/delete-unchanged',
+      method: 'POST',
+      data: { version: V },
+    });
     expect(screen.getByText('Contact deleted.')).toHaveAttribute('role', 'status');
     expect(screen.queryByRole('button', { name: /^Anna/ })).toBeNull();
     expect(button('Back')).toBeEnabled();
@@ -1856,7 +1903,7 @@ describe.each([
           expect(overtaken()).toBeNull();
           type('Name', 'Annabel');
           await press('Save');
-          expect(sent()).toEqual([['wallet/contacts/c1', { name: 'Annabel' }]]);
+          expect(sent()).toEqual([['wallet/contacts/c1', { name: 'Annabel', version: V }]]);
           expect(screen.getByRole('status')).toHaveTextContent('Contact saved.');
         });
 
@@ -1871,7 +1918,9 @@ describe.each([
           expect(overtaken()).toHaveTextContent(MORE);
           expect(overtaken()).toHaveAttribute('role', 'alert');
           await press('Save');
-          expect(sent()).toEqual([['wallet/contacts/c1', { addresses: [{ address: BTC }, { address: 'bc1qown' }] }]]);
+          expect(sent()).toEqual([
+            ['wallet/contacts/c1', { addresses: [{ address: BTC }, { address: 'bc1qown' }], version: V }],
+          ]);
         });
 
         it('reads the list at once when wallet-api refuses a save made from an older state', async () => {

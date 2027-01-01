@@ -10,8 +10,10 @@ import {
   CONTACT_DELETE_CHANGED,
   CONTACT_GONE,
   CONTACT_OTHER_NETWORK,
+  CONTACT_UNAVAILABLE,
   CONTACT_UNSUPPORTED,
   contactAnswerLost,
+  contactBookOffered,
   contactChanged,
   contactKind,
   contactListStale,
@@ -28,6 +30,7 @@ import {
   withContact,
   type Contact,
 } from '../components/home/wallet/passkey-contacts-api';
+import { FeatureFlags } from '../config/feature-flags';
 import de from '../translations/languages/de.json';
 
 const TOKEN = 'wallet-token';
@@ -36,6 +39,7 @@ const refusal = (code: string, more: object = {}, statusCode = 400) =>
 const contact = (id: string, name: string, ...addresses: string[]): Contact => ({
   id,
   name,
+  version: `v-${id}`,
   addresses: addresses.map((address) => ({
     id: `${id}-${address}`,
     address,
@@ -56,35 +60,81 @@ beforeEach(() => {
   forgetChosenContact();
 });
 
-describe('the routes', () => {
-  it('reads, creates, changes and deletes with the session token; the text goes as typed', async () => {
-    mockRequest.mockResolvedValue({ id: 'c1' });
-    await loadContacts(TOKEN);
-    expect(mockRequest).toHaveBeenLastCalledWith(TOKEN, { url: 'wallet/contacts', method: 'GET' });
-    await createContact(TOKEN, { name: 'Anna', addresses: ['bc1q', 'a@b.ch'] }, false);
-    const data = { name: 'Anna', addresses: [{ address: 'bc1q' }, { address: 'a@b.ch' }] };
-    expect(mockRequest).toHaveBeenLastCalledWith(TOKEN, { url: 'wallet/contacts', method: 'POST', data });
-    await updateContact(TOKEN, 'c/1', { name: 'Anna', addresses: ['bc1q', 'a@b.ch'] });
-    expect(mockRequest).toHaveBeenLastCalledWith(TOKEN, { url: 'wallet/contacts/c%2F1', method: 'POST', data });
-    // A field that did not change is not sent, not even as undefined.
-    await updateContact(TOKEN, 'c1', { name: 'Anne' });
-    expect(mockRequest.mock.calls.at(-1)?.[1].data).toStrictEqual({ name: 'Anne' });
-    await updateContact(TOKEN, 'c1', { addresses: ['bc1q'] });
-    expect(mockRequest.mock.calls.at(-1)?.[1].data).toStrictEqual({ addresses: [{ address: 'bc1q' }] });
-    await deleteContact(TOKEN, 'c1');
-    expect(mockRequest).toHaveBeenLastCalledWith(TOKEN, { url: 'wallet/contacts/c1/delete', method: 'POST' });
-    // Without a version the delete has no body at all, as a wallet-api that knows none expects it.
-    expect(Object.keys(mockRequest.mock.calls.at(-1)?.[1])).toEqual(['url', 'method']);
+describe('contactBookOffered', () => {
+  const config = (features?: unknown) => ({ features });
+  const LIVE = { contactEvents: true, liveUpdates: true };
+
+  it('is the contact book whose changes arrive as events: the signal and the stream of wallet-api', () => {
+    expect(contactBookOffered(config(LIVE))).toBe(true);
+    expect(contactBookOffered(config({ ...LIVE, contacts: true }))).toBe(true);
   });
 
-  it('sends the version of the contact a delete was made from, and hands the refusal of an old one on', async () => {
-    mockRequest.mockResolvedValue(undefined);
-    await deleteContact(TOKEN, 'c1', 'v1');
+  // The routes alone, a signal without the stream it travels on, a stream without the signal, and answers that are no
+  // `true`.
+  it.each([
+    [undefined],
+    [null],
+    [{}],
+    [{ contacts: true }],
+    [{ contacts: true, liveUpdates: true }],
+    [{ contactEvents: true }],
+    [{ contactEvents: true, contacts: true, liveUpdates: false }],
+    [{ contactEvents: false, liveUpdates: true }],
+    [{ contactEvents: 'true', liveUpdates: true }],
+    [{ contactEvents: true, liveUpdates: 1 }],
+  ])('is none with the features %j', (features) => {
+    expect(contactBookOffered(config(features))).toBe(false);
+  });
+
+  it('is none for a config that cannot be read', () => {
+    expect(contactBookOffered(undefined)).toBe(false);
+    expect(contactBookOffered(null)).toBe(false);
+    expect(contactBookOffered('contactEvents')).toBe(false);
+  });
+
+  it('is none while the app opens no event stream (switch walletLiveUpdates off)', () => {
+    const flags = FeatureFlags as { walletLiveUpdates: boolean };
+    const original = flags.walletLiveUpdates;
+    flags.walletLiveUpdates = false;
+    try {
+      expect(contactBookOffered(config(LIVE))).toBe(false);
+    } finally {
+      flags.walletLiveUpdates = original;
+    }
+  });
+});
+
+describe('the routes', () => {
+  it('reads, creates, changes and deletes with the session token; the text goes as typed', async () => {
+    const anna = contact('c1', 'Anna', 'bc1q', 'a@b.ch');
+    mockRequest.mockResolvedValueOnce(book(anna));
+    await expect(loadContacts(TOKEN)).resolves.toEqual(book(anna));
+    expect(mockRequest).toHaveBeenLastCalledWith(TOKEN, { url: 'wallet/contacts', method: 'GET' });
+    mockRequest.mockResolvedValue(anna);
+    await expect(createContact(TOKEN, { name: 'Anna', addresses: ['bc1q', 'a@b.ch'] }, false)).resolves.toBe(anna);
+    const data = { name: 'Anna', addresses: [{ address: 'bc1q' }, { address: 'a@b.ch' }] };
+    expect(mockRequest).toHaveBeenLastCalledWith(TOKEN, { url: 'wallet/contacts', method: 'POST', data });
+    await expect(updateContact(TOKEN, 'c/1', { name: 'Anna', addresses: ['bc1q', 'a@b.ch'] }, 'v1')).resolves.toBe(
+      anna,
+    );
     expect(mockRequest).toHaveBeenLastCalledWith(TOKEN, {
-      url: 'wallet/contacts/c1/delete',
+      url: 'wallet/contacts/c%2F1',
       method: 'POST',
-      data: { version: 'v1' },
+      data: { ...data, version: 'v1' },
     });
+    // A field that did not change is not sent, not even as undefined.
+    await updateContact(TOKEN, 'c1', { name: 'Anne' }, 'v1');
+    expect(mockRequest.mock.calls.at(-1)?.[1].data).toStrictEqual({ name: 'Anne', version: 'v1' });
+    await updateContact(TOKEN, 'c1', { addresses: ['bc1q'] }, 'v1');
+    expect(mockRequest.mock.calls.at(-1)?.[1].data).toStrictEqual({ addresses: [{ address: 'bc1q' }], version: 'v1' });
+  });
+
+  it('deletes only by the conditional route, with the version of the contact the user was asked about', async () => {
+    mockRequest.mockResolvedValue(undefined);
+    await deleteContact(TOKEN, 'c/1', 'v1');
+    expect(mockRequest.mock.calls).toEqual([
+      [TOKEN, { url: 'wallet/contacts/c%2F1/delete-unchanged', method: 'POST', data: { version: 'v1' } }],
+    ]);
     const changed = refusal('ContactChanged', {}, 409);
     mockRequest.mockRejectedValueOnce(changed);
     await expect(deleteContact(TOKEN, 'c1', 'v1')).rejects.toBe(changed);
@@ -97,10 +147,98 @@ describe('the routes', () => {
 
   it('takes a contact that is gone already as deleted, and hands every other refusal on', async () => {
     mockRequest.mockRejectedValueOnce(refusal('ContactNotFound', {}, 404));
-    await expect(deleteContact(TOKEN, 'c1')).resolves.toBeUndefined();
+    await expect(deleteContact(TOKEN, 'c1', 'v1')).resolves.toBeUndefined();
     const limited = refusal('ContactsRateLimited', {}, 429);
     mockRequest.mockRejectedValueOnce(limited);
-    await expect(deleteContact(TOKEN, 'c1')).rejects.toBe(limited);
+    await expect(deleteContact(TOKEN, 'c1', 'v1')).rejects.toBe(limited);
+  });
+
+  // Mixed instances of wallet-api, during a rolling deployment or after a rollback: the list came from one that answers
+  // versions, the write reaches one that does not know them.
+  describe('a write that reaches an instance of wallet-api without versions', () => {
+    // What a NestJS service answers for a path it has no route for: no code of wallet-api.
+    const noRoute = () =>
+      Object.assign(new Error('Cannot POST /v1/wallet/contacts/c1/delete-unchanged'), {
+        statusCode: 404,
+        error: 'Not Found',
+      });
+
+    it('deletes nothing: the missing route is no deleted contact, and no unconditional delete follows', async () => {
+      const missing = noRoute();
+      mockRequest.mockRejectedValueOnce(missing);
+      await expect(deleteContact(TOKEN, 'c1', 'v1')).rejects.toBe(missing);
+      expect(mockRequest).toHaveBeenCalledTimes(1);
+      expect(mockRequest.mock.calls[0][1].url).toBe('wallet/contacts/c1/delete-unchanged');
+      // The user reads a sentence, not the path, and the list counts as in doubt.
+      expect(contactRefusal(missing)).toEqual({ text: CONTACT_UNAVAILABLE });
+      expect(contactListStale(missing)).toBe(true);
+      expect(contactAnswerLost(missing)).toBe(false);
+      expect(contactChanged(missing)).toBe(false);
+    });
+
+    it('changes nothing: the refusal of the unknown field stands, and no change without a version follows', async () => {
+      const unknownField = refusal('BadRequest');
+      mockRequest.mockRejectedValueOnce(unknownField);
+      await expect(updateContact(TOKEN, 'c1', { name: 'Anne' }, 'v1')).rejects.toBe(unknownField);
+      expect(mockRequest).toHaveBeenCalledTimes(1);
+      expect(mockRequest.mock.calls[0][1].data).toStrictEqual({ name: 'Anne', version: 'v1' });
+      expect(contactRefusal(unknownField)).toEqual({ text: CONTACT_UNAVAILABLE });
+      expect(contactListStale(unknownField)).toBe(true);
+    });
+
+    it('has a translated sentence for it', () => {
+      expect(CONTACT_UNAVAILABLE).toBe('Your contacts cannot be changed at the moment. Please try again later.');
+      expect((de['screens/home'] as Record<string, string>)[CONTACT_UNAVAILABLE]).toMatch(/Moment nicht geändert/);
+    });
+  });
+
+  // A success whose body was cut off on the way: the pinned client resolves with undefined or with what it could read.
+  describe('an answer that is not what the route answers', () => {
+    const anna = contact('c1', 'Anna', 'bc1q');
+    const withoutVersion = { ...anna, version: undefined };
+    const broken: [string, unknown][] = [
+      ['nothing', undefined],
+      ['null', null],
+      ['a text', 'ok'],
+      ['an empty object', {}],
+    ];
+
+    it.each<[string, unknown]>([
+      ...broken,
+      ['a list without limits', { contacts: [] }],
+      ['contacts that are no list', { contacts: {}, limits: book().limits }],
+      ['a contact without a version', book(withoutVersion as unknown as Contact)],
+      ['a contact without addresses', book({ ...anna, addresses: undefined } as unknown as Contact)],
+      ['an address without its text', book({ ...anna, addresses: [{ id: 'a1' }] } as unknown as Contact)],
+    ])('is a lost answer of the list for %s', async (_what, answer) => {
+      mockRequest.mockResolvedValueOnce(answer);
+      const failed = await loadContacts(TOKEN).catch((error: unknown) => error);
+      expect(contactAnswerLost(failed)).toBe(true);
+      expect(contactReadingPasses(failed)).toBe(true);
+    });
+
+    it.each<[string, unknown]>([
+      ...broken,
+      ['a contact without a version', withoutVersion],
+      ['a contact with an empty version', { ...anna, version: '' }],
+      ['a contact without an id', { ...anna, id: undefined }],
+    ])('is a lost answer of a create and of a change for %s', async (_what, answer) => {
+      mockRequest.mockResolvedValue(answer);
+      const created = await createContact(TOKEN, { name: 'Anna', addresses: ['bc1q'] }, false).catch(
+        (error: unknown) => error,
+      );
+      expect(contactAnswerLost(created)).toBe(true);
+      const changed = await updateContact(TOKEN, 'c1', { name: 'Anne' }, 'v1').catch((error: unknown) => error);
+      expect(contactAnswerLost(changed)).toBe(true);
+      expect(contactListStale(changed)).toBe(true);
+    });
+
+    it('takes a contact without an address and a list without a contact as they are', async () => {
+      const none = { ...anna, addresses: [] };
+      mockRequest.mockResolvedValueOnce(book(none)).mockResolvedValueOnce(book());
+      await expect(loadContacts(TOKEN)).resolves.toEqual(book(none));
+      await expect(loadContacts(TOKEN)).resolves.toEqual(book());
+    });
   });
 
   describe('a duplicate when a contact is created', () => {
@@ -114,9 +252,9 @@ describe('the routes', () => {
     });
 
     it('is the created contact after a lost answer when the list shows exactly the entry', async () => {
-      const anna = contact('c1', 'Anna', 'a@b.ch', 'bc1q');
+      const anna = contact('c1', 'Anna', 'bc1q', 'a@b.ch');
       mockRequest.mockRejectedValueOnce(duplicate).mockResolvedValueOnce(book(contact('c2', 'Ben', 'x'), anna));
-      await expect(createContact(TOKEN, entry, true)).resolves.toBe(anna);
+      await expect(createContact(TOKEN, entry, true)).resolves.toEqual(anna);
     });
 
     it('stays a refusal after a lost answer when an older contact of the name has only one of the addresses', async () => {
@@ -135,6 +273,8 @@ describe('the routes', () => {
       ['another name', contact('c1', 'Ben', 'bc1q', 'a@b.ch')],
       ['another address', contact('c1', 'Anna', 'bc1q', 'other')],
       ['one address more', contact('c1', 'Anna', 'bc1q', 'a@b.ch', 'other')],
+      // wallet-api keeps the order it was given: the same addresses in another order are another contact.
+      ['the same addresses in another order', contact('c1', 'Anna', 'a@b.ch', 'bc1q')],
       ['an address in another form', contact('c1', 'Anna', 'BC1Q', 'a@b.ch')],
     ])('stays a refusal after a lost answer when the contact has %s', async (_difference, saved) => {
       mockRequest.mockRejectedValueOnce(duplicate).mockResolvedValueOnce(book(saved));
@@ -214,6 +354,7 @@ describe('the texts', () => {
     'ContactNotFound',
     'ContactsRateLimited',
     'PlaintextSecretRefused',
+    'BadRequest',
   ])('has a translated sentence of its own for %s', (code) => {
     const { text, name } = contactRefusal(refusal(code));
     expect(text).not.toContain('wallet-api');
@@ -320,15 +461,12 @@ it('finds the contact of an address letter by letter and normalises nothing', ()
 });
 
 describe('the version of a change', () => {
-  it('goes with the changed fields when wallet-api answered one, and as no key at all when it did not', async () => {
-    mockRequest.mockResolvedValue({ id: 'c1' });
+  it('goes with the changed fields of every change, and with no new contact', async () => {
+    mockRequest.mockResolvedValue(contact('c1', 'Anna', 'bc1q'));
     await updateContact(TOKEN, 'c1', { addresses: ['bc1q'] }, 'v1');
     expect(mockRequest.mock.calls.at(-1)?.[1].data).toStrictEqual({ addresses: [{ address: 'bc1q' }], version: 'v1' });
     await updateContact(TOKEN, 'c1', { name: 'Anne' }, 'v2');
     expect(mockRequest.mock.calls.at(-1)?.[1].data).toStrictEqual({ name: 'Anne', version: 'v2' });
-    // A wallet-api that does not know the field refuses it as an unknown one: nothing of it is sent.
-    await updateContact(TOKEN, 'c1', { name: 'Anne' }, undefined);
-    expect(mockRequest.mock.calls.at(-1)?.[1].data).toStrictEqual({ name: 'Anne' });
     // A new contact has none.
     await createContact(TOKEN, { name: 'Anna', addresses: ['bc1q'] }, false);
     expect(mockRequest.mock.calls.at(-1)?.[1].data).toStrictEqual({ name: 'Anna', addresses: [{ address: 'bc1q' }] });

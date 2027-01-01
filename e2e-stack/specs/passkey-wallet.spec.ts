@@ -959,9 +959,17 @@ test.describe('Passkey wallet with wallet-api', () => {
       await expectSellOrigin(page);
       await page.unroute('**/v1/auth/signMessage*');
 
-      // The entry is active exactly while wallet-api names the contact book (passkey-contacts.spec.ts).
-      const contacts = await walletApiFeature('contacts');
-      test.info().annotations.push({ type: 'switch', description: `wallet-api:contacts=${contacts ? 'on' : 'off'}` });
+      // The entry is active exactly while wallet-api pushes the changes of the contact book: its signal, its event
+      // stream and the app's use of that stream (passkey-contacts.spec.ts).
+      const events = await walletApiFeature('contactEvents');
+      const stream = await walletApiFeature('liveUpdates');
+      const contacts = events && stream && switchOn('walletLiveUpdates');
+      test
+        .info()
+        .annotations.push(
+          { type: 'switch', description: `wallet-api:contactEvents=${events ? 'on' : 'off'}` },
+          { type: 'switch', description: `wallet-api:liveUpdates=${stream ? 'on' : 'off'}` },
+        );
       await expect(choice.getByRole('button', { name: /^Send to a contact/ })).toBeEnabled({ enabled: contacts });
       await sell.click();
       await expect(error).not.toBeVisible();

@@ -12534,6 +12534,7 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
             {
               id: 'c1',
               name: ANNA.name,
+              version: 'v1',
               addresses: [{ id: 'a1', address: ANNA.address, kind: 'bitcoinAddress', usable: true }],
             },
           ],
@@ -12541,12 +12542,26 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
         });
       });
 
-      async function start(path: string, glass: boolean, contacts: unknown = true, settings: unknown = MAINNET) {
+      // `contacts`: what wallet-api answers as `features.contactEvents`, the signal of a contact book that pushes its
+      // changes and compares versions. `more`: other features of the answer, which offers the event stream
+      // (`liveUpdates`) unless it says otherwise.
+      async function start(
+        path: string,
+        glass: boolean,
+        contacts: unknown = true,
+        settings: unknown = MAINNET,
+        more: object = {},
+      ) {
         offer('Bitcoin', 'Spark', 'Lightning', ...(settings === TESTNET ? ['Waystone' as const] : []));
         const config = (await mockGetConfig()) as { features?: object };
         mockGetConfig.mockResolvedValue({
           ...config,
-          features: { ...config.features, ...(contacts === 'absent' ? {} : { contacts }) },
+          features: {
+            ...config.features,
+            liveUpdates: true,
+            ...more,
+            ...(contacts === 'absent' ? {} : { contactEvents: contacts }),
+          },
         });
         mockGetWalletSettings.mockResolvedValue(settings);
         open(ring(), { bitcoinNetwork: 'mainnet' });
@@ -12591,28 +12606,51 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
         expect(pathname()).toBe('/wallet/send');
       });
 
-      it.each(['absent', false, 'true'])(
-        'stays announced only while wallet-api answers contacts: %s',
-        async (signal) => {
-          await start('/wallet/send/choice', true, signal);
+      // A wallet-api that names only its routes (`contacts`) neither pushes a change of a contact nor compares
+      // versions, and one without the event stream (`liveUpdates`) delivers no event: the wallet works there as without
+      // a contact book.
+      it.each<[unknown, object]>([
+        ['absent', {}],
+        [false, {}],
+        ['true', {}],
+        ['absent', { contacts: true }],
+        [false, { contacts: true }],
+        [true, { liveUpdates: false }],
+        [true, { contacts: true, liveUpdates: undefined }],
+      ])('stays announced only while wallet-api answers contactEvents: %s beside %j', async (signal, more) => {
+        await start('/wallet/send/choice', true, signal, MAINNET, more);
+        expect(within(page('Send')).getByRole('button', { name: 'Send to a contact Available soon' })).toBeDisabled();
+        await browse('/wallet/send');
+        expect(panel().onContacts).toBeUndefined();
+        await browse('/wallet');
+        await click('Settings');
+        expect(within(settingsDialog()).queryByRole('button', { name: /^Contacts/ })).toBeNull();
+        // A link to the contact book leads to the wallet home.
+        await browse('/wallet/contacts');
+        expect(pathname()).toBe('/wallet');
+        expect(mockContactRequest).not.toHaveBeenCalled();
+      });
+
+      // An app that opens no event stream gets no event either.
+      it('has no contact book while the app does not use the event stream (switch walletLiveUpdates off)', async () => {
+        const original = FeatureFlags.walletLiveUpdates;
+        (FeatureFlags as { walletLiveUpdates: boolean }).walletLiveUpdates = false;
+        try {
+          await start('/wallet/send/choice', true);
           expect(within(page('Send')).getByRole('button', { name: 'Send to a contact Available soon' })).toBeDisabled();
-          await browse('/wallet/send');
-          expect(panel().onContacts).toBeUndefined();
-          await browse('/wallet');
-          await click('Settings');
-          expect(within(settingsDialog()).queryByRole('button', { name: /^Contacts/ })).toBeNull();
-          // A link to the contact book leads to the wallet home.
           await browse('/wallet/contacts');
           expect(pathname()).toBe('/wallet');
           expect(mockContactRequest).not.toHaveBeenCalled();
-        },
-      );
+        } finally {
+          (FeatureFlags as { walletLiveUpdates: boolean }).walletLiveUpdates = original;
+        }
+      });
 
       // The same element after a live refresh: the page was not mounted anew, so it keeps what was entered on it.
       describe.each([true, false])('when a live refresh changes the signal (glass design: %s)', (glass) => {
         const refresh = async (contacts: boolean) => {
           const config = (await mockGetConfig()) as { features?: object };
-          mockGetConfig.mockResolvedValue({ ...config, features: { ...config.features, contacts } });
+          mockGetConfig.mockResolvedValue({ ...config, features: { ...config.features, contactEvents: contacts } });
           await act(async () => publishLiveVersion());
         };
 
@@ -12736,6 +12774,7 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
           contacts: contacts.map(([name, address]) => ({
             id: `id-${name}`,
             name,
+            version: `v-${name}`,
             addresses: [{ id: address, address, kind: 'bitcoinAddress', usable: true }],
           })),
           limits: { contacts: 200, addressesPerContact: 10, nameLength: 64 },

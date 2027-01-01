@@ -1161,8 +1161,11 @@ available in this browser.**
 
 ### Kontakte
 
-Meldet wallet-api in seiner Konfiguration das Kontaktbuch (`features.contacts`), speicherst du Adressen, die du oft
-bezahlst, unter einem Namen. Du öffnest deine Kontakte (`/wallet/contacts`) mit **Send to a contact** beim Senden (ohne
+Meldet wallet-api in seiner Konfiguration das Kontaktbuch für mehrere Geräte (`features.contactEvents` zusammen mit
+dem Ereignisstrom `features.liveUpdates`: jede Änderung kommt als Ereignis, jeder Kontakt hat eine Version, und Löschen
+prüft sie; DFXswiss/wallet-api#477), speicherst du Adressen, die du oft
+bezahlst, unter einem Namen. Eine wallet-api, die nur die Routen meldet (`features.contacts`), hat für die Wallet kein
+Kontaktbuch. Du öffnest deine Kontakte (`/wallet/contacts`) mit **Send to a contact** beim Senden (ohne
 `walletGlassDesign` mit der Kachel **Contacts**) oder in den Einstellungen mit **Contacts**. Meldet wallet-api es nicht,
 gibt es die Zeile in den Einstellungen nicht, und die Einträge beim Senden bleiben deaktiviert. Das Kontaktbuch braucht
 keinen Schlüssel deiner Wallet: Es ist für eine Wallet mit Passkey und eine mit Passwort gleich.
@@ -1187,14 +1190,20 @@ dass der Kontakt auf einem anderen Gerät geändert wurde, und liest die Liste s
 gespeicherten Stand in den Feldern, die du nicht geändert hast, und nennt für die anderen, was dein Speichern ersetzen
 würde. Du entscheidest: Du übernimmst die fremde Änderung in deine Eingabe oder speicherst noch einmal. Geht die Antwort
 auf ein Speichern verloren, sendet **Save** dasselbe mit derselben Version erneut; wallet-api antwortet dann mit dem
-Kontakt, wenn das erste Speichern angekommen ist. Eine wallet-api ohne `version` kennt das Feld nicht. Die Wallet sendet
-ihr keines, und dort ersetzt das spätere Speichern eines Feldes das frühere, wie bisher.
+Kontakt, wenn das erste Speichern angekommen ist. Die Wallet sendet keine Änderung ohne Version. Antwortet während eines
+Updates eine wallet-api, die das Feld noch nicht kennt, lehnt sie die Anfrage ab und speichert nichts; die Wallet sagt,
+dass die Kontakte im Moment nicht geändert werden können, und sendet nichts ohne Version nach.
 
 **Löschen** nennt die Version genauso: die des Kontakts, den die Frage gezeigt hat. Hat ein anderes Gerät ihn inzwischen
 geändert, löscht wallet-api nichts. Die Wallet sagt, dass der Kontakt geändert und nicht gelöscht wurde, liest die Liste
 sofort neu, zeigt in der Frage die Adressen, die jetzt gespeichert sind, und fragt noch einmal. Geht die Antwort auf ein
-Löschen verloren und ist der Kontakt beim zweiten Versuch schon weg, gilt er als gelöscht. Einer wallet-api ohne
-`version` sendet die Wallet keine; dort wird der Kontakt gelöscht, wie er gerade ist.
+Löschen verloren und ist der Kontakt beim zweiten Versuch schon weg, gilt er als gelöscht. Die Wallet löscht nur über
+die Route mit Version (`POST /v1/wallet/contacts/:id/delete-unchanged`). Eine wallet-api, die sie noch nicht hat, kennt die
+Adresse nicht und löscht nichts; die Wallet sagt dann, dass die Kontakte im Moment nicht geändert werden können. Das
+Löschen ohne Version (`POST /v1/wallet/contacts/:id/delete`) ruft sie nie auf, auch nicht nach einer Ablehnung.
+
+Eine Antwort, deren Inhalt unterwegs abgeschnitten wurde oder nicht zur Route passt, gilt als verlorene Antwort: Die
+Wallet zeigt und behält nichts davon und liest die Liste neu.
 
 ![Add contact mit einer abgelehnten Adresse und markiertem Feld](../screenshots/baseline/passkey-contacts.spec.ts-passkey-contacts-add-refused-chromium-linux.png)
 
@@ -1231,7 +1240,7 @@ nicht. Das sind alle Stellen der Wallet mit Kontakten:
    Lightning-Ansicht, im Hinweis auf eine abgelehnte Adresse und auf der Senden-Seite von Testnet.
 
 Die Zeile **Contacts** in den Einstellungen und die Einträge beim Senden zeigen keinen Kontakt. Sie folgen nur
-`features.contacts` aus der Konfiguration von wallet-api.
+`features.contactEvents` und `features.liveUpdates` aus der Konfiguration von wallet-api.
 
 - **Quelle:** der Kontaktspeicher von wallet-api (Routen `/v1/wallet/contacts`, DFXswiss/wallet-api#416). Jede
   Änderung eines Kontakts oder einer seiner Adressen sendet in derselben Datenbanktransaktion das Ereignis `contacts` an
@@ -1250,9 +1259,12 @@ Die Zeile **Contacts** in den Einstellungen und die Einträge beim Senden zeigen
   Das sind Wiederholungen dieses einen Lesens und keine wiederkehrende Abfrage: Nach der Antwort liest nichts mehr.
   Danach und nach jedem anderen Fehler bleibt das Lesen offen, und der nächste Anlass holt es nach. So bleibt neben
   einer Zahlung kein alter Name stehen, nur weil eine Anfrage fehlschlug.
-- **Ältere wallet-api:** Eine wallet-api ohne DFXswiss/wallet-api#474 nennt die Art `contacts` nie. Dann bleiben das
-  Nachholen und das Lesen vor einer Zahlung; die Wallet verhält sich sonst gleich (`CONTRIBUTING.md`, «No app pull
-  request waits for the backend»).
+- **Ältere wallet-api:** Eine wallet-api, die das Ereignis, die Version oder das Löschen mit Version nicht hat, meldet
+  `features.contactEvents` nicht; ohne `features.liveUpdates` gibt es keinen Strom, auf dem das Ereignis käme. In
+  beiden Fällen hat die Wallet kein Kontaktbuch: keine Zeile in den Einstellungen, deaktivierte
+  Einträge beim Senden, keine Anfrage an die Kontakt-Routen; alles andere bleibt, wie es ist. Die App kann darum vor
+  oder nach wallet-api ausgeliefert werden (`CONTRIBUTING.md`, «No app pull request waits for the backend»).
+- **Was die drei Stellen zeigen:**
   - **Kontaktbuch:** Es liest die Liste auch unmittelbar, bevor eine gewählte Adresse zum Senden geht. Fehlt die Adresse
     dann, sagt die Wallet das und zahlt nicht. Schlägt ein Lesen fehl, bleibt die Liste stehen, und die Seite nennt den
     Grund. **Try again** liest neu und zeigt bis zur Antwort **Loading…**.

@@ -20,7 +20,7 @@ import {
 } from './helpers/passkey-wallet';
 
 // Baselines of the contact book (/wallet/contacts), which the wallet shows while wallet-api's config names
-// `features.contacts` as true: the entry in the settings and in the selection behind Send, the list (empty, failed,
+// `features.contactEvents` as true: the entry in the settings and in the selection behind Send, the list (empty, failed,
 // filled, without a hit), adding with a refusal at its field, the choice between several addresses with the reason of the
 // ones that cannot be paid now, deleting, a payment to a contact up to the result, and "Save as contact" after a payment
 // to an address of no contact. The wallet without that signal keeps the disabled entry: passkey-wallet.spec.ts,
@@ -38,7 +38,15 @@ type Size = keyof typeof SIZES;
 
 const CONTACTS_ON: WalletConfigFixture = {
   ...BITCOIN_ONLY,
-  features: { ...BITCOIN_ONLY.features, contacts: true, destinationCheck: true },
+  // `contactEvents` with `liveUpdates`: the contact book whose changes arrive as events and that compares versions;
+  // `contacts` names the routes alone.
+  features: {
+    ...BITCOIN_ONLY.features,
+    contacts: true,
+    contactEvents: true,
+    liveUpdates: true,
+    destinationCheck: true,
+  },
 };
 
 const TIME = '2026-12-30T10:00:00.000Z';
@@ -55,6 +63,8 @@ const address = (id: string, text: string, kind: string, network: string, reason
 const contact = (id: string, name: string, ...addresses: ReturnType<typeof address>[]) => ({
   id,
   name,
+  // wallet-api answers an opaque text; the wallet hands it back with a change and a delete and shows it nowhere.
+  version: `version-of-${id}`,
   addresses,
   created: TIME,
   updated: TIME,
@@ -77,6 +87,11 @@ interface ContactsFixture {
 
 /** wallet-api's contact routes over `book`, registered after the desk's own routes, so they answer first. */
 async function installContacts(page: Page, book: ContactsFixture): Promise<void> {
+  // No picture shows an event: the stream the config offers is refused for the session (403), after which the wallet
+  // opens none and loads on no timer (passkey-live.ts).
+  await page.route(/\/v1\/wallet\/events(\?|$)/, (route) =>
+    fulfillJson(route, { statusCode: 403, code: 'WalletFeatureDisabled', message: 'WalletFeatureDisabled' }, 403),
+  );
   await page.route(/\/v1\/wallet\/contacts(\/|$)/, (route) => {
     const request = route.request();
     const [id, action] = new URL(request.url()).pathname.split('/contacts')[1].split('/').slice(1);
@@ -84,7 +99,8 @@ async function installContacts(page: Page, book: ContactsFixture): Promise<void>
       if (book.fail) return fulfillJson(route, { statusCode: 500, code: 'InternalServerError', message: 'Error' }, 500);
       return fulfillJson(route, { contacts: book.contacts, limits });
     }
-    if (action === 'delete') {
+    // The conditional delete is the only one the wallet asks for.
+    if (action === 'delete-unchanged') {
       book.contacts = book.contacts.filter((item) => item.id !== id);
       return route.fulfill({ status: 204, body: '' });
     }

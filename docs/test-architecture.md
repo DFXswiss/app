@@ -564,15 +564,15 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   proves how the wallet's support pages render those answers, not that the DFX API gives them;
   `e2e-stack/specs/wallet-support.spec.ts` runs them against the real API.
 - **The contact book visual spec answers wallet-api's contact routes itself.**
-  `e2e/passkey-contacts.spec.ts` lets the fixture of `GET /v1/wallet/config` name `features.contacts` and fulfils
-  `GET` and `POST /v1/wallet/contacts`, `POST /v1/wallet/contacts/:id` and `POST /v1/wallet/contacts/:id/delete` over a
+  `e2e/passkey-contacts.spec.ts` lets the fixture of `GET /v1/wallet/config` name `features.contactEvents` and fulfils
+  `GET` and `POST /v1/wallet/contacts`, `POST /v1/wallet/contacts/:id` and `POST /v1/wallet/contacts/:id/delete-unchanged` over a
   list in the test: it refuses every address that does not begin with `bcrt1` as `ContactAddressUnrecognized` with
   `index`, and answers the list 500 for the failure state. `POST /v1/wallet/destination`, the prepare and the submit are
   the fixtures of the desk, and the payment to a Spark address runs in a scripted session (`window.__dfxHandbookSpark`)
   that publishes it. A green run proves how the wallet renders these answers, not that wallet-api gives them, nor how
   the design without glass looks, which no gate build shows (Jest: `passkey-contacts.test.tsx`,
   `passkey-send-contact.test.tsx`). `e2e-stack/specs/passkey-contacts.spec.ts` runs against the real wallet-api; its
-  cases with the contact routes are skipped while the harness's wallet-api does not name `features.contacts`.
+  cases with the contact routes are skipped while the harness's wallet-api does not name `features.contactEvents`.
 - **The wallet support full-stack spec answers as staff through the harness's Support login.**
   `e2e-stack/specs/wallet-support.spec.ts` writes five starting states: for the merge paths of the first e-mail
   address, the other account with that address (`createUser`, as `auth.spec.ts` sets up a merge); for the address of
@@ -1839,7 +1839,7 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   `e2e-stack/specs/passkey-wallet-lock.spec.ts` checks the session end against the real wallet-api.
 - **`e2e/passkey-wallet.spec.ts`: DFX account sign-in is not exercised.**
   The glass dock's choice pages offer Receive and Buy, and Send, Sell and Scan QR code, with Send to a contact disabled,
-  because the config of these fixtures does not name `features.contacts`.
+  because the config of these fixtures does not name `features.contactEvents`.
   On the networks in these fixtures, Scan opens the camera directly. Receive opens `/wallet/receive` and Send
   `/wallet/send/address`. The bank shots press Buy and Sell on the choice pages. While the DFX requests wait,
   the entry stays disabled.
@@ -2578,12 +2578,17 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   and on the value on «Payment sent», and with `walletFiatAmount` below the BTC of an amount typed in CHF in a new send
   (DFXswiss/app#2106; the unit tests are in `src/__tests__/passkey-fiat-value.test.tsx` and
   `src/__tests__/passkey-fiat-amount.test.tsx`).
-  `e2e-stack/specs/passkey-contacts.spec.ts` follows `features.contacts` of that config: without it no entry, no page and
+  `e2e-stack/specs/passkey-contacts.spec.ts` follows `features.contactEvents` of that config: without it no entry, no page and
   no request of the contact book; with it a contact added with an address of the regtest chain, which wallet-api names a
   test network and the page shows with that reason, and with a Spark address, which is chosen, checked by the destination
   route and shown with the name and the whole address on the review of the Spark simulator's payment; then changed and
   deleted, read back from `wallet_contact` and `wallet_contact_address`. A further case pays an address of no contact
-  on-chain, saves it with «Save as contact» and sees no offer after the next payment to it. An on-chain payment to a
+  on-chain, saves it with «Save as contact» and sees no offer after the next payment to it. Two cases run one password
+  account in two browsers with the synced passkey: a contact saved, changed and deleted in one appears in the other
+  without a reload and without a reading on a timer, and after the other was offline; a change and a deletion made from
+  a state the other browser replaced (the list of the acting one is held back with `page.route`) are refused with
+  `ContactChanged`, the rows of `wallet_contact` stay as the other browser saved them, and no request goes to
+  `POST /v1/wallet/contacts/:id/delete`. An on-chain payment to a
   chosen contact is not in it: wallet-api lets an address of the regtest chain be chosen on Testnet only, where the
   wallet sends on Waystone, which the loc build does not have (Jest: `passkey-desk.test.tsx`, `passkey-waystone.test.tsx`).
   `e2e-stack/specs/passkey-custom-fee-cases.spec.ts` proves the bounds named before anything is typed (read

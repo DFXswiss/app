@@ -41,8 +41,9 @@ export const WALLET_PATHS: Record<WalletPage, string> = {
   send: `${WALLET_ROOT}/send`,
   'send-address': `${WALLET_ROOT}/send/address`,
   sell: `${WALLET_ROOT}/sell`,
-  // The contact book, in both designs. The app has no switch for it: the desk follows wallet-api's `features.contacts`
-  // and leads to the wallet home while wallet-api does not offer it. The path never names a contact.
+  // The contact book, in both designs. The app has no switch for it: the desk follows wallet-api's
+  // `features.contactEvents` and leads to the wallet home while wallet-api does not offer it. The path never names a
+  // contact.
   contacts: `${WALLET_ROOT}/contacts`,
   // DFX Ultra, behind the switch `ultra` (src/config/features/): App.tsx answers 404 for it when the switch is off.
   ultra: `${WALLET_ROOT}/ultra`,
