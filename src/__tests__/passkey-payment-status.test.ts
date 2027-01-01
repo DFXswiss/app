@@ -135,17 +135,22 @@ describe('useSubmittedPayment', () => {
     },
   );
 
-  it.each(['confirmed', 'replaced'])('ends the live updates of its page once the payment is %s', async (status) => {
-    mockLoad.mockResolvedValue(row('broadcast', SENT_AT));
-    const { result } = follow('txid');
-    await advance(0);
-    expect(stream().handlers.signal.aborted).toBe(false);
-    mockLoad.mockResolvedValue(row(status, SENT_AT));
-    await announce();
-    expect(result.current).toEqual(row(status, SENT_AT));
-    expect(stream().handlers.signal.aborted).toBe(true);
-    expect(streams).toHaveLength(1);
-  });
+  // A reorganisation of the chain takes the block of the payment, or of the version that took its place, out again.
+  it.each(['confirmed', 'replaced'])(
+    'follows a payment that is %s further, and shows that it waits for a block again',
+    async (status) => {
+      mockLoad.mockResolvedValue(row(status, SENT_AT));
+      const { result } = follow('txid');
+      await advance(0);
+      expect(result.current).toEqual(row(status, SENT_AT));
+      await advance(LIVE_DEBOUNCE_MS);
+      expect(streams).toHaveLength(1);
+      expect(stream().handlers.signal.aborted).toBe(false);
+      mockLoad.mockResolvedValue(row('broadcast', SENT_AT));
+      await announce();
+      expect(result.current).toEqual(row('broadcast', SENT_AT));
+    },
+  );
 
   // The network took the first attempt, its answer was lost (the row stays queued), the next attempt was refused.
   it('follows a payment from a lost answer over a refusal to its confirmation', async () => {
@@ -327,13 +332,17 @@ describe('useSubmittedPayment', () => {
       expect(result.current).toEqual(row('rejected', SENT_AT));
     });
 
-    it('does not repeat it for a payment that is settled', async () => {
-      mockLoad.mockResolvedValueOnce(row('confirmed', SENT_AT)).mockRejectedValue(down);
-      follow('txid');
+    it.each(['confirmed', 'replaced'])('repeats it for a payment that is %s as well', async (status) => {
+      mockLoad.mockResolvedValueOnce(row(status, SENT_AT)).mockRejectedValueOnce(down);
+      const { result } = follow('txid');
       await advance(0);
+      mockLoad.mockResolvedValue(row('broadcast', SENT_AT));
       await act(async () => publishLiveVersion());
-      await advance(30_000);
+      await advance(0);
       expect(mockLoad).toHaveBeenCalledTimes(2);
+      await advance(500);
+      expect(mockLoad).toHaveBeenCalledTimes(3);
+      expect(result.current).toEqual(row('broadcast', SENT_AT));
     });
 
     it('logs no lost event when the safety poll reads the announced change first', async () => {

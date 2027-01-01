@@ -212,6 +212,29 @@ describe('passkey submit failure', () => {
       });
     });
 
+    // The cancellation of the payment is in a block: the payment is over, so it is neither kept nor followed as sent.
+    it('ends a payment whose outcome says it was cancelled, with and without a row', async () => {
+      const text = 'This payment was cancelled. It did not reach its destination; the coins are back in your wallet.';
+      const failure = kept('submit-unknown', { code: 'TransactionConfirmationInvalid' }, true);
+      const answer = apiAnswer({ statusCode: 409, code: 'PaymentCancelled', userMessage: text, retryable: false });
+      const send = sender();
+      send.outcome.mockRejectedValue(answer);
+      const row = jest.fn(async () => ({ txid: 't', status: 'replaced', broadcastAt: null }) as never);
+      for (const load of [row, async () => undefined]) {
+        const thrown = await checkedSubmit(retryKeptPayment(send, failure), load).catch((error: unknown) => error);
+        expect(thrown).toMatchObject({
+          code: 'submit-refused',
+          prepared,
+          signed,
+          refusal: { code: 'PaymentCancelled', userMessage: text, retryable: false },
+          cause: answer,
+        });
+        expect(paymentFailure(thrown)).toEqual({ text, retry: false });
+      }
+      expect(row).not.toHaveBeenCalled();
+      expect(send.submit).not.toHaveBeenCalled();
+    });
+
     it("reports such an outcome with the app's sentence when wallet-api sent none", async () => {
       const send = sender();
       send.outcome.mockRejectedValueOnce(apiAnswer({ statusCode: 422, code: 'BroadcastRejected' }));

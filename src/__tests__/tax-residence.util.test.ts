@@ -102,9 +102,9 @@ const individual = (override: Partial<TaxResidenceForm> = {}): TaxResidenceForm 
   ...override,
 });
 
-const INDIVIDUAL = { isOrganization: false, birthdayRequired: false };
-const NEEDS_BIRTHDAY = { isOrganization: false, birthdayRequired: true };
-const ORGANIZATION = { isOrganization: true, birthdayRequired: false };
+const INDIVIDUAL = { isOrganization: false, birthdayRequired: false, confirmationRequired: true };
+const NEEDS_BIRTHDAY = { isOrganization: false, birthdayRequired: true, confirmationRequired: true };
+const ORGANIZATION = { isOrganization: true, birthdayRequired: false, confirmationRequired: true };
 
 describe('TIN rules', () => {
   it('normalises a TIN as the API takes it, without whitespace and keeping the case', () => {
@@ -206,6 +206,7 @@ describe('lists', () => {
   it('starts empty: one row without a country, no controlling person, not confirmed', () => {
     expect(emptyTaxResidenceForm()).toEqual({
       taxResidences: [{ country: undefined, tin: '', noTin: false }],
+      noTaxResidence: false,
       controllingPersons: [],
       confirmed: false,
     });
@@ -231,6 +232,12 @@ describe('completeness', () => {
     expect(isTaxResidenceFormComplete(individual({ confirmed: false }), INDIVIDUAL)).toBe(false);
     expect(isTaxResidenceFormComplete(individual({ taxResidences: [] }), INDIVIDUAL)).toBe(false);
     expect(isTaxResidenceFormComplete(individual({ taxResidences: [{}] }), INDIVIDUAL)).toBe(false);
+  });
+
+  it('needs no confirmation where the API requires none', () => {
+    const context = { ...INDIVIDUAL, confirmationRequired: false };
+    expect(isTaxResidenceFormComplete(individual({ confirmed: false }), context)).toBe(true);
+    expect(isTaxResidenceFormComplete(individual({ confirmed: false, taxResidences: [{}] }), context)).toBe(false);
   });
 
   it('takes several countries, each once, with their TINs', () => {
@@ -346,6 +353,51 @@ describe('completeness', () => {
   });
 });
 
+describe('the declaration "no tax residence"', () => {
+  // the rows stay in the form, incomplete or filled, and are neither asked nor sent
+  const none = { noTaxResidence: true, taxResidences: [{ country: DE }, {}] };
+
+  it('completes the list of the account and of a controlling person, and nothing else', () => {
+    expect(isTaxResidenceFormComplete(individual(none), INDIVIDUAL)).toBe(true);
+    expect(isTaxResidenceFormComplete(individual({ ...none, noTaxResidence: false }), INDIVIDUAL)).toBe(false);
+    expect(isTaxResidenceFormComplete(individual({ ...none, confirmed: false }), INDIVIDUAL)).toBe(false);
+    expect(isTaxResidenceFormComplete(individual(none), NEEDS_BIRTHDAY)).toBe(false);
+    expect(isTaxResidenceFormComplete(individual(none), ORGANIZATION)).toBe(false);
+
+    const passive = (override: Partial<ControllingPersonForm>) =>
+      individual({ ...none, entityType: TaxEntityType.PASSIVE_ENTITY, controllingPersons: [person(override)] });
+    expect(isTaxResidenceFormComplete(passive(none), ORGANIZATION)).toBe(true);
+    expect(isTaxResidenceFormComplete(passive({ ...none, city: '' }), ORGANIZATION)).toBe(false);
+    expect(isTaxResidenceFormComplete(passive({ taxResidences: none.taxResidences }), ORGANIZATION)).toBe(false);
+  });
+
+  it('is sent instead of the list, for the account and for a controlling person', () => {
+    expect(toTaxResidenceData(individual(none), INDIVIDUAL)).toEqual({ noTaxResidence: true, confirmed: true });
+
+    const passive = individual({
+      entityType: TaxEntityType.PASSIVE_ENTITY,
+      controllingPersons: [person(none), person()],
+    });
+    const { controllingPersons, ...account } = toTaxResidenceData(passive, ORGANIZATION);
+    expect(account).toMatchObject({ taxResidences: [{ country: { id: 1 } }] });
+    expect(account).not.toHaveProperty('noTaxResidence');
+    expect(controllingPersons?.[0]).toMatchObject({ lastName: 'Lovelace', noTaxResidence: true });
+    expect(controllingPersons?.[0]).not.toHaveProperty('taxResidences');
+    expect(controllingPersons?.[1]).toMatchObject({ taxResidences: [{ country: { id: 2 }, tin: '12345678901' }] });
+    expect(controllingPersons?.[1]).not.toHaveProperty('noTaxResidence');
+  });
+
+  it('drops the findings of a submission when it is ticked or taken back', () => {
+    const finding = ['confirmed must be true'];
+    const rows = individual();
+    const ticked = individual({ noTaxResidence: true });
+
+    expect(currentFindings(toShownFindings(finding, rows), ticked)).toEqual([]);
+    expect(currentFindings(toShownFindings(finding, ticked), rows)).toEqual([]);
+    expect(currentFindings(toShownFindings(finding, ticked), ticked)).toHaveLength(1);
+  });
+});
+
 describe('request', () => {
   it('sends Switzerland without a TIN and the confirmation', () => {
     expect(
@@ -354,6 +406,12 @@ describe('request', () => {
       taxResidences: [{ country: { id: 1 } }],
       confirmed: true,
     });
+  });
+
+  it('sends no confirmation where the API requires none', () => {
+    const data = toTaxResidenceData(individual(), { ...INDIVIDUAL, confirmationRequired: false });
+    expect(data).toEqual({ taxResidences: [{ country: { id: 1 } }] });
+    expect(data).not.toHaveProperty('confirmed');
   });
 
   it('sends the TIN of a foreign country without whitespace, and no TIN where the country takes none', () => {

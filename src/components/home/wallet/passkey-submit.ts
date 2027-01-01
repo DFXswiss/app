@@ -160,9 +160,15 @@ export function sentNotFinal(payment: WalletBitcoinOutgoing | undefined): boolea
 // `replaced` by a faster version that is in a block.
 const TAKEN_PAYMENT_CODES = new Set(['BroadcastRejected', 'BroadcastFailed', 'PaymentSpedUp']);
 
-// wallet-api's answer to `outcome(prepareId)` of a payment it had taken (TAKEN_PAYMENT_CODES), as the refusal of a
-// submit (`submit-refused`, never retryable) with the answer as its cause and the kept payment, as BitcoinSend reports
-// the same answer of a submit. Its sentence is wallet-api's, else the app's "The payment was refused."
+// wallet-api's refusal of a payment it had taken and that a cancellation replaced, once that cancellation is in a block:
+// the payment did not reach its destination and the coins are back in the wallet. The payment is over and never followed
+// as sent (so it is none of TAKEN_PAYMENT_CODES): checkedSubmit passes it on as the final refusal it is.
+const PAYMENT_CANCELLED = 'PaymentCancelled';
+
+// wallet-api's answer to `outcome(prepareId)` of a payment it had taken (TAKEN_PAYMENT_CODES, PAYMENT_CANCELLED), as the
+// refusal of a submit (`submit-refused`, never retryable) with the answer as its cause and the kept payment, as
+// BitcoinSend reports the same answer of a submit. Its sentence is wallet-api's, else the app's "The payment was
+// refused."
 function takenFailure<P, S>(
   failure: KeptSubmitFailure<P, S>,
   answer: unknown,
@@ -218,9 +224,10 @@ export async function checkedSubmit(
 // asked for the payment's outcome (`outcome(prepareId)`) instead of a second submit. Queued, broadcast or confirmed: the
 // payment was sent, and it is answered like an accepted repeat. The outcome's answers that nothing was ever queued
 // (NOT_SENT_OUTCOMES): the payment is over; a final refusal of it is thrown (`submit-refused`, notSentFailure), which
-// every page shows with wallet-api's sentence and without Try again: the person starts over. An outcome that cannot be
-// read keeps the failure as it was (the payment may have been sent; Try again asks again). Every other failure submits
-// the same signed payment again with its confirmation.
+// every page shows with wallet-api's sentence and without Try again: the person starts over. The same holds for a payment
+// that was cancelled (PAYMENT_CANCELLED, takenFailure). An outcome that cannot be read keeps the failure as it was (the
+// payment may have been sent; Try again asks again). Every other failure submits the same signed payment again with its
+// confirmation.
 export async function retryKeptPayment<P extends { prepare: { prepareId: string } }, S>(
   sender: KeptPaymentSender<P, S>,
   failure: KeptSubmitFailure<P, S>,
@@ -232,10 +239,13 @@ export async function retryKeptPayment<P extends { prepare: { prepareId: string 
     } catch (error) {
       const code = (error as { code?: unknown } | null)?.code;
       if (typeof code === 'string' && NOT_SENT_OUTCOMES.has(code)) throw notSentFailure(failure, error, code);
-      // wallet-api took the lost submit and answers the outcome from the payment's row (TAKEN_PAYMENT_CODES): that
-      // answer is known now and is reported as the refusal of a submit, which checkedSubmit reads against the row. Kept
-      // as unknown, Try again would ask the same outcome and get the same answer without end.
-      if (typeof code === 'string' && TAKEN_PAYMENT_CODES.has(code)) throw takenFailure(failure, error, code);
+      // wallet-api took the lost submit and answers the outcome from the payment's row: that answer is known now and is
+      // reported as the refusal of a submit. checkedSubmit reads TAKEN_PAYMENT_CODES against the row; PAYMENT_CANCELLED
+      // ends the payment, and the page is free for the next one. Kept as unknown, Try again would ask the same outcome
+      // and get the same answer without end.
+      if (typeof code === 'string' && (TAKEN_PAYMENT_CODES.has(code) || code === PAYMENT_CANCELLED)) {
+        throw takenFailure(failure, error, code);
+      }
       throw failure;
     }
     return { txid: answer.txid, alreadySubmitted: true };

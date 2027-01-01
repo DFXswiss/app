@@ -27,16 +27,13 @@ import { loadPasskeyPayment } from './passkey-spendable';
 // Rejects when wallet-api gives no answer; undefined is an answer that does not name the payment.
 export type LoadPayment = (txid: string) => Promise<WalletBitcoinOutgoing | undefined>;
 
-// The payment, or a version that took its place, is in a block: there is nothing more to follow.
-function isSettled(payment: WalletBitcoinOutgoing | undefined): boolean {
-  return payment?.status === 'confirmed' || payment?.status === 'replaced';
-}
-
 /**
  * wallet-api's row of the submitted payment `txid` (undefined: no payment to follow). It starts as the row the session
  * knows already, from the submit (checkedSubmit) or an earlier read. It is read at once, with every live update, and when
- * the browser is online again; while it is offline nothing is read. The live updates run until the payment is settled. An
- * answer without the payment, or none, keeps the last known row.
+ * the browser is online again; while it is offline nothing is read. The live updates run while the page shows the
+ * payment, whatever its status: a reorganisation of the chain can take a payment that is `confirmed` or `replaced` out of
+ * its block, and wallet-api then names it `broadcast` again. An answer without the payment, or none, keeps the last known
+ * row.
  */
 export function useSubmittedPayment(
   txid: string | undefined,
@@ -54,7 +51,7 @@ export function useSubmittedPayment(
   loader.current = load;
 
   const shown = seen !== undefined && seen.txid === txid ? seen : submittedPayment(txid);
-  usePasskeyLiveUpdates(txid === undefined || isSettled(shown) ? undefined : token);
+  usePasskeyLiveUpdates(txid === undefined ? undefined : token);
 
   // The page takes over the known row, also for the time after the wallet was locked, and a later read is compared with
   // it. A payment that is no longer followed leaves nothing behind here: an accepted submit of the same transaction
@@ -97,7 +94,7 @@ export function useSubmittedPayment(
         },
         (error: unknown) => {
           // The safety poll announced nothing: its next load or the stream's return reads again.
-          if (stopped || polled || isSettled(shown) || liveReadRefused(error)) return;
+          if (stopped || polled || liveReadRefused(error)) return;
           retry = setTimeout(() => read(failures + 1), liveRetryDelay(failures));
         },
       );

@@ -1217,11 +1217,17 @@ describe('the transaction page follows wallet-api while the payment waits for a 
       expect(mockReceiveAccount).toHaveBeenCalledTimes(2);
     });
 
-    it('does not repeat it for a transaction in a block', async () => {
+    // A reorganisation of the chain takes the block out again: the page shows that the payment waits once more.
+    it('repeats it for a transaction in a block', async () => {
+      const waiting = await mockReceiveAccount();
+      mockReceiveAccount.mockClear();
       mockReceiveAccount.mockResolvedValue(confirmedAccount());
       await failedRead();
-      await quietHour();
-      expect(mockReceiveAccount).toHaveBeenCalledTimes(2);
+      expectConfirmed();
+      mockReceiveAccount.mockResolvedValue(waiting);
+      await wait(1_000);
+      expect(mockReceiveAccount).toHaveBeenCalledTimes(3);
+      expect(fact('Status')).toHaveTextContent('Unconfirmed');
     });
 
     // An incoming payment can be in a block before the child that pays for it: the page still changes with that child.
@@ -1250,19 +1256,6 @@ describe('the transaction page follows wallet-api while the payment waits for a 
       expect(mockReceiveAccount).toHaveBeenCalledTimes(2);
       await wait(1_000);
       expect(mockReceiveAccount).toHaveBeenCalledTimes(3);
-
-      // The child is in a block too: nothing of the page waits any more, and a failed read is not repeated.
-      mockReceiveAccount.mockResolvedValue({
-        ...waiting,
-        outgoing: [child({ status: 'confirmed', confirmedAt: CONFIRMED_AT, blockHeight: 980_199 })],
-      });
-      await announce();
-      expect(mockReceiveAccount).toHaveBeenCalledTimes(4);
-      mockReceiveAccount.mockRejectedValueOnce(new Error('unreachable'));
-      await announce();
-      expect(mockReceiveAccount).toHaveBeenCalledTimes(5);
-      await quietHour();
-      expect(mockReceiveAccount).toHaveBeenCalledTimes(5);
     });
 
     it('logs no lost event when the safety poll reads the announced change first', async () => {

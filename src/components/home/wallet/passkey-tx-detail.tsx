@@ -43,6 +43,12 @@ import {
   useLiveVersion,
 } from './passkey-live';
 import { isOnline, useOnline } from './passkey-offline';
+import PasskeyOpenCryptoPay, {
+  OCP_REOPEN,
+  OPEN_CRYPTO_PAY_FEATURE,
+  type OpenCryptoPayReopened,
+} from './passkey-open-crypto-pay';
+import { openCryptoPayClient } from './passkey-open-crypto-pay-send';
 import PasskeyOnchainIcon from './passkey-onchain-icon';
 import {
   CANCEL_PAYMENT,
@@ -127,6 +133,7 @@ import {
 } from './passkey-tx-breakdown';
 import type { ReviewedTx } from './passkey-tx-review';
 import PasskeyTxPending, { TX_CARD, type KnownTransaction } from './passkey-tx-pending';
+import { isWalletFeatureEnabled } from './passkey-wallet-features';
 import { createWalletClient } from './wallet-client';
 
 // The outbox states of a version that is still on its way.
@@ -211,8 +218,8 @@ export function outgoingRow(payment: WalletBitcoinOutgoing, ofChild = false): Pa
 }
 
 // The one status of a shown entry, from one wallet-api answer: the title, the status line (null: the confirmations of the
-// chain view, txStatus), whether it still waits for a block (shown as pending), and whether it is over (the page stops
-// reading wallet-api again). A cancellation that waits for a block or is done decides title and status of its payment
+// chain view, txStatus), whether it still waits for a block (shown as pending), and whether it is over (overOf; the page
+// follows it all the same, since a reorganisation of the chain can take its block out again). A cancellation that waits for a block or is done decides title and status of its payment
 // (outgoingTitle: «Cancelling…», then «Cancelled»), whether the chain view still lists the payment or not; so does the
 // outbox status of a payment the chain view does not list (`sending`). Otherwise the chain view decides: a cancellation
 // that failed, or lost against the payment (`confirmedFirst`), leaves the payment's own status.
@@ -282,7 +289,7 @@ export function entryStatus(
   };
 }
 
-// Whether the shown entry is over (it changes no more). wallet-api updates its chain view and its outbox in separate
+// Whether the shown entry is over (nothing of it waits for a block). wallet-api updates its chain view and its outbox in separate
 // jobs, so one answer may hold a confirmed chain row while the outbox still sends the payment or waits for its
 // cancellation: it is over once both agree, and each of the two changes is an event of its own. A payment with an open
 // outcome is not over before a block holds it.
@@ -517,7 +524,11 @@ export default function PasskeyTxDetail({
   // wallet-api's bitcoinSpeedUp: the transaction whose review of Speed up is open. Only the click on Speed up sets it;
   // no route, query parameter, history state or stored value does, and nothing of it is kept beyond this page.
   const [speedUpTarget, setSpeedUpTarget] = useState<BitcoinSpeedUpTarget>();
-  const reviewing = reviewTxid !== undefined || speedUpTarget !== undefined;
+  // wallet-api's openCryptoPay as the last read config says, and the OpenCryptoPay payment of the shown transaction while
+  // its view is open in the place of this page: how a payment is found again after a reload.
+  const [openCryptoPayOn, setOpenCryptoPayOn] = useState(false);
+  const [reopened, setReopened] = useState<OpenCryptoPayReopened>();
+  const reviewing = reviewTxid !== undefined || speedUpTarget !== undefined || reopened !== undefined;
   const [cancelNote, setCancelNote] = useState<string>();
   // The sentence that ended the review of Speed up (its onEnded or onWithdrawn), shown on the page in the review's place.
   // One rule keeps every end sentence true: a sentence that reports what happened (wallet-api's refusal of the click,
@@ -556,9 +567,6 @@ export default function PasskeyTxDetail({
   const news = useRef<string | undefined>(undefined);
   // The failed reads since the last live event, until a read succeeds (undefined: every event is delivered).
   const undelivered = useRef<number | undefined>(undefined);
-  // Whether the shown page can change no more (set below, from what it shows): the transaction is in a block and nothing
-  // that belongs to it waits. A failed read is repeated until then.
-  const finished = useRef(false);
   // wallet-api's bitcoinSpeedUp as the last read config says: the page renders again when it changes.
   const speedUpOn = useSpeedUpEnabled();
   // Whether the shown answer counts as read after the last close or send, the condition of every button. With the
@@ -609,17 +617,21 @@ export default function PasskeyTxDetail({
     );
     (async () => {
       const api = walletApiRef.current;
-      // wallet-api's switch bitcoinSpeedUp decides what is offered: a failed read of this run switches the offer off, as
-      // without the feature. A run that was cancelled meanwhile (a newer one started) leaves it as it is. No read changes
-      // how a shown answer is read (passkey-speed-up-state.ts).
+      // wallet-api's switches bitcoinSpeedUp and openCryptoPay decide what is offered: a failed read of this run switches
+      // both offers off, as without the features. A run that was cancelled meanwhile (a newer one started) leaves them as
+      // they are. No read changes how a shown answer is read (passkey-speed-up-state.ts).
       const config = await api.getConfig().catch((error: unknown) => {
-        if (!cancelled) followWalletConfig(undefined);
+        if (!cancelled) {
+          followWalletConfig(undefined);
+          setOpenCryptoPayOn(false);
+        }
         throw error;
       });
       // The gate of a cancellation or a speed-up from this page follows this answer (passkey-transaction-gate.ts).
       rememberWalletConfig(session.token, config);
       if (cancelled) return;
       followWalletConfig(config);
+      setOpenCryptoPayOn(isWalletFeatureEnabled(config, OPEN_CRYPTO_PAY_FEATURE));
       const opaque = opaqueTxLinks(config);
       if (opaque && !isHistoryId(id)) {
         onUnknownRef.current();
@@ -653,11 +665,11 @@ export default function PasskeyTxDetail({
           quiet && (current.status === 'found' || current.status === 'missing') ? current : { status: 'error' },
         );
         setLoaded({ attempt, read: false });
-        // The change a live event announced is still to be shown: the read is repeated, unless the page can change no
-        // more (`finished`: in a block, and no child, faster version or cancellation of it waits). Offline nothing is
-        // sent; the live updates read again when the browser is online.
+        // The change a live event announced is still to be shown: the read is repeated, also for a transaction in a block,
+        // which a reorganisation of the chain can take out of it again. Offline nothing is sent; the live updates read
+        // again when the browser is online.
         const failures = undelivered.current;
-        if (failures === undefined || finished.current || liveReadRefused(error)) return;
+        if (failures === undefined || liveReadRefused(error)) return;
         undelivered.current = failures + 1;
         retry = setTimeout(() => {
           if (isOnline()) refreshView();
@@ -730,15 +742,6 @@ export default function PasskeyTxDetail({
   // in a block, decides (wallet-api's outbox may lag behind it); its height is the chain row's, else the outbox row's.
   const child = row && !payment && row.direction !== 'outgoing' ? childOf(row.txid, payments, history) : undefined;
   const childChain = child && history.find((candidate) => candidate.txid === child.version.txid);
-  // The page changes no more once its transaction is in a block, unless something of it still waits: the child that pays
-  // for it (an incoming payment can be confirmed before its child), that child's cancellation, a faster version or a
-  // cancellation of the payment. Until then a failed read of an announced change is repeated (the effect above).
-  finished.current =
-    row?.confirmed === true &&
-    child?.state !== 'pending' &&
-    child?.state !== 'cancelling' &&
-    speedUp?.state !== 'pending' &&
-    shownCancel !== 'pending';
   const childText =
     child && row
       ? CHILD_TEXTS[childOutcome(row, child.state, childChain?.height ?? child.version.blockHeight)]
@@ -1095,8 +1098,28 @@ export default function PasskeyTxDetail({
       )}
     </>
   );
+  // The OpenCryptoPay payment of a transaction that is still on its way: its view says how it stands and, once its
+  // outcome stays unknown, takes the coins back. A transaction that takes them back belongs to the page of its payment.
+  const ocpId =
+    openCryptoPayOn && payment && !isCancellationRow(payment) && !settled && OPEN_STATUSES.includes(payment.status)
+      ? payment.openCryptoPayId
+      : undefined;
+  const closeReopened = () => {
+    setReopened(undefined);
+    setRefocus(true);
+    setAttempt((n) => n + 1);
+  };
   const actions = (
     <>
+      {ocpId !== undefined && (
+        <button
+          type="button"
+          className={`${button} mt-4 flex w-full items-center justify-center border border-dfxGray-500`}
+          onClick={() => setReopened({ id: ocpId, recovering: shownCancel === 'pending' })}
+        >
+          {t(OCP_REOPEN)}
+        </button>
+      )}
       {cancelNote && (
         <p role="status" className="mt-4 text-dfxGray-800">
           {t(cancelNote)}
@@ -1133,6 +1156,20 @@ export default function PasskeyTxDetail({
   );
   // On the page of a payment that waits (glass design) they stand between its first facts and the rest.
   const middle = glass && shown?.waiting === true;
+
+  if (reopened) {
+    return (
+      <main className="mx-auto w-full max-w-[560px] px-4 pb-10 pt-4 text-left text-dfxBlue-800">
+        <PasskeyOpenCryptoPay
+          reopened={reopened}
+          client={openCryptoPayClient}
+          onSent={refreshView}
+          onBack={closeReopened}
+          onDone={closeReopened}
+        />
+      </main>
+    );
+  }
 
   // In the glass design the review of a speed-up or a cancellation is a page of its own.
   if (glass && reviewing && cancelSend) {

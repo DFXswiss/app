@@ -25,13 +25,13 @@ import {
   waitForKycFileScreenSettled,
   waitForRow,
 } from './fixtures';
+import { staffPagesOn } from './fixtures/staff-pages';
 
 function apiBase(): string {
   return process.env.E2E_API_URL ?? 'http://api:3000';
 }
 
-const TEST_PNG_BASE64 =
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+const TEST_PNG_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
 
 async function kycHashOf(userDataId: number): Promise<string> {
   const row = await queryOne<{ kycHash: string }>(`SELECT "kycHash" FROM user_data WHERE id = $1`, [userDataId]);
@@ -40,11 +40,7 @@ async function kycHashOf(userDataId: number): Promise<string> {
 }
 
 /** Same real upload path as kyc.spec.ts — lands a real kyc_file row for /file/:id. */
-async function uploadRealAdditionalDocument(
-  userDataId: number,
-  kycHash: string,
-  tag: string,
-): Promise<void> {
+async function uploadRealAdditionalDocument(userDataId: number, kycHash: string, tag: string): Promise<void> {
   const step = await createKycStep(userDataId, { name: 'AdditionalDocuments', sequenceNumber: 910 });
   const res = await fetch(`${apiBase()}/v2/kyc/data/additional/${step.kycStepId}`, {
     method: 'PUT',
@@ -136,9 +132,7 @@ function createHoldGate(): { gate: Promise<void>; release: () => void; isRelease
 }
 
 test.describe('Screen-sync regressions (held real API delivery)', () => {
-  test('KYC file authorization outcome is not concluded while metadata GET delivery is held', async ({
-    page,
-  }) => {
+  test('KYC file authorization outcome is not concluded while metadata GET delivery is held', async ({ page }) => {
     const owner = await createUser({ tag: 'sync-file-owner', kycLevel: 0, language: 'EN' });
     const ownerHash = await kycHashOf(owner.userDataId);
     await uploadRealAdditionalDocument(owner.userDataId, ownerHash, 'sync-owner-doc');
@@ -210,6 +204,7 @@ test.describe('Screen-sync regressions (held real API delivery)', () => {
   });
 
   test('financial hub Live tile does not abort a held destination latest GET', async ({ page }) => {
+    if (!(await staffPagesOn(page, 'Admin', '/dashboard/financial', '/dashboard/financial/live'))) return;
     const { jwt, wallet } = await loginAs('Admin');
     const userRow = await queryOne<{ userDataId: number }>('SELECT "userDataId" FROM "user" WHERE address = $1', [
       wallet.address,

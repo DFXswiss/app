@@ -30,6 +30,7 @@ jest.mock('../components/home/wallet/passkey-scanned-destination', () => ({
         ? { uriAmountSats: answer.amountSats }
         : {}),
     },
+  scannedReceiver: (paid: { address: string }) => paid.address,
 }));
 
 import type { WalletDestination } from '@dfx.swiss/core';
@@ -478,6 +479,50 @@ describe('send page with the destination check', () => {
     expect(send).not.toHaveBeenCalled();
   });
 
+  // OpenCryptoPay: the view is there only while wallet-api's feature is on (passkey-desk.test.tsx).
+  describe('an OpenCryptoPay link', () => {
+    const LINK = 'https://api.dfx.swiss/v1/lnurlp/pl_1';
+    const link = (family: 'spark' | 'bitcoin') =>
+      ({ kind: 'lnurlPay', family, normalized: LINK, resolver: 'service', openCryptoPay: true }) as WalletDestination;
+    const openCryptoPay: NonNullable<Panel['openCryptoPay']> = ({ input, receiver, destination }, back) => (
+      <div data-testid="ocp-view" data-input={input} data-receiver={receiver} data-family={destination.family}>
+        <button type="button" onClick={back}>
+          Back to scan
+        </button>
+      </div>
+    );
+
+    it.each(['spark', 'bitcoin'] as const)('opens its view for the family %s and comes back', async (family) => {
+      const onFit = jest.fn();
+      const checkDestination: Check = jest.fn().mockResolvedValue(link(family));
+      await renderPanel({ checkDestination, openCryptoPay, onFit });
+      typeDestination('lightning:LNURL1TEST');
+      const view = await screen.findByTestId('ocp-view');
+      expect(view).toHaveAttribute('data-input', 'lightning:LNURL1TEST');
+      expect(view).toHaveAttribute('data-receiver', LINK);
+      expect(view).toHaveAttribute('data-family', family);
+      expect(onFit).not.toHaveBeenCalledWith(true);
+      fireEvent.click(screen.getByRole('button', { name: 'Back to scan' }));
+      expect(screen.queryByTestId('ocp-view')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Paste' })).toBeInTheDocument();
+    });
+
+    it('is paid over Lightning as any payment link without the view', async () => {
+      const checkDestination: Check = jest.fn().mockResolvedValue(link('spark'));
+      await renderPanel({ checkDestination, lightning: lightningView });
+      typeDestination('lightning:LNURL1TEST', 'Address or invoice');
+      expect(await screen.findByTestId('lightning-view')).toBeInTheDocument();
+    });
+
+    it('keeps the way of every other payment link while the view is there', async () => {
+      const checkDestination: Check = jest.fn().mockResolvedValue({ ...link('spark'), openCryptoPay: undefined });
+      await renderPanel({ checkDestination, lightning: lightningView, openCryptoPay });
+      typeDestination('lightning:LNURL1TEST', 'Address or invoice');
+      expect(await screen.findByTestId('lightning-view')).toBeInTheDocument();
+      expect(screen.queryByTestId('ocp-view')).not.toBeInTheDocument();
+    });
+  });
+
   it('labels a plain Bitcoin address as on-chain while the wallet also pays Lightning', async () => {
     const checkDestination: Check = jest.fn().mockResolvedValue(bitcoin());
     const lightning = jest.fn(lightningView);
@@ -843,6 +888,30 @@ describe('send page that continues a Lightning payment', () => {
       expect(await screen.findByTestId('passkey-send-destination-error')).toHaveTextContent(BITCOIN_PAYMENT_KEPT);
       expect(screen.queryByLabelText('Amount (sats)')).not.toBeInTheDocument();
       expect(view.send).not.toHaveBeenCalled();
+    });
+
+    // The view of an OpenCryptoPay link offers Bitcoin as well, so the link is paid over Lightning or not at all.
+    it('never opens the view of an OpenCryptoPay link, which also pays with Bitcoin', async () => {
+      const link = (family: 'spark' | 'bitcoin') =>
+        ({
+          kind: 'lnurlPay',
+          family,
+          normalized: 'https://api.dfx.swiss/v1/lnurlp/pl_1',
+          resolver: 'service',
+          openCryptoPay: true,
+        }) as WalletDestination;
+      const openCryptoPay = jest.fn(() => <div data-testid="ocp-view" />);
+      const view = await renderPanel(kept({ checkDestination: answers(link('bitcoin')), openCryptoPay }));
+      payWithLightning();
+      typeDestination('lightning:LNURL1TEST', 'Address or invoice');
+      expect(await screen.findByTestId('passkey-send-destination-error')).toHaveTextContent(BITCOIN_PAYMENT_KEPT);
+
+      await rerenderPanel(view, kept({ checkDestination: answers(link('spark')), openCryptoPay }));
+      typeDestination('lightning:LNURL1TEST', 'Address or invoice');
+      expect(await screen.findByTestId('lightning-view')).toBeInTheDocument();
+      back();
+      expectKept();
+      expect(openCryptoPay).not.toHaveBeenCalled();
     });
 
     it('leads the Back of the page header from the camera to the kept payment, and from there off the page', async () => {
