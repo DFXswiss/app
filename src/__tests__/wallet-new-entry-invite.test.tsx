@@ -35,7 +35,12 @@ const mockGetInviteConfig = () => mockCall({ url: 'auth/invite/config', method: 
 const mockSign = jest.fn();
 
 jest.mock('@dfx.swiss/react/dist/definitions/auth', () => ({
-  AuthWalletType: { METAMASK: 'MetaMask', RABBY: 'Rabby', WALLET_BROWSER: 'WalletBrowser' },
+  AuthWalletType: {
+    METAMASK: 'MetaMask',
+    RABBY: 'Rabby',
+    WALLET_BROWSER: 'WalletBrowser',
+    WEB_WALLET: 'WebWallet',
+  },
 }));
 
 jest.mock('@dfx.swiss/react', () => ({
@@ -78,10 +83,12 @@ jest.mock('../hooks/wallets/metamask.hook', () => ({
   useMetaMask: () => ({ getWalletType: () => undefined }),
 }));
 
+// The wallet types the DFX API names in its sign info; an older API names none.
+let mockWalletTypes: string[] | undefined;
 jest.mock('../hooks/sign-in-challenge.hook', () => ({
   signsStaticMessage: () => false,
   useSignInChallenge: () => ({
-    getSignInfo: () => Promise.resolve({ message: 'sign this' }),
+    getSignInfo: () => Promise.resolve({ message: 'sign this', walletTypes: mockWalletTypes }),
     authenticate: (...args: unknown[]) => mockAuthenticateWithChallenge(...args),
   }),
 }));
@@ -187,6 +194,7 @@ async function signInNewWallet(): Promise<void> {
 describe('/wallet/new keeps the invitation of its link up to the DFX API', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockWalletTypes = undefined;
     for (const key of Object.keys(mockProbe)) delete mockProbe[key as keyof typeof mockProbe];
     localStorage.clear();
     sessionStorage.clear();
@@ -235,7 +243,11 @@ describe('/wallet/new keeps the invitation of its link up to the DFX API', () =>
     expect(sentByNewWallet()).toEqual({ wallet: INVITE });
   });
 
-  it('sends the key of the pending invite after a reload of /wallet/new (pendingInvite on)', async () => {
+  it.each([
+    ['WebWallet', ['WebWallet']],
+    [undefined, undefined],
+  ])('sends the key of the pending invite after a reload of /wallet/new (wallet %s)', async (wallet, walletTypes) => {
+    mockWalletTypes = walletTypes;
     setInviteSwitches({ invitation: true, pendingInvite: true });
     localStorage.setItem(INVITE_KEY_KEY, KEY);
     await openPage('/wallet/new');
@@ -244,11 +256,12 @@ describe('/wallet/new keeps the invitation of its link up to the DFX API', () =>
     await signInNewWallet();
 
     // the DFX API replaces the web wallet's name with the invitation's wallet
-    expect(sentByNewWallet()).toEqual({ wallet: 'WebWallet', inviteKey: KEY });
+    expect(sentByNewWallet()).toEqual({ wallet, inviteKey: KEY });
   });
 
   // No invitation is needed: /wallet/new without one creates a wallet like every other, and its sign-in sends none.
   it.each([false, true])('sends no invitation without one (pendingInvite %p)', async (pendingInvite) => {
+    mockWalletTypes = ['WebWallet'];
     setInviteSwitches({ invitation: true, pendingInvite });
     await openPage('/wallet/new');
 

@@ -1443,12 +1443,14 @@ describe('WalletContextProvider public API', () => {
         await expect(sent(login)).resolves.toEqual({ wallet, walletType: 'WebWallet' });
         expect(mockGetSignInfo).toHaveBeenCalledTimes(1);
 
-        // An API that does not name the wallet type refuses it: the sign-in goes without it, whatever the reason.
+        // An API that does not name the wallet type refuses it, and may already have a wallet named WebWallet that it
+        // would store with the address: the sign-in goes without the type and names only the wallet of a link.
+        const linked = wallet === 'WebWallet' ? undefined : wallet;
         for (const signInfo of [{ message: 'sign this', walletTypes: ['MetaMask'] }, { message: 'sign this' }]) {
           mockAuthenticate.mockClear();
           mockAuthenticateWithChallenge.mockClear();
           mockGetSignInfo.mockResolvedValue(signInfo);
-          await expect(sent(login)).resolves.toEqual({ wallet, walletType: undefined });
+          await expect(sent(login)).resolves.toEqual({ wallet: linked, walletType: undefined });
         }
       });
     });

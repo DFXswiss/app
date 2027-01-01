@@ -3572,10 +3572,11 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await openBankPurchase(page);
     await expectBuyOpen(page, ownPages);
     await expect.poll(() => signIns.length, { timeout: 60_000 }).toBe(1);
-    // Without a link the sign-in names the web wallet, and its wallet type where the DFX API takes it. The API stores the
-    // wallet with the new address if it has it, else its default one.
+    // Without a link the sign-in names the web wallet and its wallet type where the DFX API takes the type, else neither.
+    // The API stores the named wallet with the new address if it has it, else its default one.
     const walletType = await followWebWalletType(address);
-    expect(signIns[0]).toMatchObject({ address, wallet: 'WebWallet' });
+    expect(signIns[0].address).toBe(address);
+    expect(signIns[0].wallet).toBe(walletType && 'WebWallet');
     expect(signIns[0].walletType).toBe(walletType);
     const [webWallet] = await queryRows<{ name: string }>(`SELECT name FROM wallet WHERE name = 'WebWallet'`);
     const signedIn = await waitForRow<{ userDataId: number; walletType: string | null; wallet: string | null }>(
@@ -3586,7 +3587,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     );
     trackRow('user_data', signedIn.userDataId);
     expect(signedIn.walletType).toBe(walletType ?? null);
-    if (webWallet) expect(signedIn.wallet).toBe('WebWallet');
+    if (walletType && webWallet) expect(signedIn.wallet).toBe('WebWallet');
     else expect(signedIn.wallet).not.toBe('WebWallet');
     if (!ownPages) return;
     const buy = walletPage(page, 'Buy');
