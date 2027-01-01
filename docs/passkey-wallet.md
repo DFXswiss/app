@@ -931,7 +931,8 @@ und beim Verlassen der Wallet. Das Gerät signiert nur; Guthaben, Rechnungen und
 wallet-api, im Netz, das wallet-api nennt (`sparkNetwork`). Auf der Startseite gehört das Lightning-Guthaben zur Zeile
 **Bitcoin** der Vermögenswerte und steht nirgends für sich, auch dann nicht, wenn wallet-api die Liste der
 Vermögenswerte ausgeschaltet hat. **Lightning (Spark)** sagt dort nur etwas, wenn Lightning nicht erreichbar, gestoppt
-oder nicht gestartet ist oder eine eingehende Zahlung wartet, ohne Guthaben.
+oder nicht gestartet ist oder eine eingehende Zahlung wartet, und ohne die Liste der Vermögenswerte auch, solange ein
+Abgleich mit dem Spark-Netzwerk läuft (unten), immer ohne Guthaben.
 
 Auf **Receive** steht die Zeile **Lightning (Spark)** mit dem Guthaben in Sats (mit `walletGlassDesign` nur, solange die
 Sitzung nicht läuft) und darunter **Updated** mit dem Zeitpunkt, zu dem wallet-api das
@@ -1075,17 +1076,20 @@ Bekannter Mangel: Dieses Lesen nach Zeitplan verletzt die
 Ohne den Stream hängt die Wallet daran, und was es findet, wird nicht als Mangel protokolliert.
 
 Eine eingetroffene Überweisung gehört erst zum Guthaben, wenn das Gerät ihre Gutschrift signiert hat. Bis dahin steht
-**Incoming: … sats, not part of the balance yet.** mit dem Betrag, den wallet-api nennt (`wallet.incoming`): unter der
-Zeile **Lightning (Spark)**, unter der Liste der Vermögenswerte, auf der Willkommensansicht einer leeren Wallet und mit
-`walletGlassDesign` unter der Adresse auf **Receive**.
+**Incoming: … sats, not part of the balance yet.** mit dem Betrag, den wallet-api nennt (`wallet.incoming`): auf der
+Startseite (unter der Liste der Vermögenswerte, ohne diese Liste an derselben Stelle, und auf der Willkommensansicht einer
+leeren Wallet) und auf **Receive**, mit `walletGlassDesign` unter der Adresse, sonst unter der Zeile **Lightning
+(Spark)**. Der Betrag gehört zur eintreffenden Zahlung; ein Lightning-Guthaben nennt die Startseite nie.
 
-![Lightning-Zeile mit einer eingetroffenen, noch nicht gutgeschriebenen Überweisung](../screenshots/baseline/passkey-spark-live.spec.ts-passkey-spark-incoming-chromium-linux.png)
+![Startseite ohne die Liste der Vermögenswerte mit einer eingetroffenen, noch nicht gutgeschriebenen Überweisung](../screenshots/baseline/passkey-spark-live.spec.ts-passkey-spark-incoming-chromium-linux.png)
 
 Der Abgleich mit dem Spark-Netzwerk (`POST /v1/wallet/spark/refresh`) startet von selbst, sobald die Spark-Sitzung
 läuft, also beim Öffnen und beim Entsperren, dazu bei der Rückkehr in den Vordergrund oder ins Netz, auch wenn die
 Sitzung dabei weiterlief, und jederzeit auf Wunsch über **Reload data**, den Knopf **Reload wallet** oder den Zug nach unten. wallet-api führt ihn ausserhalb der Anfrage aus und
-meldet sein Ende als Ereignis. Solange er läuft, steht **Comparing with the Spark network…** in der Lightning-Zeile, wo es
-sie gibt, bei **Reload data** auch in den Einstellungen; dort folgt **Data reloaded.** Weitere Klicks und andere Geräte des Kontos
+meldet sein Ende als Ereignis. Solange er läuft, steht **Comparing with the Spark network…** auf einer Startseite ohne
+die Liste der Vermögenswerte im Hinweis **Lightning (Spark)**, ohne Betrag, und ohne `walletGlassDesign` in der Zeile
+**Lightning (Spark)** auf **Receive**, bei **Reload data** auch in den Einstellungen; dort folgt **Data reloaded.** Neben
+der Liste der Vermögenswerte sagt die Startseite davon nichts. Weitere Klicks und andere Geräte des Kontos
 teilen den laufenden Abgleich. Von selbst startet er für ein Konto höchstens alle 10 Sekunden je offene Seite, und gar
 nicht, solange der Stream steht und ein Abgleich läuft oder vor weniger als 10 Sekunden endete: wallet-api erlaubt einem
 Konto zehn Starts pro Minute über alle Geräte, und die bleiben so für **Reload data** frei. Ein gewünschter Abgleich
@@ -1099,6 +1103,8 @@ moment.** und beim Limit des Kontos **The wallet was compared with the Spark net
 seconds.** Ein Abgleich, der von selbst startete, meldet keinen Fehler. Ohne `sparkRefresh` in
 `features` der Konfiguration von wallet-api oder wenn die Route fehlt (404), lädt **Reload data** nur die gespeicherten
 Daten, ohne Meldung.
+
+![Startseite ohne die Liste der Vermögenswerte, während der Abgleich mit dem Spark-Netzwerk läuft](../screenshots/baseline/passkey-spark-live.spec.ts-passkey-spark-comparing-chromium-linux.png)
 
 ![Einstellungen, während der Abgleich mit dem Spark-Netzwerk läuft](../screenshots/baseline/passkey-spark-live.spec.ts-passkey-settings-comparing-chromium-linux.png)
 

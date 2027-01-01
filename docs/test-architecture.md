@@ -2216,8 +2216,8 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   `page.route` answers `POST /v1/wallet/spark/refresh`. A green run proves that each event, a stream opened again and the
   end of a comparison reach the screen (the time of each is written to the output and judged by no case), that no timer
   reads the Spark wallet while the stream works, that repeated reloads share one comparison, that limit and failure are
-  said, that the row of Bitcoin in the asset list shows a credited payment with the event `portfolio`, and that an
-  older wallet-api works as before; it does not prove when wallet-api learns of a payment, computes its portfolio or sends the
+  said, that the row of Bitcoin in the asset list shows a credited payment with the event `portfolio`, that the home
+  names no Lightning balance with that list and without it, and that an older wallet-api works as before; it does not prove when wallet-api learns of a payment, computes its portfolio or sends the
   event, the time its reads take, nor the device's own Spark session.
 - **`e2e-stack/specs/spark-lightning.spec.ts`: Lightning and Spark against wallet-api's Spark simulator, and a
   third-party LNURL server that is a route of the browser.**

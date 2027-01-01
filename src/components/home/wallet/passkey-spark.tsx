@@ -391,14 +391,18 @@ function SparkClaimAlert({ text }: { text: string }): JSX.Element {
 // Lightning on the home page (owner's rule: a balance is listed by asset, never by blockchain): no balance, with
 // wallet-api's asset list, whose asset BTC includes it, and without that list alike; only what the visitor has to know
 // about the session or an incoming payment. A session that starts, or pauses while the page is in the background or
-// offline, needs no word here.
-export function PasskeySparkNotice(): JSX.Element | null {
+// offline, needs no word here. `comparing`: the home says that a comparison with the Spark network runs. The desk sets it
+// where it shows no asset list; beside the list a comparison, which starts with every opening, needs no word either.
+// What is incoming has a line of its own (PasskeySparkIncoming); this notice never repeats it.
+export function PasskeySparkNotice({ comparing = false }: { comparing?: boolean }): JSX.Element | null {
   const { translate } = useSettingsContext();
   const spark = usePasskeySpark();
   if (!spark) return null;
   const t = (key: string) => translate('screens/home', key);
   const session = sparkStatusText(spark);
-  const status = session === SPARK_CONNECTING || session === SPARK_PAUSED ? undefined : session;
+  let status = session === SPARK_CONNECTING || session === SPARK_PAUSED ? undefined : session;
+  // Only beside a session that runs, as on Receive (PasskeySparkBalance).
+  if (session === undefined && comparing && spark.status === 'open' && spark.comparing) status = SPARK_COMPARING;
   const claimText = claimTextOf(spark);
   if (status === undefined && claimText === undefined) return null;
   return (

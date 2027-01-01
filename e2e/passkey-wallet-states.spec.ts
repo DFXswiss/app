@@ -355,8 +355,8 @@ test.describe('Passkey wallet home states', () => {
   });
 
   test('shows the portfolio chart also when Bitcoin is off', async ({ page }) => {
-    // Bitcoin off with another family on (EVM). Not Spark: with Spark on, the home would also show the Lightning row
-    // (see "Passkey Spark states"), and the desk's address sync proves the Spark identity, which needs the session's
+    // Bitcoin off with another family on (EVM). Not Spark: with Spark on, the home could also show the Lightning
+    // notice (see "Passkey Spark states"), and the desk's address sync proves the Spark identity, which needs the session's
     // wallet account id and wallet-api's identity challenge. These fixtures answer neither (DESK_SESSION has no
     // accountId), so the sync failed with `spark-account-missing` and its toast covered History whenever it came
     // before the shot (the baseline of run 50620334006 of DFXswiss/app#2314).

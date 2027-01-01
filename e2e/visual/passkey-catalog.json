@@ -891,13 +891,13 @@
       "id": "spark-incoming",
       "source": "src/components/home/wallet/passkey-spark.tsx",
       "baseline": "passkey-spark-live.spec.ts-passkey-spark-incoming",
-      "description": "Lightning row of the home: a transfer arrived and is not part of the balance yet"
+      "description": "Home without the asset list: a transfer arrived and is not part of the balance yet; no Lightning balance"
     },
     {
       "id": "spark-comparing",
       "source": "src/components/home/wallet/passkey-spark.tsx",
       "baseline": "passkey-spark-live.spec.ts-passkey-spark-comparing",
-      "description": "Lightning row of the home: the comparison with the Spark network runs"
+      "description": "Home without the asset list: the Lightning notice says that the comparison with the Spark network runs"
     },
     {
       "id": "spark-incoming-assets",

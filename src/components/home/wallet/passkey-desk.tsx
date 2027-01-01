@@ -3498,8 +3498,9 @@ export default function PasskeyDesk({
           )}
           {/* Lightning (wallet-api's spark family, with the network Spark or Lightning) belongs to Mainnet. */}
           {/* No home has a Lightning row with a balance of its own (balances go by asset), but a payment that arrives
-              shows on each at once, also on the welcome view. */}
-          {!welcome && <PasskeySparkNotice />}
+              shows on each at once, also on the welcome view. Without the asset list the notice also says that a
+              comparison with the Spark network runs. */}
+          {!welcome && <PasskeySparkNotice comparing={!assetOverview} />}
           <PasskeySparkIncoming />
           <PasskeySparkOpenHint
             onShow={() => {

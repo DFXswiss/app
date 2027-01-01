@@ -184,7 +184,9 @@ jest.mock('../components/home/wallet/passkey-spark', () => ({
     <div data-testid="spark-balance" data-currency={props.currency} />
   ),
   PasskeySparkIncoming: () => <div data-testid="spark-incoming" />,
-  PasskeySparkNotice: () => <div data-testid="spark-notice" />,
+  PasskeySparkNotice: (props: { comparing?: boolean }) => (
+    <div data-testid="spark-notice" data-comparing={String(props.comparing)} />
+  ),
   // The module's own decisions: the spark family with the network Spark or Lightning, and a destination's network.
   sparkOn: jest.requireActual('../components/home/wallet/passkey-spark').sparkOn,
   sparkNetworkFor: jest.requireActual('../components/home/wallet/passkey-spark').sparkNetworkFor,
@@ -1082,6 +1084,31 @@ describe('PasskeyDesk', () => {
         await finish({ kind: 'limit', seconds: 7 });
         expect(screen.getByText(SPARK_COMPARE_LIMIT.replace('{{seconds}}', '7'))).toBeInTheDocument();
         expect(screen.queryByText('Data reloaded.')).not.toBeInTheDocument();
+      });
+
+      it('compares once for two clicks on Reload data before the screen shows the first', async () => {
+        open();
+        await renderHome();
+        await click('Settings');
+        const button = screen.getByRole('button', { name: 'Reload data' });
+        await act(async () => {
+          button.click();
+          button.click();
+        });
+        expect(compare).toHaveBeenCalledTimes(1);
+        expect(mockGetAccount).toHaveBeenCalledTimes(2);
+        await finish({ kind: 'done' });
+        expect(await screen.findByText('Data reloaded.')).toBeInTheDocument();
+      });
+
+      it('says nothing of a comparison that ends after the wallet was closed', async () => {
+        open();
+        const view = await renderHome();
+        await click('Reload wallet');
+        expect(compare).toHaveBeenCalledTimes(1);
+        view.unmount();
+        await finish({ kind: 'failed', code: null });
+        expect(screen.queryByText(SPARK_COMPARE_FAILED)).not.toBeInTheDocument();
       });
 
       it('leaves the note of another action of the settings alone', async () => {
@@ -9505,7 +9532,8 @@ describe('PasskeyDesk with the portfolio', () => {
     // The overview names no network, and no balance per network stands beside it.
     expect(rows[0]).not.toHaveTextContent('Bitcoin Regtest');
     expect(screen.queryByTestId('spark-balance')).not.toBeInTheDocument();
-    expect(screen.getByTestId('spark-notice')).toBeInTheDocument();
+    // Beside the list a running comparison with the Spark network needs no word.
+    expect(screen.getByTestId('spark-notice')).toHaveAttribute('data-comparing', 'false');
     // A payment that arrived and is not in the row of Bitcoin yet shows beside the list.
     expect(screen.getByTestId('spark-incoming')).toBeInTheDocument();
     // The account's own asset row gives way to the asset list, and there is no address section of its own.
@@ -9644,7 +9672,9 @@ describe('PasskeyDesk with the portfolio', () => {
 
     async function expectNoAmountPerNetwork(): Promise<void> {
       expect(screen.queryByTestId('spark-balance')).not.toBeInTheDocument();
-      expect(screen.getByTestId('spark-notice')).toBeInTheDocument();
+      // The notice says that a comparison with the Spark network runs, and what is incoming has its line once.
+      expect(screen.getByTestId('spark-notice')).toHaveAttribute('data-comparing', 'true');
+      expect(screen.getByTestId('spark-incoming')).toBeInTheDocument();
       await click('Show wallet');
       const details = document.getElementById('passkey-wallet-details') as HTMLElement;
       expect(within(details).getByTestId('passkey-assets-error')).toHaveTextContent('Assets not available');
@@ -11168,7 +11198,8 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
     await waitFor(() => expect(mockGetAssets).toHaveBeenCalled());
     await act(async () => undefined);
     expect(screen.getByTestId('passkey-mainnet-unavailable')).toBeInTheDocument();
-    expect(screen.getByTestId('spark-notice')).toBeInTheDocument();
+    expect(screen.getByTestId('spark-notice')).toHaveAttribute('data-comparing', 'true');
+    expect(screen.getByTestId('spark-incoming')).toBeInTheDocument();
     expect(screen.queryByTestId('spark-balance')).toBeNull();
     expect(screen.queryByRole('region', { name: 'Your assets' })).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Your wallet' })).toBeNull();
