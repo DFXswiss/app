@@ -1178,8 +1178,12 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   proves the prefilled form only with the annotation `on`. Every case also follows the form info on the confirmation
   (annotation `dfx-api:taxResidenceConfirmation`), the date of birth of an individual and the country of the address: it
   enters the first two only where the API requires them, and finds the third selected where the API names it, so a green
-  run proves the form without a confirmation only with the annotation `off`. A self-certification that is renewed is **not** proven here:
-  the unit tests cover its form. Its quote-gate cases write the setting `taxResidenceCutOffDate` by SQL; there the real API refuses the quote of
+  run proves the form without a confirmation only with the annotation `off`. One case renews a self-certification: a
+  passive entity that declared no tax residence, as did its controlling person, finds both ticks set in the form of its
+  next attempt and sends them again (only where the API takes the declaration, annotation `dfx-api:noTaxResidence`). The
+  renewal itself is written by SQL (the first attempt `Outdated` with the comment `ChangeOfCircumstances`, a new open
+  step), as the harness runs no KYC job: a green run does **not** prove that the API starts a renewal, nor the form of
+  a renewal with countries and TINs, which the unit tests cover. Its quote-gate cases write the setting `taxResidenceCutOffDate` by SQL; there the real API refuses the quote of
   `/buy`, `/buy/info`, `/sell` and `/sell/info` with
   `TaxResidenceRequired` and opens the step when the customer clicks "Declare tax residence"; the two sale cases
   create the customer's bank account through the API first. The case of `/swap` is written the same way and does

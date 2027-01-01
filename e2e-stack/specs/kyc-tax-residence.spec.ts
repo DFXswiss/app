@@ -147,6 +147,18 @@ function noTinBox(page: Page, row: number, person?: number): Locator {
   });
 }
 
+// The ticks of the declaration "no tax residence", of an organization and of a controlling person.
+function organizationNoneBox(page: Page): Locator {
+  return page.getByRole('checkbox', { name: 'The organisation has no tax residence', exact: true });
+}
+
+function personNoneBox(page: Page, person: number): Locator {
+  return page.getByRole('checkbox', {
+    name: `Controlling person ${person}: This person has no tax residence`,
+    exact: true,
+  });
+}
+
 function birthdayField(page: Page): Locator {
   return page.getByRole('textbox', { name: 'Birthday', exact: true });
 }
@@ -281,8 +293,11 @@ async function openStep(
     description: `dfx-api:taxResidenceConfirmation=${asksConfirmation(page) ? 'on' : 'off'}`,
   });
 
-  // the account's own first row: the row of a known controlling person is named after the person
-  await expect(countryField(page, 1)).toBeVisible({ timeout: 20000 });
+  // the account's own first row: the row of a known controlling person is named after the person. An organization whose
+  // earlier self-certification declares no tax residence has no row: its tick is set instead
+  const isDeclaredNone = info.prefill?.source === 'SelfCertification' && info.prefill.noTaxResidence === true;
+  if (isDeclaredNone) await expect(organizationNoneBox(page)).toBeChecked({ timeout: 20000 });
+  else await expect(countryField(page, 1)).toBeVisible({ timeout: 20000 });
   // the form asks the confirmation and the date of birth where the API requires them, and selects the country of the
   // address the API names, unless an earlier self-certification names the tax residences
   await expect(confirmationBox(page)).toHaveCount(asksConfirmation(page) ? 1 : 0);
@@ -575,7 +590,8 @@ const STORED_DIRECTOR = {
 interface Prefill {
   source?: string;
   entityType?: string;
-  controllingPersons?: { roles?: string[] }[];
+  noTaxResidence?: boolean;
+  controllingPersons?: { roles?: string[]; noTaxResidence?: boolean }[];
 }
 
 /**
@@ -989,7 +1005,7 @@ test.describe('KYC step TaxResidence', () => {
     const customer = await createOrganizationCustomer('tax-residence-declared-none');
     const { kycStepId } = await createKycStep(customer.userDataId, { name: 'TaxResidence', status: 'InProgress' });
     await openStep(page, customer.jwt);
-    const none = page.getByRole('checkbox', { name: 'The organisation has no tax residence', exact: true });
+    const none = organizationNoneBox(page);
     if (!takesNoTaxResidence(page)) {
       await expect(none).toHaveCount(0);
       return;
@@ -999,9 +1015,7 @@ test.describe('KYC step TaxResidence', () => {
     await expect(countryField(page, 1)).toHaveCount(0);
     await chooseClassification(page, /^Passive entity/);
     await fillControllingPerson(page, 1, ERIKA);
-    await page
-      .getByRole('checkbox', { name: 'Controlling person 1: This person has no tax residence', exact: true })
-      .check();
+    await personNoneBox(page, 1).check();
     await expect(countryField(page, 1, 1)).toHaveCount(0);
     await confirmAndSubmit(page);
 
@@ -1014,6 +1028,60 @@ test.describe('KYC step TaxResidence', () => {
     const staff = await loginAs('Compliance');
     await gotoWithSession(page, `/compliance/user/${customer.userDataId}/kyc?tab=taxResidence`, staff.jwt);
     await expect(page.getByText('kein steuerlicher Wohnsitz (erklärt)')).toHaveCount(2, { timeout: 20000 });
+  });
+
+  // The renewal: the form of the next attempt opens with the last self-certification, which the API hands it (`prefill`).
+  // An API that loses one of the two declarations on the way would let the form suggest the country of the address.
+  test('a passive entity renews its declaration of no tax residence, which the form already holds', async ({
+    page,
+  }) => {
+    test.setTimeout(180000);
+    const customer = await createOrganizationCustomer('tax-residence-renewed-none');
+    const first = await createKycStep(customer.userDataId, { name: 'TaxResidence', status: 'InProgress' });
+    await openStep(page, customer.jwt);
+    if (!takesNoTaxResidence(page)) {
+      await expect(organizationNoneBox(page)).toHaveCount(0);
+      return;
+    }
+
+    await organizationNoneBox(page).check();
+    await chooseClassification(page, /^Passive entity/);
+    await fillControllingPerson(page, 1, ERIKA);
+    await personNoneBox(page, 1).check();
+    await confirmAndSubmit(page);
+    const declared = await submittedResult(first.kycStepId);
+
+    // what the API's job writes at a change of circumstances, which does not run here: the last attempt is outdated and
+    // a new one is open
+    await queryRows(`UPDATE kyc_step SET status = 'Outdated', comment = 'ChangeOfCircumstances' WHERE id = $1`, [
+      first.kycStepId,
+    ]);
+    const renewed = await createKycStep(customer.userDataId, { name: 'TaxResidence', status: 'InProgress' });
+    await openStep(page, customer.jwt);
+
+    const { prefill } = required(formInfos.get(page), 'the form info of the renewed step');
+    expect(prefill).toEqual(
+      expect.objectContaining({ source: 'SelfCertification', entityType: 'PassiveEntity', noTaxResidence: true }),
+    );
+    expect(prefill?.controllingPersons).toEqual([expect.objectContaining({ noTaxResidence: true })]);
+
+    // both ticks are set and no country is suggested, neither for the organization nor for the person
+    await expect(organizationNoneBox(page)).toBeChecked();
+    await expect(countryField(page, 1)).toHaveCount(0);
+    await expect(personField(page, 1, 'Last name')).toHaveValue(ERIKA.lastName);
+    await expect(personNoneBox(page, 1)).toBeChecked();
+    await expect(countryField(page, 1, 1)).toHaveCount(0);
+
+    // the customer sends it as it opened, and the API stores the same declaration for the new attempt
+    await confirmAndSubmit(page);
+    const result = await submittedResult(renewed.kycStepId);
+    expect(result).toEqual(
+      expect.objectContaining({ entityType: 'PassiveEntity', taxResidences: [], noTaxResidence: true }),
+    );
+    expect(result.controllingPersons).toEqual(declared.controllingPersons);
+    expect(result.controllingPersons).toEqual([
+      expect.objectContaining({ lastName: ERIKA.lastName, taxResidences: [], noTaxResidence: true }),
+    ]);
   });
 
   test('the FAQ below the form lists the states that receive data from the country list', async ({ page }) => {
