@@ -25,8 +25,9 @@ import { expect, Locator, Page, Route, test } from './visual/fixtures';
  * organization with its known answers (an active and a passive entity from the onboarding, a renewal from the last
  * self-certification); and the staff tab with an onboarding answer that differs from the submitted classification and
  * with one that agrees; the declaration "no tax residence" of an individual and of a controlling person, and as staff
- * see it; the FAQ below the form, closed and with every answer open. The staff tabs show
- * the whole panel down to Save. The spec answers the API itself and only brings each screen into its state; what a
+ * see it; the FAQ below the form, closed and with every answer open; the staff tab of a declaration without a
+ * confirmation (row Eingereicht am); and the error of a country list that cannot be loaded, with Try again. The staff
+ * tabs show the whole panel down to Save. The spec answers the API itself and only brings each screen into its state; what a
  * submission does is the real test's job in e2e-stack/.
  */
 
@@ -120,6 +121,8 @@ interface Options {
   submitError?: { statusCode: number; message: string; error?: string };
   // the country list of the API (default: Germany, Switzerland, Austria and the optional country)
   countries?: object[];
+  // the API cannot give the country list
+  countriesFail?: boolean;
 }
 
 // ten synthetic countries that issue no TIN: nine of them fill the ten rows of the form with Switzerland, each country
@@ -147,6 +150,10 @@ async function installSyntheticApi(page: Page, options: Options = {}): Promise<v
       return;
     }
     if (method === 'GET' && path === '/v1/country') {
+      if (options.countriesFail) {
+        await fulfillJson(route, LOAD_FAILURE, 500);
+        return;
+      }
       await fulfillJson(route, options.countries ?? [COUNTRY_DE, COUNTRY_CH, COUNTRY_AT, COUNTRY_OPTIONAL]);
       return;
     }
@@ -1072,6 +1079,32 @@ test.describe('KYC step TaxResidence', () => {
     await expectWholeStaffPanel(page);
     await expect(page).toHaveScreenshot('kyc-tax-residence-53-staff-no-tax-residence.png', { fullPage: true });
   });
+
+  // a declaration of an API that asks no confirmation: the tab names the time of the submission beside "Bestätigt: Nein"
+  test('staff review tab of a declaration without a confirmation', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: STAFF_HEIGHT.individual });
+    await installComplianceApi(page, UNCONFIRMED_RESULT, 'Personal', 'TaxResidenceCountryMismatch');
+    await page.goto(`/compliance/user/${USER_DATA_ID}/kyc?session=${staffJwt()}&tab=taxResidence`);
+
+    await expect(page.getByRole('row', { name: /^Eingereicht am 14\.12\.2026, \d{2}:\d{2}:\d{2}$/ })).toBeVisible({
+      timeout: 20000,
+    });
+    await expect(page.getByRole('row', { name: 'Bestätigt Nein', exact: true })).toBeVisible();
+    await expectWholeStaffPanel(page);
+    await expect(page).toHaveScreenshot('kyc-tax-residence-54-staff-unconfirmed.png', { fullPage: true });
+  });
+
+  // the form selects the country of the residence address, so it waits for the country list
+  test('country list that cannot be loaded', async ({ page }) => {
+    await openStep(page, {
+      residenceCountry: { id: COUNTRY_CH.id, symbol: COUNTRY_CH.symbol },
+      countriesFail: true,
+    });
+
+    await expect(page.getByText('The countries could not be loaded.', { exact: true })).toBeVisible({ timeout: 20000 });
+    await expect(page.getByRole('button', { name: 'Try again', exact: true })).toBeVisible();
+    await expect(page).toHaveScreenshot('kyc-tax-residence-55-countries-error.png', { fullPage: true });
+  });
 });
 
 // --- FAQ --- //
@@ -1395,6 +1428,14 @@ const INDIVIDUAL_RESULT = {
   birthday: '1980-01-31',
   confirmed: true,
   confirmedAt: '2026-12-14T09:30:00.000Z',
+};
+
+// the same declaration to an API that asks no confirmation: it stores the time of the submission alone
+const UNCONFIRMED_RESULT = {
+  ...INDIVIDUAL_RESULT,
+  confirmed: undefined,
+  confirmedAt: undefined,
+  submittedAt: '2026-12-14T09:30:00.000Z',
 };
 
 const PASSIVE_ENTITY_RESULT = {

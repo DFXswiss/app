@@ -107,6 +107,19 @@ async function clearMail(userDataId: number): Promise<void> {
 
 const SUBMIT_REASON = 'Please complete the marked fields.';
 
+/**
+ * Chooses the account type Personal in the personal data form. The form shows its fields with the choice and sets its
+ * values up right after that, in an effect of the same change; a field filled within these milliseconds, which only a
+ * test can do, is emptied again. Two frames after the first field is there the effect has run.
+ */
+async function choosePersonalAccount(page: Page): Promise<void> {
+  await page.getByText('Personal', { exact: true }).click();
+  await expect(page.locator('input[name="firstname"]')).toBeVisible();
+  await page.evaluate(
+    () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+  );
+}
+
 /** The status and the stored result of a KYC step. */
 async function kycStepState(stepId: number): Promise<{ status: string; result: string | null }> {
   const row = await queryOne<{ status: string; result: string | null }>(
@@ -267,7 +280,7 @@ async function detectAndSubmitKycForm(page: Page, userDataId: number): Promise<V
   if (found === 'personal') {
     // Account type dropdown: placeholder "Select..."
     await page.getByText('Select...').first().click();
-    await page.getByText('Personal', { exact: true }).click();
+    await choosePersonalAccount(page);
 
     await page.locator('input[name="firstname"]').fill('E2EFirst');
     await page.locator('input[name="lastname"]').fill('E2ELast');
@@ -867,7 +880,7 @@ test.describe('KYC area e2e', () => {
     await page.goto(`/kyc?code=${hash}&step=PersonalData`);
     await expect(page.getByText('Account Type', { exact: true })).toBeVisible({ timeout: 25000 });
     await page.getByText('Select...').first().click();
-    await page.getByText('Personal', { exact: true }).click();
+    await choosePersonalAccount(page);
 
     const countryField = page.locator('input[name="country"]');
     await expect(countryField).toBeVisible();
@@ -900,7 +913,7 @@ test.describe('KYC area e2e', () => {
     await page.goto(`/kyc?code=${hash}&step=PersonalData`);
     await expect(page.getByText('Account Type', { exact: true })).toBeVisible({ timeout: 25000 });
     await page.getByText('Select...').first().click();
-    await page.getByText('Personal', { exact: true }).click();
+    await choosePersonalAccount(page);
 
     await page.locator('input[name="firstname"]').fill('E2EUnknown');
     await page.locator('input[name="lastname"]').fill('E2ECountry');
@@ -1031,7 +1044,7 @@ test.describe('KYC area e2e', () => {
     await openKycStep(page, user.userDataId, 'PersonalData');
     await expect(page.getByText('Account Type', { exact: true })).toBeVisible({ timeout: 25000 });
     await page.getByText('Select...').first().click();
-    await page.getByText('Personal', { exact: true }).click();
+    await choosePersonalAccount(page);
     const countryField = page.locator('input[name="country"]');
     const country = await expectConnectionCountry(countryField, answer);
 

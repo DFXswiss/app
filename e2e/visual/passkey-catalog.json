@@ -4027,6 +4027,132 @@
       "description": "Scan to pay: a third-party server the device cannot ask from the browser (CORS or no connection), nothing paid"
     },
     {
+      "id": "ocp-looking",
+      "source": "src/components/home/wallet/passkey-open-crypto-pay.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-ocp-looking",
+      "description": "OpenCryptoPay: a payment link while wallet-api reads it, merchant and amount as grey bars and the link as read"
+    },
+    {
+      "id": "ocp-slow",
+      "source": "src/components/home/wallet/passkey-open-crypto-pay.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-ocp-slow",
+      "description": "OpenCryptoPay: the merchant's server has not answered yet, with Keep waiting"
+    },
+    {
+      "id": "ocp-offer",
+      "source": "src/components/home/wallet/passkey-open-crypto-pay.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-ocp-offer",
+      "description": "OpenCryptoPay: merchant, amount and time left with every way to pay the link offers, Lightning and on-chain"
+    },
+    {
+      "id": "ocp-offer-changed",
+      "source": "src/components/home/wallet/passkey-open-crypto-pay.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-ocp-offer-changed",
+      "description": "OpenCryptoPay: a new offer whose amount changed, with both ways to pay not available and the reason of each"
+    },
+    {
+      "id": "ocp-offer-expired",
+      "source": "src/components/home/wallet/passkey-open-crypto-pay.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-ocp-offer-expired",
+      "description": "OpenCryptoPay: an offer that ran out, its ways to pay disabled, with Get a new offer"
+    },
+    {
+      "id": "ocp-review",
+      "source": "src/components/home/wallet/passkey-open-crypto-pay.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-ocp-review",
+      "description": "OpenCryptoPay: the review of a Bitcoin on-chain payment with merchant, amount, fee, total, address and time left"
+    },
+    {
+      "id": "ocp-review-expired",
+      "source": "src/components/home/wallet/passkey-open-crypto-pay.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-ocp-review-expired",
+      "description": "OpenCryptoPay: the review of a Bitcoin on-chain payment whose offer ran out, with Get a new offer in place of Confirm and send"
+    },
+    {
+      "id": "ocp-error-other",
+      "source": "src/components/home/wallet/passkey-open-crypto-pay.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-ocp-error-other",
+      "description": "OpenCryptoPay: the Bitcoin payment could not be prepared, with wallet-api's sentence, Try again and Choose another way to pay"
+    },
+    {
+      "id": "ocp-unsent",
+      "source": "src/components/home/wallet/passkey-open-crypto-pay.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-ocp-unsent",
+      "description": "OpenCryptoPay: the signed payment that wallet-api did not take for now; Try again submits this same payment again"
+    },
+    {
+      "id": "ocp-recover-review",
+      "source": "src/components/home/wallet/passkey-open-crypto-pay.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-ocp-recover-review",
+      "description": "OpenCryptoPay: the review of taking the bitcoin of a payment back to an address of the own wallet"
+    },
+    {
+      "id": "tx-ocp-reopen",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-ocp-reopen",
+      "description": "Transaction page of an OpenCryptoPay payment on its way, with Show the state of this payment"
+    },
+    {
+      "id": "tx-ocp-reading",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-ocp-reading",
+      "description": "The OpenCryptoPay payment opened again from its transaction page while its state is read: the outcome is not known yet, do not pay again"
+    },
+    {
+      "id": "tx-ocp-reopened",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-ocp-reopened",
+      "description": "The OpenCryptoPay payment opened again from its transaction page, while the merchant's provider sends it"
+    },
+    {
+      "id": "ocp-refused",
+      "source": "src/components/home/wallet/passkey-open-crypto-pay.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-ocp-refused",
+      "description": "OpenCryptoPay: wallet-api refuses to read the link (too many requests), with its sentence and Try again"
+    },
+    {
+      "id": "ocp-sending",
+      "source": "src/components/home/wallet/passkey-open-crypto-pay.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-ocp-sending",
+      "description": "OpenCryptoPay: the confirmed on-chain payment while the merchant's provider sends it, with the hint not to pay again"
+    },
+    {
+      "id": "ocp-unknown",
+      "source": "src/components/home/wallet/passkey-open-crypto-pay.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-ocp-unknown",
+      "description": "OpenCryptoPay: a payment whose outcome is not known yet, with the time from which the bitcoin can be taken back"
+    },
+    {
+      "id": "ocp-recoverable",
+      "source": "src/components/home/wallet/passkey-open-crypto-pay.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-ocp-recoverable",
+      "description": "OpenCryptoPay: the same payment once the bitcoin can be taken back, with Take the bitcoin back"
+    },
+    {
+      "id": "ocp-paid",
+      "source": "src/components/home/wallet/passkey-open-crypto-pay.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-ocp-paid",
+      "description": "OpenCryptoPay: the paid on-chain payment with its transaction ID"
+    },
+    {
+      "id": "ocp-recovered",
+      "source": "src/components/home/wallet/passkey-open-crypto-pay.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-ocp-recovered",
+      "description": "OpenCryptoPay: the bitcoin of the payment is back in the wallet, the merchant was not paid"
+    },
+    {
+      "id": "ocp-rejected",
+      "source": "src/components/home/wallet/passkey-open-crypto-pay.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-ocp-rejected",
+      "description": "OpenCryptoPay: the merchant did not accept the payment, nothing left the wallet, with Get a new offer"
+    },
+    {
+      "id": "ocp-already-paid",
+      "source": "src/components/home/wallet/passkey-open-crypto-pay.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-ocp-already-paid",
+      "description": "OpenCryptoPay: a payment link that has already been paid, without a new offer"
+    },
+    {
       "id": "spark-home-unfinished",
       "source": "src/components/home/wallet/passkey-spark-open.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-spark-home-unfinished",
@@ -5991,13 +6117,13 @@
     {
       "id": "expert-mainnet-unavailable",
       "source": "src/components/home/wallet/passkey-desk.tsx",
-      "unreachable": "Needs a hosted build whose Bitcoin network is a test chain (hostedTestChain in passkey-network-mode.ts): the switch walletExpertMode on, FEATURE_ENVIRONMENT neither loc nor test, and a session network other than mainnet. With the pinned @dfx.swiss/wallet 2.0.0-beta.14 walletApiBitcoinNetwork is mainnet for every environment but loc, which only a loc or test build uses, so no deployed build reaches it; passkey-desk.test.tsx and passkey-offline.test.tsx cover it.",
+      "unreachable": "Needs a hosted build whose Bitcoin network is a test chain (hostedTestChain in passkey-network-mode.ts): the switch walletExpertMode on, FEATURE_ENVIRONMENT neither loc nor test, and a session network other than mainnet. With the pinned @dfx.swiss/wallet 2.0.0-beta.37 walletApiBitcoinNetwork is mainnet for every environment but loc, which only a loc or test build uses, so no deployed build reaches it; passkey-desk.test.tsx and passkey-offline.test.tsx cover it.",
       "description": "/wallet on Mainnet of a hosted build on a test chain: the Bitcoin Onchain row saying it is not available for this wallet right now"
     },
     {
       "id": "expert-trade-unavailable",
       "source": "src/components/home/wallet/passkey-desk.tsx",
-      "unreachable": "Needs a hosted build whose Bitcoin network is a test chain (hostedTestChain in passkey-network-mode.ts): the switch walletExpertMode on, FEATURE_ENVIRONMENT neither loc nor test, and a session network other than mainnet. With the pinned @dfx.swiss/wallet 2.0.0-beta.14 walletApiBitcoinNetwork is mainnet for every environment but loc, which only a loc or test build uses, so no deployed build reaches it; passkey-desk.test.tsx and passkey-offline.test.tsx cover it.",
+      "unreachable": "Needs a hosted build whose Bitcoin network is a test chain (hostedTestChain in passkey-network-mode.ts): the switch walletExpertMode on, FEATURE_ENVIRONMENT neither loc nor test, and a session network other than mainnet. With the pinned @dfx.swiss/wallet 2.0.0-beta.37 walletApiBitcoinNetwork is mainnet for every environment but loc, which only a loc or test build uses, so no deployed build reaches it; passkey-desk.test.tsx and passkey-offline.test.tsx cover it.",
       "description": "/wallet/buy and /wallet/sell of a hosted build on a test chain: Bitcoin Onchain is not available for this wallet right now, no form"
     },
     {
