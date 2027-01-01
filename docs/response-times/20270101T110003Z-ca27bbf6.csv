@@ -1,0 +1,10 @@
+ca27bbf6,2027-01-01T10:53:57.159Z,62.3,,/login/passkey
+ca27bbf6,2027-01-01T10:54:35.239Z,46.3,,/wallet
+ca27bbf6,2027-01-01T10:55:12.706Z,44.2,,/wallet/new
+ca27bbf6,2027-01-01T10:55:51.722Z,29.6,,/wallet/receive
+ca27bbf6,2027-01-01T10:56:28.035Z,28.5,,/wallet/receive/address
+ca27bbf6,2027-01-01T10:57:09.483Z,78.4,,/wallet/referral
+ca27bbf6,2027-01-01T10:57:51.949Z,46.5,,/wallet/send
+ca27bbf6,2027-01-01T10:58:29.647Z,63.0,,/wallet/send/address
+ca27bbf6,2027-01-01T10:59:07.697Z,27.7,,/wallet/tx/{txid}
+ca27bbf6,2027-01-01T10:59:46.244Z,28.4,,/wallet/ultra
