@@ -5305,12 +5305,15 @@ test.describe('Passkey Lightning payment states', () => {
   // The payment of a scan starts by itself once. When it is gone while the page stays open, a new one waits for Continue:
   // here wallet-api switches Lightning off, which ends the payment, and on again; the refresh on focus of the live updates
   // (switch walletLiveUpdates, passkey-live.ts) reads the config each time. Without Expert mode, as in Staging and
-  // Production: with it the send page starts anew whenever the offered networks change, and the code is gone.
+  // Production, and on a Mainnet that keeps two or more networks: with Expert mode, on Testnet, or on a Mainnet with fewer
+  // than two networks and no EVM address (networkPages in passkey-desk.tsx) the scan page starts anew as well whenever the
+  // offered networks change, and the code is gone.
   test('waits for Continue after Lightning was switched off and on again during a payment with a fixed amount', async ({
     page,
   }) => {
-    // The camera reads the invoice: the scan page keeps its payment view while the offered networks change. The page with
-    // the address field starts anew then (networkPage in passkey-desk.tsx), so nothing of the code would be left there.
+    // The camera reads the invoice: here the scan page keeps its payment view while the offered networks change. The page
+    // with the address field always starts anew then (networkPage in passkey-desk.tsx), so nothing of the code would be
+    // left there.
     await openCameraFixture(page);
     await page.addInitScript((invoice) => {
       type Detector = { prototype: { detect: () => Promise<{ rawValue: string }[]> } };
