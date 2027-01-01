@@ -2,7 +2,7 @@ import BigNumber from 'bignumber.js';
 import { useEffect, useRef, useState } from 'react';
 import { amountSats, amountText, type AmountUnit } from './passkey-bitcoin';
 import type { SendFiat } from './passkey-fiat-value';
-import { liveVersionFromPoll, reportPollFinding } from './passkey-live';
+import { liveVersionPolled, LOST_LIVE_EVENT } from './passkey-live';
 import { fiatKey, WALLET_CURRENCIES, type WalletCurrency } from './passkey-price';
 
 // The send amount in the display currency (switch walletFiatAmount, with walletBtcAmount and walletFiatValues). The
@@ -130,9 +130,6 @@ export interface BtcPrice {
 // each time it changes while `active`, and once on the next entry when it changed meanwhile: an open form then follows
 // the price wallet-api has, and keeps the one it shows until the answer is in, also when that answer fails. The sats of
 // a payment are fixed when Continue asks for its review, so a later price never moves a prepared payment.
-/** What the log names when the safety poll brings another price to an open form ({@link reportPollFinding}). */
-export const SEND_PRICE_POLL_FINDING = 'the price of one bitcoin in an open form';
-
 export function useBtcPrices(
   fiat: SendFiat | undefined,
   active: boolean,
@@ -167,7 +164,7 @@ export function useBtcPrices(
     liveRef.current = live;
     // A price that only the safety poll brought, in place of another one shown, is logged once per version as a defect of
     // the event path (CONTRIBUTING.md, hard rule on events, point 6).
-    let fromPoll = again && liveVersionFromPoll();
+    let polled = again && liveVersionPolled();
     const ask = (currency: WalletCurrency, key: string): void => {
       const load = loadRef.current;
       if (!load) return;
@@ -193,12 +190,12 @@ export function useBtcPrices(
           const next = { price: answer.value, testValue: answer.testValue === true, stale: answer.stale === true };
           const before = shownRef.current[key];
           if (
-            fromPoll &&
+            polled &&
             before !== undefined &&
             (before.price !== next.price || before.testValue !== next.testValue || before.stale !== next.stale)
           ) {
-            fromPoll = false;
-            reportPollFinding(SEND_PRICE_POLL_FINDING);
+            polled = false;
+            console.error(LOST_LIVE_EVENT);
           }
           shownRef.current = { ...shownRef.current, [key]: next };
           setPrices((current) => ({ ...current, [key]: next }));

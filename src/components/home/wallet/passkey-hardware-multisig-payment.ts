@@ -1,10 +1,10 @@
 import type { WalletUltraAccount } from '@dfx.swiss/core';
 import BigNumber from 'bignumber.js';
 import { PASSKEY_ERROR_PAYMENT_NOT_ENTERED } from './passkey-error-text';
-import { OUTGOING_TITLES, outgoingTitle } from './passkey-outgoing';
+import { OUTGOING_TITLES } from './passkey-outgoing';
 import { sendAmount } from './passkey-payment';
 import type { OpenPasskey } from './passkey-session';
-import { submitFailureCode } from './passkey-submit';
+import { PAYMENT_NOT_FINAL_STATUS, sentNotFinal, submitFailureCode } from './passkey-submit';
 import type { SendInput, SendResult, SendReview } from './passkey-transfer';
 import { createWalletClient, type MultisigPayment, type WalletMultisigSend } from './wallet-client';
 import { DEVICE_ERROR_TEXT, deviceError } from '../../../hardware/device-transport';
@@ -148,13 +148,16 @@ export function listsPayment({ outgoing, history }: KeySet, txid: string): boole
 
 /**
  * What the outcome of the submitted payment `txid` says of it, as the newest answer lists it. Until wallet-api lists it,
- * it waits for its confirmation: its submit was accepted.
+ * it waits for its confirmation: its submit was accepted. One the network refused, or wallet-api gave up, has an open
+ * outcome, as on the send of the wallet. Nothing in this app replaces a payment of a key set, so a replaced one did not
+ * reach its recipient.
  */
 export function sentStatusOf({ outgoing, history }: KeySet, txid: string): string {
   if (history.some((row) => row.txid === txid && row.confirmed)) return OUTGOING_TITLES.confirmed;
   const row = outgoing.find((sent) => sent.txid === txid);
-  return row && (row.status === 'confirmed' || NOT_SENT.includes(row.status))
-    ? outgoingTitle(row)
+  if (sentNotFinal(row)) return PAYMENT_NOT_FINAL_STATUS;
+  return row?.status === 'confirmed' || row?.status === 'replaced'
+    ? OUTGOING_TITLES[row.status]
     : 'Waiting for confirmation';
 }
 

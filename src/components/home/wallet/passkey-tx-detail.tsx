@@ -34,8 +34,15 @@ import { COPY_FEEDBACK_MS } from './passkey-copy';
 import { GlassDesignContext } from './passkey-glass/context';
 import { CopyGlyph } from './passkey-glass/copy-glyph';
 import { CopyIconButton } from './passkey-glass/page-parts';
-import { useLiveVersion } from './passkey-live';
-import { useOnline } from './passkey-offline';
+import {
+  accountNews,
+  liveReadRefused,
+  liveRetryDelay,
+  liveVersionPolled,
+  noteNews,
+  useLiveVersion,
+} from './passkey-live';
+import { isOnline, useOnline } from './passkey-offline';
 import PasskeyOpenCryptoPay, {
   OCP_REOPEN,
   OPEN_CRYPTO_PAY_FEATURE,
@@ -43,7 +50,14 @@ import PasskeyOpenCryptoPay, {
 } from './passkey-open-crypto-pay';
 import { openCryptoPayClient } from './passkey-open-crypto-pay-send';
 import PasskeyOnchainIcon from './passkey-onchain-icon';
-import { CANCEL_PAYMENT, cancelTxid, offersCancel, OUTGOING_TITLES, outgoingTitle } from './passkey-outgoing';
+import {
+  CANCEL_PAYMENT,
+  cancelTxid,
+  offersCancel,
+  outcomeOpen,
+  OUTGOING_TITLES,
+  outgoingTitle,
+} from './passkey-outgoing';
 import {
   SALE_CANCEL,
   SALE_CANCEL_HINT,
@@ -98,6 +112,7 @@ import {
   type SpeedUpState,
   type SpeedUpView,
 } from './passkey-speed-up-state';
+import { PAYMENT_NOT_FINAL_STATUS, PAYMENT_OPEN_HINT } from './passkey-submit';
 import { rememberWalletConfig } from './passkey-transaction-gate';
 import {
   CANCELLATION_TX,
@@ -130,10 +145,13 @@ export const TX_NOT_FOUND_BODY = 'This transaction is not in the history of this
 export const TX_NOT_LOADED_BODY =
   'This transaction is not in the loaded history. Only your most recent transactions are loaded.';
 const TX_UNCONFIRMED = 'The Bitcoin network is still confirming the transaction. You do not have to do anything.';
+const NOTE_TEST_IDS: Record<string, string> = {
+  [TX_UNCONFIRMED]: 'passkey-tx-unconfirmed',
+  [PAYMENT_OPEN_HINT]: 'passkey-tx-open',
+};
 export const TX_LOAD_ERROR = 'Could not load the transaction.';
-// How often the page reads wallet-api's answer again while the transaction it shows waits for a block.
-export const TX_REFRESH_MS = 30_000;
-// wallet-api's statuses of a payment that will never be in a block: the page stops asking for news of it.
+// wallet-api's statuses that end a payment. A refused payment whose outcome is open is not over (outcomeOpen), only a
+// refused replacement or child is.
 const FINAL_SENDING: WalletBitcoinOutgoing['status'][] = ['rejected', 'failed', 'replaced'];
 // wallet-api's statuses of a payment it still sends: not final, whatever the chain view says.
 const OPEN_SENDING: WalletBitcoinOutgoing['status'][] = ['queued', 'broadcast'];
@@ -166,11 +184,11 @@ export const CANCELLATION_TEXTS: Record<WalletBitcoinCancellationState, string> 
   failed: 'The Bitcoin network refused the cancellation. The payment is still waiting for confirmation.',
 };
 
-// A payment wallet-api received but the chain does not show yet (or never will: rejected, failed) is not in the
+// A payment wallet-api received but the chain does not show (yet) is not in the
 // history; its outbox row in the account answer describes it, with wallet-api's status. A payment wallet-api already
 // saw confirmed but the loaded history does not hold (capped, or behind the outbox) is shown as confirmed.
 // Its date is wallet-api's: when a confirmed payment was confirmed, and when a rejected, failed or cancelled (replaced)
-// one was made (it will never be in a block). A payment still being sent has none yet ("Not yet in a block").
+// one was made (it is in no block, and may never be). A payment still being sent has none yet ("Not yet in a block").
 function outgoingTime(payment: WalletBitcoinOutgoing): number | null {
   const at =
     payment.status === 'confirmed'
@@ -200,8 +218,8 @@ export function outgoingRow(payment: WalletBitcoinOutgoing, ofChild = false): Pa
 }
 
 // The one status of a shown entry, from one wallet-api answer: the title, the status line (null: the confirmations of the
-// chain view, txStatus), whether it still waits for a block (shown as pending), and whether it is over (the page stops
-// reading wallet-api again). A cancellation that waits for a block or is done decides title and status of its payment
+// chain view, txStatus), whether it still waits for a block (shown as pending), and whether it is over (overOf; the page
+// follows it all the same, since a reorganisation of the chain can take its block out again). A cancellation that waits for a block or is done decides title and status of its payment
 // (outgoingTitle: «Cancelling…», then «Cancelled»), whether the chain view still lists the payment or not; so does the
 // outbox status of a payment the chain view does not list (`sending`). Otherwise the chain view decides: a cancellation
 // that failed, or lost against the payment (`confirmedFirst`), leaves the payment's own status.
@@ -264,15 +282,17 @@ export function entryStatus(
   const title = own ? outgoingTitle(own) : HISTORY_TITLES[row.direction];
   return {
     title,
-    status: own ? title : null,
+    // An open outcome (outcomeOpen) has its short status, as on the page after the send.
+    status: own ? (outcomeOpen(own) ? PAYMENT_NOT_FINAL_STATUS : title) : null,
     waiting: !row.confirmed && !cancelled,
     over: overOf(row, payment, cancelled),
   };
 }
 
-// Whether the shown entry is over (the page stops reading wallet-api again). wallet-api updates its chain view and its
-// outbox in separate jobs, so one answer may hold a confirmed chain row while the outbox still sends the payment or
-// waits for its cancellation: the page keeps reading until both agree.
+// Whether the shown entry is over (nothing of it waits for a block). wallet-api updates its chain view and its outbox in separate
+// jobs, so one answer may hold a confirmed chain row while the outbox still sends the payment or waits for its
+// cancellation: it is over once both agree, and each of the two changes is an event of its own. A payment with an open
+// outcome is not over before a block holds it.
 function overOf(
   row: PasskeyBitcoinHistoryRow,
   payment: WalletBitcoinOutgoing | undefined,
@@ -280,9 +300,8 @@ function overOf(
 ): boolean {
   const outboxOpen =
     payment !== undefined && (OPEN_SENDING.includes(payment.status) || payment.cancellation?.state === 'pending');
-  return (
-    (row.confirmed || cancelled || (payment !== undefined && FINAL_SENDING.includes(payment.status))) && !outboxOpen
-  );
+  const ended = payment !== undefined && FINAL_SENDING.includes(payment.status) && !outcomeOpen(payment);
+  return (row.confirmed || cancelled || ended) && !outboxOpen;
 }
 
 // The sale of the shown transaction: wallet-api names it on the history row and on the outbox row of its payment. A
@@ -434,7 +453,7 @@ export function knownBitcoinTx(
     status: status && !short ? t(status) : row.confirmed ? t('Confirmed') : txStatus(row, t),
     statusTone: waiting ? 'pending' : undefined,
     date: txDate(waiting ? { ...row, time: row.time ?? sentAt(payment) } : row, t, locale),
-    note: justSent ? t(TX_UNCONFIRMED) : undefined,
+    note: justSent ? t(TX_UNCONFIRMED) : sending && outcomeOpen(payment) ? t(PAYMENT_OPEN_HINT) : undefined,
   };
 }
 
@@ -484,8 +503,8 @@ export default function PasskeyTxDetail({
   walletApiRef.current = walletApi;
   const [view, setView] = useState<View>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
-  // A read of wallet-api's answer in the background (the poll while the transaction waits for a block, or a refusal of
-  // the cancellation that speaks of the payment's state): it keeps the shown page, also when it fails.
+  // A read of wallet-api's answer in the background (the repeated read of a live event, or a refusal of the cancellation
+  // that speaks of the payment's state): it keeps the shown page, also when it fails.
   const [refresh, setRefresh] = useState(0);
   const background = useRef(false);
   const online = useOnline();
@@ -541,9 +560,13 @@ export default function PasskeyTxDetail({
   const onUnknownRef = useRef(onUnknown);
   onUnknownRef.current = onUnknown;
   // A live event of wallet-api (passkey-live.ts) reads the transaction again in the background: confirmation, a
-  // replacement or the state of the payment change on the open page, and a failed read keeps what it shows.
+  // replacement or the state of the payment change on the open page, and a failed read keeps what it shows and is
+  // repeated until one succeeds.
   const live = useLiveVersion();
   const liveSeen = useRef(live);
+  const news = useRef<string | undefined>(undefined);
+  // The failed reads since the last live event, until a read succeeds (undefined: every event is delivered).
+  const undelivered = useRef<number | undefined>(undefined);
   // wallet-api's bitcoinSpeedUp as the last read config says: the page renders again when it changes.
   const speedUpOn = useSpeedUpEnabled();
   // Whether the shown answer counts as read after the last close or send, the condition of every button. With the
@@ -571,12 +594,17 @@ export default function PasskeyTxDetail({
     liveSeen.current = live;
     // A new token, key ring or id re-runs this effect, which cancels the answer of the old one.
     let cancelled = false;
+    let retry: ReturnType<typeof setTimeout> | undefined;
     const started = ++readStarts.current;
     // Cancelled, or older than the review's opening answer the page took meanwhile: this read sets nothing.
     const stale = () => cancelled || started <= supersededUpTo.current;
-    // The poll while the transaction waits for a block and a live event read in the background.
+    // A refresh the page asks for itself (refreshView) and a live event read in the background.
     const sameId = viewId.current === id;
     viewId.current = id;
+    if (!sameId) undelivered.current = undefined;
+    // The safety poll announced nothing, unless a read an event asked for is still to be repeated.
+    const polled = liveRun && liveVersionPolled() && undelivered.current === undefined;
+    if (liveRun && !polled) undelivered.current = 0;
     const quiet = (background.current || liveRun) && sameId;
     background.current = false;
     // A reload of the shown transaction (after the review of Cancel payment closed) keeps the page until the answer, and
@@ -621,24 +649,41 @@ export default function PasskeyTxDetail({
       opaqueRef.current = opaque;
       const answer = await createWalletClient().bitcoinSend(session, session.keys).receiveAccount();
       if (stale()) return;
+      noteNews(news, accountNews(answer), polled);
       setView(viewOfAnswer(answer, id, opaque));
     })()
       // Whether this attempt's read succeeded is kept with it (`readAfterClose` above decides what that offers).
       .then(() => {
-        if (!stale()) setLoaded({ attempt, read: true });
+        if (stale()) return;
+        undelivered.current = undefined;
+        setLoaded({ attempt, read: true });
       })
-      .catch(() => {
-        // A failed read in the background keeps a shown page; the next one tries again. A page without a shown
-        // transaction reports the failure.
-        if (!stale()) {
-          setView((current) =>
-            quiet && (current.status === 'found' || current.status === 'missing') ? current : { status: 'error' },
-          );
-          setLoaded({ attempt, read: false });
+      .catch((error: unknown) => {
+        // A failed read in the background keeps a shown page. A page without a shown transaction reports the failure.
+        if (stale()) return;
+        setView((current) =>
+          quiet && (current.status === 'found' || current.status === 'missing') ? current : { status: 'error' },
+        );
+        setLoaded({ attempt, read: false });
+        // The change a live event announced is still to be shown: the read is repeated, also for a transaction in a block,
+        // which a reorganisation of the chain can take out of it again. Offline nothing is sent; the live updates read
+        // again when the browser is online.
+        const failures = undelivered.current;
+        if (failures === undefined) return;
+        // A refusal that no repetition changes ends the delivery of what was announced: nothing is owed any more, so a
+        // change only the safety poll finds later is named as one (noteNews), as in passkey-payment-status.ts.
+        if (liveReadRefused(error)) {
+          undelivered.current = undefined;
+          return;
         }
+        undelivered.current = failures + 1;
+        retry = setTimeout(() => {
+          if (isOnline()) refreshView();
+        }, liveRetryDelay(failures));
       });
     return () => {
       cancelled = true;
+      clearTimeout(retry);
     };
   }, [token, keys, id, attempt, refresh, live]);
 
@@ -647,11 +692,9 @@ export default function PasskeyTxDetail({
     setRefresh((n) => n + 1);
   }
 
-  // While the shown transaction waits for a block, the page reads wallet-api's answer again, so it shows the
-  // confirmation (status, date, block height) and stops offering Cancel payment without a reload. It stops once the
-  // transaction is in a block or will never be, while the review of Cancel payment is open (the review's own answer
-  // tells), while the browser is offline (nothing is sent then), and when the page is left. A payment whose cancellation
-  // waits for a block is read again until the cancellation or the payment is in one.
+  // The page follows the shown transaction by the live events alone (`live` above; no timer, CONTRIBUTING.md, hard rule):
+  // wallet-api announces a block, a refusal, a replacement and the end of a cancellation, and the page then shows the new
+  // status, date and block height and stops offering Cancel payment without a reload.
   const payment = view.status === 'found' ? view.payment : undefined;
   const payments = view.status === 'found' ? view.payments : [];
   const row = view.status === 'found' ? view.row : undefined;
@@ -740,12 +783,18 @@ export default function PasskeyTxDetail({
           ),
         }
       : undefined;
-  const waiting = entry !== undefined && (!entry.over || child?.state === 'pending' || child?.state === 'cancelling');
+
+  // wallet-api can name a speed-up or a cancellation refused after its submit: the page's state then says so, and the note
+  // that it was sent goes, also when a later answer no longer lists it.
+  const refusedSince =
+    (cancelNote === SPEED_UP_SENT &&
+      [speedUp?.state, child?.state].some(
+        (state) => state === 'failed' || state === 'refused' || state === 'notSent',
+      )) ||
+    (cancelNote === CANCEL_SENT && shownCancel === 'failed');
   useEffect(() => {
-    if (!waiting || reviewing || !online) return;
-    const timer = setInterval(refreshView, TX_REFRESH_MS);
-    return () => clearInterval(timer);
-  }, [waiting, reviewing, online]);
+    if (refusedSince && readAfterClose) setCancelNote(undefined);
+  }, [refusedSince, readAfterClose]);
 
   // Moves focus to the page heading once the answer is in, so a screen reader starts on the new page.
   useEffect(() => {
@@ -826,6 +875,8 @@ export default function PasskeyTxDetail({
     !cancelling &&
     !speedUp &&
     !(view.status === 'found' && view.sending && view.sending !== 'broadcast');
+  // The outcome of the payment is open and no version of it is on the chain: both designs ask not to pay again.
+  const openOutcome = view.status === 'found' && view.sending !== undefined && outcomeOpen(payment);
   const shown =
     state && justSent && state.status === OUTGOING_TITLES.broadcast
       ? { ...state, title: HISTORY_TITLES[state.row.direction], status: null }
@@ -1213,7 +1264,7 @@ export default function PasskeyTxDetail({
           glass={glass !== null}
           // When this wallet sent it, while it is in no block.
           sent={sentAt(payment && (liveVersion ?? payment))}
-          unconfirmedNote={justSent}
+          note={justSent ? TX_UNCONFIRMED : openOutcome ? PAYMENT_OPEN_HINT : undefined}
           actions={middle && actions}
         />
       )}
@@ -1351,14 +1402,14 @@ function TxFacts({
   onCopyAddress,
   glass,
   sent,
-  unconfirmedNote,
+  note,
   actions,
 }: {
   row: PasskeyBitcoinHistoryRow;
   // The status line and whether the entry waits for a block, from entryStatus (null: txStatus of the row).
   status: string | null;
   waiting: boolean;
-  // The entry changes no more: a refused payment comes into no block, so nothing says «Not yet in a block».
+  // The entry changes no more: a refused replacement comes into no block, so nothing says «Not yet in a block».
   over: boolean;
   network: Parameters<typeof bitcoinLabel>[0];
   locale: string;
@@ -1373,10 +1424,12 @@ function TxFacts({
   sale?: PasskeySale;
   onCopyAddress: (address: string) => void;
   glass: boolean;
-  // Glass design: when this wallet sent a transaction that is in no block (null: not known), the sentence that the
-  // network still confirms it, and what can be done with it, between its first facts and the rest.
+  // Glass design: when this wallet sent a transaction that is in no block (null: not known), and what can be done with
+  // it, between its first facts and the rest.
   sent: number | null;
-  unconfirmedNote: boolean;
+  // The sentence below the amount: the network still confirms the transaction (glass design only), or its outcome is
+  // open (both designs).
+  note?: string;
   actions?: ReactNode;
 }): JSX.Element {
   const explorer = bitcoinExplorerTxUrl(network, row.txid);
@@ -1456,9 +1509,9 @@ function TxFacts({
             {saleProceedsText(sale)}
           </p>
         )}
-        {unconfirmedNote && (
-          <p data-testid="passkey-tx-unconfirmed" className="passkey-tx-note">
-            {t(TX_UNCONFIRMED)}
+        {note && (
+          <p data-testid={NOTE_TEST_IDS[note]} className="passkey-tx-note">
+            {t(note)}
           </p>
         )}
         {actions && (
@@ -1509,6 +1562,11 @@ function TxFacts({
       {sale && (
         <p className="mt-1 text-xl font-semibold" data-testid="passkey-sale-proceeds">
           {saleProceedsText(sale)}
+        </p>
+      )}
+      {note && (
+        <p data-testid={NOTE_TEST_IDS[note]} className="mt-4 rounded-[16px] bg-dfxGray-300 px-4 py-3">
+          {t(note)}
         </p>
       )}
       <dl className="mt-6 overflow-hidden rounded-[16px] bg-dfxGray-300">

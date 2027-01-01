@@ -6,13 +6,11 @@ let mockLive = 0;
 jest.mock('../components/home/wallet/passkey-wallet-features', () => ({
   useWalletFeature: (name: string) => name === 'ultra' && mockFeature,
 }));
-let mockFromPoll = false;
-const mockFinding = jest.fn();
+let mockPolled = false;
 jest.mock('../components/home/wallet/passkey-live', () => ({
   ...jest.requireActual('../components/home/wallet/passkey-live'),
   useLiveVersion: () => mockLive,
-  liveVersionFromPoll: () => mockFromPoll,
-  reportPollFinding: (...args: unknown[]) => mockFinding(...args),
+  liveVersionPolled: () => mockPolled,
 }));
 jest.mock('../components/home/wallet/wallet-client', () => ({
   createWalletClient: () => ({
@@ -24,11 +22,11 @@ jest.mock('../components/home/wallet/wallet-client', () => ({
 import { act, renderHook } from '@testing-library/react';
 import type { WalletUltraAccount } from '@dfx.swiss/core';
 import {
-  OWN_KEYS_POLL_FINDING,
   ownKeysRetryDelay,
   registerKeySet,
   useOwnKeys,
 } from '../components/home/wallet/passkey-hardware-multisig-account';
+import { LOST_LIVE_EVENT } from '../components/home/wallet/passkey-live';
 import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 import { THREE_DEVICES, WITH_WALLET, accountView, coded, listed } from '../test-utils/multisig';
 
@@ -49,7 +47,7 @@ beforeEach(() => {
   jest.resetAllMocks();
   mockFeature = true;
   mockLive = 0;
-  mockFromPoll = false;
+  mockPolled = false;
   mockAccount.mockResolvedValue(accountView([SET]));
 });
 afterEach(() => {
@@ -57,10 +55,10 @@ afterEach(() => {
   setOpenPasskey(undefined);
 });
 
-// The next version of wallet-api's events, as an event raises it or, with `fromPoll`, the safety poll alone.
-async function news(view: Awaited<ReturnType<typeof open>>, fromPoll = false, current = session()) {
+// The next version of wallet-api's events, as an event raises it or, with `polled`, the safety poll alone.
+async function news(view: Awaited<ReturnType<typeof open>>, polled = false, current = session()) {
   mockLive += 1;
-  mockFromPoll = fromPoll;
+  mockPolled = polled;
   view.rerender({ current, on: true });
   await act(async () => undefined);
 }
@@ -190,17 +188,23 @@ describe('a read of the own-key wallets that fails after an event', () => {
 // CONTRIBUTING.md, hard rule on events, point 6: what the safety poll detects is a defect of the event path.
 describe('a change of the own-key wallets that the safety poll finds', () => {
   const PAID = { ...SET, spendable: 1 };
+  let log: jest.SpyInstance;
+
+  beforeEach(() => {
+    log = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+  });
+  afterEach(() => log.mockRestore());
 
   it('is logged as a defect of the event path, once', async () => {
     const view = await open();
     mockAccount.mockResolvedValue(accountView([PAID]));
     await news(view, true);
     expect(view.result.current.wallets).toEqual([PAID]);
-    expect(mockFinding).toHaveBeenCalledTimes(1);
-    expect(mockFinding).toHaveBeenCalledWith(OWN_KEYS_POLL_FINDING);
+    // The one sentence, without any data of the wallet.
+    expect(log.mock.calls).toEqual([[LOST_LIVE_EVENT]]);
     // The same answer once more is no change.
     await news(view, true);
-    expect(mockFinding).toHaveBeenCalledTimes(1);
+    expect(log).toHaveBeenCalledTimes(1);
   });
 
   it('is not logged when the poll reads what is shown, nor for the time wallet-api compared the chain', async () => {
@@ -209,7 +213,7 @@ describe('a change of the own-key wallets that the safety poll finds', () => {
     mockAccount.mockResolvedValue(accountView([{ ...SET, syncedAt: '2027-01-01T00:00:00.000Z' } as never]));
     await news(view, true);
     expect(mockAccount).toHaveBeenCalledTimes(3);
-    expect(mockFinding).not.toHaveBeenCalled();
+    expect(log).not.toHaveBeenCalled();
   });
 
   it('is not logged for a change an event, the focus or the page itself reads', async () => {
@@ -218,7 +222,7 @@ describe('a change of the own-key wallets that the safety poll finds', () => {
     await news(view);
     mockAccount.mockResolvedValue(accountView([SET]));
     await act(async () => void (await view.result.current.load()));
-    expect(mockFinding).not.toHaveBeenCalled();
+    expect(log).not.toHaveBeenCalled();
   });
 
   it('is logged when the poll finds it with the read that is repeated after a failure', async () => {
@@ -226,9 +230,9 @@ describe('a change of the own-key wallets that the safety poll finds', () => {
     const view = await open();
     mockAccount.mockRejectedValueOnce(coded('x', { statusCode: 503 })).mockResolvedValue(accountView([PAID]));
     await news(view, true);
-    expect(mockFinding).not.toHaveBeenCalled();
+    expect(log).not.toHaveBeenCalled();
     await wait(ownKeysRetryDelay(1));
-    expect(mockFinding).toHaveBeenCalledWith(OWN_KEYS_POLL_FINDING);
+    expect(log.mock.calls).toEqual([[LOST_LIVE_EVENT]]);
   });
 
   it.each([
@@ -240,8 +244,7 @@ describe('a change of the own-key wallets that the safety poll finds', () => {
     mockAccount.mockRejectedValue(refusal);
     await news(view, true);
     expect(view.result.current).toMatchObject({ offered: false, wallets: [] });
-    expect(mockFinding).toHaveBeenCalledTimes(1);
-    expect(mockFinding).toHaveBeenCalledWith(OWN_KEYS_POLL_FINDING);
+    expect(log.mock.calls).toEqual([[LOST_LIVE_EVENT]]);
   });
 
   it('is not logged when an event brings that refusal, nor when the poll finds it with nothing shown', async () => {
@@ -254,18 +257,18 @@ describe('a change of the own-key wallets that the safety poll finds', () => {
     mockAccount.mockRejectedValue(coded('WalletFeatureDisabled'));
     await news(view, false, session('two'));
     expect(view.result.current.wallets).toEqual([]);
-    expect(mockFinding).not.toHaveBeenCalled();
+    expect(log).not.toHaveBeenCalled();
   });
 
   it('is not logged for the first answer of a page or of a session', async () => {
-    mockFromPoll = true;
+    mockPolled = true;
     const view = await open();
     setOpenPasskey(session('two'));
     mockAccount.mockResolvedValue(accountView([PAID]));
     view.rerender({ current: session('two'), on: true });
     await act(async () => undefined);
     expect(view.result.current.wallets).toEqual([PAID]);
-    expect(mockFinding).not.toHaveBeenCalled();
+    expect(log).not.toHaveBeenCalled();
   });
 });
 

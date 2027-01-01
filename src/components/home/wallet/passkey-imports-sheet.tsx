@@ -26,6 +26,7 @@ import {
   PASSKEY_ERROR_SWAP_CHANGED,
 } from './passkey-error-text';
 import { holdWalletLock } from './passkey-guard';
+import { useSubmittedPayment, type LoadPayment } from './passkey-payment-status';
 import { PAYMENT_MISMATCH } from './passkey-send-review';
 import PasskeySheet from './passkey-sheet';
 import {
@@ -36,12 +37,18 @@ import {
   wipeImports,
   type OpenPasskey,
 } from './passkey-session';
+import { outgoingPaymentOf } from './passkey-spendable';
 import {
+  checkedSubmit,
+  keptPaymentTxid,
+  IMPORT_NOT_FINAL_HINT,
   PAYMENT_MAY_HAVE_BEEN_SENT,
+  PAYMENT_NOT_FINAL,
   PAYMENT_REFUSED,
   PAYMENT_RESUBMIT_HINT,
   paymentFailure,
   retryKeptPayment,
+  sentNotFinal,
   submitFailureCode,
 } from './passkey-submit';
 import {
@@ -903,6 +910,9 @@ function ImportDetail(props: {
     throw outcome.error;
   };
 
+  // wallet-api names an import's payment in the account answer of that import.
+  const loadPayment: LoadPayment = async (txid) => outgoingPaymentOf(await imports.account(props.id), txid);
+
   const send = () =>
     act(async () => {
       const wallet = opened as OpenedImportedWallet;
@@ -915,7 +925,7 @@ function ImportDetail(props: {
         const addresses = await imports.spendableAddresses(wallet);
         // No BIP-84 coins: nothing this app can send from (wallet-api takes 1 to 50 spending addresses).
         if (addresses.length === 0) throw Object.assign(new Error('No spendable coins'), { code: 'InsufficientFunds' });
-        const result = await sender.send(
+        const attempt = sender.send(
           {
             addresses,
             changeAddress: await imports.nextAddress(wallet, 1),
@@ -944,6 +954,7 @@ function ImportDetail(props: {
               setReview({ ...shown, resolve: answer });
             }),
         );
+        const result = await checkedSubmit(attempt, loadPayment);
         finish({ txid: result.txid }, sender, shown as Review);
       } catch (caught) {
         if (!confirmed.settle) throw caught;
@@ -964,7 +975,7 @@ function ImportDetail(props: {
       try {
         // The passkey confirmation the payment was signed after goes with it: no second ceremony for the same payment.
         // A refused confirmation after a lost answer asks wallet-api for the outcome first (retryKeptPayment).
-        const result = await retryKeptPayment(kept.sender, kept.failure);
+        const result = await checkedSubmit(retryKeptPayment(kept.sender, kept.failure), loadPayment);
         finish({ txid: result.txid }, kept.sender, kept.review);
       } catch (caught) {
         // A submit failure, also the final refusal of an outcome that says nothing was sent (retryKeptPayment): its
@@ -978,6 +989,21 @@ function ImportDetail(props: {
         release();
       }
     });
+
+  // The network can refuse a payment after its submit: it is then shown as sent with an open outcome and without a new
+  // payment (sentNotFinal).
+  // A kept payment whose outcome is not known is followed too, from the moment it is kept, by the transaction it was
+  // prepared as (keptPaymentTxid): wallet-api's row of it says that the payment was sent, and the screen shows it as
+  // sent without Try again. The hook repeats a failed read of that row and reads it on every live event.
+  const sent = payment?.kind === 'sent' ? payment.txid : undefined;
+  const keptTxid = payment?.kind === 'kept' ? keptPaymentTxid(payment.payment.failure) : undefined;
+  const followedPayment = useSubmittedPayment(sent ?? keptTxid, loadPayment);
+  const notFinal = sent !== undefined && sentNotFinal(followedPayment);
+  const arrivedTxid = sent === undefined && keptTxid !== undefined ? followedPayment?.txid : undefined;
+
+  useEffect(() => {
+    if (arrivedTxid !== undefined) record({ kind: 'sent', txid: arrivedTxid });
+  }, [arrivedTxid]);
 
   const button = 'min-h-[44px] rounded-[12px] border border-dfxGray-500 bg-white px-3 text-sm';
   const field =
@@ -1000,7 +1026,6 @@ function ImportDetail(props: {
 
   const kept = payment?.kind === 'kept' ? payment.payment : undefined;
   const inFlight = payment?.kind === 'sending' ? payment.review : undefined;
-  const sent = payment?.kind === 'sent' ? payment.txid : undefined;
   const shownReview = review ?? inFlight ?? kept?.review;
   // While a payment is being sent or kept, this wallet offers no new payment (the review takes the form's place) and
   // cannot be removed.
@@ -1047,7 +1072,15 @@ function ImportDetail(props: {
       {receive && <p className="mt-2 break-all text-sm font-semibold">{receive}</p>}
 
       <h4 className="mt-5 text-sm font-semibold">{t('Send')}</h4>
-      {sent ? (
+      {sent && notFinal ? (
+        <div role="alert" className="mt-2 text-sm text-dfxBlue-800" data-testid="passkey-import-not-final">
+          <p className="font-semibold">{t(PAYMENT_NOT_FINAL)}</p>
+          <p>{t(IMPORT_NOT_FINAL_HINT)}</p>
+          <p className="break-all">
+            {t('Transaction')}: {sent}
+          </p>
+        </div>
+      ) : sent ? (
         <p role="status" className="mt-2 break-all text-sm text-dfxGreen-300">
           {t('Sent. Transaction: {{txid}}', { txid: sent })}
         </p>

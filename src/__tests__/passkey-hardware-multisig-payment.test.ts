@@ -185,8 +185,8 @@ describe('the status of a payment that was sent', () => {
     ['is in the history without a block', { history: [{ txid: TXID, confirmed: false }] }, 'Waiting for confirmation'],
     ['is in a block', { history: [{ txid: TXID, confirmed: true }] }, 'Confirmed'],
     ['wallet-api lists as confirmed', { outgoing: [{ txid: TXID, status: 'confirmed' }] }, 'Confirmed'],
-    ['was refused', { outgoing: [{ txid: TXID, status: 'rejected' }] }, 'Refused by the Bitcoin network'],
-    ['was not sent', { outgoing: [{ txid: TXID, status: 'failed' }] }, 'Could not be sent'],
+    ['was refused', { outgoing: [{ txid: TXID, status: 'rejected' }] }, 'Outcome open'],
+    ['was not sent', { outgoing: [{ txid: TXID, status: 'failed' }] }, 'Outcome open'],
     ['was replaced', { outgoing: [{ txid: TXID, status: 'replaced' }] }, 'Cancelled'],
     ['stands beside another one', { history: [{ txid: 'b', confirmed: true }] }, 'Waiting for confirmation'],
   ])('of one that %s', (_name, patch, status) => {

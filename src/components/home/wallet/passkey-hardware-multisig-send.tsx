@@ -9,7 +9,7 @@ import { bitcoinBlockchain } from './passkey-bitcoin';
 import { formatTime } from './passkey-business';
 import { PASSKEY_ERROR_PAYMENT_OPEN, PASSKEY_ERROR_PAYMENT_PREPARED } from './passkey-error-text';
 import { WALLET_IDLE_MINUTES } from './passkey-guard';
-import { liveVersionFromPoll, reportPollFinding, useLiveVersion } from './passkey-live';
+import { liveVersionPolled, noteNews, useLiveVersion } from './passkey-live';
 import { setEndedPayment } from './passkey-lock';
 import { outgoingTitle } from './passkey-outgoing';
 import { isWalletCurrency, readWalletCurrency, type WalletCurrency } from './passkey-price';
@@ -61,9 +61,6 @@ export const CONNECT_NEXT_TO_SIGN = 'Unplug the BitBox02 that has signed and con
 export const KEY_SET_WITHDRAWN = 'This multisig wallet can no longer send from this account. Nothing was sent.';
 export const LOCK_NOTE =
   'This wallet locks after {{minutes}} minutes without input, also while a BitBox02 waits for you. The payment then ends.';
-
-/** What the log names when the safety poll brings another display currency to an open send ({@link reportPollFinding}). */
-export const SEND_CURRENCY_POLL_FINDING = 'the display currency of a send';
 
 interface MultisigSendProps {
   session: OpenPasskey;
@@ -189,9 +186,9 @@ export default function PasskeyHardwareMultisigSend({
   // later read overtook is dropped, and a failed read keeps the currency shown. A currency that only the safety poll
   // brought, after wallet-api had answered another one, is logged as a defect of the event path (point 6 of that rule).
   const currencyLive = useRef(live);
-  const currencyAnswered = useRef<WalletCurrency | undefined>(undefined);
+  const currencyNews = useRef<string | undefined>(undefined);
   useEffect(() => {
-    const fromPoll = currencyLive.current !== live && liveVersionFromPoll();
+    const polled = currencyLive.current !== live && liveVersionPolled();
     currencyLive.current = live;
     if (!FeatureFlags.walletDataCentral || !FeatureFlags.walletFiatValues) return undefined;
     let newest = true;
@@ -200,11 +197,7 @@ export default function PasskeyHardwareMultisigSend({
       .then(
         (settings) => {
           if (!newest || !isWalletCurrency(settings.currency)) return;
-          const before = currencyAnswered.current;
-          if (fromPoll && before !== undefined && before !== settings.currency) {
-            reportPollFinding(SEND_CURRENCY_POLL_FINDING);
-          }
-          currencyAnswered.current = settings.currency;
+          noteNews(currencyNews, settings.currency, polled);
           setCurrency(settings.currency);
         },
         () => undefined,
@@ -551,6 +544,8 @@ export default function PasskeyHardwareMultisigSend({
       settled={settled}
       sentStatus={sentStatus}
       onDone={onDone}
+      // Back of a payment that may have been sent leads to the wallet, never to the form for a second one.
+      onLeave={onDone}
       sellDisabled
       network={network}
       availableSats={wallet.spendable === undefined ? undefined : String(wallet.spendable)}

@@ -93,10 +93,25 @@ wallet-api; it is **bound** once its keys have proven it (4.4).
   the accounts whose wallet holds an address when a transaction of that address is seen and at the end of an address
   sync.
 - The sync service derives and watches 20 unused addresses after the last used one on each chain of a descriptor.
-- wallet-api's `docs/response-time-rule.md` listed two routes these flows use as known violations before 2026-12-30:
-  `submit`, whose wait for the broadcaster of the sync service has ended with DFXswiss/wallet-api#401 and which stays
-  slow in the Ultra routes with many inputs, because the PSBT library validates their keys again at each step, and
-  `POST account` of the Bitcoin routes, which writes on every request.
+- A 2xx of `submit`, of the Bitcoin and of the Ultra routes, says that wallet-api took the payment, not that the network
+  did: the sync service broadcasts it, and a refusal can come later. The payment's row in `outgoing` of the account answer
+  names it (`rejected`, `failed`), so a page that shows a payment as sent follows that row
+  (`src/components/home/wallet/passkey-payment-status.ts`). No field of a refused row proves that the payment never
+  reached the network: `broadcastAt` is set only by an answer the sync service received, and `attempts` does not count
+  an attempt whose outcome it could not store. A refused payment can still be confirmed, and no page offers a new
+  payment for it (`sentNotFinal` of `src/components/home/wallet/passkey-submit.ts`). The same holds for
+  `BroadcastRejected` and `BroadcastFailed` of `submit`, which repeat the state of that row.
+- wallet-api's `docs/response-time-rule.md`, read at `875a3a6`, when the bound of every call was still 100 ms, listed two
+  routes these flows use as known violations:
+  - `POST account` of the Bitcoin routes writes on every request, so its COMMIT waits for the disk (137.1 ms once in 70
+    runs, DFXswiss/wallet-api#250). With the feature `bitcoinSpeedUp` on, single requests took 110.5 to 163.4 ms, and
+    their cause is not established (DFXswiss/wallet-api#251). Its count of the waiting address requests grows with the
+    requests of the last 24 hours (92.3 to 105.2 ms at 50,000 of them). All of it is within the default maximum of
+    500 ms.
+  - `submit` of the Ultra routes with 200 inputs, the most a payment has, took 627.3 to 1,316.4 ms in 15 of 15 runs (8.2
+    to 19.1 ms with one input), over the default maximum of 500 ms too. The PSBT library validates the public keys of
+    every input each time it decodes, updates or encodes the PSBT. The wait for the broadcast is not the cause: `submit`
+    has none since DFXswiss/wallet-api#401.
 
 **DFX packages**
 
@@ -361,13 +376,15 @@ The app and the packages build on these rules; the part of wallet-api for a key 
   gets the focus. A `receive` with a higher index replaces the address, its QR code and what Copy and Share hand on, and
   a line says "The previous address was used. This is your new address." A `receive` with a lower index, after a payment
   that was replaced or dropped, replaces them the same way without that line. Without live updates the address changes
-  when the view is opened, and with the manual reload once there is one (APP-1). While `receiveMissing` is `scanning` no Receive view, of an `xpub` wallet (A) or of a key set (B, C), may load by a timer of its own: such a load
-  stands in for an event and is a defect under the
-  [hard rule on events](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based). The
-  end of the scan has to reach the view as an event of wallet-api, which the live version follows, and no read of the
-  view may be what drives the scan. The view of a key set has no such timer. The load every 60 seconds is a defect to be
-  repaired too, because it does not yet meet point 6 of that rule: it runs in place of the stream while the stream is
-  down, so the user depends on it, and no event it finds is logged.
+  when the view is opened, and with the manual reload once there is one (APP-1).
+  Under the [hard rule on events](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based)
+  the load every 60 seconds is the safety net of point 6: a broken stream is opened again after at most 30 seconds and
+  delivers what was missed, and a change of the balance, the chain rows or a payment that the load finds first is logged
+  as a defect of the event path (`noteNews` of `passkey-live.ts`), for a key set every change of the Ultra account view.
+  While `receiveMissing` is `scanning` no Receive view, of an `xpub` wallet (A) or of a key set (B, C), may load by a
+  timer of its own: such a load is a defect to be repaired. It stands in for an event: the end of a scan has to reach the
+  view as an event of wallet-api, which the live version follows, and no read of the view may be what drives the scan.
+  The view of a key set has no such timer.
 - **RCV-5** "Check on BitBox02" shows the same address on the device: for A the address of the account, for B and C the
   address of the registered multisig account. The page compares the address the device returns with the address of its
   request, the one at the index it asked for, and not with the address the view shows by then; a difference reads "The
@@ -482,7 +499,7 @@ a device account releases it (API-6), and a multisig payment is offered with "Di
 Every route answers from the database of wallet-api only and within its maximum response time, that of its row in
 wallet-api's list (section 6.6). The two calls that 6.6 names were recorded as violations before 2026-12-30, against the
 bounds of that time; since then they are judged like every other one, by the maximum of their row. The recorded figure
-of the account view is within it, and that of `submit` stays a violation (`docs/response-time-inventory.md`). A new
+of the account view is within it, and that of `submit` of the Ultra routes with 200 inputs stays over it. A new
 field and a new route change nothing for an app that does not know them. These items change what an existing route does:
 API-1 (the account view of an account without a key set), API-3 (a key set without a proof no longer prepares, and the
 refusal of KEY-6), API-4 (the fields `watchOnly`, `readOnlyReason` and `spendableScriptTypes` of a bound `xpub` wallet),
@@ -886,10 +903,13 @@ exactly.
   The pull requests of steps 4 and 7 measure each one at a volume like production's and enter it in
   `docs/response-time-inventory.md`, with its figures or, where only a held heavy run delivers them, under "Not measured
   while the heavy runs are held" (CONTRIBUTING.md, "Every page and every API call within its maximum response time").
-- Two requests of these flows were recorded as violations of wallet-api's rule before 2026-12-30 (section 2): `submit`
-  with many inputs, and the account view of the Bitcoin routes. Where they are over the maximum of their endpoint, the pull requests of steps 4 and 7 enter them in `docs/response-time-inventory.md` under "Known
-  violations", with the figures wallet-api publishes, their source and their cause, as the existing row of `POST submit`
-  does, and under "Not measured while the heavy runs are held" where none is published.
+- Two requests of these flows were recorded as violations of wallet-api's rule before 2026-12-30 (section 2): the account
+  view of the Bitcoin routes (`POST account`), whose figures are within its maximum, and `submit` of the Ultra routes
+  with many inputs, whose PSBT library validates the public keys of every input again and again. No `submit` waits for
+  the broadcast. Where they are over the maximum of their endpoint, the pull requests of steps 4 and 7 enter them in
+  `docs/response-time-inventory.md` under "Known violations", with the figures wallet-api publishes, their source and
+  their cause, and under "Not measured while the heavy runs are held" where none is published. `combine` goes through the
+  same library calls and is not measured yet at wallet-api.
 - A prompt on a device is no request and has no bound.
 
 ### 6.7 What the tests do not prove

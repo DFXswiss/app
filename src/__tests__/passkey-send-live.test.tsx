@@ -17,25 +17,20 @@ jest.mock('@dfx.swiss/wallet', () => ({
   bitcoinOutputScript: jest.requireActual('@dfx.swiss/wallet').bitcoinOutputScript,
 }));
 
-let mockFromPoll = false;
-const mockFinding = jest.fn();
-jest.mock('../components/home/wallet/passkey-live', () => ({
-  liveVersionFromPoll: () => mockFromPoll,
-  reportPollFinding: (...args: unknown[]) => mockFinding(...args),
-}));
+jest.mock('../components/home/wallet/passkey-payment-status', () => ({ useSubmittedPayment: () => undefined }));
 
 import { act, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
-import { SATS_PER_BTC, SEND_PRICE_POLL_FINDING, useBtcPrices } from '../components/home/wallet/passkey-fiat-amount';
+import { SATS_PER_BTC, useBtcPrices } from '../components/home/wallet/passkey-fiat-amount';
 import {
   FIAT_VALUE_DEBOUNCE_MS,
   useFiatValue,
   type FiatValueAnswer,
   type SendFiat,
 } from '../components/home/wallet/passkey-fiat-value';
+import { LOST_LIVE_EVENT, publishLiveVersion } from '../components/home/wallet/passkey-live';
 import type { WalletCurrency } from '../components/home/wallet/passkey-price';
 import {
   PasskeySendPanel,
-  SEND_FEES_POLL_FINDING,
   type SendFees,
   type SendPayment,
   type SendReview,
@@ -48,9 +43,13 @@ const LATER: SendFees = { rates: { fast: 31, normal: 22, slow: 13 } };
 const REVIEW: SendReview = { destination: ADDR, amount: 15000, fee: 141, feeRate: 4, change: 84859 };
 const flags = { ...FeatureFlags };
 
+// What is logged as a defect of the event path: the one sentence, without any data of the wallet.
+let log: jest.SpyInstance;
+const lost = () => log.mock.calls.filter(([text]) => text === LOST_LIVE_EVENT);
+
 beforeEach(() => {
-  mockFromPoll = false;
-  mockFinding.mockReset();
+  log = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+  publishLiveVersion();
   FeatureFlags.walletBtcAmount = true;
   FeatureFlags.walletFiatValues = true;
   FeatureFlags.walletFiatAmount = true;
@@ -59,6 +58,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   jest.useRealTimers();
+  log.mockRestore();
   Object.assign(FeatureFlags, flags);
 });
 
@@ -143,21 +143,20 @@ describe('the prices of one bitcoin on a change wallet-api reports', () => {
     const { rerender } = hook({ currency: 'CHF', load }, 1);
     await settle();
     // The poll reads what is shown: no change.
-    mockFromPoll = true;
+    publishLiveVersion(true);
     rerender({ version: 2, on: true });
     await settle();
-    expect(mockFinding).not.toHaveBeenCalled();
+    expect(log).not.toHaveBeenCalled();
     price.value = '81000';
     rerender({ version: 3, on: true });
     await settle();
-    expect(mockFinding).toHaveBeenCalledTimes(1);
-    expect(mockFinding).toHaveBeenCalledWith(SEND_PRICE_POLL_FINDING);
+    expect(log.mock.calls).toEqual([[LOST_LIVE_EVENT]]);
     // A price an event brings is none.
-    mockFromPoll = false;
+    publishLiveVersion();
     price.value = '82000';
     rerender({ version: 4, on: true });
     await settle();
-    expect(mockFinding).toHaveBeenCalledTimes(1);
+    expect(log).toHaveBeenCalledTimes(1);
   });
 
   it('are asked on the next entry into the amount step for a version that came while it was left', async () => {
@@ -398,20 +397,19 @@ describe('the send panel on a change wallet-api reports', () => {
     const send = reviewingSend();
     const view = render(panel(1, loadFees, send));
     await settle();
-    mockFromPoll = true;
+    publishLiveVersion(true);
     view.rerender(panel(2, loadFees, send));
     await settle();
-    expect(mockFinding).not.toHaveBeenCalled();
+    expect(lost()).toEqual([]);
     now = LATER;
     view.rerender(panel(3, loadFees, send));
     await settle();
-    expect(mockFinding).toHaveBeenCalledTimes(1);
-    expect(mockFinding).toHaveBeenCalledWith(SEND_FEES_POLL_FINDING);
-    mockFromPoll = false;
+    expect(lost()).toEqual([[LOST_LIVE_EVENT]]);
+    publishLiveVersion();
     now = FEES;
     view.rerender(panel(4, loadFees, send));
     await settle();
-    expect(mockFinding).toHaveBeenCalledTimes(1);
+    expect(lost()).toHaveLength(1);
   });
 
   it('keeps the fees shown when the read of a change fails, and reads again with the next one', async () => {

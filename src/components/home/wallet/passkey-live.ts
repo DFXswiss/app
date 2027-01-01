@@ -17,13 +17,14 @@ import { isWalletFeatureEnabled } from './passkey-wallet-features';
 // (passkey-spark-live.ts). Every other kind raises the live version. `ready`, and a `changed` whose kinds cannot be read,
 // do both.
 //
-// The stream runs while the wallet is open and the tab is visible: a hidden tab closes it, a visible one opens it again
+// The stream runs while the wallet is open, and on the pages outside the wallet that follow a submitted payment
+// (passkey-payment-status.ts), while the tab is visible: a hidden tab closes it, a visible one opens it again
 // and loads once. Each `ready` (the first event of every stream, also after a reconnect) loads once, so nothing missed
 // while the stream was down stays unseen. A stream that lived longer than 30 s and ends is opened again at once; any
 // other that ends or fails after 1 s, 2 s, 4 s ... up to 30 s, with jitter. 45 s without a byte (wallet-api
-// sends a heartbeat every 15 s) count as a dead stream. Only while the stream is down does the wallet load every 60 s;
-// the version of such a load is marked (liveVersionFromPoll), and a screen that finds a change in it logs that as a
-// defect of the event path (reportPollFinding).
+// sends a heartbeat every 15 s) count as a dead stream. Only while the stream is down does the wallet load every 60 s:
+// a safety net that no page depends on (the reconnect delivers what was missed), and news it finds before an event did
+// is logged as a defect of the event path (noteNews).
 // 401 (the session ended) and 403 (wallet-api has the feature off) end the stream for this session. Without wallet-api's
 // feature liveUpdates there is no stream and no poll. With the switch on, the wallet also loads when the window gets the
 // focus and when the tab becomes visible. While the browser is offline nothing of this runs (the offline view sends
@@ -38,8 +39,6 @@ export const LIVE_BACKOFF_MAX_MS = 30_000;
 export const LIVE_STABLE_MS = 30_000;
 
 let liveVersion = 0;
-// The current live version was raised by the safety poll alone: no event, focus, visibility or `online` asked for it.
-let liveFromPoll = false;
 const liveListeners = new Set<() => void>();
 
 /** Raised by every (debounced) refresh of the open wallet; screens load their data again when it changes. */
@@ -54,33 +53,65 @@ export function subscribeLiveVersion(listener: () => void): () => void {
   };
 }
 
-/**
- * Raises the live version at once: every screen of the open wallet loads its data again. `fromPoll` marks a version the
- * safety poll raised while the stream was down ({@link liveVersionFromPoll}).
- */
-export function publishLiveVersion(fromPoll = false): void {
+// Whether the current live version comes from the safety poll alone.
+let livePolled = false;
+
+/** Raises the live version at once: every screen of the open wallet loads its data again. */
+export function publishLiveVersion(polled = false): void {
+  livePolled = polled;
   liveVersion += 1;
-  liveFromPoll = fromPoll;
   liveListeners.forEach((listener) => listener());
 }
 
-/**
- * Whether the current live version comes from the safety poll alone. A screen that finds a change in the load of such a
- * version reports it with {@link reportPollFinding}: the event that should have brought it was lost.
- */
-export function liveVersionFromPoll(): boolean {
-  return liveFromPoll;
+/** Whether the current live version comes from the safety poll alone: news a load finds then was announced by no event. */
+export function liveVersionPolled(): boolean {
+  return livePolled;
 }
 
-export const LIVE_POLL_FINDING =
-  'Wallet live updates: the safety poll found a change that no event reported. This is a defect of the event path:';
+export const LOST_LIVE_EVENT =
+  'Defect of the live event path: the safety poll found a change of the wallet that no event had announced.';
 
 /**
- * Logs a change the safety poll found, as a defect of the event path (CONTRIBUTING.md, hard rule on events, point 6).
- * `what` names the data that changed, never its content.
+ * Notes what a load says (`news`, compared with the load before in `seen`). News found by the safety poll is logged as a
+ * defect of the event path (CONTRIBUTING.md, hard rule, point 6), without any data of the wallet.
  */
-export function reportPollFinding(what: string): void {
-  console.error(LIVE_POLL_FINDING, what);
+export function noteNews(seen: { current: string | undefined }, news: string, polled: boolean): void {
+  if (polled && seen.current !== undefined && seen.current !== news) console.error(LOST_LIVE_EVENT);
+  seen.current = news;
+}
+
+// What the screens show of the state of a payment (saleOutgoingTitle and titleOf of passkey-outgoing.tsx): its status,
+// its cancellation with its state, and the versions of a payment that was sped up. Not `cancellable` and `speedUp`: they
+// say what the visitor may ask for and can change without a change of the payment.
+const PAYMENT_NEWS = [
+  'txid',
+  'status',
+  'cancellation',
+  'state',
+  'currentTxid',
+  'replacesTxid',
+  'replacementKind',
+  'parentTxid',
+];
+
+/** What wallet-api's row of a payment says that its events announce: its status, its cancellation, its versions. */
+export function paymentNews(payment: object): string {
+  return JSON.stringify(payment, PAYMENT_NEWS);
+}
+
+/** What wallet-api's account answer says that its events announce: the balance, the chain rows and the payments. */
+export function accountNews(answer: object): string {
+  return JSON.stringify(answer, [
+    'balance',
+    'confirmed',
+    'unconfirmed',
+    'total',
+    'history',
+    'outgoing',
+    'unresolvedPayment',
+    'height',
+    ...PAYMENT_NEWS,
+  ]);
 }
 
 /** The live version, for a screen that loads its data again when it changes. */
@@ -150,6 +181,24 @@ export function liveUpdatesOffered(config: object): boolean {
   return isWalletFeatureEnabled(config, 'liveUpdates');
 }
 
+/**
+ * The delay before the next try after `failures` earlier ones: 1 s, 2 s, 4 s ... up to 30 s, with jitter. For the stream
+ * and for the failed read of a change an event announced, which is repeated until it succeeds.
+ */
+export function liveRetryDelay(failures: number): number {
+  const delay = Math.min(LIVE_BACKOFF_MAX_MS, LIVE_BACKOFF_MIN_MS * 2 ** failures);
+  return delay / 2 + (Math.random() * delay) / 2;
+}
+
+/**
+ * Whether a read failed for good: wallet-api refuses it with an answer the same read gets again (4xx, for example the
+ * end of the session). A timeout (408) and too many requests (429) pass.
+ */
+export function liveReadRefused(error: unknown): boolean {
+  const status = (error as { statusCode?: unknown } | undefined)?.statusCode;
+  return typeof status === 'number' && status >= 400 && status < 500 && status !== 408 && status !== 429;
+}
+
 type Timer = ReturnType<typeof setTimeout>;
 
 /**
@@ -172,24 +221,18 @@ export function startLiveUpdates(token: string, stream: boolean): () => void {
   // no stream, no retry, no poll and no load; the `online` event starts them again.
   const online = () => navigator.onLine !== false;
 
-  // The refresh that waits for its debounce was asked for by the safety poll alone.
-  let pollOnly = false;
-
-  function refresh(fromPoll = false): void {
+  // `polledOnly`: only the safety poll asked for the pending load, no event, focus or return of the tab.
+  let polledOnly = false;
+  function load(polled: boolean): void {
     if (stopped || !online()) return;
-    if (refreshTimer !== undefined) {
-      // An event, the focus or the visible tab asked too: the version is theirs.
-      if (!fromPoll) pollOnly = false;
-      return;
-    }
-    pollOnly = fromPoll;
+    polledOnly = polled && (refreshTimer === undefined || polledOnly);
+    if (refreshTimer !== undefined) return;
     refreshTimer = setTimeout(() => {
       refreshTimer = undefined;
-      if (online()) publishLiveVersion(pollOnly);
+      if (online()) publishLiveVersion(polledOnly);
     }, LIVE_DEBOUNCE_MS);
   }
-
-  const onFocus = (): void => refresh();
+  const refresh = () => load(false);
 
   function stopPoll(): void {
     clearInterval(pollTimer);
@@ -199,7 +242,7 @@ export function startLiveUpdates(token: string, stream: boolean): () => void {
   // The safety poll, only while the stream is down.
   function startPoll(): void {
     if (pollTimer !== undefined) return;
-    pollTimer = setInterval(() => refresh(true), LIVE_FALLBACK_POLL_MS);
+    pollTimer = setInterval(() => load(true), LIVE_FALLBACK_POLL_MS);
   }
 
   function armHeartbeat(current: AbortController): void {
@@ -218,15 +261,11 @@ export function startLiveUpdates(token: string, stream: boolean): () => void {
   }
 
   function scheduleRetry(): void {
-    const delay = Math.min(LIVE_BACKOFF_MAX_MS, LIVE_BACKOFF_MIN_MS * 2 ** failures);
+    retryTimer = setTimeout(() => {
+      retryTimer = undefined;
+      connect();
+    }, liveRetryDelay(failures));
     failures += 1;
-    retryTimer = setTimeout(
-      () => {
-        retryTimer = undefined;
-        connect();
-      },
-      delay / 2 + (Math.random() * delay) / 2,
-    );
   }
 
   function ended(current: AbortController, openedAt: number | undefined, error: unknown): void {
@@ -303,7 +342,7 @@ export function startLiveUpdates(token: string, stream: boolean): () => void {
   }
 
   document.addEventListener('visibilitychange', onVisibility);
-  window.addEventListener('focus', onFocus);
+  window.addEventListener('focus', refresh);
   window.addEventListener('offline', onOffline);
   window.addEventListener('online', onOnline);
   connect();
@@ -311,7 +350,7 @@ export function startLiveUpdates(token: string, stream: boolean): () => void {
   return () => {
     stopped = true;
     document.removeEventListener('visibilitychange', onVisibility);
-    window.removeEventListener('focus', onFocus);
+    window.removeEventListener('focus', refresh);
     window.removeEventListener('offline', onOffline);
     window.removeEventListener('online', onOnline);
     disconnect();
@@ -321,10 +360,45 @@ export function startLiveUpdates(token: string, stream: boolean): () => void {
   };
 }
 
+// The running live updates by session token, with the number of screens that hold them: the open wallet and a page that
+// follows a payment share one stream (wallet-api keeps five per account).
+const running = new Map<string, { users: number; stop: () => void }>();
+
+function holdLiveUpdates(token: string, loadConfig: () => Promise<object>): () => void {
+  let entry = running.get(token);
+  if (entry === undefined) {
+    let stop: (() => void) | undefined;
+    let cancelled = false;
+    Promise.resolve()
+      .then(loadConfig)
+      // Without an answer the stream itself is asked: it is opened again until wallet-api answers, and a wallet-api with
+      // the feature off refuses it with 403. A failed read of the config never leaves a page without events.
+      .then(liveUpdatesOffered, () => true)
+      .then((stream) => {
+        if (!cancelled) stop = startLiveUpdates(token, stream);
+      });
+    entry = {
+      users: 0,
+      stop: () => {
+        cancelled = true;
+        stop?.();
+      },
+    };
+    running.set(token, entry);
+  }
+  const own = entry;
+  own.users += 1;
+  return () => {
+    own.users -= 1;
+    if (own.users > 0) return;
+    running.delete(token);
+    own.stop();
+  };
+}
+
 /**
  * Runs the live updates while the wallet session `token` is open (unlocked) and the switch walletLiveUpdates is on. The
- * stream runs only when wallet-api's config offers it; a config that cannot be read leaves the refresh on focus and
- * visibility.
+ * stream runs unless wallet-api's config says that it does not offer it. Several screens of one session share it.
  */
 export function usePasskeyLiveUpdates(token: string | undefined): void {
   const walletApi = useWalletApi(token);
@@ -332,18 +406,7 @@ export function usePasskeyLiveUpdates(token: string | undefined): void {
   walletApiRef.current = walletApi;
 
   useEffect(() => {
-    if (token === undefined || !FeatureFlags.walletLiveUpdates) return;
-    let stop: (() => void) | undefined;
-    let cancelled = false;
-    Promise.resolve()
-      .then(() => walletApiRef.current.getConfig())
-      .then(liveUpdatesOffered, () => false)
-      .then((stream) => {
-        if (!cancelled) stop = startLiveUpdates(token, stream);
-      });
-    return () => {
-      cancelled = true;
-      stop?.();
-    };
+    if (token === undefined || !FeatureFlags.walletLiveUpdates) return undefined;
+    return holdLiveUpdates(token, () => walletApiRef.current.getConfig());
   }, [token]);
 }

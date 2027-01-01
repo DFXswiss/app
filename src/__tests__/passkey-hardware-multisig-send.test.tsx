@@ -63,7 +63,7 @@ import PasskeyHardwareMultisigSend, {
   CONFIRM_ON_BITBOX,
   KEY_SET_WITHDRAWN,
 } from '../components/home/wallet/passkey-hardware-multisig-send';
-import { getLiveVersion, publishLiveVersion } from '../components/home/wallet/passkey-live';
+import { getLiveVersion, LOST_LIVE_EVENT, publishLiveVersion } from '../components/home/wallet/passkey-live';
 import { getEndedPayment, setEndedPayment } from '../components/home/wallet/passkey-lock';
 import { getOpenPasskey, setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 import { paymentErrorText } from '../components/home/wallet/passkey-transfer';
@@ -1078,7 +1078,7 @@ describe('one payment after the other', () => {
     const { answer } = await open(THREE_DEVICES, { outgoing: [{ txid: OTHER_TXID, status: 'rejected' } as never] });
     const shown = screen.getByTestId('multisig-send-open');
     expect(shown).toHaveTextContent(PASSKEY_ERROR_PAYMENT_OPEN);
-    expect(shown).toHaveTextContent('Refused by the Bitcoin network');
+    expect(shown).toHaveTextContent('Payment sent, outcome open');
     expect(shown).toHaveTextContent(OTHER_TXID);
     await click('Back');
     expect(onDone).toHaveBeenCalledTimes(1);
@@ -1095,7 +1095,7 @@ describe('one payment after the other', () => {
     const refused = { outgoing: [{ ...SENT, status: 'rejected' } as never] };
     answer(refused);
     expect(screen.queryByTestId('multisig-send-open')).not.toBeInTheDocument();
-    expect(mockPanel.sentStatus).toBe('Refused by the Bitcoin network');
+    expect(mockPanel.sentStatus).toBe('Outcome open');
     load.mockResolvedValueOnce(accountView([{ ...wallet, ...refused }]));
     const next = await pay();
     expect(paymentErrorText(await next.done())).toBe(PASSKEY_ERROR_PAYMENT_OPEN);
@@ -1348,7 +1348,7 @@ describe('the status of a payment whose outcome shows', () => {
     answer(row(true));
     expect(mockPanel.sentStatus).toBe('Confirmed');
     answer({ outgoing: [{ ...SENT, status: 'rejected' } as never] });
-    expect(mockPanel.sentStatus).toBe('Refused by the Bitcoin network');
+    expect(mockPanel.sentStatus).toBe('Outcome open');
     // Nothing is said of a payment whose wallet the account lists no longer.
     answer(row(true), { listed: false, offered: false });
     expect(mockPanel.sentStatus).toBeNull();
@@ -1393,6 +1393,8 @@ describe('the send panel of a 2-of-3 wallet', () => {
       network: 'mainnet',
       sellDisabled: true,
       onDone,
+      // Back of a payment that may have been sent leaves for the wallet.
+      onLeave: onDone,
       checkDestination: undefined,
     });
     (mockPanel.loadFees as () => void)();
@@ -1461,6 +1463,24 @@ describe('the send of a 2-of-3 wallet on a change wallet-api reports', () => {
     await act(async () => publishLiveVersion());
     expect(mockClient.walletSettings).toHaveBeenCalledTimes(2);
     expect(mockPanel.fiat).toMatchObject({ currency: 'USD' });
+  });
+
+  // Point 6 of that rule: what the safety poll finds before an event did is a defect of the event path.
+  it('logs a currency that only the safety poll brought, once and without naming it', async () => {
+    const log = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      await open(THREE_DEVICES);
+      await act(async () => publishLiveVersion(true));
+      mockClient.walletSettings.mockResolvedValue({ currency: 'USD' });
+      await act(async () => publishLiveVersion());
+      expect(log).not.toHaveBeenCalled();
+      mockClient.walletSettings.mockResolvedValue({ currency: 'CHF' });
+      await act(async () => publishLiveVersion(true));
+      expect(mockPanel.fiat).toMatchObject({ currency: 'CHF' });
+      expect(log.mock.calls).toEqual([[LOST_LIVE_EVENT]]);
+    } finally {
+      log.mockRestore();
+    }
   });
 
   it('keeps the currency when the read of a change fails', async () => {
