@@ -2537,8 +2537,9 @@ blockchain.** This is binding for every asset and every network family, whatever
 app shows the balances and values as wallet-api answers them by asset; it never sums or groups holdings itself (see
 [Where the logic lives](#where-the-logic-lives)). The network is shown where the user acts or checks: in Send, in
 Receive, in the details of an asset and in a transaction. Where wallet-api answers no balance by asset, the overview says
-"Assets not available" and shows no balance of a single network in its place; a network that needs a word there (Lightning
-or a test network that is not reachable) has a notice without an amount. The full rule is in the
+"Assets not available" and shows no balance of a single network in its place (one case still differs, see the second
+known gap below); a network that needs a word there (Lightning or a test network that is not reachable) has a notice
+without an amount. The full rule is in the
 [README.md](https://github.com/DFXswiss/wallet-api/blob/develop/README.md#balances-by-asset-never-by-blockchain) of
 DFXswiss/wallet-api, part "Portfolio", "Balances by asset, never by blockchain".
 
@@ -2549,6 +2550,12 @@ these coins, and the overview says so without an amount: "Some of your test coin
 not available" where the wallet holds test coins on Waystone alone. Until then Send names the confirmed balance on
 Waystone. The gap closes in wallet-api, with no change here: as soon as `holdings` counts these coins, the row shows them
 and the sentence is gone. The app never adds them itself.
+
+Known gap: without the asset list of wallet-api (its feature `assetList` off, or the portfolio off), with Lightning off
+and no other network of the asset offered, the home still shows the total of the Bitcoin account, its balance chart and
+one row "Bitcoin" with that amount. It is the whole asset there, because no other network can hold it, but the amount
+comes from the account and not from `holdings`. The open follow-up of this rule removes this case as well: that home
+then says "Assets not available" without an amount.
 
 ### Wallet client rule
 
