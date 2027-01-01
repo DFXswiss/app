@@ -18,6 +18,7 @@ import { type JSX, useEffect, useId, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ErrorHint } from '../components/error-hint';
 import { passkeyErrorText } from '../components/home/wallet/passkey-error-text';
+import { saleOutgoingTitle } from '../components/home/wallet/passkey-outgoing';
 import { resubmitSellPayment } from '../components/home/wallet/passkey-payment';
 import { useSubmittedPayment } from '../components/home/wallet/passkey-payment-status';
 import { formatMoney } from '../components/home/wallet/passkey-price';
@@ -704,6 +705,22 @@ function SellPanel({ currency }: PanelProps): JSX.Element {
       <StyledVerticalStack gap={4} full>
         <p className="text-dfxGray-800" data-testid="fiat-wallet-sell-kept">
           {translate(SCREEN, WALLET_SELL_PAYMENT_KEPT)}
+        </p>
+        <BackToWallet />
+      </StyledVerticalStack>
+    );
+  }
+
+  // A payment that is being or was cancelled pays nothing to DFX: its state alone, and no credit is promised (as the
+  // wallet's sell page, wallet-sell-flow.tsx). A cancellation that is done decides over a refusal by the network.
+  const cancellation = sentPayment?.cancellation?.state;
+  const saleCancelled = cancellation === 'cancelled';
+
+  if (paid && sentPayment && (saleCancelled || cancellation === 'pending')) {
+    return (
+      <StyledVerticalStack gap={4} full>
+        <p className="font-semibold text-dfxBlue-800" role="status" data-testid="fiat-sell-cancelled">
+          {translate('screens/home', saleOutgoingTitle(sentPayment))}
         </p>
         <BackToWallet />
       </StyledVerticalStack>

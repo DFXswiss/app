@@ -338,8 +338,10 @@ import { LOST_LIVE_EVENT, publishLiveVersion } from '../components/home/wallet/p
 import { followWalletConfig, speedUpEnabled } from '../components/home/wallet/passkey-speed-up-state';
 import { walletSupportEntryOn } from '../components/home/wallet/passkey-support-switch';
 import {
+  dropSubmittedPayment,
   getDeskSend,
   getOpenPasskey,
+  keepSubmittedPayment,
   reserveDeskSend,
   reserveSellPayment,
   setOpenPasskey,
@@ -5743,6 +5745,38 @@ describe('PasskeyDesk', () => {
     expect(mockGetAccount).not.toHaveBeenCalled();
     await act(async () => props.onDone());
     expect(pathname()).toBe('/wallet');
+  });
+
+  // The row a submit read after a refusal by the network (checkedSubmit) is known when the send settles.
+  it('announces a payment the network refused after its submit with its open outcome, never as sent', async () => {
+    let finish: (result: { txid: string }) => void = () => undefined;
+    mockPasskeySend.mockImplementation(async (_input: unknown, check: ReviewCheck) => {
+      await Promise.resolve();
+      await check(preparedPayment(), CHANGE);
+      return new Promise((resolve) => (finish = resolve));
+    });
+    open(ring());
+    await renderDesk({}, '/wallet/send/address');
+    const initial = mockSendPanel.mock.calls.at(-1)?.[0] as SendPanelProps;
+    let first!: Promise<{ txid: string }>;
+    await act(async () => {
+      first = initial.send({ destination: PAY, amount: '1', feeRate: 'fast' }, async () => true);
+      await Promise.resolve();
+    });
+    await waitFor(() =>
+      expect(within(page('Send Bitcoin to an address')).getByRole('button', { name: 'Back' })).toBeDisabled(),
+    );
+    await browse('/wallet');
+
+    keepSubmittedPayment(getOpenPasskey(), { txid: 'open-tx', status: 'rejected', broadcastAt: null } as never);
+    try {
+      await act(async () => finish({ txid: 'open-tx' }));
+      await expect(first).resolves.toEqual({ txid: 'open-tx' });
+      expect(screen.getByRole('status')).toHaveTextContent('Payment sent, outcome open');
+      expect(screen.queryByText(/Sent: open-tx/)).not.toBeInTheDocument();
+    } finally {
+      dropSubmittedPayment('open-tx');
+    }
   });
 
   it('keeps a confirmed payment across navigation, blocks another send and restores its result', async () => {

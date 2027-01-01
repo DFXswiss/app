@@ -89,7 +89,7 @@ import { renderBehind } from './passkey-glass/shown-choice';
 import { isWalletFeatureEnabled } from './passkey-wallet-features';
 import { passkeyExitGuideUrl } from './passkey-help-links';
 import { PASSKEY_NOW_ONLY_ONE, passkeyLastCredential, passkeyMessage, walletEnvForHost } from './passkey-host';
-import { walletAnswerText } from './passkey-submit';
+import { PAYMENT_NOT_FINAL, sentNotFinal, walletAnswerText } from './passkey-submit';
 import { PASSKEY_LOCKED, PASSKEY_PAYMENT_IN_FLIGHT, passkeyResubmit, passkeySend } from './passkey-payment';
 import {
   FEATURE_DISABLED,
@@ -134,6 +134,7 @@ import {
   sameSession,
   setOpenPasskey,
   settleDeskSend,
+  submittedPayment,
   subscribeDeskSend,
   subscribeOpenPasskey,
   updateOpenPasskey,
@@ -1853,9 +1854,14 @@ export default function PasskeyDesk({
   useEffect(() => {
     if (!sendProgress || sendProgress.status === 'submitting') return;
     if (!claimSendToast(sendProgress)) return;
+    // A payment wallet-api took and the network refused is known by its row (checkedSubmit): it may still be confirmed
+    // and is announced with its open outcome, as the Send page shows it, never as sent.
+    const refused = sendProgress.status === 'done' && sentNotFinal(submittedPayment(sendProgress.result.txid));
     displayPaymentToast(
       sendProgress.status === 'done'
-        ? `${translate('screens/home', 'Sent')}: ${sendProgress.result.txid}`
+        ? refused
+          ? translate('screens/home', PAYMENT_NOT_FINAL)
+          : `${translate('screens/home', 'Sent')}: ${sendProgress.result.txid}`
         : translate('screens/home', sendProgress.error),
     );
   }, [sendProgress]);

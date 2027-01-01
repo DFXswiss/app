@@ -556,6 +556,9 @@ export default function PasskeyTxDetail({
   const news = useRef<string | undefined>(undefined);
   // The failed reads since the last live event, until a read succeeds (undefined: every event is delivered).
   const undelivered = useRef<number | undefined>(undefined);
+  // Whether the shown page can change no more (set below, from what it shows): the transaction is in a block and nothing
+  // that belongs to it waits. A failed read is repeated until then.
+  const finished = useRef(false);
   // wallet-api's bitcoinSpeedUp as the last read config says: the page renders again when it changes.
   const speedUpOn = useSpeedUpEnabled();
   // Whether the shown answer counts as read after the last close or send, the condition of every button. With the
@@ -650,10 +653,11 @@ export default function PasskeyTxDetail({
           quiet && (current.status === 'found' || current.status === 'missing') ? current : { status: 'error' },
         );
         setLoaded({ attempt, read: false });
-        // The change a live event announced is still to be shown: the read is repeated, unless the transaction is in a
-        // block already. Offline nothing is sent; the live updates read again when the browser is online.
+        // The change a live event announced is still to be shown: the read is repeated, unless the page can change no
+        // more (`finished`: in a block, and no child, faster version or cancellation of it waits). Offline nothing is
+        // sent; the live updates read again when the browser is online.
         const failures = undelivered.current;
-        if (failures === undefined || (view.status === 'found' && view.row.confirmed) || liveReadRefused(error)) return;
+        if (failures === undefined || finished.current || liveReadRefused(error)) return;
         undelivered.current = failures + 1;
         retry = setTimeout(() => {
           if (isOnline()) refreshView();
@@ -726,6 +730,15 @@ export default function PasskeyTxDetail({
   // in a block, decides (wallet-api's outbox may lag behind it); its height is the chain row's, else the outbox row's.
   const child = row && !payment && row.direction !== 'outgoing' ? childOf(row.txid, payments, history) : undefined;
   const childChain = child && history.find((candidate) => candidate.txid === child.version.txid);
+  // The page changes no more once its transaction is in a block, unless something of it still waits: the child that pays
+  // for it (an incoming payment can be confirmed before its child), that child's cancellation, a faster version or a
+  // cancellation of the payment. Until then a failed read of an announced change is repeated (the effect above).
+  finished.current =
+    row?.confirmed === true &&
+    child?.state !== 'pending' &&
+    child?.state !== 'cancelling' &&
+    speedUp?.state !== 'pending' &&
+    shownCancel !== 'pending';
   const childText =
     child && row
       ? CHILD_TEXTS[childOutcome(row, child.state, childChain?.height ?? child.version.blockHeight)]

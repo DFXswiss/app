@@ -774,6 +774,44 @@ describe('FiatBalanceScreen', () => {
       }
     });
 
+    // A cancellation pays the coins back to the wallet: DFX receives nothing and credits nothing.
+    it.each([
+      ['broadcast', 'pending', '[home] Sale is being cancelled…'],
+      ['rejected', 'pending', '[home] Sale is being cancelled…'],
+      ['replaced', 'cancelled', '[home] Sale cancelled'],
+      ['rejected', 'cancelled', '[home] Sale cancelled'],
+    ])('promises no credit for a %s payment whose cancellation is %s', async (status, state, title) => {
+      mockSell.mockResolvedValue(SELL);
+      mockSendTransaction.mockResolvedValue('txid');
+      mockRow = { txid: 'txid', status, broadcastAt: null, cancellation: { txid: 'c', state } };
+      try {
+        renderAt('?action=sell&currency=CHF');
+        fireEvent.change(screen.getByLabelText('Asset'), { target: { value: '1' } });
+        type('Amount of the asset', '0.001');
+        await press('Continue');
+        await press('Pay from wallet');
+        expect(screen.getByTestId('fiat-sell-cancelled')).toHaveTextContent(title);
+        expect(screen.queryByText(/Your payment was sent/)).not.toBeInTheDocument();
+        expect(screen.queryByText(/credited/)).not.toBeInTheDocument();
+        expect(screen.queryByTestId('fiat-sell-not-final')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('fiat-sell-details')).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Pay from wallet' })).not.toBeInTheDocument();
+      } finally {
+        mockRow = undefined;
+      }
+    });
+
+    // A cancellation the network refused, or a sale confirmed before it, leaves the sale as it was.
+    it.each(['failed', 'confirmedFirst'])('keeps the promise of a sale whose cancellation is %s', async (state) => {
+      mockRow = { txid: 'txid', status: 'broadcast', broadcastAt: null, cancellation: { txid: 'c', state } };
+      try {
+        await payFromWallet();
+        expect(screen.queryByTestId('fiat-sell-cancelled')).not.toBeInTheDocument();
+      } finally {
+        mockRow = undefined;
+      }
+    });
+
     it('follows no payment of another wallet', async () => {
       mockActiveWallet = 'MetaMask';
       await payFromWallet();

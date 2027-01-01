@@ -173,6 +173,56 @@ describe('passkey submit failure', () => {
       });
     });
 
+    // wallet-api took the lost submit and answers the outcome from the payment's row: the answer is known, so Try again
+    // does not ask it again without end, and checkedSubmit reads it against the row as the same answer of a submit.
+    it.each([
+      [422, 'BroadcastRejected'],
+      [502, 'BroadcastFailed'],
+      [409, 'PaymentSpedUp'],
+    ])('reports the outcome %s %s of a taken payment as the refusal of a submit', async (statusCode, code) => {
+      const failure = kept('submit-unknown', { code: 'TransactionConfirmationInvalid' }, true);
+      const answer = apiAnswer({ statusCode, code, userMessage: 'Nothing left your wallet.', retryable: false });
+      const send = sender();
+      send.outcome.mockRejectedValueOnce(answer);
+      const thrown = await retryKeptPayment(send, failure).catch((error: unknown) => error);
+      expect(thrown).not.toBe(failure);
+      expect(thrown).toMatchObject({
+        code: 'submit-refused',
+        prepared,
+        signed,
+        confirmation,
+        refusal: { code, userMessage: 'Nothing left your wallet.', retryable: false },
+        cause: answer,
+      });
+      expect(paymentFailure(thrown).retry).toBe(false);
+      expect(send.submit).not.toHaveBeenCalled();
+
+      // With the payment's row the page follows it as sent; without one the signed payment stays kept.
+      const taken = { prepare: { prepareId: 'p-1', txid: 't' } };
+      const again = sender();
+      again.outcome.mockRejectedValue(answer);
+      const retry = () => retryKeptPayment(again, Object.assign(new Error('x'), { ...failure, prepared: taken }));
+      const row = jest.fn(async () => ({ txid: 't', status: 'rejected', broadcastAt: null }) as never);
+      await expect(checkedSubmit(retry(), row)).resolves.toEqual({ txid: 't', alreadySubmitted: true });
+      expect(row).toHaveBeenCalledWith('t');
+      await expect(checkedSubmit(retry(), async () => undefined)).rejects.toMatchObject({
+        code: 'submit-unknown',
+        prepared: taken,
+        confirmation,
+      });
+    });
+
+    it("reports such an outcome with the app's sentence when wallet-api sent none", async () => {
+      const send = sender();
+      send.outcome.mockRejectedValueOnce(apiAnswer({ statusCode: 422, code: 'BroadcastRejected' }));
+      const thrown = await retryKeptPayment(
+        send,
+        kept('submit-unknown', { code: 'TransactionConfirmationRequired' }),
+      ).catch((error: unknown) => error);
+      expect(thrown).not.toHaveProperty('confirmation');
+      expect(paymentFailure(thrown)).toEqual({ text: PAYMENT_REFUSED, retry: false });
+    });
+
     it('keeps the failure when the outcome cannot be read', async () => {
       const failure = kept('submit-unknown', { code: 'TransactionConfirmationInvalid' });
       const send = sender();

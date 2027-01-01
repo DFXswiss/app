@@ -160,6 +160,25 @@ export function sentNotFinal(payment: WalletBitcoinOutgoing | undefined): boolea
 // `replaced` by a faster version that is in a block.
 const TAKEN_PAYMENT_CODES = new Set(['BroadcastRejected', 'BroadcastFailed', 'PaymentSpedUp']);
 
+// wallet-api's answer to `outcome(prepareId)` of a payment it had taken (TAKEN_PAYMENT_CODES), as the refusal of a
+// submit (`submit-refused`, never retryable) with the answer as its cause and the kept payment, as BitcoinSend reports
+// the same answer of a submit. Its sentence is wallet-api's, else the app's "The payment was refused."
+function takenFailure<P, S>(
+  failure: KeptSubmitFailure<P, S>,
+  answer: unknown,
+  code: string,
+): KeptSubmitFailure<P, S> & Error & { cause: unknown } {
+  const userMessage = paymentRefusal(answer)?.userMessage ?? PAYMENT_REFUSED;
+  return Object.assign(new Error(userMessage), {
+    code: 'submit-refused' as const,
+    prepared: failure.prepared,
+    signed: failure.signed,
+    ...(failure.confirmation ? { confirmation: failure.confirmation } : {}),
+    refusal: { code, userMessage, retryable: false },
+    cause: answer,
+  });
+}
+
 // The outcome of a submit, with wallet-api's refusals of a payment it had taken (TAKEN_PAYMENT_CODES) read as what they
 // are: "Nothing left your wallet" of the first two is not proven (above), and a sped-up payment reached its destination.
 // The payment was sent, and the page follows its row (passkey-payment-status.ts) from the one read here, which is kept
@@ -213,6 +232,10 @@ export async function retryKeptPayment<P extends { prepare: { prepareId: string 
     } catch (error) {
       const code = (error as { code?: unknown } | null)?.code;
       if (typeof code === 'string' && NOT_SENT_OUTCOMES.has(code)) throw notSentFailure(failure, error, code);
+      // wallet-api took the lost submit and answers the outcome from the payment's row (TAKEN_PAYMENT_CODES): that
+      // answer is known now and is reported as the refusal of a submit, which checkedSubmit reads against the row. Kept
+      // as unknown, Try again would ask the same outcome and get the same answer without end.
+      if (typeof code === 'string' && TAKEN_PAYMENT_CODES.has(code)) throw takenFailure(failure, error, code);
       throw failure;
     }
     return { txid: answer.txid, alreadySubmitted: true };

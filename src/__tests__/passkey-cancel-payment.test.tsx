@@ -1224,6 +1224,47 @@ describe('the transaction page follows wallet-api while the payment waits for a 
       expect(mockReceiveAccount).toHaveBeenCalledTimes(2);
     });
 
+    // An incoming payment can be in a block before the child that pays for it: the page still changes with that child.
+    it('repeats it for an incoming payment in a block while the child that pays for it waits', async () => {
+      const PARENT = 'd'.repeat(64);
+      const received = {
+        txid: PARENT,
+        confirmed: true,
+        confirmations: 1,
+        height: 980_198,
+        time: Date.parse(CONFIRMED_AT) / 1000,
+        netAmount: 50_000,
+        fee: 120,
+        direction: 'incoming',
+      };
+      const child = (change: Record<string, unknown> = {}) =>
+        payment({ txid: 'e'.repeat(64), prepareId: 'child-prep', parentTxid: PARENT, cancellable: false, ...change });
+      const waiting = { history: [received], historyComplete: true, outgoing: [child()] };
+      mockReceiveAccount.mockResolvedValue(waiting);
+      render(<PasskeyTxDetail id={PARENT} onBack={jest.fn()} onUnknown={jest.fn()} />);
+      await settle();
+      expect(fact('Status')).toHaveTextContent('Confirmed (1 confirmation)');
+
+      mockReceiveAccount.mockRejectedValueOnce(new Error('unreachable'));
+      await announce();
+      expect(mockReceiveAccount).toHaveBeenCalledTimes(2);
+      await wait(1_000);
+      expect(mockReceiveAccount).toHaveBeenCalledTimes(3);
+
+      // The child is in a block too: nothing of the page waits any more, and a failed read is not repeated.
+      mockReceiveAccount.mockResolvedValue({
+        ...waiting,
+        outgoing: [child({ status: 'confirmed', confirmedAt: CONFIRMED_AT, blockHeight: 980_199 })],
+      });
+      await announce();
+      expect(mockReceiveAccount).toHaveBeenCalledTimes(4);
+      mockReceiveAccount.mockRejectedValueOnce(new Error('unreachable'));
+      await announce();
+      expect(mockReceiveAccount).toHaveBeenCalledTimes(5);
+      await quietHour();
+      expect(mockReceiveAccount).toHaveBeenCalledTimes(5);
+    });
+
     it('logs no lost event when the safety poll reads the announced change first', async () => {
       const log = jest.spyOn(console, 'error').mockImplementation(() => undefined);
       await failedRead();
