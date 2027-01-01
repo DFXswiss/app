@@ -23,10 +23,15 @@ export function followSwitch(name: string): boolean {
 
 /**
  * The same for a feature of wallet-api, recorded as `wallet-api:<name>`. `features` is what the wallet-api of the case
- * answers in GET /v1/wallet/config, never a copy; a feature it does not name is an error.
+ * answers in GET /v1/wallet/config, never a copy; a feature it does not name is an error, except with `absentIsOff`: for
+ * a constant that an older wallet-api does not name yet, and that the app then takes as off.
  */
-export function followWalletApiFeature(features: Readonly<Record<string, unknown>>, name: string): boolean {
-  const value = features[name];
+export function followWalletApiFeature(
+  features: Readonly<Record<string, unknown>>,
+  name: string,
+  { absentIsOff = false }: { absentIsOff?: boolean } = {},
+): boolean {
+  const value = features[name] ?? (absentIsOff ? false : undefined);
   if (typeof value !== 'boolean') throw new Error(`wallet-api names no feature ${name} in GET /v1/wallet/config`);
   return record(`wallet-api:${name}`, value);
 }
