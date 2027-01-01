@@ -223,6 +223,7 @@ import { WalletKyc } from '../components/home/wallet-kyc';
 import { WalletSupport } from '../components/home/wallet-support';
 import {
   WalletSwap,
+  walletSwapHeld,
   walletSwapPageCode,
   WalletTrade,
   walletTradeFits,
@@ -518,7 +519,7 @@ require(path);`,
 
     expect(await screen.findByTestId('connect-passkey')).toBeInTheDocument();
     expect(mockPasskeyProps).toHaveBeenLastCalledWith(
-      expect.objectContaining({ swap: walletSwap, swapCode: walletSwapCode }),
+      expect.objectContaining({ swap: walletSwap, heldSwap: walletSwapHeld, swapCode: walletSwapCode }),
     );
     const actions = { pairs: [], order: jest.fn(), onDone: jest.fn(), onBusy: jest.fn(), onVerify: jest.fn() };
     const swapPage = walletSwap(actions);

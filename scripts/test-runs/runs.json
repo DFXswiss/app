@@ -406,6 +406,7 @@
         "passkey-live",
         "passkey-offline",
         "passkey-pull-refresh",
+        "passkey-read-again",
         "passkey-receive-ask",
         "passkey-receive-code",
         "passkey-swap",

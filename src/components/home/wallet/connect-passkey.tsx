@@ -17,6 +17,7 @@ import { ConnectProps } from '../connect-shared';
 import { useNavigation } from '../../../hooks/navigation.hook';
 import PasskeyDesk, {
   PasskeyOfflineDesk,
+  type WalletHeldSwapSlot,
   type WalletKycSlot,
   type WalletReferralSlot,
   type WalletSupportSlot,
@@ -326,6 +327,7 @@ const FLOW_COPY = 'text-center text-base leading-[1.5] text-dfxGray-800';
 // `fitsTrade`: which page is the fitted bank purchase, handed on the same way (see WalletTradeFitSlot).
 // `swap`: the swap of /wallet/swap, handed on the same way (see WalletSwapSlot), and `swapCode`, which requests its code
 // (see PasskeyDeskProps).
+// `heldSwap`: whether a payment of a swap is still held, handed on the same way (see WalletHeldSwapSlot).
 // `support`: the support pages of /wallet/support, handed on to the desk the same way (see WalletSupportSlot), and
 // `supportCode`, which requests their code (see PasskeyDeskProps).
 // `kyc`: the KYC flow of /wallet/kyc, handed on the same way (see WalletKycSlot), and `kycCode`, which requests its code
@@ -339,6 +341,7 @@ export default function ConnectPasskey(
     tradeFrame?: WalletTradeFrameSlot;
     fitsTrade?: WalletTradeFitSlot;
     swap?: WalletSwapSlot;
+    heldSwap?: WalletHeldSwapSlot;
     swapCode?: () => void;
     referral?: WalletReferralSlot;
     support?: WalletSupportSlot;
@@ -358,6 +361,7 @@ export default function ConnectPasskey(
     tradeFrame,
     fitsTrade,
     swap,
+    heldSwap,
     swapCode,
     referral,
     support,
@@ -1646,6 +1650,7 @@ export default function ConnectPasskey(
           tradeFrame={tradeFrame}
           fitsTrade={fitsTrade}
           swap={swap}
+          heldSwap={heldSwap}
           swapCode={swapCode}
           referral={referral}
           support={support}

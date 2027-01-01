@@ -61,11 +61,13 @@ import {
   walletBuyFlowCode,
   walletSellFlowCode,
   WalletSwap,
+  walletSwapHeld,
   WalletTrade,
   walletTradeFits,
   walletTradeFrame,
 } from '../components/home/wallet-trade';
 import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
+import { dropKeptSwapPayment, keepSwapPayment, type OpenPasskey } from '../components/home/wallet/passkey-session';
 import { FeatureFlags } from '../config/feature-flags';
 
 // The frame of the sign-in states of /wallet/buy (WalletTradeFrameSlot of passkey-desk.tsx): the FitScreen of the
@@ -373,6 +375,45 @@ describe('the code of wallet-trade-kit', () => {
       expect(loadSale).not.toHaveBeenCalled();
       expect(loaded).not.toHaveBeenCalled();
     });
+  });
+});
+
+// What the desk asks through its slot `heldSwap` (WalletHeldSwapSlot of passkey-desk.tsx): the guard of the swap, which
+// names a payment in the tab's storage, stays outside the wallet folder.
+describe('walletSwapHeld', () => {
+  const KEY = 'dfx.wallet.swap.payment';
+  const asset = (id: string) => ({ id, symbol: 'BTC', network: 'bitcoin', decimals: 8, dfxAssetId: 1 });
+  const session: OpenPasskey = { token: 'held', bitcoinNetwork: 'regtest', accountId: 'account-1' };
+
+  afterEach(() => {
+    window.sessionStorage.removeItem(KEY);
+    dropKeptSwapPayment(session);
+  });
+
+  it('holds nothing without a session or without a payment', () => {
+    expect(walletSwapHeld(undefined)).toBe(false);
+    expect(walletSwapHeld(session)).toBe(false);
+  });
+
+  it('holds the payment in the memory of the tab', () => {
+    keepSwapPayment(session, { failure: new Error('submit') });
+    expect(walletSwapHeld(session)).toBe(true);
+    expect(walletSwapHeld({ ...session, token: 'other', accountId: 'account-2' })).toBe(false);
+  });
+
+  it('holds the payment a reload of the tab left behind, for its own account only', () => {
+    window.sessionStorage.setItem(
+      KEY,
+      JSON.stringify({
+        account: 'account-1',
+        prepareId: 'prepare-1',
+        txid: 'txid-1',
+        pair: { source: asset('btc'), target: asset('lightning') },
+        order: { amount: 0.001, estimatedAmount: 0.00099 },
+      }),
+    );
+    expect(walletSwapHeld({ ...session, token: 'other', accountId: 'account-2' })).toBe(false);
+    expect(walletSwapHeld(session)).toBe(true);
   });
 });
 
