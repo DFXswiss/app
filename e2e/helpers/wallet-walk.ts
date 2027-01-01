@@ -21,6 +21,7 @@ import {
   deskSpeedUpPaymentTxid,
   fulfillJson,
   openDesk,
+  openHistory,
   openSettingsGroup,
   registerThroughGuidance,
   SEND_DESTINATION,
@@ -110,7 +111,7 @@ function token(address: string): string {
 }
 
 // The DFX sign-in of the wallet, the support and the recommendations; every other DFX API call is answered 404.
-async function installDfx(page: Page): Promise<void> {
+export async function installDfx(page: Page): Promise<void> {
   let address = '';
   await page.route(/\/v[12]\//, async (route: Route) => {
     const request = route.request();
@@ -160,11 +161,11 @@ async function openWallet(page: Page, options: DeskRouteOptions = {}): Promise<v
   await openDesk(page, 'unlocked', true, options);
   await registerThroughGuidance(page);
   await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
-  await expect(page.getByText('Received Bitcoin', { exact: true })).toHaveClass('sr-only');
+  await expect(page.getByText('Received Bitcoin', { exact: true }).first()).toHaveClass('sr-only');
 }
 
 // An in-app navigation, as a click on a link inside the app makes it: the wallet stays unlocked.
-async function goTo(page: Page, path: string): Promise<void> {
+export async function goTo(page: Page, path: string): Promise<void> {
   await page.evaluate((target) => {
     window.history.pushState({}, '', target);
     window.dispatchEvent(new PopStateEvent('popstate'));
@@ -211,13 +212,15 @@ export const WALLET_WALKS: Record<string, (page: Page, look: Look) => Promise<vo
     await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
     await look('sign-in');
     await page.getByRole('button', { name: 'Create a new wallet' }).click();
-    await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /^Welcome to (DFX|your DFX Web Wallet)$/ })).toBeVisible();
     await look('new wallet');
   },
 
   'the home page and its sheets': async (page, look) => {
     await openWallet(page, { account: { history: [DESK_RECEIVED, DESK_SENT, DESK_UNCONFIRMED] } });
     await look('home');
+    await openHistory(page);
+    await look('home, history open');
     const asset = page
       .getByTestId('passkey-asset-row')
       .getByRole('button', { name: /^Test Bitcoin/ })
@@ -479,13 +482,12 @@ export const WALLET_WALKS: Record<string, (page: Page, look: Look) => Promise<vo
     );
     await goTo(page, '/wallet/hardware?feature=Passkey');
     await expect(page.getByRole('button', { name: 'Ledger' })).toBeVisible();
-    const account = page.locator('[data-hardware-account]').getByRole('button', { name: /^Show address/ });
+    const account = page.locator('[data-hardware-account]').getByRole('button', { name: /^Bitcoin account/ });
     await expect(account).toBeVisible();
     await look('devices');
     await account.click();
     await expect(page.getByTestId('hardware-receive-address')).toBeVisible();
     await look('address of a device account');
-    await page.getByRole('button', { name: 'Back' }).click();
     await page.getByRole('button', { name: 'Ledger' }).click();
     await expect(page.getByRole('button', { name: 'Connect Ledger with USB' })).toBeVisible();
     await look('connect a device');

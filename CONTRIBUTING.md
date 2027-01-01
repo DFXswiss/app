@@ -252,7 +252,8 @@ for a deactivation.
 
 The feature switches of this app are in `src/config/features/`, one file per environment: `dev.json` (Develop),
 `stg.json` (Staging), `prd.json` (Production) and `loc.json` (local development and Jest). Never add a switch here for a
-feature that depends on the backend: see [A feature switch exists only once](#a-feature-switch-exists-only-once). A new
+feature that depends on the backend: see [A feature switch exists only once](#a-feature-switch-exists-only-once), with
+`internalPages` as its one named exception. A new
 switch is on in `loc.json`, like in `dev.json`. `src/config/feature-flags.ts` names the switches and reads the file of the environment
 the build chose. `scripts/build.sh` and `scripts/build-widget.sh` choose it with the environment they build for
 (`dev`, `stg`, `loc`, and `prd` for `prod`, no argument or any other argument) and pass it as `REACT_APP_FEATURE_ENV`.
@@ -447,6 +448,17 @@ build with the switch off has it.
   `src/App.tsx`), so the staff page never mounts and sends no request to `POST /v1/support/debug`, and the sitemap
   does not list it; `src/__tests__/app-routes.test.tsx` and `src/__tests__/sitemap-personal-iban.test.tsx` test both
   positions.
+- `internalPages`: the staff pages, which are all routes behind `HardwareKeyGate` in `src/App.tsx`. While it is on, they
+  work as the gate and the API decide. While it is off, each of them answers 404 like an unknown path (`featureRoute`),
+  before the gate, the screen or a request of either starts, and nothing of the app leads there: `NavigationLink` shows
+  no menu entry for them, and a redirect to one of them (the landing after the hardware-key proof, a stored return path,
+  the `redirect` parameter) opens `/account` instead. The staff sign-in (`/hardware-key`, `/hardware-key/add`), `/staff-kyc-required` and every
+  customer and partner page are the same in both positions. `/support/debug` needs `debugQuery` as well. One place ties
+  the switch to the routes (`switchInternalPages` in `src/App.tsx`): it covers every route with the gate in its element,
+  so a new staff route names no switch. The links and redirects know only an address; `src/config/internal-pages.ts`
+  lists the addresses for them. `src/__tests__/app-routes.test.tsx` walks the route table in both positions and fails
+  when a gated route is not covered or its address is not in that list. It is an app switch although the pages need the
+  API: see the exception in [A feature switch exists only once](#a-feature-switch-exists-only-once).
 - The staff sign-in with a YubiKey has no switch of this app, because it depends on the API
   ([A38 method](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#feature-switches)). The API's switch `hardwareKeyLogin` decides
   whether the proof is required; the API serves its hardware-key routes (status, registration, sign-in and the
@@ -512,7 +524,8 @@ build with the switch off has it.
   load's own link or widget brought, never what an earlier visit or the signed-in identity stored (`signInParams`,
   `inviteKeyForSignIn`). The DFX Web Wallet's sign-in over another account's session, and its renewal after a merge,
   goes without that session's bearer from the start (`withoutSession`, `src/components/home/wallet/passkey-dfx-account.ts`):
-  with it, the DFX API adds an address it does not know yet to the account of that session. After an expiry or a logout,
+  with it, the DFX API adds an address it does not know yet to the account of that session. Only the customer's choice
+  "Add to this account" sends it ([The account of a new wallet](#the-account-of-a-new-wallet)). After an expiry or a logout,
   a later sign-in carries none of it. These ends follow the change
   of the session, not the switches: they also happen while the switches are unknown.
   `src/__tests__/app-handling-invite-ends.test.tsx` tests it with `pendingInvite` in both positions,
@@ -934,9 +947,9 @@ build with the switch off has it.
   `walletGlassDesign`, Display and Wallets stay open,
   Export (the recovery phrase, Open your wallet outside DFX and the CoinTracking exports) and the danger zone start
   closed, there is no group Advanced, Security shows only while it has an entry, and Sign out is a tile of its own at
-  the very bottom (owner order of 2026-12-15, #2090). With `walletGlassDesign` on, the groups Advanced (while expert
-  mode is offered) and Wallet and support stay open, and Security, Export, Help and Danger zone start closed and fold
-  whatever this switch says. It has no route and no backend request of
+  the very bottom (owner order of 2026-12-15, #2090). With `walletGlassDesign` on, Wallet and support stays
+  open, and Display, the row Expert mode (under Advanced, while expert mode is offered), Security, Export, Help and
+  Danger zone start closed and fold whatever this switch says. It has no route and no backend request of
   its own; `src/__tests__/passkey-settings-sheet.test.tsx` and `src/__tests__/passkey-desk.test.tsx` test both
   positions, and the end-to-end and full-stack specs open a group before they use one of its entries
   (`openSettingsGroup` in `e2e/helpers/passkey-wallet.ts` and `e2e-stack/specs/fixtures/passkey-wallet.ts`). With
@@ -1020,6 +1033,23 @@ build with the switch off has it.
   path. While it is off, or the config names no features, the send page takes the text as the Bitcoin destination
   unchanged, as before, and sends no request to that route. `src/__tests__/passkey-send-destination.test.tsx` and
   `src/__tests__/passkey-desk.test.tsx` test both positions.
+- OpenCryptoPay has no switch in these files: it follows wallet-api's feature `openCryptoPay` (`features.openCryptoPay`
+  of `GET /v1/wallet/config`), and it needs the destination check above, whose answer names such a link
+  (`openCryptoPay: true`). While both are on, the send page opens its own view for the link
+  (`passkey-open-crypto-pay.tsx`): merchant, amount, time left and every way to pay the link offers and this wallet
+  serves, Lightning and Bitcoin on-chain. The view asks wallet-api only (`/v1/wallet/open-crypto-pay/*`). Lightning is
+  the Lightning send of the page on the lookup wallet-api made, with the device's own check of the invoice (D1)
+  unchanged. Bitcoin on-chain is signed as every Bitcoin payment (`gatedSend`), and the provider of the link broadcasts
+  it, never this device; the device cannot compare its address and amount with the DFX API, since the wallet client rule
+  names no exception for it. The app stores no payment: after a reload the transaction page of an on-chain payment that
+  is still on its way opens the view again by the `openCryptoPayId` of wallet-api's account answer
+  (`src/__tests__/passkey-tx-detail.test.tsx`), and a failed read of the config counts as off there. While the feature
+  is off, nothing of it shows, no request goes to its routes and a payment link goes where the destination check sends
+  it, as before. A PRF, a password and an e-mail account pay alike; only the confirmation of the gate differs.
+  `src/__tests__/passkey-desk.test.tsx` and `src/__tests__/passkey-send-destination.test.tsx` test both positions,
+  `src/__tests__/passkey-open-crypto-pay-send.test.ts` and `src/__tests__/wallet-client-before-sign.test.ts` the kinds
+  of account, and `e2e-stack/specs/passkey-open-crypto-pay.spec.ts` runs both positions against wallet-api in the
+  harness; its two paying cases wait for a method the services of the harness offer (`docs/test-architecture.md`).
 - `walletReferral` (the referral link and the invitations of the account page in the DFX Web Wallet): when it is on, the
   DFX Web Wallet settings show the row Recommendations right below the passkey tile, for every kind of account, and it
   opens `/wallet/referral`, which signs in to the DFX API the way the trade pages do and shows the referral and
@@ -1036,7 +1066,9 @@ build with the switch off has it.
   opens the form at `/wallet/send/address`. The settings open
   `/wallet/wallets`, `/wallet/words`, `/wallet/other-app` and `/wallet/block-passkey` as pages instead of sheets. A wallet
   known to be empty and unused shows a welcome view on `/wallet`.
-  History shows two rows with the kind below the date or in its place when the date is missing, and Show all for more.
+  The history is folded behind the one line History and unfolds in place with every row; it is closed on arrival and
+  stays open on the way back from a transaction, which only the memory of the page knows (`passkey-history-fold.tsx`).
+  A row has its kind below the date or in its place when the date is missing.
   The kind is Receive, Send, Buy, Sell, Payment or Swap. Bank deposits (including unassigned ones), bank payouts,
   referral rewards, transfers to yourself, Waystone change and welcome grants show their own title once instead.
   Settings offers Glass effect under Display. Turning it off keeps layout, sizes, edges and shadows with opaque
@@ -1141,6 +1173,10 @@ repository:
 - A feature that lives entirely in the app, and only such a feature, may have its switch in the app, in
   `src/config/features/` ([A38 method](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#feature-switches)).
 - Review: a new app switch for a feature that depends on the backend blocks the merge.
+- **The one exception:** `internalPages`. It decides only whether this frontend offers the staff pages. The API keeps
+  serving them to another frontend, so a switch of the API would take them away there as well. The switch grants
+  nothing: with it on, the API and the hardware-key gate still decide who opens a page. It is no precedent for another
+  app switch.
 - Existing app switches that break this rule are debt; each is removed only by an order of its own.
 
 Interpretation, by the session that wrote this down (the owner may correct it): a feature depends on the backend when it
@@ -1232,8 +1268,17 @@ cover API data with and without the feature.
   - KYC screen: the step `TaxResidence` the API hands out shows its form (tax residences whose TIN follows the level
     the country list gives per person type, `tinRequirement` in `src/util/tax-residence.ts`: Required a TIN, Optional a
     TIN or the tick "no TIN received", which the API sends to manual review, NotIssued neither; the date of birth where
-    the API asks it, the classification and controlling persons of an organization, the confirmation) and asks `GET`
-    and `PUT /v2/kyc/data/tax/:id`.
+    the API asks it, the classification and controlling persons of an organization) and asks `GET` and
+    `PUT /v2/kyc/data/tax/:id`. The first tax residence is the country of the residence address when the API names it
+    (`residenceCountry`) and no earlier self-certification does. The form shows and sends the confirmation unless the API
+    answers `confirmationRequired` false: an API that does not name the field refuses a submission without it. The tick
+    "no tax residence", which replaces the countries and TINs of the account or of a controlling person, shows only when
+    the form info has `noTaxResidenceAllowed` `true` (absent counts as off, `isNoTaxResidenceAllowed` in `src/util/tax-residence-prefill.ts`). The FAQ below the form
+    (`src/components/kyc-tax-residence-faq.tsx`) shows only when the country list has a state with `carfEnable` and
+    `carfReciprocal` both `true` (`carfReceivingStates` in `src/util/country.util.ts`): the states that receive data
+    from Switzerland are listed from it, never from a fixed text. `src/__tests__/kyc-tax-residence.test.tsx`,
+    `src/__tests__/tax-residence-prefill.test.ts` and `src/__tests__/kyc-tax-residence-faq.test.tsx` test both with the
+    fields on, off and absent.
   - Quotes: the error `TaxResidenceRequired` in the `error` field of the quote answer shows its hint with "Declare tax
     residence", which starts the step, on buy, buy-info, sell, sell-info and swap, on the DFX Web Wallet's `/wallet/buy`
     and `/wallet/sell`, and in the order forms of the Safe (`useOrder`).
@@ -1731,7 +1776,9 @@ judgement at a time for all release pull requests in a job-level group with `can
 group; see [Test and review protocol](#test-and-review-protocol)).
 
 **Deploy workflows** (`dev.yml`, `stg.yml`, `prd.yml`, `handbook-deploy.yaml`) build and publish, and install
-packages without a dependency audit like every other workflow. Each keeps
+packages without a dependency audit like every other workflow. `prd.yml` names its actions by commit, with the version
+as a comment, and one exact Wrangler version; `scripts/deploy-prd-by-hand.sh` names the same one, which its test
+compares, so whoever raises the version changes both. Each keeps
 its own repository-wide group per environment, in which a newer push cancels the older run (newest push wins, so an
 older deploy never goes live after a newer one).
 
@@ -2029,10 +2076,13 @@ package working, or by an accepted exception. An exception is an entry in
   "package": "the package that carries the advisory",
   "paths": ["node_modules/the-package"],
   "inDependencies": true,
-  "reason": "why it is acceptable, for example where the code runs and why it is not reachable",
+  "reason": "why it is acceptable, for example where the code runs and why it is not reachable. Re-check by YYYY-MM-DD.",
   "decision": "who accepted it, and when"
 }
 ```
+
+`reason` ends with the date by which the entry is checked again: whether a fixed version exists now, and whether the
+reason still holds.
 
 `paths` lists the install paths `npm audit --json` names for the package (its
 `nodes`; npm names them per package, not per advisory), as they were when the
@@ -2612,7 +2662,8 @@ service), the name of the environment the build chose (`FEATURE_ENVIRONMENT`, fo
 in `passkey-support-switch.ts`, for the hosted test chain of
 `passkey-network-mode.ts`, and for the Bitcoin Onchain label of a local chain in `passkey-desk.tsx`), and
 `passkey-dfx-account.ts` what the DFX login and its history grant need (`useAuthContext`, `useSessionContext`,
-`WalletType`, `useWalletContext`, `useApi`). The hardware wallet screens (`passkey-hardware-*`) may also import the named exports of the
+`WalletType`, `useWalletContext`, `useApi`, and for the account of a new wallet `useLoginAddress` and
+`AddToAccountRefused`). The hardware wallet screens (`passkey-hardware-*`) may also import the named exports of the
 device transport module `src/hardware/` (`openDeviceTransport`, `closeDeviceTransport`, `deviceError`,
 `DeviceTransportError`, `DEVICE_ERROR_TEXT`, `accountKey` and the platform check of `platform-support.ts`), and the
 wallet files read a feature switch through `FeatureFlags`. That module is device transport only: its signers open the
@@ -2877,7 +2928,8 @@ view with Cancel; the sign-in is the one of Log in, and only this start asks `@d
   signs in without a prompt. An e-mail account of this tab gets its e-mail step first; "Use a passkey instead" there
   opens the prompt.
 - **After the passkey.** The page shows no wallet, only the DFX sign-in with the wallet's login address
-  (`passkey-login-account.tsx`). Over the DFX session of another account it asks first. Then the tab goes on where every
+  (`passkey-login-account.tsx`). Over the DFX session of another account it asks first
+  ([The account of a new wallet](#the-account-of-a-new-wallet)). Then the tab goes on where every
   login leads: the page that sent the visitor to sign in, else `/buy` (`passkeyLoginTarget`). An expired target counts as none,
   also one that expires while the page asks or signs in. Like the DFX login of the open wallet it links the DFX account
   to the wallet once (`linkAfterDfxLogin` of `passkey-login-link.ts`), without holding up the way on.
@@ -2886,6 +2938,38 @@ view with Cancel; the sign-in is the one of Log in, and only this start asks `@d
   `/login`; the sign-in target stays. No step of the page draws a second arrow in its card.
 - **Not offered.** In a frame of another site the page shows the note that the passkey sign-in does not open there, with a
   link to `/login/passkey` in its own tab; with an integrator's `redirect-uri` it shows the other ways to sign in.
+
+## The account of a new wallet
+
+Every DFX sign-in of the wallet over the live DFX session of another account asks first. By default the question is
+"Switch your DFX login?": Continue opens the wallet's own account without that session. The customer chooses the account
+instead ("Which DFX account should this wallet use?", `passkey-account-choice-sheet.tsx`) when all of this holds:
+
+- `GET /v2/user` answers the literal `capabilities.canAddLoginAddress: true` for the open session
+  (`src/util/login-address.util.ts`). While the SDK still loads that user, the wallet waits and shows its busy state
+  (`accountLoaded`); it sends no request of its own and sets no timer. A missing or malformed field, a failed load or a
+  session another tab stored, whose user this tab never loads, means the default question. The app checks no role.
+- The DFX API does not know the wallet's login address: `POST /v1/auth/addressStatus` with the login text signed on the
+  device (`isAddressKnown`, `src/hooks/login-address.hook.ts`, sent by the bridge `src/hooks/sign-in-challenge.hook.ts`).
+  It goes without the session, opens none and runs only when the first condition holds. When it fails, the sign-in fails
+  with Try again; it never goes on into a separate account.
+- It is no renewal after an account merge and no invitation is due.
+
+Neither option is preselected, and the open account is named only masked, whatever the length and form of its mail or
+login address (`accountHint`): never in full, because the device may be shared. "Open a separate account" is the default
+sign-in. "Add to this account" sends `POST /v1/auth` with the token and the `accountId` the customer saw
+(`addToAccount` in `src/hooks/sign-in-challenge.hook.ts`), only while that session is still the open one, never repeated
+without it, and accepts only a session of that account. When it is refused, nothing else is sent: the wallet says why and
+asks again as things stand then. An account the DFX API refused is not offered again for that session.
+
+After an add that failed for any reason, a wallet DFX still does not know opens a separate account only after a click
+that names it ("Open a separate account" with the reason, `passkey-separate-account-sheet.tsx`), also when no session is
+left and at a later action or Try again. A failure that says nothing about the account (no connection, a rate limit, 409
+`ACCOUNT_UPDATE_IN_PROGRESS`) offers the same account again while its session is open. Only the memory of the page load holds this, until the wallet signed in or the customer
+cancelled. `passkey-account-question.ts` decides what the desk and `/login/passkey` ask.
+
+`src/__tests__/passkey-replace-session.test.tsx` and `src/__tests__/passkey-login-account.test.tsx` test each case,
+`e2e-stack/specs/wallet-entry-points.spec.ts` follows the position of the DFX API (`followAccountChoice`).
 
 ## The wallet is a product of its own
 
@@ -4880,7 +4964,8 @@ the total need an account without a Spark holding and run on the loc pair), `pas
 `passkey-business-history.spec.ts`, `passkey-business-history-cases.spec.ts`, `passkey-offline-kept.spec.ts`,
 `passkey-offline-password.spec.ts`, the link case of `passkey-fiat-balances.spec.ts`, `offline-start.spec.ts`,
 `passkey-email.spec.ts`, `passkey-transaction-confirmation.spec.ts`, whose case with STG's switches runs on
-`frontend-locstg`, `passkey-btc-amount.spec.ts`, `passkey-fiat-values-cases.spec.ts`,
+`frontend-locstg`, the Bitcoin case of `passkey-open-crypto-pay.spec.ts`, whose case with STG's switches runs on
+`frontend-locstg` too, `passkey-btc-amount.spec.ts`, `passkey-fiat-values-cases.spec.ts`,
 `passkey-custom-fee-cases.spec.ts` and `passkey-cancel-cases.spec.ts`, whose send flow is
 `e2e-stack/specs/fixtures/passkey-send-flow.ts`, the password case of `passkey-spark-identity-proof.spec.ts`, the
 password wallet cases of `passkey-last-passkey.spec.ts` and `passkey-exit.spec.ts`, and the password wallet case of
@@ -4927,4 +5012,5 @@ runs it. The DEV build of the app scans, receives, pays and confirms as a visito
 receives inside its own ledger, with the shapes of mainnet, and the harness runs no Spark network, Lightning node or
 Breez key of its own. Each case follows wallet-api's switches in DEV; one that cannot run without a switch is skipped
 with its reason while that switch is off. What the cases leave out, and what a green run does not prove, is in the reality declaration of
-`docs/test-architecture.md`.
+`docs/test-architecture.md`. The OpenCryptoPay view of a payment link has its own spec on the same pair and on the
+isolated loc builds, `e2e-stack/specs/passkey-open-crypto-pay.spec.ts`.

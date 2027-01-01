@@ -14,6 +14,7 @@ import {
   wordsEntry,
 } from './passkey-wallet';
 import { waitFor, walletAccountOfCredential, walletDb, type WalletApiEnv } from './wallet-api';
+import { KEEP_UNLOCKED, SET_HEADING, WALLET_NAME } from './wallet-texts';
 
 /**
  * The password wallet against the real wallet-api (switch `passwordWallet` of the app and of wallet-api; CONTRIBUTING.md,
@@ -42,14 +43,13 @@ export const PASSWORD_ENV = 'locdev' satisfies WalletApiEnv;
 export const PASSWORD = 'correct horse battery';
 export const NEW_PASSWORD = 'staple battery horse 2';
 
-export const SET_HEADING = 'Set your wallet password';
+export { KEEP_UNLOCKED, SET_HEADING };
 export const UNLOCK_HEADING = 'Unlock your wallet';
 export const WRONG_PASSWORD = 'This password is not correct.';
 export const RATE_LIMITED = 'Too many attempts. Please wait a while and try again.';
 export const TOO_SHORT = 'The password needs at least 10 characters.';
 export const MISMATCH = 'The passwords do not match.';
 export const EMPTY = 'Please enter the password.';
-export const KEEP_UNLOCKED = /^Keep the wallet unlocked on this device for 7 days/;
 
 /** Records a position on the running case (annotation `switch`), as the switch report of the harness reads it. */
 function recordPosition(description: string): void {
@@ -137,7 +137,7 @@ export async function expectNoPasswordWallet(
   const before = device.createdCredentialIds().length;
   await showChoice(page);
   await page.getByRole('button', { name: 'Create a new wallet' }).click();
-  await page.getByLabel('Wallet name').fill(walletName);
+  await page.getByLabel(WALLET_NAME).fill(walletName);
   await page.getByRole('button', { name: 'Create wallet' }).click();
   await expect(page.getByText('This passkey cannot hold a wallet on this device.')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole('heading', { name: SET_HEADING })).toHaveCount(0);
@@ -280,8 +280,8 @@ export function passwordStep(page: Page, mode: 'set' | 'unlock'): Locator {
 export async function startPasswordRegistration(page: Page, walletName: string): Promise<Locator> {
   await showChoice(page);
   await page.getByRole('button', { name: 'Create a new wallet' }).click();
-  await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeVisible();
-  await page.getByLabel('Wallet name').fill(walletName);
+  await expect(page.getByRole('heading', { name: /^Welcome to (DFX|your DFX Web Wallet)$/ })).toBeVisible();
+  await page.getByLabel(WALLET_NAME).fill(walletName);
   await page.getByRole('button', { name: 'Create wallet' }).click();
   await expect(page.getByRole('heading', { name: SET_HEADING })).toBeVisible({ timeout: 30_000 });
   return passwordStep(page, 'set');

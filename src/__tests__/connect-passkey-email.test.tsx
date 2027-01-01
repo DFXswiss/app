@@ -109,9 +109,10 @@ jest.mock('@dfx.swiss/react-components', () => ({
 }));
 
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { createRef } from 'react';
+import { createRef, type RefObject } from 'react';
 import ConnectPasskey from '../components/home/wallet/connect-passkey';
 import { lastEmailAccountOfTab, rememberEmailAccount } from '../components/home/wallet/passkey-email';
+import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
 import { resetWalletFeatures } from '../components/home/wallet/passkey-wallet-features';
 import { setWalletLockReason } from '../components/home/wallet/passkey-lock';
 import { getOpenPasskey, setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
@@ -356,6 +357,69 @@ describe('ConnectPasskey with the e-mail sign-in', () => {
       expect(mockRelease).toHaveBeenCalled();
       expect(lastEmailAccountOfTab()).toEqual({ address: ADDRESS });
       expect(mockLogin).not.toHaveBeenCalled();
+    });
+
+    // The glass design logs in on a sheet; behind it stands the card it was opened from.
+    describe('in the glass design', () => {
+      const renderGlass = async () => {
+        mockCheckPasskeyPlatform.mockResolvedValue(READY);
+        render(
+          <GlassDesignContext.Provider value={createRef<Set<string>>() as RefObject<Set<string>>}>
+            <ConnectPasskey
+              rootRef={createRef<HTMLDivElement>()}
+              scrollRef={createRef<HTMLDivElement>()}
+              wallet={'Passkey' as never}
+              isConnect={false}
+              onLogin={jest.fn()}
+              onCancel={jest.fn()}
+              onSwitch={jest.fn()}
+            />
+          </GlassDesignContext.Provider>,
+        );
+        await act(async () => undefined);
+      };
+      const sheet = () => screen.queryByRole('dialog', { name: 'Log in with e-mail and password' });
+
+      it('opens the login sheet over the login card, and Close leads back to that card', async () => {
+        await renderGlass();
+        // A click with a pointer or a key focuses the button in a browser; fireEvent does not.
+        const entry = screen.getByRole('button', { name: 'Use e-mail and password' });
+        entry.focus();
+        await click('Use e-mail and password');
+        expect(sheet()).toBeInTheDocument();
+        expect(screen.getByLabelText('E-mail address')).toHaveFocus();
+        expect(screen.getByTestId('passkey-login-card')).toBeInTheDocument();
+        await click('Close');
+        expect(sheet()).not.toBeInTheDocument();
+        expect(screen.getByTestId('passkey-login-card')).toBeInTheDocument();
+        // The card stayed mounted behind the sheet, so its button has the focus again.
+        expect(entry).toHaveFocus();
+        expect(mockLogin).not.toHaveBeenCalled();
+      });
+
+      it('opens the login sheet over the choice after a dismissed prompt', async () => {
+        mockPathname = '/wallet';
+        mockLogin.mockRejectedValue(Object.assign(new Error('NotAllowedError'), { name: 'NotAllowedError' }));
+        await renderGlass();
+        const entry = screen.getByRole('button', { name: 'Use e-mail and password' });
+        entry.focus();
+        await click('Use e-mail and password');
+        expect(sheet()).toBeInTheDocument();
+        expect(screen.getByTestId('passkey-choice-card')).toBeInTheDocument();
+        await click('Close');
+        expect(sheet()).not.toBeInTheDocument();
+        expect(entry).toHaveFocus();
+        expect(mockLogin).toHaveBeenCalledTimes(1);
+      });
+
+      it('names the reason of a lock once, on the sheet', async () => {
+        rememberEmailAccount({ address: ADDRESS });
+        setWalletLockReason('idle');
+        await renderGlass();
+        expect(sheet()).toBeInTheDocument();
+        expect(screen.getAllByTestId('passkey-login-notice')).toHaveLength(1);
+        expect(sheet()).toContainElement(screen.getByTestId('passkey-login-notice'));
+      });
     });
 
     it('sends nothing for an address or password the step refuses', async () => {
@@ -667,6 +731,22 @@ describe('ConnectPasskey with the e-mail sign-in', () => {
       await waitFor(() => expect(screen.getByRole('heading', { name: 'Unlock your wallet' })).toBeInTheDocument());
       expect(screen.getByText('Enter the password of your e-mail wallet.')).toBeInTheDocument();
       expect(screen.getByText('Keep the wallet unlocked on this device for 7 days.')).toBeInTheDocument();
+    });
+
+    // The password step of a kept e-mail account on /login/passkey: its other login asks for the passkey at once, past
+    // the e-mail step.
+    it('opens the passkey prompt from the password step of a reopened e-mail account on /login/passkey', async () => {
+      FeatureFlags.walletReload = true;
+      mockRestore.mockResolvedValue({ token: 'kept', accountId: 'account-1', bitcoinNetwork: 'regtest', email: {} });
+      mockSeedState.mockResolvedValue({ seedProtection: 'password', walletSeed: { id: 'seed' } });
+      mockUnlockFromDevice.mockResolvedValue(undefined);
+      mockLogin.mockReturnValue(new Promise(() => undefined));
+      await renderAutoLogin();
+      expect(await screen.findByRole('heading', { name: 'Unlock your wallet' })).toBeInTheDocument();
+      expect(mockLogin).not.toHaveBeenCalled();
+      await click('Use a passkey instead');
+      await waitFor(() => expect(mockLogin).toHaveBeenCalledTimes(1));
+      expect(screen.queryByLabelText('E-mail address')).not.toBeInTheDocument();
     });
   });
 

@@ -2,6 +2,15 @@ import { Blockchain, useApi, useAuthContext, useSessionContext } from '@dfx.swis
 import { LoginAutoSigner, LoginMessageMismatchError, type KeyRing } from '@dfx.swiss/wallet';
 import { useRef } from 'react';
 import { WalletType, useWalletContext } from '../../../contexts/wallet.context';
+import { useLoginAddress, type OpenAccount } from '../../../hooks/login-address.hook';
+import { AddToAccountRefused, type AddToAccountRefusal } from '../../../util/login-address.util';
+import {
+  ADD_SESSION_CHANGED,
+  failedAdd,
+  forgetFailedAdd,
+  rememberFailedAdd,
+  type FailedAdd,
+} from './passkey-account-question';
 import { walletEnvForHost } from './passkey-host';
 
 // The DFX login address of the passkey wallet: BIP-84 receive chain 0, index 0 on the ring's network
@@ -39,6 +48,27 @@ export class DfxReplaceNotConfirmed extends Error {
   }
 }
 
+// What the customer reads when the wallet could not be added to the account they chose. The first one also stands for a
+// session that changed while the DFX API answered, so it does not say what became of the account.
+const ADD_REFUSED: Record<AddToAccountRefusal, string> = {
+  'session-changed': ADD_SESSION_CHANGED,
+  'account-merged': 'Your DFX account was merged with another one in the meantime. This wallet was not added to it.',
+  'address-linked': 'This wallet already belongs to another DFX account. It was not added to yours.',
+  'not-allowed': 'This wallet cannot be added to your DFX account. Nothing was changed.',
+};
+
+// The wallet was not added to the account the customer chose, and nothing else happened in its place: no separate
+// account, no other session. The caller asks again and says so (`notice`, a key of screens/home, also PasskeyDfxAccount's
+// failedAdd).
+export class DfxAddRefused extends Error {
+  constructor(readonly notice: string) {
+    super(notice);
+    this.name = 'DfxAddRefused';
+  }
+}
+
+export type DfxOpenAccount = OpenAccount;
+
 // A history grant the DFX API issued: the credential for wallet-api and the revocation of this one grant, for a grant
 // that wallet-api did not store (the DFX API keeps at most 10 active grants per account).
 export interface HistoryGrant {
@@ -60,6 +90,23 @@ export interface PasskeyDfxAccount {
   // wallet asks first. False without a session and over the wallet's own, unless a sign-in happens over it anyway (an
   // invitation is due, or `renew`, the renewal connect makes with it) and the stored session is another account's.
   replacesSession: (keys: KeyRing, renew?: boolean) => boolean;
+  // The signed-in DFX account of another login that this wallet could be added to instead of replacing that login, while
+  // the DFX API allows it (login-address.hook.ts). Undefined where no such choice exists: no session of another account,
+  // an invitation that is due (it opens the wallet's own account), or no permission. Then only `connect` is left.
+  accountToAddTo: (keys: KeyRing) => DfxOpenAccount | undefined;
+  // Resolves once accountToAddTo can answer: after the SDK loaded the user of the open session, or failed to.
+  accountLoaded: () => Promise<void>;
+  // Whether DFX knows the wallet's login address already: only an unknown one can be added. Asked with the login text
+  // signed on this device; it signs nothing in. It rejects without a clear answer, and the caller then fails.
+  isAddressKnown: (keys: KeyRing) => Promise<boolean>;
+  // Signs in by adding the wallet's login address to that account. It rejects with DfxAddRefused when the session is no
+  // longer the one shown or DFX refuses.
+  addToAccount: (keys: KeyRing, account: DfxOpenAccount) => Promise<void>;
+  // The customer chose an account for this wallet and the add failed, for whatever reason (`notice` of a DfxAddRefused),
+  // in this page load, until the wallet signed in or the customer cancelled (forgetFailedAdd). While it is set, a
+  // separate account opens only after a click that names it (passkey-account-question.ts).
+  failedAdd: (keys: KeyRing) => FailedAdd | undefined;
+  forgetFailedAdd: (keys: KeyRing) => void;
   // The history grant at the DFX login: called right after connect, it binds the grant to the DFX session that login
   // opened (none without a session). The grant it returns asks the DFX API for the read-only history grant of that DFX
   // account with that session's token (no second login), and only while it is still the open DFX session; its
@@ -69,8 +116,13 @@ export interface PasskeyDfxAccount {
   // Ends the DFX session only when it belongs to the passkey wallet.
   disconnect: () => Promise<void>;
   // The open DFX session is this wallet's own: signed in through the passkey wallet with the DFX login address of
-  // these keys. The wallet's buy and sell pages show their form only then.
-  isOwnSession: (keys: KeyRing) => boolean;
+  // these keys. The wallet's buy and sell pages show their form only then. One that DFX refused (sessionEnded) counts
+  // only with `endedToo`: for the page that says so, until the customer leaves it.
+  isOwnSession: (keys: KeyRing, endedToo?: boolean) => boolean;
+  // DFX refused `token`, a session of this wallet, as ended or as one of a merged account, although it still reads as the
+  // wallet's own. While it is the open session, the next sign-in of the wallet renews it as `connect` does with `renew`.
+  // Nothing is signed in, signed out or asked here.
+  sessionEnded: (token: string) => void;
   // The page came through an invitation link that the passkey wallet's own sign-in has not carried yet: the wallet
   // signs in at once, so the DFX account it opens is recorded as that invitation on the server and not only in this
   // browser. Over an open DFX session of another account (a mail sign-in, a launch) it asks first, like every sign-in.
@@ -79,6 +131,20 @@ export interface PasskeyDfxAccount {
 
 export function dfxLoginAddress(keys: KeyRing): string {
   return keys.bitcoinAddress(0, DFX_LOGIN_INDEX).address;
+}
+
+// The SDK signs only the DFX login text of this address, as BIP-137 P2WPKH, on this device; the key stays in the ring.
+// The env is the one the ring was opened with (same host mapping as wallet-client).
+function loginSigner(keys: KeyRing, address: string): (message: string) => Promise<string> {
+  const signer = new LoginAutoSigner(keys, walletEnvForHost(window.location.hostname));
+  return async (message) => {
+    try {
+      return await signer.sign('bitcoin', address, message);
+    } catch (error) {
+      if (error instanceof LoginMessageMismatchError) throw new Error(DFX_LOGIN_MISMATCH);
+      throw error;
+    }
+  };
 }
 
 // The wallet's EVM address and the signature of its DFX login text, for the trade pages: DFX binds an order to the
@@ -107,6 +173,10 @@ export function evmLogin(keys: KeyRing): EvmLogin {
   };
 }
 
+// The DFX session of the wallet that DFX refused last (sessionEnded), in the memory of this page load. It means only that
+// very token: a new sign-in, of this wallet or of another account, leaves it without effect.
+let endedSession: string | undefined;
+
 // Buy, sell and KYC stay on the DFX API, so the passkey wallet needs a DFX customer session next to its
 // wallet-api session. The two tokens are separate: this one is the SDK customer session.
 // `invitation`: the page came through an invitation link, as the caller outside the wallet folder read it.
@@ -115,25 +185,34 @@ export function usePasskeyDfxAccount(invitation = false): PasskeyDfxAccount {
   const { session, getAuthToken } = useAuthContext();
   const { isLoggedIn, logout } = useSessionContext();
   const { call } = useApi();
+  const loginAddress = useLoginAddress();
   // set once a sign-in of this wallet carried the invitation; the caller's delivery mark is read again only later
   const invitationCarried = useRef(false);
   const invitationDue = (): boolean => invitation && !invitationCarried.current;
 
-  function isOwnSession(keys: KeyRing): boolean {
-    return isLoggedIn && activeWallet === WalletType.PASSKEY && session?.address === dfxLoginAddress(keys);
+  const renewalDue = (): boolean => endedSession !== undefined && getAuthToken() === endedSession;
+
+  function isOwnSession(keys: KeyRing, endedToo = false): boolean {
+    return (
+      isLoggedIn &&
+      activeWallet === WalletType.PASSKEY &&
+      session?.address === dfxLoginAddress(keys) &&
+      (endedToo || !renewalDue())
+    );
   }
 
   function replacesSession(keys: KeyRing, renew = false): boolean {
-    const own = isOwnSession(keys);
+    const own = isOwnSession(keys, true);
     // over the wallet's own session no sign-in happens, unless an invitation is due or the sign-in is a renewal
-    if (own && !invitationDue() && !renew) return false;
+    if (own && !invitationDue() && !renew && !renewalDue()) return false;
     // this tab's SDK state, or the token stored on this device now, which another tab may have signed in meanwhile
     return (isLoggedIn && !own) || replacesStoredSession(WalletType.PASSKEY, dfxLoginAddress(keys));
   }
 
-  async function connect(keys: KeyRing, replaceConfirmed: boolean, renew = false): Promise<void> {
+  async function connect(keys: KeyRing, replaceConfirmed: boolean, renewal = false): Promise<void> {
     const address = dfxLoginAddress(keys);
     const due = invitationDue();
+    const renew = renewal || renewalDue();
     if (!due && !renew && isOwnSession(keys)) return;
     // SEC-275: over the live session of another account (a mail sign-in, a launch) this sign-in replaces that session,
     // so it carries only what this page load's own link brought, never what an earlier visit or that account stored
@@ -141,21 +220,12 @@ export function usePasskeyDfxAccount(invitation = false): PasskeyDfxAccount {
     // The customer did not say yes to replacing that session: nothing is signed, sent or consumed, it stays live, and
     // the caller stops (fails closed) instead of going on as after a sign-in.
     if (replaces && !replaceConfirmed) throw new DfxReplaceNotConfirmed();
-    // The SDK signs only the DFX login text of this address, as BIP-137 P2WPKH, on this device; the key
-    // stays in the ring. The env is the one the ring was opened with (same host mapping as wallet-client).
-    const signer = new LoginAutoSigner(keys, walletEnvForHost(window.location.hostname));
+    const sign = loginSigner(keys, address);
     await login(
       WalletType.PASSKEY,
       address,
       Blockchain.BITCOIN,
-      async (_address, message) => {
-        try {
-          return await signer.sign('bitcoin', address, message);
-        } catch (error) {
-          if (error instanceof LoginMessageMismatchError) throw new Error(DFX_LOGIN_MISMATCH);
-          throw error;
-        }
-      },
+      (_address, message) => sign(message),
       undefined,
       undefined,
       replaces,
@@ -165,6 +235,49 @@ export function usePasskeyDfxAccount(invitation = false): PasskeyDfxAccount {
       replaces || renew,
     );
     if (due) invitationCarried.current = true;
+    forgetFailedAdd(address);
+  }
+
+  function accountToAddTo(keys: KeyRing): DfxOpenAccount | undefined {
+    // The account of an ended session is none to add to: it is the wallet's own, whose renewal opens the account the
+    // address belongs to now.
+    return !invitationDue() && !renewalDue() && replacesSession(keys) ? loginAddress.openAccount() : undefined;
+  }
+
+  function accountLoaded(): Promise<void> {
+    return invitationDue() ? Promise.resolve() : loginAddress.accountLoaded();
+  }
+
+  function isAddressKnown(keys: KeyRing): Promise<boolean> {
+    const address = dfxLoginAddress(keys);
+    return loginAddress.isAddressKnown(address, loginSigner(keys, address));
+  }
+
+  async function addToAccount(keys: KeyRing, account: DfxOpenAccount): Promise<void> {
+    const address = dfxLoginAddress(keys);
+    const sign = loginSigner(keys, address);
+    try {
+      await login(
+        WalletType.PASSKEY,
+        address,
+        Blockchain.BITCOIN,
+        (_address, message) => sign(message),
+        undefined,
+        undefined,
+        // SEC-275: another login is signed in, so this sign-in carries only what this page load's own link brought
+        true,
+        undefined,
+        false,
+        account,
+      );
+      forgetFailedAdd(address);
+    } catch (error) {
+      const notice = error instanceof AddToAccountRefused ? ADD_REFUSED[error.reason] : undefined;
+      rememberFailedAdd(address, { notice });
+      if (!(error instanceof AddToAccountRefused)) throw error;
+      if (error.byApi) loginAddress.refuse(account);
+      throw new DfxAddRefused(ADD_REFUSED[error.reason]);
+    }
   }
 
   function sessionHistoryGrant(): (() => Promise<HistoryGrant>) | undefined {
@@ -206,9 +319,18 @@ export function usePasskeyDfxAccount(invitation = false): PasskeyDfxAccount {
   return {
     connect,
     replacesSession,
+    accountToAddTo,
+    accountLoaded,
+    isAddressKnown,
+    addToAccount,
+    failedAdd: (keys) => failedAdd(dfxLoginAddress(keys)),
+    forgetFailedAdd: (keys) => forgetFailedAdd(dfxLoginAddress(keys)),
     sessionHistoryGrant,
     disconnect,
     isOwnSession,
+    sessionEnded: (token) => {
+      endedSession = token;
+    },
     invitationPending: invitationDue(),
   };
 }
