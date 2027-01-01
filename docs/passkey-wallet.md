@@ -2286,7 +2286,9 @@ hinzu. Schlüssel und Wörter verlassen das Gerät nie unverschlüsselt.
 **Choose your hardware wallet** Ledger, Trezor oder BitBox02 und folge den Schritten. Kann der Browser ein Gerät nicht
 verbinden, steht dort **Not available in this browser**. Ein Konto unter **Your hardware wallet accounts** öffnet seine
 Übersicht mit Guthaben und Verlauf. **Receive** zeigt die nächste Empfangsadresse; **Check the address on the device**
-(beim BitBox02 **Check on BitBox02**) zeigt sie auf dem Gerät zum Vergleich. Solange ein schon benutztes Konto noch
+(beim BitBox02 **Check on BitBox02**) zeigt sie auf dem Gerät zum Vergleich. Während das Gerät prüft, und nachdem es eine
+andere Adresse gezeigt hat (**The device shows another address. Do not use this address.**), fehlt der QR-Code, und
+**Copy** und **Share** sind gesperrt, bis eine Prüfung dieselbe Adresse zeigt. Solange ein schon benutztes Konto noch
 gelesen wird, steht dort **This account has no address yet. Try again in a moment.** Die Seite aktualisiert sich von
 selbst, sobald wallet-api etwas Neues meldet, und **Receive** fragt bei jedem Öffnen nach der Adresse. Solange du auf
 eine Antwort wartest, steht dort **Loading…**; scheitert das Laden, steht der Grund da.

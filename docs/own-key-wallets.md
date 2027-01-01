@@ -360,8 +360,9 @@ What the checks of the client do not find, and what does:
 - **RCV-5** "Check on BitBox02" shows the same address on the device: for A the address of the account, for B and C the
   address of the registered multisig account. The page compares the address the device returns with the address of its
   request, the one at the index it asked for, and not with the address the view shows by then; a difference reads "The
-  device shows another address. Do not use this address." A result for an address that RCV-4 has replaced meanwhile is
-  dropped, and the notice of RCV-6 stays for the new address. A connected BitBox02 that does not hold the account (A) or
+  device shows another address. Do not use this address." While the device checks an address, and after it showed another
+  one for it, no QR code of that address is drawn and Copy and Share are off; only a check that matches gives them back.
+  A result for an address that RCV-4 has replaced meanwhile is dropped, and the notice of RCV-6 stays for the new address. A connected BitBox02 that does not hold the account (A) or
   is not a key of the set (B, C) shows nothing and reads the sentence of HW-5 or of MS-6.
 - **RCV-6** Until RCV-5 was done for the address that is shown, the Receive view says that only the check on the device
   of the account proves it; for an `xpub` wallet whose address no hardware signer can show (PKG-9), a key of another
