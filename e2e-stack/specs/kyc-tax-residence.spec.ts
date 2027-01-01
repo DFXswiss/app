@@ -2012,8 +2012,9 @@ test.describe('KYC step TaxResidence', () => {
       });
       // The probe is an existing customer: older than the cut-off the API seeds (2027-01-01T00:00:00Z), so only the
       // cut-off of this setup gates it. An account created now is a new customer of the seeded cut-off as well, and its
-      // refusal would never end after the restore. From the seeded deadline on (taxResidenceDeadline, 2027-12-31) the
-      // API gates every account, and this probe needs another way to tell the two cut-offs apart.
+      // refusal would never end after the restore. The seeded deadline (taxResidenceDeadline, 2027-12-31) is the last
+      // day without a gate for existing customers: from 2028-01-01T00:00:00Z on the API gates every account, and this
+      // probe needs another way to tell the two cut-offs apart.
       await queryRows(
         `UPDATE user_data SET "tradeApprovalDate" = NOW(), created = '2026-01-01T00:00:00Z' WHERE id = $1`,
         [probe.userDataId],
