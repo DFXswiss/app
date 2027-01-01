@@ -9560,6 +9560,106 @@ describe('PasskeyDesk with the portfolio', () => {
     expect(within(panel).queryByTestId('passkey-address-reuse')).not.toBeInTheDocument();
   });
 
+  // A holding read earlier stays in the list when wallet-api takes its network off: its address must not.
+  describe('the EVM address of an asset after a later config answer', () => {
+    const COPY_EVM = 'Copy address Ethereum & EVM';
+    const offerEvm = (evm: boolean, ...ids: string[]) => ({
+      networks: { BitcoinRegtest: true, ...Object.fromEntries(ids.map((id) => [id, true])) },
+      families: { bitcoin: true, evm, spark: false },
+      features: PORTFOLIO_ON,
+    });
+    const row = (name: string) =>
+      within(screen.getByRole('region', { name: 'Your assets' }))
+        .getAllByTestId('passkey-asset-row')
+        .find((item) => item.getAttribute('data-asset') === name) as HTMLElement;
+    const refresh = async () => {
+      const calls = mockGetConfig.mock.calls.length;
+      await act(async () => publishLiveVersion());
+      await waitFor(() => expect(mockGetConfig.mock.calls.length).toBeGreaterThan(calls));
+      await act(async () => undefined);
+    };
+    const expectAddress = (name: string, networks: string) => {
+      const panel = within(row(name)).getByTestId('passkey-asset-address');
+      expect(within(panel).getByTitle(EVM_ADDRESS)).toBeInTheDocument();
+      expect(within(panel).getByRole('button', { name: COPY_EVM })).toBeInTheDocument();
+      expect(within(panel).getByTestId('passkey-evm-warning')).toHaveTextContent(`simulated networks: ${networks}.`);
+    };
+    // The row is still there and open, with its balance, but without an address, Copy or a warning.
+    const expectNoAddress = (name: string) => {
+      const item = row(name);
+      expect(within(item).getByTestId('passkey-asset-network')).toBeInTheDocument();
+      expect(within(item).queryByTestId('passkey-asset-address')).toBeNull();
+      expect(within(item).queryByRole('button', { name: COPY_EVM })).toBeNull();
+      expect(within(item).queryByTestId('passkey-evm-warning')).toBeNull();
+      expect(item.innerHTML).not.toContain(EVM_ADDRESS);
+    };
+
+    // Ether on Ethereum and a token on Base alone, both open with the address of the wallet.
+    beforeEach(async () => {
+      const assetOf = (network: string, asset: string) => ({
+        ...REGISTRY.assets[0],
+        id: `${network}:${asset}`,
+        asset,
+        network,
+        family: 'evm',
+        symbol: asset,
+        name: asset,
+      });
+      mockGetAssets.mockResolvedValue({
+        ...REGISTRY,
+        networks: ['Ethereum', 'Base'].map((id) => ({ id, name: id, family: 'evm', testnet: false })),
+        assets: [assetOf('Ethereum', 'ETH'), assetOf('Base', 'TOKEN')],
+      });
+      mockGetPortfolio.mockImplementation(async (currency: string) => {
+        const answer = portfolioAnswer(currency);
+        const ether = { ...answer.assets[0], assetId: 'Ethereum:ETH' };
+        const token = { ...answer.assets[0], assetId: 'Base:TOKEN' };
+        return {
+          ...answer,
+          assets: [ether, token],
+          holdings: [
+            holdingOf('ETH', 'Ether', [ether], { symbol: 'ETH' }),
+            holdingOf('TOKEN', 'Token', [token], { symbol: 'TOKEN' }),
+          ],
+        };
+      });
+      mockGetConfig.mockResolvedValue(offerEvm(true, 'Ethereum', 'Base'));
+      open();
+      await renderDesk();
+      await click(/^Ether/, row('ETH'));
+      await click(/^Token/, row('TOKEN'));
+      expectAddress('ETH', 'Ethereum, Base');
+      expectAddress('TOKEN', 'Ethereum, Base');
+    });
+
+    it('goes from the asset of a network that is off, and stays at that of a network still on', async () => {
+      mockGetConfig.mockResolvedValue(offerEvm(true, 'Ethereum'));
+      await refresh();
+      expectNoAddress('TOKEN');
+      expectAddress('ETH', 'Ethereum');
+
+      mockGetConfig.mockResolvedValue(offerEvm(true, 'Ethereum', 'Base'));
+      await refresh();
+      expectAddress('TOKEN', 'Ethereum, Base');
+    });
+
+    it.each<[string, () => unknown]>([
+      ['has the family off', () => mockGetConfig.mockResolvedValueOnce(offerEvm(false, 'Ethereum', 'Base'))],
+      ['fails', () => mockGetConfig.mockRejectedValueOnce(new Error('server error'))],
+      ['is malformed', () => mockGetConfig.mockResolvedValueOnce({ families: null, networks: { Ethereum: true } })],
+    ])('goes from every asset when that answer %s, until a later one offers EVM', async (_name, answer) => {
+      answer();
+      await refresh();
+      expectNoAddress('ETH');
+      expectNoAddress('TOKEN');
+      expect(document.body.innerHTML).not.toContain(EVM_ADDRESS);
+
+      await refresh();
+      expectAddress('ETH', 'Ethereum, Base');
+      expectAddress('TOKEN', 'Ethereum, Base');
+    });
+  });
+
   it('leads from the address of Bitcoin in the glass list to its code on Receive', async () => {
     open();
     await renderDesk({}, '/wallet', true);
@@ -11716,6 +11816,75 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
         expectNoEvmAddress();
         expect(screen.queryByRole('button', { name: 'EVM' })).toBeNull();
       }
+    });
+
+    // The home page and the layout of the pages follow the same newest answer as the address itself.
+    describe('without Expert mode, when EVM goes off', () => {
+      beforeEach(() => {
+        FeatureFlags.walletExpertMode = false;
+      });
+      const OFFS: [string, () => unknown][] = [
+        ['the request fails', () => mockGetConfig.mockRejectedValueOnce(new Error('server error'))],
+        ['the answer is malformed', () => mockGetConfig.mockResolvedValueOnce({ families: null, networks: {} })],
+      ];
+
+      it.each(OFFS)('the rows of Show wallet name only networks still on, and none once %s', async (_name, fail) => {
+        offer('Bitcoin', 'Ethereum', 'Base');
+        await home(OFF);
+        await click('Show wallet');
+        expect(screen.getByTitle(EVM_ADDRESS)).toBeInTheDocument();
+        expect(screen.getByTestId('passkey-evm-warning')).toHaveTextContent('simulated networks: Ethereum, Base.');
+
+        offer('Bitcoin', 'Ethereum');
+        await refresh();
+        expect(screen.getByTitle(EVM_ADDRESS)).toBeInTheDocument();
+        expect(screen.getByTestId('passkey-evm-warning')).toHaveTextContent('simulated networks: Ethereum.');
+
+        fail();
+        await refresh();
+        expectNoEvmAddress();
+        expect(screen.queryByRole('button', { name: 'Copy address Ethereum & EVM' })).toBeNull();
+        expect(screen.queryByText('Ethereum & EVM')).toBeNull();
+      });
+
+      it.each(OFFS)('Receive is the panel of the families while %s, as in a wallet without EVM', async (_name, fail) => {
+        offer(...EVM_IDS);
+        await home(OFF);
+        await click('Receive');
+        expect(networkButtons()).toContain('EVM');
+        expect(screen.queryByTestId('receive-panel')).toBeNull();
+
+        fail();
+        await refresh();
+        expect(screen.getByTestId('receive-panel')).toBeInTheDocument();
+        expectNoEvmAddress();
+
+        await refresh();
+        expect(networkButtons()).toContain('EVM');
+        expect(screen.queryByTestId('receive-panel')).toBeNull();
+      });
+
+      it.each(OFFS)('a Mainnet with EVM alone offers no network while %s', async (_name, fail) => {
+        offer('Ethereum');
+        await home(OFF);
+        expect(screen.queryByTestId('passkey-no-network')).toBeNull();
+        fail();
+        await refresh();
+        expect(screen.getByTestId('passkey-no-network')).toBeInTheDocument();
+        await refresh();
+        expect(screen.queryByTestId('passkey-no-network')).toBeNull();
+      });
+
+      it.each(OFFS)('the wallet shows Testnet where only that is left while %s', async (_name, fail) => {
+        offer('Ethereum', 'Waystone');
+        await home(OFF);
+        expect(screen.queryByTestId('passkey-testnet')).toBeNull();
+        fail();
+        await refresh();
+        expect(testnetRows()).toEqual(['waystone']);
+        await refresh();
+        expect(screen.queryByTestId('passkey-testnet')).toBeNull();
+      });
     });
 
     it('keeps the open Bitcoin address when the newest config request fails', async () => {
