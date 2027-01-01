@@ -59,7 +59,7 @@ import { passkeyMessage } from './passkey-host';
 import type { QrSign } from './passkey-qr-mark';
 import PasskeyReceiveCode from './passkey-receive-code';
 import type { ReceiveRequest } from './passkey-receive-request';
-import { bindScannedDestination, DESTINATION_NOT_SCANNED } from './passkey-scanned-destination';
+import { bindScannedDestination, DESTINATION_NOT_SCANNED, scannedReceiver } from './passkey-scanned-destination';
 import {
   LightningAddressNote,
   LightningAddressSwitch,
@@ -465,7 +465,16 @@ export function sendFallbackOf(answer: WalletDestination): SendFallbackReason | 
 }
 // The stages of the send page: those of the Bitcoin send, and `lightning` while the page's own view pays a
 // destination of another family that wallet-api named.
-type PanelStage = SendStage | 'lightning';
+// `openCryptoPay` while its view pays an OpenCryptoPay link.
+type PanelStage = SendStage | 'lightning' | 'openCryptoPay';
+
+// An OpenCryptoPay link as the page hands it to its view: the text, the link this device read in it and wallet-api's
+// answer.
+export interface OpenCryptoPayLink {
+  input: string;
+  receiver: string;
+  destination: WalletDestination;
+}
 
 const ACTION_TILE =
   'grid min-h-[72px] min-w-0 shrink-0 content-start justify-items-center gap-1 rounded-[16px] px-1 pb-2 pt-[14px] text-center text-sm font-semibold leading-[1.25] break-words [hyphens:auto] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-50';
@@ -2089,6 +2098,7 @@ export function PasskeySendPanel({
   lightning,
   lightningResume = false,
   lightningOpen,
+  openCryptoPay,
   form = false,
   onFit,
   onReceive,
@@ -2110,6 +2120,9 @@ export function PasskeySendPanel({
   // The hint on the camera page that a Lightning payment is unfinished; `show` opens the view above without a
   // destination. Whether there is one is the hint's own reading of wallet-api's list.
   lightningOpen?: (show: () => void) => ReactNode;
+  // The view that pays an OpenCryptoPay link with every method it offers. Absent (wallet-api's feature openCryptoPay is
+  // off), such a link goes where the destination check sends it.
+  openCryptoPay?: (link: OpenCryptoPayLink, back: () => void) => ReactNode;
   scrollRef?: RefObject<HTMLDivElement | null>;
   loadFees: () => Promise<SendFees>;
   send: SendPayment;
@@ -2203,6 +2216,7 @@ export function PasskeySendPanel({
   });
   // What wallet-api answered for the text that is paid over Lightning; undefined for a payment of before.
   const [handover, setHandover] = useState<WalletDestination>();
+  const [payLink, setPayLink] = useState<OpenCryptoPayLink>();
   const [checking, setChecking] = useState(false);
   const [destinationError, setDestinationError] = useState<string>();
   // The amount field holds the amount wallet-api read from the code (a BIP-21 amount), until the user changes it.
@@ -2383,7 +2397,7 @@ export function PasskeySendPanel({
 
   // The pages of the glass design fill the screen like Buy and Sell; the camera and Lightning keep their own frame.
   useLayoutEffect(() => {
-    onFit?.(glass && stage !== 'camera' && stage !== 'lightning');
+    onFit?.(glass && stage !== 'camera' && stage !== 'lightning' && stage !== 'openCryptoPay');
   }, [stage, glass]);
   useLayoutEffect(() => () => onFit?.(false), []);
 
@@ -2446,7 +2460,7 @@ export function PasskeySendPanel({
   useLayoutEffect(() => {
     if (!setSendBack) return undefined;
     const handler =
-      stage === 'lightning'
+      stage === 'lightning' || stage === 'openCryptoPay'
         ? () => (lightningBackRef.current ?? leaveLightningRef.current)()
         : formFirst && stage === 'camera'
           ? leaveScan
@@ -2844,6 +2858,9 @@ export function PasskeySendPanel({
         edit === amountEditRef.current ? bound.uriAmountSats : undefined,
         sendFallbackOf(answer),
       );
+    } else if (answer.openCryptoPay === true && openCryptoPay) {
+      setPayLink({ input: value, receiver: scannedReceiver(bound.paid), destination: answer });
+      setStage('openCryptoPay');
     } else if (answer.family === 'spark' && lightning) {
       setHandover(answer);
       setStage('lightning');
@@ -2890,6 +2907,7 @@ export function PasskeySendPanel({
   // The camera stage mounts the recipient field, which starts the camera.
   function goToScan(): void {
     setHandover(undefined);
+    setPayLink(undefined);
     sendGenerationRef.current += 1;
     const resolve = decideRef.current;
     decideRef.current = undefined;
@@ -3443,6 +3461,17 @@ export function PasskeySendPanel({
           {(lightning as NonNullable<typeof lightning>)(handover, leaveLightning)}
         </LightningBackContext.Provider>
       </div>
+    );
+  }
+
+  if (stage === 'openCryptoPay') {
+    return (
+      <SendStageFrame scrollRef={scrollRef} className={`${flow} min-h-0 gap-3`} testId="passkey-send-ocp">
+        {/* The stage is only entered with the view and a link (resolveDestination). */}
+        <LightningBackContext.Provider value={registerLightningBack}>
+          {openCryptoPay?.(payLink as OpenCryptoPayLink, leaveLightning)}
+        </LightningBackContext.Provider>
+      </SendStageFrame>
     );
   }
 
