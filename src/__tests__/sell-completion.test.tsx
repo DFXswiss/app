@@ -2,6 +2,8 @@ const mockCloseServices = jest.fn();
 const mockCopy = jest.fn();
 
 jest.mock('@dfx.swiss/react', () => ({}));
+// passkey-submit reads its texts from passkey-host, which names the package's relying parties.
+jest.mock('@dfx.swiss/wallet', () => ({ RP_IDS: {} }));
 
 jest.mock('@dfx.swiss/react-components', () => ({
   CopyButton: ({ onCopy }: { onCopy: () => void }) => (
@@ -26,7 +28,7 @@ jest.mock('@dfx.swiss/react-components', () => ({
 
 jest.mock('src/contexts/window.context', () => ({ useWindowContext: () => ({ width: 1000 }) }));
 jest.mock('../contexts/app-handling.context', () => ({
-  CloseType: { SELL: 'sell' },
+  CloseType: { SELL: 'sell', CANCEL: 'cancel' },
   useAppHandlingContext: () => ({ closeServices: mockCloseServices }),
 }));
 jest.mock('../contexts/settings.context', () => ({
@@ -65,6 +67,52 @@ describe('SellCompletion', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(mockCloseServices).not.toHaveBeenCalled();
   });
+
+  it('promises nothing for a payment with an open outcome and keeps its transaction and Close', () => {
+    render(
+      <SellCompletion paymentInfo={{ id: 1, routeId: 88 } as never} navigateOnClose={false} txId="t-1" notFinal />,
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent('Sale sent, outcome open');
+    expect(screen.getByRole('alert')).toHaveTextContent('please do not pay again');
+    expect(screen.getByText('t-1')).toBeInTheDocument();
+    expect(screen.queryByTestId('completion-icon')).not.toBeInTheDocument();
+    expect(screen.queryByText(/You are all set/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/We will inform you by email/)).not.toBeInTheDocument();
+    expect(screen.queryByTestId('simulate-payout')).not.toBeInTheDocument();
+    // Review 2 at 13892493: neither paid (`isComplete: true`) nor pay again (`false`) for an open outcome.
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(mockCloseServices).toHaveBeenCalledTimes(1);
+    expect(mockCloseServices).toHaveBeenCalledWith({ type: 'cancel' }, false);
+  });
+
+  // Review 2 at b82aa665: a payment that is being or was cancelled pays nothing to DFX.
+  it.each(['Sale cancelled', 'Sale is being cancelled…'])(
+    'shows «%s» alone for a cancelled payment: no success, no promise, and it decides over an open outcome',
+    (title) => {
+      render(
+        <SellCompletion
+          paymentInfo={{ id: 1, routeId: 88 } as never}
+          navigateOnClose={false}
+          txId="t-1"
+          cancelled={title}
+          notFinal
+        />,
+      );
+      expect(screen.getByTestId('sell-cancelled')).toHaveTextContent(title);
+      expect(screen.getByRole('status')).toHaveTextContent(title);
+      expect(screen.getByText('t-1')).toBeInTheDocument();
+      expect(screen.queryByTestId('sell-not-final')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('completion-icon')).not.toBeInTheDocument();
+      expect(screen.queryByText(/You are all set/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/We will inform you by email/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/we will transfer your money/)).not.toBeInTheDocument();
+      expect(screen.queryByTestId('simulate-payout')).not.toBeInTheDocument();
+      // Review 2 at 292cb89e: the caller learns of no sale, neither an executed one nor one it has to pay.
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+      expect(mockCloseServices).toHaveBeenCalledTimes(1);
+      expect(mockCloseServices).toHaveBeenCalledWith({ type: 'cancel' }, false);
+    },
+  );
 
   it('explains the payout while no transaction hash exists', () => {
     render(<SellCompletion paymentInfo={{ id: 1, routeId: 5 } as never} navigateOnClose />);

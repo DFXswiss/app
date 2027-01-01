@@ -1,519 +1,1160 @@
-// The Lightning card follows the live version of the open wallet (passkey-live.ts) like the rest of the desk. The real
-// Spark scope runs with the real useSparkWallet of the installed @dfx.swiss/react, so its store, its 15 s timer and the
-// identity of its `refresh` are the package's own; only the Spark session (shown as the handbook's session, outside
-// production builds) is an object of this test that counts what is read.
-import type { SparkWalletSession } from '@dfx.swiss/core';
-import { DfxContextProvider } from '@dfx.swiss/react';
-import { act, render, screen } from '@testing-library/react';
-import type { JSX } from 'react';
-import { publishLiveVersion } from '../components/home/wallet/passkey-live';
-import type { OpenPasskey } from '../components/home/wallet/passkey-session';
-import {
-  PasskeySparkBalance,
-  PasskeySparkScope,
-  SPARK_BALANCE_FAILED,
-  usePasskeySpark,
-  type PasskeySpark,
-} from '../components/home/wallet/passkey-spark';
-
-// The scope shows the handbook's session instead of building the device's own, so the wallet client builds nothing.
-jest.mock('../components/home/wallet/wallet-client', () => ({
-  createWalletClient: () => {
-    throw new Error('no device session in this test');
-  },
-}));
-jest.mock('../contexts/settings.context', () => ({
-  useSettingsContext: () => ({ locale: 'en-US', translate: (_namespace: string, text: string) => text }),
-}));
-
-type Wallet = Extract<PasskeySpark, { status: 'open' }>['wallet'];
-type Status = Wallet['session']['status'];
-
-const SPARK_ON = { families: { spark: true }, sparkNetwork: 'regtest', networks: { Spark: true, Lightning: true } };
-const PACKAGE_TIMER_MS = 15_000;
-const open: OpenPasskey = {
-  token: 'wallet-token',
-  accountId: 'account-1',
-  bitcoinNetwork: 'regtest',
-  keys: { wipe: () => undefined } as unknown as NonNullable<OpenPasskey['keys']>,
-};
-
-// The sessions of the three account kinds: a passkey with PRF, a passkey without PRF (its wallet opens with a password)
-// and an e-mail address with a password.
-const password = {} as NonNullable<OpenPasskey['password']>;
-const SESSIONS: [string, OpenPasskey][] = [
-  ['PRF session', open],
-  ['password session', { ...open, password }],
-  ['password session of an e-mail account', { ...open, password, email: { address: 'user@example.com' } }],
-];
-
-interface SendRun {
-  confirm: (prepared: unknown, approval: unknown) => Promise<unknown>;
-  progress: (stage: string) => void;
-  finish: () => void;
-}
-
-// A Spark session of the shape the package's hook takes. `held` keeps the answers of the reads back until release().
-function sparkSession(status: Status) {
-  const reads = { state: 0, payments: 0, sends: 0 };
-  const listeners = new Set<(state: unknown) => void>();
-  let sats = 2100;
-  let payments: string[] = ['payment-1'];
-  let held: (() => void)[] | undefined;
-  let failing: (keyof typeof reads)[] = [];
-  const answer = <T,>(read: keyof typeof reads, value: () => T): Promise<T> =>
-    new Promise((resolve, reject) => {
-      const settleRead = () => (failing.includes(read) ? reject({ code: 'ServiceUnavailable' }) : resolve(value()));
-      if (held) held.push(settleRead);
-      else settleRead();
-    });
-  const sendRuns: SendRun[] = [];
-  const session = {
-    sessionState: { status, attempt: 0 },
-    on: (_event: string, listener: (state: unknown) => void) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    state: () => {
-      reads.state += 1;
-      return answer('state', () => ({
-        wallet: { balanceSats: sats, balanceFiat: null, status: 'ready', errorCode: null, syncedAt: null },
-      }));
-    },
-    payments: ({ offset, limit }: { offset: number; limit: number }) => {
-      reads.payments += 1;
-      return answer('payments', () => ({ payments: payments.slice(offset, offset + limit).map((id) => ({ id })) }));
-    },
-    sends: () => {
-      reads.sends += 1;
-      return answer('sends', () => ({ sends: [] }));
-    },
-    declineSend: () => Promise.reject({ code: 'ServiceUnavailable' }),
-    send: (_request: unknown, confirm: SendRun['confirm'], options: { onProgress: (progress: unknown) => void }) =>
-      new Promise((resolve) => {
-        sendRuns.push({
-          confirm,
-          progress: (stage) => options.onProgress({ stage, clientRequestId: 'request-1', sendId: 'send-1' }),
-          finish: () => resolve({ send: { id: 'send-1' } }),
-        });
-      }),
+// The open Spark wallet on wallet-api's events (passkey-spark-live.ts). The stream itself is passkey-live.test.tsx's;
+// here its two facts, an event and whether it is open, are set by the case.
+const mockEvents = new Set<() => void>();
+const mockStreams = new Set<() => void>();
+let mockOpen = true;
+jest.mock('../components/home/wallet/passkey-live', () => {
+  const { useSyncExternalStore } = jest.requireActual('react');
+  // The sets are read at each call: the imports below run this before the constants above have their value.
+  const subscribe = (listeners: () => Set<() => void>) => (listener: () => void) => {
+    listeners().add(listener);
+    return () => listeners().delete(listener);
   };
+  const subscribeLiveStream = subscribe(() => mockStreams);
   return {
-    session: session as unknown as SparkWalletSession,
-    reads,
-    sendRuns,
-    arrive: (ids = ['payment-2', 'payment-1']) => {
-      sats = 3100;
-      payments = ids;
-    },
-    fail: (...parts: (keyof typeof reads)[]) => {
-      failing = parts;
-    },
-    hold: () => {
-      held = [];
-    },
-    release: () => {
-      const waiting = held ?? [];
-      held = undefined;
-      waiting.forEach((resolve) => resolve());
-    },
-    turn: (next: Status) => {
-      session.sessionState = { status: next, attempt: 0 };
-      listeners.forEach((listener) => listener(session.sessionState));
-    },
+    subscribeSparkEvents: subscribe(() => mockEvents),
+    subscribeLiveStream,
+    isLiveStreamOpen: () => mockOpen,
+    useLiveStreamOpen: () => useSyncExternalStore(subscribeLiveStream, () => mockOpen),
   };
+});
+
+import type { SparkWalletSession } from '@dfx.swiss/core';
+import { SparkWalletStore, type SparkWalletInterface } from '@dfx.swiss/react';
+import { act, renderHook } from '@testing-library/react';
+import { useMemo, useSyncExternalStore } from 'react';
+import {
+  linkSparkSession,
+  singleFlight,
+  SPARK_COMPARE_READ_MS,
+  SPARK_FALLBACK_READ_MS,
+  SPARK_FALLBACK_RECEIVE_MS,
+  SPARK_READ_DEADLINE_MS,
+  SPARK_RETRY_READ_MS,
+  useKeptShowMore,
+  useQuietSparkWallet,
+  useSparkLink,
+  useSparkLive,
+  type SparkLink,
+} from '../components/home/wallet/passkey-spark-live';
+import { forgetSparkStarts } from '../components/home/wallet/passkey-spark-refresh';
+
+const RUNNING = {
+  id: 'r1',
+  status: 'running',
+  requestedAt: '2026-12-01T10:00:00.000Z',
+  finishedAt: null,
+  errorCode: null,
+};
+const DONE = { ...RUNNING, status: 'done', finishedAt: '2026-12-01T10:00:02.000Z' };
+
+const event = () => [...mockEvents].forEach((listener) => listener());
+function setStream(open: boolean): void {
+  mockOpen = open;
+  [...mockStreams].forEach((listener) => listener());
 }
 
-let shown: PasskeySpark | undefined;
-function Probe(): null {
-  shown = usePasskeySpark();
-  return null;
+async function flush(): Promise<void> {
+  for (let round = 0; round < 10; round++) await Promise.resolve();
 }
-
-function wallet(): Wallet {
-  if (shown?.status !== 'open') throw new Error('Lightning is not open');
-  return shown.wallet;
-}
-
-const paymentIds = (): string[] => wallet().payments.items.map((payment) => payment.id);
-
-// Several rounds, so a refresh that caused the next one would be counted.
-async function settle(): Promise<void> {
-  for (let round = 0; round < 5; round++) await act(async () => undefined);
-}
-
-async function liveEvent(): Promise<void> {
-  act(() => publishLiveVersion());
-  await settle();
-}
-
-async function timerTick(): Promise<void> {
-  act(() => {
-    jest.advanceTimersByTime(PACKAGE_TIMER_MS);
+async function advance(ms: number): Promise<void> {
+  await act(async () => {
+    jest.advanceTimersByTime(ms);
+    await flush();
   });
-  await settle();
-}
-
-async function mount(status: Status = 'running', account = open): Promise<ReturnType<typeof sparkSession>> {
-  const spark = sparkSession(status);
-  window.__dfxHandbookSpark = spark.session;
-  const desk: JSX.Element = (
-    <DfxContextProvider api={{}} data={{}}>
-      <PasskeySparkScope open={account} config={SPARK_ON}>
-        <Probe />
-        <PasskeySparkBalance currency="CHF" />
-      </PasskeySparkScope>
-    </DfxContextProvider>
-  );
-  render(desk);
-  await settle();
-  return spark;
 }
 
 beforeEach(() => {
   jest.useFakeTimers();
-  shown = undefined;
+  mockEvents.clear();
+  mockStreams.clear();
+  mockOpen = true;
+  forgetSparkStarts();
 });
-
 afterEach(() => {
   jest.useRealTimers();
-  delete window.__dfxHandbookSpark;
 });
 
-describe('the Lightning card and the live version', () => {
-  it.each(SESSIONS)('reads once for a live event and shows the old values until then: %s', async (_kind, account) => {
-    const spark = await mount('running', account);
-    spark.arrive();
-    spark.hold();
+describe('singleFlight', () => {
+  it('runs one read at a time and one more for whatever came meanwhile, also after a failure', async () => {
+    const ends: { resolve: () => void; reject: () => void }[] = [];
+    const read = jest.fn(
+      () => new Promise<void>((resolve, reject) => ends.push({ resolve, reject: () => reject(new Error('lost')) })),
+    );
+    const run = singleFlight(read);
+    run();
+    run();
+    run();
+    expect(read).toHaveBeenCalledTimes(1);
+    ends[0].reject();
+    await flush();
+    expect(read).toHaveBeenCalledTimes(2);
+    ends[1].resolve();
+    await flush();
+    expect(read).toHaveBeenCalledTimes(2);
+    run();
+    expect(read).toHaveBeenCalledTimes(3);
+  });
+});
 
-    await liveEvent();
-    expect(spark.reads).toEqual({ state: 2, payments: 2, sends: 2 });
-    expect(screen.getByTestId('passkey-spark-sats')).toHaveTextContent('2100 sats');
-    expect(paymentIds()).toEqual(['payment-1']);
+describe('linkSparkSession', () => {
+  const RECEIVE = { id: 'i1', invoiceExpiresAt: null };
+  type Outcome = { outcome: string; receive: typeof RECEIVE };
+  const open: Outcome = { outcome: 'stopped', receive: RECEIVE };
+  const paid: Outcome = { outcome: 'paid', receive: RECEIVE };
 
-    act(() => spark.release());
-    await settle();
-    expect(screen.getByTestId('passkey-spark-sats')).toHaveTextContent('3100 sats');
-    expect(paymentIds()).toEqual(['payment-2', 'payment-1']);
-    // The answer renders the scope again and starts no further read; the next event reads once more.
-    expect(spark.reads).toEqual({ state: 2, payments: 2, sends: 2 });
-    await liveEvent();
-    expect(spark.reads).toEqual({ state: 3, payments: 3, sends: 3 });
+  function linked(patch: object, eventDriven = () => true): SparkLink {
+    return linkSparkSession(patch as unknown as SparkWalletSession, eventDriven);
+  }
+
+  it('hands everything else to the session as it is, bound to it', () => {
+    const session = {
+      attempt: 3,
+      count() {
+        return this.attempt;
+      },
+    };
+    const link = linked(session) as unknown as { session: typeof session };
+    expect(link.session.attempt).toBe(3);
+    const { count } = link.session;
+    expect(count()).toBe(3);
   });
 
-  it("reads nothing on mount beyond the store's own first read, also after earlier live events", async () => {
-    act(() => publishLiveVersion());
-    const spark = await mount();
-    expect(spark.reads).toEqual({ state: 1, payments: 1, sends: 1 });
+  it('keeps what the newest read of the state says beyond the balance', async () => {
+    const answers: ((state: unknown) => void)[] = [];
+    const link = linked({ state: () => new Promise((resolve) => answers.push(resolve)) });
+    expect(link.extras()).toEqual({});
+    const older = link.session.state();
+    const newer = link.session.state();
+    const state = { wallet: { incoming: { count: 1, amountSats: 5 } }, refresh: DONE };
+    answers[1](state);
+    await expect(newer).resolves.toBe(state);
+    answers[0]({ wallet: null });
+    await older;
+    expect(link.extras()).toEqual({ incoming: { count: 1, amountSats: 5 }, refresh: DONE });
+
+    // An older wallet-api names neither.
+    const last = link.session.state();
+    answers[2]({ wallet: {} });
+    await last;
+    expect(link.extras()).toEqual({ incoming: undefined, refresh: undefined });
   });
 
-  it.each(['starting', 'paused', 'retrying', 'stopped'] as Status[])(
-    'reads nothing for a live event while the session is %s, and once by itself when it runs again',
-    async (status) => {
-      const spark = await mount();
-      act(() => spark.turn(status));
-      await settle();
+  it('reads an invoice on each event and on no timer while the stream works', async () => {
+    const followReceive = jest.fn().mockResolvedValue(open);
+    const onUpdate = jest.fn();
+    const link = linked({ followReceive });
+    const end = link.session.followReceive('i1', { onUpdate });
+    await flush();
+    expect(followReceive).toHaveBeenCalledTimes(1);
+    const [id, options] = followReceive.mock.calls[0];
+    expect(id).toBe('i1');
+    // One read of the session's own follow.
+    expect(options).toEqual({ intervalMs: 0, stopped: expect.any(Function), onUpdate: expect.any(Function) });
+    expect(options.stopped()).toBe(true);
+    await advance(10 * 60_000);
+    expect(followReceive).toHaveBeenCalledTimes(1);
 
-      await liveEvent();
-      expect(spark.reads).toEqual({ state: 1, payments: 1, sends: 1 });
+    followReceive.mockResolvedValue(paid);
+    event();
+    await expect(end).resolves.toBe(paid);
+    expect(followReceive).toHaveBeenCalledTimes(2);
+    expect(mockEvents.size + mockStreams.size).toBe(0);
+  });
 
-      act(() => spark.turn('running'));
-      await settle();
-      expect(spark.reads).toEqual({ state: 2, payments: 2, sends: 2 });
+  it('counts an event during a read for the next one', async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    const followReceive = jest.fn().mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    followReceive.mockResolvedValue(paid);
+    const end = linked({ followReceive }).session.followReceive('i1');
+    event();
+    answer(open);
+    await expect(end).resolves.toBe(paid);
+    expect(followReceive).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads an invoice once more when it has run out, which no event tells', async () => {
+    const receive = { id: 'i1', invoiceExpiresAt: new Date(Date.now() + 60_000).toISOString() };
+    const expired = { outcome: 'expired', receive };
+    const followReceive = jest.fn().mockResolvedValueOnce({ outcome: 'stopped', receive }).mockResolvedValue(expired);
+    const end = linked({ followReceive }).session.followReceive('i1');
+    // The first read ends before the clock moves: only then does the wait begin.
+    await flush();
+    await advance(120_000);
+    expect(followReceive).toHaveBeenCalledTimes(1);
+    await advance(1_000);
+    await expect(end).resolves.toBe(expired);
+  });
+
+  it('reads an invoice by the clock without events, and stops when asked', async () => {
+    let stopped = false;
+    const followReceive = jest.fn().mockResolvedValue(open);
+    const link = linked({ followReceive }, () => false);
+    const end = link.session.followReceive('i1', { stopped: () => stopped });
+    await flush();
+    await advance(SPARK_FALLBACK_RECEIVE_MS);
+    expect(followReceive).toHaveBeenCalledTimes(2);
+    stopped = true;
+    await advance(SPARK_FALLBACK_RECEIVE_MS);
+    await expect(end).resolves.toBe(open);
+    expect(followReceive).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads an invoice by the clock once wallet-api turns out to be an older one, although the stream is open', async () => {
+    const followReceive = jest.fn().mockResolvedValue(open);
+    const link = linked({ followReceive });
+    const told = jest.fn();
+    const leave = link.subscribeOlder(told);
+    const end = link.session.followReceive('i1');
+    await flush();
+    await advance(10 * SPARK_FALLBACK_RECEIVE_MS);
+    expect(followReceive).toHaveBeenCalledTimes(1);
+
+    link.markOlder();
+    link.markOlder();
+    expect(link.isOlder()).toBe(true);
+    expect(told).toHaveBeenCalledTimes(1);
+    await flush();
+    expect(followReceive).toHaveBeenCalledTimes(2);
+    followReceive.mockResolvedValue(paid);
+    await advance(SPARK_FALLBACK_RECEIVE_MS);
+    await expect(end).resolves.toBe(paid);
+    leave();
+  });
+
+  it('takes a state without the comparison as an older wallet-api, until a state names it again', async () => {
+    const state = jest.fn().mockResolvedValue({ wallet: {}, refresh: null });
+    const link = linked({ state });
+    const told = jest.fn();
+    const leave = link.subscribeOlder(told);
+    await link.session.state();
+    expect(link.isOlder()).toBe(false);
+    state.mockResolvedValue({ wallet: {} });
+    await link.session.state();
+    expect(link.isOlder()).toBe(true);
+    state.mockResolvedValue({ wallet: {}, refresh: DONE });
+    await link.session.state();
+    expect(link.isOlder()).toBe(false);
+    expect(told).toHaveBeenCalledTimes(2);
+
+    // A missing route counts for the whole session.
+    leave();
+    link.markOlder();
+    await link.session.state();
+    expect(link.isOlder()).toBe(true);
+    expect(told).toHaveBeenCalledTimes(2);
+  });
+
+  it('lets go of an invoice the user left at once, also while it is read', async () => {
+    let stopped = false;
+    const followReceive = jest.fn().mockResolvedValueOnce(open);
+    const link = linked({ followReceive });
+    const end = link.session.followReceive('i1', { stopped: () => stopped });
+    await flush();
+    // The invoice is still on the screen: nothing changes.
+    link.leaveStopped();
+    expect([mockEvents.size, mockStreams.size]).toEqual([1, 1]);
+    stopped = true;
+    link.leaveStopped();
+    expect([mockEvents.size, mockStreams.size]).toEqual([0, 0]);
+    await expect(end).resolves.toBe(open);
+    expect(followReceive).toHaveBeenCalledTimes(1);
+
+    stopped = false;
+    let answer: (value: unknown) => void = () => undefined;
+    followReceive.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    const next = link.session.followReceive('i2', { stopped: () => stopped });
+    stopped = true;
+    link.leaveStopped();
+    expect([mockEvents.size, mockStreams.size]).toEqual([0, 0]);
+    answer(open);
+    await expect(next).resolves.toBe(open);
+    expect(followReceive).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads nothing while the page is hidden', async () => {
+    const visibility = jest.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    const followReceive = jest.fn().mockResolvedValue(open);
+    const end = linked({ followReceive }, () => false).session.followReceive('i1');
+    await flush();
+    await advance(SPARK_FALLBACK_RECEIVE_MS);
+    expect(followReceive).toHaveBeenCalledTimes(1);
+    visibility.mockRestore();
+    followReceive.mockResolvedValue(paid);
+    await advance(SPARK_FALLBACK_RECEIVE_MS);
+    await expect(end).resolves.toBe(paid);
+  });
+
+  it('asks again after a read that did not arrive, and ends on any other failure', async () => {
+    const lost = Object.assign(new Error('lost'), { statusCode: 0 });
+    const refused = Object.assign(new Error('gone'), { statusCode: 404 });
+    const followReceive = jest
+      .fn()
+      .mockResolvedValueOnce(open)
+      .mockRejectedValueOnce(lost)
+      .mockRejectedValueOnce(refused);
+    const end = linked({ followReceive }).session.followReceive('i1');
+    const ended = end.catch((error: unknown) => error);
+    await flush();
+    event();
+    await flush();
+    expect(followReceive).toHaveBeenCalledTimes(2);
+    await advance(SPARK_FALLBACK_RECEIVE_MS);
+    await expect(ended).resolves.toBe(refused);
+    expect(mockEvents.size).toBe(0);
+  });
+
+  it('gives up a read without an answer after 15 s, and hands its late answer to nobody', async () => {
+    const late: ((answer: unknown) => void)[] = [];
+    const never = () => new Promise((resolve) => late.push(resolve));
+    const link = linked({ state: never, payments: never, sends: never });
+    const ended = jest.fn();
+    const reads = [link.session.state(), link.session.payments(), link.session.sends()];
+    const lost = Promise.all(reads.map((read) => (read as Promise<unknown>).catch((error: unknown) => error)));
+    void lost.then(ended);
+    await advance(SPARK_READ_DEADLINE_MS - 1);
+    expect(ended).not.toHaveBeenCalled();
+    await advance(1);
+    expect(await lost).toEqual(reads.map(() => expect.objectContaining({ statusCode: 0 })));
+    late.forEach((answer) => answer({ wallet: {}, refresh: DONE }));
+    await flush();
+    expect(link.extras()).toEqual({});
+  });
+
+  it('gives up the read of an invoice too, asks again, and hands on nothing it says later', async () => {
+    const followReceive = jest.fn().mockImplementationOnce(async (_id, { onUpdate }) => {
+      onUpdate(RECEIVE);
+      return open;
+    });
+    followReceive.mockReturnValueOnce(new Promise(() => undefined)).mockResolvedValue(paid);
+    const onUpdate = jest.fn();
+    const end = linked({ followReceive }).session.followReceive('i1', { onUpdate });
+    await flush();
+    expect(onUpdate).toHaveBeenCalledTimes(1);
+    event();
+    await flush();
+    await advance(SPARK_READ_DEADLINE_MS);
+    followReceive.mock.calls[1][1].onUpdate(RECEIVE);
+    expect(onUpdate).toHaveBeenCalledTimes(1);
+    await advance(SPARK_FALLBACK_RECEIVE_MS);
+    await expect(end).resolves.toBe(paid);
+  });
+
+  it('asks again for a first read without an answer, so an invoice paid meanwhile still shows paid', async () => {
+    let late: (answer: Outcome) => void = () => undefined;
+    const followReceive = jest.fn().mockReturnValueOnce(new Promise<Outcome>((resolve) => (late = resolve)));
+    followReceive.mockResolvedValue(paid);
+    const onUpdate = jest.fn();
+    const end = linked({ followReceive }).session.followReceive('i1', { onUpdate });
+    const ended = jest.fn();
+    void end.then(ended, ended);
+    await advance(SPARK_READ_DEADLINE_MS);
+    // The follow goes on: it still hears the events, and nothing ended it.
+    expect(ended).not.toHaveBeenCalled();
+    expect(mockEvents.size).toBe(1);
+    expect(followReceive).toHaveBeenCalledTimes(1);
+    // The answer of the first read arrives after all; nobody needs it.
+    late(paid);
+    followReceive.mock.calls[0][1].onUpdate(RECEIVE);
+    await flush();
+    expect(ended).not.toHaveBeenCalled();
+    expect(onUpdate).not.toHaveBeenCalled();
+    await advance(SPARK_FALLBACK_RECEIVE_MS);
+    expect(followReceive).toHaveBeenCalledTimes(2);
+    await expect(end).resolves.toBe(paid);
+    expect(mockEvents.size).toBe(0);
+  });
+
+  it('asks again for a first read that was lost on the way, also on an event, and then follows as always', async () => {
+    const lost = Object.assign(new Error('lost'), { statusCode: 0 });
+    const followReceive = jest.fn().mockRejectedValueOnce(lost).mockResolvedValueOnce(open).mockResolvedValue(paid);
+    const end = linked({ followReceive }).session.followReceive('i1');
+    await flush();
+    expect(followReceive).toHaveBeenCalledTimes(1);
+    // An event asks at once, before the pause of a lost read is over.
+    event();
+    await flush();
+    expect(followReceive).toHaveBeenCalledTimes(2);
+    await advance(10 * SPARK_FALLBACK_RECEIVE_MS);
+    expect(followReceive).toHaveBeenCalledTimes(2);
+    event();
+    await flush();
+    await expect(end).resolves.toBe(paid);
+  });
+
+  it('ends on any other failure of the first read, and for who left before a first read arrived', async () => {
+    const lost = Object.assign(new Error('lost'), { statusCode: 0 });
+    const refused = Object.assign(new Error('gone'), { statusCode: 404 });
+    const first = linked({ followReceive: jest.fn().mockRejectedValue(refused) });
+    await expect(first.session.followReceive('i1')).rejects.toBe(refused);
+    expect(mockEvents.size).toBe(0);
+
+    let stopped = false;
+    const followReceive = jest.fn().mockRejectedValue(lost);
+    const link = linked({ followReceive });
+    const end = link.session.followReceive('i1', { stopped: () => stopped });
+    const ended = end.catch((error: unknown) => error);
+    await flush();
+    stopped = true;
+    link.leaveStopped();
+    await expect(ended).resolves.toBe(lost);
+    expect(followReceive).toHaveBeenCalledTimes(1);
+    expect(mockEvents.size).toBe(0);
+  });
+
+  it('holds the repeat of a first read that was lost while the page is hidden', async () => {
+    const lost = Object.assign(new Error('lost'), { statusCode: 0 });
+    const followReceive = jest.fn().mockRejectedValueOnce(lost).mockResolvedValue(paid);
+    const end = linked({ followReceive }).session.followReceive('i1');
+    await flush();
+    const visibility = jest.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    await advance(SPARK_FALLBACK_RECEIVE_MS);
+    expect(followReceive).toHaveBeenCalledTimes(1);
+    visibility.mockRestore();
+    await advance(SPARK_FALLBACK_RECEIVE_MS);
+    await expect(end).resolves.toBe(paid);
+  });
+
+  describe('the pages of payments', () => {
+    type Payment = { id: string; status: string };
+    const READ_MS = 400;
+    const pay = (id: string, status = 'completed'): Payment => ({ id, status });
+    const many = (count: number): Payment[] => Array.from({ length: count }, (_, index) => pay(`p${index + 1}`));
+
+    // wallet-api as the package asks it: a page of the list as it is when the request arrives, answered READ_MS later,
+    // or not at all while `lost`.
+    function api(list: Payment[]) {
+      const server = { list, lost: false, calls: [] as string[] };
+      const payments = jest.fn(({ offset, limit }: { offset: number; limit: number }) => {
+        server.calls.push(`${offset}:${limit}`);
+        const page = server.list.slice(offset, offset + limit);
+        const lost = server.lost;
+        return new Promise((resolve, reject) =>
+          setTimeout(
+            () => (lost ? reject(Object.assign(new Error('lost'), { statusCode: 0 })) : resolve({ payments: page })),
+            READ_MS,
+          ),
+        );
+      });
+      const link = linked({ payments });
+      const changed = jest.fn();
+      link.subscribePayments(changed);
+      // One read of the wallet as the package's store does it: page after page, each after the answer of the one before.
+      const read = async (count: number, size: number): Promise<string[]> => {
+        const ids: string[] = [];
+        for (let offset = 0; offset < count; offset += size) {
+          const page = await link.session.payments({ offset, limit: Math.min(size, count - offset) });
+          ids.push(...page.payments.map(({ id }) => id));
+          if (page.payments.length < Math.min(size, count - offset)) break;
+        }
+        return ids;
+      };
+      return { server, link, changed, read };
+    }
+    const names = (list: Payment[]): string[] => list.map(({ id }) => id);
+
+    // The answer of `promise` after `reads` reads of wallet-api in a row; it fails where that is not enough.
+    async function settled<T>(promise: Promise<T>, reads: number): Promise<T> {
+      let value: { answer: T } | undefined;
+      void promise.then((answer) => (value = { answer }));
+      for (let read = 0; read < reads; read++) {
+        await advance(READ_MS);
+        await act(flush);
+      }
+      if (!value) throw new Error(`no answer after ${reads} reads`);
+      return value.answer;
+    }
+
+    it('waits for the newest page only with 220 payments loaded, and reads the older pages behind the answer', async () => {
+      const { server, changed, read } = api(many(220));
+      // Nothing is known yet: every page is waited for.
+      expect(await settled(read(220, 100), 3)).toEqual(names(many(220)));
+      expect(server.calls).toEqual(['0:100', '100:100', '200:20']);
+
+      // A payment arrives: the wallet has its list after one read, moved by the new payment.
+      server.list = [pay('new'), ...many(220)];
+      const shown = await settled(read(220, 100), 1);
+      expect(shown).toEqual(['new', ...names(many(219))]);
+      expect(server.calls.slice(3)).toEqual(['0:100', '100:100', '200:20']);
+      // The older pages arrive behind it and say what was shown: nothing is read again.
+      await advance(READ_MS);
+      expect(changed).not.toHaveBeenCalled();
+      expect(server.calls).toHaveLength(6);
+    });
+
+    it('has the wallet read again when an older page says something else than what was shown', async () => {
+      const { server, link, changed, read } = api(many(5));
+      await settled(read(6, 2), 3);
+      // The last page was not full, so the list ends there: it is answered from what is known too.
+      server.list = [...many(3), pay('p4', 'failed'), pay('p5')];
+      expect(await settled(read(6, 2), 1)).toEqual(names(many(5)));
+      expect(changed).not.toHaveBeenCalled();
+      await advance(READ_MS);
+      expect(changed).toHaveBeenCalledTimes(1);
+      // The read that follows shows it, and asks again behind it.
+      const calls = server.calls.length;
+      await settled(read(6, 2), 1);
+      expect(server.calls.slice(calls)).toEqual(['0:2', '2:2', '4:2']);
+      expect((await link.session.payments({ offset: 2, limit: 2 })).payments).toEqual([pay('p3'), pay('p4', 'failed')]);
+      await advance(READ_MS);
+      expect(changed).toHaveBeenCalledTimes(1);
+    });
+
+    it('drops an older page that answers after a newer read of the newest page, and has the wallet read again', async () => {
+      const { server, link, changed, read } = api(many(4));
+      await settled(read(4, 2), 2);
+      // Two reads of the newest page are on their way, the second a little later and with a new payment.
+      const first = read(4, 2);
+      await advance(100);
+      server.list = [pay('new'), ...many(4)];
+      void link.session.payments({ offset: 0, limit: 2 });
+      // The first arrives: the older page is answered and asked for behind that.
+      await advance(READ_MS - 100);
+      await first;
+      // The second arrives before the older page does.
+      await advance(100);
+      expect(changed).not.toHaveBeenCalled();
+      await advance(READ_MS);
+      expect(changed).toHaveBeenCalledTimes(1);
+      // What the older page said of the list before moved nothing: the next read shows the list of now.
+      expect(await settled(read(4, 2), 1)).toEqual(['new', 'p1', 'p2', 'p3']);
+    });
+
+    it('asks for an older page once at a time, and again after a read that did not arrive', async () => {
+      const { server, link, changed } = api(many(4));
+      await settled(link.session.payments({ offset: 0, limit: 2 }), 1);
+      await settled(link.session.payments({ offset: 2, limit: 2 }), 1);
+      server.lost = true;
+      await link.session.payments({ offset: 2, limit: 2 });
+      await link.session.payments({ offset: 2, limit: 2 });
+      expect(server.calls).toEqual(['0:2', '2:2', '2:2']);
+      await advance(READ_MS);
+      expect(changed).not.toHaveBeenCalled();
+      server.lost = false;
+      expect((await link.session.payments({ offset: 2, limit: 2 })).payments).toEqual([pay('p3'), pay('p4')]);
+      expect(server.calls).toHaveLength(4);
+      await advance(READ_MS);
+      expect(changed).not.toHaveBeenCalled();
+    });
+
+    it('waits for a page that is not known to its end, and keeps none that lies behind a gap', async () => {
+      const { server, link } = api(many(6));
+      await settled(link.session.payments({ offset: 0, limit: 2 }), 1);
+      // One of its two payments is known, and whether the list ends there is not.
+      const partly = await settled(link.session.payments({ offset: 1, limit: 2 }), 1);
+      expect(partly.payments).toEqual([pay('p2'), pay('p3')]);
+      // Behind a gap: read, answered, and not kept.
+      const apart = await settled(link.session.payments({ offset: 5, limit: 2 }), 1);
+      expect(apart.payments).toEqual([pay('p6')]);
+      await settled(link.session.payments({ offset: 5, limit: 2 }), 1);
+      expect(server.calls).toEqual(['0:2', '1:2', '5:2', '5:2']);
+    });
+  });
+});
+
+describe('useQuietSparkWallet', () => {
+  const PARTS = ['balance', 'payments', 'sends'] as const;
+  type Failing = Partial<Record<(typeof PARTS)[number], string>>;
+  const loadMorePayments = jest.fn();
+  const declineOpenSend = jest.fn();
+
+  function read(failing: Failing = {}, loadedAt: number | null = 1): SparkWalletInterface {
+    const part = (name: (typeof PARTS)[number]) => ({ loadedAt, loading: false, errorCode: failing[name] });
+    return {
+      balance: { sats: 7, ...part('balance') },
+      payments: { items: ['p'], ...part('payments') },
+      sends: { open: ['s'], recent: [], ...part('sends') },
+      loadMorePayments,
+      declineOpenSend,
+    } as unknown as SparkWalletInterface;
+  }
+  const show = (wallet: SparkWalletInterface) =>
+    renderHook((props: { wallet: SparkWalletInterface }) => useQuietSparkWallet(props.wallet), {
+      initialProps: { wallet },
+    });
+  const codes = (wallet: SparkWalletInterface) => PARTS.map((name) => wallet[name].errorCode);
+  const ALL: Failing = { balance: 'lost', payments: 'lost', sends: 'lost' };
+
+  it('says nothing of a background read that failed and keeps what was read before', () => {
+    const view = show(read());
+    view.rerender({ wallet: read(ALL) });
+    expect(codes(view.result.current)).toEqual([undefined, undefined, undefined]);
+    expect(view.result.current.balance.sats).toBe(7);
+    expect(view.result.current.payments.items).toEqual(['p']);
+    expect(view.result.current.sends.open).toEqual(['s']);
+  });
+
+  it('says that the first read failed, as there is nothing to show yet', () => {
+    expect(codes(show(read(ALL, null)).result.current)).toEqual(['lost', 'lost', 'lost']);
+  });
+
+  it.each([
+    ['payments', 'a further page of payments', loadMorePayments, (w: SparkWalletInterface) => w.loadMorePayments()],
+    ['sends', 'the decline of a payment', declineOpenSend, (w: SparkWalletInterface) => w.declineOpenSend('s1')],
+  ] as const)(
+    'says that an action of the user failed (%s: %s), until a read succeeds',
+    async (part, _what, mock, start) => {
+      const view = show(read());
+      let end: () => void = () => undefined;
+      mock.mockReturnValue(new Promise<void>((resolve) => (end = resolve)));
+      const action = start(view.result.current);
+      expect(mock.mock.calls).toEqual([part === 'sends' ? ['s1'] : []]);
+      // The package reads the wallet during the action and names its failure after that.
+      view.rerender({ wallet: read() });
+      view.rerender({ wallet: read({ [part]: 'refused' }) });
+      end();
+      await action;
+      expect(view.result.current[part].errorCode).toBe('refused');
+      // A background read that fails takes the message away as little as it brings one for the other parts.
+      view.rerender({ wallet: read(ALL) });
+      expect(codes(view.result.current)).toEqual(PARTS.map((name) => (name === part ? 'lost' : undefined)));
+
+      view.rerender({ wallet: read() });
+      view.rerender({ wallet: read(ALL) });
+      expect(codes(view.result.current)).toEqual([undefined, undefined, undefined]);
+    },
+  );
+});
+
+// With the wallet store of the package, which ignores a page asked for during a read and drops one a read overtakes.
+describe('useKeptShowMore', () => {
+  const ids = Array.from({ length: 25 }, (_, index) => `p${index + 1}`);
+
+  async function show() {
+    const asked: number[] = [];
+    let held: (() => void)[] | undefined;
+    let failing = false;
+    const session = {
+      sessionState: { status: 'running', attempt: 0 },
+      on: () => () => undefined,
+      state: () => Promise.resolve({ wallet: { balanceSats: 1, status: 'idle', errorCode: null, syncedAt: null } }),
+      sends: () => Promise.resolve({ sends: [] }),
+      payments: ({ offset, limit }: { offset: number; limit: number }) => {
+        asked.push(offset);
+        return new Promise((resolve, reject) => {
+          const page = ids.slice(offset, offset + limit).map((id) => ({ id }));
+          const answer = () => (failing ? reject({ code: 'lost' }) : resolve({ payments: page }));
+          if (held) held.push(answer);
+          else answer();
+        });
+      },
+    } as unknown as SparkWalletSession;
+    const store = new SparkWalletStore({
+      session,
+      checkDestination: () => Promise.reject(new Error()),
+      refreshMs: 0,
+    });
+    store.start();
+    const view = renderHook(() => {
+      const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
+      const { refresh, loadMorePayments, declineOpenSend } = store;
+      const wallet = useMemo(
+        () => ({ ...state, refresh, loadMorePayments, declineOpenSend }) as unknown as SparkWalletInterface,
+        [state],
+      );
+      return useKeptShowMore(useQuietSparkWallet(wallet));
+    });
+    await act(flush);
+    const payments = () => view.result.current.payments;
+    expect(payments().items).toHaveLength(20);
+    asked.length = 0;
+    return {
+      asked,
+      payments,
+      click: () => act(() => void view.result.current.loadMorePayments()),
+      read: () => act(() => void store.refresh()),
+      hold: () => void (held = []),
+      fail: (now: boolean) => void (failing = now),
+      release: async () => {
+        const waiting = held ?? [];
+        held = undefined;
+        await act(async () => {
+          waiting.forEach((answer) => answer());
+          await flush();
+        });
+        await act(flush);
+      },
+    };
+  }
+
+  it('keeps a click during a read: the list says at once that it loads, and the page is asked for after the read', async () => {
+    const list = await show();
+    list.hold();
+    list.read();
+    expect(list.payments().loadingMore).toBe(false);
+    list.click();
+    expect(list.payments().loadingMore).toBe(true);
+    await act(flush);
+    expect(list.asked).toEqual([0]);
+
+    await list.release();
+    expect(list.asked).toEqual([0, 20]);
+    expect(list.payments().items.map(({ id }) => id)).toEqual(ids);
+    expect(list.payments().loadingMore).toBe(false);
+  });
+
+  it('asks again for a page that a read overtakes, and lets no read wait for it', async () => {
+    const list = await show();
+    list.hold();
+    list.click();
+    await act(flush);
+    list.read();
+    expect(list.asked).toEqual([20, 0]);
+    expect(list.payments().loadingMore).toBe(true);
+    await list.release();
+    expect(list.asked).toEqual([20, 0, 20]);
+    expect(list.payments().items.map(({ id }) => id)).toEqual(ids);
+    expect(list.payments().loadingMore).toBe(false);
+  });
+
+  it('asks once for a page without a read, and says that it failed without asking again', async () => {
+    const list = await show();
+    list.fail(true);
+    list.click();
+    await act(flush);
+    expect(list.asked).toEqual([20]);
+    expect(list.payments()).toMatchObject({ loadingMore: false, errorCode: 'lost' });
+    expect(list.payments().items).toHaveLength(20);
+  });
+});
+
+describe('useSparkLive', () => {
+  let state: jest.Mock;
+  let refresh: jest.Mock;
+  let request: jest.Mock;
+  let wallet: SparkWalletInterface;
+  let session: SparkWalletSession;
+
+  function walletWith(
+    patch: { status?: string; loading?: boolean; failed?: 'balance' | 'payments' | 'sends' } = {},
+  ): SparkWalletInterface {
+    const { status = 'running', loading = false, failed } = patch;
+    const part = (name: string) => ({ loadedAt: 1, loading, errorCode: failed === name ? 'lost' : undefined });
+    return {
+      session: { status, attempt: 0 },
+      balance: { sats: 1, ...part('balance') },
+      payments: { items: [], ...part('payments') },
+      sends: { open: [], recent: [], ...part('sends') },
+      refresh,
+    } as unknown as SparkWalletInterface;
+  }
+
+  beforeEach(() => {
+    state = jest.fn().mockResolvedValue({ wallet: {}, refresh: null });
+    // As the package's hook: a refresh reads the state through the session.
+    refresh = jest.fn(async () => void (await link?.session.state()));
+    request = jest.fn().mockReturnValue(new Promise(() => undefined));
+    session = { state } as unknown as SparkWalletSession;
+    wallet = walletWith();
+  });
+
+  let link: SparkLink | undefined;
+  function show(offered: boolean, given: SparkWalletSession | undefined = session) {
+    return renderHook(
+      (props: { offered: boolean; session?: SparkWalletSession }) => {
+        link = useSparkLink(props.session, props.offered);
+        return useSparkLive(link, wallet, props.offered, 'account-1', request);
+      },
+      { initialProps: { offered, session: given } },
+    );
+  }
+  type View = ReturnType<typeof show>;
+
+  // The hook reports the read that ended with a new state object.
+  async function report(view: View, offered = true, patch: Parameters<typeof walletWith>[0] = {}): Promise<void> {
+    await act(flush);
+    wallet = walletWith(patch);
+    view.rerender({ offered, session });
+    await act(flush);
+  }
+
+  it('reads at once on every event, one read at a time, and on no timer while the stream works', async () => {
+    const view = show(true);
+    await act(flush);
+    await advance(10 * 60_000);
+    expect(refresh).not.toHaveBeenCalled();
+
+    let answer: (value: unknown) => void = () => undefined;
+    state.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    act(event);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    act(event);
+    act(event);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      answer({ wallet: {}, refresh: null });
+      await flush();
+    });
+    expect(refresh).toHaveBeenCalledTimes(2);
+
+    view.unmount();
+    expect(mockEvents.size + mockStreams.size).toBe(0);
+  });
+
+  it('reads the wallet once more when an older page of payments says something else than what was shown', async () => {
+    const older = { id: 'p2', status: 'pending' };
+    const payments = jest.fn(({ offset }: { offset: number }) =>
+      Promise.resolve({ payments: [offset ? { ...older } : { id: 'p1', status: 'completed' }] }),
+    );
+    session = { state, payments } as unknown as SparkWalletSession;
+    const view = show(true);
+    await act(flush);
+    await link?.session.payments({ offset: 0, limit: 1 });
+    await link?.session.payments({ offset: 1, limit: 1 });
+    // The older page is answered with what was read, and read again behind that: it says the same.
+    await link?.session.payments({ offset: 1, limit: 1 });
+    await act(flush);
+    expect(refresh).not.toHaveBeenCalled();
+    // Now it says something else.
+    older.status = 'completed';
+    await link?.session.payments({ offset: 1, limit: 1 });
+    await act(flush);
+    expect(refresh).toHaveBeenCalledTimes(1);
+
+    view.unmount();
+    older.status = 'failed';
+    await link?.session.payments({ offset: 1, limit: 1 });
+    await act(flush);
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows what is incoming with the read that names it, and drops it when it is credited', async () => {
+    const view = show(true);
+    state.mockResolvedValue({ wallet: { incoming: { count: 2, amountSats: 800 } }, refresh: null });
+    act(event);
+    await report(view);
+    expect(view.result.current.incoming).toEqual({ count: 2, amountSats: 800 });
+    const { incoming } = view.result.current;
+    // A read under way changes nothing yet.
+    await report(view, true, { loading: true });
+    expect(view.result.current.incoming).toBe(incoming);
+    act(event);
+    await report(view);
+    expect(view.result.current.incoming).toBe(incoming);
+    state.mockResolvedValue({ wallet: { incoming: null }, refresh: null });
+    act(event);
+    await report(view);
+    expect(view.result.current.incoming).toBeUndefined();
+  });
+
+  it.each([
+    ['an older wallet-api', false, true],
+    ['the stream down', true, false],
+  ])('reads every 15 s with %s, as before', async (_name, offered, open) => {
+    setStream(open);
+    const view = show(offered);
+    await advance(SPARK_FALLBACK_READ_MS - 1);
+    expect(refresh).not.toHaveBeenCalled();
+    await advance(1);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    await report(view, offered);
+    await advance(SPARK_FALLBACK_READ_MS);
+    expect(refresh).toHaveBeenCalledTimes(2);
+    expect(view.result.current.compare !== undefined).toBe(offered);
+  });
+
+  it('reads by the clock again once the route is missing (404), with the stream open: the wallet and the invoice', async () => {
+    request.mockRejectedValue(Object.assign(new Error('gone'), { statusCode: 404 }));
+    const receive = { id: 'i1', invoiceExpiresAt: null };
+    const followReceive = jest.fn().mockResolvedValue({ outcome: 'stopped', receive });
+    session = { state, followReceive } as unknown as SparkWalletSession;
+    // The invoice waits for an event before the refusal arrives.
+    wallet = walletWith({ status: 'starting' });
+    const view = show(true);
+    void link?.session.followReceive('i1');
+    await act(flush);
+    expect(followReceive).toHaveBeenCalledTimes(1);
+
+    await report(view);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(view.result.current).toEqual({ comparing: false });
+    expect(followReceive).toHaveBeenCalledTimes(2);
+    await advance(SPARK_FALLBACK_RECEIVE_MS);
+    expect(followReceive).toHaveBeenCalledTimes(3);
+    expect(refresh).not.toHaveBeenCalled();
+    await advance(SPARK_FALLBACK_READ_MS - SPARK_FALLBACK_RECEIVE_MS);
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads by the clock again when wallet-api goes back to an older one while the wallet is open', async () => {
+    const view = show(true);
+    await act(flush);
+    expect(view.result.current.compare).toBeDefined();
+    // The first event of the stream the older wallet-api opened, and its state.
+    state.mockResolvedValue({ wallet: {} });
+    act(event);
+    await report(view);
+    expect(view.result.current).toEqual({ comparing: false });
+    expect(refresh).toHaveBeenCalledTimes(1);
+    await advance(SPARK_FALLBACK_READ_MS);
+    expect(refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads an open invoice by the clock once a later config names no events any more', async () => {
+    const receive = { id: 'i1', invoiceExpiresAt: null };
+    const followReceive = jest.fn().mockResolvedValue({ outcome: 'stopped', receive });
+    session = { state, followReceive } as unknown as SparkWalletSession;
+    const view = show(true);
+    void link?.session.followReceive('i1');
+    await act(flush);
+    await advance(10 * SPARK_FALLBACK_RECEIVE_MS);
+    expect(followReceive).toHaveBeenCalledTimes(1);
+    view.rerender({ offered: false, session });
+    await act(flush);
+    await advance(SPARK_FALLBACK_RECEIVE_MS);
+    expect(followReceive).toHaveBeenCalledTimes(3);
+  });
+
+  it('reads nothing by the clock while the session does not run', async () => {
+    wallet = walletWith({ status: 'paused' });
+    setStream(false);
+    show(true);
+    await advance(10 * SPARK_FALLBACK_READ_MS);
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it.each(['balance', 'payments', 'sends'] as const)('repeats a read whose %s alone failed', async (failed) => {
+    const view = show(true);
+    await report(view, true, { failed });
+    await advance(SPARK_RETRY_READ_MS - 1);
+    expect(refresh).not.toHaveBeenCalled();
+    await advance(1);
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('repeats a read that failed, at growing distances, although the stream works', async () => {
+    const view = show(true);
+    let pause = SPARK_RETRY_READ_MS;
+    for (let round = 1; round <= 5; round++) {
+      await report(view, true, { failed: 'balance' });
+      await advance(pause - 1);
+      expect(refresh).toHaveBeenCalledTimes(round - 1);
+      await advance(1);
+      expect(refresh).toHaveBeenCalledTimes(round);
+      pause = Math.min(pause * 2, SPARK_FALLBACK_READ_MS);
+    }
+    await report(view);
+    await advance(10 * SPARK_FALLBACK_READ_MS);
+    expect(refresh).toHaveBeenCalledTimes(5);
+  });
+
+  it('counts a failed read once, whatever else changes before the next one', async () => {
+    const view = show(true);
+    await report(view, true, { failed: 'balance' });
+    // The stream goes and comes back, and a further page of payments loads: none of it is the end of a read.
+    for (const open of [false, true, false, true]) await act(async () => setStream(open));
+    wallet = { ...wallet, payments: { ...wallet.payments } };
+    view.rerender({ offered: true, session });
+    await advance(SPARK_RETRY_READ_MS);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    await report(view, true, { failed: 'balance' });
+    await advance(2 * SPARK_RETRY_READ_MS - 1);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    await advance(1);
+    expect(refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['payments', 'sends'] as const)(
+    'repeats nothing for an action of the user that failed (%s), whose message a read would take away',
+    async (part) => {
+      const view = show(true);
+      await act(flush);
+      wallet = { ...wallet, [part]: { ...wallet[part], errorCode: 'refused' } };
+      view.rerender({ offered: true, session });
+      await advance(10 * SPARK_FALLBACK_READ_MS);
+      expect(refresh).not.toHaveBeenCalled();
     },
   );
 
-  it('keeps no live event for later when the session pauses while a read is under way', async () => {
-    const spark = await mount();
-    spark.hold();
-    await liveEvent();
-    // One event waits for that read before the pause, one arrives during it.
-    await liveEvent();
-    act(() => spark.turn('paused'));
-    await liveEvent();
-    act(() => spark.turn('running'));
-    await settle();
-    expect(spark.reads).toEqual({ state: 3, payments: 3, sends: 3 });
+  it('lets go of an invoice when the screen drops it and when the wallet closes', async () => {
+    const receive = { id: 'i1', invoiceExpiresAt: null };
+    const followReceive = jest.fn().mockResolvedValue({ outcome: 'stopped', receive });
+    session = { state, followReceive } as unknown as SparkWalletSession;
+    const view = show(true);
+    await act(flush);
+    const idle = [mockEvents.size, mockStreams.size];
+    let stopped = false;
+    const follow = () => link?.session.followReceive('i1', { stopped: () => stopped });
+    const following = [mockEvents.size + 1, mockStreams.size + 1];
+    let end = follow();
+    await act(flush);
+    expect([mockEvents.size, mockStreams.size]).toEqual(following);
 
-    // The session read by itself when it ran again, so nothing is left to read.
-    act(() => spark.release());
-    await settle();
-    expect(spark.reads).toEqual({ state: 3, payments: 3, sends: 3 });
+    // The package marks the follow as stopped and reports another state of the invoice on the screen.
+    stopped = true;
+    wallet = { ...wallet, receiving: { status: 'idle' } } as SparkWalletInterface;
+    view.rerender({ offered: true, session });
+    expect([mockEvents.size, mockStreams.size]).toEqual(idle);
+    await expect(end).resolves.toMatchObject({ outcome: 'stopped' });
+
+    stopped = false;
+    end = follow();
+    await act(flush);
+    expect([mockEvents.size, mockStreams.size]).toEqual(following);
+    stopped = true;
+    view.unmount();
+    expect(mockEvents.size + mockStreams.size).toBe(0);
+    await expect(end).resolves.toMatchObject({ outcome: 'stopped' });
   });
 
-  it("keeps the package's timer as the fallback without a live event", async () => {
-    const spark = await mount();
-    await timerTick();
-    expect(spark.reads).toEqual({ state: 2, payments: 2, sends: 2 });
+  it('follows an invoice by the events while the stream is open, and by the clock once it is down', async () => {
+    const receive = { id: 'i1', invoiceExpiresAt: null };
+    const followReceive = jest.fn().mockResolvedValue({ outcome: 'stopped', receive });
+    session = { state, followReceive } as unknown as SparkWalletSession;
+    show(true);
+    void link?.session.followReceive('i1');
+    await act(flush);
+    await advance(10 * SPARK_FALLBACK_RECEIVE_MS);
+    expect(followReceive).toHaveBeenCalledTimes(1);
+    // The end of the stream itself is a reason to read, then the clock takes over.
+    act(() => setStream(false));
+    await act(flush);
+    expect(followReceive).toHaveBeenCalledTimes(2);
+    await advance(SPARK_FALLBACK_RECEIVE_MS);
+    expect(followReceive).toHaveBeenCalledTimes(3);
   });
 
-  it('keeps the page "Show more" is loading and reads for the live event once that page is in', async () => {
-    const spark = await mount();
-    const ids = Array.from({ length: 25 }, (_, index) => `payment-${25 - index}`);
-    spark.arrive(ids);
-    await liveEvent();
-    // The package shows its first page of 20.
-    expect(paymentIds()).toEqual(ids.slice(0, 20));
+  it('starts the comparison with the running session, shows it and ends it with the state', async () => {
+    request.mockResolvedValue({ refresh: RUNNING, joined: false });
+    const view = show(true);
+    await act(flush);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(view.result.current.comparing).toBe(true);
+    const asked = view.result.current.compare?.();
+    // With the stream open the end arrives as an event, never by a timer.
+    await advance(10_000);
+    expect(refresh).not.toHaveBeenCalled();
 
-    spark.hold();
-    act(() => void wallet().loadMorePayments());
-    await liveEvent();
-    expect(wallet().payments.loadingMore).toBe(true);
-    expect(spark.reads).toEqual({ state: 2, payments: 3, sends: 2 });
-
-    act(() => spark.release());
-    await settle();
-    expect(paymentIds()).toEqual(ids);
-    expect(spark.reads).toEqual({ state: 3, payments: 4, sends: 3 });
+    state.mockResolvedValue({ wallet: {}, refresh: DONE });
+    act(event);
+    await report(view);
+    await expect(asked).resolves.toEqual({ kind: 'done' });
+    expect(view.result.current.comparing).toBe(false);
+    expect(request).toHaveBeenCalledTimes(1);
   });
 
-  it('loads the page "Show more" asks for during a live load, before the next live event is read', async () => {
-    const spark = await mount();
-    const ids = Array.from({ length: 25 }, (_, index) => `payment-${25 - index}`);
-    spark.arrive(ids);
-    await liveEvent();
+  it('reads the state alone once a second while a comparison runs without the stream, and the wallet at its end', async () => {
+    setStream(false);
+    request.mockResolvedValue({ refresh: RUNNING, joined: false });
+    state.mockResolvedValue({ wallet: {}, refresh: RUNNING });
+    const view = show(true);
+    await act(flush);
+    await advance(SPARK_COMPARE_READ_MS);
+    await advance(SPARK_COMPARE_READ_MS);
+    expect(state).toHaveBeenCalledTimes(2);
+    // One that did not arrive is asked for again.
+    state.mockRejectedValueOnce(new Error('lost'));
+    await advance(SPARK_COMPARE_READ_MS);
+    expect(state).toHaveBeenCalledTimes(3);
+    expect(refresh).not.toHaveBeenCalled();
+    expect(view.result.current.comparing).toBe(true);
 
-    spark.hold();
-    await liveEvent();
-    act(() => void wallet().loadMorePayments());
-    // The button says at once that it loads; the package would have ignored the click.
-    expect(wallet().payments.loadingMore).toBe(true);
-    await liveEvent();
-    expect(spark.reads).toEqual({ state: 3, payments: 3, sends: 3 });
-
-    act(() => spark.release());
-    await settle();
-    expect(paymentIds()).toEqual(ids);
-    expect(wallet().payments.loadingMore).toBe(false);
-    expect(spark.reads).toEqual({ state: 4, payments: 5, sends: 4 });
+    state.mockResolvedValue({ wallet: {}, refresh: DONE });
+    await advance(SPARK_COMPARE_READ_MS);
+    expect(view.result.current.comparing).toBe(false);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    // The state of the question and the one of the read of the wallet.
+    expect(state).toHaveBeenCalledTimes(5);
+    await advance(SPARK_COMPARE_READ_MS);
+    expect(state).toHaveBeenCalledTimes(5);
+    await report(view);
+    await advance(SPARK_FALLBACK_READ_MS - 1);
+    expect(refresh).toHaveBeenCalledTimes(1);
   });
 
-  it('lets a load end before it reads for the events that came meanwhile, so quick events hide no answer', async () => {
-    const spark = await mount();
-    spark.arrive();
-    spark.hold();
-    await liveEvent();
-    await liveEvent();
-    await liveEvent();
-    expect(spark.reads).toEqual({ state: 2, payments: 2, sends: 2 });
-
-    act(() => spark.release());
-    await settle();
-    expect(screen.getByTestId('passkey-spark-sats')).toHaveTextContent('3100 sats');
-    expect(spark.reads).toEqual({ state: 3, payments: 3, sends: 3 });
-  });
-
-  it('shows no failure of a live load and keeps what it shows; a failure of the timer shows and stays until a load succeeds', async () => {
-    const spark = await mount();
-    const codes = () => [wallet().balance.errorCode, wallet().payments.errorCode, wallet().sends.errorCode];
-    const none = [undefined, undefined, undefined];
-    const failed = ['ServiceUnavailable', 'ServiceUnavailable', 'ServiceUnavailable'];
-    spark.fail('state', 'payments', 'sends');
-
-    await liveEvent();
-    expect(spark.reads.state).toBe(2);
-    expect(codes()).toEqual(none);
-    expect(screen.getByRole('status')).not.toHaveTextContent(SPARK_BALANCE_FAILED);
-    expect(screen.getByTestId('passkey-spark-sats')).toHaveTextContent('2100 sats');
-    expect(paymentIds()).toEqual(['payment-1']);
-    // Another change of the wallet brings the failure no more than the next live event does.
-    act(() => wallet().resetReceive());
-    await liveEvent();
-    expect(codes()).toEqual(none);
-
-    // While the timer's load runs nothing changes; its own failure shows, and a failed live load does not remove it.
-    spark.hold();
-    await timerTick();
-    expect(codes()).toEqual(none);
-    act(() => spark.release());
-    await settle();
-    expect(codes()).toEqual(failed);
-    expect(screen.getByRole('status')).toHaveTextContent(SPARK_BALANCE_FAILED);
-    await liveEvent();
-    expect(codes()).toEqual(failed);
-
-    spark.fail();
-    await liveEvent();
-    expect(codes()).toEqual(none);
-  });
-
-  it('shows a failure of "Try again" also when a live load is still under way', async () => {
-    const spark = await mount();
-    spark.fail('payments');
-    await timerTick();
-    expect(wallet().payments.errorCode).toBe('ServiceUnavailable');
-    expect(wallet().balance.errorCode).toBeUndefined();
-
-    spark.hold();
-    await liveEvent();
-    act(() => void wallet().refresh());
-    expect(spark.reads.state).toBe(4);
-    spark.fail('state');
-    act(() => spark.release());
-    await settle();
-    // The answer of the visitor's own load: the payments are in, and the balance could not be read.
-    expect(wallet().payments.errorCode).toBeUndefined();
-    expect(wallet().balance.errorCode).toBe('ServiceUnavailable');
-    expect(screen.getByRole('status')).toHaveTextContent(SPARK_BALANCE_FAILED);
-  });
-
-  it('shows a failure of the timer also when its load overtakes a live load', async () => {
-    const spark = await mount();
-    spark.hold();
-    await liveEvent();
-    await timerTick();
-    expect(spark.reads.state).toBe(3);
-    spark.fail('state', 'payments', 'sends');
-    act(() => spark.release());
-    await settle();
-    expect(wallet().balance.errorCode).toBe('ServiceUnavailable');
-    expect(wallet().payments.errorCode).toBe('ServiceUnavailable');
-    expect(wallet().sends.errorCode).toBe('ServiceUnavailable');
-    expect(screen.getByRole('status')).toHaveTextContent(SPARK_BALANCE_FAILED);
-  });
-
-  it('keeps the notice of a failed decline over live events until another load succeeds', async () => {
-    const spark = await mount();
-    spark.hold();
-    await liveEvent();
-    act(() => void wallet().declineOpenSend('send-1'));
-    await settle();
-    // The decline reads the list again; the event that arrives meanwhile waits for its end.
-    await liveEvent();
-    expect(spark.reads.sends).toBe(3);
-
-    act(() => spark.release());
-    await settle();
-    expect(spark.reads.sends).toBe(4);
-    expect(wallet().sends.errorCode).toBe('ServiceUnavailable');
-    await liveEvent();
-    expect(spark.reads.sends).toBe(5);
-    expect(wallet().sends.errorCode).toBe('ServiceUnavailable');
-
-    await timerTick();
-    expect(wallet().sends.errorCode).toBeUndefined();
-  });
-
-  it('drops the notice of a failed decline when the timer overtakes a live load and reads the list', async () => {
-    const spark = await mount();
-    act(() => void wallet().declineOpenSend('send-1'));
-    await settle();
-    expect(wallet().sends.errorCode).toBe('ServiceUnavailable');
-
-    spark.hold();
-    await liveEvent();
-    await timerTick();
-    // The decline's own read, the live load and the timer's load.
-    expect(spark.reads.sends).toBe(4);
-    act(() => spark.release());
-    await settle();
-    expect(wallet().sends.errorCode).toBeUndefined();
-  });
-
-  it('reads for a live event only once a decline has ended', async () => {
-    const spark = await mount();
-    let refuse: (failure: unknown) => void = () => undefined;
-    spark.session.declineSend = () => new Promise((_resolve, reject) => (refuse = reject));
-    spark.fail('state');
-    spark.hold();
-    await liveEvent();
-    act(() => void wallet().declineOpenSend('send-1'));
-    // The live load under way ends during the decline: its failure stays unnamed.
-    act(() => spark.release());
-    await settle();
-    expect(wallet().balance.errorCode).toBeUndefined();
-    spark.fail();
-    await liveEvent();
-    expect(spark.reads.sends).toBe(2);
-
-    // The decline reads the list, names its failure, and the event is read after that.
-    act(() => refuse({ code: 'ServiceUnavailable' }));
-    await settle();
-    expect(spark.reads.sends).toBe(4);
-    expect(wallet().sends.errorCode).toBe('ServiceUnavailable');
-  });
-
-  it('reads for a live event only once the last of two overlapping declines has ended', async () => {
-    const spark = await mount();
-    const refusals: (() => void)[] = [];
-    spark.session.declineSend = () =>
-      new Promise((_resolve, reject) => refusals.push(() => reject({ code: 'ServiceUnavailable' })));
-    act(() => void wallet().declineOpenSend('send-1'));
-    act(() => void wallet().declineOpenSend('send-2'));
-    await liveEvent();
-    expect(refusals).toHaveLength(2);
-    expect(spark.reads.state).toBe(1);
-
-    // Each decline ends with a read of its own; the event waits for the second one.
-    act(() => refusals[0]());
-    await settle();
-    expect(spark.reads.state).toBe(2);
-
-    act(() => refusals[1]());
-    await settle();
-    expect(spark.reads.state).toBe(4);
-  });
-
-  it('keeps no failure of a later load over a live event after a decline that went through', async () => {
-    const spark = await mount();
-    spark.session.declineSend = (() => Promise.resolve({})) as unknown as SparkWalletSession['declineSend'];
-    act(() => void wallet().declineOpenSend('send-1'));
-    await settle();
-    spark.fail('sends');
-    await timerTick();
-    expect(wallet().sends.errorCode).toBe('ServiceUnavailable');
-
-    spark.fail();
-    await liveEvent();
-    expect(wallet().sends.errorCode).toBeUndefined();
-  });
-
-  it('leaves a payment in progress as it is in every stage, up to its end', async () => {
-    const spark = await mount();
-    let reads = spark.reads.state;
-    // The refresh happens, and the payment is the very same state as before it.
-    const unaffected = async (stage: Wallet['sending']['stage']): Promise<void> => {
-      await settle();
-      const before = wallet().sending;
-      expect(before.stage).toBe(stage);
-      await liveEvent();
-      reads += 1;
-      expect(spark.reads.state).toBe(reads);
-      expect(wallet().sending).toBe(before);
-      expect(spark.sendRuns).toHaveLength(1);
-    };
-
+  it('reads the wallet once at the end of a comparison that the state tells before the request answers', async () => {
+    setStream(false);
+    let answer: (value: unknown) => void = () => undefined;
+    request.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const view = show(true);
+    await act(flush);
+    let asked: Promise<unknown> | undefined;
     act(() => {
-      void wallet().send({ destination: 'lnbcrt1invoice' } as Parameters<Wallet['send']>[0]);
+      asked = view.result.current.compare?.();
     });
-    const [run] = spark.sendRuns;
-    await unaffected('checking');
-    act(() => run.progress('preparing'));
-    await unaffected('preparing');
+    state.mockResolvedValue({ wallet: {}, refresh: DONE });
+    await advance(SPARK_COMPARE_READ_MS);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      answer({ refresh: RUNNING, joined: false });
+      await flush();
+    });
+    await expect(asked).resolves.toEqual({ kind: 'done' });
+    expect(view.result.current.comparing).toBe(false);
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
 
-    const decided: unknown[] = [];
-    const approve = jest.fn();
+  it.each([
+    [
+      'offline',
+      () => jest.spyOn(navigator, 'onLine', 'get').mockReturnValue(false),
+      () => window.dispatchEvent(new Event('online')),
+    ],
+    [
+      'hidden',
+      () => jest.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden'),
+      () => document.dispatchEvent(new Event('visibilitychange')),
+    ],
+  ])('asks nothing for the end of a comparison while the page is %s, and at once after', async (_name, away, back) => {
+    setStream(false);
+    request.mockResolvedValue({ refresh: RUNNING, joined: false });
+    state.mockResolvedValue({ wallet: {}, refresh: RUNNING });
+    const view = show(true);
+    await act(flush);
+    const spy = away();
+    await advance(5 * SPARK_COMPARE_READ_MS);
+    // An event that does not bring the page back changes nothing.
+    act(() => void back());
+    expect(state).not.toHaveBeenCalled();
+
+    spy.mockRestore();
+    act(() => void back());
+    act(() => void back());
+    expect(state).toHaveBeenCalledTimes(1);
+    await act(flush);
+    await advance(SPARK_COMPARE_READ_MS);
+    expect(state).toHaveBeenCalledTimes(2);
+
+    view.unmount();
+    act(() => void back());
+    await advance(SPARK_COMPARE_READ_MS);
+    expect(state).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks no more for the end of a comparison once the stream is back, also with an answer still on its way', async () => {
+    setStream(false);
+    request.mockResolvedValue({ refresh: RUNNING, joined: false });
+    show(true);
+    await act(flush);
+    let answer: (value: unknown) => void = () => undefined;
+    state.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    await advance(SPARK_COMPARE_READ_MS);
+    expect(state).toHaveBeenCalledTimes(1);
+    act(() => setStream(true));
+    await act(async () => {
+      answer({ wallet: {}, refresh: DONE });
+      await flush();
+    });
+    await advance(10 * SPARK_COMPARE_READ_MS);
+    expect(state).toHaveBeenCalledTimes(1);
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it('offers no comparison without a session or with an older wallet-api, and none after the wallet closed', async () => {
+    const older = show(false);
+    await act(flush);
+    expect(older.result.current).toEqual({ comparing: false });
+    expect(request).not.toHaveBeenCalled();
+    older.unmount();
+
+    const view = show(true);
+    await act(flush);
+    let asked: Promise<unknown> | undefined;
     act(() => {
-      void run
-        .confirm({ id: 'send-1', clientRequestId: 'request-1' }, { passkeyRequired: true, approve })
-        .then((decision) => decided.push(decision));
+      asked = view.result.current.compare?.();
     });
-    await unaffected('confirming');
-    expect(decided).toEqual([]);
-    expect(approve).not.toHaveBeenCalled();
-
-    // The offer is still the one the user confirms.
-    act(() => wallet().confirmSend());
-    await settle();
-    expect(approve).toHaveBeenCalledTimes(1);
-    expect(decided).toEqual([true]);
-
-    for (const stage of ['verifying', 'swapping', 'signing', 'following'] as const) {
-      act(() => run.progress(stage));
-      await unaffected(stage);
-    }
-    act(() => run.finish());
-    await settle();
-    expect(wallet().sending).toMatchObject({ stage: 'done', sendId: 'send-1' });
+    view.rerender({ offered: true, session: undefined });
+    await expect(asked).resolves.toEqual({ kind: 'none' });
+    expect(view.result.current).toEqual({ comparing: false });
   });
 });

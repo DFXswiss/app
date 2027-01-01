@@ -20,6 +20,14 @@
  * Playwright's own message (it writes the locator with String(locator)).
  * And in child runs of specs/environment-checks/answered.check.ts: a read of answeredByGuard (test-only configurations)
  * is answered with an empty 200 and never sent; without the entry it is blocked.
+ * And in child runs of specs/environment-checks/page-write.check.ts: a page's POST that the list names is blocked in a run
+ * that only reads (as on stg and prd) and never reaches the stand-in, while a run that may write (as on dev) sends it.
+ * And in child runs of specs/environment-checks/credential-redirect.check.ts: the guard refuses the redirect of a request
+ * that carries a credential, a second server on the list gets nothing, and the run fails with the reason and without the
+ * value; the same redirect of a request without a credential is followed.
+ * And in child runs of specs/environment-checks/answer-origin.check.ts: the checks of fixtures/master-data.ts and
+ * fixtures/test-customer.ts take no answer of another origin, none behind a redirect, and none to a request for the
+ * assets without its query.
  * And in a child run of specs/environment-checks/trickle-browser.check.ts: a page read whose answer keeps trickling is
  * ended at the guard's limit for the whole request (a short one, requestLimitMs of the test-only configuration),
  * logged `timed_out` and aborted in the browser, and the stand-in sees its connection closed.
@@ -53,6 +61,7 @@ import {
   STAND_IN_COMMIT,
   STAND_IN_SECRET,
   startStandIn,
+  type ListSource,
   type StandIn,
 } from './fixtures/environment-stand-in';
 import {
@@ -253,6 +262,146 @@ test.describe('Run mode in the browser (local stand-in)', () => {
     const blocked = await runStandIn({ standIn, specs: { 'answered.check.ts': true } });
     expect(blocked.status, blocked.stderr).toBe(1);
     expect(standIn.outside.hits).toEqual([]);
+  });
+
+  test('a page cannot send a write of the list in a run that only reads, and can in one that may write', async () => {
+    test.setTimeout(180_000);
+    const allowed: AllowedRequest[] = [
+      { method: 'GET', host: standIn.host, path: '/v1/read', why: 'a read' },
+      { method: 'GET', host: standIn.host, path: '/version.json', why: 'the app version' },
+      { method: 'GET', host: standIn.host, path: '/version', why: 'the API version' },
+      { method: 'POST', host: standIn.host, path: '/v1/auth/signIn', why: 'the sign-in' },
+    ];
+    const run = (readsOnly: boolean, answer: string) =>
+      runStandIn({
+        standIn,
+        specs: { 'page-write.check.ts': true },
+        allowed,
+        readsOnly,
+        env: { E2E_STAND_IN_EXPECTED_ANSWER: answer },
+      });
+    const writes = (): string[] => standIn.hits.filter((hit) => hit.startsWith('POST '));
+
+    // As on stg and prd: the list names the sign-in, and the page's POST of it never leaves.
+    standIn.hits.length = 0;
+    const reads = await run(true, 'no answer');
+    expect(writes(), 'writes the stand-in received').toEqual([]);
+    expect(reads.status, reads.stderr).toBe(1);
+    const problem =
+      `blocked POST ${standIn.url}/v1/auth/signIn, a write, and a run on stand-in sends reads only: the one write its ` +
+      'list may name is the claimed sign-in of the test customer, never one of a page or of another request';
+    const error = String(reads.lines.find((line) => line.type === 'test')?.error);
+    expect(error).toContain(problem);
+    expect(error, "the check's own assertion passed").not.toContain('expect(');
+    expect(reads.lines.filter((line) => line.type === 'request' && line.method === 'POST')).toEqual([
+      expect.objectContaining({ source: 'browser', outcome: 'blocked', status: null, timing: 'none' }),
+    ]);
+
+    // As on dev: the list alone decides.
+    const writing = await run(false, 'answered 201');
+    expect(writing.status, `${writing.stderr}\n${writing.stdout}`).toBe(0);
+    expect(writes()).toEqual(['POST /v1/auth/signIn']);
+  });
+
+  test('a redirect of a request that carries a credential is refused, and one without is followed', async () => {
+    test.setTimeout(240_000);
+    const outsideHost = new URL(standIn.outside.url).host;
+    const allowed: AllowedRequest[] = [
+      { method: 'GET', host: standIn.host, path: '/v1/read', why: 'a read' },
+      { method: 'GET', host: standIn.host, path: '/redirect-out', why: 'a redirect to the second server' },
+      { method: 'GET', host: outsideHost, path: '/outside', why: 'the second server, which this list names' },
+      { method: 'GET', host: standIn.host, path: '/version.json', why: 'the app version' },
+      { method: 'GET', host: standIn.host, path: '/version', why: 'the API version' },
+    ];
+    const run = (answer: string, credential?: string) => {
+      standIn.hits.length = 0;
+      standIn.outside.hits.length = 0;
+      return runStandIn({
+        standIn,
+        specs: { 'credential-redirect.check.ts': true },
+        allowed,
+        env: {
+          E2E_STAND_IN_EXPECTED_ANSWER: answer,
+          E2E_STAND_IN_CREDENTIAL: credential,
+          E2E_STAND_IN_CREDENTIAL_VALUE: STAND_IN_SECRET,
+        },
+      });
+    };
+
+    for (const name of ['x-kyc-code', 'Authorization']) {
+      const refused = await run('no answer', name);
+      // The first server answered its redirect, and the second one, although the list names it, got nothing.
+      expect(standIn.hits, name).toContain('GET /redirect-out');
+      expect(standIn.outside.hits, `${name}: requests the second server received`).toEqual([]);
+      expect(refused.status, refused.stderr).toBe(1);
+      const reason =
+        `answered with a redirect (status 302), and the request carries a credential (${name.toLowerCase()}): the ` +
+        'guard refuses every redirect of such a request and sent nothing further';
+      const error = String(refused.lines.find((line) => line.type === 'test')?.error);
+      expect(error).toContain(`blocked GET ${standIn.url}/redirect-out, ${reason}`);
+      expect(error, "the check's own assertion passed").not.toContain('expect(');
+      expect(
+        refused.lines.filter((line) => line.type === 'request' && String(line.url).includes('/redirect-out')),
+      ).toEqual([expect.objectContaining({ source: 'browser', status: 302, outcome: 'blocked', reason })]);
+      // Neither the log nor the output of the run holds the value or the address the redirect named.
+      for (const text of [refused.stdout, refused.stderr]) {
+        expect(text).not.toContain(STAND_IN_SECRET);
+        expect(text).not.toContain(outsideHost);
+      }
+    }
+
+    const followed = await run('outside');
+    expect(followed.lines.find((line) => line.type === 'run')?.problems, followed.stderr).toEqual([]);
+    expect(followed.status, `${followed.stderr}\n${followed.stdout}`).toBe(0);
+    expect(standIn.outside.hits).toEqual(['GET /outside']);
+  });
+
+  test('the checks of the live tests take an answer only from the tested API, directly, and to a request with its query', async () => {
+    test.setTimeout(300_000);
+    const allowed: AllowedRequest[] = [
+      ...['/buy', '/robots.txt', '/v1/fiat', '/v1/asset', '/moved/*', '/version.json', '/version'].map((pathname) => ({
+        method: 'GET',
+        host: standIn.host,
+        path: pathname,
+        why: 'the buy page and its lists',
+      })),
+      ...['/v1/fiat', '/v1/asset'].map((pathname) => ({
+        method: 'GET',
+        host: new URL(standIn.outside.url).host,
+        path: pathname,
+        why: 'the lists at the second server, which is not the tested API',
+      })),
+    ];
+    const cases: { lists: ListSource; reason?: string; assetReason?: string }[] = [
+      { lists: 'direct' },
+      { lists: 'outside', reason: 'an answer of the tested API' },
+      { lists: 'redirected', reason: 'an answer through a redirect' },
+      { lists: 'without-query', assetReason: "the app's request carries includePrivate=true" },
+    ];
+    try {
+      for (const { lists, reason, assetReason } of cases) {
+        standIn.lists = lists;
+        const result = await runStandIn({
+          standIn,
+          specs: { 'answer-origin.check.ts': true },
+          allowed,
+          env: { E2E_STAND_IN_LISTS_REASON: reason, E2E_STAND_IN_ASSET_REASON: assetReason },
+        });
+        // The check's own assertions passed, and the guard stopped nothing: every address is on the list of the run.
+        const tests = result.lines.filter((line) => line.type === 'test');
+        expect(
+          tests.map((line) => [line.result, line.error]),
+          `${lists}\n${result.stderr}`,
+        ).toEqual([
+          ['passed', null],
+          ['passed', null],
+        ]);
+        expect(result.lines.find((line) => line.type === 'run')?.problems, lists).toEqual([]);
+        expect(result.status, lists).toBe(0);
+      }
+    } finally {
+      standIn.lists = undefined;
+    }
   });
 
   test('a page read whose answer keeps trickling is ended at the limit, logged timed_out and aborted in the browser', async () => {

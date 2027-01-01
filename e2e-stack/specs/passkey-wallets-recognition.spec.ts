@@ -213,7 +213,7 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
     await expect(
       sheet.getByText('Enter the password of this wallet. The key or recovery words are encrypted with it.'),
     ).toBeVisible({ timeout: 30_000 });
-    expect(await accountWallets(walletAccountId)).toEqual([]);
+    expect((await accountWallets(walletAccountId)).length).toBe(0);
     await sheet.getByLabel('Password', { exact: true }).fill(password);
     await sheet.getByRole('button', { name: 'Unlock' }).click();
 
@@ -350,7 +350,7 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
       (r) => r.length === 1 && r[0].descriptors === 4,
     );
     expect(stored.purpose).toBe('imported-seed');
-    expect(await accountWallets(walletAccountId)).toEqual([]);
+    expect((await accountWallets(walletAccountId)).length).toBe(0);
     // wallet-api watches the words' BIP-84 account: its first receive address is the one computed here.
     const firstAddress = regtestReceiveAddress(mnemonic, 0);
     await waitFor(
@@ -384,7 +384,10 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
     );
     expect(stored.descriptor).toMatch(/^wpkh\(/);
     expect(await walletAddresses(stored.id)).toContain(regtestReceiveAddress(mnemonic, 0));
-    expect(await page.evaluate(() => window.localStorage.getItem('dfx.wallet.labels.v1'))).toBeNull();
+    expect(
+      await page.evaluate(() => window.localStorage.getItem('dfx.wallet.labels.v1') === null),
+      'the device keeps no name',
+    ).toBe(true);
   });
 
   test('an extended public key that does not tell its script type: wallet-api lists them, the chosen one is added', async ({
@@ -459,7 +462,7 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
     // The step stays usable: the kinds can still be chosen by hand.
     if (glassOn()) await sheet.getByRole('button', { name: 'Back' }).click();
     await expectAddChoice(sheet);
-    expect(await accountWallets(walletAccountId)).toEqual([]);
+    expect((await accountWallets(walletAccountId)).length).toBe(0);
     expectNotSent(sent, [vprv]);
   });
 });

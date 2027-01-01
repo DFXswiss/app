@@ -150,21 +150,49 @@ tests:
   The one exception is the run mode for dev, stg or prd
   (`e2e-stack/playwright.environments.config.ts`): it runs only the spec files
   that `e2e-stack/test-environments.json` switches on for that environment,
-  sends only the reads on the versioned allowed list
+  sends only the requests on the versioned allowed list
   (`e2e-stack/allowed-requests.json`), and an environment is switched on only by
   owner decision in a reviewed pull request; see
-  [Test environments](docs/test-environments.md). On dev alone that list also
-  names the writes of three tests: the passkey wallet, which registers at most
-  one fresh wallet per run (at most seven an hour) that the tests of the DFX Web Wallet's
-  functions share, the key pair login, which opens a new customer on every
-  run, and the company sign-in of the WalletPartner dashboard, which stores one
-  `ip_log` row per sign-in (owner decisions and order of 2026-12-27, the
-  functions of the wallet by owner order of 2026-12-28); stg and prd keep reads
-  only; see
-  [The passkey wallet on dev](docs/test-environments.md#the-passkey-wallet-on-dev),
-  [The DFX Web Wallet on dev](docs/test-environments.md#the-dfx-web-wallet-on-dev),
-  [The key pair login on dev](docs/test-environments.md#the-key-pair-login-on-dev)
-  and [The company sign-in on dev](docs/test-environments.md#the-company-sign-in-on-dev).
+  [Test environments](docs/test-environments.md). This is the upper limit: the
+  list of an environment may never name more than this.
+  - **stg:** reads only.
+  - **prd:** reads and one write, the sign-in of prd's own dedicated test
+    customer (owner decision of 2026-12-31). Everything else on prd stays reads
+    only.
+  - **dev:** reads, the sign-in of dev's own dedicated test customer (owner
+    decision of 2026-12-31) and the writes of three tests: the passkey wallet,
+    which registers at most one fresh wallet per run (at most seven an hour)
+    that the tests of the DFX Web Wallet's functions share, the key pair login,
+    which opens a new customer on every run, and the company sign-in of the
+    WalletPartner dashboard, which stores one `ip_log` row per sign-in (owner
+    decisions and order of 2026-12-27, the functions of the wallet by owner
+    order of 2026-12-28); see
+    [The passkey wallet on dev](docs/test-environments.md#the-passkey-wallet-on-dev),
+    [The DFX Web Wallet on dev](docs/test-environments.md#the-dfx-web-wallet-on-dev),
+    [The key pair login on dev](docs/test-environments.md#the-key-pair-login-on-dev)
+    and [The company sign-in on dev](docs/test-environments.md#the-company-sign-in-on-dev).
+
+  The sign-in of the dedicated test customer, on prd and on dev alike:
+  - It is `POST /v1/auth/signIn` of that environment's own dedicated test
+    customer and of nobody else. It carries only the address and the signature
+    of that customer and gives read access to nobody else's data.
+  - A run makes at most one attempt. A failed attempt counts, and there is no
+    retry.
+  - Only the test itself sends it, never a page.
+  - It is never a registration: `POST /v1/auth` and `POST /v1/auth/signUp` stay
+    forbidden on prd, and for this customer on dev.
+  - It leaves behind one `ip_log` row, the change log row of that insert where
+    the change log triggers are installed, and, only from an IP on the API's
+    block list, the lasting mark `hasIpRisk` on that account. A login event is
+    sent to the fraud screening provider where it is configured: its delivery is
+    attempted once, and a failed delivery can store an error row.
+
+  From its merge this rule takes precedence over the stricter sentences of
+  `docs/test-environments.md`. Until the pull request that adds the sign-in also
+  changes that document and the lists, the lists stay as they are and name no
+  such sign-in. The section on the dedicated test customer follows in
+  `docs/test-environments.md` with that pull request.
+
 - A new end-to-end test that only reads and needs no test data is written as a
   **shared** test in `e2e-stack/specs/shared/` from the start, so the same test
   runs in `ci` and can be switched on for dev, stg and prd; see
@@ -923,8 +951,8 @@ build with the switch off has it.
   it. While the browser is offline none of this runs, so the offline view sends nothing: the stream
   closes, no retry, poll or load starts, and back online the stream opens again and the screens load once. It has no route and no menu entry; `src/__tests__/passkey-live.test.tsx` tests both positions, and
   `src/__tests__/passkey-desk.test.tsx`, `src/__tests__/passkey-tx-detail.test.tsx`,
-  `src/__tests__/passkey-business-detail.test.tsx`, `src/__tests__/passkey-business-history.test.tsx` and
-  `src/__tests__/passkey-spark-live.test.tsx` the background loads. `e2e-stack/specs/passkey-wallet.spec.ts` shows a payment unconfirmed and then confirmed without a page reload.
+  `src/__tests__/passkey-business-detail.test.tsx` and `src/__tests__/passkey-business-history.test.tsx` the background
+  loads. `e2e-stack/specs/passkey-wallet.spec.ts` shows a payment unconfirmed and then confirmed without a page reload.
   Under the [hard rule on events](#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based) an open wallet
   that runs without the stream is a defect. The load every 60 seconds does not yet meet point 6 of that rule and is a
   defect under point 8: it runs in place of the stream while the stream is down, so the user depends on it, and no event
@@ -1122,6 +1150,24 @@ build with the switch off has it.
   OpenCryptoPay, not to the DFX API or wallet-api, so the switch is in this app.
   `src/__tests__/spar-place-map.test.tsx` tests both positions, and the SPAR case of
   `e2e-stack/specs/payment-links.spec.ts` follows it in the switch set of the run.
+- `paymentPageQrByDevice`: when it is on, the payer's device decides where `/pl` shows the QR code of a payment. A
+  desktop shows it large with the sentence to scan it; a phone or tablet leads to the wallet choice and keeps the code in
+  the payment details. The device is read from its pointer (`(pointer: coarse)`) in one place, `src/hooks/device.hook.ts`,
+  never from the user agent. `displayQr` of the API makes the code large on every device, and an absent value counts as
+  `false`; so the setting on `/routes` is called "Always show QR code". The code encodes the OpenCryptoPay link, so a
+  payment in another standard shows none, and without a payment the sentence for the counter names none. When it is off,
+  `displayQr` alone decides whether the code is large, the page always asks to scan it, and the setting is called
+  "Display QR code". The switch changes only how the app shows what the API already sends, so it is in this app.
+  `src/__tests__/payment-link.screen.test.tsx` and `src/__tests__/payment-routes.screen.test.tsx` test both positions, and
+  the QR code cases of `e2e-stack/specs/payment-links.spec.ts` follow it in the switch set of the run.
+- `invoicePayerMode` (the page `/invoice` for the person who pays an invoice): when it is on, `/invoice` with `pay` set
+  to `1`, `true` or `yes`, the link of the QR code on a paper invoice (`/invoice?recipient=<route>&pay=1`), speaks to
+  the payer: the merchant of the link as text, the invoice number and the amount to type in, and the way on to `/pl`,
+  which gets the parameters of the checked payment and no other one of the opened link. When it is off, or `pay` has
+  another value or is missing, `/invoice` is the merchant's page that creates a link. It only changes how the app shows
+  the two calls the page makes in both positions, so the switch is in this app.
+  `src/__tests__/invoice-payer-mode.test.tsx` tests both positions, and the payer cases of
+  `e2e-stack/specs/payment-links.spec.ts` follow it in the switch set of the run.
 
 Point 7 holds in the files themselves: `stg.json` equals `prd.json` in every switch, by the interpretation of [Staging
 and Production have identical feature switches](#staging-and-production-have-identical-feature-switches) at every
@@ -5032,7 +5078,6 @@ receives inside its own ledger, with the shapes of mainnet, and the harness runs
 Breez key of its own. Each case follows wallet-api's switches in DEV: cases 1, 3 to 6 and 8 to 10 are skipped with their
 reason while one they need is off, cases 2, 7 and 11 to 17 prove the off position instead (12 only for a wallet
 package without `cancelSend`; it is skipped, as the app pins one that has it; the reality declaration names what each
-proves in which position), and cases 18 to 21 are skipped for the spark family only and follow every other switch. What
-the cases leave out, and what a green run does not prove, is in the reality declaration of
+proves in which position), and cases 18 to 20 are skipped for the spark family only. What the cases leave out, and what a green run does not prove, is in the reality declaration of
 `docs/test-architecture.md`. The OpenCryptoPay view of a payment link has its own spec on the same pair and on the
 isolated loc builds, `e2e-stack/specs/passkey-open-crypto-pay.spec.ts`.

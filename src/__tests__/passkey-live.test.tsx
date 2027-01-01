@@ -11,16 +11,25 @@ jest.mock('@dfx.swiss/react', () => ({
 
 import { act, render, renderHook } from '@testing-library/react';
 import {
+  accountNews,
+  changedKinds,
   getLiveVersion,
+  isLiveStreamOpen,
   LIVE_BACKOFF_MAX_MS,
   LIVE_DEBOUNCE_MS,
   LIVE_FALLBACK_POLL_MS,
   LIVE_HEARTBEAT_TIMEOUT_MS,
   LIVE_STABLE_MS,
   liveUpdatesOffered,
+  liveVersionPolled,
+  LOST_LIVE_EVENT,
+  noteNews,
+  paymentNews,
   publishLiveVersion,
   startLiveUpdates,
   subscribeLiveVersion,
+  subscribeSparkEvents,
+  useLiveStreamOpen,
   useLiveVersion,
   usePasskeyLiveUpdates,
 } from '../components/home/wallet/passkey-live';
@@ -216,6 +225,19 @@ describe('liveUpdatesOffered', () => {
   });
 });
 
+describe('changedKinds', () => {
+  it.each([
+    ['{"kinds":["spark","history"]}', ['spark', 'history']],
+    ['{"kinds":["spark",7]}', ['spark']],
+    ['{"kinds":[]}', undefined],
+    ['{"kinds":"spark"}', undefined],
+    ['null', undefined],
+    ['', undefined],
+  ])('reads %s', (data, kinds) => {
+    expect(changedKinds(data)).toEqual(kinds);
+  });
+});
+
 describe('startLiveUpdates without the stream', () => {
   it('opens no stream and loads once, debounced, on focus and when the tab becomes visible', async () => {
     stop = startLiveUpdates('token', false);
@@ -258,7 +280,7 @@ describe('startLiveUpdates without the stream', () => {
     expect(mockOpenStream).not.toHaveBeenCalled();
   });
 
-  it('drops a pending load when the network went before the browser says so', async () => {
+  it('drops a pending load when the network is gone before the browser tells it', async () => {
     stop = startLiveUpdates('token', false);
     window.dispatchEvent(new Event('focus'));
     onLine = false;
@@ -396,10 +418,7 @@ describe('startLiveUpdates with the stream', () => {
     expect(first.handlers.signal.aborted).toBe(false);
     await advance(1000);
     expect(first.handlers.signal.aborted).toBe(true);
-    // Reconnect after the first delay of the backoff (1 s, half of it with the jitter at 0).
-    await advance(499);
-    expect(calls).toHaveLength(1);
-    await advance(1);
+    // It lived longer than 30 s: opened again at once.
     expect(calls).toHaveLength(2);
   });
 
@@ -451,7 +470,7 @@ describe('startLiveUpdates with the stream', () => {
     expect(calls).toHaveLength(2);
   });
 
-  it('starts the delay over after a stream that lived longer than 30 s, not after a short one', async () => {
+  it('opens a stream that lived longer than 30 s again at once, and starts the delay over; not after a short one', async () => {
     stop = startLiveUpdates('token', true);
     // Two failures without an open stream: the next delay would be 2 s.
     await act(async () => {
@@ -478,7 +497,7 @@ describe('startLiveUpdates with the stream', () => {
     await advance(1);
     expect(calls).toHaveLength(4);
 
-    // A stream that lived over 30 s and ended (the server's limit): back to 1 s.
+    // A stream that lived over 30 s and ended (the server's limit): opened again without a delay.
     lastCall().handlers.onOpen();
     for (let waited = 0; waited <= LIVE_STABLE_MS; waited += 10_000) {
       lastCall().handlers.onActivity();
@@ -488,10 +507,86 @@ describe('startLiveUpdates with the stream', () => {
       lastCall().resolve();
       await flush();
     });
-    await advance(499);
-    expect(calls).toHaveLength(4);
-    await advance(1);
     expect(calls).toHaveLength(5);
+
+    // The next one fails: the first delay again, not the one it had grown to.
+    await act(async () => {
+      lastCall().reject(new Error('network'));
+      await flush();
+    });
+    await advance(499);
+    expect(calls).toHaveLength(5);
+    await advance(1);
+    expect(calls).toHaveLength(6);
+  });
+
+  describe('the events of the Spark wallet', () => {
+    let spark: jest.Mock;
+    let leave: () => void;
+
+    beforeEach(() => {
+      spark = jest.fn();
+      leave = subscribeSparkEvents(spark);
+      stop = startLiveUpdates('token', true);
+      lastCall().handlers.onOpen();
+    });
+
+    afterEach(() => leave());
+
+    it('tells the listeners at once, every time, and loads nothing else for the kind spark alone', async () => {
+      lastCall().handlers.onEvent({ event: 'changed', data: '{"kinds":["spark"]}' });
+      expect(spark).toHaveBeenCalledTimes(1);
+      lastCall().handlers.onEvent({ event: 'changed', data: '{"kinds":["spark"]}' });
+      expect(spark).toHaveBeenCalledTimes(2);
+      await advance(LIVE_DEBOUNCE_MS);
+      expect(refreshes).not.toHaveBeenCalled();
+
+      leave();
+      lastCall().handlers.onEvent({ event: 'changed', data: '{"kinds":["spark"]}' });
+      expect(spark).toHaveBeenCalledTimes(2);
+    });
+
+    it('leaves the Spark wallet alone for other kinds', async () => {
+      lastCall().handlers.onEvent({ event: 'changed', data: '{"kinds":["history","portfolio"]}' });
+      await advance(LIVE_DEBOUNCE_MS);
+      expect(spark).not.toHaveBeenCalled();
+      expect(refreshes).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['ready', 'ready', '{}'],
+      ['a change of both', 'changed', '{"kinds":["history","spark"]}'],
+      ['a change without kinds', 'changed', '{}'],
+      ['a change that cannot be read', 'changed', 'x'],
+    ])('does both for %s', async (_name, event, data) => {
+      lastCall().handlers.onEvent({ event, data });
+      expect(spark).toHaveBeenCalledTimes(1);
+      await advance(LIVE_DEBOUNCE_MS);
+      expect(refreshes).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('says whether the stream is open', async () => {
+    const { result } = renderHook(() => useLiveStreamOpen());
+    act(() => void (stop = startLiveUpdates('token', true)));
+    expect(result.current).toBe(false);
+    act(() => lastCall().handlers.onOpen());
+    expect(result.current).toBe(true);
+    await act(async () => {
+      lastCall().reject(new Error('network'));
+      await flush();
+    });
+    expect(result.current).toBe(false);
+
+    await advance(500);
+    act(() => lastCall().handlers.onOpen());
+    expect(isLiveStreamOpen()).toBe(true);
+    const closed = lastCall();
+    act(() => setVisibility('hidden'));
+    expect(result.current).toBe(false);
+    // An answer of the stream that was closed meanwhile opens nothing.
+    act(() => closed.handlers.onOpen());
+    expect(result.current).toBe(false);
   });
 
   it.each([401, 403])('ends the stream for the session on %s, with no retry and no poll', async (status) => {
@@ -550,6 +645,97 @@ describe('startLiveUpdates with the stream', () => {
     await advance(LIVE_BACKOFF_MAX_MS + LIVE_FALLBACK_POLL_MS);
     expect(calls).toHaveLength(1);
     expect(refreshes).not.toHaveBeenCalled();
+  });
+});
+
+// CONTRIBUTING.md, hard rule, point 6: what the periodic comparison finds is logged as a defect of the event path.
+describe('the safety poll', () => {
+  async function untilPoll(): Promise<void> {
+    stop = startLiveUpdates('token', true);
+    mockOpenStream.mockImplementation(() => new Promise(() => undefined));
+    await act(async () => {
+      lastCall().reject(new Error('network'));
+      await flush();
+    });
+    await advance(LIVE_FALLBACK_POLL_MS);
+  }
+
+  it('marks a load it alone asked for', async () => {
+    await untilPoll();
+    await advance(LIVE_DEBOUNCE_MS);
+    expect(refreshes).toHaveBeenCalledTimes(1);
+    expect(liveVersionPolled()).toBe(true);
+    publishLiveVersion();
+    expect(liveVersionPolled()).toBe(false);
+  });
+
+  it('marks no load that a focus asked for as well', async () => {
+    await untilPoll();
+    window.dispatchEvent(new Event('focus'));
+    await advance(LIVE_DEBOUNCE_MS);
+    expect(refreshes).toHaveBeenCalledTimes(1);
+    expect(liveVersionPolled()).toBe(false);
+  });
+
+  it('marks no load of a focus the poll joins', async () => {
+    stop = startLiveUpdates('token', true);
+    mockOpenStream.mockImplementation(() => new Promise(() => undefined));
+    await act(async () => {
+      lastCall().reject(new Error('network'));
+      await flush();
+    });
+    await advance(LIVE_FALLBACK_POLL_MS - 1);
+    window.dispatchEvent(new Event('focus'));
+    await advance(LIVE_DEBOUNCE_MS);
+    expect(refreshes).toHaveBeenCalledTimes(1);
+    expect(liveVersionPolled()).toBe(false);
+  });
+
+  it('logs only news a poll finds after a first answer, without any data of the wallet', () => {
+    const log = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const seen: { current: string | undefined } = { current: undefined };
+    noteNews(seen, 'a', true);
+    noteNews(seen, 'a', true);
+    noteNews(seen, 'b', false);
+    expect(log).not.toHaveBeenCalled();
+    noteNews(seen, 'c', true);
+    expect(log.mock.calls).toEqual([[LOST_LIVE_EVENT]]);
+    expect(seen.current).toBe('c');
+  });
+
+  it('takes the balance, the chain rows and the payments of an account answer as its news, nothing else', () => {
+    const answer = {
+      balance: { total: 5 },
+      history: [{ txid: 'a', height: 0, confirmations: 1 }],
+      outgoing: [{ txid: 'b', status: 'queued', attempts: 1 }],
+      receiveIndex: 3,
+    };
+    const news = accountNews(answer);
+    expect(accountNews({ ...answer, receiveIndex: 4 })).toBe(news);
+    expect(accountNews({ ...answer, outgoing: [{ txid: 'b', status: 'queued', attempts: 2 }] })).toBe(news);
+    expect(accountNews({ ...answer, outgoing: [{ txid: 'b', status: 'broadcast', attempts: 1 }] })).not.toBe(news);
+    expect(accountNews({ ...answer, history: [{ txid: 'a', height: 7 }] })).not.toBe(news);
+    expect(accountNews({ ...answer, balance: { total: 6 } })).not.toBe(news);
+  });
+
+  it('takes the cancellation and the versions of a payment as its news, not what the visitor may ask for', () => {
+    const payment = { txid: 'b', status: 'broadcast', cancellable: true, cancellation: null, currentTxid: 'b' };
+    const same = { ...payment, cancellable: false, speedUp: { possible: false } };
+    const changes = [
+      { ...payment, cancellation: { txid: 'c', state: 'pending' } },
+      { ...payment, cancellation: { txid: 'c', state: 'cancelled' } },
+      { ...payment, currentTxid: 'd' },
+      { ...payment, replacesTxid: 'a', replacementKind: 'speedUp' },
+      { ...payment, parentTxid: 'a' },
+    ];
+    for (const news of [
+      paymentNews,
+      (row: object) => accountNews({ outgoing: [row] }),
+      (row: object) => accountNews({ outgoing: [], unresolvedPayment: row }),
+    ]) {
+      expect(news(same)).toBe(news(payment));
+      expect(new Set([payment, ...changes].map(news)).size).toBe(changes.length + 1);
+    }
   });
 });
 
@@ -613,18 +799,43 @@ describe('usePasskeyLiveUpdates', () => {
     expect(refreshes).toHaveBeenCalledTimes(1);
   });
 
-  it.each([
-    ['a config that fails', { getConfig: () => Promise.reject(new Error('down')) }],
-    ['a client without the call', {}],
-  ])('opens no stream after %s, but loads on focus', async (_case, api) => {
-    mockUseWalletApi.mockReturnValue(api);
+  // A failed read of the config never leaves the page without events: the stream itself says whether it is offered.
+  it('asks for the stream after a config that fails, again until wallet-api answers, and ends it on a 403', async () => {
+    mockUseWalletApi.mockReturnValue({ getConfig: () => Promise.reject(new Error('down')) });
     const view = render(<Probe token="t" />);
     await act(flush);
-    expect(calls).toHaveLength(0);
-    window.dispatchEvent(new Event('focus'));
-    await advance(LIVE_DEBOUNCE_MS);
-    expect(refreshes).toHaveBeenCalledTimes(1);
+    expect(calls).toHaveLength(1);
+    await act(async () => {
+      lastCall().reject(new TypeError('Failed to fetch'));
+      await flush();
+    });
+    await advance(500);
+    expect(calls).toHaveLength(2);
+    await act(async () => {
+      lastCall().reject(new WalletStreamRefused(403, 'WalletFeatureDisabled'));
+      await flush();
+    });
+    await advance(LIVE_FALLBACK_POLL_MS * 2);
+    expect(calls).toHaveLength(2);
+    expect(refreshes).not.toHaveBeenCalled();
     view.unmount();
+  });
+
+  it('shares one stream between the screens of a session and ends it with the last one', async () => {
+    const getConfig = jest.fn().mockResolvedValue({ features: { liveUpdates: true } });
+    mockUseWalletApi.mockReturnValue({ getConfig });
+    const wallet = render(<Probe token="shared" />);
+    const payment = render(<Probe token="shared" />);
+    const other = render(<Probe token="other" />);
+    await act(flush);
+    expect(getConfig).toHaveBeenCalledTimes(2);
+    expect(calls.map(({ token }) => token)).toEqual(['shared', 'other']);
+    wallet.unmount();
+    expect(calls[0].handlers.signal.aborted).toBe(false);
+    payment.unmount();
+    expect(calls[0].handlers.signal.aborted).toBe(true);
+    expect(calls[1].handlers.signal.aborted).toBe(false);
+    other.unmount();
   });
 
   it('starts nothing when the wallet closes before the config answers', async () => {
