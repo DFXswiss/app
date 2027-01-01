@@ -11847,7 +11847,7 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
         expect(screen.queryByText('Ethereum & EVM')).toBeNull();
       });
 
-      it.each(OFFS)('Receive is the panel of the families while %s, as in a wallet without EVM', async (_name, fail) => {
+      it.each(OFFS)('Receive is the panel of a wallet without EVM while %s', async (_name, fail) => {
         offer(...EVM_IDS);
         await home(OFF);
         await click('Receive');
