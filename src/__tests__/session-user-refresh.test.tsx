@@ -224,16 +224,21 @@ function App({ children }: { children: ReactNode }): JSX.Element {
   );
 }
 
-// A login: the provider and the SDK both load the user, and both answers still deny the limit request.
-async function login(page: JSX.Element, path = '/'): Promise<void> {
+function open(page: JSX.Element, path = '/'): void {
   render(
     <MemoryRouter initialEntries={[path]}>
       <App>{page}</App>
     </MemoryRouter>,
   );
-  await answer(0, user(false));
+}
+
+// A login: the provider and the SDK both load the user, the SDK's answer first, and both answers still deny the limit
+// request. The other order: 'the SDK gets its first user while the refresh runs'.
+async function login(page: JSX.Element, path = '/'): Promise<void> {
+  open(page, path);
   await act(async () => mockSdk.set({ user: user(false) }));
   await settle();
+  await answer(0, user(false));
 }
 
 async function visitAgain(): Promise<void> {
@@ -325,6 +330,54 @@ describe('the KYC status', () => {
     await visitAgain();
     expect(mockFetches).toHaveLength(3);
   });
+
+  // The account screen mounts KycStatus again while the refresh runs: the new one starts no second load and shows the
+  // answer of the running load, also after a later visit.
+  it('keeps one refresh when its parent mounts it again during the reload, and shows the answer of that refresh', async () => {
+    await login(<KycStatus />);
+    expect(mockFetches).toHaveLength(2);
+
+    await visitAgain();
+    expect(mockFetches).toHaveLength(2);
+    expect(offersLimit()).toBe(false);
+
+    await answer(1, user(true));
+    expect(offersLimit()).toBe(true);
+    await visitAgain();
+    expect(offersLimit()).toBe(true);
+    expect(mockFetches).toHaveLength(2);
+  });
+
+  // The other order of the login: the provider answers first and KycStatus asks for a fresh user before the SDK has one.
+  // The SDK's user that arrives then is of unknown age, so the refresh's answer cannot be told newer than it: the provider
+  // loads once more, and the grant of that load counts for a newly approved customer.
+  it('offers the limit request of a newly approved customer when the SDK gets its first user while the refresh runs', async () => {
+    open(<KycStatus />);
+    await answer(0, user(false));
+    expect(mockFetches).toHaveLength(2);
+
+    await act(async () => mockSdk.set({ user: user(false) }));
+    await settle();
+    expect(mockFetches).toHaveLength(3);
+    await answer(1, user(true));
+    expect(offersLimit()).toBe(false);
+    await answer(2, user(true));
+    expect(offersLimit()).toBe(true);
+  });
+
+  it('offers the limit request again when the SDK gets its first user after the refresh answered', async () => {
+    open(<KycStatus />);
+    await answer(0, user(false));
+    await answer(1, user(true));
+    expect(offersLimit()).toBe(true);
+
+    await act(async () => mockSdk.set({ user: user(false) }));
+    await settle();
+    expect(mockFetches).toHaveLength(3);
+    expect(offersLimit()).toBe(false);
+    await answer(2, user(true));
+    expect(offersLimit()).toBe(true);
+  });
 });
 
 describe('the KYC screen /kyc', () => {
@@ -377,6 +430,29 @@ describe('the passkey wallet page /wallet/kyc inside the home screen', () => {
     const reads = mockGetKycInfo.mock.calls.length;
     await settle();
     expect(mockGetKycInfo).toHaveBeenCalledTimes(reads);
+  });
+
+  // A load of the SDK replaces the wallet with the home screen's spinner and mounts the KYC screen again afterwards. With
+  // every step done and no grant the page still asks for no fresh user, so the new mount starts no further load.
+  it('mounts the page again after a load of the SDK without loading the user again', async () => {
+    mockGetKycInfo.mockImplementation(async () => kycInfo(30));
+    await login(<HomeScreen />, '/wallet/kyc');
+    expect(screen.getByText('Level {{level}}')).toBeInTheDocument();
+    const readsBefore = mockGetKycInfo.mock.calls.length;
+
+    await act(async () => mockSdk.reloadUser());
+    expect(screen.getByTestId('spinner')).toBeInTheDocument();
+    expect(screen.queryByText('Level {{level}}')).not.toBeInTheDocument();
+    await answer(1, user(false));
+    expect(screen.queryByTestId('spinner')).not.toBeInTheDocument();
+    expect(screen.getByText('Level {{level}}')).toBeInTheDocument();
+    const readsAfter = mockGetKycInfo.mock.calls.length;
+    expect(readsAfter).toBeGreaterThan(readsBefore);
+
+    await settle();
+    expect(mockSdk.loads).toBe(1);
+    expect(mockFetches).toHaveLength(2);
+    expect(mockGetKycInfo).toHaveBeenCalledTimes(readsAfter);
   });
 });
 

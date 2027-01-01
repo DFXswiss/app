@@ -6,12 +6,13 @@ import { customerKycCapabilities } from '../util/customer-kyc-capability.util';
 
 // The link to an already verified account. The API decides whether the account may still be linked
 // (canLinkVerifiedAccount of GET /v2/user of the session's account, useCustomerUser); a missing or malformed field hides
-// the link.
+// the link. It reads the settled answer only, as the trade screens do for their own condition: while the user of the
+// session's account is loading, the link is hidden.
 export function AlreadyVerifiedLink(): JSX.Element {
   const { translate } = useSettingsContext();
   const { navigate } = useNavigation();
-  const { user } = useCustomerUser();
-  const canLink = customerKycCapabilities(user).canLinkVerifiedAccount;
+  const { user, isSettled } = useCustomerUser();
+  const canLink = isSettled && customerKycCapabilities(user).canLinkVerifiedAccount;
 
   if (!canLink) return <></>;
 

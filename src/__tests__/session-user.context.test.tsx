@@ -386,6 +386,25 @@ describe('SessionUserProvider', () => {
       expect(current.isNewest).toBe(true);
     });
 
+    // A load asked for with a reason that started before the SDK had a user: the SDK's first user arrives while it runs,
+    // so its answer can no longer be told newer than the SDK's, and the load started then decides.
+    it('when the SDK gets its first user of the account after a load asked for with a reason', async () => {
+      mockSdkUser = undefined;
+      const view = render(refreshTree());
+      await answer(0, { name: 'login' });
+      await refresh('first');
+      expect(mockGetUser).toHaveBeenCalledTimes(2);
+
+      mockSdkUser = { name: 'sdk of unknown age', accountId: 1 };
+      view.rerender(refreshTree());
+      expect(mockGetUser).toHaveBeenCalledTimes(3);
+      await answer(1, { name: 'started before' });
+      expect(current.isNewest).toBe(false);
+      await answer(2, { name: 'started after' });
+      expect(shown()).toBe('started after');
+      expect(current.isNewest).toBe(true);
+    });
+
     it('ends the dispute with the session it belongs to', async () => {
       const view = render(refreshTree());
       await answer(0, partnerUser);
