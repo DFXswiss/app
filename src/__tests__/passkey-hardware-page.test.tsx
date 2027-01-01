@@ -961,7 +961,11 @@ describe('PasskeyHardwarePage', () => {
 
     device.showAddress.mockRejectedValueOnce(Object.assign(new Error('closed'), { code: 'hardware-cancelled' }));
     await click('Check the address on the device');
-    expect(screen.getByRole('alert')).toHaveTextContent('No device was selected. Connect your device and try again.');
+    // A check that failed leaves the warning of the answer before standing.
+    expect(screen.getAllByRole('alert').map((note) => note.textContent)).toEqual([
+      'The device shows another address. Do not use this address.',
+      'No device was selected. Connect your device and try again.',
+    ]);
     back();
     expect(screen.getByRole('heading', { name: ACCOUNT_NAME })).toBeInTheDocument();
   });
@@ -1471,6 +1475,40 @@ describe('PasskeyHardwarePage', () => {
       await click('Check on BitBox02');
       expect(mockOpenDevice).toHaveBeenCalledTimes(1);
       expect(opened.showAddress).toHaveBeenCalledTimes(2);
+    });
+
+    // An address the device is still checking, or showed differently in its last answer, cannot be copied.
+    it('hands no address on that the device checks or showed differently, until a check matches', async () => {
+      const warning = 'The device shows another address. Do not use this address.';
+      const copy = () => screen.getByRole('button', { name: 'Copy' });
+      const alerts = () => screen.queryAllByRole('alert').map((note) => note.textContent);
+      render(<PasskeyHardwarePage platform={CHROME} />);
+      await openAccount();
+      await click('Receive');
+      expect(copy()).toBeEnabled();
+      const showing = deferred<string>();
+      opened.showAddress.mockReturnValueOnce(showing.promise);
+      await click('Check on BitBox02');
+      expect(copy()).toBeDisabled();
+      await act(async () => showing.resolve('bc1qsomethingelse'));
+      expect(alerts()).toEqual([warning]);
+      expect(copy()).toBeDisabled();
+
+      // Left and opened again, and after a check that was cancelled, the warning stands and the address stays locked.
+      back();
+      await click('Receive');
+      expect(alerts()).toEqual([warning]);
+      expect(copy()).toBeDisabled();
+      opened.showAddress.mockRejectedValueOnce(new DeviceTransportError('cancelled', 'x'));
+      await click('Check on BitBox02');
+      expect(alerts()).toEqual([warning, 'No device was selected. Connect your device and try again.']);
+      expect(copy()).toBeDisabled();
+
+      // Only a match takes the warning away.
+      await click('Check on BitBox02');
+      expect(alerts()).toEqual([]);
+      expect(screen.getByText('The device shows the same address.')).toBeInTheDocument();
+      expect(copy()).toBeEnabled();
     });
 
     it('gives the check of an address up with Back and disconnects the BitBox02', async () => {

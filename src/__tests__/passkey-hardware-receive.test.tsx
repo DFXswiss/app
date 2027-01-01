@@ -3,9 +3,10 @@ jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({ translate: (_namespace: string, text: string) => text }),
 }));
 jest.mock('../components/home/wallet/passkey-transfer', () => ({
-  ReceiveDeposit: ({ shown, notice }: { shown: string; notice: JSX.Element }) => (
+  ReceiveDeposit: ({ shown, notice, locked }: { shown: string; notice: JSX.Element; locked: boolean }) => (
     <div>
       <p data-testid="address">{shown}</p>
+      <p data-testid="locked">{String(locked)}</p>
       {notice}
     </div>
   ),
@@ -66,6 +67,39 @@ describe('the Receive view of a hardware wallet account', () => {
     await act(async () => fireEvent.click(screen.getByRole('button', { name: CHECK_ON_BITBOX })));
     expect(screen.getByRole('alert')).toHaveTextContent(text);
     expect(screen.getByText(ONLY_DEVICE_PROVES)).toBeInTheDocument();
+  });
+
+  it('locks the address while the device checks it and after it showed another one', async () => {
+    const locked = () => screen.getByTestId('locked').textContent;
+    let answer!: (check: AddressCheck) => void;
+    onCheck.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    const { rerender } = render(view(at(0)));
+    expect(locked()).toBe('false');
+    fireEvent.click(screen.getByRole('button', { name: CHECK_ON_BITBOX }));
+    expect(locked()).toBe('true');
+    await act(async () => answer({ matched: false }));
+    expect(locked()).toBe('true');
+
+    // What the page keeps of that answer holds over a check that failed; only a match ends it.
+    const refused = (
+      <PasskeyHardwareReceive
+        receive={at(0)}
+        action={{ label: CHECK_ON_BITBOX }}
+        busy={false}
+        refused
+        onCheck={onCheck}
+      />
+    );
+    rerender(refused);
+    onCheck.mockResolvedValueOnce({ error: 'unplugged' });
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: CHECK_ON_BITBOX })));
+    expect(screen.getAllByRole('alert').map((note) => note.textContent)).toEqual([DEVICE_SHOWS_OTHER, 'unplugged']);
+    expect(locked()).toBe('true');
+    onCheck.mockResolvedValueOnce({ matched: true });
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: CHECK_ON_BITBOX })));
+    rerender(view(at(0)));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(locked()).toBe('false');
   });
 
   it('shows nothing of a check the page gave up', async () => {

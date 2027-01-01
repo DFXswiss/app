@@ -26,6 +26,8 @@ interface PasskeyHardwareReceiveProps {
   // The check this account offers now: the text of its button, or the line that says why there is none.
   action: { label: string } | { line: string };
   busy: boolean;
+  // The device showed another address for this one in its last answer about it, also before this view was opened.
+  refused?: boolean;
   // Has the device show the address at `index` and compares it with `address`.
   onCheck: (address: string, index: number) => Promise<AddressCheck>;
 }
@@ -37,6 +39,7 @@ export default function PasskeyHardwareReceive({
   receive,
   action,
   busy,
+  refused = false,
   onCheck,
 }: PasskeyHardwareReceiveProps): JSX.Element {
   const { translate } = useSettingsContext();
@@ -63,6 +66,12 @@ export default function PasskeyHardwareReceive({
   const shown = check?.address === address ? check : undefined;
   const result = shown?.result;
   const matched = result !== undefined && 'matched' in result && result.matched;
+  const checking = shown !== undefined && result === undefined;
+  // The device showed another address: in the answer shown here, or in its last one about this address. A check that
+  // failed or was given up leaves that standing; only one that matches takes it away.
+  const other = !matched && (refused || (result !== undefined && 'matched' in result));
+  // An address the device is still checking, or showed differently, is handed to nobody: no Copy and no Share.
+  const locked = checking || other;
 
   async function start(asked: string, index: number): Promise<void> {
     setCheck({ address: asked });
@@ -85,6 +94,7 @@ export default function PasskeyHardwareReceive({
       <ReceiveDeposit
         shown={address}
         whole={false}
+        locked={locked}
         notice={
           <div className="grid gap-3" data-testid="hardware-receive-check">
             {!receive.checkable ? (
@@ -114,9 +124,14 @@ export default function PasskeyHardwareReceive({
                     {t(DEVICE_SHOWS_SAME)}
                   </p>
                 )}
-                {result && !matched && (
+                {other && !checking && (
                   <p role="alert" className={HARDWARE_ALERT}>
-                    {t('error' in result ? result.error : DEVICE_SHOWS_OTHER)}
+                    {t(DEVICE_SHOWS_OTHER)}
+                  </p>
+                )}
+                {result && 'error' in result && (
+                  <p role="alert" className={HARDWARE_ALERT}>
+                    {t(result.error)}
                   </p>
                 )}
               </>

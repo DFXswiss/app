@@ -1074,10 +1074,14 @@ export function ReceiveDeposit({
   sign,
   request,
   amount,
+  locked = false,
 }: {
   shown: string | undefined;
   whole: boolean;
   notice?: ReactNode;
+  // The address is not to be handed on now (a device still checks it, or showed another one): Copy and Share are off,
+  // and nothing says that it was copied.
+  locked?: boolean;
   // Glass design only: the sign of the network in the code, the asked amount, whose payment link Copy and Share then
   // hand over, and the row that asks for one.
   sign?: QrSign;
@@ -1092,7 +1096,7 @@ export function ReceiveDeposit({
   resetCopiedRef.current = resetCopied;
   useLayoutEffect(() => {
     resetCopiedRef.current();
-  }, [shown, request?.payload]);
+  }, [shown, request?.payload, locked]);
   const share = (navigator as Partial<Pick<Navigator, 'share'>>).share;
   const glass = useContext(GlassDesignContext);
   // The whole sentence for screen readers, without taking room from the fitted page (the button shows it).
@@ -1116,6 +1120,7 @@ export function ReceiveDeposit({
             sign={sign}
             request={request}
             copied={copied}
+            locked={locked}
             onCopy={() => void (request ? copy(request.payload, PAYMENT_REQUEST_COPIED) : copy(shown, ADDRESS_COPIED))}
             notice={notice}
           />
@@ -1161,6 +1166,7 @@ export function ReceiveDeposit({
           <button
             type="button"
             onClick={() => void copy(shown, ADDRESS_COPIED)}
+            disabled={locked}
             className={`passkey-receive-tile ${RECEIVE_TILE}`}
           >
             <svg
@@ -1183,6 +1189,7 @@ export function ReceiveDeposit({
           <button
             type="button"
             onClick={() => void share.call(navigator, { text: shown }).catch(() => undefined)}
+            disabled={locked}
             className={`passkey-receive-tile ${RECEIVE_TILE}`}
           >
             <svg
@@ -1363,8 +1370,9 @@ export function GroupedAddress({ address }: { address: string }): JSX.Element {
 // (the check mark, the heading, the amount, its lines, Done). A network fills in only its own lines.
 export const SEND_PRIMARY =
   'min-h-[52px] w-full rounded-[12px] border border-[transparent] bg-dfxBlue-800 px-4 py-2 text-base font-semibold leading-[1.5] text-white disabled:border-dfxGray-400 disabled:bg-dfxGray-400 disabled:text-dfxGray-800';
+// Plain text on its ground; the glass design makes it a glass button (`passkey-quiet` in wallet-glass.css).
 export const SEND_QUIET =
-  'min-h-[44px] w-full rounded-[12px] border-0 bg-[transparent] px-4 py-1 text-sm font-semibold leading-[1.43] text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800 disabled:text-dfxGray-800';
+  'passkey-quiet min-h-[44px] w-full rounded-[12px] border-0 bg-[transparent] px-4 py-1 text-sm font-semibold leading-[1.43] text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800 disabled:text-dfxGray-800';
 export const SEND_FLOW = 'mx-auto flex w-full max-w-[520px] flex-col';
 export const SEND_ACTIONS =
   'mt-auto grid gap-2 bg-[linear-gradient(180deg,rgba(255,255,255,0),#ffffff_24%)] pt-4 pb-6 group-data-[send-desk]:mt-0 group-data-[send-desk]:bg-none';
@@ -3089,8 +3097,7 @@ export function PasskeySendPanel({
   const primary = glass
     ? 'wtk-primary'
     : 'min-h-[52px] w-full rounded-[12px] border border-[transparent] bg-dfxBlue-800 px-4 py-2 text-base font-semibold leading-[1.5] text-white disabled:border-dfxGray-400 disabled:bg-dfxGray-400 disabled:text-dfxGray-800';
-  const quiet =
-    'min-h-[44px] w-full rounded-[12px] border-0 bg-[transparent] px-4 py-1 text-sm font-semibold leading-[1.43] text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800 disabled:text-dfxGray-800';
+  const quiet = SEND_QUIET;
   const flow = 'mx-auto flex w-full max-w-[520px] flex-col';
   const actions =
     'mt-auto grid gap-2 bg-[linear-gradient(180deg,rgba(255,255,255,0),#ffffff_24%)] pt-4 pb-6 group-data-[send-desk]:mt-0 group-data-[send-desk]:bg-none';

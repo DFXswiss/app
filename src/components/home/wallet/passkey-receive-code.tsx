@@ -23,7 +23,10 @@ export default function PasskeyReceiveCode({
   copied,
   onCopy,
   notice,
+  locked = false,
 }: {
+  // The address is not to be handed on now: Copy and Share are off.
+  locked?: boolean;
   address: string;
   whole: boolean;
   sign?: QrSign;
@@ -44,15 +47,18 @@ export default function PasskeyReceiveCode({
   return (
     <>
       <div className="passkey-receive-card" data-testid="passkey-receive-card">
-        {request ? (
-          <div className="passkey-receive-asked" data-testid="passkey-receive-asked" aria-live="polite">
-            <p>{formatBtc(request.sats)}</p>
-            {request.value ? <p>{request.value.text}</p> : null}
-            {request.value?.stale ? <p>{t(PRICES_NOT_CURRENT)}</p> : null}
-            {request.value?.testValue ? <p>{t(TEST_VALUE_HINT)}</p> : null}
-            {request.note === undefined ? null : <p className="passkey-receive-note">{request.note}</p>}
-          </div>
-        ) : null}
+        {/* Always there: a screen reader reads only what changes in a live region it already knows. */}
+        <div className="contents" aria-live="polite">
+          {request ? (
+            <div className="passkey-receive-asked" data-testid="passkey-receive-asked">
+              <p>{formatBtc(request.sats)}</p>
+              {request.value ? <p>{request.value.text}</p> : null}
+              {request.value?.stale ? <p>{t(PRICES_NOT_CURRENT)}</p> : null}
+              {request.value?.testValue ? <p>{t(TEST_VALUE_HINT)}</p> : null}
+              {request.note === undefined ? null : <p className="passkey-receive-note">{request.note}</p>}
+            </div>
+          ) : null}
+        </div>
         <div className="passkey-receive-qr" data-testid="passkey-receive-qr">
           {address !== '' ? <QrBasic data={code} frame={false} mark={sign && <PasskeyQrMark sign={sign} />} /> : null}
         </div>
@@ -71,7 +77,7 @@ export default function PasskeyReceiveCode({
           )}
         </button>
         <div className="passkey-receive-buttons">
-          <button type="button" className="passkey-glass-button" onClick={onCopy}>
+          <button type="button" className="passkey-glass-button" disabled={locked} onClick={onCopy}>
             <GlassIcon path="M9 9h10v10H9zM5 15V5h10" className="h-5 w-5 shrink-0" />
             {t(copied === undefined ? 'Copy' : copied.ok ? 'Copied' : COPY_REFUSED_TILE)}
           </button>
@@ -79,6 +85,7 @@ export default function PasskeyReceiveCode({
             <button
               type="button"
               className="passkey-glass-button"
+              disabled={locked}
               onClick={() =>
                 void share.call(navigator, { text: request ? request.payload : address }).catch(() => undefined)
               }

@@ -1126,6 +1126,16 @@ build with the switch off has it.
   OpenCryptoPay, not to the DFX API or wallet-api, so the switch is in this app.
   `src/__tests__/spar-place-map.test.tsx` tests both positions, and the SPAR case of
   `e2e-stack/specs/payment-links.spec.ts` follows it in the switch set of the run.
+- `paymentPageQrByDevice`: when it is on, the payer's device decides where `/pl` shows the QR code of a payment. A
+  desktop shows it large with the sentence to scan it; a phone or tablet leads to the wallet choice and keeps the code in
+  the payment details. The device is read from its pointer (`(pointer: coarse)`) in one place, `src/hooks/device.hook.ts`,
+  never from the user agent. `displayQr` of the API makes the code large on every device, and an absent value counts as
+  `false`; so the setting on `/routes` is called "Always show QR code". The code encodes the OpenCryptoPay link, so a
+  payment in another standard shows none, and without a payment the sentence for the counter names none. When it is off,
+  `displayQr` alone decides whether the code is large, the page always asks to scan it, and the setting is called
+  "Display QR code". The switch changes only how the app shows what the API already sends, so it is in this app.
+  `src/__tests__/payment-link.screen.test.tsx` and `src/__tests__/payment-routes.screen.test.tsx` test both positions, and
+  the QR code cases of `e2e-stack/specs/payment-links.spec.ts` follow it in the switch set of the run.
 
 Point 7 holds in the files themselves: `stg.json` equals `prd.json` in every switch, by the interpretation of [Staging
 and Production have identical feature switches](#staging-and-production-have-identical-feature-switches) at every

@@ -265,6 +265,9 @@ function SessionPage({ platform, policy, open, online, ended, onEnded }: Session
   // The BitBox02 that shows a request of this page (a proof, an address). Back gives the request up.
   const [asked, setAsked] = useState<ConnectedDevice>();
   const givenUp = useRef<ConnectedDevice | undefined>(undefined);
+  // The addresses a device of this session showed differently. Only a check that matches takes one out, no left view
+  // and no failed check.
+  const [refused, setRefused] = useState<{ session: OpenPasskey; addresses: readonly string[] }>();
   const [alert, setAlert] = useState<string>();
   // The send view holds a payment that is being sent, or shows its outcome.
   const [held, setHeld] = useState(false);
@@ -594,6 +597,15 @@ function SessionPage({ platform, policy, open, online, ended, onEnded }: Session
       const mismatch = errorCode(error)?.startsWith('hardware-') === true && deviceError(error).code === 'mismatch';
       found = mismatch ? { matched: false } : { error: errorText(error) };
     }
+    if (found !== undefined && 'matched' in found) {
+      const { matched } = found;
+      setRefused((before) => {
+        const others = (before && sameSession(before.session, session) ? before.addresses : []).filter(
+          (entry) => entry !== address,
+        );
+        return { session, addresses: matched ? others : [...others, address] };
+      });
+    }
     setBusy(false);
     return found;
   }
@@ -747,6 +759,12 @@ function SessionPage({ platform, policy, open, online, ended, onEnded }: Session
             <PasskeyHardwareReceive
               receive={receive}
               busy={busy}
+              refused={
+                'address' in receive &&
+                refused !== undefined &&
+                sameSession(refused.session, open) &&
+                refused.addresses.includes(receive.address)
+              }
               action={
                 name === undefined
                   ? { line: CONNECT_TO_CHECK }
