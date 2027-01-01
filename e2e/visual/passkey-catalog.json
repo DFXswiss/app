@@ -3935,6 +3935,18 @@
       "description": "OpenCryptoPay: the signed payment that wallet-api did not take for now; Try again submits this same payment again"
     },
     {
+      "id": "ocp-prepared-again",
+      "source": "src/components/home/wallet/passkey-open-crypto-pay.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-ocp-prepared-again",
+      "description": "OpenCryptoPay: the payment that could no longer be sent, prepared again for a new confirmation"
+    },
+    {
+      "id": "ocp-out",
+      "source": "src/components/home/wallet/passkey-open-crypto-pay.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-ocp-out",
+      "description": "OpenCryptoPay: the payment that may still be confirmed, with wallet-api's sentence and only Back"
+    },
+    {
       "id": "ocp-recover-review",
       "source": "src/components/home/wallet/passkey-open-crypto-pay.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-ocp-recover-review",
