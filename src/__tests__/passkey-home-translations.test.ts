@@ -49,6 +49,8 @@ it('keeps the glass labels separate from Expert mode', () => {
 });
 
 const addedHomeKeys = [
+  // A payment of a device account the network refused.
+  'It may still go through. No other payment can be sent from this account until that is known.',
   // The choice of how to add a wallet in the glass design.
   'Add a wallet you already have.',
   'With the camera',

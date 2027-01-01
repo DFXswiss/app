@@ -48,28 +48,45 @@ export function outgoingTitle(row: WalletBitcoinOutgoing): string {
 
 type SentAccount = Pick<WalletBitcoinAccount, 'history' | 'outgoing'>;
 
+/** A submitted payment. Two prepared payments can have the same transaction: only the `prepareId` tells them apart. */
+export interface SubmittedPayment {
+  prepareId?: string;
+  txid: string;
+}
+
+// The states of an outbox row that the chain itself shows, so they hold for the transaction, whichever prepared payment
+// it was submitted for. Every other state is wallet-api's word on the submit of one prepared payment.
+const SHOWN_BY_CHAIN: readonly WalletBitcoinOutgoing['status'][] = ['broadcast', 'confirmed', 'replaced'];
+
+const SENT_STATES: Record<WalletBitcoinOutgoing['status'], SentStatus['state']> = {
+  queued: 'queued',
+  broadcast: 'sent',
+  confirmed: 'final',
+  replaced: 'final',
+  // wallet-api turns both back when a block or another node shows the transaction.
+  rejected: 'open',
+  failed: 'open',
+};
+
 /**
  * What the account answer says of a payment that was submitted: undefined while it names no news of it, because it does
- * not list the payment or the payment is still prepared, else its title. `ended`: it did not go through.
+ * not list the payment or the payment is still prepared. What the chain shows of the transaction counts before
+ * wallet-api's word on this submit; the refusal of another payment with the same transaction says nothing of this one.
  */
-export function accountSentStatus(account: SentAccount, txid: string): SentStatus | undefined {
-  const row = account.outgoing?.find((entry) => entry.txid === txid && entry.status !== PREPARED);
+export function accountSentStatus(account: SentAccount, { prepareId, txid }: SubmittedPayment): SentStatus | undefined {
+  const rows = (account.outgoing ?? []).filter((entry) => entry.status !== PREPARED);
+  const shown = rows.find((entry) => entry.txid === txid && SHOWN_BY_CHAIN.includes(entry.status));
+  const entry = account.history.find((item) => item.txid === txid);
+  const row = shown ?? (entry || prepareId === undefined ? undefined : rows.find((own) => own.prepareId === prepareId));
   if (row) {
     // A payment that waits for its block says so in the words of the page of a sent payment.
     const waits = (row.status === 'queued' || row.status === 'broadcast') && !row.cancellation;
-    return {
-      title: waits ? 'Waiting for confirmation' : outgoingTitle(row),
-      ended: row.status === 'rejected' || row.status === 'failed',
-    };
+    return { title: waits ? 'Waiting for confirmation' : outgoingTitle(row), state: SENT_STATES[row.status] };
   }
-  const entry = account.history.find((item) => item.txid === txid);
-  return entry && { title: entry.confirmed ? OUTGOING_TITLES.confirmed : 'Waiting for confirmation', ended: false };
-}
-
-/** The transactions of the account answer whose submit has an outcome: wallet-api holds them. */
-export function resolvedTxids(account: SentAccount): string[] {
-  const held = (account.outgoing ?? []).filter((row) => row.status !== PREPARED);
-  return [...held, ...account.history].map((row) => row.txid);
+  if (!entry) return undefined;
+  return entry.confirmed
+    ? { title: OUTGOING_TITLES.confirmed, state: 'final' }
+    : { title: 'Waiting for confirmation', state: 'sent' };
 }
 
 function spedUp(row: WalletBitcoinOutgoing): boolean {

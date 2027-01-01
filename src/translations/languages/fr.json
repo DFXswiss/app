@@ -1155,6 +1155,7 @@
     "Try again": "Réessayer",
     "The payment may have been sent.": "Le paiement a peut-être été envoyé.",
     "Try again submits this same payment again.": "Réessayer soumet à nouveau ce même paiement.",
+    "It may still go through. No other payment can be sent from this account until that is known.": "Il peut encore aboutir. Aucun autre paiement ne peut être envoyé depuis ce compte tant que l'issue n'est pas connue.",
     "The payment was refused.": "Le paiement a été refusé.",
     "Wallet": "Wallet",
     "DFX Web Wallet": "DFX Web Wallet",

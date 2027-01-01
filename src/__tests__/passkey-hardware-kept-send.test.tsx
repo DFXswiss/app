@@ -103,10 +103,10 @@ import {
 } from '../components/home/wallet/passkey-hardware-api';
 import PasskeyHardwarePage from '../components/home/wallet/passkey-hardware-page';
 import { CONFIRM_AGAIN } from '../components/home/wallet/passkey-hardware-send';
-import { keptPayment } from '../components/home/wallet/passkey-hardware-kept';
+import { keptPayments } from '../components/home/wallet/passkey-hardware-kept';
 import { preloadSendGlass } from '../components/home/wallet/passkey-send-views';
 import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
-import { PAYMENT_MAY_HAVE_BEEN_SENT } from '../components/home/wallet/passkey-submit';
+import { PAYMENT_MAY_HAVE_BEEN_SENT, PAYMENT_OPEN_HINT } from '../components/home/wallet/passkey-submit';
 import { passwordDeviceStore } from '../components/home/wallet/wallet-client';
 import { FeatureFlags } from '../config/feature-flags';
 import { DEVICE_ERROR_TEXT, DeviceTransportError } from '../hardware/device-transport';
@@ -270,13 +270,13 @@ afterAll(() => {
 const refuses = () =>
   mockSubmit.mockRejectedValueOnce(failed('submit-refused', { refusal: { userMessage: REFUSED, retryable: false } }));
 
-// wallet-api's account view once it holds the payment.
-function listed(status = 'queued'): void {
+// wallet-api's account view once it holds the payment, or (`prepareId`) another one with the same transaction.
+function listed(status = 'queued', prepareId = 'prep-1'): void {
   mockWalletApi.getBitcoinAccount = async () => ({
     balance: { confirmed: 0, unconfirmed: 184_859, total: 184_859 },
     history: [],
     historyComplete: true,
-    outgoing: [{ txid: TXID, status, amount: 15_000, fee: 141 }],
+    outgoing: [{ txid: TXID, prepareId, status, amount: 15_000, fee: 141 }],
   });
 }
 
@@ -354,8 +354,14 @@ inBothDesigns('a payment whose submit runs when the internet is lost', () => {
     await press('Try again');
     expect(await screen.findByText('Payment sent')).toBeInTheDocument();
     expect(mockPrepare).toHaveBeenCalledTimes(1);
-    // Its outcome was seen: the next payment starts with the form.
+    // wallet-api took it. The next payment starts with the form once the network has it.
     await press('Done');
+    await press('Send');
+    expect(form()).toBeNull();
+    await press('Back');
+    listed('broadcast');
+    await connection(false);
+    await connection(true);
     await press('Send');
     expect(form()).not.toBeNull();
     expect(screen.queryByText(PAYMENT_MAY_HAVE_BEEN_SENT)).not.toBeInTheDocument();
@@ -828,7 +834,7 @@ inBothDesigns('a payment whose submit runs when its view is lost', () => {
     const submit = submitWaits();
     await pay();
     // The record is there before the answer: a closed tab hears of none.
-    expect(await keptPayment('w1')).toMatchObject({
+    expect((await keptPayments('w1'))[0]).toMatchObject({
       prepared: { blockchain: 'Bitcoin', prepare: { prepareId: 'prep-1' } },
       signed: { hex: '00', txid: TXID },
       input: { destination: TO, amount: '15000' },
@@ -852,22 +858,87 @@ inBothDesigns('a payment whose submit runs when its view is lost', () => {
     );
     expect(await screen.findByText('Payment sent')).toBeInTheDocument();
     expect(mockPrepare).toHaveBeenCalledTimes(1);
-    expect(await keptPayment('w1')).toBeUndefined();
+    // That wallet-api took it is no end: the network can still refuse it.
+    expect(await keptPayments('w1')).toHaveLength(1);
   });
 
-  it('is kept no longer once wallet-api lists it', async () => {
+  // What the account says of it when the page is loaded again, whether Send then shows the form, and what is kept.
+  it.each([
+    ['queued', 'Waiting for confirmation', 1],
+    ['broadcast', undefined, 1],
+    ['confirmed', undefined, 0],
+    ['replaced', undefined, 0],
+    ['rejected', 'Refused by the Bitcoin network', 1],
+    ['failed', 'Could not be sent', 1],
+    ['prepared', PAYMENT_MAY_HAVE_BEEN_SENT, 1],
+  ])('is followed after a reload while wallet-api lists it as %s', async (status, text, kept) => {
     const view = page();
     await openAccount();
     await press('Send');
     submitWaits();
     await pay();
-    listed();
+    listed(status);
     view.unmount();
     page();
     await openAccount();
     await press('Send');
+    if (text === undefined) {
+      expect(form()).not.toBeNull();
+    } else {
+      expect(screen.getByText(text)).toBeInTheDocument();
+      expect(form()).toBeNull();
+    }
+    expect(await keptPayments('w1')).toHaveLength(kept);
+  });
+
+  // An earlier payment of the same coins to the same recipient has the same transaction.
+  it.each(['rejected', 'failed'])('is not resolved by an earlier %s one with its transaction', async (status) => {
+    const view = page();
+    await openAccount();
+    await press('Send');
+    submitWaits();
+    await pay();
+    listed(status, 'prep-0');
+    view.unmount();
+    page();
+    await openAccount();
+    await press('Send');
+    expect(screen.getByText(PAYMENT_MAY_HAVE_BEEN_SENT)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    expect(form()).toBeNull();
+    expect(await keptPayments('w1')).toHaveLength(1);
+  });
+
+  it('waits for the account before it opens on a payment', async () => {
+    const view = page();
+    await openAccount();
+    await press('Send');
+    submitWaits();
+    await pay();
+    listed('broadcast');
+    const answer = mockWalletApi.getBitcoinAccount as () => Promise<unknown>;
+    let ready!: () => void;
+    const waits = new Promise<void>((resolve) => (ready = resolve));
+    mockWalletApi.getBitcoinAccount = async () => waits.then(answer);
+    view.unmount();
+    page();
+    await openAccount();
+    await press('Send');
+    expect(screen.getByTestId('hardware-send-opening')).toHaveTextContent('Loading…');
+    await act(async () => ready());
     expect(form()).not.toBeNull();
-    expect(await keptPayment('w1')).toBeUndefined();
+  });
+
+  it('is over when wallet-api answers the next submit that it is in a block', async () => {
+    page();
+    await openAccount();
+    await press('Send');
+    mockSubmit.mockRejectedValueOnce(failed('submit-unknown'));
+    await pay();
+    mockSubmit.mockResolvedValueOnce({ txid: TXID, status: 'confirmed', alreadySubmitted: true });
+    await press('Try again');
+    expect(await screen.findByText('Payment sent')).toBeInTheDocument();
+    expect(await keptPayments('w1')).toEqual([]);
   });
 
   it('is submitted only when the device could keep it', async () => {
@@ -896,7 +967,9 @@ inBothDesigns('a payment whose submit runs when its view is lost', () => {
     await openAccount();
     await press('Send');
     await enterAddress();
-    await passwordDeviceStore().set('hardware-kept-payment', 'w1', { signed: { hex: '01', txid: 'b'.repeat(64) } });
+    await passwordDeviceStore().set('hardware-kept-payment', 'w1', [
+      { prepared: { prepare: { prepareId: 'prep-2' } }, signed: { hex: '01', txid: 'b'.repeat(64) } },
+    ]);
     fireEvent.change(screen.getByLabelText('Amount (sats)'), { target: { value: '15000' } });
     await press(glass ? 'Continue to review' : 'Continue');
     expect(screen.getByText(/Another payment from your account is still being sent/)).toBeInTheDocument();
@@ -931,16 +1004,60 @@ inBothDesigns('a submitted payment that the account lists', () => {
   it.each([
     ['rejected', 'Refused by the Bitcoin network'],
     ['failed', 'Could not be sent'],
-  ])('is no longer shown as sent once it is %s, and a new one can be entered', async (status, text) => {
+  ])('is open and not over once it is %s: it is followed, and no other one can be entered', async (status, text) => {
     mockSubmit.mockResolvedValueOnce({ txid: TXID });
     await pay();
     expect(screen.getByText('Payment sent')).toBeInTheDocument();
     await update(status);
     expect(screen.getByText(text)).toBeInTheDocument();
     expect(screen.queryByText('Payment sent')).not.toBeInTheDocument();
+    expect(screen.getByText(PAYMENT_OPEN_HINT)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
     await press('Back');
+    expect(form()).toBeNull();
+    await press('Send');
+    expect(screen.getByText(text)).toBeInTheDocument();
+    expect(form()).toBeNull();
+    // A block holds it after all.
+    await update('confirmed');
+    expect(screen.getByText('Payment sent')).toBeInTheDocument();
+    expect(screen.getByText('Confirmed')).toBeInTheDocument();
+    await press('Done');
+    await press('Send');
     expect(form()).not.toBeNull();
+    expect(mockPrepare).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['BroadcastRejected', 'BroadcastFailed'])(
+    'is open as well when the answer to its submit is %s',
+    async (code) => {
+      const refusal = { code, userMessage: REFUSED, retryable: false };
+      mockSubmit.mockRejectedValueOnce(failed('submit-refused', { refusal }));
+      await pay();
+      expect(screen.getByText(PAYMENT_MAY_HAVE_BEEN_SENT)).toBeInTheDocument();
+      mockSubmit.mockRejectedValueOnce(failed('submit-refused', { refusal }));
+      await press('Try again');
+      expect(screen.getByText(PAYMENT_MAY_HAVE_BEEN_SENT)).toBeInTheDocument();
+      await press('Back');
+      expect(form()).toBeNull();
+      await press('Send');
+      expect(screen.getByText(PAYMENT_MAY_HAVE_BEEN_SENT)).toBeInTheDocument();
+      expect(mockPrepare).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('holds the next payment off when the network refuses it while the form is open', async () => {
+    mockSubmit.mockResolvedValueOnce({ txid: TXID });
+    await pay();
+    await update('broadcast');
+    await press('Done');
+    await press('Send');
+    await enterAddress();
+    await update('rejected');
+    fireEvent.change(screen.getByLabelText('Amount (sats)'), { target: { value: '15000' } });
+    await press(glass ? 'Continue to review' : 'Continue');
+    expect(screen.getByText(/Another payment from your account is still being sent/)).toBeInTheDocument();
+    expect(mockPrepare).toHaveBeenCalledTimes(1);
   });
 
   it('was sent when its submit had no answer', async () => {

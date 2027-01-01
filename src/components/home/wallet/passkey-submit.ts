@@ -1,4 +1,9 @@
-import type { ApiException, WalletApiRefusal, WalletSubmitConfirmation } from '@dfx.swiss/core';
+import type {
+  ApiException,
+  WalletApiRefusal,
+  WalletBitcoinSubmitResponse,
+  WalletSubmitConfirmation,
+} from '@dfx.swiss/core';
 import { PASSKEY_ERROR_NOT_SENT, passkeyErrorText } from './passkey-error-text';
 import { passkeyMessage } from './passkey-host';
 import type { BitcoinSubmitFailure } from './wallet-client';
@@ -9,6 +14,9 @@ import type { BitcoinSubmitFailure } from './wallet-client';
 export const PAYMENT_MAY_HAVE_BEEN_SENT = 'The payment may have been sent.';
 export const PAYMENT_RESUBMIT_HINT = 'Try again submits this same payment again.';
 export const PAYMENT_REFUSED = 'The payment was refused.';
+// Of a payment of a device account that the network refused or wallet-api gave up.
+export const PAYMENT_OPEN_HINT =
+  'It may still go through. No other payment can be sent from this account until that is known.';
 
 export type SubmitFailureCode = BitcoinSubmitFailure['code'];
 // wallet-api's refusal as the package reads it: the sentence for the user and whether the same request can succeed.
@@ -84,14 +92,43 @@ function refusalCode(error: unknown): string | undefined {
   return typeof code === 'string' ? code : undefined;
 }
 
+// wallet-api's answers to a submit that it took the payment and could not bring it to the network: the node refused it,
+// or no attempt was answered. Neither is an end: the transaction may have reached the network in an attempt whose answer
+// was lost, and wallet-api lists it as sent again when a block or another node shows it.
+const NETWORK_REFUSALS = new Set(['BroadcastRejected', 'BroadcastFailed']);
+
+// The failure of a submit as a sender reads it that may prepare no second payment while the first can still confirm
+// (/wallet/hardware): a refusal of the network leaves the outcome open (`submit-unknown`, without the sentence that
+// calls it final). Every other failure stays as it is.
+export function openOutcome(error: unknown): unknown {
+  if (submitFailureCode(error) !== 'submit-refused') return error;
+  const { prepared, signed, confirmation, cause } = error as KeptSubmitFailure<unknown, unknown> & { cause?: unknown };
+  const code = refusalCode(error) ?? (cause as { code?: unknown } | null | undefined)?.code;
+  if (typeof code !== 'string' || !NETWORK_REFUSALS.has(code)) return error;
+  return Object.assign(new Error(PAYMENT_MAY_HAVE_BEEN_SENT), {
+    code: 'submit-unknown' as const,
+    prepared,
+    signed,
+    ...(confirmation ? { confirmation } : {}),
+    cause: error,
+  });
+}
+
+// What wallet-api answers of a payment it took. `confirmed`: it is in a block.
+interface SubmitAnswer {
+  txid: string;
+  alreadySubmitted?: boolean;
+  status?: WalletBitcoinSubmitResponse['status'];
+}
+
 // What a retry needs of the BitcoinSend that kept the payment.
 export interface KeptPaymentSender<P, S> {
   submit(
     prepared: P,
     signed: S,
     options: { outcomeUnknown?: boolean; confirmation?: WalletSubmitConfirmation },
-  ): Promise<{ txid: string; alreadySubmitted?: boolean }>;
-  outcome(prepareId: string): Promise<{ txid: string }>;
+  ): Promise<SubmitAnswer>;
+  outcome(prepareId: string): Promise<Omit<SubmitAnswer, 'alreadySubmitted'>>;
 }
 
 // The kept parts of a failed submit (BitcoinSubmitError).
@@ -140,9 +177,9 @@ function notSentFailure<P, S>(
 export async function retryKeptPayment<P extends { prepare: { prepareId: string } }, S>(
   sender: KeptPaymentSender<P, S>,
   failure: KeptSubmitFailure<P, S>,
-): Promise<{ txid: string; alreadySubmitted?: boolean }> {
+): Promise<SubmitAnswer> {
   if (failure.code === 'submit-unknown' && CONFIRMATION_REFUSALS.has(refusalCode(failure) ?? '')) {
-    let answer: { txid: string };
+    let answer: Omit<SubmitAnswer, 'alreadySubmitted'>;
     try {
       answer = await sender.outcome(failure.prepared.prepare.prepareId);
     } catch (error) {
@@ -150,7 +187,7 @@ export async function retryKeptPayment<P extends { prepare: { prepareId: string 
       if (typeof code === 'string' && NOT_SENT_OUTCOMES.has(code)) throw notSentFailure(failure, error, code);
       throw failure;
     }
-    return { txid: answer.txid, alreadySubmitted: true };
+    return { txid: answer.txid, alreadySubmitted: true, ...(answer.status ? { status: answer.status } : {}) };
   }
   return sender.submit(failure.prepared, failure.signed, {
     outcomeUnknown: failure.code === 'submit-unknown',

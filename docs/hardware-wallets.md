@@ -75,17 +75,31 @@ The IDs are those `docs/own-key-wallets.md` refers to.
     account no more, because a user who loses the outcome may pay twice: the view then shows that the payment was sent,
     that it was refused, or "The payment may have been sent." with "Try again", which submits the same signed payment. Only the view is kept, not the device: it is closed as HW-1 says, and neither the answer nor "Try
     again" needs it.
-  - A payment whose outcome is not known is the only one its account can send. The device writes the signed payment down
-    before its submit (`passkey-hardware-kept.ts`; CONTRIBUTING.md, "The device never stores wallet data", item 4); one
-    that cannot be written is not submitted. Back from "The payment may have been sent." leads to the overview, never to
-    the form, and Send opens on that payment again, also after a lock, in another session, in another tab and after a
-    reload or a closed tab. "Try again" submits the same signed transaction, without the device. The record goes, and the
-    form comes back, once wallet-api answers that the payment was sent or refused or lists its transaction. While the
-    device cannot read the record, Send shows no form. Another browser does not know the record; there wallet-api holds
-    the coins of a payment it received.
-  - After the submit the view follows the transaction in the account's outgoing payments and history: "Waiting for
-    confirmation" becomes "Confirmed" once it is in a block, and a payment the network refused or that could not be sent
-    is no longer shown as sent. A payment without an answer counts as sent once the account lists it.
+  - A payment that is not known to be on the network is the only one its account can send. The device writes the signed
+    payment down before its submit (`passkey-hardware-kept.ts`; CONTRIBUTING.md, "The device never stores wallet data",
+    item 4); one that cannot be written is not submitted. Back from "The payment may have been sent." leads to the
+    overview, never to the form, and Send opens on that payment again, also after a lock, in another session, in another
+    tab and after a reload or a closed tab. "Try again" submits the same signed transaction, without the device. While
+    the device cannot read the record, Send shows no form. Another browser does not know the record; there wallet-api
+    holds the coins of a payment it received.
+  - The record goes only with the end of the payment: the account shows it, or what replaced it, in a block; wallet-api
+    answers a submit that it is in a block, or that it never took the payment; or the account is removed. That
+    wallet-api took the payment or that the network has it is no end. The form comes back as soon as the network has the
+    payment, and the record stays beside the next payment: when the network drops and refuses the first one later, Send
+    opens on it again.
+  - Every change of the record reads and writes in one transaction of the store, so what one tab removes late never takes
+    the payment another tab wrote, and of two payments submitted in two tabs at once one is refused.
+  - After the submit the view follows the payment in the account's outgoing payments and history: "Waiting for
+    confirmation" becomes "Confirmed" once it is in a block, and a payment without an answer counts as sent once the
+    account lists it. A row of another prepared payment with the same transaction counts only for what the chain shows
+    (sent, in a block, replaced); that one was refused says nothing of this payment.
+  - A payment the network refused, or that wallet-api gave up after a day, is not over: its transaction may have reached
+    the network in an attempt whose answer was lost, and wallet-api lists it as sent again when a block shows it. The view
+    names the refusal, says "It may still go through. No other payment can be sent from this account until that is
+    known.", offers no "Try again" and follows it on; Back leads to the overview. The same holds for a submit that
+    wallet-api answers with such a refusal. Where the payment never confirms, because its coins were spent otherwise,
+    Send of this account stays closed in this browser: wallet-api does not say that a refused payment can confirm no
+    more. Removing the account and connecting it again ends that.
   - When the newest list or config no longer lets the account send (the table above), the overview takes the place of the
     send view and says why: the sentence of `ProofRequired` for a key that is not confirmed, else "This account cannot
     send with your BitBox02 right now." That sentence goes when Send is offered again. The read before a payment counts
@@ -137,8 +151,8 @@ request on the device or to unplug it.
   device connects again. 409 `DescriptorRegisteredInAccount` stands for a key held in another form (the DFX Web Wallet, an
   imported seed, an `xpub` wallet with another descriptor); the page shows "This account is already in your wallet."
   and closes the device.
-- Two things are kept on the browser's device: the pairing with the BitBox02, and a submitted payment until its outcome is
-  known (CONTRIBUTING.md, "The device never stores wallet data", item 4).
+- Two things are kept on the browser's device: the pairing with the BitBox02, and the submitted payments until a block
+  holds them or wallet-api says that it never took them (CONTRIBUTING.md, "The device never stores wallet data", item 4).
 
 ## Modules
 
@@ -154,7 +168,7 @@ request on the device or to unplug it.
 | `src/components/home/wallet/passkey-hardware-receive.tsx` | The Receive view                                                                                                                        |
 | `src/components/home/wallet/passkey-hardware-send.tsx`    | The send view, on the send form of the DFX Web Wallet                                                                                   |
 | `src/components/home/wallet/passkey-hardware-payment.ts`  | The steps of a payment of a device account and what the page shows when one fails                                                       |
-| `src/components/home/wallet/passkey-hardware-kept.ts`     | The signed payment the device keeps until its outcome is known                                                                          |
+| `src/components/home/wallet/passkey-hardware-kept.ts`     | The signed payments the device keeps until their end is known                                                                           |
 | `src/components/home/wallet/passkey-read-again.ts`        | The repeat of a failed read until one succeeds                                                                                          |
 | `src/components/home/wallet/passkey-wallet-choice.tsx`    | One row of the wallet selection, shared with the login screen's wallet choices                                                          |
 

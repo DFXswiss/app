@@ -133,7 +133,7 @@ const CREDENTIAL_CACHE_PREFIX = 'dfx.wallet.credentials.v1';
 // browser has no IndexedDB). It holds the non-extractable data key of the wallet seed with its expiry, never the
 // password, the password key, the seed or key bytes. One store per tab, made on first use. The same store keeps the
 // open session for a reload (passkey-reload.ts): its token and, for a PRF wallet, its words encrypted under a
-// non-extractable key of that session; and the payment of a device account whose outcome is not known
+// non-extractable key of that session; and the payments of a device account whose end is not known
 // (passkey-hardware-kept.ts).
 let deviceStore: KeyValueStore | undefined;
 

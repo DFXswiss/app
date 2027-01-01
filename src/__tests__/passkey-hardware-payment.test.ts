@@ -205,6 +205,29 @@ describe('a payment of a device account', () => {
     expect(sender.confirmAndSubmit).not.toHaveBeenCalled();
   });
 
+  // The node refused the transaction, or wallet-api had no answer for a day: a block can still hold it.
+  describe.each(['BroadcastRejected', 'BroadcastFailed'])('after %s', (code) => {
+    const refusal = { code, userMessage: 'Refused.', retryable: false };
+    const open = { code: 'submit-unknown', prepared: PREPARED, signed: SIGNED, confirmation: 'confirmation' };
+    it.each([
+      ['with its refusal', { refusal }],
+      ['with its cause alone', { cause: coded(code) }],
+    ])('leaves the outcome of the submit open, %s', async (_name, extra) => {
+      const refused = coded('submit-refused', {
+        prepared: PREPARED,
+        signed: SIGNED,
+        confirmation: 'confirmation',
+        ...extra,
+      });
+      sender.send.mockRejectedValueOnce(refused);
+      const first = await failure(sendFromDevice(device(), WALLET, INPUT, confirm, again, false));
+      expect(first).toMatchObject(open);
+      expect(first).not.toHaveProperty('refusal');
+      sender.submit.mockRejectedValueOnce(refused);
+      expect(await failure(resubmitFromDevice(device(), first))).toMatchObject(open);
+    });
+  });
+
   it('submits the same signed payment on Try again, never a new one', async () => {
     sender.submit.mockResolvedValueOnce(SENT);
     const kept = coded('submit-refused', { prepared: PREPARED, signed: SIGNED });

@@ -4,6 +4,7 @@ jest.mock('../contexts/settings.context', () => ({
 
 import { fireEvent, render, screen } from '@testing-library/react';
 import {
+  accountSentStatus,
   CANCEL_PAYMENT,
   CANCELLING_TITLE,
   cancelTxid,
@@ -632,5 +633,48 @@ describe("wallet-api payments with Speed up (wallet-api's bitcoinSpeedUp)", () =
     // No account answer yet, or an entry without chain transactions.
     expect(pendingBitcoinRow(undefined, ['in'])).toBeUndefined();
     expect(pendingBitcoinRow(history, undefined)).toBeUndefined();
+  });
+});
+
+// What the account answer says of a submitted payment: the chain by its transaction, wallet-api's word on a submit by the
+// prepared payment alone.
+describe('the status of a submitted payment', () => {
+  const T = 'a'.repeat(64);
+  type Account = Parameters<typeof accountSentStatus>[0];
+  const row = (prepareId: string | null, status: string) => ({ ...payment(T, 'queued'), prepareId, status });
+  const said = (outgoing: object[], history: object[] = [], own: { prepareId?: string } = { prepareId: 'own' }) =>
+    accountSentStatus({ outgoing, history } as unknown as Account, { ...own, txid: T })?.state;
+
+  it.each([
+    ['queued', 'queued'],
+    ['broadcast', 'sent'],
+    ['confirmed', 'final'],
+    ['replaced', 'final'],
+    ['rejected', 'open'],
+    ['failed', 'open'],
+    ['prepared', undefined],
+  ])('of its own row %s is %s', (status, state) => {
+    expect(said([row('own', status)])).toBe(state);
+  });
+
+  it.each([
+    ['queued', undefined],
+    ['rejected', undefined],
+    ['failed', undefined],
+    ['broadcast', 'sent'],
+    ['confirmed', 'final'],
+    ['replaced', 'final'],
+  ])('of the row %s of another payment with the same transaction is %s', (status, state) => {
+    expect(said([row('other', status)])).toBe(state);
+    expect(said([row('other', status), row('own', 'prepared')])).toBe(state);
+    expect(said([row(null, status)], [], {})).toBe(state);
+  });
+
+  it('is what the chain shows before a refusal of its submit', () => {
+    expect(said([row('own', 'rejected'), row('other', 'confirmed')])).toBe('final');
+    expect(said([row('own', 'rejected')], [{ txid: T, confirmed: true }])).toBe('final');
+    expect(said([row('own', 'failed')], [{ txid: T, confirmed: false }])).toBe('sent');
+    expect(said([], [{ txid: T, confirmed: false }])).toBe('sent');
+    expect(said([], [{ txid: 'b'.repeat(64), confirmed: true }])).toBeUndefined();
   });
 });

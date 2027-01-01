@@ -767,7 +767,7 @@ The address vectors are made with Bitcoin Core (`deriveaddresses`) and say so.
 
 The pull request that builds a scenario adds it to `docs/passkey-wallet-scenarios.md` under these IDs, with its case.
 The catalogue reserves the area MS and the ID PW-OFF-015 for them. It holds the scenarios of configuration A
-(PW-HW-001 to PW-HW-033, PW-OFF-012 to PW-OFF-014). Of these stay open:
+(PW-HW-001 to PW-HW-034, PW-OFF-012 to PW-OFF-014). Of these stay open:
 
 - PW-HW-020 and the part of PW-HW-002 that refuses the proof on the BitBox02 wait for proof 6 of section 8.2;
 - PW-HW-031 is missing until the harness can make the sync service fail on an address, and PW-HW-032 until the harness

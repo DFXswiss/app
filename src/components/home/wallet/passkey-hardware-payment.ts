@@ -3,7 +3,7 @@ import { errorCode, type HardwareWalletEntry } from './passkey-hardware-api';
 import { withPrepareFiat } from './passkey-fiat-value';
 import { sendAmount } from './passkey-payment';
 import { sendReview } from './passkey-send-review';
-import { retryKeptPayment, type KeptSubmitFailure } from './passkey-submit';
+import { openOutcome, retryKeptPayment, type KeptSubmitFailure } from './passkey-submit';
 import type { SendInput, SendResult, SendReview } from './passkey-transfer';
 import type { DeviceSend, PreparedBitcoinAccountSend } from './wallet-client';
 
@@ -90,14 +90,19 @@ export async function sendFromDevice(
         failure = next;
       }
     }
-    throw paymentError(failure);
+    throw openOutcome(paymentError(failure));
   }
 }
 
-/** Try again of a payment whose submit failed: the same signed payment on the same send, never a new one. */
+/**
+ * Try again of a payment whose submit failed: the same signed payment on the same send, never a new one. As in
+ * `sendFromDevice`, a refusal of the network leaves the outcome open (`openOutcome`).
+ */
 export function resubmitFromDevice(send: DeviceSend, failure: unknown): Promise<SendResult> {
   return retryKeptPayment(
     send.sender,
     failure as KeptSubmitFailure<PreparedBitcoinAccountSend, SignedPayment['signed']>,
-  );
+  ).catch((error: unknown) => {
+    throw openOutcome(error);
+  });
 }

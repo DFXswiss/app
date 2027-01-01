@@ -40,23 +40,24 @@ import {
 import { GlassDesignContext } from './passkey-glass/context';
 import { GlassIcon } from './passkey-glass/page-parts';
 import { useHardwareDevices, type ConnectedDevice } from './passkey-hardware-devices';
-import { forgetPayment, keptPayment, type KeptPayment } from './passkey-hardware-kept';
+import { forgetPayments, keptPayments, submittedPayment, type KeptPayment } from './passkey-hardware-kept';
 import PasskeyHardwareReceive, {
   CHECK_ON_BITBOX,
   CHECK_ON_DEVICE,
   CONNECT_TO_CHECK,
   type AddressCheck,
 } from './passkey-hardware-receive';
-import PasskeyHardwareSend from './passkey-hardware-send';
+import PasskeyHardwareSend, { hasLanded } from './passkey-hardware-send';
 import { HARDWARE_ALERT, HARDWARE_PRIMARY, HARDWARE_SECONDARY, HARDWARE_TEXT } from './passkey-hardware-style';
 import { passkeyMessage } from './passkey-host';
 import { logLostEvent, raisedBySafetyNet, useLiveVersion, usePasskeyLiveUpdates } from './passkey-live';
 import { newestAnswers } from './passkey-newest';
 import { useOnline } from './passkey-offline';
-import { accountSentStatus, resolvedTxids } from './passkey-outgoing';
+import { accountSentStatus, type SubmittedPayment } from './passkey-outgoing';
 import { readUntilAnswered } from './passkey-read-again';
 import { preloadSendGlass } from './passkey-send-views';
 import { getOpenPasskey, sameSession, subscribeOpenPasskey, type OpenPasskey } from './passkey-session';
+import type { SentStatus } from './passkey-transfer';
 import { askSettings } from './passkey-settings-return';
 import { WalletChoice } from './passkey-wallet-choice';
 import { useWalletFeature, useWalletFeatureState } from './passkey-wallet-features';
@@ -150,32 +151,43 @@ function errorText(error: unknown): string {
   return passkeyMessage(error);
 }
 
-// Send opens once the device has answered whether a payment of the account is still without an outcome. While it cannot
-// answer, no form shows: a second payment could pay twice.
+// Send opens once the device has answered whether a payment of the account may not be on the network, and the account
+// what became of it. While the device cannot answer, no form shows: a second payment could pay twice. What it opens on is
+// decided once: a later account answer reaches the view itself.
 function KeptPaymentGate({
   walletId,
+  reading,
+  sentStatus,
   children,
 }: {
   walletId: string;
+  // The account answer that follows the last action is still to come.
+  reading: boolean;
+  sentStatus: (payment: SubmittedPayment) => SentStatus | undefined;
   children: (kept: KeptPayment | undefined) => JSX.Element;
 }): JSX.Element {
   const { translate } = useSettingsContext();
-  const [read, setRead] = useState<{ kept?: KeptPayment; error?: string }>();
+  const [read, setRead] = useState<{ payments: KeptPayment[]; error?: string }>();
+  const [opened, setOpened] = useState<{ kept?: KeptPayment }>();
   useEffect(() => {
     let current = true;
-    keptPayment(walletId).then(
-      (kept) => current && setRead({ kept }),
-      (error: unknown) => current && setRead({ error: passkeyMessage(error) }),
+    keptPayments(walletId).then(
+      (payments) => current && setRead({ payments }),
+      (error: unknown) => current && setRead({ payments: [], error: passkeyMessage(error) }),
     );
     return () => {
       current = false;
     };
   }, [walletId]);
-  if (read && read.error === undefined) return children(read.kept);
+  useEffect(() => {
+    if (opened || !read || read.error !== undefined || (reading && read.payments.length > 0)) return;
+    setOpened({ kept: read.payments.find((payment) => !hasLanded(sentStatus(submittedPayment(payment)))) });
+  }, [read, reading]);
+  if (opened) return children(opened.kept);
   return (
     <p
-      role={read ? 'alert' : 'status'}
-      className={`mt-6 px-4 text-center ${read ? HARDWARE_ALERT : HARDWARE_TEXT}`}
+      role={read?.error !== undefined ? 'alert' : 'status'}
+      className={`mt-6 px-4 text-center ${read?.error !== undefined ? HARDWARE_ALERT : HARDWARE_TEXT}`}
       data-testid="hardware-send-opening"
     >
       {translate('screens/home', read?.error ?? 'Loading…')}
@@ -365,7 +377,10 @@ function SessionPage({ platform, policy, open, online, ended, onEnded }: Session
         walletApi.getBitcoinAccount(blockchain, { importId: openedId }).then(
           (answer) => {
             if (safetyNet && newest()) logLostEvent('a hardware wallet account', lastShown.current.account, answer);
-            void forgetPayment(openedId, resolvedTxids(answer));
+            void forgetPayments(
+              openedId,
+              (kept) => accountSentStatus(answer, submittedPayment(kept))?.state === 'final',
+            );
             show(() => ({ account: answer }));
           },
           (error: unknown) => {
@@ -616,7 +631,7 @@ function SessionPage({ platform, policy, open, online, ended, onEnded }: Session
       if (errorCode(error) !== 'WalletNotFound') throw error;
     });
     // wallet-api removes no account with a payment it still sends.
-    void forgetPayment(target.id);
+    void forgetPayments(target.id);
     const device = devices.of(target.id);
     if (device) void devices.close(device);
     changeList((items) => items.filter((item) => item.id !== target.id));
@@ -688,6 +703,8 @@ function SessionPage({ platform, policy, open, online, ended, onEnded }: Session
     const device = devices.of(wallet.id);
     const bound = wallet.device?.bound === true;
     const overview = () => show(wallet.id, 'overview');
+    const sentStatus = (payment: SubmittedPayment) =>
+      ownAccount?.account && accountSentStatus(ownAccount.account, payment);
     const canConfirm =
       deviceAccounts &&
       wallet.device?.bound === false &&
@@ -698,13 +715,13 @@ function SessionPage({ platform, policy, open, online, ended, onEnded }: Session
         <main className={sendFit ? GLASS_SEND_FIT : `relative ${COLUMN} ${PULL_UP}`}>
           <PasskeyWalletPage key="send" title={t('Send')} fit={sendFit} onBack={overview}>
             {connectingLine && <div className="px-4 pb-3">{connectingLine}</div>}
-            <KeptPaymentGate walletId={wallet.id}>
+            <KeptPaymentGate walletId={wallet.id} reading={accountPending} sentStatus={sentStatus}>
               {(kept) => (
                 <PasskeyHardwareSend
                   session={open}
                   wallet={wallet}
                   kept={kept}
-                  sentStatus={(txid) => ownAccount?.account && accountSentStatus(ownAccount.account, txid)}
+                  sentStatus={sentStatus}
                   availableSats={ownAccount?.account && String(ownAccount.account.balance.total)}
                   devices={devices}
                   offered={sends && offered === 'on'}

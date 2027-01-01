@@ -25,7 +25,7 @@ jest.mock('../components/home/wallet/passkey-hardware-payment', () => ({
 }));
 jest.mock('../components/home/wallet/passkey-hardware-kept', () => ({
   ...jest.requireActual('../components/home/wallet/passkey-hardware-kept'),
-  keptPayment: (...args: unknown[]) => mockKept(...args),
+  keptPayments: async (...args: unknown[]) => (await mockKept(...args)) ?? [],
   keepPayment: (...args: unknown[]) => mockKeep(...args),
   forgetPayment: (...args: unknown[]) => mockForget(...args),
 }));
@@ -590,7 +590,10 @@ describe('the send of a device account', () => {
   });
 
   it('submits a kept payment again on the send that signed it, and reloads also after a failure', async () => {
-    const kept = Object.assign(coded('submit-refused'), { signed: SENT });
+    const kept = Object.assign(coded('submit-refused'), {
+      prepared: { prepare: { prepareId: 'p1' } },
+      signed: SENT,
+    });
     mockSend.mockRejectedValue(kept);
     show();
     await pay();
@@ -600,10 +603,8 @@ describe('the send of a device account', () => {
     await expect(panel().resubmit?.(kept, INPUT, REVIEW)).rejects.toBe(kept);
     expect(mockResubmit).toHaveBeenCalledWith(send, kept);
     expect(props.onSubmitted).toHaveBeenCalledTimes(reloads + 2);
-    expect(mockForget.mock.calls).toEqual([
-      ['w1', [SENT.txid]],
-      ['w1', [SENT.txid]],
-    ]);
+    // Only the refusal ends it: that wallet-api took the payment does not.
+    expect(mockForget.mock.calls).toEqual([['w1', 'p1']]);
   });
 
   const KEPT = {
@@ -625,10 +626,14 @@ describe('the send of a device account', () => {
     });
     show();
     await pay();
-    expect(mockKeep).toHaveBeenCalledWith('w1', KEPT.prepared, KEPT.signed, undefined, {
-      input: INPUT,
-      review: REVIEW,
-    });
+    expect(mockKeep).toHaveBeenCalledWith(
+      'w1',
+      KEPT.prepared,
+      KEPT.signed,
+      undefined,
+      { input: INPUT, review: REVIEW },
+      expect.any(Function),
+    );
     expect(mockForget).toHaveBeenCalledTimes(removals);
   });
 
@@ -654,7 +659,10 @@ describe('the send of a device account', () => {
     await expect(panel().resubmit?.(progress.failure, INPUT, REVIEW)).rejects.toMatchObject({ code: 'submit-unknown' });
     expect(mockForget).not.toHaveBeenCalled();
     await expect(panel().resubmit?.(progress.failure, INPUT, REVIEW)).resolves.toBe(SENT);
-    expect(mockForget).toHaveBeenCalledTimes(1);
+    expect(mockForget).not.toHaveBeenCalled();
+    mockResubmit.mockResolvedValueOnce({ ...SENT, status: 'confirmed' });
+    await panel().resubmit?.(progress.failure, INPUT, REVIEW);
+    expect(mockForget.mock.calls).toEqual([['w1', 'p1']]);
     expect(mockDeviceSend).toHaveBeenCalledTimes(1);
     const { account, signer } = mockDeviceSend.mock.calls[0][1];
     expect(account.bitcoinAccount()).toEqual({ path: "m/84'/1'/0'", xpub: XPUB, fingerprint: 'f23a9c01' });
@@ -683,9 +691,28 @@ describe('the send of a device account', () => {
   });
 
   it('prepares nothing while an earlier payment has no outcome', async () => {
-    mockKept.mockResolvedValue(KEPT);
+    mockKept.mockResolvedValue([KEPT]);
     show();
     await expect(pay()).resolves.toMatchObject({ code: 'PaymentUnresolved' });
+    expect(props.sentStatus).toHaveBeenCalledWith({ prepareId: 'p1', txid: SENT.txid });
     expect(props.accountDevice).not.toHaveBeenCalled();
+    // The network has it.
+    props.sentStatus.mockReturnValue({ title: 'Waiting for confirmation', state: 'sent' });
+    await pay();
+    expect(props.accountDevice).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks the account for the payment it submitted by its id, and for any other one by its transaction', async () => {
+    mockSend.mockImplementation(async (_send, _wallet, _input, confirm) => {
+      await confirm(REVIEW);
+      await mockDeviceSend.mock.calls[0][2](KEPT.prepared, KEPT.signed, undefined);
+      return SENT;
+    });
+    show();
+    await pay();
+    panel().sentStatus?.(SENT.txid);
+    expect(props.sentStatus).toHaveBeenLastCalledWith({ prepareId: 'p1', txid: SENT.txid });
+    panel().sentStatus?.('b'.repeat(64));
+    expect(props.sentStatus).toHaveBeenLastCalledWith({ txid: 'b'.repeat(64) });
   });
 });

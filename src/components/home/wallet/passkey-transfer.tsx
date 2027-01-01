@@ -69,6 +69,7 @@ import {
 import { qrDecoder, type BarcodeDetectorCtor, type QrDecoder } from './passkey-qr-decoder';
 import {
   PAYMENT_REFUSED,
+  PAYMENT_OPEN_HINT,
   PAYMENT_RESUBMIT_HINT,
   paymentFailure,
   paymentRefusal,
@@ -389,6 +390,8 @@ export interface SendReview {
 export interface SendResult {
   txid: string;
   alreadySubmitted?: boolean;
+  // wallet-api's state of the payment it took; `confirmed`: it is in a block.
+  status?: 'queued' | 'broadcast' | 'confirmed';
 }
 
 export type SendPayment = (input: SendInput, confirm: (review: SendReview) => Promise<boolean>) => Promise<SendResult>;
@@ -407,10 +410,12 @@ export type SendProgress =
   // `failure`: the kept payment itself (BitcoinSubmitError), where the page still holds it: Try again submits it.
   | { status: 'failed'; input: SendInput; review: SendReview; error: string; failure?: unknown };
 
-// What the live data of the wallet says became of a submitted payment: its status line, or that it did not go through.
+// What the live data of the wallet says of a submitted payment: its status line and how far it is. `queued`: wallet-api
+// holds it; `sent`: the network has it; `final`: it, or what replaced it, is in a block; `open`: the network refused it
+// or wallet-api gave it up, and it can still confirm.
 export interface SentStatus {
   title: string;
-  ended: boolean;
+  state: 'queued' | 'sent' | 'final' | 'open';
 }
 
 const PASTE_UNAVAILABLE = 'Paste is not available in this browser.';
@@ -2285,8 +2290,11 @@ export function PasskeySendPanel({
   const [submitFailure, setSubmitFailure] = useState<unknown>(
     progress?.status === 'failed' ? progress.failure : undefined,
   );
+  // The payment the live data calls open (SentStatus): its submit had an answer, its outcome is still to come.
+  const [openTxid, setOpenTxid] = useState<string>();
   // The outcome of a payment a device signed is not known: it is the only one that can be sent.
-  const unresolved = signing !== undefined && submitFailureCode(submitFailure) === 'submit-unknown';
+  const unanswered = signing !== undefined && submitFailureCode(submitFailure) === 'submit-unknown';
+  const unresolved = unanswered || openTxid !== undefined;
   // A refused prepare that wallet-api calls final (`retryable: false`, for example InsufficientFunds): the same request
   // cannot succeed, so the page offers no Try again; its sentence says what to do.
   const [prepareFinal, setPrepareFinal] = useState(false);
@@ -2344,28 +2352,31 @@ export function PasskeySendPanel({
     progressStatusRef.current = progress?.status;
   }, [progress]);
 
-  // The submitted payment follows the live data: one that is listed was sent, also where its submit had no answer, and
-  // one that did not go through is no longer shown as sent.
+  // The submitted payment follows the live data, in both directions: one that is listed was sent, also where its submit
+  // had no answer, one the network refused is no longer shown as sent, and one of those that is listed as sent later was
+  // sent after all.
   const submittedTxid =
     stage === 'done'
       ? result?.txid
       : stage === 'send-failed' && unresolved
-        ? (submitFailure as { signed: { txid: string } }).signed.txid
+        ? (openTxid ?? (submitFailure as { signed: { txid: string } }).signed.txid)
         : undefined;
   const sent = submittedTxid === undefined ? undefined : sentStatus?.(submittedTxid);
   useEffect(() => {
     if (submittedTxid === undefined || sent === undefined) return;
-    if (sent.ended) {
+    if (sent.state === 'open') {
+      setOpenTxid(submittedTxid);
       setSubmitFailure(undefined);
       setSendError(sent.title);
       setStage('send-failed');
     } else if (stage === 'send-failed') {
+      setOpenTxid(undefined);
       setSubmitFailure(undefined);
       setSendError(undefined);
       setResult({ txid: submittedTxid });
       setStage('done');
     }
-  }, [submittedTxid, sent?.title, sent?.ended]);
+  }, [submittedTxid, sent?.title, sent?.state]);
 
   // The fees on opening the panel and with every live version. Of reads that overtake each other the one asked last
   // counts; a failed one keeps the fees already shown. Answers the fees that count then, so a read that a later one
@@ -2835,7 +2846,7 @@ export function PasskeySendPanel({
     } catch (caught) {
       if (generation !== sendGenerationRef.current) return;
       // Whatever else failed says nothing of a payment whose outcome is not known: it stays so.
-      const left = submitFailureCode(caught) ? caught : unresolved ? submitFailure : undefined;
+      const left = submitFailureCode(caught) ? caught : unanswered ? submitFailure : undefined;
       setSendError(paymentErrorText(left ?? caught));
       setSubmitFailure(left);
       setStage('send-failed');
@@ -3395,7 +3406,13 @@ export function PasskeySendPanel({
             // The hint explains Try again where the outcome is unknown; wallet-api's own sentence says what to do.
             // Without that sentence the title is "The payment was refused." and the line below names the reason by
             // the text of wallet-api's code (M-14), when the code has one.
-            hint={submitFailureCode(submitFailure) === 'submit-unknown' ? t(PAYMENT_RESUBMIT_HINT) : undefined}
+            hint={
+              openTxid !== undefined
+                ? t(PAYMENT_OPEN_HINT)
+                : submitFailureCode(submitFailure) === 'submit-unknown'
+                  ? t(PAYMENT_RESUBMIT_HINT)
+                  : undefined
+            }
             extra={sendError === PAYMENT_REFUSED ? translatedRefusal(submitFailure) : undefined}
           />
         ) : null}

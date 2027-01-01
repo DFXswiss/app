@@ -10,8 +10,9 @@ import {
   forgetPayment,
   keepPayment,
   keptFailure,
-  keptPayment,
+  keptPayments,
   resubmitDevice,
+  submittedPayment,
   unresolvedPaymentError,
   type KeptPayment,
 } from './passkey-hardware-kept';
@@ -21,6 +22,7 @@ import { useLiveVersion } from './passkey-live';
 import { newestAnswers } from './passkey-newest';
 import { useOnline } from './passkey-offline';
 import { isWalletCurrency, readWalletCurrency, type WalletCurrency } from './passkey-price';
+import type { SubmittedPayment } from './passkey-outgoing';
 import type { OpenPasskey } from './passkey-session';
 import { submitFailureCode } from './passkey-submit';
 import {
@@ -40,14 +42,19 @@ import { createWalletClient, type BitcoinAccountKeys, type DeviceSend } from './
 export const CONFIRM_ON_BITBOX = 'Check the recipient, the amount and the fee on your BitBox02 and confirm there.';
 export const CONFIRM_AGAIN = 'Confirm again';
 
+/** Whether the account shows that the network has a payment, or its end: only then another one may be sent. */
+export function hasLanded(status: SentStatus | undefined): boolean {
+  return status?.state === 'sent' || status?.state === 'final';
+}
+
 interface PasskeyHardwareSendProps {
   session: OpenPasskey;
   // The account whose coins are sent, as the page lists it.
   wallet: HardwareWalletEntry;
-  // Its payment whose outcome is not known, as the device kept it: the view opens on it and not on the form.
+  // Its payment that is not known to be on the network, as the device kept it: the view opens on it and not on the form.
   kept?: KeptPayment;
-  // What the newest account answer says of a transaction; undefined while it lists none or only says that it waits.
-  sentStatus: (txid: string) => SentStatus | undefined;
+  // What the newest account answer says of a submitted payment; undefined while it has no news of it.
+  sentStatus: (payment: SubmittedPayment) => SentStatus | undefined;
   // The balance of the account as wallet-api answered it last, in sats.
   availableSats: string | undefined;
   devices: HardwareDevices;
@@ -111,8 +118,19 @@ export default function PasskeyHardwareSend({
   const running = useRef<DeviceSend | undefined>(undefined);
   // The payment this view runs: the next one, or leaving the view, takes its turn away.
   const turn = useRef(0);
+  // The payment this view handed over last, or opened on: what the panel follows by its transaction.
+  const submitted = useRef<SubmittedPayment | undefined>(kept && submittedPayment(kept));
+  const newestStatus = useRef(sentStatus);
+  newestStatus.current = sentStatus;
+  // The network has this payment, or its end: another one may be sent beside it.
+  const landed = (payment: KeptPayment) => hasLanded(newestStatus.current(submittedPayment(payment)));
   const [restored] = useState<SendProgress | undefined>(() => {
     if (!kept) return undefined;
+    const status = sentStatus(submittedPayment(kept));
+    // wallet-api holds it. One the network refused starts as a payment without an outcome, which the panel follows.
+    if (status && status.state !== 'open') {
+      return { status: 'done', input: kept.input, review: kept.review, result: { txid: kept.signed.txid } };
+    }
     const failure = keptFailure(kept);
     return {
       status: 'failed',
@@ -178,10 +196,11 @@ export default function PasskeyHardwareSend({
     if (!online) running.current?.end();
   }, [online]);
 
-  // wallet-api's answer to the submit of a payment: once it says what became of it, nothing of it is kept. It counts also
-  // for a view that was left meanwhile.
-  async function settled(txid: string | undefined, error?: unknown): Promise<void> {
-    if (txid !== undefined && submitFailureCode(error) !== 'submit-unknown') await forgetPayment(listed.id, [txid]);
+  // wallet-api's answer to the submit of a payment. That it took the payment is no end of it: the record stays until the
+  // account shows the payment in a block (passkey-hardware-page.tsx), or this answer does. It counts also for a view that
+  // was left meanwhile.
+  async function accepted(prepareId: string | undefined, { status }: SendResult): Promise<void> {
+    if (prepareId !== undefined && status === 'confirmed') await forgetPayment(listed.id, prepareId);
   }
 
   const payment: SendPayment = async (input, confirm) => {
@@ -190,8 +209,9 @@ export default function PasskeyHardwareSend({
     onHeld(false);
     readCurrency();
     const left = () => Object.assign(new Error('left'), { code: 'sign-check-refused' });
-    // Another tab may have left a payment of this account without an answer since the view opened.
-    if (await keptPayment(listed.id)) throw unresolvedPaymentError();
+    // Another tab may have left a payment of this account without an outcome since the view opened, and the network may
+    // have refused one it had.
+    if (!(await keptPayments(listed.id)).every(landed)) throw unresolvedPaymentError();
     if (!current()) throw left();
     const device = await accountDevice();
     const account = device?.signer.account();
@@ -200,7 +220,7 @@ export default function PasskeyHardwareSend({
     if (!current()) throw left();
     let asking = false;
     let shown: SendReview | undefined;
-    let signedTxid: string | undefined;
+    let prepareId: string | undefined;
     const send = createWalletClient().deviceSend(
       session,
       {
@@ -219,8 +239,9 @@ export default function PasskeyHardwareSend({
         },
       },
       (prepared, signed, confirmation) => {
-        signedTxid = signed.txid;
-        return keepPayment(listed.id, prepared, signed, confirmation, { input, review: shown as SendReview });
+        ({ prepareId } = prepared.prepare);
+        if (current()) submitted.current = { prepareId, txid: signed.txid };
+        return keepPayment(listed.id, prepared, signed, confirmation, { input, review: shown as SendReview }, landed);
       },
     );
     running.current = send;
@@ -239,15 +260,18 @@ export default function PasskeyHardwareSend({
         (cause) =>
           new Promise<boolean>((resolve) => {
             // The package asks again only where no submit can have arrived.
-            void settled(signedTxid);
+            if (prepareId !== undefined) void forgetPayment(listed.id, prepareId);
             setAgain({ reason: paymentErrorText(cause), answer: resolve });
           }),
         FeatureFlags.walletFiatValues,
       );
-      await settled(signedTxid);
+      await accepted(prepareId, sent);
       return sent;
     } catch (error) {
-      await settled(signedTxid, error);
+      // Every other failure says that wallet-api never took the payment.
+      if (prepareId !== undefined && submitFailureCode(error) !== 'submit-unknown') {
+        await forgetPayment(listed.id, prepareId);
+      }
       // Only this code says that nothing was sent; a payment whose submit had started keeps the answer of the submit.
       if (errorCode(error) === 'sign-check-refused') {
         if (send.closed) onEnded(paymentErrorText(error));
@@ -274,21 +298,21 @@ export default function PasskeyHardwareSend({
     const device = resubmitDevice(listed.descriptor, network);
     if (!device) throw unresolvedPaymentError();
     running.current = createWalletClient().deviceSend(session, device, (prepared, signed, confirmation) =>
-      keepPayment(listed.id, prepared, signed, confirmation, { input, review }),
+      keepPayment(listed.id, prepared, signed, confirmation, { input, review }, landed),
     );
     return running.current;
   }
 
   async function resubmit(failure: unknown, input: SendInput, review: SendReview): Promise<SendResult> {
-    const { txid } = (failure as { signed: { txid: string } }).signed;
+    const { prepareId } = (failure as { prepared: { prepare: { prepareId: string } } }).prepared.prepare;
     onHeld(true);
     try {
       const sent = await resubmitFromDevice(resubmitter(input, review), failure);
-      await settled(txid);
+      await accepted(prepareId, sent);
       return sent;
     } catch (error) {
-      // Only an answer of wallet-api to this payment ends it.
-      if (submitFailureCode(error) === 'submit-refused') await settled(txid, error);
+      // Only wallet-api's answer that it never took this payment ends it.
+      if (submitFailureCode(error) === 'submit-refused') await forgetPayment(listed.id, prepareId);
       throw error;
     } finally {
       onSubmitted();
@@ -307,7 +331,7 @@ export default function PasskeyHardwareSend({
       send={payment}
       resubmit={resubmit}
       progress={restored}
-      sentStatus={sentStatus}
+      sentStatus={(txid) => sentStatus(submitted.current?.txid === txid ? submitted.current : { txid })}
       onDone={onDone}
       form
       onFit={onFit}

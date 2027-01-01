@@ -10,8 +10,9 @@
  * request (fixtures/bitbox02-relay.ts) is a device whose user has not pressed yet.
  *
  * Planted: the payments of the regtest node, and in the case of the queued payment a trigger in the database of wallet-api
- * that keeps its state for the length of the removal, which the broadcaster would else change within a second. Owns no
- * route.
+ * that keeps its state for the length of the removal, which the broadcaster would else change within a second. Owns two
+ * routes, both in PW-HW-034: every submit reaches wallet-api and its answers are lost, and the reads of the device
+ * account fail, so the page learns nothing of the payment until Try again is answered.
  */
 import type { Browser } from '@playwright/test';
 import { expect, test } from './fixtures';
@@ -31,10 +32,11 @@ import {
   SIGN_CHECK_REFUSED,
   type Session,
 } from './fixtures/device-account';
-import { HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
+import { HOSTED_RESOLVER_ARGS, pageApiFetch } from './fixtures/hosted-wallet';
 import { btcOf, outbox, preparedPayments } from './fixtures/passkey-send-flow';
-import { countPaymentConfirmations, setWalletApiReachable, waitFor, walletDb } from './fixtures/wallet-api';
-import { receiverAddress } from './fixtures/regtest';
+import { countPaymentConfirmations, isSubmit, setWalletApiReachable, waitFor, walletDb } from './fixtures/wallet-api';
+import { sendAmountStep } from './fixtures/passkey-wallet';
+import { receivedSats, receiverAddress } from './fixtures/regtest';
 
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
@@ -227,6 +229,78 @@ test.describe('Payments of a BitBox02 as a device account', () => {
       expect((await desk.prepared()).live, 'the prepared payment is kept').toBe(true);
       await again.getByRole('button', { name: 'Cancel' }).click();
       await desk.expectReleased(cancelled);
+    });
+
+    test(`PW-HW-034: a payment whose submit was never answered is the only one after a reload, and only its transaction goes out (${session})`, async ({
+      page,
+    }) => {
+      test.setTimeout(900_000);
+      const desk = await DeviceDesk.open(page, session);
+      if (!desk) return;
+      const added = await desk.addAccount('a');
+      if (!added) return;
+      const { wallet, node } = added;
+      await desk.expectScanned(node);
+      await desk.fund(node, 500_000);
+
+      const submits: { prepareId: string; transactionHex: string }[] = [];
+      let answered = false;
+      await page.route(isSubmit, async (route) => {
+        const request = route.request();
+        if (request.method() !== 'POST') return route.fallback();
+        submits.push(request.postDataJSON());
+        if (answered) return route.fallback();
+        await route.fetch(pageApiFetch(request));
+        return route.abort('connectionfailed');
+      });
+      let listed = false;
+      await page.route(
+        (url) => /\/v1\/wallet\/bitcoin\/[^/]+\/account$/.test(url.pathname),
+        (route) => {
+          const request = route.request();
+          const own = request.method() === 'POST' && request.postDataJSON()?.importId === wallet.id;
+          return own && !listed ? route.abort('connectionfailed') : route.fallback();
+        },
+      );
+
+      const recipient = await receiverAddress();
+      const review = await desk.prepare(recipient, 100_000);
+      const payment = await desk.prepared();
+      await desk.confirm(review);
+      const unknown = page.getByTestId('passkey-send-confirmed-error');
+      await expect(unknown).toContainText('The payment may have been sent.', { timeout: 120_000 });
+      await waitFor(
+        'wallet-api to broadcast the payment whose answer was lost',
+        () => outbox(desk.accountId),
+        (rows) => rows.length === 1 && rows[0].status === 'broadcast',
+      );
+
+      await page.reload();
+      await desk.reopen(wallet);
+      await page.getByRole('button', { name: 'Send', exact: true }).click();
+      await expect(unknown).toContainText('The payment may have been sent.', { timeout: 60_000 });
+      await expect(sendAmountStep(page)).toHaveCount(0);
+      const before = submits.length;
+      answered = true;
+      await page.getByRole('button', { name: 'Try again' }).click();
+      const done = page.getByTestId('passkey-send-done');
+      await expect(done.getByRole('status')).toHaveText('Payment sent', { timeout: 90_000 });
+      expect(submits.length).toBeGreaterThan(before);
+
+      // One prepared payment, one transaction in every submit, and it alone reached the node.
+      expect([...new Set(submits.map(({ prepareId }) => prepareId))]).toEqual([payment.id]);
+      expect(new Set(submits.map(({ transactionHex }) => transactionHex)).size).toBe(1);
+      expect((await preparedPayments(desk.accountId)).map(({ id }) => id)).toEqual([payment.id]);
+      expect((await outbox(desk.accountId)).map(({ txid }) => txid)).toEqual([payment.txid]);
+      await mine();
+      expect(await receivedSats(recipient, 1)).toBe(100_000);
+
+      // The account shows it in a block: the next payment starts with the form.
+      listed = true;
+      await done.getByRole('button', { name: 'Done' }).click();
+      await desk.reopen(wallet);
+      await desk.expectBalance(node);
+      await desk.enterPayment(await receiverAddress(), 10_000);
     });
 
     test(`PW-HW-010, 018: a wallet that only watches the key prepares nothing, and a new proof moves the account to it (${session})`, async ({

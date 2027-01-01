@@ -1,4 +1,5 @@
 import type { PasskeyBitcoinNetwork } from './passkey-bitcoin';
+import type { SubmittedPayment } from './passkey-outgoing';
 import type { KeptSubmitFailure } from './passkey-submit';
 import type { SendInput, SendReview } from './passkey-transfer';
 import {
@@ -9,11 +10,13 @@ import {
   type PreparedBitcoinAccountSend,
 } from './wallet-client';
 
-// The one payment of a device account whose submit has started and whose answer is not known. Its signed transaction is
-// written to the device before the submit goes out and stays until wallet-api's answer says what became of it: while it
-// stands, Send of that account shows this payment and no form, also after Back, a lock, a closed tab or a reload, and
-// only this same transaction can be submitted again. A second payment prepared meanwhile could spend other coins and pay
-// the recipient twice. CONTRIBUTING.md, "The device never stores wallet data", item 4, names the record.
+// The payments of a device account whose submit has started and whose end the chain has not shown. The signed transaction
+// is written to the device before the submit goes out. It goes when a block holds the payment or what replaced it, when
+// wallet-api says that it never took it, and with the account; not because it was sent or the network refused it, as
+// both can still turn. While one of them is not known to be on the network, Send of that account shows this payment and
+// no form, also after Back, a lock, a closed tab or a reload, and only this same transaction can be submitted again. A
+// second payment prepared meanwhile could spend other coins and pay the recipient twice. CONTRIBUTING.md, "The device
+// never stores wallet data", item 4, names the record.
 
 export type SignedTransaction = Parameters<DeviceSend['sender']['submit']>[1];
 type Confirmation = KeptSubmitFailure<unknown, unknown>['confirmation'];
@@ -33,8 +36,15 @@ export interface KeptPayment {
 
 const NAMESPACE = 'hardware-kept-payment';
 
-// One step after the other, in the order they were asked for: a removal never overtakes the write before it, and a read
-// sees both.
+// The store of the package (`passwordDeviceStore`), as its IndexedDbKeyValueStore makes it: this database, one object
+// store, the key `[namespace, key]`.
+const DATABASE = 'dfx-wallet';
+const OBJECT_STORE = 'kv';
+
+type Change = (kept: readonly KeptPayment[]) => readonly KeptPayment[];
+
+// One step after the other, in the order this tab asked for them: a removal never overtakes the write before it, and a
+// read sees both.
 let last: Promise<unknown> = Promise.resolve();
 function inOrder<T>(step: () => Promise<T>): Promise<T> {
   const next = last.then(step);
@@ -42,10 +52,74 @@ function inOrder<T>(step: () => Promise<T>): Promise<T> {
   return next;
 }
 
-const read = (walletId: string) => passwordDeviceStore().get<KeptPayment>(NAMESPACE, walletId);
+async function read(walletId: string): Promise<KeptPayment[]> {
+  return (await passwordDeviceStore().get<KeptPayment[]>(NAMESPACE, walletId)) ?? [];
+}
 
-/** The payment of this wallet whose outcome is not known. Rejects when the device cannot tell: then none may start. */
-export function keptPayment(walletId: string): Promise<KeptPayment | undefined> {
+function openDatabase(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    // Without a version: the one the package gave it, or the package's first one where it has made none yet.
+    const request = indexedDB.open(DATABASE);
+    request.onupgradeneeded = () => {
+      if (!request.result.objectStoreNames.contains(OBJECT_STORE)) request.result.createObjectStore(OBJECT_STORE);
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+// Reads the payments and writes what `change` makes of them in one transaction of the store, which the browser runs
+// alone over every tab: what another tab wrote before it is read, and what another tab writes comes after it. The
+// package's store has no such step, its `get` and `set` are a transaction each. When `change` throws, nothing is
+// written and the error is passed on.
+async function update(walletId: string, change: Change): Promise<void> {
+  // The package keeps its data in this tab's memory then.
+  if (typeof indexedDB === 'undefined') {
+    const before = await read(walletId);
+    const after = change(before);
+    if (after === before) return;
+    await (after.length > 0
+      ? passwordDeviceStore().set(NAMESPACE, walletId, after)
+      : passwordDeviceStore().delete(NAMESPACE, walletId));
+    return;
+  }
+  const database = await openDatabase();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const transaction = database.transaction(OBJECT_STORE, 'readwrite');
+      const store = transaction.objectStore(OBJECT_STORE);
+      const key = [NAMESPACE, walletId];
+      let refusal: { error: unknown } | undefined;
+      const request = store.get(key) as IDBRequest<KeptPayment[] | undefined>;
+      request.onsuccess = () => {
+        try {
+          const before = request.result ?? [];
+          const after = change(before);
+          if (after === before) return;
+          if (after.length > 0) store.put(after, key);
+          else store.delete(key);
+        } catch (error) {
+          refusal = { error };
+          transaction.abort();
+        }
+      };
+      transaction.oncomplete = () => resolve();
+      transaction.onabort = () => reject(refusal ? refusal.error : transaction.error);
+    });
+  } finally {
+    database.close();
+  }
+}
+
+/** What tells this payment from every other one. */
+export function submittedPayment({ prepared, signed }: KeptPayment): SubmittedPayment {
+  return { prepareId: prepared.prepare.prepareId, txid: signed.txid };
+}
+
+const isPayment = (prepareId: string) => (kept: KeptPayment) => kept.prepared.prepare.prepareId === prepareId;
+
+/** The kept payments of this wallet, oldest first. Rejects when the device cannot tell: then none may start. */
+export function keptPayments(walletId: string): Promise<KeptPayment[]> {
   return inOrder(() => read(walletId));
 }
 
@@ -54,13 +128,17 @@ export function unresolvedPaymentError(): Error {
   return Object.assign(new Error('PaymentUnresolved'), { code: 'PaymentUnresolved' });
 }
 
-/** Writes the payment before its submit. It never takes the place of another one, for example of another tab. */
+/**
+ * Writes the payment before its submit, beside those the network has (`landed`). While another one is not known to be
+ * there, for example of another tab, it is refused. A submit of the same payment again writes it once.
+ */
 export function keepPayment(
   walletId: string,
   prepared: PreparedBitcoinAccountSend,
   signed: SignedTransaction,
   confirmation: Confirmation,
   shown: Pick<KeptPayment, 'input' | 'review'>,
+  landed: (kept: KeptPayment) => boolean,
 ): Promise<void> {
   const { prepareId, expiresAt, psbt, txid } = prepared.prepare;
   const payment: KeptPayment = {
@@ -69,31 +147,36 @@ export function keepPayment(
     ...(confirmation ? { confirmation } : {}),
     ...shown,
   };
-  return inOrder(async () => {
-    const before = await read(walletId);
-    if (before && before.signed.txid !== signed.txid) throw unresolvedPaymentError();
-    await passwordDeviceStore()
-      .set(NAMESPACE, walletId, payment)
-      .catch((cause: unknown) => {
-        // wallet-api's code of a payment whose signed transaction never arrived: it was not sent.
-        throw Object.assign(new Error('PaymentNotSubmitted', { cause }), { code: 'PaymentNotSubmitted' });
-      });
+  return inOrder(() =>
+    update(walletId, (kept) => {
+      const others = kept.filter((entry) => !isPayment(prepareId)(entry));
+      if (!others.every(landed)) throw unresolvedPaymentError();
+      return [...others, payment];
+    }),
+  ).catch((cause: unknown) => {
+    if ((cause as { code?: unknown } | null)?.code === 'PaymentUnresolved') throw cause;
+    // wallet-api's code of a payment whose signed transaction never arrived: it was not sent.
+    throw Object.assign(new Error('PaymentNotSubmitted', { cause }), { code: 'PaymentNotSubmitted' });
   });
 }
 
 /**
- * Removes the record once the outcome of its payment is known: `txids` are the transactions that are resolved, and a
- * record of any other one stays. Without them the account itself is gone. A removal that fails leaves the record: Send
- * then offers the same payment again, which wallet-api answers with its outcome.
+ * Removes the payments that are over (`over`), and leaves every other one. Without `over` the account itself is gone. A
+ * removal that fails leaves the record: Send then offers the same payment again, which wallet-api answers with its
+ * outcome.
  */
-export function forgetPayment(walletId: string, txids?: readonly string[]): Promise<void> {
-  return inOrder(async () => {
-    if (txids) {
-      const before = await read(walletId);
-      if (!before || !txids.includes(before.signed.txid)) return;
-    }
-    await passwordDeviceStore().delete(NAMESPACE, walletId);
-  }).catch(() => undefined);
+export function forgetPayments(walletId: string, over: (kept: KeptPayment) => boolean = () => true): Promise<void> {
+  return inOrder(() =>
+    update(walletId, (kept) => {
+      const left = kept.filter((entry) => !over(entry));
+      return left.length === kept.length ? kept : left;
+    }),
+  ).catch(() => undefined);
+}
+
+/** Removes this one payment. */
+export function forgetPayment(walletId: string, prepareId: string): Promise<void> {
+  return forgetPayments(walletId, isPayment(prepareId));
 }
 
 /** The record as the failure that left it: the outcome is not known, and the same payment can be submitted again. */
