@@ -1,24 +1,11 @@
 import type { ApiError, User } from '@dfx.swiss/react';
 import { jwtDecode } from 'jwt-decode';
 
-// Everything the app knows of the DFX API's way to add a login address to the signed-in account, in one place: the
-// capability, the route that tells whether an address is known, the field of the sign-in and its refusals. The API
-// decides who may add an address (`capabilities.canAddLoginAddress` of GET /v2/user) and enforces it again at the
-// sign-in. The SDK's types do not declare any of it yet, and an older API leaves it out: a missing or malformed
-// capability means "not available", and the app then behaves as before (fail closed).
-
-export const ADDRESS_STATUS_PATH = 'auth/addressStatus';
-
-/** The request of ADDRESS_STATUS_PATH: the signature is the one over the address's login message. */
-export interface AddressStatusRequest {
-  address: string;
-  signature: string;
-}
-
-/** The field of `POST auth` that adds the address to exactly this account or fails; it never opens another account. */
-export interface AddToAccountField {
-  accountId?: number;
-}
+// How the app reads the DFX API's way to add a login address to the signed-in account, in one place: the capability, the
+// answer that tells whether an address is known, and the refusals of the sign-in. The SDK sends the requests
+// (sign-in-challenge.hook.ts). The API decides who may add an address (`capabilities.canAddLoginAddress` of GET
+// /v2/user) and enforces it again at the sign-in. The SDK's types do not declare the capability yet, and an older API
+// leaves it out: a missing or malformed one means "not available", and the app then behaves as before (fail closed).
 
 /** The account an address is added to: the session shown to the customer, whether or not it is still the open one. */
 export interface AddToAccount {
@@ -46,7 +33,7 @@ export function canAddLoginAddress(user: object | undefined): boolean {
   return (user as { capabilities?: Record<string, unknown> } | undefined)?.capabilities?.canAddLoginAddress === true;
 }
 
-/** The answer of ADDRESS_STATUS_PATH. Anything but a clear yes or no is a failure, never a "no". */
+/** The answer of `POST auth/addressStatus`. Anything but a clear yes or no is a failure, never a "no". */
 export function readAddressKnown(answer: unknown): boolean {
   const known = (answer as { known?: unknown } | null | undefined)?.known;
   if (typeof known !== 'boolean') throw new Error('The DFX API did not say whether it knows the address.');
