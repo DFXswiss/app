@@ -2251,6 +2251,8 @@ export function PasskeySendPanel({
   // silently; the amount step and "Check the payment" say that it goes on-chain, not over Lightning).
   const [onChainFallback, setOnChainFallback] = useState<SendFallbackReason>();
   const destinationGenRef = useRef(0);
+  // Raised by every change of the amount by hand (editAmount).
+  const amountEditRef = useRef(0);
   // A refused destination mounts a new recipient field, which starts its camera again.
   const [captureKey, setCaptureKey] = useState(0);
   const [review, setReview] = useState<SendReview | undefined>(progress?.review);
@@ -2832,6 +2834,17 @@ export function PasskeySendPanel({
     setStage('amount');
   }
 
+  // The visitor changed the amount or its unit: the text of a unit switch no longer names its sats, and the amount of a
+  // code still being checked no longer replaces this one.
+  function editAmount(text?: string): void {
+    amountEditRef.current += 1;
+    setAmountFromCode(false);
+    if (text === undefined) return;
+    setSendMax(false);
+    setKeptSats(undefined);
+    setAmount(text);
+  }
+
   // Asks wallet-api what the text is; its answer decides the path. Only the newest text counts. A refused text brings
   // the recipient field back (a new mount, which starts the camera again) with the reason as a notice.
   async function resolveDestination(
@@ -2839,6 +2852,7 @@ export function PasskeySendPanel({
     value: string,
   ): Promise<void> {
     const generation = ++destinationGenRef.current;
+    const edit = amountEditRef.current;
     setDestinationError(undefined);
     setChecking(true);
     let answer: WalletDestination;
@@ -2864,7 +2878,11 @@ export function PasskeySendPanel({
       return;
     }
     if (bound.paid.kind === 'bitcoinAddress') {
-      acceptDestination(bound.paid.address, bound.uriAmountSats, sendFallbackOf(answer));
+      acceptDestination(
+        bound.paid.address,
+        edit === amountEditRef.current ? bound.uriAmountSats : undefined,
+        sendFallbackOf(answer),
+      );
     } else if (answer.openCryptoPay === true && openCryptoPay) {
       setPayLink({ input: value, receiver: scannedReceiver(bound.paid), destination: answer });
       setStage('openCryptoPay');
@@ -3501,8 +3519,10 @@ export function PasskeySendPanel({
   }
 
   if (stage === 'lightning') {
+    // Not in SendStageFrame: a payment is often longer than the screen, and that frame cuts off taller content when the
+    // window changes and takes away the page's space below. Here the page scrolls like any other.
     return (
-      <SendStageFrame scrollRef={scrollRef} className={`${flow} min-h-0 gap-3`} testId="passkey-send-lightning">
+      <div className={`${flow} gap-3`} data-testid="passkey-send-lightning">
         {/* The Lightning view names the receiver itself; the contact stands above it, with the address it stands for. */}
         {contactName !== undefined && handover !== undefined ? (
           <div className="rounded-[16px] bg-dfxGray-300 px-4 py-3 text-left">
@@ -3517,7 +3537,7 @@ export function PasskeySendPanel({
         <LightningBackContext.Provider value={registerLightningBack}>
           {(lightning as NonNullable<typeof lightning>)(handover, leaveLightning)}
         </LightningBackContext.Provider>
-      </SendStageFrame>
+      </div>
     );
   }
 
@@ -3547,11 +3567,7 @@ export function PasskeySendPanel({
         amount={{
           inputRef: glassAmountRef,
           value: sendMax ? maxText : amount,
-          onChange: (next) => {
-            setSendMax(false);
-            setAmountFromCode(false);
-            setAmount(next);
-          },
+          onChange: editAmount,
           label: fiatUnit
             ? t('Amount ({{currency}})', { currency: fiatUnit })
             : t(unit === 'btc' ? 'Amount (BTC)' : 'Amount (sats)'),
@@ -3562,7 +3578,10 @@ export function PasskeySendPanel({
                 { value: display, label: display, ready: priceOf(display) !== undefined },
               ]
             : [],
-          onUnit: (next) => enterIn(next === 'BTC' ? 'btc' : (next as WalletCurrency)),
+          onUnit: (next) => {
+            editAmount();
+            enterIn(next === 'BTC' ? 'btc' : (next as WalletCurrency));
+          },
           error:
             dust && satsAmount !== '0'
               ? t(AMOUNT_BELOW_DUST, { amount: shownAmount(dustLimit as number) })
@@ -3591,7 +3610,10 @@ export function PasskeySendPanel({
                   ? t('Available {{amount}} BTC', { amount: btcText(availableSats, separator) as string })
                   : t('Available {{amount}} sats', { amount: availableSats }),
           max: sendMax,
-          onMax: () => setSendMax((on) => !on),
+          onMax: () => {
+            editAmount();
+            setSendMax((on) => !on);
+          },
           onReceive,
         }}
         address={{
@@ -3644,7 +3666,12 @@ export function PasskeySendPanel({
                 {t(DESTINATION_CHECKING)}
               </p>
             ) : null}
-            {lightning && lightningOpen ? lightningOpen(showLightning) : null}
+            {/* A payment being prepared ends on its review: no way into the Lightning view until then. */}
+            {lightning && lightningOpen ? (
+              <fieldset className="contents" disabled={stage === 'preparing'}>
+                {lightningOpen(showLightning)}
+              </fieldset>
+            ) : null}
           </>
         }
         hint={sendMax ? t(SEND_ALL_NOTE) : amountFromCode ? t(AMOUNT_FROM_CODE) : undefined}
@@ -3738,7 +3765,9 @@ export function PasskeySendPanel({
                 disabled={stage === 'preparing'}
                 placeholder="0"
                 onChange={(event) => {
+                  setAmountFromCode(false);
                   setSendMax(false);
+                  setKeptSats(undefined);
                   setAmount(event.target.value);
                 }}
                 className="passkey-amount-input h-full w-full rounded-[16px] border border-dfxGray-500 bg-white text-center font-bold tabular-nums text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800 disabled:bg-white"
