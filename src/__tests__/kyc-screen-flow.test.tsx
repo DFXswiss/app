@@ -207,7 +207,11 @@ jest.mock('src/contexts/app-handling.context', () => ({ useAppHandlingContext: (
 jest.mock('src/contexts/layout.context', () => ({ useLayoutContext: () => ({ rootRef: { current: null } }) }));
 jest.mock('../contexts/wallet.context', () => ({ useWalletContext: () => mockWallet }));
 // when the provider loads the user again is its own rule: session-user-refresh.test.tsx
-jest.mock('src/contexts/session-user.context', () => ({ useSessionUser: () => ({ refreshUser: mockRefreshUser }) }));
+// confirmedReason names the KYC answer for which a fresh user has answered
+const mockSessionUser: { confirmedReason?: string } = {};
+jest.mock('src/contexts/session-user.context', () => ({
+  useSessionUser: () => ({ refreshUser: mockRefreshUser, confirmedReason: mockSessionUser.confirmedReason }),
+}));
 jest.mock('src/hooks/app-params.hook', () => ({ useAppParams: () => mockParams }));
 jest.mock('../components/error-hint', () => ({
   ErrorHint: ({ message, onBack }: any) => (
@@ -397,6 +401,7 @@ let openSpy: jest.SpyInstance;
 beforeEach(() => {
   jest.clearAllMocks();
   mockKycHelper.canRequestLimitIncrease = false;
+  mockSessionUser.confirmedReason = undefined;
   sessionStorage.removeItem('dfx.kyc.redirect');
   sessionStorage.removeItem('dfx.kyc.address');
   mockUser.user = undefined;
@@ -772,12 +777,13 @@ describe('KycScreen links with the code of another account', () => {
   it('loads the own code when the user belongs to the session account', async () => {
     mockAuth.session = { account: 1 };
     mockUser.user = { accountId: 1, kyc: { hash: 'USER' } };
-    // the user already allows the limit request, so a completed KYC needs no fresh user either
+    // The KYC answer has no open step and the user grants the limit request: that grant is confirmed once with a fresh
+    // user of the session's account (the provider's own load), while the SDK's user is not loaded again.
     mockKycHelper.canRequestLimitIncrease = true;
     await overview(info(), '/kyc');
     expect(mockGetKycInfo).toHaveBeenCalledWith('USER');
     expect(mockReloadUser).not.toHaveBeenCalled();
-    expect(mockRefreshUser).not.toHaveBeenCalled();
+    expect(mockRefreshUser.mock.calls).toEqual([['0|']]);
   });
 
   it('keeps the code handoff that signs out', async () => {
@@ -1168,9 +1174,10 @@ describe('KycScreen overview actions and load protection', () => {
     mockUser.user = { accountId: 1, kyc: { hash: 'OWN' } };
   }
 
-  it('navigates a completed KYC of the session account to the limit request the API allows', async () => {
+  it('navigates a completed KYC of the session account to the limit request the fresh user allows', async () => {
     signInOwnAccount();
     mockKycHelper.canRequestLimitIncrease = true;
+    mockSessionUser.confirmedReason = '10|ContactData:Completed';
     await overview(info({ kycLevel: 10, kycSteps: [step('ContactData', { status: 'Completed' })] }), '/kyc');
     fireEvent.click(await screen.findByRole('button', { name: 'Increase limit' }, { timeout: 10000 }));
     expect(mockNavigate).toHaveBeenCalledWith({ pathname: '/support/issue', search: '?issue-type=LimitRequest' });
@@ -1198,9 +1205,45 @@ describe('KycScreen overview actions and load protection', () => {
     expect(screen.getByTestId('kyc-status')).toHaveAttribute('data-has-limit-increase', 'false');
 
     mockKycHelper.canRequestLimitIncrease = true;
+    mockSessionUser.confirmedReason = '50|ContactData:Completed';
     rendered.rerender(tree('/kyc'));
     fireEvent.click(await screen.findByRole('button', { name: 'Increase limit' }, { timeout: 10000 }));
     expect(mockNavigate).toHaveBeenCalledWith({ pathname: '/support/issue', search: '?issue-type=LimitRequest' });
+    expect(mockRefreshUser).toHaveBeenCalledTimes(1);
+  });
+
+  // A downgrade after the login: the user loaded before still grants the limit request, the fresh KYC answer is level 30
+  // with a step back in review. The grant is withheld until a user loaded for this answer has answered, also after a
+  // failed load; then the fresh user decides.
+  it('withholds a grant of the session account that a fresh downgraded KYC answer contradicts', async () => {
+    signInOwnAccount();
+    mockKycHelper.canRequestLimitIncrease = true;
+    const reason = '30|ContactData:Completed,Ident:InReview';
+    const rendered = await overview(
+      info({
+        kycLevel: 30,
+        kycSteps: [step('ContactData', { status: 'Completed' }), step('Ident', { status: 'InReview' })],
+      }),
+      '/kyc',
+    );
+    expect(mockRefreshUser.mock.calls).toEqual([[reason]]);
+    expect(screen.getByTestId('kyc-status')).toHaveAttribute('data-has-limit-increase', 'false');
+
+    // the load failed: nothing is confirmed, the old grant still counts for nothing
+    rendered.rerender(tree('/kyc'));
+    await settle();
+    expect(screen.getByTestId('kyc-status')).toHaveAttribute('data-has-limit-increase', 'false');
+
+    // the fresh user of the downgraded account denies it
+    mockKycHelper.canRequestLimitIncrease = false;
+    mockSessionUser.confirmedReason = reason;
+    rendered.rerender(tree('/kyc'));
+    expect(screen.getByTestId('kyc-status')).toHaveAttribute('data-has-limit-increase', 'false');
+
+    // or it still allows it: the fresh answer decides
+    mockKycHelper.canRequestLimitIncrease = true;
+    rendered.rerender(tree('/kyc'));
+    expect(screen.getByTestId('kyc-status')).toHaveAttribute('data-has-limit-increase', 'true');
     expect(mockRefreshUser).toHaveBeenCalledTimes(1);
   });
 
@@ -1299,6 +1342,7 @@ describe('KycScreen overview actions and load protection', () => {
     first.unmount();
 
     mockKycHelper.canRequestLimitIncrease = true;
+    mockSessionUser.confirmedReason = '10|ContactData:Completed';
     await overview(info({ kycLevel: 10, kycSteps: [step('ContactData', { status: 'Completed' })] }), '/kyc?code=OWN');
     fireEvent.click(screen.getByRole('button', { name: 'Increase limit' }));
     expect(mockNavigate).toHaveBeenCalledWith({ pathname: '/support/issue', search: '?issue-type=LimitRequest' });

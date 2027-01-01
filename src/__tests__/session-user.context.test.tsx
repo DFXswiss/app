@@ -355,17 +355,32 @@ describe('SessionUserProvider', () => {
       mockSdkUser = { name: 'sdk of unknown age', accountId: 1 };
       view.rerender(refreshTree());
       expect(mockGetUser).toHaveBeenCalledTimes(2);
-      expect(current).toMatchObject({ isNewest: false, isRefreshing: true });
+      expect(current).toMatchObject({ isNewest: false, isDisputed: true, isRefreshing: true });
 
       await fail(1);
       expect(shown()).toBe('partner user');
-      expect(current).toMatchObject({ isNewest: false, isRefreshing: false });
+      expect(current).toMatchObject({ isNewest: false, isDisputed: true, isRefreshing: false });
 
       await refresh('again');
       expect(current.isNewest).toBe(false);
       await answer(2, { name: 'fresh' });
       expect(shown()).toBe('fresh');
-      expect(current.isNewest).toBe(true);
+      expect(current).toMatchObject({ isNewest: true, isDisputed: false });
+    });
+
+    // confirmedReason tells a reader that the user is at least as new as the KYC answer behind a reason.
+    it('confirms a reason only with the answer of its own load or a later one, and only for its session', async () => {
+      const view = render(refreshTree());
+      await refresh('first');
+      await answer(0, partnerUser);
+      expect(current.confirmedReason).toBeUndefined();
+
+      await answer(1, { name: 'fresh' });
+      expect(current.confirmedReason).toBe('first');
+
+      mockSession = userSession;
+      view.rerender(refreshTree());
+      expect(current.confirmedReason).toBeUndefined();
     });
 
     it('keeps the dispute when a load that started before the SDK replaced its user answers', async () => {

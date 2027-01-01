@@ -22,11 +22,15 @@ import { createContext, PropsWithChildren, useContext, useEffect, useRef, useSta
 //   load runs, and then that load's answer can no longer be told newer than the SDK's).
 //   The age of the SDK's new object is unknown (its loads have no order and it tells no failure), so
 //   it is a reason to load, never a newer answer.
-// - What holds meanwhile: from the moment the SDK replaced its user, the answer here is disputed and
-//   no longer counts as newer than the SDK's (isNewest false), so a reader takes the SDK's user of the
-//   same account. Only the answer of a load that started at or after that moment ends the dispute; a
-//   failed load leaves it, so an old grant never outlives a later denial of the SDK, and after it
-//   the next request loads again whatever its reason.
+// - What holds meanwhile: from the moment the SDK replaced its user, the answer here is disputed
+//   (isDisputed): neither this answer nor the SDK's user of unknown age is known to be the newest, so
+//   a reader grants no capability at all (useCustomerUser). Only the answer of a load that started at
+//   or after that moment ends the dispute; a failed load leaves it, so neither an old grant of this
+//   provider nor an older grant of the SDK outlives a later denial, and after it the next request
+//   loads again whatever its reason.
+// - Which reason is confirmed: confirmedReason names the last reason for which a load that started
+//   at or after its request has answered, so a reader can withhold what the user grants until the
+//   user is known to be at least as new as the KYC answer behind that reason.
 // A load here leaves the SDK's loading flag alone, so no screen is replaced by a spinner for it.
 
 interface SessionUserInterface {
@@ -42,6 +46,11 @@ interface SessionUserInterface {
   // Whether this user is newer than the one the SDK holds: its load started when the SDK already had a user, and the
   // SDK has not replaced its user since (or a load that started after the replacement has answered).
   isNewest?: boolean;
+  // Whether the SDK replaced its user after the answer held here and no load that started since has answered: then no
+  // user of this session is known to be the newest.
+  isDisputed?: boolean;
+  // The last reason of refreshUser whose load (or a later one) has answered; undefined before and after a switch.
+  confirmedReason?: string;
   // Whether a later load of the same session is running; the user known so far stays handed out.
   isRefreshing?: boolean;
   // Loads the user of the current session again, once per reason: a reason whose load is running or has succeeded loads
@@ -89,6 +98,9 @@ export function SessionUserProvider({ children }: PropsWithChildren): JSX.Elemen
   // The SDK replaced its user after the answer held here: that answer is disputed until a load from this one on answers.
   const [isDisputed, setIsDisputed] = useState(false);
   const disputeLoad = useRef(0);
+  // The reason asked for last and the first load whose answer confirms it; the confirmed one belongs to its session.
+  const pendingReason = useRef<{ reason: string; load: number } | undefined>(undefined);
+  const [confirmed, setConfirmed] = useState<{ key: string; reason: string }>();
 
   function load(key: string, reason?: string): number {
     const number = ++lastLoad.current;
@@ -104,6 +116,11 @@ export function SessionUserProvider({ children }: PropsWithChildren): JSX.Elemen
         setAnswer({ key, user, isNewest });
         // an answer of a load that started before the SDK replaced its user settles nothing about it
         if (number >= disputeLoad.current) setIsDisputed(false);
+        const pending = pendingReason.current;
+        if (pending !== undefined && number >= pending.load) {
+          pendingReason.current = undefined;
+          setConfirmed({ key, reason: pending.reason });
+        }
       })
       .catch(() => {
         if (number <= outdatedLoad.current) return;
@@ -121,7 +138,7 @@ export function SessionUserProvider({ children }: PropsWithChildren): JSX.Elemen
   function refreshUser(reason: string): void {
     if (key === undefined || refreshReason.current === reason) return;
     refreshReason.current = reason;
-    load(key, reason);
+    pendingReason.current = { reason, load: load(key, reason) };
   }
 
   useEffect(() => {
@@ -130,6 +147,7 @@ export function SessionUserProvider({ children }: PropsWithChildren): JSX.Elemen
       // An answer of a session left behind no longer counts, also if that session comes back.
       outdatedLoad.current = lastLoad.current;
       refreshReason.current = undefined;
+      pendingReason.current = undefined;
       followsSdk.current = false;
       disputeLoad.current = 0;
       setIsDisputed(false);
@@ -149,6 +167,8 @@ export function SessionUserProvider({ children }: PropsWithChildren): JSX.Elemen
     isSettled: current !== undefined,
     session: key,
     isNewest: current?.isNewest === true && !isDisputed,
+    isDisputed: key !== undefined && isDisputed,
+    confirmedReason: confirmed !== undefined && confirmed.key === key ? confirmed.reason : undefined,
     isRefreshing: current !== undefined && runningLoad !== undefined,
     refreshUser,
   };

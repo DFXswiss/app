@@ -12,7 +12,7 @@ import {
 } from '@dfx.swiss/react-components';
 import { useEffect, useState } from 'react';
 import { useSettingsContext } from '../contexts/settings.context';
-import { useCustomerUser, useUserRefreshForKyc } from '../hooks/customer-user.hook';
+import { useCustomerUser, useFreshUserForKyc } from '../hooks/customer-user.hook';
 import { useKycHelper } from '../hooks/kyc-helper.hook';
 import { useNavigation } from '../hooks/navigation.hook';
 
@@ -115,11 +115,12 @@ export function KycStatus({ showStartButton = true }: KycStatusProps): JSX.Eleme
   const kycInfo = answer && answer.code === user?.kyc.hash ? answer.info : undefined;
   const kycStarted = kycInfo?.kycSteps.some((s) => s.status !== KycStepStatus.NOT_STARTED);
   const allStepsCompleted = kycInfo?.kycSteps.every((s) => isStepDone(s));
-  // open steps continue the KYC; after the last one the API's requestLimitIncrease decides whether a request is offered
-  const canContinue = !allStepsCompleted || canRequestLimitIncrease;
-
-  // a completed KYC whose user still allows no limit request: the user can be older than the KYC info
-  useUserRefreshForKyc(kycInfo, allStepsCompleted === true && !canRequestLimitIncrease);
+  // After the last step the user decides whether a limit request is offered, and it can be older than the KYC info in
+  // either direction (an approval or a downgrade since it was loaded): it is loaded again once per KYC info, and what it
+  // grants counts only once that load has answered.
+  const isUserFresh = useFreshUserForKyc(kycInfo, allStepsCompleted === true);
+  // open steps continue the KYC; after the last one the API's requestLimitIncrease of the fresh user decides
+  const canContinue = !allStepsCompleted || (canRequestLimitIncrease && isUserFresh);
 
   useEffect(() => {
     const code = user?.kyc.hash;

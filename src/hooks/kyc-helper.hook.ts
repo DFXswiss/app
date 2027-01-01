@@ -45,7 +45,7 @@ interface KycHelperInterface {
 export function useKycHelper(): KycHelperInterface {
   const { translate } = useSettingsContext();
   const { user } = useUserContext();
-  const { user: customerUser } = useCustomerUser();
+  const { user: customerUser, isSettled: isCustomerUserSettled } = useCustomerUser();
   const { navigate } = useNavigation();
 
   const periodMap: Record<LimitPeriod, string> = {
@@ -134,11 +134,13 @@ export function useKycHelper(): KycHelperInterface {
     [DocumentType.RESIDENCE_PERMIT]: 'Residence permit',
   };
 
-  // the limit of the session's account, as the capability below: after a switch of the account never the previous one's
-  const limit = customerUser && limitToString(customerUser.tradingLimit);
+  // The limit and the capability below come from the settled user of the session's account: after a switch of the account
+  // never the previous one's, and nothing while that user is loading (a load that may confirm or replace it).
+  const settledUser = isCustomerUserSettled ? customerUser : undefined;
+  const limit = settledUser && limitToString(settledUser.tradingLimit);
 
   // the API decides whether the session's account may ask for a higher limit; otherwise the KYC flow is the way on
-  const canRequestLimitIncrease = customerKycCapabilities(customerUser).requestLimitIncrease.available;
+  const canRequestLimitIncrease = customerKycCapabilities(settledUser).requestLimitIncrease.available;
 
   function start(): void {
     navigate('/kyc');
@@ -315,6 +317,6 @@ export function useKycHelper(): KycHelperInterface {
       storeTypeToString,
       merchantCategoryToString,
     }),
-    [user, customerUser, translate],
+    [user, customerUser, isCustomerUserSettled, translate],
   );
 }

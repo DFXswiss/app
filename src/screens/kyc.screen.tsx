@@ -94,7 +94,7 @@ import { SubmitReason } from '../components/submit-reason';
 import { useSettingsContext } from '../contexts/settings.context';
 import { useWalletContext } from '../contexts/wallet.context';
 import { useCountryField } from '../hooks/country-field.hook';
-import { useUserRefreshForKyc } from '../hooks/customer-user.hook';
+import { useFreshUserForKyc } from '../hooks/customer-user.hook';
 import { useUserGuard } from '../hooks/guard.hook';
 import { useKycHelper } from '../hooks/kyc-helper.hook';
 import {
@@ -460,11 +460,13 @@ function KycContent({ kycCode, canStartStep, isOwnKyc }: KycContentProps): JSX.E
   // whether the limit request is offered, but only while the KYC shown is that account's own: the capability says
   // nothing about another account's KYC opened with its code, nor about a visitor without a session. For those the
   // former rule of the KYC answer's level stays, and the server enforces the limit request after the login.
+  // The user can be older than the KYC answer in either direction (an approval or a downgrade since it was loaded): for
+  // the own completed KYC it is loaded again once per KYC answer, and what it grants counts only once that load has
+  // answered. The wallet's page offers no limit request (onLimitIncrease below), so it needs no fresh user.
+  const isUserFresh = useFreshUserForKyc(info, isOwnKyc && !wallet && allStepsCompleted === true);
   const offersLimitRequestByLevel = info !== undefined && info.kycLevel >= KycLevel.Completed;
-  const canContinue = !allStepsCompleted || (isOwnKyc ? canRequestLimitIncrease : offersLimitRequestByLevel);
-  // The own KYC is completed and the user still allows no limit request: the user can be older than the KYC answer. The
-  // wallet's page offers no limit request (onLimitIncrease below), so it needs no fresh user.
-  useUserRefreshForKyc(info, isOwnKyc && !wallet && allStepsCompleted === true && !canRequestLimitIncrease);
+  const canContinue =
+    !allStepsCompleted || (isOwnKyc ? canRequestLimitIncrease && isUserFresh : offersLimitRequestByLevel);
 
   // params
   const [step, stepSequence] = urlParams.get('step')?.split(':') ?? [];

@@ -54,7 +54,8 @@ jest.mock('../hooks/navigation.hook', () => ({ useNavigation: () => ({ navigate:
 // the user of the session's account, whose capabilities decide the limit request
 const mockCustomerUser: {
   user?: { kyc: { level: number }; capabilities?: unknown; tradingLimit: { limit: number; period: string } };
-} = {};
+  isSettled: boolean;
+} = { isSettled: true };
 jest.mock('../hooks/customer-user.hook', () => ({ useCustomerUser: () => mockCustomerUser }));
 
 function helper() {
@@ -65,6 +66,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockUserContext.user = undefined;
   mockCustomerUser.user = undefined;
+  mockCustomerUser.isSettled = true;
 });
 
 describe('useKycHelper navigation', () => {
@@ -122,6 +124,21 @@ describe('useKycHelper user values', () => {
   ])('reads the limit request of the session account when it is %s', (_, capabilities, level, expected) => {
     mockCustomerUser.user = { tradingLimit: { limit: 1000, period: LimitPeriod.DAY }, kyc: { level }, capabilities };
     expect(helper().canRequestLimitIncrease).toBe(expected);
+  });
+
+  // While the user of the session's account loads (a load that may confirm or replace it), neither its limit nor its
+  // grant counts; both return once it settled.
+  it('names no limit and grants no limit request while the user of the session account is not settled', () => {
+    mockCustomerUser.user = {
+      tradingLimit: { limit: 1000, period: LimitPeriod.DAY },
+      kyc: { level: 50 },
+      capabilities: { requestLimitIncrease: { available: true } },
+    };
+    mockCustomerUser.isSettled = false;
+    expect(helper()).toMatchObject({ limit: undefined, canRequestLimitIncrease: false });
+
+    mockCustomerUser.isSettled = true;
+    expect(helper()).toMatchObject({ limit: '1000 CHF per 24h', canRequestLimitIncrease: true });
   });
 
   it('reads the limit request of the session account, not of the SDK user of another account', () => {

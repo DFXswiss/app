@@ -317,6 +317,71 @@ describe('the KYC status', () => {
     expect(offersLimit()).toBe(true);
   });
 
+  // The inverse order of the first case: the SDK's own load starts first, the provider's refresh answers after it with a
+  // denial, and the older load of the SDK returns a grant last. Neither answer is known to be the newest, so nothing is
+  // granted until a load that started after the SDK's answer has answered; a failed load keeps it that way.
+  it('grants nothing when an older grant of the SDK arrives after a newer denial, also after a failed reload', async () => {
+    let answerKyc: (info: object) => void = () => undefined;
+    mockGetKycInfo.mockImplementationOnce(() => new Promise((resolve) => (answerKyc = resolve)));
+    await login(<KycStatus />);
+    await act(async () => mockSdk.reloadUser());
+    await act(async () => answerKyc(kycInfo(50)));
+    await settle();
+    expect(mockFetches).toHaveLength(3);
+
+    await answer(2, user(false));
+    expect(offersLimit()).toBe(false);
+    await answer(1, user(true));
+    expect(mockSdk.user?.capabilities).toEqual({
+      requestLimitIncrease: { available: true },
+      canLinkVerifiedAccount: false,
+    });
+    expect(mockFetches).toHaveLength(4);
+    expect(offersLimit()).toBe(false);
+
+    await fail(3);
+    expect(offersLimit()).toBe(false);
+
+    await visitAgain();
+    expect(mockFetches).toHaveLength(5);
+    await answer(4, user(false));
+    expect(offersLimit()).toBe(false);
+  });
+
+  // A downgrade: the user known so far grants the limit request, the KYC info read now is level 30 with a step back in
+  // review. The grant is withheld while the user is loaded again and after that load failed; the fresh user decides.
+  it('withholds a grant that a fresh downgraded KYC info contradicts until a fresh user answered', async () => {
+    mockGetKycInfo.mockImplementation(async () => kycInfo(30, 'IN_REVIEW'));
+    open(<KycStatus />);
+    await act(async () => mockSdk.set({ user: user(true) }));
+    await settle();
+    await answer(0, user(true));
+    expect(mockFetches).toHaveLength(2);
+    expect(offersLimit()).toBe(false);
+
+    await fail(1);
+    expect(offersLimit()).toBe(false);
+    expect(mockFetches).toHaveLength(2);
+
+    await visitAgain();
+    expect(mockFetches).toHaveLength(3);
+    await answer(2, user(false));
+    expect(offersLimit()).toBe(false);
+    await visitAgain();
+    expect(mockFetches).toHaveLength(3);
+    expect(offersLimit()).toBe(false);
+  });
+
+  it('offers the limit request of the downgraded KYC info once the fresh user still grants it', async () => {
+    mockGetKycInfo.mockImplementation(async () => kycInfo(30, 'IN_REVIEW'));
+    await login(<KycStatus />);
+    await answer(1, user(true));
+    expect(offersLimit()).toBe(true);
+    await visitAgain();
+    expect(offersLimit()).toBe(true);
+    expect(mockFetches).toHaveLength(2);
+  });
+
   it('loads the user once per KYC answer, and on the next visit again after a failed load', async () => {
     await login(<KycStatus />);
     expect(mockFetches).toHaveLength(2);

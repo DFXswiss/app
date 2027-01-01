@@ -30,8 +30,12 @@ jest.mock('@dfx.swiss/react', () => ({
   useUserContext: () => ({ user: mockCustomer.user, isUserLoading: false }),
   useAuthContext: () => ({ session: { account: 1 } }),
 }));
-// when the provider loads the user again is its own rule: session-user.context.test.tsx and session-user-refresh.test.tsx
-jest.mock('src/contexts/session-user.context', () => ({ useSessionUser: () => ({ refreshUser: mockRefreshUser }) }));
+// when the provider loads the user again is its own rule: session-user.context.test.tsx and session-user-refresh.test.tsx;
+// confirmedReason names the KYC answer for which a fresh user has answered
+const mockSessionUser: { confirmedReason?: string } = {};
+jest.mock('src/contexts/session-user.context', () => ({
+  useSessionUser: () => ({ refreshUser: mockRefreshUser, confirmedReason: mockSessionUser.confirmedReason }),
+}));
 jest.mock('@dfx.swiss/react-components', () => ({
   AlignContent: { RIGHT: 'right' },
   IconSize: { XS: 'xs', MD: 'md' },
@@ -112,6 +116,7 @@ async function renderStatus(showStartButton?: boolean) {
 beforeEach(() => {
   jest.clearAllMocks();
   mockKycHelper.canRequestLimitIncrease = false;
+  mockSessionUser.confirmedReason = undefined;
   mockCustomer.user = { accountId: 1, kyc: { level: 10, hash: 'HASH' }, tradingLimit: { limit: 100 } };
 });
 
@@ -254,14 +259,45 @@ describe('KycStatus', () => {
     expect(screen.queryByRole('button', { name: 'Continue' })).not.toBeInTheDocument();
   });
 
-  it('offers the limit request after the last step where the API allows it', async () => {
+  it('offers the limit request after the last step where the fresh user of the API allows it', async () => {
     mockKycHelper.canRequestLimitIncrease = true;
+    mockSessionUser.confirmedReason = '10|ContactData:Completed';
     mockGetKycInfo.mockResolvedValueOnce(info([step('ContactData', 'Completed')], 10));
     await renderStatus();
 
     expect(screen.queryByRole('button', { name: 'Start' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Increase limit' }));
     expect(mockNavigate).toHaveBeenCalledWith(LIMIT_REQUEST);
+  });
+
+  // A grant of a user loaded before this KYC info is not authoritative: the KYC info can contradict it (a downgrade to
+  // level 30 with a step back in review). Until a user loaded for this KYC info has answered, no limit action is offered;
+  // a failed load leaves it withheld, and the user that then answers decides.
+  it('withholds a grant that a fresh downgraded KYC info contradicts until the fresh user answered', async () => {
+    mockKycHelper.canRequestLimitIncrease = true;
+    const reason = '30|ContactData:Completed,Ident:InReview';
+    mockGetKycInfo.mockResolvedValue(info([step('ContactData', 'Completed'), step('Ident', 'InReview')], 30));
+    const { rerender } = await renderStatus();
+
+    expect(mockRefreshUser.mock.calls).toEqual([[reason]]);
+    expect(screen.queryByRole('button', { name: 'Increase limit' })).not.toBeInTheDocument();
+
+    // the load failed: the reason is not confirmed, the old grant still counts for nothing
+    rerender(<KycStatus />);
+    expect(screen.queryByRole('button', { name: 'Increase limit' })).not.toBeInTheDocument();
+
+    // the fresh user of the downgraded account denies it
+    mockKycHelper.canRequestLimitIncrease = false;
+    mockSessionUser.confirmedReason = reason;
+    rerender(<KycStatus />);
+    expect(screen.queryByRole('button', { name: 'Increase limit' })).not.toBeInTheDocument();
+
+    // or it still allows it: then the fresh answer decides
+    mockKycHelper.canRequestLimitIncrease = true;
+    rerender(<KycStatus />);
+    fireEvent.click(screen.getByRole('button', { name: 'Increase limit' }));
+    expect(mockNavigate).toHaveBeenCalledWith(LIMIT_REQUEST);
+    expect(mockRefreshUser).toHaveBeenCalledTimes(1);
   });
 
   it('offers nothing after the last step where the API does not allow the limit request, whatever the level', async () => {
@@ -282,18 +318,16 @@ describe('KycStatus', () => {
     expect(screen.queryByRole('button', { name: 'Increase limit' })).not.toBeInTheDocument();
 
     mockKycHelper.canRequestLimitIncrease = true;
+    mockSessionUser.confirmedReason = '50|ContactData:Completed,DfxApproval:Completed';
     rerender(<KycStatus />);
     fireEvent.click(screen.getByRole('button', { name: 'Increase limit' }));
     expect(mockNavigate).toHaveBeenCalledWith(LIMIT_REQUEST);
     expect(mockRefreshUser).toHaveBeenCalledTimes(1);
   });
 
-  it.each([
-    ['open steps', info([step('ContactData', 'Completed'), step('Ident', 'InProgress')]), false],
-    ['a limit request the user already allows', info([step('ContactData', 'Completed')]), true],
-  ])('asks for no fresh user for %s', async (_, kycInfo, allowed) => {
+  it.each([false, true])('asks for no fresh user for open steps (limit request allowed: %s)', async (allowed) => {
     mockKycHelper.canRequestLimitIncrease = allowed;
-    mockGetKycInfo.mockResolvedValueOnce(kycInfo);
+    mockGetKycInfo.mockResolvedValueOnce(info([step('ContactData', 'Completed'), step('Ident', 'InProgress')]));
     await renderStatus();
 
     expect(mockRefreshUser).not.toHaveBeenCalled();
