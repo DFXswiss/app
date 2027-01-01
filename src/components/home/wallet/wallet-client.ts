@@ -604,13 +604,17 @@ export function createWalletClient() {
   // wallet-api answers for the EVM address of this wallet only once it is registered. The address sync of the desk runs
   // once per key ring and registers what the config offered then: a wallet opened while the family `evm` was off is not
   // registered when wallet-api switches it on. So the first EVM request of a key ring reads the config again, registers
-  // the address if wallet-api does not hold it, and goes on only when wallet-api's answer names it.
+  // the address if wallet-api does not hold it, and goes on only when wallet-api's own list of the stored addresses, read
+  // afterwards, names it too: where the answer to the registration names no address, the package fills in the one it
+  // asked for (passkey-evm-registration.ts holds Receive to the same proof).
   async function registerEvmAddress(session: OpenPasskey, keys: KeyRing): Promise<void> {
     await auth.families(true);
     const only = { bitcoin: false, spark: false, evm: true };
-    const stored = await auth.syncAddresses(session.token, keys, only, session.accountId);
     const own = keys.evm(0).address.toLowerCase();
-    if (stored.some(({ chain, address }) => chain === 'ethereum' && address.toLowerCase() === own)) return;
+    const holdsOwn = (stored: readonly { chain: string; address: string }[]): boolean =>
+      stored.some(({ chain, address }) => chain === 'ethereum' && address.toLowerCase() === own);
+    const synced = await auth.syncAddresses(session.token, keys, only, session.accountId);
+    if (holdsOwn(synced) && holdsOwn(await api.addresses(session.token))) return;
     throw Object.assign(new Error('wallet-api does not hold the EVM address'), { code: 'AddressNotRegistered' });
   }
 
@@ -801,9 +805,11 @@ export function createWalletClient() {
 
   // Registers the addresses of the families GET /v1/wallet/config enables; nothing else is derived. A Spark address
   // is stored with the proof of its identity, which names the session's account, while wallet-api has the spark family
-  // on (the app has no switch of its own for Spark: owner rule of 2026-12-15).
-  function syncRing(session: OpenPasskey, keys: KeyRing) {
-    return auth.syncAddresses(session.token, keys, undefined, session.accountId);
+  // on (the app has no switch of its own for Spark: owner rule of 2026-12-15). `families` can only narrow them. Resolves
+  // with the package's list of the account's addresses, which holds the address asked for where wallet-api's answer named
+  // none: what wallet-api has stored says `storedAddresses`.
+  function syncRing(session: OpenPasskey, keys: KeyRing, families?: Parameters<WalletApiAuth['syncAddresses']>[2]) {
+    return auth.syncAddresses(session.token, keys, families, session.accountId);
   }
 
   // Registers the addresses of a ring the password wallet opened, held to what a PRF login gets (CONTRIBUTING.md,
@@ -1275,6 +1281,8 @@ export function createWalletClient() {
       return importedWallets(session.token, accountIdOf(session), key);
     },
     syncAddresses: syncRing,
+    // GET /v1/wallet/addresses of the session: the addresses wallet-api has stored for the account.
+    storedAddresses: (session: OpenPasskey) => api.addresses(session.token),
     // The Spark (Lightning) session of an unlocked wallet: the device only signs, every request goes to wallet-api
     // (/v1/wallet/spark/*). It runs only with the spark family on in wallet-api's config,
     // on the network that config names; otherwise connect() ends at once (`disabled`), loads nothing and sends nothing.

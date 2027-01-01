@@ -377,7 +377,7 @@ export const PASSKEY_APP_ERROR_TEXTS: readonly string[] = [
 
 // Every code wallet-api answers (`{ statusCode, code, message }`, DFXswiss/wallet-api README and
 // src/common/wallet-error.ts, wallet-exception.filter.ts), and every code of @dfx.swiss/core's WalletApiErrorCode (a
-// test checks the installed 2.0.0-beta.52). `null`: known, but the person can do nothing specific, so
+// test checks the installed version). `null`: known, but the person can do nothing specific, so
 // the fallback shows and the code goes to the diagnostic.
 export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   AccountRateLimited: PASSKEY_ERROR_RATE_LIMITED,
@@ -679,11 +679,22 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   NonceTaken: PASSKEY_ERROR_NOT_SENT,
   WouldRevert: PASSKEY_ERROR_EVM_WOULD_REVERT,
   InsufficientFundsForFee: PASSKEY_ERROR_EVM_FEE_FUNDS,
-  // Listed by @dfx.swiss/core 2.0.0-beta.52 for routes the wallet does not call: the prices of one asset, the payments
-  // of an Open CryptoPay link and the swap of a prepared payment.
+  // The price, chart and position of one asset: no asset with this key is listed, or it has no price source.
   AssetNotFound: null,
   AssetWithoutPrice: null,
+  // A `swap` of a prepare that wallet-api refuses, as SaleInvalid for a `sale`.
   SwapInvalid: null,
+  // The key proofs of a wallet of own keys (docs/own-key-wallets.md), which the app does not offer yet. Their own texts
+  // come with it; until then the general sentence shows and the code goes to the diagnostic, but too many open challenges
+  // pass by waiting.
+  ProofRequired: null,
+  SecondProofRequired: null,
+  KeyFingerprintRepeated: null,
+  ProofInvalid: null,
+  ProofRateLimited: PASSKEY_ERROR_RATE_LIMITED,
+  // Paying an OpenCryptoPay link through wallet-api: the app does not call these routes yet; their own texts come with
+  // that change. Until then the general sentence shows and the code goes to the diagnostic, except where a general text
+  // already says what happened: a quote that ended, too many requests.
   OpenCryptoPayNotFound: null,
   OpenCryptoPayNotReady: null,
   OpenCryptoPayMethodUnavailable: null,
@@ -691,14 +702,6 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   OpenCryptoPayNotRecoverable: null,
   OpenCryptoPayExpired: PASSKEY_ERROR_REQUEST_EXPIRED,
   OpenCryptoPayRateLimited: PASSKEY_ERROR_RATE_LIMITED,
-  // Listed by @dfx.swiss/core 2.0.0-beta.19: the key proofs of a wallet of own keys (docs/own-key-wallets.md), which the
-  // app does not offer yet. Their own texts come with it; until then the general sentence shows and the code goes to the
-  // diagnostic.
-  KeyFingerprintRepeated: null,
-  ProofInvalid: null,
-  ProofRateLimited: PASSKEY_ERROR_RATE_LIMITED,
-  ProofRequired: null,
-  SecondProofRequired: null,
 };
 
 // Every `WalletError.code` of @dfx.swiss/wallet (DFXswiss/packages, packages/wallet/src/util/errors.ts and its

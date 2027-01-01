@@ -252,7 +252,8 @@ for a deactivation.
 
 The feature switches of this app are in `src/config/features/`, one file per environment: `dev.json` (Develop),
 `stg.json` (Staging), `prd.json` (Production) and `loc.json` (local development and Jest). Never add a switch here for a
-feature that depends on the backend: see [A feature switch exists only once](#a-feature-switch-exists-only-once). A new
+feature that depends on the backend: see [A feature switch exists only once](#a-feature-switch-exists-only-once), with
+`internalPages` as its one named exception. A new
 switch is on in `loc.json`, like in `dev.json`. `src/config/feature-flags.ts` names the switches and reads the file of the environment
 the build chose. `scripts/build.sh` and `scripts/build-widget.sh` choose it with the environment they build for
 (`dev`, `stg`, `loc`, and `prd` for `prod`, no argument or any other argument) and pass it as `REACT_APP_FEATURE_ENV`.
@@ -447,6 +448,17 @@ build with the switch off has it.
   `src/App.tsx`), so the staff page never mounts and sends no request to `POST /v1/support/debug`, and the sitemap
   does not list it; `src/__tests__/app-routes.test.tsx` and `src/__tests__/sitemap-personal-iban.test.tsx` test both
   positions.
+- `internalPages`: the staff pages, which are all routes behind `HardwareKeyGate` in `src/App.tsx`. While it is on, they
+  work as the gate and the API decide. While it is off, each of them answers 404 like an unknown path (`featureRoute`),
+  before the gate, the screen or a request of either starts, and nothing of the app leads there: `NavigationLink` shows
+  no menu entry for them, and a redirect to one of them (the landing after the hardware-key proof, a stored return path,
+  the `redirect` parameter) opens `/account` instead. The staff sign-in (`/hardware-key`, `/hardware-key/add`), `/staff-kyc-required` and every
+  customer and partner page are the same in both positions. `/support/debug` needs `debugQuery` as well. One place ties
+  the switch to the routes (`switchInternalPages` in `src/App.tsx`): it covers every route with the gate in its element,
+  so a new staff route names no switch. The links and redirects know only an address; `src/config/internal-pages.ts`
+  lists the addresses for them. `src/__tests__/app-routes.test.tsx` walks the route table in both positions and fails
+  when a gated route is not covered or its address is not in that list. It is an app switch although the pages need the
+  API: see the exception in [A feature switch exists only once](#a-feature-switch-exists-only-once).
 - The staff sign-in with a YubiKey has no switch of this app, because it depends on the API
   ([A38 method](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#feature-switches)). The API's switch `hardwareKeyLogin` decides
   whether the proof is required; the API serves its hardware-key routes (status, registration, sign-in and the
@@ -1145,6 +1157,10 @@ repository:
 - A feature that lives entirely in the app, and only such a feature, may have its switch in the app, in
   `src/config/features/` ([A38 method](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#feature-switches)).
 - Review: a new app switch for a feature that depends on the backend blocks the merge.
+- **The one exception:** `internalPages`. It decides only whether this frontend offers the staff pages. The API keeps
+  serving them to another frontend, so a switch of the API would take them away there as well. The switch grants
+  nothing: with it on, the API and the hardware-key gate still decide who opens a page. It is no precedent for another
+  app switch.
 - Existing app switches that break this rule are debt; each is removed only by an order of its own.
 
 Interpretation, by the session that wrote this down (the owner may correct it): a feature depends on the backend when it
@@ -1240,8 +1256,17 @@ cover API data with and without the feature.
   - KYC screen: the step `TaxResidence` the API hands out shows its form (tax residences whose TIN follows the level
     the country list gives per person type, `tinRequirement` in `src/util/tax-residence.ts`: Required a TIN, Optional a
     TIN or the tick "no TIN received", which the API sends to manual review, NotIssued neither; the date of birth where
-    the API asks it, the classification and controlling persons of an organization, the confirmation) and asks `GET`
-    and `PUT /v2/kyc/data/tax/:id`.
+    the API asks it, the classification and controlling persons of an organization) and asks `GET` and
+    `PUT /v2/kyc/data/tax/:id`. The first tax residence is the country of the residence address when the API names it
+    (`residenceCountry`) and no earlier self-certification does. The form shows and sends the confirmation unless the API
+    answers `confirmationRequired` false: an API that does not name the field refuses a submission without it. The tick
+    "no tax residence", which replaces the countries and TINs of the account or of a controlling person, shows only when
+    the form info has `noTaxResidenceAllowed` `true` (absent counts as off, `isNoTaxResidenceAllowed` in `src/util/tax-residence-prefill.ts`). The FAQ below the form
+    (`src/components/kyc-tax-residence-faq.tsx`) shows only when the country list has a state with `carfEnable` and
+    `carfReciprocal` both `true` (`carfReceivingStates` in `src/util/country.util.ts`): the states that receive data
+    from Switzerland are listed from it, never from a fixed text. `src/__tests__/kyc-tax-residence.test.tsx`,
+    `src/__tests__/tax-residence-prefill.test.ts` and `src/__tests__/kyc-tax-residence-faq.test.tsx` test both with the
+    fields on, off and absent.
   - Quotes: the error `TaxResidenceRequired` in the `error` field of the quote answer shows its hint with "Declare tax
     residence", which starts the step, on buy, buy-info, sell, sell-info and swap, on the DFX Web Wallet's `/wallet/buy`
     and `/wallet/sell`, and in the order forms of the Safe (`useOrder`).
@@ -1739,7 +1764,9 @@ judgement at a time for all release pull requests in a job-level group with `can
 group; see [Test and review protocol](#test-and-review-protocol)).
 
 **Deploy workflows** (`dev.yml`, `stg.yml`, `prd.yml`, `handbook-deploy.yaml`) build and publish, and install
-packages without a dependency audit like every other workflow. Each keeps
+packages without a dependency audit like every other workflow. `prd.yml` names its actions by commit, with the version
+as a comment, and one exact Wrangler version; `scripts/deploy-prd-by-hand.sh` names the same one, which its test
+compares, so whoever raises the version changes both. Each keeps
 its own repository-wide group per environment, in which a newer push cancels the older run (newest push wins, so an
 older deploy never goes live after a newer one).
 
@@ -2037,10 +2064,13 @@ package working, or by an accepted exception. An exception is an entry in
   "package": "the package that carries the advisory",
   "paths": ["node_modules/the-package"],
   "inDependencies": true,
-  "reason": "why it is acceptable, for example where the code runs and why it is not reachable",
+  "reason": "why it is acceptable, for example where the code runs and why it is not reachable. Re-check by YYYY-MM-DD.",
   "decision": "who accepted it, and when"
 }
 ```
+
+`reason` ends with the date by which the entry is checked again: whether a fixed version exists now, and whether the
+reason still holds.
 
 `paths` lists the install paths `npm audit --json` names for the package (its
 `nodes`; npm names them per package, not per advisory), as they were when the

@@ -1,5 +1,6 @@
 // Reading the hardware-key claims of a session token: pending token, proven token, covered roles and expiry.
 
+import { FeatureFlags } from 'src/config/feature-flags';
 import {
   ADMIN_HARDWARE_KEY_PROOF_ROLES,
   HARDWARE_KEY_ROLES,
@@ -33,8 +34,54 @@ describe('hardwareKeyTarget', () => {
     expect(hardwareKeyTarget(state)).toBeUndefined();
   });
 
-  it('keeps a look-alike that is no page of the staff sign-in', () => {
-    expect(hardwareKeyTarget({ hardwareKeyTarget: '/admin/hardware-keys' })).toBe('/admin/hardware-keys');
+  describe('switch internalPages', () => {
+    const shipped = FeatureFlags.internalPages;
+
+    afterEach(() => {
+      FeatureFlags.internalPages = shipped;
+    });
+
+    it('keeps a look-alike that is no page of the staff sign-in', () => {
+      FeatureFlags.internalPages = true;
+      expect(hardwareKeyTarget({ hardwareKeyTarget: '/admin/hardware-keys' })).toBe('/admin/hardware-keys');
+    });
+
+    it('has no staff page as target while they are off, and keeps a customer page', () => {
+      FeatureFlags.internalPages = false;
+      expect(hardwareKeyTarget({ hardwareKeyTarget: '/admin/hardware-keys' })).toBeUndefined();
+      expect(hardwareKeyTarget({ hardwareKeyTarget: '/compliance/user/7?tab=kyc' })).toBeUndefined();
+      expect(hardwareKeyTarget({ hardwareKeyTarget: '/buy?asset-out=BTC' })).toBe('/buy?asset-out=BTC');
+    });
+
+    it.each([
+      '/%63ompliance',
+      '/%43ompliance/?tab=kyc#files',
+      '/support//%64ashboard',
+      '/buy/../compliance',
+      '/compliance/%2e/..',
+      '/compliance/%2E%2e/..?tab=kyc',
+      '/buy/.%2e/compliance',
+      '/compliance/%2e.',
+    ])('has the staff page %s, which a router opens, as target only while the switch is on', (target) => {
+      FeatureFlags.internalPages = true;
+      expect(hardwareKeyTarget({ hardwareKeyTarget: target })).toBe(target);
+      FeatureFlags.internalPages = false;
+      expect(hardwareKeyTarget({ hardwareKeyTarget: target })).toBeUndefined();
+    });
+
+    it.each([
+      '/compliance%2Fuser',
+      '/%2563ompliance',
+      '/%zz',
+      '/buy?next=/%63ompliance',
+      '/sell/%2e/..',
+      '/buy/%2e%2e/../compliance',
+    ])('keeps %s, which is no staff page to the router, in both positions', (target) => {
+      for (const on of [true, false]) {
+        FeatureFlags.internalPages = on;
+        expect(hardwareKeyTarget({ hardwareKeyTarget: target })).toBe(target);
+      }
+    });
   });
 });
 

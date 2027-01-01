@@ -389,6 +389,10 @@ const FILE_EXCEPTIONS: Record<string, Record<string, Set<string>>> = {
     '@dfx.swiss/core': new Set(['WALLET_EVM_NETWORK_IDS']),
     '@dfx.swiss/wallet': new Set(['evmNetworksOf', 'findEvmNetwork']),
   },
+  // The same list of ids (DFXswiss/packages#454) for the networks Receive names.
+  'passkey-evm-receive.tsx': {
+    '@dfx.swiss/core': new Set(['WALLET_EVM_NETWORK_IDS']),
+  },
   // The device's record of an EVM payment without a known outcome and of the cancellations (CONTRIBUTING.md, "The device
   // never stores wallet data", item 4) lies in the package's IndexedDB store; the function sends nothing.
   'passkey-evm-records.ts': {
@@ -1958,6 +1962,7 @@ describe('wallet client rule: the passkey wallet of this app talks to wallet-api
     ['wallet-client.ts', "import { EvmSend, emailEvmConfirmer } from '@dfx.swiss/wallet';"],
     ['passkey-evm-assets.ts', "import { WALLET_EVM_NETWORK_IDS } from '@dfx.swiss/core';"],
     ['passkey-evm-assets.ts', "import { evmNetworksOf, findEvmNetwork } from '@dfx.swiss/wallet';"],
+    ['passkey-evm-receive.tsx', "import { WALLET_EVM_NETWORK_IDS } from '@dfx.swiss/core';"],
     ['wallet-client.ts', "import { SparkDeviceSession, sparkNetworkOf } from '@dfx.swiss/wallet';"],
     ['passkey-spark.tsx', "import { useSparkWallet } from '@dfx.swiss/react';"],
     ['passkey-spark-open.tsx', "import { sparkSendResume } from '@dfx.swiss/core';"],

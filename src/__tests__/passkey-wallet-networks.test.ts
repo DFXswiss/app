@@ -6,6 +6,7 @@ import {
   enabledWalletNetworks,
   isWalletNetworkEnabled,
   isWalletNetworkId,
+  WALLET_EVM_NETWORK_IDS,
   WALLET_NETWORK_IDS,
   walletNetworkAvailability,
   type WalletConfig,
@@ -37,6 +38,18 @@ describe('walletNetworkAvailability of @dfx.swiss/core', () => {
     ]);
   });
 
+  it('names the six EVM networks, each one of the registry', () => {
+    expect(WALLET_EVM_NETWORK_IDS).toEqual([
+      'Ethereum',
+      'BinanceSmartChain',
+      'Polygon',
+      'Arbitrum',
+      'Optimism',
+      'Base',
+    ]);
+    expect(WALLET_NETWORK_IDS).toEqual(expect.arrayContaining([...WALLET_EVM_NETWORK_IDS]));
+  });
+
   it.each([
     ['no answer', undefined],
     ['null', null],
@@ -62,7 +75,7 @@ describe('walletNetworkAvailability of @dfx.swiss/core', () => {
           Lightning: true,
           Waystone: true,
           // Unknown identifiers are ignored and grant nothing.
-          Avalanche: true,
+          Gnosis: true,
           waystone: true,
         },
       }),

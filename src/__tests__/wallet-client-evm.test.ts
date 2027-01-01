@@ -19,6 +19,8 @@ const mockEmailRun = jest.fn();
 const mockConfig = jest.fn();
 const mockFamilies = jest.fn();
 const mockSync = jest.fn();
+// wallet-api's own list of the stored addresses (GET /v1/wallet/addresses).
+const mockStored = jest.fn();
 
 jest.mock('@dfx.swiss/wallet', () => ({
   KeyRing: { fromMnemonic: jest.fn() },
@@ -57,7 +59,7 @@ jest.mock('@dfx.swiss/core', () => ({
     return {};
   },
   WalletApi: function WalletApi() {
-    return { config: () => mockConfig() };
+    return { config: () => mockConfig(), addresses: (token: string) => mockStored(token) };
   },
   isConfirmationKeyMissing: () => false,
 }));
@@ -141,6 +143,7 @@ beforeEach(async () => {
   mockEmailRun.mockReset();
   mockFamilies.mockReset().mockResolvedValue({ bitcoin: true, spark: false, evm: true });
   mockSync.mockReset().mockResolvedValue(REGISTERED);
+  mockStored.mockReset().mockResolvedValue(REGISTERED);
   Object.assign(FeatureFlags, flags, { passwordWallet: true });
   cancelConfirmationPassword();
   resetWalletFeatures();
@@ -220,6 +223,7 @@ describe('evmSend of the wallet client', () => {
     expect(mockEvm.account).toHaveBeenCalledTimes(2);
     expect(mockEvm.send).toHaveBeenCalledTimes(1);
     expect(mockSync).toHaveBeenCalledTimes(1);
+    expect(mockStored.mock.calls).toEqual([['email-token']]);
   });
 
   it.each([
@@ -235,6 +239,12 @@ describe('evmSend of the wallet client', () => {
       () => mockSync.mockResolvedValueOnce([{ chain: 'ethereum', address: '0x2' }]),
       'wallet-api does not hold the EVM address',
     ],
+    [
+      "wallet-api's own list does not name the address afterwards",
+      () => mockStored.mockResolvedValueOnce([]),
+      'wallet-api does not hold the EVM address',
+    ],
+    ["wallet-api's own list cannot be read", () => mockStored.mockRejectedValueOnce(new Error('offline')), 'offline'],
   ])('uses the address for nothing when %s, and tries it again with the next call', async (_case, fail, message) => {
     const keys = ring();
     const send = createWalletClient().evmSend(passkeySession(keys), keys);
