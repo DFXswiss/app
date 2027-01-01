@@ -39,6 +39,15 @@ jest.mock('../components/home/wallet/wallet-client', () => ({
     openImportsWithPassword: (...args: unknown[]) => mockOpenImportsWithPassword(...args),
   }),
 }));
+// The payment the sheet follows after its submit (passkey-payment-status.ts, with its own test).
+let mockFollowed: { txid?: string; load: (txid: string) => Promise<unknown> };
+let mockRow: Record<string, unknown> | undefined;
+jest.mock('../components/home/wallet/passkey-payment-status', () => ({
+  useSubmittedPayment: (txid: string | undefined, load: (txid: string) => Promise<unknown>) => {
+    mockFollowed = { txid, load };
+    return txid && mockRow;
+  },
+}));
 // The package's checks of recovery words and names are tested in DFXswiss/packages; here stand-ins with the same codes.
 jest.mock('@dfx.swiss/wallet', () => ({
   IMPORT_SCRIPT_TYPES: ['wpkh', 'tr', 'sh-wpkh', 'pkh'],
@@ -85,6 +94,7 @@ import PasskeyImportsSheet, {
 import {
   getOpenPasskey,
   setOpenPasskey,
+  submittedPayment,
   wipeImports,
   type OpenPasskey,
 } from '../components/home/wallet/passkey-session';
@@ -584,6 +594,102 @@ describe('imported wallets sheet (M-03 part B)', () => {
     expect(await screen.findByText(`Sent. Transaction: ${'c'.repeat(64)}`)).toBeTruthy();
     // A lock asked for meanwhile applies now.
     expect(mockHold).toEqual({ held: 0, taken: 1 });
+  });
+
+  it('follows a sent payment of an import by the account answer of that import', async () => {
+    mockSend.mockImplementation(async (_params, confirm) => {
+      await confirm(PREPARED);
+      return { txid: 'c'.repeat(64) };
+    });
+    const imports = fakeImports();
+    await openSavings(imports);
+    await reviewPayment();
+    await act(async () => {
+      fireEvent.click(screen.getByText('Confirm and send'));
+    });
+    expect(await screen.findByText(`Sent. Transaction: ${'c'.repeat(64)}`)).toBeTruthy();
+    expect(mockFollowed.txid).toBe('c'.repeat(64));
+
+    // The payment's row comes from the account answer of this import; a failed read rejects, so it is repeated.
+    const row = { txid: 'c'.repeat(64), status: 'queued', broadcastAt: null };
+    (imports.account as jest.Mock).mockResolvedValueOnce({ outgoing: [row] });
+    await expect(mockFollowed.load(row.txid)).resolves.toEqual(row);
+    expect(imports.account).toHaveBeenLastCalledWith('one');
+    (imports.account as jest.Mock).mockRejectedValueOnce(new Error('offline'));
+    await expect(mockFollowed.load(row.txid)).rejects.toThrow('offline');
+  });
+
+  it('shows a refusal of Try again as an open outcome, whatever the row says of the network, and offers no new payment', async () => {
+    const txid = 'c'.repeat(64);
+    const payable = { ...PREPARED, prepare: { ...PREPARED.prepare, txid } };
+    const refused = Object.assign(submitFailure('submit-refused'), {
+      prepared: payable,
+      refusal: { code: 'BroadcastRejected', userMessage: 'Nothing left your wallet.', retryable: false },
+    });
+    mockSend.mockImplementation(async (_params, confirm) => {
+      await confirm(payable);
+      throw submitFailure('submit-unknown');
+    });
+    mockSubmit.mockRejectedValue(refused);
+    try {
+      for (const broadcastAt of [null, '2026-12-30T10:00:00.000Z']) {
+        const imports = fakeImports();
+        setOpenPasskey(session(imports));
+        const view = await openSavings(imports);
+        await reviewPayment();
+        await act(async () => {
+          fireEvent.click(screen.getByText('Confirm and send'));
+        });
+        mockRow = { txid, status: 'rejected', broadcastAt };
+        (imports.account as jest.Mock).mockResolvedValueOnce({ outgoing: [mockRow] });
+        await act(async () => {
+          fireEvent.click(screen.getByText('Try again'));
+        });
+        // The row of this import's own account answer is the one the sheet starts from (useSubmittedPayment).
+        expect(submittedPayment(txid)).toEqual(mockRow);
+        expect(screen.queryByText('Try again')).toBeNull();
+        expect(screen.queryByText(/^Sent\. Transaction/)).toBeNull();
+        const open = screen.getByTestId('passkey-import-not-final');
+        expect(open.textContent).toContain('Payment sent, outcome open');
+        expect(open.textContent).toContain('please do not pay again');
+        // The history of an import holds no state of a payment, so the sheet promises none.
+        expect(open.textContent).toContain('the history of this wallet lists it when you open the wallet again');
+        expect(open.textContent).not.toContain('shows its state');
+        expect(open.textContent).toContain(txid);
+        expect(screen.queryByText(/Nothing left your wallet/)).toBeNull();
+        expect(screen.queryByText('Review payment')).toBeNull();
+        view.unmount();
+      }
+    } finally {
+      mockRow = undefined;
+      setOpenPasskey(undefined);
+    }
+  });
+
+  // The kept payment is followed by the transaction it was prepared as: once wallet-api names it, it was sent.
+  it('shows a kept payment as sent once wallet-api names its prepared transaction, without Try again', async () => {
+    const txid = 'e'.repeat(64);
+    const payable = { ...PREPARED, prepare: { ...PREPARED.prepare, txid } };
+    mockSend.mockImplementation(async (_params, confirm) => {
+      await confirm(payable);
+      throw Object.assign(submitFailure('submit-unknown'), { prepared: payable });
+    });
+    mockRow = { txid, status: 'broadcast', broadcastAt: '2026-12-30T10:00:00.000Z' };
+    try {
+      await openSavings(fakeImports());
+      await reviewPayment();
+      await act(async () => {
+        fireEvent.click(screen.getByText('Confirm and send'));
+      });
+      expect(await screen.findByText(`Sent. Transaction: ${txid}`)).toBeTruthy();
+      expect(mockFollowed.txid).toBe(txid);
+      expect(screen.queryByText('Try again')).toBeNull();
+      expect(screen.queryByText('The payment may have been sent.')).toBeNull();
+      expect(mockSubmit).not.toHaveBeenCalled();
+      expect(mockSend).toHaveBeenCalledTimes(1);
+    } finally {
+      mockRow = undefined;
+    }
   });
 
   it('cancels at the review without sending, and closes the review after a failure', async () => {

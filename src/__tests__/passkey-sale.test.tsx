@@ -58,6 +58,7 @@ import {
   SALE_CANCELLING,
   SALE_CONFIRMED,
   SALE_CONFIRMED_WITHOUT_SPEED_UP,
+  SALE_NOT_FINAL,
   SALE_OUTGOING_TITLES,
   SALE_PAYOUT_ACCOUNT,
   SALE_PROCEEDS,
@@ -77,6 +78,13 @@ import {
   saleRequest,
 } from '../components/home/wallet/passkey-sale';
 import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
+import {
+  IMPORT_NOT_FINAL_HINT,
+  PAYMENT_NOT_FINAL,
+  PAYMENT_NOT_FINAL_HINT,
+  PAYMENT_NOT_FINAL_STATUS,
+  PAYMENT_OPEN_HINT,
+} from '../components/home/wallet/passkey-submit';
 import PasskeyTxDetail, { pageSale } from '../components/home/wallet/passkey-tx-detail';
 import { FeatureFlags } from '../config/feature-flags';
 import de from '../translations/languages/de.json';
@@ -271,15 +279,13 @@ describe('the transaction page of a sale', () => {
     expectNoPaymentWords();
   });
 
-  it.each([
-    ['rejected', SALE_OUTGOING_TITLES.rejected],
-    ['failed', SALE_OUTGOING_TITLES.failed],
-  ])('names a sale the network %s as a sale', async (status, title) => {
+  it.each(['rejected', 'failed'])('names a sale wallet-api calls %s as a sale with an open outcome', async (status) => {
     const ended = payment({ status, cancellable: false, reason: 'node said no' });
     mockReceiveAccount.mockResolvedValue({ history: [], historyComplete: true, outgoing: [ended] });
     await renderPage();
     expect(heading()).toHaveTextContent(SALE_TITLE);
-    expect(fact('Status')).toHaveTextContent(title);
+    expect(fact('Status')).toHaveTextContent(SALE_NOT_FINAL);
+    expect(screen.getByTestId('passkey-tx-open')).toHaveTextContent(PAYMENT_OPEN_HINT);
     expectNoPaymentWords();
   });
 
@@ -497,8 +503,15 @@ describe('the history list of a sale', () => {
   });
 
   it('names the state of the payment of a sale as a sale in every outbox state and cancellation', () => {
-    for (const status of ['queued', 'broadcast', 'confirmed', 'rejected', 'failed', 'replaced'] as const) {
+    for (const status of ['queued', 'broadcast', 'confirmed'] as const) {
       expect(outgoingTitle(payment({ status }) as never)).toBe(SALE_OUTGOING_TITLES[status]);
+    }
+    // Replaced without a named cancellation: the faster version reached DFX.
+    expect(outgoingTitle(payment({ status: 'replaced' }) as never)).toBe(SALE_OUTGOING_TITLES.confirmed);
+    for (const status of ['rejected', 'failed'] as const) {
+      expect(outgoingTitle(payment({ status }) as never)).toBe(SALE_NOT_FINAL);
+      // A faster version of it: refused itself.
+      expect(outgoingTitle(payment({ status, replacesTxid: 'a' }) as never)).toBe(SALE_OUTGOING_TITLES[status]);
     }
     const cancellation = (state: string) => ({ txid: 'b'.repeat(64), state, fee: 1, refund: 1, reason: null });
     expect(outgoingTitle(payment({ cancellation: cancellation('pending') }) as never)).toBe(SALE_CANCELLING);
@@ -628,6 +641,12 @@ describe('the texts of a sale', () => {
     SALE_PAYOUT_ACCOUNT,
     ...Object.values(SALE_OUTGOING_TITLES),
     SALE_CANCELLING,
+    SALE_NOT_FINAL,
+    PAYMENT_NOT_FINAL,
+    PAYMENT_NOT_FINAL_HINT,
+    PAYMENT_NOT_FINAL_STATUS,
+    PAYMENT_OPEN_HINT,
+    IMPORT_NOT_FINAL_HINT,
     SALE_UNCONFIRMED,
     SALE_CONFIRMED,
     ...Object.values(SALE_STATES),
