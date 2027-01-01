@@ -339,6 +339,13 @@ function csvLineOf(form, line) {
   return row ? [row.name, ...row.values].join(',') : line;
 }
 
+// Every line a commit holds in the list `file` and in its entries as a line of the CSV file, also one a newer entry hides.
+function allLinesAt(form, git, commit, file) {
+  const text = git('ls-tree', '--name-only', commit, '--', file) ? git('show', `${commit}:${file}`) : '';
+  const entries = linesAt(git, commit, folderOf(file)).map(([, line]) => csvLineOf(form, line));
+  return [...text.split('\n'), ...entries];
+}
+
 const superseded = (form, base, files, kept) => {
   const { used } = merge(form, base, files, kept);
   const isShort = (file) =>
@@ -424,6 +431,7 @@ module.exports = {
   TESTS,
   TIDIED,
   TIMES,
+  allLinesAt,
   csvLineOf,
   folderOf,
   isPartOf,

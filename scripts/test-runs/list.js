@@ -49,7 +49,7 @@
 const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
-const { TESTS, csvLineOf, folderOf, listAt, readList, write } = require('./entries');
+const { TESTS, allLinesAt, csvLineOf, folderOf, listAt, readList, write } = require('./entries');
 
 const ROOT = path.resolve(__dirname, '../..');
 const DEFINITION = 'scripts/test-runs/runs.json';
@@ -331,8 +331,8 @@ function optionsOf(args, names) {
 
 // What a check of a list compares a pull request with: the text of the list `file` of `form`, with its entries, at the
 // commit the branch left its base at (null when it had none), the names a row could have there (`namesIn` reads them from
-// the text of `source`, none when there was no such file), and whether the change is one of the two lists alone, as that
-// of a measuring run is.
+// the text of `source`, none when there was no such file), whether it holds a line that starts like this one, also below a
+// newer entry (`holds`), and whether the change is one of the two lists alone, as that of a measuring run is.
 function baseOf(root, commit, { file, form, source, namesIn }) {
   const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 2 ** 28 });
   const changed = git('diff', '--no-renames', '--name-only', '-z', commit).split('\0').filter(Boolean);
@@ -340,6 +340,7 @@ function baseOf(root, commit, { file, form, source, namesIn }) {
   return {
     text: listAt(form, git, commit, file) || null,
     names: hasSource ? namesIn(git('show', `${commit}:${source}`)) : [],
+    holds: (start) => allLinesAt(form, git, commit, file).some((line) => `${line},`.startsWith(`${start},`)),
     isListsOnly: changed.every((name) => RESULTS.test(name)),
   };
 }
@@ -349,12 +350,13 @@ function baseOf(root, commit, { file, form, source, namesIn }) {
 // name the base (`names`) does not have. Both are judged at the same time, so a row that is old here and not due on the
 // base did not age: the change took back its ignored time or its newer result. Beside that, age comes from no change,
 // unless the change enters the row, and a change of the lists alone enters a red run without having caused it. A red run
-// that was there before and only shows again, without its ignored time or the newer result, it did not enter.
-function isHeldByChange(result, before, { names, isListsOnly, log }) {
+// that the base holds and that only shows again, without its ignored time or the newer result, it did not enter, and
+// neither did it enter one older than the run of the base, which it must have removed.
+function isHeldByChange(result, before, { names, holds, isListsOnly, log }) {
   const runOf = ({ rows }, name) => (rows.get(name) ?? NEVER).split(',').slice(0, 4);
   const isEntered = (name) => {
-    const [run, old] = [runOf(result, name), runOf(before, name)];
-    return run.join() !== old.join() && run[0] >= old[0];
+    const run = runOf(result, name);
+    return run[0] >= runOf(before, name)[0] && !holds([name, ...run].join());
   };
   const brought = [...result.due].filter(([name, reason]) => {
     if (!names.includes(name)) return true;
