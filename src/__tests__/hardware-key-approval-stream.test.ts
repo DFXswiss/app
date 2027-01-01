@@ -138,6 +138,24 @@ it('ignores the lines that keep the connection open, and an event that is no lis
   expect(onList.mock.calls).toEqual([[[FIRST]]]);
 });
 
+it.each<[string, unknown]>([
+  ['an entry that is null', null],
+  ['an empty entry', {}],
+  ['an entry whose id is a text', { ...FIRST, id: '11' }],
+  ['an entry without the code', { id: 11, created: FIRST.created }],
+  ['an entry without the time', { id: 11, comparisonCode: FIRST.comparisonCode }],
+])('ignores a list with %s, alone or beside a complete one, and hands on the next list', async (_, entry) => {
+  await follow();
+
+  await connections[0].send(event([entry]));
+  await connections[0].send(event([SECOND, entry]));
+  expect(onList).not.toHaveBeenCalled();
+
+  await connections[0].send(event([FIRST]));
+  expect(onList.mock.calls).toEqual([[[FIRST]]]);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+
 it('asks for nothing while the connection is open and alive', async () => {
   await follow();
   await connections[0].send(event([FIRST]));

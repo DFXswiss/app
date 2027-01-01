@@ -151,14 +151,42 @@ describe('useHardwareKeyAuth', () => {
 describe('useHardwareKeySelfApproval', () => {
   const assertion = { credentialId: 'id', clientDataJSON: 'cd', authenticatorData: 'ad', signature: 's' };
 
-  it('lists the keys that wait without the automatic logout on 401', async () => {
+  const waiting = { id: 11, comparisonCode: 'K7QM-2XRP', created: '2026-12-31T08:05:00.000Z' };
+
+  it.each([
+    ['the keys that wait', [waiting, { ...waiting, id: 12 }]],
+    ['an empty list', []],
+  ])('reads %s without the automatic logout on 401', async (_, list) => {
+    mockCall.mockResolvedValueOnce(list);
     const { result } = renderHook(() => useHardwareKeySelfApproval());
-    await expect(result.current.getSelfApprovals()).resolves.toBe('answer');
+    await expect(result.current.getSelfApprovals()).resolves.toEqual(list);
     expect(mockCall).toHaveBeenCalledWith({
       url: 'auth/hardwareKey/selfApproval',
       method: 'GET',
       skipAuthHandling: true,
     });
+  });
+
+  it.each<[string, unknown]>([
+    ['no list', { keys: [waiting] }],
+    ['no answer', undefined],
+    ['an entry that is null', [null]],
+    ['an empty entry', [{}]],
+    ['an entry whose id is a text', [{ ...waiting, id: '11' }]],
+    ['an entry without the code', [{ id: 11, created: waiting.created }]],
+    ['an entry without the time', [{ id: 11, comparisonCode: waiting.comparisonCode }]],
+    ['a malformed entry beside a complete one', [waiting, null]],
+  ])('fails on %s instead of reading it as a list', async (_, answer) => {
+    mockCall.mockResolvedValueOnce(answer);
+    const { result } = renderHook(() => useHardwareKeySelfApproval());
+    await expect(result.current.getSelfApprovals()).rejects.toThrow('The API answered no list of waiting keys');
+  });
+
+  it('hands on the refusal of the list as the API gave it', async () => {
+    const refusal = Object.assign(new Error('api'), { statusCode: 403 });
+    mockCall.mockRejectedValueOnce(refusal);
+    const { result } = renderHook(() => useHardwareKeySelfApproval());
+    await expect(result.current.getSelfApprovals()).rejects.toBe(refusal);
   });
 
   type Api = ReturnType<typeof useHardwareKeySelfApproval>;

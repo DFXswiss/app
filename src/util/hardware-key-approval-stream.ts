@@ -1,5 +1,6 @@
 import { Api } from 'src/config/api';
 import type { HardwareKeySelfApproval } from 'src/hooks/hardware-key.hook';
+import { readSelfApprovals } from './hardware-key-approval-list';
 import { SseParser } from './wallet-event-stream';
 
 // The open connection of /hardware-key/approve: GET <api>/v1/auth/hardwareKey/selfApproval/wait answers server-sent
@@ -23,11 +24,10 @@ export const APPROVAL_STREAM_SILENCE_MS = 60_000;
 // The API refuses this session the stream: asking again with the same token does not help.
 const REFUSED = Symbol('refused');
 
-// An event that is no list is ignored: the page keeps the list it has.
+// An event that is no list of waiting keys is ignored: the page keeps the list it has.
 function readList(data: string): HardwareKeySelfApproval[] | undefined {
   try {
-    const list: unknown = JSON.parse(data);
-    return Array.isArray(list) ? list : undefined;
+    return readSelfApprovals(JSON.parse(data));
   } catch {
     return undefined;
   }

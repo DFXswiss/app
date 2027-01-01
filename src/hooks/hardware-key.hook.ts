@@ -1,5 +1,6 @@
 import { useApi } from '@dfx.swiss/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { readSelfApprovals } from 'src/util/hardware-key-approval-list';
 import type {
   HardwareKeyWebAuthnAssertion,
   HardwareKeyWebAuthnLoginOptions,
@@ -239,12 +240,17 @@ export function useHardwareKeySelfApproval(): {
       call<T>({ url: `auth/hardwareKey/selfApproval/${path}`, method: 'POST', data, skipAuthHandling: true });
 
     return {
-      getSelfApprovals: () =>
-        call<HardwareKeySelfApproval[]>({
+      // an answer that is no list of waiting keys is an error, never an empty list
+      getSelfApprovals: async () => {
+        const answer = await call<unknown>({
           url: 'auth/hardwareKey/selfApproval',
           method: 'GET',
           skipAuthHandling: true,
-        }),
+        });
+        const keys = readSelfApprovals(answer);
+        if (!keys) throw new Error('The API answered no list of waiting keys');
+        return keys;
+      },
       createSelfApprovalChallenge: (keyId) => post<HardwareKeyChallenge>('challenge', { keyId }),
       verifySelfApproval: (dto) => post<HardwareKey>('verify', dto),
       createSelfApprovalWebAuthnOptions: (keyId) =>
