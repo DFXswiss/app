@@ -12185,23 +12185,34 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
         ['the answer is malformed', () => mockGetConfig.mockResolvedValueOnce({ families: null, networks: {} })],
       ];
 
-      it.each(OFFS)('the rows of Show wallet name only networks still on, and none once %s', async (_name, fail) => {
-        offer('Bitcoin', 'Ethereum', 'Base');
-        await home(OFF);
-        await click('Show wallet');
-        expect(screen.getByTitle(EVM_ADDRESS)).toBeInTheDocument();
-        expect(screen.getByTestId('passkey-evm-warning')).toHaveTextContent('simulated networks: Ethereum, Base.');
+      // Show wallet and its address rows stand only where the asset list does not (the portfolio is off); the rows of the
+      // asset list have their own cases ("the EVM address of an asset after a later config answer").
+      describe('the rows of Show wallet, without the asset list', () => {
+        beforeAll(() => {
+          portfolioHistory = false;
+        });
+        afterAll(() => {
+          portfolioHistory = true;
+        });
 
-        offer('Bitcoin', 'Ethereum');
-        await refresh();
-        expect(screen.getByTitle(EVM_ADDRESS)).toBeInTheDocument();
-        expect(screen.getByTestId('passkey-evm-warning')).toHaveTextContent('simulated networks: Ethereum.');
+        it.each(OFFS)('name only networks still on, and none once %s', async (_name, fail) => {
+          offer('Bitcoin', 'Ethereum', 'Base');
+          await home(OFF);
+          await click('Show wallet');
+          expect(screen.getByTitle(EVM_ADDRESS)).toBeInTheDocument();
+          expect(screen.getByTestId('passkey-evm-warning')).toHaveTextContent('simulated networks: Ethereum, Base.');
 
-        fail();
-        await refresh();
-        expectNoEvmAddress();
-        expect(screen.queryByRole('button', { name: 'Copy address Ethereum & EVM' })).toBeNull();
-        expect(screen.queryByText('Ethereum & EVM')).toBeNull();
+          offer('Bitcoin', 'Ethereum');
+          await refresh();
+          expect(screen.getByTitle(EVM_ADDRESS)).toBeInTheDocument();
+          expect(screen.getByTestId('passkey-evm-warning')).toHaveTextContent('simulated networks: Ethereum.');
+
+          fail();
+          await refresh();
+          expectNoEvmAddress();
+          expect(screen.queryByRole('button', { name: 'Copy address Ethereum & EVM' })).toBeNull();
+          expect(screen.queryByText('Ethereum & EVM')).toBeNull();
+        });
       });
 
       it.each(OFFS)('Receive keeps its page and open Bitcoin address, without EVM, while %s', async (_name, fail) => {
@@ -12243,7 +12254,11 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
         expect(screen.queryByTestId('passkey-testnet')).toBeNull();
         fail();
         await refresh();
-        expect(testnetRows()).toEqual(['waystone']);
+        // Testnet with its one asset list; Waystone is the only network it names.
+        expect(screen.getByTestId('passkey-testnet')).toBeInTheDocument();
+        expectTestBitcoin();
+        const links = screen.getAllByTestId('passkey-history-link');
+        expect(links.map((link) => link.getAttribute('data-network'))).toEqual(['waystone']);
         await refresh();
         expect(screen.queryByTestId('passkey-testnet')).toBeNull();
       });
