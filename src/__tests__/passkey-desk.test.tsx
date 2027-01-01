@@ -5262,8 +5262,10 @@ describe('PasskeyDesk', () => {
       FeatureFlags.walletKyc = kycPage;
     });
 
-    // No entry, the route leads to the wallet home, and the DFX API hears nothing.
-    async function expectNoSwap(): Promise<void> {
+    // No entry, the route leads to the wallet home, and the DFX API hears nothing. `code`: how often the code of the page
+    // was requested: once where the wallet asked wallet-api for the pairs (the code loads beside that request), never
+    // where it did not ask.
+    async function expectNoSwap(code = 0): Promise<void> {
       const home = await show('/wallet');
       expect(totalButton()).toBeInTheDocument();
       expect(entry()).not.toBeInTheDocument();
@@ -5273,7 +5275,7 @@ describe('PasskeyDesk', () => {
       expect(mockNavigate).toHaveBeenLastCalledWith('/wallet', { replace: true });
       expect(entry()).not.toBeInTheDocument();
       expect(mockSwapCalls).not.toHaveBeenCalled();
-      expect(swapCode).not.toHaveBeenCalled();
+      expect(swapCode).toHaveBeenCalledTimes(code);
       expect(mockConnect).not.toHaveBeenCalled();
       expect(mockSwapOrder).not.toHaveBeenCalled();
     }
@@ -5304,7 +5306,7 @@ describe('PasskeyDesk', () => {
     ])('does not exist while the feature is on and wallet-api %s', async (_, answer) => {
       answer();
       mainnet();
-      await expectNoSwap();
+      await expectNoSwap(1);
     });
 
     it('does not exist while Lightning is not offered', async () => {
@@ -5314,7 +5316,7 @@ describe('PasskeyDesk', () => {
         features: { dfxSwap: true, assetList: true },
       });
       mainnet();
-      await expectNoSwap();
+      await expectNoSwap(1);
     });
 
     it.each(KINDS)('opens from the home and shows the swap over the own DFX sign-in with %s', async (_, patch) => {
@@ -5342,7 +5344,7 @@ describe('PasskeyDesk', () => {
       expect(pathname()).toBe('/wallet');
     });
 
-    it('waits for the pairs before it signs in, and requests its code beside the sign-in', async () => {
+    it('requests its code beside the request for the pairs on a direct visit, and signs in only for a pair', async () => {
       let answer: (value: unknown) => void = () => undefined;
       mockSwapAssets.mockReturnValue(new Promise((resolve) => (answer = resolve)));
       let signedIn: () => void = () => undefined;
@@ -5360,7 +5362,10 @@ describe('PasskeyDesk', () => {
       expect(pathname()).toBe('/wallet/swap');
       expect(page('Swap')).toBeInTheDocument();
       expect(mockConnect).not.toHaveBeenCalled();
-      expect(swapCode).not.toHaveBeenCalled();
+      // The pairs are not answered yet: the code is on its way beside them, the sign-in and the page are not.
+      expect(mockSwapAssets).toHaveBeenCalledTimes(1);
+      expect(swapCode).toHaveBeenCalledTimes(1);
+      expect(mockSwapCalls).not.toHaveBeenCalled();
 
       await act(async () => answer(PAIRS));
       expect(mockConnect).toHaveBeenCalledTimes(1);

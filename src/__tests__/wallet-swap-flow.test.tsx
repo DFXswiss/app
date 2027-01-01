@@ -67,6 +67,7 @@ import type {
   SwapRequest,
 } from '../components/home/wallet-swap/wallet-swap-types';
 import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
+import { publishLiveVersion } from '../components/home/wallet/passkey-live';
 
 const NOW = Date.parse('2026-12-30T12:00:00.000Z');
 const VALID_MS = 30 * 60_000;
@@ -613,5 +614,78 @@ describe('a signed payment whose submit failed', () => {
     expect(screen.getByTestId('wallet-swap-form')).toBeInTheDocument();
     expect(screen.getByTestId('wallet-swap-send-error')).toHaveTextContent('Nothing was sent.');
     expect(onBusy).toHaveBeenLastCalledWith(false);
+  });
+});
+
+// The open wallet's live version (passkey-live.ts) rises with every event of wallet-api's stream and with every `ready`
+// of it, also after a reconnect: the page reads what it shows of wallet-api again.
+describe('a live change of the open wallet', () => {
+  async function live() {
+    await act(async () => publishLiveVersion());
+  }
+
+  it('reads the Bitcoin balance again, lifts the limit of an amount and keeps the balance without an answer', async () => {
+    await show([TO_LIGHTNING]);
+    expect(screen.getByTestId('wallet-swap-amount-line')).toHaveTextContent('Bitcoin · Available 0.04 BTC');
+    await type('0.05');
+    expect(screen.getByRole('alert')).toHaveTextContent('More than your balance of 0.04 BTC');
+    expect(client.order).not.toHaveBeenCalled();
+
+    // A receipt arrived: wallet-api's event raises the live version.
+    client.balance.mockResolvedValue(0.1);
+    await live();
+    expect(client.balance).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('wallet-swap-amount-line')).toHaveTextContent('Bitcoin · Available 0.1 BTC');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await wait(SWAP_QUOTE_DEBOUNCE_MS);
+    expect(client.order).toHaveBeenCalledTimes(1);
+    expect(client.order).toHaveBeenCalledWith({ ...TO_LIGHTNING, amount: 0.05 });
+
+    // A payment from another device took most of it: the amount is above the balance again.
+    client.balance.mockResolvedValue(0.01);
+    await live();
+    expect(screen.getByRole('alert')).toHaveTextContent('More than your balance of 0.01 BTC');
+
+    // A read without an answer keeps the last balance known.
+    client.balance.mockResolvedValue(undefined);
+    await live();
+    client.balance.mockRejectedValue(new Error('offline'));
+    await live();
+    expect(client.balance).toHaveBeenCalledTimes(5);
+    expect(screen.getByRole('alert')).toHaveTextContent('More than your balance of 0.01 BTC');
+  });
+
+  it('reads no Bitcoin balance for a source paid over Lightning', async () => {
+    await show();
+    await live();
+    expect(client.balance).not.toHaveBeenCalled();
+  });
+
+  it('takes "Sent to DFX" back when the payment is refused later, and keeps the state without an answer', async () => {
+    await show([TO_LIGHTNING]);
+    await review();
+    await press(confirm());
+    expect(screen.getByTestId('wallet-swap-done-title')).toHaveTextContent('Sent to DFX');
+    expect(client.paymentStatus).toHaveBeenCalledTimes(1);
+
+    // Still on its way: nothing changes.
+    await live();
+    expect(client.paymentStatus).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('wallet-swap-done-title')).toHaveTextContent('Sent to DFX');
+
+    // The network refused it: wallet-api's event of the outgoing payment raises the live version.
+    client.paymentStatus.mockResolvedValue('notSent');
+    await live();
+    expect(client.paymentStatus).toHaveBeenLastCalledWith(TO_LIGHTNING, 'payment-1');
+    expect(screen.getByTestId('wallet-swap-done-title')).toHaveTextContent('The payment to DFX did not go out');
+    expect(screen.getByTestId('wallet-swap-done')).not.toHaveTextContent('come into this wallet');
+
+    // A read without an answer (the stream came back, wallet-api did not answer) keeps what is known.
+    client.paymentStatus.mockResolvedValue(undefined);
+    await live();
+    client.paymentStatus.mockRejectedValue(new Error('offline'));
+    await live();
+    expect(client.paymentStatus).toHaveBeenCalledTimes(5);
+    expect(screen.getByTestId('wallet-swap-done-title')).toHaveTextContent('The payment to DFX did not go out');
   });
 });

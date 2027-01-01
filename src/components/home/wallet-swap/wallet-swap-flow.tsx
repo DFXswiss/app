@@ -3,6 +3,7 @@ import { useContext, useEffect, useRef, useState, type JSX, type ReactNode } fro
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { QUOTE_ERROR_ACTION_LABELS } from '../../quote-error-hint';
 import { GlassDesignContext } from '../wallet/passkey-glass/context';
+import { useLiveVersion } from '../wallet/passkey-live';
 import { getOpenPasskey } from '../wallet/passkey-session';
 import { useSendPageStep } from '../wallet/passkey-wallet-page';
 import { cryptoAmount } from '../wallet-buy/wallet-buy-texts';
@@ -665,18 +666,23 @@ function SwapDone({
   const [status, setStatus] = useState<SwapPaymentStatus>();
   const w = (text: string, values?: Record<string, string | number>) => translate('screens/swap', text, values);
 
+  // The state follows the open wallet's live version (passkey-live.ts): wallet-api's event of the outgoing payment (the
+  // network refused it, it was replaced or confirmed) and every `ready` of the event stream, also after a reconnect,
+  // read it again. So a payment that is refused after this page said "Sent to DFX" no longer stays shown as sent.
+  const live = useLiveVersion();
   useEffect(() => {
     let current = true;
     client.paymentStatus(pair, paymentId).then(
       (answer) => {
-        if (current) setStatus(answer);
+        // Without an answer the page keeps the state it last knew.
+        if (current && answer !== undefined) setStatus(answer);
       },
       () => undefined, // Without an answer the page names no state of the network.
     );
     return () => {
       current = false;
     };
-  }, [client, pair, paymentId]);
+  }, [client, pair, paymentId, live]);
 
   const notSent = status === 'notSent';
   return (

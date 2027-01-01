@@ -569,8 +569,9 @@ export interface PasskeyDeskProps {
   fitsTrade?: WalletTradeFitSlot;
   // The swap of /wallet/swap (connect-wrapper.tsx). Without it that page stays empty.
   swap?: WalletSwapSlot;
-  // Requests the code of the swap page (connect-wrapper.tsx). The desk calls it as soon as the page is shown and has a
-  // pair, beside the page's DFX sign-in, so the code is not requested only after the sign-in (docs/100-ms-rule.md).
+  // Requests the code of the swap page (connect-wrapper.tsx). The desk calls it as soon as the page is shown and the
+  // wallet asks wallet-api for the pairs, beside those requests and before the page's DFX sign-in, so the code is
+  // requested neither after the pairs nor after the sign-in (docs/100-ms-rule.md).
   swapCode?: () => void;
   // The referral link and invitations of /wallet/referral (connect-wrapper.tsx). Without it that page stays empty.
   referral?: WalletReferralSlot;
@@ -1644,10 +1645,15 @@ export default function PasskeyDesk({
     return shown && shown === 'mainnet' && !hostedTestChain(open.bitcoinNetwork);
   }
 
-  // The swap page requests its code like the pages below, once it is known to have a pair.
+  // The swap page requests its code like the pages below: as soon as the open wallet asks for the pairs (wallet-api has
+  // the feature on), beside those requests and not after their answers, so a direct visit loads code and data side by
+  // side (docs/100-ms-rule.md). The sign-in and the page itself still wait for a pair. While the feature is off or
+  // unknown, and once wallet-api named no pair, no code is requested.
+  const swapAsked = swapFeature() === true;
+  const swapCodeWanted = page === 'swap' && (swapOffered || (swapAsked && swapPairs === undefined));
   useEffect(() => {
-    if (page === 'swap' && swapOffered) swapCode?.();
-  }, [page, swapOffered]);
+    if (swapCodeWanted) swapCode?.();
+  }, [swapCodeWanted]);
 
   // A support page requests its code on arrival, before the sign-in below starts, so code and sign-in run side by side
   // (the code is requested once; a later support page finds it). The KYC page does the same with the code of its flow.

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import useDebounce from '../../../hooks/debounce.hook';
+import { useLiveVersion } from '../wallet/passkey-live';
 import { isOrderExpired, orderExpiresAt } from './wallet-swap-deposit';
 import { judgeSwapOrder, swapRequestFailure, type SwapQuoteState } from './wallet-swap-quote';
 import { swapAmount } from './wallet-swap-texts';
@@ -38,7 +39,8 @@ export interface WalletSwapQuote {
 
 // The balance and the order of one pair and amount. A change of either asks anew and drops an answer on its way;
 // without a pair, or `paused` (a payment is kept or went through), no order is asked for. `lightning`: the balance of
-// a source paid over Lightning or Spark, which the open Spark session holds; the Bitcoin one is asked for here.
+// a source paid over Lightning or Spark, which the open Spark session holds; the Bitcoin one is asked for here, again
+// with every change of the wallet's live version.
 export function useWalletSwapQuote(
   client: SwapClient,
   pair: SwapPair | undefined,
@@ -52,17 +54,22 @@ export function useWalletSwapQuote(
 
   const source = pair?.source;
   const paysBitcoin = pair?.payment === 'bitcoin';
+  // The Bitcoin balance follows the open wallet's live version (passkey-live.ts), like every screen that shows
+  // wallet-api data: an event of the account (a receipt, a payment from another device) and every `ready` of the event
+  // stream, also after a reconnect, read it again in the background. The balance shown stays until the answer is in,
+  // and a read without an answer keeps the last one known.
+  const live = useLiveVersion();
   useEffect(() => {
     if (!paysBitcoin) return;
     let current = true;
     const answer = (value?: number) => {
-      if (current) setBitcoin({ value, loading: false });
+      if (current) setBitcoin((shown) => ({ value: value ?? shown.value, loading: false }));
     };
     client.balance().then(answer, () => answer());
     return () => {
       current = false;
     };
-  }, [client, paysBitcoin]);
+  }, [client, paysBitcoin, live]);
 
   const balance = paysBitcoin ? bitcoin : lightning;
   const available = balance.value;
