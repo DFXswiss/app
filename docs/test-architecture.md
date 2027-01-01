@@ -1019,12 +1019,17 @@ beneficial owner …`, `/kyc manual identification …`) inserts, through `creat
   `e2e-stack/specs/fixtures/factories.ts`, an InProgress `kyc_step` NationalityData, BeneficialOwner or Ident of
   type Manual as the starting state and opens it with `/kyc?code=…&step=…`. A green run does **not** prove that the
   API opens these steps for a customer after the earlier steps of the KYC ladder.
-- **The KYC connection country case adds the country to the API's answer.** `e2e-stack/specs/kyc.spec.ts` (`/kyc
-nationality preselects the country of the connection …`) fetches the real answer of `GET /v2/kyc/NationalityData`
-  and adds `connectionCountry: 'CH'`, because the stack's requests come from private addresses, for which the API
-  names no country. A green run proves that the form preselects this country and that the API stores it on Next. It
-  does **not** prove that the API sends the field or that it derives the right country from a real client address;
-  DFXswiss/backend tests both with one Swiss address in `kyc-ident-type.customer-flow.spec.ts`.
+- **The KYC connection country cases name the client address themselves.** The four cases of
+  `e2e-stack/specs/kyc.spec.ts` whose names end in `preselects the country of the connection and stores it`
+  (nationality, personal data, manual identification, address change) add the header `CF-Connecting-IP` with a Swiss
+  address to the page's KYC requests, as the edge does in production; the stack has no edge, and its own addresses are
+  private. The API trusts the header from the stack's private addresses (`TRUSTED_PROXY_IPS` in
+  `e2e-stack/compose.yml`), looks the country up itself, and its answer reaches the page unchanged. Each case follows
+  the answer: the field shows the country the API names, or stays empty where the API names none, and the annotation
+  `api:connectionCountry=on|off` records which of the two the run found; only a run with `on` proves the
+  preselection. The cases without the header cover the empty field for a connection without a known country. A green
+  run does **not** prove that the edge names the right client address,
+  that production trusts only its front-api, or that the database locates every address correctly.
 - **The beneficial owner cases SQL-seed a strict 2FA.** `e2e-stack/specs/kyc.spec.ts` and the two onboarding cases of
   `e2e-stack/specs/kyc-tax-residence.spec.ts` (`seedStrictTfa` in `e2e-stack/specs/fixtures/strict-tfa.ts`) insert a
   `kyc_log` TfaLog `Strict (App)` for the addresses the browser's requests reach the API from (front-api, or the
