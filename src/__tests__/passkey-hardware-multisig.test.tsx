@@ -54,14 +54,14 @@ import {
   PASSKEY_ERROR_WALLET_NOT_LOADED,
 } from '../components/home/wallet/passkey-error-text';
 import PasskeyHardwareMultisig, { type OwnKeysStart } from '../components/home/wallet/passkey-hardware-multisig';
-import { useOwnKeys } from '../components/home/wallet/passkey-hardware-multisig-account';
+import { KEYS_CHANGED, useOwnKeys } from '../components/home/wallet/passkey-hardware-multisig-account';
 import { setOpenPasskey } from '../components/home/wallet/passkey-session';
 import { PROOF_WITH_BITBOX, PROOF_WITH_WALLET } from '../components/home/wallet/passkey-hardware-multisig-proof';
 import { NOTHING_SPENDABLE, PREPARED_PAYMENT } from '../components/home/wallet/passkey-hardware-multisig-wallet';
 import { UNSUPPORTED_TEXT } from '../hardware/platform-support';
 import { DEVICE_ERROR_TEXT } from '../hardware/device-transport';
 import type { MultisigDevice } from '../components/home/wallet/passkey-hardware-multisig-device';
-import { DeviceLine } from '../components/home/wallet/passkey-hardware-multisig-parts';
+import { COMPARE_BEFORE_ADDING, DeviceLine } from '../components/home/wallet/passkey-hardware-multisig-parts';
 import { THREE_DEVICES, WITH_WALLET, accountView, bitbox, coded, listed, walletRing } from '../test-utils/multisig';
 import { OwnKeysPage, click, openSession, ownKeys, waitingTimers } from '../test-utils/multisig-view';
 import {
@@ -89,7 +89,7 @@ const PAYMENT = {
 const onLeave = jest.fn();
 const onHeld = jest.fn();
 
-type Props = Parameters<typeof PasskeyHardwareMultisig>[0];
+type Props = Parameters<typeof OwnKeysPage>[0];
 
 function open(keys = ownKeys([listed(THREE_DEVICES)]), patch: Partial<Props> = {}) {
   const start: OwnKeysStart = { id: 'set-1' };
@@ -140,8 +140,6 @@ describe('a wallet of own keys', () => {
     expect(screen.getByTestId('multisig-spendable')).toHaveTextContent('0.0006');
     expect(screen.getAllByTestId('passkey-history-row')).toHaveLength(1);
     expect(mockOpen).not.toHaveBeenCalled();
-    await click('Reload data');
-    expect(mockOpen).not.toHaveBeenCalled();
   });
 
   it('says that a BitBox02 may still show an earlier request', () => {
@@ -182,8 +180,10 @@ describe('a wallet of own keys', () => {
     } as never;
     const session = openSession();
     let answer = accountView([listed(THREE_DEVICES)], { unresolvedPayment: payment });
+    let load!: () => Promise<unknown>;
     const Account = () => {
       const keys = useOwnKeys(session, true);
+      load = keys.load;
       const start = { id: 'set-1' };
       return keys.offered ? <OwnKeysPage {...{ session, start, keys, online: true, onHeld, onLeave }} /> : null;
     };
@@ -197,11 +197,11 @@ describe('a wallet of own keys', () => {
 
     const other = listed(WITH_WALLET, { id: 'set-2', outgoing: [payment] });
     answer = accountView([listed(THREE_DEVICES), other], { unresolvedPayment: payment });
-    await click('Reload data');
+    await act(async () => void (await load()));
     expect(rows()).toHaveLength(0);
 
     answer = accountView([listed(THREE_DEVICES, { outgoing: [payment] })], { unresolvedPayment: payment });
-    await click('Reload data');
+    await act(async () => void (await load()));
     expect(rows()).toHaveLength(1);
   });
 
@@ -432,6 +432,8 @@ describe('a wallet of own keys', () => {
       expect(screen.queryByRole('button', { name: 'Send' })).not.toBeInTheDocument();
       expect(screen.queryByRole('note')).not.toBeInTheDocument();
       expect(mockClient.ultraChallenge).not.toHaveBeenCalled();
+      // A BitBox02 that does not know the wallet takes it before its proof.
+      expect(screen.getByTestId('multisig-compare-keys')).toHaveTextContent(COMPARE_BEFORE_ADDING);
       await click(PROOF_WITH_WALLET);
       expect(keys.load).toHaveBeenCalledTimes(1);
       show({ keys: ownKeys([listed(WITH_WALLET)]) });
@@ -456,9 +458,10 @@ describe('a wallet of own keys', () => {
     const ADDRESS = THREE_DEVICES.address(0, 0).address;
 
     it('is the one both sides derive, and any BitBox02 of the wallet checks it', async () => {
-      const { keys } = open();
+      open();
       await click('Receive');
       expect(screen.getByRole('heading', { level: 2, name: 'Receive' })).toHaveFocus();
+      expect(screen.getByTestId('multisig-compare-keys')).toHaveTextContent(COMPARE_BEFORE_ADDING);
       expect(document.body).toHaveTextContent(ADDRESS);
       const device = bitbox(1);
       let shown!: (address: string) => void;
@@ -469,10 +472,6 @@ describe('a wallet of own keys', () => {
       await act(async () => shown(ADDRESS));
       expect(device.showAddress).toHaveBeenCalledWith(expect.anything(), 0, 0);
       expect(screen.getByText(DEVICE_SHOWS_SAME)).toBeInTheDocument();
-      (keys.load as jest.Mock).mockRejectedValueOnce(coded('x'));
-      await click('Reload data');
-      expect(keys.load).toHaveBeenCalledTimes(1);
-      expect(document.body).toHaveTextContent(ADDRESS);
     });
 
     it.each([
@@ -597,108 +596,70 @@ describe('a wallet of own keys', () => {
 });
 
 describe('the views of own keys', () => {
-  it('say that the wallet is loading, or could not be loaded or read, with a way to ask again', async () => {
-    const { keys, show } = open(ownKeys([]));
+  it('say that the wallet is loading, and repeat a first load that failed with "Try again"', async () => {
+    const { show } = open(ownKeys([]));
     expect(screen.getByRole('status')).toHaveTextContent('Loading…');
-    (keys.load as jest.Mock).mockRejectedValueOnce(coded('x'));
-    await click('Reload data');
-    expect(keys.load).toHaveBeenCalledTimes(1);
-    show({ keys: ownKeys([], { failed: true }) });
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+
+    const failed = ownKeys([], { failed: true });
+    let fail!: (error: unknown) => void;
+    (failed.load as jest.Mock).mockReturnValueOnce(new Promise((_, reject) => (fail = reject)));
+    show({ keys: failed });
     expect(screen.getByRole('alert')).toHaveTextContent(PASSKEY_ERROR_WALLET_NOT_LOADED);
+    await click('Try again');
+    expect(screen.getByRole('status')).toHaveTextContent('Loading…');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await act(async () => fail(coded('x')));
+    expect(screen.getByRole('alert')).toHaveTextContent(PASSKEY_ERROR_WALLET_NOT_LOADED);
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled();
+    expect(failed.load).toHaveBeenCalledTimes(1);
+
+    // The next answer shows the wallet, whoever asked for it.
+    show({ keys: ownKeys([listed(THREE_DEVICES)]) });
+    expect(screen.getByTestId('multisig-wallet')).toBeInTheDocument();
+  });
+
+  // CONTRIBUTING.md, hard rule on events, point 4: wallet-api compares no key set on request, so no view offers a reload.
+  it('offer no reload of what wallet-api has stored, on no view of a wallet that was loaded', async () => {
+    const none = () => expect(screen.queryByRole('button', { name: /reload|try again/i })).not.toBeInTheDocument();
+    const { show } = open(ownKeys([listed(THREE_DEVICES)], { failed: true }));
+    expect(screen.getByRole('alert')).toHaveTextContent(OLDER);
+    none();
+    await click('Receive');
+    expect(screen.getByRole('alert')).toHaveTextContent(OLDER);
+    none();
     show({ keys: ownKeys([listed(THREE_DEVICES, { descriptor: 'wsh(…)#abcdefgh' })]) });
     expect(screen.getByRole('alert')).toHaveTextContent(PASSKEY_ERROR_WALLET_NOT_LOADED);
+    none();
   });
 
-  it('mark data that could not be loaded again', async () => {
-    const keys = ownKeys([listed(THREE_DEVICES)], { failed: true });
-    (keys.load as jest.Mock).mockRejectedValue(coded('x'));
-    open(keys);
-    expect(screen.getByRole('alert')).toHaveTextContent(OLDER);
-    await click('Reload data');
-    expect(screen.getByRole('alert')).toHaveTextContent(OLDER);
+  // MS-3: the address of other keys fits them, so nothing of such an answer is shown and no device is asked about it.
+  it.each([
+    ['its overview', async () => undefined],
+    ['its receive address', () => click('Receive')],
+    ['its form', () => click('Send')],
+  ])('show %s no longer when wallet-api names other keys for the wallet', async (_name, go) => {
+    const { show } = open();
+    await go();
+    show({ keys: ownKeys([], { changed: ['set-1'] }) });
+    expect(screen.getByRole('alert')).toHaveTextContent(KEYS_CHANGED);
+    expect(screen.queryByTestId('send-view')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('multisig-wallet')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('multisig-receive')).not.toBeInTheDocument();
+    expect(onLeave).not.toHaveBeenCalled();
+    show({ keys: ownKeys([listed(THREE_DEVICES)]) });
+    expect(screen.queryByText(KEYS_CHANGED)).not.toBeInTheDocument();
   });
 
-  // CONTRIBUTING.md, hard rule on events, point 4: the page shows that the comparison runs until its result has arrived.
-  describe('while "Reload data" runs', () => {
-    const session = openSession();
-    const button = () => screen.getByRole('button', { name: 'Reload data' });
-    let answer: (account: unknown) => void;
-    let fail: (error: unknown) => void;
-
-    // The account view of wallet-api as the page of DFX Ultra reads it; every read after the first waits for the test.
-    async function openLive(wallets: KeySet[]): Promise<void> {
-      const Account = () => {
-        const keys = useOwnKeys(session, true);
-        const start = { id: 'set-1' };
-        return keys.offered ? <OwnKeysPage {...{ session, start, keys, online: true, onHeld, onLeave }} /> : null;
-      };
-      mockClient.ultraAccount
-        .mockReset()
-        .mockResolvedValueOnce(accountView(wallets))
-        .mockImplementation(
-          () =>
-            new Promise((resolve, reject) => {
-              answer = resolve;
-              fail = reject;
-            }),
-        );
-      setOpenPasskey(session);
-      render(<Account />);
-      await act(async () => undefined);
-    }
-
-    async function reload(): Promise<void> {
-      const reads = mockClient.ultraAccount.mock.calls.length;
-      expect(button()).toBeEnabled();
-      expect(button()).not.toHaveAttribute('aria-busy');
-      await click('Reload data');
-      expect(screen.getByRole('status')).toHaveTextContent('Reloading…');
-      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-      expect(button()).toBeDisabled();
-      expect(button()).toHaveAttribute('aria-busy', 'true');
-      await click('Reload data');
-      expect(mockClient.ultraAccount).toHaveBeenCalledTimes(reads + 1);
-    }
-
-    const ended = () => {
-      expect(screen.queryByText('Reloading…')).not.toBeInTheDocument();
-      expect(button()).toBeEnabled();
-    };
-
-    it.each<[string, KeySet, () => Promise<void>, string]>([
-      ['the overview', listed(THREE_DEVICES), async () => undefined, OLDER],
-      ['Receive', listed(THREE_DEVICES), () => click('Receive'), OLDER],
-      [
-        'a wallet that could not be loaded',
-        listed(THREE_DEVICES, { descriptor: 'wsh(…)#abcdefgh' }),
-        async () => undefined,
-        PASSKEY_ERROR_WALLET_NOT_LOADED,
-      ],
-    ])('say so on %s until the answer or the failure is there', async (_name, wallet, go, sentence) => {
-      await openLive([wallet]);
-      await go();
-      await reload();
-      await act(async () => fail(new Error('network')));
-      ended();
-      expect(screen.getByRole('alert')).toHaveTextContent(sentence);
-
-      // The next one takes the sentence of the failure away while it runs.
-      await reload();
-      await act(async () => answer(accountView([listed(THREE_DEVICES)])));
-      ended();
-      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-      expect(screen.queryByRole('status')).not.toBeInTheDocument();
-    });
-
-    it('go on saying so in the view the visitor opens next', async () => {
-      await openLive([listed(THREE_DEVICES)]);
-      await reload();
-      await click('Receive');
-      expect(screen.getByRole('status')).toHaveTextContent('Reloading…');
-      expect(button()).toBeDisabled();
-      await act(async () => answer(accountView([listed(THREE_DEVICES)])));
-      ended();
-    });
+  it('close the device that checks an address when wallet-api names other keys for the wallet', async () => {
+    const { show } = open();
+    await click('Receive');
+    const device = bitbox(0);
+    device.showAddress.mockReturnValueOnce(new Promise(() => undefined));
+    mockOpen.mockResolvedValueOnce(device);
+    await click(CHECK_ON_BITBOX);
+    show({ keys: ownKeys([], { changed: ['set-1'] }) });
+    expect(mockClose).toHaveBeenCalledWith(device);
   });
 
   it('show nothing of the wallet without internet, and close the device', async () => {
@@ -751,14 +712,46 @@ describe('the views of own keys', () => {
       expect(screen.getByRole('button', { name: 'Send' })).toBeInTheDocument();
     });
 
-    it('keep the form while it holds a payment', async () => {
+    // That the view stays is no permission to sign: the send view is told at once.
+    it.each([
+      ['is no longer confirmed', unbound, true],
+      ['is no longer in the account', none, false],
+      ['has other keys', () => ownKeys([], { changed: ['set-1'] }), false],
+      ['is no longer offered', () => ownKeys([listed(THREE_DEVICES)], { offered: false }), false],
+    ])(
+      'keep the form while it holds a payment of a wallet that %s, and let it send no more',
+      async (_n, keys, still) => {
+        const { show } = open();
+        await click('Send');
+        expect(mockSend).toMatchObject({ offered: true, listed: true });
+        act(() => (mockSend.onHeld as (held: boolean) => void)(true));
+        show({ keys: keys() });
+        expect(screen.getByTestId('send-view')).toHaveTextContent('set-1');
+        expect(mockSend).toMatchObject({ offered: false, listed: still });
+      },
+    );
+
+    it('offer the proof in place of the form once the payment of a wallet no longer confirmed is over', async () => {
       const { show } = open();
       await click('Send');
       act(() => (mockSend.onHeld as (held: boolean) => void)(true));
       show({ keys: unbound() });
-      expect(screen.getByTestId('send-view')).toBeInTheDocument();
       act(() => (mockSend.onHeld as (held: boolean) => void)(false));
       expect(screen.getByTestId('multisig-proof')).toBeInTheDocument();
+    });
+
+    it('hand the sentence of a payment to the page that stays when the wallet left the account', async () => {
+      const onEnded = jest.fn();
+      const { show } = open(undefined, { onEnded });
+      await click('Send');
+      act(() => (mockSend.onHeld as (held: boolean) => void)(true));
+      onEnded.mockClear();
+      show({ keys: none() });
+      expect(onLeave).not.toHaveBeenCalled();
+      act(() => (mockSend.onEnded as (sentence: string) => void)('It ended.'));
+      expect(onEnded.mock.calls).toEqual([['It ended.']]);
+      expect(onHeld).toHaveBeenLastCalledWith(false);
+      expect(onLeave).toHaveBeenCalledTimes(1);
     });
 
     it('go back to the list when the wallet is no longer in the account, and close the device', async () => {
@@ -876,6 +869,7 @@ describe('the views of own keys', () => {
         online
         start={{ id: 'set-1' }}
         onHeld={onHeld}
+        onEnded={jest.fn()}
         onLeave={onLeave}
       />,
     );

@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, type JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { formatBtc } from './passkey-bitcoin';
 import PasskeyHardwareMultisig, { type OwnKeysStart } from './passkey-hardware-multisig';
-import { useOwnKeys } from './passkey-hardware-multisig-account';
+import { KEYS_CHANGED, useOwnKeys } from './passkey-hardware-multisig-account';
+import { AlertLine } from './passkey-hardware-multisig-parts';
 import { useOnline } from './passkey-offline';
 import type { OpenPasskey } from './passkey-session';
 import { useSendPageStep } from './passkey-wallet-page';
@@ -121,6 +122,8 @@ export default function PasskeyUltra({ session, onHeld }: PasskeyUltraProps): JS
   // wallet-api offers the own-key wallets no longer: their views close, except the one of a payment that is being sent or
   // whose outcome shows.
   if (step.name === 'own' && !keys.offered && !held) setStep({ name: 'intro' });
+  // How a payment ended whose view closed with the wallet, until the visitor goes on.
+  const [ended, setEnded] = useState<string>();
   const heading = useRef<HTMLHeadingElement>(null);
   const opened = useRef(false);
 
@@ -139,6 +142,11 @@ export default function PasskeyUltra({ session, onHeld }: PasskeyUltraProps): JS
     pageStep?.setBack(previous && (() => setStep(previous)));
   }, [pageStep, step]);
 
+  function goTo(next: UltraStep): void {
+    setEnded(undefined);
+    setStep(next);
+  }
+
   function hold(next: boolean): void {
     setHeld(next);
     onHeld(next);
@@ -147,6 +155,7 @@ export default function PasskeyUltra({ session, onHeld }: PasskeyUltraProps): JS
   if (step.name === 'intro') {
     return (
       <div className="px-4" data-testid="passkey-ultra-intro">
+        <AlertLine text={ended} />
         <h2 ref={heading} tabIndex={-1} className={stepHeading}>
           {t('A separate high-security wallet')}
         </h2>
@@ -182,6 +191,7 @@ export default function PasskeyUltra({ session, onHeld }: PasskeyUltraProps): JS
             {t('Your multisig wallets could not be loaded again. The data shown is older.')}
           </p>
         )}
+        <AlertLine text={ownShown && keys.changed.length > 0 ? KEYS_CHANGED : undefined} />
         {ownShown && keys.wallets.length > 0 && (
           <section aria-labelledby="passkey-ultra-own-title" className="mt-6">
             <h3 id="passkey-ultra-own-title" className="mb-2 text-sm font-semibold leading-[1.43] text-dfxGray-800">
@@ -193,7 +203,7 @@ export default function PasskeyUltra({ session, onHeld }: PasskeyUltraProps): JS
                   <button
                     className={`${card} w-full text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800`}
                     data-key-set={wallet.id}
-                    onClick={() => setStep({ name: 'own', start: { id: wallet.id } })}
+                    onClick={() => goTo({ name: 'own', start: { id: wallet.id } })}
                   >
                     <b className="block font-semibold">
                       {t('Multisig wallet {{checksum}}', { checksum: wallet.descriptor.slice(-8) })}
@@ -208,7 +218,7 @@ export default function PasskeyUltra({ session, onHeld }: PasskeyUltraProps): JS
             </ul>
           </section>
         )}
-        <button className={primary} onClick={() => setStep({ name: 'setup' })}>
+        <button className={primary} onClick={() => goTo({ name: 'setup' })}>
           {t('Choose your setup')}
         </button>
       </div>
@@ -301,6 +311,7 @@ export default function PasskeyUltra({ session, onHeld }: PasskeyUltraProps): JS
         online={online}
         start={step.start}
         onHeld={hold}
+        onEnded={setEnded}
         onLeave={() => setStep({ name: 'intro' })}
       />
     );

@@ -34,8 +34,6 @@ import {
   KeyList,
   ON_THE_DEVICE,
   PART_CARD,
-  type Reload,
-  ReloadButton,
   StepTitle,
   WalletSheet,
 } from './passkey-hardware-multisig-parts';
@@ -55,7 +53,6 @@ interface KeySetProps {
   device: MultisigDevice;
   unsupported: string | undefined;
   keys: OwnKeys;
-  reload: Reload;
   // The proof of a key is stored: the list is read again.
   onStored: () => void;
   onShow: (view: KeySetView) => void;
@@ -131,7 +128,6 @@ function Overview({
   device,
   unsupported,
   keys,
-  reload,
   onStored,
   onShow,
 }: KeySetProps): JSX.Element {
@@ -196,7 +192,6 @@ function Overview({
         <button type="button" className={HARDWARE_SECONDARY} onClick={() => onShow('sheet')}>
           {t('Wallet sheet')}
         </button>
-        <ReloadButton reload={reload} />
         <button type="button" className={HARDWARE_SECONDARY} onClick={() => onShow('remove')}>
           {t('Remove from this account')}
         </button>
@@ -205,7 +200,7 @@ function Overview({
   );
 }
 
-function Receive({ session, wallet, keySet, device, unsupported, reload }: KeySetProps): JSX.Element {
+function Receive({ session, wallet, keySet, device, unsupported }: KeySetProps): JSX.Element {
   const { translate } = useSettingsContext();
   const t = (key: string) => translate('screens/home', key);
   const network = session.bitcoinNetwork;
@@ -247,9 +242,6 @@ function Receive({ session, wallet, keySet, device, unsupported, reload }: KeySe
           </p>
         )
       )}
-      <div className="mt-6">
-        <ReloadButton reload={reload} />
-      </div>
     </div>
   );
 }

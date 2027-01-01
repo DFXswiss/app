@@ -215,6 +215,7 @@ describe('the send of a 2-of-3 wallet of own keys', () => {
     setOpenPasskey(open);
     const send = buildMultisig(open);
     updateOpenPasskey(open, { receiveIndex: 1 });
+    expect(send.open).toBe(true);
     expect(send.ended.aborted).toBe(false);
     expect(send.closed).toBe(false);
     expect(mockEnd).not.toHaveBeenCalled();
@@ -222,6 +223,27 @@ describe('the send of a 2-of-3 wallet of own keys', () => {
     expect(send.ended.aborted).toBe(true);
     expect(send.closed).toBe(true);
     expect(mockEnd).toHaveBeenCalledTimes(1);
+    send.release();
+  });
+
+  // `ended` stops what runs at that moment; a retry after it asks whether it may begin.
+  it('is open as long as its session is, with its keys and the internet, also after it ended', () => {
+    const keys = { wiped: false };
+    const open = { ...session(), keys } as unknown as OpenPasskey;
+    setOpenPasskey(open);
+    const send = buildMultisig(open);
+    send.end();
+    expect(send.open).toBe(true);
+    online(false);
+    expect(send.open).toBe(false);
+    online(true);
+    keys.wiped = true;
+    expect(send.open).toBe(false);
+    keys.wiped = false;
+    setOpenPasskey(session('other'));
+    expect(send.open).toBe(false);
+    setOpenPasskey(undefined);
+    expect(send.open).toBe(false);
     send.release();
   });
 

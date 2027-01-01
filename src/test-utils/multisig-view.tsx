@@ -11,7 +11,8 @@ import type { KeySet } from '../components/home/wallet/passkey-hardware-multisig
 
 // The own-key views in the page of the wallet, for the unit tests of their steps.
 
-type ViewProps = ComponentProps<typeof PasskeyHardwareMultisig>;
+type Props = ComponentProps<typeof PasskeyHardwareMultisig>;
+type ViewProps = Omit<Props, 'onEnded'> & Partial<Props>;
 
 export const openSession = (keys?: KeyRing): OpenPasskey => ({
   token: 'token',
@@ -24,6 +25,7 @@ export function ownKeys(wallets: KeySet[], patch: Partial<OwnKeys> = {}): OwnKey
   return {
     offered: true,
     wallets,
+    changed: [],
     failed: false,
     load: jest.fn(async () => accountView(wallets)),
     ...patch,
@@ -36,7 +38,7 @@ export function OwnKeysPage(props: ViewProps): JSX.Element {
   useEffect(() => setOpened(true), []);
   return (
     <PasskeyWalletPage title="DFX Ultra" onBack={jest.fn()}>
-      {opened && <PasskeyHardwareMultisig {...props} />}
+      {opened && <PasskeyHardwareMultisig onEnded={jest.fn()} {...props} />}
     </PasskeyWalletPage>
   );
 }

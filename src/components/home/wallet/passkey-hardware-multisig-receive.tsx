@@ -1,7 +1,7 @@
 import { useState, type JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { RECEIVE_ADDRESS_MOVED, type NamedReceive } from './passkey-hardware-multisig-api';
-import { HARDWARE_ALERT, HARDWARE_PRIMARY, HARDWARE_TEXT } from './passkey-hardware-multisig-parts';
+import { CompareKeys, HARDWARE_ALERT, HARDWARE_PRIMARY, HARDWARE_TEXT } from './passkey-hardware-multisig-parts';
 import { ReceiveDeposit } from './passkey-transfer';
 
 export const CHECK_ON_BITBOX = 'Check on BitBox02';
@@ -81,14 +81,17 @@ export default function KeySetReceive({ receive, action, busy, onCheck }: KeySet
           <div className="grid gap-3" data-testid="hardware-receive-check">
             {!matched && <p className={HARDWARE_TEXT}>{t(ONLY_DEVICE_PROVES)}</p>}
             {'label' in action ? (
-              <button
-                type="button"
-                className={HARDWARE_PRIMARY}
-                disabled={busy}
-                onClick={() => void start(receive.address, receive.index)}
-              >
-                {t(action.label)}
-              </button>
+              <>
+                <CompareKeys />
+                <button
+                  type="button"
+                  className={HARDWARE_PRIMARY}
+                  disabled={busy}
+                  onClick={() => void start(receive.address, receive.index)}
+                >
+                  {t(action.label)}
+                </button>
+              </>
             ) : (
               <p className={HARDWARE_TEXT}>{t(action.line)}</p>
             )}

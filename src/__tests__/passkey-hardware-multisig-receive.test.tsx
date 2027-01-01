@@ -14,6 +14,7 @@ jest.mock('../components/home/wallet/passkey-transfer', () => ({
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { JSX } from 'react';
 import type { NamedReceive } from '../components/home/wallet/passkey-hardware-multisig-api';
+import { COMPARE_BEFORE_ADDING } from '../components/home/wallet/passkey-hardware-multisig-parts';
 import KeySetReceive, {
   CHECK_ON_BITBOX,
   COMPARE_ON_DEVICE,
@@ -53,6 +54,17 @@ describe('the Receive view of a 2-of-3 wallet', () => {
     await act(async () => answer({ matched: true }));
     expect(screen.getByRole('status')).toHaveTextContent(DEVICE_SHOWS_SAME);
     expect(screen.queryByText(ONLY_DEVICE_PROVES)).not.toBeInTheDocument();
+  });
+
+  // MS-3: the address of a substituted set of keys fits that set, so it proves nothing where a device takes the wallet.
+  it('says how to compare the keys before every check a BitBox02 may take the wallet for', async () => {
+    onCheck.mockResolvedValueOnce({ matched: true });
+    render(view(at(0)));
+    expect(screen.getByTestId('multisig-compare-keys')).toHaveTextContent(COMPARE_BEFORE_ADDING);
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: CHECK_ON_BITBOX })));
+    expect(screen.getByText(DEVICE_SHOWS_SAME)).toBeInTheDocument();
+    // Another BitBox02 can come next.
+    expect(screen.getByTestId('multisig-compare-keys')).toBeInTheDocument();
   });
 
   it.each([
@@ -110,6 +122,7 @@ describe('the Receive view of a 2-of-3 wallet', () => {
   it('says why there is no check now', () => {
     render(view(at(0), { line: 'connect it' }));
     expect(screen.getByText('connect it')).toBeInTheDocument();
+    expect(screen.queryByTestId('multisig-compare-keys')).not.toBeInTheDocument();
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 });

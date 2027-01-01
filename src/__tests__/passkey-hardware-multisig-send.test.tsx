@@ -60,9 +60,10 @@ import PasskeyHardwareMultisigSend, {
   SIGN_WITH_WALLET,
   CONFIRM_AGAIN,
   CONFIRM_ON_BITBOX,
+  KEY_SET_WITHDRAWN,
 } from '../components/home/wallet/passkey-hardware-multisig-send';
 import { getEndedPayment, setEndedPayment } from '../components/home/wallet/passkey-lock';
-import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
+import { getOpenPasskey, setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 import { paymentErrorText } from '../components/home/wallet/passkey-transfer';
 import { SendPageStepContext, type SendPageStep } from '../components/home/wallet/passkey-wallet-page';
 import { FeatureFlags } from '../config/feature-flags';
@@ -81,6 +82,7 @@ import {
 import { click, openSession, waitingTimers } from '../test-utils/multisig-view';
 import { type KeySet, readKeySet, SECOND_DECLINED } from '../components/home/wallet/passkey-hardware-multisig-api';
 import { useMultisigDevice } from '../components/home/wallet/passkey-hardware-multisig-device';
+import { COMPARE_BEFORE_ADDING } from '../components/home/wallet/passkey-hardware-multisig-parts';
 
 const CONNECT = 'Connect BitBox02';
 const INPUT = { destination: 'bc1qto', amount: '15000', feeRate: 'normal' };
@@ -99,6 +101,10 @@ interface Progress {
 let payments = 0;
 let sends: ReturnType<typeof standIn>[] = [];
 let submit: () => Promise<unknown>;
+// The passkey confirmation before the first key, and what puts the two signatures together before the submit.
+let gate: () => Promise<unknown>;
+let combine: () => Promise<unknown>;
+const never = () => new Promise<never>(() => undefined);
 let lifetime = 60 * 60 * 1000;
 
 function standIn(session: OpenPasskey) {
@@ -128,6 +134,7 @@ function standIn(session: OpenPasskey) {
     send: jest.fn(async (_params: unknown, confirm: (shown: unknown) => Promise<boolean>, signers: unknown) => {
       if (over) throw coded('sign-check-refused');
       if (!(await during(() => confirm(prepared)))) throw coded('send-cancelled');
+      await during(gate);
       const signedBy: string[] = [];
       let failure: { failure?: unknown } = {};
       while (signedBy.length < 2) {
@@ -144,6 +151,7 @@ function standIn(session: OpenPasskey) {
           failure = { failure: error };
         }
       }
+      await during(combine);
       // Once submitted nothing ends the wait for the answer.
       return submit();
     }),
@@ -156,9 +164,13 @@ function standIn(session: OpenPasskey) {
   const send = {
     sender,
     prepared,
+    during,
     ended: abort.signal,
     get closed() {
       return closed;
+    },
+    get open() {
+      return !closed && getOpenPasskey()?.token === session.token;
     },
     end: jest.fn(() => {
       abort.abort();
@@ -186,7 +198,17 @@ const outer = { report: jest.fn(), setBack: jest.fn() };
 const panelBack = jest.fn();
 let paged = true;
 
-function Harness({ session, wallet }: { session: OpenPasskey; wallet: KeySet }) {
+interface Standing {
+  listed?: boolean;
+  offered?: boolean;
+}
+
+function Harness({
+  session,
+  wallet,
+  listed: isListed = true,
+  offered = true,
+}: Standing & { session: OpenPasskey; wallet: KeySet }) {
   const device = useMultisigDevice('scope');
   return (
     <SendPageStepContext.Provider value={paged ? (outer as unknown as SendPageStep) : undefined}>
@@ -197,6 +219,8 @@ function Harness({ session, wallet }: { session: OpenPasskey; wallet: KeySet }) 
         walletKey={session.keys && WALLET_KEY}
         device={device}
         unsupported={undefined}
+        listed={isListed}
+        offered={offered}
         load={load}
         onHeld={onHeld}
         onEnded={onEnded}
@@ -215,8 +239,8 @@ async function open(set: typeof THREE_DEVICES, patch: Partial<KeySet> = {}) {
   const view = render(<Harness session={session} wallet={wallet} />);
   await act(async () => undefined);
   // The wallet as a later answer of wallet-api lists it.
-  const answer = (next: Partial<KeySet>) =>
-    view.rerender(<Harness session={session} wallet={{ ...wallet, ...next }} />);
+  const answer = (next: Partial<KeySet>, standing: Standing = {}) =>
+    view.rerender(<Harness session={session} wallet={{ ...wallet, ...next }} {...standing} />);
   return { view, wallet, answer };
 }
 
@@ -269,6 +293,8 @@ beforeEach(() => {
   sends = [];
   lifetime = 60 * 60 * 1000;
   submit = async () => SENT;
+  gate = async () => undefined;
+  combine = async () => undefined;
   paged = true;
   mockDestinationCheck = false;
   mockClient.multisigSend.mockImplementation((session: OpenPasskey) => {
@@ -366,6 +392,22 @@ describe('a payment signed by two BitBox02', () => {
     expect(signatures()).toHaveTextContent('1 of 2 signatures');
   });
 
+  // MS-3: a BitBox02 that does not know the wallet takes it before it signs.
+  it('says how to compare the keys before each device and while one is asked', async () => {
+    await open(THREE_DEVICES);
+    await pay();
+    const compare = () => expect(screen.getByTestId('multisig-compare-keys')).toHaveTextContent(COMPARE_BEFORE_ADDING);
+    compare();
+    await plug(0);
+    compare();
+    const second = bitbox(1);
+    second.register.mockReturnValueOnce(never());
+    mockOpen.mockResolvedValueOnce(second);
+    await click(CONNECT);
+    expect(second.register).toHaveBeenCalledTimes(1);
+    compare();
+  });
+
   // Declined on the device: a stand-in, the published simulator cannot decline (docs/own-key-wallets.md, proof 6).
   it('ends with the refusal of the first device, and keeps the first signature when the second refuses', async () => {
     const declined = coded('hardware-cancelled', { device: 'bitbox02' });
@@ -416,6 +458,14 @@ describe('a payment signed by two BitBox02', () => {
   it('is not prepared for a wallet that is no longer in the account', async () => {
     await open(THREE_DEVICES);
     load.mockResolvedValueOnce(accountView([]));
+    const { done } = await pay();
+    expect(((await done()) as Failure).code).toBe('DescriptorNotRegistered');
+    expect(sends).toHaveLength(0);
+  });
+
+  it('is not prepared when wallet-api offers own-key wallets no longer', async () => {
+    const { wallet } = await open(THREE_DEVICES);
+    load.mockResolvedValueOnce({ wallets: [wallet], unresolvedPayment: null });
     const { done } = await pay();
     expect(((await done()) as Failure).code).toBe('DescriptorNotRegistered');
     expect(sends).toHaveLength(0);
@@ -531,6 +581,147 @@ describe('a signed payment whose time is over', () => {
     if (!asked) await act(async () => refuse());
     expect(((await done()) as Failure).code).toBe('prepare-expired');
     expect(screen.queryByTestId('multisig-send-again')).not.toBeInTheDocument();
+  });
+});
+
+describe('a payment whose time ends while a step before its submit still waits', () => {
+  const pass = (ms: number) =>
+    act(async () => {
+      jest.advanceTimersByTime(ms);
+    });
+  let go!: () => void;
+  const held = () => new Promise<void>((resolve) => (go = resolve));
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    lifetime = 1000;
+  });
+
+  it.each([
+    ['the confirmation with the passkey', () => (gate = held), 0],
+    ['what puts the two signatures together', () => (combine = held), 2],
+  ])('is over at that moment while it waits for %s, and never submitted after it', async (_name, hold, signers) => {
+    hold();
+    const sent = jest.fn(async () => SENT);
+    submit = sent;
+    await open(THREE_DEVICES);
+    const { done } = await pay();
+    for (let position = 0; position < signers; position++) await plug(position);
+    await pass(1000);
+    expect(((await done()) as Failure).code).toBe('prepare-expired');
+    expect(onHeld).toHaveBeenLastCalledWith(false);
+    await act(async () => go());
+    expect(mockOpen).toHaveBeenCalledTimes(signers);
+    expect(sent).not.toHaveBeenCalled();
+  });
+
+  it('is over at that moment while its second confirmation runs', async () => {
+    submit = () => lastSend().during(held);
+    await open(THREE_DEVICES);
+    const { done } = await pay();
+    await plug(0);
+    await plug(1);
+    await pass(1000);
+    expect(((await done()) as Failure).code).toBe('prepare-expired');
+  });
+
+  it('keeps the outcome of a submit that had started', async () => {
+    let sent!: (result: unknown) => void;
+    submit = () => new Promise((resolve) => (sent = resolve));
+    await open(THREE_DEVICES);
+    const { done } = await pay();
+    await plug(0);
+    await plug(1);
+    await pass(1000);
+    await act(async () => sent(SENT));
+    expect(await done()).toBe(SENT);
+    expect(onHeld).toHaveBeenLastCalledWith(true);
+  });
+});
+
+// The page keeps this view for a payment; the newest answer of wallet-api says whether the wallet may still send.
+describe('a payment of a wallet that may send no longer', () => {
+  const withdraw = (answer: Awaited<ReturnType<typeof open>>['answer'], standing: Standing = {}) =>
+    act(async () => answer({}, { offered: false, ...standing }));
+  const silent = (position: number) => {
+    const device = bitbox(position);
+    device.signPsbt.mockReturnValueOnce(never());
+    mockOpen.mockResolvedValueOnce(device);
+    return click(CONNECT);
+  };
+  const unconfirmed = () =>
+    coded('confirmation-failed', { prepared: lastSend().prepared, signed: SIGNED, cause: coded('x') });
+
+  it.each<[string, () => void, () => Promise<unknown>, number]>([
+    ['while the passkey is asked', () => (gate = never), async () => undefined, 0],
+    ['before the first device', () => undefined, async () => undefined, 0],
+    ['while the first device shows it', () => undefined, () => silent(0), 1],
+    ['between the two signatures', () => undefined, () => plug(0), 1],
+    ['while the second device shows it', () => undefined, () => plug(0).then(() => silent(1)), 2],
+    ['while its signatures are put together', () => (combine = never), () => plug(0).then(() => plug(1)), 2],
+    [
+      'while its second confirmation runs',
+      () => (submit = () => lastSend().during(never)),
+      () => plug(0).then(() => plug(1)),
+      2,
+    ],
+    [
+      'while its confirmation is asked again',
+      () => (submit = async () => Promise.reject(unconfirmed())),
+      () => plug(0).then(() => plug(1)),
+      2,
+    ],
+  ])('ends %s, with its device, and the page says so', async (_name, prepare, go, devices) => {
+    prepare();
+    const { answer } = await open(THREE_DEVICES);
+    const { done } = await pay();
+    await go();
+    expect(onHeld).toHaveBeenLastCalledWith(true);
+    await withdraw(answer);
+    expect(((await done()) as Failure).code).toBe('sign-check-refused');
+    expect(onEnded.mock.calls).toEqual([[KEY_SET_WITHDRAWN]]);
+    expect(mockOpen).toHaveBeenCalledTimes(devices);
+    expect(mockClose).toHaveBeenCalledTimes(devices);
+    expect(screen.queryByTestId('multisig-send-signing')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('multisig-send-again')).not.toBeInTheDocument();
+    expect(lastSend().sender.confirmAndSubmit).not.toHaveBeenCalled();
+    expect(getEndedPayment()).toBeUndefined();
+  });
+
+  it('keeps a submit that has started, and its outcome', async () => {
+    let sent!: (result: unknown) => void;
+    submit = () => new Promise((resolve) => (sent = resolve));
+    const { answer } = await open(THREE_DEVICES);
+    const { done } = await pay();
+    await plug(0);
+    await plug(1);
+    await withdraw(answer);
+    await act(async () => sent(SENT));
+    expect(await done()).toBe(SENT);
+    expect(onEnded).not.toHaveBeenCalled();
+    expect(onHeld).toHaveBeenLastCalledWith(true);
+  });
+
+  it('may be submitted again when it may have been sent, but is not confirmed anew', async () => {
+    const prepared = () => [{ preparedId: 'prep-1' } as never];
+    let refusal: object = {};
+    submit = async () =>
+      Promise.reject(coded('submit-unknown', { prepared: lastSend().prepared, signed: SIGNED, ...refusal }));
+    const { answer, wallet } = await open(THREE_DEVICES);
+    const { done } = await pay();
+    await plug(0);
+    await plug(1);
+    const failure = await done();
+    await withdraw(answer);
+    expect(onEnded).not.toHaveBeenCalled();
+    const retry = mockPanel.resubmit as (failure: unknown) => Promise<unknown>;
+    await act(async () => void (await expect(retry(failure)).resolves.toBe(SENT)));
+
+    refusal = { refusal: { code: 'TransactionConfirmationInvalid' } };
+    const refused = coded('submit-unknown', { prepared: lastSend().prepared, signed: SIGNED, ...refusal });
+    load.mockResolvedValue(accountView([{ ...wallet, prepared: prepared() }]));
+    await act(async () => void (await expect(retry(refused)).rejects.toBe(refused)));
+    expect(lastSend().sender.confirmAndSubmit).not.toHaveBeenCalled();
   });
 });
 
@@ -1003,6 +1194,79 @@ describe('Try again of a payment whose submit failed', () => {
     expect(await outcome).toBe(SENT);
   });
 
+  // The lost submit used its confirmation up: the account is read before a new one is asked, and that can take long.
+  describe('whose confirmation wallet-api refused', () => {
+    async function retry() {
+      submit = async () =>
+        Promise.reject(
+          coded('submit-unknown', {
+            prepared: lastSend().prepared,
+            signed: SIGNED,
+            refusal: { code: 'TransactionConfirmationInvalid' },
+          }),
+        );
+      const opened = await open(THREE_DEVICES);
+      const { done } = await pay();
+      await plug(0);
+      await plug(1);
+      const failure = await done();
+      let read!: (account: unknown) => void;
+      load.mockReturnValueOnce(new Promise((resolve) => (read = resolve)));
+      let outcome!: Promise<unknown>;
+      act(() => {
+        outcome = (mockPanel.resubmit as (failure: unknown) => Promise<unknown>)(failure).catch((error) => error);
+      });
+      const { preparedId } = lastSend().prepared.prepare;
+      const answer = () =>
+        act(async () => read(accountView([{ ...opened.wallet, prepared: [{ preparedId } as never] }])));
+      return { ...opened, failure, outcome, read: answer };
+    }
+
+    it('is confirmed again when the account still lists it as prepared', async () => {
+      const { outcome, read } = await retry();
+      await read();
+      expect(await outcome).toBe(SENT);
+      expect(lastSend().sender.confirmAndSubmit).toHaveBeenCalledWith(lastSend().prepared, SIGNED);
+    });
+
+    it.each<[string, (view: { unmount: () => void }) => void]>([
+      ['the lock or the sign-out', () => setOpenPasskey(undefined)],
+      ['another session in its place', () => setOpenPasskey({ ...openSession(), token: 'next' })],
+      ['leaving the view', (view) => view.unmount()],
+      ['the lost internet', () => lastSend().close()],
+    ])('is not confirmed again after %s, and its outcome stays unknown', async (_name, leave) => {
+      const { view, failure, outcome, read } = await retry();
+      await act(async () => leave(view));
+      await read();
+      expect(await outcome).toBe(failure);
+      expect(lastSend().sender.confirmAndSubmit).not.toHaveBeenCalled();
+      expect(lastSend().sender.submit).not.toHaveBeenCalled();
+    });
+
+    it('is not confirmed again after its time, and a confirmation that still runs ends with it', async () => {
+      jest.useFakeTimers();
+      lifetime = 1000;
+      const late = await retry();
+      await act(async () => {
+        jest.advanceTimersByTime(1000);
+      });
+      await late.read();
+      expect(await late.outcome).toBe(late.failure);
+      expect(lastSend().sender.confirmAndSubmit).not.toHaveBeenCalled();
+      late.view.unmount();
+
+      const running = await retry();
+      lastSend().sender.confirmAndSubmit.mockReturnValueOnce(never());
+      await running.read();
+      expect(lastSend().sender.confirmAndSubmit).toHaveBeenCalledTimes(1);
+      expect(lastSend().end).not.toHaveBeenCalled();
+      await act(async () => {
+        jest.advanceTimersByTime(1000);
+      });
+      expect(lastSend().end).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it('keeps the outcome when the account cannot be read after it', async () => {
     await open(THREE_DEVICES);
     const { done } = await pay();
@@ -1010,6 +1274,48 @@ describe('Try again of a payment whose submit failed', () => {
     load.mockRejectedValueOnce(coded('x'));
     await plug(1);
     expect(await done()).toBe(SENT);
+  });
+});
+
+// CONTRIBUTING.md, hard rule on events: the outcome says what the newest answer lists of the payment.
+describe('the status of a payment whose outcome shows', () => {
+  const row = (confirmed: boolean) => ({ history: [{ ...SENT, confirmed } as never] });
+
+  it('follows the account from the submit to the block', async () => {
+    const { answer } = await open(THREE_DEVICES);
+    expect(mockPanel.sentStatus).toBeUndefined();
+    const { done } = await pay();
+    await plug(0);
+    await plug(1);
+    await done();
+    expect(mockPanel.sentStatus).toBe('Waiting for confirmation');
+    answer(row(false));
+    expect(mockPanel.sentStatus).toBe('Waiting for confirmation');
+    answer(row(true));
+    expect(mockPanel.sentStatus).toBe('Confirmed');
+    answer({ outgoing: [{ ...SENT, status: 'rejected' } as never] });
+    expect(mockPanel.sentStatus).toBe('Refused by the Bitcoin network');
+    // Nothing is said of a payment whose wallet the account lists no longer.
+    answer(row(true), { listed: false, offered: false });
+    expect(mockPanel.sentStatus).toBeNull();
+    answer({});
+    await pay('open');
+    expect(mockPanel.sentStatus).toBeUndefined();
+  });
+
+  it.each(['Try again', 'an answer that lists it'])('follows it also after %s settled it', async (way) => {
+    submit = async () => Promise.reject(coded('submit-unknown', { prepared: lastSend().prepared, signed: SIGNED }));
+    const { answer } = await open(THREE_DEVICES);
+    const { done } = await pay();
+    await plug(0);
+    await plug(1);
+    const failure = await done();
+    if (way === 'Try again') {
+      await act(async () => void (await (mockPanel.resubmit as (failure: unknown) => Promise<unknown>)(failure)));
+      expect(mockPanel.settled).toBeUndefined();
+    }
+    answer(row(true));
+    expect(mockPanel.sentStatus).toBe('Confirmed');
   });
 });
 

@@ -25,6 +25,9 @@ jest.mock('../components/home/wallet/passkey-hardware-multisig', () => ({
 }));
 
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { KEYS_CHANGED } from '../components/home/wallet/passkey-hardware-multisig-account';
+import { COMPARE_BEFORE_ADDING } from '../components/home/wallet/passkey-hardware-multisig-parts';
+import { KEY_SET_WITHDRAWN } from '../components/home/wallet/passkey-hardware-multisig-send';
 import { setOpenPasskey } from '../components/home/wallet/passkey-session';
 import PasskeyUltra from '../components/home/wallet/passkey-ultra';
 import PasskeyWalletPage from '../components/home/wallet/passkey-wallet-page';
@@ -289,6 +292,34 @@ describe('PasskeyUltra', () => {
       expect(screen.queryByTestId('own-keys')).not.toBeInTheDocument();
     });
 
+    it('say after they closed how the payment ended, until the visitor goes on', async () => {
+      await open(SESSION, accountView([listed(THREE_DEVICES)]));
+      fireEvent.click(screen.getByRole('button', { name: /^Multisig wallet/ }));
+      act(() => (mockOwn?.onHeld as (held: boolean) => void)(true));
+      mockAccount.mockResolvedValueOnce({ wallets: [] });
+      await act(async () => void (await (mockOwn?.keys as { load(): Promise<unknown> }).load()));
+      act(() => {
+        (mockOwn?.onEnded as (sentence: string) => void)('It ended.');
+        (mockOwn?.onHeld as (held: boolean) => void)(false);
+      });
+      expect(screen.queryByTestId('own-keys')).not.toBeInTheDocument();
+      expect(screen.getByRole('alert')).toHaveTextContent('It ended.');
+      click('Choose your setup');
+      expect(screen.queryByText('It ended.')).not.toBeInTheDocument();
+    });
+
+    it('are not listed while wallet-api names other keys for them than before, and the page says so', async () => {
+      await open(SESSION, accountView([listed(THREE_DEVICES)]));
+      mockAccount.mockResolvedValue(accountView([listed(THREE_DEVICES, { descriptor: WITH_WALLET.descriptor })]));
+      try {
+        await connection(false);
+      } finally {
+        await connection(true);
+      }
+      expect(screen.getByRole('alert')).toHaveTextContent(KEYS_CHANGED);
+      expect(screen.queryByText('Your multisig wallets')).not.toBeInTheDocument();
+    });
+
     it('stay as they were, marked as older, when they cannot be loaded again', async () => {
       await open(SESSION, accountView([listed(THREE_DEVICES)]));
       mockAccount.mockRejectedValue(coded('x'));
@@ -319,6 +350,9 @@ describe('PasskeyUltra', () => {
       'Three BitBox02',
       'Two BitBox02 and this wallet',
       'Add an existing multisig wallet',
+      COMPARE_BEFORE_ADDING,
+      KEYS_CHANGED,
+      KEY_SET_WITHDRAWN,
     ];
     for (const messages of [de['screens/home'], fr['screens/home'], italian['screens/home']]) {
       const home = messages as Record<string, string>;

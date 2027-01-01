@@ -1,5 +1,6 @@
 // SWI-2: the own-key wallets are there only when wallet-api says so twice, by its feature `ultra` and by `ownKeys`.
 const mockAccount = jest.fn();
+const mockRegister = jest.fn();
 let mockFeature = true;
 let mockLive = 0;
 jest.mock('../components/home/wallet/passkey-wallet-features', () => ({
@@ -7,14 +8,17 @@ jest.mock('../components/home/wallet/passkey-wallet-features', () => ({
 }));
 jest.mock('../components/home/wallet/passkey-live', () => ({ useLiveVersion: () => mockLive }));
 jest.mock('../components/home/wallet/wallet-client', () => ({
-  createWalletClient: () => ({ ultraAccount: (...args: unknown[]) => mockAccount(...args) }),
+  createWalletClient: () => ({
+    ultraAccount: (...args: unknown[]) => mockAccount(...args),
+    ultraRegister: (...args: unknown[]) => mockRegister(...args),
+  }),
 }));
 
 import { act, renderHook } from '@testing-library/react';
 import type { WalletUltraAccount } from '@dfx.swiss/core';
-import { useOwnKeys } from '../components/home/wallet/passkey-hardware-multisig-account';
+import { registerKeySet, useOwnKeys } from '../components/home/wallet/passkey-hardware-multisig-account';
 import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
-import { THREE_DEVICES, accountView, coded, listed } from '../test-utils/multisig';
+import { THREE_DEVICES, WITH_WALLET, accountView, coded, listed } from '../test-utils/multisig';
 
 const session = (token = 'one'): OpenPasskey => ({ token, credentialId: 'AQID', bitcoinNetwork: 'mainnet' });
 const SET = listed(THREE_DEVICES);
@@ -165,13 +169,16 @@ describe('the own-key wallets of the account', () => {
     const view = await open();
     let late!: (answer: WalletUltraAccount) => void;
     mockAccount.mockReturnValueOnce(new Promise((resolve) => (late = resolve)));
-    act(() => void view.result.current.load());
+    let ended: unknown;
+    act(() => void view.result.current.load().catch((error) => (ended = error)));
     mockAccount.mockReturnValueOnce(new Promise(() => undefined));
     setOpenPasskey(session('two'));
     view.rerender({ current: session('two'), on: true });
     expect(view.result.current).toMatchObject(NONE);
     await act(async () => late(accountView([SET])));
     expect(view.result.current).toMatchObject(NONE);
+    // The one who asked goes on with nothing of the session that ended.
+    expect(ended).toMatchObject({ code: 'sign-check-refused' });
 
     // The first answer of the new session fails: nothing of the one before is kept with it.
     mockAccount.mockRejectedValueOnce(coded('x'));
@@ -179,5 +186,65 @@ describe('the own-key wallets of the account', () => {
       await view.result.current.load().catch(() => undefined);
     });
     expect(view.result.current).toMatchObject({ offered: false, wallets: [], failed: true });
+  });
+
+  // MS-3: a BitBox02 takes another set of keys as a new wallet, and the address of that set fits it.
+  describe('whose keys wallet-api names anew', () => {
+    const OTHER = { ...SET, descriptor: WITH_WALLET.descriptor };
+    const answer = async (view: Awaited<ReturnType<typeof open>>, ...wallets: (typeof SET)[]) => {
+      mockAccount.mockResolvedValueOnce(accountView(wallets));
+      let account!: WalletUltraAccount;
+      await act(async () => {
+        account = await view.result.current.load();
+      });
+      return account;
+    };
+
+    it('are taken out of every answer until it names the known ones again', async () => {
+      const view = await open();
+      const second = { ...OTHER, id: 'set-2' };
+      expect((await answer(view, OTHER, second)).wallets).toEqual([second]);
+      expect(view.result.current).toMatchObject({ offered: true, wallets: [second], changed: ['set-1'] });
+      // A wallet that left the account in between is still known.
+      await answer(view);
+      expect(view.result.current).toMatchObject({ wallets: [], changed: [] });
+      await answer(view, OTHER);
+      expect(view.result.current).toMatchObject({ wallets: [], changed: ['set-1'] });
+      await answer(view, SET);
+      expect(view.result.current).toMatchObject({ wallets: [SET], changed: [] });
+    });
+
+    it('are refused on a page that is opened anew in the same session, and read anew in the next one', async () => {
+      (await open()).unmount();
+      mockAccount.mockResolvedValue(accountView([OTHER]));
+      const again = await open();
+      expect(again.result.current).toMatchObject({ wallets: [], changed: ['set-1'] });
+      again.unmount();
+      setOpenPasskey(undefined);
+      expect((await open()).result.current).toMatchObject({ wallets: [OTHER], changed: [] });
+    });
+
+    it('are refused already in the first answer after this tab registered the wallet', async () => {
+      mockAccount.mockResolvedValue(accountView([]));
+      const view = await open();
+      mockRegister.mockResolvedValue({ id: 'set-1' });
+      const proof = { challengeId: 'c', proofs: [] };
+      await expect(registerKeySet(session(), SET.descriptor, proof)).resolves.toBe('set-1');
+      expect(mockRegister).toHaveBeenCalledWith(session(), SET.descriptor, proof);
+      await answer(view, OTHER);
+      expect(view.result.current).toMatchObject({ wallets: [], changed: ['set-1'] });
+    });
+
+    it('are not kept of a registration that is answered after its session', async () => {
+      let stored!: (answer: { id: string }) => void;
+      mockRegister.mockReturnValue(new Promise((resolve) => (stored = resolve)));
+      setOpenPasskey(session());
+      const registering = registerKeySet(session(), SET.descriptor);
+      setOpenPasskey(session('two'));
+      stored({ id: 'set-1' });
+      await registering;
+      mockAccount.mockResolvedValue(accountView([OTHER]));
+      expect((await open(session('two'))).result.current).toMatchObject({ wallets: [OTHER], changed: [] });
+    });
   });
 });

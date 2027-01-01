@@ -1,6 +1,7 @@
 import type { WalletUltraAccount } from '@dfx.swiss/core';
 import BigNumber from 'bignumber.js';
 import { PASSKEY_ERROR_PAYMENT_NOT_ENTERED } from './passkey-error-text';
+import { OUTGOING_TITLES, outgoingTitle } from './passkey-outgoing';
 import { sendAmount } from './passkey-payment';
 import type { OpenPasskey } from './passkey-session';
 import { submitFailureCode } from './passkey-submit';
@@ -26,8 +27,8 @@ export type ConfirmAgain = (reason: unknown) => Promise<boolean>;
 function whileOpen<T>(send: { ended: AbortSignal }, answer: Promise<T>): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const refuse = () => reject(coded('sign-check-refused'));
-    if (send.ended.aborted) return refuse();
-    send.ended.addEventListener('abort', refuse, { once: true });
+    if (send.ended.aborted) refuse();
+    else send.ended.addEventListener('abort', refuse, { once: true });
     answer.then(resolve, reject).finally(() => send.ended.removeEventListener('abort', refuse));
   });
 }
@@ -71,6 +72,8 @@ async function confirmUntilSent(
         await send.sender.cancel(prepared.prepare.preparedId).catch(() => undefined);
         throw coded('send-cancelled');
       }
+      // `end()` reaches only what runs at that moment: a payment that ended with the answer starts no new confirmation.
+      if (send.ended.aborted) throw coded('sign-check-refused');
       next = () => send.sender.confirmAndSubmit(prepared, signed);
     }
   }
@@ -132,15 +135,35 @@ export function listsPayment({ outgoing, history }: KeySet, txid: string): boole
 }
 
 /**
+ * What the outcome of the submitted payment `txid` says of it, as the newest answer lists it. Until wallet-api lists it,
+ * it waits for its confirmation: its submit was accepted.
+ */
+export function sentStatusOf({ outgoing, history }: KeySet, txid: string): string {
+  if (history.some((row) => row.txid === txid && row.confirmed)) return OUTGOING_TITLES.confirmed;
+  const row = outgoing.find((sent) => sent.txid === txid);
+  return row && (row.status === 'confirmed' || NOT_SENT.includes(row.status))
+    ? outgoingTitle(row)
+    : 'Waiting for confirmation';
+}
+
+/**
+ * What the next step of a retry needs: `repeat` the submit of a payment that may have arrived already, `authorize` the
+ * payment anew, with a new confirmation or after a submit that was refused.
+ */
+export type RetryStep = 'repeat' | 'authorize';
+
+/**
  * Try again of a payment whose submit failed: the same signed payment on the same send, never a new one. A lost submit may
  * have used its confirmation up, and wallet-api then refuses the confirmation and not the payment. The account view says
  * what became of it: a payment it lists as sent was sent, and one it still lists as prepared was not, so its confirmation
- * is asked once more. Else the outcome stays unknown.
+ * is asked once more. Else the outcome stays unknown. `mayGoOn` is asked right before each step, as the end of a send
+ * reaches only the steps that run already; where it says no, the failure stays as it was.
  */
 export async function resubmitKeySet(
   { sender }: KeySetSend,
   failure: KeySetSubmitFailure,
   load: () => Promise<WalletUltraAccount>,
+  mayGoOn: (step: RetryStep) => boolean,
 ): Promise<SendResult> {
   const { prepared, signed, refusal, confirmation } = failure;
   const outcomeUnknown = submitFailureCode(failure) === 'submit-unknown';
@@ -149,7 +172,9 @@ export async function resubmitKeySet(
     const { txid, preparedId } = prepared.prepare;
     if (wallets.some((wallet) => listsPayment(wallet, txid))) return { txid, alreadySubmitted: true };
     if (!wallets.some(({ prepared: open }) => open?.some((row) => row.preparedId === preparedId))) throw failure;
+    if (!mayGoOn('authorize')) throw failure;
     return sender.confirmAndSubmit(prepared, signed);
   }
+  if (!mayGoOn(outcomeUnknown ? 'repeat' : 'authorize')) throw failure;
   return sender.submit(prepared, signed, { outcomeUnknown, confirmation });
 }

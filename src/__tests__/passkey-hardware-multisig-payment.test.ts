@@ -9,6 +9,7 @@ import {
   type PreparedKeySetPayment,
   resubmitKeySet,
   sendFromKeySet,
+  sentStatusOf,
 } from '../components/home/wallet/passkey-hardware-multisig-payment';
 import { DEVICE_ERROR_TEXT } from '../hardware/device-transport';
 
@@ -125,6 +126,23 @@ describe('a payment of a 2-of-3 wallet', () => {
     expect(sender.confirmAndSubmit).not.toHaveBeenCalled();
   });
 
+  it('asks for no confirmation again when it ended in the moment of the answer', async () => {
+    sender.send.mockRejectedValue(
+      coded('confirmation-failed', { prepared: PREPARED, signed: SIGNED, cause: coded('x') }),
+    );
+    again.mockImplementation(() => {
+      // After the answer was taken, before the send goes on with it.
+      void Promise.resolve()
+        .then(() => undefined)
+        .then(() => ending.abort());
+      return Promise.resolve(true);
+    });
+    await expect(sendFromKeySet(send, SET, INPUT, confirm, signers, again)).rejects.toMatchObject({
+      code: 'sign-check-refused',
+    });
+    expect(sender.confirmAndSubmit).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['a prepared payment that is not the entered one', 'prepare-mismatch', PASSKEY_ERROR_PAYMENT_NOT_ENTERED],
     ['a device that failed before the first signature', 'hardware-device-error', DEVICE_ERROR_TEXT.failed],
@@ -147,20 +165,44 @@ describe('a payment of a 2-of-3 wallet', () => {
   });
 });
 
+describe('the status of a payment that was sent', () => {
+  it.each([
+    ['the account does not list yet', {}, 'Waiting for confirmation'],
+    ['is on its way', { outgoing: [{ txid: TXID, status: 'broadcast' }] }, 'Waiting for confirmation'],
+    ['is in the history without a block', { history: [{ txid: TXID, confirmed: false }] }, 'Waiting for confirmation'],
+    ['is in a block', { history: [{ txid: TXID, confirmed: true }] }, 'Confirmed'],
+    ['wallet-api lists as confirmed', { outgoing: [{ txid: TXID, status: 'confirmed' }] }, 'Confirmed'],
+    ['was refused', { outgoing: [{ txid: TXID, status: 'rejected' }] }, 'Refused by the Bitcoin network'],
+    ['was not sent', { outgoing: [{ txid: TXID, status: 'failed' }] }, 'Could not be sent'],
+    ['was replaced', { outgoing: [{ txid: TXID, status: 'replaced' }] }, 'Cancelled'],
+    ['stands beside another one', { history: [{ txid: 'b', confirmed: true }] }, 'Waiting for confirmation'],
+  ])('of one that %s', (_name, patch, status) => {
+    expect(sentStatusOf(listed(THREE_DEVICES, patch as never), TXID)).toBe(status);
+  });
+});
+
 describe('Try again of a payment whose submit failed', () => {
   const failure = (code: string, extra: object = {}) =>
     coded(code, { prepared: PREPARED, signed: SIGNED, ...extra }) as unknown as KeySetSubmitFailure;
   const load = jest.fn();
+  const mayGoOn = jest.fn();
+  beforeEach(() => mayGoOn.mockReturnValue(true));
 
   it.each([
-    ['submit-unknown', true],
-    ['submit-refused', false],
-  ])('submits the same signed payment after %s', async (code, outcomeUnknown) => {
+    ['submit-unknown', true, 'repeat'],
+    ['submit-refused', false, 'authorize'],
+  ])('submits the same signed payment after %s, as long as it may', async (code, outcomeUnknown, step) => {
     sender.submit.mockResolvedValue(SENT);
     const confirmation = { challengeId: 'c' } as never;
-    await expect(resubmitKeySet(send, failure(code, { confirmation }), load)).resolves.toBe(SENT);
+    const failed = failure(code, { confirmation });
+    await expect(resubmitKeySet(send, failed, load, mayGoOn)).resolves.toBe(SENT);
     expect(sender.submit).toHaveBeenCalledWith(PREPARED, SIGNED, { outcomeUnknown, confirmation });
     expect(load).not.toHaveBeenCalled();
+    expect(mayGoOn).toHaveBeenCalledWith(step);
+
+    mayGoOn.mockReturnValue(false);
+    await expect(resubmitKeySet(send, failed, load, mayGoOn)).rejects.toBe(failed);
+    expect(sender.submit).toHaveBeenCalledTimes(1);
   });
 
   // The lost submit used the confirmation up, so wallet-api refuses it on the next one: the account says what happened.
@@ -172,15 +214,26 @@ describe('Try again of a payment whose submit failed', () => {
       ['in the history', { history: [{ txid: TXID }] }],
     ])('counts it as sent when the account lists it %s', async (_name, patch) => {
       load.mockResolvedValue(accountView([listed(THREE_DEVICES, patch as never)]));
-      await expect(resubmitKeySet(send, lost, load)).resolves.toEqual({ txid: TXID, alreadySubmitted: true });
+      await expect(resubmitKeySet(send, lost, load, mayGoOn)).resolves.toEqual({ txid: TXID, alreadySubmitted: true });
       expect(sender.submit).not.toHaveBeenCalled();
     });
 
     it('asks for its confirmation once more while it is still prepared', async () => {
       load.mockResolvedValue(accountView([listed(THREE_DEVICES, { prepared: [{ preparedId: 'prep-1' }] as never })]));
       sender.confirmAndSubmit.mockResolvedValue(SENT);
-      await expect(resubmitKeySet(send, lost, load)).resolves.toBe(SENT);
+      await expect(resubmitKeySet(send, lost, load, mayGoOn)).resolves.toBe(SENT);
       expect(sender.confirmAndSubmit).toHaveBeenCalledWith(PREPARED, SIGNED);
+      expect(mayGoOn.mock.calls).toEqual([['authorize']]);
+    });
+
+    it('asks for no confirmation when it may go on no longer once the account has answered', async () => {
+      load.mockImplementation(async () => {
+        mayGoOn.mockReturnValue(false);
+        return accountView([listed(THREE_DEVICES, { prepared: [{ preparedId: 'prep-1' }] as never })]);
+      });
+      await expect(resubmitKeySet(send, lost, load, mayGoOn)).rejects.toBe(lost);
+      expect(sender.confirmAndSubmit).not.toHaveBeenCalled();
+      expect(sender.submit).not.toHaveBeenCalled();
     });
 
     it.each([
@@ -199,7 +252,7 @@ describe('Try again of a payment whose submit failed', () => {
       ['the account does not answer', () => load.mockRejectedValue(new Error('network'))],
     ])('keeps the outcome unknown when %s', async (_name, prepare) => {
       prepare();
-      await expect(resubmitKeySet(send, lost, load)).rejects.toBe(lost);
+      await expect(resubmitKeySet(send, lost, load, mayGoOn)).rejects.toBe(lost);
       expect(sender.submit).not.toHaveBeenCalled();
       expect(sender.confirmAndSubmit).not.toHaveBeenCalled();
     });

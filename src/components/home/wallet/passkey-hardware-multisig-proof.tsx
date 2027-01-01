@@ -6,10 +6,12 @@ import { PASSKEY_ERROR_PROOF_INVALID, PASSKEY_ERROR_SECOND_PROOF } from './passk
 import type { OpenPasskey } from './passkey-session';
 import { createWalletClient } from './wallet-client';
 import type { MultisigDeviceKey } from '../../../hardware/multisig-transport';
+import { registerKeySet } from './passkey-hardware-multisig-account';
 import { atEnd, coded, errorCode, isOver, secondSignerText } from './passkey-hardware-multisig-api';
 import { type MultisigDevice, useMultisigRun, useViewDevice } from './passkey-hardware-multisig-device';
 import {
   AlertLine,
+  CompareKeys,
   DeviceButton,
   DeviceLine,
   HARDWARE_PRIMARY,
@@ -95,9 +97,8 @@ export default function PasskeyHardwareMultisigProof({
     check: () => void,
     sign: (message: string) => Promise<WalletUltraDescriptorProof>,
   ): Promise<void> {
-    const client = createWalletClient();
     if (!challenge.current) {
-      const asked = await client.ultraChallenge(session, wallet.descriptor);
+      const asked = await createWalletClient().ultraChallenge(session, wallet.descriptor);
       check();
       challenge.current = asked;
       follow(asked);
@@ -109,7 +110,7 @@ export default function PasskeyHardwareMultisigProof({
     // From here the answer of wallet-api says whether the request still counted.
     const { current: earlier } = kept;
     try {
-      const { id } = await client.ultraRegister(session, wallet.descriptor, {
+      const id = await registerKeySet(session, wallet.descriptor, {
         challengeId: request.challengeId,
         proofs: earlier ? [earlier, proof] : [proof],
       });
@@ -168,6 +169,7 @@ export default function PasskeyHardwareMultisigProof({
       <AlertLine
         text={ended ? PASSKEY_ERROR_PROOF_INVALID : alert === PASSKEY_ERROR_SECOND_PROOF ? undefined : alert}
       />
+      {unsupported === undefined && <CompareKeys />}
       <DeviceLine device={device} />
       {withWallet && (
         <button type="button" className={`${HARDWARE_PRIMARY} mt-4`} disabled={busy} onClick={() => void askWallet()}>

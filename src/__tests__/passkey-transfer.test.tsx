@@ -115,6 +115,7 @@ async function renderSend(
     | 'reviewStatus'
     | 'reviewDetails'
     | 'settled'
+    | 'sentStatus'
   >,
 ) {
   const view = render(
@@ -2003,6 +2004,29 @@ describe('PasskeySendPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
     expect(screen.getByText('1 of 2 signatures')).toBeInTheDocument();
   });
+
+  it.each(['Confirmed', null])(
+    'says of the sent payment what the view that follows it knows: %s',
+    async (sentStatus) => {
+      await renderSend(
+        async (_input, confirm) => {
+          await confirm(REVIEW);
+          return { txid: 'abc123' };
+        },
+        undefined,
+        undefined,
+        { sentStatus },
+      );
+      enterAmount(ADDR, '15000');
+      fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+      await screen.findByTestId('passkey-send-review');
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' })));
+      expect(screen.getByTestId('passkey-send-txid')).toHaveTextContent('abc123');
+      expect(screen.queryByText('Waiting for confirmation')).not.toBeInTheDocument();
+      expect(screen.queryByText('Status') !== null).toBe(sentStatus !== null);
+      expect(screen.queryByText('Confirmed') !== null).toBe(sentStatus !== null);
+    },
+  );
 
   // What one payment can send is less than the balance of a 2-of-3 wallet: more is refused before wallet-api is asked.
   it.each([

@@ -188,6 +188,8 @@ export interface MultisigPayment {
   ended: AbortSignal;
   // Whether the lock, a sign-out or the lost internet ended this send, and not the view that called `end()`.
   readonly closed: boolean;
+  // Whether its session is open and the browser online now: `ended` stops what runs, and a retry begins after it.
+  readonly open: boolean;
   end(): void;
   release(): void;
 }
@@ -562,6 +564,9 @@ export function createWalletClient() {
       ended: ended.signal,
       get closed() {
         return closed;
+      },
+      get open() {
+        return open();
       },
       end: () => end(),
       release: () => {

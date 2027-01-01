@@ -30,15 +30,23 @@ Every newer answer counts for the views that are open as well:
 - A key set that is no longer bound leaves its send form for its overview, which offers the proof (MS-19). A payment
   prepared in between is refused before any key signs.
 - The upper bound of the send form is the `spendable` of the newest answer.
-- A payment that is being sent, or whose outcome is still to be seen, keeps its view (MS-15).
+- A payment that is being sent, or whose outcome is still to be seen, keeps its view (MS-15). That is no permission to go
+  on signing: where the own-key wallets are offered no more, the key set is no longer listed or no longer bound, a
+  payment that is not submitted ends, its BitBox02 is closed, and the page says so. A submit that has started keeps its
+  view and its outcome.
 - A payment whose submit failed counts as sent as soon as its key set lists it as on its way or in the history.
+- The status below a sent payment is the one the key set lists for its transaction, and "Waiting for confirmation" until
+  it lists one. For a key set that is not listed any more no status shows.
+- A key set for which an answer names other keys than this tab knows of it is not shown, is asked nothing and sends
+  nothing; the page says so. The tab knows the descriptor it registered, else that of the first answer of the session.
 - A key set another device has bound meanwhile needs no proof here: a setup goes on to its wallet sheet, a take-over opens
   the wallet.
 - A setup whose key set the account no longer lists after "Done" returns to the page.
 
-The own-key views follow the live updates of the open session. The overview, Receive and the view of a wallet that could
-not be loaded have the control "Reload data": until wallet-api has answered or failed the button is off and "Reloading…"
-shows below it, also in the view opened meanwhile; a failure then shows its sentence. No view asks for news by a timer:
+The own-key views follow the live updates of the open session. They have no manual reload: wallet-api has no call that
+compares a key set with the node anew, so a control could only read the stored state again (APP-2, open). A wallet whose
+first load failed shows its sentence with "Try again", which repeats that failed read, as the other pages of the wallet
+do; the next live update loads it too. No view asks for news by a timer:
 the end of a first scan reaches Receive as an event of wallet-api (RCV-4). The one timer of these views waits for the end
 of a lifetime wallet-api named, of a prepared payment (MS-9, MS-16) or of a proof request (MS-6). Without internet they
 show "Your own-key wallets are not available offline."; while the switch `walletOfflineView` is on, the offline view of
@@ -46,8 +54,7 @@ the desk takes the place of the page.
 
 wallet-api sends no event when a payment of a key set is prepared or released, when a key set is added, bound, moved or
 removed, or when its first scan ends without a change of an address. What another tab or device did of these shows with
-the next answer: after another event of the account, when the page is shown again or the internet is back, or with
-"Reload data".
+the next answer: after another event of the account, or when the page is shown again or the internet is back.
 
 ## Set up and take over
 
@@ -64,7 +71,11 @@ the next answer: after another event of the account, when the page is shown agai
   is `DFX Multisig <checksum>`, the checksum of the wallet sheet. The last BitBox02 read registers while it is still
   connected, the others are connected once more, and the setup goes on only when all have registered. A BitBox02 that
   holds the account already asks nothing. The firmware stores 25 multisig accounts; a registration it refuses shows the
-  device error, and the setup does not end. In B the two BitBox02 vouch for their own keys only, so the page says how to
+  device error, and the setup does not end. Only the BitBox02 whose keys the setup has read register; another one, also
+  one that holds the recovery words of this wallet, is refused. Every other view in which a BitBox02 can register the
+  account (the check of an address, the proof, the take-over, the signing of a payment) shows the same instruction before
+  the device is connected: compare the keys with the kept wallet sheet and the other BitBox02, never with the page or an
+  address it shows. In B the two BitBox02 vouch for their own keys only, so the page says how to
   check the third one without it: another coordinator derives it at `m/48'/coin'/0'/2'` from the 12 recovery words.
 - **MS-4 Bind.** The page then stores the key set at wallet-api, unbound, and binds it with the proof (POP-1 to POP-6):
   in B the wallet key signs, without a device; in C the BitBox02 that registered last. A key set another account holds
@@ -92,7 +103,8 @@ the next answer: after another event of the account, when the page is shown agai
   own `outgoing` lists it. `unresolvedPayment` of the account is not read: it is the oldest queued payment of any wallet
   of the account, also of the DFX Web Wallet's own. There is no Cancel and no Speed up.
 - **MS-10 Receive.** RCV-1 to RCV-7. Any BitBox02 of the set makes the check of the address; one that does not hold the
-  account registers it first.
+  account registers it first, with the instruction of MS-3. Open: the view shows the newest answer the page holds and
+  does not ask for another one when it is opened (RCV-4).
 - **MS-11 Prepare.** The form, the destination check and the fee choice are those of the DFX Web Wallet's own send, with
   `spendable` as the upper bound. wallet-api prepares the payment and `@dfx.swiss/wallet` checks it before any key signs
   (PKG-4). Where "send all" needs more inputs than one payment takes (`TooManyInputs`), the page offers the highest
@@ -110,9 +122,14 @@ the next answer: after another event of the account, when the page is shown agai
   connect another one." and is not asked again.
 - **MS-15 Submit.** With two signatures the page submits. A confirmation that has expired by then is asked for once
   more; one that is declined or fails releases nothing: the page shows its sentence with "Confirm again" and "Cancel",
-  and Cancel releases the payment. From the start of the submit until its outcome was seen the payment keeps its view, also without internet, as the desk keeps its send page.
+  and Cancel releases the payment. From the start of the submit until its outcome was seen the payment keeps its view, also without internet, as the desk
+  keeps its send page. "Try again" after a failed submit first reads the account; each further step starts only while
+  this view still runs the payment, its session is open and the browser is online, and a new confirmation also needs a
+  key set that may send and a payment that has not expired. Where one of these is missing nothing starts, and the
+  outcome of a payment that may have been submitted stays unknown.
 - **MS-16 Lifetime.** A prepared payment can be signed as long as wallet-api keeps it (60 minutes by default). At that
-  moment the review, the signing and "Confirm again" end with the sentence for an expired payment. A payment wallet-api
+  moment the review, the confirmation, the signing and "Confirm again" end with the sentence for an expired payment, also
+  while an answer of wallet-api to one of them is still to come; no submit starts after it. A payment wallet-api
   still lists for the key set, after a reload for example, is shown with "Discard", and no second one is prepared beside
   it. When its time ends the overview shows it no longer and reads the account once; Send is offered as that answer says.
   A read that fails is not repeated by itself, the data shown is marked as older. On a device whose clock is ahead a
@@ -136,34 +153,37 @@ the next answer: after another event of the account, when the page is shown agai
 Every refusal of wallet-api is read by its code (`passkey-error-text.ts`); the device errors are those of
 `DEVICE_ERROR_TEXT` in `src/hardware/device-transport.ts`.
 
-| Condition                                                                           | Sentence                                                                                                      |
-| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| Firmware below PLT-2                                                                | Update the firmware of your BitBox02 in the BitBoxApp.                                                        |
-| A prompt is refused on the BitBox02 (PKG-3)                                         | You declined on the BitBox02. Nothing was signed or stored.                                                   |
-| The same after another key has signed (MS-6, MS-13)                                 | You declined on the BitBox02. The first signature stays.                                                      |
-| The second BitBox02 refuses the message or the payment itself (MS-6, MS-13)         | This BitBox02 did not sign. The first signature stays.                                                        |
-| The BitBox02 is not a key of the wallet                                             | This BitBox02 is not part of this wallet.                                                                     |
-| The same BitBox02 again in a setup                                                  | This BitBox02 is already part of the wallet. Unplug it and connect another one.                               |
-| The same BitBox02 again while signing                                               | This BitBox02 has already signed. Unplug it and connect another one.                                          |
-| Two keys of one device (`KeyFingerprintRepeated`)                                   | Two keys of this wallet belong to the same device.                                                            |
-| Not a supported descriptor                                                          | Only a 2-of-3 native segwit multisig can be added: wsh(sortedmulti(2, …)).                                    |
-| A key of the descriptor without its origin (KEY-5)                                  | Each key of the wallet needs its origin, for example [fingerprint/48h/0h/0h/2h].                              |
-| A second key is needed (`SecondProofRequired`)                                      | Another wallet account uses this wallet. Confirm with a second key to move it.                                |
-| The proof is wrong, used or expired (`ProofInvalid`)                                | This confirmation could not be checked or is no longer valid. Please confirm again.                           |
-| The registration is not bound to this account (`ProofRequired`)                     | This wallet is not confirmed for this account. Confirm it with its key to send.                               |
-| Too many open proof requests (`ProofRateLimited`)                                   | The sentence the wallet has for a rate limit (`PASSKEY_ERROR_RATE_LIMITED`).                                  |
-| A payment of the wallet is prepared or queued (`WalletPaymentPending`, HW-6, MS-17) | The sentence the wallet list has for that code.                                                               |
-| The limit of key sets is reached (`TooManyDescriptors`, MS-8)                       | This account already has the most multisig wallets. Remove one to add another.                                |
-| The proof message has not the form of POP-2                                         | This request could not be checked. Nothing was signed.                                                        |
-| The prepared payment does not match the entry (PKG-4)                               | This payment does not match what you entered. Nothing was signed.                                             |
-| The multisig wallet holds coins and none can be spent now (MS-11)                   | Your coins cannot be sent yet: they are unconfirmed or held by a payment that is not final.                   |
-| The address differs (RCV-3, RCV-5)                                                  | The texts of RCV-3 and RCV-5.                                                                                 |
-| The receive address has changed (RCV-4)                                             | The previous address was used. This is your new address.                                                      |
-| No receive address: the wallet is still scanned (`scanning`, RCV-3)                 | This account has no address yet. Try again in a moment.                                                       |
-| No receive address: the cap of the wallet account (`address-cap`, RCV-3)            | This wallet account already watches as many addresses as it can. No receive address is shown for this wallet. |
-| No receive address: the wallet could not be read (`sync-error`, RCV-3)              | No receive address is available for this wallet right now.                                                    |
-| The BitBox02 still shows a request that was given up (APP-3)                        | The BitBox02 still shows an earlier request. End it on the device or unplug it, then connect again.           |
-| No internet                                                                         | Your own-key wallets are not available offline.                                                               |
+| Condition                                                                           | Sentence                                                                                                                                                                                                                                                       |
+| ----------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Firmware below PLT-2                                                                | Update the firmware of your BitBox02 in the BitBoxApp.                                                                                                                                                                                                         |
+| A prompt is refused on the BitBox02 (PKG-3)                                         | You declined on the BitBox02. Nothing was signed or stored.                                                                                                                                                                                                    |
+| The same after another key has signed (MS-6, MS-13)                                 | You declined on the BitBox02. The first signature stays.                                                                                                                                                                                                       |
+| The second BitBox02 refuses the message or the payment itself (MS-6, MS-13)         | This BitBox02 did not sign. The first signature stays.                                                                                                                                                                                                         |
+| The BitBox02 is not a key of the wallet                                             | This BitBox02 is not part of this wallet.                                                                                                                                                                                                                      |
+| The same BitBox02 again in a setup                                                  | This BitBox02 is already part of the wallet. Unplug it and connect another one.                                                                                                                                                                                |
+| The same BitBox02 again while signing                                               | This BitBox02 has already signed. Unplug it and connect another one.                                                                                                                                                                                           |
+| Two keys of one device (`KeyFingerprintRepeated`)                                   | Two keys of this wallet belong to the same device.                                                                                                                                                                                                             |
+| Not a supported descriptor                                                          | Only a 2-of-3 native segwit multisig can be added: wsh(sortedmulti(2, …)).                                                                                                                                                                                     |
+| A key of the descriptor without its origin (KEY-5)                                  | Each key of the wallet needs its origin, for example [fingerprint/48h/0h/0h/2h].                                                                                                                                                                               |
+| A second key is needed (`SecondProofRequired`)                                      | Another wallet account uses this wallet. Confirm with a second key to move it.                                                                                                                                                                                 |
+| The proof is wrong, used or expired (`ProofInvalid`)                                | This confirmation could not be checked or is no longer valid. Please confirm again.                                                                                                                                                                            |
+| The registration is not bound to this account (`ProofRequired`)                     | This wallet is not confirmed for this account. Confirm it with its key to send.                                                                                                                                                                                |
+| Too many open proof requests (`ProofRateLimited`)                                   | The sentence the wallet has for a rate limit (`PASSKEY_ERROR_RATE_LIMITED`).                                                                                                                                                                                   |
+| A payment of the wallet is prepared or queued (`WalletPaymentPending`, HW-6, MS-17) | The sentence the wallet list has for that code.                                                                                                                                                                                                                |
+| The limit of key sets is reached (`TooManyDescriptors`, MS-8)                       | This account already has the most multisig wallets. Remove one to add another.                                                                                                                                                                                 |
+| The proof message has not the form of POP-2                                         | This request could not be checked. Nothing was signed.                                                                                                                                                                                                         |
+| The prepared payment does not match the entry (PKG-4)                               | This payment does not match what you entered. Nothing was signed.                                                                                                                                                                                              |
+| The multisig wallet holds coins and none can be spent now (MS-11)                   | Your coins cannot be sent yet: they are unconfirmed or held by a payment that is not final.                                                                                                                                                                    |
+| The address differs (RCV-3, RCV-5)                                                  | The texts of RCV-3 and RCV-5.                                                                                                                                                                                                                                  |
+| The receive address has changed (RCV-4)                                             | The previous address was used. This is your new address.                                                                                                                                                                                                       |
+| No receive address: the wallet is still scanned (`scanning`, RCV-3)                 | This account has no address yet. Try again in a moment.                                                                                                                                                                                                        |
+| No receive address: the cap of the wallet account (`address-cap`, RCV-3)            | This wallet account already watches as many addresses as it can. No receive address is shown for this wallet.                                                                                                                                                  |
+| No receive address: the wallet could not be read (`sync-error`, RCV-3)              | No receive address is available for this wallet right now.                                                                                                                                                                                                     |
+| The BitBox02 still shows a request that was given up (APP-3)                        | The BitBox02 still shows an earlier request. End it on the device or unplug it, then connect again.                                                                                                                                                            |
+| No internet                                                                         | Your own-key wallets are not available offline.                                                                                                                                                                                                                |
+| wallet-api names other keys for a known key set                                     | DFX named other keys for a multisig wallet than before. This wallet is not shown and sends nothing. Your coins belong to the keys on your wallet sheet.                                                                                                        |
+| The key set may no longer send before the submit                                    | This multisig wallet can no longer send from this account. Nothing was sent.                                                                                                                                                                                   |
+| A BitBox02 may ask to add the wallet (MS-3), outside a setup                        | If the BitBox02 asks to add this wallet, compare the three keys it shows with the wallet sheet you kept and with the keys the other BitBox02 show. Never compare with this page, also not with an address it shows. If a key differs, decline on the BitBox02. |
 
 The page keeps the code of a refusal as the wallet client gives it. A payment whose time is over on this device ends with
 the sentence of an expired payment without asking wallet-api; the confirmation is not offered again after that.

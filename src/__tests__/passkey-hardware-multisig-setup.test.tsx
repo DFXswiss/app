@@ -60,7 +60,11 @@ import {
 } from '../test-utils/multisig';
 import { OwnKeysPage, click, openSession, ownKeys, waitingTimers } from '../test-utils/multisig-view';
 import { SECOND_DECLINED, originKey } from '../components/home/wallet/passkey-hardware-multisig-api';
-import { CHECK_WALLET_KEY, SHEET_WHY } from '../components/home/wallet/passkey-hardware-multisig-parts';
+import {
+  CHECK_WALLET_KEY,
+  COMPARE_BEFORE_ADDING,
+  SHEET_WHY,
+} from '../components/home/wallet/passkey-hardware-multisig-parts';
 import { DEVICE_ERROR_TEXT } from '../hardware/device-transport';
 
 const CONNECT = 'Connect BitBox02';
@@ -454,12 +458,13 @@ describe('a new wallet of three BitBox02', () => {
   });
 
   it('stays after Done with a way to ask again when the account cannot be read', async () => {
-    const { keys } = open('three-devices');
+    const { keys, show } = open('three-devices');
     await readAll();
     await registerAll();
     (keys.load as jest.Mock).mockRejectedValueOnce(coded('x'));
     await click('Done');
-    expect(screen.getByRole('button', { name: 'Reload data' })).toBeInTheDocument();
+    show(ownKeys([], { failed: true }));
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
     expect(onLeave).not.toHaveBeenCalled();
   });
 
@@ -570,6 +575,33 @@ describe('a new wallet of two BitBox02 and the open wallet', () => {
     await plug(0);
     await plug(1);
     expect(screen.getByRole('heading', { name: `Multisig wallet ${WITH_WALLET.checksum}` })).toBeInTheDocument();
+  });
+
+  // It holds the key of the open wallet, so it is a key of the wallet: counted, the wallet would be finished while one of
+  // the two BitBox02 never took it.
+  it.each([
+    ['before both BitBox02', 0],
+    ['in place of the second one', 1],
+  ])('counts no BitBox02 with its recovery words when the devices take the wallet, %s', async (_name, count) => {
+    open('two-devices-and-wallet', openSession(walletRing()));
+    await plug(0);
+    const second = await plug(1);
+    if (count) await click(REGISTER_BITBOX);
+    else act(() => mockOpen.mock.calls[1][0].onClose());
+    expect(second.register).toHaveBeenCalledTimes(count);
+    const same = bitbox(0);
+    same.multisigKey.mockResolvedValue(WALLET_KEY);
+    mockOpen.mockResolvedValueOnce(same);
+    await click(CONNECT);
+    expect(alert()).toHaveTextContent(PASSKEY_ERROR_KEYS_OF_ONE_DEVICE);
+    expect(same.register).not.toHaveBeenCalled();
+    expect(mockClose).toHaveBeenLastCalledWith(same);
+    expect(screen.queryAllByText(/Added/)).toHaveLength(count);
+    expect(mockClient.ultraRegister).not.toHaveBeenCalled();
+    if (!count) await plug(1);
+    await plug(0);
+    expect(mockClient.ultraRegister).toHaveBeenCalled();
+    expect(screen.getByRole('heading', { name: 'Your wallet sheet' })).toBeInTheDocument();
   });
 
   it('asks a BitBox02 for the second proof once the wallet gave the first', async () => {
@@ -683,6 +715,8 @@ describe('an existing wallet', () => {
     expect(alert()).toHaveTextContent(PASSKEY_ERROR_MULTISIG_ONLY);
     await click('Add wallet');
     expect(screen.getByTestId('multisig-add-proof')).toBeInTheDocument();
+    // The BitBox02 of a wallet that comes from another account may not know it yet.
+    expect(screen.getByTestId('multisig-compare-keys')).toHaveTextContent(COMPARE_BEFORE_ADDING);
     expect(keys.load).not.toHaveBeenCalled();
     await click('Not now');
     expect(onLeave).toHaveBeenCalledTimes(1);

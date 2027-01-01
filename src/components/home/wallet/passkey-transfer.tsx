@@ -2105,6 +2105,7 @@ export function PasskeySendPanel({
   reviewStatus,
   reviewDetails,
   settled,
+  sentStatus = 'Waiting for confirmation',
   dfxUnreachable = false,
   fiat,
   checkDestination,
@@ -2150,6 +2151,8 @@ export function PasskeySendPanel({
   reviewDetails?: ReactNode;
   // The payment whose submit failed here, once wallet-api lists it as sent: its outcome takes the place of the failure.
   settled?: SendResult;
+  // What a view that follows its payment knows of it now, for the outcome; null where nothing can be said of it.
+  sentStatus?: string | null;
   dfxUnreachable?: boolean;
   // Switch walletFiatValues: the display currency and wallet-api's value route. Without it no fiat value shows.
   fiat?: SendFiat;
@@ -2988,7 +2991,7 @@ export function PasskeySendPanel({
               value: shownAmount(review.fee),
               sub: doneFiat && feeFiat(doneFiat),
             },
-            { label: t('Status'), value: t('Waiting for confirmation') },
+            ...(sentStatus === null ? [] : [{ label: t('Status'), value: t(sentStatus) }]),
             {
               label: t('Transaction ID'),
               value: result.txid,
@@ -3023,7 +3026,7 @@ export function PasskeySendPanel({
             label: t('To'),
             value: <SendDoneAddress address={review.destination} />,
           },
-          { label: t('Status'), value: <span>{t('Waiting for confirmation')}</span> },
+          ...(sentStatus === null ? [] : [{ label: t('Status'), value: <span>{t(sentStatus)}</span> }]),
           {
             label: t('Transaction'),
             value: (

@@ -4,8 +4,8 @@ import { useSettingsContext } from '../../../contexts/settings.context';
 import { PASSKEY_ERROR_DEVICE_REPEATED } from './passkey-error-text';
 import PasskeyHardwareMultisigProof from './passkey-hardware-multisig-proof';
 import type { OpenPasskey } from './passkey-session';
-import { createWalletClient } from './wallet-client';
 import { multisigAccountKey, type MultisigDeviceKey } from '../../../hardware/multisig-transport';
+import { registerKeySet } from './passkey-hardware-multisig-account';
 import { coded, errorCode, type KeySet } from './passkey-hardware-multisig-api';
 import { type MultisigDevice, useMultisigRun, useViewDevice } from './passkey-hardware-multisig-device';
 import {
@@ -106,7 +106,7 @@ export default function PasskeyHardwareMultisigSetup({
   async function store(created: MultisigWallet, check: () => void): Promise<void> {
     setStep('store');
     try {
-      stored.current = (await createWalletClient().ultraRegister(session, created.descriptor)).id;
+      stored.current = await registerKeySet(session, created.descriptor);
     } catch (error) {
       // Another wallet account holds this key set: only the proof brings it here.
       if (errorCode(error) !== 'DescriptorRegisteredElsewhere') throw error;
@@ -123,6 +123,12 @@ export default function PasskeyHardwareMultisigSetup({
       check();
       const { fingerprint } = await device.member(created);
       if (registered.includes(fingerprint)) return repeated();
+      // A BitBox02 with the recovery words of the open wallet holds its key and passes as a key of the wallet: counted, the
+      // wallet would be stored while one of the BitBox02 read before has never taken it.
+      if (!keys.some((key) => key.fingerprint === fingerprint)) {
+        await device.close();
+        throw coded('multisig-key-repeated');
+      }
       await device.ask((signer) => signer.register(created));
       check();
       const done = [...registered, fingerprint];

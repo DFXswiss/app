@@ -17,6 +17,8 @@ export const CONNECT_BITBOX = 'Connect BitBox02';
 export const ONE_AT_A_TIME = 'Connect one BitBox02 at a time. Unplug it before you connect the next one.';
 export const UNLOCK_BITBOX = 'Unlock your BitBox02 and confirm there.';
 export const ON_THE_DEVICE = 'Follow the steps on your BitBox02.';
+export const COMPARE_BEFORE_ADDING =
+  'If the BitBox02 asks to add this wallet, compare the three keys it shows with the wallet sheet you kept and with the keys the other BitBox02 show. Never compare with this page, also not with an address it shows. If a key differs, decline on the BitBox02.';
 export const WALLET_KEY = 'Key of this DFX Web Wallet';
 export const CHECK_WALLET_KEY =
   'To check the key of this wallet without this page: another coordinator derives it from your 12 recovery words at {{path}}.';
@@ -52,32 +54,16 @@ export function AlertLine({ text }: { text: string | undefined }): JSX.Element |
   );
 }
 
-/** A reload the visitor asked for, on its way until wallet-api has answered or failed. */
-export interface Reload {
-  running: boolean;
-  start: () => void;
-}
-
-/** "Reload data", which says that it runs and starts no second reload meanwhile. */
-export function ReloadButton({ reload: { running, start } }: { reload: Reload }): JSX.Element {
+/**
+ * How the visitor checks the keys wherever a BitBox02 may take the wallet outside its setup. A BitBox02 that knows the
+ * wallet does not ask; one that asks may be shown other keys than those of the wallet, and no page can tell.
+ */
+export function CompareKeys(): JSX.Element {
   const { translate } = useSettingsContext();
   return (
-    <div>
-      <button
-        type="button"
-        className={HARDWARE_SECONDARY}
-        disabled={running}
-        aria-busy={running || undefined}
-        onClick={start}
-      >
-        {translate('screens/home', 'Reload data')}
-      </button>
-      {running && (
-        <p role="status" className={`mt-2 ${HARDWARE_TEXT}`}>
-          {translate('screens/home', 'Reloading…')}
-        </p>
-      )}
-    </div>
+    <p className={`mt-3 ${HARDWARE_TEXT}`} data-testid="multisig-compare-keys">
+      {translate('screens/home', COMPARE_BEFORE_ADDING)}
+    </p>
   );
 }
 

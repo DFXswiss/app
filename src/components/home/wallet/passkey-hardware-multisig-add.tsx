@@ -6,8 +6,8 @@ import PasskeyHardwareMultisigProof from './passkey-hardware-multisig-proof';
 import { PROOF_LATER } from './passkey-hardware-multisig-setup';
 import type { OpenPasskey } from './passkey-session';
 import { PasskeyRecipientCapture, type RecipientCaptureTexts } from './passkey-transfer';
-import { createWalletClient } from './wallet-client';
 import type { MultisigDeviceKey } from '../../../hardware/multisig-transport';
+import { registerKeySet } from './passkey-hardware-multisig-account';
 import { errorCode, type KeySet, multisigErrorText, originKey } from './passkey-hardware-multisig-api';
 import { type MultisigDevice, useMultisigRun } from './passkey-hardware-multisig-device';
 import {
@@ -88,7 +88,7 @@ export default function PasskeyHardwareMultisigAdd({
     run(async (check) => {
       if (listed?.bound) return onDone(listed.id);
       try {
-        stored.current = (await createWalletClient().ultraRegister(session, added.descriptor)).id;
+        stored.current = await registerKeySet(session, added.descriptor);
       } catch (error) {
         if (errorCode(error) !== 'DescriptorRegisteredElsewhere') throw error;
       }

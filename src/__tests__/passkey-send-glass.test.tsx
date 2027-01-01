@@ -631,6 +631,18 @@ describe('review and result', () => {
     expect(screen.getByText('Waiting for confirmation')).toBeInTheDocument();
   });
 
+  it.each(['Confirmed', null])(
+    'says of the sent payment what the view that follows it knows: %s',
+    async (sentStatus) => {
+      await toReview({ sentStatus });
+      await press('Confirm and send');
+      expect(screen.getByRole('heading', { name: 'Payment sent' })).toBeInTheDocument();
+      expect(screen.queryByText('Waiting for confirmation')).not.toBeInTheDocument();
+      expect(screen.queryByText('Status') !== null).toBe(sentStatus !== null);
+      expect(screen.queryByText('Confirmed') !== null).toBe(sentStatus !== null);
+    },
+  );
+
   it('marks the value of the fee while its price is not current', async () => {
     const fiat = { chf: { amount: '12.00', fee: '0.23' }, sourceTime: '2026-12-01T00:00:00Z', stale: true };
     await toReview({ send: pays({ ...REVIEW, fiat } as never), fiat: chf() });
