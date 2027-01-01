@@ -17,7 +17,6 @@ import {
   useFiat,
   useSell,
   useSessionContext,
-  useUserContext,
 } from '@dfx.swiss/react';
 import {
   AssetIconVariant,
@@ -62,6 +61,7 @@ import { useAppParams } from '../hooks/app-params.hook';
 import { useBlockchain } from '../hooks/blockchain.hook';
 import useDebounce from '../hooks/debounce.hook';
 import { useAddressGuard } from '../hooks/guard.hook';
+import { useCustomerUser } from '../hooks/customer-user.hook';
 import { useNavigation } from '../hooks/navigation.hook';
 import { useTxHelper } from '../hooks/tx-helper.hook';
 import {
@@ -126,7 +126,6 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
   const { isInitialized, isHandingOff } = useAppHandlingContext();
   const { logout } = useSessionContext();
   const { session, isLoggedIn } = useAuthContext();
-  const { user, isUserLoading } = useUserContext();
   const { width } = useWindowContext();
   const { blockchain: walletBlockchain, activeWallet, switchBlockchain } = useWalletContext();
   const { getBalances, canSendTransaction } = useTxHelper();
@@ -153,11 +152,12 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
   const walletDesign = useWalletDesign();
   const customerIdentity = typeof session?.account === 'number' ? session.account : undefined;
   const hasAuthenticatedCustomer = customerIdentity !== undefined && isLoggedIn;
-  const activeUser = user !== undefined && user.accountId === customerIdentity ? user : undefined;
-  const isActiveUserLoading = isUserLoading || (hasAuthenticatedCustomer && activeUser === undefined);
   // The API decides whether the account may still be linked to a verified one (canLinkVerifiedAccount of /v2/user); a
-  // missing or malformed field hides the link.
-  const canLinkVerifiedAccount = customerKycCapabilities(activeUser).canLinkVerifiedAccount;
+  // missing or malformed field hides the link. The user of the session's account (useCustomerUser) answers both whether
+  // it is known and what it allows, as for AlreadyVerifiedLink itself: the SDK's user of an account left behind neither
+  // hides nor shows the link.
+  const { user: customerUser, isSettled: isCustomerUserSettled } = useCustomerUser();
+  const canLinkVerifiedAccount = isCustomerUserSettled && customerKycCapabilities(customerUser).canLinkVerifiedAccount;
 
   // The app-wide bank accounts (BankAccountContext) load only when a DFX session starts, keep a failed load silent and
   // stay as they are when a sign-in replaces an open session of another DFX account, as the passkey wallet's own DFX
@@ -940,9 +940,7 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
                     <QuoteErrorHint
                       type={TransactionType.SELL}
                       error={kycError}
-                      showAlreadyVerifiedLink={
-                        !walletDesign || (hasAuthenticatedCustomer && !isActiveUserLoading && canLinkVerifiedAccount)
-                      }
+                      showAlreadyVerifiedLink={!walletDesign || (hasAuthenticatedCustomer && canLinkVerifiedAccount)}
                     />
                   )}
 

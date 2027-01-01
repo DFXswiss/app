@@ -24,6 +24,11 @@ let mockUser: { kyc: { level: number }; accountId: number; capabilities?: object
   capabilities: { canLinkVerifiedAccount: true },
 };
 let mockIsUserLoading = false;
+// What SessionUserProvider hands out: nothing by default, so useCustomerUser reads the SDK's user of the session's
+// account; after a switch of the account it is the user loaded for the new session.
+let mockSessionUser: { user?: object; isSettled?: boolean; isNewest?: boolean } = {};
+// true: the mocked quote hint renders the real AlreadyVerifiedLink instead of its stand-in
+let mockRealLink = false;
 let mockIsInitialized = true;
 let mockPersonalIbanRows = {
   activePersonalIbans: undefined as unknown[] | undefined,
@@ -121,7 +126,8 @@ jest.mock('@dfx.swiss/react', () => {
       assetsLoading: mockAssetsLoading,
       getAssets: mockGetAssets,
     }),
-    useAuthContext: () => ({ session: mockSession }),
+    // the session of account 1, the customer identity the mocked usePersonalIbanSelection answers
+    useAuthContext: () => ({ session: { account: 1, ...mockSession } }),
     useBuy: () => buyInterface,
     useFiat: () => ({
       toSymbol: () => '',
@@ -333,10 +339,13 @@ jest.mock('../components/quote-error-hint', () => ({
     // as AlreadyVerifiedLink: only an explicit true of the context user's capability shows the link
     const showsLink = showAlreadyVerifiedLink && (mockUser?.capabilities as any)?.canLinkVerifiedAccount === true;
 
+    const { AlreadyVerifiedLink } = jest.requireActual('../components/already-verified-link');
+
     return (
       <div data-testid="quote-error">
         {error}
-        {showsLink && (
+        {mockRealLink && showAlreadyVerifiedLink && <AlreadyVerifiedLink />}
+        {!mockRealLink && showsLink && (
           <button type="button" onClick={() => mockNavigate('/link', { setRedirect: true })}>
             I am already verified with DFX
           </button>
@@ -368,6 +377,7 @@ jest.mock('../contexts/settings.context', () => ({
   }),
 }));
 jest.mock('../contexts/wallet-design.context', () => ({ useWalletDesign: () => true }));
+jest.mock('../contexts/session-user.context', () => ({ useSessionUser: () => mockSessionUser }));
 
 jest.mock('../contexts/wallet.context', () => ({
   useWalletContext: () => ({
@@ -429,6 +439,11 @@ jest.mock('../hooks/navigation.hook', () => ({
 import { StrictMode } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import BuyScreen, { WALLET_BUY_UNAVAILABLE } from 'src/screens/buy.screen';
+
+afterEach(() => {
+  mockSessionUser = {};
+  mockRealLink = false;
+});
 
 function baseAppParams(overrides: Record<string, unknown> = {}) {
   return {
@@ -732,6 +747,34 @@ describe('BuyScreen cleared amount protection', () => {
     expect(mockQuoteErrorProps).toHaveBeenLastCalledWith(expect.objectContaining({ showAlreadyVerifiedLink: shows }));
     expect(screen.queryAllByRole('button', { name: 'I am already verified with DFX' })).toHaveLength(shows ? 1 : 0);
   });
+
+  // After a switch of the account the SDK still holds the previous account's user, and SessionUserProvider has the one of
+  // the session. The real AlreadyVerifiedLink inside the hint and the screen's own condition both follow the session's
+  // account: the previous account's user neither hides nor shows the link.
+  it.each([
+    ['allows it while the previous one did not', false, { canLinkVerifiedAccount: true }, true, true],
+    ['denies it while the previous one allowed it', true, { canLinkVerifiedAccount: false }, true, false],
+    ['is not known yet while the previous one allowed it', true, undefined, false, false],
+  ])(
+    'follows the account of the session after a switch when it %s',
+    async (_, previousCanLink, capabilities, isSettled, shows) => {
+      mockRealLink = true;
+      mockPersonalIban.mockReturnValue(undefined);
+      mockUseAppParams.mockReturnValue(baseAppParams());
+      mockReceiveFor.mockImplementation((req: any) => Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }));
+      mockUser = { kyc: { level: 50 }, accountId: 99, capabilities: { canLinkVerifiedAccount: previousCanLink } };
+      mockSessionUser = isSettled
+        ? { user: { accountId: 1, kyc: { level: 0 }, capabilities }, isSettled: true }
+        : { isSettled: false };
+      // the SDK never loads the user of the session's account, so the screen quotes once its wait for it ran out
+      mockPersonalIbanRows = { activePersonalIbans: undefined, personalIbanRowsSettled: true, userLoadTimedOut: true };
+      render(<BuyScreen />);
+
+      await settle(() => expect(screen.getByTestId('quote-error')).toHaveTextContent('KycRequired'));
+      expect(mockQuoteErrorProps).toHaveBeenLastCalledWith(expect.objectContaining({ showAlreadyVerifiedLink: shows }));
+      expect(screen.queryAllByText('I am already verified with DFX')).toHaveLength(shows ? 1 : 0);
+    },
+  );
 
   it('does not write exact-price into a spend field cleared while a spend-side quote is in flight', async () => {
     mockPersonalIban.mockReturnValue(undefined);

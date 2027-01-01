@@ -68,6 +68,8 @@ jest.mock('@dfx.swiss/react', () => {
     'SignatoryPower',
     'StoreType',
     'SupportIssueType',
+    'TransactionError',
+    'TransactionType',
     'UrlType',
   ];
   return {
@@ -114,6 +116,7 @@ jest.mock('@dfx.swiss/react-components', () => {
     StyledDataTable: box,
     StyledDataTableExpandableRow: box,
     StyledDataTableRow: box,
+    StyledInfoText: box,
     StyledVerticalStack: box,
     StyledLoadingSpinner: () => <div data-testid="spinner" />,
   };
@@ -155,9 +158,12 @@ const mockParams = { lang: 'EN', setParams: () => undefined };
 jest.mock('../hooks/app-params.hook', () => ({ useAppParams: () => mockParams }));
 const mockSettings = {
   language: { symbol: 'EN' },
-  translate: (_namespace: string, text: string) => text,
+  // only the limit of a quote error hint is filled in; every other text stays its key
+  translate: (_namespace: string, text: string, values?: { limit?: string }) =>
+    values?.limit !== undefined ? text.replace('{{limit}}', values.limit) : text,
   changeLanguage: () => undefined,
 };
+jest.mock('../hooks/report-displayed-error.hook', () => ({ useReportDisplayedError: () => undefined }));
 jest.mock('../contexts/settings.context', () => ({ useSettingsContext: () => mockSettings }));
 const mockWallet = { isInitialized: true, activeWallet: undefined };
 jest.mock('../contexts/wallet.context', () => ({
@@ -168,6 +174,7 @@ jest.mock('../contexts/wallet.context', () => ({
 
 import { AlreadyVerifiedLink } from '../components/already-verified-link';
 import { KycStatus } from '../components/kyc-status';
+import { QuoteErrorHint } from '../components/quote-error-hint';
 import { SessionUserProvider } from '../contexts/session-user.context';
 import HomeScreen from '../screens/home.screen';
 import KycScreen from '../screens/kyc.screen';
@@ -266,9 +273,10 @@ describe('the KYC status', () => {
     await answer(2, user(true));
     expect(offersLimit()).toBe(true);
 
-    // the older answer replaces the SDK's user: it is no newer answer, only a reason to load once more
+    // The older answer replaces the SDK's user. Its age is unknown, so the grant is disputed: the SDK's user counts
+    // until the load this starts has answered, and then the grant stays, also on later visits.
     await answer(1, user(false));
-    expect(offersLimit()).toBe(true);
+    expect(offersLimit()).toBe(false);
     expect(mockFetches).toHaveLength(4);
     await answer(3, user(true));
     expect(offersLimit()).toBe(true);
@@ -276,6 +284,32 @@ describe('the KYC status', () => {
     await visitAgain();
     expect(offersLimit()).toBe(true);
     expect(mockFetches).toHaveLength(4);
+  });
+
+  // A grant, then a denial of the SDK, then a failed load: the old grant does not come back by itself, and the next
+  // visit loads the user again.
+  it('does not go back to a disputed grant when the load after the denial fails', async () => {
+    let answerKyc: (info: object) => void = () => undefined;
+    mockGetKycInfo.mockImplementationOnce(() => new Promise((resolve) => (answerKyc = resolve)));
+    await login(<KycStatus />);
+    await act(async () => mockSdk.reloadUser());
+    await act(async () => answerKyc(kycInfo(50)));
+    await settle();
+    await answer(2, user(true));
+    expect(offersLimit()).toBe(true);
+
+    await answer(1, user(false));
+    expect(mockFetches).toHaveLength(4);
+    await fail(3);
+    expect(offersLimit()).toBe(false);
+    await settle();
+    expect(mockFetches).toHaveLength(4);
+
+    await visitAgain();
+    expect(mockFetches).toHaveLength(5);
+    expect(offersLimit()).toBe(false);
+    await answer(4, user(true));
+    expect(offersLimit()).toBe(true);
   });
 
   it('loads the user once per KYC answer, and on the next visit again after a failed load', async () => {
@@ -343,6 +377,30 @@ describe('the passkey wallet page /wallet/kyc inside the home screen', () => {
     const reads = mockGetKycInfo.mock.calls.length;
     await settle();
     expect(mockGetKycInfo).toHaveBeenCalledTimes(reads);
+  });
+});
+
+describe('the limit in the hint of a quote error', () => {
+  // Another account signs in on top of the session: the SDK keeps the first account's user with its limit.
+  it('names the limit of the account of the session, not the one of the account before', async () => {
+    const first = { ...user(true, 1), tradingLimit: { limit: 1000, period: 'DAY' } };
+    mockSdk.user = first;
+    render(
+      <MemoryRouter>
+        <App>
+          <QuoteErrorHint type={'BUY' as never} error={'LIMIT_EXCEEDED' as never} />
+        </App>
+      </MemoryRouter>,
+    );
+    await answer(0, first);
+    expect(screen.getByText(/exceeds your trading limit of 1000 CHF per 24h\./)).toBeInTheDocument();
+
+    await act(async () => mockSdk.set({ account: 2 }));
+    expect(screen.queryByText(/1000 CHF/)).not.toBeInTheDocument();
+    await answer(1, { ...user(false, 2), tradingLimit: { limit: 50000, period: 'YEAR' } });
+    expect(mockSdk.user).toBe(first);
+    expect(screen.queryByText(/1000 CHF/)).not.toBeInTheDocument();
+    expect(screen.getByText(/transaction volume exceeds 50000 CHF per year\./)).toBeInTheDocument();
   });
 });
 

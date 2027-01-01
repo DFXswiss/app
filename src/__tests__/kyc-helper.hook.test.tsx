@@ -52,7 +52,9 @@ jest.mock('../contexts/settings.context', () => ({
 }));
 jest.mock('../hooks/navigation.hook', () => ({ useNavigation: () => ({ navigate: mockNavigate }) }));
 // the user of the session's account, whose capabilities decide the limit request
-const mockCustomerUser: { user?: { kyc: { level: number }; capabilities?: unknown } } = {};
+const mockCustomerUser: {
+  user?: { kyc: { level: number }; capabilities?: unknown; tradingLimit: { limit: number; period: string } };
+} = {};
 jest.mock('../hooks/customer-user.hook', () => ({ useCustomerUser: () => mockCustomerUser }));
 
 function helper() {
@@ -97,9 +99,18 @@ describe('useKycHelper user values', () => {
     expect(result.defaultLimit).toEqual({ limit: 1000, period: LimitPeriod.MONTH });
   });
 
-  it('formats the limit of the user', () => {
-    mockUserContext.user = { tradingLimit: { limit: 5000, period: LimitPeriod.YEAR }, kyc: { level: 30 } };
+  it('formats the limit of the user of the session account', () => {
+    mockCustomerUser.user = { tradingLimit: { limit: 5000, period: LimitPeriod.YEAR }, kyc: { level: 30 } };
     expect(helper().limit).toBe('5000 CHF per year');
+  });
+
+  // after a switch of the account the SDK still holds the previous account's user and its limit
+  it('formats the limit of the session account, not of the SDK user of another account', () => {
+    mockUserContext.user = { tradingLimit: { limit: 5000, period: LimitPeriod.YEAR }, kyc: { level: 50 } };
+    expect(helper().limit).toBeUndefined();
+
+    mockCustomerUser.user = { tradingLimit: { limit: 1000, period: LimitPeriod.DAY }, kyc: { level: 0 } };
+    expect(helper().limit).toBe('1000 CHF per 24h');
   });
 
   // The API derives requestLimitIncrease from the KYC level (available from level 50); the app reads only the
@@ -109,13 +120,17 @@ describe('useKycHelper user values', () => {
     ['blocked by the KYC', { requestLimitIncrease: { available: false, missingPrerequisite: 'Kyc' } }, 50, false],
     ['missing (older API)', undefined, 50, false],
   ])('reads the limit request of the session account when it is %s', (_, capabilities, level, expected) => {
-    mockCustomerUser.user = { kyc: { level }, capabilities };
+    mockCustomerUser.user = { tradingLimit: { limit: 1000, period: LimitPeriod.DAY }, kyc: { level }, capabilities };
     expect(helper().canRequestLimitIncrease).toBe(expected);
   });
 
   it('reads the limit request of the session account, not of the SDK user of another account', () => {
     mockUserContext.user = { tradingLimit: { limit: 5000, period: LimitPeriod.YEAR }, kyc: { level: 50 } };
-    mockCustomerUser.user = { kyc: { level: 0 }, capabilities: { requestLimitIncrease: { available: false } } };
+    mockCustomerUser.user = {
+      tradingLimit: { limit: 1000, period: LimitPeriod.DAY },
+      kyc: { level: 0 },
+      capabilities: { requestLimitIncrease: { available: false } },
+    };
     expect(helper().canRequestLimitIncrease).toBe(false);
   });
 });

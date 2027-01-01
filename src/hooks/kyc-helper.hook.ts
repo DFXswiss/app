@@ -134,7 +134,8 @@ export function useKycHelper(): KycHelperInterface {
     [DocumentType.RESIDENCE_PERMIT]: 'Residence permit',
   };
 
-  const limit = user && limitToString(user.tradingLimit);
+  // the limit of the session's account, as the capability below: after a switch of the account never the previous one's
+  const limit = customerUser && limitToString(customerUser.tradingLimit);
 
   // the API decides whether the session's account may ask for a higher limit; otherwise the KYC flow is the way on
   const canRequestLimitIncrease = customerKycCapabilities(customerUser).requestLimitIncrease.available;

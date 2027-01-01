@@ -60,6 +60,7 @@ import { useWalletContext } from '../contexts/wallet.context';
 import { useAppParams } from '../hooks/app-params.hook';
 import { useBlockchain } from '../hooks/blockchain.hook';
 import { useAddressGuard } from '../hooks/guard.hook';
+import { useCustomerUser } from '../hooks/customer-user.hook';
 import { useNavigation } from '../hooks/navigation.hook';
 import { usePendingHardwareKeySession } from '../hooks/pending-hardware-key-session.hook';
 import { useTxHelper } from '../hooks/tx-helper.hook';
@@ -105,7 +106,7 @@ export default function SwapScreen(): JSX.Element {
   const { logout } = useSessionContext();
   const { session, isLoggedIn } = useAuthContext();
   const { width } = useWindowContext();
-  const { user, isUserLoading, userAddresses } = useUserContext();
+  const { userAddresses } = useUserContext();
   const { assets, getAssets } = useAssetContext();
   const { getAsset, isSameAsset } = useAsset();
   const { navigate } = useNavigation();
@@ -129,11 +130,12 @@ export default function SwapScreen(): JSX.Element {
   const walletDesign = useWalletDesign();
   const customerIdentity = typeof session?.account === 'number' ? session.account : undefined;
   const hasAuthenticatedCustomer = customerIdentity !== undefined && isLoggedIn;
-  const activeUser = user !== undefined && user.accountId === customerIdentity ? user : undefined;
-  const isActiveUserLoading = isUserLoading || (hasAuthenticatedCustomer && activeUser === undefined);
   // The API decides whether the account may still be linked to a verified one (canLinkVerifiedAccount of /v2/user); a
-  // missing or malformed field hides the link.
-  const canLinkVerifiedAccount = customerKycCapabilities(activeUser).canLinkVerifiedAccount;
+  // missing or malformed field hides the link. The user of the session's account (useCustomerUser) answers both whether
+  // it is known and what it allows, as for AlreadyVerifiedLink itself: the SDK's user of an account left behind neither
+  // hides nor shows the link.
+  const { user: customerUser, isSettled: isCustomerUserSettled } = useCustomerUser();
+  const canLinkVerifiedAccount = isCustomerUserSettled && customerKycCapabilities(customerUser).canLinkVerifiedAccount;
 
   const [sourceAssets, setSourceAssets] = useState<Asset[]>();
   const [targetAssets, setTargetAssets] = useState<Asset[]>();
@@ -875,9 +877,7 @@ export default function SwapScreen(): JSX.Element {
                     <QuoteErrorHint
                       type={TransactionType.SWAP}
                       error={kycError}
-                      showAlreadyVerifiedLink={
-                        !walletDesign || (hasAuthenticatedCustomer && !isActiveUserLoading && canLinkVerifiedAccount)
-                      }
+                      showAlreadyVerifiedLink={!walletDesign || (hasAuthenticatedCustomer && canLinkVerifiedAccount)}
                     />
                   )}
 

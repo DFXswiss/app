@@ -58,6 +58,11 @@ function mockCanLink(): boolean {
   return (mockUser?.capabilities as { canLinkVerifiedAccount?: unknown } | undefined)?.canLinkVerifiedAccount === true;
 }
 let mockIsLoggedIn = false;
+// What SessionUserProvider hands out: nothing by default, so useCustomerUser reads the SDK's user of the session's
+// account; after a switch of the account it is the user loaded for the new session.
+let mockSessionUser: { user?: object; isSettled?: boolean; isNewest?: boolean } = {};
+// true: the mocked quote hint renders the real AlreadyVerifiedLink instead of its stand-in
+let mockRealLink = false;
 let mockIsUserLoading = false;
 // the raw session token (getAuthToken); undefined unless a case needs its hardware-key claims
 let mockAuthToken: string | undefined;
@@ -313,15 +318,18 @@ jest.mock('../components/private-asset-hint', () => ({
 jest.mock('../components/quote-error-hint', () => ({
   QuoteErrorHint: (props: any) => {
     mockQuoteErrorProps(props);
+    const { AlreadyVerifiedLink } = jest.requireActual('../components/already-verified-link');
     return (
       <div data-testid="quote-error">
         {props.error}
+        {mockRealLink && props.showAlreadyVerifiedLink && <AlreadyVerifiedLink />}
         {/* as AlreadyVerifiedLink: the capability of the context user decides, without the field level 0 */}
-        {props.showAlreadyVerifiedLink && mockCanLink() && <span>I am already verified with DFX</span>}
+        {!mockRealLink && props.showAlreadyVerifiedLink && mockCanLink() && <span>I am already verified with DFX</span>}
       </div>
     );
   },
 }));
+jest.mock('../contexts/session-user.context', () => ({ useSessionUser: () => mockSessionUser }));
 jest.mock('../components/sanction-hint', () => ({ SanctionHint: () => <div data-testid="sanction-hint" /> }));
 jest.mock('../config/labels', () => ({ addressLabel: (wallet: any) => wallet?.address ?? '' }));
 jest.mock('../contexts/app-handling.context', () => ({
@@ -374,6 +382,11 @@ jest.mock('../hooks/tx-helper.hook', () => ({
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { WalletDesignProvider } from 'src/contexts/wallet-design.context';
 import SwapScreen from 'src/screens/swap.screen';
+
+afterEach(() => {
+  mockSessionUser = {};
+  mockRealLink = false;
+});
 
 function baseAppParams(overrides: Record<string, unknown> = {}) {
   return {
@@ -904,6 +917,37 @@ describe('SwapScreen', () => {
     expect(mockQuoteErrorProps).toHaveBeenLastCalledWith(expect.objectContaining({ showAlreadyVerifiedLink: false }));
     expect(screen.queryByText('I am already verified with DFX')).not.toBeInTheDocument();
   });
+
+  // After a switch of the account the SDK still holds the previous account's user, and SessionUserProvider has the one of
+  // the session. The real AlreadyVerifiedLink inside the hint and the screen's own condition both follow the session's
+  // account: the previous account's user neither hides nor shows the link.
+  it.each([
+    ['allows it while the previous one did not', false, { canLinkVerifiedAccount: true }, true, true],
+    ['denies it while the previous one allowed it', true, { canLinkVerifiedAccount: false }, true, false],
+    ['is not known yet while the previous one allowed it', true, undefined, false, false],
+  ])(
+    'follows the account of the session after a switch when it %s',
+    async (_, previousCanLink, capabilities, isSettled, shows) => {
+      mockRealLink = true;
+      mockSession = { ...sessionAddress, account: 7 };
+      mockIsLoggedIn = true;
+      mockUser = { accountId: 8, kyc: { level: 50 }, capabilities: { canLinkVerifiedAccount: previousCanLink } };
+      mockSessionUser = isSettled
+        ? { user: { accountId: 7, kyc: { level: 0 }, capabilities }, isSettled: true }
+        : { isSettled: false };
+      mockReceiveFor.mockImplementation((req: any) => Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }));
+
+      render(
+        <WalletDesignProvider enabled>
+          <SwapScreen />
+        </WalletDesignProvider>,
+      );
+      await flushQuote();
+
+      expect(mockQuoteErrorProps).toHaveBeenLastCalledWith(expect.objectContaining({ showAlreadyVerifiedLink: shows }));
+      expect(screen.queryAllByText('I am already verified with DFX')).toHaveLength(shows ? 1 : 0);
+    },
+  );
 
   it('shows a balance error when the quote exceeds the wallet balance', async () => {
     mockGetBalances.mockResolvedValue([{ asset: eth, amount: 0.01 }]);

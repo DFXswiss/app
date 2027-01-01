@@ -345,6 +345,62 @@ describe('SessionUserProvider', () => {
       expect(mockGetUser).toHaveBeenCalledTimes(2);
     });
 
+    // The age of the SDK's new user is unknown, so from then on the answer here is disputed: it is no longer the newest
+    // until a load that started at or after that moment answers. A failed load leaves it disputed.
+    it('no longer names its user the newest once the SDK replaced its own, until a later load answers', async () => {
+      const view = render(refreshTree());
+      await answer(0, partnerUser);
+      expect(current.isNewest).toBe(true);
+
+      mockSdkUser = { name: 'sdk of unknown age', accountId: 1 };
+      view.rerender(refreshTree());
+      expect(mockGetUser).toHaveBeenCalledTimes(2);
+      expect(current).toMatchObject({ isNewest: false, isRefreshing: true });
+
+      await fail(1);
+      expect(shown()).toBe('partner user');
+      expect(current).toMatchObject({ isNewest: false, isRefreshing: false });
+
+      await refresh('again');
+      expect(current.isNewest).toBe(false);
+      await answer(2, { name: 'fresh' });
+      expect(shown()).toBe('fresh');
+      expect(current.isNewest).toBe(true);
+    });
+
+    it('keeps the dispute when a load that started before the SDK replaced its user answers', async () => {
+      const view = render(refreshTree());
+      await answer(0, partnerUser);
+      await refresh('first');
+
+      mockSdkUser = { name: 'sdk of unknown age', accountId: 1 };
+      view.rerender(refreshTree());
+      expect(mockGetUser).toHaveBeenCalledTimes(3);
+
+      await answer(1, { name: 'started before' });
+      expect(shown()).toBe('started before');
+      expect(current.isNewest).toBe(false);
+
+      await answer(2, { name: 'started after' });
+      expect(shown()).toBe('started after');
+      expect(current.isNewest).toBe(true);
+    });
+
+    it('ends the dispute with the session it belongs to', async () => {
+      const view = render(refreshTree());
+      await answer(0, partnerUser);
+      mockSdkUser = { name: 'sdk of unknown age', accountId: 1 };
+      view.rerender(refreshTree());
+      expect(current.isNewest).toBe(false);
+
+      mockSession = userSession;
+      view.rerender(refreshTree());
+      await answer(2, plainUser);
+      expect(current.isNewest).toBe(true);
+      await fail(1);
+      expect(current.isNewest).toBe(true);
+    });
+
     it('not at all while logged out, and a reason of a session left behind does not count for the next', async () => {
       const view = render(refreshTree());
       await answer(0, partnerUser);

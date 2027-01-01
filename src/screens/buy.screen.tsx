@@ -70,6 +70,7 @@ import { BuyEstimate, isEstimateQuoteError, useBuyEstimate } from '../hooks/buy-
 import useDebounce from '../hooks/debounce.hook';
 import { useAddressGuard } from '../hooks/guard.hook';
 import { useLayoutOptions } from '../hooks/layout-config.hook';
+import { useCustomerUser } from '../hooks/customer-user.hook';
 import { useNavigation } from '../hooks/navigation.hook';
 import { usePersonalIbanRows } from '../hooks/personal-iban-rows.hook';
 import { usePersonalIbanSelection } from '../hooks/personal-iban.hook';
@@ -180,8 +181,11 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode }): JSX
   const activeUser = user !== undefined && user.accountId === customerIdentity ? user : undefined;
   const isActiveUserLoading = isUserLoading || (hasAuthenticatedCustomer && activeUser === undefined);
   // The API decides whether the account may still be linked to a verified one (canLinkVerifiedAccount of /v2/user); a
-  // missing or malformed field hides the link.
-  const canLinkVerifiedAccount = customerKycCapabilities(activeUser).canLinkVerifiedAccount;
+  // missing or malformed field hides the link. The user of the session's account (useCustomerUser) answers both whether
+  // it is known and what it allows, as for AlreadyVerifiedLink itself: the SDK's user of an account left behind neither
+  // hides nor shows the link.
+  const { user: customerUser, isSettled: isCustomerUserSettled } = useCustomerUser();
+  const canLinkVerifiedAccount = isCustomerUserSettled && customerKycCapabilities(customerUser).canLinkVerifiedAccount;
   const { activePersonalIbans, personalIbanRowsSettled, userLoadTimedOut } = usePersonalIbanRows(
     customerIdentity,
     hasAuthenticatedCustomer,
@@ -1279,9 +1283,7 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode }): JSX
                         type={TransactionType.BUY}
                         error={kycError}
                         message={kycMessageOverride}
-                        showAlreadyVerifiedLink={
-                          !walletDesign || (hasAuthenticatedCustomer && !isActiveUserLoading && canLinkVerifiedAccount)
-                        }
+                        showAlreadyVerifiedLink={!walletDesign || (hasAuthenticatedCustomer && canLinkVerifiedAccount)}
                       />
                     )}
 
