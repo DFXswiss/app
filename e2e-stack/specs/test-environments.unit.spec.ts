@@ -9,6 +9,7 @@
  */
 
 import { execFile } from 'child_process';
+import { randomUUID } from 'crypto';
 import * as fs from 'fs';
 import * as http from 'http';
 import * as net from 'net';
@@ -26,9 +27,20 @@ import {
   type StandIn,
   type StandInRun,
 } from './fixtures/environment-stand-in';
-import { syncsChain } from './fixtures/run-wallet';
+import { evmSigner, randomPrivateKey } from './fixtures/evm-signer';
+import { newRunId, RUN_ID_ENV, runId, syncsChain } from './fixtures/run-wallet';
+import {
+  claimSignIn,
+  expectPdfBlockchains,
+  expectPersonalIbans,
+  SIGN_IN_MARKER_KEPT_MS,
+  SIGN_IN_MARKERS,
+  signInMarker,
+  signInMessage,
+} from './fixtures/test-customer';
 import {
   ALLOWED_LOCAL_MODULES,
+  ALLOWED_WRITES,
   allowedEntry,
   answerBegun,
   checkAllowedList,
@@ -37,6 +49,8 @@ import {
   checkTestLog,
   CONNECT_ATTEMPT_MS,
   CONNECTIONS_PER_HOST,
+  CREDENTIAL_HEADERS,
+  credentialRedirect,
   entryLine,
   environmentCheckedSpecs,
   defaultMaximum,
@@ -57,6 +71,7 @@ import {
   REAL_ENVIRONMENTS,
   redactText,
   redactUrl,
+  refusal,
   REQUEST_KEYS,
   requestRecord,
   resolveEnvironmentRun,
@@ -626,9 +641,14 @@ test.describe('spec files of a real environment', () => {
         fs.mkdirSync(path.dirname(path.join(copy, file)), { recursive: true });
         fs.copyFileSync(path.join(real, file), path.join(copy, file));
       }
-      // Every module of the list; from routes.ts, which also writes, only a read-only export.
+      // Every module of the list; from routes.ts, which also writes, only a read-only export, and from environment.ts
+      // not all of it, because the claimed write is no spec's to send.
       const listed = ALLOWED_LOCAL_MODULES.map((file, index) => {
-        const what = file.endsWith('/routes.ts') ? '{ normPath }' : `* as m${index}`;
+        const named = new Map([
+          ['specs/fixtures/routes.ts', '{ normPath }'],
+          ['specs/fixtures/environment.ts', '{ runEnvironment }'],
+        ]);
+        const what = named.get(file) ?? `* as m${index}`;
         return `import ${what} from './${path.posix.relative('specs', file).replace(/\.ts$/, '')}';`;
       });
       fs.writeFileSync(
@@ -643,6 +663,18 @@ test.describe('spec files of a real environment', () => {
       }
       const check = (spec: string): string[] => checkEnvironmentSpecs([spec], path.join(copy, 'specs'), copy);
       expect(check('listed.spec.ts')).toEqual([]);
+      for (const [name, what] of [
+        ['sendClaimedWrite', '{ sendClaimedWrite, test }'],
+        ['*', '* as guard'],
+      ]) {
+        fs.writeFileSync(
+          path.join(copy, 'specs/claims.spec.ts'),
+          `import { test } from './fixtures/environment';\nimport ${what} from './fixtures/environment';\n`,
+        );
+        expect(check('claims.spec.ts').join('\n')).toContain(
+          `imports ${name} from specs/fixtures/environment.ts; sendClaimedWrite is for specs/fixtures/test-customer.ts only`,
+        );
+      }
       for (const name of ['regtest', 'api-client']) {
         expect(check(`${name}.spec.ts`).join('\n')).toContain(
           `specs/${name}.spec.ts -> specs/fixtures/${name}.ts: specs/fixtures/${name}.ts is a database, test-data or seeding module`,
@@ -710,15 +742,19 @@ test.describe('allowed-requests.json', () => {
   test('the versioned lists load and allow only what they name', () => {
     const lists = loadAllowedRequests();
     expect(Object.keys(lists).sort()).toEqual([...REAL_ENVIRONMENTS].sort());
-    // Whatever the lists name today: reads only on stg and prd; on dev a write only as an entry that says so and names
-    // the owner's decision. Each entry allows what it names, over HTTPS, and no write it does not name.
+    // Whatever the lists name today: reads only on stg; on prd besides them the one write of ALLOWED_WRITES; on dev and
+    // prd a write only as an entry that says so and names the owner's decision. Each entry allows what it names, over
+    // HTTPS, and no write it does not name.
     expect(WRITING_ENVIRONMENTS).toEqual(['dev']);
+    expect(ALLOWED_WRITES).toEqual({ prd: ['POST api.dfx.swiss/v1/auth/signIn'] });
     for (const environment of REAL_ENVIRONMENTS) {
       for (const entry of lists[environment]) {
         const at = `${environment} ${entry.method} ${entry.host}${entry.path}`;
         const read = ['GET', 'HEAD'].includes(entry.method);
-        if (!WRITING_ENVIRONMENTS.includes(environment)) expect(read, at).toBe(true);
-        else if (!read) {
+        if (environment === 'stg') expect(read, at).toBe(true);
+        else if (environment === 'prd' && !read) {
+          expect(entry.why, at).toContain('a write (owner decision of 2026-12-31, prd: this one write only)');
+        } else if (!read) {
           expect(entry.why, at).toMatch(
             /a write \((owner decision of 2026-12-(27|29)|owner order of 2026-12-28), dev only\)/,
           );
@@ -762,15 +798,20 @@ test.describe('allowed-requests.json', () => {
     ]);
   });
 
-  test('a list of a real environment allows reads only', () => {
+  test('the lists of stg and prd allow reads only, but for the one write of prd', () => {
     const quote = { method: 'PUT', host: 'api.dfx.swiss', path: '/v1/buy/quote', why: 'the price quote' };
-    expect(checkAllowedList([quote], 'prd', true).errors).toEqual([
-      'prd[0] allows PUT /v1/buy/quote: a real environment allows reads only (GET, HEAD). A request that may write' +
+    expect(checkAllowedList([quote], 'stg', true).errors).toEqual([
+      'stg[0] allows PUT /v1/buy/quote: this list allows reads only (GET, HEAD). A request that may write' +
+        " or trigger anything needs the owner's decision first.",
+    ]);
+    expect(checkAllowedList([quote], 'prd', true, ALLOWED_WRITES.prd).errors).toEqual([
+      'prd[0] allows PUT /v1/buy/quote: this list allows reads only (GET, HEAD), and of the writes only' +
+        ' POST api.dfx.swiss/v1/auth/signIn. A request that may write' +
         " or trigger anything needs the owner's decision first.",
     ]);
     // A test-only stand-in list may name it.
     expect(checkAllowedList([quote], 'allowedRequests').errors).toEqual([]);
-    // The versioned file: stg and prd refuse a write, dev may name one (WRITING_ENVIRONMENTS).
+    // The versioned file: stg and prd refuse this write, dev may name one (WRITING_ENVIRONMENTS).
     const reads = { method: 'GET', host: 'api.dfx.swiss', path: '/v1/fiat', why: 'the currencies' };
     const file = (lists: Record<string, unknown[]>): string => {
       const target = path.join(os.tmpdir(), `allowed-requests-${process.pid}-${Object.keys(lists).join('')}.json`);
@@ -778,17 +819,118 @@ test.describe('allowed-requests.json', () => {
       return target;
     };
     expect(() => loadAllowedRequests(file({ dev: [reads], stg: [quote], prd: [reads] }))).toThrow(
-      /stg\[0\] allows PUT \/v1\/buy\/quote: a real environment allows reads only/,
+      /stg\[0\] allows PUT \/v1\/buy\/quote: this list allows reads only/,
     );
     expect(() => loadAllowedRequests(file({ dev: [reads], stg: [reads], prd: [quote] }))).toThrow(
-      /prd\[0\] allows PUT \/v1\/buy\/quote: a real environment allows reads only/,
+      /prd\[0\] allows PUT \/v1\/buy\/quote: this list allows reads only/,
     );
     const three = file({ dev: [quote], stg: [reads], prd: [reads] });
     expect(loadAllowedRequests(three).dev).toEqual([quote]);
+    // The one write of prd (ALLOWED_WRITES) loads there, exactly as it is named: not on stg, and on prd with no other
+    // method, host or path, nor below a wildcard.
+    const signIn = { method: 'POST', host: 'api.dfx.swiss', path: '/v1/auth/signIn', why: 'the test customer' };
+    expect(loadAllowedRequests(file({ dev: [reads], stg: [reads], prd: [signIn] })).prd).toEqual([signIn]);
+    expect(() => loadAllowedRequests(file({ dev: [reads], stg: [signIn], prd: [reads] }))).toThrow(
+      /stg\[0\] allows POST \/v1\/auth\/signIn: this list allows reads only/,
+    );
+    for (const other of [
+      { ...signIn, method: 'PUT' },
+      { ...signIn, host: 'stg.api.dfx.swiss' },
+      { ...signIn, path: '/v1/auth' },
+      { ...signIn, path: '/v1/auth/signUp' },
+      { ...signIn, path: '/v1/auth/signIn/*' },
+      { ...signIn, path: '/v1/auth/*' },
+    ]) {
+      expect(
+        () => loadAllowedRequests(file({ dev: [reads], stg: [reads], prd: [signIn, other] })),
+        `${other.method} ${other.host}${other.path}`,
+      ).toThrow(/prd\[1\] allows (PUT|POST) \S+: this list allows reads only/);
+    }
     fs.rmSync(three, { force: true });
   });
 
-  test('the writes of dev are exactly those of the passkey wallet, key pair login and company sign-in tests, and every other write stays blocked', () => {
+  test('the one write of prd is the sign-in of the test customer, and every other write stays blocked', () => {
+    const lists = loadAllowedRequests();
+    const writes = (environment: 'stg' | 'prd') =>
+      lists[environment]
+        .filter((entry) => !['GET', 'HEAD'].includes(entry.method))
+        .map((entry) => `${entry.method} ${entry.host}${entry.path}`);
+    // The whole exception: a new write is a decision of the owner and a change of this list.
+    expect(writes('prd')).toEqual(['POST api.dfx.swiss/v1/auth/signIn']);
+    expect(writes('stg')).toEqual([]);
+
+    const sent = (method: string, pathname: string) =>
+      allowedEntry(lists.prd, method, `https://api.dfx.swiss${pathname}`, true);
+    expect(sent('POST', '/v1/auth/signIn')).toBeDefined();
+    // What the signed-in pages of shared/test-customer.spec.ts read passes, at its exact path.
+    for (const pathname of [
+      '/v2/user',
+      '/v1/transaction/detail',
+      '/v1/transaction/unassigned',
+      '/v2/kyc',
+      '/v1/mailPreference',
+    ]) {
+      expect(sent('GET', pathname), pathname).toBeDefined();
+      expect(sent('GET', `${pathname}/x`), `${pathname}/x`).toBeUndefined();
+    }
+    // Blocked before it leaves: every way to open an account, everything a signed-in page could store or start (also by
+    // a GET), and the error report.
+    for (const [method, pathname] of [
+      ['POST', '/v1/auth'],
+      ['POST', '/v1/auth/signUp'],
+      ['POST', '/v1/auth/mail'],
+      ['POST', '/v1/auth/keyPair'],
+      ['POST', '/v1/auth/keyPair/challenge'],
+      ['POST', '/v1/auth/signIn/x'],
+      ['PUT', '/v1/auth/signIn'],
+      ['PUT', '/v1/buy/quote'],
+      ['PUT', '/v1/buy/paymentInfos'],
+      ['POST', '/v1/buy/personalIban'],
+      ['PUT', '/v1/sell/quote'],
+      ['PUT', '/v1/sell/paymentInfos'],
+      ['GET', '/v1/sell/address-check'],
+      ['PUT', '/v1/swap/quote'],
+      ['PUT', '/v1/swap/paymentInfos'],
+      ['POST', '/v1/user/change'],
+      ['PUT', '/v2/user'],
+      ['DELETE', '/v2/user'],
+      ['PUT', '/v2/user/mail'],
+      ['PUT', '/v2/user/reactivate'],
+      ['PUT', '/v2/kyc'],
+      ['GET', '/v2/kyc/ContactData'],
+      ['POST', '/v1/bankAccount'],
+      ['PUT', '/v1/mailPreference'],
+      ['POST', '/v1/support/issue'],
+      ['POST', '/v1/log/clientError'],
+      ['GET', '/v1/balance/pdf'],
+      ['POST', '/v1/wallet/register/begin'],
+      ['POST', '/v1/wallet/authenticate/begin'],
+    ] as const) {
+      expect(sent(method, pathname), `${method} ${pathname}`).toBeUndefined();
+    }
+
+    // The sign-in itself is refused too where nothing claimed it, as from a page, and a claim lets no other write pass.
+    const prd = resolveEnvironmentRun({ E2E_RUN_ENVIRONMENT: 'prd' });
+    const refused = (method: string, pathname: string, claimed?: boolean) =>
+      refusal(prd, method, `https://api.dfx.swiss${pathname}`, claimed);
+    expect(refused('POST', '/v1/auth/signIn')?.text).toMatch(
+      /^POST https:\/\/api\.dfx\.swiss\/v1\/auth\/signIn, a write, and a run on prd sends reads only/,
+    );
+    expect(refused('POST', '/v1/auth/signIn', true)).toBeUndefined();
+    expect(refused('GET', '/v2/user')).toBeUndefined();
+    for (const [method, pathname] of [
+      ['PUT', '/v1/auth/signIn'],
+      ['POST', '/v1/auth/signUp'],
+      ['PUT', '/v2/user'],
+    ]) {
+      expect(refused(method, pathname, true)?.reason, `${method} ${pathname}`).toContain('not in the allowed requests');
+    }
+    // dev: a write of its list leaves from wherever it is sent, as before.
+    const dev = resolveEnvironmentRun({ E2E_RUN_ENVIRONMENT: 'dev' });
+    expect(refusal(dev, 'POST', 'https://dev.api.dfx.swiss/v1/auth/signIn')).toBeUndefined();
+  });
+
+  test('the writes of dev are exactly those of the passkey wallet, key pair login, company and test customer sign-in tests, and every other write stays blocked', () => {
     const dev = loadAllowedRequests().dev;
     const writes = dev
       .filter((entry) => !['GET', 'HEAD'].includes(entry.method))
@@ -801,7 +943,8 @@ test.describe('allowed-requests.json', () => {
         'POST dev.api.dfx.swiss/v1/auth',
         'POST dev.api.dfx.swiss/v1/auth/keyPair',
         'POST dev.api.dfx.swiss/v1/auth/keyPair/challenge',
-        // the company sign-in of the WalletPartner dashboard (shared/wallet-partner-dashboard.spec.ts)
+        // the company sign-in of the WalletPartner dashboard (shared/wallet-partner-dashboard.spec.ts) and the sign-in
+        // of dev's test customer (shared/test-customer.spec.ts)
         'POST dev.api.dfx.swiss/v1/auth/signIn',
         'POST dev.api.dfx.swiss/v1/historyGrant',
         'POST dev.api.dfx.swiss/v1/wallet/authenticate/begin',
@@ -906,7 +1049,8 @@ test.describe('allowed-requests.json', () => {
       ['PUT', '/v2/user/mail'],
       ['PUT', '/v2/kyc'],
       ['POST', '/v1/log/clientError'],
-      // of auth only the company sign-in and the sign-in of the passkey wallet: no sign-up, mail login or account change
+      // of auth only the sign-ins of the company wallet, the test customer and the passkey wallet: no sign-up, mail
+      // login or account change
       ['POST', '/v1/auth/signUp'],
       ['POST', '/v1/auth/mail'],
       ['POST', '/v1/auth/signIn/x'],
@@ -915,7 +1059,7 @@ test.describe('allowed-requests.json', () => {
     ] as const) {
       expect(sent(method, pathname), `${method} ${pathname}`).toBeUndefined();
     }
-    // The company sign-in passes, exactly at its path.
+    // The sign-in of the company wallet and the test customer passes, exactly at its path.
     expect(sent('POST', '/v1/auth/signIn')).toBeDefined();
   });
 });
@@ -1342,7 +1486,11 @@ test.describe('the run and its log', () => {
   test('a request sent without the guard is logged unchecked with its start and wait; outside the list it is a violation', () => {
     const run = {
       name: 'stand-in',
-      allowed: [{ method: 'GET', host: '127.0.0.1:1', path: '/images/*', why: 'pictures' }],
+      allowed: [
+        { method: 'GET', host: '127.0.0.1:1', path: '/images/*', why: 'pictures' },
+        { method: 'POST', host: '127.0.0.1:1', path: '/write', why: 'a write' },
+      ],
+      readsOnly: false,
       requireHttps: false,
     };
     const sent = (method: string, url: string, startTime: number) => ({
@@ -1383,6 +1531,12 @@ test.describe('the run and its log', () => {
       "the browser sent it without the guard's route, to an address not in the allowed requests of stand-in " +
         '(e2e-stack/allowed-requests.json)',
     );
+    // A write of the list is a violation only in a run that only reads.
+    const write = sent('POST', 'http://127.0.0.1:1/write', start);
+    expect(uncheckedRecord(write, run, start).violation).toBeNull();
+    const unclaimed = uncheckedRecord(write, { ...run, readsOnly: true }, start);
+    expect(unclaimed.violation).toBe('unchecked POST http://127.0.0.1:1/write');
+    expect(unclaimed.record.reason).toContain("without the guard's route, a write, and a run on stand-in sends reads");
   });
 
   test('a fulfilled answer is finished; one the browser no longer waits for is aborted, logged and never thrown', async () => {
@@ -1481,6 +1635,7 @@ test.describe('the run and its log', () => {
       expect([run.appUrl, run.apiUrl]).toEqual(expected[environment]);
       expect(run.switchSet).toBe(environment);
       expect(run.requireHttps).toBe(true);
+      expect(run.readsOnly, `${environment} only reads`).toBe(environment !== 'dev');
       // The files test-environments.json switches on for it, whatever they are today, and the environment's own list.
       expect(run.specs).toEqual(selectedSpecs(loadRunTestEnvironments().entries, environment));
       expect(run.allowed).toEqual(loadAllowedRequests()[environment]);
@@ -1580,6 +1735,79 @@ test.describe('the run and its log', () => {
     }
     // A status name that is not sensitive keeps its number.
     expect(redactText('request failed, status: 500')).toBe('request failed, status: 500');
+  });
+
+  test('a failed check of the test customer keeps its reason in the log, and a secret after it does not', () => {
+    // The form of the messages of fixtures/test-customer.ts: a comma after the path. Each path holds a sensitive word
+    // (`sig`, `iban`, `mail`); with a colon behind it the reason was cut.
+    for (const message of [
+      'GET /v1/auth/signMessage, status',
+      'POST /v1/auth/signIn, status (404 without an account)',
+      'POST /v1/auth/signIn, a session',
+      'GET /v1/buy/personalIban, a list',
+      'GET /v1/transaction/unassigned, status',
+      'GET /v1/mailPreference, the choice',
+      'GET /v1/transaction/unassigned, an answer of the tested API',
+      'GET /v1/buy/personalIban, an answer through a redirect',
+      "GET /v1/asset, the app's request carries includePrivate=true",
+    ]) {
+      const failure = `Error: ${message}\n\nexpect(received).toBe(expected) // Object.is equality\n\nExpected: 200\nReceived: 503`;
+      expect(redactText(failure)).toBe(failure);
+      for (const name of ['accessToken', 'signature', 'key', 'Authorization']) {
+        expect(redactText(`${failure}\n${name}: abc-secret`)).toBe(`${failure}\n${name}: [removed]`);
+      }
+    }
+    expect(redactText('GET /v1/auth/signMessage: status')).toBe('GET /v1/auth/signMessage: [removed]');
+  });
+
+  test('a redirect is refused for a request with any credential header, and the reason names the header without its value', () => {
+    expect(CREDENTIAL_HEADERS).toEqual(['authorization', 'proxy-authorization', 'cookie', 'x-kyc-code', 'x-api-key']);
+    for (const name of ['Authorization', 'proxy-authorization', 'cookie', 'X-Kyc-Code', 'x-api-key']) {
+      const reason = credentialRedirect(307, { accept: '*/*', [name]: 'abc-secret' });
+      expect(reason, name).toContain(`(status 307), and the request carries a credential (${name.toLowerCase()})`);
+      expect(reason, name).not.toContain('abc-secret');
+      // The reason survives the redaction of the log behind an address that ends in a sensitive word.
+      const logged = `blocked GET https://api.example.test/v1/buy/personalIban, ${reason}`;
+      expect(redactText(logged), name).toBe(logged);
+    }
+    expect(credentialRedirect(302, { 'x-kyc-code': 'a', authorization: 'b' })).toContain('(x-kyc-code, authorization)');
+    expect(credentialRedirect(302, { accept: '*/*', 'x-client': 'app', referer: 'https://a.test/' })).toBeUndefined();
+  });
+
+  test("the blockchains of the PDF and the personal IBANs need whole entries, and no message holds an entry's value", () => {
+    const messageOf = (check: () => void): string => {
+      try {
+        check();
+        return 'passed';
+      } catch (error) {
+        return (error as Error).message;
+      }
+    };
+    expect(messageOf(() => expectPdfBlockchains(['Ethereum', 'Bitcoin']))).toBe('passed');
+    for (const body of [undefined, {}, []]) {
+      expect(messageOf(() => expectPdfBlockchains(body))).toContain('blockchains, a list with entries');
+    }
+    for (const body of [[null], ['Ethereum', ' '], [{ name: 'abc-secret' }], ['abc-secret', 1]]) {
+      const message = messageOf(() => expectPdfBlockchains(body));
+      expect(message).toContain('GET /v1/balance/pdf/blockchains, entries that name no blockchain');
+      expect(message).not.toContain('abc-secret');
+    }
+
+    const whole = { id: 1, iban: 'abc-secret', currency: 'CHF', bank: 'A bank', active: true, acceptsPayments: true };
+    expect(messageOf(() => expectPersonalIbans([]))).toBe('passed');
+    expect(messageOf(() => expectPersonalIbans([whole, { ...whole, id: 2, active: false }]))).toBe('passed');
+    expect(messageOf(() => expectPersonalIbans({}))).toContain('personalIban, a list');
+    const without = Object.keys(whole).map((name) => ({ ...whole, [name]: undefined }));
+    for (const entry of [{}, null, 'abc-secret', ...without]) {
+      const message = messageOf(() => expectPersonalIbans([whole, entry]));
+      expect(message).toContain('GET /v1/buy/personalIban, entries without their fields');
+      expect(message).not.toContain('abc-secret');
+    }
+    for (const change of [{ id: '1' }, { iban: '' }, { currency: 1 }, { bank: {} }, { active: 'true' }]) {
+      const message = messageOf(() => expectPersonalIbans([{ ...whole, ...change }]));
+      expect(message).toContain('GET /v1/buy/personalIban, entries with a field of another type');
+      expect(message).not.toContain('abc-secret');
+    }
   });
 
   test('no generated sensitive name with a separator keeps its value in the log', () => {
@@ -1962,6 +2190,206 @@ test.describe('the run mode against a local stand-in', () => {
     expect(standIn.hits.filter((hit) => hit === 'GET /v1/reset')).toEqual(['GET /v1/reset']);
   });
 
+  test('a run signs the test customer in once: after a failed test its retry and the next test fail without a request', async () => {
+    const key = randomPrivateKey();
+    const signer = evmSigner(key);
+    const signature = signer.signMessage(signInMessage('stand-in', signer.address));
+    const first = 'sign-in-once.check.ts > the first test signs in and fails';
+    const next = 'sign-in-once.check.ts > the next test needs the customer';
+    const ask = { method: 'GET', host: standIn.host, path: '/v1/auth/signMessage', why: 'the sign-in message' };
+    const signIn = { method: 'POST', host: standIn.host, path: '/v1/auth/signIn', why: 'the sign-in' };
+    for (const [extra, hits, failure] of [
+      // The sign-in succeeds and the test fails after it.
+      [[ask, signIn], ['GET /v1/auth/signMessage', 'POST /v1/auth/signIn'], 'a failure after the sign-in'],
+      // The sign-in itself fails (the list lacks it): it counts as the run's one try all the same.
+      [[ask], ['GET /v1/auth/signMessage'], 'Blocked POST'],
+    ] as const) {
+      standIn.hits.length = 0;
+      const result = await runStandIn({
+        standIn,
+        specs: { 'sign-in-once.check.ts': true },
+        allowed: [...standInReads(standIn.host), ...extra],
+        // As on prd: the claimed sign-in is the one write that passes.
+        readsOnly: true,
+        env: { E2E_STAND_IN_CUSTOMER_KEY: key },
+      });
+      expect(result.status, result.stderr).toBe(1);
+      // Four attempts in four workers, none of them green, and only the first one sent anything.
+      const tests = result.lines.filter((line) => line.type === 'test');
+      expect(
+        tests.map((line) => line.result),
+        result.stderr,
+      ).toEqual(['failed', 'failed', 'failed', 'failed']);
+      const names = tests.map((line) => String(line.test).replace(/^stand-in > /, ''));
+      expect(names[0]).toBe(first);
+      expect(names.sort(), 'each test and its retry').toEqual([first, first, next, next]);
+      expect(String(tests[0].error)).toContain(failure);
+      for (const line of tests.slice(1)) {
+        expect(String(line.error)).toContain(
+          'The test customer is not signed in again, this run used its one sign-in in "',
+        );
+        expect(String(line.error)).toContain(
+          `${first}" and a failed test ended that worker. Each sign-in is stored, so a run makes at most one. This ` +
+            'test sent nothing and checked nothing; the next run checks it.',
+        );
+      }
+      expect(standIn.hits.filter((hit) => hit.includes('/v1/auth/'))).toEqual(hits);
+      expect(result.lines.filter((line) => line.type === 'request' && line.source === 'request')).toHaveLength(2);
+
+      // No key, signature or session in the marker, the log or the output.
+      const markers = path.join(path.dirname(result.outputDir), SIGN_IN_MARKERS);
+      const files = fs.readdirSync(markers);
+      expect(files, 'one marker per run').toHaveLength(1);
+      const marker = fs.readFileSync(path.join(markers, files[0]), 'utf8');
+      expect(Object.keys(JSON.parse(marker) as object)).toEqual(['run', 'test', 'time']);
+      for (const text of [marker, result.stdout, result.stderr]) {
+        for (const secret of [key, key.slice(2), signature, STAND_IN_SECRET]) {
+          expect(text.includes(secret), 'a secret of the sign-in').toBe(false);
+        }
+      }
+    }
+  });
+
+  test('a run that overlaps another one in the same output directory signs the test customer in once all the same', async () => {
+    test.setTimeout(180_000);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sign-in-overlap-'));
+    const release = path.join(dir, 'release');
+    const signIns = (): number => standIn.hits.filter((hit) => hit === 'POST /v1/auth/signIn').length;
+    const start = (env: Record<string, string>): Promise<StandInRun> =>
+      runStandIn({
+        standIn,
+        specs: { 'sign-in-once.check.ts': true },
+        allowed: [
+          ...standInReads(standIn.host),
+          { method: 'GET', host: standIn.host, path: '/v1/auth/signMessage', why: 'the sign-in message' },
+          { method: 'POST', host: standIn.host, path: '/v1/auth/signIn', why: 'the sign-in' },
+        ],
+        readsOnly: true,
+        // Both runs use one output directory, as all runs against the same environment do.
+        outputDir: path.join(dir, 'output'),
+        env: { E2E_STAND_IN_CUSTOMER_KEY: randomPrivateKey(), ...env },
+      });
+    standIn.hits.length = 0;
+    try {
+      // The first run signs in and waits in its first test; the second one starts, signs in and ends meanwhile.
+      const first = start({ E2E_STAND_IN_RELEASE: release });
+      await expect.poll(signIns, { timeout: 45_000 }).toBe(1);
+      const second = await start({});
+      expect(signIns(), second.stderr).toBe(2);
+      // Only now the first run's test fails, and its next workers ask for the customer again.
+      fs.writeFileSync(release, '');
+      const runs = [await first, second];
+      expect(signIns(), 'one sign-in per run').toBe(2);
+      for (const { status, lines, stderr } of runs) {
+        expect(status, stderr).toBe(1);
+        const errors = lines.filter((line) => line.type === 'test').map((line) => String(line.error));
+        expect(errors, stderr).toHaveLength(4);
+        expect(errors[0]).toContain('a failure after the sign-in');
+        for (const error of errors.slice(1)) expect(error).toContain('this run used its one sign-in in "');
+      }
+    } finally {
+      fs.writeFileSync(release, '');
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('two overlapping runs each take their own sign-in once, whatever the start of the other one empties', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sign-in-marker-'));
+    const output = path.join(dir, 'output');
+    // Started in the same millisecond: still two runs.
+    const now = Date.now();
+    const [a, b] = [newRunId(now, randomUUID()), newRunId(now, randomUUID())];
+    // What every runner does at its start.
+    const runnerStarts = (): void => fs.rmSync(output, { recursive: true, force: true });
+    try {
+      runnerStarts();
+      claimSignIn(output, a, 'a test of A');
+      runnerStarts();
+      claimSignIn(output, b, 'a test of B');
+      expect(() => claimSignIn(output, a, 'the next test of A')).toThrow('used its one sign-in in "a test of A"');
+      expect(() => claimSignIn(output, b, 'the next test of B')).toThrow('used its one sign-in in "a test of B"');
+      // A refused claim changes nothing for the other run, and neither does a third start.
+      runnerStarts();
+      expect(() => claimSignIn(output, a, 'the next test of A')).toThrow('in "a test of A"');
+      expect(() => claimSignIn(output, b, 'the next test of B')).toThrow('in "a test of B"');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('a marker that says nothing counts as a taken sign-in, and only markers of runs older than a day are removed', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sign-in-marker-'));
+    const output = path.join(dir, 'output');
+    const now = Date.now();
+    const idAt = (start: number): string => newRunId(start, randomUUID());
+    try {
+      const run = idAt(now);
+      const marker = signInMarker(output, run);
+      fs.mkdirSync(path.dirname(marker));
+      for (const text of ['', '{not json', 'null', '[]', '{"run":"a run"}', '{"test":1}']) {
+        fs.writeFileSync(marker, text);
+        expect(() => claimSignIn(output, run, 'the next test'), text).toThrow('cannot be read');
+        expect(fs.readFileSync(marker, 'utf8')).toBe(text);
+      }
+      // A marker that is no file, and a directory that cannot be made: no sign-in either.
+      fs.rmSync(marker);
+      fs.mkdirSync(marker);
+      expect(() => claimSignIn(output, run, 'the next test')).toThrow('cannot be read');
+      fs.writeFileSync(path.join(dir, 'file'), '');
+      expect(() => claimSignIn(path.join(dir, 'file', 'output'), run, 'the next test')).toThrow();
+
+      // Kept: a run of exactly a day ago, and what is not named after a run. Removed: a run older than that.
+      const kept = idAt(now - SIGN_IN_MARKER_KEPT_MS);
+      const old = idAt(now - SIGN_IN_MARKER_KEPT_MS - 1);
+      claimSignIn(output, kept, 'a test of a day ago', now);
+      fs.writeFileSync(signInMarker(output, old), '{"test":"an old test"}');
+      fs.writeFileSync(signInMarker(output, 'notes'), '{}');
+      const next = idAt(now);
+      claimSignIn(output, next, 'a test', now);
+      const names = [run, kept, 'notes', next].map((name) => `${name}.json`);
+      expect(fs.readdirSync(path.dirname(marker)).sort()).toEqual(names.sort());
+      // So the run whose marker is gone may not sign in again.
+      expect(() => claimSignIn(output, old, 'the next test', now)).toThrow('started more than a day ago');
+      expect(fs.existsSync(signInMarker(output, old))).toBe(false);
+
+      // Without an ID of its own a run has no sign-in.
+      for (const id of [undefined, '', String(now), `${now}-x`, `../${run}`]) {
+        expect(() => runId({ [RUN_ID_ENV]: id }), String(id)).toThrow(RUN_ID_ENV);
+      }
+      expect(runId({ [RUN_ID_ENV]: run })).toBe(run);
+      expect(() => claimSignIn(output, `../${run}`, 'a test')).toThrow('has no ID');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('in a run that only reads, a write of the list leaves only as the claimed request, once', async () => {
+    standIn.hits.length = 0;
+    const result = await runStandIn({
+      standIn,
+      specs: { 'unclaimed-write.check.ts': true },
+      allowed: [
+        ...standInReads(standIn.host),
+        { method: 'POST', host: standIn.host, path: '/v1/auth/signIn', why: 'the sign-in' },
+        { method: 'POST', host: standIn.host, path: '/v1/auth/other', why: 'another write' },
+      ],
+      readsOnly: true,
+    });
+    // Of eight writes the stand-in got the claimed one.
+    expect(
+      standIn.hits.filter((hit) => hit.startsWith('POST ')),
+      result.stderr,
+    ).toEqual(['POST /v1/auth/signIn']);
+    expect(result.status, result.stderr).toBe(1);
+    const errors = result.lines.filter((line) => line.type === 'test').map((line) => String(line.error));
+    expect(errors).toHaveLength(2);
+    for (const error of errors) {
+      // The checks' own assertions hold; the guard fails each test for what it refused.
+      expect(error).not.toContain('expect(');
+      expect(error).toContain(`blocked POST ${standIn.url}/v1/auth/signIn, a write, and a run on stand-in sends reads`);
+    }
+  });
+
   test('a request still running when the end of the test stops waiting is logged unfinished and fails the run', async () => {
     // The stand-in answers /v1/delayed after 500 ms; the end of the test waits 100 ms here.
     const result = await runStandIn({ standIn, specs: { 'unfinished.check.ts': true }, settleLimitMs: 100 });
@@ -2120,7 +2548,7 @@ test.describe('the run mode against a local stand-in', () => {
     expect(runLine(passing.lines)).toMatchObject({ result: 'passed', tests: { passed: 1 }, problems: [] });
     expect(standIn.hits).toContain('PUT /v1/buy/quote');
 
-    // With the reads only, as allowed-requests.json has them for dev, stg and prd: the quote never leaves.
+    // With the reads only, without the quote, which no list of allowed-requests.json names: the quote never leaves.
     standIn.hits.length = 0;
     const stopped = await runStandIn({ standIn, specs, specsDir: SPECS_DIR, allowed: reads });
     expect(stopped.status, stopped.stderr).toBe(1);

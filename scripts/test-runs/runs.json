@@ -65,7 +65,7 @@
       "passkey-words-page",
       "passkey-words-sheet"
     ],
-    "payment links": ["payment-status-tile", "stickers."],
+    "payment links": ["device.hook", "payment-status-tile", "stickers."],
     "prd deploy by hand": ["scripts/deploy-prd-by-hand"],
     "quotes and orders": ["order."],
     "realunit": ["src/components/realunit/"],
@@ -418,6 +418,7 @@
       "name": "jest/payment links",
       "topics": ["invoice"],
       "tests": [
+        "invoice-payer",
         "lightning-address-link",
         "link-preview",
         "lnurl",
@@ -580,6 +581,7 @@
       "topics": ["passkey lightning"],
       "files": ["passkey-open-crypto-pay.spec.ts", "pl-lightning-address.spec.ts", "spark-lightning.spec.ts"]
     },
+    { "name": "e2e/master data", "files": ["master-data-proof.spec.ts", "shared/master-data.spec.ts"] },
     {
       "name": "e2e/navigation",
       "topics": ["navigation and layout", "home"],
@@ -648,6 +650,7 @@
       "topics": ["support", "notes"],
       "files": ["support-dashboard.spec.ts", "support-debug.spec.ts", "support-statistics.spec.ts", "support.spec.ts"]
     },
+    { "name": "e2e/test customer", "files": ["shared/test-customer.spec.ts", "test-customer-proof.spec.ts"] },
     {
       "name": "e2e/transactions",
       "topics": ["transactions", "fiat balance"],
@@ -946,11 +949,13 @@
     },
     {
       "name": "visual/payment links",
-      "topics": ["payment links"],
+      "topics": ["payment links", "invoice"],
       "files": [
+        "invoice-payer.spec.ts",
         "merchant-page.spec.ts",
         "payment-link-assign.spec.ts",
         "payment-link-in-app-wallet.spec.ts",
+        "payment-link-qr-device.spec.ts",
         "payment-routes-deposit.spec.ts"
       ]
     },

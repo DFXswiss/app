@@ -506,6 +506,9 @@ test.describe('Passkey wallet support', () => {
       expect([box?.width, box?.height]).toEqual([44, 44]);
       await expect(send).toHaveCSS('border-radius', '999px');
       await expectPrimaryLook(send, false);
+      // The state of the ticket ends at the edge of the page, 16 px from the screen.
+      const state = await chat.locator('.passkey-support-badge').boundingBox();
+      expect(Math.round((state?.x ?? 0) + (state?.width ?? 0))).toBe(size.width - 16);
       await shot(page, name);
     });
   }
@@ -563,7 +566,15 @@ test.describe('Passkey wallet support', () => {
     await page.route('**/v1/auth/signMessage*', () => undefined);
     await page.getByRole('button', { name: 'Settings' }).click();
     await page.getByRole('button', { name: /Contact support/ }).click();
-    await expect(region(page, 'Support').getByTestId('passkey-trade-pending')).toBeVisible();
+    const pending = region(page, 'Support').getByTestId('passkey-trade-pending');
+    await expect(pending).toBeVisible();
+    // The ring of the wallet, 32px wide, in place of the app's own spinner.
+    await expect(pending.locator('> :first-child')).toBeHidden();
+    const ring = await pending.evaluate((node) => {
+      const { width, borderTopWidth, borderRadius } = getComputedStyle(node, '::before');
+      return [width, borderTopWidth, borderRadius];
+    });
+    expect(ring).toEqual(['32px', '4px', '50%']);
     await shot(page, 'passkey-support-connecting.png');
   });
 
