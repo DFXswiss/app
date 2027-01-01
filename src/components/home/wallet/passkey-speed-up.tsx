@@ -834,9 +834,9 @@ export default function PasskeySpeedUp({
   // with a true sentence, and the shown preview is released (a prepare on its way is released when it answers, prepare).
   // A speed-up being confirmed reads the switch once more in its confirmation callback, before the passkey ceremony or
   // the password prompt (confirm), and is declined there unsigned. A switch read off during that ceremony is not read
-  // again before the signature: the app's step between the gate and the signature in @dfx.swiss/wallet 2.0.0-beta.10's
+  // again before the signature: the app's step between the gate and the signature in @dfx.swiss/wallet's
   // confirmSignSubmit (`beforeSign`, wallet-client.ts openSessionCheck) checks only that the session is still open, and
-  // the package re-checks only the prepare itself (expiry, change); wallet-api then refuses the submit with
+  // the package asks wallet-api only whether the prepare can still be sent; wallet-api then refuses the submit with
   // WalletFeatureDisabled while its switch is off, and the review ends with that refusal's sentence (failed). A signed
   // one (Try again of a submit without an outcome) is not affected.
   useEffect(() => {
