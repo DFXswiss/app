@@ -158,6 +158,8 @@ import {
 import PasskeySparkHistory from './passkey-spark-history';
 import { askSparkOpenSends, PasskeySparkOpenHint, sparkOpenSendsAsked } from './passkey-spark-open';
 import PasskeySparkReceive, { sparkReceiveMethods } from './passkey-spark-receive';
+import PasskeyOpenCryptoPay, { OPEN_CRYPTO_PAY_FEATURE } from './passkey-open-crypto-pay';
+import { openCryptoPayClient } from './passkey-open-crypto-pay-send';
 import PasskeySparkSend from './passkey-spark-send';
 import {
   DangerNotice,
@@ -2972,7 +2974,11 @@ export default function PasskeyDesk({
       );
     }
     // Sending starts with the camera and keeps preparation, review and signing on the existing wallet-api path.
-    const notSending = <p className="pt-4 text-dfxGray-700">{t('Sending is not available for this wallet yet.')}</p>;
+    const notSending = (
+      <p data-testid="passkey-send-none" className="pt-4 text-dfxGray-700">
+        {t('Sending is not available for this wallet yet.')}
+      </p>
+    );
     // On Send every link that names a network (`?network=`, offered or not) is the network page: the family path takes
     // no network links. On the network page a link to a network the mode does not offer wins: NoChoice says that the
     // linked network is not available. Otherwise the page opens the mode's one Send field (on Testnet Waystone's panel)
@@ -3066,6 +3072,37 @@ export default function PasskeyDesk({
                     </button>
                   </div>
                 )
+            : undefined
+        }
+        // An OpenCryptoPay link with every way to pay it, only while wallet-api's config has its feature on. Its Lightning
+        // method is the Lightning send above on the lookup wallet-api made, so it needs the network Lightning.
+        openCryptoPay={
+          isWalletFeatureEnabled(walletConfig, OPEN_CRYPTO_PAY_FEATURE)
+            ? ({ input, receiver, destination }, back) => (
+                <PasskeyOpenCryptoPay
+                  input={input}
+                  receiver={receiver}
+                  client={openCryptoPayClient}
+                  lightning={
+                    sparkOn(walletConfig) && networkPolicy?.Lightning === true
+                      ? (lookup, leave) => (
+                          <PasskeySparkSend
+                            destination={destination}
+                            currency={currentSymbol}
+                            fiat={sendFiat}
+                            networks={{ Spark: networkPolicy.Spark === true, Lightning: true }}
+                            lookup={lookup}
+                            onBack={leave}
+                            onDone={() => navigate(WALLET_PATHS.home)}
+                          />
+                        )
+                      : undefined
+                  }
+                  onSent={reloadOpenWallet}
+                  onBack={back}
+                  onDone={() => navigate(WALLET_PATHS.home)}
+                />
+              )
             : undefined
         }
         // An unfinished Lightning payment is what wallet-api lists (the hint reads the list of the Spark session);

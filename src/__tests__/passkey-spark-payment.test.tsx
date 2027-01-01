@@ -108,6 +108,25 @@ describe('SparkProgress', () => {
     expect(screen.getByTestId('passkey-spark-progress-long')).toBeInTheDocument();
   });
 
+  it('scrolls into view when it appears and when it says that it takes longer', () => {
+    const shown: HTMLElement[] = [];
+    const scrollIntoView = jest.fn(function (this: HTMLElement) {
+      shown.push(this);
+    });
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: scrollIntoView });
+    try {
+      render(<SparkProgress text="Sending…" testId="stage" nothingSent={false} />);
+      expect(shown).toEqual([screen.getByTestId('passkey-spark-progress')]);
+      wait(SPARK_WAIT_LONG_MS);
+      // The whole box, not only its new line.
+      const box = screen.getByTestId('passkey-spark-progress');
+      expect(shown).toEqual([box, box]);
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
+    } finally {
+      Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+    }
+  });
+
   it('fills the values of its text', () => {
     render(
       <SparkProgress text="Paying {{merchant}}…" values={{ merchant: 'Shop AG' }} testId="stage" nothingSent={false} />,

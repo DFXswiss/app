@@ -3005,6 +3005,11 @@
 
   .dfx-wallet-glass .passkey-camera-surface {
     font-family: var(--passkey-font);
+
+    /* Send reads the code without the tiles: a notice is then the last row and keeps their distance to the edge. */
+    & > .passkey-send-notices:last-child:not(:empty) {
+      margin-block-end: calc(var(--glass-gutter) + env(safe-area-inset-bottom));
+    }
   }
 
   .dfx-wallet-glass [role='dialog'] .passkey-camera-surface {
@@ -4246,7 +4251,34 @@
     }
   }
 
+  /* The code of a page that is still on its way: nothing at first, then its sentence (passkey-send-views.tsx). */
+  .dfx-wallet-glass .passkey-code-pending {
+    padding: 30vh 16px 0;
+    color: var(--glass-secondary);
+    text-align: center;
+    opacity: 0;
+    animation: wallet-code-pending 200ms 600ms forwards;
+  }
+
+  @keyframes wallet-code-pending {
+    to {
+      opacity: 1;
+    }
+  }
+
   @media (prefers-contrast: more), (forced-colors: active) {
+    /* Also with the glass effect chosen by hand: a field shows its own border here; its outline stays the focus ring. The
+       class stands twice so that this wins over the rules that take the border away. */
+    .dfx-wallet-glass.dfx-wallet-glass
+      :is(input, textarea, select):not(
+        [type='checkbox'],
+        [type='radio'],
+        [aria-invalid='true'],
+        .border-dfxRedBlue-400
+      ) {
+      border-color: currentColor;
+    }
+
     .dfx-wallet-glass.dfx-wallet-opaque {
       --glass-dark: #124370;
       --glass-dark-lens-ground: #124370;
@@ -4296,17 +4328,6 @@
       & .passkey-kyc div:has(> .border-x.text-sm) {
         outline: 1px solid currentColor;
         outline-offset: -1px;
-      }
-
-      /* A field shows its own border here; its outline stays the focus ring. */
-      &
-        :is(input, textarea, select):not(
-          [type='checkbox'],
-          [type='radio'],
-          [aria-invalid='true'],
-          .border-dfxRedBlue-400
-        ) {
-        border-color: currentColor;
       }
 
       /* This field has no border of its own: its line, with the value beside it, is outlined. */

@@ -351,11 +351,12 @@ so:
   case of `specs/passkey-spark-identity-proof.spec.ts`, the password wallet cases of
   `specs/passkey-last-passkey.spec.ts` and `specs/passkey-exit.spec.ts`, and the password wallet case of
   `specs/wallet-entry-points.spec.ts` (the password wallet's helpers are in `specs/fixtures/password-wallet.ts`),
+  the Bitcoin case of `specs/passkey-open-crypto-pay.spec.ts`,
   `specs/passkey-unconfirmed-forward.spec.ts`, the speed-up specs `specs/passkey-speed-up.spec.ts`, `-races`,
   `-incoming` and `-history` and the on position of `specs/passkey-speed-up-switch.spec.ts`;
-- the two onchain cases that need STG's switches (`transactionPasskeyConfirmation` off, in
-  `specs/passkey-transaction-confirmation.spec.ts`, and `bitcoinSpeedUp` off, in
-  `specs/passkey-speed-up-switch.spec.ts`) run on the isolated loc build of STG's profile (`frontend-locstg`
+- the three onchain cases that need STG's switches (`transactionPasskeyConfirmation` off, in
+  `specs/passkey-transaction-confirmation.spec.ts`, `bitcoinSpeedUp` off, in
+  `specs/passkey-speed-up-switch.spec.ts`, and `openCryptoPay` off, in `specs/passkey-open-crypto-pay.spec.ts`) run on the isolated loc build of STG's profile (`frontend-locstg`
   on `http://localhost:3006`, API `http://localhost:3016`, `wallet-api-locstg` on STG's database).
 
 | Service                                  | What it is                                                                                                                                                                         |
@@ -537,8 +538,21 @@ route of the browser (`specs/fixtures/third-party.ts`), as the harness answers e
 the default project, so every run of the suite runs it; alone:
 `npm run e2e:stack -- specs/spark-lightning.spec.ts`. Each case reads wallet-api's switches in DEV and is skipped with
 the reason while one it needs is off (`destinationCheck` for every payment started from a scan, the LNURL lookup for a
-Lightning address or an LNURL-pay); the case of a DFX payment link runs in both positions of the lookup. What it leaves
-out is in the reality declaration of `docs/test-architecture.md`.
+Lightning address or an LNURL-pay); the case of a DFX payment link runs in both positions of `openCryptoPay`. What it
+leaves out is in the reality declaration of `docs/test-architecture.md`.
+
+### OpenCryptoPay in the DFX Web Wallet
+
+`specs/passkey-open-crypto-pay.spec.ts` scans a real pending payment link of the harness's DFX API. Its first two cases
+run on the DEV pair with the helpers above, the Bitcoin case on `frontend-locdev`, the case with the feature off on
+`frontend-locstg`. wallet-api reads a link at the DFX API its `LNURL_LOCAL_ORIGINS` names (`wallet-api-dev` and
+`wallet-api-locdev`: `front-api-dev`). The DEV build scans a link of `https://dev.api.dfx.swiss`, which its device reads
+alone; `tls-edge` (port 8081) passes `front-api-dev` on under that name, because the harness's DFX API writes
+`http://localhost:3000` into the callback and wallet-api takes a callback only on the origin of the link. The loc builds
+scan a link of `http://localhost:3000`. The two paying cases are skipped with their reason until the services offer a
+method: the DFX API offers a payment link neither Lightning nor Bitcoin in its `loc` environment, and wallet-api serves
+the Bitcoin method on mainnet only. The head of the spec names the files. Alone:
+`npm run e2e:stack -- specs/passkey-open-crypto-pay.spec.ts`.
 
 ### The Waystone acceptance on DEV (opt-in only)
 
@@ -611,9 +625,8 @@ page is visible.
 
 What it leaves: the result and the five public transaction IDs of the two welcome grants and the three payments, each
 only once it is confirmed, in the test's annotations and printed once, for an independent check on the explorer. The
-project records no trace, video or screenshot, uses real certificates only, writes no HTML report and copies no failure
-prompt. Its output directory, where Playwright may still write the page snapshot of a failure, lies in the run's own
-directory, which the script removes. No session, key, recovery word or token is read into
+project records no trace, video, screenshot or page snapshot of a failure, uses real certificates only and writes no
+HTML report. Its output directory lies in the run's own directory, which the script removes. No session, key, recovery word or token is read into
 the test or logged, and both browser contexts are closed at the end.
 
 The target is the constant DEV origin; no variable can point it at STG or PRD. The run checks the host after the first
@@ -656,13 +669,12 @@ the running stack has no route to the download.
   screens it showed.
 - `BitBox02Page` (`specs/fixtures/bitbox02-page.ts`) runs a library of the maker alone, for what the app has no code for:
   `@bitboxswiss/bitbox-api`, which `esbuild` bundles in the test process, or with `BitBox02Page.open(page, 'bitbox-api')`
-  the one the app uses. `package.json` pins both; the version of `bitbox-api` is the app's, so change these two together.
+  the one of the app's BitBox02 sign-in. `package.json` pins both to the versions of the app, so change them together.
 - `@bitboxswiss/bitbox-api` 0.4.0 pins `bitcoinjs-lib` 7.0.1 exactly. npm lists the advisory GHSA-8vv3-6qpc-gpw6 for it,
   rated critical and fixed in 7.0.2: the check of the merkle root of a whole block can accept a forged list of
   transactions. It stays as published, without an `overrides` entry, because the proofs have to run the maker's library
-  exactly as the maker publishes it. The library does not import that part (`Block`), and the package is used by these
-  tests only and reaches no build of the product. Whoever brings the library into `@dfx.swiss/wallet`
-  (`docs/own-key-wallets.md`, PKG-3) has to settle it there.
+  exactly as the maker publishes it. The library does not import that part (`Block`). The app
+  itself uses the library through `@dfx.swiss/wallet` and overrides `bitcoinjs-lib` below it with its own version.
 
 `specs/bitbox02-simulator.spec.ts` holds the proofs of `docs/own-key-wallets.md`, section 8.2, on
 `@bitboxswiss/bitbox-api`, and proof 1 is in `specs/hardware-wallet.spec.ts`. All have passed but proof 6, a refusal on
@@ -709,6 +721,8 @@ Fixtures cover common setup needs such as signature login, email login, and data
 The harness does not use the `@dfx.swiss/react` SDK that `CONTRIBUTING.md` otherwise requires for API access: the SDK is a React hooks package built around the component lifecycle and cannot run outside a mounted component tree, while this code runs as plain Node.js in the Playwright test process. It builds requests with raw `fetch` instead. That reasoning covers the whole harness, and the harness uses it accordingly: raw `fetch` is called from 20 places across 13 files in the test process — `fixtures/api-client.ts`, `fixtures/auth.ts`, `fixtures/mail.ts`, `fixtures/regtest.ts` (bitcoind's JSON-RPC), `fixtures/wallet-api.ts` (wallet-api, its sync service's health and the control ports of wallet-link and the price mock), `global.setup.ts`, `compliance.spec.ts`, `cross-cutting.spec.ts`, `kyc.spec.ts`, `kyc-continue-race.spec.ts`, `screen-sync.spec.ts`, `sell-swap.spec.ts` and `smoke.spec.ts`. `fixtures/api-client.ts` is the preferred entry point for authenticated calls, not the only permitted one; the exception to the SDK rule is scoped to `e2e-stack/` and does not extend to application code under `src/`.
 
 The tests container starts a `socat`-based TCP forwarder on `127.0.0.1:3000` (override listen port with `E2E_LOOPBACK_PORT`, upstream with `E2E_LOOPBACK_UPSTREAM`, default `http://front-api:3000`; `E2E_API_URL` is the upstream only when `E2E_LOOPBACK_UPSTREAM` is unset) that relays to front-api, which sends `/v1/wallet/*` to wallet-api and every other path it does not answer itself to the real API service. Under `Environment.LOC` the API builds some URLs (notably KYC-step endpoints) as `http://localhost:3000/...` because it assumes frontend and API share a host; without the forwarder, the browser inside the Playwright container would hit itself and fail with `net::ERR_CONNECTION_REFUSED`.
+
+The tests image hides the CPU feature SME from its browser (`images/playwright/hide-sme.c`, loaded with `LD_PRELOAD`). The Chromium of the pinned Playwright image crashes at the first camera frame on a machine with SME but without SVE, as a Linux VM on an Apple M4 or M5 can be, and every case that scans a code fails there. Chromium 155 has the fix (<https://issues.chromium.org/558654023>); the library goes once the image has that version. The container prints at its start whether the machine has SME and SVE. `scripts/checks/e2e-stack-hide-sme.test.mjs` tests the library.
 
 The `/wallet` unlock-form cases and the payment simulation cases start a second forwarder on `127.0.0.1:3001` to the frontend. That page has to be the relying party `localhost`. The shared address `http://frontend.e2e.test` is a different host, and the ceremony form stays hidden there. The other specs keep using `http://frontend.e2e.test`.
 

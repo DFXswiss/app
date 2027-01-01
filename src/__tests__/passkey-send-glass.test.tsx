@@ -431,6 +431,52 @@ describe('the form', () => {
     expect(screen.queryByTestId('passkey-send-fallback')).toBeNull();
   });
 
+  it.each<[string, () => Promise<unknown>, string]>([
+    ['amount', () => type(amount(), '0.00015'), '0.00015'],
+    ['unit', () => press('CHF'), ''],
+    ['choice of everything', () => press('Send everything'), '0.0015'],
+  ])('keeps the %s changed while the code is checked', async (_name, change, shown) => {
+    let answer: (destination: unknown) => void = () => undefined;
+    await open({
+      fiat: chf(),
+      checkDestination: () => new Promise((resolve) => (answer = resolve as typeof answer)),
+    });
+    await enter(`bitcoin:${ADDR}?amount=0.0001`);
+    await change();
+    await act(async () => answer({ kind: 'bitcoinAddress', family: 'bitcoin', normalized: ADDR, amountSats: 10000 }));
+    expect(screen.getByTestId('passkey-send-recipient')).toBeInTheDocument();
+    expect(amount()).toHaveValue(shown);
+    expect(screen.queryByText(AMOUNT_FROM_CODE)).toBeNull();
+  });
+
+  it('takes an amount typed again at its price, not the sats of the last switch', async () => {
+    const { send } = await open({ fiat: chf() });
+    await enter(ADDR);
+    // 15001 sats show as CHF 12.00, which are 15000 sats once the visitor types them.
+    await type(amount(), '0.00015001');
+    await press('CHF');
+    expect(amount()).toHaveValue('12.00');
+    await type(amount(), '');
+    await type(amount(), '12.00');
+    await press('Continue to review');
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ amount: '15000' }), expect.any(Function));
+  });
+
+  it('leads into the Lightning view only while no payment is prepared', async () => {
+    const show = jest.fn();
+    const hint = () => screen.getByRole('button', { name: 'Show' });
+    await open({
+      send: jest.fn(() => new Promise<never>(() => undefined)),
+      lightning: () => null,
+      lightningOpen: () => <button onClick={show}>Show</button>,
+    });
+    await enter(ADDR);
+    await type(amount(), '0.00015');
+    expect(hint()).toBeEnabled();
+    await press('Continue to review');
+    expect(hint()).toBeDisabled();
+  });
+
   it('leads a Lightning code into its view, and back to the form', async () => {
     const lightning = (destination: { normalized: string } | undefined, back: () => void): ReactNode => (
       <button type="button" onClick={back}>{`Lightning ${destination?.normalized ?? 'unfinished'}`}</button>

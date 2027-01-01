@@ -14,6 +14,7 @@ const mockStoredBannerGet = jest.fn();
 const mockStoredBannerSet = jest.fn();
 const mockStoredBannerRemove = jest.fn();
 const mockGetInfoBanner = jest.fn();
+const mockGetCountries = jest.fn();
 const mockGetDefaultLanguage = jest.fn();
 const mockBrowserLang = jest.fn();
 
@@ -30,7 +31,7 @@ let mockUser: { language: { id: number; symbol: string }; currency?: { id: numbe
 let mockLang: string | undefined;
 
 jest.mock('@dfx.swiss/react', () => ({
-  useCountry: () => ({ getCountries: () => Promise.resolve([]) }),
+  useCountry: () => ({ getCountries: mockGetCountries }),
   useFiatContext: () => ({ currencies: mockCurrencies }),
   useLanguage: () => ({ getDefaultLanguage: mockGetDefaultLanguage }),
   useLanguageContext: () => ({ languages: mockLanguages }),
@@ -108,6 +109,7 @@ describe('SettingsContextProvider', () => {
     mockStoredLanguageGet.mockReturnValue(undefined);
     mockStoredBannerGet.mockReturnValue(undefined);
     mockGetInfoBanner.mockResolvedValue(undefined);
+    mockGetCountries.mockReset().mockResolvedValue([]);
     mockBrowserLang.mockReturnValue('fr');
     mockGetDefaultLanguage.mockImplementation((languages: unknown[]) => languages[0]);
   });
@@ -422,6 +424,20 @@ describe('SettingsContextProvider', () => {
       act(() => settings.closeInfoBanner());
       expect(mockStoredBannerSet).not.toHaveBeenCalled();
     });
+  });
+
+  it('says that the countries did not load and loads them again on request', async () => {
+    const country = { id: 1, symbol: 'CH', name: 'Switzerland' };
+    mockGetCountries.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValue([country]);
+    await renderSettings();
+    expect(settings.countriesFailed).toBe(true);
+    expect(settings.countries).toEqual([]);
+
+    await act(async () => settings.reloadCountries());
+
+    expect(mockGetCountries).toHaveBeenCalledTimes(2);
+    expect(settings.countriesFailed).toBe(false);
+    expect(settings.countries).toEqual([country]);
   });
 
   it('translates with the key and the default text, and translates validation errors', async () => {
