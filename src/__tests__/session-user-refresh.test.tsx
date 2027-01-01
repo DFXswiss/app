@@ -277,8 +277,9 @@ describe('the KYC status', () => {
     expect(mockFetches).toHaveLength(3);
     expect(offersLimit()).toBe(false);
 
+    // the grant of the newer answer waits while the SDK's own load still runs
     await answer(2, user(true));
-    expect(offersLimit()).toBe(true);
+    expect(offersLimit()).toBe(false);
 
     // The older answer replaces the SDK's user. Its age is unknown, so the grant is disputed: the SDK's user counts
     // until the load this starts has answered, and then the grant stays, also on later visits.
@@ -302,8 +303,9 @@ describe('the KYC status', () => {
     await act(async () => mockSdk.reloadUser());
     await act(async () => answerKyc(kycInfo(50)));
     await settle();
+    // the grant of the newer answer waits while the SDK's own load still runs
     await answer(2, user(true));
-    expect(offersLimit()).toBe(true);
+    expect(offersLimit()).toBe(false);
 
     await answer(1, user(false));
     expect(mockFetches).toHaveLength(4);

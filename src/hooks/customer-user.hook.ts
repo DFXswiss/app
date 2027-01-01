@@ -41,7 +41,12 @@ export function useCustomerUser(): CustomerUser {
 
   if (isSdkOfAccount && !sessionUser.isNewest) return { user: sdkUser, isSettled: !isUserLoading };
 
-  return { user: sessionUser.user, isSettled: sessionUser.isSettled === true && !sessionUser.isRefreshing };
+  // while the SDK loads the user of the session's account again, the user is not settled, also after a newer answer here
+  const isSdkReloading = isSdkOfAccount && isUserLoading;
+  return {
+    user: sessionUser.user,
+    isSettled: sessionUser.isSettled === true && !sessionUser.isRefreshing && !isSdkReloading,
+  };
 }
 
 // The reason of a KYC answer: its level and the state of its steps (the level can rise or fall without a step: set by

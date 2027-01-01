@@ -109,6 +109,9 @@ export function SessionUserProvider({ children }: PropsWithChildren): JSX.Elemen
   // The SDK replaced its user after the answer held here: that answer is disputed until a load from this one on answers.
   const [isDisputed, setIsDisputed] = useState(false);
   const disputeLoad = useRef(0);
+  // the SDK's user object the effect below took last: a different one of the session's account in a render is a
+  // replacement, disputed from that render on, before the effect starts its load
+  const seenSdkUser = useRef<User | undefined>(undefined);
   // how many times the load of the current dispute was tried again, and the timer of the next try
   const disputeRetries = useRef(0);
   const retryTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -196,6 +199,7 @@ export function SessionUserProvider({ children }: PropsWithChildren): JSX.Elemen
   }
 
   useEffect(() => {
+    seenSdkUser.current = sdkUser;
     if (key !== loadedKey.current) {
       loadedKey.current = key;
       const ask = askedInChange.current;
@@ -226,12 +230,20 @@ export function SessionUserProvider({ children }: PropsWithChildren): JSX.Elemen
   // The answer is checked against the session of this render too: in the render of a switch, before
   // the effect cleared it, the previous session's answer is already withheld.
   const current = answer !== undefined && answer.key === key ? answer : undefined;
+  // The dispute holds from the render in which the SDK's user is replaced, the same condition the effect starts it on.
+  const isReplaced =
+    key !== undefined &&
+    key === loadedKey.current &&
+    followsSdk.current &&
+    sdkUser !== seenSdkUser.current &&
+    sdkUser?.accountId === session?.account;
+  const isDisputedNow = isDisputed || isReplaced;
   const value = {
     user: current?.user,
     isSettled: current !== undefined,
     session: key,
-    isNewest: current?.isNewest === true && !isDisputed,
-    isDisputed: key !== undefined && isDisputed,
+    isNewest: current?.isNewest === true && !isDisputedNow,
+    isDisputed: key !== undefined && isDisputedNow,
     // in the render of a change of the session, before the effect dropped it, the reason of the session before is withheld
     confirmedReason: current !== undefined ? confirmedReason : undefined,
     isRefreshing: current !== undefined && runningLoad !== undefined,

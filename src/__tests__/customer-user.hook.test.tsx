@@ -53,6 +53,19 @@ describe('useCustomerUser', () => {
     expect(renderHook(() => useCustomerUser()).result.current).toEqual({ user: undefined, isSettled: false });
   });
 
+  // While the SDK loads the user of the session's account again, the provider's newer answer is not settled either; a load
+  // of the SDK that holds another account's user leaves it settled.
+  it("is not settled while the SDK reloads the user of the session's account, also after a newer answer", () => {
+    mockSessionUser = { user: providerUser, isSettled: true, isNewest: true };
+    expect(renderHook(() => useCustomerUser()).result.current).toEqual({ user: providerUser, isSettled: true });
+
+    mockSdk.isUserLoading = true;
+    expect(renderHook(() => useCustomerUser()).result.current).toEqual({ user: providerUser, isSettled: false });
+
+    mockSdk.user = { ...sdkUser, accountId: 2 };
+    expect(renderHook(() => useCustomerUser()).result.current).toEqual({ user: providerUser, isSettled: true });
+  });
+
   // In a dispute neither the provider's answer nor the SDK's user is known to be the newest: the user keeps its other
   // fields but grants no capability, whichever of the two held a grant, and it is not settled, so a reader waits as while
   // loading instead of reading a refusal.

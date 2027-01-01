@@ -37,7 +37,7 @@ jest.mock('@dfx.swiss/react', () => ({
 }));
 
 import { act, render, renderHook, screen } from '@testing-library/react';
-import { useEffect } from 'react';
+import { useEffect, useLayoutEffect } from 'react';
 import {
   DISPUTE_RETRY_DELAYS_MS,
   SessionUserProvider,
@@ -423,6 +423,34 @@ describe('SessionUserProvider', () => {
       expect(current.confirmedReason).toBeUndefined();
       await answer(5, partnerUser);
       expect(current.confirmedReason).toBeUndefined();
+    });
+
+    // A layout effect runs in the commit before every passive effect: the value it reads in the commit in which the SDK
+    // replaces its user is already disputed and no longer the newest.
+    it('is disputed in the very commit in which the SDK replaces its user, before the passive effects run', async () => {
+      const seen: { isDisputed?: boolean; isNewest?: boolean }[] = [];
+      function LayoutProbe(): JSX.Element {
+        const { isDisputed, isNewest } = useSessionUser();
+        useLayoutEffect(() => {
+          seen.push({ isDisputed, isNewest });
+        });
+        return <Probe />;
+      }
+      const layoutTree = () => (
+        <SessionUserProvider>
+          <LayoutProbe />
+        </SessionUserProvider>
+      );
+
+      const view = render(layoutTree());
+      await answer(0, partnerUser);
+      expect(seen[seen.length - 1]).toEqual({ isDisputed: false, isNewest: true });
+
+      seen.length = 0;
+      mockSdkUser = { name: 'sdk of unknown age', accountId: 1 };
+      view.rerender(layoutTree());
+      expect(seen[0]).toEqual({ isDisputed: true, isNewest: false });
+      expect(seen[seen.length - 1]).toEqual({ isDisputed: true, isNewest: false });
     });
 
     // A reader that asks once per session (useFreshUserForKyc) asks in the very commit of a change of the session, before
