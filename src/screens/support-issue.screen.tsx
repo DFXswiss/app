@@ -46,7 +46,7 @@ import { useLayoutOptions } from '../hooks/layout-config.hook';
 import { useNavigation } from '../hooks/navigation.hook';
 import { SUPPORT_MESSAGE_MAX_LENGTH, useSupportTicket } from '../hooks/support-ticket.hook';
 import { customerKycCapabilities, isMissing, MissingPrerequisite } from '../util/customer-kyc-capability.util';
-import { SECURITY_ISSUE, supportIssueTypes } from '../util/support-issue-type.util';
+import { supportIssueTypes } from '../util/support-issue-type.util';
 import { blankedAddress, toBase64 } from '../util/utils';
 import { TransactionList } from './transaction.screen';
 
@@ -67,7 +67,7 @@ const IssueReasons: { [t in SupportIssueType]: SupportIssueReason[] } = {
     SupportIssueReason.REPEAT_CALL,
     SupportIssueReason.OTHER,
   ],
-  [SECURITY_ISSUE]: [SupportIssueReason.OTHER],
+  [SupportIssueType.SECURITY_ISSUE]: [SupportIssueReason.OTHER],
 };
 
 interface FormData {
@@ -264,7 +264,7 @@ export default function SupportIssueScreen(): JSX.Element {
         madeIn.account === session?.account &&
         madeIn.token === getAuthToken())) &&
     (type !== SupportIssueType.LIMIT_REQUEST || limitRequestAvailable) &&
-    (type !== SECURITY_ISSUE || securityIssueAvailable);
+    (type !== SupportIssueType.SECURITY_ISSUE || securityIssueAvailable);
   const formOpen = formSubmittable(selectedType);
 
   // The same answer for a submission that resumes after an await: it is set while rendering (as buy.screen.tsx sets
@@ -313,7 +313,8 @@ export default function SupportIssueScreen(): JSX.Element {
     }
 
     // the API does not offer the security type, so a link that selected it opens the empty form
-    if (capabilities?.canCreateSecurityIssue === false && selectedType === SECURITY_ISSUE) reset(formDefaultValues);
+    if (capabilities?.canCreateSecurityIssue === false && selectedType === SupportIssueType.SECURITY_ISSUE)
+      reset(formDefaultValues);
   }, [user, isUserSettled, selectedType]);
 
   // Only the account's own ticket waits for the mail the API asks for; a ticket about a quote or a transaction goes

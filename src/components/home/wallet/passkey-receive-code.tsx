@@ -44,15 +44,18 @@ export default function PasskeyReceiveCode({
   return (
     <>
       <div className="passkey-receive-card" data-testid="passkey-receive-card">
-        {request ? (
-          <div className="passkey-receive-asked" data-testid="passkey-receive-asked" aria-live="polite">
-            <p>{formatBtc(request.sats)}</p>
-            {request.value ? <p>{request.value.text}</p> : null}
-            {request.value?.stale ? <p>{t(PRICES_NOT_CURRENT)}</p> : null}
-            {request.value?.testValue ? <p>{t(TEST_VALUE_HINT)}</p> : null}
-            {request.note === undefined ? null : <p className="passkey-receive-note">{request.note}</p>}
-          </div>
-        ) : null}
+        {/* Always there: a screen reader reads only what changes in a live region it already knows. */}
+        <div className="contents" aria-live="polite">
+          {request ? (
+            <div className="passkey-receive-asked" data-testid="passkey-receive-asked">
+              <p>{formatBtc(request.sats)}</p>
+              {request.value ? <p>{request.value.text}</p> : null}
+              {request.value?.stale ? <p>{t(PRICES_NOT_CURRENT)}</p> : null}
+              {request.value?.testValue ? <p>{t(TEST_VALUE_HINT)}</p> : null}
+              {request.note === undefined ? null : <p className="passkey-receive-note">{request.note}</p>}
+            </div>
+          ) : null}
+        </div>
         <div className="passkey-receive-qr" data-testid="passkey-receive-qr">
           {address !== '' ? <QrBasic data={code} frame={false} mark={sign && <PasskeyQrMark sign={sign} />} /> : null}
         </div>

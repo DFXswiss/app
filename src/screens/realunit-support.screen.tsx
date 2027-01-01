@@ -10,7 +10,7 @@ import { useNavigation } from 'src/hooks/navigation.hook';
 import { useRealunitSupport } from 'src/hooks/realunit-support.hook';
 import { SupportIssueListItem } from 'src/hooks/support-dashboard.hook';
 import { countOpenIssueGroups, groupOpenIssues, typeLabel } from 'src/util/support-helpers';
-import { supportIssueTypes } from 'src/util/support-issue-type.util';
+import { offeredIssueType, supportIssueTypes } from 'src/util/support-issue-type.util';
 
 type PagedTab = 'OnHold' | 'Canceled' | 'Completed';
 type Tab = 'open' | PagedTab;
@@ -39,7 +39,8 @@ export default function RealunitSupportScreen(): JSX.Element {
   const [openIssues, setOpenIssues] = useState<SupportIssueListItem[]>([]);
   const [activeTab, setActiveTab] = useState<Tab>('open');
 
-  const [typeFilter, setTypeFilter] = useState<string>('');
+  const [chosenTypeFilter, setTypeFilter] = useState<string>('');
+  const typeFilter = offeredIssueType(staffUser, chosenTypeFilter, '');
   const [stateFilter, setStateFilter] = useState<string>('');
 
   const [tabs, setTabs] = useState<Record<PagedTab, TabData>>({

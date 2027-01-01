@@ -49,5 +49,7 @@
   "walletSupport": true,
   "walletGlassDesign": true,
   "walletKyc": true,
-  "sparPlaceDetails": true
+  "sparPlaceDetails": true,
+  "paymentPageQrByDevice": true,
+  "invoicePayerMode": true
 }
