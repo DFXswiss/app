@@ -533,6 +533,7 @@
         "wallet-context",
         "wallet-login",
         "wallet-switch-error",
+        "wallet-type",
         "wallet.context",
         "web3"
       ]
