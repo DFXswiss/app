@@ -136,8 +136,10 @@ that serve them hold them at the default of 500 ms, and so does this document. D
 whole file (a PDF, a receipt, a CSV export) keeps the default unless its row gives a reason." (its
 `docs/response-time-inventory.md`); no row of these calls gives one. The stream is judged by its opening and not by how
 long it stays open, the call for a send without its wait of at most 20 s for a change, both by the measure
-DFXswiss/wallet-api defines for them ([response-time-rule.md](response-time-rule.md), section 1). The app asks for a
-send through `SparkDeviceSession` of `@dfx.swiss/wallet`, which names no wait, so such a request holds none. The
+DFXswiss/wallet-api defines for them ([response-time-rule.md](response-time-rule.md), section 1). The app follows
+a send through `SparkDeviceSession` of `@dfx.swiss/wallet`, which since DFXswiss/app#2698 asks with `waitSeconds` (at
+most 20) and `knownStatus`, so wallet-api holds the request until the send changes. The time a browser shows for such a
+request includes that wait and is no figure of this rule. The
 [hard rule on events](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based)
 requires the open event stream of wallet-api; its response time is bound as the response-time rule of this repository
 defines it: 500 ms to the first event.
@@ -243,6 +245,15 @@ The pages of DFXswiss/app#2447 (the glass design of the DFX Web Wallet) stand in
 | Pages `/wallet`, `/wallet/receive`, `/wallet/receive/choice`, `/wallet/receive/address`, `/wallet/send`, `/wallet/send/choice`, `/wallet/send/address`, `/wallet/buy`, `/wallet/sell`, `/wallet/ultra`, `/wallet/referral`, `/wallet/fiat-balance`, `/wallet/hardware`, `/wallet/new`, `/wallet/support`, `/wallet/support/new`, `/wallet/support/ticket`, `/wallet/kyc`, `/wallet/wallets`, `/wallet/words`, `/wallet/other-app`, `/wallet/block-passkey` and `/wallet/tx/:txid` with the glass design (switch `walletGlassDesign`: the shared wallet surfaces, the dock and the choice pages) | the change adds no backend route and changes none; Send everything also asks the existing value route for the balance; the timing cases of the full-stack harness need a stack with production-like row counts, and the stack `node scripts/response-times/measure.js` starts today holds too few rows to supply that figure | a heavy run with the page measurement of DFXswiss/app#2363 | DFXswiss/app#2447 |        500 |
 | Pages `/connect`, `/login`, `/login/key-pair`, `/login/mail` and `/login/wallet`, which import the list of the wallet's routes (`passkey-wallet-routes.ts`)                                                                                                                                                                                                                                                                                                                                                                                                                                     | the change adds names of wallet pages to that list and changes neither a view nor a request of these pages; the stack holds too few rows as above                                                                                                                                                                            | a heavy run with the page measurement of DFXswiss/app#2363 | DFXswiss/app#2532 |        500 |
 
+Not measured either for DFXswiss/app#2704 (the new default of the glass design), each page with the maximum of 500 ms:
+
+- Pages: `/connect`, `/login`, `/login/mail`, `/login/wallet`, `/login/key-pair`, `/wallet/kyc`, `/wallet/support`,
+  `/wallet/support/new`, `/wallet/support/ticket`, `/wallet/receive/choice`, `/wallet/send/choice`, `/wallet/wallets`,
+  `/wallet/words`, `/wallet/other-app` and `/wallet/block-passkey`.
+- Reason: the change adds no backend route and changes none; `node scripts/response-times/measure.js` needs the DFX API
+  beside the app, and the environment that built the change could not check that repository out.
+- Run that will deliver the figures: a heavy run with the page measurement of DFXswiss/app#2363.
+
 The page of DFXswiss/app#2607 (the steady payment screen of a Lightning or Spark payment) stands in a table of its own:
 
 | Page or call                                                                                                                                                                                                                                                                                                               | Reason it is not measured                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | Run that will deliver the figure                                                                                                                                                                       | Pull request      | Maximum ms |
@@ -254,9 +265,13 @@ The calls of DFXswiss/app#2693 (EVM assets in the purchase and the sale of the D
 - **The first EVM offer on `/wallet/buy` and `/wallet/sell`.** It waits for a chain of requests, one after another:
   `GET /v1/auth/signMessage`, `GET /v2/user`, `POST /v1/auth`, then `PUT /v1/buy/paymentInfos` or
   `PUT /v1/sell/paymentInfos` twice (the offer and its exact price; on `/wallet/buy` the two run at the same time). The
-  first three run once per visit of the page. Their order is a security rule and cannot run in parallel: the API reads
-  `POST /v1/auth` with a session it no longer accepts as one without a session and would open a second account, so the
-  session is proven after the signature, with the last request before it. Reason: these offers show only while
+  first three run once per visit of the page. Their order cannot run in parallel: `POST /v1/auth` needs the signature of
+  the first answer and, from the second, whether the API adds an address to a named account
+  (`capabilities.canAddLoginAddress`). An API without it reads `POST /v1/auth` with a session it no longer accepts as one
+  without a session and would open a second account, so there the session is proven with the last request before it.
+  With it the wallet adds `accountId` to `POST /v1/auth` (DFXswiss/app#2733) and makes no further request; the API's own
+  single measurements of that call are 203.9, 320.7 and 340.3 ms on its test database (DFXswiss/backend#7437), which is no
+  figure at production volume. Reason: these offers show only while
   wallet-api's family `evm` is on, and it is off in the stack of `scripts/response-times/measure.js` and in the
   full-stack harness, so no run reaches them; the time of `/wallet/buy` in
   [response-times.csv](response-times.csv) is of the Bitcoin offer alone. Run that delivers the figure: the full-stack
@@ -319,6 +334,31 @@ it does, those entries stay here, and DFXswiss/app#2601 names them as gaps.
   like production's can only come from a full-stack E2E run with such a volume, and those runs are held. Run that
   delivers the figure: the full-stack E2E with a volume like production's, through the wallet's confirmation of a
   purchase, once the owner releases the heavy runs. Entered by DFXswiss/app#2174.
+- **Page `/invoice?recipient=<route>&pay=1` (the invoice page for the payer, switch invoicePayerMode), with the call it
+  waits for, `GET /v1/paymentLink/recipient`.** Reason: the row `/invoice` of `docs/response-times.csv` times the page of
+  the merchant on the small page stack (28.0 ms); a figure of the payer's page at a volume like production's can only
+  come from a full-stack E2E run with such a volume, and those runs are held. Run that delivers the figure: the
+  full-stack E2E with a volume like production's, through the payer cases of `e2e-stack/specs/payment-links.spec.ts`,
+  once the owner releases the heavy runs. Entered by DFXswiss/app#2737.
+- **`GET /v1/paymentLink/payment` from `/invoice` (the check of the typed invoice, which opens it).** Reason: only the
+  typed invoice sends it, so the page visit above does not, and its figure at a volume like production's can only come
+  from a full-stack E2E run with such a volume, and those runs are held. Its maximum stands in "Calls with a higher
+  maximum". Run that delivers the figure: as for the page above. Entered by DFXswiss/app#2737.
+- **`POST /v1/auth/addressStatus`, with the `GET /v1/auth/signMessage` before it (whether DFX knows the login address of
+  a new passkey wallet; asked over the DFX session of an account with `capabilities.canAddLoginAddress`, and again after
+  an add that failed).** Maximum 500 ms. Reason: only an action of the visitor sends it (Buy, Sell and the other DFX
+  sign-ins of the wallet, the passkey on `/login/passkey`), so no page measurement reaches it, and its figure at
+  front-api at a volume like production's can only come from a heavy run. The DFX API alone took 19.0 and 26.7 ms, one
+  request each, on its test database (`docs/response-times/` of DFXswiss/backend, 2026-12-30 and 2026-12-31), which is
+  no proof for production's volume. Run that delivers the figure: a full-stack run at a volume like production's that
+  records the times of single calls; the question of the account in `e2e-stack/specs/wallet-entry-points.spec.ts` sends
+  the request. Entered by DFXswiss/app#2701.
+- **`POST /v1/auth` with `accountId` (the choice "Add to this account" of the same question).** Maximum 500 ms. Reason:
+  as above; only the click sends it. The DFX API alone took 203.9, 320.7 and 340.3 ms, single requests on its test
+  database (`docs/response-time-inventory.md` of DFXswiss/backend, DFXswiss/backend#7437, test run tr-ea859a713553,
+  2026-12-31), within the maximum and no proof for production's volume. Run that delivers the figure: as above; the case
+  "/login/passkey adds a new wallet to the signed-in mail account where the DFX API allows it" of the same spec sends the
+  request. Entered by DFXswiss/app#2701.
 
 | Page or call                                                                                                 | Waited for by | Why not measured                                                                          | Run that delivers the figure                                                                                                                  | Entered by        | Maximum ms |
 | ------------------------------------------------------------------------------------------------------------ | ------------- | ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- | ---------: |
@@ -345,6 +385,26 @@ part is DFXswiss/backend#7237), so the view with data and its call were never lo
 | -------------------------------------------------------------------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- | ---------: |
 | Page `/partner-dashboard` with the statistics after a company sign-in            | -                                      | no stack sends the signal `canViewPaymentSummary`, and only the full-stack harness at production volume delivers it, a heavy run the owner holds | a full-stack run outside the CI on `develop` of the app and of an API that sends the signal, at a volume like production's, that records this time, started by a person once the owner releases the heavy runs | DFXswiss/app#2477 |        500 |
 | `GET /v2/kyc/client/payments/summary` (the statistics of the company's payments) | the statistics of `/partner-dashboard` | as above                                                                                                                                         | as above; `e2e-stack/specs/partner-dashboard.spec.ts` then needs a case with the signal                                                                                                                        | DFXswiss/app#2477 |        500 |
+
+- **The Lightning send view of `/wallet/send` after a scan (its preparing screen) and the call that prepares the
+  payment, `POST /v1/wallet/spark/send`.** Maximum: 500 ms each. The view sends the call by itself for a code with a
+  fixed amount, after `POST /v1/wallet/destination` has answered and the answer matches the scanned code. The owner
+  exempts this one wait (the destination check, then the preparation) from the rule of [REVIEW.md](../REVIEW.md) that a
+  page that waits for one request before it starts the next is a defect (Daniel-DFX, 2026-12-29,
+  [comment on DFXswiss/app#2609](https://github.com/DFXswiss/app/pull/2609#issuecomment-8194330117)); the decision covers
+  no other wait and raises no maximum. Receiver and amount show with the first answer; the fee, the total and
+  **Offer valid until** wait for the preparation, and for an amount entered in fiat its sats and **Price of 1 BTC** as
+  well. Reason: the view needs a signed-in passkey wallet, a scanned code and wallet-api's Spark service, which the stack
+  of `scripts/response-times/measure.js` does not have; at a volume like production's only the full-stack harness
+  delivers the figure, a heavy run the owner holds. Run that delivers the figure: a full-stack run outside the CI on
+  `develop` at a volume like production's that records these times, once the owner releases the heavy runs; case 11 of
+  `e2e-stack/specs/spark-lightning.spec.ts` opens the preparing screen and sends the call. Entered by
+  DFXswiss/app#2731.
+- **The call that closes such a payment unsigned, `POST /v1/wallet/spark/send/:id/refusal`.** Maximum: 500 ms. The
+  wallet package also sends it when the view of the payment is left before the confirmation. No view waits for it.
+  Reason: as for the entry above, only the full-stack harness has the signed-in wallet and wallet-api's Spark service.
+  Run that delivers the figure: the same full-stack run outside the CI, once the owner releases the heavy runs; cases 7,
+  11, 13, 15 and 16 of `e2e-stack/specs/spark-lightning.spec.ts` send the call. Entered by DFXswiss/app#2731.
 
 ## Calls with a higher maximum
 

@@ -42,6 +42,7 @@ import {
 } from './fixtures/passkey-wallet';
 import { passwordWalletOn } from './fixtures/password-wallet';
 import { recordRequests } from './fixtures/switch-off';
+import { KEEP_UNLOCKED, SET_HEADING, WALLET_NAME } from './fixtures/wallet-texts';
 import {
   setPriceMockMode,
   setWalletApiReachable,
@@ -51,6 +52,7 @@ import {
   walletApiGet,
   walletDb,
 } from './fixtures/wallet-api';
+import { fillSecret, NO_RECORDING } from './fixtures/no-recording';
 
 /**
  * The isolated loc build on DEV's wallet-api profile, in both switch sets: the position of wallet-api's feature
@@ -63,6 +65,7 @@ const NEW_PASSWORD = 'staple battery horse 2';
 // The browser resolves the hosted names to tls-edge (HOSTED_RESOLVER_ARGS); the isolated loc build of the pair calls its
 // local API.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
+test.use(NO_RECORDING);
 
 /** Settings › Imported wallets; returns the sheet, whatever it shows first. */
 async function openImportsSheet(page: Page): Promise<Locator> {
@@ -184,10 +187,10 @@ test.describe('Imported wallets of a password account', () => {
     // A new wallet with a passkey without PRF: the app asks for a password and keeps the wallet unlocked on this device.
     await showChoice(page);
     await page.getByRole('button', { name: 'Create a new wallet' }).click();
-    await page.getByLabel('Wallet name').fill('E2E password imports');
+    await page.getByLabel(WALLET_NAME).fill('E2E password imports');
     await page.getByRole('button', { name: 'Create wallet' }).click();
-    await expect(page.getByRole('heading', { name: 'Set your wallet password' })).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByLabel(/^Keep the wallet unlocked on this device/)).toBeChecked();
+    await expect(page.getByRole('heading', { name: SET_HEADING })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByLabel(KEEP_UNLOCKED)).toBeChecked();
     await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
     await page.getByLabel('Confirm password').fill(PASSWORD);
     await page.getByRole('button', { name: 'Set password' }).click();
@@ -221,7 +224,7 @@ test.describe('Imported wallets of a password account', () => {
     const name = 'E2E password savings';
     let sheet = await openImportsSheet(page);
     await sheet.getByRole('button', { name: 'Add existing wallet' }).click();
-    await sheet.getByLabel('Recovery words').fill(words);
+    await fillSecret(sheet.getByLabel('Recovery words'), words);
     const preview = sheet.locator('p', { hasText: 'First address' }).locator('b');
     await expect(preview).toHaveText(regtestReceiveAddress(words, 0), { timeout: 30_000 });
     // The note names the factor of this account.
@@ -235,13 +238,9 @@ test.describe('Imported wallets of a password account', () => {
     const [stored] = await importsOfAccount(walletAccountId);
     expect(stored).toMatchObject({ purpose: 'imported-seed', format_version: 1, alg: 'A256GCM' });
     const bytes = stored.ciphertext.toString('latin1');
-    for (const plain of [
-      ...words.split(' ').filter((word) => word.length >= 4),
-      name,
-      regtestReceiveAddress(words, 0),
-    ]) {
-      expect(bytes.includes(plain), `the ciphertext holds "${plain}" as plaintext`).toBe(false);
-    }
+    const secrets = [...words.split(' ').filter((word) => word.length >= 4), name, regtestReceiveAddress(words, 0)];
+    const readable = secrets.filter((plain) => bytes.includes(plain)).length;
+    expect(readable, 'words, name and address the ciphertext holds as plaintext').toBe(0);
     expect(await slotsOfImport(stored.id)).toEqual([{ kind: 'passphrase', credential_id: null }]);
     await waitForImportSynced(stored.id);
     await closeSheet(sheet);

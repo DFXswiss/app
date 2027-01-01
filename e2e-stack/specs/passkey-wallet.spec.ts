@@ -13,7 +13,8 @@
  * Scan and the display choice across tabs and logins, the desk actions and history preview
  * with three payments for PRF and password wallets, no way into the main app before and after the unlock, a payment
  * shown live through wallet-api's event stream without a page reload while the app switch walletLiveUpdates and
- * wallet-api's feature liveUpdates are on (no stream while one is off), Receive (unconfirmed and confirmed in the
+ * wallet-api's feature liveUpdates are on (no stream while one is off), in the history and, in the glass design, on the
+ * open Receive page, Receive (unconfirmed and confirmed in the
  * history and on the transaction page; while wallet-api's feature `portfolioHistory` is on the total and the chart of
  * wallet-api's portfolio, and with its feature `assetList` the asset row, valued at the price source's price in CHF and
  * EUR, kept while the price source fails; while `portfolioHistory` is off the earlier balance chart and no portfolio),
@@ -89,12 +90,13 @@ import type { BrowserContext, Page, Request } from '@playwright/test';
 import { apiGet, apiPut } from './fixtures/api-client';
 import { loginAs } from './fixtures/auth';
 import { runSwitchSet } from './fixtures/feature-switches';
-import { followSwitch } from './fixtures/follow-switch';
+import { followAccountChoice, followSwitch } from './fixtures/follow-switch';
 import { allowHostedNames } from './fixtures/hosted-wallet';
 import { queryRows } from './fixtures/db';
 import { cleanupCreatedData, createBankAccount, createUser, ensurePersonalDataComplete } from './fixtures/factories';
 import { TEST_COUNTERPARTY_IBAN, TEST_IBAN } from './fixtures/test-data';
 import {
+  askForAmount,
   blockButton,
   blockStep,
   chooseDeskAction,
@@ -107,6 +109,9 @@ import {
   deskChoice,
   exitEntry,
   expectDesk,
+  expectEmptyWalletLoaded,
+  expectIncomingAfterFocus,
+  expectIncomingPayment,
   expectNoSettingsEntry,
   expectSellOrigin,
   glassOn,
@@ -116,6 +121,7 @@ import {
   loginWallet,
   mnemonicOf,
   openBankPurchase,
+  openHistory,
   openManualRecipient,
   openReceiveAddress,
   openSellFromDesk,
@@ -183,6 +189,7 @@ import {
   switchOn,
   walletApiFeatureOn,
 } from './fixtures/password-wallet';
+import { SET_HEADING, WALLET_NAME } from './fixtures/wallet-texts';
 import { extendedKeyBody, regtestAccountTprv, regtestReceiveAddress } from './fixtures/bip84';
 import {
   bitcoinRpc,
@@ -218,6 +225,10 @@ import {
 } from './fixtures/wallet-api';
 import { createInvitationWallet, expectWalletInvitation, storedInviteKey } from './fixtures/invitation';
 import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
+import { clickAt, NO_RECORDING } from './fixtures/no-recording';
+
+// Recovery words or keys are on the page: a failure keeps no recording of it.
+test.use(NO_RECORDING);
 
 /**
  * wallet-api as the page reaches it: front-api at REACT_APP_API_URL of the stack's frontend build
@@ -270,6 +281,18 @@ const BROWSER_HEADERS: readonly string[] = [
 
 /** The one header whose value follows the body, so it may differ between two requests of the same kind. */
 const VOLATILE_HEADERS: readonly string[] = ['content-length'];
+
+/**
+ * Starts no interval of 30 seconds or more on `page`: the safety poll (LIVE_FALLBACK_POLL_MS, passkey-live.ts) is the one
+ * repeated load beside wallet-api's event stream, so without it only the stream can bring a payment.
+ */
+async function withoutSafetyPoll(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const start = window.setInterval.bind(window) as (...args: unknown[]) => number;
+    window.setInterval = ((handler: unknown, delay = 0, ...args: unknown[]) =>
+      delay >= 30_000 ? 0 : start(handler, delay, ...args)) as typeof window.setInterval;
+  });
+}
 
 type HeaderRule = (value: string | undefined) => boolean;
 const json: HeaderRule = (value) => value === 'application/json';
@@ -414,6 +437,21 @@ function wordsIn(text: string, words: readonly string[]): string[] {
   return words.filter((word) => new RegExp(`\\b${word.replace(/[^A-Za-z]/g, '')}\\b`, 'i').test(text));
 }
 
+/**
+ * `text` as the report of a failed check may name it: one that holds a shown word, also URL-encoded, is left out, with the
+ * number of the words in it (fixtures/no-recording.ts).
+ */
+function reportable(text: string, words: readonly string[]): string {
+  let decoded = text;
+  try {
+    decoded = decodeURIComponent(text);
+  } catch {
+    // A text that does not decode is scanned as it is.
+  }
+  const held = wordsIn(`${text}\n${decoded}`, words).length;
+  return held > 0 ? `[left out, ${held} of the shown words in it]` : text;
+}
+
 /** The requests of `requests` grouped by kindOf. */
 function byKind(requests: readonly Request[]): Map<string, Request[]> {
   const groups = new Map<string, Request[]>();
@@ -492,6 +530,7 @@ async function requestsOutsideTheWallet(
     return headers;
   };
   const found: string[] = [];
+  const told = (text: string): string => reportable(text, words);
   for (const request of judged) {
     const problems: string[] = [];
     const url = new URL(request.url());
@@ -501,18 +540,18 @@ async function requestsOutsideTheWallet(
     const postData = request.postData();
 
     const origin = shape?.origin ?? PAGE_WALLET_API_ORIGIN;
-    if (url.origin !== origin) problems.push(`origin ${url.origin} is not ${origin}`);
+    if (url.origin !== origin) problems.push(`origin ${told(url.origin)} is not ${origin}`);
     if (url.username !== '' || url.password !== '' || url.hash !== '') {
       problems.push('credentials or a fragment in the URL');
     }
-    if (!shape) problems.push(`no quiet request is ${method} ${url.pathname}`);
+    if (!shape) problems.push(`no quiet request is ${method} ${told(url.pathname)}`);
     if (shape) {
       const query = shape.query ?? {};
       const seen: string[] = [];
       for (const [key, value] of queryEntries(url)) {
-        if (!Object.keys(query).includes(key)) problems.push(`query key ${key} is not allowed`);
+        if (!Object.keys(query).includes(key)) problems.push(`query key ${told(key)} is not allowed`);
         else if (seen.includes(key)) problems.push(`query key ${key} twice`);
-        else if (!query[key](value)) problems.push(`query ${key}=${value} is not allowed`);
+        else if (!query[key](value)) problems.push(`query ${key}=${told(value)} is not allowed`);
         seen.push(key);
       }
       for (const key of Object.keys(query)) {
@@ -528,7 +567,7 @@ async function requestsOutsideTheWallet(
         const entries = Object.entries(value);
         const keys = shape.body;
         for (const [key, item] of entries) {
-          if (!Object.keys(keys).includes(key)) problems.push(`body key ${key} is not allowed`);
+          if (!Object.keys(keys).includes(key)) problems.push(`body key ${told(key)} is not allowed`);
           else if (!keys[key](item)) problems.push(`body ${key} is not allowed`);
         }
         for (const key of Object.keys(keys)) {
@@ -548,7 +587,7 @@ async function requestsOutsideTheWallet(
     const headers = await readHeaders(request);
     const allowed = [...BROWSER_HEADERS, ...Object.keys(shape?.headers ?? {})];
     for (const name of Object.keys(headers)) {
-      if (!allowed.includes(name)) problems.push(`header ${name} is not allowed`);
+      if (!allowed.includes(name)) problems.push(`header ${told(name)} is not allowed`);
     }
     for (const [name, rule] of Object.entries(shape?.headers ?? {})) {
       if (!rule(headers[name])) problems.push(`header ${name} has a value that is not allowed`);
@@ -559,7 +598,7 @@ async function requestsOutsideTheWallet(
     const earlier = earlyKinds.get(kind) ?? [];
     const earlierHeaders: Record<string, string>[] = [];
     for (const previous of earlier) earlierHeaders.push(await readHeaders(previous));
-    if (earlier.length === 0) problems.push(`no request of the kind ${kind} before the reveal to compare it with`);
+    if (earlier.length === 0) problems.push('no request of this kind before the reveal to compare it with');
     if (earlier.length > 0) {
       const parts = exactParts(request);
       const earlierParts = earlier.map(exactParts);
@@ -582,7 +621,7 @@ async function requestsOutsideTheWallet(
           .filter((name) => !earlierHeaders.some((item) => item[name] === headers[name]));
         problems.push(
           differing.length > 0
-            ? `header ${differing.join(', ')} differs from every earlier request of this kind`
+            ? `header ${differing.map(told).join(', ')} differs from every earlier request of this kind`
             : 'its header set equals no earlier request of this kind',
         );
       }
@@ -611,9 +650,12 @@ async function requestsOutsideTheWallet(
         .filter(([name, value]) => !earlierHeaders.some((item) => item[name] === value))
         .map(([, value]) => value),
     ];
-    for (const word of wordsIn(scanned.join('\n'), words)) problems.push(`the shown word "${word}" goes out`);
+    // Their number only: the report keeps what a check says. A part of the request that holds one is left out (told).
+    const goingOut = wordsIn(scanned.join('\n'), words).length;
+    if (goingOut > 0) problems.push(`${goingOut} of the shown words go out`);
 
-    if (problems.length > 0) found.push(`${kindOf(request)}${url.search}: ${problems.join('; ')}`);
+    const query = goingOut > 0 ? '' : told(url.search);
+    if (problems.length > 0) found.push(`${told(kind)}${query}: ${problems.join('; ')}`);
   }
   return found;
 }
@@ -628,7 +670,8 @@ type Cookie = Awaited<ReturnType<BrowserContext['cookies']>>[number];
  */
 function cookieChanges(before: readonly Cookie[], after: readonly Cookie[], words: readonly string[]): string[] {
   const key = (cookie: Cookie): string => JSON.stringify([cookie.name, cookie.value, cookie.domain, cookie.path]);
-  const where = (cookie: Cookie): string => `cookie ${cookie.name} on ${cookie.domain}${cookie.path}`;
+  const where = (cookie: Cookie): string =>
+    `cookie ${reportable(cookie.name, words)} on ${reportable(`${cookie.domain}${cookie.path}`, words)}`;
   const keysBefore = before.map(key);
   const keysAfter = after.map(key);
   const changes: string[] = [];
@@ -639,9 +682,8 @@ function cookieChanges(before: readonly Cookie[], after: readonly Cookie[], word
     if (!keysAfter.includes(key(cookie))) changes.push(`${where(cookie)} is gone or changed since before the reveal`);
   }
   for (const cookie of [...before, ...after]) {
-    for (const word of wordsIn(`${cookie.name}\n${cookie.value}`, words)) {
-      changes.push(`the shown word "${word}" is in ${where(cookie)}`);
-    }
+    const shown = wordsIn(`${cookie.name}\n${cookie.value}`, words).length;
+    if (shown > 0) changes.push(`${shown} of the shown words are in ${where(cookie)}`);
   }
   return changes.filter((item, index) => changes.indexOf(item) === index);
 }
@@ -809,6 +851,7 @@ test.describe('Passkey wallet with wallet-api', () => {
       await backToDesk(page, 'Send');
       await expect(scan).toBeFocused();
       await settings.click();
+      await openSettingsGroup(page, 'Display');
       await expect(on).toHaveAttribute('aria-pressed', 'true');
       const root = page.locator('#app-root');
       await page.emulateMedia({ contrast: 'more' });
@@ -855,6 +898,7 @@ test.describe('Passkey wallet with wallet-api', () => {
       if (session === 'password') await loginWithPassword(page);
       else await loginWallet(page);
       await settings.click();
+      await openSettingsGroup(page, 'Display');
       await expect(off).toHaveAttribute('aria-pressed', 'true');
       await on.click();
       await expect(on).toHaveAttribute('aria-pressed', 'true');
@@ -933,7 +977,9 @@ test.describe('Passkey wallet with wallet-api', () => {
       await expectBuyOpen(page, ownPages);
     });
 
-    it(`three Bitcoin payments follow the history preview switch (${session})`, async ({ page }) => {
+    it(`three Bitcoin payments show in the history, which the glass design folds behind one line (${session})`, async ({
+      page,
+    }) => {
       if (!(await createDeskWallet(page, 'History wallet'))) return;
       test.setTimeout(360_000);
       const address = await openReceiveAddress(page);
@@ -949,22 +995,32 @@ test.describe('Passkey wallet with wallet-api', () => {
         await reloadUntilShown(page, confirmed);
       }
 
-      const all = history.getByRole('button', { name: 'Show all' });
-      const less = history.getByRole('button', { name: 'Show less' });
+      const line = history.getByRole('button', { name: 'History', exact: true });
       const newestFirst = [...payments].reverse();
+      await expect(amounts).toHaveText(newestFirst);
+      await expect(history.getByRole('button', { name: /^Show (all|less|more)$/ })).toHaveCount(0);
       if (!switchOn('walletGlassDesign')) {
-        await expect(amounts).toHaveText(newestFirst);
-        await expect(history.getByRole('button', { name: /^Show (all|less|more)$/ })).toHaveCount(0);
+        await expect(line).toHaveCount(0);
         return;
       }
-      for (let round = 0; round < 2; round++) {
-        await expect(amounts).toHaveText(newestFirst.slice(0, 2));
-        await expect(all).toHaveAttribute('aria-expanded', 'false');
-        await all.click();
-        await expect(amounts).toHaveText(newestFirst);
-        await expect(less).toHaveAttribute('aria-expanded', 'true');
-        if (round === 0) await less.click();
-      }
+      // The one line folds the whole list away and shows all of it again.
+      await expect(line).toHaveAttribute('aria-expanded', 'true');
+      await line.click();
+      await expect(line).toHaveAttribute('aria-expanded', 'false');
+      await expect(amounts).toHaveCount(0);
+      await line.click();
+      await expect(amounts).toHaveText(newestFirst);
+
+      // The way back from a transaction finds the history open, the way back from another page finds it closed.
+      await history.getByRole('button').filter({ hasText: payments[0] }).click();
+      await expect(page).toHaveURL(/\/wallet\/tx\//);
+      await page.getByRole('button', { name: 'Back', exact: true }).click();
+      await expectDesk(page);
+      await expect(line).toHaveAttribute('aria-expanded', 'true');
+      await openReceiveAddress(page);
+      await backToDesk(page, 'Receive');
+      await expect(line).toHaveAttribute('aria-expanded', 'false');
+      await expect(amounts).toHaveCount(0);
     });
   }
 
@@ -1155,6 +1211,8 @@ test.describe('Passkey wallet with wallet-api', () => {
     const send = walletPage(page, 'Send').or(sendPage(page)).first();
     await expect(send).toBeVisible();
     await send.getByRole('button', { name: 'Back', exact: true }).click();
+    await expectDesk(page);
+    await openHistory(page);
     await expect(received).toBeVisible();
     await actions.getByRole('button', { name: /^Receive( or buy)?$/ }).click();
     await expect(walletPage(page, 'Receive')).toBeVisible();
@@ -1223,15 +1281,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     test.setTimeout(480_000);
     const appLive = switchOn('walletLiveUpdates');
     const apiLive = await walletApiFeatureOn('liveUpdates', LOC_WALLET_API_URL);
-    if (appLive && apiLive) {
-      // The safety poll (LIVE_FALLBACK_POLL_MS, passkey-live.ts) is the one repeated load beside the stream: no interval
-      // of 30 seconds or more starts on this page.
-      await page.addInitScript(() => {
-        const start = window.setInterval.bind(window) as (...args: unknown[]) => number;
-        window.setInterval = ((handler: unknown, delay = 0, ...args: unknown[]) =>
-          delay >= 30_000 ? 0 : start(handler, delay, ...args)) as typeof window.setInterval;
-      });
-    }
+    if (appLive && apiLive) await withoutSafetyPoll(page);
     const streamRequests: string[] = [];
     page.on('request', (request) => {
       if (new URL(request.url()).pathname.endsWith('/v1/wallet/events')) streamRequests.push(request.url());
@@ -1276,13 +1326,52 @@ test.describe('Passkey wallet with wallet-api', () => {
 
     const streams = streamRequests.length;
     await payTo(address, 50_000);
-    await expect(received.filter({ hasText: 'Unconfirmed' })).toBeVisible({ timeout: 120_000 });
+    // The first payment brings the history of a wallet that was empty; the visitor unfolds it, which asks for nothing.
+    await expect(async () => {
+      await openHistory(page);
+      await expect(received.filter({ hasText: 'Unconfirmed' })).toBeVisible({ timeout: 1_000 });
+    }).toPass({ timeout: 120_000 });
     await mineBlocks(1);
     await expect(received.filter({ hasNotText: 'Unconfirmed' })).toBeVisible({ timeout: 120_000 });
 
     expect(loads).toBe(0);
     // A stream opened again loads the data once by itself, so the open one must have brought both steps.
     expect(streamRequests, 'no stream opened again since the payment').toHaveLength(streams);
+  });
+
+  // The same event stream on Receive of the glass design (switch walletGlassDesign), whose open page shows the payment in
+  // place of its code: neither a focus of the window nor a reload loads the account here.
+  it('Receive shows a payment live on the open page, first on its way, then received', async ({ page }) => {
+    test.setTimeout(480_000);
+    const glass = switchOn('walletGlassDesign');
+    const appLive = switchOn('walletLiveUpdates');
+    const apiLive = await walletApiFeatureOn('liveUpdates', LOC_WALLET_API_URL);
+    test.skip(!glass || !appLive || !apiLive, 'Receive shows a payment live in the glass design with live updates');
+    await withoutSafetyPoll(page);
+    let streams = 0;
+    page.on('request', (request) => {
+      if (new URL(request.url()).pathname.endsWith('/v1/wallet/events')) streams += 1;
+    });
+    await installPrfAuthenticator(page);
+    await openWallet(page);
+    await registerWallet(page, 'E2E live receive');
+    await expectEmptyWalletLoaded(page);
+    const address = await openReceiveAddress(page);
+    let loads = 0;
+    page.on('load', () => (loads += 1));
+    const opened = streams;
+    expect(opened, 'the wallet follows the event stream').toBeGreaterThan(0);
+
+    await payTo(address, 30_000);
+    await expectIncomingPayment(page, 'Payment on its way', 120_000);
+    await expect(page.getByTestId('passkey-send-done-amount')).toHaveText('+0.0003 BTC');
+    await mineBlocks(1);
+    await expectIncomingPayment(page, 'Payment received', 120_000);
+    expect(loads).toBe(0);
+    // A stream opened again loads the data once by itself, so the open one must have brought both steps.
+    expect(streams, 'no stream opened again since the payment').toBe(opened);
+    await page.getByRole('button', { name: 'Done', exact: true }).click();
+    await expectDesk(page);
   });
 
   it('a payment to the receive address shows up, first unconfirmed, then confirmed', async ({ page }) => {
@@ -1434,6 +1523,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     // The visitor switches the currency; wallet-api values the same balance in EUR: 77 810.20 EUR/BTC, in the card,
     // the chart and the asset row.
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Display');
     await page.getByRole('group', { name: 'Currency' }).getByRole('button', { name: 'EUR', exact: true }).click();
     await page.keyboard.press('Escape');
     await expect(page.getByRole('button', { name: /^Total balance 77 \.81 €/ })).toBeVisible({ timeout: 30_000 });
@@ -1530,6 +1620,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     const device = await installPrfAuthenticator(page);
     await openWallet(page);
     await registerWallet(page, 'E2E send wallet');
+    if (switchOn('walletGlassDesign')) await expectEmptyWalletLoaded(page);
     // The copies of the wallet say what was copied, visibly and to screen readers (DFXswiss/app#2111). The clipboard of
     // the page records what it was given, as the in-app browser test of Copy link does; also after the reloads below.
     const recordClipboard = () => {
@@ -1561,10 +1652,25 @@ test.describe('Passkey wallet with wallet-api', () => {
     // The tile says it visibly; the sentence above is for screen readers (the receive page has no room for a line).
     await expect(receive.getByRole('button', { name: 'Not copied', exact: true })).toBeVisible();
     await page.evaluate(recordClipboard);
-    await backToDesk(page, 'Receive');
-    await payTo(address, 200_000);
-    await mineBlocks(1);
-    await waitForChainTip(await blockCount());
+    if (switchOn('walletGlassDesign')) {
+      // With an amount Receive hands over the standard payment link, and the payment shows while the page stays open:
+      // on its way from the mempool, received once wallet-api saw its block.
+      await askForAmount(page, '0.002', 'Stack run');
+      await receive.getByRole('button', { name: /^(Copy|Copied|Not copied)$/ }).click();
+      await expect.poll(copiedText).toBe(`bitcoin:${address}?amount=0.002&label=Stack%20run`);
+      await payTo(address, 200_000);
+      await expectIncomingAfterFocus(page, 'Payment on its way');
+      await expect(page.getByTestId('passkey-send-done-amount')).toHaveText('+0.002 BTC');
+      await mineBlocks(1);
+      await waitForChainTip(await blockCount());
+      await expectIncomingAfterFocus(page, 'Payment received');
+      await page.getByRole('button', { name: 'Done', exact: true }).click();
+    } else {
+      await backToDesk(page, 'Receive');
+      await payTo(address, 200_000);
+      await mineBlocks(1);
+      await waitForChainTip(await blockCount());
+    }
     // 200 000 sats at 72 514.31 CHF/BTC.
     await reloadUntilShown(page, page.getByRole('button', { name: /^Total balance 145 \.03 CHF/ }));
     const account = await walletAccountOfCredential(await device.onlyCredentialId());
@@ -2136,14 +2242,14 @@ test.describe('Passkey wallet with wallet-api', () => {
       const create = page.getByRole('button', { name: 'Create a new wallet' });
       if (switchOn('walletCreateOnError')) {
         await create.click();
-        await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeVisible();
+        await expect(page.getByRole('heading', { name: /^Welcome to (DFX|your DFX Web Wallet)$/ })).toBeVisible();
         await page.getByRole('button', { name: 'Back' }).click();
         await expect(page.getByRole('alert')).toHaveText(
           'The wallet service cannot be reached right now. Your bitcoin is safe. Check your connection and try again in a moment.',
         );
       } else {
         await expect(create).toHaveCount(0);
-        await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toHaveCount(0);
+        await expect(page.getByRole('heading', { name: /^Welcome to (DFX|your DFX Web Wallet)$/ })).toHaveCount(0);
       }
       await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
     });
@@ -2175,7 +2281,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     if (!createOnError) {
       await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Create a new wallet' })).toHaveCount(0);
-      await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toHaveCount(0);
+      await expect(page.getByRole('heading', { name: /^Welcome to (DFX|your DFX Web Wallet)$/ })).toHaveCount(0);
       expect(await device.passkeys()).toHaveLength(0);
       return;
     }
@@ -2183,8 +2289,8 @@ test.describe('Passkey wallet with wallet-api', () => {
     // The welcome step of the entry screen: the name the visitor gives becomes a new passkey and a new account of the
     // harness's wallet-api, and the desk opens.
     await page.getByRole('button', { name: 'Create a new wallet' }).click();
-    await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeVisible();
-    await page.getByLabel('Wallet name').fill('E2E wallet from the error card');
+    await expect(page.getByRole('heading', { name: /^Welcome to (DFX|your DFX Web Wallet)$/ })).toBeVisible();
+    await page.getByLabel(WALLET_NAME).fill('E2E wallet from the error card');
     await page.getByRole('button', { name: 'Create wallet' }).click();
     await expectDesk(page);
     expect(await device.passkeys()).toHaveLength(1);
@@ -2342,7 +2448,9 @@ test.describe('Passkey wallet with wallet-api', () => {
     expect(regtestReceiveAddress(mnemonic, 0)).toBe(address);
   });
 
-  test('the welcome step explains self-custody as plain text with the exit guide link, without an extra step', async ({
+  // Without the glass design it explains self-custody as plain text with the link to the exit guide; the glass design has
+  // the shorter step without these sentences.
+  test('the welcome step creates the wallet without an extra step, with self-custody as plain text at most', async ({
     page,
   }) => {
     test.setTimeout(180_000);
@@ -2350,21 +2458,25 @@ test.describe('Passkey wallet with wallet-api', () => {
     await openWallet(page);
     await showChoice(page);
     await page.getByRole('button', { name: 'Create a new wallet' }).click();
-    await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /^Welcome to (DFX|your DFX Web Wallet)$/ })).toBeVisible();
 
-    await expect(
-      page.getByText('You alone hold your bitcoin. DFX can neither access it nor restore it.'),
-    ).toBeVisible();
-    await expect(
-      page.getByText('You can find your 12 recovery words at any time under Settings → Export.'),
-    ).toBeVisible();
+    const custody = page.getByText('You alone hold your bitcoin. DFX can neither access it nor restore it.');
+    const words = page.getByText('You can find your 12 recovery words at any time under Settings → Export.');
     const guide = page.getByRole('link', { name: 'How to open your wallet with your 12 words, without DFX' });
-    await expect(guide).toHaveAttribute('href', 'https://docs.dfx.swiss/en/wallet-exit.html');
-    await expect(guide).toHaveAttribute('target', '_blank');
+    if (glassOn()) {
+      await expect(custody).toHaveCount(0);
+      await expect(words).toHaveCount(0);
+      await expect(guide).toHaveCount(0);
+    } else {
+      await expect(custody).toBeVisible();
+      await expect(words).toBeVisible();
+      await expect(guide).toHaveAttribute('href', 'https://docs.dfx.swiss/en/wallet-exit.html');
+      await expect(guide).toHaveAttribute('target', '_blank');
+    }
     // Informational only: nothing to tick before the wallet is created.
     await expect(page.getByRole('checkbox')).toHaveCount(0);
 
-    await page.getByLabel('Wallet name').fill('E2E welcome wallet');
+    await page.getByLabel(WALLET_NAME).fill('E2E welcome wallet');
     await page.getByRole('button', { name: 'Create wallet' }).click();
     await expectDesk(page);
   });
@@ -2464,18 +2576,24 @@ test.describe('Passkey wallet with wallet-api', () => {
       expect(asked).not.toContain(position);
       const expected = words[position - 1];
       const options = (await check.getByRole('button').allInnerTexts()).map((text) => text.trim());
-      expect(options).toContain(expected);
+      // No assertion and no locator names a word: the report would show it (fixtures/no-recording.ts).
+      expect(options.includes(expected), 'the asked word is one of the options').toBe(true);
       // Every option is a word of the same list: nothing on the screen gives the answer away.
-      for (const option of options) expect(words).toContain(option);
+      expect(
+        options.every((option) => words.includes(option)),
+        'every option is one of the 12 words',
+      ).toBe(true);
       if (!wrongTried) {
         wrongTried = true;
-        const wrong = options.find((option) => option !== expected) as string;
-        await check.getByRole('button', { name: wrong, exact: true }).click();
+        await clickAt(
+          check.getByRole('button'),
+          options.findIndex((option) => option !== expected),
+        );
         await expect(feedback).toHaveText('That is not right. Look at your paper again.');
         await expect(check.locator('legend')).toHaveText(legend);
       }
       asked.push(position);
-      await check.getByRole('button', { name: expected, exact: true }).click();
+      await clickAt(check.getByRole('button'), options.indexOf(expected));
       await answered(legend);
     }
     // Twelve words: the check asks RECOVERY_CHALLENGE_SIZE (3) different positions.
@@ -2495,7 +2613,8 @@ test.describe('Passkey wallet with wallet-api', () => {
       const position = Number(/(\d+)/.exec(legend)?.[1]);
       expect(askedAgain).not.toContain(position);
       askedAgain.push(position);
-      await check.getByRole('button', { name: words[position - 1], exact: true }).click();
+      const options = (await check.getByRole('button').allInnerTexts()).map((text) => text.trim());
+      await clickAt(check.getByRole('button'), options.indexOf(words[position - 1]));
       await answered(legend);
     }
     expect(askedAgain).toHaveLength(3);
@@ -2508,20 +2627,23 @@ test.describe('Passkey wallet with wallet-api', () => {
 
     // The recording ends once Done has closed the sheet. The app opens no WebSocket at all
     // (passkey-wallet-api-only.test.ts forbids one in the wallet), so every socket opened and every frame sent is listed,
-    // a frame with the shown words it carries. The cookies are the same as before the reveal and carry no shown word.
+    // a frame with its length and the number of shown words it carries, never its text. The cookies are the same as before the reveal and carry no shown word.
     phase = 'after';
     const cookiesAfter = await context.cookies();
     expect(
       await requestsOutsideTheWallet(beforeReveal, judged, words),
       'requests from the reveal until Done closed the sheet that the open wallet does not send anyway',
     ).toEqual([]);
-    expect(socketsJudged, 'WebSockets opened from the reveal until Done closed the sheet').toEqual([]);
+    expect(
+      socketsJudged.map((address) => reportable(address, words)),
+      'WebSockets opened from the reveal until Done closed the sheet',
+    ).toEqual([]);
     expect(
       cookieChanges(cookiesBefore, cookiesAfter, words),
       'cookies changed since before the reveal, or with a shown word in them',
     ).toEqual([]);
     expect(
-      framesJudged.map((frame) => `${frame} (shown words in it: ${wordsIn(frame, words).join(', ') || 'none'})`),
+      framesJudged.map((frame) => `${frame.length} characters, ${wordsIn(frame, words).length} shown words in them`),
       'WebSocket frames sent from the reveal until Done closed the sheet',
     ).toEqual([]);
   });
@@ -2799,17 +2921,17 @@ test.describe('Passkey wallet with wallet-api', () => {
       await expect(page.getByRole('button', { name: 'Log in with existing wallet' })).toBeVisible();
 
       await create.click();
-      await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: /^Welcome to (DFX|your DFX Web Wallet)$/ })).toBeVisible();
       // the Back of the welcome step: the icon button of the flow frame, named by its label only
       await page.getByTestId('passkey-flow-back').getByRole('button', { name: 'Back', exact: true }).click();
       await expect(question).toBeVisible();
       await create.click();
-      await page.getByLabel('Wallet name').fill(`E2E choice ${kind}`);
+      await page.getByLabel(WALLET_NAME).fill(`E2E choice ${kind}`);
       expect(ceremonies()).toEqual([]);
       expect(await device.passkeys()).toHaveLength(0);
       await page.getByRole('button', { name: 'Create wallet' }).click();
       if (kind === 'password') {
-        await expect(page.getByRole('heading', { name: 'Set your wallet password' })).toBeVisible({ timeout: 30_000 });
+        await expect(page.getByRole('heading', { name: SET_HEADING })).toBeVisible({ timeout: 30_000 });
         await page.getByLabel('Password', { exact: true }).fill(PASSWORD_CHOICE);
         await page.getByLabel('Confirm password').fill(PASSWORD_CHOICE);
         await page.getByRole('checkbox').uncheck();
@@ -3957,10 +4079,12 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
     await registerWallet(page, 'E2E cancel over a session');
 
-    // Bank purchase asks; Cancel leaves the customer on Receive, still signed in with the mail account
+    // Bank purchase asks; Cancel leaves the customer on Receive, still signed in with the mail account. DFX does not know
+    // this wallet yet, so the question follows what the DFX API allows that account.
+    const { question } = await followAccountChoice(mailSession);
     await chooseDeskAction(page, 'Receive');
     await openBankPurchase(page);
-    const replace = page.getByRole('dialog', { name: 'Switch your DFX login?' });
+    const replace = page.getByRole('dialog', { name: question });
     await expect(replace).toBeVisible({ timeout: 30_000 });
     await replace.getByRole('button', { name: 'Cancel', exact: true }).click();
     await expect(replace).toHaveCount(0);
@@ -4069,7 +4193,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     const history = page.getByRole('region', { name: 'History' });
     const sold = history.getByRole('button').filter({ hasText: 'Sold' });
     await reloadUntilShown(page, sold.filter({ hasText: 'Sale waits for confirmation' }));
-    await expandHistory(history);
+    await expandHistory(page);
     await expect(sold).toHaveCount(1);
     await expect(sold).toContainText(/≈ \+\d+(\.\d{1,2})? [A-Z]{3}/);
     await expect(history.getByRole('button').filter({ hasText: /Sent|Bitcoin gesendet/ })).toHaveCount(0);
@@ -4089,7 +4213,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await mineBlocks(1);
     await expect.poll(() => receivedSats(deposit, 1), { timeout: 60_000 }).toBeGreaterThan(0);
     await reloadUntilShown(page, sold.filter({ hasNotText: 'Sale waits for confirmation' }));
-    await expandHistory(history);
+    await expandHistory(page);
     await expect(sold).toHaveCount(1);
     await expect(history.getByRole('button').filter({ hasText: /Sent|Bitcoin gesendet/ })).toHaveCount(0);
   }

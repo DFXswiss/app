@@ -606,7 +606,10 @@ describe('PasskeySparkReceive', () => {
 
   it('goes back to the form for a new invoice', () => {
     show(spark(ready('bolt11')));
-    fireEvent.click(screen.getByRole('button', { name: 'New invoice' }));
+    const again = screen.getByRole('button', { name: 'New invoice' });
+    // No ground of its own, also on a gray card; the glass design finds it by its class.
+    expect(again).toHaveClass('passkey-quiet', 'bg-[transparent]');
+    fireEvent.click(again);
 
     expect(resetReceive).toHaveBeenCalledTimes(1);
   });
@@ -656,6 +659,12 @@ describe('PasskeySparkReceive', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('This amount cannot be received.');
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Back' })).toBeInTheDocument();
+    // wallet-glass.css finds the secondary buttons, whose surface is glass, by these classes.
+    expect(screen.getByRole('button', { name: 'Back' })).toHaveClass(
+      'passkey-quiet',
+      'text-dfxBlue-800',
+      'font-semibold',
+    );
   });
 
   it('asks wallet-api for the Spark address when the user chooses it, and derives none', () => {

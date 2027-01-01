@@ -288,6 +288,9 @@ test.describe('wallet sell flow: every step fits the screen without scrolling', 
     await expect(page.getByTestId('wallet-sell-limit')).toHaveText('Available 0.0015 BTC');
     await page.getByTestId('wallet-sell-primary').click();
     await expect(amountField(page)).toBeFocused();
+    // No amount is light grey, so its 0 never reads like a quoted one.
+    await expect(page.getByTestId('wallet-sell-received')).toHaveText('0');
+    await expect(page.getByTestId('wallet-sell-received')).toHaveCSS('color', 'rgb(214, 219, 226)');
     await shot(page, 'wallet-sell-min-390.png');
     await fits(page, 'minimum');
 
@@ -350,6 +353,12 @@ test.describe('wallet sell flow: every step fits the screen without scrolling', 
     await page.getByTestId('wallet-sell-no-account').getByRole('button', { name: 'Add bank account' }).click();
     const dialog = page.getByRole('dialog', { name: 'Add bank account' });
     await expect(dialog.getByText('IBAN', { exact: true })).toBeVisible();
+    // The form of the app has the button and the field names of the wallet.
+    const add = dialog.getByRole('button', { name: 'Add bank account' });
+    await expect(add).toHaveCSS('text-transform', 'none');
+    await expect(add).toHaveCSS('min-height', '52px');
+    await expect(add).toHaveCSS('background-color', 'rgb(227, 227, 233)');
+    await expect(dialog.locator('label.text-start').first()).toHaveCSS('padding-left', '0px');
     await shot(page, 'wallet-sell-add-account-390.png');
     await page.setViewportSize({ width: 1280, height: 720 });
     await settle(page);

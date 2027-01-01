@@ -1954,7 +1954,7 @@ async function createRunWallet(browser: Browser, testInfo: TestInfo): Promise<Ru
       // /wallet asks for the passkey by itself; a device without a passkey of this site has none, so the choice shows.
       await expect(page.getByText('Do you already have a DFX Web Wallet?')).toBeVisible({ timeout: 30_000 });
       await page.getByRole('button', { name: 'Create a new wallet' }).click();
-      await page.getByLabel('Wallet name').fill('Live check');
+      await page.getByLabel(/Wallet name|Give your wallet a name/).fill('Live check');
       await page.getByRole('button', { name: 'Create wallet' }).click();
       await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: 45_000 });
     })().catch((error: unknown) => {

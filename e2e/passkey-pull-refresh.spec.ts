@@ -88,7 +88,7 @@ async function openHome(page: Page): Promise<AccountRequests> {
   await openDesk(page, 'unlocked', true);
   const account = await watchAccount(page);
   await registerThroughGuidance(page);
-  await expect(page.getByText('Received Bitcoin', { exact: true })).toBeVisible();
+  await expect(page.getByText('Received Bitcoin', { exact: true })).toBeAttached();
   return account;
 }
 
@@ -168,7 +168,7 @@ test.describe('Passkey wallet reload of the home', () => {
     request.release();
     await expect(button).toHaveAttribute('aria-busy', 'false');
     await expect(button).toBeEnabled();
-    await expect(page.getByText('Received Bitcoin', { exact: true })).toBeVisible();
+    await expect(page.getByText('Received Bitcoin', { exact: true })).toBeAttached();
   });
 
   test('a pull down in the installed app reloads past the threshold and not while the reload runs', async ({
@@ -198,7 +198,7 @@ test.describe('Passkey wallet reload of the home', () => {
     await pullDown(page, 240);
     await expect(indicator).toHaveAttribute('data-state', 'armed');
     await expect(indicator.getByRole('status')).toHaveText('Release to reload');
-    await expect(page.getByText('Received Bitcoin', { exact: true })).toBeVisible();
+    await expect(page.getByText('Received Bitcoin', { exact: true })).toBeAttached();
     await expect(page).toHaveScreenshot('passkey-pull-armed.png');
 
     const request = account.hold();
@@ -218,7 +218,7 @@ test.describe('Passkey wallet reload of the home', () => {
     request.release();
     await expect(indicator).toHaveCount(0);
     await expect(button).toHaveAttribute('aria-busy', 'false');
-    await expect(page.getByText('Received Bitcoin', { exact: true })).toBeVisible();
+    await expect(page.getByText('Received Bitcoin', { exact: true })).toBeAttached();
     await watchBusy(page);
     await page.waitForTimeout(500);
     expect(await wasBusy(page)).toBe(false);

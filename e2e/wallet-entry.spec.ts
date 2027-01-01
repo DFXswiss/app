@@ -389,7 +389,7 @@ test.describe('/wallet sign-in: the way back at the very top left of the card', 
       await expectWayBackAtTopLeft(page, `choice after a refused prompt at ${width}px`);
 
       await page.getByRole('button', { name: 'Create a new wallet' }).click();
-      await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: /^Welcome to (DFX|your DFX Web Wallet)$/ })).toBeVisible();
       await expect(page.getByTestId('passkey-flow-back').getByRole('button')).toBeVisible();
       await expectWayBackAtTopLeft(page, `welcome step at ${width}px`);
     });
@@ -485,6 +485,10 @@ test.describe('/wallet passkey entry', () => {
     await expect(page.getByRole('img', { name: 'DFX' })).toHaveCount(0);
     await expect(page.getByText('Do you already have a DFX Web Wallet?')).toHaveCount(0);
     await expectWalletAddress(page);
+    // shoot measures the height of the page: the assets and the line of the folded history must be there before.
+    await expect(page.getByText('No assets yet', { exact: true })).toBeVisible();
+    const history = page.getByRole('region', { name: 'History' });
+    await expect(history.getByRole('button', { name: 'History', exact: true })).toBeVisible();
     await shoot(page, 'wallet-entry-signed-in-passkey.png', [settings]);
   });
 

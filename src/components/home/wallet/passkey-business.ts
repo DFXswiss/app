@@ -399,6 +399,7 @@ export const BUSINESS_TITLES: Record<BusinessKind, string> = {
   self: 'Sent to yourself',
   referral: 'Referral reward',
   payout: 'Bank payout',
+  adjustment: 'Balance adjustment',
 };
 
 // The movement types of the fiat balance (WalletFiatMovementType, wallet-api#120); a type not listed (a later one) shows
@@ -444,7 +445,8 @@ export const FEE_KINDS: Record<BusinessFee['kind'], string> = {
   platform: 'Platform fee',
 };
 
-const ICONS: Record<BusinessKind, PasskeyTx['type']> = {
+// An `adjustment` (a change of a balance without a transaction that explains it) goes either way: its icon follows its leg.
+const ICONS: Record<Exclude<BusinessKind, 'adjustment'>, PasskeyTx['type']> = {
   buy: 'buy',
   sell: 'sell',
   swap: 'swap',
@@ -541,9 +543,9 @@ export function businessRow(entry: BusinessEntry, t: Translate, locale: string):
   const incoming = shown.length > 0 && shown.every((leg) => leg.direction === 'in');
   return {
     txid: entry.id,
-    type: ICONS[entry.kind],
+    type: entry.kind === 'adjustment' ? (incoming ? 'receive' : 'send') : ICONS[entry.kind],
     title: t(entry.state === 'unassigned' ? 'Unassigned bank deposit' : BUSINESS_TITLES[entry.kind]),
-    ...(['deposit', 'self', 'referral', 'payout'].includes(entry.kind) && { ownTitle: true as const }),
+    ...(['deposit', 'self', 'referral', 'payout', 'adjustment'].includes(entry.kind) && { ownTitle: true as const }),
     date: formatTime(entry.time, locale) ?? '',
     amount: crypto || fiat,
     direction: incoming ? 'in' : 'out',

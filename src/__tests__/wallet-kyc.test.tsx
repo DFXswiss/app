@@ -50,4 +50,19 @@ describe('WalletKyc', () => {
     expect(wallet.onDone).toBe(onDone);
     expect(wallet.setBack(() => undefined)).toBeUndefined();
   });
+
+  it('requests the code of the flow once, and again after a request that failed', async () => {
+    jest.resetModules();
+    let reachable = false;
+    jest.doMock('../screens/kyc.screen', () => {
+      if (!reachable) throw new Error('chunk not loaded');
+      return { __esModule: true, default: () => null };
+    });
+    const { preloadWalletKyc } = await import('../components/home/wallet-kyc');
+    await expect(preloadWalletKyc()).rejects.toThrow('chunk not loaded');
+    reachable = true;
+    const loading = preloadWalletKyc();
+    await expect(loading).resolves.toHaveProperty('default');
+    expect(preloadWalletKyc()).toBe(loading);
+  });
 });

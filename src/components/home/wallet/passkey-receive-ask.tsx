@@ -1,0 +1,157 @@
+import { useRef, useState, type JSX, type ReactNode } from 'react';
+import { useSettingsContext } from '../../../contexts/settings.context';
+import { formatBtc, type PasskeyBitcoinHistoryRow } from './passkey-bitcoin';
+import type { SendFiat } from './passkey-fiat-value';
+import type { DepositState } from './passkey-network-receive';
+import PasskeyReceiveAmount from './passkey-receive-amount';
+import { bitcoinPaymentLink, type AskedAmount, type ReceiveRequest } from './passkey-receive-request';
+import { SendDoneScreen } from './passkey-send-views';
+import { SPARK_RECEIVE_PAID } from './passkey-spark-receive';
+
+// Asking for an amount on the Receive page of the glass design, and the payment that then comes in. Only On-Chain: the
+// amount is the standard payment link, built on the device from the address on screen. A Spark address carries no amount,
+// and Lightning shows the wallet's Lightning address alone.
+
+interface AskView {
+  state: DepositState;
+  request?: ReceiveRequest;
+  amount?: ReactNode;
+}
+
+export const PAYMENT_INCOMING = 'Payment on its way';
+
+// The heading takes the focus when it enters the page, which can be after the payment: the code of the screen loads late.
+const focusHeading = (heading: HTMLHeadingElement | null) => heading?.focus();
+
+// The incoming payment in place of the code: its amount, the network it came over, the note and its state.
+function PasskeyReceiveDone({
+  sats,
+  note,
+  confirmed,
+  onDone,
+}: {
+  sats: number | string;
+  note?: string;
+  confirmed: boolean;
+  onDone: () => void;
+}): JSX.Element {
+  const { translate } = useSettingsContext();
+  const t = (key: string) => translate('screens/home', key);
+  return (
+    <SendDoneScreen
+      headingRef={focusHeading}
+      title={t(confirmed ? SPARK_RECEIVE_PAID : PAYMENT_INCOMING)}
+      onItsWay={!confirmed}
+      amount={`+${formatBtc(sats)}`}
+      facts={[
+        { label: t('Via'), value: t('On-Chain') },
+        ...(note === undefined ? [] : [{ label: t('Note'), value: note }]),
+        { label: t('Status'), value: t(confirmed ? 'Confirmed' : 'Waiting for confirmation') },
+      ]}
+      status={null}
+      onDone={onDone}
+    />
+  );
+}
+
+export type IncomingRow = Pick<PasskeyBitcoinHistoryRow, 'txid' | 'netAmount' | 'confirmed' | 'direction'>;
+
+// The payments the page knows, none of them news: those of the first complete history it got, and their replacements.
+interface KnownPayments {
+  txids: Set<string>;
+  // That first history was not cut, so every payment outside it is a later one.
+  whole: boolean;
+  // The known incoming payments that wait for their block, also one that left the history without a replacement so far.
+  waiting: WaitingPayment[];
+}
+
+interface WaitingPayment {
+  row: IncomingRow;
+  // Every payment that stood in a history beside it. None of them can be its replacement.
+  beside: Set<string>;
+}
+
+// The first incoming payment the page does not know. While wallet-api still syncs the account (`complete` false) older
+// payments come in one by one: such an answer announces nothing, and only a payment already announced stays on screen.
+// Where wallet-api cut the first history (`whole` false), an older payment can move into a later one, so there only a
+// payment that still waits for its block counts as new. A sender who raises the fee of a known payment gives it a new
+// txid: wallet-api drops the old row and names no link between the two, so the first payment of the same amount that comes
+// without the old row, in that answer or a later one, is taken as its replacement, unless it once stood beside the old
+// row. The desk reads the history itself, also after wallet-api's events; nothing is asked here.
+function useNewIncoming(
+  history: readonly IncomingRow[] | undefined,
+  complete: boolean,
+  whole: boolean,
+): IncomingRow | undefined {
+  const known = useRef<KnownPayments | undefined>(undefined);
+  const announced = useRef<string | undefined>(undefined);
+  const txids = history?.map((row) => row.txid) ?? [];
+  for (const { row, beside } of known.current?.waiting ?? []) {
+    if (txids.includes(row.txid)) txids.forEach((txid) => beside.add(txid));
+  }
+  if (history && complete) {
+    const before = (known.current ??= { txids: new Set(txids), whole, waiting: [] });
+    const incoming = history.filter((row) => row.direction === 'incoming');
+    const isUnknown = (row: IncomingRow) => !before.txids.has(row.txid);
+    const waiting: WaitingPayment[] = [];
+    for (const old of before.waiting) {
+      // One that is still here is listed again below while it waits.
+      if (txids.includes(old.row.txid)) continue;
+      const replacement = incoming.find(
+        (row) => isUnknown(row) && !old.beside.has(row.txid) && Number(row.netAmount) === Number(old.row.netAmount),
+      );
+      if (replacement) before.txids.add(replacement.txid);
+      else waiting.push(old);
+    }
+    for (const row of incoming) {
+      if (row.confirmed || isUnknown(row)) continue;
+      const beside = before.waiting.find((old) => old.row.txid === row.txid)?.beside ?? new Set(txids);
+      waiting.push({ row, beside });
+    }
+    before.waiting = waiting;
+    // An announced payment stays on screen while the history holds it, also when a later one stands above it.
+    if (!incoming.some((row) => row.txid === announced.current)) {
+      announced.current = incoming.find((row) => isUnknown(row) && (before.whole || !row.confirmed))?.txid;
+    }
+  }
+  return history?.find((row) => row.txid === announced.current);
+}
+
+// The payment link of the asked amount for the address on screen, also when wallet-api names a newer one. The chain does
+// not say which payment answers the request, so the note shows only with a payment of exactly that amount.
+export function OnchainAsk({
+  state,
+  fiat,
+  history,
+  complete,
+  whole,
+  onDone,
+  children,
+}: {
+  state: DepositState;
+  fiat: SendFiat | undefined;
+  history: readonly IncomingRow[] | undefined;
+  complete: boolean;
+  whole: boolean;
+  onDone: () => void;
+  children: (view: AskView) => JSX.Element;
+}): JSX.Element {
+  const [asked, setAsked] = useState<AskedAmount>();
+  const incoming = useNewIncoming(history, complete, whole);
+  if (incoming) {
+    return (
+      <PasskeyReceiveDone
+        sats={incoming.netAmount}
+        note={asked && Number(asked.sats) === Number(incoming.netAmount) ? asked.note : undefined}
+        confirmed={incoming.confirmed}
+        onDone={onDone}
+      />
+    );
+  }
+  if (state.status !== 'ready') return children({ state });
+  return children({
+    state,
+    request: asked && { ...asked, payload: bitcoinPaymentLink(state.address, asked) },
+    amount: <PasskeyReceiveAmount asked={asked} fiat={fiat} onApply={setAsked} onRemove={() => setAsked(undefined)} />,
+  });
+}

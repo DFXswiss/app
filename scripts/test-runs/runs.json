@@ -65,7 +65,7 @@
       "passkey-words-page",
       "passkey-words-sheet"
     ],
-    "payment links": ["payment-status-tile", "stickers."],
+    "payment links": ["device.hook", "payment-status-tile", "stickers."],
     "prd deploy by hand": ["scripts/deploy-prd-by-hand"],
     "quotes and orders": ["order."],
     "realunit": ["src/components/realunit/"],
@@ -323,6 +323,7 @@
     {
       "name": "jest/passkey networks",
       "tests": [
+        "passkey-evm",
         "passkey-hardware",
         "passkey-network",
         "passkey-onchain-icon",
@@ -338,6 +339,7 @@
         "passkey-bitcoin",
         "passkey-confirm-host",
         "passkey-lnurl",
+        "passkey-open-crypto-pay",
         "passkey-outgoing",
         "passkey-payment",
         "passkey-qr-decoder",
@@ -368,6 +370,7 @@
       "topics": ["passkey opening", "passkey lock", "passkey reload"],
       "tests": [
         "connect-passkey",
+        "passkey-ended-session",
         "passkey-guard",
         "passkey-last-credential",
         "passkey-lock",
@@ -403,6 +406,7 @@
         "passkey-live",
         "passkey-offline",
         "passkey-pull-refresh",
+        "passkey-receive-ask",
         "passkey-receive-code",
         "passkey-tx-detail",
         "passkey-wallet",
@@ -414,6 +418,7 @@
       "name": "jest/payment links",
       "topics": ["invoice"],
       "tests": [
+        "invoice-payer",
         "lightning-address-link",
         "link-preview",
         "lnurl",
@@ -574,7 +579,7 @@
     {
       "name": "e2e/lightning",
       "topics": ["passkey lightning"],
-      "files": ["pl-lightning-address.spec.ts", "spark-lightning.spec.ts"]
+      "files": ["passkey-open-crypto-pay.spec.ts", "pl-lightning-address.spec.ts", "spark-lightning.spec.ts"]
     },
     { "name": "e2e/master data", "files": ["master-data-proof.spec.ts", "shared/master-data.spec.ts"] },
     {
@@ -912,7 +917,12 @@
     {
       "name": "visual/passkey sign-in",
       "topics": ["passkey sign-in"],
-      "files": ["passkey-login.spec.ts", "passkey-new-entry.spec.ts", "wallet-entry.spec.ts"]
+      "files": [
+        "passkey-account-choice.spec.ts",
+        "passkey-login.spec.ts",
+        "passkey-new-entry.spec.ts",
+        "wallet-entry.spec.ts"
+      ]
     },
     {
       "name": "visual/passkey wallet",
@@ -930,15 +940,17 @@
     {
       "name": "visual/passkey wallet states",
       "topics": ["passkey desk", "passkey speed-up"],
-      "files": ["passkey-wallet-states.spec.ts"]
+      "files": ["passkey-evm-receive.spec.ts", "passkey-wallet-states.spec.ts"]
     },
     {
       "name": "visual/payment links",
-      "topics": ["payment links"],
+      "topics": ["payment links", "invoice"],
       "files": [
+        "invoice-payer.spec.ts",
         "merchant-page.spec.ts",
         "payment-link-assign.spec.ts",
         "payment-link-in-app-wallet.spec.ts",
+        "payment-link-qr-device.spec.ts",
         "payment-routes-deposit.spec.ts"
       ]
     },
@@ -973,8 +985,10 @@
       "files": [
         "support-dashboard-issue.spec.ts",
         "support-debug.spec.ts",
+        "support-issue-security-type.spec.ts",
         "support-issue-ticket-closed.spec.ts",
-        "support-message-origin.spec.ts"
+        "support-message-origin.spec.ts",
+        "support-staff-security-type.spec.ts"
       ]
     },
     { "name": "visual/wallet support", "topics": ["wallet support"], "files": ["passkey-wallet-support.spec.ts"] }

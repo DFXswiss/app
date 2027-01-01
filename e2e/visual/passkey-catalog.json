@@ -12,7 +12,9 @@
     "wallet-buy-flow.spec.ts",
     "passkey-new-entry.spec.ts",
     "passkey-expert-mode.spec.ts",
-    "passkey-wallet-support.spec.ts"
+    "passkey-wallet-support.spec.ts",
+    "passkey-evm-receive.spec.ts",
+    "passkey-account-choice.spec.ts"
   ],
   "routes": {
     "/wallet": "desk-home",
@@ -433,6 +435,24 @@
       "source": "src/components/home/wallet/passkey-login-account.tsx",
       "baseline": "passkey-login.spec.ts-login-passkey-replace",
       "description": "/login/passkey over the DFX login of another account: the question Switch your DFX login? with Cancel and Continue"
+    },
+    {
+      "id": "login-passkey-account-choice",
+      "source": "src/components/home/wallet/passkey-account-question-sheet.tsx",
+      "baseline": "passkey-account-choice.spec.ts-login-passkey-account-choice",
+      "description": "/login/passkey with a wallet DFX does not know, over the DFX login of an account that may take it: the choice between that account and a separate one"
+    },
+    {
+      "id": "login-passkey-separate-account",
+      "source": "src/components/home/wallet/passkey-separate-account-sheet.tsx",
+      "baseline": "passkey-account-choice.spec.ts-login-passkey-separate-account",
+      "description": "/login/passkey after the chosen account did not take the wallet: the reason and Open a separate account, which only that click opens"
+    },
+    {
+      "id": "login-passkey-separate-account-mobile",
+      "source": "src/components/home/wallet/passkey-separate-account-sheet.tsx",
+      "baseline": "passkey-account-choice.spec.ts-login-passkey-separate-account-mobile",
+      "description": "The same question on a phone"
     },
     {
       "id": "login-passkey-declined",
@@ -1066,9 +1086,9 @@
     },
     {
       "id": "history-populated",
-      "source": "src/components/home/wallet/passkey-wallet-history.tsx",
+      "source": "src/components/home/wallet/passkey-history-fold.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-wallet-history-populated",
-      "description": "The first two transactions and Show all"
+      "description": "The history folded behind its one line"
     },
     {
       "id": "history-expanded",
@@ -1096,9 +1116,9 @@
     },
     {
       "id": "receive-choose",
-      "source": "src/components/home/wallet/passkey-transfer.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-receive-choose",
-      "description": "Several families, none chosen"
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-evm-receive.spec.ts-passkey-receive-choose",
+      "description": "Bitcoin open, the EVM address as a further choice"
     },
     {
       "id": "receive-family-spark",
@@ -1107,16 +1127,64 @@
       "description": "Several families where wallet-api offers Spark without Lightning: the Spark family is named Spark (desktop)"
     },
     {
+      "id": "receive-evm-choose",
+      "source": "src/components/home/wallet/passkey-evm-receive.tsx",
+      "baseline": "passkey-evm-receive.spec.ts-passkey-receive-evm-choose",
+      "description": "EVM chosen: the choice of its network"
+    },
+    {
       "id": "receive-evm",
-      "source": "src/components/home/wallet/passkey-transfer.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-receive-evm",
-      "description": "EVM address chosen"
+      "source": "src/components/home/wallet/passkey-evm-receive.tsx",
+      "baseline": "passkey-evm-receive.spec.ts-passkey-receive-evm",
+      "description": "EVM address on the chosen network with the warning of a test environment, which names the simulated networks"
+    },
+    {
+      "id": "receive-evm-unconfirmed",
+      "source": "src/components/home/wallet/passkey-evm-receive.tsx",
+      "baseline": "passkey-evm-receive.spec.ts-passkey-receive-evm-unconfirmed",
+      "description": "EVM chosen while wallet-api has not stored its address: no address, the error with Try again"
+    },
+    {
+      "id": "receive-evm-desktop",
+      "source": "src/components/home/wallet/passkey-evm-receive.tsx",
+      "baseline": "passkey-evm-receive.spec.ts-passkey-receive-evm-desktop",
+      "description": "EVM address on the chosen network with its warning (desktop)"
     },
     {
       "id": "receive-reuse",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-receive-reuse",
       "description": "Reused-address hint on the receive page"
+    },
+    {
+      "id": "receive-amount",
+      "source": "src/components/home/wallet/passkey-receive-amount.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-receive-amount",
+      "description": "Receive: the row Set an amount unfolded with amount, currency and note"
+    },
+    {
+      "id": "receive-asked",
+      "source": "src/components/home/wallet/passkey-receive-code.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-receive-asked",
+      "description": "Receive with an amount: amount, value and note above the code of the payment link"
+    },
+    {
+      "id": "receive-code-mark",
+      "source": "src/components/home/wallet/passkey-qr-mark.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-receive-bitcoin-share",
+      "description": "The Bitcoin logo with the network's black sign in the middle of the code (phone)"
+    },
+    {
+      "id": "receive-incoming",
+      "source": "src/components/home/wallet/passkey-receive-ask.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-receive-incoming",
+      "description": "An incoming payment in place of the code: Payment on its way"
+    },
+    {
+      "id": "receive-incoming-confirmed",
+      "source": "src/components/home/wallet/passkey-receive-ask.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-receive-incoming-confirmed",
+      "description": "An incoming payment in place of the code: Payment received"
     },
     {
       "id": "receive-copied",
@@ -2652,7 +2720,7 @@
       "id": "hardware-connect-error",
       "source": "src/components/home/wallet/passkey-hardware-page.tsx",
       "unreachable": "Needs a device chooser answered by a person or a device emulator, which the visual run has none of.",
-      "description": "The guide after a device did not connect, or its account could not be added"
+      "description": "The guide after a device did not connect (also a BitBox02 whose firmware must be updated), or its account could not be added"
     },
     {
       "id": "hardware-connected",
@@ -2676,7 +2744,7 @@
       "id": "hardware-receive",
       "source": "src/components/home/wallet/passkey-hardware-page.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-hardware-receive",
-      "description": "The receive address of a device account, without a connected device"
+      "description": "The row of a device account unfolded: its receive address in full, without a connected device"
     },
     {
       "id": "hardware-receive-check",
@@ -3009,6 +3077,30 @@
       "description": "The same question on a desktop width"
     },
     {
+      "id": "account-choice",
+      "source": "src/components/home/wallet/passkey-account-choice-sheet.tsx",
+      "baseline": "passkey-account-choice.spec.ts-passkey-account-choice",
+      "description": "The question before the first DFX sign-in of a wallet DFX does not know, over the live DFX session of an account the DFX API lets take it: the masked account, Add to this account or Open a separate account (neither preselected) and Cancel, on a phone"
+    },
+    {
+      "id": "account-choice-desktop",
+      "source": "src/components/home/wallet/passkey-account-choice-sheet.tsx",
+      "baseline": "passkey-account-choice.spec.ts-passkey-account-choice-desktop",
+      "description": "The same choice on a desktop width"
+    },
+    {
+      "id": "replace-session-notice",
+      "source": "src/components/home/wallet/passkey-replace-session-sheet.tsx",
+      "baseline": "passkey-account-choice.spec.ts-passkey-replace-session-notice",
+      "description": "Asked again after DFX refused to add the wallet to the chosen account: why, and Cancel or Continue"
+    },
+    {
+      "id": "replace-session-notice-desktop",
+      "source": "src/components/home/wallet/passkey-replace-session-sheet.tsx",
+      "baseline": "passkey-account-choice.spec.ts-passkey-replace-session-notice-desktop",
+      "description": "The same question with its reason on a desktop width"
+    },
+    {
       "id": "trade-sell-dfx-error",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-trade-sell-dfx-error",
@@ -3138,19 +3230,19 @@
       "id": "lightning-invoice",
       "source": "src/components/home/wallet/passkey-spark-send.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-invoice",
-      "description": "Lightning payment: an invoice with its amount and expiry, nothing to enter, Continue"
+      "description": "Lightning payment: an invoice with its amount and expiry whose payment ended while the page stayed open (Lightning was switched off and on again); a new one waits for Continue"
     },
     {
       "id": "lightning-amount-from-code",
       "source": "src/components/home/wallet/passkey-spark-send.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-amount-from-code",
-      "description": "Lightning payment: an invoice without an amount in a code that names one; the amount is shown as coming from the code and nothing is entered"
+      "description": "Lightning payment: the confirm step of an invoice without an amount in a code that names one, prepared without Continue; a note says that the amount comes from the code"
     },
     {
       "id": "lightning-amount-other",
       "source": "src/components/home/wallet/passkey-spark-send.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-amount-other",
-      "description": "Lightning payment: the code names another amount than the invoice; a note says that the invoice's amount is paid"
+      "description": "Lightning payment: the confirm step of an invoice whose code names another amount; a note says that the invoice's amount is paid"
     },
     {
       "id": "lightning-confirm-incomplete",
@@ -3228,7 +3320,7 @@
       "id": "lightning-earlier",
       "source": "src/components/home/wallet/passkey-spark-send.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-earlier",
-      "description": "The view of the next code while the earlier payment, not confirmed yet, is still being prepared: The earlier payment is being closed."
+      "description": "The view of the next code while the earlier payment, continued from the unfinished list and not confirmed, is still being prepared: The earlier payment is being closed."
     },
     {
       "id": "lightning-earlier-on-way",
@@ -3769,6 +3861,132 @@
       "source": "src/components/home/wallet/passkey-spark-device-lnurl.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-scan-address-unreachable",
       "description": "Scan to pay: a third-party server the device cannot ask from the browser (CORS or no connection), nothing paid"
+    },
+    {
+      "id": "ocp-looking",
+      "source": "src/components/home/wallet/passkey-open-crypto-pay.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-ocp-looking",
+      "description": "OpenCryptoPay: a payment link while wallet-api reads it, merchant and amount as grey bars and the link as read"
+    },
+    {
+      "id": "ocp-slow",
+      "source": "src/components/home/wallet/passkey-open-crypto-pay.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-ocp-slow",
+      "description": "OpenCryptoPay: the merchant's server has not answered yet, with Keep waiting"
+    },
+    {
+      "id": "ocp-offer",
+      "source": "src/components/home/wallet/passkey-open-crypto-pay.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-ocp-offer",
+      "description": "OpenCryptoPay: merchant, amount and time left with every way to pay the link offers, Lightning and on-chain"
+    },
+    {
+      "id": "ocp-offer-changed",
+      "source": "src/components/home/wallet/passkey-open-crypto-pay.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-ocp-offer-changed",
+      "description": "OpenCryptoPay: a new offer whose amount changed, with both ways to pay not available and the reason of each"
+    },
+    {
+      "id": "ocp-offer-expired",
+      "source": "src/components/home/wallet/passkey-open-crypto-pay.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-ocp-offer-expired",
+      "description": "OpenCryptoPay: an offer that ran out, its ways to pay disabled, with Get a new offer"
+    },
+    {
+      "id": "ocp-review",
+      "source": "src/components/home/wallet/passkey-open-crypto-pay.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-ocp-review",
+      "description": "OpenCryptoPay: the review of a Bitcoin on-chain payment with merchant, amount, fee, total, address and time left"
+    },
+    {
+      "id": "ocp-review-expired",
+      "source": "src/components/home/wallet/passkey-open-crypto-pay.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-ocp-review-expired",
+      "description": "OpenCryptoPay: the review of a Bitcoin on-chain payment whose offer ran out, with Get a new offer in place of Confirm and send"
+    },
+    {
+      "id": "ocp-error-other",
+      "source": "src/components/home/wallet/passkey-open-crypto-pay.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-ocp-error-other",
+      "description": "OpenCryptoPay: the Bitcoin payment could not be prepared, with wallet-api's sentence, Try again and Choose another way to pay"
+    },
+    {
+      "id": "ocp-unsent",
+      "source": "src/components/home/wallet/passkey-open-crypto-pay.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-ocp-unsent",
+      "description": "OpenCryptoPay: the signed payment that wallet-api did not take for now; Try again submits this same payment again"
+    },
+    {
+      "id": "ocp-recover-review",
+      "source": "src/components/home/wallet/passkey-open-crypto-pay.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-ocp-recover-review",
+      "description": "OpenCryptoPay: the review of taking the bitcoin of a payment back to an address of the own wallet"
+    },
+    {
+      "id": "tx-ocp-reopen",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-ocp-reopen",
+      "description": "Transaction page of an OpenCryptoPay payment on its way, with Show the state of this payment"
+    },
+    {
+      "id": "tx-ocp-reading",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-ocp-reading",
+      "description": "The OpenCryptoPay payment opened again from its transaction page while its state is read: the outcome is not known yet, do not pay again"
+    },
+    {
+      "id": "tx-ocp-reopened",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-ocp-reopened",
+      "description": "The OpenCryptoPay payment opened again from its transaction page, while the merchant's provider sends it"
+    },
+    {
+      "id": "ocp-refused",
+      "source": "src/components/home/wallet/passkey-open-crypto-pay.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-ocp-refused",
+      "description": "OpenCryptoPay: wallet-api refuses to read the link (too many requests), with its sentence and Try again"
+    },
+    {
+      "id": "ocp-sending",
+      "source": "src/components/home/wallet/passkey-open-crypto-pay.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-ocp-sending",
+      "description": "OpenCryptoPay: the confirmed on-chain payment while the merchant's provider sends it, with the hint not to pay again"
+    },
+    {
+      "id": "ocp-unknown",
+      "source": "src/components/home/wallet/passkey-open-crypto-pay.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-ocp-unknown",
+      "description": "OpenCryptoPay: a payment whose outcome is not known yet, with the time from which the bitcoin can be taken back"
+    },
+    {
+      "id": "ocp-recoverable",
+      "source": "src/components/home/wallet/passkey-open-crypto-pay.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-ocp-recoverable",
+      "description": "OpenCryptoPay: the same payment once the bitcoin can be taken back, with Take the bitcoin back"
+    },
+    {
+      "id": "ocp-paid",
+      "source": "src/components/home/wallet/passkey-open-crypto-pay.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-ocp-paid",
+      "description": "OpenCryptoPay: the paid on-chain payment with its transaction ID"
+    },
+    {
+      "id": "ocp-recovered",
+      "source": "src/components/home/wallet/passkey-open-crypto-pay.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-ocp-recovered",
+      "description": "OpenCryptoPay: the bitcoin of the payment is back in the wallet, the merchant was not paid"
+    },
+    {
+      "id": "ocp-rejected",
+      "source": "src/components/home/wallet/passkey-open-crypto-pay.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-ocp-rejected",
+      "description": "OpenCryptoPay: the merchant did not accept the payment, nothing left the wallet, with Get a new offer"
+    },
+    {
+      "id": "ocp-already-paid",
+      "source": "src/components/home/wallet/passkey-open-crypto-pay.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-ocp-already-paid",
+      "description": "OpenCryptoPay: a payment link that has already been paid, without a new offer"
     },
     {
       "id": "spark-home-unfinished",
@@ -5124,7 +5342,19 @@
       "id": "expert-desk-settings-off",
       "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-settings-off",
-      "description": "Settings: Expert mode off in the Advanced group (switch walletExpertMode), no network choice"
+      "description": "Settings: Expert mode unfolded and off, no network choice"
+    },
+    {
+      "id": "expert-desk-settings-closed",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-settings-closed",
+      "description": "Settings: the closed row Expert mode in the Advanced group (switch walletExpertMode), Off below its title"
+    },
+    {
+      "id": "expert-desk-settings-mainnet",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-settings-mainnet",
+      "description": "Settings: Expert mode on with Mainnet, the network as a block of its own"
     },
     {
       "id": "expert-desk-settings-testnet",
@@ -5196,7 +5426,19 @@
       "id": "expert-phone-settings-off",
       "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-settings-off",
-      "description": "Settings: Expert mode off in the Advanced group (switch walletExpertMode), no network choice (phone)"
+      "description": "Settings: Expert mode unfolded and off, no network choice (phone)"
+    },
+    {
+      "id": "expert-phone-settings-closed",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-settings-closed",
+      "description": "Settings: the closed row Expert mode in the Advanced group (switch walletExpertMode), Off below its title (phone)"
+    },
+    {
+      "id": "expert-phone-settings-mainnet",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-settings-mainnet",
+      "description": "Settings: Expert mode on with Mainnet, the network as a block of its own (phone)"
     },
     {
       "id": "expert-phone-settings-testnet",
@@ -5711,13 +5953,13 @@
     {
       "id": "expert-mainnet-unavailable",
       "source": "src/components/home/wallet/passkey-desk.tsx",
-      "unreachable": "Needs a hosted build whose Bitcoin network is a test chain (hostedTestChain in passkey-network-mode.ts): the switch walletExpertMode on, FEATURE_ENVIRONMENT neither loc nor test, and a session network other than mainnet. With the pinned @dfx.swiss/wallet 2.0.0-beta.14 walletApiBitcoinNetwork is mainnet for every environment but loc, which only a loc or test build uses, so no deployed build reaches it; passkey-desk.test.tsx and passkey-offline.test.tsx cover it.",
+      "unreachable": "Needs a hosted build whose Bitcoin network is a test chain (hostedTestChain in passkey-network-mode.ts): the switch walletExpertMode on, FEATURE_ENVIRONMENT neither loc nor test, and a session network other than mainnet. With the pinned @dfx.swiss/wallet 2.0.0-beta.37 walletApiBitcoinNetwork is mainnet for every environment but loc, which only a loc or test build uses, so no deployed build reaches it; passkey-desk.test.tsx and passkey-offline.test.tsx cover it.",
       "description": "/wallet on Mainnet of a hosted build on a test chain: the Bitcoin Onchain row saying it is not available for this wallet right now"
     },
     {
       "id": "expert-trade-unavailable",
       "source": "src/components/home/wallet/passkey-desk.tsx",
-      "unreachable": "Needs a hosted build whose Bitcoin network is a test chain (hostedTestChain in passkey-network-mode.ts): the switch walletExpertMode on, FEATURE_ENVIRONMENT neither loc nor test, and a session network other than mainnet. With the pinned @dfx.swiss/wallet 2.0.0-beta.14 walletApiBitcoinNetwork is mainnet for every environment but loc, which only a loc or test build uses, so no deployed build reaches it; passkey-desk.test.tsx and passkey-offline.test.tsx cover it.",
+      "unreachable": "Needs a hosted build whose Bitcoin network is a test chain (hostedTestChain in passkey-network-mode.ts): the switch walletExpertMode on, FEATURE_ENVIRONMENT neither loc nor test, and a session network other than mainnet. With the pinned @dfx.swiss/wallet 2.0.0-beta.37 walletApiBitcoinNetwork is mainnet for every environment but loc, which only a loc or test build uses, so no deployed build reaches it; passkey-desk.test.tsx and passkey-offline.test.tsx cover it.",
       "description": "/wallet/buy and /wallet/sell of a hosted build on a test chain: Bitcoin Onchain is not available for this wallet right now, no form"
     },
     {

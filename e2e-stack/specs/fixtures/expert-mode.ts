@@ -1,5 +1,5 @@
 import { expect, type BrowserContext, type Locator, type Page } from '@playwright/test';
-import { chooseDeskAction, backToDesk, expectDesk, glassOn } from './passkey-wallet';
+import { chooseDeskAction, backToDesk, expectDesk, glassOn, openHistory } from './passkey-wallet';
 import { walletApiConfig } from './wallet-api';
 
 export type TestnetNetwork = 'mutinynet' | 'waystone';
@@ -30,6 +30,16 @@ export async function switchExpertModeOn(page: Page): Promise<void> {
 }
 
 /**
+ * The choice Off and On of Expert mode in the open settings: the glass design unfolds it below a row of that name, without
+ * it the choice stands in the group Display.
+ */
+export async function expertModeChoice(sheet: Locator): Promise<Locator> {
+  if (!glassOn()) return sheet.getByRole('group', { name: 'Expert mode', exact: true });
+  await sheet.getByRole('button', { name: 'Expert mode' }).click();
+  return sheet.getByRole('group', { name: 'Additional features' });
+}
+
+/**
  * Settings -> Expert mode -> Testnet, as a visitor does (DFXswiss/app#2315): each choice shows as made only once
  * wallet-api stored it (POST /v1/wallet/settings, DFXswiss/wallet-api#232); the desk then shows Testnet's one notice and
  * the asset list of Testnet's networks. Returns those networks, as wallet-api in DEV offers them.
@@ -37,10 +47,9 @@ export async function switchExpertModeOn(page: Page): Promise<void> {
 export async function enterTestnet(page: Page): Promise<readonly TestnetNetwork[]> {
   await page.getByRole('button', { name: 'Settings' }).click();
   const sheet = page.getByRole('dialog', { name: 'Settings' });
-  const expert = sheet.getByRole('switch', { name: 'Expert mode' });
-  await expert.scrollIntoViewIfNeeded();
-  await expert.click();
-  await expect(expert).toBeChecked({ timeout: 60_000 });
+  const on = (await expertModeChoice(sheet)).getByRole('button', { name: 'On', exact: true });
+  await on.click({ timeout: 60_000 });
+  await expect(on).toHaveAttribute('aria-pressed', 'true', { timeout: 60_000 });
   const network = sheet.getByRole('group', { name: 'Network' });
   await network.getByRole('button', { name: 'Testnet', exact: true }).click();
   await expect(network.getByRole('button', { name: 'Testnet', exact: true })).toHaveAttribute('aria-pressed', 'true', {
@@ -106,15 +115,17 @@ export function testnetRow(page: Page, network: TestnetNetwork): Locator {
   return page.locator(`[data-testid="passkey-asset-row"][data-network="${network}"]`);
 }
 
-export async function expandHistory(history: Locator): Promise<void> {
-  const more = history.getByRole('button', { name: /^Show (more|all)$/ });
+/** Shows every loaded entry of the desk's history: unfolds it (glass design) or asks for more than its preview. */
+export async function expandHistory(page: Page): Promise<void> {
+  await openHistory(page);
+  const more = page.getByRole('region', { name: 'History' }).getByRole('button', { name: 'Show more', exact: true });
   if (await more.isVisible()) await more.click();
 }
 
 /**
  * The rows of a network in the common history, with or without a link to its explorer: `kind` (Waystone: welcomeGrant,
  * received, change, payment) and `status` (queued, confirmed, rejected, a grant's pending, queued, failed or retired)
- * narrow them. The history shows a preview until Show more or Show all lists all of them; this opens it first.
+ * narrow them. The history is folded (glass design) or shows a preview until Show more; this shows all of it first.
  */
 export async function historyRows(
   page: Page,
@@ -122,7 +133,7 @@ export async function historyRows(
   filter: { kind?: string; status?: string } = {},
 ): Promise<Locator> {
   const history = page.getByRole('region', { name: 'History' });
-  await expandHistory(history);
+  await expandHistory(page);
   let marks = `[data-network="${network}"]`;
   if (filter.kind) marks += `[data-kind="${filter.kind}"]`;
   if (filter.status) marks += `[data-status="${filter.status}"]`;

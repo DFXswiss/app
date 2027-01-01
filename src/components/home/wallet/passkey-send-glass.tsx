@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, type JSX, type ReactNode, type Ref, type RefObject } from 'react';
+import { useEffect, useRef, useState, type JSX, type ReactNode, type Ref } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { FitScreen } from '../wallet-trade-kit/fit-screen';
-import { CheckIcon } from '../wallet-trade-kit/trade-icons';
+import { CheckIcon, ClockIcon } from '../wallet-trade-kit/trade-icons';
 import { AmountCard, CardArrow, CardNote, FixedUnit, Segment } from '../wallet-trade-kit/trade-parts';
 import { addressGroups, shortMiddle } from './passkey-bitcoin';
 import { GlassIcon } from './passkey-glass/page-parts';
@@ -242,7 +242,8 @@ export function PasskeySendForm({
                     if (event.key === 'Enter') enter(entry);
                   }}
                   onBlur={() => {
-                    if (entry !== asked) enter(entry);
+                    // Leaving the empty field keeps what the clipboard button said.
+                    if (entry !== '' && entry !== asked) enter(entry);
                   }}
                 />
                 {/* A press on these buttons leaves the focus in the field: leaving it starts the check of its text, which
@@ -421,6 +422,8 @@ export function SendFacts({ facts }: { facts: SendFact[] }): JSX.Element {
 export function SendDoneScreen({
   headingRef,
   headingId,
+  title,
+  onItsWay = false,
   amount,
   counter,
   notice,
@@ -428,8 +431,12 @@ export function SendDoneScreen({
   status,
   onDone,
 }: {
-  headingRef: RefObject<HTMLHeadingElement | null>;
+  headingRef: Ref<HTMLHeadingElement>;
   headingId?: string;
+  // The translated heading of an incoming payment; absent: Payment sent.
+  title?: string;
+  // An incoming payment the network has not confirmed yet: a clock in the place of the check.
+  onItsWay?: boolean;
   amount: string;
   counter?: ReactNode;
   notice?: ReactNode;
@@ -444,11 +451,9 @@ export function SendDoneScreen({
       testId="passkey-send-done"
       main={
         <div className="wtk-done">
-          <span className="wtk-done-check">
-            <CheckIcon size={24} strokeWidth={2.4} />
-          </span>
+          <span className="wtk-done-check">{onItsWay ? <ClockIcon /> : <CheckIcon size={24} strokeWidth={2.4} />}</span>
           <h2 ref={headingRef} id={headingId} tabIndex={-1} className="text-base font-semibold focus:outline-none">
-            <span role="status">{translate('screens/home', 'Payment sent')}</span>
+            <span role="status">{title ?? translate('screens/home', 'Payment sent')}</span>
           </h2>
           <div>
             <p className="wtk-done-amount" data-fit-text data-testid="passkey-send-done-amount">

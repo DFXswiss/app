@@ -112,9 +112,12 @@ import {
 } from './fixtures/password-wallet';
 import { deskAfterReload, walletBuyCases, walletBuyFlowOn } from './fixtures/wallet-buy';
 import { setPriceMockMode, setWalletApiReachable, walletAccountOfCredential, walletDb } from './fixtures/wallet-api';
+import { NO_RECORDING } from './fixtures/no-recording';
+import { WALLET_NAME } from './fixtures/wallet-texts';
 
 // The STG and DEV builds call stg.api.dfx.swiss and dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
+test.use(NO_RECORDING);
 
 /** The words of the open wallet through Settings › Export › Export recovery phrase, with the password it asks for. */
 async function wordsWithPassword(page: Page, password: string): Promise<string | undefined> {
@@ -179,12 +182,13 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
 
   test.afterEach(async ({ context }, testInfo) => {
     if (testInfo.status === testInfo.expectedStatus) return;
+    // The headings alone: the text of a page here can hold the recovery words.
     for (const [index, open] of context.pages().entries()) {
-      const text = await open
-        .locator('body')
-        .innerText()
-        .catch(() => '(closed)');
-      console.log(`--- page ${index} ${open.url()}\n${text.slice(0, 1500)}`);
+      const headings = await open
+        .getByRole('heading')
+        .allInnerTexts()
+        .catch(() => ['(closed)']);
+      console.log(`--- page ${index} ${open.url()}\n${headings.join('\n')}`);
     }
   });
 
@@ -199,13 +203,13 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
     // The visitor cancels the browser's passkey dialog: no passkey, no account, back to the welcome step.
     await showChoice(page);
     await page.getByRole('button', { name: 'Create a new wallet' }).click();
-    await page.getByLabel('Wallet name').fill('E2E password wallet');
+    await page.getByLabel(WALLET_NAME).fill('E2E password wallet');
     await device.setUserVerified(false);
     await page.getByRole('button', { name: 'Create wallet' }).click();
-    await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeVisible({
+    await expect(page.getByRole('heading', { name: /^Welcome to (DFX|your DFX Web Wallet)$/ })).toBeVisible({
       timeout: 30_000,
     });
-    await expect(page.getByLabel('Wallet name')).toHaveValue('E2E password wallet');
+    await expect(page.getByLabel(WALLET_NAME)).toHaveValue('E2E password wallet');
     expect(await device.passkeys()).toEqual([]);
     expect(requests.filter((request) => request.endsWith('/register/finish'))).toEqual([]);
 
@@ -252,9 +256,8 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
     expect(words).toBeDefined();
     expect(regtestReceiveAddress(words!, 0)).toBe(address);
     const bytes = seed.seeds[0].ciphertext.toString('latin1');
-    for (const word of words!.split(' ').filter((item) => item.length >= 4)) {
-      expect(bytes.includes(word), `the ciphertext holds "${word}" as plaintext`).toBe(false);
-    }
+    const readable = words!.split(' ').filter((word) => word.length >= 4 && bytes.includes(word)).length;
+    expect(readable, 'words the ciphertext holds as plaintext').toBe(0);
     await page.getByRole('button', { name: 'Done' }).click();
     await page.keyboard.press('Escape');
 
@@ -507,7 +510,8 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
     await page.getByRole('button', { name: 'Log in' }).click();
     await expectDesk(page);
 
-    expect(await wordsWithPassword(page, 'not the password 0')).toBeUndefined();
+    const refused = (await wordsWithPassword(page, 'not the password 0')) === undefined;
+    expect(refused, 'a wrong password shows no words').toBe(true);
     await leaveSettingsStep(page, wordsStep(page));
     const words = await wordsWithPassword(page, PASSWORD);
     expect(words).toBeDefined();
@@ -673,7 +677,7 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
       if (!createOnError) {
         // Off: the card shows only Try again, and nothing on it opens the welcome step.
         await expect(create).toHaveCount(0);
-        await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toHaveCount(0);
+        await expect(page.getByRole('heading', { name: /^Welcome to (DFX|your DFX Web Wallet)$/ })).toHaveCount(0);
         expect(await device.passkeys()).toEqual([]);
         return;
       }
@@ -682,8 +686,8 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
       await setWalletApiReachable(true, PASSWORD_ENV);
     }
     await create.click();
-    await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeVisible();
-    await page.getByLabel('Wallet name').fill('E2E password error card');
+    await expect(page.getByRole('heading', { name: /^Welcome to (DFX|your DFX Web Wallet)$/ })).toBeVisible();
+    await page.getByLabel(WALLET_NAME).fill('E2E password error card');
     await page.getByRole('button', { name: 'Create wallet' }).click();
     await expect(page.getByRole('heading', { name: SET_HEADING })).toBeVisible({ timeout: 30_000 });
     await submitNewPassword(page, PASSWORD);

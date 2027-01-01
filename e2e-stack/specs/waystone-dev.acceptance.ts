@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
+import { expandHistory, expertModeChoice } from './fixtures/expert-mode';
 import {
   chooseDeskAction,
   expectDesk,
@@ -56,9 +57,9 @@ import { grantProblems, triplePaymentProblems, type ExplorerTx } from './fixture
  *
  * What it leaves: nothing but the result and, once each is confirmed on the chain, the five public transaction IDs (the
  * two welcome grants and the three payments), named in the test's annotations and printed once, for an independent check
- * on the public explorer. The project records no trace, video or screenshot, writes no HTML report, copies no failure
- * prompt, and its output directory (where Playwright may still write a failure's page snapshot) lies in the run's own
- * fresh temporary directory, which the script removes when Playwright ends. No session, key, recovery word or token is read into the
+ * on the public explorer. The project records no trace, video, screenshot or page snapshot of a failure, writes no HTML
+ * report, and its output directory lies in the run's own fresh temporary directory, which the script removes when
+ * Playwright ends. No session, key, recovery word or token is read into the
  * test, written or logged; the passkeys live in the virtual authenticators of two browser contexts closed at the end.
  *
  * Until the deployment it is unexecuted; a green run of it is the acceptance, a skipped or absent run proves nothing.
@@ -128,9 +129,7 @@ function waystoneRow(page: Page): Locator {
  */
 async function historyRows(page: Page, kind?: string, status?: string): Promise<Locator> {
   const history = page.getByRole('region', { name: 'History' });
-  // The history shows a preview until Show more or Show all lists all of them.
-  const more = history.getByRole('button', { name: /^Show (more|all)$/ });
-  if (await more.isVisible()) await more.click();
+  await expandHistory(page);
   let selector = '[data-testid="passkey-history-link"][data-network="waystone"]';
   if (kind) selector += `[data-kind="${kind}"]`;
   if (status) selector += `[data-status="${status}"]`;
@@ -159,7 +158,8 @@ async function onHome(page: Page): Promise<void> {
 async function enterTestnet(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Settings' }).click();
   const sheet = page.getByRole('dialog', { name: 'Settings' });
-  await sheet.getByRole('switch', { name: 'Expert mode' }).click();
+  const mode = await expertModeChoice(sheet);
+  await mode.getByRole('button', { name: 'On', exact: true }).click({ timeout: 60_000 });
   const network = sheet.getByRole('group', { name: 'Network' });
   await network.getByRole('button', { name: 'Testnet', exact: true }).click({ timeout: 60_000 });
   await expect(network.getByRole('button', { name: 'Testnet', exact: true })).toHaveAttribute('aria-pressed', 'true', {

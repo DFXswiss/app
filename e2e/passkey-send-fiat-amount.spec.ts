@@ -30,7 +30,7 @@ async function openSendAmount(page: Page): Promise<Locator> {
     });
   });
   await registerThroughGuidance(page);
-  await expect(page.getByText('Received Bitcoin', { exact: true })).toBeVisible();
+  await expect(page.getByText('Received Bitcoin', { exact: true })).toBeAttached();
   const form = await openSendForm(page);
   await enterSendAddress(form, SEND_DESTINATION);
   await expect(form.getByTestId('passkey-send-recipient')).toBeVisible();

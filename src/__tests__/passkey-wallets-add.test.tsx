@@ -1545,6 +1545,53 @@ describe('Add wallet as a page of the glass design', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
+  it.each([
+    ['two words', 'abandon ab', true],
+    ['the beginning of a private key', 'L1aW4', true],
+    ['an extended private key', 'xprv9s21', true],
+    ['numbered words', '1. abandon 2. ability', true],
+    ['words with commas', 'abandon,ability', true],
+    ['the beginning of a private key in a descriptor', 'wpkh(L1aW4', true],
+    ['a private key with its origin in a descriptor', 'wsh(multi(1,[d34db33f/84h]L1aW4aubDF))', true],
+    ['a private key behind a prefix', 'p2wpkh:L1aW4', true],
+    ['a private key with a mistyped character', 'L1aW40ubDFB7yfras2S1mN3bqg9nwySY8nkoLmJebSLD5BWv3ENZ', true],
+    ['a private key on a later line', 'bc1qw508d6qejx\nL1aW4aubDF\nbc1q', true],
+    ['one word', 'abandon', false],
+    ['public keys in hex on separate lines', '5a3b0c9d8e7f\n9a3b0c9d8e7f', false],
+    ['two addresses', 'bc1qw508d6qejx\nbc1qrp33g0q5c5', false],
+    ['an address that begins with a number', '1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2', false],
+    ['a public key in hex in a descriptor', 'tr(5a3b0c9d8e7f)', false],
+    ['a number in a descriptor', 'wsh(and_v(v:pk(xpub6CUGRUo),older(52561)))', false],
+    ['an address', 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4', false],
+    ['an extended public key', 'xpub6CUGRUo', false],
+    ['a descriptor of public keys', 'combo(xpub6CUGRUo)', false],
+  ])('masks %s while it is typed: %s, %s', async (_name, text, masked) => {
+    await openChoice();
+    click(/^Enter/);
+    mockRecognize.mockReturnValue({ kind: 'unsupported' });
+    const field = screen.getByLabelText('Words, key or address');
+    fireEvent.change(field, { target: { value: text } });
+    expect(field.className.includes('[-webkit-text-security:disc]')).toBe(masked);
+    // What the package recognises as words or a key is masked whatever it looks like.
+    mockRecognize.mockReturnValue({ kind: 'seed' });
+    fireEvent.change(field, { target: { value: `${text} ` } });
+    expect(field).toHaveClass('[-webkit-text-security:disc]');
+  });
+
+  it.each([
+    ['descriptor-private-key', true],
+    ['extended-private-key', true],
+    ['seed-checksum', true],
+    ['wrong-network', false],
+  ])('masks what is refused as %s: %s', async (reason, masked) => {
+    await openChoice();
+    click(/^Enter/);
+    mockRecognize.mockReturnValue({ kind: 'unsupported', reason });
+    const field = screen.getByLabelText('Words, key or address');
+    fireEvent.change(field, { target: { value: 'refused' } });
+    expect(field.className.includes('[-webkit-text-security:disc]')).toBe(masked);
+  });
+
   it('leads the steps of a listed wallet back one by one', async () => {
     const wallets = management();
     wallets.list.mockResolvedValue([lockedKey]);
@@ -1644,6 +1691,25 @@ describe('Add wallet as a page of the glass design', () => {
     await act(async () => pasted.resolve('bcrt1qone'));
     expect(mockRecognize).not.toHaveBeenCalled();
     expect(heading('Wallets')).toBeInTheDocument();
+  });
+
+  it.each([
+    [/^Enter/, 'Words, key or address'],
+    [/^Private key/, 'Private key (WIF)'],
+    [/^Recovery words/, 'Recovery words'],
+  ])('keeps what was typed when a paste into the field of %s answers later', async (row, label) => {
+    await openChoice();
+    click(row);
+    mockRecognize.mockReturnValue({ kind: 'unsupported', reason: 'wrong-network' });
+    for (const answer of ['resolve', 'reject'] as const) {
+      const pasted = deferred<string>();
+      readText.mockReturnValueOnce(pasted.promise);
+      click('Paste');
+      fireEvent.change(screen.getByLabelText(label), { target: { value: `typed ${answer}` } });
+      await act(async () => (answer === 'resolve' ? pasted.resolve('older') : pasted.reject(new Error('denied'))));
+      expect(screen.getByLabelText(label)).toHaveValue(`typed ${answer}`);
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    }
   });
 
   it('leads back from the password prompt to the step that asked', async () => {
