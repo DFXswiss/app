@@ -367,8 +367,9 @@ const FILE_EXCEPTIONS: Record<string, Record<string, Set<string>>> = {
   },
   // The binding of a payment to what was scanned: the package reads the scanned text on this device and compares
   // wallet-api's destination answer with it. Pure: it reads and compares only, and calls no service.
+  // `decodeBolt11` and `bolt11ExpiresAt` read when the scanned invoice runs out.
   'passkey-scanned-destination.ts': {
-    '@dfx.swiss/wallet': new Set(['bindSparkScannedDestination']),
+    '@dfx.swiss/wallet': new Set(['bindSparkScannedDestination', 'decodeBolt11', 'bolt11ExpiresAt']),
   },
   // The state of the Spark wallet screen: it reads only the session it is given (built in wallet-client.ts) and
   // useWalletApi, so every datum still comes from wallet-api. Whether an incoming payment waits for leaf data is the
