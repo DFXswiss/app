@@ -260,6 +260,12 @@ The page of DFXswiss/app#2607 (the steady payment screen of a Lightning or Spark
 | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------- | ---------: |
 | Pages `/wallet/send` and `/wallet/send/address` (whose send panel opens the same Spark flow for a checked Lightning or Spark destination) of a Lightning or Spark payment with the steady payment screen (`passkey-spark-send.tsx`, the merchant confirmation of scan to pay and the views that look up a payment request) | the change adds or changes no request of prepare, confirm or sign, only what the page shows while they run (the leaf swap's value is asked only on the confirm step, not again after the yes); no existing measurement reaches the Spark payment screen: the page visits of DFXswiss/app#2363 end at **To bank**, case 11 of `e2e-stack/specs/spark-lightning.spec.ts` records no response time, and the stack `node scripts/response-times/measure.js` starts today holds too few rows and no Spark session | a heavy run at a volume like production's whose page measurement opens a Spark payment on both routes up to the payment screen; no such measurement exists yet, so this entry stays until one is added | DFXswiss/app#2607 |        500 |
 
+The call of DFXswiss/app#2707 (the comparison of the Spark wallet with the Spark network) stands in a table of its own:
+
+| Page or call                                                            | Reason it is not measured                                                                                                          | Run that will deliver the figure                                 | Pull request      | Maximum ms |
+| ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | ----------------- | ---------: |
+| `POST /v1/wallet/spark/refresh` of `/wallet`; no page load waits for it | new in DFXswiss/wallet-api#444, measured at wallet-api alone: 4.1 ms; no stack with the route and the spark family on has timed it | a heavy run of `/wallet` with the spark family on and that route | DFXswiss/app#2707 |        500 |
+
 The calls of DFXswiss/app#2693 (EVM assets in the purchase and the sale of the DFX Web Wallet):
 
 - **The first EVM offer on `/wallet/buy` and `/wallet/sell`.** It waits for a chain of requests, one after another:
@@ -334,6 +340,16 @@ it does, those entries stay here, and DFXswiss/app#2601 names them as gaps.
   like production's can only come from a full-stack E2E run with such a volume, and those runs are held. Run that
   delivers the figure: the full-stack E2E with a volume like production's, through the wallet's confirmation of a
   purchase, once the owner releases the heavy runs. Entered by DFXswiss/app#2174.
+- **Page `/invoice?recipient=<route>&pay=1` (the invoice page for the payer, switch invoicePayerMode), with the call it
+  waits for, `GET /v1/paymentLink/recipient`.** Reason: the row `/invoice` of `docs/response-times.csv` times the page of
+  the merchant on the small page stack (28.0 ms); a figure of the payer's page at a volume like production's can only
+  come from a full-stack E2E run with such a volume, and those runs are held. Run that delivers the figure: the
+  full-stack E2E with a volume like production's, through the payer cases of `e2e-stack/specs/payment-links.spec.ts`,
+  once the owner releases the heavy runs. Entered by DFXswiss/app#2737.
+- **`GET /v1/paymentLink/payment` from `/invoice` (the check of the typed invoice, which opens it).** Reason: only the
+  typed invoice sends it, so the page visit above does not, and its figure at a volume like production's can only come
+  from a full-stack E2E run with such a volume, and those runs are held. Its maximum stands in "Calls with a higher
+  maximum". Run that delivers the figure: as for the page above. Entered by DFXswiss/app#2737.
 - **`POST /v1/auth/addressStatus`, with the `GET /v1/auth/signMessage` before it (whether DFX knows the login address of
   a new passkey wallet; asked over the DFX session of an account with `capabilities.canAddLoginAddress`, and again after
   an add that failed).** Maximum 500 ms. Reason: only an action of the visitor sends it (Buy, Sell and the other DFX

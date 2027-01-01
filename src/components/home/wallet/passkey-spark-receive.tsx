@@ -16,8 +16,9 @@ import { DangerNotice, RECEIVE_TILE, ReceiveDeposit, TILE_ICON } from './passkey
 // shows it. Nothing is derived or decoded on the device: the Spark address is the one of wallet-api's answer, on the
 // network wallet-api runs on, and an amount or a description goes to wallet-api as the user typed it. The package
 // follows an invoice until wallet-api has stored its payment or it ran out (`paid`, `paidAt`, `invoiceExpiresAt`,
-// `expired` of `receiving`); this screen shows that. A payment to the Spark address shows in the Lightning balance
-// above the request, which the package reads again by itself.
+// `expired` of `receiving`); this screen shows that. A payment to the Spark address shows as incoming and then in the
+// Lightning balance above the request, both read on wallet-api's events (passkey-spark-live.ts); the glass design shows
+// no balance here, so the desk shows what is incoming below the page.
 
 export type SparkReceiveMethod = 'bolt11' | 'sparkAddress';
 const METHODS: SparkReceiveMethod[] = ['bolt11', 'sparkAddress'];
@@ -52,8 +53,9 @@ export const FIELD =
 export const LABEL = 'grid gap-2 text-sm font-semibold leading-[1.43] text-dfxBlue-800';
 export const PRIMARY =
   'min-h-[52px] w-full rounded-[12px] border border-[transparent] bg-dfxBlue-800 px-4 py-2 text-base font-semibold leading-[1.5] text-white disabled:border-dfxGray-400 disabled:bg-dfxGray-400 disabled:text-dfxGray-800';
+// Plain text on its ground; the glass design makes it a glass button (`passkey-quiet` in wallet-glass.css).
 export const QUIET =
-  'min-h-[44px] w-full rounded-[12px] border-0 bg-white px-4 py-1 text-sm font-semibold leading-[1.43] text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800';
+  'passkey-quiet min-h-[44px] w-full rounded-[12px] border-0 bg-[transparent] px-4 py-1 text-sm font-semibold leading-[1.43] text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800';
 
 // The amount field takes whole sats, as the send page does; an empty field asks for an invoice without an amount.
 // Anything else is not sent: whether an amount can be received is wallet-api's decision.

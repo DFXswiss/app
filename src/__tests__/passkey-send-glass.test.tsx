@@ -236,6 +236,9 @@ describe('the form', () => {
     await press('Paste');
     expect(addressNote()).toHaveTextContent(CLIPBOARD_EMPTY);
     expect(address()).toHaveFocus();
+    // Leaving the empty field takes the note not away.
+    await act(async () => void fireEvent.blur(address()));
+    expect(addressNote()).toHaveTextContent(CLIPBOARD_EMPTY);
     readText.mockRejectedValue(new Error('refused'));
     await press('Paste');
     expect(addressNote()).toHaveTextContent(CLIPBOARD_REFUSED);
