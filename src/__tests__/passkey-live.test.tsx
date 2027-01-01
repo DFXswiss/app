@@ -11,7 +11,9 @@ jest.mock('@dfx.swiss/react', () => ({
 
 import { act, render, renderHook } from '@testing-library/react';
 import {
+  changedKinds,
   getLiveVersion,
+  isLiveStreamOpen,
   LIVE_BACKOFF_MAX_MS,
   LIVE_DEBOUNCE_MS,
   LIVE_FALLBACK_POLL_MS,
@@ -21,6 +23,8 @@ import {
   publishLiveVersion,
   startLiveUpdates,
   subscribeLiveVersion,
+  subscribeSparkEvents,
+  useLiveStreamOpen,
   useLiveStreamRuns,
   useLiveVersion,
   usePasskeyLiveUpdates,
@@ -217,6 +221,19 @@ describe('liveUpdatesOffered', () => {
   });
 });
 
+describe('changedKinds', () => {
+  it.each([
+    ['{"kinds":["spark","history"]}', ['spark', 'history']],
+    ['{"kinds":["spark",7]}', ['spark']],
+    ['{"kinds":[]}', undefined],
+    ['{"kinds":"spark"}', undefined],
+    ['null', undefined],
+    ['', undefined],
+  ])('reads %s', (data, kinds) => {
+    expect(changedKinds(data)).toEqual(kinds);
+  });
+});
+
 describe('startLiveUpdates without the stream', () => {
   it('opens no stream and loads once, debounced, on focus and when the tab becomes visible', async () => {
     stop = startLiveUpdates('token', false);
@@ -257,6 +274,14 @@ describe('startLiveUpdates without the stream', () => {
     await advance(LIVE_DEBOUNCE_MS);
     expect(refreshes).toHaveBeenCalledTimes(1);
     expect(mockOpenStream).not.toHaveBeenCalled();
+  });
+
+  it('drops a pending load when the network is gone before the browser tells it', async () => {
+    stop = startLiveUpdates('token', false);
+    window.dispatchEvent(new Event('focus'));
+    onLine = false;
+    await advance(LIVE_DEBOUNCE_MS);
+    expect(refreshes).not.toHaveBeenCalled();
   });
 
   it('stops listening and drops a pending load when it stops', async () => {
@@ -389,10 +414,7 @@ describe('startLiveUpdates with the stream', () => {
     expect(first.handlers.signal.aborted).toBe(false);
     await advance(1000);
     expect(first.handlers.signal.aborted).toBe(true);
-    // Reconnect after the first delay of the backoff (1 s, half of it with the jitter at 0).
-    await advance(499);
-    expect(calls).toHaveLength(1);
-    await advance(1);
+    // It lived longer than 30 s: opened again at once.
     expect(calls).toHaveLength(2);
   });
 
@@ -444,7 +466,7 @@ describe('startLiveUpdates with the stream', () => {
     expect(calls).toHaveLength(2);
   });
 
-  it('starts the delay over after a stream that lived longer than 30 s, not after a short one', async () => {
+  it('opens a stream that lived longer than 30 s again at once, and starts the delay over; not after a short one', async () => {
     stop = startLiveUpdates('token', true);
     // Two failures without an open stream: the next delay would be 2 s.
     await act(async () => {
@@ -471,7 +493,7 @@ describe('startLiveUpdates with the stream', () => {
     await advance(1);
     expect(calls).toHaveLength(4);
 
-    // A stream that lived over 30 s and ended (the server's limit): back to 1 s.
+    // A stream that lived over 30 s and ended (the server's limit): opened again without a delay.
     lastCall().handlers.onOpen();
     for (let waited = 0; waited <= LIVE_STABLE_MS; waited += 10_000) {
       lastCall().handlers.onActivity();
@@ -481,10 +503,86 @@ describe('startLiveUpdates with the stream', () => {
       lastCall().resolve();
       await flush();
     });
-    await advance(499);
-    expect(calls).toHaveLength(4);
-    await advance(1);
     expect(calls).toHaveLength(5);
+
+    // The next one fails: the first delay again, not the one it had grown to.
+    await act(async () => {
+      lastCall().reject(new Error('network'));
+      await flush();
+    });
+    await advance(499);
+    expect(calls).toHaveLength(5);
+    await advance(1);
+    expect(calls).toHaveLength(6);
+  });
+
+  describe('the events of the Spark wallet', () => {
+    let spark: jest.Mock;
+    let leave: () => void;
+
+    beforeEach(() => {
+      spark = jest.fn();
+      leave = subscribeSparkEvents(spark);
+      stop = startLiveUpdates('token', true);
+      lastCall().handlers.onOpen();
+    });
+
+    afterEach(() => leave());
+
+    it('tells the listeners at once, every time, and loads nothing else for the kind spark alone', async () => {
+      lastCall().handlers.onEvent({ event: 'changed', data: '{"kinds":["spark"]}' });
+      expect(spark).toHaveBeenCalledTimes(1);
+      lastCall().handlers.onEvent({ event: 'changed', data: '{"kinds":["spark"]}' });
+      expect(spark).toHaveBeenCalledTimes(2);
+      await advance(LIVE_DEBOUNCE_MS);
+      expect(refreshes).not.toHaveBeenCalled();
+
+      leave();
+      lastCall().handlers.onEvent({ event: 'changed', data: '{"kinds":["spark"]}' });
+      expect(spark).toHaveBeenCalledTimes(2);
+    });
+
+    it('leaves the Spark wallet alone for other kinds', async () => {
+      lastCall().handlers.onEvent({ event: 'changed', data: '{"kinds":["history","portfolio"]}' });
+      await advance(LIVE_DEBOUNCE_MS);
+      expect(spark).not.toHaveBeenCalled();
+      expect(refreshes).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['ready', 'ready', '{}'],
+      ['a change of both', 'changed', '{"kinds":["history","spark"]}'],
+      ['a change without kinds', 'changed', '{}'],
+      ['a change that cannot be read', 'changed', 'x'],
+    ])('does both for %s', async (_name, event, data) => {
+      lastCall().handlers.onEvent({ event, data });
+      expect(spark).toHaveBeenCalledTimes(1);
+      await advance(LIVE_DEBOUNCE_MS);
+      expect(refreshes).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('says whether the stream is open', async () => {
+    const { result } = renderHook(() => useLiveStreamOpen());
+    act(() => void (stop = startLiveUpdates('token', true)));
+    expect(result.current).toBe(false);
+    act(() => lastCall().handlers.onOpen());
+    expect(result.current).toBe(true);
+    await act(async () => {
+      lastCall().reject(new Error('network'));
+      await flush();
+    });
+    expect(result.current).toBe(false);
+
+    await advance(500);
+    act(() => lastCall().handlers.onOpen());
+    expect(isLiveStreamOpen()).toBe(true);
+    const closed = lastCall();
+    act(() => setVisibility('hidden'));
+    expect(result.current).toBe(false);
+    // An answer of the stream that was closed meanwhile opens nothing.
+    act(() => closed.handlers.onOpen());
+    expect(result.current).toBe(false);
   });
 
   it.each([401, 403])('ends the stream for the session on %s, with no retry and no poll', async (status) => {
