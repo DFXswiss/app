@@ -41,9 +41,9 @@ import {
 import {
   accountSeedImports,
   accountWallets,
-  carries,
   enterRefused,
   enterWallet,
+  expectNotSent,
   expectRecognised,
   FURTHER_WALLETS_BROWSER_ARGS,
   FURTHER_WALLETS_ENV as ENV,
@@ -60,10 +60,12 @@ import { glassOn, loginWallet, openSettingsGroup } from './fixtures/passkey-wall
 import { passwordWalletOn } from './fixtures/password-wallet';
 import { blockCount, mineBlocks, payTo, receiverAddress } from './fixtures/regtest';
 import { setPriceMockMode, setWalletApiReachable, waitFor, waitForChainTip } from './fixtures/wallet-api';
+import { NO_RECORDING } from './fixtures/no-recording';
 
 // The launch arguments of the further-wallets specs (fixtures/further-wallets.ts); the isolated loc build calls its
 // local API http://localhost:3015.
 test.use({ launchOptions: { args: [...FURTHER_WALLETS_BROWSER_ARGS] } });
+test.use(NO_RECORDING);
 
 /** 12 new random recovery words, made here, independently of the app and of `@dfx.swiss/wallet`. */
 function randomMnemonic(): string {
@@ -133,7 +135,7 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
     await enterWallet(sheet, key.wif);
     await expectRecognised(sheet, 'Private key', 'Can send');
     // The confirmation never shows the key.
-    await expect(sheet.getByText(key.wif)).toHaveCount(0);
+    expect((await sheet.innerText()).includes(key.wif), 'the key is on the confirmation').toBe(false);
     await expect(sheet.getByRole('button', { name: 'Add wallet' })).toBeDisabled();
     await sheet.getByLabel('Name').fill(name);
     await submitAdd(page);
@@ -146,12 +148,7 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
     );
     expect(stored.kind).toBe('private-key');
     expect(await walletAddresses(stored.id)).toContain(key.address);
-    for (const secret of [key.wif, key.privateKeyHex, name]) {
-      expect(
-        sent.filter((request) => carries(request, secret)),
-        `a request carried ${secret.slice(0, 6)}…`,
-      ).toEqual([]);
-    }
+    expectNotSent(sent, [key.wif, key.privateKeyHex, name]);
   });
 
   // A password wallet is equal to a PRF wallet (CONTRIBUTING.md): its key is encrypted under the key of its password.
@@ -182,12 +179,7 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
     );
     expect(stored.kind).toBe('private-key');
     expect(await walletAddresses(stored.id)).toContain(key.address);
-    for (const secret of [key.wif, key.privateKeyHex, password]) {
-      expect(
-        sent.filter((request) => carries(request, secret)),
-        `a request carried ${secret.slice(0, 6)}…`,
-      ).toEqual([]);
-    }
+    expectNotSent(sent, [key.wif, key.privateKeyHex, password]);
   });
 
   // The device-kept key opens the seed, not the password key: the session's further wallets hold no key. Adding a key
@@ -237,12 +229,7 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
     );
     expect(stored.kind).toBe('private-key');
     expect(await walletAddresses(stored.id)).toContain(key.address);
-    for (const secret of [key.wif, key.privateKeyHex, password, name]) {
-      expect(
-        sent.filter((request) => carries(request, secret)),
-        `a request carried ${secret.slice(0, 6)}…`,
-      ).toEqual([]);
-    }
+    expectNotSent(sent, [key.wif, key.privateKeyHex, password, name]);
   });
 
   // A session whose further wallets hold no password key names the keys of the list after the password, not "not
@@ -283,15 +270,6 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
       await expect(walletRow(page, name)).toBeVisible({ timeout: 60_000 });
       await expect(list).not.toContainText('Enter the password to show its name');
       await expect(dialog.getByRole('button', { name: 'Enter password' })).toHaveCount(0);
-    }
-
-    function expectNotSent(sent: string[], secrets: string[]) {
-      for (const secret of secrets) {
-        expect(
-          sent.filter((request) => carries(request, secret)),
-          `a request carried ${secret.slice(0, 6)}…`,
-        ).toEqual([]);
-      }
     }
 
     test('(a) opened with the key this device kept: the list asks for the password, then shows the name', async ({
@@ -380,10 +358,7 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
       () => seedImportAddresses(stored.id),
       (addresses) => addresses.includes(firstAddress),
     );
-    expect(
-      sent.filter((request) => carries(request, mnemonic)),
-      'a request carried the recovery words',
-    ).toEqual([]);
+    expectNotSent(sent, [mnemonic]);
   });
 
   test('an output descriptor typed in is recognised and added as watch-only', async ({ page }) => {
@@ -485,9 +460,6 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
     if (glassOn()) await sheet.getByRole('button', { name: 'Back' }).click();
     await expectAddChoice(sheet);
     expect(await accountWallets(walletAccountId)).toEqual([]);
-    expect(
-      sent.filter((request) => carries(request, vprv)),
-      'a request carried the private extended key',
-    ).toEqual([]);
+    expectNotSent(sent, [vprv]);
   });
 });

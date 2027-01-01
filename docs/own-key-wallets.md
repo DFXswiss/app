@@ -96,11 +96,10 @@ wallet-api; it is **bound** once its keys have proven it (4.4).
 **DFX packages**
 
 - `@dfx.swiss/core` has the five Ultra calls and the wallet list calls.
-- `BitBox02Signer` of `@dfx.swiss/wallet/hardware` connects through `@bitboxswiss/bitbox-api` (since `2.0.0-beta.25`),
-  reads the BIP-84 account key, and shows and signs P2WPKH only. `BitcoinSend` signs through a signer for a public-only
-  account; it sends the caller's addresses and change address and checks the prepared payment against them. Until then
-  the signer used `bitbox-api` 0.13.0, whose `close` throws while a request waits at the device, so `disconnect` left the
-  device open (section 8.2, proof 11).
+- `BitBox02Signer` of `@dfx.swiss/wallet/hardware` connects with `@bitboxswiss/bitbox-api` 0.4.0 (PKG-3, in the pinned
+  `2.0.0-beta.59`), reads the BIP-84 account key, and shows and signs P2WPKH only. `BitcoinSend` signs through a signer
+  for a public-only account; it sends the caller's addresses and change address and checks the prepared payment against
+  them. `disconnect` of the signer closes the device also while a request waits there (section 8.2, proof 11).
 - `@dfx.swiss/wallet` derives no BIP-48 key and signs no multisig input. `@dfx.swiss/bip322-multisig` reads
   `wsh(sortedmulti(…))` descriptors of mainnet keys for its own purpose, the signed message of a multisig address.
 
@@ -1051,7 +1050,7 @@ list (6.5), the account view with step 7 and the writes of the new tile with ste
 
 **Every proof but proof 6 has passed, proofs 2 to 5 and 7 to 11 with `@bitboxswiss/bitbox-api` 0.4.0.** Proof 6 cannot
 be shown with the published simulator, so nothing of steps 2 to 8 may rest on a refusal at the device, nor on a hold
-longer than proof 9 shows. **Proof 11 has failed on `bitbox-api` 0.13.0**, the library of the signer until `2.0.0-beta.24`: the signers of
+longer than proof 9 shows. **Proof 11 has failed on `bitbox-api` 0.13.0**, the library of the signer then: the signers of
 PKG-3 (steps 3 and 6 of section 7) have to be built on `@bitboxswiss/bitbox-api`, the maker's successor package. That
 version pins `bitcoinjs-lib` 7.0.1, which has a published advisory (GHSA-8vv3-6qpc-gpw6). The library is in the product
 since the app pins `@dfx.swiss/wallet` `2.0.0-beta.51`; an override in `package.json` installs it with the app's own,
