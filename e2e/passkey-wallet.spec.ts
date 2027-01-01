@@ -491,6 +491,8 @@ test.describe('Passkey wallet', () => {
       await expect(form.locator('#passkey-send-address-note')).toHaveText('Press and hold the field and choose Paste');
       await expect(form.getByRole('textbox', { name: 'Bitcoin address' })).toBeFocused();
       await shootFitted(page, sendShot(viewport.tag, 'send-paste'), form);
+      // The check of the size leaves the field; the note stays.
+      await expect(form.locator('#passkey-send-address-note')).toHaveText('Press and hold the field and choose Paste');
     });
 
     test(`shows the empty paste notice on send at ${viewport.width}×${viewport.height}`, async ({ page }) => {
@@ -702,7 +704,10 @@ test.describe('Passkey wallet', () => {
         'This amount needs too many coins for one payment. Please send a smaller amount.',
       );
       await expect(review.getByRole('group', { name: 'Network fee' })).toHaveCount(0);
-      await expect(review.getByRole('button', { name: 'Change amount' })).toBeVisible();
+      const change = review.getByRole('button', { name: 'Change amount' });
+      await expect(change).toBeVisible();
+      // The only action has the glass surface, on the layer below its text.
+      expect(await change.evaluate((node) => getComputedStyle(node, '::after').backgroundImage)).toContain('gradient');
       await shootFitted(page, sendShot(viewport.tag, 'send-change-amount'), review);
     });
   }
@@ -823,6 +828,7 @@ test.describe('Passkey wallet', () => {
       await expect(highFee).toContainText('Please check the network fee');
       await expect(highFee).toContainText('The network fee is more than a tenth of the amount.');
       await expect(highFee).toContainText('This fee rate is far above what the network asks for right now.');
+      await expect(highFee).toHaveCSS('padding-left', '16px');
       await expect(confirm).toBeDisabled();
       await field.blur();
       await shootFitted(page, sendShot(viewport.tag, 'send-review-custom-applied'), review);
