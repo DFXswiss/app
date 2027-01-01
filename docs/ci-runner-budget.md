@@ -91,7 +91,7 @@ These are estimates, not measured sums. Their basis is the durations in the comm
 |                             | Code Quality (GitHub-managed)                   | 122                                                                           |
 |                             | **Sum**                                         | **about 388 without Jest, up to about 610 with the whole suite**              |
 | Push to `staging`           | `Lint and build`                                | about 285: the mean of STG CI/CD, 318, without its deploy job                 |
-|                             | `Deploy to STG`                                 | about 33, as `Deploy to DEV` above                                            |
+|                             | `Deploy to STG`                                 | about 33, as `Deploy to DEV` above, which lacks its last step, a short check  |
 |                             | `Create Release PR`                             | 24                                                                            |
 |                             | `Release source branch`                         | 21                                                                            |
 |                             | `release gate`                                  | 12                                                                            |

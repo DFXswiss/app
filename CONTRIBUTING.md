@@ -112,10 +112,9 @@ alone. In this repository:
 - The light checks judge both lists with these two `check.js` as well (step `Check the lists of the release gate` of
   `Lint and Markdown format`). On `develop` every row that would hold the release is red, so the check of `develop`
   stays red until the row is renewed or ignored. On a pull request into `develop`, with `--base-ref <commit>`, only what
-  the change itself brings is red: a row it removes, breaks or enters red, a row it makes too old by taking back its
-  `ignored_until` or its newer result, or a new run or page without a result, for a page in this step and for a test run
-  in the status `heavy test rows`. A change of the two lists alone may enter a red run. The other rows are named in the
-  log.
+  the change itself brings is red: a row it removes, breaks or enters red, or a new run or page without a result, for a
+  page in this step and for a test run in the status `heavy test rows`. A
+  change of the two lists alone may enter a red run. The other rows are named in the log.
 - `node scripts/test-runs/list.js --ignore "<run>" <time>` and
   `node scripts/response-times/update.js --ignore <page> <time>` ignore a row until that time (`2027-01-10T00:00:00Z`),
   `--unignore` with the name ends it. When a row may be ignored says the rule linked above.

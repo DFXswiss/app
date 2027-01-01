@@ -348,12 +348,18 @@ function baseOf(root, commit, { file, form, source, namesIn }) {
 // only by what the change itself brings, so what is not due on its base for the same reason, and whatever is due of a
 // name the base (`names`) does not have. Both are judged at the same time, so a row that is old here and not due on the
 // base did not age: the change took back its ignored time or its newer result. Beside that, age comes from no change,
-// unless the change enters the row, and a change of the lists alone enters a red run without having caused it.
+// unless the change enters the row, and a change of the lists alone enters a red run without having caused it. A red run
+// that was there before and only shows again, without its ignored time or the newer result, it did not enter.
 function isHeldByChange(result, before, { names, isListsOnly, log }) {
+  const runOf = ({ rows }, name) => (rows.get(name) ?? NEVER).split(',').slice(0, 4);
+  const isEntered = (name) => {
+    const [run, old] = [runOf(result, name), runOf(before, name)];
+    return run.join() !== old.join() && run[0] >= old[0];
+  };
   const brought = [...result.due].filter(([name, reason]) => {
     if (!names.includes(name)) return true;
     if (reason === 'old') return [undefined, 'missing'].includes(before.due.get(name));
-    return reason !== before.due.get(name) && !(reason === 'red' && isListsOnly);
+    return reason !== before.due.get(name) && !(reason === 'red' && isListsOnly && isEntered(name));
   });
   const newLines = result.strayLines.length - before.strayLines.length;
   const items = brought.map(([name, reason]) => `${name}: ${reason}`);

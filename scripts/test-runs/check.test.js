@@ -356,6 +356,29 @@ test('a change of the lists alone, as of a measuring run, enters a red run witho
   assert.equal(judgeChange(t, before, after, { 'docs/other.csv': 'x' }).code, 1);
   // Never by a broken row.
   assert.equal(judgeChange(t, before, rows(`a,${passed(1)},`, `jest/b c,${passed(-1)},`), {}).code, 1);
+  // Also the first run of a row and one that ended at the same time as the green one it replaces.
+  const row = (values) => rows(`a,${passed(1)},`, `jest/b c,${values}`);
+  const red = `${at(2)},1.000,4,fail,`;
+  assert.equal(judgeChange(t, row('0,0,0,,'), row(red), {}).code, 0);
+  assert.equal(judgeChange(t, row(`${passed(2)},`), row(red), {}).code, 0);
+});
+
+test('a change of the lists alone is held by a red run that was there before and that it only uncovers', (t) => {
+  const row = (values) => rows(`a,${passed(1)},`, `jest/b c,${values}`);
+  for (const hours of [2, 80]) {
+    const red = `${at(hours)},1.000,4,fail,`;
+    // It takes back the ignored time, then also together with a newer red run, which it enters.
+    const { code, lines } = judgeChange(t, row(`${red}${UNTIL}`), row(red), {});
+    assert.equal(code, 1);
+    assert.deepEqual(lines.slice(-3), ['## Brought by this change', '', '- jest/b c: red']);
+    assert.equal(judgeChange(t, row(`${red}${UNTIL}`), row(`${at(1)},1.000,4,fail,`), {}).code, 0);
+    // An ignored time that ran out on both sides is not its doing.
+    assert.equal(judgeChange(t, row(`${red}${at(1)}`), row(red), {}).code, 0);
+    // It removes the green entry above the red run.
+    const file = `${ENTRIES}/${at(1).replace(/[-:]/g, '')}-0a1b2c3d.csv`;
+    const green = { [file]: `0a1b2c3d,${at(1)},1.000,4,pass,,jest/b c\n` };
+    assert.equal(judgeChange(t, row(red), row(red), { [file]: null }, green).code, 1);
+  }
 });
 
 test('the report of a pull request keeps the verdict of the release gate and names what the change brings', (t) => {
