@@ -27,8 +27,8 @@ FROM node:24-bookworm-slim
 RUN apt-get update \
   && apt-get install -y --no-install-recommends ca-certificates \
   && rm -rf /var/lib/apt/lists/*
-# The wrangler of the deploy workflows (npm install -g wrangler@4 in dev.yml, stg.yml, prd.yml), pinned so the
-# runtime of these cases does not change under them.
+# The wrangler of the production deploy (prd.yml and scripts/deploy-prd-by-hand.sh pin this version; dev.yml and
+# stg.yml install wrangler@4), pinned so the runtime of these cases does not change under them.
 ARG WRANGLER_VERSION=4.173.1
 RUN npm install -g "wrangler@${WRANGLER_VERSION}" && npm cache clean --force
 # The sandbox network has no internet, and wrangler makes no call outside it: it neither reports usage, nor looks for

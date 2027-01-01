@@ -59,7 +59,7 @@ import { passkeyMessage } from './passkey-host';
 import type { QrSign } from './passkey-qr-mark';
 import PasskeyReceiveCode from './passkey-receive-code';
 import type { ReceiveRequest } from './passkey-receive-request';
-import { bindScannedDestination, DESTINATION_NOT_SCANNED } from './passkey-scanned-destination';
+import { bindScannedDestination, DESTINATION_NOT_SCANNED, scannedReceiver } from './passkey-scanned-destination';
 import {
   LightningAddressNote,
   LightningAddressSwitch,
@@ -465,7 +465,16 @@ export function sendFallbackOf(answer: WalletDestination): SendFallbackReason | 
 }
 // The stages of the send page: those of the Bitcoin send, and `lightning` while the page's own view pays a
 // destination of another family that wallet-api named.
-type PanelStage = SendStage | 'lightning';
+// `openCryptoPay` while its view pays an OpenCryptoPay link.
+type PanelStage = SendStage | 'lightning' | 'openCryptoPay';
+
+// An OpenCryptoPay link as the page hands it to its view: the text, the link this device read in it and wallet-api's
+// answer.
+export interface OpenCryptoPayLink {
+  input: string;
+  receiver: string;
+  destination: WalletDestination;
+}
 
 const ACTION_TILE =
   'grid min-h-[72px] min-w-0 shrink-0 content-start justify-items-center gap-1 rounded-[16px] px-1 pb-2 pt-[14px] text-center text-sm font-semibold leading-[1.25] break-words [hyphens:auto] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-50';
@@ -860,10 +869,13 @@ function CameraSurface({
   );
 }
 
+// The receive panel of a Mainnet with Bitcoin and Spark. The EVM address has its own view on the network page
+// (passkey-evm-receive.tsx).
+type PanelFamily = Exclude<ReceiveFamily, 'evm'>;
+
 export function PasskeyReceivePanel({
   scrollRef,
   families,
-  preferredFamily,
   bitcoinLabel,
   receiveIndex,
   readReceive,
@@ -877,30 +889,28 @@ export function PasskeyReceivePanel({
 }: {
   scrollRef?: RefObject<HTMLDivElement | null>;
   // Only the families GET /v1/wallet/config enables.
-  families: ReceiveFamily[];
-  preferredFamily?: ReceiveFamily;
+  families: PanelFamily[];
   bitcoinLabel: string;
   receiveIndex?: number;
-  readReceive: (family: DerivedReceiveFamily) => string;
+  readReceive: (family: 'bitcoin') => string;
   // The wallet's Lightning address, read while the Spark family is open (passkey-lightning-address.tsx).
   readLightningAddress?: () => Promise<LightningAddressState>;
   onReceiveError: (message?: string) => void;
   onBuy?: () => void;
   buyDisabled?: boolean;
   dfxUnreachable?: boolean;
-  // What the Spark family shows instead of a derived address: wallet-api's invoice or Spark address; null: nothing but
-  // the Lightning address.
+  // What the Spark family shows instead of a derived address: wallet-api's invoice or Spark address.
   spark?: ReactNode;
   // The name of the Spark family's choice: Lightning where wallet-api offers the network Lightning, Spark where it
   // offers only Spark.
   sparkLabel?: 'Lightning' | 'Spark';
 }): JSX.Element {
   const { translate } = useSettingsContext();
-  const [family, setFamily] = useState<ReceiveFamily>();
+  const [family, setFamily] = useState<PanelFamily>();
   // The address is only shown for the family and index that produced it. A new index renders
   // nothing until this effect stores that pair, so the previous address never paints.
   const [received, setReceived] = useState<
-    { family: ReceiveFamily; index: number | undefined; address: string } | undefined
+    { family: PanelFamily; index: number | undefined; address: string } | undefined
   >();
   const readReceiveRef = useRef(readReceive);
   const onReceiveErrorRef = useRef(onReceiveError);
@@ -942,20 +952,18 @@ export function PasskeyReceivePanel({
     setLightningChosen(false);
   }, [family]);
   const lightningAddress = lightning?.status === 'registered' ? lightning.address : undefined;
-  const shownLightning = (lightningChosen || spark === null) && lightningAddress !== undefined;
+  const shownLightning = lightningChosen && lightningAddress !== undefined;
   const shown = shownLightning ? lightningAddress : address;
 
-  const familyLabel: Record<ReceiveFamily, string> = {
-    evm: 'EVM',
+  const familyLabel: Record<PanelFamily, string> = {
     bitcoin: bitcoinLabel,
     spark: sparkLabel,
   };
   useEffect(() => {
     if (family !== undefined && families.includes(family)) return;
     // Choose after the desk clears the previous page's notice, so it cannot clear a new receive error.
-    if (preferredFamily && families.includes(preferredFamily)) setFamily(preferredFamily);
-    else setFamily(families.length === 1 ? families[0] : undefined);
-  }, [families, family, preferredFamily]);
+    setFamily(families.length === 1 ? families[0] : undefined);
+  }, [families, family]);
 
   useReceiveMain(stageRef, scrollRef);
 
@@ -980,7 +988,7 @@ export function PasskeyReceivePanel({
           ))}
         </div>
       ) : null}
-      {lightningAddress !== undefined && family === 'spark' && spark !== null ? (
+      {lightningAddress !== undefined && family === 'spark' ? (
         <LightningAddressSwitch lightning={shownLightning} onChange={setLightningChosen} />
       ) : null}
       <ReceiveDeposit
@@ -2090,6 +2098,7 @@ export function PasskeySendPanel({
   lightning,
   lightningResume = false,
   lightningOpen,
+  openCryptoPay,
   form = false,
   onFit,
   onReceive,
@@ -2111,6 +2120,9 @@ export function PasskeySendPanel({
   // The hint on the camera page that a Lightning payment is unfinished; `show` opens the view above without a
   // destination. Whether there is one is the hint's own reading of wallet-api's list.
   lightningOpen?: (show: () => void) => ReactNode;
+  // The view that pays an OpenCryptoPay link with every method it offers. Absent (wallet-api's feature openCryptoPay is
+  // off), such a link goes where the destination check sends it.
+  openCryptoPay?: (link: OpenCryptoPayLink, back: () => void) => ReactNode;
   scrollRef?: RefObject<HTMLDivElement | null>;
   loadFees: () => Promise<SendFees>;
   send: SendPayment;
@@ -2204,6 +2216,7 @@ export function PasskeySendPanel({
   });
   // What wallet-api answered for the text that is paid over Lightning; undefined for a payment of before.
   const [handover, setHandover] = useState<WalletDestination>();
+  const [payLink, setPayLink] = useState<OpenCryptoPayLink>();
   const [checking, setChecking] = useState(false);
   const [destinationError, setDestinationError] = useState<string>();
   // The amount field holds the amount wallet-api read from the code (a BIP-21 amount), until the user changes it.
@@ -2212,6 +2225,8 @@ export function PasskeySendPanel({
   // silently; the amount step and "Check the payment" say that it goes on-chain, not over Lightning).
   const [onChainFallback, setOnChainFallback] = useState<SendFallbackReason>();
   const destinationGenRef = useRef(0);
+  // Raised by every change of the amount by hand (editAmount).
+  const amountEditRef = useRef(0);
   // A refused destination mounts a new recipient field, which starts its camera again.
   const [captureKey, setCaptureKey] = useState(0);
   const [review, setReview] = useState<SendReview | undefined>(progress?.review);
@@ -2382,7 +2397,7 @@ export function PasskeySendPanel({
 
   // The pages of the glass design fill the screen like Buy and Sell; the camera and Lightning keep their own frame.
   useLayoutEffect(() => {
-    onFit?.(glass && stage !== 'camera' && stage !== 'lightning');
+    onFit?.(glass && stage !== 'camera' && stage !== 'lightning' && stage !== 'openCryptoPay');
   }, [stage, glass]);
   useLayoutEffect(() => () => onFit?.(false), []);
 
@@ -2445,7 +2460,7 @@ export function PasskeySendPanel({
   useLayoutEffect(() => {
     if (!setSendBack) return undefined;
     const handler =
-      stage === 'lightning'
+      stage === 'lightning' || stage === 'openCryptoPay'
         ? () => (lightningBackRef.current ?? leaveLightningRef.current)()
         : formFirst && stage === 'camera'
           ? leaveScan
@@ -2792,6 +2807,17 @@ export function PasskeySendPanel({
     setStage('amount');
   }
 
+  // The visitor changed the amount or its unit: the text of a unit switch no longer names its sats, and the amount of a
+  // code still being checked no longer replaces this one.
+  function editAmount(text?: string): void {
+    amountEditRef.current += 1;
+    setAmountFromCode(false);
+    if (text === undefined) return;
+    setSendMax(false);
+    setKeptSats(undefined);
+    setAmount(text);
+  }
+
   // Asks wallet-api what the text is; its answer decides the path. Only the newest text counts. A refused text brings
   // the recipient field back (a new mount, which starts the camera again) with the reason as a notice.
   async function resolveDestination(
@@ -2799,6 +2825,7 @@ export function PasskeySendPanel({
     value: string,
   ): Promise<void> {
     const generation = ++destinationGenRef.current;
+    const edit = amountEditRef.current;
     setDestinationError(undefined);
     setChecking(true);
     let answer: WalletDestination;
@@ -2826,7 +2853,14 @@ export function PasskeySendPanel({
       return;
     }
     if (bound.paid.kind === 'bitcoinAddress') {
-      acceptDestination(bound.paid.address, bound.uriAmountSats, sendFallbackOf(answer));
+      acceptDestination(
+        bound.paid.address,
+        edit === amountEditRef.current ? bound.uriAmountSats : undefined,
+        sendFallbackOf(answer),
+      );
+    } else if (answer.openCryptoPay === true && openCryptoPay) {
+      setPayLink({ input: value, receiver: scannedReceiver(bound.paid), destination: answer });
+      setStage('openCryptoPay');
     } else if (answer.family === 'spark' && lightning) {
       setHandover(answer);
       setStage('lightning');
@@ -2873,6 +2907,7 @@ export function PasskeySendPanel({
   // The camera stage mounts the recipient field, which starts the camera.
   function goToScan(): void {
     setHandover(undefined);
+    setPayLink(undefined);
     sendGenerationRef.current += 1;
     const resolve = decideRef.current;
     decideRef.current = undefined;
@@ -3417,11 +3452,24 @@ export function PasskeySendPanel({
   }
 
   if (stage === 'lightning') {
+    // Not in SendStageFrame: a payment is often longer than the screen, and that frame cuts off taller content when the
+    // window changes and takes away the page's space below. Here the page scrolls like any other.
     return (
-      <SendStageFrame scrollRef={scrollRef} className={`${flow} min-h-0 gap-3`} testId="passkey-send-lightning">
+      <div className={`${flow} gap-3`} data-testid="passkey-send-lightning">
         {/* The stage is only entered with the view (see the initial stage and resolveDestination). */}
         <LightningBackContext.Provider value={registerLightningBack}>
           {(lightning as NonNullable<typeof lightning>)(handover, leaveLightning)}
+        </LightningBackContext.Provider>
+      </div>
+    );
+  }
+
+  if (stage === 'openCryptoPay') {
+    return (
+      <SendStageFrame scrollRef={scrollRef} className={`${flow} min-h-0 gap-3`} testId="passkey-send-ocp">
+        {/* The stage is only entered with the view and a link (resolveDestination). */}
+        <LightningBackContext.Provider value={registerLightningBack}>
+          {openCryptoPay?.(payLink as OpenCryptoPayLink, leaveLightning)}
         </LightningBackContext.Provider>
       </SendStageFrame>
     );
@@ -3442,11 +3490,7 @@ export function PasskeySendPanel({
         amount={{
           inputRef: glassAmountRef,
           value: sendMax ? maxText : amount,
-          onChange: (next) => {
-            setSendMax(false);
-            setAmountFromCode(false);
-            setAmount(next);
-          },
+          onChange: editAmount,
           label: fiatUnit
             ? t('Amount ({{currency}})', { currency: fiatUnit })
             : t(unit === 'btc' ? 'Amount (BTC)' : 'Amount (sats)'),
@@ -3457,7 +3501,10 @@ export function PasskeySendPanel({
                 { value: display, label: display, ready: priceOf(display) !== undefined },
               ]
             : [],
-          onUnit: (next) => enterIn(next === 'BTC' ? 'btc' : (next as WalletCurrency)),
+          onUnit: (next) => {
+            editAmount();
+            enterIn(next === 'BTC' ? 'btc' : (next as WalletCurrency));
+          },
           error:
             dust && satsAmount !== '0'
               ? t(AMOUNT_BELOW_DUST, { amount: shownAmount(dustLimit as number) })
@@ -3486,7 +3533,10 @@ export function PasskeySendPanel({
                   ? t('Available {{amount}} BTC', { amount: btcText(availableSats, separator) as string })
                   : t('Available {{amount}} sats', { amount: availableSats }),
           max: sendMax,
-          onMax: () => setSendMax((on) => !on),
+          onMax: () => {
+            editAmount();
+            setSendMax((on) => !on);
+          },
           onReceive,
         }}
         address={{
@@ -3526,7 +3576,12 @@ export function PasskeySendPanel({
                 {t(DESTINATION_CHECKING)}
               </p>
             ) : null}
-            {lightning && lightningOpen ? lightningOpen(showLightning) : null}
+            {/* A payment being prepared ends on its review: no way into the Lightning view until then. */}
+            {lightning && lightningOpen ? (
+              <fieldset className="contents" disabled={stage === 'preparing'}>
+                {lightningOpen(showLightning)}
+              </fieldset>
+            ) : null}
           </>
         }
         hint={sendMax ? t(SEND_ALL_NOTE) : amountFromCode ? t(AMOUNT_FROM_CODE) : undefined}
@@ -3609,7 +3664,9 @@ export function PasskeySendPanel({
                 disabled={stage === 'preparing'}
                 placeholder="0"
                 onChange={(event) => {
+                  setAmountFromCode(false);
                   setSendMax(false);
+                  setKeptSats(undefined);
                   setAmount(event.target.value);
                 }}
                 className="passkey-amount-input h-full w-full rounded-[16px] border border-dfxGray-500 bg-white text-center font-bold tabular-nums text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800 disabled:bg-white"

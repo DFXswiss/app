@@ -437,12 +437,13 @@
   /* Text and icons are black; dark blue is left for the wallet card, the camera and the logo. */
   .dfx-wallet-glass
     :is(.dfx-wallet-content, [role='dialog'])
-    .text-dfxBlue-800:not(:disabled, header *, .passkey-camera-surface *, [role='alert'] *) {
+    .text-dfxBlue-800:not(:disabled, header *, .passkey-camera-surface *) {
     color: var(--glass-ink);
   }
 
   .dfx-wallet-glass :is([role='dialog'], .dfx-modal-dialog-surface).text-dfxBlue-800,
   .dfx-wallet-glass .dfx-modal-header .text-dfxBlue-800,
+  .dfx-wallet-glass .passkey-danger-notice .text-dfxBlue-800,
   .dfx-wallet-glass [data-testid='wallet-support-messages'] p.text-dfxBlue-400 {
     color: var(--glass-ink);
   }
@@ -2153,6 +2154,18 @@
     }
   }
 
+  /* A Lightning or Spark payment, and Send where the wallet cannot send, keep a frame of their own: the font of the wallet
+     and, on a phone, the title bar where every other page has it. */
+  .dfx-wallet-glass main:has([data-testid='passkey-send-lightning'], [data-testid='passkey-send-none']) {
+    font-family: var(--passkey-font);
+  }
+
+  @media (max-width: 639px) {
+    .dfx-wallet-glass main:has([data-testid='passkey-send-lightning'], [data-testid='passkey-send-none']) {
+      padding-block-start: calc(env(safe-area-inset-top, 0px) + var(--glass-card-top));
+    }
+  }
+
   @media (max-height: 740px) {
     .dfx-wallet-glass .passkey-wallet-welcome {
       min-block-size: 0;
@@ -2844,6 +2857,11 @@
 
   .dfx-wallet-glass .passkey-camera-surface {
     font-family: var(--passkey-font);
+
+    /* Send reads the code without the tiles: a notice is then the last row and keeps their distance to the edge. */
+    & > .passkey-send-notices:last-child:not(:empty) {
+      margin-block-end: calc(var(--glass-gutter) + env(safe-area-inset-bottom));
+    }
   }
 
   .dfx-wallet-glass [role='dialog'] .passkey-camera-surface {
@@ -4067,7 +4085,34 @@
     }
   }
 
+  /* The code of a page that is still on its way: nothing at first, then its sentence (passkey-send-views.tsx). */
+  .dfx-wallet-glass .passkey-code-pending {
+    padding: 30vh 16px 0;
+    color: var(--glass-secondary);
+    text-align: center;
+    opacity: 0;
+    animation: wallet-code-pending 200ms 600ms forwards;
+  }
+
+  @keyframes wallet-code-pending {
+    to {
+      opacity: 1;
+    }
+  }
+
   @media (prefers-contrast: more), (forced-colors: active) {
+    /* Also with the glass effect chosen by hand: a field shows its own border here; its outline stays the focus ring. The
+       class stands twice so that this wins over the rules that take the border away. */
+    .dfx-wallet-glass.dfx-wallet-glass
+      :is(input, textarea, select):not(
+        [type='checkbox'],
+        [type='radio'],
+        [aria-invalid='true'],
+        .border-dfxRedBlue-400
+      ) {
+      border-color: currentColor;
+    }
+
     .dfx-wallet-glass.dfx-wallet-opaque {
       --glass-track-outline: 1px solid currentColor;
       /* The outline of the cut halves of the home bar. */
@@ -4113,17 +4158,6 @@
       & .passkey-kyc div:has(> .border-x.text-sm) {
         outline: 1px solid currentColor;
         outline-offset: -1px;
-      }
-
-      /* A field shows its own border here; its outline stays the focus ring. */
-      &
-        :is(input, textarea, select):not(
-          [type='checkbox'],
-          [type='radio'],
-          [aria-invalid='true'],
-          .border-dfxRedBlue-400
-        ) {
-        border-color: currentColor;
       }
 
       &

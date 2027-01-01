@@ -1,0 +1,16 @@
+f6fa2c17,2026-12-31T06:30:15Z,655.726,8,fail,,e2e/lightning
+f6fa2c17,2026-12-31T06:46:07Z,322.900,8,pass,,e2e/passkey confirmation
+f6fa2c17,2026-12-31T06:51:31Z,72.634,8,pass,,e2e/passkey wallet functions
+f6fa2c17,2026-12-31T06:41:11Z,110.246,8,pass,,e2e/sign-in with a wallet
+f6fa2c17,2026-12-31T06:43:02Z,184.284,8,pass,,e2e/wallet entry points
+f6fa2c17,2026-12-31T07:38:01Z,46.979,8,pass,,jest/passkey desk
+f6fa2c17,2026-12-31T07:39:24Z,8.272,8,pass,,jest/passkey lightning
+f6fa2c17,2026-12-31T07:40:05Z,8.856,8,pass,,jest/passkey send
+f6fa2c17,2026-12-31T07:40:48Z,8.590,8,pass,,jest/passkey settings
+f6fa2c17,2026-12-31T07:41:32Z,8.488,8,pass,,jest/passkey wallet
+f6fa2c17,2026-12-31T07:42:17Z,6.674,8,pass,,jest/tooling
+f6fa2c17,2026-12-31T07:43:05Z,5.583,8,pass,,jest/wallet client
+f6fa2c17,2026-12-31T07:43:52Z,25.675,8,pass,,jest/wallet connections
+f6fa2c17,2026-12-31T07:44:19Z,278.098,8,pass,,visual/passkey settings
+f6fa2c17,2026-12-31T07:48:58Z,453.476,8,pass,,visual/passkey wallet
+f6fa2c17,2026-12-31T07:56:31Z,129.968,8,pass,,visual/sign-in

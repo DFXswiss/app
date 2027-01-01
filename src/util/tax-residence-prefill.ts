@@ -36,6 +36,7 @@ export interface TaxResidencePrefill {
   entityType?: TaxEntityType;
   entityCriterion?: TaxEntityCriterion;
   taxResidences: TaxResidenceRow[];
+  noTaxResidence: boolean;
   controllingPersons: ControllingPersonForm[];
 }
 
@@ -81,13 +82,20 @@ function readResidences(value: unknown, countries: Country[], isEntity: boolean)
     .slice(0, MaxTaxResidences);
 }
 
+// Whether the API takes the declaration "no tax residence": the optional field `noTaxResidenceAllowed` of the form info,
+// which the SDK does not declare yet. An API that leaves it out does not take the declaration, and the form offers none.
+export function isNoTaxResidenceAllowed(info: unknown): boolean {
+  return toFields(info).noTaxResidenceAllowed === true;
+}
+
 // A controlling person, or none when no field of it is usable. Only a person of an earlier self-certification carries
-// tax residences: the onboarding does not ask them.
-function readPerson(value: unknown, countries: Country[]): ControllingPersonForm[] {
+// tax residences or the declaration "no tax residence": the onboarding does not ask them.
+function readPerson(value: unknown, countries: Country[], canDeclareNone: boolean): ControllingPersonForm[] {
   const fields = toFields(value);
   const address = toFields(fields.address);
   const birthday = readText(fields.birthday);
   const roles = toList(fields.roles);
+  const isDeclared = fields.origin === TaxPrefillSource.SELF_CERTIFICATION;
 
   const person: ControllingPersonForm = {
     firstName: readText(fields.firstName),
@@ -100,10 +108,8 @@ function readPerson(value: unknown, countries: Country[]): ControllingPersonForm
     birthday: isValidBirthday(birthday) ? birthday : '',
     // the CARF function of the person in the entity (ownership, trustee, ...), no access role of a user
     roles: Object.values(ControllingPersonRole).filter((carfFunction) => roles.includes(carfFunction)),
-    taxResidences:
-      fields.origin === TaxPrefillSource.SELF_CERTIFICATION
-        ? readResidences(fields.taxResidences, countries, false)
-        : [],
+    taxResidences: isDeclared ? readResidences(fields.taxResidences, countries, false) : [],
+    noTaxResidence: isDeclared && canDeclareNone && fields.noTaxResidence === true,
   };
   if (!Object.values(person).some((field) => (Array.isArray(field) ? field.length : field))) return [];
 
@@ -137,12 +143,14 @@ export function readTaxResidencePrefill(info: unknown, countries: Country[]): Ta
   );
   const entityCriterion = isDeclared ? readOneOf(criteriaOf(entityType), fields.entityCriterion) : undefined;
   const taxResidences = isDeclared ? readResidences(fields.taxResidences, countries, true) : [];
+  const canDeclareNone = isNoTaxResidenceAllowed(info);
+  const noTaxResidence = isDeclared && canDeclareNone && fields.noTaxResidence === true;
   const controllingPersons = toList(fields.controllingPersons)
-    .flatMap((person) => readPerson(person, countries))
+    .flatMap((person) => readPerson(person, countries, canDeclareNone))
     .slice(0, MaxControllingPersons);
 
-  return entityType || taxResidences.length || controllingPersons.length
-    ? { source, entityType, entityCriterion, taxResidences, controllingPersons }
+  return entityType || taxResidences.length || noTaxResidence || controllingPersons.length
+    ? { source, entityType, entityCriterion, taxResidences, noTaxResidence, controllingPersons }
     : undefined;
 }
 
@@ -171,12 +179,13 @@ export function initialTaxResidenceForm(prefill?: TaxResidencePrefill, residence
   };
   if (!prefill) return form;
 
-  const { entityType, entityCriterion, taxResidences, controllingPersons } = prefill;
+  const { entityType, entityCriterion, taxResidences, noTaxResidence, controllingPersons } = prefill;
   return {
     ...form,
     entityType,
     entityCriterion,
     taxResidences: taxResidences.length ? taxResidences : form.taxResidences,
+    noTaxResidence,
     controllingPersons,
   };
 }
