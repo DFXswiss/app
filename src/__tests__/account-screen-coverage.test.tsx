@@ -30,7 +30,8 @@ let mockSessionAccount = 1;
 // The answer SessionUserProvider loaded for the current session itself (it has its own tests): loaded once per session,
 // it does not follow the SDK's updates; undefined while it is not in. The screen reads it only while the SDK holds no
 // user of the session's account.
-let mockSessionUser: { user?: any } | undefined;
+// isRefreshing: a later load of the same session runs
+let mockSessionUser: { user?: any; isRefreshing?: boolean } | undefined;
 let mockLastLayoutOptions: { title: string; backButton: boolean; onBack?: () => void } | undefined;
 const mockRootRef = { current: null };
 
@@ -50,7 +51,11 @@ jest.mock('@dfx.swiss/react', () => ({
 }));
 
 jest.mock('src/contexts/session-user.context', () => ({
-  useSessionUser: () => ({ user: mockSessionUser?.user, isSettled: mockSessionUser !== undefined }),
+  useSessionUser: () => ({
+    user: mockSessionUser?.user,
+    isSettled: mockSessionUser !== undefined,
+    isRefreshing: mockSessionUser?.isRefreshing,
+  }),
 }));
 
 jest.mock('@dfx.swiss/react-components', () => {
@@ -553,6 +558,27 @@ describe('layout states', () => {
     view.rerender(<AccountScreen />);
 
     expect(screen.queryByText('Recommendations') !== null).toBe(canRecommend);
+  });
+
+  // The section follows only the settled answer of the session: while a reload of it runs the earlier grant shows
+  // nothing, and a reload that ends in a denial keeps the section hidden.
+  it('renders recommendations only from the settled answer of the session, also when a reload ends in a denial', async () => {
+    mockSessionAccount = 2;
+    mockUserState = {
+      user: makeUser({ accountId: 1, kyc: { level: 50 }, capabilities: { canRecommend: false } }),
+      isUserLoading: false,
+      userAddresses: [],
+    };
+    mockSessionUser = {
+      user: makeUser({ accountId: 2, kyc: { level: 50 }, capabilities: { canRecommend: true } }),
+      isRefreshing: true,
+    };
+    const view = await renderLoaded();
+    expect(screen.queryByText('Recommendations')).toBeNull();
+
+    mockSessionUser = { user: makeUser({ accountId: 2, kyc: { level: 50 }, capabilities: { canRecommend: false } }) };
+    view.rerender(<AccountScreen />);
+    expect(screen.queryByText('Recommendations')).toBeNull();
   });
 
   it('renders recommendations whenever the API allows them', async () => {

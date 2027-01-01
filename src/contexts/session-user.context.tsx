@@ -36,7 +36,10 @@ import { createContext, PropsWithChildren, useContext, useEffect, useRef, useSta
 //   user is known to be at least as new as the KYC answer behind that reason. Every change of the
 //   session drops it, also when the same session comes back; a reader that asks again in the commit
 //   of the change (useFreshUserForKyc asks once per KYC answer and session) gets the load of the new
-//   session for its reason, whose answer confirms it.
+//   session for its reason, whose answer confirms it. A change of the handed-out user (a dispute, the
+//   answer that ends it, an answer that grants otherwise) drops the confirmed reason and every reason
+//   done so far: the next request of a reason loads again, and only a load newer than the answer
+//   handed out confirms it.
 // A load here leaves the SDK's loading flag alone, so no screen is replaced by a spinner for it.
 
 interface SessionUserInterface {
@@ -80,6 +83,11 @@ export function sessionIdentity(session: { address?: string; user?: number; acco
   return JSON.stringify([session.address, session.user, session.account, session.role]);
 }
 
+// What a user grants: its capabilities, the only fields the customer KYC gates read from it.
+function grants(user: User | undefined): string {
+  return JSON.stringify((user as { capabilities?: unknown } | undefined)?.capabilities ?? null);
+}
+
 interface SessionAnswer {
   key: string;
   // The SDK types an empty answer as undefined; it hands out no user.
@@ -112,6 +120,9 @@ export function SessionUserProvider({ children }: PropsWithChildren): JSX.Elemen
   // the SDK's user object the effect below took last: a different one of the session's account in a render is a
   // replacement, disputed from that render on, before the effect starts its load
   const seenSdkUser = useRef<User | undefined>(undefined);
+  // whether a dispute waits for its load, and the user handed out last (what it grants tells a change of the user)
+  const isDisputing = useRef(false);
+  const handedUser = useRef<User | undefined>(undefined);
   // how many times the load of the current dispute was tried again, and the timer of the next try
   const disputeRetries = useRef(0);
   const retryTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -127,10 +138,20 @@ export function SessionUserProvider({ children }: PropsWithChildren): JSX.Elemen
     retryTimer.current = undefined;
   }
 
+  // The handed-out user changes: no reason stays confirmed or done, so the next request of a reason loads again; only a
+  // load still running for a reason asked after the change (stillRunning) may confirm it.
+  function dropConfirmation(stillRunning: { reason: string; load: number } | undefined): void {
+    pendingReason.current = stillRunning;
+    refreshReason.current = stillRunning?.reason;
+    setConfirmedReason(undefined);
+  }
+
   function startDispute(key: string): void {
     stopRetry();
     disputeRetries.current = 0;
     setIsDisputed(true);
+    isDisputing.current = true;
+    dropConfirmation(undefined);
     disputeLoad.current = load(key);
   }
 
@@ -161,7 +182,11 @@ export function SessionUserProvider({ children }: PropsWithChildren): JSX.Elemen
         outdatedLoad.current = number;
         setAnswer({ key, user, isNewest });
         // an answer of a load that started before the SDK replaced its user settles nothing about it
-        if (number >= disputeLoad.current) {
+        const endsDispute = number >= disputeLoad.current;
+        const changesUser = (endsDispute && isDisputing.current) || grants(user) !== grants(handedUser.current);
+        handedUser.current = user;
+        if (endsDispute) {
+          isDisputing.current = false;
           setIsDisputed(false);
           stopRetry();
         }
@@ -169,6 +194,8 @@ export function SessionUserProvider({ children }: PropsWithChildren): JSX.Elemen
         if (pending !== undefined && number >= pending.load) {
           pendingReason.current = undefined;
           setConfirmedReason(pending.reason);
+        } else if (changesUser) {
+          dropConfirmation(pending);
         }
       })
       .catch(() => {
@@ -213,6 +240,8 @@ export function SessionUserProvider({ children }: PropsWithChildren): JSX.Elemen
       followsSdk.current = false;
       stopRetry();
       disputeLoad.current = 0;
+      isDisputing.current = false;
+      handedUser.current = undefined;
       setIsDisputed(false);
       setAnswer(undefined);
       if (key !== undefined) {

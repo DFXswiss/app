@@ -281,17 +281,22 @@ describe('the KYC status', () => {
     await answer(2, user(true));
     expect(offersLimit()).toBe(false);
 
-    // The older answer replaces the SDK's user. Its age is unknown, so the grant is disputed: the SDK's user counts
-    // until the load this starts has answered, and then the grant stays, also on later visits.
+    // The older answer replaces the SDK's user. Its age is unknown, so the grant is disputed until the load this starts
+    // has answered; that answer changes the handed-out user, so the KYC answer is confirmed again by the load of the
+    // next visit, and the grant stays on the visits after it.
     await answer(1, user(false));
     expect(offersLimit()).toBe(false);
     expect(mockFetches).toHaveLength(4);
     await answer(3, user(true));
-    expect(offersLimit()).toBe(true);
+    expect(offersLimit()).toBe(false);
 
     await visitAgain();
+    expect(mockFetches).toHaveLength(5);
+    await answer(4, user(true));
     expect(offersLimit()).toBe(true);
-    expect(mockFetches).toHaveLength(4);
+    await visitAgain();
+    expect(offersLimit()).toBe(true);
+    expect(mockFetches).toHaveLength(5);
   });
 
   // A grant, then a denial of the SDK, then a failed load: the old grant does not come back by itself, and the next
@@ -455,7 +460,12 @@ describe('the KYC status', () => {
     expect(mockFetches).toHaveLength(3);
     await answer(1, user(true));
     expect(offersLimit()).toBe(false);
+    // the answer that ends the dispute changes the handed-out user: the next visit confirms the KYC answer again
     await answer(2, user(true));
+    expect(offersLimit()).toBe(false);
+    await visitAgain();
+    expect(mockFetches).toHaveLength(4);
+    await answer(3, user(true));
     expect(offersLimit()).toBe(true);
   });
 
@@ -470,6 +480,48 @@ describe('the KYC status', () => {
     expect(mockFetches).toHaveLength(3);
     expect(offersLimit()).toBe(false);
     await answer(2, user(true));
+    expect(offersLimit()).toBe(false);
+    await visitAgain();
+    expect(mockFetches).toHaveLength(4);
+    await answer(3, user(true));
+    expect(offersLimit()).toBe(true);
+  });
+
+  // A confirmed grant, then the SDK replaces its user with a downgrade: the dispute and its answer change the handed-out
+  // user, so a later visit with the same KYC answer loads the user again, and the fresh denial decides.
+  it('loads again on a later visit with the same KYC answer after a dispute replaced a granted user, and denies', async () => {
+    await login(<KycStatus />);
+    await answer(1, user(true));
+    expect(offersLimit()).toBe(true);
+
+    await act(async () => mockSdk.set({ user: user(false) }));
+    await settle();
+    expect(mockFetches).toHaveLength(3);
+    await answer(2, user(false));
+    expect(offersLimit()).toBe(false);
+
+    await visitAgain();
+    expect(mockFetches).toHaveLength(4);
+    await answer(3, user(false));
+    expect(offersLimit()).toBe(false);
+  });
+
+  // A confirmed denial, then the SDK replaces its user with a reapproval: the grant counts only once a later visit with
+  // the same KYC answer has loaded the user again.
+  it('loads again on a later visit with the same KYC answer after a dispute replaced a denied user, and grants', async () => {
+    await login(<KycStatus />);
+    await answer(1, user(false));
+    expect(offersLimit()).toBe(false);
+
+    await act(async () => mockSdk.set({ user: user(true) }));
+    await settle();
+    expect(mockFetches).toHaveLength(3);
+    await answer(2, user(true));
+    expect(offersLimit()).toBe(false);
+
+    await visitAgain();
+    expect(mockFetches).toHaveLength(4);
+    await answer(3, user(true));
     expect(offersLimit()).toBe(true);
   });
 });
