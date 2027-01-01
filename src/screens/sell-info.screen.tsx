@@ -34,9 +34,11 @@ import {
   StyledLoadingSpinner,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { useEffect, useState, type JSX } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type JSX } from 'react';
 import { BankAccountParamConfirmation } from 'src/components/payment/bank-account-param-confirmation';
 import { PaymentInformationContent } from 'src/components/payment/payment-info-sell';
+import { useLiveVersion, usePasskeyLiveUpdates } from 'src/components/home/wallet/passkey-live';
+import { getOpenPasskey, subscribeOpenPasskey } from 'src/components/home/wallet/passkey-session';
 import {
   endedNote,
   PAYMENT_MAY_HAVE_BEEN_SENT,
@@ -109,10 +111,19 @@ export default function SellInfoScreen(): JSX.Element {
   const [kycError, setKycError] = useState<TransactionError>();
   const [isProcessing, setIsProcessing] = useState(false);
   const [sellTxId, setSellTxId] = useState<string>();
-  // The cause of a failed passkey payment, under the button (showPaymentFailure), and whether that payment may be on
-  // its way, which hides the button.
+  // The cause of a failed passkey payment, under the button (showPaymentFailure), and the order whose payment may be
+  // on its way, which hides the button.
   const [paymentError, setPaymentError] = useState<string>();
-  const [paymentMayBeSent, setPaymentMayBeSent] = useState(false);
+  const [mayBeSentOrder, setMayBeSentOrder] = useState<Sell>();
+  const paymentMayBeSent = mayBeSentOrder !== undefined;
+  // A payment of the passkey wallet that may be on its way is followed by the wallet's events (wallet-api's stream,
+  // passkey-live.ts), which this page opens for as long as it waits: `chain` announces what happens to the payment and
+  // `history` that the sale of the DFX account changed. Each announcement raises the live version.
+  const passkey = useSyncExternalStore(subscribeOpenPasskey, getOpenPasskey, getOpenPasskey);
+  usePasskeyLiveUpdates(paymentMayBeSent && !showsCompletion ? passkey?.token : undefined);
+  const live = useLiveVersion();
+  // The order whose payment the page follows by those events; none once its sale arrived or the page is gone.
+  const followedOrder = useRef<number | undefined>(undefined);
 
   // default params
   useEffect(() => {
@@ -154,14 +165,25 @@ export default function SellInfoScreen(): JSX.Element {
     const priceTimestamp = new Date(paymentInfo.timestamp);
     const expiration = priceTimestamp.setMinutes(priceTimestamp.getMinutes() + 15);
     startTimer(new Date(expiration));
+  }, [paymentInfo, isLoading]);
 
+  // A transfer by hand to the deposit address of the shown order, from whatever wallet: the DFX API announces no
+  // change of an order to this page, so the page asks whether the sale arrived (a known defect against the event rule,
+  // CONTRIBUTING.md, older than this page's wallet payments). No payment of the passkey wallet waits for this: one that
+  // may be on its way is followed by the wallet's events below, and the asking ends then. It also ends with the
+  // completion, and an answer for an order the page no longer shows, or after the completion, is ignored.
+  useEffect(() => {
+    if (!paymentInfo || isLoading || paymentMayBeSent || showsCompletion) return;
+    let ended = false;
     const checkTransactionInterval = setInterval(() => {
       getTransactionByRequestId(paymentInfo.id)
         .then((tx) => {
+          if (ended) return;
+          ended = true;
+          clearInterval(checkTransactionInterval);
           setSellTxId(tx.inputTxId);
           setConfirmedPaymentInfo(paymentInfo);
           setShowsCompletion(true);
-          clearInterval(checkTransactionInterval);
         })
         .catch(() => {
           // ignore 404 Not Found
@@ -169,12 +191,38 @@ export default function SellInfoScreen(): JSX.Element {
     }, 5000);
 
     return () => {
+      ended = true;
       clearInterval(checkTransactionInterval);
     };
-  }, [paymentInfo, isLoading]);
+  }, [paymentInfo, isLoading, paymentMayBeSent, showsCompletion]);
 
-  // A payment that may be on its way keeps its order: the polling above waits for it, and a new quote would watch
-  // another order.
+  // The payment of the passkey wallet that may be on its way: the page asks the DFX API for its sale once when it
+  // starts to wait and once for every announcement of the wallet's events, never by a timer. An answer counts only
+  // while the page still follows that order.
+  useEffect(() => {
+    followedOrder.current = showsCompletion ? undefined : mayBeSentOrder?.id;
+    return () => {
+      followedOrder.current = undefined;
+    };
+  }, [mayBeSentOrder, showsCompletion]);
+
+  useEffect(() => {
+    if (!mayBeSentOrder || showsCompletion) return;
+    const order = mayBeSentOrder;
+    getTransactionByRequestId(order.id)
+      .then((tx) => {
+        if (followedOrder.current !== order.id) return;
+        followedOrder.current = undefined;
+        setSellTxId(tx.inputTxId);
+        setConfirmedPaymentInfo(order);
+        setShowsCompletion(true);
+      })
+      .catch(() => {
+        // 404 Not Found: the DFX API has no sale of this order yet; the next announcement asks again.
+      });
+  }, [mayBeSentOrder, live, showsCompletion]);
+
+  // A payment that may be on its way keeps its order: the page follows it, and a new quote would be another order.
   useEffect(() => {
     if (remainingSeconds <= 1 && !isProcessing && !showsCompletion && !paymentMayBeSent) fetchData();
   }, [remainingSeconds, isProcessing]);
@@ -308,12 +356,12 @@ export default function SellInfoScreen(): JSX.Element {
     setIsProcessing(true);
     setPaymentError(undefined);
 
+    let order = paymentInfo;
     try {
-      let order = paymentInfo;
       if (activeWallet === WalletType.PASSKEY && canSendTransaction()) {
         const newest = await newestOrder(paymentInfo);
         if (!newest) return;
-        // The page and its polling follow the order that is paid.
+        // The page shows and follows the order that is paid.
         order = newest;
         setPaymentInfo(newest);
       }
@@ -321,7 +369,7 @@ export default function SellInfoScreen(): JSX.Element {
       setConfirmedPaymentInfo(order);
       setShowsCompletion(true);
     } catch (error) {
-      showPaymentFailure(error);
+      showPaymentFailure(error, order);
     } finally {
       setIsProcessing(false);
     }
@@ -333,9 +381,10 @@ export default function SellInfoScreen(): JSX.Element {
   // signature included), else the general failure; nothing was signed or sent, and the next click prepares a new
   // payment. A signed payment whose submit got no answer (submit-unknown) may be on its way, and one that wallet-api says
   // is out already is (paymentAlreadyOut): the sentence stays, and the button goes with the deposit address and its
-  // instructions, so that no second payment follows; the polling above shows the completion once it arrives. Another
-  // wallet shows the manual transfer, whose Retry loads the order again.
-  function showPaymentFailure(error: unknown): void {
+  // instructions, so that no second payment follows; the page follows `order`, the one that payment pays, by the
+  // wallet's events and shows the completion once its sale arrived (mayBeSentOrder). Another wallet shows the manual
+  // transfer, whose Retry loads the order again.
+  function showPaymentFailure(error: unknown, order: Sell): void {
     if (hasUserRejectedCode(error)) return;
     if (activeWallet !== WalletType.PASSKEY) {
       setErrorMessage(translate('screens/sell', SELL_FAILED_MANUAL));
@@ -348,10 +397,10 @@ export default function SellInfoScreen(): JSX.Element {
     if (submitFailureCode(error) === 'submit-unknown') {
       // No sentence of wallet-api here: it may ask to try again, and this page has no button for that.
       setPaymentError(translate('screens/home', PAYMENT_MAY_HAVE_BEEN_SENT));
-      setPaymentMayBeSent(true);
+      setMayBeSentOrder(order);
       return;
     }
-    if (paymentAlreadyOut(error)) setPaymentMayBeSent(true);
+    if (paymentAlreadyOut(error)) setMayBeSentOrder(order);
     if (submitFailureCode(error)) {
       setPaymentError(translate('screens/home', paymentFailure(error).text));
       return;
