@@ -284,6 +284,8 @@ describe('PasskeyTxDetail', () => {
       await act(async () => void fireEvent.click(screen.getByRole('button', REOPEN)));
       expect(screen.getByTestId('ocp')).toBeInTheDocument();
       expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(/^Send$/);
+      // The pressed button is gone, so the focus is on the title.
+      expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
       expect(screen.getByRole('main')).toHaveClass('passkey-tx-main');
       const back = screen.getByRole('button', { name: 'Back' });
       expect(back).toHaveAttribute('data-glass', 'back');

@@ -530,6 +530,7 @@ export default function PasskeyTxDetail({
     offeredSince?: boolean;
   }>();
   const heading = useRef<HTMLHeadingElement>(null);
+  const reopenedHeading = useRef<HTMLHeadingElement>(null);
   const cancelButton = useRef<HTMLButtonElement>(null);
   const speedUpButton = useRef<HTMLButtonElement>(null);
   // Set when the review closed: focus returns to Cancel payment, or to the heading when it is not offered any more.
@@ -1059,6 +1060,10 @@ export default function PasskeyTxDetail({
     openCryptoPayOn && payment && !isCancellationRow(payment) && !settled && OPEN_STATUSES.includes(payment.status)
       ? payment.openCryptoPayId
       : undefined;
+  // The button that opened it is gone: the focus goes to the title the glass design gives this view.
+  useEffect(() => {
+    if (reopened) reopenedHeading.current?.focus();
+  }, [reopened]);
   const closeReopened = () => {
     setReopened(undefined);
     setRefocus(true);
@@ -1150,7 +1155,13 @@ export default function PasskeyTxDetail({
       <main className="passkey-tx-main mx-auto w-full max-w-[560px] pb-10 text-left text-dfxBlue-800">
         <div className="mb-2 flex items-center">
           {glassBack(closeReopened)}
-          <h1 className="min-w-0 text-[20px] font-bold leading-[1.3]">{t('Send')}</h1>
+          <h1
+            ref={reopenedHeading}
+            tabIndex={-1}
+            className="min-w-0 text-[20px] font-bold leading-[1.3] focus:outline-none"
+          >
+            {t('Send')}
+          </h1>
         </div>
         {paying}
       </main>

@@ -209,8 +209,8 @@
       }
     }
 
-    /* A neutral notice inside the white card stands out from it, like the red one. */
-    & [data-testid='passkey-login-notice'] {
+    /* A neutral notice inside the white card stands out from it, like the red one. On the gray sheet it stays white. */
+    & [data-testid='passkey-login-notice']:not([role='dialog'] *) {
       border-radius: 16px;
       background: var(--glass-ground);
     }
@@ -230,6 +230,11 @@
     :is(.dfx-wallet-amount-card, .dfx-wallet-rate-card)
     :is(.bg-dfxGray-300, .bg-dfxGray-400):not([role='tablist']) {
     background-color: var(--glass-ground);
+  }
+
+  /* A long value of the payment details, like an IBAN, fills its line and still stands apart from its label. */
+  .dfx-wallet-glass .dfx-wallet-content .border-x.text-sm .flex-none + .flex.justify-end {
+    padding-inline-start: 12px;
   }
 
   .dfx-wallet-glass :is(.bg-dfxGray-300, .passkey-action-choice) button > span.grid.h-10.w-10,
