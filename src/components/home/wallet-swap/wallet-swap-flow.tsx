@@ -587,6 +587,10 @@ function SwapKept({ kept, busy, onResubmit }: { kept: KeptSwap; busy: boolean; o
   );
 }
 
+// The waits before a failed read of the payment's state is repeated (SwapDone).
+const STATUS_RETRY_MS = 1000;
+const STATUS_RETRY_MAX_MS = 30_000;
+
 // The result: the state of the payment to DFX as wallet-api names it. What DFX does with it (also a return) shows the
 // swap's one entry in the wallet's history.
 function SwapDone({
@@ -608,18 +612,29 @@ function SwapDone({
   // The state follows the open wallet's live version (passkey-live.ts): wallet-api's event of the outgoing payment (the
   // network refused it, it was replaced or confirmed) and every `ready` of the event stream, also after a reconnect,
   // read it again. So a payment that is refused after this page said "Sent to DFX" no longer stays shown as sent.
+  // A read that fails (no connection, wallet-api did not answer) says nothing about the payment, and the event that
+  // announced the change is not sent a second time: the read is repeated until wallet-api answers it, after 1 s, then
+  // doubled up to 30 s, or until the next event or the end of the page takes over. That timer only delivers a read
+  // that was announced; the news themselves come with the events. An answer that lists no such payment is an answer:
+  // the page keeps the state it last knew.
   const live = useLiveVersion();
   useEffect(() => {
     let current = true;
-    client.paymentStatus(pair, paymentId).then(
-      (answer) => {
-        // Without an answer the page keeps the state it last knew.
-        if (current && answer !== undefined) setStatus(answer);
-      },
-      () => undefined, // Without an answer the page names no state of the network.
-    );
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const read = (retryMs: number): void => {
+      client.paymentStatus(pair, paymentId).then(
+        (answer) => {
+          if (current && answer !== undefined) setStatus(answer);
+        },
+        () => {
+          if (current) timer = setTimeout(() => read(Math.min(retryMs * 2, STATUS_RETRY_MAX_MS)), retryMs);
+        },
+      );
+    };
+    read(STATUS_RETRY_MS);
     return () => {
       current = false;
+      if (timer !== undefined) clearTimeout(timer);
     };
   }, [client, pair, paymentId, live]);
 

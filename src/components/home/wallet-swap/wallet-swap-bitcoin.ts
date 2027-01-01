@@ -9,7 +9,7 @@ import {
   keptSwapPayment,
   type OpenPasskey,
 } from '../wallet/passkey-session';
-import { loadPasskeyPayment } from '../wallet/passkey-spendable';
+import { readPasskeyPayment } from '../wallet/passkey-spendable';
 import { spedUp } from '../wallet/passkey-speed-up-state';
 import { paymentCause, paymentFailure, submitFailureCode } from '../wallet/passkey-submit';
 import { createWalletApi } from '../wallet/wallet-client';
@@ -61,6 +61,9 @@ function keptTxid(failure: unknown): string | undefined {
   return typeof txid === 'string' && txid !== '' ? txid : undefined;
 }
 
+// The id of a followed payment without a txid: wallet-api lists no payment under it, so its state stays unknown.
+const NO_TXID = '';
+
 // A signed payment whose submit failed.
 // - wallet-api allows it again, or its outcome is not known: it is kept and only submitted again.
 // - A final refusal of a payment no answer was ever lost for: wallet-api's stored answer, nothing was sent, it is over.
@@ -88,20 +91,16 @@ function submitFailed(
     return { kind: 'kept', kept };
   }
   const code = refusedWith(error);
-  if (!lost || (code !== undefined && ENDED_UNPAID.includes(code))) {
-    dropKeptSwapPayment(session);
-    return { kind: 'failed', text };
-  }
-  const follow = keptTxid(error) ?? keptTxid(swap.failure);
-  if (follow === undefined) {
-    // No txid to follow it by: the payment stays kept as it was, and Try again asks wallet-api again.
-    const kept: KeptSwap = { pair, order, text, failure: swap.failure ?? error, lost };
-    keepSwapPayment(session, kept);
-    return { kind: 'kept', kept };
-  }
+  // Without a txid (no prepare of wallet-api lacks one) the payment is followed all the same, under NO_TXID: Try again
+  // would get the same final answer for ever and hold the page, and the result page can be left.
+  const follow = keptTxid(error) ?? keptTxid(swap.failure) ?? NO_TXID;
   if (code === PAID_AS_FASTER_VERSION) {
     dropKeptSwapPayment(session);
     return { kind: 'sent', paymentId: follow };
+  }
+  if (!lost || (code !== undefined && ENDED_UNPAID.includes(code))) {
+    dropKeptSwapPayment(session);
+    return { kind: 'failed', text };
   }
   const kept = { pair, order, text, failure: swap.failure ?? error, lost, follow };
   keepSwapPayment(session, kept);
@@ -179,25 +178,34 @@ export async function resubmitBitcoinSwap(kept: KeptSwap): Promise<SwapPayResult
 // wallet-api's state of the payment to DFX, for the result page. Only an explicit cancellation reads "did not go out":
 // that sentence invites a second swap, so it needs wallet-api's word that nothing reaches DFX.
 // - `replaced` names two ends, a cancellation and a faster version in a block (wallet-api's bitcoinSpeedUp), which
-//   pays DFX. wallet-api names the faster version (`currentTxid`) only while that feature is on, so a row without it
-//   and without a cancellation does not say which of the two it is.
+//   pays DFX. wallet-api names the faster version (`currentTxid`) only while that feature is on, but it names the
+//   cancellation of a payment whatever the feature says. So a replaced payment whose cancellation is not completed
+//   (none, refused, or the payment won against it) was replaced by its faster version: DFX is paid, also where
+//   `currentTxid` is left out. Only a cancellation that still waits for its block leaves open which of the two it is,
+//   and the next event of the payment decides it.
 // - `rejected` and `failed` are the answer to one broadcast of this version, not the end of the payment: the node also
-//   refuses a version whose other version it already has or has in a block.
-// Both read as unknown; the wallet's history names what becomes of the payment.
+//   refuses a version whose other version it already has or has in a block. They read as unknown; the wallet's history
+//   names what becomes of the payment.
 function statusOf(row: WalletBitcoinOutgoing): SwapPaymentStatus {
   if (row.cancellation?.state === 'cancelled') return 'notSent';
   if (row.status === 'confirmed') return 'confirmed';
-  if (row.status === 'replaced') return spedUp(row) ? 'confirmed' : 'unknown';
+  if (row.status === 'replaced') {
+    return spedUp(row) || row.cancellation?.state !== 'pending' ? 'confirmed' : 'unknown';
+  }
   if (row.status === 'rejected' || row.status === 'failed') return 'unknown';
   // On its way, also while a faster version or a cancellation waits for its block.
   return 'sent';
 }
 
+// Undefined: wallet-api answered and lists no such payment (or no wallet is open). A read wallet-api did not answer
+// rejects instead: it says nothing about the payment, and the result page repeats it.
 export async function bitcoinSwapStatus(paymentId: string): Promise<SwapPaymentStatus | undefined> {
-  const row = await loadPasskeyPayment(paymentId);
+  if (paymentId === NO_TXID) return undefined;
+  const row = await readPasskeyPayment(paymentId);
   if (row === undefined) return undefined;
   const status = statusOf(row);
-  // The end of a followed payment, in the chain or cancelled: it is kept no longer, and the page is free again.
+  // The end of a followed payment, in the chain (itself or its faster version) or cancelled: it is kept no longer, and
+  // the page is free again.
   if (status === 'confirmed' || status === 'notSent') {
     const session = getOpenPasskey();
     if ((keptSwapPayment(session) as KeptSwap | undefined)?.follow === paymentId) dropKeptSwapPayment(session);

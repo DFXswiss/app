@@ -31,14 +31,20 @@ export async function loadPasskeySpendable(): Promise<PasskeySpendable | undefin
 
 // wallet-api's row of a payment the open wallet submitted (`txid`), from the same account answer: its row of `outgoing`
 // or the unresolved payment, with its status, its live version (`currentTxid`) and its cancellation. Undefined while no
-// wallet is open, when wallet-api gives no answer or names no such payment: a screen then names no status.
-export async function loadPasskeyPayment(txid: string): Promise<WalletBitcoinOutgoing | undefined> {
+// wallet is open or when wallet-api's answer names no such payment. A read wallet-api did not answer is thrown: it
+// says nothing about the payment, and a caller that was told of a change repeats it (the result page of a swap).
+export async function readPasskeyPayment(txid: string): Promise<WalletBitcoinOutgoing | undefined> {
   const session = getOpenPasskey();
   if (!session?.keys) return undefined;
+  const account = await createWalletClient().bitcoinSend(session, session.keys).receiveAccount();
+  const rows = [...(account.outgoing ?? []), ...(account.unresolvedPayment ? [account.unresolvedPayment] : [])];
+  return rows.find((row) => row.txid === txid);
+}
+
+// The same for a screen that names no status without an answer: undefined also when wallet-api gives none.
+export async function loadPasskeyPayment(txid: string): Promise<WalletBitcoinOutgoing | undefined> {
   try {
-    const account = await createWalletClient().bitcoinSend(session, session.keys).receiveAccount();
-    const rows = [...(account.outgoing ?? []), ...(account.unresolvedPayment ? [account.unresolvedPayment] : [])];
-    return rows.find((row) => row.txid === txid);
+    return await readPasskeyPayment(txid);
   } catch {
     return undefined;
   }

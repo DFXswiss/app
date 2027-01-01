@@ -171,6 +171,42 @@ describe('passkey submit failure', () => {
       });
     });
 
+    // The lost attempt was queued and the payment has ended since: wallet-api's answer is final, so the old failure is
+    // not thrown again (Try again would ask for ever). The refusal carries wallet-api's code, which tells a cancelled
+    // payment from one that paid as its faster version.
+    it.each([
+      ['PaymentCancelled', 'This payment was cancelled.'],
+      ['PaymentSpedUp', 'This payment was confirmed as its faster version.'],
+    ])('ends the payment as refused with the code %s when the outcome names that end', async (code, text) => {
+      const failure = kept('submit-unknown', { code: 'TransactionConfirmationInvalid' }, true);
+      const answer = apiAnswer({ statusCode: 409, code, userMessage: text, retryable: false });
+      const send = sender();
+      send.outcome.mockRejectedValue(answer);
+      const thrown = await retryKeptPayment(send, failure).catch((error: unknown) => error);
+      expect(thrown).not.toBe(failure);
+      expect(thrown).toMatchObject({
+        code: 'submit-refused',
+        prepared,
+        signed,
+        refusal: { code, userMessage: text, retryable: false },
+        cause: answer,
+      });
+      expect(paymentFailure(thrown)).toEqual({ text, retry: false });
+      expect(send.submit).not.toHaveBeenCalled();
+    });
+
+    it('never says "not sent" for a payment that paid as its faster version when the answer carries no sentence', async () => {
+      const send = sender();
+      send.outcome.mockRejectedValueOnce(apiAnswer({ statusCode: 409, code: 'PaymentSpedUp' }));
+      const thrown = await retryKeptPayment(
+        send,
+        kept('submit-unknown', { code: 'TransactionConfirmationRequired' }),
+      ).catch((error: unknown) => error);
+      const { text, retry } = paymentFailure(thrown);
+      expect(retry).toBe(false);
+      expect(text).not.toMatch(/not sent/i);
+    });
+
     it('keeps the failure when the outcome cannot be read', async () => {
       const failure = kept('submit-unknown', { code: 'TransactionConfirmationInvalid' });
       const send = sender();

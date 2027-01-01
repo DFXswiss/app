@@ -7,7 +7,7 @@ jest.mock('../components/home/wallet/passkey-payment', () => ({
   resubmitSellPayment: (failure: unknown) => mockResubmit(failure),
 }));
 jest.mock('../components/home/wallet/passkey-spendable', () => ({
-  loadPasskeyPayment: (id: string) => mockStatus(id),
+  readPasskeyPayment: (id: string) => mockStatus(id),
 }));
 jest.mock('../components/home/wallet/wallet-client', () => ({
   createWalletApi: () => ({ bitcoinFees: (...args: unknown[]) => mockFees(...args) }),
@@ -353,15 +353,48 @@ describe('resubmitBitcoinSwap', () => {
       mockResubmit.mockRejectedValueOnce(refused('BroadcastRejected'));
       await resubmitBitcoinSwap(kept);
 
-      mockStatus.mockResolvedValue({ txid: TXID, status: 'replaced' });
-      await expect(bitcoinSwapStatus(TXID)).resolves.toBe('unknown');
       mockStatus.mockResolvedValue({ txid: TXID, status: 'broadcast', cancellation: { state: 'pending' } });
       await expect(bitcoinSwapStatus(TXID)).resolves.toBe('sent');
+      // Replaced while its cancellation still waits for its block: which of the two replaced it is not said yet.
+      mockStatus.mockResolvedValue({ txid: TXID, status: 'replaced', cancellation: { state: 'pending' } });
+      await expect(bitcoinSwapStatus(TXID)).resolves.toBe('unknown');
       expect(keptSwapPayment(PRF)).toMatchObject({ follow: TXID });
 
       mockStatus.mockResolvedValue({ txid: TXID, status: 'replaced', cancellation: { state: 'cancelled' } });
       await expect(bitcoinSwapStatus(TXID)).resolves.toBe('notSent');
       expect(keptSwapPayment(PRF)).toBeUndefined();
+    });
+
+    // The order of events: the followed original was sped up, and the faster version is in a block. With wallet-api's
+    // bitcoinSpeedUp off the row names no faster version (`currentTxid`), but it still names the cancellation: none, a
+    // refused one, or one the payment won against. Such a row is the end of the payment, paid: the kept swap is
+    // released, or it would stay unknown for ever.
+    it.each([
+      ['without a cancellation', {}],
+      ['whose cancellation was refused', { cancellation: { state: 'failed' } }],
+      ['that won against its cancellation', { cancellation: { state: 'confirmedFirst' } }],
+      ['whose faster version is named', { currentTxid: 'txid-faster' }],
+    ])('is released when the original is replaced %s: its faster version paid DFX', async (_, row) => {
+      const kept = await keepLost();
+      mockResubmit.mockRejectedValueOnce(refused('BroadcastRejected'));
+      await resubmitBitcoinSwap(kept);
+      expect(keptSwapPayment(PRF)).toMatchObject({ follow: TXID });
+
+      mockStatus.mockResolvedValue({ txid: TXID, status: 'replaced', ...row });
+      await expect(bitcoinSwapStatus(TXID)).resolves.toBe('confirmed');
+      expect(keptSwapPayment(PRF)).toBeUndefined();
+    });
+
+    // A read wallet-api did not answer says nothing about the payment: it is no answer "no such payment", and the
+    // followed payment stays kept.
+    it('stays followed when the read of its state fails, and names the failure as such', async () => {
+      const kept = await keepLost();
+      mockResubmit.mockRejectedValueOnce(refused('BroadcastRejected'));
+      await resubmitBitcoinSwap(kept);
+      const offline = new Error('offline');
+      mockStatus.mockRejectedValue(offline);
+      await expect(bitcoinSwapStatus(TXID)).rejects.toBe(offline);
+      expect(keptSwapPayment(PRF)).toMatchObject({ follow: TXID });
     });
 
     it('leaves the kept payment of another txid alone', async () => {
@@ -402,28 +435,35 @@ describe('resubmitBitcoinSwap', () => {
       await expect(resubmitBitcoinSwap(kept)).resolves.toEqual({ kind: 'failed', text: PAYMENT_REFUSED });
     });
 
-    it('stays kept for Try again when the payment names no txid to follow it by', async () => {
+    // Try again would get the same final answer for ever and hold the page: the payment is followed all the same, under
+    // no txid, so its result page can be left; wallet-api is not asked for a payment without an id.
+    it('is followed also when the payment names no txid, and frees no second payment', async () => {
       const failure = Object.assign(new Error('x'), { code: 'submit-unknown' });
       const kept: KeptSwap = { pair: PAIR, order: swapOrder(), text: PAYMENT_MAY_HAVE_BEEN_SENT, failure, lost: true };
       keepSwapPayment(PRF, kept);
       mockResubmit.mockRejectedValueOnce(Object.assign(new Error('x'), { code: 'submit-refused' }));
-      const result = await resubmitBitcoinSwap(kept);
-      expect(result).toEqual({ kind: 'kept', kept: { ...kept, text: PAYMENT_REFUSED } });
-      expect(keptSwapPayment(PRF)).toEqual({ ...kept, text: PAYMENT_REFUSED });
+      const followed = { ...kept, text: PAYMENT_REFUSED, follow: '' };
+      await expect(resubmitBitcoinSwap(kept)).resolves.toEqual({ kind: 'followed', kept: followed });
+      expect(keptSwapPayment(PRF)).toEqual(followed);
+      await expect(bitcoinSwapStatus('')).resolves.toBeUndefined();
+      expect(mockStatus).not.toHaveBeenCalled();
+      mockSendPayment.mockClear();
+      await expect(payBitcoinSwap(PAIR, swapOrder({ id: 9 }))).resolves.toEqual({ kind: 'followed', kept: followed });
+      expect(mockSendPayment).not.toHaveBeenCalled();
     });
   });
 });
 
 describe('bitcoinSwapStatus', () => {
-  // Only an explicit cancellation reads as not sent: `rejected`, `failed` and a `replaced` without a word on what
-  // replaced it do not say that nothing reaches DFX.
+  // Only an explicit cancellation reads as not sent: `rejected` and `failed` do not say that nothing reaches DFX, and a
+  // `replaced` without a completed cancellation was replaced by its faster version, which paid DFX.
   it.each([
     ['confirmed', 'confirmed'],
     ['queued', 'sent'],
     ['broadcast', 'sent'],
     ['rejected', 'unknown'],
     ['failed', 'unknown'],
-    ['replaced', 'unknown'],
+    ['replaced', 'confirmed'],
   ])('reads %s of wallet-api as %s', async (status, shown) => {
     mockStatus.mockResolvedValue({ txid: 'txid-1', status });
     await expect(bitcoinSwapStatus('txid-1')).resolves.toBe(shown);
@@ -433,6 +473,13 @@ describe('bitcoinSwapStatus', () => {
   it('names no state without a row of wallet-api', async () => {
     mockStatus.mockResolvedValue(undefined);
     await expect(bitcoinSwapStatus('txid-1')).resolves.toBeUndefined();
+  });
+
+  // No answer is not "no such payment": the caller is told, and repeats the read.
+  it('rejects when wallet-api did not answer the read', async () => {
+    const offline = new Error('offline');
+    mockStatus.mockRejectedValue(offline);
+    await expect(bitcoinSwapStatus('txid-1')).rejects.toBe(offline);
   });
 
   // wallet-api's bitcoinSpeedUp: the payment is `replaced`, its live version is another transaction and pays DFX.
@@ -445,14 +492,21 @@ describe('bitcoinSwapStatus', () => {
   });
 
   // The order of events: the payment was sped up and the faster version is in a block, so DFX is paid. wallet-api
-  // names the faster version (`currentTxid`) only while its bitcoinSpeedUp is on: a row of the same payment without it
-  // is `replaced` and nothing else. It must not read "did not go out", which would invite a second swap.
+  // names the faster version (`currentTxid`) only while its bitcoinSpeedUp is on, but it names the cancellation in
+  // both positions: a replaced row without a completed cancellation is the payment's end as its faster version. It
+  // must not read "did not go out", which would invite a second swap, and not stay unknown for ever either.
   it.each([
     ['without a live version', { status: 'replaced' }],
     ['whose live version is itself', { status: 'replaced', currentTxid: 'txid-1' }],
-    ['whose cancellation was only asked for', { status: 'replaced', cancellation: { state: 'pending' } }],
-  ])('never reads a replaced payment %s as not sent', async (_, row) => {
+    ['whose cancellation was refused', { status: 'replaced', cancellation: { state: 'failed' } }],
+    ['that won against its cancellation', { status: 'replaced', cancellation: { state: 'confirmedFirst' } }],
+  ])('reads a replaced payment %s as confirmed', async (_, row) => {
     mockStatus.mockResolvedValue({ txid: 'txid-1', ...row });
+    await expect(bitcoinSwapStatus('txid-1')).resolves.toBe('confirmed');
+  });
+
+  it('reads a replaced payment whose cancellation still waits for its block as unknown, never as not sent', async () => {
+    mockStatus.mockResolvedValue({ txid: 'txid-1', status: 'replaced', cancellation: { state: 'pending' } });
     await expect(bitcoinSwapStatus('txid-1')).resolves.toBe('unknown');
   });
 

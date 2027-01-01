@@ -633,6 +633,74 @@ describe('a live change of the open wallet', () => {
     expect(screen.getByTestId('wallet-swap-done-title')).toHaveTextContent('The payment to DFX did not go out');
   });
 
+  // The order of events: the payment was cancelled, wallet-api's event announced the change, and the read it triggers
+  // got no answer. The event is not sent a second time, so the page repeats that read until it is delivered; a
+  // cancelled swap does not stay "Sent to DFX" until some unrelated event.
+  it('repeats a failed read of the state until wallet-api answers, without a further event', async () => {
+    await show();
+    await review();
+    await press(confirm());
+    expect(screen.getByTestId('wallet-swap-done-title')).toHaveTextContent('Sent to DFX');
+    expect(client.paymentStatus).toHaveBeenCalledTimes(1);
+
+    client.paymentStatus.mockRejectedValue(new Error('offline'));
+    await live();
+    expect(client.paymentStatus).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('wallet-swap-done-title')).toHaveTextContent('Sent to DFX');
+    await wait(999);
+    expect(client.paymentStatus).toHaveBeenCalledTimes(2);
+    await wait(1);
+    expect(client.paymentStatus).toHaveBeenCalledTimes(3);
+    await wait(2000);
+    expect(client.paymentStatus).toHaveBeenCalledTimes(4);
+
+    client.paymentStatus.mockResolvedValue('notSent');
+    await wait(4000);
+    expect(client.paymentStatus).toHaveBeenCalledTimes(5);
+    expect(screen.getByTestId('wallet-swap-done-title')).toHaveTextContent('The payment to DFX did not go out');
+    // Delivered: nothing is read by the clock any more.
+    await wait(120_000);
+    expect(client.paymentStatus).toHaveBeenCalledTimes(5);
+  });
+
+  it('waits longer after each failed read, up to 30 seconds, and stops when the page is left', async () => {
+    client.paymentStatus.mockRejectedValue(new Error('offline'));
+    const view = await show();
+    await review();
+    await press(confirm());
+    let reads = 1;
+    expect(client.paymentStatus).toHaveBeenCalledTimes(reads);
+    for (const delay of [1000, 2000, 4000, 8000, 16_000, 30_000, 30_000]) {
+      await wait(delay - 1);
+      expect(client.paymentStatus).toHaveBeenCalledTimes(reads);
+      await wait(1);
+      reads += 1;
+      expect(client.paymentStatus).toHaveBeenCalledTimes(reads);
+    }
+    // The page can be left at any time, and nothing is read after it.
+    fireEvent.click(screen.getByTestId('wallet-swap-to-wallet'));
+    expect(onDone).toHaveBeenCalledTimes(1);
+    view.unmount();
+    await wait(120_000);
+    expect(client.paymentStatus).toHaveBeenCalledTimes(reads);
+  });
+
+  it('lets a new event take over a repeat that still waits: one read, not two', async () => {
+    client.paymentStatus.mockRejectedValue(new Error('offline'));
+    await show();
+    await review();
+    await press(confirm());
+    expect(client.paymentStatus).toHaveBeenCalledTimes(1);
+    await wait(500);
+    await live();
+    expect(client.paymentStatus).toHaveBeenCalledTimes(2);
+    // The repeat of the first read is gone; the one of the second read comes a second after it.
+    await wait(999);
+    expect(client.paymentStatus).toHaveBeenCalledTimes(2);
+    await wait(1);
+    expect(client.paymentStatus).toHaveBeenCalledTimes(3);
+  });
+
   // wallet-api lists the payment as refused by the network or as replaced without naming what replaced it: neither says
   // that nothing reaches DFX, so the page invites no second swap.
   it('names a state that does not say whether DFX is paid as unknown, never as not sent', async () => {
@@ -715,6 +783,32 @@ describe('a payment whose answer was lost and which wallet-api takes no second t
     client.paymentStatus.mockResolvedValue(status);
     await live();
     expect(screen.getByTestId('wallet-swap-done-title')).toHaveTextContent(title);
+  });
+
+  // The order of events: the followed payment was cancelled, and the first read of its state got no answer.
+  it('repeats a failed read of its state and shows its cancellation without a further event', async () => {
+    client.kept.mockReturnValue(followed(lost()));
+    client.paymentStatus.mockRejectedValueOnce(new Error('offline'));
+    client.paymentStatus.mockResolvedValue('notSent');
+    await show();
+    expect(screen.getByTestId('wallet-swap-done-title')).toHaveTextContent('The payment may have been sent.');
+    expect(client.paymentStatus).toHaveBeenCalledTimes(1);
+    await wait(1000);
+    expect(client.paymentStatus).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('wallet-swap-done-title')).toHaveTextContent('The payment to DFX did not go out');
+  });
+
+  // A followed payment without a txid (wallet-api lists none under it): its state stays unknown, and the page is left.
+  it('can be left while nothing is known of it', async () => {
+    client.kept.mockReturnValue({ ...followed(lost()), follow: '' });
+    client.paymentStatus.mockResolvedValue(undefined);
+    await show();
+    expect(screen.getByTestId('wallet-swap-done-unknown')).toBeInTheDocument();
+    expect(payable()).toEqual([]);
+    expect(onBusy).toHaveBeenLastCalledWith(false);
+    expect(lastBack()).toBe(onDone);
+    fireEvent.click(screen.getByTestId('wallet-swap-to-wallet'));
+    expect(onDone).toHaveBeenCalledTimes(1);
   });
 
   it('shows again on a return to the page while its end is not known, and asks for no order', async () => {

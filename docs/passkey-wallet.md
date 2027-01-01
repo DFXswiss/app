@@ -1715,9 +1715,13 @@ Spark-Adresse schon zu einem anderen DFX-Konto, sagt die Seite das und legt kein
 4. **Ergebnis:** **Sent to DFX**. DFX zahlt an die eigene Adresse der Wallet aus. Den weiteren Verlauf, auch eine
    Rückzahlung, zeigt der eine Eintrag im Verlauf der Wallet (wallet-api), nie eine Abfrage bei DFX. Die Seite liest den
    Stand der Zahlung bei wallet-api: **The payment to DFX did not go out** steht dort nur, wenn die Zahlung ausdrücklich
-   storniert wurde. Eine Zahlung, die mit **Speed up** durch ihre schnellere Fassung bestätigt wurde, gilt als gesendet.
-   Nennt wallet-api eine Zahlung abgelehnt, fehlgeschlagen oder ersetzt, ohne dass eine Stornierung feststeht, steht
-   dort **The payment may have been sent** mit dem Verweis auf den Verlauf.
+   storniert wurde. Eine Zahlung, die mit **Speed up** durch ihre schnellere Fassung bestätigt wurde, gilt als gesendet,
+   auch wenn wallet-api die schnellere Fassung nicht nennt: Eine ersetzte Zahlung ohne abgeschlossene Stornierung wurde
+   durch ihre schnellere Fassung ersetzt. Nennt wallet-api eine Zahlung abgelehnt oder fehlgeschlagen, oder ersetzt,
+   während ihre Stornierung noch auf ihren Block wartet, steht dort **The payment may have been sent** mit dem Verweis
+   auf den Verlauf. Bekommt die Seite auf das Lesen nach einem Ereignis keine Antwort, wiederholt sie genau dieses
+   Lesen, bis wallet-api antwortet (nach 1 Sekunde, dann verdoppelt bis 30 Sekunden); Neuigkeiten kommen weiterhin
+   nur mit den Ereignissen.
 
 Eine signierte Zahlung, deren Absenden keine Antwort bekam, bleibt auf der Seite und wird mit **Try again** noch einmal
 abgeschickt, nie neu erstellt. Nimmt wallet-api sie danach nicht mehr an, ohne zu sagen, dass sie nie hinausging, folgt

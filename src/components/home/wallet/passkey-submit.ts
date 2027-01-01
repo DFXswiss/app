@@ -109,17 +109,24 @@ export interface KeptSubmitFailure<P, S> {
 // 410 PrepareExpired (it expired so) and 404 PrepareNotFound (no such payment, swept a day after it expired). Only
 // wallet-api broadcasts, so nothing was sent, and none of them can turn into a sent payment later.
 const NOT_SENT_OUTCOMES = new Set(['PaymentNotSubmitted', 'PrepareExpired', 'PrepareNotFound']);
+// wallet-api's answers of `outcome(prepareId)` that the payment was queued and has ended since: 409 PaymentCancelled
+// (its cancelling replacement is in a block) and 409 PaymentSpedUp (its faster version is in a block and paid the
+// recipient). Both are final, like the ones above: asking again gets the same answer.
+const ENDED_OUTCOMES = new Set(['PaymentCancelled', 'PaymentSpedUp']);
 
-// The final refusal of a kept payment whose outcome says nothing was sent: `submit-refused` with wallet-api's refusal
-// (its sentence, never retryable) and the answer as its cause, as BitcoinSend reports a final refusal, so every page
+// The final refusal of a kept payment whose outcome names its end: `submit-refused` with wallet-api's refusal (its code,
+// its sentence, never retryable) and the answer as its cause, as BitcoinSend reports a final refusal, so every page
 // ends the payment. A wallet-api that sends no sentence gets the app's "The payment was not sent. Please start it
-// again."
-function notSentFailure<P, S>(
+// again." for an outcome that nothing was sent, and the text of the answer's code for a payment that ended otherwise
+// (never "not sent": a sped-up payment paid its recipient).
+function endedFailure<P, S>(
   failure: KeptSubmitFailure<P, S>,
   answer: unknown,
   code: string,
 ): KeptSubmitFailure<P, S> & Error & { cause: unknown } {
-  const userMessage = paymentRefusal(answer)?.userMessage ?? PASSKEY_ERROR_NOT_SENT;
+  const userMessage =
+    paymentRefusal(answer)?.userMessage ??
+    (NOT_SENT_OUTCOMES.has(code) ? PASSKEY_ERROR_NOT_SENT : passkeyMessage(answer));
   return Object.assign(new Error(userMessage), {
     code: 'submit-refused' as const,
     prepared: failure.prepared,
@@ -133,10 +140,13 @@ function notSentFailure<P, S>(
 // answer whose retry found the passkey confirmation refused, the lost attempt may have been queued, so wallet-api is
 // asked for the payment's outcome (`outcome(prepareId)`) instead of a second submit. Queued, broadcast or confirmed: the
 // payment was sent, and it is answered like an accepted repeat. The outcome's answers that nothing was ever queued
-// (NOT_SENT_OUTCOMES): the payment is over; a final refusal of it is thrown (`submit-refused`, notSentFailure), which
-// every page shows with wallet-api's sentence and without Try again: the person starts over. An outcome that cannot be
-// read keeps the failure as it was (the payment may have been sent; Try again asks again). Every other failure submits
-// the same signed payment again with its confirmation.
+// (NOT_SENT_OUTCOMES): the payment is over; a final refusal of it is thrown (`submit-refused`, endedFailure), which
+// every page shows with wallet-api's sentence and without Try again: the person starts over. The outcome's answers that
+// the payment ended after it was queued (ENDED_OUTCOMES) are thrown the same way, with wallet-api's code on the
+// refusal, so a page can tell a cancelled payment from one that paid as its faster version; the old failure is never
+// thrown again for them, or Try again would ask for ever. An outcome that cannot be read keeps the failure as it was
+// (the payment may have been sent; Try again asks again). Every other failure submits the same signed payment again
+// with its confirmation.
 export async function retryKeptPayment<P extends { prepare: { prepareId: string } }, S>(
   sender: KeptPaymentSender<P, S>,
   failure: KeptSubmitFailure<P, S>,
@@ -147,7 +157,9 @@ export async function retryKeptPayment<P extends { prepare: { prepareId: string 
       answer = await sender.outcome(failure.prepared.prepare.prepareId);
     } catch (error) {
       const code = (error as { code?: unknown } | null)?.code;
-      if (typeof code === 'string' && NOT_SENT_OUTCOMES.has(code)) throw notSentFailure(failure, error, code);
+      if (typeof code === 'string' && (NOT_SENT_OUTCOMES.has(code) || ENDED_OUTCOMES.has(code))) {
+        throw endedFailure(failure, error, code);
+      }
       throw failure;
     }
     return { txid: answer.txid, alreadySubmitted: true };
