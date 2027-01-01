@@ -16,9 +16,12 @@ import {
   LIVE_DEBOUNCE_MS,
   LIVE_FALLBACK_POLL_MS,
   LIVE_HEARTBEAT_TIMEOUT_MS,
+  LIVE_POLL_FINDING,
   LIVE_STABLE_MS,
   liveUpdatesOffered,
+  liveVersionFromPoll,
   publishLiveVersion,
+  reportPollFinding,
   startLiveUpdates,
   subscribeLiveVersion,
   useLiveVersion,
@@ -542,6 +545,63 @@ describe('startLiveUpdates with the stream', () => {
     await advance(LIVE_BACKOFF_MAX_MS + LIVE_FALLBACK_POLL_MS);
     expect(calls).toHaveLength(1);
     expect(refreshes).not.toHaveBeenCalled();
+  });
+});
+
+// CONTRIBUTING.md, hard rule on events, point 6: a screen can tell the load of the safety poll from every other one, and
+// logs a change that load finds as a defect of the event path.
+describe('a live version the safety poll raises', () => {
+  // The stream fails once: the poll runs from then on.
+  async function streamDown(): Promise<void> {
+    stop = startLiveUpdates('token', true);
+    await act(async () => {
+      lastCall().reject(new WalletStreamRefused(502, undefined));
+      await flush();
+    });
+  }
+
+  it('is marked as its own, and the version of the next event is not', async () => {
+    publishLiveVersion();
+    expect(liveVersionFromPoll()).toBe(false);
+    await streamDown();
+    await advance(LIVE_FALLBACK_POLL_MS + LIVE_DEBOUNCE_MS);
+    expect(refreshes).toHaveBeenCalledTimes(2);
+    expect(liveVersionFromPoll()).toBe(true);
+    lastCall().handlers.onEvent({ event: 'changed' } as WalletStreamEvent);
+    await advance(LIVE_DEBOUNCE_MS);
+    expect(refreshes).toHaveBeenCalledTimes(3);
+    expect(liveVersionFromPoll()).toBe(false);
+  });
+
+  it.each([
+    ['the focus', () => window.dispatchEvent(new Event('focus'))],
+    ['an event', () => lastCall().handlers.onEvent({ event: 'changed' } as WalletStreamEvent)],
+  ])('is not marked when %s asks for the same load', async (_name, ask) => {
+    await streamDown();
+    await advance(LIVE_FALLBACK_POLL_MS);
+    expect(refreshes).not.toHaveBeenCalled();
+    ask();
+    await advance(LIVE_DEBOUNCE_MS);
+    expect(refreshes).toHaveBeenCalledTimes(1);
+    expect(liveVersionFromPoll()).toBe(false);
+  });
+
+  it('is marked when the poll asks for the load of nobody else', async () => {
+    await streamDown();
+    window.dispatchEvent(new Event('focus'));
+    await advance(LIVE_DEBOUNCE_MS);
+    expect(liveVersionFromPoll()).toBe(false);
+    await advance(LIVE_FALLBACK_POLL_MS);
+    expect(refreshes).toHaveBeenCalledTimes(2);
+    expect(liveVersionFromPoll()).toBe(true);
+  });
+
+  it('has its finding logged as a defect of the event path, by the name of the data only', () => {
+    const logged = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    reportPollFinding('the own-key wallets of the Ultra account');
+    expect(logged).toHaveBeenCalledTimes(1);
+    expect(logged).toHaveBeenCalledWith(LIVE_POLL_FINDING, 'the own-key wallets of the Ultra account');
+    expect(LIVE_POLL_FINDING).toContain('defect of the event path');
   });
 });
 

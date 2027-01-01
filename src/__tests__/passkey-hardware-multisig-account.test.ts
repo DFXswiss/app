@@ -6,7 +6,14 @@ let mockLive = 0;
 jest.mock('../components/home/wallet/passkey-wallet-features', () => ({
   useWalletFeature: (name: string) => name === 'ultra' && mockFeature,
 }));
-jest.mock('../components/home/wallet/passkey-live', () => ({ useLiveVersion: () => mockLive }));
+let mockFromPoll = false;
+const mockFinding = jest.fn();
+jest.mock('../components/home/wallet/passkey-live', () => ({
+  ...jest.requireActual('../components/home/wallet/passkey-live'),
+  useLiveVersion: () => mockLive,
+  liveVersionFromPoll: () => mockFromPoll,
+  reportPollFinding: (...args: unknown[]) => mockFinding(...args),
+}));
 jest.mock('../components/home/wallet/wallet-client', () => ({
   createWalletClient: () => ({
     ultraAccount: (...args: unknown[]) => mockAccount(...args),
@@ -16,7 +23,12 @@ jest.mock('../components/home/wallet/wallet-client', () => ({
 
 import { act, renderHook } from '@testing-library/react';
 import type { WalletUltraAccount } from '@dfx.swiss/core';
-import { registerKeySet, useOwnKeys } from '../components/home/wallet/passkey-hardware-multisig-account';
+import {
+  OWN_KEYS_POLL_FINDING,
+  ownKeysRetryDelay,
+  registerKeySet,
+  useOwnKeys,
+} from '../components/home/wallet/passkey-hardware-multisig-account';
 import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 import { THREE_DEVICES, WITH_WALLET, accountView, coded, listed } from '../test-utils/multisig';
 
@@ -37,9 +49,199 @@ beforeEach(() => {
   jest.resetAllMocks();
   mockFeature = true;
   mockLive = 0;
+  mockFromPoll = false;
   mockAccount.mockResolvedValue(accountView([SET]));
 });
-afterEach(() => setOpenPasskey(undefined));
+afterEach(() => {
+  jest.useRealTimers();
+  setOpenPasskey(undefined);
+});
+
+// The next version of wallet-api's events, as an event raises it or, with `fromPoll`, the safety poll alone.
+async function news(view: Awaited<ReturnType<typeof open>>, fromPoll = false, current = session()) {
+  mockLive += 1;
+  mockFromPoll = fromPoll;
+  view.rerender({ current, on: true });
+  await act(async () => undefined);
+}
+
+const wait = (ms: number) =>
+  act(async () => {
+    jest.advanceTimersByTime(ms);
+    for (let round = 0; round < 10; round++) await Promise.resolve();
+  });
+
+// CONTRIBUTING.md, hard rule on events: the news of a change never waits for the next change.
+describe('a read of the own-key wallets that fails after an event', () => {
+  const PAID = { ...SET, spendable: 1 };
+
+  it('is repeated by itself until one answers, and not after it', async () => {
+    jest.useFakeTimers();
+    const view = await open();
+    mockAccount
+      .mockRejectedValueOnce(coded('x', { statusCode: 503 }))
+      .mockRejectedValueOnce(coded('x', { statusCode: 503 }))
+      .mockResolvedValueOnce(accountView([PAID]));
+    await news(view);
+    expect(mockAccount).toHaveBeenCalledTimes(2);
+    expect(view.result.current).toMatchObject({ wallets: [SET], failed: true });
+    // Not before its time, then once.
+    await wait(ownKeysRetryDelay(1) - 1);
+    expect(mockAccount).toHaveBeenCalledTimes(2);
+    await wait(1);
+    expect(mockAccount).toHaveBeenCalledTimes(3);
+    expect(view.result.current).toMatchObject({ wallets: [SET], failed: true });
+    await wait(ownKeysRetryDelay(2));
+    expect(mockAccount).toHaveBeenCalledTimes(4);
+    expect(view.result.current).toMatchObject({ wallets: [PAID], failed: false });
+    await wait(10 * 60_000);
+    expect(mockAccount).toHaveBeenCalledTimes(4);
+  });
+
+  it('is repeated also when it is the first one of the page', async () => {
+    jest.useFakeTimers();
+    mockAccount.mockRejectedValueOnce(coded('x', { statusCode: 503 }));
+    const view = await open();
+    expect(view.result.current).toMatchObject({ offered: false, failed: true });
+    await wait(ownKeysRetryDelay(1));
+    expect(view.result.current).toMatchObject({ offered: true, wallets: [SET], failed: false });
+  });
+
+  it('waits longer each time, up to half a minute', () => {
+    expect([1, 2, 3, 5, 6, 40].map(ownKeysRetryDelay)).toEqual([1000, 2000, 4000, 16000, 30000, 30000]);
+  });
+
+  it.each([
+    ['the page closed', (view: Awaited<ReturnType<typeof open>>) => view.unmount()],
+    [
+      'the internet was lost',
+      (view: Awaited<ReturnType<typeof open>>) => view.rerender({ current: session(), on: false }),
+    ],
+    ['the session ended', () => setOpenPasskey(undefined)],
+  ])('is not repeated after %s', async (_name, end) => {
+    jest.useFakeTimers();
+    const view = await open();
+    mockAccount.mockRejectedValue(coded('x', { statusCode: 503 }));
+    await news(view);
+    expect(mockAccount).toHaveBeenCalledTimes(2);
+    end(view);
+    await wait(10 * 60_000);
+    expect(mockAccount).toHaveBeenCalledTimes(2);
+  });
+
+  it('is not repeated once a read of somebody else has answered', async () => {
+    jest.useFakeTimers();
+    const view = await open();
+    mockAccount.mockRejectedValueOnce(coded('x', { statusCode: 503 }));
+    await news(view);
+    await act(async () => void (await view.result.current.load()));
+    expect(view.result.current.failed).toBe(false);
+    await wait(10 * 60_000);
+    expect(mockAccount).toHaveBeenCalledTimes(3);
+  });
+
+  it('is not repeated when wallet-api answers that it has no such wallets', async () => {
+    jest.useFakeTimers();
+    const view = await open();
+    mockAccount.mockRejectedValue(coded('WalletFeatureDisabled'));
+    await news(view);
+    await wait(10 * 60_000);
+    expect(mockAccount).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the newest success that arrives after it, and stays failed until a newer read answers', async () => {
+    jest.useFakeTimers();
+    const view = await open();
+    let late!: (answer: WalletUltraAccount) => void;
+    mockAccount.mockReturnValueOnce(new Promise((resolve) => (late = resolve)));
+    let older!: Promise<unknown>;
+    act(() => {
+      older = view.result.current.load();
+    });
+    // Asked after it, answered before it, and failed.
+    mockAccount.mockRejectedValueOnce(coded('x', { statusCode: 503 }));
+    await news(view);
+    expect(view.result.current).toMatchObject({ wallets: [SET], failed: true });
+    await act(async () => late(accountView([PAID])));
+    await older;
+    // The account is the newest one that answered; the read after it still failed.
+    expect(view.result.current).toMatchObject({ wallets: [PAID], failed: true });
+    mockAccount.mockResolvedValue(accountView([PAID]));
+    await wait(ownKeysRetryDelay(1));
+    expect(view.result.current).toMatchObject({ wallets: [PAID], failed: false });
+  });
+
+  it('never puts an older success over a newer one', async () => {
+    const view = await open();
+    let late!: (answer: WalletUltraAccount) => void;
+    mockAccount.mockReturnValueOnce(new Promise((resolve) => (late = resolve)));
+    let older!: Promise<unknown>;
+    act(() => {
+      older = view.result.current.load();
+    });
+    mockAccount.mockResolvedValueOnce(accountView([PAID]));
+    await news(view);
+    await act(async () => late(accountView([SET])));
+    await older;
+    expect(view.result.current).toMatchObject({ wallets: [PAID], failed: false });
+  });
+});
+
+// CONTRIBUTING.md, hard rule on events, point 6: what the safety poll detects is a defect of the event path.
+describe('a change of the own-key wallets that the safety poll finds', () => {
+  const PAID = { ...SET, spendable: 1 };
+
+  it('is logged as a defect of the event path, once', async () => {
+    const view = await open();
+    mockAccount.mockResolvedValue(accountView([PAID]));
+    await news(view, true);
+    expect(view.result.current.wallets).toEqual([PAID]);
+    expect(mockFinding).toHaveBeenCalledTimes(1);
+    expect(mockFinding).toHaveBeenCalledWith(OWN_KEYS_POLL_FINDING);
+    // The same answer once more is no change.
+    await news(view, true);
+    expect(mockFinding).toHaveBeenCalledTimes(1);
+  });
+
+  it('is not logged when the poll reads what is shown, nor for the time wallet-api compared the chain', async () => {
+    const view = await open();
+    await news(view, true);
+    mockAccount.mockResolvedValue(accountView([{ ...SET, syncedAt: '2027-01-01T00:00:00.000Z' } as never]));
+    await news(view, true);
+    expect(mockAccount).toHaveBeenCalledTimes(3);
+    expect(mockFinding).not.toHaveBeenCalled();
+  });
+
+  it('is not logged for a change an event, the focus or the page itself reads', async () => {
+    const view = await open();
+    mockAccount.mockResolvedValue(accountView([PAID]));
+    await news(view);
+    mockAccount.mockResolvedValue(accountView([SET]));
+    await act(async () => void (await view.result.current.load()));
+    expect(mockFinding).not.toHaveBeenCalled();
+  });
+
+  it('is logged when the poll finds it with the read that is repeated after a failure', async () => {
+    jest.useFakeTimers();
+    const view = await open();
+    mockAccount.mockRejectedValueOnce(coded('x', { statusCode: 503 })).mockResolvedValue(accountView([PAID]));
+    await news(view, true);
+    expect(mockFinding).not.toHaveBeenCalled();
+    await wait(ownKeysRetryDelay(1));
+    expect(mockFinding).toHaveBeenCalledWith(OWN_KEYS_POLL_FINDING);
+  });
+
+  it('is not logged for the first answer of a page or of a session', async () => {
+    mockFromPoll = true;
+    const view = await open();
+    setOpenPasskey(session('two'));
+    mockAccount.mockResolvedValue(accountView([PAID]));
+    view.rerender({ current: session('two'), on: true });
+    await act(async () => undefined);
+    expect(view.result.current.wallets).toEqual([PAID]);
+    expect(mockFinding).not.toHaveBeenCalled();
+  });
+});
 
 describe('the own-key wallets of the account', () => {
   it('offers them with the feature and the signal of the answer', async () => {

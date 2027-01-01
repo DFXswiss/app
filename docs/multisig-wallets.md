@@ -52,6 +52,21 @@ of a lifetime wallet-api named, of a prepared payment (MS-9, MS-16) or of a proo
 show "Your own-key wallets are not available offline."; while the switch `walletOfflineView` is on, the offline view of
 the desk takes the place of the page.
 
+What follows the live updates, and how (CONTRIBUTING.md, "Hard rule: events, not polling"):
+
+- The account view is read again on each live version. A read of a change that fails is repeated by itself after 1 s,
+  2 s, 4 s and so on up to 30 s, until one answers, the session ends, the internet is lost or the page closes; the news
+  of a change never waits for the next change. Of answers that overtake each other the newest account stays, also when
+  a read asked after it failed.
+- The send reads the display currency, wallet-api's fees, the prices of one bitcoin and the value of the typed amount
+  again on each live version while its form shows. A payment that is prepared is left alone: under its review nothing of
+  these is read or changed, and the versions that passed are read once the form shows again.
+- While the event stream is down the views live on the safety load of every 60 s. A change of the account view that this
+  load finds is logged in the browser console as a defect of the event path
+  ("Wallet live updates: the safety poll found a change that no event reported. This is a defect of the event path:",
+  with the name of the data, never its content). The times wallet-api last compared a key set with the chain are no
+  such change.
+
 wallet-api sends no event when a payment of a key set is prepared or released, when a key set is added, bound, moved or
 removed, or when its first scan ends without a change of an address. What another tab or device did of these shows with
 the next answer: after another event of the account, or when the page is shown again or the internet is back.

@@ -37,7 +37,10 @@ jest.mock('../hardware/platform-support', () => ({
 }));
 jest.mock('../components/home/wallet/wallet-client', () => ({ createWalletClient: () => mockClient }));
 jest.mock('../components/home/wallet/passkey-wallet-features', () => ({ useWalletFeature: () => true }));
-jest.mock('../components/home/wallet/passkey-live', () => ({ useLiveVersion: () => 0 }));
+jest.mock('../components/home/wallet/passkey-live', () => ({
+  ...jest.requireActual('../components/home/wallet/passkey-live'),
+  useLiveVersion: () => 0,
+}));
 // The send view has its own test; here it reports what it holds and takes Back, as the send panel does.
 jest.mock('../components/home/wallet/passkey-hardware-multisig-send', () => ({
   __esModule: true,

@@ -62,6 +62,7 @@ import PasskeyHardwareMultisigSend, {
   CONFIRM_ON_BITBOX,
   KEY_SET_WITHDRAWN,
 } from '../components/home/wallet/passkey-hardware-multisig-send';
+import { getLiveVersion, publishLiveVersion } from '../components/home/wallet/passkey-live';
 import { getEndedPayment, setEndedPayment } from '../components/home/wallet/passkey-lock';
 import { getOpenPasskey, setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 import { paymentErrorText } from '../components/home/wallet/passkey-transfer';
@@ -1376,6 +1377,62 @@ describe('the send panel of a 2-of-3 wallet', () => {
     mockClient.walletSettings.mockClear();
     await open(THREE_DEVICES);
     expect(mockPanel.fiat).toBeUndefined();
+    expect(mockClient.walletSettings).not.toHaveBeenCalled();
+  });
+});
+
+// CONTRIBUTING.md, hard rule on events: an open send reads nothing only once. The panel reads the fees, the prices and
+// the value of the typed amount again on the live version it gets (passkey-send-live.test.tsx); the view gives it that
+// version and reads the display currency again itself.
+describe('the send of a 2-of-3 wallet on a change wallet-api reports', () => {
+  beforeEach(() => {
+    FeatureFlags.walletDataCentral = true;
+    FeatureFlags.walletFiatValues = true;
+  });
+
+  it('gives the panel each live version', async () => {
+    await open(THREE_DEVICES);
+    expect(mockPanel.live).toBe(getLiveVersion());
+    act(() => publishLiveVersion());
+    expect(mockPanel.live).toBe(getLiveVersion());
+    const before = mockPanel.live;
+    act(() => publishLiveVersion());
+    expect(mockPanel.live).not.toBe(before);
+  });
+
+  it('reads the display currency again, and shows the new one', async () => {
+    await open(THREE_DEVICES);
+    expect(mockPanel.fiat).toMatchObject({ currency: 'EUR' });
+    expect(mockClient.walletSettings).toHaveBeenCalledTimes(1);
+    mockClient.walletSettings.mockResolvedValue({ currency: 'USD' });
+    await act(async () => publishLiveVersion());
+    expect(mockClient.walletSettings).toHaveBeenCalledTimes(2);
+    expect(mockPanel.fiat).toMatchObject({ currency: 'USD' });
+  });
+
+  it('keeps the currency when the read of a change fails', async () => {
+    await open(THREE_DEVICES);
+    mockClient.walletSettings.mockRejectedValue(new Error('network'));
+    await act(async () => publishLiveVersion());
+    expect(mockClient.walletSettings).toHaveBeenCalledTimes(2);
+    expect(mockPanel.fiat).toMatchObject({ currency: 'EUR' });
+  });
+
+  it('shows the newest read when an older one answers later', async () => {
+    await open(THREE_DEVICES);
+    let late!: (settings: { currency: string }) => void;
+    mockClient.walletSettings.mockReturnValueOnce(new Promise((resolve) => (late = resolve)));
+    await act(async () => publishLiveVersion());
+    mockClient.walletSettings.mockResolvedValue({ currency: 'USD' });
+    await act(async () => publishLiveVersion());
+    await act(async () => late({ currency: 'CHF' }));
+    expect(mockPanel.fiat).toMatchObject({ currency: 'USD' });
+  });
+
+  it('reads nothing again while the values are off', async () => {
+    FeatureFlags.walletFiatValues = false;
+    await open(THREE_DEVICES);
+    await act(async () => publishLiveVersion());
     expect(mockClient.walletSettings).not.toHaveBeenCalled();
   });
 });

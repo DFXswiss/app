@@ -9,6 +9,7 @@ import { bitcoinBlockchain } from './passkey-bitcoin';
 import { formatTime } from './passkey-business';
 import { PASSKEY_ERROR_PAYMENT_PREPARED } from './passkey-error-text';
 import { WALLET_IDLE_MINUTES } from './passkey-guard';
+import { useLiveVersion } from './passkey-live';
 import { setEndedPayment } from './passkey-lock';
 import { isWalletCurrency, readWalletCurrency, type WalletCurrency } from './passkey-price';
 import { getOpenPasskey, type OpenPasskey } from './passkey-session';
@@ -165,18 +166,30 @@ export default function PasskeyHardwareMultisigSend({
     void device.close();
   }, [offered]);
 
-  // The display currency the account keeps at wallet-api, as the desk reads it; CHF until it answers.
+  // The live version of wallet-api's events: what this view reads from wallet-api besides the account (the display
+  // currency here; the fees, the prices and the value of the typed amount in the panel) is read again each time it
+  // changes, never only once when the view opens (hard rule on events, CONTRIBUTING.md). The panel leaves a payment that
+  // is prepared alone.
+  const live = useLiveVersion();
+
+  // The display currency the account keeps at wallet-api; CHF until it answers. Read again on each live version, so a
+  // change made in another tab or on another device reaches an open send. The newest read counts: an answer that a
+  // later read overtook is dropped, and a failed read keeps the currency shown.
   useEffect(() => {
-    if (!FeatureFlags.walletDataCentral || !FeatureFlags.walletFiatValues) return;
+    if (!FeatureFlags.walletDataCentral || !FeatureFlags.walletFiatValues) return undefined;
+    let newest = true;
     createWalletClient()
       .walletSettings(session)
       .then(
         (settings) => {
-          if (isWalletCurrency(settings.currency)) setCurrency(settings.currency);
+          if (newest && isWalletCurrency(settings.currency)) setCurrency(settings.currency);
         },
         () => undefined,
       );
-  }, [session.token]);
+    return () => {
+      newest = false;
+    };
+  }, [session.token, live]);
 
   function takeTurn(): () => boolean {
     const own = ++turn.current;
@@ -500,6 +513,7 @@ export default function PasskeyHardwareMultisigSend({
       fiat={FeatureFlags.walletFiatValues ? { currency, load: walletApi.getBtcValue, blockchain } : undefined}
       checkDestination={destinationCheck ? (input) => walletApi.checkDestination({ input, blockchain }) : undefined}
       availableOnly
+      live={live}
       reviewStatus={status}
       reviewDetails={details}
     />

@@ -15,7 +15,9 @@ import { isWalletFeatureEnabled } from './passkey-wallet-features';
 // and loads once. Each `ready` (the first event of every stream, also after a reconnect) loads once, so nothing missed
 // while the stream was down stays unseen. A stream that ends or fails is opened again after 1 s, 2 s, 4 s ... up to
 // 30 s, with jitter; the delay starts over after a stream that lived longer than 30 s. 45 s without a byte (wallet-api
-// sends a heartbeat every 15 s) count as a dead stream. Only while the stream is down does the wallet load every 60 s.
+// sends a heartbeat every 15 s) count as a dead stream. Only while the stream is down does the wallet load every 60 s;
+// the version of such a load is marked (liveVersionFromPoll), and a screen that finds a change in it logs that as a
+// defect of the event path (reportPollFinding).
 // 401 (the session ended) and 403 (wallet-api has the feature off) end the stream for this session. Without wallet-api's
 // feature liveUpdates there is no stream and no poll. With the switch on, the wallet also loads when the window gets the
 // focus and when the tab becomes visible. While the browser is offline nothing of this runs (the offline view sends
@@ -30,6 +32,8 @@ export const LIVE_BACKOFF_MAX_MS = 30_000;
 export const LIVE_STABLE_MS = 30_000;
 
 let liveVersion = 0;
+// The current live version was raised by the safety poll alone: no event, focus, visibility or `online` asked for it.
+let liveFromPoll = false;
 const liveListeners = new Set<() => void>();
 
 /** Raised by every (debounced) refresh of the open wallet; screens load their data again when it changes. */
@@ -44,10 +48,33 @@ export function subscribeLiveVersion(listener: () => void): () => void {
   };
 }
 
-/** Raises the live version at once: every screen of the open wallet loads its data again. */
-export function publishLiveVersion(): void {
+/**
+ * Raises the live version at once: every screen of the open wallet loads its data again. `fromPoll` marks a version the
+ * safety poll raised while the stream was down ({@link liveVersionFromPoll}).
+ */
+export function publishLiveVersion(fromPoll = false): void {
   liveVersion += 1;
+  liveFromPoll = fromPoll;
   liveListeners.forEach((listener) => listener());
+}
+
+/**
+ * Whether the current live version comes from the safety poll alone. A screen that finds a change in the load of such a
+ * version reports it with {@link reportPollFinding}: the event that should have brought it was lost.
+ */
+export function liveVersionFromPoll(): boolean {
+  return liveFromPoll;
+}
+
+export const LIVE_POLL_FINDING =
+  'Wallet live updates: the safety poll found a change that no event reported. This is a defect of the event path:';
+
+/**
+ * Logs a change the safety poll found, as a defect of the event path (CONTRIBUTING.md, hard rule on events, point 6).
+ * `what` names the data that changed, never its content.
+ */
+export function reportPollFinding(what: string): void {
+  console.error(LIVE_POLL_FINDING, what);
 }
 
 /** The live version, for a screen that loads its data again when it changes. */
@@ -82,13 +109,24 @@ export function startLiveUpdates(token: string, stream: boolean): () => void {
   // no stream, no retry, no poll and no load; the `online` event starts them again.
   const online = () => navigator.onLine !== false;
 
-  function refresh(): void {
-    if (stopped || refreshTimer !== undefined || !online()) return;
+  // The refresh that waits for its debounce was asked for by the safety poll alone.
+  let pollOnly = false;
+
+  function refresh(fromPoll = false): void {
+    if (stopped || !online()) return;
+    if (refreshTimer !== undefined) {
+      // An event, the focus or the visible tab asked too: the version is theirs.
+      if (!fromPoll) pollOnly = false;
+      return;
+    }
+    pollOnly = fromPoll;
     refreshTimer = setTimeout(() => {
       refreshTimer = undefined;
-      if (online()) publishLiveVersion();
+      if (online()) publishLiveVersion(pollOnly);
     }, LIVE_DEBOUNCE_MS);
   }
+
+  const onFocus = (): void => refresh();
 
   function stopPoll(): void {
     clearInterval(pollTimer);
@@ -98,7 +136,7 @@ export function startLiveUpdates(token: string, stream: boolean): () => void {
   // The safety poll, only while the stream is down.
   function startPoll(): void {
     if (pollTimer !== undefined) return;
-    pollTimer = setInterval(refresh, LIVE_FALLBACK_POLL_MS);
+    pollTimer = setInterval(() => refresh(true), LIVE_FALLBACK_POLL_MS);
   }
 
   function armHeartbeat(current: AbortController): void {
@@ -191,7 +229,7 @@ export function startLiveUpdates(token: string, stream: boolean): () => void {
   }
 
   document.addEventListener('visibilitychange', onVisibility);
-  window.addEventListener('focus', refresh);
+  window.addEventListener('focus', onFocus);
   window.addEventListener('offline', onOffline);
   window.addEventListener('online', onOnline);
   connect();
@@ -199,7 +237,7 @@ export function startLiveUpdates(token: string, stream: boolean): () => void {
   return () => {
     stopped = true;
     document.removeEventListener('visibilitychange', onVisibility);
-    window.removeEventListener('focus', refresh);
+    window.removeEventListener('focus', onFocus);
     window.removeEventListener('offline', onOffline);
     window.removeEventListener('online', onOnline);
     disconnect();

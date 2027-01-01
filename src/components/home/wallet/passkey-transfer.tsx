@@ -2115,7 +2115,7 @@ export function PasskeySendPanel({
   settled,
   sentStatus = 'Waiting for confirmation',
   dfxUnreachable = false,
-  fiat,
+  fiat: fiatNow,
   checkDestination,
   lightning,
   lightningResume = false,
@@ -2124,7 +2124,11 @@ export function PasskeySendPanel({
   form = false,
   onFit,
   onReceive,
+  live,
 }: {
+  // The live version of wallet-api's events (useLiveVersion of passkey-live.ts). A view that passes it has its fees,
+  // its prices and the value of the typed amount read again each time it changes; without it they are read once.
+  live?: number;
   // Glass design: the page opens on the form with the amount and the address, not on the camera.
   form?: boolean;
   // Glass design: told whether the shown step fills the screen (the frame of Buy and Sell).
@@ -2201,7 +2205,7 @@ export function PasskeySendPanel({
   // currencies. `fiatUnit` is the currency the amount is typed in (`unit` then stays BTC, so review and result show
   // BTC), `keptSats` the sats a unit switch converted while the field still holds its text, `frozenSats` the sats
   // Continue asked the review for. Off, none of them is set and the amount step works as before.
-  const fiatAmount = FeatureFlags.walletFiatAmount && btcAmount && fiat !== undefined;
+  const fiatAmount = FeatureFlags.walletFiatAmount && btcAmount && fiatNow !== undefined;
   const [fiatUnit, setFiatUnit] = useState<WalletCurrency>();
   const [keptSats, setKeptSats] = useState<{ text: string; sats: string }>();
   const [frozenSats, setFrozenSats] = useState<string>();
@@ -2245,6 +2249,17 @@ export function PasskeySendPanel({
     if (progress?.status === 'failed') return 'send-failed';
     return lightningResume && lightning ? 'lightning' : formFirst ? 'amount' : 'camera';
   });
+  // A view that passes `live` reads its display currency again on each live version. The form follows it at once; a
+  // payment that is prepared, reviewed, being sent or shown with its outcome keeps the currency it was prepared in, so
+  // its values never change under the review. Without `live` the currency is the one passed, as before.
+  const formShown = stage === 'camera' || stage === 'amount';
+  const heldCurrencyRef = useRef(fiatNow?.currency);
+  if (live === undefined || formShown || fiatNow === undefined) heldCurrencyRef.current = fiatNow?.currency;
+  const heldCurrency = heldCurrencyRef.current;
+  const fiat =
+    fiatNow !== undefined && heldCurrency !== undefined && heldCurrency !== fiatNow.currency
+      ? { ...fiatNow, currency: heldCurrency }
+      : fiatNow;
   // What wallet-api answered for the text that is paid over Lightning; undefined for a payment of before.
   const [handover, setHandover] = useState<WalletDestination>();
   const [payLink, setPayLink] = useState<OpenCryptoPayLink>();
@@ -2351,8 +2366,32 @@ export function PasskeySendPanel({
     };
   }, []);
 
+  // A view that passes `live` gets wallet-api's fees again on each live version while the form shows (the scan or the
+  // amount step), so an open form never offers the rates of the moment it opened. A payment that is prepared, reviewed
+  // or being sent is left alone: nothing is read and no answer is taken while one exists, and the version that passed
+  // meanwhile is read as soon as the form shows again. A failed read keeps the fees shown and is asked again with the
+  // next version or the next step of the form.
+  const feesLiveRef = useRef(live);
+  useEffect(() => {
+    if (live === undefined || feesLiveRef.current === live) return undefined;
+    if (stage !== 'camera' && stage !== 'amount') return undefined;
+    let alive = true;
+    loadFeesRef.current().then(
+      (next) => {
+        if (!alive) return;
+        feesLiveRef.current = live;
+        setFees(next);
+        setFeesFailed(false);
+      },
+      () => undefined,
+    );
+    return () => {
+      alive = false;
+    };
+  }, [live, stage]);
+
   // The prices of one bitcoin in the display currencies (switch walletFiatAmount), asked on the amount step only.
-  const prices = useBtcPrices(fiat, fiatAmount && (stage === 'amount' || stage === 'preparing'));
+  const prices = useBtcPrices(fiat, fiatAmount && (stage === 'amount' || stage === 'preparing'), live);
   const priceOf = (currency: WalletCurrency): string | undefined => prices[currency]?.price;
   const entryUnit: EntryUnit = fiatUnit ?? unit;
   const units = fiatAmount
@@ -2458,6 +2497,7 @@ export function PasskeySendPanel({
           ? availableSats
           : undefined
       : undefined,
+    live,
   );
   // Glass design: Send everything shows the balance in the field, in the unit the amount is typed in.
   const maxText =

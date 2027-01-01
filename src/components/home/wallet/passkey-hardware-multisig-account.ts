@@ -1,6 +1,12 @@
 import type { WalletUltraAccount } from '@dfx.swiss/core';
 import { useEffect, useRef, useState } from 'react';
-import { useLiveVersion } from './passkey-live';
+import {
+  LIVE_BACKOFF_MAX_MS,
+  LIVE_BACKOFF_MIN_MS,
+  liveVersionFromPoll,
+  reportPollFinding,
+  useLiveVersion,
+} from './passkey-live';
 import { getOpenPasskey, sameSession, subscribeOpenPasskey, type OpenPasskey } from './passkey-session';
 import { useWalletFeature } from './passkey-wallet-features';
 import { createWalletClient } from './wallet-client';
@@ -77,55 +83,125 @@ function isWithdrawn(error: unknown): boolean {
   return (error as { statusCode?: unknown }).statusCode === 404 || errorCode(error) === 'WalletFeatureDisabled';
 }
 
+/** What the log names when the safety poll finds a change of the account view ({@link reportPollFinding}). */
+export const OWN_KEYS_POLL_FINDING = 'the own-key wallets of the Ultra account';
+
+/** The wait before the read of a change is repeated after its `failures`-th failure in a row: 1 s, 2 s, 4 s … 30 s. */
+export function ownKeysRetryDelay(failures: number): number {
+  return Math.min(LIVE_BACKOFF_MAX_MS, LIVE_BACKOFF_MIN_MS * 2 ** (failures - 1));
+}
+
+// When wallet-api last compared a key set with the chain: these times move without any news of the wallet, and no
+// own-key view shows them, so they are no change the safety poll finds.
+const COMPARE_TIMES = new Set(['syncedAt', 'scannedAt']);
+
+// What the reads of one session have answered so far. Answers overtake each other, so each kind keeps its own order.
+interface Answers {
+  token: string;
+  asked: number;
+  // The newest read that is shown, whatever it answered.
+  shown: number;
+  // The newest read whose account is shown.
+  account: number;
+  // That read failed: the account on the screen is of a read before it.
+  failed: boolean;
+  // The account as wallet-api last answered it, to tell a change from the same answer once more.
+  text?: string;
+}
+
 /**
  * Loads the account view on opening the page, on every change wallet-api reports (passkey-live.ts) and on `load`. The desk
  * runs the live updates of the session itself. A wallet-api that has no own-key wallets (an answer without `ownKeys`, its
  * 404, or its feature switched off) is not asked again by itself while the page is open, and takes back what an answer
- * before it offered; a load that failed for another reason says nothing about that and is repeated with the next change.
+ * before it offered. A read of a change that failed for another reason is repeated by itself ({@link ownKeysRetryDelay})
+ * until one answers, the session ends, the internet is lost or the page closes: the news of that change never waits for
+ * the next one. Of answers that overtake each other the newest account stays, also when a read asked after it failed.
+ * A change that the safety poll finds while the stream is down is logged as a defect of the event path.
  * Nothing is asked for a session that is no longer the open one.
  */
 export function useOwnKeys(session: OpenPasskey, online: boolean): OwnKeys {
   const ultra = useWalletFeature('ultra');
   const live = useLiveVersion();
-  // Answers that overtake each other: one counts unless an answer that was asked for later is shown already.
-  const order = useRef({ asked: 0, shown: 0 });
-  const [view, setView] = useState<View>();
   const { token } = session;
+  const answers = useRef<Answers>({ token, asked: 0, shown: 0, account: 0, failed: false });
+  if (answers.current.token !== token) answers.current = { token, asked: 0, shown: 0, account: 0, failed: false };
+  const [view, setView] = useState<View>();
 
-  async function load(): Promise<WalletUltraAccount> {
+  async function read(fromPoll: boolean): Promise<WalletUltraAccount> {
     const open = () => sameSession(getOpenPasskey(), session);
     if (!open()) throw coded('sign-check-refused');
-    const own = ++order.current.asked;
-    const show = (next: Omit<View, 'token'>) => {
-      if (!open() || own < order.current.shown) return;
-      order.current.shown = own;
-      setView((before) => ({ ...(before?.token === token && before), token, ...next }));
-    };
+    const order = answers.current;
+    const own = ++order.asked;
+    const show = (next: Partial<Omit<View, 'token'>>) =>
+      setView((before) => ({ missing: false, failed: false, ...(before?.token === token && before), token, ...next }));
     let answer: WalletUltraAccount;
     try {
       answer = await createWalletClient().ultraAccount(session);
     } catch (error) {
-      show(
-        isWithdrawn(error)
-          ? { account: undefined, changed: undefined, missing: true, failed: true }
-          : { missing: false, failed: true },
-      );
+      // An answer that was asked for later is shown already: this failure says nothing about it.
+      if (open() && own > order.shown) {
+        order.shown = own;
+        order.failed = true;
+        if (isWithdrawn(error)) {
+          // That wallet-api has no own-key wallets is an answer: no account of a read before it comes back.
+          order.account = own;
+          order.text = undefined;
+          show({ account: undefined, changed: undefined, missing: true, failed: true });
+        } else {
+          show({ missing: false, failed: true });
+        }
+      }
       throw error;
     }
     // Of a session that has ended meanwhile nothing is known any more, and nothing is asked for.
     if (!open()) throw coded('sign-check-refused');
     const { account, changed } = checkKeys(token, answer);
-    show({ account, changed, missing: false, failed: false });
+    // The account of a read that was asked for later is shown already.
+    if (own < order.account) return account;
+    const text = JSON.stringify(answer, (key, value: unknown) => (COMPARE_TIMES.has(key) ? undefined : value));
+    if (fromPoll && order.text !== undefined && order.text !== text) reportPollFinding(OWN_KEYS_POLL_FINDING);
+    order.text = text;
+    order.account = own;
+    // A read that was asked for after this one failed: its failure still stands, with this account under it.
+    if (own > order.shown) {
+      order.shown = own;
+      order.failed = false;
+    }
+    show({ account, changed, missing: false, failed: order.failed });
     return account;
   }
+
+  const load = (): Promise<WalletUltraAccount> => read(false);
 
   // The answer of another session is never shown in this one.
   const shown = view?.token === token ? view : undefined;
   const account = shown?.account;
   const absent = account ? account.ownKeys !== true : shown?.missing === true;
 
+  const liveSeen = useRef(live);
   useEffect(() => {
-    if (ultra && online && !absent) load().catch(() => undefined);
+    // Only the version the safety poll raised makes a read of the poll; opening the page or a new session does not.
+    const fromPoll = liveSeen.current !== live && liveVersionFromPoll();
+    liveSeen.current = live;
+    if (!ultra || !online || absent) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let failures = 0;
+    const attempt = (): void => {
+      timer = undefined;
+      // A read of somebody else (the send, Try again) has answered meanwhile: nothing is left to repeat.
+      if (failures > 0 && !answers.current.failed) return;
+      read(fromPoll).catch((error: unknown) => {
+        if (stopped || isWithdrawn(error) || errorCode(error) === 'sign-check-refused') return;
+        failures += 1;
+        timer = setTimeout(attempt, ownKeysRetryDelay(failures));
+      });
+    };
+    attempt();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
   }, [token, ultra, online, live]);
 
   return {
