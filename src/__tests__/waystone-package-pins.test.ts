@@ -19,7 +19,8 @@ import { join } from 'path';
 // 94366d2b, release commit 2bb56c59, its `gitHead`): a sign-in may start without a click when the caller asks for it
 // (`withoutUserActivation`, the prompt /wallet opens by itself). Since 2.0.0-beta.5 it also has the check between the
 // passkey confirmation and the signature (DFXswiss/packages#405) and the parallel answers to the public-key requests of
-// one poll (DFXswiss/packages#400).
+// one poll (DFXswiss/packages#400). Core 2.0.0-beta.43 (`gitHead` a60d0915) before them brought the ids of the six EVM
+// networks (`WALLET_EVM_NETWORK_IDS`, DFXswiss/packages#454), which Receive names.
 // Core 2.0.0-beta.19 and react 2.0.0-beta.22 before them were the release of DFXswiss/packages#443 (their
 // `gitHead` 1db70e23): the portfolio by asset (`WalletPortfolioHolding`, the optional `WalletPortfolio.holdings`), the
 // asset of a registry entry (`WalletRegistryAsset.asset`) and the portfolio source `spark`. They differ from core

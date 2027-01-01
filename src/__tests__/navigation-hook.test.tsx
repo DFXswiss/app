@@ -400,6 +400,35 @@ describe('useNavigation', () => {
       expect(screen.getByTestId('search').textContent).toBe('?lang=en');
     });
 
+    // the router decodes the segments, so an encoded address leads to the same page
+    it.each([
+      ['/%63ompliance', true, '/%63ompliance'],
+      ['/%63ompliance', false, '/account'],
+      ['/support//%64ashboard/', false, '/account'],
+      ['/compliance%2Fuser', false, '/compliance%2Fuser'],
+      // encoded dot segments, which the router resolves after the literal ones
+      ['/compliance/%2e/..', true, '/compliance'],
+      ['/compliance/%2e/..', false, '/account'],
+      ['compliance/%2e/..', false, '/account'],
+      ['/support/.%2E/../user/7', true, '/support/user/7'],
+      ['/support/.%2E/../user/7', false, '/account'],
+      ['/buy/%2e%2e/compliance', false, '/account'],
+      ['/compliance/%2e.', false, '/account'],
+      ['/sell/%2e/..', true, '/sell'],
+      ['/sell/%2e/..', false, '/sell'],
+      ['/buy/%2e%2e/../compliance', false, '/buy/compliance'],
+    ])('the encoded path %s with the switch %s opens %s', (path, on, pathname) => {
+      FeatureFlags.internalPages = on;
+      for (const target of [path, { pathname: path }]) {
+        const { unmount } = renderAt('/hardware-key');
+        act(() => {
+          navigation.navigate(target);
+        });
+        expect(screen.getByTestId('pathname').textContent).toBe(pathname);
+        unmount();
+      }
+    });
+
     it.each([
       [true, '/realunit/quotes'],
       [false, '/account'],

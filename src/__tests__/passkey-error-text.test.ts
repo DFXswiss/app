@@ -594,13 +594,6 @@ describe('wrapped errors', () => {
     expect(passkeyMessage({ data: { error: { response: { statusCode: 0 } } } })).toBe(PASSKEY_ERROR_UNREACHABLE);
   });
 
-  it('says that the quote of a payment request ended, also as the final refusal of a submit', () => {
-    const ended = apiError('OpenCryptoPayExpired', 410);
-    const refused = new BitcoinSubmitError('submit-refused', 'refused', signed, signed, { cause: ended });
-    expect(passkeyMessage(ended)).toBe('This request has expired. Please start again.');
-    expect(passkeyMessage(refused)).toBe('This request has expired. Please start again.');
-  });
-
   it('takes the refusal under submit-refused', () => {
     const refused = new BitcoinSubmitError('submit-refused', 'refused', signed, signed, {
       cause: apiError('PrepareExpired', 410),

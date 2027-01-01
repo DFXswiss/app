@@ -32,6 +32,7 @@ interface ResultControllingPerson {
   birthday?: string;
   roles?: string[];
   taxResidences?: ResultResidence[];
+  noTaxResidence?: boolean;
 }
 
 // The onboarding answer of an organization on its operational activity as it was when the self-certification was
@@ -47,12 +48,17 @@ interface TaxResidenceStepResult {
   accountType?: string;
   residenceCountry?: ResultCountry;
   taxResidences?: ResultResidence[];
+  // the customer declared to have no tax residence, here for the account and above for a controlling person; the list
+  // of tax residences is empty then
+  noTaxResidence?: boolean;
   birthday?: string;
   entityType?: string;
   entityCriterion?: string;
   controllingPersons?: ResultControllingPerson[];
   confirmed?: boolean;
   confirmedAt?: string;
+  // the time of the submission, also without a confirmation; the result of an older API has none
+  submittedAt?: string;
 }
 
 function parseResult(result: string | undefined): TaxResidenceStepResult | undefined {
@@ -106,7 +112,14 @@ function Row({ label, children }: { label: string; children: ReactNode }): JSX.E
   );
 }
 
-function ResidenceTable({ residences }: { residences: ResultResidence[] | undefined }): JSX.Element {
+function ResidenceTable({
+  residences,
+  noTaxResidence,
+}: {
+  residences: ResultResidence[] | undefined;
+  noTaxResidence: boolean | undefined;
+}): JSX.Element {
+  if (noTaxResidence) return <span className="font-semibold">kein steuerlicher Wohnsitz (erklärt)</span>;
   if (!residences?.length) return <span>-</span>;
 
   return (
@@ -162,7 +175,7 @@ export function TaxResidenceResult({
             )}
             <Row label="Land der Wohnsitzadresse">{countryText(result.residenceCountry)}</Row>
             <Row label="Steuerliche Wohnsitze">
-              <ResidenceTable residences={result.taxResidences} />
+              <ResidenceTable residences={result.taxResidences} noTaxResidence={result.noTaxResidence} />
             </Row>
             {result.birthday && <Row label="Geburtsdatum">{result.birthday}</Row>}
             {result.entityType && <Row label="Klassifikation">{result.entityType}</Row>}
@@ -170,6 +183,7 @@ export function TaxResidenceResult({
               <OnboardingRow classification={result.entityType} onboarding={result.onboardingClassification} />
             )}
             {result.entityCriterion && <Row label="Kriterium">{result.entityCriterion}</Row>}
+            {result.submittedAt && <Row label="Eingereicht am">{formatDateTime(result.submittedAt)}</Row>}
             <Row label="Bestätigt">
               {result.confirmed ? `Ja${result.confirmedAt ? ` (${formatDateTime(result.confirmedAt)})` : ''}` : 'Nein'}
             </Row>
@@ -194,7 +208,7 @@ export function TaxResidenceResult({
                 <Row label="Geburtsdatum">{person.birthday ?? '-'}</Row>
                 <Row label="Rollen">{person.roles?.length ? person.roles.join(', ') : '-'}</Row>
                 <Row label="Steuerliche Wohnsitze">
-                  <ResidenceTable residences={person.taxResidences} />
+                  <ResidenceTable residences={person.taxResidences} noTaxResidence={person.noTaxResidence} />
                 </Row>
               </tbody>
             </table>
