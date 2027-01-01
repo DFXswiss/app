@@ -674,8 +674,10 @@ build with the switch off has it.
   own: both ask the DFX API's sell quote (`PUT /v1/sell/paymentInfos` and its exact price) and the account's bank
   accounts, and pay through wallet-api. Both follow the state of a sent Bitcoin payment at wallet-api
   (`useSubmittedPayment` of `src/components/home/wallet/passkey-payment-status.ts`: the account answer, read again on
-  every live event of `walletLiveUpdates`, never on a timer). The confirmation starts from the row the submit was
-  answered with, where there is one, and a later read without the payment, or none, keeps it. A Bitcoin payment it
+  every live event of `walletLiveUpdates` that is not about the Spark wallet alone, and by no poll of its own: only the
+  shared load every 60 seconds while the stream is down and the repetition of a failed read run on a timer). The
+  confirmation starts from the last row of the payment the session knows (read after a submit that was refused, or by an
+  earlier page), where there is one, and a later read without the payment, or none, keeps it. A Bitcoin payment it
   names as refused or not sent can still be confirmed, since no field proves that it never reached the network
   (`sentNotFinal` of `src/components/home/wallet/passkey-submit.ts`): the confirmation stays, says that the outcome is
   open and offers no new sale. A payment that is being or was cancelled shows that state alone in both positions,
@@ -953,16 +955,18 @@ build with the switch off has it.
   loaded until the visitor reloads, as before. When it is on, the open wallet loads its data again in the background
   when the window gets the focus or the tab becomes visible, and, unless wallet-api's `GET /v1/wallet/config` answers
   without `features.liveUpdates: true` (DFXswiss/wallet-api#171), it reads wallet-api's event stream while the tab is
-  visible (after a failed read of the config the stream itself is asked, and a 403 ends it). The pages outside the wallet
+  visible (after a failed read of the config the stream itself is asked, and a 401 or a 403 ends it). The pages outside the wallet
   that follow a payment of its open session (`/sell`, `/sell/info` and the fiat balance page, `useSubmittedPayment`) run
   the same live updates while they show the payment, also once it is in a block; every page of one session shares one stream. They load
-  on every event (`ready`, `changed`), with a load every 60 seconds only while the stream is down
+  on `ready` and on every `changed` that does not name the Spark wallet alone (a `changed` with only the kind `spark`
+  goes to the screens of the Spark wallet, which read only the Spark data, and loads nothing else), with a load every 60
+  seconds only while the stream is down
   (`passkey-live.ts`, `src/util/wallet-event-stream.ts`, the third named exception of the
   [Wallet client rule](#wallet-client-rule)). A background load keeps what the screens show until its answer is in and
   shows no failure: one that cannot reach wallet-api does not start the offline view of `walletOfflineView` either,
   so a sheet open on the desk stays (a load the visitor starts, such as Reload data, does), and one that succeeds ends
-  it. A failed load of the account answer after an event is repeated after 1 s, 2 s, 4 s ... up to 30 s until it
-  succeeds, on the desk, the transaction page of a Bitcoin payment and the pages that follow a payment; an answer that
+  it. A failed load of the account answer after an event is repeated after 1 s, 2 s, 4 s ... up to 30 s (each wait
+  is half to the whole of its step) until it succeeds, on the desk, the transaction page of a Bitcoin payment and the pages that follow a payment; an answer that
   repeating cannot change (4xx other than 408 and 429) ends the repetition. Only this load is repeated: once it succeeds,
   nothing repeats a failed read of the merged history (`passkey-business-history.tsx`) or of the portfolio
   (`passkey-desk.tsx`), nor that of the page of an entry of the merged history (`passkey-business-detail.tsx`); they keep
@@ -974,8 +978,9 @@ build with the switch off has it.
   `src/__tests__/passkey-business-detail.test.tsx` and `src/__tests__/passkey-business-history.test.tsx` the background
   loads. `e2e-stack/specs/passkey-wallet.spec.ts` shows a payment unconfirmed and then confirmed without a page reload.
   Under the [hard rule on events](#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based) an open wallet
-  that runs without the stream is a defect. The load every 60 seconds is the safety net of point 6 of that rule: a broken
-  stream is opened again after at most 30 seconds and its `ready` delivers what was missed, and a change of the balance,
+  that runs without the stream is a defect. The load every 60 seconds is the safety net of point 6 of that rule: a stream
+  that ended or failed is tried again after at most 30 seconds, one without a byte for 45 seconds counts as ended, and the
+  `ready` of the new stream delivers what was missed, and a change of the balance,
   the chain rows or a payment (its status, its cancellation or its faster version) that the load finds first is logged as
   a defect of the event path (`noteNews`, without data of the wallet). It does not yet compare the merged history, the portfolio and the fiat balances, which remains a defect
   under point 8.
