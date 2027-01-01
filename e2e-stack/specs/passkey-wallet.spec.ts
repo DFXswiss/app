@@ -225,7 +225,7 @@ import {
 } from './fixtures/wallet-api';
 import { createInvitationWallet, expectWalletInvitation, storedInviteKey } from './fixtures/invitation';
 import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
-import { clickAt, NO_RECORDING } from './fixtures/no-recording';
+import { clickAt, NO_RECORDING, reportable, wordsIn } from './fixtures/no-recording';
 
 // Recovery words or keys are on the page: a failure keeps no recording of it.
 test.use(NO_RECORDING);
@@ -430,26 +430,6 @@ function sentAddresses(requests: readonly Request[]): Set<string> {
     }
   }
   return known;
-}
-
-/** The shown words that occur as a whole token (\b<word>\b, any case) in `text`. */
-function wordsIn(text: string, words: readonly string[]): string[] {
-  return words.filter((word) => new RegExp(`\\b${word.replace(/[^A-Za-z]/g, '')}\\b`, 'i').test(text));
-}
-
-/**
- * `text` as the report of a failed check may name it: one that holds a shown word, also URL-encoded, is left out, with the
- * number of the words in it (fixtures/no-recording.ts).
- */
-function reportable(text: string, words: readonly string[]): string {
-  let decoded = text;
-  try {
-    decoded = decodeURIComponent(text);
-  } catch {
-    // A text that does not decode is scanned as it is.
-  }
-  const held = wordsIn(`${text}\n${decoded}`, words).length;
-  return held > 0 ? `[left out, ${held} of the shown words in it]` : text;
 }
 
 /** The requests of `requests` grouped by kindOf. */
