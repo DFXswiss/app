@@ -659,6 +659,8 @@ test.describe('Passkey invitation states', () => {
 
     await release?.();
     await expect(page.getByRole('status')).toBeVisible();
+    // One line is a pill (48px high); a message of several lines is a card, not an oval.
+    await expect(page.getByRole('status')).toHaveCSS('border-radius', '26px');
     await expect(page.getByRole('button', { name: /^Receive( or buy)?$/ })).toBeEnabled();
     await shot(page, 'passkey-home-invitation-failed.png');
   });
@@ -830,7 +832,9 @@ test.describe('Passkey receive and send states', () => {
     await expect(page.getByTestId('passkey-send-done-amount')).toHaveText('+0.00025 BTC');
     await expect(page.getByText('Waiting for confirmation', { exact: true })).toBeVisible();
     await expect(page.getByTestId('passkey-receive-qr')).toHaveCount(0);
+    // The payment stands alone, also where the session has one network, whose name then stands above the deposit view.
     await expect(page.getByTestId('passkey-network-choice')).toBeHidden();
+    await expect(page.getByTestId('passkey-deposit-network')).toBeHidden();
     await expect(page.getByRole('button', { name: 'Back', exact: true })).toBeHidden();
     await shot(page, 'passkey-receive-incoming.png');
 
@@ -1671,6 +1675,8 @@ test.describe('Passkey fiat balances', () => {
     const notice = section.getByTestId('passkey-fiat-dfx');
     await expect(notice).toContainText('DFX could not be reached');
     await expect(notice).toContainText('Your wallet is fine. Try again in a moment.');
+    // The notice starts at the edge of the section title.
+    await expect(notice).toHaveCSS('padding-left', '0px');
     await expect(section.getByRole('button', { name: 'Deposit EUR', exact: true })).toBeEnabled();
     await expect(page).toHaveURL(deskUrl);
     await shot(page, 'passkey-fiat-dfx-error.png');
@@ -2256,6 +2262,7 @@ test.describe('Passkey business history', () => {
     // names the DFX account too, so the check looks for a link or grant button.)
     await expect(page.getByRole('button', { name: /\b(link|connect|grant|allow)\b/i })).toHaveCount(0);
     await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.getByText('That is all your transactions.', { exact: true })).toHaveCSS('padding-bottom', '16px');
     await shot(page, 'passkey-business-history-chain-only.png');
   });
 
@@ -2417,6 +2424,10 @@ test.describe('Passkey business history', () => {
     const status = page.getByText('Transaction ID copied', { exact: true });
     await expect(status).toBeVisible();
     await status.scrollIntoViewIfNeeded();
+    const chains = page.getByRole('region', { name: 'Chain transactions' });
+    await expect(chains.getByRole('listitem').last()).toHaveCSS('border-bottom-width', '0px');
+    const sign = await chains.locator('.passkey-copy-icon').first().boundingBox();
+    expect(sign && [sign.x, sign.width]).toEqual([336, 24]);
     await shot(page, 'passkey-business-detail-copied.png');
   });
 
@@ -2987,6 +2998,9 @@ test.describe('Passkey speed up', () => {
     await expectWholeInViewport(speedUp);
     await expectOneBelowTheOther(highFee, speedUp);
     await expect(highFee).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+    // The note is a card like the figures, its checkbox the one of the wallet.
+    await expect(highFee).toHaveCSS('padding', '12px 16px');
+    await expect(review(page).getByRole('checkbox')).toHaveCSS('width', '24px');
     await shot(page, 'passkey-tx-speed-up-high-fee.png');
   });
 
@@ -3156,6 +3170,7 @@ test.describe('Passkey speed up', () => {
     await expect(review(page).getByTestId('passkey-speed-up-hint')).toBeVisible();
     await expect(review(page).getByText(PAYMENT_BODY, { exact: true })).toHaveCount(0);
     await expect(review(page).getByTestId('passkey-speed-up-hint')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+    await expect(review(page).getByTestId('passkey-speed-up-hint')).toHaveCSS('padding', '12px 16px');
     await showReview(page, 'Fee rate', 'New total network fee', 'Stays in your wallet');
     await expectWholeInViewport(review(page).getByText(/^previously [\d.]+ sat\/vB$/));
     await expectWholeInViewport(review(page).getByTestId('passkey-speed-up-hint'));
@@ -4886,6 +4901,9 @@ test.describe('Passkey Spark states', () => {
     const more = history.getByTestId('passkey-spark-history-more');
     await more.scrollIntoViewIfNeeded();
     await expect(more).toHaveText('Show more');
+    // The card of the payments ends round, the button stands below it.
+    await expect(more).toHaveCSS('margin-top', '12px');
+    await expect(history.getByTestId('passkey-spark-payment').last()).toHaveCSS('border-bottom-left-radius', '26px');
     await shot(page, 'passkey-spark-history-more.png');
 
     await more.click();
@@ -5068,11 +5086,11 @@ async function openLightning(
   return view;
 }
 
-// The invoice with its own amount, Continue: the send is handed to the Spark session.
+// The invoice with its own amount: once the destination check has answered, the view hands the send to the Spark session
+// by itself, without Continue.
 async function startLightning(page: Page, fixture: SparkFixture): Promise<Locator> {
   const view = await openLightning(page, fixture, LN_FIXED);
   await expectBarTop(page);
-  await view.getByRole('button', { name: 'Continue', exact: true }).click();
   return view;
 }
 
@@ -5147,6 +5165,9 @@ test.describe('Passkey send destination states', () => {
     const refused = page.getByTestId('passkey-spark-destination-unavailable');
     await expect(refused.getByRole('status')).toHaveText('Lightning is not available for this wallet right now.');
     await expect(refused.getByRole('button', { name: 'Back', exact: true })).toBeVisible();
+    // It has the column of the other steps of Send (376px on this window), without a second gutter.
+    const backBox = await refused.getByRole('button', { name: 'Back', exact: true }).boundingBox();
+    expect(backBox && [Math.round(backBox.x), Math.round(backBox.width)]).toEqual([376, 528]);
     // The refusal is the Lightning stage of the send page (passkey-transfer.tsx, passkey-send-lightning), so that frame is
     // there; inside it nothing of a Lightning payment opens: no amount entry, no confirmation, no merchant offer.
     const stage = page.getByTestId('passkey-send-lightning');
@@ -5249,43 +5270,108 @@ test.describe('Passkey send destination states', () => {
       'On-chain, not Lightning The Lightning invoice of this code has expired.',
     );
     await expect(review.getByRole('button', { name: 'Confirm and send' })).toBeEnabled();
+    await expect(page.getByTestId('passkey-send-review-fallback')).toHaveCSS('border-radius', '26px');
     await shot(page, 'passkey-send-fallback-review.png');
   });
 });
 
+// A payment wallet-api lists as unfinished (GET /v1/wallet/spark/sends), prepared and not confirmed.
+const openSend = (patch: Record<string, unknown> = {}): Record<string, unknown> => ({
+  id: '8a1e4c0d-5b7f-4f43-b1de-6c2a9d7e0b22',
+  destination: LN_INVOICE,
+  kind: 'bolt11',
+  invoiceExpiresAt: '2026-12-01T11:00:00.000Z',
+  amountSats: 21000,
+  amountFiat: null,
+  rate: null,
+  clientRequestId: '3f2b0c9e-6d55-4c57-9a55-0d1f6f1f2a01',
+  status: 'prepared',
+  package: null,
+  amountSat: 21000,
+  feeSat: 12,
+  target: null,
+  paymentId: null,
+  errorCode: null,
+  createdAt: '2026-12-01T10:00:00.000Z',
+  preparedAt: '2026-12-01T10:00:02.000Z',
+  signedAt: null,
+  publishedAt: null,
+  expiresAt: '2026-12-01T10:05:00.000Z',
+  updatedAt: '2026-12-01T10:00:02.000Z',
+  ...patch,
+});
+
 test.describe('Passkey Lightning payment states', () => {
-  test('shows an invoice with its amount and expiry and asks for nothing', async ({ page }) => {
-    const view = await openLightning(page, SPARK_RUNNING, LN_FIXED);
-    await expect(view.getByText('21000 sats', { exact: true })).toBeVisible();
-    await expect(view.getByRole('textbox')).toHaveCount(0);
-    await expect(view.getByRole('button', { name: 'Continue', exact: true })).toBeEnabled();
+  // The payment of a scan starts by itself once. When it is gone while the page stays open, a new one waits for Continue:
+  // here wallet-api switches Lightning off, which ends the payment, and on again; the refresh on focus of the live updates
+  // (switch walletLiveUpdates, passkey-live.ts) reads the config each time. Without Expert mode, as in Staging and
+  // Production, and on a Mainnet that keeps two or more networks: with Expert mode, on Testnet, or on a Mainnet with fewer
+  // than two networks and no EVM address (networkPages in passkey-desk.tsx) the scan page starts anew as well whenever the
+  // offered networks change, and the code is gone.
+  test('waits for Continue after Lightning was switched off and on again during a payment with a fixed amount', async ({
+    page,
+  }) => {
+    // The camera reads the invoice: here the scan page keeps its payment view while the offered networks change. The page
+    // with the address field always starts anew then (networkPage in passkey-desk.tsx), so nothing of the code would be
+    // left there.
+    await openCameraFixture(page);
+    await page.addInitScript((invoice) => {
+      type Detector = { prototype: { detect: () => Promise<{ rawValue: string }[]> } };
+      (window as unknown as { BarcodeDetector: Detector }).BarcodeDetector.prototype.detect = () =>
+        Promise.resolve([{ rawValue: invoice }]);
+    }, LN_INVOICE);
+    await openSparkWallet(page, SPARK_RUNNING, { config: SPARK_CHECK_ON, destination: LN_FIXED });
+    await chooseDeskAction(page, 'Send');
+    const view = page.getByTestId('passkey-send-lightning');
+    await expect(view.getByTestId('passkey-spark-send-preparing')).toBeVisible();
+
+    const gone = view.getByTestId('passkey-spark-destination-unavailable');
+    const offer = async (...on: WalletNetworkFixtureId[]) => {
+      await page.route(
+        (url) => url.pathname.endsWith('/wallet/config'),
+        (route) =>
+          route.request().method() === 'GET' ? fulfillJson(route, deskConfig(sparkNetworks(...on))) : route.fallback(),
+      );
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    };
+    await offer(...WALLET_NETWORK_IDS.filter((id) => id !== 'Lightning'));
+    await expect(gone.getByRole('status')).toHaveText('Lightning is not available for this wallet right now.');
+    await offer(...WALLET_NETWORK_IDS);
+    await expect(gone).toHaveCount(0);
+
+    const entry = view.getByTestId('passkey-spark-send-entry');
+    await expect(entry).toContainText('21000 sats');
+    await expect(entry.getByRole('textbox')).toHaveCount(0);
+    await expect(entry.getByRole('button', { name: 'Continue', exact: true })).toBeEnabled();
     await shot(page, 'passkey-lightning-invoice.png');
   });
 
   test('shows the amount of the code around an invoice without one as coming from the code', async ({ page }) => {
-    // wallet-api read the amount from the BIP-21 URI (`amountSource` uri): it is shown, not asked for, and paid.
+    // wallet-api read the amount from the BIP-21 URI (`amountSource` uri): it is shown, not asked for, and paid. The
+    // payment is prepared without Continue, and the note stands on the confirm step.
     const view = await openLightning(
       page,
-      SPARK_RUNNING,
-      { ...LN_OPEN, amountSats: 4200, amountSource: 'uri' },
+      { ...SPARK_RUNNING, send: { prepared: 'sats' } },
+      { ...LN_OPEN, amountSats: 21000, amountSource: 'uri' },
       {},
-      `bitcoin:?amount=0.000042&lightning=${LN_INVOICE_OPEN}`,
+      `bitcoin:?amount=0.00021&lightning=${LN_INVOICE_OPEN}`,
     );
+    await expect(view.getByRole('button', { name: 'Confirm and send', exact: true })).toBeEnabled();
     await expect(view.getByTestId('passkey-spark-send-amount-from-code')).toBeVisible();
     await expect(view.getByRole('textbox')).toHaveCount(0);
-    await expect(view.getByRole('button', { name: 'Continue', exact: true })).toBeEnabled();
     await shot(page, 'passkey-lightning-amount-from-code.png');
   });
 
   test('notes an amount of the code that contradicts the invoice', async ({ page }) => {
     const view = await openLightning(
       page,
-      SPARK_RUNNING,
+      { ...SPARK_RUNNING, send: { prepared: 'sats' } },
       { ...LN_FIXED, uriAmountSats: 99000 },
       {},
       `bitcoin:?amount=0.00099&lightning=${LN_INVOICE}`,
     );
-    await expect(view.getByRole('note')).toHaveText(
+    await expect(view.getByRole('button', { name: 'Confirm and send', exact: true })).toBeEnabled();
+    await expect(view.getByRole('note').filter({ hasText: 'another amount' })).toHaveText(
       'The code names another amount (99000 sats). The amount of the invoice is paid.',
     );
     await shot(page, 'passkey-lightning-amount-other.png');
@@ -5357,6 +5443,10 @@ test.describe('Passkey Lightning payment states', () => {
       'rgb(182, 188, 198)',
     );
     await expect(page.getByRole('button', { name: 'Confirm and send', exact: true })).toHaveCount(0);
+    // The progress is a card like the others of the glass design.
+    const progress = page.getByTestId('passkey-spark-progress');
+    await expect(progress).toHaveCSS('border-radius', '26px');
+    await expect(progress).toHaveCSS('padding-left', '16px');
     await shot(page, 'passkey-lightning-preparing.png');
   });
 
@@ -5376,6 +5466,10 @@ test.describe('Passkey Lightning payment states', () => {
   test('shows amount, fee and total of the prepared payment', async ({ page }) => {
     const view = await startLightning(page, { ...SPARK_RUNNING, send: { prepared: 'sats' } });
     await expect(view.getByRole('button', { name: 'Confirm and send', exact: true })).toBeVisible();
+    // The page stands where every page of the wallet stands, in the wallet's own font.
+    const back = await page.locator('[data-glass="back"]').boundingBox();
+    expect(back && [Math.round(back.x), Math.round(back.y)]).toEqual([16, 12]);
+    await expect(view).toHaveCSS('font-family', /^"DFX Passkey Inter"/);
     await shot(page, 'passkey-lightning-confirm.png');
     await view.getByRole('button', { name: 'Confirm and send', exact: true }).click();
     await expect(page.getByTestId('passkey-spark-send-sending')).toHaveText('Sending…');
@@ -5623,9 +5717,25 @@ test.describe('Passkey Lightning payment states', () => {
     await enterSendAddress((await form.isVisible()) ? form : await openSendForm(page), String(LN_ADDRESS.normalized));
   }
 
-  test('says that the earlier payment is being closed while it was not confirmed', async ({ page }) => {
-    await startLightning(page, { ...SPARK_RUNNING, send: 'hold' });
+  // Leaving a payment the view started cancels it, so nothing of it is left to close. One continued from the unfinished
+  // list is not cancelled: it is the payment the next code finds while it is still being prepared.
+  async function continueUnfinished(page: Page): Promise<void> {
+    await openSparkWallet(
+      page,
+      { ...SPARK_RUNNING, send: 'hold', openSends: [openSend()] },
+      { config: SPARK_CHECK_ON, destination: LN_ADDRESS },
+    );
+    await chooseDeskAction(page, 'Send');
+    await page.getByTestId('passkey-spark-open-hint').getByRole('button', { name: 'Show', exact: true }).click();
+    await page
+      .getByTestId('passkey-spark-open-sends')
+      .getByRole('button', { name: 'Continue this payment', exact: true })
+      .click();
     await expect(page.getByTestId('passkey-spark-send-preparing')).toBeVisible();
+  }
+
+  test('says that the earlier payment is being closed while it was not confirmed', async ({ page }) => {
+    await continueUnfinished(page);
     await enterNextCode(page);
     await expect(page.getByTestId('passkey-spark-send-earlier')).toHaveText('The earlier payment is being closed.');
     await shot(page, 'passkey-lightning-earlier.png');
@@ -5646,8 +5756,7 @@ test.describe('Passkey Lightning payment states', () => {
     page,
   }) => {
     await page.clock.install();
-    await startLightning(page, { ...SPARK_RUNNING, send: 'hold' });
-    await expect(page.getByTestId('passkey-spark-send-preparing')).toBeVisible();
+    await continueUnfinished(page);
     await enterNextCode(page);
     await expect(page.getByTestId('passkey-spark-send-earlier')).toContainText('The earlier payment is being closed.');
     await page.clock.runFor(10_000);
@@ -6667,30 +6776,6 @@ test.describe('Passkey OpenCryptoPay states', () => {
 // The unfinished Lightning payments are what wallet-api lists (GET /v1/wallet/spark/sends, here the list of the
 // handbook's fixed Spark session); nothing about a payment is read from the browser.
 test.describe('Passkey unfinished Lightning payment states', () => {
-  const openSend = (patch: Record<string, unknown> = {}): Record<string, unknown> => ({
-    id: '8a1e4c0d-5b7f-4f43-b1de-6c2a9d7e0b22',
-    destination: LN_INVOICE,
-    kind: 'bolt11',
-    invoiceExpiresAt: '2026-12-01T11:00:00.000Z',
-    amountSats: 21000,
-    amountFiat: null,
-    rate: null,
-    clientRequestId: '3f2b0c9e-6d55-4c57-9a55-0d1f6f1f2a01',
-    status: 'prepared',
-    package: null,
-    amountSat: 21000,
-    feeSat: 12,
-    target: null,
-    paymentId: null,
-    errorCode: null,
-    createdAt: '2026-12-01T10:00:00.000Z',
-    preparedAt: '2026-12-01T10:00:02.000Z',
-    signedAt: null,
-    publishedAt: null,
-    expiresAt: '2026-12-01T10:05:00.000Z',
-    updatedAt: '2026-12-01T10:00:02.000Z',
-    ...patch,
-  });
   // One of each: a signed send (only checked), a prepared one with its request id (continue or decline) and a
   // prepared one without a request id (decline or scan the code again: the package lists a send this device holds no
   // code of without its request id).
@@ -6724,6 +6809,7 @@ test.describe('Passkey unfinished Lightning payment states', () => {
     await expect(page.getByTestId('passkey-send-scan-notice').getByTestId('passkey-spark-open-hint')).toContainText(
       'A Lightning payment is unfinished',
     );
+    await expect(page.getByTestId('passkey-send-scan-notice')).toHaveCSS('margin-bottom', '16px');
     await shot(page, 'passkey-lightning-open-hint.png');
   });
 
@@ -7408,6 +7494,7 @@ test.describe('Passkey KYC page states', () => {
 
     await kyc.getByRole('button', { name: 'Next' }).click();
     await expect(kyc.getByText('Is this email address correct?')).toBeVisible();
+    await expect(kyc.getByRole('button', { name: 'Change' })).toHaveCSS('background-image', /gradient/);
     await shot(page, 'passkey-kyc-contact-confirm.png');
 
     await kyc.getByRole('button', { name: 'Confirm' }).click();

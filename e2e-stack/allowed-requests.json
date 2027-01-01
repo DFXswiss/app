@@ -33,6 +33,12 @@
     {
       "method": "GET",
       "host": "dev.api.dfx.swiss",
+      "path": "/v1/support/issue/Q0000000000000000",
+      "why": "the ticket about an order that does not exist (shared/master-data.spec.ts), read by the ticket form of a quote link: 404, nothing is stored; the exact address of that one unknown order, no other ticket"
+    },
+    {
+      "method": "GET",
+      "host": "dev.api.dfx.swiss",
       "path": "/v1/fiat",
       "why": "the public list of currencies"
     },
@@ -100,7 +106,7 @@
       "method": "POST",
       "host": "dev.api.dfx.swiss",
       "path": "/v1/auth/signIn",
-      "why": "WalletPartner dashboard (shared/wallet-partner-dashboard.spec.ts), a write (owner decision of 2026-12-27, dev only): the company sign-in of the live check's company wallet with its signed challenge, part of the ordered check; it returns a session and stores one ip_log row per sign-in (IpCountryGuard), the one stored change of this test. The entry matches method and path only, so it would also let a user sign-in through; the spec sends only the company sign-in"
+      "why": "WalletPartner dashboard (shared/wallet-partner-dashboard.spec.ts), a write (owner decision of 2026-12-27, dev only): the company sign-in of the live check's company wallet with its signed challenge, part of the ordered check; it returns a session and stores one ip_log row per sign-in (IpCountryGuard), the one stored change of this test. The entry matches method and path only, so it would also let a user sign-in through; the spec sends only the company sign-in. Also the signed-in test customer (shared/test-customer.spec.ts) (owner decision of 2026-12-31), once per run while its key is set, never a second time. Each sign-in stores one ip_log row (IpCountryGuard), the change log row of that insert where the change log triggers are installed, one login event at the fraud screening provider where it is configured, and hasIpRisk on the account when the caller's IP is on the API's block list; it opens no account (404 for an unknown address); fixtures/test-customer.ts sends only the sign-in of the test customer"
     },
     {
       "method": "GET",
@@ -190,7 +196,7 @@
       "method": "GET",
       "host": "dev.api.dfx.swiss",
       "path": "/v1/auth/signMessage",
-      "why": "passkey wallet (the run's one wallet of the fixture runWallet, fixtures/environment.ts, for shared/wallet-*.spec.ts): the message the wallet signs to sign in at DFX with its address"
+      "why": "passkey wallet (the run's one wallet of the fixture runWallet, fixtures/environment.ts, for shared/wallet-*.spec.ts): the message the wallet signs to sign in at DFX with its address; also the signed-in test customer (shared/test-customer.spec.ts): the static text the customer signs to sign in, for its own address"
     },
     {
       "method": "POST",
@@ -202,13 +208,13 @@
       "method": "GET",
       "host": "dev.api.dfx.swiss",
       "path": "/v2/user",
-      "why": "passkey wallet (the run's one wallet of the fixture runWallet, fixtures/environment.ts, for shared/wallet-*.spec.ts): the own DFX account of the run's wallet (KYC level, trading limit)"
+      "why": "passkey wallet (the run's one wallet of the fixture runWallet, fixtures/environment.ts, for shared/wallet-*.spec.ts): the own DFX account of the run's wallet (KYC level, trading limit); also the signed-in test customer (shared/test-customer.spec.ts): the customer's own account: address, KYC level, volumes, currency"
     },
     {
       "method": "GET",
       "host": "dev.api.dfx.swiss",
       "path": "/v1/bankAccount",
-      "why": "passkey wallet (the run's one wallet of the fixture runWallet, fixtures/environment.ts, for shared/wallet-*.spec.ts): the bank accounts of the own DFX account of the run's wallet, an empty list"
+      "why": "passkey wallet (the run's one wallet of the fixture runWallet, fixtures/environment.ts, for shared/wallet-*.spec.ts): the bank accounts of the own DFX account of the run's wallet, an empty list; also the signed-in test customer (shared/test-customer.spec.ts): the customer's own bank accounts"
     },
     {
       "method": "GET",
@@ -262,7 +268,7 @@
       "method": "GET",
       "host": "dev.api.dfx.swiss",
       "path": "/v2/user/ref",
-      "why": "shared/wallet-account.spec.ts: the referral data of the own DFX account of the run's wallet, which Recommendations read; a new account has none"
+      "why": "shared/wallet-account.spec.ts: the referral data of the own DFX account of the run's wallet, which Recommendations read; a new account has none; also the signed-in test customer (shared/test-customer.spec.ts): the customer's own referral data, on the account page"
     },
     {
       "method": "GET",
@@ -286,7 +292,37 @@
       "method": "GET",
       "host": "dev.api.dfx.swiss",
       "path": "/v1/buy/personalIban",
-      "why": "key pair login (shared/key-pair-new-customer.spec.ts): the personal IBANs of the new customer's own DFX account, an empty list"
+      "why": "key pair login (shared/key-pair-new-customer.spec.ts): the personal IBANs of the new customer's own DFX account, an empty list; also the signed-in test customer (shared/test-customer.spec.ts): the customer's own personal IBANs, on the buy page"
+    },
+    {
+      "method": "GET",
+      "host": "dev.api.dfx.swiss",
+      "path": "/v2/user/profile",
+      "why": "the signed-in test customer (shared/test-customer.spec.ts): the customer's own profile, on the account page"
+    },
+    {
+      "method": "GET",
+      "host": "dev.api.dfx.swiss",
+      "path": "/v1/transaction/detail",
+      "why": "the signed-in test customer (shared/test-customer.spec.ts): the customer's own transactions, on the account and the transactions page"
+    },
+    {
+      "method": "GET",
+      "host": "dev.api.dfx.swiss",
+      "path": "/v1/transaction/unassigned",
+      "why": "the signed-in test customer (shared/test-customer.spec.ts): the customer's own payments without an order, on the account and the transactions page"
+    },
+    {
+      "method": "GET",
+      "host": "dev.api.dfx.swiss",
+      "path": "/v2/kyc",
+      "why": "the signed-in test customer (shared/test-customer.spec.ts): the customer's own KYC level, limit and steps, on the account and the KYC page; only this path: a read of a step below it (/v2/kyc/<step>) opens that step"
+    },
+    {
+      "method": "GET",
+      "host": "dev.api.dfx.swiss",
+      "path": "/v1/mailPreference",
+      "why": "the signed-in test customer (shared/test-customer.spec.ts): the customer's own choice about optional e-mails; the settings page asks for it only where the switch optionalMails builds its section in"
     }
   ],
   "stg": [
@@ -403,6 +439,12 @@
     {
       "method": "GET",
       "host": "api.dfx.swiss",
+      "path": "/v1/support/issue/Q0000000000000000",
+      "why": "the ticket about an order that does not exist (shared/master-data.spec.ts), read by the ticket form of a quote link: 404, nothing is stored; the exact address of that one unknown order, no other ticket"
+    },
+    {
+      "method": "GET",
+      "host": "api.dfx.swiss",
       "path": "/v1/fiat",
       "why": "the public list of currencies"
     },
@@ -439,6 +481,18 @@
     {
       "method": "GET",
       "host": "api.dfx.swiss",
+      "path": "/v1/paymentLink/walletApp",
+      "why": "the public list of wallet apps the payment link page reads on mount; a cached read of the wallet apps, no write"
+    },
+    {
+      "method": "GET",
+      "host": "api.dfx.swiss",
+      "path": "/v1/balance/pdf/blockchains",
+      "why": "the blockchains of the balance PDF the account page reads on mount, also without a session; a constant list, no database, no write (only this path, not /v1/balance/pdf)"
+    },
+    {
+      "method": "GET",
+      "host": "api.dfx.swiss",
       "path": "/v1/auth/invite/config",
       "why": "whether invitations are switched on; the app reads it at start"
     },
@@ -447,6 +501,72 @@
       "host": "api.dfx.swiss",
       "path": "/v1/auth/merge",
       "why": "the read-only preview of an account merge link; an unknown code answers 404 and changes nothing"
+    },
+    {
+      "method": "POST",
+      "host": "api.dfx.swiss",
+      "path": "/v1/auth/signIn",
+      "why": "the signed-in test customer (shared/test-customer.spec.ts), a write (owner decision of 2026-12-31, prd: this one write only): signs in the dedicated DFX test customer of prd, once per run and never a second time, and returns its session. Each sign-in stores one ip_log row (IpCountryGuard), the change log row of that insert where the change log triggers are installed, one login event at the fraud screening provider where it is configured, and hasIpRisk on the account when the caller's IP is on the API's block list; it opens no account (404 for an unknown address). The guard sends it only as the one request fixtures/test-customer.ts claims, never from a page or another request; that it signs in the test customer and nobody else is kept by that file"
+    },
+    {
+      "method": "GET",
+      "host": "api.dfx.swiss",
+      "path": "/v1/auth/signMessage",
+      "why": "the signed-in test customer (shared/test-customer.spec.ts): the static text the customer signs to sign in, for its own address"
+    },
+    {
+      "method": "GET",
+      "host": "api.dfx.swiss",
+      "path": "/v2/user",
+      "why": "the signed-in test customer (shared/test-customer.spec.ts): the customer's own account: address, KYC level, volumes, currency"
+    },
+    {
+      "method": "GET",
+      "host": "api.dfx.swiss",
+      "path": "/v1/bankAccount",
+      "why": "the signed-in test customer (shared/test-customer.spec.ts): the customer's own bank accounts"
+    },
+    {
+      "method": "GET",
+      "host": "api.dfx.swiss",
+      "path": "/v2/user/ref",
+      "why": "the signed-in test customer (shared/test-customer.spec.ts): the customer's own referral data, on the account page"
+    },
+    {
+      "method": "GET",
+      "host": "api.dfx.swiss",
+      "path": "/v2/user/profile",
+      "why": "the signed-in test customer (shared/test-customer.spec.ts): the customer's own profile, on the account page"
+    },
+    {
+      "method": "GET",
+      "host": "api.dfx.swiss",
+      "path": "/v1/transaction/detail",
+      "why": "the signed-in test customer (shared/test-customer.spec.ts): the customer's own transactions, on the account and the transactions page"
+    },
+    {
+      "method": "GET",
+      "host": "api.dfx.swiss",
+      "path": "/v1/transaction/unassigned",
+      "why": "the signed-in test customer (shared/test-customer.spec.ts): the customer's own payments without an order, on the account and the transactions page"
+    },
+    {
+      "method": "GET",
+      "host": "api.dfx.swiss",
+      "path": "/v2/kyc",
+      "why": "the signed-in test customer (shared/test-customer.spec.ts): the customer's own KYC level, limit and steps, on the account and the KYC page; only this path: a read of a step below it (/v2/kyc/<step>) opens that step"
+    },
+    {
+      "method": "GET",
+      "host": "api.dfx.swiss",
+      "path": "/v1/buy/personalIban",
+      "why": "the signed-in test customer (shared/test-customer.spec.ts): the customer's own personal IBANs, on the buy page"
+    },
+    {
+      "method": "GET",
+      "host": "api.dfx.swiss",
+      "path": "/v1/mailPreference",
+      "why": "the signed-in test customer (shared/test-customer.spec.ts): the customer's own choice about optional e-mails; the settings page asks for it only where the switch optionalMails builds its section in"
     }
   ]
 }

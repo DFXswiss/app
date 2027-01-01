@@ -11,7 +11,7 @@ import { useStaffVerifiedName } from 'src/hooks/staff-verified-name.hook';
 import { ASSIGNABLE_DEPARTMENTS, UserSearchResult, useSupportDashboard } from 'src/hooks/support-dashboard.hook';
 import { STAFF_NAME_MISSING, staffNameLoadError } from 'src/components/compliance/staff-identity';
 import { reasonLabel, typeLabel } from 'src/util/support-helpers';
-import { supportIssueTypes } from 'src/util/support-issue-type.util';
+import { offeredIssueType, supportIssueTypes } from 'src/util/support-issue-type.util';
 import { toBase64 } from 'src/util/utils';
 
 const ISSUE_REASONS = Object.values(SupportIssueReason);
@@ -38,7 +38,8 @@ export default function SupportDashboardCreateScreen(): JSX.Element {
   const debounceRef = useRef<ReturnType<typeof setTimeout>>();
 
   // Form fields
-  const [type, setType] = useState<string>(SupportIssueType.GENERIC_ISSUE);
+  const [chosenType, setChosenType] = useState<string>(SupportIssueType.GENERIC_ISSUE);
+  const type = offeredIssueType(staffUser, chosenType, SupportIssueType.GENERIC_ISSUE);
   const [reason, setReason] = useState<string>(ISSUE_REASONS[0]);
   const [name, setName] = useState('');
   const [department, setDepartment] = useState<string>(ASSIGNABLE_DEPARTMENTS[0]);
@@ -212,7 +213,7 @@ export default function SupportDashboardCreateScreen(): JSX.Element {
           <select
             className="w-full px-3 py-2 text-sm border border-dfxGray-400 rounded bg-white text-dfxBlue-800"
             value={type}
-            onChange={(e) => setType(e.target.value)}
+            onChange={(e) => setChosenType(e.target.value)}
           >
             {supportIssueTypes(staffUser).map((t) => (
               <option key={t} value={t}>

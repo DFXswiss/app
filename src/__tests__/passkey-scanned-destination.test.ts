@@ -2,6 +2,7 @@ import type { WalletDestination } from '@dfx.swiss/core';
 import {
   bindScannedDestination,
   DESTINATION_NOT_SCANNED,
+  scannedInvoiceExpiresAt,
   scannedReceiver,
 } from '../components/home/wallet/passkey-scanned-destination';
 
@@ -28,6 +29,17 @@ function refused(run: () => unknown): string | undefined {
   }
   return undefined;
 }
+
+describe('scannedInvoiceExpiresAt', () => {
+  it('reads the expiry in the scanned invoice, whatever wallet-api names, and none in anything else', () => {
+    const named = answer('bolt11', 'spark', INVOICE, { expiresAt: '2099-01-01T00:00:00.000Z' });
+    // Made at 1496314658 (BOLT #11 test vector), without an expiry field: one hour.
+    expect(scannedInvoiceExpiresAt(bindScannedDestination(INVOICE, named).paid)).toBe((1496314658 + 3600) * 1000);
+    const spark = bindScannedDestination(SPARK_A, answer('sparkAddress', 'spark', SPARK_A)).paid;
+    expect(scannedInvoiceExpiresAt(spark)).toBeUndefined();
+    expect(scannedInvoiceExpiresAt(undefined)).toBeUndefined();
+  });
+});
 
 describe('bindScannedDestination', () => {
   it("accepts wallet-api's answer only when it names what the device read, and answers the device's read", () => {

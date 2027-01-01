@@ -842,21 +842,24 @@ mehrere Netze, wählst du dort **On-Chain**, **Spark** oder **Lightning**; geöf
 
 Unter dem QR-Code steht die Adresse auf einer Zeile, gekürzt auf ihre ersten und letzten acht Zeichen. Ein Tipp darauf
 zeigt sie ganz in Vierergruppen. Darunter stehen **Copy** und, wenn dein Browser das Teilen unterstützt, **Share**. Mit
-**Copy** kopierst du immer die vollständige Adresse. Die Schaltfläche sagt danach vier Sekunden lang **Copied**; lehnt
-der Browser das Kopieren ab, sagt sie **Not copied**. Screenreader hören den ganzen Satz, **Address copied** oder
-**Clipboard is not available.** Zeigt die Seite eine andere
-Adresse (eine andere Familie oder ein neuer Empfangsindex), beginnt sie ohne diese Rückmeldung, denn diese Adresse
-ist nicht kopiert. Ohne `walletGlassDesign` steht die Adresse ganz in Vierergruppen da, und die Aktionen sind Kacheln.
+**Copy** kopierst du die vollständige Adresse, mit einem verlangten Betrag den Zahlungslink. Die Schaltfläche sagt danach
+vier Sekunden lang **Copied**; lehnt der Browser das Kopieren ab, sagt sie **Not copied**. Screenreader hören den ganzen
+Satz, **Address copied** oder **Clipboard is not available.** Zeigt die Seite eine andere Adresse (eine andere Familie
+oder ein neuer Empfangsindex), beginnt sie ohne diese Rückmeldung, denn diese Adresse ist nicht kopiert. Ohne
+`walletGlassDesign` steht die Adresse ganz in Vierergruppen da, und die Aktionen sind Kacheln.
 
 Mit `walletGlassDesign` klappt bei **On-Chain** unter der Karte die Zeile **Set an amount** auf. Dort gibst du einen
 Betrag in BTC oder, solange wallet-api einen Preis nennt, in deiner Anzeigewährung ein und, wenn du willst, eine **Note
 for the payer**. Nach **Apply** stehen Betrag, Wert und Notiz über dem QR-Code, die Zeile heisst **Change amount**, und
-**Remove** nimmt den Betrag wieder weg. Der Code, **Copy** und **Share** enthalten dann den Zahlungslink mit Betrag und
-Notiz (BIP 21), den das Gerät aus der gezeigten Adresse baut. Unter **Spark** und **Lightning** gibt es die Zeile nicht.
+der Code, **Copy** und **Share** enthalten den Zahlungslink mit Betrag und Notiz (BIP 21), den das Gerät aus der gezeigten
+Adresse baut; nach **Copy** hören Screenreader **Payment request copied**. **Remove** nimmt den Betrag wieder weg, und
+alle drei enthalten wieder die Adresse allein. Unter **Spark** und **Lightning** gibt es die Zeile nicht.
+
 Trifft eine On-Chain-Zahlung ein, während die Seite offen ist, steht an der Stelle des Codes **Payment on its way**, nach
-der Bestätigung **Payment received**, mit Betrag, Netz, Notiz und Status. Für Spark und Lightning zeigt die Seite das
-nicht. Kürzt wallet-api einen langen Verlauf, gilt nur eine noch unbestätigte Zahlung als neu, damit keine ältere als neue
-erscheint.
+der Bestätigung **Payment received**, mit Betrag, Netz und Status. Die Notiz steht nur dabei, wenn die Zahlung genau den
+verlangten Betrag hat. Für Spark und Lightning zeigt die Seite das nicht. Hatte wallet-api den Verlauf beim Öffnen der
+Seite gekürzt, gilt nur eine noch unbestätigte Zahlung als neu, damit keine ältere als neue erscheint. Erhöht jemand die
+Gebühr einer Zahlung, die du schon kennst, gilt sie weiter als dieselbe.
 
 ![Empfangen: die aufgeklappte Zeile Set an amount mit Betrag, Währung und Notiz](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-receive-amount-chromium-linux.png)
 
@@ -1213,13 +1216,15 @@ Mit `walletGlassDesign`, und ohne ihn, wenn beide Familien bezahlt werden könne
 **Point the camera at a QR code**. Ohne `walletGlassDesign` heisst dann im Blatt **Enter address** das Feld **Address or invoice**, ohne den Hinweis
 auf das Bitcoin-Präfix, und bei leerer Zwischenablage steht **Nothing to paste**.
 
-Die Lightning-Zahlung zeigt zuerst **Payment** (Lightning invoice oder Spark address), **To**, bei einer Rechnung
-mit Betrag den Betrag in Sats und **Expires** mit dem Ablauf aus der Antwort von wallet-api. Eine Rechnung ohne
-Betrag und eine Spark-Adresse fragen nach dem Betrag: in Sats oder, solange wallet-api einen Preis der
+Steht der Betrag fest (Rechnung mit Betrag, Betrag aus dem Code), beginnt die Lightning-Zahlung gleich auf der ruhigen
+Seite des Vorbereitens: Ihre Zeilen beginnen mit **To** und **Amount** in Sats, und sie fragt nach nichts.
+
+Fehlt der Betrag (Rechnung ohne Betrag, Spark-Adresse), zeigt die Zahlung zuerst **Payment** (Lightning invoice oder
+Spark address), **To** und **Expires** mit dem Ablauf aus der Antwort von wallet-api, wenn sie einen nennt, und fragt
+nach dem Betrag: in Sats oder, solange wallet-api einen Preis der
 Anzeigewährung nennt (`GET /v1/wallet/prices`), in CHF, EUR oder USD. Einen Betrag in der Anzeigewährung schickt die
-App so, wie du ihn eingibst (`amountFiat`); wallet-api rechnet um, die App rundet und rechnet nichts. Eine Rechnung
-mit Betrag fragt nach nichts. Eine Obergrenze gibst du nicht ein: Gebühr und Gesamtbetrag stehen in der
-vorbereiteten Zahlung, bevor du bestätigst.
+App so, wie du ihn eingibst (`amountFiat`); wallet-api rechnet um, die App rundet und rechnet nichts. Eine Obergrenze
+gibst du nicht ein: Gebühr und Gesamtbetrag stehen in der vorbereiteten Zahlung, bevor du bestätigst.
 
 Steht eine Rechnung ohne Betrag oder eine Spark-Adresse in einem Code, der einen Betrag nennt (BIP-21), meldet
 wallet-api diesen Betrag mit der Herkunft `uri` (Entscheid vom 11.12.2026). Die Seite zeigt ihn dann als **Amount**
@@ -1229,12 +1234,68 @@ Betrag als die Rechnung selbst, steht der Hinweis **The code names another amoun
 is paid.**, und bezahlt wird der Betrag der Rechnung.
 
 Solange Lightning an ist, läuft die Zielprüfung über die Spark-Sitzung der Wallet (dieselbe Route von wallet-api),
-und **Continue** lässt das Wallet-Paket genau diese Antwort bezahlen (`sendDestination`): Welcher Betrag mitgeht, der
-der Rechnung, der des Codes oder der eingegebene, entscheidet das Paket aus der Antwort von wallet-api, nicht die App.
+und das Wallet-Paket bereitet genau diese Antwort vor (`sendDestination`): Welcher Betrag mitgeht, der der Rechnung,
+der des Codes oder der eingegebene, entscheidet das Paket aus der Antwort von wallet-api, nicht die App. Steht der
+Betrag fest (Rechnung mit Betrag, Betrag aus dem Code), beginnt das Vorbereiten von selbst, sobald die Zielprüfung geantwortet hat und die Antwort zum
+gescannten Text passt, den das Gerät selbst liest, ohne **Continue** und einmal je Scan. Ein Konto mit Passwort geht
+denselben Weg und bestätigt wie sonst mit seinem Passkey; ein Konto mit E-Mail und Passwort ebenso, es bestätigt mit
+seinem Wallet-Passwort. Ein LNURL und eine Lightning-Adresse fragen wie bisher zuerst ihren Server. Fehlt der Betrag, gibst du ihn ein, und das Vorbereiten beginnt erst mit
+**Continue**, nie beim Tippen. Scheitert das Vorbereiten, beginnt es nicht von selbst neu, sondern nur mit **Try again**.
 
-Danach steht **Preparing the payment…**, dann die vorbereitete Zahlung: der Gesamtbetrag gross, darunter **Amount**,
-**Network fee**, **Total**, bei einem Betrag in der Anzeigewährung **Amount you entered** und **Price of 1 BTC** mit
-dem Kurs und Zeitpunkt von wallet-api, **Expires** und **Offer valid until**. Nennt die vorbereitete Zahlung Betrag,
+Auch bei festem Betrag kann **Continue** erscheinen: wenn die unbestätigte Zahlung dieses Scans weg ist, ohne dass du die
+Seite verlassen hast. Meldet wallet-api zum Beispiel das Netz der Zahlung kurz als nicht verfügbar, endet sie unsigniert.
+Ist das Netz wieder da, zeigt die Seite Empfänger und Betrag des Codes, dazu **Expires**, wenn die Zielprüfung einen Ablauf
+nennt. Eine neue Zahlung beginnt erst mit **Continue**, nicht von selbst. Hat die App inzwischen die Lightning-Sitzung der
+Wallet neu aufgebaut, hält diese die Antwort der Zielprüfung nicht mehr: **To** bleibt leer, **Continue** ist gesperrt, und
+du scannst den Code neu. Hast du den Code nicht gescannt, sondern auf der Seite mit dem Adressfeld eingegeben, beginnt diese
+Seite von vorn, sobald sich die angebotenen Netze ändern: Dann gibst du den Code neu ein. Auch die Scan-Seite beginnt dann
+von vorn, und du scannst den Code neu: mit `walletExpertMode` immer, ohne ihn im Testnet und im Mainnet, solange
+wallet-api dort weniger als zwei Netze und keine EVM-Adresse anbietet, auch wenn erst die Änderung dazu führt oder es
+beendet.
+
+![Rechnung mit festem Betrag, deren Zahlung weg ist: Empfänger, Betrag, Ablauf und Continue](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-lightning-invoice-chromium-linux.png)
+
+Während des Vorbereitens stehen Empfänger und Betrag der gescannten Rechnung oder Spark-Adresse schon auf der
+Zahlungsseite, die weiter unten beschrieben ist, dazu der Ablauf, wenn die Zielprüfung einen nennt. Zurück führt der
+Pfeil der Kopfzeile. Danach folgt die vorbereitete Zahlung: der Gesamtbetrag gross, darunter
+**Amount**, **Network fee**, **Total**, bei einem Betrag in der Anzeigewährung **Amount you entered** und **Price of 1
+BTC** mit dem Kurs und Zeitpunkt von wallet-api, **Expires** (fehlt der Ablauf in der vorbereiteten Zahlung, der, den das Gerät
+selbst aus der gescannten Rechnung liest) und **Offer valid until**. Die Hinweise zum Betrag des Codes
+stehen während des Vorbereitens, vor der Bestätigung und bis die Zahlung gesendet ist.
+
+Verlässt du nach einem Scan die Seite vor deiner Bestätigung (**Back**, die Kopfzeile oder eine andere Seite der Wallet),
+endet die unbestätigte Zahlung, auf der die Wallet gerade steht (`cancelSend` und `declineSend` von `@dfx.swiss/react`),
+gleich wer sie begonnen hat: dieser Scan, **Try again**, **Show the new offer**, der Neustart für die Bestätigung mit
+dem Passkey oder eine ältere offene Zahlung derselben Rechnung. Es wird nichts signiert, das Paket schliesst sie bei
+wallet-api, sobald sie vorbereitet ist, und dieselbe Rechnung lässt sich wieder scannen. Eine Bestätigung, die noch
+gilt, beendet das Verlassen nie. Ist sie abgelaufen und fragt die Wallet neu, lehnt das Verlassen dieses neue Angebot
+ab.
+
+Eine Zahlung, die du ohne Scan aus **Unfinished Lightning payments** fortsetzt, bleibt bestehen, wenn du die Seite während
+des Vorbereitens verlässt; **Back** an ihrem Angebot lehnt sie ab. Eine Zahlung von vor dem Scan, die du mit **Show the
+payment that is on its way** öffnest, zeigt nur die eigenen Angaben, nie Betrag, Hinweise oder Ablauf des gerade
+gescannten Codes.
+
+Scannst du dieselbe Rechnung wieder, während deine abgebrochene Zahlung noch geschlossen wird, wartet das Wallet-Paket
+darauf und bereitet dann eine neue vor. Verlässt du die Seite vorher, entsteht keine. Einen anderen Code, den du
+während des Schliessens scannst, bereitet das Paket sofort vor; das Schliessen läuft daneben weiter.
+
+Hat die gescannte Rechnung schon eine andere offene, unsignierte Zahlung (etwa von vor einem Neuladen, aus einer früheren
+Sitzung der Wallet oder weil das Schliessen einer abgebrochenen Zahlung scheiterte), legt wallet-api keine
+zweite an, und das Wallet-Paket führt die ältere fort. Die Seite erkennt das nicht: Während des Vorbereitens zeigt sie
+Betrag und Ablauf des Scans, und die Hinweise zum Betrag des Codes stehen auch bei der älteren Zahlung. Zur Bestätigung
+zeigt sie die Beträge der Zahlung selbst; das Paket bietet sie nur an, wenn ihr Betrag dem des Scans gleicht, sonst
+endet sie unsigniert. Verlässt du ihr Angebot, wird sie unsigniert geschlossen, und der
+nächste Scan der Rechnung bekommt eine neue. Verlässt du die Seite, während das Paket noch klärt, ob eine ältere Zahlung
+die Rechnung hält, kann diese geschlossen werden oder offen bleiben; bezahlt ist in beiden Fällen nichts.
+
+Nach einem Neuladen mitten im Vorbereiten kann die Zahlung in dieser Liste stehen, nach dem Verlassen
+nur, wenn wallet-api sie nicht innert fünf Minuten vorbereitet oder das Schliessen scheitert.
+Sperrt oder schliesst sich die Wallet vor deiner Bestätigung oder schaltet wallet-api Lightning aus, wird die Zahlung nie
+signiert; sie kann aber in dieser Liste stehen bleiben, bis sie abläuft, weil die Sitzung endet, bevor wallet-api sie
+schliesst.
+
+Nennt die vorbereitete Zahlung Betrag,
 Gebühr oder Gesamtbetrag nicht, bleibt **Confirm and send** deaktiviert, und es steht **This payment cannot be
 confirmed: its amount, fee or total is missing.** **Confirm and send** lässt das Gerät genau die gezeigten Sats
 signieren und nichts darüber, **Refresh the offer** holt ein aktuelles Angebot, **Back** lehnt ab und führt zum Anfang

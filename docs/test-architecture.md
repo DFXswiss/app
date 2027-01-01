@@ -165,6 +165,29 @@ This section lists the fakes introduced by this repository's own suites and stat
 run does not prove for each one; the taxonomy and cross-repository entries live in
 `DFXswiss/backend` under `docs/test-architecture.md`.
 
+- **The proof of the master data tests changes the answers of the API in the browser.**
+  `e2e-stack/specs/master-data-proof.spec.ts` takes the stack's real answer to `GET /v1/language`, `/v1/country`,
+  `/v1/fiat` and `/v1/asset` and hands the page a 503, an empty list or an answer without `x-front-api` instead
+  (`page.route`). One case takes `includePrivate=true` out of the page's own request for the assets (`window.fetch`). A
+  green run proves that the checks of `shared/master-data.spec.ts` fail on such an answer or request, not that front-api
+  or the DFX API ever answers this way, that the app ever asks this way, or how often. The live tests themselves change
+  no answer and no request.
+- **The proof of the test customer changes the answers of the API in the browser.**
+  `e2e-stack/specs/test-customer-proof.spec.ts` opens an account of the stack with a key made for the run and hands the
+  account, transactions, KYC, settings and buy pages a 503 or an answer without content (`{}`) in place of the stack's
+  real one, for the languages, currencies, assets and the PDF's blockchains also an empty list, and for those
+  blockchains, the personal IBANs and the unassigned transactions of the account page a list with an entry the app could
+  not use, one endpoint at a time (`page.route`). One case takes `includePrivate=true` out of the signed-in page's own
+  request for the assets (`window.fetch`). The mail preference is proven in the position of `optionalMails` the switch set of the run has. A green
+  run proves that the checks of `shared/test-customer.spec.ts` fail on such an answer and that they hold for a new account without a mail, KYC, a
+  transaction or a bank account. It does not prove them for an account that has any of these.
+- **The live test of the test customer signs in outside the app.** `e2e-stack/specs/shared/test-customer.spec.ts` signs
+  the sign-in message in Node (`e2e-stack/specs/fixtures/evm-signer.ts`) in place of a wallet, sends
+  `POST /v1/auth/signIn` itself, once per run and never a second time, and puts the session into the app's storage
+  (`dfx.authenticationToken`). A green run does not prove the app's own login or a wallet's signing. It is skipped in
+  `ci`, and on dev and prd until the customer's key is set
+  ([The dedicated test customer](test-environments.md#the-dedicated-test-customer)); a run with skipped tests proves
+  nothing about signed-in reads.
 - **The debug-query visuals answer the debug endpoint themselves.** `e2e/support-debug.spec.ts` fulfils
   `POST /v1/support/debug` with a fixed three-row result, a 400 with two validation messages and a 403
   `Endpoint disabled`, so a green run proves that the page renders those answers, not that the API produces them;
@@ -462,11 +485,14 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   `GET /v1/paymentLink/recipient` and the sticker links show a Lightning payment route to an anonymous caller only
   while its owner's `user_data.paymentLinksConfig` has `allowAnonymousInvoices: true`, a setting DFX staff store and no
   customer endpoint writes; `GET /v1/paymentLink/payment` with invoice parameters answers `403` without it. The
-  `/invoice` valid-recipient case and the `/pl` valid-lightning-parameter case of `e2e-stack/specs/payment-links.spec.ts`
-  and the `/stickers` valid-route case of `e2e-stack/specs/sepa-misc.spec.ts` set it with `openToAnonymousInvoices`
-  (`e2e-stack/specs/fixtures/factories.ts`); the `/invoice` case also checks that another owner's Lightning route
-  without it is not recognized. A green run does not prove how staff set it, that a route stays hidden without it on
-  `/stickers`, or the `403` of `GET /v1/paymentLink/payment` without it.
+  `/invoice` valid-recipient case, the `/invoice` case of a printed payer code that leads to `/pl` and the `/pl`
+  valid-lightning-parameter case of `e2e-stack/specs/payment-links.spec.ts` and the `/stickers` valid-route case of
+  `e2e-stack/specs/sepa-misc.spec.ts` set it with `openToAnonymousInvoices` (`e2e-stack/specs/fixtures/factories.ts`);
+  the `/invoice` valid-recipient case also checks that another owner's Lightning route without it is not recognized. The
+  payer case lets the API create the invoice and its pending payment, then sets that payment to `Completed` with SQL,
+  because the stack settles none, and expects the API's refusal; it does not prove that a real payment completes the
+  invoice. A green run does not prove how staff set it, that a route stays hidden without it on `/stickers`, or the
+  `403` of `GET /v1/paymentLink/payment` without it.
 - **No payment is settled through `/pl` or `/pl/pos`, and no Lightning invoice is paid.** The processes `Lightning`
   and `BuyFiatOutput` are on in the stack (`e2e-stack/compose.yml`), so a payment link on a sell route has a quote and
   the `/pl` cases of `e2e-stack/specs/payment-links.spec.ts` assert the pending payment with it, by its priced Ethereum
@@ -1610,6 +1636,10 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   wallet list answers late, that the error text appears, and that the page requests no
   `/paymentLink/payment`. It does not prove that the API returns this merchant info or this wallet list, or answers an
   unknown route with this `404`.
+- **The pictures of the invoice page for the payer answer the API themselves.** `e2e/invoice-payer.spec.ts` fulfils
+  `GET /v1/paymentLink/recipient` with a CHF merchant, a `404` or a `503`, `GET /v1/paymentLink/payment` with a quote or
+  a `409`, and every other `**/v1/**` and `**/v2/**` call so the page renders without a live DFX API. A green run proves
+  how the page looks for these answers; it does not prove that the API gives them.
 - **The payment-link stack spec answers the place API itself for the SPAR merchant.**
   `e2e-stack/specs/payment-links.spec.ts` fulfils that same SPAR-Switzerland place URL with one
   synthetic SPAR shop, and answers every other place URL with HTTP 500, while the rest of that
@@ -1637,9 +1667,11 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   `src/__tests__/payment-link.screen.test.tsx` replaces `useApi` with `mockCall`, the asset
   catalog with `useAssetContext`, the payment-link context and the wallet hook with in-memory
   objects, wallet deeplinks with `mockGetDeeplinkByWalletId`, and `SparPlaceMap` with an empty
-  marker. Styled controls, the QR code and `window.open` are fakes too. A green run proves those
+  marker. Styled controls, the QR code and `window.open` are fakes too, and `window.matchMedia` answers the pointer the
+  test sets. The tests set the switch `paymentPageQrByDevice` themselves, in both positions. A green run proves those
   objects render the quote rows, the payment methods, the wallet block, the SPAR locations
-  block and the merchant page from merchant info. It does not prove that the DFX payment-link API
+  block, the merchant page from merchant info, and the QR code where the pointer, `displayQr` and the payment standard
+  put it. It does not prove that the DFX payment-link API
   returns those payloads, that a wallet deeplink opens, that the asset catalog matches production,
   or that the SPAR map draws the place list.
 - **The payment-link context unit test replaces the SDK, the network and the wallet.**
@@ -2092,7 +2124,7 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
 - **`src/__tests__/passkey-spark-send.test.tsx`, `src/__tests__/passkey-spark.test.tsx`, `src/__tests__/passkey-error-text.test.ts` and `src/__tests__/passkey-desk.test.tsx`: the leaf swap of a Lightning payment and its codes.**
   The Spark wallet of the package's hook is a test object whose `sending` state the test sets (a prepared send with `swapSats`, the stage `swapping`, a failure with a code, a final send with wallet-api's `errorCode`), the value route is a stub, and the desk test replaces the Lightning view by a marker; the cap sentence and `SPARK_SWAP_MAX_SATS` are read from the installed build of `@dfx.swiss/wallet`. A green run proves what the confirm step shows for a swap (value in sats, the value route's answer for those sats, the explanation, the limit and the binding fee), that the swap stage and every code of this round get their sentence and no code shows, and that a changed package after the swap offers a new payment and no Try again; it does not prove that the published package refuses a swap above the cap before asking, that wallet-api stores the send without a package and swaps only after the confirmation, the swap with a real service provider, nor the signature of the package after it; wallet-api's Spark simulator of the Full-stack test has no leaves and swaps none, so no test of this repository shows them.
 - **`src/__tests__/passkey-spark-send-email.test.tsx` and `src/__tests__/passkey-spark-send-back.test.tsx`: the wording of an e-mail account's Lightning send, and a confirmed payment of an earlier code.**
-  Both run the real Spark wallet store of `@dfx.swiss/react` on a session object that prepares every send, asks the confirm step and ends the send as the case says; the e-mail test runs it inside the real Spark scope of an open session of the shape an e-mail account has (its address and password wallet, no passkey), shown as the handbook's session, with the wallet client, the HTTP routes of wallet-api and the binding to the scanned text replaced. A green run proves that such a session's send page names the wallet password and no passkey on the confirm step, while the confirmation is asked, in its failures and when it starts again, that a passkey session keeps the passkey's words, and that a confirmed payment of an earlier code is followed to its end and shown, never announced as being closed; it does not prove the package's own password gate (`emailSparkSendConfirmer`, the package's test, and case 4 of `e2e-stack/specs/spark-lightning.spec.ts`) nor the device's signature.
+  Both run the real Spark wallet store of `@dfx.swiss/react` on a session object that prepares every send, asks the confirm step and ends the send as the case says; the e-mail test runs it inside the real Spark scope of an open session of the shape an e-mail account has (its address and password wallet, no passkey), shown as the handbook's session, with the wallet client, the HTTP routes of wallet-api and the binding to the scanned text replaced. A green run proves that such a session's send page names the wallet password and no passkey on the confirm step, while the confirmation is asked, in its failures and when it starts again, that a passkey session keeps the passkey's words, and that a confirmed payment of an earlier code is followed to its end and shown, never announced as being closed; with the package's own `cancelSend`, that a scan left before the yes ends the unconfirmed payment the wallet is on, also an older one of the same invoice, the same invoice can be scanned again, and nothing of a cancelled payment reaches the page, however its call ends; it does not prove the package's own password gate (`emailSparkSendConfirmer`, the package's test, and case 4 of `e2e-stack/specs/spark-lightning.spec.ts`) nor the device's signature.
 - **`src/__tests__/passkey-send-review.test.ts`, `src/__tests__/passkey-payment.test.ts` and `src/__tests__/passkey-desk.test.tsx`: placeholder PSBT summaries.**
   The verified summaries are hand-built objects whose output addresses have the shape of a real address type (prefix, witness version and length) but placeholder program characters and no valid checksum, and whose inputs carry no scripts. Some are manipulated on purpose (another destination, another amount, an extra output, outputs that do not add up). A green run proves the vsize and fee rate the device derives from the input count and the output address types, and that the review takes destination, amount and change from the outputs and refuses those manipulations before anything is shown or signed; it does not prove that the published SDK hands over output addresses in the same normalised form the request used, nor that the published SDK names the output field `address`, that a real signed transaction has exactly that vsize (the review and the fee cap both count each signature at its 72-byte maximum), that the SDK signer never produces a signature longer than 72 bytes, nor how much shorter real signatures are; a real signed transaction can be smaller than the vsize used, or that the network accepts it at that rate.
 - **`src/__tests__/tx-helper.test.tsx`: wallet-hook, SDK and context substitutes.**
@@ -2192,19 +2224,32 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   switch off: a route of their page changes its value in the served scripts and nothing else (`serveWithoutGlass` of
   `fixtures/spark.ts`). That rewriting is a stand-in for a build with the switch off: a green run does not prove that such
   a build, for example the one of Production, shows the same, nor how the app shell's service worker serves it (it is
-  blocked for these pages), and what the two counterparts show says nothing about the glass design. The Lightning address `shop@merchant.e2e.test` and the LNURL-pay
+  blocked for these pages), and what the two counterparts show says nothing about the glass design. While wallet-api offers
+  Lightning but not Spark, a glass wallet has no address to be paid at: the test then asks wallet-api for the faucet's
+  invoice with the wallet's own session (`requestFaucetInvoice`), and the wallet's device claims the money as always. A
+  green run says nothing about how a visitor would ask for that invoice. The Lightning address `shop@merchant.e2e.test` and the LNURL-pay
   `https://merchant.e2e.test/lnurlp/plain` are answered by a route of the browser (`fixtures/third-party.ts`), which
   issues BOLT11 invoices with the description hash of its metadata, signed by a test key of that file; the device
-  sends its own requests to it as to a real server. Each case reads wallet-api's switches in DEV and is skipped with the
-  reason while one it needs is off (the spark family for every case, `destinationCheck` for every case that starts a
-  payment from a scan, the LNURL lookup `walletLookups.lnurl` for the Lightning address and the LNURL-pay, which
-  `GET /v1/wallet/config` does not name and the case reads from the refusal of the lookup route,
-  `transactionPasskeyConfirmation` and `emailPasswordLogin` for their cases). A green run proves, through the real app, front-api, wallet-api and its database: an invoice in
+  sends its own requests to it as to a real server. Each case reads wallet-api's switches in DEV; cases 1, 3 to 6 and 8 to 10 are skipped with the
+  reason while one they need is off (the spark family for each of them, `destinationCheck` for every one that starts a
+  payment from a scan, `transactionPasskeyConfirmation` and `emailPasswordLogin` for their cases). Case 8 runs in
+  both positions of `openCryptoPay`, case 7 in both of the LNURL lookup `walletLookups.lnurl`, which `GET /v1/wallet/config` does not name and the case
+  reads from the refusal of the lookup route: case 7 refuses its codes while it is off, asking neither their server nor
+  the lookup, and pays them while it is on. Cases 2, 7 and 11 to 17 skip for none of them: while
+  the spark family, `destinationCheck` or the network Lightning is off, cases 11 to 15 and 17 prove that a scanned invoice is
+  refused, case 16 a pasted and an entered one, case 7 (also while the LNURL lookup is off) a Lightning address and an LNURL-pay, and all that no Lightning
+  payment starts; while only the network Spark is off, cases 2 and 14 prove it for a Spark address. While only the network
+  Lightning is off, cases 2 and 14 also prove that wallet-api takes the payment to a Spark address (in case 14 started by
+  itself); it ends unsigned for want of money, because the faucet, which pays only invoices, can bring the payer none, so
+  no offer is proved there. Case 2 proves that a BIP-21 code with an address goes on-chain only while `destinationCheck` is
+  off; with only the spark family or the network Lightning off it accepts the amount screen or a refusal. While the
+  account of case 13 (`passwordWallet` of the app, `emailPasswordLogin`) or of case 15 (`passwordWallet` of the app and of
+  wallet-api) is off, that case scans nothing and proves only that the build offers no such account. A green run proves, through the real app, front-api, wallet-api and its database: an invoice in
   sats and in CHF, paid by the faucet, shown paid by itself, with balance and history (in the glass design instead: two
   payments to the wallet's Spark address, with balance and history, and no invoice form on Receive); payments started from a QR image
-  in front of the camera to a BOLT11 invoice, BIP-21 with `lightning=` and a Spark address of a second wallet, each
+  in front of the camera to a BOLT11 invoice, BIP-21 with an address and `lightning=` (nothing is prepared before the answer of its held check) and a Spark address of a second wallet, each
   shown paid on that wallet's screen, and to a Lightning address and an LNURL-pay whose invoice the device fetched
-  itself; the passkey confirmation of a send with the right key and its refusal with a wrong one; the wallet password
+  itself, one of them left at its offer by the browser's back and closed unsigned; the passkey confirmation of a send with the right key and its refusal with a wrong one; the wallet password
   of an e-mail account as the confirmation of its send; taking up and declining an unfinished payment; the steady
   payment screen of a send: while it is prepared the receiver and the amount as values and fee and total as grey bars, after
   the yes the confirmed total and fee without a grey bar, both waits with the progress and its long-wait line and
@@ -2222,6 +2267,26 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   origin (`LNURL_LOCAL_ORIGINS`); that a deployed wallet-api lists its own host is wallet-api's own unit test. A DFX payment link
   paid over Lightning is not here: the DFX API of the harness issues no Lightning invoice for a payment link (that needs a change of the private DFX API for its local environment); the lookup view of a paid
   link is covered by `src/__tests__/passkey-spark-lookup.test.tsx` and `passkey-spark-merchant.test.tsx` only.
+  Case 11 proves that the payment of an invoice with an amount starts by itself once the destination check has answered,
+  and that nothing is created or shown before; that wallet-api closes it unsigned when it is left while preparing or at
+  the offer; that a payment which failed and was started again with **Try again** is closed the same way when it is left,
+  or never created when it is left while the page still shows the failed one; and that the same invoice, scanned again
+  while that close is still on its way, is paid by a send of its own; and that an unsigned payment whose close
+  never arrived, which the next scan of its invoice goes on with, is closed unsigned when its offer is left, after which
+  the same invoice is paid by a new send. It holds the device's own requests in the browser
+  for that (the check, the reads of the send, then its refusal) and lets them go on unchanged; for the failed payment the
+  browser drops the requests that create it, for the one that stays open the first requests that close it. Case 13 leaves and pays again with an e-mail account, whose wallet password
+  confirms while `transactionPasskeyConfirmation` is on (while `passwordWallet` of the app or `emailPasswordLogin` is off
+  it proves that the sign-in offers no e-mail account), and case 15 with a password wallet, whose passkey without PRF
+  confirms while `transactionPasskeyConfirmation` is on (while `passwordWallet` is off it proves that such a passkey holds
+  no wallet). While `transactionPasskeyConfirmation` is off the click alone sends in both, and a green run proves neither
+  confirmation. Case 14 pays BIP-21 codes without a Bitcoin address, prepared without Continue: an invoice with its own
+  amount, one without, and a Spark address. Case 16 pastes an invoice from the browser's clipboard and enters it by hand:
+  each is prepared once its held check has answered, not before, and closed unsigned when it is left. A new scan while the left payment is still being prepared is not here
+  (`src/__tests__/passkey-spark-send-back.test.tsx`), nor a check that answers with another destination than the scanned
+  one, after which nothing is prepared (`src/__tests__/passkey-spark-send.test.tsx`). Case 12, the position of a wallet
+  package without `cancelSend` (DFXswiss/packages#441), is skipped: the app pins one that has it, as the constant
+  `CANCEL_SEND` of the spec states. With the wrong value of the constant case 12 or cases 11 and 13 to 16 fail.
   Cases 9 and 10 also open the QR code's `/pl` link in a second page, as a phone camera does, with the stand-in of the
   Lightning wallet of `e2e-stack/specs/pl-lightning-address.spec.ts` (the entry after the next).
 - **`e2e-stack/specs/passkey-open-crypto-pay.spec.ts`: a payment link in the DFX Web Wallet, whose paying cases wait for
@@ -2792,7 +2857,7 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   (the answered wallet, its receive address, the address check on the device), which waits for a run on a stack of the
   harness whose wallet-api has `walletManagement` on, or a payment from it, which waits for that and for wallet-api to
   prepare the coins of an `xpub` wallet (`docs/own-key-wallets.md`, API-6); nor a Ledger, which needs a device
-  emulator; nor a real Trezor Suite or device. Its BitBox02 case is declared below ("The BitBox02 full-stack cases run
+  emulator; nor a real Trezor Suite or device. Its BitBox02 cases are declared below ("The BitBox02 full-stack cases run
   the maker's firmware simulators"). It does not prove the retry with coreMode `suite-web` after Connect
   rejected `auto`
   with `Browser_LocalNetworkPermissionMissing`: Connect reports that only when the browser answers the permission
@@ -2803,12 +2868,15 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   `src/__tests__/hardware-device-transport.test.ts` checks the retry against a replaced signer only.
   The cases still pending are `test.fixme`.
 - **The BitBox02 full-stack cases run the maker's firmware simulators, and replace the USB cable, the browser's WebHID
-  and the user of the device.** The BitBox02 case of `e2e-stack/specs/hardware-wallet.spec.ts` connects the app's own
-  `/wallet/hardware`; `e2e-stack/specs/bitbox02-simulator.spec.ts` shows on a page of the harness
+  and the user of the device.** The BitBox02 cases of `e2e-stack/specs/hardware-wallet.spec.ts` connect the app's own
+  `/wallet/hardware`: one to `bitbox02-a`; one to `bitbox02-old`, whose firmware the wallet refuses, so the page asks for
+  the update and sends wallet-api no account key; and one to `bitbox02-a` that is left by a page load while the relay
+  holds a request of the connect, after which the page opened again connects the same device and sends its account key.
+  `e2e-stack/specs/bitbox02-simulator.spec.ts` shows on a page of the harness
   (`e2e-stack/specs/fixtures/bitbox02-page.ts`) what the device and the maker's library do where the app has no code
   yet, as `docs/own-key-wallets.md`, section 8.2, asks.
-  - _Library._ The app's page uses `bitbox-api` 0.13.0. The page of the harness runs the proofs on
-    `@bitboxswiss/bitbox-api` 0.4.0, the maker's successor, bundled in the test process. One case, "limit of bitbox-api
+  - _Library._ `/wallet/hardware` uses `@bitboxswiss/bitbox-api` 0.4.0, and the page of the harness runs the proofs on
+    the same version, bundled in the test process. The BitBox02 sign-in of the main app uses `bitbox-api` 0.13.0. One case, "limit of bitbox-api
     0.13.0", loads the older library there: it shows that a page cannot close the connection while a request waits, and
     turns red once that library can. It proves nothing of proof 11. Every proof but proof 6 has passed; the results,
     apart for the two libraries, are in `docs/own-key-wallets.md`, section 8.2.
@@ -2824,19 +2892,22 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   - _Connection._ `e2e-stack/specs/fixtures/bitbox02-hid.ts` replaces `navigator.hid`, and
     `e2e-stack/specs/fixtures/bitbox02-relay.ts` passes its 64-byte reports between the page and one instance. The test
     plugs an instance in and out, and the relay holds a request back on its order, which stands for a device that waits
-    for its user. On the app's page, `bitbox-api`, the signer and the page above them are the product.
+    for its user. On the app's page, the maker's library, the signer and the page above them are the product.
   - _Display._ The simulator writes each screen to its output, and the tests read it there
     (`e2e-stack/specs/fixtures/bitbox02-screens.ts`, `bitbox02-simulators.ts`); a screen the reader does not know fails
     the case.
   - _Machine._ On another architecture, such as the arm64 test VM and the arm64 runner of the full-stack workflow, the
     simulators run under emulation, which `e2e-stack/scripts/up.sh` registers where it is missing.
 
-  A green run does not prove that the app's signer can give up a waiting request, because it uses the older library; a
-  USB cable, the WebHID of a browser or a hardware BitBox02; a firmware other than the two pinned ones; the unlock of a
-  locked device with its password, because a simulator is unlocked from its seeding on; the time a person takes at the
-  device, because the simulator answers at once; a refusal on the device, because the simulator confirms every prompt
-  (the case is `test.fixme`); that a hardware BitBox02 leaves the prompt of a request the page gave up; or two BitBox02
-  plugged in at once.
+  A green run proves that a request which waits at the device is given up when the app's page is left by a page load, and
+  that the same device then connects again. It does not prove that the app's signer gives one up by its own `disconnect`:
+  the page calls that only for a connected device, whose requests need a registered device account, and a connect left
+  inside the app keeps the device until its waiting request is answered. Nor does it prove a USB cable, the WebHID of a
+  browser or a hardware BitBox02; a firmware other than the two pinned ones; the unlock of a locked device with its
+  password, because a simulator is unlocked from its seeding on; the time a person takes at the device, because the
+  simulator answers at once; a refusal on the device, because the simulator confirms every prompt (the case is
+  `test.fixme`); that a hardware BitBox02 leaves the prompt of a request the page gave up; or two BitBox02 plugged in at
+  once.
 
 - **`e2e-stack/specs/passkey-wallet.spec.ts`: Bitcoin Core stands in for the other wallet of "Open your wallet
   outside DFX" ("Open in another app" in the glass design).** The case gives the descriptors of the sheet or page to the harness's bitcoind, which plays the standard
@@ -3046,7 +3117,19 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   links on in its mocked `GET /v2/user`, answers `GET /v1/paymentLink` with one fixture link, and answers
   `PUT /v1/paymentLink/config` with HTTP 400 and the message `Invalid payment link configuration`. A green run does
   not prove that the API lists such a link, refuses a save or sends that message; it only photographs the form in
-  that state.
+  that state, and before it the opened default configuration.
+- **`e2e/payment-link-qr-device.spec.ts`: the payment, the wallets and the phone of the QR code pictures.**
+  The spec answers `GET /v1/paymentLink/payment` with a synthetic quote, `GET /v1/paymentLink/standard` with two payment
+  standards, `GET /v1/paymentLink/walletApp` with two synthetic wallets or none and the callback of the quote, and holds
+  `GET /v1/lnurlp/wait/…` open. The phone is Chromium's touch emulation. A green run proves how the page looks with the
+  large QR code, with the wallet choice and with another payment standard. It does not prove that the API answers this way,
+  that a real phone or tablet reports a coarse pointer, or that a wallet scans the code or opens the payment.
+- **`e2e-stack/specs/payment-links.spec.ts`: the wallet and the phone of the QR code cases.**
+  The stack seeds no wallet app, so SQL writes one (`wallet_app`), which the real API then lists; the case without a
+  listed wallet runs before that. The phone is Chromium's touch emulation. The payment link, its `displayQr` and its
+  payment are written with SQL, the quote comes from the real API. A green run does not prove that a real iPhone with
+  "Request desktop site" reports a coarse pointer, that a wallet scans the code or opens, or that a payment from a real
+  wallet arrives.
 - **The wallet-client unit test replaces the wallet package and the core HTTP client.**
   `src/__tests__/wallet-client.test.ts` replaces `WalletApiAuth`, `BitcoinSend`, `CredentialCache`, `PasskeyCeremonies`,
   `walletApiBitcoinNetwork`, `rpIdFor` and `RP_IDS` from `@dfx.swiss/wallet` and `DfxHttpClient` and `WalletApi` from `@dfx.swiss/core`. It
@@ -3600,8 +3683,13 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   effect off no surface of these pages has a dark edge and every element keeps the place, size and text it has with the
   effect on, that surfaces are outlined where more contrast or forced colours are asked for, the measures of Buy, Sell
   and the fields, that `jsqr` reads the drawn payment QR codes, and the order and times of the sliding selection on
-  Playwright's clock. It does not prove that a bank's app reads a code of the real API, how smooth the selection is on
-  a device, or how Safari on an iPhone draws the glass.
+  Playwright's clock. The block `the red notices` of the file proves for eight notices, at 390 and 1280 px, that the
+  explaining text is black and that the heading, where the notice has one, is red. It reaches them with failed answers
+  of the DFX API (the sign-in on Send, Buy, Sell and the identity check, and the recommendations) and of wallet-api (a
+  wallet that does not load, a refused destination), with a blocked code file of the send pages, and with a stand-in for
+  the browser's QR detector that reads the refused code. A green run does not prove that a bank's app reads a code of
+  the real API, that a real camera reads a code, how smooth the selection is on a device, or how Safari on an iPhone
+  draws the glass.
 - **The wallet buy flow visuals answer the DFX API themselves.** `e2e/wallet-buy-flow.spec.ts` opens the fixture
   wallet of `e2e/helpers/passkey-wallet.ts` (its login routes load CHF and EUR at the start) and answers the DFX API of
   `/wallet/buy` with the synthetic fixtures of `e2e/helpers/wallet-buy-fixtures.ts`: the DFX sign-in as above (for the
@@ -4235,6 +4323,10 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `src/__tests__/payment-link-wallets.hook.test.ts` renders the real `usePaymentLinkWallets` against an in-memory pay
   request and answers `fetch` with a wallet list and a payment callback. A green run proves how the wallets are sorted
   and which deeplink each kind of wallet gets. It does not prove what the API answers or that a deeplink opens a wallet.
+- **The device hook unit test replaces the pointer of the browser.**
+  `src/__tests__/payment-link-device.hook.test.ts` renders the real `useIsHandheld` against a fake `window.matchMedia`. A
+  green run proves that a coarse pointer means a phone or tablet and that a change of the pointer reaches the page. It does
+  not prove which pointer a real device reports, for example a real iPhone with "Request desktop site".
 - **The payment-link MetaMask asset-order unit test replaces the SDK, MetaMask and the network.**
   `src/__tests__/payment-link-metamask-asset-order.context.test.tsx` renders the real `PaymentLinkProvider` in the
   in-app browser state with stubbed `@dfx.swiss/react` assets, a stubbed `useMetaMask` and `fetchJson`. A green run
