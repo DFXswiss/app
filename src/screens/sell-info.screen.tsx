@@ -196,16 +196,16 @@ export default function SellInfoScreen(): JSX.Element {
     };
   }, [paymentInfo, isLoading, walletSends, paymentMayBeSent, showsCompletion]);
 
-  // A payment of the passkey wallet has one source, wallet-api's row of its transaction (useSubmittedPayment below): after
-  // its submit, and from the moment its outcome is unknown by the transaction it was prepared as. The DFX order is asked
-  // for its sale only where that row cannot be read: wallet-api said before the signature that the payment is out, the
-  // failure names no transaction, or the wallet is locked and has no session to read with.
+  // A payment of the passkey wallet is followed by wallet-api's row of its transaction (useSubmittedPayment below): after
+  // its submit, and from the moment its outcome is unknown by the transaction it was prepared as. While the outcome is
+  // unknown the DFX order is asked for its sale as well, whether the row can be read or not (the failure names no
+  // transaction, or the wallet is locked and has no session to read with): whichever says first that the payment arrived
+  // opens the completion. The order never names the transaction of the payment where it is known.
   const passkey = useSyncExternalStore(subscribeOpenPasskey, getOpenPasskey, getOpenPasskey);
   const preparedTxid = keptPaymentTxid(openPayment?.failure);
   const rowTxid = activeWallet === WalletType.PASSKEY ? (showsCompletion ? sellTxId : preparedTxid) : undefined;
   const waits = paymentMayBeSent && !showsCompletion;
   const readsRow = waits && rowTxid !== undefined && passkey?.keys !== undefined;
-  const asksOrder = waits && !readsRow;
 
   // The order is asked once when the page starts to wait and once for every announcement of the wallet's events
   // (wallet-api's stream, passkey-live.ts: `chain` announces what happens to the payment, `history` that the sale of the
@@ -213,15 +213,15 @@ export default function SellInfoScreen(): JSX.Element {
   // one the page opens it itself.
   usePasskeyLiveUpdates(waits && rowTxid === undefined ? passkey?.token : undefined);
   const live = useLiveVersion();
-  // The order that is asked for; none once its sale arrived, its row can be read or the page is gone. Only an answer for
-  // it counts.
+  // The order that is asked for; none once its sale arrived, the completion opened or the page is gone. Only an answer
+  // for it counts.
   const askedOrder = useRef<number | undefined>(undefined);
   useEffect(() => {
-    askedOrder.current = asksOrder ? openPayment?.order.id : undefined;
+    askedOrder.current = waits ? openPayment?.order.id : undefined;
     return () => {
       askedOrder.current = undefined;
     };
-  }, [openPayment, asksOrder]);
+  }, [openPayment, waits]);
 
   function askForSale(): void {
     const order = openPayment?.order;
@@ -244,8 +244,8 @@ export default function SellInfoScreen(): JSX.Element {
   }
 
   useEffect(() => {
-    if (asksOrder) askForSale();
-  }, [openPayment, asksOrder, live]);
+    if (waits) askForSale();
+  }, [openPayment, waits, live]);
 
   // The events do not reach every such page: wallet-api may have the stream off or refuse it, its config may not answer
   // yet (passkey-live.ts reads it again), and a locked wallet has no session for it. The sale must not stay unseen then,
@@ -254,7 +254,7 @@ export default function SellInfoScreen(): JSX.Element {
   // away). With an open wallet session the live updates announce each such return themselves, also without the stream, and
   // that announcement is the one question; the page listens itself only where they do not run, so that one return is never
   // two questions.
-  const listens = asksOrder && !(passkey?.token !== undefined && FeatureFlags.walletLiveUpdates);
+  const listens = waits && !(passkey?.token !== undefined && FeatureFlags.walletLiveUpdates);
   useEffect(() => {
     if (!listens) return;
     const shown = () => {
@@ -613,8 +613,9 @@ export default function SellInfoScreen(): JSX.Element {
                     />
                   </div>
                 )}
-                {/* In the place of the payment button while the payment may be on its way: it sends nothing, it only
-                    reads wallet-api's row of the payment once, or asks the DFX API once whether the sale arrived. */}
+                {/* In the place of the payment button while the payment may be on its way: it sends nothing. One
+                    click asks the DFX API once whether the sale arrived and, where wallet-api's row of the payment can be
+                    read, reads that row once: the live version it raises is the question of both. */}
                 {paymentMayBeSent && (
                   <div className="pt-2 w-full leading-none">
                     <StyledButton

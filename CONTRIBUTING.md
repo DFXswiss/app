@@ -950,17 +950,19 @@ build with the switch off has it.
   so a sheet open on the desk stays (a load the visitor starts, such as Reload data, does), and one that succeeds ends
   it. While the browser is offline none of this runs, so the offline view sends nothing: the stream
   closes, no retry, poll or load starts, and back online the stream opens again and the screens load once. A config
-  that cannot be read is read again like a stream that failed (1 s, 2 s, 4 s ... up to 30 s, with jitter, only while
-  the tab is visible and the browser online), and its answer starts the stream; a config refused with 401 or 403 is
-  not read again. It has no route and no menu entry; `src/__tests__/passkey-live.test.tsx` tests both positions, and
+  that cannot be read opens the stream at once, so that the page is never without events (a wallet-api with the feature
+  off refuses it with 403), and is read again like a stream that failed (1 s, 2 s, 4 s ... up to 30 s, with jitter, only
+  while the tab is visible and the browser online); its answer keeps the stream or, without `features.liveUpdates`, ends
+  it. A config refused with 401 or 403 is not read again and opens no stream.
+  It has no route and no menu entry; `src/__tests__/passkey-live.test.tsx` tests both positions, and
   `src/__tests__/passkey-desk.test.tsx`, `src/__tests__/passkey-tx-detail.test.tsx`,
   `src/__tests__/passkey-business-detail.test.tsx` and `src/__tests__/passkey-business-history.test.tsx` the background
   loads. `e2e-stack/specs/passkey-wallet.spec.ts` shows a payment unconfirmed and then confirmed without a page reload.
   Under the [hard rule on events](#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based) an open wallet
   that runs without the stream is a defect. The load every 60 seconds is a safety net that no page may depend on, and a
   change it finds before an event did is logged as a defect of the event path (point 6, `noteNews`). The background
-  loads on focus and on the tab's return start before the config answers; its answer only opens the stream and drops no
-  pending load.
+  loads on focus and on the tab's return start before the config answers; its answer only opens or ends the stream and
+  drops no pending load.
 - `buyPriceEstimate` (price on the buy page while verification is required): when it is on and the account's quote is
   refused with a quote error that verification, personal data, a limit request, a recommendation or an email lifts
   (`ESTIMATE_QUOTE_ERRORS` in `src/hooks/buy-estimate.hook.ts`), the buy page still shows "You get about", the rate and

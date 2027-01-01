@@ -1926,10 +1926,10 @@ Zwischenzeit freigegebene Zahlung **The payment was cancelled. Nothing was sent.
 dem Button, der Auftrag und sein Kurs bleiben; ein neuer Klick bereitet eine neue Zahlung vor. Blieb das Einreichen
 einer signierten Zahlung dort ohne Antwort, steht **The payment may have been sent.**, und der Button und die Angaben zur manuellen Überweisung bleiben weg, damit
 keine zweite Zahlung entsteht, und der Auftrag bleibt ohne neuen Kurs. Die Seite folgt von da an der vorbereiteten
-Transaktion bei wallet-api und fragt den Auftrag bei DFX nicht mehr ab. Nur wenn sie diese Transaktion nicht lesen kann,
-weil ihre Kennung unbekannt oder die Wallet gesperrt ist, fragt sie nach dem Auftrag: einmal bei jeder Meldung von
-wallet-api, bei jeder Rückkehr zur Seite und beim Klick auf **Check again**, nie nach Zeitplan. Nennt wallet-api die Transaktion, zeigt die
-Seite den Abschluss, bei einer abgelehnten Zahlung **Sale sent, outcome open**, bei einer stornierten **Sale
+Transaktion bei wallet-api und fragt ausserdem bei DFX, ob der Verkauf eingegangen ist: je einmal sofort, bei jeder
+Meldung von wallet-api, bei jeder Rückkehr zur Seite und beim Klick auf **Check again**, nie nach eigenem Zeitplan. Kann
+sie die Transaktion nicht lesen, weil ihre Kennung unbekannt oder die Wallet gesperrt ist, bleibt die Frage bei DFX. Nennt
+wallet-api die Transaktion oder DFX den Verkauf, zeigt die Seite den Abschluss, bei einer abgelehnten Zahlung **Sale sent, outcome open**, bei einer stornierten **Sale
 cancelled** ohne Erfolg; **Close** meldet der aufrufenden Seite eine abgelehnte oder stornierte Zahlung als
 Abbruch, nie als ausgeführten Verkauf und nie als Auftrag, noch zu zahlen. Eine andere Wallet als die DFX Web Wallet zeigt dort nach einem Fehler **Transaction failed. Click Retry to
 see the deposit address for manual transfer.** mit **Retry**, wie **/sell**.

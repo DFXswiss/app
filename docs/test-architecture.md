@@ -4300,8 +4300,9 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   It also proves that an amount or KYC error in a quote replaces the payment view and that the amount error cancels.
   The wallet's events are replaced too (`passkey-live.ts`: the stream the page opens and the version an announcement
   raises). A green run proves that a payment of the DFX Web Wallet that is or may be on its way opens that stream and
-  is followed by wallet-api's row of its transaction. Where the page cannot read that row (no known transaction, a
-  locked wallet), it asks the DFX API for its sale once and again only at an announcement, never by a timer, and an
+  is followed by wallet-api's row of its transaction. Next to that row, and alone where the page cannot read it (no
+  known transaction, a locked wallet), it asks the DFX API for its sale once and again only at an announcement, a return
+  or a click, never by a timer, and a known transaction stays the one it shows and follows; an
   answer for an order the page no longer follows, or after the completion, changes nothing. It also proves that such a
   page without any announcement (a stream that stays silent, a locked wallet) asks once when the window gets the focus, the
   network is back or the tab shows again and on the customer's "Check again", which stands in the place of the
@@ -4310,7 +4311,7 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   wallet the live updates announce a return themselves, with and without the stream, and one return or event is
   exactly one question. It does
   not prove that wallet-api sends an announcement when the sale arrives. That a wallet-api config which cannot be
-  read is read again until the stream can open is the proof of `src/__tests__/passkey-live.test.tsx`.
+  read opens the stream all the same and is read again until it answers is the proof of `src/__tests__/passkey-live.test.tsx`.
   It does not prove that the API returns or expires such a quote, that a wallet sends, or that a redirect happens.
 - **The account-changing link parameter cases write their starting state and log in through the injected
   MetaMask.** `e2e-stack/specs/url-params-account.spec.ts` (SEC-082, SEC-075) clears `user_data.mail` and sets the
