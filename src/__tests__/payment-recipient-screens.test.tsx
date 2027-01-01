@@ -4,11 +4,14 @@
 // e2e-stack/specs/sepa-misc.spec.ts (/stickers).
 
 const mockGetPaymentRecipient = jest.fn();
+const mockGetInvoicePayment = jest.fn();
 const mockGetPaymentStickers = jest.fn();
 jest.mock('@dfx.swiss/react', () => ({
   Utils: { createRules: (rules: unknown) => rules },
   Validations: { Required: {} },
+  hasPaymentQuote: jest.requireActual('@dfx.swiss/react').hasPaymentQuote,
   usePaymentRoutes: () => ({
+    getInvoicePayment: mockGetInvoicePayment,
     getPaymentRecipient: mockGetPaymentRecipient,
     getPaymentStickers: mockGetPaymentStickers,
   }),
@@ -113,11 +116,9 @@ const mockNavigate = jest.fn();
 jest.mock('src/hooks/navigation.hook', () => ({ useNavigation: () => ({ navigate: mockNavigate }) }));
 const mockCopy = jest.fn();
 jest.mock('copy-to-clipboard', () => ({ __esModule: true, default: (text: string) => mockCopy(text) }));
-const mockFetchJson = jest.fn();
 const mockDownloadFile = jest.fn();
 jest.mock('src/util/utils', () => ({
   ...jest.requireActual('src/util/utils'),
-  fetchJson: (url: string) => mockFetchJson(url),
   downloadFile: (...args: unknown[]) => mockDownloadFile(...args),
 }));
 
@@ -168,7 +169,7 @@ describe('InvoiceScreen', () => {
 
   it('builds the invoice link of a known recipient', async () => {
     mockGetPaymentRecipient.mockResolvedValue({ currency: { name: 'CHF' } });
-    mockFetchJson.mockResolvedValue({});
+    mockGetInvoicePayment.mockResolvedValue({ quote: {} });
     renderInvoice('?recipient=shop');
 
     await screen.findByText('check');
@@ -177,38 +178,44 @@ describe('InvoiceScreen', () => {
     type('Amount', '12.5');
 
     await waitFor(() => expect(screen.getByText('Open invoice')).toHaveAttribute('data-disabled', 'false'));
-    const requested = new URL(mockFetchJson.mock.calls[0][0]);
-    expect(requested.pathname).toBe('/v1/paymentLink/payment/');
-    expect(requested.searchParams.get('route')).toBe('shop');
-    expect(requested.searchParams.get('amount')).toBe('12.5');
-    expect(requested.searchParams.get('message')).toBe('INV-1');
+    const requested = mockGetInvoicePayment.mock.calls[0][0];
+    expect(requested).toEqual({ route: 'shop', amount: '12.5', message: 'INV-1', expiryDate: expect.any(Date) });
 
     fireEvent.click(screen.getByText('Copy Link'));
     expect(mockCopy.mock.calls[0][0]).toMatch(/^https:\/\/app\.example\.com\/pl\?route=shop&amount=12\.5/);
 
     fireEvent.click(screen.getByText('Open invoice'));
-    expect(mockNavigate.mock.calls[0][0]).toMatch(/^\/pl\?route=shop&amount=12\.5/);
+    const opened = new URL(mockNavigate.mock.calls[0][0], 'https://app.example.com');
+    expect(opened.pathname).toBe('/pl');
+    expect(Object.fromEntries(opened.searchParams)).toEqual({
+      route: 'shop',
+      amount: '12.5',
+      message: 'INV-1',
+      expiryDate: requested.expiryDate.toISOString(),
+    });
   });
 
   it('addresses a numeric recipient as a route id', async () => {
     mockGetPaymentRecipient.mockResolvedValue({ currency: { name: 'EUR' } });
-    mockFetchJson.mockResolvedValue({});
+    mockGetInvoicePayment.mockResolvedValue({ quote: {} });
     renderInvoice('?recipient=42');
 
     await screen.findByText('check');
     type('Invoice ID', 'INV-2');
     type('Amount', '3');
 
-    await waitFor(() => expect(mockFetchJson).toHaveBeenCalled());
-    expect(new URL(mockFetchJson.mock.calls[0][0]).searchParams.get('routeId')).toBe('42');
+    await waitFor(() => expect(mockGetInvoicePayment).toHaveBeenCalled());
+    expect(mockGetInvoicePayment.mock.calls[0][0]).toMatchObject({ routeId: '42' });
+    expect(mockGetInvoicePayment.mock.calls[0][0]).not.toHaveProperty('route');
   });
 
   it.each([
     [{ error: 'Bad Request', message: 'Amount too high' }, 'Amount too high'],
     [{ error: 'Bad Request' }, 'Unknown Error'],
-  ])('shows a payment the API refused (%p)', async (response, message) => {
+    [undefined, 'Unknown Error'],
+  ])('shows an answer without a quote as an error (%p)', async (response, message) => {
     mockGetPaymentRecipient.mockResolvedValue({ currency: { name: 'CHF' } });
-    mockFetchJson.mockResolvedValue(response);
+    mockGetInvoicePayment.mockResolvedValue(response);
     renderInvoice('?recipient=shop');
 
     await screen.findByText('check');
@@ -219,11 +226,15 @@ describe('InvoiceScreen', () => {
   });
 
   it.each([
-    [{ message: 'Network down' }, 'Network down'],
-    [{}, 'Unknown Error'],
+    // the SDK names a request without an answer this way; the merchant reads the message of the browser, as before
+    [{ statusCode: 0, message: 'Network error: Failed to fetch' }, 'Failed to fetch'],
+    [{ statusCode: 0, message: 'Network error: ' }, 'Unknown Error'],
+    [{ statusCode: 400, message: 'Network error: of the API' }, 'Network error: of the API'],
+    [{ statusCode: 400, message: 'Amount too high' }, 'Amount too high'],
+    [{ statusCode: 502, message: '' }, 'Unknown Error'],
   ])('shows a payment request that failed (%p)', async (failure, message) => {
     mockGetPaymentRecipient.mockResolvedValue({ currency: { name: 'CHF' } });
-    mockFetchJson.mockRejectedValue(failure);
+    mockGetInvoicePayment.mockRejectedValue(failure);
     renderInvoice('?recipient=shop');
 
     await screen.findByText('check');
@@ -382,7 +393,6 @@ describe('clearing the URL parameters', () => {
     ['/stickers', '?route=shop&externalIds=1', StickersScreen],
   ])('%s replaces its history entry and keeps the page before it', async (path, search, Screen) => {
     mockGetPaymentRecipient.mockResolvedValue({ currency: { name: 'CHF' } });
-    mockFetchJson.mockResolvedValue({});
     const router = createMemoryRouter(
       [
         { path: '/', element: <p>start</p> },

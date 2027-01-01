@@ -168,6 +168,7 @@ import {
   createWalletClient,
   forgetSparkPayments,
   reloadDevice,
+  requestSparkRefresh,
 } from '../components/home/wallet/wallet-client';
 import { Api } from '../config/api';
 import { FeatureFlags } from '../config/feature-flags';
@@ -1811,6 +1812,19 @@ describe('createWalletClient', () => {
     await reloadDevice().activity('kept-token');
     expect(mockHttpRequest).toHaveBeenCalledWith({
       url: 'wallet/session/activity',
+      method: 'POST',
+      token: 'kept-token',
+    });
+    expect(mockAuthCreated).not.toHaveBeenCalled();
+  });
+
+  // The comparison of the Spark wallet with the Spark network: a request of the session without a body.
+  it('asks wallet-api for the comparison with the Spark network with the token of the session', async () => {
+    const answer = { refresh: { id: 'r1', status: 'running' }, joined: false };
+    mockHttpRequest.mockResolvedValueOnce(answer);
+    await expect(requestSparkRefresh('kept-token')).resolves.toBe(answer);
+    expect(mockHttpRequest).toHaveBeenCalledWith({
+      url: 'wallet/spark/refresh',
       method: 'POST',
       token: 'kept-token',
     });

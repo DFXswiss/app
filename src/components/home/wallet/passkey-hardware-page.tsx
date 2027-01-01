@@ -155,6 +155,8 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
   const [connect, setConnect] = useState<ConnectState>({ step: 'idle' });
   const [selected, setSelected] = useState<string>();
   const [verify, setVerify] = useState<VerifyState>({ step: 'idle' });
+  // The addresses a device showed differently. Only a check that matches takes one out, no closed row and no failed check.
+  const [refused, setRefused] = useState<readonly string[]>([]);
   // The device the visitor chose in the selection; its guide shows while it is set.
   const [chosen, setChosen] = useState<HardwareDevice>();
   const stepHeading = useRef<HTMLHeadingElement>(null);
@@ -201,6 +203,7 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
     setConnect({ step: 'idle' });
     setSelected(undefined);
     setVerify({ step: 'idle' });
+    setRefused([]);
     setChosen(undefined);
     if (open && backend) void load(backend, open);
   }, [sessionKey, backend]);
@@ -279,17 +282,22 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
 
   async function verifyAddress(device: ConnectedDevice, address: string, index: number): Promise<void> {
     const started = generation.current;
+    const answer = (step: 'matched' | 'mismatch') => {
+      setVerify({ step });
+      setRefused((before) => [...before.filter((item) => item !== address), ...(step === 'mismatch' ? [address] : [])]);
+    };
     setVerify({ step: 'verifying' });
     try {
       // The signer has the device show the address and compares it with the one the account derives itself.
       const shown = await device.signer.showAddress(0, index);
       // A check the page or the session left (its device is closed by then) shows nothing in the next one.
       if (generation.current !== started) return;
-      setVerify(shown === address ? { step: 'matched' } : { step: 'mismatch' });
+      answer(shown === address ? 'matched' : 'mismatch');
     } catch (error) {
       if (generation.current !== started) return;
       const mapped = deviceError(error);
-      setVerify(mapped.code === 'mismatch' ? { step: 'mismatch' } : { step: 'error', message: errorMessage(mapped) });
+      if (mapped.code === 'mismatch') answer('mismatch');
+      else setVerify({ step: 'error', message: errorMessage(mapped) });
     }
   }
 
@@ -317,8 +325,8 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
   const receiveOf = (wallet: HardwareWalletEntry) =>
     wallet.addresses.find((entry) => entry.chain === 0 && entry.index === 0);
 
-  // What the check of the address on the device says, or that it runs.
-  const verifyNote = (
+  // What the check of the address on the device says, or that it runs. `mismatch`: the device showed another address.
+  const verifyNote = (mismatch: boolean) => (
     <>
       {verify.step === 'verifying' && (
         <p role="status" className="mt-2 text-sm">
@@ -330,7 +338,7 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
           {t('The device shows the same address.')}
         </p>
       )}
-      {verify.step === 'mismatch' && (
+      {mismatch && (
         <p role="alert" className="mt-2 text-sm text-dfxRed-100">
           {t('The device shows another address. Do not use this address.')}
         </p>
@@ -374,6 +382,10 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
     const isSelected = selected === wallet.id;
     const device = connected.current.get(wallet.id);
     const id = `hardware-account-${wallet.id}`;
+    // An address the device is still checking, or showed differently in its last answer, cannot be copied.
+    const verifying = verify.step === 'verifying';
+    const mismatch = receive !== undefined && refused.includes(receive.address);
+    const unsafe = verifying || mismatch;
     return (
       <li key={wallet.id} data-hardware-account={wallet.id}>
         <button
@@ -401,15 +413,20 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
               <div className="passkey-hardware-address">
                 <p className="text-sm font-semibold leading-[1.43]">{t('Address')}</p>
                 <p
+                  role="group"
                   className="break-words font-mono text-sm leading-[1.43] [font-feature-settings:'calt'_0]"
                   aria-label={receive.address}
                   data-testid="hardware-receive-address"
                 >
                   {addressGroups(receive.address).join(' ')}
                 </p>
-                <CopyIconButton name={t('Copy address')} onCopy={() => void copy(receive.address, ADDRESS_COPIED)} />
+                <CopyIconButton
+                  name={t('Copy address')}
+                  disabled={unsafe}
+                  onCopy={() => void copy(receive.address, ADDRESS_COPIED)}
+                />
               </div>
-              {isSelected && copied && (
+              {isSelected && copied && !unsafe && (
                 <p role="status" className="text-sm leading-[1.43] text-dfxGray-800">
                   {t(copied.text)}
                 </p>
@@ -426,7 +443,7 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
               ) : (
                 connectFirst
               )}
-              {isSelected && verifyNote}
+              {isSelected && verifyNote(mismatch && !verifying)}
             </>
           ) : (
             noAddress
@@ -615,7 +632,7 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
                                 {receive.address}
                               </p>
                               {device ? checkButton(device, receive.address) : connectFirst}
-                              {verifyNote}
+                              {verifyNote(verify.step === 'mismatch')}
                             </>
                           ) : (
                             noAddress

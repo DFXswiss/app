@@ -267,7 +267,7 @@ There are multiple types of closings.
 - Sell: user wants to sell crypto
 - Swap: user wants to swap crypto
 
-In case of a sell or swap, the service returns the information (`isComplete`) as to whether the required blockchain transaction has already been executed or not. If `isComplete` is set to `false`, the integrator should initiate the corresponding transaction to complete the sell/swap.
+In case of a sell or swap, the service returns the information (`isComplete`) as to whether the required blockchain transaction has already been executed or not. If `isComplete` is set to `false`, the integrator should initiate the corresponding transaction to complete the sell/swap. A sell paid from the DFX Web Wallet is closed as a cancel when, before the close, its payment is being or was cancelled or the Bitcoin network refused it (its outcome is open: it can still be confirmed): the integrator must neither record the sell as paid nor initiate a payment for it.
 
 #### Redirect
 

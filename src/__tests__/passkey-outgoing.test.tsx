@@ -2,18 +2,21 @@ jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({ translate: (_namespace: string, text: string) => `«${text}»` }),
 }));
 
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import {
   CANCEL_PAYMENT,
   CANCELLING_TITLE,
   cancelTxid,
+  NOT_CONFIRMED,
   OUTGOING_TITLES,
   historyWithPayments,
   offersCancel,
+  outcomeOpen,
   outgoingOfHistoryRow,
   outgoingTitle,
   paymentRow,
   pendingBitcoinRow,
+  saleOutgoingTitle,
   shownOutgoing,
 } from '../components/home/wallet/passkey-outgoing';
 import { SALE_SPEEDING_UP } from '../components/home/wallet/passkey-sale';
@@ -100,10 +103,12 @@ describe('wallet-api payments in the history', () => {
     expect(rows[0]).toHaveTextContent('«Being sent»');
     expect(rows[0]).toHaveTextContent('-0.00005 BTC');
     expect(rows[1]).toHaveTextContent('«Sent, waiting for confirmation»');
-    // Refused by the network, or not sent at all: ended, the state in red.
-    expect(rows[2]).toHaveTextContent('«Refused by the Bitcoin network»');
-    expect(rows[3]).toHaveTextContent('«Could not be sent»');
-    expect(rows[3].querySelector('.text-dfxRedBlue-400')).toHaveTextContent('«Could not be sent»');
+    // Refused by the network, or not sent as far as wallet-api knows: still open, so in yellow like the others.
+    for (const row of [rows[2], rows[3]]) {
+      expect(within(row).getByText('«Payment sent, outcome open»')).toHaveClass('text-dfxYellow-700');
+      expect(row.querySelector('.text-dfxRedBlue-400')).toBeNull();
+      expect(row).not.toHaveTextContent(/Refused by the Bitcoin network|Could not be sent/);
+    }
     expect(rows[0].querySelector('.text-dfxYellow-700')).not.toBeNull();
     // The history's own row stays below them.
     expect(rows[4]).toHaveTextContent('08.12.2026');
@@ -219,6 +224,28 @@ describe('wallet-api payments with Cancel payment (walletBitcoinCancel)', () => 
     expect(OUTGOING_TITLES.replaced).toBe('Cancelled');
   });
 
+  it.each(['rejected', 'failed'] as const)(
+    'names a %s payment open until its cancellation decides, and a replacement or a child by its own refusal',
+    (status) => {
+      const row = { ...payment('b', status), replacesTxid: null };
+      const own = OUTGOING_TITLES[status];
+      for (const [shown, title] of [
+        [row, 'Payment sent, outcome open'],
+        [{ ...row, cancellation: cancellation('failed') }, 'Payment sent, outcome open'],
+        [{ ...row, cancellation: cancellation('confirmedFirst') }, 'Payment sent, outcome open'],
+        [{ ...row, cancellation: cancellation('pending') }, CANCELLING_TITLE],
+        [{ ...row, cancellation: cancellation('cancelled') }, 'Cancelled'],
+        [{ ...row, replacesTxid: 'a' }, own],
+        [{ ...row, parentTxid: 'in' }, own],
+      ] as const) {
+        expect(outgoingTitle(shown)).toBe(title);
+        expect(outcomeOpen(shown)).toBe(title === 'Payment sent, outcome open');
+      }
+      expect(saleOutgoingTitle(row)).toBe('Sale sent, outcome open');
+      expect(outcomeOpen(undefined)).toBe(false);
+    },
+  );
+
   it('keeps a payment while its cancellation waits for a block, and leaves it out once it is cancelled', () => {
     const cancelling = { ...payment('p', 'broadcast'), cancellation: cancellation('pending') };
     const replaced = { ...payment('x', 'replaced' as never), cancellation: cancellation('cancelled') };
@@ -285,14 +312,12 @@ describe("wallet-api payments with Speed up (wallet-api's bitcoinSpeedUp)", () =
     expect(outgoingTitle(original)).toBe(SPEEDING_UP_TITLE);
     // wallet-api marks the payment replaced once its faster version is in a block: the payment reached its recipient.
     expect(outgoingTitle({ ...original, status: 'replaced' as never })).toBe('Confirmed');
-    // Replaced by itself (no other live version): a cancellation, as before.
-    expect(outgoingTitle({ ...original, status: 'replaced' as never, currentTxid: 'b' })).toBe('Cancelled');
     expect(outgoingTitle({ ...original, currentTxid: 'b' })).toBe('Sent, waiting for confirmation');
     // A payment the network refused, or that could not be sent, while wallet-api still names its faster version as the
-    // live one (the broadcaster sends the payment again once it left the mempool, and the node may refuse it): its own
-    // state, never «Confirmed».
-    expect(outgoingTitle({ ...original, status: 'rejected' as never })).toBe('Refused by the Bitcoin network');
-    expect(outgoingTitle({ ...original, status: 'failed' as never })).toBe('Could not be sent');
+    // live one (the broadcaster sends the payment again once it left the mempool, and the node may refuse it): its
+    // outcome is open, never «Confirmed».
+    expect(outgoingTitle({ ...original, status: 'rejected' as never })).toBe('Payment sent, outcome open');
+    expect(outgoingTitle({ ...original, status: 'failed' as never })).toBe('Payment sent, outcome open');
     // A cancellation decides the title before a speed-up.
     expect(
       outgoingTitle({
@@ -300,6 +325,48 @@ describe("wallet-api payments with Speed up (wallet-api's bitcoinSpeedUp)", () =
         cancellation: { txid: 'r'.repeat(64), state: 'pending', fee: 392, refund: 1, reason: null },
       }),
     ).toBe(CANCELLING_TITLE);
+  });
+
+  it('names a replaced payment cancelled only when wallet-api names its cancellation', () => {
+    const cancellation = (state: 'cancelled' | 'confirmedFirst' | 'failed') => ({
+      txid: 'r'.repeat(64),
+      state,
+      fee: 392,
+      refund: 1,
+      reason: null,
+    });
+    // wallet-api's bitcoinSpeedUp on and off: with the live version, and without the field.
+    for (const row of [original, { ...payment('b', 'broadcast'), replacesTxid: null }]) {
+      const replaced = { ...row, status: 'replaced' as never };
+      expect(outgoingTitle(replaced)).toBe('Confirmed');
+      expect(outgoingTitle({ ...replaced, cancellation: null })).toBe('Confirmed');
+      expect(outgoingTitle({ ...replaced, cancellation: cancellation('confirmedFirst') })).toBe('Confirmed');
+      expect(outgoingTitle({ ...replaced, cancellation: cancellation('failed') })).toBe('Confirmed');
+      expect(outgoingTitle({ ...replaced, cancellation: cancellation('cancelled') })).toBe('Cancelled');
+    }
+    // A replacement that lost to a newer version: its row does not say whether that one is a cancellation.
+    expect(outgoingTitle({ ...plainReplacement, status: 'replaced' as never })).toBe(NOT_CONFIRMED);
+  });
+
+  it('names a replaced payment of a sale cancelled only when wallet-api names its cancellation', () => {
+    const cancellation = (state: 'pending' | 'cancelled' | 'failed') => ({
+      txid: 'r'.repeat(64),
+      state,
+      fee: 392,
+      refund: 1,
+      reason: null,
+    });
+    const replaced = { ...payment('b', 'replaced' as never), replacesTxid: null };
+    const confirmed = 'Sale confirmed, DFX is processing it';
+    expect(saleOutgoingTitle({ ...replaced, cancellation: cancellation('cancelled') })).toBe('Sale cancelled');
+    expect(saleOutgoingTitle({ ...replaced, currentTxid: 's' })).toBe(confirmed);
+    // wallet-api's bitcoinSpeedUp off: the row names no live version.
+    expect(saleOutgoingTitle(replaced)).toBe(confirmed);
+    expect(saleOutgoingTitle({ ...replaced, cancellation: cancellation('failed') })).toBe(confirmed);
+    // Every other state as the history names it, also while the row names no sale.
+    expect(saleOutgoingTitle(original)).toBe(SALE_SPEEDING_UP);
+    expect(saleOutgoingTitle({ ...original, cancellation: cancellation('pending') })).toBe('Sale is being cancelled…');
+    expect(saleOutgoingTitle(payment('b', 'broadcast'))).toBe('Sale waits for confirmation');
   });
 
   // A row wallet-api answers while its switch is off (or an older wallet-api): no `currentTxid`, `replacementKind`,
@@ -327,9 +394,9 @@ describe("wallet-api payments with Speed up (wallet-api's bitcoinSpeedUp)", () =
       read();
       expect(outgoingTitle(original)).toBe(SPEEDING_UP_TITLE);
       expect(outgoingTitle({ ...original, status: 'replaced' as never })).toBe('Confirmed');
-      // The rows of wallet-api with its switch off read as on develop.
+      // The rows of wallet-api with its switch off: without a named cancellation the payment reached its recipient.
       expect(outgoingTitle(plain as never)).toBe('Sent, waiting for confirmation');
-      expect(outgoingTitle({ ...plain, status: 'replaced' } as never)).toBe('Cancelled');
+      expect(outgoingTitle({ ...plain, status: 'replaced' } as never)).toBe('Confirmed');
     }
   });
 

@@ -26,10 +26,22 @@ import { AddBankAccount } from '../../payment/add-bank-account';
 import { walletFeeRows } from '../../exchange-rate';
 import { quoteErrorAction, useQuoteErrorText, type QuoteErrorAction } from '../../quote-error-hint';
 import { GlassDesignContext } from '../wallet/passkey-glass/context';
-import { PAYMENT_RESUBMIT_HINT, paymentFailure, submitFailureCode } from '../wallet/passkey-submit';
-import { maskedPayoutAccount, SALE_OUTGOING_TITLES, SALE_PAYOUT_ACCOUNT, SALE_TITLE } from '../wallet/passkey-sale';
+import { saleCancellationTitle, saleOutgoingTitle } from '../wallet/passkey-outgoing';
+import {
+  PAYMENT_NOT_FINAL_HINT,
+  PAYMENT_RESUBMIT_HINT,
+  paymentFailure,
+  sentNotFinal,
+  submitFailureCode,
+} from '../wallet/passkey-submit';
+import {
+  maskedPayoutAccount,
+  SALE_NOT_FINAL,
+  SALE_OUTGOING_TITLES,
+  SALE_PAYOUT_ACCOUNT,
+  SALE_TITLE,
+} from '../wallet/passkey-sale';
 import { getOpenPasskey } from '../wallet/passkey-session';
-import { loadPasskeyPaymentStatus } from '../wallet/passkey-spendable';
 import { useSendPageStep } from '../wallet/passkey-wallet-page';
 import { cryptoAmount, fiatAmount } from '../wallet-buy/wallet-buy-texts';
 import type { WalletEvmPayments, WalletTradeEvm, WalletTradeFrame } from '../wallet/passkey-desk';
@@ -1129,15 +1141,16 @@ function SellDone({
   const glass = useContext(GlassDesignContext) !== null;
   const order = payment.confirmedPaymentInfo as Sell;
   const evm = isEvmAsset(order.asset);
+  // A Bitcoin payment is followed by its row at wallet-api, an EVM payment is asked for its state once.
+  const sent = evm ? undefined : payment.sentPayment;
   const [status, setStatus] = useState<keyof typeof SALE_OUTGOING_TITLES>();
   const s = (text: string, values?: Record<string, string | number>) => translate('screens/sell', text, values);
 
   useEffect(() => {
-    if (!payment.sellTxId) return;
+    if (!evm || !payment.sellTxId) return;
     let current = true;
-    const load = evm ? evmStatus : loadPasskeyPaymentStatus;
     // Without an answer the page keeps its general title.
-    load?.(payment.sellTxId).then(
+    evmStatus?.(payment.sellTxId).then(
       (answer) => {
         if (current) setStatus(answer);
       },
@@ -1150,10 +1163,24 @@ function SellDone({
 
   const iban = order.beneficiary?.iban ?? account?.iban;
   const payoutAccount = maskedPayoutAccount(iban) ?? Utils.formatIban(iban) ?? '';
-  // Glass design: a sale just sent says where its coins are.
-  const justSent = glass && status === 'broadcast';
-  // wallet-api's states of a payment that did not go to DFX: refused by the network, not sent, or cancelled.
+  // A payment that is being or was cancelled pays out nothing. A `replaced` one without a cancellation was sped up: its
+  // faster version is in a block and reached DFX (saleOutgoingTitle). One the network refused after its submit stays
+  // with its open outcome: no payout is promised and no new sale is offered. A cancellation that waits or is done
+  // decides over that refusal, as on /sell, /sell/info and the fiat balance page (saleCancellationTitle).
+  const cancelled = saleCancellationTitle(sent) !== undefined;
+  const notFinal = !cancelled && sentNotFinal(sent);
+  // wallet-api's states of an EVM payment that did not go to DFX: refused by the network, not sent, or cancelled.
   const notSent = status === 'rejected' || status === 'failed' || status === 'replaced';
+  const noPayout = cancelled || notFinal || notSent;
+  const state = notFinal
+    ? SALE_NOT_FINAL
+    : sent
+      ? saleOutgoingTitle(sent)
+      : status
+        ? SALE_OUTGOING_TITLES[status]
+        : SALE_TITLE;
+  // Glass design: a sale just sent says where its coins are. One that is being sped up or cancelled keeps its title.
+  const justSent = glass && state === SALE_OUTGOING_TITLES.broadcast;
   // The wallet's texts of a sale name Bitcoin where they name a coin or a network: another asset has its own there.
   const network = evm ? toString(order.asset.blockchain) : '';
   const title = justSent
@@ -1164,7 +1191,7 @@ function SellDone({
       ? s('Sale of {{asset}}', { asset: order.asset.name })
       : evm && status === 'rejected'
         ? s('Sale refused by the {{network}} network', { network })
-        : translate('screens/home', status ? SALE_OUTGOING_TITLES[status] : SALE_TITLE);
+        : translate('screens/home', state);
   const waiting = evm ? s('Waiting for the {{network}} network', { network }) : s('Waiting for the Bitcoin network');
 
   return (
@@ -1172,7 +1199,7 @@ function SellDone({
       testId="wallet-sell-done"
       main={
         <div className="wtk-done" role="status">
-          {notSent ? null : (
+          {noPayout ? null : (
             <div className="wtk-done-check">
               <CheckIcon size={24} strokeWidth={2.4} />
             </div>
@@ -1180,8 +1207,11 @@ function SellDone({
           <h2 className="wtk-done-title" data-testid="wallet-sell-done-title">
             {title}
           </h2>
-          {/* A payment wallet-api names as not gone out pays out nothing: only its state, no check and no promise. */}
-          {notSent ? null : (
+          {notFinal ? (
+            <p className="wtk-done-text wsf-done-text">{translate('screens/home', PAYMENT_NOT_FINAL_HINT)}</p>
+          ) : null}
+          {/* Without a certain payout only the payment's state: no check and no promise. */}
+          {noPayout ? null : (
             <>
               <div className="wtk-done-amount" data-fit-text>
                 ≈ {fiatAmount(order.estimatedAmount)} {order.currency.name}

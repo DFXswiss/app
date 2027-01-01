@@ -40,6 +40,37 @@ export function runStartedAt(env: Record<string, string | undefined>): number {
   return value;
 }
 
+/**
+ * The variable with the ID of a run. Its runner makes a new one at every start and its workers inherit it
+ * (playwright.environments.config.ts); unlike the start time above it is never taken from outside, so no two runs share
+ * one, also when they start in the same millisecond.
+ */
+export const RUN_ID_ENV = 'E2E_RUN_ID';
+
+const RUN_ID = /^(\d{13})-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
+/** The ID of a run that starts at `startMs` (epoch ms): that time, then a random UUID. */
+export function newRunId(startMs: number, uuid: string): string {
+  return `${startMs}-${uuid}`;
+}
+
+/** When the run of this ID started (epoch ms); undefined for a text that is no run ID. */
+export function runIdStart(id: string): number | undefined {
+  const found = RUN_ID.exec(id);
+  return found ? Number(found[1]) : undefined;
+}
+
+/** The ID of this run from its variable; throws without a valid one, so nothing counts for a run it cannot name. */
+export function runId(env: Record<string, string | undefined>): string {
+  const id = env[RUN_ID_ENV];
+  if (id === undefined || runIdStart(id) === undefined) {
+    throw new Error(
+      `${RUN_ID_ENV} must be the ID of the run (set by playwright.environments.config.ts), not ${JSON.stringify(id)}`,
+    );
+  }
+  return id;
+}
+
 /** Whether a run that started at `startMs` (epoch ms) may create a wallet: its 5-minute slot of the epoch is even. */
 export function walletSlotOpen(startMs: number): boolean {
   return Math.floor(startMs / WALLET_SLOT_MS) % 2 === 0;
