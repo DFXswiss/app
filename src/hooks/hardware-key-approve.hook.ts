@@ -22,6 +22,7 @@ import {
   HardwareKeyWebAuthnLoginOptions,
   isWebAuthnSupported,
 } from 'src/util/hardware-key-webauthn';
+import { storedSessionToken } from 'src/util/stored-session';
 import {
   HardwareKey,
   HardwareKeyErrorCode,
@@ -48,9 +49,10 @@ import { useNavigation } from './navigation.hook';
 // in the namespace of this approval cannot confirm it; the page then offers the browser when the account has a WebAuthn
 // key that counts (one touch to sign in there, one to approve), else it says that this device cannot confirm.
 //
-// Everything the page shows belongs to one session. Another token (a sign-in in another tab, another account, a renewed
-// proof) ends every running attempt, clears the list and the choice and loads the page again; the one exception is the
-// token of the page's own sign-in in the browser, after which the approval goes on.
+// Everything the page shows belongs to one session. Another token (another sign-in, another account, a renewed proof)
+// ends every running attempt, clears the list and the choice and loads the page again; the one exception is the token of
+// the page's own sign-in in the browser, after which the approval goes on. A sign-in in another tab does not reach this
+// one (the SDK reads the stored token once), but the page's own sign-in never replaces a session stored meanwhile.
 export type HardwareKeyApproveStep =
   | 'checking'
   | 'not-offered' // the API does not offer the approval, or this session has no key to prove (a customer)
@@ -183,8 +185,8 @@ export function useHardwareKeyApprove(): HardwareKeyApprove {
   const provenKeyId = session?.provenKeyId;
 
   // the functions of the contexts and of the API may be new in every render: the callbacks read the latest ones
-  const latest = useRef({ auth, approval, provenKeyId, setAuthToken, navigate, token });
-  latest.current = { auth, approval, provenKeyId, setAuthToken, navigate, token };
+  const latest = useRef({ auth, approval, provenKeyId, getAuthToken, setAuthToken, navigate, token });
+  latest.current = { auth, approval, provenKeyId, getAuthToken, setAuthToken, navigate, token };
 
   const [state, setState] = useState<ApproveState>({ step: 'checking', keys: [] });
   const attempt = useRef(0);
@@ -223,17 +225,21 @@ export function useHardwareKeyApprove(): HardwareKeyApprove {
     promptAbort.current = undefined;
   }, []);
 
+  // An attempt belongs to the token it started with. The auth context knows a new token before the page renders with it,
+  // so the guard asks it and does not wait for the effect of the session below.
   const startAttempt = useCallback((): Guard => {
     endAttempt();
     const id = attempt.current;
+    const startedWith = latest.current.getAuthToken();
+    const isStale = () => id !== attempt.current || latest.current.getAuthToken() !== startedWith;
     return (promise) =>
       promise.then(
         (value) => {
-          if (id !== attempt.current) throw STALE;
+          if (isStale()) throw STALE;
           return value;
         },
         (error) => {
-          throw id !== attempt.current ? STALE : error;
+          throw isStale() ? STALE : error;
         },
       );
   }, [endAttempt]);
@@ -418,16 +424,19 @@ export function useHardwareKeyApprove(): HardwareKeyApprove {
     async (keyId: number) => {
       inBrowser.current = true;
       const guard = startAttempt();
+      const storedBefore = storedSessionToken();
       try {
         const assertion = await askForTouch(guard, () => latest.current.auth.createWebAuthnLoginOptions(), 'first');
         const { accessToken } = await guard(latest.current.auth.verifyWebAuthnLogin(assertion));
+        // another tab signed in or out meanwhile: its session stays, and a new try starts from the list
+        if (storedSessionToken() !== storedBefore) return move('error');
         followUp.current = { token: accessToken, keyId };
         latest.current.setAuthToken(accessToken);
       } catch (e) {
         fail(e);
       }
     },
-    [askForTouch, fail, startAttempt],
+    [askForTouch, fail, move, startAttempt],
   );
 
   // --- THE SESSION --- //

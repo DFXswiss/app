@@ -4,10 +4,11 @@
 // (hardware-key-gate.test.tsx, app-routes.test.tsx).
 
 import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
-import { createContext, PropsWithChildren, useState } from 'react';
+import { createContext, PropsWithChildren, useRef, useState } from 'react';
 
 interface FakeAuth {
   token?: string;
+  live: { current?: string }; // the token as the SDK's context answers it: new at once, before the page renders again
   setToken: (token?: string) => void;
   isLoggedIn: boolean;
 }
@@ -23,7 +24,7 @@ jest.mock('@dfx.swiss/react', () => ({
   useAuthContext: () => {
     const auth = jest.requireActual('react').useContext(mockAuthContext) as FakeAuth;
     return {
-      getAuthToken: () => auth.token,
+      getAuthToken: () => auth.live.current,
       setAuthToken: (token?: string) => {
         // a token the mock answers has overtaken the one set here: the page renders only that one
         auth.setToken(mockSetToken(token) ?? token);
@@ -136,6 +137,7 @@ const BROWSER_KEY = 2;
 const PIV_SESSION = jwt({ role: 'Compliance', hardwareKey: PIV_KEY });
 const BROWSER_SESSION = jwt({ role: 'Compliance', hardwareKey: BROWSER_KEY });
 const NAMESPACE = 'approval@api.dfx.swiss';
+const SESSION_KEY = 'dfx.authenticationToken'; // where the SDK stores the token, for every tab
 
 const FIRST = { id: 11, comparisonCode: 'K7QM-2XRP', created: '2026-12-31T08:05:00.000Z' };
 const SECOND = { id: 12, comparisonCode: 'B4TN-9WLC', created: '2026-12-30T16:40:00.000Z' };
@@ -162,9 +164,14 @@ let setSession: (token?: string) => void;
 const replaceSession = (token?: string) => act(() => setSession(token));
 
 function Auth({ children, initial, isLoggedIn }: PropsWithChildren<{ initial?: string; isLoggedIn: boolean }>) {
-  const [token, setToken] = useState(initial);
+  const [token, setRendered] = useState(initial);
+  const live = useRef(initial);
+  const setToken = (next?: string) => {
+    live.current = next;
+    setRendered(next);
+  };
   setSession = setToken;
-  return <mockAuthContext.Provider value={{ token, setToken, isLoggedIn }}>{children}</mockAuthContext.Provider>;
+  return <mockAuthContext.Provider value={{ token, live, setToken, isLoggedIn }}>{children}</mockAuthContext.Provider>;
 }
 
 function renderPage(initial: string | undefined = PIV_SESSION, isLoggedIn = true) {
@@ -219,6 +226,7 @@ const TITLES = {
 
 beforeEach(() => {
   jest.resetAllMocks();
+  localStorage.clear();
   mockStreams.length = 0;
   mockLogout.mockResolvedValue(undefined);
   mockIsInitialized = true;
@@ -398,6 +406,55 @@ describe('a session replaced while the page is open', () => {
     expect(mockClientToken).toBe(OTHER_SESSION);
     expect(screen.getByRole('heading', { name: TITLES.choose })).toBeInTheDocument();
     expect(mockApproval.createSelfApprovalWebAuthnOptions).not.toHaveBeenCalled();
+  });
+
+  // the answer arrives after the new token was set, and before the page rendered with it
+  it.each([
+    ['sign-in', (late: ReturnType<typeof deferred>) => late.resolve({ accessToken: BROWSER_SESSION })],
+    ['refusal', (late: ReturnType<typeof deferred>) => late.reject(apiError(500))],
+  ])('drops a late %s also before the page renders the new token', async (_, answer) => {
+    mockHelper.getHelperStatus.mockRejectedValue(helperError('unreachable'));
+    const signIn = deferred<unknown>();
+    mockAuth.verifyWebAuthnLogin.mockReturnValue(signIn.promise);
+    await confirm();
+    await click('Confirm with two touches');
+    await waitFor(() => expect(mockAuth.verifyWebAuthnLogin).toHaveBeenCalled());
+
+    await act(async () => {
+      setSession(OTHER_SESSION);
+      answer(signIn);
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+      // still the render of the session before
+      expect(mockClientToken).toBe(PIV_SESSION);
+    });
+
+    expect(mockSetToken).not.toHaveBeenCalled();
+    expect(mockClientToken).toBe(OTHER_SESSION);
+    expect(await heading(TITLES.choose)).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: TITLES.error })).not.toBeInTheDocument();
+  });
+
+  // the SDK of this tab does not see a sign-in of another one: only the stored token tells
+  it('never replaces a session that another tab stored meanwhile', async () => {
+    mockHelper.getHelperStatus.mockRejectedValue(helperError('unreachable'));
+    localStorage.setItem(SESSION_KEY, PIV_SESSION);
+    const signIn = deferred<unknown>();
+    mockAuth.verifyWebAuthnLogin.mockReturnValueOnce(signIn.promise);
+    await confirm();
+    await click('Confirm with two touches');
+    await waitFor(() => expect(mockAuth.verifyWebAuthnLogin).toHaveBeenCalled());
+
+    localStorage.setItem(SESSION_KEY, OTHER_SESSION);
+    await act(async () => signIn.resolve({ accessToken: BROWSER_SESSION }));
+
+    expect(await heading(TITLES.error)).toBeInTheDocument();
+    expect(mockSetToken).not.toHaveBeenCalled();
+    expect(localStorage.getItem(SESSION_KEY)).toBe(OTHER_SESSION);
+    expect(mockApproval.createSelfApprovalWebAuthnOptions).not.toHaveBeenCalled();
+
+    await click('Try again');
+    expect(await heading(TITLES.choose)).toBeInTheDocument();
+    expect(screen.getByRole('radio')).not.toBeChecked();
   });
 
   it('starts no approval when another token arrives in place of the one of its own sign-in', async () => {

@@ -502,7 +502,8 @@ build with the switch off has it.
   key that counts and the API gives the session a login challenge; else (for example a customer) it sees that the
   approval is not available. The app reads no role for this. Everything the page shows belongs to one session: another
   token than the one of its own sign-in in the browser ends what runs, drops the list and the choice and loads the page
-  again, and a late answer of the session before changes nothing. The page says "approved" only for an answer that names
+  again, and a late answer of the session before changes nothing. Its own sign-in never replaces a session that another
+  tab stored meanwhile. The page says "approved" only for an answer that names
   the key it sent. The same signal offers the open connection `GET /v1/auth/hardwareKey/selfApproval/wait`
   (`src/util/hardware-key-approval-stream.ts`), which sends the list of the waiting keys at once and again with every
   change: a key registered while the page is open appears without a reload. The page opens it after its own read of the
