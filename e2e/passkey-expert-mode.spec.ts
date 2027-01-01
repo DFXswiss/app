@@ -16,6 +16,7 @@ import {
   openDesk,
   openHistory,
   registerThroughGuidance,
+  waitForFolds,
   walletNetworks,
   type WalletConfigFixture,
 } from './helpers/passkey-wallet';
@@ -161,6 +162,7 @@ async function unfoldExpertMode(sheet: Locator): Promise<Locator> {
   await sheet.getByRole('button', { name: 'Expert mode' }).click();
   const features = sheet.getByRole('group', { name: 'Additional features' });
   await expect(features).toBeVisible();
+  await waitForFolds(sheet.page());
   return features;
 }
 
@@ -595,9 +597,9 @@ for (const size of Object.keys(SIZES) as Size[]) {
         await openDevTestnet(page, size, { grant });
         await expect(assetRow(page, 'waystone')).toHaveAttribute('data-state', 'ready');
         const history = page.getByRole('region', { name: 'History' });
-        await openHistory(page);
         const row = history.locator('[data-network="waystone"][data-kind="welcomeGrant"]');
         await expect(row).toHaveCount(1);
+        await openHistory(page);
         await expect(row).toHaveAttribute('data-status', grant);
         await expect(row.getByRole('link')).toHaveCount(0);
         if (grant === 'failed') {

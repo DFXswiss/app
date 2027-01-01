@@ -46,12 +46,14 @@ import {
   submitAdd,
 } from './fixtures/further-wallets';
 import { HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
+import { NO_RECORDING } from './fixtures/no-recording';
 import { followAppSwitch, walletApiFeatureOn } from './fixtures/passkey-send-flow';
 import { expectDesk } from './fixtures/passkey-wallet';
 import { bitcoinRpc, FUNDING_WALLET, payTo } from './fixtures/regtest';
 import { REGTEST, setWalletApiReachable, walletDb } from './fixtures/wallet-api';
 
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
+test.use(NO_RECORDING);
 
 const PROOF_NOT_VALID = 'This confirmation could not be checked or is no longer valid. Please confirm again.';
 const NOT_CHECKABLE = 'This address cannot be checked on a device here.';

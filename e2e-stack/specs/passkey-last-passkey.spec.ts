@@ -72,9 +72,11 @@ import {
   walletAccountOfCredential,
 } from './fixtures/wallet-api';
 import type { WalletApiEnv } from './fixtures/wallet-api';
+import { NO_RECORDING } from './fixtures/no-recording';
 
 // The password case run on the isolated loc build, which calls its local API; the browser still resolves the hosted names.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
+test.use(NO_RECORDING);
 
 const ONLY_ONE =
   'This is your only passkey. After this, nothing opens this wallet in the DFX app. You can then reach your Bitcoin only with your 12 recovery words in another app.';
