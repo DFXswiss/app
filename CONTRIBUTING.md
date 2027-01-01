@@ -2536,9 +2536,12 @@ a function strictly requires, each place with its reason.** This is binding:
 blockchain.** This is binding for every asset and every network family, whatever the position of any feature switch. The
 app shows the balances and values as wallet-api answers them by asset; it never sums or groups holdings itself (see
 [Where the logic lives](#where-the-logic-lives)). The network is shown where the user acts or checks: in Send, in
-Receive, in the details of an asset and in a transaction. Where wallet-api answers no balance by asset, the overview says
-"Assets not available" and shows no balance of a single network in its place; a network that needs a word there (Lightning
-or a test network that is not reachable) has a notice without an amount. The full rule is in the
+Receive, in the details of an asset and in a transaction. Where wallet-api answers no balance by asset and the balance of
+an account would be one part of its asset alone (the Bitcoin account with Lightning on), the overview says "Assets not
+available" and shows no balance of that account in its place. With Lightning off the Bitcoin
+account is the whole of its asset, and the home without the asset list keeps its amount and the balance chart
+(`walletAssetList` above). A network that needs a word on the overview (Lightning or a test network that is not
+reachable) has a notice without an amount. The full rule is in the
 [README.md](https://github.com/DFXswiss/wallet-api/blob/develop/README.md#balances-by-asset-never-by-blockchain) of
 DFXswiss/wallet-api, part "Portfolio", "Balances by asset, never by blockchain".
 
