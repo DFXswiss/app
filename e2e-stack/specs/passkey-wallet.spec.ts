@@ -91,6 +91,7 @@ import { apiGet, apiPut } from './fixtures/api-client';
 import { loginAs } from './fixtures/auth';
 import { runSwitchSet } from './fixtures/feature-switches';
 import { followAccountChoice, followSwitch } from './fixtures/follow-switch';
+import { historyForm, historyRowUrl, paymentPageUrl } from './fixtures/history-form';
 import { allowHostedNames } from './fixtures/hosted-wallet';
 import { queryRows } from './fixtures/db';
 import { cleanupCreatedData, createBankAccount, createUser, ensurePersonalDataComplete } from './fixtures/factories';
@@ -225,6 +226,10 @@ import {
 } from './fixtures/wallet-api';
 import { createInvitationWallet, expectWalletInvitation, storedInviteKey } from './fixtures/invitation';
 import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
+import { clickAt, NO_RECORDING } from './fixtures/no-recording';
+
+// Recovery words or keys are on the page: a failure keeps no recording of it.
+test.use(NO_RECORDING);
 
 /**
  * wallet-api as the page reaches it: front-api at REACT_APP_API_URL of the stack's frontend build
@@ -433,6 +438,21 @@ function wordsIn(text: string, words: readonly string[]): string[] {
   return words.filter((word) => new RegExp(`\\b${word.replace(/[^A-Za-z]/g, '')}\\b`, 'i').test(text));
 }
 
+/**
+ * `text` as the report of a failed check may name it: one that holds a shown word, also URL-encoded, is left out, with the
+ * number of the words in it (fixtures/no-recording.ts).
+ */
+function reportable(text: string, words: readonly string[]): string {
+  let decoded = text;
+  try {
+    decoded = decodeURIComponent(text);
+  } catch {
+    // A text that does not decode is scanned as it is.
+  }
+  const held = wordsIn(`${text}\n${decoded}`, words).length;
+  return held > 0 ? `[left out, ${held} of the shown words in it]` : text;
+}
+
 /** The requests of `requests` grouped by kindOf. */
 function byKind(requests: readonly Request[]): Map<string, Request[]> {
   const groups = new Map<string, Request[]>();
@@ -511,6 +531,7 @@ async function requestsOutsideTheWallet(
     return headers;
   };
   const found: string[] = [];
+  const told = (text: string): string => reportable(text, words);
   for (const request of judged) {
     const problems: string[] = [];
     const url = new URL(request.url());
@@ -520,18 +541,18 @@ async function requestsOutsideTheWallet(
     const postData = request.postData();
 
     const origin = shape?.origin ?? PAGE_WALLET_API_ORIGIN;
-    if (url.origin !== origin) problems.push(`origin ${url.origin} is not ${origin}`);
+    if (url.origin !== origin) problems.push(`origin ${told(url.origin)} is not ${origin}`);
     if (url.username !== '' || url.password !== '' || url.hash !== '') {
       problems.push('credentials or a fragment in the URL');
     }
-    if (!shape) problems.push(`no quiet request is ${method} ${url.pathname}`);
+    if (!shape) problems.push(`no quiet request is ${method} ${told(url.pathname)}`);
     if (shape) {
       const query = shape.query ?? {};
       const seen: string[] = [];
       for (const [key, value] of queryEntries(url)) {
-        if (!Object.keys(query).includes(key)) problems.push(`query key ${key} is not allowed`);
+        if (!Object.keys(query).includes(key)) problems.push(`query key ${told(key)} is not allowed`);
         else if (seen.includes(key)) problems.push(`query key ${key} twice`);
-        else if (!query[key](value)) problems.push(`query ${key}=${value} is not allowed`);
+        else if (!query[key](value)) problems.push(`query ${key}=${told(value)} is not allowed`);
         seen.push(key);
       }
       for (const key of Object.keys(query)) {
@@ -547,7 +568,7 @@ async function requestsOutsideTheWallet(
         const entries = Object.entries(value);
         const keys = shape.body;
         for (const [key, item] of entries) {
-          if (!Object.keys(keys).includes(key)) problems.push(`body key ${key} is not allowed`);
+          if (!Object.keys(keys).includes(key)) problems.push(`body key ${told(key)} is not allowed`);
           else if (!keys[key](item)) problems.push(`body ${key} is not allowed`);
         }
         for (const key of Object.keys(keys)) {
@@ -567,7 +588,7 @@ async function requestsOutsideTheWallet(
     const headers = await readHeaders(request);
     const allowed = [...BROWSER_HEADERS, ...Object.keys(shape?.headers ?? {})];
     for (const name of Object.keys(headers)) {
-      if (!allowed.includes(name)) problems.push(`header ${name} is not allowed`);
+      if (!allowed.includes(name)) problems.push(`header ${told(name)} is not allowed`);
     }
     for (const [name, rule] of Object.entries(shape?.headers ?? {})) {
       if (!rule(headers[name])) problems.push(`header ${name} has a value that is not allowed`);
@@ -578,7 +599,7 @@ async function requestsOutsideTheWallet(
     const earlier = earlyKinds.get(kind) ?? [];
     const earlierHeaders: Record<string, string>[] = [];
     for (const previous of earlier) earlierHeaders.push(await readHeaders(previous));
-    if (earlier.length === 0) problems.push(`no request of the kind ${kind} before the reveal to compare it with`);
+    if (earlier.length === 0) problems.push('no request of this kind before the reveal to compare it with');
     if (earlier.length > 0) {
       const parts = exactParts(request);
       const earlierParts = earlier.map(exactParts);
@@ -601,7 +622,7 @@ async function requestsOutsideTheWallet(
           .filter((name) => !earlierHeaders.some((item) => item[name] === headers[name]));
         problems.push(
           differing.length > 0
-            ? `header ${differing.join(', ')} differs from every earlier request of this kind`
+            ? `header ${differing.map(told).join(', ')} differs from every earlier request of this kind`
             : 'its header set equals no earlier request of this kind',
         );
       }
@@ -630,9 +651,12 @@ async function requestsOutsideTheWallet(
         .filter(([name, value]) => !earlierHeaders.some((item) => item[name] === value))
         .map(([, value]) => value),
     ];
-    for (const word of wordsIn(scanned.join('\n'), words)) problems.push(`the shown word "${word}" goes out`);
+    // Their number only: the report keeps what a check says. A part of the request that holds one is left out (told).
+    const goingOut = wordsIn(scanned.join('\n'), words).length;
+    if (goingOut > 0) problems.push(`${goingOut} of the shown words go out`);
 
-    if (problems.length > 0) found.push(`${kindOf(request)}${url.search}: ${problems.join('; ')}`);
+    const query = goingOut > 0 ? '' : told(url.search);
+    if (problems.length > 0) found.push(`${told(kind)}${query}: ${problems.join('; ')}`);
   }
   return found;
 }
@@ -647,7 +671,8 @@ type Cookie = Awaited<ReturnType<BrowserContext['cookies']>>[number];
  */
 function cookieChanges(before: readonly Cookie[], after: readonly Cookie[], words: readonly string[]): string[] {
   const key = (cookie: Cookie): string => JSON.stringify([cookie.name, cookie.value, cookie.domain, cookie.path]);
-  const where = (cookie: Cookie): string => `cookie ${cookie.name} on ${cookie.domain}${cookie.path}`;
+  const where = (cookie: Cookie): string =>
+    `cookie ${reportable(cookie.name, words)} on ${reportable(`${cookie.domain}${cookie.path}`, words)}`;
   const keysBefore = before.map(key);
   const keysAfter = after.map(key);
   const changes: string[] = [];
@@ -658,9 +683,8 @@ function cookieChanges(before: readonly Cookie[], after: readonly Cookie[], word
     if (!keysAfter.includes(key(cookie))) changes.push(`${where(cookie)} is gone or changed since before the reveal`);
   }
   for (const cookie of [...before, ...after]) {
-    for (const word of wordsIn(`${cookie.name}\n${cookie.value}`, words)) {
-      changes.push(`the shown word "${word}" is in ${where(cookie)}`);
-    }
+    const shown = wordsIn(`${cookie.name}\n${cookie.value}`, words).length;
+    if (shown > 0) changes.push(`${shown} of the shown words are in ${where(cookie)}`);
   }
   return changes.filter((item, index) => changes.indexOf(item) === index);
 }
@@ -1441,7 +1465,7 @@ test.describe('Passkey wallet with wallet-api', () => {
 
     // Its transaction page while it is unconfirmed: not yet in a block.
     await received.click();
-    await expect(page).toHaveURL(new RegExp(`/wallet/tx/${txid}$`));
+    await expect(page).toHaveURL(historyRowUrl(await historyForm(), txid));
     await expect(page.getByRole('heading', { level: 1, name: 'Received Bitcoin' })).toBeVisible({ timeout: 30_000 });
     const facts = page.locator('dl');
     await expect(facts.getByText('Unconfirmed', { exact: true })).toBeVisible();
@@ -1752,7 +1776,10 @@ test.describe('Passkey wallet with wallet-api', () => {
         throw error;
       }
     }).toPass({ timeout: 120_000 });
-    await expect(page).toHaveURL(new RegExp(`/wallet/tx/${sent.txid}`));
+    // With opaque links the address names no txid; the page does in either form.
+    const form = await historyForm();
+    await expect(page).toHaveURL(paymentPageUrl(form, sent.txid));
+    await expect(page.getByText(sent.txid, { exact: true })).toBeVisible();
     await expect(page.getByText('Unconfirmed', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Back', exact: true }).click();
     await expectDesk(page);
@@ -1774,8 +1801,9 @@ test.describe('Passkey wallet with wallet-api', () => {
     await reloadUntilShown(page, confirmed);
     await expect(pending).toHaveCount(0);
     await confirmed.click();
-    await expect(page).toHaveURL(new RegExp(`/wallet/tx/${sent.txid}`));
+    await expect(page).toHaveURL(historyRowUrl(form, sent.txid));
     await expect(page.getByRole('heading', { level: 1, name: 'Sent Bitcoin' })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(sent.txid, { exact: true })).toBeVisible();
     await expect(page.getByText(/^Confirmed/).first()).toBeVisible();
   });
 
@@ -1988,10 +2016,11 @@ test.describe('Passkey wallet with wallet-api', () => {
       .filter({ hasText: 'Refused by the Bitcoin network' });
     await reloadUntilShown(page, refusedRow);
     await refusedRow.click();
-    await expect(page).toHaveURL(new RegExp(`/wallet/tx/${rejected.txid}`));
+    await expect(page).toHaveURL(paymentPageUrl(await historyForm(), rejected.txid));
     await expect(page.getByRole('heading', { level: 1, name: 'Refused by the Bitcoin network' })).toBeVisible({
       timeout: 30_000,
     });
+    await expect(page.getByText(rejected.txid, { exact: true })).toBeVisible();
     await expect(page.getByText('Not yet in a block')).toHaveCount(0);
   });
 
@@ -2553,18 +2582,24 @@ test.describe('Passkey wallet with wallet-api', () => {
       expect(asked).not.toContain(position);
       const expected = words[position - 1];
       const options = (await check.getByRole('button').allInnerTexts()).map((text) => text.trim());
-      expect(options).toContain(expected);
+      // No assertion and no locator names a word: the report would show it (fixtures/no-recording.ts).
+      expect(options.includes(expected), 'the asked word is one of the options').toBe(true);
       // Every option is a word of the same list: nothing on the screen gives the answer away.
-      for (const option of options) expect(words).toContain(option);
+      expect(
+        options.every((option) => words.includes(option)),
+        'every option is one of the 12 words',
+      ).toBe(true);
       if (!wrongTried) {
         wrongTried = true;
-        const wrong = options.find((option) => option !== expected) as string;
-        await check.getByRole('button', { name: wrong, exact: true }).click();
+        await clickAt(
+          check.getByRole('button'),
+          options.findIndex((option) => option !== expected),
+        );
         await expect(feedback).toHaveText('That is not right. Look at your paper again.');
         await expect(check.locator('legend')).toHaveText(legend);
       }
       asked.push(position);
-      await check.getByRole('button', { name: expected, exact: true }).click();
+      await clickAt(check.getByRole('button'), options.indexOf(expected));
       await answered(legend);
     }
     // Twelve words: the check asks RECOVERY_CHALLENGE_SIZE (3) different positions.
@@ -2584,7 +2619,8 @@ test.describe('Passkey wallet with wallet-api', () => {
       const position = Number(/(\d+)/.exec(legend)?.[1]);
       expect(askedAgain).not.toContain(position);
       askedAgain.push(position);
-      await check.getByRole('button', { name: words[position - 1], exact: true }).click();
+      const options = (await check.getByRole('button').allInnerTexts()).map((text) => text.trim());
+      await clickAt(check.getByRole('button'), options.indexOf(words[position - 1]));
       await answered(legend);
     }
     expect(askedAgain).toHaveLength(3);
@@ -2597,20 +2633,23 @@ test.describe('Passkey wallet with wallet-api', () => {
 
     // The recording ends once Done has closed the sheet. The app opens no WebSocket at all
     // (passkey-wallet-api-only.test.ts forbids one in the wallet), so every socket opened and every frame sent is listed,
-    // a frame with the shown words it carries. The cookies are the same as before the reveal and carry no shown word.
+    // a frame with its length and the number of shown words it carries, never its text. The cookies are the same as before the reveal and carry no shown word.
     phase = 'after';
     const cookiesAfter = await context.cookies();
     expect(
       await requestsOutsideTheWallet(beforeReveal, judged, words),
       'requests from the reveal until Done closed the sheet that the open wallet does not send anyway',
     ).toEqual([]);
-    expect(socketsJudged, 'WebSockets opened from the reveal until Done closed the sheet').toEqual([]);
+    expect(
+      socketsJudged.map((address) => reportable(address, words)),
+      'WebSockets opened from the reveal until Done closed the sheet',
+    ).toEqual([]);
     expect(
       cookieChanges(cookiesBefore, cookiesAfter, words),
       'cookies changed since before the reveal, or with a shown word in them',
     ).toEqual([]);
     expect(
-      framesJudged.map((frame) => `${frame} (shown words in it: ${wordsIn(frame, words).join(', ') || 'none'})`),
+      framesJudged.map((frame) => `${frame.length} characters, ${wordsIn(frame, words).length} shown words in them`),
       'WebSocket frames sent from the reveal until Done closed the sheet',
     ).toEqual([]);
   });

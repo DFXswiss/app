@@ -2,8 +2,8 @@
  * What a BitBox02 and the maker's library do, shown with the maker's firmware simulators (compose.yml, bitbox02-*)
  * before the wallet builds on it: the proofs of docs/own-key-wallets.md, section 8.2, whose numbers the titles carry.
  * The page is one of the harness (fixtures/bitbox02-page.ts), because the app has no code for these functions yet. The
- * proofs run on `@bitboxswiss/bitbox-api`; the last case shows the limit of `bitbox-api`, which the signer uses today
- * and on which proof 11 failed. Proof 1 is the BitBox02 case of hardware-wallet.spec.ts, on the app's own page.
+ * proofs run on `@bitboxswiss/bitbox-api`, the library of the wallet's signer; the last case shows the limit of
+ * `bitbox-api`, which the BitBox sign-in of the main app uses and on which proof 11 failed. Proof 1 is the BitBox02 case of hardware-wallet.spec.ts, on the app's own page.
  *
  * Owns no route. Every case prints what it saw as `proof <number>: …`, so the output of a run is the evidence.
  */

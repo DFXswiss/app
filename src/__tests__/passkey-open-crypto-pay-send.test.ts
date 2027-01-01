@@ -308,6 +308,22 @@ describe('openCryptoPayClient', () => {
     await expect(openCryptoPayClient.recovering('p-1')).resolves.toBe(expected);
   });
 
+  // wallet-api lists the newest transactions only: newer ones of the wallet push the payment and its recovery out.
+  it('proves nothing with an account answer that was cut off before the payment', async () => {
+    const newer = Array.from({ length: 50 }, (_, index) => ({
+      txid: `newer-${index}`,
+      openCryptoPayId: index % 2 ? `q-${index}` : null,
+      status: 'broadcast',
+      cancellation: null,
+    }));
+    const original = { txid: 'tx-1', openCryptoPayId: 'p-1', status: 'broadcast', cancellation: { state: 'pending' } };
+    const all = [...newer, original];
+    mockSender.receiveAccount.mockResolvedValue({ ...account(0), unresolvedPayment: null, outgoing: all.slice(0, 50) });
+    await expect(openCryptoPayClient.recovering('p-1')).resolves.toBe('unlisted');
+    mockSender.receiveAccount.mockResolvedValue({ ...account(0), unresolvedPayment: null, outgoing: all });
+    await expect(openCryptoPayClient.recovering('p-1')).resolves.toBe('returning');
+  });
+
   it('tells a failed account read from an answer without the payment', async () => {
     mockSender.receiveAccount.mockRejectedValue(new Error('offline'));
     await expect(openCryptoPayClient.recovering('p-1')).rejects.toThrow('offline');

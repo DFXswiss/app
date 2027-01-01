@@ -14,7 +14,8 @@
  * Lightning address, and the simulator pays neither from outside: its faucet pays only an invoice the wallet asked for
  * itself, and nothing outside its process reaches its LNURL server. So the counterparts of a glass wallet, the one that
  * pays it (`receiveFromFaucet`) and the one whose invoices it pays, show the same build in the look without glass
- * (`sparkPage`), which has the form.
+ * (`sparkPage`), which has the form. While wallet-api offers Lightning but not Spark, no counterpart can pay a glass
+ * wallet; the test then asks for the faucet's invoice with the wallet's own session (`requestFaucetInvoice`).
  */
 
 import { writeFileSync } from 'node:fs';
@@ -58,10 +59,11 @@ export async function sparkOrigin(): Promise<string> {
 export async function sparkConfig(): Promise<{
   families?: Record<string, unknown>;
   features?: Record<string, unknown>;
+  networks?: Record<string, unknown>;
 }> {
   const answer = await walletApiGet('/v1/wallet/config', SPARK_ENV);
   if (answer.status !== 200) throw new Error(`GET /v1/wallet/config of wallet-api ${SPARK_ENV}: HTTP ${answer.status}`);
-  return answer.body as { families?: Record<string, unknown>; features?: Record<string, unknown> };
+  return answer.body as Awaited<ReturnType<typeof sparkConfig>>;
 }
 
 /**
@@ -393,7 +395,8 @@ export async function createSparkInvoice(
 
 /**
  * Receive -> the Spark session's receive (openSparkReceive) -> Spark address: the address wallet-api answered. Stays
- * there. The glass design asks for the address by itself and shows it in the code card, as every other address.
+ * there. Where wallet-api offers no Lightning, the page has no choice and asks for the address by itself. The glass design
+ * always asks for it by itself and shows it in the code card, as every other address.
  */
 export async function openSparkAddress(page: Page): Promise<string> {
   if (glassOn(page)) {
@@ -403,8 +406,11 @@ export async function openSparkAddress(page: Page): Promise<string> {
     return (await address.getAttribute('aria-label')) ?? '';
   }
   const receive = await openSparkReceive(page);
-  await receive.getByRole('button', { name: 'Spark address', exact: true }).click();
+  const choice = receive.getByRole('button', { name: 'Spark address', exact: true });
   const request = receive.getByTestId('passkey-spark-receive-request');
+  // Before the Spark session is open the page shows neither.
+  await expect(choice.or(request).first()).toBeVisible({ timeout: 120_000 });
+  if (await choice.isVisible()) await choice.click();
   await expect(request).toBeVisible({ timeout: 120_000 });
   return (await request.getAttribute('aria-label')) ?? '';
 }
@@ -440,9 +446,29 @@ function sparkPayer(browser: Browser): Promise<SparkWalletPage> {
 }
 
 /**
+ * Asks wallet-api for an invoice over `sats` described `faucet` with the wallet session of `page`, taken from the next
+ * request the page sends by itself. Only the request is the test's: the wallet's own device on `page` claims the money.
+ */
+async function requestFaucetInvoice(page: Page, sats: number): Promise<void> {
+  const request = await page.waitForRequest(
+    (sent) => new URL(sent.url()).hostname === HOSTED[SPARK_ENV].apiHost && !!sent.headers().authorization,
+    { timeout: 60_000 },
+  );
+  const answer = await walletApiPost(
+    '/v1/wallet/spark/receive',
+    { method: 'bolt11', amountSats: sats, description: FAUCET },
+    SPARK_ENV,
+    request.headers().authorization,
+  );
+  if (answer.status >= 300) throw new Error(`POST /v1/wallet/spark/receive of wallet-api: HTTP ${answer.status}`);
+}
+
+/**
  * Play money for `wallet`, then back to its desk. With the invoice form: an invoice over `sats` described `faucet`, which
  * the simulator's faucet pays at the wallet's next sync, until the receive page shows it paid. In the glass design: the
  * payer (`sparkPayer`) scans the wallet's Spark address and pays `sats` to it, until wallet-api stored them as received.
+ * Where wallet-api does not offer the network Spark, a glass wallet has no address the payer can pay: then the faucet
+ * pays an invoice of the wallet that only the test asks for (`requestFaucetInvoice`), which needs Lightning alone.
  */
 export async function receiveFromFaucet(
   wallet: Pick<SparkWalletPage, 'page' | 'accountId'>,
@@ -455,13 +481,18 @@ export async function receiveFromFaucet(
     await leaveReceive(page);
     return;
   }
-  const address = await openSparkAddress(page);
-  await leaveReceive(page);
   const received = async (): Promise<number> =>
     (await sparkPayments(accountId)).filter(
       (row) => row.direction === 'receive' && row.status === 'completed' && row.amount_sats === String(sats),
     ).length;
   const before = await received();
+  if ((await sparkConfig()).networks?.Spark !== true) {
+    await requestFaucetInvoice(page, sats);
+    await expect.poll(received, { timeout: 180_000, intervals: [1_000] }).toBe(before + 1);
+    return;
+  }
+  const address = await openSparkAddress(page);
+  await leaveReceive(page);
   const payer = await sparkPayer(page.context().browser() as Browser);
   await showOnCamera(address);
   await scan(payer.page);
@@ -667,8 +698,12 @@ export async function scanEnd(page: Page, timeout = 120_000): Promise<{ view: st
 
 export type SparkSendFacts = {
   id: string;
+  /** What the device asked wallet-api to pay: the destination, and the amount where the destination names none. */
+  destination: string;
+  amount_sats: string | null;
   status: string;
   error_code: string | null;
+  /** The amount and fee of the prepared send. */
   amount_sat: string | null;
   fee_sat: string | null;
   signed_at: string | null;
@@ -678,7 +713,8 @@ export type SparkSendFacts = {
 /** The send requests of an account, oldest first, without their package, signature and target. */
 export async function sparkSends(accountId: string): Promise<SparkSendFacts[]> {
   return walletDb<SparkSendFacts>(
-    `SELECT id::text, status, error_code, amount_sat::text, fee_sat::text, signed_at::text, published_at::text
+    `SELECT id::text, destination, amount_sats::text, status, error_code, amount_sat::text, fee_sat::text,
+            signed_at::text, published_at::text
        FROM spark_send_request WHERE wallet_account_id = $1 ORDER BY created_at`,
     [accountId],
     SPARK_ENV,

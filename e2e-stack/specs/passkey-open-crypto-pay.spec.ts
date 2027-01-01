@@ -43,6 +43,7 @@ import { cleanupCreatedData, createPaymentLink, createUser, expect, test } from 
 import { queryRows } from './fixtures/db';
 import { runSwitchSet } from './fixtures/feature-switches';
 import { followWalletApiFeature } from './fixtures/follow-switch';
+import { historyForm, paymentPageUrl } from './fixtures/history-form';
 import { allowHostedNames, ensureLocalBuildPage, HOSTED, openWalletAt } from './fixtures/hosted-wallet';
 import {
   ENV,
@@ -323,7 +324,9 @@ test.describe('OpenCryptoPay of the passkey wallet on the regtest chain', () => 
     await row.click();
     const reopen = page.getByRole('button', { name: 'Show the state of this payment', exact: true });
     await expect(reopen).toBeVisible({ timeout: 30_000 });
-    await expect(page).toHaveURL(new RegExp(`/wallet/tx/${txid}`));
+    // With opaque links the address names no txid; the page does in either form.
+    await expect(page).toHaveURL(paymentPageUrl(await historyForm(ENV), txid));
+    await expect(page.getByText(txid, { exact: true })).toBeVisible();
     await reopen.click();
   }
 

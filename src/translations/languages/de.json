@@ -2116,6 +2116,7 @@
     "Nothing was sent. Please try again.": "Es wurde nichts gesendet. Bitte versuche es erneut.",
     "It is not clear yet whether your bitcoin is being taken back.": "Es ist noch nicht klar, ob Deine Bitcoin zurückgeholt werden.",
     "Try again checks this and, if it is needed, submits the same transaction again.": "«Erneut versuchen» prüft das und reicht, falls nötig, dieselbe Transaktion nochmals ein.",
+    "The latest state of your payment could not be loaded. Try again only loads it and does not pay again.": "Der aktuelle Stand Deiner Zahlung konnte nicht geladen werden. «Erneut versuchen» lädt nur den Stand und bezahlt nicht noch einmal.",
     "The history shows whether your bitcoin is on its way back. Check it before you pay again.": "Der Verlauf zeigt, ob Deine Bitcoin auf dem Weg zurück sind. Prüfe ihn, bevor Du erneut bezahlst.",
     "The transaction that takes your bitcoin back could not be verified on this device. Nothing was signed.": "Die Transaktion, die Deine Bitcoin zurückholt, konnte auf diesem Gerät nicht geprüft werden. Es wurde nichts signiert.",
     "The network fee cannot be determined right now. Nothing was signed. Please try again.": "Die Netzwerkgebühr lässt sich gerade nicht ermitteln. Es wurde nichts signiert. Bitte versuche es erneut.",

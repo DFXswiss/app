@@ -68,6 +68,9 @@ export const OCP_SENDING_HINT = 'Please do not pay again. You can leave this pag
 export const OCP_READING = 'Checking the state of your payment…';
 export const OCP_READING_HINT = 'Its outcome is not known yet. Please do not pay again before it is shown here.';
 export const OCP_UNKNOWN = 'It is not clear yet whether the merchant took your payment. Do not pay again.';
+// A read of a payment that is shown failed, and no timer repeats it: its button reads the state at once.
+export const OCP_UNREAD =
+  'The latest state of your payment could not be loaded. Try again only loads it and does not pay again.';
 export const OCP_RECOVER_FROM = 'If this does not clear up, you can take your bitcoin back from {{time}}.';
 export const OCP_RECOVER_HINT =
   'You can take your bitcoin back to your own wallet. If the payment reaches the network first, it stays paid.';
@@ -135,13 +138,9 @@ export function openCryptoPayRefusalText(error: unknown, step: OpenCryptoPayStep
     : paymentErrorText(error);
 }
 
-// How long one read waits at wallet-api, how many reads one waiting step gets before the view says that it takes long,
-// and the pause before a read that failed (no connection, or wallet-api refused it) is repeated. No read that was
-// answered is followed by a pause.
+// How long one read waits at wallet-api, and how many reads one waiting step gets before the view says that it takes long.
 export const OCP_WAIT_SECONDS = 20;
 export const OCP_ROUNDS = 6;
-export const OCP_RETRY_MS = 1_000;
-const beforeRetry = () => new Promise((resolve) => setTimeout(resolve, OCP_RETRY_MS));
 
 // The methods this wallet knows how to pay. A family wallet-api adds later is not shown.
 const FAMILY_LABELS: Readonly<Record<string, string>> = { spark: 'Lightning', bitcoin: SEND_ON_CHAIN };
@@ -264,6 +263,10 @@ export default function PasskeyOpenCryptoPay({
   }));
   // The coins are being taken back: a second recovery is not offered while the payment has not ended.
   const [recovering, setRecovering] = useState(reopened?.recovering === true);
+  // The newest read of a payment that is followed failed, so the state shown may be an old one.
+  const [unread, setUnread] = useState(false);
+  // Counts the reads the user asked for, after which the payment is followed again.
+  const [following, setFollowing] = useState(0);
   // Only the newest step changes the view; a view that is gone changes nothing.
   const generation = useRef(0);
   const decideRef = useRef<((yes: boolean) => void) | undefined>(undefined);
@@ -282,6 +285,7 @@ export default function PasskeyOpenCryptoPay({
   async function run(text: string, begin: () => Promise<WalletOpenCryptoPayPayment>): Promise<void> {
     const own = ++generation.current;
     decide(false);
+    setUnread(false);
     setView({ step: 'working', text, nothingSent: !maybeSent() });
     try {
       let next = await begin();
@@ -409,7 +413,8 @@ export default function PasskeyOpenCryptoPay({
 
   // The read of a payment on its way that wallet-api holds now. It cannot be called back, so a view that follows the
   // payment again (after the review of a recovery) takes its answer instead of starting a second one beside it.
-  type Answer = { next?: WalletOpenCryptoPayPayment; atOnce: boolean };
+  // `undefined` is a read that failed.
+  type Answer = { next: WalletOpenCryptoPayPayment; atOnce: boolean } | undefined;
   const held = useRef<{ id: string; answer: Promise<Answer> } | undefined>(undefined);
   function heldRead(id: string): Promise<Answer> {
     if (held.current?.id !== id) {
@@ -418,7 +423,7 @@ export default function PasskeyOpenCryptoPay({
         .read(id, OCP_WAIT_SECONDS)
         .then(
           (next): Answer => ({ next, atOnce: Date.now() - since < 1000 }),
-          (): Answer => ({ atOnce: true }),
+          (): Answer => undefined,
         )
         .finally(() => (held.current = undefined));
       held.current = { id, answer };
@@ -426,13 +431,16 @@ export default function PasskeyOpenCryptoPay({
     return held.current.answer;
   }
   // The two reads below can overtake each other: one that began before the payment moved on does not take it back.
-  const take = (next: WalletOpenCryptoPayPayment): void =>
+  const take = (next: WalletOpenCryptoPayPayment): void => {
+    setUnread(false);
     setPayment((shown) => (next.status === 'submitted' && shown?.status !== 'submitted' ? shown : next));
+  };
 
   // The news of a payment come from wallet-api, never from a timer: from its events (passkey-live.ts), one for every
   // change of the status of a Bitcoin transaction, and, while the payment is on its way (`submitted`, also over
-  // Lightning, which has no event), from a read wallet-api holds until the status changes. Only a read that failed is
-  // repeated after a pause (OCP_RETRY_MS).
+  // Lightning, which has no event), from a read wallet-api holds until the status changes. A read that failed is not
+  // repeated on its own: the next live version reads again (an event, the stream or the network that came back, the
+  // focus of the page), and so does the button of OCP_UNREAD.
   const live = useLiveVersion();
 
   // One held read after the other without a gap. wallet-api holds every read of such a payment; should one come back at
@@ -444,23 +452,23 @@ export default function PasskeyOpenCryptoPay({
     let shown = JSON.stringify(payment);
     const follow = async (): Promise<void> => {
       while (current) {
-        const { next, atOnce } = await heldRead(onItsWay);
+        const answer = await heldRead(onItsWay);
         if (!current) return;
-        if (next === undefined) {
-          await beforeRetry();
-          continue;
+        if (answer === undefined) {
+          setUnread(true);
+          return;
         }
-        take(next);
-        const answer = JSON.stringify(next);
-        if (next.status !== 'submitted' || (atOnce && answer === shown)) return;
-        shown = answer;
+        take(answer.next);
+        const answered = JSON.stringify(answer.next);
+        if (answer.next.status !== 'submitted' || (answer.atOnce && answered === shown)) return;
+        shown = answered;
       }
     };
     void follow();
     return () => {
       current = false;
     };
-  }, [onItsWay, live]);
+  }, [onItsWay, live, following]);
 
   // An event counts as seen once the read it asks for is answered, so one that came during a review is read after it.
   const liveSeen = useRef(live);
@@ -470,22 +478,34 @@ export default function PasskeyOpenCryptoPay({
     if (followed === undefined || liveSeen.current === live) return undefined;
     let current = true;
     const readNews = async (): Promise<void> => {
-      while (current) {
-        const next = await client.read(followed, 0).catch(() => undefined);
-        if (!current) return;
-        if (next !== undefined) {
-          liveSeen.current = live;
-          take(next);
-          return;
-        }
-        await beforeRetry();
+      const next = await client.read(followed, 0).catch(() => undefined);
+      if (!current) return;
+      if (next === undefined) {
+        setUnread(true);
+        return;
       }
+      liveSeen.current = live;
+      take(next);
     };
     void readNews();
     return () => {
       current = false;
     };
   }, [followed, live]);
+
+  // The button of OCP_UNREAD: the payment stays shown while it is read, and once it is read its held read starts again.
+  async function readNow({ id }: WalletOpenCryptoPayPayment): Promise<void> {
+    const own = generation.current;
+    setUnread(false);
+    const next = await client.read(id, 0).catch(() => undefined);
+    if (own !== generation.current) return;
+    if (next === undefined) {
+      setUnread(true);
+      return;
+    }
+    take(next);
+    setFollowing((round) => round + 1);
+  }
 
   const leave = (): void => {
     generation.current += 1;
@@ -502,6 +522,14 @@ export default function PasskeyOpenCryptoPay({
       {t('Done')}
     </button>
   );
+  const readAgain = unread ? (
+    <>
+      <Note text={t(OCP_UNREAD)} testId="passkey-ocp-unread" />
+      <button type="button" className={QUIET} onClick={() => void readNow(payment as WalletOpenCryptoPayPayment)}>
+        {t('Try again')}
+      </button>
+    </>
+  ) : null;
   // What wallet-api says of the merchant and the amount, on every step once it is known.
   const merchant = payment?.merchant?.displayName ?? payment?.merchant?.recipientName ?? payment?.description ?? null;
   const requested = payment?.requested;
@@ -730,6 +758,7 @@ export default function PasskeyOpenCryptoPay({
             {t(OCP_RECOVER_FROM, { time: new Date(from).toLocaleString(locale) })}
           </p>
         ) : null}
+        {readAgain}
         {takeBack}
         {done}
       </Step>
@@ -747,6 +776,7 @@ export default function PasskeyOpenCryptoPay({
         <p role="status" className="py-3 text-center text-base font-semibold text-dfxBlue-800">
           {t(text, { merchant: merchant ?? '' })}
         </p>
+        {readAgain}
         {takeBack === null ? null : <Note text={t(OCP_ACCEPTED_MISSING)} testId="passkey-ocp-missing" />}
         {takeBack}
         {done}
