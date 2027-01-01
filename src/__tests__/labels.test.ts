@@ -54,6 +54,7 @@ jest.mock('@dfx.swiss/react', () => ({
     PARTNERSHIP_REQUEST: 'PartnershipRequest',
     NOTIFICATION_OF_CHANGES: 'NotificationOfChanges',
     BUG_REPORT: 'BugReport',
+    SECURITY_ISSUE: 'SecurityIssue',
   },
   SupportIssueReason: {
     OTHER: 'Other',
@@ -76,10 +77,28 @@ jest.mock('@dfx.swiss/react', () => ({
   },
 }));
 
-import { toPaymentStateLabel, PaymentMethodLabels, LimitLabels, addressLabel } from '../config/labels';
-import { TransactionState, FiatPaymentMethod, Limit, UserRole } from '@dfx.swiss/react';
+import { toPaymentStateLabel, PaymentMethodLabels, LimitLabels, IssueTypeLabels, addressLabel } from '../config/labels';
+import { TransactionState, FiatPaymentMethod, Limit, SupportIssueType, UserRole } from '@dfx.swiss/react';
+import de from '../translations/languages/de.json';
+import fr from '../translations/languages/fr.json';
+import it_ from '../translations/languages/it.json';
 
 describe('labels', () => {
+  describe('IssueTypeLabels', () => {
+    it('labels every support issue type', () => {
+      Object.values(SupportIssueType).forEach((type) => expect(IssueTypeLabels[type]).toBeTruthy());
+    });
+
+    it('labels the security type in every language', () => {
+      const label = IssueTypeLabels['SecurityIssue' as SupportIssueType] as 'Security';
+
+      expect(label).toBe('Security');
+      expect(de['screens/support'][label]).toBe('Sicherheit');
+      expect(fr['screens/support'][label]).toBe('Sécurité');
+      expect(it_['screens/support'][label]).toBe('Sicurezza');
+    });
+  });
+
   describe('PaymentMethodLabels', () => {
     it('should have label for BANK', () => {
       expect(PaymentMethodLabels[FiatPaymentMethod.BANK]).toBe('Standard bank transaction');

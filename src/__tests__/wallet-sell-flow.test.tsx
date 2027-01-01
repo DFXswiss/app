@@ -441,7 +441,11 @@ describe('WalletSellFlow', () => {
     expect(within(frame).getByRole('button', { name: 'Continue to review' })).toBeDisabled();
     expect(screen.queryByText('note')).not.toBeInTheDocument();
 
-    rerender(<TradeSignInFrame content={<p>note</p>} action={{ label: 'Try again', disabled: false, onClick }} />);
+    rerender(
+      <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+        <TradeSignInFrame content={<p>note</p>} action={{ label: 'Try again', disabled: false, onClick }} />
+      </GlassDesignContext.Provider>,
+    );
     expect(screen.getByText('note')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(onClick).toHaveBeenCalledTimes(1);
@@ -1184,10 +1188,19 @@ describe('WalletSellFlow for an EVM asset', () => {
     expect(screen.getByTestId('wallet-sell-evm-login')).toHaveTextContent('already belongs to another DFX account');
     expect(primary()).toBeDisabled();
     view.unmount();
-    const denied = show(evmQuote({ state: { kind: 'evmLogin', fault: 'denied' } }));
-    expect(screen.getByTestId('wallet-sell-evm-login')).toHaveTextContent('cannot be added to your DFX account');
-    expect(primary()).toBeDisabled();
-    denied.unmount();
+    for (const [fault, text] of [
+      ['denied', 'cannot be added to your DFX account'],
+      ['country', 'from the country of your internet connection'],
+      ['blocked', 'DFX does not allow a sign-in with the EVM address of this wallet.'],
+    ]) {
+      const refused = show(evmQuote({ state: { kind: 'evmLogin', fault } }));
+      const message = screen.getByTestId('wallet-sell-evm-login');
+      expect(message).toHaveTextContent(text);
+      // Only an address the account cannot take leaves Bitcoin; the other two refuse every sign-in.
+      expect(message.textContent?.includes('Choose Bitcoin')).toBe(fault === 'denied');
+      expect(primary()).toBeDisabled();
+      refused.unmount();
+    }
     for (const [fault, text] of [
       ['failed', 'could not be added to your DFX account'],
       ['refused', 'DFX did not accept the EVM address of this wallet for this order.'],

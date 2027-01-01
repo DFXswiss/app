@@ -242,7 +242,9 @@ describe('the merchant of the invoice', () => {
     expect(screen.getByText(TECHNICAL)).toBeInTheDocument();
     expect(screen.getByText(message)).toBeInTheDocument();
     expect(screen.queryByText(UNKNOWN_MERCHANT)).not.toBeInTheDocument();
-    expect(screen.getByRole('group', { name: 'Merchant' })).not.toHaveAccessibleDescription();
+    // announced, and read with the merchant it belongs to
+    expect(screen.getByRole('alert')).toHaveTextContent(TECHNICAL);
+    expect(screen.getByRole('group', { name: 'Merchant' })).toHaveAccessibleDescription(`${TECHNICAL} ${message}`);
   });
 
   it('shows every failed lookup to the merchant as before', async () => {
@@ -397,10 +399,21 @@ describe('the way to the payment', () => {
     await openChecked();
     await fillInvoice();
 
-    expect(screen.getByText(TECHNICAL)).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent(TECHNICAL);
     expect(screen.getByText(message)).toBeInTheDocument();
     expect(screen.queryByText(REFUSED)).not.toBeInTheDocument();
     expect(payButton()).toBeDisabled();
+  });
+
+  it('shows the merchant a failed check as before, without an alert', async () => {
+    mockGetInvoicePayment.mockRejectedValue({ statusCode: 503, message: 'No answer' });
+    await openChecked('?recipient=shop');
+    type('Invoice ID', 'INV-1');
+    type('Amount', '12.5');
+    await settle();
+
+    expect(screen.getByText(TECHNICAL)).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('shows a failure after a refusal as a failure', async () => {
@@ -660,6 +673,114 @@ describe('answers that no longer match the form', () => {
     expect(spinner(container)).toBeInTheDocument();
     await newest.resolve({ quote: {} });
     expect(spinner(container)).not.toBeInTheDocument();
+  });
+
+  // the page stays open while its URL changes from the merchant's to the payer's or back
+  it('never opens the invoice checked on the page of the merchant for the payer of another one', async () => {
+    const { router } = await openChecked('?recipient=first');
+    const late = openAnswer(mockGetInvoicePayment);
+    type('Invoice ID', 'INV-1');
+    type('Amount', '12.5');
+    await settle();
+    expect(mockGetInvoicePayment).toHaveBeenCalledTimes(1);
+
+    await act(async () => router.navigate('/invoice?recipient=second&pay=1'));
+    await settle();
+    await fillInvoice('INV-2', '3');
+    expect(payButton()).toBeEnabled();
+
+    await late.resolve({ quote: {} });
+    fireEvent.click(payButton());
+    const params = new URLSearchParams(router.state.location.search);
+    expect([params.get('route'), params.get('message'), params.get('amount')]).toEqual(['second', 'INV-2', '3']);
+  });
+
+  it('never opens the invoice checked for the payer on the page of the merchant', async () => {
+    const { router } = await openChecked('?recipient=first&pay=1');
+    const late = openAnswer(mockGetInvoicePayment);
+    await fillInvoice();
+
+    await act(async () => router.navigate('/invoice?recipient=second'));
+    await settle();
+    await late.resolve({ quote: {} });
+
+    expect(screen.getByPlaceholderText('John Doe')).toHaveValue('second');
+    expect(screen.getByPlaceholderText('Invoice ID')).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'Open invoice' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Copy Link' })).toBeDisabled();
+  });
+
+  it.each([
+    ['a found recipient', (answer: Answer) => answer.resolve({ currency: { name: 'EUR' } })],
+    ['an unknown recipient', (answer: Answer) => answer.reject({ statusCode: 404, message: 'Not found' })],
+  ])('keeps the merchant of the payer when %s of the merchant page arrives late', async (_name, arrive) => {
+    const late = openAnswer(mockGetPaymentRecipient);
+    const { router } = await openChecked('?recipient=first');
+
+    await act(async () => router.navigate('/invoice?recipient=second&pay=1'));
+    await settle();
+    await arrive(late);
+
+    expect(screen.getByRole('img', { name: 'Merchant found' })).toBeInTheDocument();
+    expect(screen.getByText('CHF')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Invoice number')).toBeEnabled();
+  });
+
+  // the check of an invoice opens it at the API
+  it.each([
+    ['before the other value is checked', false],
+    ['while the other value is checked too', true],
+  ])('asks once when the payer returns to values under check, %s', async (_name, isOtherChecked) => {
+    const { router, container } = await openChecked();
+    const answer = openAnswer(mockGetInvoicePayment);
+    await fillInvoice('INV-1', '12');
+    const other = isOtherChecked ? openAnswer(mockGetInvoicePayment) : undefined;
+
+    type('Amount', '13');
+    if (isOtherChecked) await settle();
+    type('Amount', '12');
+    await settle();
+    expect(mockGetInvoicePayment).toHaveBeenCalledTimes(isOtherChecked ? 2 : 1);
+    expect(spinner(container)).toBeInTheDocument();
+
+    await other?.reject({ statusCode: 409, message: 'Payment complete' });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await answer.resolve({ quote: {} });
+    expect(spinner(container)).not.toBeInTheDocument();
+
+    fireEvent.click(payButton());
+    const params = new URLSearchParams(router.state.location.search);
+    const { expiryDate } = mockGetInvoicePayment.mock.calls[0][0];
+    expect([params.get('amount'), params.get('expiryDate')]).toEqual(['12', expiryDate.toISOString()]);
+  });
+
+  it('checks the same number and amount for a new merchant while the check of the one before is open', async () => {
+    const { router } = await openChecked('?pay=1');
+    type('Merchant', 'shop');
+    await settle();
+    const late = openAnswer(mockGetInvoicePayment);
+    await fillInvoice();
+
+    type('Merchant', 'other');
+    await settle();
+    await fillInvoice();
+    expect(mockGetInvoicePayment).toHaveBeenCalledTimes(2);
+
+    await late.resolve({ quote: {} });
+    fireEvent.click(payButton());
+    expect(new URLSearchParams(router.state.location.search).get('route')).toBe('other');
+  });
+
+  it('checks values again that were refused before', async () => {
+    mockGetInvoicePayment.mockRejectedValueOnce({ statusCode: 0, message: 'Network error: Failed to fetch' });
+    await openChecked();
+    await fillInvoice('INV-1', '12');
+    expect(payButton()).toBeDisabled();
+
+    await fillInvoice('INV-1', '13');
+    await fillInvoice('INV-1', '12');
+    expect(mockGetInvoicePayment).toHaveBeenCalledTimes(3);
+    expect(payButton()).toBeEnabled();
   });
 
   it('shows no merchant as found once the field is empty', async () => {

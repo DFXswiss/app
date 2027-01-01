@@ -51,6 +51,16 @@ function formKey({ recipient, invoiceId, amount }: Partial<FormData>): string {
 }
 
 export default function InvoiceScreen(): JSX.Element {
+  const [urlParams] = useSearchParams();
+
+  // Read from the URL on every render, so that no frame shows the merchant's words to the payer.
+  const isPayer = FeatureFlags.invoicePayerMode && PAY_VALUES.includes(urlParams.get('pay') ?? '');
+
+  // A page of its own for each of the two: an answer the merchant's page still waits for never reaches the payer's.
+  return <InvoicePage key={isPayer ? 'payer' : 'merchant'} isPayer={isPayer} />;
+}
+
+function InvoicePage({ isPayer }: { isPayer: boolean }): JSX.Element {
   const { translate, translateError } = useSettingsContext();
   const { getInvoicePayment, getPaymentRecipient } = usePaymentRoutes();
   const { navigate } = useNavigation();
@@ -58,6 +68,7 @@ export default function InvoiceScreen(): JSX.Element {
   const recipientFieldRef = useRef<HTMLInputElement>(null);
   const recipientRequest = useRef(0);
   const paymentRequest = useRef(0);
+  const openChecks = useRef(new Map<string, ReturnType<typeof requestPayment>>());
   const merchantLabelId = useId();
   const merchantErrorId = useId();
 
@@ -73,8 +84,6 @@ export default function InvoiceScreen(): JSX.Element {
   const [isLoadingRecipient, setIsLoadingRecipient] = useState(false);
   const [validatedRecipient, setValidatedRecipient] = useState<string>();
 
-  // Read from the URL on every render, so that no frame shows the merchant's words to the payer.
-  const isPayer = FeatureFlags.invoicePayerMode && PAY_VALUES.includes(urlParams.get('pay') ?? '');
   const printedRecipient = isPayer ? urlParams.get('recipient') : null;
 
   const {
@@ -173,17 +182,7 @@ export default function InvoiceScreen(): JSX.Element {
       .finally(() => !isStale() && setIsLoadingRecipient(false));
   }
 
-  async function validatePayment(data: FormData) {
-    const request = ++paymentRequest.current;
-    const isStale = () => isPayer && request !== paymentRequest.current;
-
-    setErrorPayment(undefined);
-    setRefusalStatus(undefined);
-    setErrorRecipient(undefined);
-    setCallback(undefined);
-    setCheckedKey(formKey(data));
-    setIsLoadingPayment(true);
-
+  function requestPayment(data: FormData) {
     const expiryDate = addYears(new Date(), 1);
     const isId = isPayer ? isRouteId(data.recipient) : !isNaN(Number(data.recipient));
     const payment = {
@@ -193,7 +192,26 @@ export default function InvoiceScreen(): JSX.Element {
     };
     const searchParams = new URLSearchParams({ ...payment, expiryDate: expiryDate.toISOString() });
 
-    getInvoicePayment({ ...payment, expiryDate })
+    return { searchParams, answer: getInvoicePayment({ ...payment, expiryDate }) };
+  }
+
+  async function validatePayment(data: FormData) {
+    const key = formKey(data);
+    const request = ++paymentRequest.current;
+    const isStale = () => isPayer && request !== paymentRequest.current;
+
+    setErrorPayment(undefined);
+    setRefusalStatus(undefined);
+    setErrorRecipient(undefined);
+    setCallback(undefined);
+    setCheckedKey(key);
+    setIsLoadingPayment(true);
+
+    // The payer who returns to values under check waits for that answer: a second check would open the invoice again.
+    const { searchParams, answer } = (isPayer && openChecks.current.get(key)) || requestPayment(data);
+    openChecks.current.set(key, { searchParams, answer });
+
+    answer
       .then((response) => {
         if (isStale()) return;
         if (response && hasPaymentQuote(response)) {
@@ -210,7 +228,10 @@ export default function InvoiceScreen(): JSX.Element {
         const message = isPrefixed ? error.message.replace(/^Network error: /, '') : error.message;
         setErrorPayment(message || 'Unknown Error');
       })
-      .finally(() => !isStale() && setIsLoadingPayment(false));
+      .finally(() => {
+        openChecks.current.delete(key);
+        if (!isStale()) setIsLoadingPayment(false);
+      });
   }
 
   // What the payer reads when the API refuses the invoice; no answer (0) and a server fault are technical errors.
@@ -283,7 +304,7 @@ export default function InvoiceScreen(): JSX.Element {
             <div
               role="group"
               aria-labelledby={merchantLabelId}
-              aria-describedby={unknownRecipient && merchantErrorId}
+              aria-describedby={unknownRecipient || lookupError ? merchantErrorId : undefined}
               aria-busy={isLoadingRecipient}
               className="w-full text-start pl-3"
             >
@@ -353,14 +374,20 @@ export default function InvoiceScreen(): JSX.Element {
             ) : (
               <UnknownRecipientHint recipient={unknownRecipient} />
             ))}
-          {lookupError && <ErrorHint message={lookupError} />}
+          {lookupError && (
+            <div id={merchantErrorId} role="alert">
+              <ErrorHint message={lookupError} />
+            </div>
+          )}
           {paymentError &&
             (refusal ? (
               <p role="alert" className="text-dfxGray-800 text-sm">
                 {refusal}
               </p>
             ) : (
-              <ErrorHint message={paymentError} />
+              <div role={isPayer ? 'alert' : undefined}>
+                <ErrorHint message={paymentError} />
+              </div>
             ))}
         </StyledVerticalStack>
       </Form>

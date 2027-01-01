@@ -16,11 +16,12 @@
  * Wallet on dev").
  *
  * In the glass design (switch walletGlassDesign) a wallet that is known to be empty opens on its welcome view instead:
- * no actions, no total, no history and no cash balances, but the two ways to start, Buy Bitcoin where a bank purchase is
- * offered and Transfer to your wallet. The first test checks that view; the tests of the history and of the cash balances
- * check that it does not name them, and end there. Where the environment's wallet-api syncs no Bitcoin chain, nobody
- * knows that the wallet is empty: the app then shows its normal desk, and the tests demand that one, with its actions,
- * total, history and cash balances (newWalletDesk, fixtures/run-wallet-desk.ts).
+ * no actions, no total and no history, but the two ways to start, Buy Bitcoin where a bank purchase is offered and
+ * Transfer to your wallet, with the cash balances below them. The first test checks that view; the test of the history
+ * checks that it shows none and ends there; the test of the cash balances checks them below the view. Where the
+ * environment's wallet-api syncs no Bitcoin chain, nobody knows that the wallet is empty: the app then shows its normal
+ * desk, and the tests demand that one, with its actions, total, history and cash balances (newWalletDesk,
+ * fixtures/run-wallet-desk.ts).
  *
  * Not covered: a balance above zero, a history entry and its page /wallet/tx/:txid (a new wallet on Bitcoin mainnet holds nothing
  * and has no transaction), the portfolio chart over time (a new wallet has no points), pull to refresh (a touch gesture).
@@ -92,22 +93,20 @@ test.describe('DFX Web Wallet: the desk', () => {
   );
 
   test(
-    'the cash balances of a new wallet show EUR and CHF, in the glass design the welcome view shows none',
+    'the cash balances of a new wallet show EUR and CHF, in the glass design below the welcome view',
     {
       annotation: [
         { type: 'topic-group', description: 'Wallet / Desk' },
-        { type: 'topic-label', description: 'New wallet shows EUR and CHF or the welcome view' },
+        { type: 'topic-label', description: 'New wallet shows EUR and CHF' },
       ],
     },
     async ({ runWallet, request }) => {
       const { page } = runWallet;
-      if (featureSwitch('walletGlassDesign') && (await newWalletDesk(page, request)) === 'welcome') {
-        await expect(page.getByRole('region', { name: 'Cash balances' })).toHaveCount(0);
-        return;
+      if (!featureSwitch('walletGlassDesign') || (await newWalletDesk(page, request)) === 'actions') {
+        await expect(page.getByText('Total balance').first()).toBeVisible({ timeout: 30_000 });
       }
       // The section follows wallet-api's answer (features.fiatBalances of GET /v1/wallet/config), read on the desk the
-      // config already loaded: Total balance shows once the desk has its data.
-      await expect(page.getByText('Total balance').first()).toBeVisible({ timeout: 30_000 });
+      // config already loaded: the welcome view or Total balance shows once the desk has its data.
       const section = page.getByRole('region', { name: 'Cash balances' });
       test.skip((await section.count()) === 0, "this environment's wallet-api offers no cash balances");
 

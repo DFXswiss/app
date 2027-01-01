@@ -50,6 +50,10 @@ import {
   walletAccountOfCredential,
   walletDb,
 } from './fixtures/wallet-api';
+import { fillSecret, NO_RECORDING } from './fixtures/no-recording';
+
+// Recovery words or keys are on the page: a failure keeps no recording of it.
+test.use(NO_RECORDING);
 
 const MAX_IMPORTS = 20;
 
@@ -73,10 +77,10 @@ async function addImport(
   refusal?: string,
 ): Promise<string> {
   await sheet.getByRole('button', { name: 'Add existing wallet' }).click();
-  await sheet.getByLabel('Recovery words').fill(input.words);
+  await fillSecret(sheet.getByLabel('Recovery words'), input.words);
   if (input.passphrase !== undefined) {
     await sheet.getByLabel('This wallet uses a BIP39 passphrase (advanced)').check();
-    await sheet.getByLabel(/^BIP39 passphrase/).fill(input.passphrase);
+    await fillSecret(sheet.getByLabel(/^BIP39 passphrase/), input.passphrase);
   }
   const preview = sheet.locator('p', { hasText: 'First address' }).locator('b');
   await expect(preview).toHaveText(/^bcrt1q/, { timeout: 30_000 });
@@ -277,9 +281,9 @@ test.describe('Imported wallets of the passkey wallet', () => {
     const [stored] = await importsOfAccount(account);
     expect(stored).toMatchObject({ purpose: 'imported-seed', format_version: 1, alg: 'A256GCM' });
     const bytes = stored.ciphertext.toString('latin1');
-    for (const plain of [...words.split(' ').filter((word) => word.length >= 4), name, firstAddress]) {
-      expect(bytes.includes(plain), `the ciphertext holds "${plain}" as plaintext`).toBe(false);
-    }
+    const secrets = [...words.split(' ').filter((word) => word.length >= 4), name, firstAddress];
+    const readable = secrets.filter((plain) => bytes.includes(plain)).length;
+    expect(readable, 'words, name and address the ciphertext holds as plaintext').toBe(0);
     expect(await slotsOfImport(stored.id)).toEqual([
       { kind: 'passkey-prf', credential_id: await credentialRowId(await device.onlyCredentialId()) },
     ]);
@@ -309,7 +313,8 @@ test.describe('Imported wallets of the passkey wallet', () => {
     await sheet.getByRole('button', { name: 'Show recovery words' }).click();
     const shown = sheet.getByRole('listitem').filter({ hasText: /^\d+\. / });
     await expect(shown).toHaveCount(12, { timeout: 30_000 });
-    expect((await shown.allInnerTexts()).map((text) => text.replace(/^\d+\.\s*/, '').trim()).join(' ')).toBe(words);
+    const again = (await shown.allInnerTexts()).map((text) => text.replace(/^\d+\.\s*/, '').trim()).join(' ');
+    expect(again === words, 'the shown words are the imported ones').toBe(true);
   });
 
   test('a BIP39 passphrase opens its own wallet', async ({ page }) => {
@@ -556,6 +561,8 @@ test.describe('Imported wallets of the passkey wallet', () => {
     await reopenUntilShown(sheet, name, history.getByRole('listitem').filter({ hasText: '-0.000' }));
     await sheet.getByRole('button', { name: 'Remove wallet' }).click();
     await sheet.getByRole('button', { name: 'Remove wallet' }).click();
+    // The wallet's own page has no button with its name: only the list, shown once wallet-api has answered, tells.
+    await expect(sheet.getByRole('button', { name: 'Add existing wallet' })).toBeVisible({ timeout: 30_000 });
     await expect(sheet.getByRole('button', { name, exact: true })).toHaveCount(0, { timeout: 30_000 });
     expect(await importsOfAccount(account)).toEqual([]);
   });

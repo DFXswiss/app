@@ -346,6 +346,16 @@ describe('WalletBuyFlow', () => {
     expect(screen.getByTestId('wallet-buy-evm-login')).toHaveTextContent('cannot be added to your DFX account');
     expect(primary()).toBeDisabled();
     for (const [fault, text] of [
+      ['country', 'from the country of your internet connection'],
+      ['blocked', 'DFX does not allow a sign-in with the EVM address of this wallet.'],
+    ]) {
+      update(quote({ assets: [BTC, ETH], asset: ETH, state: { kind: 'evmLogin', fault } }));
+      expect(screen.getByTestId('wallet-buy-evm-login')).toHaveTextContent(text);
+      // DFX refuses every sign-in here, so Bitcoin is no way out either.
+      expect(screen.getByTestId('wallet-buy-evm-login')).not.toHaveTextContent('Bitcoin');
+      expect(primary()).toBeDisabled();
+    }
+    for (const [fault, text] of [
       ['failed', 'could not be added to your DFX account'],
       ['refused', 'DFX did not accept the EVM address of this wallet for this order.'],
       ['busy', 'Your DFX account is being updated'],
@@ -500,7 +510,11 @@ describe('WalletBuyFlow', () => {
     expect(within(frame).getByRole('button', { name: 'Continue to transfer' })).toBeDisabled();
     expect(screen.queryByText('note')).not.toBeInTheDocument();
 
-    rerender(<TradeSignInFrame content={<p>note</p>} action={{ label: 'Try again', disabled: false, onClick }} />);
+    rerender(
+      <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+        <TradeSignInFrame content={<p>note</p>} action={{ label: 'Try again', disabled: false, onClick }} />
+      </GlassDesignContext.Provider>,
+    );
     expect(screen.getByText('note')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(onClick).toHaveBeenCalledTimes(1);
