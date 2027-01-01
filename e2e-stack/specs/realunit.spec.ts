@@ -43,7 +43,9 @@ import {
   withDb,
 } from './fixtures';
 import { cleanupCreatedData, createSupportIssue, createUser, trackRow } from './fixtures/factories';
-import { followSwitch } from './fixtures/follow-switch';
+import { testSwitch } from './fixtures/feature-switches';
+import { followSecurityIssue, followSwitch } from './fixtures/follow-switch';
+import { expectStaffPagesClosed } from './fixtures/staff-pages';
 import { recordRequests } from './fixtures/switch-off';
 
 /** Routes owned by this lane's RealUnit half (17 paths). */
@@ -227,20 +229,53 @@ test.describe('RealUnit area', () => {
     await cleanupCreatedData();
   });
 
-  test('plain User role is denied all RealUnit routes', async ({ page }) => {
-    const { jwt } = await loginAs('User');
+  // Every RealUnit page is a staff page: each case is a function of the switch internalPages in the switch set of the run,
+  // recorded on it. The API cases and the menu of a plain User hold in both positions.
+  test.beforeEach(() => void followSwitch('internalPages'));
 
-    for (const route of REALUNIT_ROUTES) {
-      const target = concretePath(route);
-      await gotoWithSession(page, target, jwt);
-      await page.waitForLoadState('networkidle');
-      await expect
-        .poll(() => normPath(new URL(page.url()).pathname), {
-          message: `User must be sent through the root from ${target}`,
-          timeout: 15000,
-        })
-        .toBe(followSwitch('rootLoginRedirect') ? '/account' : '/');
+  // Route coverage (below) proves the FRONTEND guards react to the role claim they decode from the JWT; it says
+  // nothing about the server. These calls prove the server's own RoleGuard: the staff reads answer Compliance and the
+  // RealUnit role (its service switch realUnitStaffRoleAccess is on in the e2e API) and refuse a plain User with 403,
+  // independently of whatever the frontend does.
+  test('the RealUnit staff API answers Compliance and the RealUnit role and refuses a plain User', async () => {
+    const jwts = {
+      User: (await loginAs('User')).jwt,
+      RealUnit: await clearedRealUnitJwt(),
+      Compliance: (await loginAs('Compliance')).jwt,
+    };
+    const expected = { User: 403, RealUnit: 200, Compliance: 200 };
+
+    for (const path of STAFF_READS) {
+      for (const role of ['User', 'RealUnit', 'Compliance'] as const) {
+        let status: number | undefined;
+        await apiGet(path, { jwt: jwts[role], expectOk: false, onStatus: (s) => (status = s) });
+        expect(status, `GET /v1/${path} as ${role}`).toBe(expected[role]);
+      }
     }
+  });
+
+  // Support, Compliance and the RealUnit role may deactivate (the cases below); Marketing and a plain User may not, and
+  // their refused request leaves neither a change nor an audit row.
+  test('the API refuses a quote deactivation by Marketing and a plain User', async () => {
+    const quoteId = await seedWaitingForPaymentBuyQuote();
+
+    for (const role of ['User', 'Marketing'] as const) {
+      const { jwt } = await loginAs(role);
+      let status: number | undefined;
+      await apiPut(`realunit/admin/quotes/${quoteId}/deactivate`, undefined, {
+        jwt,
+        expectOk: false,
+        onStatus: (s) => (status = s),
+      });
+      expect(status, `PUT admin/quotes/:id/deactivate as ${role}`).toBe(403);
+    }
+
+    const row = await queryOne<{ deactivatedAt: string | Date | null }>(
+      `SELECT "deactivatedAt" FROM transaction_request WHERE id = $1`,
+      [quoteId],
+    );
+    expect(required(row, 'the seeded quote must still exist').deactivatedAt).toBeNull();
+    expect(await quoteAuditRows(quoteId), 'a refused deactivation writes no audit row').toEqual([]);
   });
 
   // The real GET /v2/user of a plain User grants no RealUnit area: the menu offers no RealUnit entry. The menu hides the
@@ -255,6 +290,33 @@ test.describe('RealUnit area', () => {
     expect((await userAnswer).status(), 'GET /v2/user of the plain User answered').toBe(200);
     const menu = await openNavigationMenu(page);
     await expect(menu.getByText('RealUnit', { exact: true })).toHaveCount(0);
+  });
+
+  // While the switch is off, these cases prove the pages closed in place of the ones below, which are then not declared,
+  // never skipped.
+  if (!testSwitch('internalPages')) {
+    for (const route of REALUNIT_ROUTES) {
+      test(`${route} is no page of the app while the switch internalPages is off`, async ({ page }) => {
+        await expectStaffPagesClosed(page, 'Compliance', [concretePath(route)]);
+      });
+    }
+    return;
+  }
+
+  test('plain User role is denied all RealUnit routes', async ({ page }) => {
+    const { jwt } = await loginAs('User');
+
+    for (const route of REALUNIT_ROUTES) {
+      const target = concretePath(route);
+      await gotoWithSession(page, target, jwt);
+      await page.waitForLoadState('networkidle');
+      await expect
+        .poll(() => normPath(new URL(page.url()).pathname), {
+          message: `User must be sent through the root from ${target}`,
+          timeout: 15000,
+        })
+        .toBe(followSwitch('rootLoginRedirect') ? '/account' : '/');
+    }
   });
 
   // A Compliance account outside the seeded clearance list (createUser, as in kyc.spec.ts): the real API admits its role
@@ -307,27 +369,6 @@ test.describe('RealUnit area', () => {
 
     const menu = await openNavigationMenu(page);
     await expect(menu.getByText('RealUnit', { exact: true })).toHaveCount(1);
-  });
-
-  // Route coverage (above) proves the FRONTEND guards react to the role claim they decode from the JWT; it says
-  // nothing about the server. These calls prove the server's own RoleGuard: the staff reads answer Compliance and the
-  // RealUnit role (its service switch realUnitStaffRoleAccess is on in the e2e API) and refuse a plain User with 403,
-  // independently of whatever the frontend does.
-  test('the RealUnit staff API answers Compliance and the RealUnit role and refuses a plain User', async () => {
-    const jwts = {
-      User: (await loginAs('User')).jwt,
-      RealUnit: await clearedRealUnitJwt(),
-      Compliance: (await loginAs('Compliance')).jwt,
-    };
-    const expected = { User: 403, RealUnit: 200, Compliance: 200 };
-
-    for (const path of STAFF_READS) {
-      for (const role of ['User', 'RealUnit', 'Compliance'] as const) {
-        let status: number | undefined;
-        await apiGet(path, { jwt: jwts[role], expectOk: false, onStatus: (s) => (status = s) });
-        expect(status, `GET /v1/${path} as ${role}`).toBe(expected[role]);
-      }
-    }
   });
 
   // The public holder list and token info come from routes of RealUnitController, which the API mounts only with
@@ -887,30 +928,6 @@ test.describe('RealUnit area', () => {
     ]);
   }
 
-  // Support, Compliance and the RealUnit role may deactivate (the cases below); Marketing and a plain User may not, and
-  // their refused request leaves neither a change nor an audit row.
-  test('the API refuses a quote deactivation by Marketing and a plain User', async () => {
-    const quoteId = await seedWaitingForPaymentBuyQuote();
-
-    for (const role of ['User', 'Marketing'] as const) {
-      const { jwt } = await loginAs(role);
-      let status: number | undefined;
-      await apiPut(`realunit/admin/quotes/${quoteId}/deactivate`, undefined, {
-        jwt,
-        expectOk: false,
-        onStatus: (s) => (status = s),
-      });
-      expect(status, `PUT admin/quotes/:id/deactivate as ${role}`).toBe(403);
-    }
-
-    const row = await queryOne<{ deactivatedAt: string | Date | null }>(
-      `SELECT "deactivatedAt" FROM transaction_request WHERE id = $1`,
-      [quoteId],
-    );
-    expect(required(row, 'the seeded quote must still exist').deactivatedAt).toBeNull();
-    expect(await quoteAuditRows(quoteId), 'a refused deactivation writes no audit row').toEqual([]);
-  });
-
   test('Compliance sees Deactivate and Confirm Payment on a seeded quote and deactivates it', async ({ page }) => {
     const quoteId = await seedWaitingForPaymentBuyQuote();
     const { jwt } = await loginAs('Compliance');
@@ -1127,6 +1144,28 @@ test.describe('RealUnit area', () => {
     await expect(row.getByRole('cell')).toHaveCount(columns.length);
 
     assertNoErrors(pageErrors, consoleErrors);
+  });
+
+  // The filter offers the ticket type SecurityIssue exactly when the API signals it.
+  test('/realunit/support filters by SecurityIssue exactly when the API signals the type', async ({ page }) => {
+    const { jwt } = await loginAs('Compliance');
+    const isOffered = await followSecurityIssue(jwt);
+    const customer = await createUser({ tag: 'ru-support-security' });
+    await queryOne(`UPDATE user_data SET "serviceProviders" = 'RealUnit' WHERE id = $1`, [customer.userDataId]);
+    const otherName = `E2E RealUnit other ticket ${customer.userDataId}`;
+    await createSupportIssue(customer.jwt, { type: 'GenericIssue', name: otherName, client: 'realunit-app' });
+
+    await openScreen(page, '/realunit/support', jwt);
+    await expect(page.getByText(otherName, { exact: true })).toBeVisible({ timeout: 15000 });
+    const typeSelect = page.locator('select').filter({ has: page.locator('option[value="GenericIssue"]') });
+    await expect(typeSelect.locator('option[value="SecurityIssue"]')).toHaveCount(isOffered ? 1 : 0);
+    if (!isOffered) return;
+
+    const name = `E2E RealUnit security ticket ${customer.userDataId}`;
+    await createSupportIssue(customer.jwt, { type: 'SecurityIssue', name, client: 'realunit-app' });
+    await typeSelect.selectOption({ label: 'Security' });
+    await expect(page.getByText(name, { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText(otherName, { exact: true })).toHaveCount(0);
   });
 
   test('/realunit/support/issue/:id with implausible id shows clean ErrorHint', async ({ page }) => {

@@ -82,6 +82,8 @@ describe('evmLinkFault', () => {
     [409, 'ACCOUNT_UPDATE_IN_PROGRESS', 'busy', 'retry'],
     [400, 'INVALID_SIGNATURE', 'signature', 'retry'],
     [401, 'INVALID_CREDENTIALS', 'signature', 'retry'],
+    [403, 'IP_COUNTRY_NOT_ALLOWED', 'country', 'none'],
+    [403, 'LOGIN_DENIED', 'blocked', 'none'],
     // A refusal without a code of this request, or with none at all, is the general one.
     [403, 'TFA_REQUIRED', 'failed', 'retry'],
     [403, 'toString', 'failed', 'retry'],
@@ -96,6 +98,13 @@ describe('evmLinkFault', () => {
   it('reads a conflict of a request without the account as the address of another one, and any other refusal as failed', () => {
     expect(evmLinkFault({ statusCode: 409 }, false)).toBe('taken');
     for (const statusCode of [400, 401, 403, 429]) expect(evmLinkFault({ statusCode }, false)).toBe('failed');
+    // A code of the request with the account says nothing here.
+    expect(evmLinkFault({ statusCode: 401, code: 'ACCOUNT_MERGED' }, false)).toBe('failed');
+  });
+
+  it('reads the refusals of every sign-in also without the account', () => {
+    expect(evmLinkFault({ statusCode: 403, code: 'IP_COUNTRY_NOT_ALLOWED' }, false)).toBe('country');
+    expect(evmLinkFault({ statusCode: 403, code: 'LOGIN_DENIED' }, false)).toBe('blocked');
   });
 
   it('knows nothing of the address without an answer of the API', () => {

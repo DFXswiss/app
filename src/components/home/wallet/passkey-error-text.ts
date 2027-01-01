@@ -290,6 +290,16 @@ export const PASSKEY_ERROR_LOOKUP_FAILED =
   'This payment request cannot be paid. Nothing left your wallet. Please scan it again.';
 export const PASSKEY_ERROR_LOOKUP_CONFLICT =
   'This payment names a destination and a payment request. Please start the payment again.';
+// OpenCryptoPay (wallet-api `/v1/wallet/open-crypto-pay`): the offer of the merchant ran out before anything was signed,
+// a method that cannot be used now, an earlier payment of the same link that has not ended, and a payment whose coins
+// cannot be taken back (yet).
+export const PASSKEY_ERROR_OPEN_CRYPTO_PAY_EXPIRED = 'This offer has run out. Nothing was paid.';
+export const PASSKEY_ERROR_OPEN_CRYPTO_PAY_METHOD =
+  'This way to pay is not available right now. Nothing was paid. Please choose another one.';
+export const PASSKEY_ERROR_OPEN_CRYPTO_PAY_UNRESOLVED =
+  'An earlier payment of this link has not ended yet. Please wait and do not pay again.';
+export const PASSKEY_ERROR_OPEN_CRYPTO_PAY_NOT_RECOVERABLE =
+  'The bitcoin of this payment cannot be taken back right now.';
 
 // wallet-api's `errorCode` of a Lightning send that ended without a payment because its leaf swap did not go as the
 // user confirmed it, or because the device was handed nothing it signs. Which codes these are is the package's answer
@@ -357,7 +367,7 @@ export const PASSKEY_APP_ERROR_TEXTS: readonly string[] = [
 
 // Every code wallet-api answers (`{ statusCode, code, message }`, DFXswiss/wallet-api README and
 // src/common/wallet-error.ts, wallet-exception.filter.ts), and every code of @dfx.swiss/core's WalletApiErrorCode (a
-// test checks the installed 2.0.0-beta.9). `null`: known, but the person can do nothing specific, so
+// test checks the installed version). `null`: known, but the person can do nothing specific, so
 // the fallback shows and the code goes to the diagnostic.
 export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   AccountRateLimited: PASSKEY_ERROR_RATE_LIMITED,
@@ -647,18 +657,38 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   LnurlLookupNotReady: PASSKEY_ERROR_LOOKUP_NOT_READY,
   LnurlLookupFailed: PASSKEY_ERROR_LOOKUP_FAILED,
   SparkLookupConflict: PASSKEY_ERROR_LOOKUP_CONFLICT,
-  // Listed by @dfx.swiss/core 2.0.0-beta.19: the key proofs of a wallet of own keys (docs/own-key-wallets.md), which the
-  // app does not offer yet. Their own texts come with it; until then the general sentence shows and the code goes to the
-  // diagnostic.
+  // OpenCryptoPay (wallet-api `/v1/wallet/open-crypto-pay`, DFXswiss/packages#446).
+  OpenCryptoPayNotFound: PASSKEY_ERROR_LOOKUP_NOT_FOUND,
+  OpenCryptoPayNotReady: PASSKEY_ERROR_LOOKUP_NOT_READY,
+  OpenCryptoPayMethodUnavailable: PASSKEY_ERROR_OPEN_CRYPTO_PAY_METHOD,
+  OpenCryptoPayUnresolved: PASSKEY_ERROR_OPEN_CRYPTO_PAY_UNRESOLVED,
+  OpenCryptoPayNotRecoverable: PASSKEY_ERROR_OPEN_CRYPTO_PAY_NOT_RECOVERABLE,
+  OpenCryptoPayExpired: PASSKEY_ERROR_OPEN_CRYPTO_PAY_EXPIRED,
+  OpenCryptoPayRateLimited: PASSKEY_ERROR_LOOKUP_RATE_LIMITED,
+  // Listed by @dfx.swiss/core 2.0.0-beta.43. The EVM networks: another payment of the address took the nonce, nothing
+  // was sent, and it has to be prepared again (409). The others name a request the app built wrongly or an address
+  // wallet-api has not stored: nothing the person can fix.
+  NonceTaken: PASSKEY_ERROR_NOT_SENT,
+  EvmNetworkUnknown: null,
+  AddressNotRegistered: null,
+  AssetUnsupported: null,
+  // The price, chart and position of one asset: no asset with this key is listed, or it has no price source.
+  AssetNotFound: null,
+  AssetWithoutPrice: null,
+  // A `swap` of a prepare that wallet-api refuses, as SaleInvalid for a `sale`.
+  SwapInvalid: null,
+  // The key proofs of a wallet of own keys (docs/own-key-wallets.md), which the app does not offer yet. Their own texts
+  // come with it; until then the general sentence shows and the code goes to the diagnostic, but too many open challenges
+  // pass by waiting.
+  ProofRequired: null,
+  SecondProofRequired: null,
   KeyFingerprintRepeated: null,
   ProofInvalid: null,
   ProofRateLimited: PASSKEY_ERROR_RATE_LIMITED,
-  ProofRequired: null,
-  SecondProofRequired: null,
 };
 
 // Every `WalletError.code` of @dfx.swiss/wallet (DFXswiss/packages, packages/wallet/src/util/errors.ts and its
-// subclasses): the installed 2.0.0-beta.14 (a test scans its build), the earlier 0.2.x and the branches develop and main
+// subclasses): the installed 2.0.0-beta.37 (a test scans its build), the earlier 0.2.x and the branches develop and main
 // of the packages repository. Then the names of the DOMExceptions a WebAuthn ceremony rejects with: every passkeyMessage() call
 // site that can reject with a DOMException runs a passkey ceremony (the address copy, whose refused clipboard is a
 // NotAllowedError too, shows its own text).
@@ -872,6 +902,69 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   // seed of another length. Only the Waystone network reaches it, through WaystoneTripleWallet, and shows its own
   // sentence; here it is the general one.
   'invalid-seed': null,
+  // The device's checks of an OpenCryptoPay payment (DFXswiss/packages#446): not ready to be paid, a prepared
+  // transaction or submit answer of another payment, and a payment whose outcome is unknown.
+  'open-crypto-pay-not-ready': PASSKEY_ERROR_LOOKUP_NOT_READY,
+  'open-crypto-pay-mismatch': PASSKEY_ERROR_PAYMENT_MISMATCH,
+  'open-crypto-pay-outcome': PASSKEY_ERROR_OUTCOME_UNKNOWN,
+  // Added between @dfx.swiss/wallet 2.0.0-beta.14 and 2.0.0-beta.37. A Lightning send the person cancelled before their
+  // yes, and a payment a device signed whose second confirmation failed: nothing was sent either way. The second names
+  // no passkey, because an e-mail account confirms with its password.
+  'spark-send-cancelled': PASSKEY_ERROR_CANCELLED,
+  'confirmation-failed': PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED,
+  // The same versions, for functions the app does not offer yet: the device account and its receive address, the 2-of-3
+  // wallet of own keys, and the EVM signer. The hardware page words the codes of a device itself (device-transport.ts).
+  'hardware-firmware-outdated': null,
+  'hardware-invalid-message': null,
+  'hardware-not-selected': null,
+  'account-mismatch': null,
+  'receive-address-mismatch': null,
+  'receive-address-used': null,
+  'combine-mismatch': null,
+  'multisig-already-signed': null,
+  'multisig-key-origin-missing': null,
+  'multisig-key-repeated': null,
+  'multisig-not-supported': null,
+  'multisig-signer-unknown': null,
+  'multisig-wallet-key-missing': null,
+  'evm-access-list': null,
+  'evm-call-data-length': null,
+  'evm-contract-creation': null,
+  'evm-contract-not-pinned': null,
+  'evm-destination-amount': null,
+  'evm-destination-function': null,
+  'evm-destination-mismatch': null,
+  'evm-destination-name': null,
+  'evm-destination-parameter': null,
+  'evm-dirty-address': null,
+  'evm-fee-too-high': null,
+  'evm-invalid-address': null,
+  'evm-invalid-call-data': null,
+  'evm-invalid-destination': null,
+  'evm-invalid-gas-limit': null,
+  'evm-invalid-intent': null,
+  'evm-invalid-quantity': null,
+  'evm-invalid-recipient': null,
+  'evm-missing-nonce': null,
+  'evm-missing-replaced-nonce': null,
+  'evm-priority-fee-too-high': null,
+  'evm-signature-invalid': null,
+  'evm-type-not-allowed': null,
+  'evm-unexpected-call-data': null,
+  'evm-unexpected-field': null,
+  'evm-unexpected-value': null,
+  'evm-unknown-call': null,
+  'evm-unlimited-approval': null,
+  'evm-unsupported-chain': null,
+  'evm-unsupported-type': null,
+  'evm-wrong-amount': null,
+  'evm-wrong-chain': null,
+  'evm-wrong-contract': null,
+  'evm-wrong-nonce': null,
+  'evm-wrong-recipient': null,
+  'evm-wrong-sender': null,
+  'invalid-evm-transaction': null,
+  'invalid-rlp': null,
   AbortError: PASSKEY_ERROR_NOT_CONFIRMED,
   NotAllowedError: PASSKEY_ERROR_NOT_CONFIRMED,
   TimeoutError: PASSKEY_ERROR_NOT_CONFIRMED,

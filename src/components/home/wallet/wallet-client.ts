@@ -4,6 +4,7 @@ import {
   WalletApi,
   type WalletDisplayCurrency,
   type WalletNetworkMode,
+  type WalletOpenCryptoPayPayment,
   type WalletSessionReloadSecret,
   type WalletSubmitConfirmation,
 } from '@dfx.swiss/core';
@@ -23,6 +24,9 @@ import {
   KeyRing,
   LIGHTNING_ADDRESS_DOMAINS,
   lightningAddressOf,
+  openCryptoPayRecoveryApi,
+  openCryptoPaySendApi,
+  openCryptoPaySendParams,
   PasskeyCeremonies,
   PasswordWallet,
   RP_IDS,
@@ -36,6 +40,8 @@ import {
   type BeforeSignCheck,
   type BitcoinSendKeyOptions,
   type ConfirmableBitcoinPayment,
+  type OpenCryptoPayRecoveryOptions,
+  type OpenCryptoPaySendOptions,
   type OpenedImportedWallet,
   type PreparedSparkConfirmation,
   type TransactionConfirmer,
@@ -602,9 +608,11 @@ export function createWalletClient() {
 
   // Registers the addresses of the families GET /v1/wallet/config enables; nothing else is derived. A Spark address
   // is stored with the proof of its identity, which names the session's account, while wallet-api has the spark family
-  // on (the app has no switch of its own for Spark: owner rule of 2026-12-15).
-  function syncRing(session: OpenPasskey, keys: KeyRing) {
-    return auth.syncAddresses(session.token, keys, undefined, session.accountId);
+  // on (the app has no switch of its own for Spark: owner rule of 2026-12-15). `families` can only narrow them. Resolves
+  // with the package's list of the account's addresses, which holds the address asked for where wallet-api's answer named
+  // none: what wallet-api has stored says `storedAddresses`.
+  function syncRing(session: OpenPasskey, keys: KeyRing, families?: Parameters<WalletApiAuth['syncAddresses']>[2]) {
+    return auth.syncAddresses(session.token, keys, families, session.accountId);
   }
 
   // Registers the addresses of a ring the password wallet opened, held to what a PRF login gets (CONTRIBUTING.md,
@@ -1070,6 +1078,8 @@ export function createWalletClient() {
       return importedWallets(session.token, accountIdOf(session), key);
     },
     syncAddresses: syncRing,
+    // GET /v1/wallet/addresses of the session: the addresses wallet-api has stored for the account.
+    storedAddresses: (session: OpenPasskey) => api.addresses(session.token),
     // The Spark (Lightning) session of an unlocked wallet: the device only signs, every request goes to wallet-api
     // (/v1/wallet/spark/*). It runs only with the spark family on in wallet-api's config,
     // on the network that config names; otherwise connect() ends at once (`disabled`), loads nothing and sends nothing.
@@ -1142,6 +1152,30 @@ export function createWalletClient() {
     // session's passkey, or the wallet password of an e-mail session.
     bitcoinSend: (session: OpenPasskey, keys: KeyRing): WalletBitcoinSend =>
       gatedSend(session, { api, keys, token: session.token }),
+    // OpenCryptoPay (wallet-api feature openCryptoPay): the payment of a link as wallet-api reads and follows it. The
+    // device asks wallet-api only; which methods there are and how the payment ended is wallet-api's answer.
+    openCryptoPay: (session: OpenPasskey) => ({
+      create: (input: string) => api.openCryptoPayCreate({ input }, session.token),
+      read: (id: string, waitSeconds: number) => api.openCryptoPayPayment(id, { waitSeconds }, session.token),
+      renew: (id: string) => api.openCryptoPayRenew(id, session.token),
+      select: (id: string, methodId: string) => api.openCryptoPaySelect(id, { methodId }, session.token),
+    }),
+    // Its Bitcoin payment: the send of the wallet with the same gate, on the payment's own prepare and submit routes. The
+    // package binds the transaction to the payment (its address and amount); the provider broadcasts it, never this
+    // device.
+    openCryptoPaySend: (session: OpenPasskey, keys: KeyRing, payment: WalletOpenCryptoPayPayment) => ({
+      sender: gatedSend(session, { api: openCryptoPaySendApi(api, payment), keys, token: session.token }),
+      params: (own: OpenCryptoPaySendOptions) => openCryptoPaySendParams(payment, own),
+    }),
+    // The recovery of its coins, with the same gate: `cancelPayment` of this send, which the package binds to
+    // `changeAddress`, an address of this wallet.
+    openCryptoPayRecovery: (
+      session: OpenPasskey,
+      keys: KeyRing,
+      payment: WalletOpenCryptoPayPayment,
+      options: OpenCryptoPayRecoveryOptions,
+    ): WalletBitcoinSend =>
+      gatedSend(session, { api: openCryptoPayRecoveryApi(api, payment, options), keys, token: session.token }),
     // Mutinynet of the Testnet (switch walletExpertMode): registers the Bitcoin addresses of its ring once (no other
     // family), then reads the account on BitcoinMutinynet. Undefined where wallet-api does not offer it; any other
     // failure is thrown, for Try again.

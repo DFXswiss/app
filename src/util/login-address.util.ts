@@ -53,18 +53,31 @@ export function readAddressKnown(answer: unknown): boolean {
   return known;
 }
 
+/** The codes of a refused `POST auth` that adds an address (SignInErrorCode of DFXswiss/backend, sign-in-error.ts). */
+export const SIGN_IN_CODES = {
+  sessionMismatch: 'SESSION_ACCOUNT_MISMATCH',
+  accountMerged: 'ACCOUNT_MERGED',
+  cannotAddAddress: 'ACCOUNT_CANNOT_ADD_ADDRESS',
+  linkedToOther: 'ADDRESS_LINKED_TO_OTHER_ACCOUNT',
+  updateInProgress: 'ACCOUNT_UPDATE_IN_PROGRESS',
+  invalidSignature: 'INVALID_SIGNATURE',
+  invalidCredentials: 'INVALID_CREDENTIALS',
+  countryNotAllowed: 'IP_COUNTRY_NOT_ALLOWED',
+  loginDenied: 'LOGIN_DENIED',
+} as const;
+
 /** The refusal a failed sign-in with `accountId` stands for; undefined for a failure that says nothing about it. */
 export function addToAccountRefusal(error: Partial<ApiError>): AddToAccountRefusal | undefined {
   switch (error.statusCode) {
     // SESSION_ACCOUNT_MISMATCH, an expired session, and ACCOUNT_MERGED
     case 401:
-      return error.code === 'ACCOUNT_MERGED' ? 'account-merged' : 'session-changed';
+      return error.code === SIGN_IN_CODES.accountMerged ? 'account-merged' : 'session-changed';
     // ACCOUNT_CANNOT_ADD_ADDRESS, and TFA_REQUIRED of a session whose second factor is pending: this session may not add
     case 403:
       return 'not-allowed';
     // any other one, as ACCOUNT_UPDATE_IN_PROGRESS, says nothing about the address: the customer may try again
     case 409:
-      return error.code === 'ADDRESS_LINKED_TO_OTHER_ACCOUNT' ? 'address-linked' : undefined;
+      return error.code === SIGN_IN_CODES.linkedToOther ? 'address-linked' : undefined;
     default:
       return undefined;
   }
