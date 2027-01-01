@@ -1927,7 +1927,11 @@ test.describe('KYC step TaxResidence', () => {
         completePersonalData: true,
         language: 'EN',
       });
-      await queryRows(`UPDATE user_data SET "tradeApprovalDate" = NOW() WHERE id = $1`, [probe.userDataId]);
+      // an existing customer: created after the cut-off of these cases (2000) and before the one the API's database has
+      // (2027-01-01), so the quote is refused during the cases and no longer once the setting is restored
+      await queryRows(`UPDATE user_data SET "tradeApprovalDate" = NOW(), created = '2020-01-01' WHERE id = $1`, [
+        probe.userDataId,
+      ]);
       const chf = required(
         (await apiGet<{ id: number; name: string }[]>('/fiat')).find((f) => f.name === 'CHF'),
         'CHF',
