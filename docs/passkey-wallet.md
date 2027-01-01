@@ -306,8 +306,10 @@ steht **Assets not available**, Gesamtguthaben und Grafik bleiben; die Offline-A
 Einen eigenen Adressbereich gibt es nicht. Tippst du auf einen Vermögenswert, erscheinen darunter sein Guthaben auf
 jedem Netzwerk und die Adresse, die die Wallet dort hat, mit dem Kopiersymbol (**Copy address**); ein zweiter Tipp
 klappt sie wieder zu. Nur dort nennt die Übersicht ein Netzwerk. Hat ein Vermögenswert Adressen mehrerer Arten, steht
-jede mit ihrem Namen da. Guthaben in Euro oder Franken klappen nicht auf. Mit `walletGlassDesign` stehen zuerst zwei
-Vermögenswerte da, **Show all** zeigt alle.
+jede mit ihrem Namen da. Die EVM-Adresse steht nur bei einem Vermögenswert auf einem EVM-Netz, das die neueste Antwort
+auf `GET /v1/wallet/config` anbietet: Schaltet wallet-api ein Netz ab, bleibt ein vorher gelesenes Guthaben darauf in der
+Liste, aber ohne Adresse und ohne Kopiersymbol. Guthaben in Euro oder Franken klappen nicht auf. Mit
+`walletGlassDesign` stehen zuerst zwei Vermögenswerte da, **Show all** zeigt alle.
 
 ![Bitcoin mit seinen Guthaben auf Bitcoin und Spark](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-home-asset-networks-chromium-linux.png)
 
@@ -846,21 +848,24 @@ mehrere Netze, wählst du dort **On-Chain**, **Spark** oder **Lightning**; geöf
 
 Unter dem QR-Code steht die Adresse auf einer Zeile, gekürzt auf ihre ersten und letzten acht Zeichen. Ein Tipp darauf
 zeigt sie ganz in Vierergruppen. Darunter stehen **Copy** und, wenn dein Browser das Teilen unterstützt, **Share**. Mit
-**Copy** kopierst du immer die vollständige Adresse. Die Schaltfläche sagt danach vier Sekunden lang **Copied**; lehnt
-der Browser das Kopieren ab, sagt sie **Not copied**. Screenreader hören den ganzen Satz, **Address copied** oder
-**Clipboard is not available.** Zeigt die Seite eine andere
-Adresse (eine andere Familie oder ein neuer Empfangsindex), beginnt sie ohne diese Rückmeldung, denn diese Adresse
-ist nicht kopiert. Ohne `walletGlassDesign` steht die Adresse ganz in Vierergruppen da, und die Aktionen sind Kacheln.
+**Copy** kopierst du die vollständige Adresse, mit einem verlangten Betrag den Zahlungslink. Die Schaltfläche sagt danach
+vier Sekunden lang **Copied**; lehnt der Browser das Kopieren ab, sagt sie **Not copied**. Screenreader hören den ganzen
+Satz, **Address copied** oder **Clipboard is not available.** Zeigt die Seite eine andere Adresse (eine andere Familie
+oder ein neuer Empfangsindex), beginnt sie ohne diese Rückmeldung, denn diese Adresse ist nicht kopiert. Ohne
+`walletGlassDesign` steht die Adresse ganz in Vierergruppen da, und die Aktionen sind Kacheln.
 
 Mit `walletGlassDesign` klappt bei **On-Chain** unter der Karte die Zeile **Set an amount** auf. Dort gibst du einen
 Betrag in BTC oder, solange wallet-api einen Preis nennt, in deiner Anzeigewährung ein und, wenn du willst, eine **Note
 for the payer**. Nach **Apply** stehen Betrag, Wert und Notiz über dem QR-Code, die Zeile heisst **Change amount**, und
-**Remove** nimmt den Betrag wieder weg. Der Code, **Copy** und **Share** enthalten dann den Zahlungslink mit Betrag und
-Notiz (BIP 21), den das Gerät aus der gezeigten Adresse baut. Unter **Spark** und **Lightning** gibt es die Zeile nicht.
+der Code, **Copy** und **Share** enthalten den Zahlungslink mit Betrag und Notiz (BIP 21), den das Gerät aus der gezeigten
+Adresse baut; nach **Copy** hören Screenreader **Payment request copied**. **Remove** nimmt den Betrag wieder weg, und
+alle drei enthalten wieder die Adresse allein. Unter **Spark** und **Lightning** gibt es die Zeile nicht.
+
 Trifft eine On-Chain-Zahlung ein, während die Seite offen ist, steht an der Stelle des Codes **Payment on its way**, nach
-der Bestätigung **Payment received**, mit Betrag, Netz, Notiz und Status. Für Spark und Lightning zeigt die Seite das
-nicht. Kürzt wallet-api einen langen Verlauf, gilt nur eine noch unbestätigte Zahlung als neu, damit keine ältere als neue
-erscheint.
+der Bestätigung **Payment received**, mit Betrag, Netz und Status. Die Notiz steht nur dabei, wenn die Zahlung genau den
+verlangten Betrag hat. Für Spark und Lightning zeigt die Seite das nicht. Hatte wallet-api den Verlauf beim Öffnen der
+Seite gekürzt, gilt nur eine noch unbestätigte Zahlung als neu, damit keine ältere als neue erscheint. Erhöht jemand die
+Gebühr einer Zahlung, die du schon kennst, gilt sie weiter als dieselbe.
 
 ![Empfangen: die aufgeklappte Zeile Set an amount mit Betrag, Währung und Notiz](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-receive-amount-chromium-linux.png)
 
@@ -964,7 +969,10 @@ EVM: `@dfx.swiss/wallet` meldet die Adresse nur mit diesem Netz bei wallet-api a
 Schlägt die neueste Anfrage an `GET /v1/wallet/config` fehl, gilt EVM als aus, auch auf einer offenen Seite: Adresse,
 QR-Code und Hinweis verschwinden, bis eine spätere Antwort EVM wieder anbietet. Eine Antwort ohne das Objekt `families`
 oder mit einem `networks`, das kein Objekt ist, zählt wie eine fehlgeschlagene Anfrage. Bitcoin, Spark und Lightning
-behalten dabei wie bisher die letzte Antwort.
+behalten dabei wie bisher die letzte Antwort. Auch die Startseite folgt dieser neuesten Antwort: Ohne EVM zeigt die
+Wallet sie wie eine Wallet, der wallet-api kein EVM anbietet. **Receive** behält nach einer fehlgeschlagenen Anfrage
+seine Seite und verliert nur EVM: Eine offene Bitcoin-Adresse oder Lightning-Rechnung bleibt stehen. Die Kopie für die
+Offline-Ansicht hält den Stand der letzten Synchronisierung, eine fehlgeschlagene Anfrage entfernt sie nicht.
 
 Die EVM-Adresse erscheint auf **Receive** und auf der Startseite erst, wenn die Wallet sie in dieser Sitzung bei
 wallet-api angemeldet, danach die gespeicherten Adressen mit `GET /v1/wallet/addresses` gelesen und darin genau diese
@@ -979,7 +987,8 @@ zeigt das Ergebnis erst danach: Die Adresse erscheint nur mit den Netzen dieser 
 darin aus, steht wieder die Wahl der übrigen Netze; ist EVM aus, schlägt die Anfrage fehl oder ist die Antwort
 fehlerhaft, verschwindet EVM wie oben. Nur EVM folgt dieser Anfrage. Von selbst meldet die Wallet die Adresse an, wenn
 wallet-api EVM zum ersten Mal oder nach einer Unterbrechung wieder anbietet; nach einem Fehler wiederholt es sonst nur
-**Try again**, nicht jede neu geöffnete Seite.
+**Try again**, nicht jede neu geöffnete Seite. Das gilt auch, wenn das Angebot während einer laufenden Anmeldung endete
+und vor ihrem Ende wiederkam.
 
 Ausserhalb der Produktion sind die EVM-Netze simuliert (DFXswiss/wallet-api, `docs/evm-foundation.md`, Abschnitt 2),
 tragen aber die Namen der echten. Der Hinweis sagt dort, dass die Netze simuliert sind, nur Testmünzen ohne Wert ankommen
@@ -1250,8 +1259,11 @@ Ist das Netz wieder da, zeigt die Seite Empfänger und Betrag des Codes, dazu **
 nennt. Eine neue Zahlung beginnt erst mit **Continue**, nicht von selbst. Hat die App inzwischen die Lightning-Sitzung der
 Wallet neu aufgebaut, hält diese die Antwort der Zielprüfung nicht mehr: **To** bleibt leer, **Continue** ist gesperrt, und
 du scannst den Code neu. Hast du den Code nicht gescannt, sondern auf der Seite mit dem Adressfeld eingegeben, beginnt diese
-Seite von vorn, sobald sich die angebotenen Netze ändern, mit `walletExpertMode` auch die Scan-Seite: Dann gibst du den
-Code neu ein.
+Seite von vorn, sobald sich die angebotenen Netze ändern: Dann gibst du den Code neu ein. Auch die Scan-Seite beginnt dann
+von vorn, und du scannst den Code neu: immer mit `walletExpertMode` und immer, wenn ein Link mit einem Netz sie geöffnet hat
+(`/wallet/send?network=bitcoin`); sonst, wenn wallet-api im Mainnet weniger als zwei Netze und keine EVM-Adresse anbietet,
+auch wenn erst die Änderung dazu führt oder es beendet. Bleibt danach nur das Testnet, lässt
+sich kein Lightning-Code bezahlen.
 
 ![Rechnung mit festem Betrag, deren Zahlung weg ist: Empfänger, Betrag, Ablauf und Continue](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-lightning-invoice-chromium-linux.png)
 

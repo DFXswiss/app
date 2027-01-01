@@ -1794,21 +1794,24 @@ export default function PasskeyDesk({
     return networkPolicy !== undefined && networkPolicy[bitcoinBlockchain(session.bitcoinNetwork)];
   }
 
+  // Whether the last successful config answer offered EVM. The display copy reads it: the copy holds the state of the last
+  // sync, so a config request that fails afterwards neither removes nor hides it. So does the choice of the Receive page
+  // (receivePages), which keeps an open address. Whether the desk shows EVM follows evmOffered.
+  const evmSynced = families?.includes('evm') === true;
+
   // Whether Mainnet offers anything on `session`: a network of its choice, or the EVM address (network Ethereum).
-  function mainnetOffered(session: OpenPasskey): boolean {
-    return offersMode('mainnet', networkPolicy, session.bitcoinNetwork, families?.includes('evm') === true);
+  function mainnetOffered(session: OpenPasskey, evm = evmOffered === true): boolean {
+    return offersMode('mainnet', networkPolicy, session.bitcoinNetwork, evm);
   }
 
   // The mode the wallet shows for `session`, undefined while the account's mode is read: the account's mode (switch
   // walletExpertMode; Mainnet without it), or, once wallet-api named its networks, the other mode where only that one
   // offers any (offeredMode), also with the switch off, which only decides whether the account can choose a mode in the
   // settings. The account's stored mode itself never changes by it.
-  function deskMode(session: OpenPasskey): NetworkMode | undefined {
+  function deskMode(session: OpenPasskey, evm = evmOffered === true): NetworkMode | undefined {
     const chosen = shownMode(modeState, session.token);
     if (networkPolicy === undefined) return chosen;
-    return offeredMode(chosen, (shown) =>
-      offersMode(shown, networkPolicy, session.bitcoinNetwork, families?.includes('evm') === true),
-    );
+    return offeredMode(chosen, (shown) => offersMode(shown, networkPolicy, session.bitcoinNetwork, evm));
   }
 
   // Whether the Bitcoin account of a session on `bitcoinNetwork` is only a part of its asset: Lightning (Spark) is a
@@ -1866,9 +1869,9 @@ export default function PasskeyDesk({
     // The copy holds Mainnet's state: where the wallet does not show Mainnet, or Mainnet offers nothing, by wallet-api's
     // networks of this sync, no copy stays (also none of an earlier state, on the device either). While the account's
     // mode is still read, the copy is neither written nor removed.
-    const shown = deskMode(session);
+    const shown = deskMode(session, evmSynced);
     if (shown === undefined) return;
-    if (shown !== 'mainnet' || !mainnetOffered(session)) {
+    if (shown !== 'mainnet' || !mainnetOffered(session, evmSynced)) {
       void forgetWalletDisplay(session);
       return;
     }
@@ -1963,7 +1966,7 @@ export default function PasskeyDesk({
     !tradeOutcomeShown &&
     // The display copy holds Mainnet's state: it never shows while the wallet shows Testnet (also where only Testnet is
     // offered, deskMode) or reads its mode.
-    deskMode(open) === 'mainnet' &&
+    deskMode(open, evmSynced) === 'mainnet' &&
     !hostedTestChain(open.bitcoinNetwork)
       ? shownDisplay?.token === open.token && shownDisplay.display
       : undefined;
@@ -2420,7 +2423,8 @@ export default function PasskeyDesk({
       </p>
     ) : null;
   // The row of an asset expands to the receive address of every family it has a network of and the wallet offers (a
-  // Bitcoin address only for the wallet's own Bitcoin network); there is no address section of its own beside the list.
+  // Bitcoin address only for the wallet's own Bitcoin network, the EVM address only for a network of the newest offer: a
+  // holding read earlier stays in the list when its network goes off). There is no address section beside the list.
   const assetAddresses: AssetAddresses | undefined = sessionKeys && {
     // Spark has no derived address: the row offers none (Receive shows wallet-api's invoice or Spark address).
     keyOf: (assetNetwork, family) =>
@@ -2428,15 +2432,18 @@ export default function PasskeyDesk({
       (shownFamilies as string[]).includes(family) &&
       derivedFamily(family as ReceiveFamily) &&
       addressUsable(family) &&
-      (family !== 'bitcoin' || assetNetwork === bitcoinBlockchain(network))
+      (family === 'evm' ? evmNetworks.some((id) => id === assetNetwork) : assetNetwork === bitcoinBlockchain(network))
         ? family
         : undefined,
     read: (family) => readAddress(sessionKeys, family as DerivedReceiveFamily),
     note: (family) => (family === 'bitcoin' ? reuseHint('passkey-address-reuse') : evmTestNote),
     onCopy: (address) => void copyAddress(address),
-    // Only Bitcoin has a Receive page of this very address.
+    // Only Bitcoin has a Receive page of this very address. It opens like every other way to Receive: not while a payment
+    // is being submitted.
     onShowCode: (family) =>
-      glass && family === 'bitcoin' && networkSources.bitcoin ? () => openPage('receive', true) : undefined,
+      glass && family === 'bitcoin' && networkSources.bitcoin && !busy && !submissionPending
+        ? () => onAction('Receive', true)
+        : undefined,
   };
   const toastView = toast && (
     <div
@@ -2968,7 +2975,7 @@ export default function PasskeyDesk({
     const unavailableLink = linked && (!mode || !modeNetworks(mode).includes(linked));
     // The glass design and a wallet with an EVM address always receive on the network page: only there does the EVM
     // address come with the choice of its network and its warning. A failed config request only takes EVM off that page.
-    const receivePages = networkPages || glass || families?.includes('evm') === true;
+    const receivePages = networkPages || glass || evmSynced;
     if ((receivePages || unavailableLink) && (current === 'receive' || current === 'receive-address')) {
       return (
         <>
@@ -3204,7 +3211,7 @@ export default function PasskeyDesk({
               ? 'passkey-support-main'
               : tradeFit || sendFit
                 ? 'passkey-fit-main'
-                : 'mx-auto w-full max-w-[560px] pb-10'
+                : 'passkey-page-main mx-auto w-full max-w-[560px] pb-10'
         }${pageFont}`}
       >
         <PasskeyWalletPage

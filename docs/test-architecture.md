@@ -165,6 +165,29 @@ This section lists the fakes introduced by this repository's own suites and stat
 run does not prove for each one; the taxonomy and cross-repository entries live in
 `DFXswiss/backend` under `docs/test-architecture.md`.
 
+- **The proof of the master data tests changes the answers of the API in the browser.**
+  `e2e-stack/specs/master-data-proof.spec.ts` takes the stack's real answer to `GET /v1/language`, `/v1/country`,
+  `/v1/fiat` and `/v1/asset` and hands the page a 503, an empty list or an answer without `x-front-api` instead
+  (`page.route`). One case takes `includePrivate=true` out of the page's own request for the assets (`window.fetch`). A
+  green run proves that the checks of `shared/master-data.spec.ts` fail on such an answer or request, not that front-api
+  or the DFX API ever answers this way, that the app ever asks this way, or how often. The live tests themselves change
+  no answer and no request.
+- **The proof of the test customer changes the answers of the API in the browser.**
+  `e2e-stack/specs/test-customer-proof.spec.ts` opens an account of the stack with a key made for the run and hands the
+  account, transactions, KYC, settings and buy pages a 503 or an answer without content (`{}`) in place of the stack's
+  real one, for the languages, currencies, assets and the PDF's blockchains also an empty list, and for those
+  blockchains, the personal IBANs and the unassigned transactions of the account page a list with an entry the app could
+  not use, one endpoint at a time (`page.route`). One case takes `includePrivate=true` out of the signed-in page's own
+  request for the assets (`window.fetch`). The mail preference is proven in the position of `optionalMails` the switch set of the run has. A green
+  run proves that the checks of `shared/test-customer.spec.ts` fail on such an answer and that they hold for a new account without a mail, KYC, a
+  transaction or a bank account. It does not prove them for an account that has any of these.
+- **The live test of the test customer signs in outside the app.** `e2e-stack/specs/shared/test-customer.spec.ts` signs
+  the sign-in message in Node (`e2e-stack/specs/fixtures/evm-signer.ts`) in place of a wallet, sends
+  `POST /v1/auth/signIn` itself, once per run and never a second time, and puts the session into the app's storage
+  (`dfx.authenticationToken`). A green run does not prove the app's own login or a wallet's signing. It is skipped in
+  `ci`, and on dev and prd until the customer's key is set
+  ([The dedicated test customer](test-environments.md#the-dedicated-test-customer)); a run with skipped tests proves
+  nothing about signed-in reads.
 - **The debug-query visuals answer the debug endpoint themselves.** `e2e/support-debug.spec.ts` fulfils
   `POST /v1/support/debug` with a fixed three-row result, a 400 with two validation messages and a 403
   `Endpoint disabled`, so a green run proves that the page renders those answers, not that the API produces them;
@@ -462,11 +485,14 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   `GET /v1/paymentLink/recipient` and the sticker links show a Lightning payment route to an anonymous caller only
   while its owner's `user_data.paymentLinksConfig` has `allowAnonymousInvoices: true`, a setting DFX staff store and no
   customer endpoint writes; `GET /v1/paymentLink/payment` with invoice parameters answers `403` without it. The
-  `/invoice` valid-recipient case and the `/pl` valid-lightning-parameter case of `e2e-stack/specs/payment-links.spec.ts`
-  and the `/stickers` valid-route case of `e2e-stack/specs/sepa-misc.spec.ts` set it with `openToAnonymousInvoices`
-  (`e2e-stack/specs/fixtures/factories.ts`); the `/invoice` case also checks that another owner's Lightning route
-  without it is not recognized. A green run does not prove how staff set it, that a route stays hidden without it on
-  `/stickers`, or the `403` of `GET /v1/paymentLink/payment` without it.
+  `/invoice` valid-recipient case, the `/invoice` case of a printed payer code that leads to `/pl` and the `/pl`
+  valid-lightning-parameter case of `e2e-stack/specs/payment-links.spec.ts` and the `/stickers` valid-route case of
+  `e2e-stack/specs/sepa-misc.spec.ts` set it with `openToAnonymousInvoices` (`e2e-stack/specs/fixtures/factories.ts`);
+  the `/invoice` valid-recipient case also checks that another owner's Lightning route without it is not recognized. The
+  payer case lets the API create the invoice and its pending payment, then sets that payment to `Completed` with SQL,
+  because the stack settles none, and expects the API's refusal; it does not prove that a real payment completes the
+  invoice. A green run does not prove how staff set it, that a route stays hidden without it on `/stickers`, or the
+  `403` of `GET /v1/paymentLink/payment` without it.
 - **No payment is settled through `/pl` or `/pl/pos`, and no Lightning invoice is paid.** The processes `Lightning`
   and `BuyFiatOutput` are on in the stack (`e2e-stack/compose.yml`), so a payment link on a sell route has a quote and
   the `/pl` cases of `e2e-stack/specs/payment-links.spec.ts` assert the pending payment with it, by its priced Ethereum
@@ -1610,6 +1636,10 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   wallet list answers late, that the error text appears, and that the page requests no
   `/paymentLink/payment`. It does not prove that the API returns this merchant info or this wallet list, or answers an
   unknown route with this `404`.
+- **The pictures of the invoice page for the payer answer the API themselves.** `e2e/invoice-payer.spec.ts` fulfils
+  `GET /v1/paymentLink/recipient` with a CHF merchant, a `404` or a `503`, `GET /v1/paymentLink/payment` with a quote or
+  a `409`, and every other `**/v1/**` and `**/v2/**` call so the page renders without a live DFX API. A green run proves
+  how the page looks for these answers; it does not prove that the API gives them.
 - **The payment-link stack spec answers the place API itself for the SPAR merchant.**
   `e2e-stack/specs/payment-links.spec.ts` fulfils that same SPAR-Switzerland place URL with one
   synthetic SPAR shop, and answers every other place URL with HTTP 500, while the rest of that
@@ -1637,9 +1667,11 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   `src/__tests__/payment-link.screen.test.tsx` replaces `useApi` with `mockCall`, the asset
   catalog with `useAssetContext`, the payment-link context and the wallet hook with in-memory
   objects, wallet deeplinks with `mockGetDeeplinkByWalletId`, and `SparPlaceMap` with an empty
-  marker. Styled controls, the QR code and `window.open` are fakes too. A green run proves those
+  marker. Styled controls, the QR code and `window.open` are fakes too, and `window.matchMedia` answers the pointer the
+  test sets. The tests set the switch `paymentPageQrByDevice` themselves, in both positions. A green run proves those
   objects render the quote rows, the payment methods, the wallet block, the SPAR locations
-  block and the merchant page from merchant info. It does not prove that the DFX payment-link API
+  block, the merchant page from merchant info, and the QR code where the pointer, `displayQr` and the payment standard
+  put it. It does not prove that the DFX payment-link API
   returns those payloads, that a wallet deeplink opens, that the asset catalog matches production,
   or that the SPAR map draws the place list.
 - **The payment-link context unit test replaces the SDK, the network and the wallet.**
@@ -3085,7 +3117,19 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   links on in its mocked `GET /v2/user`, answers `GET /v1/paymentLink` with one fixture link, and answers
   `PUT /v1/paymentLink/config` with HTTP 400 and the message `Invalid payment link configuration`. A green run does
   not prove that the API lists such a link, refuses a save or sends that message; it only photographs the form in
-  that state.
+  that state, and before it the opened default configuration.
+- **`e2e/payment-link-qr-device.spec.ts`: the payment, the wallets and the phone of the QR code pictures.**
+  The spec answers `GET /v1/paymentLink/payment` with a synthetic quote, `GET /v1/paymentLink/standard` with two payment
+  standards, `GET /v1/paymentLink/walletApp` with two synthetic wallets or none and the callback of the quote, and holds
+  `GET /v1/lnurlp/wait/…` open. The phone is Chromium's touch emulation. A green run proves how the page looks with the
+  large QR code, with the wallet choice and with another payment standard. It does not prove that the API answers this way,
+  that a real phone or tablet reports a coarse pointer, or that a wallet scans the code or opens the payment.
+- **`e2e-stack/specs/payment-links.spec.ts`: the wallet and the phone of the QR code cases.**
+  The stack seeds no wallet app, so SQL writes one (`wallet_app`), which the real API then lists; the case without a
+  listed wallet runs before that. The phone is Chromium's touch emulation. The payment link, its `displayQr` and its
+  payment are written with SQL, the quote comes from the real API. A green run does not prove that a real iPhone with
+  "Request desktop site" reports a coarse pointer, that a wallet scans the code or opens, or that a payment from a real
+  wallet arrives.
 - **The wallet-client unit test replaces the wallet package and the core HTTP client.**
   `src/__tests__/wallet-client.test.ts` replaces `WalletApiAuth`, `BitcoinSend`, `CredentialCache`, `PasskeyCeremonies`,
   `walletApiBitcoinNetwork`, `rpIdFor` and `RP_IDS` from `@dfx.swiss/wallet` and `DfxHttpClient` and `WalletApi` from `@dfx.swiss/core`. It
@@ -3639,8 +3683,13 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   effect off no surface of these pages has a dark edge and every element keeps the place, size and text it has with the
   effect on, that surfaces are outlined where more contrast or forced colours are asked for, the measures of Buy, Sell
   and the fields, that `jsqr` reads the drawn payment QR codes, and the order and times of the sliding selection on
-  Playwright's clock. It does not prove that a bank's app reads a code of the real API, how smooth the selection is on
-  a device, or how Safari on an iPhone draws the glass.
+  Playwright's clock. The block `the red notices` of the file proves for eight notices, at 390 and 1280 px, that the
+  explaining text is black and that the heading, where the notice has one, is red. It reaches them with failed answers
+  of the DFX API (the sign-in on Send, Buy, Sell and the identity check, and the recommendations) and of wallet-api (a
+  wallet that does not load, a refused destination), with a blocked code file of the send pages, and with a stand-in for
+  the browser's QR detector that reads the refused code. A green run does not prove that a bank's app reads a code of
+  the real API, that a real camera reads a code, how smooth the selection is on a device, or how Safari on an iPhone
+  draws the glass.
 - **The wallet buy flow visuals answer the DFX API themselves.** `e2e/wallet-buy-flow.spec.ts` opens the fixture
   wallet of `e2e/helpers/passkey-wallet.ts` (its login routes load CHF and EUR at the start) and answers the DFX API of
   `/wallet/buy` with the synthetic fixtures of `e2e/helpers/wallet-buy-fixtures.ts`: the DFX sign-in as above (for the
@@ -4274,6 +4323,10 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `src/__tests__/payment-link-wallets.hook.test.ts` renders the real `usePaymentLinkWallets` against an in-memory pay
   request and answers `fetch` with a wallet list and a payment callback. A green run proves how the wallets are sorted
   and which deeplink each kind of wallet gets. It does not prove what the API answers or that a deeplink opens a wallet.
+- **The device hook unit test replaces the pointer of the browser.**
+  `src/__tests__/payment-link-device.hook.test.ts` renders the real `useIsHandheld` against a fake `window.matchMedia`. A
+  green run proves that a coarse pointer means a phone or tablet and that a change of the pointer reaches the page. It does
+  not prove which pointer a real device reports, for example a real iPhone with "Request desktop site".
 - **The payment-link MetaMask asset-order unit test replaces the SDK, MetaMask and the network.**
   `src/__tests__/payment-link-metamask-asset-order.context.test.tsx` renders the real `PaymentLinkProvider` in the
   in-app browser state with stubbed `@dfx.swiss/react` assets, a stubbed `useMetaMask` and `fetchJson`. A green run
