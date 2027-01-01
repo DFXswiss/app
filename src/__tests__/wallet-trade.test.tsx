@@ -486,12 +486,12 @@ describe('WalletTrade', () => {
     expect(screen.getByTestId('trade-loading')).toBeInTheDocument();
     expect(screen.queryByTestId('wallet-trade-code-pending')).not.toBeInTheDocument();
     plain.unmount();
-    // Glass design: no spinner in the form's place, only the status for a screen reader.
+    // Glass design: no spinner in the form's place, only the status, which the style sheet shows after a moment.
     const glass = render(
       <GlassDesignContext.Provider value={{ current: new Set<string>() }}>{trade}</GlassDesignContext.Provider>,
     );
     expect(screen.getByRole('status')).toHaveTextContent('Loading offer');
-    expect(screen.getByRole('status')).toHaveClass('sr-only');
+    expect(screen.getByRole('status')).toHaveClass('passkey-code-pending');
     expect(screen.queryByTestId('trade-loading')).not.toBeInTheDocument();
     expect(await screen.findByTestId('wallet-buy-flow')).toBeInTheDocument();
     expect(screen.queryByTestId('wallet-trade-code-pending')).not.toBeInTheDocument();
