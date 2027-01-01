@@ -2159,6 +2159,106 @@ test.describe('Payment links / routes / invoice', () => {
   // /invoice with an unknown recipient from the link (markup, i18next placeholders) and opened directly with Back:
   // shared/invoices.spec.ts.
 
+  // The QR code a merchant prints on paper invoices (`recipient` and `pay=1`). The cases follow the switch
+  // invoicePayerMode in the switch set of the run, recorded on the case: on, the page speaks to the payer; off, `pay` is
+  // ignored and the page is the merchant's. Both positions lead to /pl with the checked payment.
+  test('/invoice: a printed payer code leads to /pl with the checked payment and no other parameter; paid, it is refused', async ({
+    page,
+  }) => {
+    const isPayer = followSwitch('invoicePayerMode');
+    const user = await createUser({ tag: 'pl-payer', language: 'EN', kycLevel: 30, completePersonalData: true });
+    const pl = await createPaymentLink(user.jwt, { tag: 'pl-payer', label: 'e2e-invoice-payer' });
+    await openToAnonymousInvoices(user.userDataId);
+
+    const invoiceNumber = `RE-${pl.routeId}`;
+    const invoiceId = page.getByPlaceholder(isPayer ? 'Invoice number' : 'Invoice ID');
+    const amount = page.getByPlaceholder('Amount');
+    const toPayment = page.getByRole('button', { name: isPayer ? 'Continue to payment' : 'Open invoice', exact: true });
+    const fillInvoice = async (): Promise<void> => {
+      await expect(invoiceId).toBeEnabled({ timeout: 15000 });
+      await invoiceId.fill(invoiceNumber);
+      await amount.fill('22');
+      await amount.blur();
+    };
+
+    // A foreign `lightning` in the opened link: /pl would resolve it before the invoice.
+    const foreignRequests = await recordForeignRequests(page);
+    const foreignLink = lnurlEncode(`${FOREIGN_ORIGIN}/v1/lnurlp/pl_foreign`);
+    const printedCode = `/invoice?recipient=${pl.routeId}&pay=1`;
+    await page.goto(`${printedCode}&lightning=${foreignLink}`);
+    await waitForPublicPath(page, '/invoice');
+
+    await expect(page.getByText(isPayer ? 'Pay invoice' : 'Create Invoice', { exact: true }).first()).toBeVisible();
+    await expect(page.getByText(isPayer ? 'Create Invoice' : 'Pay invoice', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Copy Link', exact: true })).toHaveCount(isPayer ? 0 : 1);
+    await expect(page.getByPlaceholder('John Doe')).toHaveCount(isPayer ? 0 : 1);
+    if (isPayer) {
+      await expect(page.getByRole('group', { name: 'Merchant' })).toContainText(String(pl.routeId));
+      // the page clears the foreign parameter; a reload then opens the same page
+      await expect(page).toHaveURL((url) => url.search === `?recipient=${pl.routeId}&pay=1`);
+      await page.reload();
+      await waitForPublicPath(page, '/invoice');
+      await expect(page.getByText('Pay invoice', { exact: true }).first()).toBeVisible();
+    }
+
+    await fillInvoice();
+    await expect(toPayment).toBeEnabled({ timeout: 15000 });
+
+    // The pay request /pl itself sends: the parameters it was opened with, and its own `timeout`.
+    const payRequest = page.waitForResponse(
+      (response) => response.url().includes('/paymentLink/payment?') && response.request().method() === 'GET',
+    );
+    await toPayment.click();
+    await waitForPublicPath(page, '/pl');
+    const payResponse = await payRequest;
+    expect(payResponse.status(), 'GET /paymentLink/payment must answer with a quote').toBe(200);
+    await expectPayRequestWithQuote(payResponse, 22);
+    const sent = new URL(payResponse.url()).searchParams;
+    expect([...sent.keys()].sort()).toEqual(['amount', 'expiryDate', 'message', 'routeId', 'timeout']);
+    expect(sent.get('routeId')).toBe(String(pl.routeId));
+    expect(sent.get('message')).toBe(invoiceNumber);
+    expect(sent.get('amount')).toBe('22');
+    await expect(page.getByText('Payment details', { exact: true })).toBeVisible({ timeout: 20000 });
+    expect(foreignRequests).toEqual([]);
+
+    // One invoice for both pages, on the route of the merchant.
+    const payments = await queryRows<{ id: number; amount: number; status: string }>(
+      `SELECT p.id, p.amount, p.status FROM payment_link_payment p JOIN payment_link l ON l.id = p."linkId"
+       WHERE l."routeId" = $1 AND l.id <> $2`,
+      [pl.routeId, pl.paymentLinkId],
+    );
+    expect(payments).toHaveLength(1);
+    expect(Number(payments[0].amount)).toBe(22);
+    expect(payments[0].status).toBe('Pending');
+
+    // The same printed code once the invoice is paid. The harness settles no payment, so SQL writes the state.
+    await queryRows(`UPDATE payment_link_payment SET status = 'Completed' WHERE id = $1`, [payments[0].id]);
+    await page.goto(printedCode);
+    await waitForPublicPath(page, '/invoice');
+    const refusal = page.waitForResponse((response) => response.url().includes('/paymentLink/payment?'));
+    await fillInvoice();
+    expect((await refusal).status()).toBe(409);
+    await expect(
+      page.getByText(isPayer ? /This invoice is already paid or cannot be paid here/ : 'Payment complete'),
+    ).toBeVisible();
+    await expect(page.getByText('Payment complete')).toHaveCount(isPayer ? 0 : 1);
+    await expect(toPayment).toBeDisabled();
+  });
+
+  test('/invoice: a printed payer code of an unknown merchant says so and leaves the invoice fields closed', async ({
+    page,
+  }) => {
+    const isPayer = followSwitch('invoicePayerMode');
+    await page.goto('/invoice?recipient=not-a-real-merchant-e2e&pay=1');
+    await waitForPublicPath(page, '/invoice');
+
+    await expect(page.getByText(/DFX does not know this merchant/)).toHaveCount(isPayer ? 1 : 0, { timeout: 15000 });
+    await expect(page.getByText(/DFX does not recognize a recipient with the name/i)).toHaveCount(isPayer ? 0 : 1, {
+      timeout: 15000,
+    });
+    await expect(page.getByPlaceholder(isPayer ? 'Invoice number' : 'Invoice ID')).toBeDisabled();
+  });
+
   // Reached from /routes by "Create Invoice", the first Back returns to /routes (with the push it stayed on /invoice).
   test('/invoice: opened from /routes by Create Invoice, the first Back returns to /routes', async ({ page }) => {
     const user = await createUser({ tag: 'pl-invoice-back', language: 'EN', kycLevel: 30, completePersonalData: true });

@@ -28,6 +28,12 @@ import {
   SPARK_WAIT_LONG,
   SPARK_WAIT_NOTHING_SENT,
 } from '../components/home/wallet/passkey-spark-payment';
+import {
+  SPARK_COMPARE_FAILED,
+  SPARK_COMPARE_LIMIT,
+  SPARK_COMPARE_TIMEOUT,
+  SPARK_COMPARING,
+} from '../components/home/wallet/passkey-spark-refresh';
 
 it('keeps the home translation keys aligned across German, French and Italian', () => {
   const keys = (translation: { 'screens/home': Record<string, string> }) =>
@@ -324,6 +330,12 @@ const addedHomeKeys = [
   'Your wallet is fine. Try again in a moment.',
   'Sending is not available for this wallet yet.',
   'Data reloaded.',
+  // The comparison with the Spark network and what is incoming (passkey-spark-refresh.ts, passkey-spark.tsx).
+  SPARK_COMPARING,
+  SPARK_COMPARE_FAILED,
+  SPARK_COMPARE_TIMEOUT,
+  SPARK_COMPARE_LIMIT,
+  'Incoming: {{amount}} sats, not part of the balance yet.',
   'Passkeys on this account: {{count}}.',
   'Only your most recent transactions are shown.',
   'All Bitcoin addresses of this wallet are used. This address is shown again; payments to a reused address are easier to link to you.',

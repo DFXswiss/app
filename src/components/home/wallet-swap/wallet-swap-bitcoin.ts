@@ -194,7 +194,8 @@ function statusOf(row: WalletBitcoinOutgoing): SwapPaymentStatus {
 }
 
 export async function bitcoinSwapStatus(paymentId: string): Promise<SwapPaymentStatus | undefined> {
-  const row = await loadPasskeyPayment(paymentId);
+  // A read wallet-api did not answer names no state, like an answer without the payment.
+  const row = await loadPasskeyPayment(paymentId).catch(() => undefined);
   if (row === undefined) return undefined;
   const status = statusOf(row);
   // The end of a followed payment, in the chain or cancelled: it is kept no longer, and the page is free again.
