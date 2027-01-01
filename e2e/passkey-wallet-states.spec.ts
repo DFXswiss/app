@@ -5287,10 +5287,17 @@ test.describe('Passkey Lightning payment states', () => {
   test('waits for Continue after Lightning was switched off and on again during a payment with a fixed amount', async ({
     page,
   }) => {
-    await page.addInitScript(() => {
-      (window as unknown as { __dfxWalletExpertModeOff?: boolean }).__dfxWalletExpertModeOff = true;
-    });
-    const view = await openLightning(page, SPARK_RUNNING, LN_FIXED);
+    // The camera reads the invoice: the scan page keeps its payment view while the offered networks change. The page with
+    // the address field starts anew then (networkPage in passkey-desk.tsx), so nothing of the code would be left there.
+    await openCameraFixture(page);
+    await page.addInitScript((invoice) => {
+      type Detector = { prototype: { detect: () => Promise<{ rawValue: string }[]> } };
+      (window as unknown as { BarcodeDetector: Detector }).BarcodeDetector.prototype.detect = () =>
+        Promise.resolve([{ rawValue: invoice }]);
+    }, LN_INVOICE);
+    await openSparkWallet(page, SPARK_RUNNING, { config: SPARK_CHECK_ON, destination: LN_FIXED });
+    await chooseDeskAction(page, 'Send');
+    const view = page.getByTestId('passkey-send-lightning');
     await expect(view.getByTestId('passkey-spark-send-preparing')).toBeVisible();
 
     const gone = view.getByTestId('passkey-spark-destination-unavailable');
