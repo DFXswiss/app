@@ -559,6 +559,8 @@ test.describe('the offer of a sale changed on the other sale pages', () => {
     const prepared = preparedPayments(page);
     await navigateInApp(page, '/sell/info');
     await expect(page.getByText('42.17 CHF')).toBeVisible({ timeout: 30_000 });
+    // The countdown starts a second after the offer; until then a loading sign stands in its place.
+    await expect(page.getByText(/is fixed for/)).toBeVisible();
     const confirm = page.getByRole('button', { name: 'Complete transaction in your wallet' });
     await expect(confirm).toBeEnabled();
 
