@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type JSX, type ReactNode } from 'react';
+import { useRef, useState, type JSX, type ReactNode } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { formatBtc, type PasskeyBitcoinHistoryRow } from './passkey-bitcoin';
 import type { SendFiat } from './passkey-fiat-value';
@@ -12,13 +12,16 @@ import { SPARK_RECEIVE_PAID } from './passkey-spark-receive';
 // amount is the standard payment link, built on the device from the address on screen. A Spark address carries no amount,
 // and Lightning shows the wallet's Lightning address alone.
 
-export interface AskView {
+interface AskView {
   state: DepositState;
   request?: ReceiveRequest;
   amount?: ReactNode;
 }
 
 export const PAYMENT_INCOMING = 'Payment on its way';
+
+// The heading takes the focus when it enters the page, which can be after the payment: the code of the screen loads late.
+const focusHeading = (heading: HTMLHeadingElement | null) => heading?.focus();
 
 // The incoming payment in place of the code: its amount, the network it came over, the note and its state.
 function PasskeyReceiveDone({
@@ -34,13 +37,9 @@ function PasskeyReceiveDone({
 }): JSX.Element {
   const { translate } = useSettingsContext();
   const t = (key: string) => translate('screens/home', key);
-  const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => {
-    heading.current?.focus();
-  }, []);
   return (
     <SendDoneScreen
-      headingRef={heading}
+      headingRef={focusHeading}
       title={t(confirmed ? SPARK_RECEIVE_PAID : PAYMENT_INCOMING)}
       onItsWay={!confirmed}
       amount={`+${formatBtc(sats)}`}
@@ -57,24 +56,63 @@ function PasskeyReceiveDone({
 
 export type IncomingRow = Pick<PasskeyBitcoinHistoryRow, 'txid' | 'netAmount' | 'confirmed' | 'direction'>;
 
-// The first incoming payment that was not in the first complete history the page got. While wallet-api still syncs the
-// account (`complete` false) older payments come in one by one: such an answer announces nothing, and only a payment
-// already announced stays on screen. A history wallet-api cut (`whole` false) can gain an older payment when a newer one
-// leaves it, so there only a payment that still waits for its block counts as new. The desk reads the history itself,
-// also after wallet-api's events; nothing is asked here.
+// The payments the page knows, none of them news: those of the first complete history it got, and their replacements.
+interface KnownPayments {
+  txids: Set<string>;
+  // That first history was not cut, so every payment outside it is a later one.
+  whole: boolean;
+  // The known incoming payments that wait for their block, also one that left the history without a replacement so far.
+  waiting: WaitingPayment[];
+}
+
+interface WaitingPayment {
+  row: IncomingRow;
+  // Every payment that stood in a history beside it. None of them can be its replacement.
+  beside: Set<string>;
+}
+
+// The first incoming payment the page does not know. While wallet-api still syncs the account (`complete` false) older
+// payments come in one by one: such an answer announces nothing, and only a payment already announced stays on screen.
+// Where wallet-api cut the first history (`whole` false), an older payment can move into a later one, so there only a
+// payment that still waits for its block counts as new. A sender who raises the fee of a known payment gives it a new
+// txid: wallet-api drops the old row and names no link between the two, so the first payment of the same amount that comes
+// without the old row, in that answer or a later one, is taken as its replacement, unless it once stood beside the old
+// row. The desk reads the history itself, also after wallet-api's events; nothing is asked here.
 function useNewIncoming(
   history: readonly IncomingRow[] | undefined,
   complete: boolean,
   whole: boolean,
 ): IncomingRow | undefined {
-  const known = useRef<ReadonlySet<string> | undefined>(undefined);
+  const known = useRef<KnownPayments | undefined>(undefined);
   const announced = useRef<string | undefined>(undefined);
+  const txids = history?.map((row) => row.txid) ?? [];
+  for (const { row, beside } of known.current?.waiting ?? []) {
+    if (txids.includes(row.txid)) txids.forEach((txid) => beside.add(txid));
+  }
   if (history && complete) {
-    const before = (known.current ??= new Set(history.map((row) => row.txid)));
-    const isNew = (row: IncomingRow) => whole || !row.confirmed || row.txid === announced.current;
-    announced.current = history.find(
-      (row) => row.direction === 'incoming' && !before.has(row.txid) && isNew(row),
-    )?.txid;
+    const before = (known.current ??= { txids: new Set(txids), whole, waiting: [] });
+    const incoming = history.filter((row) => row.direction === 'incoming');
+    const isUnknown = (row: IncomingRow) => !before.txids.has(row.txid);
+    const waiting: WaitingPayment[] = [];
+    for (const old of before.waiting) {
+      // One that is still here is listed again below while it waits.
+      if (txids.includes(old.row.txid)) continue;
+      const replacement = incoming.find(
+        (row) => isUnknown(row) && !old.beside.has(row.txid) && Number(row.netAmount) === Number(old.row.netAmount),
+      );
+      if (replacement) before.txids.add(replacement.txid);
+      else waiting.push(old);
+    }
+    for (const row of incoming) {
+      if (row.confirmed || isUnknown(row)) continue;
+      const beside = before.waiting.find((old) => old.row.txid === row.txid)?.beside ?? new Set(txids);
+      waiting.push({ row, beside });
+    }
+    before.waiting = waiting;
+    // An announced payment stays on screen while the history holds it, also when a later one stands above it.
+    if (!incoming.some((row) => row.txid === announced.current)) {
+      announced.current = incoming.find((row) => isUnknown(row) && (before.whole || !row.confirmed))?.txid;
+    }
   }
   return history?.find((row) => row.txid === announced.current);
 }
