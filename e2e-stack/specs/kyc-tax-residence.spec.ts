@@ -25,7 +25,8 @@
  * for the feature: it shows the step, the quote
  * hint and the review tab whenever the API hands out the step or sends the error. Starting states written by SQL
  * (docs/test-architecture.md): the open step, the account type and date of birth of the account, the organization row
- * of an organization account, the setting `taxResidenceCutOffDate` of the gate, the funded Safe of the withdrawal and
+ * of an organization account, the setting `taxResidenceCutOffDate` of the gate and the creation date of the account that
+ * probes it, the outdated first attempt of a renewal, the funded Safe of the withdrawal and
  * the swap (a completed custody order of the type Deposit and its balance row), and for the staff decisions the review
  * job's write (status ManualReview with its reason code) on a step the customer submitted through the API's own route,
  * as the harness runs no KYC job. The country settings are the ones
@@ -1031,7 +1032,8 @@ test.describe('KYC step TaxResidence', () => {
   });
 
   // The renewal: the form of the next attempt opens with the last self-certification, which the API hands it (`prefill`).
-  // An API that loses one of the two declarations on the way would let the form suggest the country of the address.
+  // An API that loses the declaration of the organization on the way would let the form suggest the country of the
+  // address, and one that loses the declaration of the person would leave an empty country row for that person.
   test('a passive entity renews its declaration of no tax residence, which the form already holds', async ({
     page,
   }) => {
@@ -1962,7 +1964,14 @@ test.describe('KYC step TaxResidence', () => {
         completePersonalData: true,
         language: 'EN',
       });
-      await queryRows(`UPDATE user_data SET "tradeApprovalDate" = NOW() WHERE id = $1`, [probe.userDataId]);
+      // The probe is an existing customer: older than the cut-off the API seeds (2027-01-01T00:00:00Z), so only the
+      // cut-off of this setup gates it. An account created now is a new customer of the seeded cut-off as well, and its
+      // refusal would never end after the restore. From the seeded deadline on (taxResidenceDeadline, 2027-12-31) the
+      // API gates every account, and this probe needs another way to tell the two cut-offs apart.
+      await queryRows(
+        `UPDATE user_data SET "tradeApprovalDate" = NOW(), created = '2026-01-01T00:00:00Z' WHERE id = $1`,
+        [probe.userDataId],
+      );
       const chf = required(
         (await apiGet<{ id: number; name: string }[]>('/fiat')).find((f) => f.name === 'CHF'),
         'CHF',

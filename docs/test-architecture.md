@@ -1182,8 +1182,10 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   passive entity that declared no tax residence, as did its controlling person, finds both ticks set in the form of its
   next attempt and sends them again (only where the API takes the declaration, annotation `dfx-api:noTaxResidence`). The
   renewal itself is written by SQL (the first attempt `Outdated` with the comment `ChangeOfCircumstances`, a new open
-  step), as the harness runs no KYC job: a green run does **not** prove that the API starts a renewal, nor the form of
-  a renewal with countries and TINs, which the unit tests cover. Its quote-gate cases write the setting `taxResidenceCutOffDate` by SQL; there the real API refuses the quote of
+  step), as the harness runs no KYC job. The API itself renews a completed attempt after a change of the country and
+  writes its step log and the snapshot with it; here the first attempt is as the submission left it, and neither is
+  written. So a green run does **not** prove that the API starts a renewal, nor the form of a renewal with countries and
+  TINs, which the unit tests cover. Its quote-gate cases write the setting `taxResidenceCutOffDate` by SQL; there the real API refuses the quote of
   `/buy`, `/buy/info`, `/sell` and `/sell/info` with
   `TaxResidenceRequired` and opens the step when the customer clicks "Declare tax residence"; the two sale cases
   create the customer's bank account through the API first. The case of `/swap` is written the same way and does
@@ -1232,7 +1234,10 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   the case asks `PUT /v1/buy/paymentInfos` of a probe account without the self-certification every 5 seconds, for at
   most 6 minutes, until it answers `TaxResidenceRequired`; after it restores the previous value (or removes the row)
   it waits, with the same bound, until the probe's quote is no longer refused with it, so no later case of the shard
-  gets the cached cut-off. The teardown restores only what the setup captured: when the setup fails before it has read
+  gets the cached cut-off. The creation date of the probe is set before the cut-off the API seeds
+  (`2027-01-01T00:00:00Z`), as an account created now stays gated after the restore; from the end of the seeded
+  deadline (`taxResidenceDeadline`, 2027-12-31) on the API gates every account, and the probe no longer tells the two
+  cut-offs apart. The teardown restores only what the setup captured: when the setup fails before it has read
   the setting, the teardown leaves the setting and the probe alone, so a value of the shared harness is never removed.
   Its case of an optional
   TIN sets the TIN level of individuals of Germany (`country."taxTinIndividual"`) to `Optional` by SQL, waits until
