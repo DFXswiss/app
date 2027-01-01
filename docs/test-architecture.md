@@ -1637,9 +1637,11 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   `src/__tests__/payment-link.screen.test.tsx` replaces `useApi` with `mockCall`, the asset
   catalog with `useAssetContext`, the payment-link context and the wallet hook with in-memory
   objects, wallet deeplinks with `mockGetDeeplinkByWalletId`, and `SparPlaceMap` with an empty
-  marker. Styled controls, the QR code and `window.open` are fakes too. A green run proves those
+  marker. Styled controls, the QR code and `window.open` are fakes too, and `window.matchMedia` answers the pointer the
+  test sets. The tests set the switch `paymentPageQrByDevice` themselves, in both positions. A green run proves those
   objects render the quote rows, the payment methods, the wallet block, the SPAR locations
-  block and the merchant page from merchant info. It does not prove that the DFX payment-link API
+  block, the merchant page from merchant info, and the QR code where the pointer, `displayQr` and the payment standard
+  put it. It does not prove that the DFX payment-link API
   returns those payloads, that a wallet deeplink opens, that the asset catalog matches production,
   or that the SPAR map draws the place list.
 - **The payment-link context unit test replaces the SDK, the network and the wallet.**
@@ -3085,7 +3087,19 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   links on in its mocked `GET /v2/user`, answers `GET /v1/paymentLink` with one fixture link, and answers
   `PUT /v1/paymentLink/config` with HTTP 400 and the message `Invalid payment link configuration`. A green run does
   not prove that the API lists such a link, refuses a save or sends that message; it only photographs the form in
-  that state.
+  that state, and before it the opened default configuration.
+- **`e2e/payment-link-qr-device.spec.ts`: the payment, the wallets and the phone of the QR code pictures.**
+  The spec answers `GET /v1/paymentLink/payment` with a synthetic quote, `GET /v1/paymentLink/standard` with two payment
+  standards, `GET /v1/paymentLink/walletApp` with two synthetic wallets or none and the callback of the quote, and holds
+  `GET /v1/lnurlp/wait/…` open. The phone is Chromium's touch emulation. A green run proves how the page looks with the
+  large QR code, with the wallet choice and with another payment standard. It does not prove that the API answers this way,
+  that a real phone or tablet reports a coarse pointer, or that a wallet scans the code or opens the payment.
+- **`e2e-stack/specs/payment-links.spec.ts`: the wallet and the phone of the QR code cases.**
+  The stack seeds no wallet app, so SQL writes one (`wallet_app`), which the real API then lists; the case without a
+  listed wallet runs before that. The phone is Chromium's touch emulation. The payment link, its `displayQr` and its
+  payment are written with SQL, the quote comes from the real API. A green run does not prove that a real iPhone with
+  "Request desktop site" reports a coarse pointer, that a wallet scans the code or opens, or that a payment from a real
+  wallet arrives.
 - **The wallet-client unit test replaces the wallet package and the core HTTP client.**
   `src/__tests__/wallet-client.test.ts` replaces `WalletApiAuth`, `BitcoinSend`, `CredentialCache`, `PasskeyCeremonies`,
   `walletApiBitcoinNetwork`, `rpIdFor` and `RP_IDS` from `@dfx.swiss/wallet` and `DfxHttpClient` and `WalletApi` from `@dfx.swiss/core`. It
@@ -4274,6 +4288,10 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `src/__tests__/payment-link-wallets.hook.test.ts` renders the real `usePaymentLinkWallets` against an in-memory pay
   request and answers `fetch` with a wallet list and a payment callback. A green run proves how the wallets are sorted
   and which deeplink each kind of wallet gets. It does not prove what the API answers or that a deeplink opens a wallet.
+- **The device hook unit test replaces the pointer of the browser.**
+  `src/__tests__/payment-link-device.hook.test.ts` renders the real `useIsHandheld` against a fake `window.matchMedia`. A
+  green run proves that a coarse pointer means a phone or tablet and that a change of the pointer reaches the page. It does
+  not prove which pointer a real device reports, for example a real iPhone with "Request desktop site".
 - **The payment-link MetaMask asset-order unit test replaces the SDK, MetaMask and the network.**
   `src/__tests__/payment-link-metamask-asset-order.context.test.tsx` renders the real `PaymentLinkProvider` in the
   in-app browser state with stubbed `@dfx.swiss/react` assets, a stubbed `useMetaMask` and `fetchJson`. A green run
