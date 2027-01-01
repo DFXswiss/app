@@ -6,6 +6,7 @@
     "passkey-wallet-states.spec.ts",
     "passkey-offline.spec.ts",
     "passkey-pull-refresh.spec.ts",
+    "passkey-spark-live.spec.ts",
     "wallet-entry.spec.ts",
     "passkey-imports.spec.ts",
     "passkey-email.spec.ts",
@@ -887,6 +888,60 @@
       "source": "src/components/home/wallet/passkey-pull-indicator.tsx",
       "baseline": "passkey-pull-refresh.spec.ts-passkey-pull-reloading",
       "description": "Installed app: the reload of a pull runs"
+    },
+    {
+      "id": "spark-incoming",
+      "source": "src/components/home/wallet/passkey-spark.tsx",
+      "baseline": "passkey-spark-live.spec.ts-passkey-spark-incoming",
+      "description": "Lightning row of the home: a transfer arrived and is not part of the balance yet"
+    },
+    {
+      "id": "spark-comparing",
+      "source": "src/components/home/wallet/passkey-spark.tsx",
+      "baseline": "passkey-spark-live.spec.ts-passkey-spark-comparing",
+      "description": "Lightning row of the home: the comparison with the Spark network runs"
+    },
+    {
+      "id": "spark-incoming-assets",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-spark-live.spec.ts-passkey-home-spark-incoming",
+      "description": "Home with the asset list: a transfer arrived and is not in the row of Bitcoin yet"
+    },
+    {
+      "id": "spark-incoming-welcome",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-spark-live.spec.ts-passkey-welcome-spark-incoming",
+      "description": "Welcome view of an empty wallet: the first Lightning or Spark payment arrived and is not part of the balance yet"
+    },
+    {
+      "id": "spark-incoming-receive",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-spark-live.spec.ts-passkey-receive-spark-incoming",
+      "description": "Receive with the Spark address: a transfer arrived and is not part of the balance yet"
+    },
+    {
+      "id": "settings-spark-comparing",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-spark-live.spec.ts-passkey-settings-comparing",
+      "description": "Settings after Reload data: the comparison with the Spark network runs"
+    },
+    {
+      "id": "settings-spark-compare-limit",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-spark-live.spec.ts-passkey-settings-compare-limit",
+      "description": "Settings after Reload data: wallet-api refuses the comparison because the account asked too often"
+    },
+    {
+      "id": "settings-spark-compare-failed",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-spark-live.spec.ts-passkey-settings-compare-failed",
+      "description": "Settings after Reload data: the comparison with the Spark network failed"
+    },
+    {
+      "id": "settings-spark-compare-timeout",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-spark-live.spec.ts-passkey-settings-compare-timeout",
+      "description": "Settings after Reload data: the comparison with the Spark network took too long"
     },
     {
       "id": "assets-syncing",

@@ -266,6 +266,12 @@ The page of DFXswiss/app#2717 (sending on the EVM networks) stands in a table of
 | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ----------------- | ---------: |
 | Page `/wallet/send/evm` (`passkey-evm-send.tsx`) with its requests to wallet-api: `GET /v1/wallet/assets`, the account of every offered network, and the preparation of a payment | the page exists only while wallet-api's config reports the family `evm` as on; the full-stack harness runs a wallet-api that reports it as off and holds no EVM node, and the stack holds too few rows as above | a heavy run of the page measurement at a volume like production's against a wallet-api with the family `evm` and one of its networks on | DFXswiss/app#2717 |        500 |
 
+The call of DFXswiss/app#2707 (the comparison of the Spark wallet with the Spark network) stands in a table of its own:
+
+| Page or call                                                            | Reason it is not measured                                                                                                          | Run that will deliver the figure                                 | Pull request      | Maximum ms |
+| ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | ----------------- | ---------: |
+| `POST /v1/wallet/spark/refresh` of `/wallet`; no page load waits for it | new in DFXswiss/wallet-api#444, measured at wallet-api alone: 4.1 ms; no stack with the route and the spark family on has timed it | a heavy run of `/wallet` with the spark family on and that route | DFXswiss/app#2707 |        500 |
+
 The calls of DFXswiss/app#2693 (EVM assets in the purchase and the sale of the DFX Web Wallet):
 
 - **The first EVM offer on `/wallet/buy` and `/wallet/sell`.** It waits for a chain of requests, one after another:
