@@ -1239,6 +1239,17 @@ denselben Weg und bestätigt wie sonst mit seinem Passkey; ein Konto mit E-Mail 
 seinem Wallet-Passwort. Ein LNURL und eine Lightning-Adresse fragen wie bisher zuerst ihren Server. Fehlt der Betrag, gibst du ihn ein, und das Vorbereiten beginnt erst mit
 **Continue**, nie beim Tippen. Scheitert das Vorbereiten, beginnt es nicht von selbst neu, sondern nur mit **Try again**.
 
+Auch bei festem Betrag kann **Continue** erscheinen: wenn die unbestätigte Zahlung dieses Scans weg ist, ohne dass du die
+Seite verlassen hast. Meldet wallet-api zum Beispiel das Netz der Zahlung kurz als nicht verfügbar, endet sie unsigniert.
+Ist das Netz wieder da, zeigt die Seite Empfänger und Betrag des Codes, dazu **Expires**, wenn die Zielprüfung einen Ablauf
+nennt. Eine neue Zahlung beginnt erst mit **Continue**, nicht von selbst. Hat die App inzwischen die Lightning-Sitzung der
+Wallet neu aufgebaut, hält diese die Antwort der Zielprüfung nicht mehr: **To** bleibt leer, **Continue** ist gesperrt, und
+du scannst den Code neu. Hast du den Code nicht gescannt, sondern auf der Seite mit dem Adressfeld eingegeben, beginnt diese
+Seite von vorn, sobald sich die angebotenen Netze ändern, mit `walletExpertMode` auch die Scan-Seite: Dann gibst du den
+Code neu ein.
+
+![Rechnung mit festem Betrag, deren Zahlung weg ist: Empfänger, Betrag, Ablauf und Continue](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-lightning-invoice-chromium-linux.png)
+
 Während des Vorbereitens stehen Empfänger und Betrag der gescannten Rechnung oder Spark-Adresse schon auf der
 Zahlungsseite, die weiter unten beschrieben ist, dazu der Ablauf, wenn die Zielprüfung einen nennt. Zurück führt der
 Pfeil der Kopfzeile. Danach folgt die vorbereitete Zahlung: der Gesamtbetrag gross, darunter
@@ -1261,13 +1272,15 @@ payment that is on its way** öffnest, zeigt nur die eigenen Angaben, nie Betrag
 gescannten Codes.
 
 Scannst du dieselbe Rechnung wieder, während deine abgebrochene Zahlung noch geschlossen wird, wartet das Wallet-Paket
-darauf und bereitet dann eine neue vor. Verlässt du die Seite vorher, entsteht keine. Ein anderer Code, den du während
-des Schliessens scannst, wird sofort vorbereitet.
+darauf und bereitet dann eine neue vor. Verlässt du die Seite vorher, entsteht keine. Einen anderen Code, den du
+während des Schliessens scannst, bereitet das Paket sofort vor; das Schliessen läuft daneben weiter.
 
 Hat die gescannte Rechnung schon eine andere offene, unsignierte Zahlung (etwa von vor einem Neuladen, aus einer früheren
 Sitzung der Wallet oder weil das Schliessen einer abgebrochenen Zahlung scheiterte), legt wallet-api keine
-zweite an, und das Wallet-Paket führt die ältere fort. Betrag, Gebühr und Gesamtbetrag der Bestätigung sind dann die
-der älteren Zahlung; der Ablauf während des Vorbereitens und die Hinweise zum Betrag des Codes stammen vom neuen Scan. Verlässt du ihr Angebot, wird sie unsigniert geschlossen, und der
+zweite an, und das Wallet-Paket führt die ältere fort. Die Seite erkennt das nicht: Während des Vorbereitens zeigt sie
+Betrag und Ablauf des Scans, und die Hinweise zum Betrag des Codes stehen auch bei der älteren Zahlung. Zur Bestätigung
+zeigt sie die Beträge der Zahlung selbst; das Paket bietet sie nur an, wenn ihr Betrag dem des Scans gleicht, sonst
+endet sie unsigniert. Verlässt du ihr Angebot, wird sie unsigniert geschlossen, und der
 nächste Scan der Rechnung bekommt eine neue. Verlässt du die Seite, während das Paket noch klärt, ob eine ältere Zahlung
 die Rechnung hält, kann diese geschlossen werden oder offen bleiben; bezahlt ist in beiden Fällen nichts.
 

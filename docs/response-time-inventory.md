@@ -389,12 +389,12 @@ part is DFXswiss/backend#7237), so the view with data and its call were never lo
   delivers the figure, a heavy run the owner holds. Run that delivers the figure: a full-stack run outside the CI on
   `develop` at a volume like production's that records these times, once the owner releases the heavy runs; case 11 of
   `e2e-stack/specs/spark-lightning.spec.ts` opens the preparing screen and sends the call. Entered by
-  DFXswiss/app#2609.
+  DFXswiss/app#2731.
 - **The call that closes such a payment unsigned, `POST /v1/wallet/spark/send/:id/refusal`.** Maximum: 500 ms. The
   wallet package also sends it when the view of the payment is left before the confirmation. No view waits for it.
   Reason: as for the entry above, only the full-stack harness has the signed-in wallet and wallet-api's Spark service.
   Run that delivers the figure: the same full-stack run outside the CI, once the owner releases the heavy runs; cases 7,
-  11, 13, 15 and 16 of `e2e-stack/specs/spark-lightning.spec.ts` send the call. Entered by DFXswiss/app#2609.
+  11, 13, 15 and 16 of `e2e-stack/specs/spark-lightning.spec.ts` send the call. Entered by DFXswiss/app#2731.
 
 ## Calls with a higher maximum
 

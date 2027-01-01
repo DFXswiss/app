@@ -96,11 +96,13 @@ wallet-api; it is **bound** once its keys have proven it (4.4).
 **DFX packages**
 
 - `@dfx.swiss/core` has the five Ultra calls and the wallet list calls.
-- `BitBox02Signer` of `@dfx.swiss/wallet/hardware` connects with `@bitboxswiss/bitbox-api` 0.4.0 (PKG-3, in the pinned
-  `2.0.0-beta.37`), reads the BIP-84 account key, and shows and signs P2WPKH only. `BitcoinSend` signs through a signer
-  for a public-only account; it sends the caller's addresses and change address and checks the prepared payment against
-  them. `disconnect` of the signer closes the device also while a request waits there (section 8.2, proof 11).
-- `@dfx.swiss/wallet` derives no BIP-48 key and signs no multisig input. `@dfx.swiss/bip322-multisig` reads
+- `BitBox02Signer` of `@dfx.swiss/wallet/hardware` connects through `@bitboxswiss/bitbox-api`, reads the
+  BIP-84 account key, and shows and signs P2WPKH only. `BitcoinSend` signs through a signer for a public-only account;
+  it prepares from a wallet of the wallet list by its id and checks the prepared payment against the account. The signer
+  closes the device also while a request waits there, and refuses a firmware below 9.29.0.
+- `@dfx.swiss/wallet` in the pinned 2.0.0-beta.37 derives a BIP-48 key of the open wallet
+  (`KeyRing.bitcoinMultisigAccount()`, `m/48'/0'/0'/2'`, on the test networks `m/48'/1'/0'/2'`) and signs the multisig
+  inputs of a PSBT with it (`signMultisigPsbt()`). The app does not use either yet. `@dfx.swiss/bip322-multisig` reads
   `wsh(sortedmulti(…))` descriptors of mainnet keys for its own purpose, the signed message of a multisig address.
 
 **Tests**
@@ -1050,15 +1052,17 @@ list (6.5), the account view with step 7 and the writes of the new tile with ste
 
 **Every proof but proof 6 has passed, proofs 2 to 5 and 7 to 11 with `@bitboxswiss/bitbox-api` 0.4.0.** Proof 6 cannot
 be shown with the published simulator, so nothing of steps 2 to 8 may rest on a refusal at the device, nor on a hold
-longer than proof 9 shows. **Proof 11 has failed on `bitbox-api` 0.13.0**, the library of the signer then: the signers of
-PKG-3 (steps 3 and 6 of section 7) have to be built on `@bitboxswiss/bitbox-api`, the maker's successor package. That
-version pins `bitcoinjs-lib` 7.0.1, which has a published advisory; PKG-3 settles it before the library reaches the
-product (`e2e-stack/README.md`, "BitBox02 simulators").
+longer than proof 9 shows. **Proof 11 has failed on `bitbox-api` 0.13.0**, the library of the signer at the time of
+the proofs. `BitBox02Signer` of `/wallet/hardware` now uses `@bitboxswiss/bitbox-api` 0.4.0, the maker's successor
+package, and only the BitBox02 sign-in of the main app still uses `bitbox-api` 0.13.0. The signers of PKG-3 (steps 3 and
+6 of section 7) have to be built on the successor too. That version pins `bitcoinjs-lib` 7.0.1, which has a published
+advisory; the app overrides it with its own `bitcoinjs-lib` (`e2e-stack/README.md`, "BitBox02 simulators").
 
 Results of the test run `tr-bced037fd92b` of commit `5bcf4d2f` (2026-12-29, an arm64 test VM with 8 cores, the
 simulators under emulation; 41 cases passed, none failed, 3 are `test.fixme`):
 
-- **Proof 1: passed, on `bitbox-api` 0.13.0,** because the product page used it then. `/wallet/hardware` paired with a
+- **Proof 1: passed, on `bitbox-api` 0.13.0,** because the product page used it at the time of this run; it now uses
+  `@bitboxswiss/bitbox-api` 0.4.0, on which this result has not been repeated yet. `/wallet/hardware` paired with a
   simulator of 9.29.0, whose only screen was the pairing code, and sent wallet-api the account key of the published test
   seed with its origin `[4c00739d/84'/1'/0']`. So 9.29.0 accepts the order of that library, which sends the unlock
   before the pairing, although the maker's Go library sends it after the pairing from 9.28.0 on. The simulator is

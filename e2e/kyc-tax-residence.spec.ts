@@ -1080,7 +1080,8 @@ test.describe('KYC step TaxResidence', () => {
     await expect(page).toHaveScreenshot('kyc-tax-residence-53-staff-no-tax-residence.png', { fullPage: true });
   });
 
-  // a declaration of an API that asks no confirmation: the tab names the time of the submission beside "Bestätigt: Nein"
+  // a declaration of an API that asks no confirmation: the tab names the time of the submission and says that no
+  // confirmation was asked
   test('staff review tab of a declaration without a confirmation', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: STAFF_HEIGHT.individual });
     await installComplianceApi(page, UNCONFIRMED_RESULT, 'Personal', 'TaxResidenceCountryMismatch');
@@ -1089,7 +1090,7 @@ test.describe('KYC step TaxResidence', () => {
     await expect(page.getByRole('row', { name: /^Eingereicht am 14\.12\.2026, \d{2}:\d{2}:\d{2}$/ })).toBeVisible({
       timeout: 20000,
     });
-    await expect(page.getByRole('row', { name: 'Bestätigt Nein', exact: true })).toBeVisible();
+    await expect(page.getByRole('row', { name: 'Bestätigt nicht abgefragt', exact: true })).toBeVisible();
     await expectWholeStaffPanel(page);
     await expect(page).toHaveScreenshot('kyc-tax-residence-54-staff-unconfirmed.png', { fullPage: true });
   });

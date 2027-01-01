@@ -3227,6 +3227,12 @@
       "description": "The form of Send while both families can be paid: the field Address or invoice"
     },
     {
+      "id": "lightning-invoice",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-invoice",
+      "description": "Lightning payment: an invoice with its amount and expiry whose payment ended while the page stayed open (Lightning was switched off and on again); a new one waits for Continue"
+    },
+    {
       "id": "lightning-amount-from-code",
       "source": "src/components/home/wallet/passkey-spark-send.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-amount-from-code",

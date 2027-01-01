@@ -406,8 +406,10 @@ export default function PasskeySparkSend(props: SparkSendProps): JSX.Element {
   // Whether this view started the send the wallet is on (SparkSendFlow); kept here, since the flow is not mounted while
   // the session pauses.
   const ownSend = useRef(false);
-  // Whether the send the wallet is on is the payment of this scan: one that was started before it is not, also not one
-  // of the same code or one that got a new offer here.
+  // Whether the send the wallet is on was started for this scan: one that was started before it is not, also not one of
+  // the same code or one that got a new offer here. It stays true when the package goes on with an older open payment of
+  // the same invoice, which it does not report: the scan's amount, notes and expiry are shown then too. The package
+  // offers that payment only over the scan's amount, and the confirm step shows its own amount, fee and total.
   const ofScan = useRef(false);
   // However the view of a scan is left (its Back, the page header, Home, another page), a payment without the user's yes
   // ends. A session that pauses keeps the view, and React's second mount in StrictMode is no leaving: it follows

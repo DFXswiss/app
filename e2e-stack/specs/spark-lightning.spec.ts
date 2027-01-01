@@ -12,7 +12,7 @@
  * (`walletLookups.lnurl`), without which its destination check refuses such a code; the passkey confirmation needs
  * `transactionPasskeyConfirmation` and the e-mail account `emailPasswordLogin`. While one of them is off, cases 1,
  * 3 to 6 and 8 to 10 are skipped with that reason, while case 7 runs in both positions of the lookup
- * (it refuses its codes while that is off and pays them while it is on) and case 8 in both of `openCryptoPay`. Cases 2, 7 and 11 to 17 never skip for a
+ * (it refuses its codes while it is off and pays them while it is on) and case 8 in both positions of `openCryptoPay`. Cases 2, 7 and 11 to 17 never skip for a
  * switch: while the spark family, the destination check or the network Lightning is off, cases 11 to 15 and 17 prove that a
  * scanned invoice is refused, case 16 a pasted and an entered one, case 7, also while the LNURL lookup is off, a Lightning address and an LNURL-pay, and all
  * that no Lightning payment starts. While only the network Spark is off, cases 2 and 14 prove the same for a Spark
@@ -163,7 +163,7 @@ const MAINNET_ADDRESS = 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq';
 /** wallet-api in DEV itself, past front-api (compose.tests.yml), as fixtures/wallet-api.ts names it. */
 const WALLET_API_DEV_URL = process.env.E2E_WALLET_API_DEV_URL ?? 'http://wallet-api-dev:3000';
 
-// Whether the `@dfx.swiss/react` the app pins has `cancelSend` (DFXswiss/packages#441), as every version since 2.0.0-beta.22. It is never
+// Whether the `@dfx.swiss/react` the app pins has `cancelSend` (DFXswiss/packages#441): 2.0.0-beta.22 has it. It is never
 // read from the screen: with the wrong value case 12 fails, or cases 11 and 13 to 16.
 const CANCEL_SEND: boolean = true;
 

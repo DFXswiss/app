@@ -914,7 +914,7 @@ test.describe('KYC step TaxResidence', () => {
     await expect(page.getByRole('cell', { name: 'Österreich (AT)', exact: true })).toBeVisible();
     const confirmation = page.getByRole('row', { name: /^Bestätigt / });
     await expect(confirmation).toHaveText(
-      isConfirmed ? /^BestätigtJa \(\d{2}\.\d{2}\.\d{4}, \d{2}:\d{2}:\d{2}\)$/ : 'BestätigtNein',
+      isConfirmed ? /^BestätigtJa \(\d{2}\.\d{2}\.\d{4}, \d{2}:\d{2}:\d{2}\)$/ : 'Bestätigtnicht abgefragt',
     );
     // the submission time has a row of its own, also where the API asks no confirmation
     await expect(page.getByRole('row', { name: /^Eingereicht am \d{2}\.\d{2}\.\d{4}, [\d:]{8}$/ })).toHaveCount(
@@ -2012,8 +2012,9 @@ test.describe('KYC step TaxResidence', () => {
       });
       // The probe is an existing customer: older than the cut-off the API seeds (2027-01-01T00:00:00Z), so only the
       // cut-off of this setup gates it. An account created now is a new customer of the seeded cut-off as well, and its
-      // refusal would never end after the restore. From the seeded deadline on (taxResidenceDeadline, 2027-12-31) the
-      // API gates every account, and this probe needs another way to tell the two cut-offs apart.
+      // refusal would never end after the restore. The seeded deadline (taxResidenceDeadline, 2027-12-31) is the last
+      // day without a gate for existing customers: from 2028-01-01T00:00:00Z on the API gates every account, and this
+      // probe needs another way to tell the two cut-offs apart.
       await queryRows(
         `UPDATE user_data SET "tradeApprovalDate" = NOW(), created = '2026-01-01T00:00:00Z' WHERE id = $1`,
         [probe.userDataId],
@@ -2320,6 +2321,8 @@ test.describe('KYC step TaxResidence', () => {
       const wallet = await tradeReadyWallet(page, 'E2E tax sell wallet');
       if (!wallet) return;
 
+      // Leave Receive before the payment: the open page would show the payment in place of its code, a view without Back.
+      await backToDesk(page, 'Receive');
       // the sale lies within the wallet's balance and has a deposit address to quote
       await payForSale(wallet.address, 300_000);
       const account = required(
@@ -2339,7 +2342,6 @@ test.describe('KYC step TaxResidence', () => {
       trackRow('deposit', deposit.id);
 
       const answers = recordAnswers(page, 'PUT', (pathname) => pathname === '/v1/sell/paymentInfos');
-      await backToDesk(page, 'Receive');
       await openSellFromDesk(page);
       await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 60_000 });
       const sell = walletPage(page, 'Sell');
