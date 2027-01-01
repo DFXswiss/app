@@ -260,7 +260,8 @@ export function usePasskeyLiveUpdates(token: string | undefined): void {
 
     function failed(error: unknown): void {
       const status = (error as { statusCode?: unknown } | undefined)?.statusCode;
-      if (status === 401 || status === 403 || typeof walletApiRef.current.getConfig !== 'function') {
+      const api = walletApiRef.current as { getConfig?: unknown } | undefined;
+      if (status === 401 || status === 403 || typeof api?.getConfig !== 'function') {
         settled = true;
         return;
       }
