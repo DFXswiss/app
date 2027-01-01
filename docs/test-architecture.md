@@ -2210,6 +2210,15 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   and store the Spark address after the injection ends; it does not prove that wallet-api ever answers a challenge for
   another identity, or that a proof wallet-api itself refuses (400 `SparkIdentityProofRequired`, 403
   `SparkIdentityProofInvalid`) takes the same path.
+- **`e2e/passkey-spark-live.spec.ts`: a scripted event stream, Spark session and comparison.**
+  The page's `fetch` of `GET /v1/wallet/events` is answered by a `ReadableStream` the spec feeds, the Spark session is
+  the handbook's (`window.__dfxHandbookSpark`), whose reads answer at once from values the spec sets, and
+  `page.route` answers `POST /v1/wallet/spark/refresh`. A green run proves that each event, a stream opened again and the
+  end of a comparison reach the screen (the time of each is written to the output and judged by no case), that no timer
+  reads the Spark wallet while the stream works, that repeated reloads share one comparison, that limit and failure are
+  said, that the row of Bitcoin in the asset list shows a credited payment with the event `portfolio`, and that an
+  older wallet-api works as before; it does not prove when wallet-api learns of a payment, computes its portfolio or sends the
+  event, the time its reads take, nor the device's own Spark session.
 - **`e2e-stack/specs/spark-lightning.spec.ts`: Lightning and Spark against wallet-api's Spark simulator, and a
   third-party LNURL server that is a route of the browser.**
   The cases run the DEV build of the app against wallet-api in DEV, whose sync service (`wallet-sync-dev`) runs
@@ -2244,7 +2253,8 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   no offer is proved there. Case 2 proves that a BIP-21 code with an address goes on-chain only while `destinationCheck` is
   off; with only the spark family or the network Lightning off it accepts the amount screen or a refusal. While the
   account of case 13 (`passwordWallet` of the app, `emailPasswordLogin`) or of case 15 (`passwordWallet` of the app and of
-  wallet-api) is off, that case scans nothing and proves only that the build offers no such account. A green run proves, through the real app, front-api, wallet-api and its database: an invoice in
+  wallet-api) is off, that case scans nothing and proves only that the build offers no such account. Case 18 is skipped
+  without the spark family and runs in both positions of `sparkRefresh`. A green run proves, through the real app, front-api, wallet-api and its database: an invoice in
   sats and in CHF, paid by the faucet, shown paid by itself, with balance and history (in the glass design instead: two
   payments to the wallet's Spark address, with balance and history, and no invoice form on Receive); payments started from a QR image
   in front of the camera to a BOLT11 invoice, BIP-21 with an address and `lightning=` (nothing is prepared before the answer of its held check) and a Spark address of a second wallet, each
@@ -2254,8 +2264,16 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   payment screen of a send: while it is prepared the receiver and the amount as values and fee and total as grey bars, after
   the yes the confirmed total and fee without a grey bar, both waits with the progress and its long-wait line and
   no confirm button, and at the end **Payment sent** with the amount (the real answers of the prepared send and of the
-  signature reach the page only after the visitor waited); and the refusal
-  of an expired invoice and of an LNURL over plain http. It does not prove: real Spark leaves, leaf swaps and FROST
+  signature reach the page only after the visitor waited); a payment that shows on the open desk without a visitor's
+  action, and **Reload data** in the position of wallet-api's constant `sparkRefresh`: with it wallet-api takes the
+  comparison as a new one, after the one before has ended, and the wallet says **Data reloaded.** once that has ended,
+  without it the wallet says so after its reload and never asks for one (case 18, which skips in neither position; with
+  the constant and the live events the page never sets the desk's timed reads of 15 and 60 seconds while the payment
+  arrives, and no read of the Spark wallet failed, whose repeat a timer starts, so an event showed it, on a desk with the
+  asset list the one of the portfolio); and the refusal
+  of an expired invoice and of an LNURL over plain http. It does not prove: how long the payment of case 18 took from
+  wallet-api to the screen nor, against a wallet-api without the constant, that anything but a timed read showed it,
+  real Spark leaves, leaf swaps and FROST
   signing rounds, the cryptographic check of the device's transfer signature (the simulator checks its shape only), an
   invoice of a wallet's own Lightning address, a
   real Lightning network or service provider, Breez, mainnet, nor how the app ends when a real third-party server's

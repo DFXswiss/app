@@ -5134,9 +5134,10 @@ test.describe('Passkey Lightning payment states', () => {
   // The payment of a scan starts by itself once. When it is gone while the page stays open, a new one waits for Continue:
   // here wallet-api switches Lightning off, which ends the payment, and on again; the refresh on focus of the live updates
   // (switch walletLiveUpdates, passkey-live.ts) reads the config each time. Without Expert mode, as in Staging and
-  // Production, and on a Mainnet that keeps two or more networks: with Expert mode, on Testnet, or on a Mainnet with fewer
-  // than two networks and no EVM address (networkPages in passkey-desk.tsx) the scan page starts anew as well whenever the
-  // offered networks change, and the code is gone.
+  // Production, on a Mainnet that keeps two or more networks, and opened without a network in the link: with Expert mode, on
+  // Testnet, on a Mainnet with fewer than two networks and no EVM address (networkPages in passkey-desk.tsx), or opened by
+  // a link that names a network (`?network=`, linkedNetwork there) the scan page starts anew as well whenever the offered
+  // networks change, and the code is gone.
   test('waits for Continue after Lightning was switched off and on again during a payment with a fixed amount', async ({
     page,
   }) => {
