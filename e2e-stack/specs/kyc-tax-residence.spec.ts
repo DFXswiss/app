@@ -899,6 +899,39 @@ test.describe('KYC step TaxResidence', () => {
     await expect(confirmation).toHaveText(
       isConfirmed ? /^BestätigtJa \(\d{2}\.\d{2}\.\d{4}, \d{2}:\d{2}:\d{2}\)$/ : 'BestätigtNein',
     );
+    // the submission time has a row of its own, also where the API asks no confirmation
+    await expect(page.getByRole('row', { name: /^Eingereicht am \d{2}\.\d{2}\.\d{4}, [\d:]{8}$/ })).toHaveCount(
+      result.submittedAt ? 1 : 0,
+    );
+  });
+
+  test('a customer whose country list did not load tries again and gets the form with the known country', async ({
+    page,
+  }) => {
+    const user = await createUser({ country: 'CH', tag: 'tax-residence-countries' });
+    await setPersonalAccount(user.userDataId, '1980-01-31');
+    await createKycStep(user.userDataId, { name: 'TaxResidence', status: 'InProgress' });
+
+    // the country list does not reach the browser until the customer tries again; everything else is the real stack
+    let isReachable = false;
+    await page.route(
+      (url) => url.pathname === '/v1/country',
+      (route) => (isReachable ? route.continue() : route.abort('connectionfailed')),
+    );
+    await gotoWithSession(page, '/kyc?step=TaxResidence', user.jwt);
+    const formInfo = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'GET' && /^\/v2\/kyc\/data\/tax\/\d+$/.test(new URL(response.url()).pathname),
+      { timeout: 60000 },
+    );
+    await page.getByRole('button', { name: 'Start' }).click();
+    const info = (await (await formInfo).json()) as FormInfo;
+    test.skip(!info.residenceCountry, 'the API names no residence country, so the form does not wait for the list');
+
+    await expect(page.getByText('The countries could not be loaded.', { exact: true })).toBeVisible({ timeout: 20000 });
+    isReachable = true;
+    await page.getByRole('button', { name: 'Try again', exact: true }).click();
+    await expect(countryField(page, 1)).toHaveValue('Switzerland', { timeout: 20000 });
   });
 
   test('staff see no tab Steuerlicher Wohnsitz for an account without the step, also when the URL names it', async ({
@@ -1907,7 +1940,11 @@ test.describe('KYC step TaxResidence', () => {
         completePersonalData: true,
         language: 'EN',
       });
-      await queryRows(`UPDATE user_data SET "tradeApprovalDate" = NOW() WHERE id = $1`, [probe.userDataId]);
+      // an existing customer: created after the cut-off of these cases (2000) and before the one the API's database has
+      // (2027-01-01), so the quote is refused during the cases and no longer once the setting is restored
+      await queryRows(`UPDATE user_data SET "tradeApprovalDate" = NOW(), created = '2020-01-01' WHERE id = $1`, [
+        probe.userDataId,
+      ]);
       const chf = required(
         (await apiGet<{ id: number; name: string }[]>('/fiat')).find((f) => f.name === 'CHF'),
         'CHF',
