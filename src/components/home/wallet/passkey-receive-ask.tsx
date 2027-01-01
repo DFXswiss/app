@@ -113,23 +113,22 @@ function useNewIncoming(
     // In a history with every payment of the account the known one is really gone, also in the first complete one.
     const allHere = before.whole ?? (complete && whole);
     const isOlder = (row: IncomingRow) => !allHere && row.confirmed && isLast(row);
+    // At the end of the sync also a payment it found before, which could still be an older one then.
+    const canReplace = (row: IncomingRow) => (isUnknown(row) ? !isOlder(row) : learning && allHere);
     const besides = new Map(before.waiting.map((old) => [old.row.txid, old.beside]));
     const waiting: WaitingPayment[] = [];
     for (const old of before.waiting) {
       // One that is still here is listed again below while it waits.
       if (txids.includes(old.row.txid)) continue;
       const replacement = incoming.find(
-        (row) =>
-          isUnknown(row) &&
-          !isOlder(row) &&
-          !old.beside.has(row.txid) &&
-          Number(row.netAmount) === Number(old.row.netAmount),
+        (row) => canReplace(row) && !old.beside.has(row.txid) && Number(row.netAmount) === Number(old.row.netAmount),
       );
       if (replacement) {
         before.txids.add(replacement.txid);
         besides.set(replacement.txid, old.beside);
-        // What the page saw up to the first complete history stays known, whatever comes back.
-        if (!learning) before.replaced.set(replacement.txid, [...(before.replaced.get(old.row.txid) ?? []), old]);
+        // What the page saw up to the first complete history stays known, whatever comes back, and replaces one payment.
+        if (learning) before.waiting.forEach(({ beside }) => beside.add(replacement.txid));
+        else before.replaced.set(replacement.txid, [...(before.replaced.get(old.row.txid) ?? []), old]);
       } else waiting.push(old);
     }
     if (learning) txids.forEach((txid) => before.txids.add(txid));
