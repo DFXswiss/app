@@ -278,7 +278,7 @@ type WalletDataRequest = { url: string; method: 'GET' | 'POST'; data?: unknown }
 //   POST wallet/wallets/:id/name { name: string | null } -> the wallet   400 WalletNameInvalid, 404 WalletNotFound,
 //        409 WalletNameNotSupported, 403 WalletFeatureDisabled
 //
-// The reload of the prices (DFXswiss/wallet-api#422, docs/asset-prices.md "Reload"), for which the pinned package has no
+// The reload of the prices (DFXswiss/wallet-api#476,docs/asset-prices.md "Reload"), for which the pinned package has no
 // method either, goes the same way until it has one:
 //   POST wallet/prices/reload (no body) -> 202 { requestedAt, doneAt: null }: asks wallet-api for a fresh comparison of
 //        the prices with their source   401, 429 PriceReloadRateLimited, 404 from a wallet-api without the route
