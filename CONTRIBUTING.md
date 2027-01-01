@@ -1132,6 +1132,14 @@ build with the switch off has it.
   "Display QR code". The switch changes only how the app shows what the API already sends, so it is in this app.
   `src/__tests__/payment-link.screen.test.tsx` and `src/__tests__/payment-routes.screen.test.tsx` test both positions, and
   the QR code cases of `e2e-stack/specs/payment-links.spec.ts` follow it in the switch set of the run.
+- `invoicePayerMode` (the page `/invoice` for the person who pays an invoice): when it is on, `/invoice` with `pay` set
+  to `1`, `true` or `yes`, the link of the QR code on a paper invoice (`/invoice?recipient=<route>&pay=1`), speaks to
+  the payer: the merchant of the link as text, the invoice number and the amount to type in, and the way on to `/pl`,
+  which gets the parameters of the checked payment and no other one of the opened link. When it is off, or `pay` has
+  another value or is missing, `/invoice` is the merchant's page that creates a link. It only changes how the app shows
+  the two calls the page makes in both positions, so the switch is in this app.
+  `src/__tests__/invoice-payer-mode.test.tsx` tests both positions, and the payer cases of
+  `e2e-stack/specs/payment-links.spec.ts` follow it in the switch set of the run.
 
 Point 7 holds in the files themselves: `stg.json` equals `prd.json` in every switch, by the interpretation of [Staging
 and Production have identical feature switches](#staging-and-production-have-identical-feature-switches) at every
