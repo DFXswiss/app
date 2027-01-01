@@ -513,10 +513,15 @@ export function cancelledPayment(own: string, broken = false): bitcoin.Transacti
 // payment, the account's balance on the wallet's first receive address (with its previous transaction), paid back to
 // that address, and, when given, the signed payment it replaces (`originalTransaction`). A fixture: no wallet-api
 // decided it and no node will see it.
-export function preparedCancel(txid: string, own: string, originalTransaction?: string): Record<string, unknown> {
+export function preparedCancel(
+  txid: string,
+  own: string,
+  originalTransaction?: string,
+  { fee, feeRate } = { fee: CANCEL_FEE, feeRate: CANCEL_FEE_RATE },
+): Record<string, unknown> {
   const funding = fundingTransaction(own);
   const inputTxid = funding.getId();
-  const refund = DESK_BALANCE_SATS - CANCEL_FEE;
+  const refund = DESK_BALANCE_SATS - fee;
   const psbt = new bitcoin.Psbt({ network: REGTEST });
   psbt.addInput({
     hash: inputTxid,
@@ -535,8 +540,8 @@ export function preparedCancel(txid: string, own: string, originalTransaction?: 
     txid: bitcoin.Transaction.fromBuffer(psbt.data.globalMap.unsignedTx.toBuffer()).getId(),
     refundAddress: own,
     refund,
-    fee: CANCEL_FEE,
-    feeRate: CANCEL_FEE_RATE,
+    fee,
+    feeRate,
     vsize: 110,
     originalFee: SEND_FEE,
     ...(originalTransaction === undefined ? {} : { originalTransaction }),
@@ -568,11 +573,12 @@ function rateOfFee(fee: number, vsize: number): number {
   return Math.ceil((fee * 10) / vsize) / 10;
 }
 
-// The desk wallet's first receive address (BIP-84 receive index 0), which the app posts first.
-export function deskReceiveAddress(): string {
-  const key = deskWalletAccount().deriveChild(0).deriveChild(0);
+// The desk wallet's receive address at `index` (BIP-84): the app posts index 0 first, and index 1 is the open one of
+// deskAccountAnswer, where change and recovered coins go.
+export function deskReceiveAddress(index = 0): string {
+  const key = deskWalletAccount().deriveChild(0).deriveChild(index);
   const { address } = bitcoin.payments.p2wpkh({ pubkey: key.publicKey as Uint8Array, network: REGTEST });
-  if (address === undefined) throw new Error('the desk wallet has no first receive address');
+  if (address === undefined) throw new Error(`the desk wallet has no receive address ${index}`);
   return address;
 }
 

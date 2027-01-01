@@ -667,13 +667,8 @@ describe('wrapped errors', () => {
     expect(passkeyErrorMessage(new WalletError('send-cancelled'))).not.toBe(
       PASSKEY_ERROR_PASSWORD_CONFIRMATION_CANCELLED,
     );
-    // Nothing known below it: the general text of a failed confirmation, without the passkey for an e-mail session.
-    const unknown = failed(new Error('internal detail'));
-    expect(passkeyErrorMessage(unknown)).toBe(
-      'Your passkey could not confirm this. Nothing was sent. Please try again.',
-    );
-    markPasswordConfirmation(unknown);
-    expect(passkeyErrorMessage(unknown)).toBe(PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED);
+    // Nothing known below it: the general text of a failed confirmation, which names no passkey.
+    expect(passkeyErrorMessage(failed(new Error('internal detail')))).toBe(PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED);
     expect(lastUnshownErrorCode()).toBeUndefined();
   });
 

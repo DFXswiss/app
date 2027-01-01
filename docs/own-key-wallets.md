@@ -1053,7 +1053,7 @@ be shown with the published simulator, so nothing of steps 2 to 8 may rest on a 
 longer than proof 9 shows. **Proof 11 has failed on `bitbox-api` 0.13.0**, the library of the signer then: the signers of
 PKG-3 (steps 3 and 6 of section 7) have to be built on `@bitboxswiss/bitbox-api`, the maker's successor package. That
 version pins `bitcoinjs-lib` 7.0.1, which has a published advisory (GHSA-8vv3-6qpc-gpw6). The library is in the product
-since the app pins `@dfx.swiss/wallet` `2.0.0-beta.51`; an override in `package.json` installs it with the app's own,
+since the app pins `@dfx.swiss/wallet` `2.0.0-beta.37`; an override in `package.json` installs it with the app's own,
 fixed `bitcoinjs-lib` (`e2e-stack/README.md`, "BitBox02 simulators").
 
 Results of the test run `tr-bced037fd92b` of commit `5bcf4d2f` (2026-12-29, an arm64 test VM with 8 cores, the

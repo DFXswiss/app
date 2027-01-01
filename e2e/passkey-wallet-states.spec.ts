@@ -1,5 +1,6 @@
 import { expect, imagesLoaded, test, type Locator, type Page, type Route } from './visual/fixtures';
 import {
+  cancelledPayment,
   DESK_CONFIG,
   DESK_RECEIVED,
   DESK_SENT,
@@ -9,6 +10,7 @@ import {
   SEND_PREPARE_FIAT,
   deskConfig,
   deskOutgoing,
+  deskReceiveAddress,
   fulfillJson,
   installDeskRoutes,
   installLoginRoutes,
@@ -6577,11 +6579,15 @@ test.describe('Passkey OpenCryptoPay states', () => {
   });
 
   test('shows the review of taking the bitcoin back', async ({ page }) => {
-    const txid = 'ab'.repeat(32);
+    // @dfx.swiss/wallet takes coins back only from a payment it proves: wallet-api sends it signed, and the fee stays
+    // within the rate the recovery asks for (fast of DESK_FEES, 3 sat/vB for 110 vB).
+    const original = cancelledPayment(deskReceiveAddress(1));
+    const txid = original.getId();
     const payment = onChain('submitted', { txid, outcomeUnknown: true, recoverableAt: '2026-12-01T10:00:00.000Z' });
     const view = await openOcp(page, payment);
     await page.route('**/v1/wallet/open-crypto-pay/payments/*/recover/prepare', (route) => {
-      const prepared = preparedCancel(txid, String(route.request().postDataJSON().changeAddress));
+      const { changeAddress } = route.request().postDataJSON();
+      const prepared = preparedCancel(txid, String(changeAddress), original.toHex(), { fee: 330, feeRate: 3 });
       return fulfillJson(route, { ...prepared, paymentId: OCP_ID, amount: prepared.refund }, 201);
     });
     await view.getByRole('button', { name: 'Take the bitcoin back', exact: true }).click();
