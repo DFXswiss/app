@@ -31,6 +31,9 @@ export const SALE_OUTGOING_TITLES: Record<WalletBitcoinOutgoing['status'], strin
   replaced: 'Sale cancelled',
 };
 export const SALE_CANCELLING = 'Sale is being cancelled…';
+// A sale whose payment the network refused after the submit, on its confirmation, in the history and on its transaction
+// page (sentNotFinal of passkey-submit.ts, outcomeOpen of passkey-outgoing.tsx).
+export const SALE_NOT_FINAL = 'Sale sent, outcome open';
 
 // The state of a sale on the transaction page while wallet-api's outbox does not decide it: its payment waits for a
 // block, or is in one and DFX has not paid out yet (the merged history's detail then shows DFX's own state).

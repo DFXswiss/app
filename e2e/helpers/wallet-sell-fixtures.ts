@@ -147,7 +147,7 @@ export function sellQuote(
 export async function installSellRoutes(
   page: Page,
   scenario: SellScenario,
-  { kycLevel = 50, hold }: { kycLevel?: number; hold?: TradeHold } = {},
+  { kycLevel = 50, sentRow = {}, hold }: Pick<WalletSellOptions, 'kycLevel' | 'sentRow' | 'hold'> = {},
 ): Promise<string[]> {
   const unexpected: string[] = [];
   let address = '';
@@ -162,10 +162,8 @@ export async function installSellRoutes(
     const path = url.pathname;
     const method = request.method();
     if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/account') && sent) {
-      return fulfillJson(
-        route,
-        deskAccountAnswer(request.postData(), { outgoing: [{ ...deskOutgoing(sent, 'broadcast'), txid: sent }] }),
-      );
+      const row = { ...deskOutgoing(sent, 'broadcast'), ...sentRow, txid: sent };
+      return fulfillJson(route, deskAccountAnswer(request.postData(), { outgoing: [row] }));
     }
     if (path.startsWith('/v1/wallet/')) return route.fallback();
     if (method === 'GET' && path === '/v1/auth/signMessage') {
@@ -210,6 +208,21 @@ export async function installSellRoutes(
         return fulfillJson(route, sellQuote(amount, currency, { error: 'LimitExceeded', isValid: false }));
       return fulfillJson(route, sellQuote(amount, currency));
     }
+    // A sale into the fiat balance (/wallet/fiat-balance), paid to the same deposit address.
+    if (method === 'PUT' && path === '/v1/fiatBalance/sell') {
+      const { id, depositAddress, blockchain, asset, amount, estimatedAmount } = sellQuote(Number(SELL_PAYABLE), 'CHF');
+      const currency = { id: CHF.id, name: CHF.name };
+      return fulfillJson(route, {
+        id,
+        depositAddress,
+        blockchain,
+        asset,
+        amount,
+        currency,
+        estimatedAmount,
+        isValid: true,
+      });
+    }
     unexpected.push(`${method} ${path}`);
     return fulfillJson(route, { statusCode: 404, message: 'No fixture' }, 404);
   });
@@ -224,21 +237,25 @@ export async function navigateInApp(page: Page, path: string): Promise<void> {
   }, path);
 }
 
-interface WalletSellOptions {
+export interface WalletSellOptions {
   kycLevel?: number;
   desk?: DeskRouteOptions;
+  sentRow?: Record<string, unknown>;
   hold?: TradeHold;
+  appForm?: boolean;
 }
 
 /**
  * Opens the fixture wallet, then /wallet/sell by an in-app navigation, and waits for no form: the wallet signs in to DFX
- * against the routes above. `desk` names how wallet-api answers the payment.
+ * against the routes above. `desk` names how wallet-api answers the payment, `sentRow` the fields of its row in the
+ * account answer after the submit; `appForm` opens the app's sell form in the page (switchSellFlowOff).
  */
 export async function enterWalletSell(
   page: Page,
   scenario: SellScenario,
   options: WalletSellOptions = {},
 ): Promise<string[]> {
+  if (options.appForm) await switchSellFlowOff(page);
   await openDesk(page, 'unlocked', true, { prepare: true, submit: 'ok', ...options.desk }, [CHF, EUR]);
   await registerThroughGuidance(page);
   await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
@@ -247,13 +264,18 @@ export async function enterWalletSell(
   return unexpected;
 }
 
-/** enterWalletSell, until the wallet's own sale shows what `scenario` names. */
+/** enterWalletSell, until the page shows what `scenario` names, or the app's sell form (`appForm`). */
 export async function openWalletSell(
   page: Page,
   scenario: SellScenario,
   options: WalletSellOptions = {},
 ): Promise<string[]> {
   const unexpected = await enterWalletSell(page, scenario, options);
+  if (options.appForm) {
+    const amount = page.getByRole('region', { name: 'Sell' }).getByRole('spinbutton').first();
+    await expect(amount).toBeVisible({ timeout: 30_000 });
+    return unexpected;
+  }
   const first =
     scenario === 'listsFailed'
       ? 'wallet-sell-load-failed'

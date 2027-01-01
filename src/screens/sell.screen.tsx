@@ -78,7 +78,13 @@ import {
   useSellPayment,
   WALLET_SELL_UNAVAILABLE,
 } from '../hooks/sell-shared.hook';
-import { PAYMENT_RESUBMIT_HINT, paymentFailure, submitFailureCode } from '../components/home/wallet/passkey-submit';
+import { saleCancellationTitle } from '../components/home/wallet/passkey-outgoing';
+import {
+  PAYMENT_RESUBMIT_HINT,
+  paymentFailure,
+  sentNotFinal,
+  submitFailureCode,
+} from '../components/home/wallet/passkey-submit';
 import { displayWalletAddress } from '../util/lnurl';
 import {
   SALE_QUOTE_CHANGED,
@@ -208,6 +214,7 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
     isTxDone,
     confirmedPaymentInfo,
     sellTxId,
+    sentPayment,
     pay,
     resubmitKept,
   } = useSellPayment({
@@ -224,6 +231,10 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
   const quoteAskedRef = useRef<SaleAsked>();
   // The quoteGeneration of the quote the running payment confirmed: a form edited since has a quote of its own.
   const confirmedGeneration = useRef<number>();
+  // A payment that is being or was cancelled pays nothing to DFX, also one whose lost submit the hook completed from
+  // wallet-api's row: the completion shows that state instead of its success, and it decides over an open outcome.
+  const cancelled = saleCancellationTitle(sentPayment);
+  const notFinal = !cancelled && sentNotFinal(sentPayment);
 
   // form
   const { control, handleSubmit, setValue, resetField } = useForm<FormData>({ mode: 'onTouched' });
@@ -757,7 +768,7 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
     {
       title: bankAccountSelection
         ? translate('screens/sell', 'Select payment account')
-        : isTxDone
+        : isTxDone && !notFinal && !cancelled
           ? translate('screens/buy', 'Done!')
           : showsSwitchScreen
             ? translate('screens/buy', 'Switch address')
@@ -802,6 +813,8 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
           navigateOnClose={wallet === undefined}
           txId={sellTxId}
           onClose={wallet?.onDone}
+          notFinal={notFinal}
+          cancelled={cancelled}
         />
       ) : keptPayment ? (
         // Only the kept order and its Try again: what the page shows is what Try again submits.

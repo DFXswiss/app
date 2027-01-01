@@ -16,7 +16,7 @@ export type EvmOfferReader = (session: OpenPasskey) => Promise<void>;
 interface RingRegistration {
   status: EvmRegistration;
   running: boolean;
-  // wallet-api did not offer EVM since the last try: with its next offer the registration starts again by itself.
+  // wallet-api's last answer did not offer EVM: with its next offer the registration starts again by itself.
   withdrawn: boolean;
   // The address registration of the sign-in (passkey-desk.tsx), until its answer was looked at once.
   signIn?: Promise<unknown>;
@@ -64,7 +64,8 @@ async function register(session: OpenPasskey, keys: KeyRing, signIn?: Promise<un
 }
 
 // Brings every mounted desk to wallet-api's newest offer, also one that mounts meanwhile. Resolves with whether there was
-// a desk at all.
+// a desk at all. Two desks are never mounted at once: every wallet page is the one desk of src/screens/home.screen.tsx,
+// which opens no wallet in the widget or the library. So each desk keeps its own offer.
 async function renewOffers(session: OpenPasskey): Promise<boolean> {
   const asked = new Set<EvmOfferReader>();
   const open = () => [...offerReaders].filter((reader) => !asked.has(reader));
@@ -135,8 +136,10 @@ export function useEvmRegistration(
   useEffect(() => {
     if (!keys || offered === undefined) return;
     const registration = registrationOf(keys);
-    if (!offered) registration.withdrawn = true;
-    else if (registration.status === 'waiting' || registration.withdrawn) confirmEvmAddress();
+    const renewed = registration.withdrawn;
+    // The offer ends the interruption, also while a registration runs: that one then answers for the renewed offer.
+    registration.withdrawn = !offered;
+    if (offered && (registration.status === 'waiting' || renewed)) confirmEvmAddress();
   }, [offered, keys]);
   return useSyncExternalStore(subscribe, () => (keys ? registrationOf(keys).status : 'failed'));
 }

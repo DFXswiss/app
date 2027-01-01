@@ -31,6 +31,7 @@ jest.mock('../contexts/wallet.context', () => ({
   WalletType: { PASSKEY: 'Passkey' },
   useWalletContext: () => ({ activeWallet: 'Passkey' }),
 }));
+jest.mock('../components/home/wallet/passkey-payment-status', () => ({ useSubmittedPayment: () => undefined }));
 jest.mock('../hooks/tx-helper.hook', () => ({
   useTxHelper: () => ({
     sendTransaction: mockSend,

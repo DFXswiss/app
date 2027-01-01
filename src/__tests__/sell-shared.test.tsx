@@ -18,6 +18,9 @@ let mockContextAccounts: unknown[] | undefined;
 let mockContextAccountsError: unknown;
 let mockContextCurrencies: unknown[] | undefined;
 let mockActiveWallet: string | undefined;
+let mockFollowed: { txid?: string };
+let mockRowStatus = 'broadcast';
+let mockRowCancellation: { state: string } | undefined;
 
 jest.mock('@dfx.swiss/react', () => ({
   Blockchain: { BITCOIN: 'Bitcoin', ETHEREUM: 'Ethereum' },
@@ -61,6 +64,12 @@ jest.mock('../contexts/wallet.context', () => ({
   WalletType: { PASSKEY: 'Passkey' },
   useWalletContext: () => ({ activeWallet: mockActiveWallet }),
 }));
+jest.mock('../components/home/wallet/passkey-payment-status', () => ({
+  useSubmittedPayment: (txid: string | undefined) => {
+    mockFollowed = { txid };
+    return txid && { txid, status: mockRowStatus, ...(mockRowCancellation && { cancellation: mockRowCancellation }) };
+  },
+}));
 jest.mock('../hooks/tx-helper.hook', () => ({
   useTxHelper: () => ({
     sendTransaction: mockSend,
@@ -79,6 +88,8 @@ jest.mock('../components/home/wallet/passkey-submit', () => ({
   paymentAlreadyOut: (error: { out?: boolean }) => !!error?.out,
   prepareEnded: (error: { ended?: boolean }) => !!error?.ended,
   submitFailureCode: (error: { code?: string }) => error?.code,
+  keptPaymentTxid: (error?: { code?: string; prepared?: { prepare?: { txid?: string } } }) =>
+    error?.code === 'submit-unknown' ? error.prepared?.prepare?.txid : undefined,
   paymentFailure: (error: { retry?: boolean; text?: string }) => ({
     text: error.text ?? 'failure',
     retry: !!error.retry,
@@ -141,6 +152,8 @@ beforeEach(() => {
   mockContextAccountsError = undefined;
   mockContextCurrencies = [CHF, USD];
   mockActiveWallet = 'Passkey';
+  mockRowStatus = 'broadcast';
+  mockRowCancellation = undefined;
   mockCanSend.mockReturnValue(true);
   mockUpdateAccount.mockResolvedValue(ACCOUNT);
   mockReceiveFor.mockResolvedValue(ORDER);
@@ -571,8 +584,12 @@ describe('useSellPayment', () => {
       expect(result.current.sellTxId).toBe('0xhash');
       expect(mockSend).not.toHaveBeenCalled();
       expect(mockResubmit).not.toHaveBeenCalled();
+      // wallet-api's Bitcoin account is never asked for an EVM payment.
+      expect(mockFollowed.txid).toBeUndefined();
+      expect(result.current.sentPayment).toBeUndefined();
 
       await act(async () => void (await result.current.pay(ORDER, ACCOUNT as never, CHF as never)));
+      expect(mockFollowed.txid).toBe('txid');
       expect(mockSend).toHaveBeenCalledWith(ORDER);
       expect(evmPay).toHaveBeenCalledTimes(1);
     });
@@ -652,6 +669,52 @@ describe('useSellPayment', () => {
     // Without an account the payout currency cannot be kept: nothing is sent.
     await act(async () => expect(await result.current.pay(ORDER, undefined, CHF as never)).toBe('failed'));
     expect(mockSend).toHaveBeenCalledTimes(2);
+  });
+
+  // Review 2 at 289a2d3b: the transaction of a kept payment is known, so it is followed from the moment it is kept. The
+  // double of the hook names every transaction it is asked for at once, as wallet-api does for a payment it took.
+  it('follows the prepared transaction of a kept payment and shows the sale as paid once wallet-api names it', async () => {
+    const failure = { code: 'submit-unknown', retry: true, prepared: { prepare: { txid: 'txid-9' } } };
+    mockSend.mockRejectedValueOnce(failure);
+    const { result } = pay();
+    await act(async () => expect(await result.current.pay(ORDER, ACCOUNT as never, CHF as never)).toBe('kept'));
+
+    expect(result.current.keptPayment).toBeUndefined();
+    expect(result.current.isTxDone).toBe(true);
+    expect(result.current.sellTxId).toBe('txid-9');
+    expect(result.current.confirmedPaymentInfo).toBe(ORDER);
+    expect(mockFollowed.txid).toBe('txid-9');
+    expect(mockResubmit).not.toHaveBeenCalled();
+    expect(mockSend).toHaveBeenCalledTimes(1);
+  });
+
+  // Review 2 at b82aa665: the row that ends a lost submit can say that the payment is being or was cancelled. The hook
+  // passes that row on, so that the page shows the cancellation instead of a success (saleCancellationTitle).
+  it.each([
+    ['replaced', 'cancelled'],
+    ['broadcast', 'cancelled'],
+    ['broadcast', 'pending'],
+  ])('passes the cancellation of a lost submit on (row %s, cancellation %s)', async (status, state) => {
+    mockRowStatus = status;
+    mockRowCancellation = { state };
+    mockSend.mockRejectedValueOnce({ code: 'submit-unknown', retry: true, prepared: { prepare: { txid: 'txid-9' } } });
+    const { result } = pay();
+    await act(async () => expect(await result.current.pay(ORDER, ACCOUNT as never, CHF as never)).toBe('kept'));
+
+    expect(result.current.keptPayment).toBeUndefined();
+    expect(result.current.sellTxId).toBe('txid-9');
+    expect(mockFollowed.txid).toBe('txid-9');
+    expect(result.current.sentPayment).toEqual({ txid: 'txid-9', status, cancellation: { state } });
+    expect(mockResubmit).not.toHaveBeenCalled();
+  });
+
+  it('follows no transaction for a kept refusal, whose outcome is known', async () => {
+    mockSend.mockRejectedValueOnce({ code: 'submit-refused', retry: true, prepared: { prepare: { txid: 'txid-9' } } });
+    const { result } = pay();
+    await act(async () => expect(await result.current.pay(ORDER, ACCOUNT as never, CHF as never)).toBe('kept'));
+    expect(mockFollowed.txid).toBeUndefined();
+    expect(result.current.keptPayment).toBeDefined();
+    expect(result.current.isTxDone).toBe(false);
   });
 
   it('offers the manual transfer for a final refusal and an unknown failure on the app page', async () => {
@@ -810,6 +873,27 @@ describe('useSellPayment', () => {
     await act(async () => expect(await result.current.resubmitKept(kept)).toBe('failed'));
     expect(setErrorMessage).toHaveBeenLastCalledWith(`screens/sell:${SELL_FAILED_MANUAL}`);
     expect(result.current.walletError).toBeUndefined();
+  });
+
+  it('keeps a sale done when the network refuses its payment after the submit, and follows only a passkey payment', async () => {
+    const { result, rerender } = pay();
+    expect(mockFollowed.txid).toBeUndefined();
+    await act(async () => expect(await result.current.pay(ORDER, ACCOUNT as never, CHF as never)).toBe('done'));
+    expect(mockFollowed.txid).toBe('txid');
+    expect(result.current.sentPayment).toEqual({ txid: 'txid', status: 'broadcast' });
+    mockRowStatus = 'rejected';
+    rerender();
+    expect(result.current.sentPayment).toEqual({ txid: 'txid', status: 'rejected' });
+    expect(result.current.isTxDone).toBe(true);
+    expect(result.current.confirmedPaymentInfo).toBe(ORDER);
+    expect(result.current.sellTxId).toBe('txid');
+    expect(result.current.walletError).toBeUndefined();
+
+    mockActiveWallet = 'MetaMask';
+    const other = pay(false);
+    await act(async () => expect(await other.result.current.pay(ORDER, ACCOUNT as never, CHF as never)).toBe('done'));
+    expect(other.result.current.sellTxId).toBe('txid');
+    expect(mockFollowed.txid).toBeUndefined();
   });
 
   it('keeps no payment in a session store that is gone', async () => {

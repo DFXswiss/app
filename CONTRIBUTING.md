@@ -957,9 +957,10 @@ build with the switch off has it.
   `src/__tests__/passkey-business-detail.test.tsx` and `src/__tests__/passkey-business-history.test.tsx` the background
   loads. `e2e-stack/specs/passkey-wallet.spec.ts` shows a payment unconfirmed and then confirmed without a page reload.
   Under the [hard rule on events](#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based) an open wallet
-  that runs without the stream is a defect. The load every 60 seconds does not yet meet point 6 of that rule and is a
-  defect under point 8: it runs in place of the stream while the stream is down, so the user depends on it, and no event
-  it finds is logged.
+  that runs without the stream is a defect. The load every 60 seconds is a safety net that no page may depend on, and a
+  change it finds before an event did is logged as a defect of the event path (point 6, `noteNews`). The background
+  loads on focus and on the tab's return start before the config answers; its answer only opens the stream and drops no
+  pending load.
 - `buyPriceEstimate` (price on the buy page while verification is required): when it is on and the account's quote is
   refused with a quote error that verification, personal data, a limit request, a recommendation or an email lifts
   (`ESTIMATE_QUOTE_ERRORS` in `src/hooks/buy-estimate.hook.ts`), the buy page still shows "You get about", the rate and
@@ -1282,8 +1283,9 @@ cover API data with and without the feature.
   The send page then offers no other fee, no other amount and no Try again (`refusalRemedy` `sent`), as each would be a
   second payment: only a speed-up or a cancellation changes the payment that is out.
   422 `BroadcastRejected` with `reason` `refusedAfterSent` (the network had taken the transaction and now refuses it, so it
-  may still be confirmed) is handled the same way (`passkeyRefusedAfterSent`); Cancel payment and Speed up say it in their
-  own words and read wallet-api's status again, never that the cancellation or speed-up was not sent.
+  may still be confirmed) never leads to a second payment either (`passkeyRefusedAfterSent`; a send, a sale and a payment
+  of an imported wallet show it as sent with an open outcome, see below); Cancel payment and Speed up say it in their own
+  words and read wallet-api's status again, never that the cancellation or speed-up was not sent.
   After one of these two reasons, `PaymentSpedUp` or `PrepareAlreadySubmitted` (`paymentAlreadyOut`) a page of a sale
   offers neither a second payment of that order, also
   not after Back and Continue (`useSellPayment` remembers the order), nor its deposit address. The view of a payment link
@@ -1293,9 +1295,13 @@ cover API data with and without the feature.
   (`NOT_THE_PASSKEY`): none of them is a failure of the passkey. A submit answered with `queued` or `broadcast` and
   `alreadySubmitted` is a sent payment, also when another prepare queued the identical transaction. wallet-api's `reason`
   (`superseded`, `inputsSpent`, `feeTooLow`) adds a sentence on the cause (`endedNote`); without one, or for a reason the
-  app does not know, the page says only that the payment was prepared again. The first submit of a payment also reads 422
-  `BroadcastRejected` with `feeTooLow` or `inputsSpent` that way (`sendEnded`); Try again of a kept payment never does,
-  because the network may already have had that payment. The package (DFXswiss/packages#451) asks for a second
+  app does not know, the page says only that the payment was prepared again. A send, a sale and a payment of
+  an imported wallet are never prepared again for a refusal of the node (422 `BroadcastRejected`, whatever its `reason`)
+  nor for `PaymentSpedUp`: a refusal does not prove that no node has the payment, and a new one may spend other coins. They
+  are shown as sent with an open outcome, or kept as unknown where wallet-api names no row of them (`checkedSubmit`). Only
+  the first submit of a cancellation or a speed-up, which spend the coins of the payment they replace, and of a payment
+  request that wallet-api then still names as unpaid read `BroadcastRejected` with `feeTooLow` or `inputsSpent` as the end
+  of the prepared payment (`sendEnded`); Try again never does. The package (DFXswiss/packages#451) asks for a second
   confirmation when wallet-api refuses the first one, and keeps the signed payment when that one is declined
   (`confirmation-failed`); it also keeps a payment that 409 `PaymentUnresolved` or `AccountSyncPending` stopped before the
   signature. `gatedSend` gives both up on wallet-api (`giveUpUnsent`), and never the other payment that

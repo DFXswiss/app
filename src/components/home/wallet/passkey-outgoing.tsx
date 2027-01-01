@@ -4,18 +4,21 @@ import { formatBtc, HISTORY_TITLES } from './passkey-bitcoin';
 import { isChildRow, isSpeedUpRow, SPEEDING_UP_TITLE, speedingUp, speedUpEnabled } from './passkey-speed-up-state';
 import {
   SALE_CANCELLING,
+  SALE_NOT_FINAL,
   SALE_OUTGOING_TITLES,
   SALE_ROW_TITLE,
   SALE_SPEEDING_UP,
   saleOf,
   saleProceedsText,
 } from './passkey-sale';
+import { PAYMENT_NOT_FINAL, sentNotFinal } from './passkey-submit';
 import type { PasskeyTx } from './passkey-wallet-history';
 
 // The button of the transaction page (passkey-tx-detail.tsx); the home screen offers no Cancel payment of its own.
 export const CANCEL_PAYMENT = 'Cancel payment';
 // wallet-api's status of a payment it received, in the words of the wallet. The app keeps no payment state of its own:
-// what it shows here is the account answer (`outgoing`, `unresolvedPayment`).
+// what it shows here is the account answer (`outgoing`, `unresolvedPayment`). `rejected` and `failed` name only a
+// replacement or a child this way; a payment in these states has an open outcome (outcomeOpen).
 export const OUTGOING_TITLES: Record<WalletBitcoinOutgoing['status'], string> = {
   queued: 'Being sent',
   broadcast: 'Sent, waiting for confirmation',
@@ -25,25 +28,68 @@ export const OUTGOING_TITLES: Record<WalletBitcoinOutgoing['status'], string> = 
   replaced: 'Cancelled',
 };
 export const CANCELLING_TITLE = 'Cancelling…';
+// A replacement another version of its payment beat: it was sent (or refused), but it never will be in a block.
+export const NOT_CONFIRMED = 'Not confirmed';
+
+// A payment to a recipient wallet-api names as refused or not sent, which can still be confirmed (sentNotFinal of
+// passkey-submit.ts): the history and its transaction page say so in the words of the page after the send. While its
+// cancellation waits or is done, that decides. A replacement (a cancellation or a faster version) and a child are no
+// payment of their own: they spend an input of the transaction they replace, or pay the wallet itself, so a refusal of
+// one never leads to a second payment, and it stays named as refused.
+export function outcomeOpen(row: WalletBitcoinOutgoing | undefined): boolean {
+  const cancel = row?.cancellation?.state;
+  return (
+    row !== undefined &&
+    sentNotFinal(row) &&
+    !row.replacesTxid &&
+    !isChildRow(row) &&
+    cancel !== 'pending' &&
+    cancel !== 'cancelled'
+  );
+}
 
 // The title of a payment: wallet-api's status, or the state of its cancellation while one is pending or done
 // (`cancellation` of the account answer, feature walletBitcoinCancel). A payment of a sale (`sale` of the outbox row,
 // passkey-sale.ts) is named as a sale in every state.
 // With wallet-api's bitcoinSpeedUp a faster version on its way reads «Speeding up…» (of a sale: «Sale is being sped
-// up…»), and a payment replaced by its faster version that is in a block (wallet-api's live version `currentTxid` is
-// another transaction) reads «Confirmed» (of a sale: its confirmed title).
+// up…»). A `replaced` payment is named by `statusTitle`.
 export function outgoingTitle(row: WalletBitcoinOutgoing): string {
-  const sale = saleOf(row) !== undefined;
+  return titleOf(row, saleOf(row) !== undefined);
+}
+
+// The title of a sale's payment on the confirmation of the sale (wallet-sell-flow.tsx), also when wallet-api names no
+// sale on the row.
+export function saleOutgoingTitle(row: WalletBitcoinOutgoing): string {
+  return titleOf(row, true);
+}
+
+// The title of a sale whose payment is being or was cancelled, for a page that shows the sale as paid (/sell, /sell/info;
+// the fiat balance page and the wallet's sell page decide the same way): DFX receives nothing from a cancelled payment,
+// so the page shows this state instead of its success. Undefined for every other payment. A cancellation that waits or
+// is done decides over a refusal by the network, as in outcomeOpen.
+export function saleCancellationTitle(row: WalletBitcoinOutgoing | undefined): string | undefined {
+  const state = row?.cancellation?.state;
+  return row && (state === 'cancelled' || state === 'pending') ? saleOutgoingTitle(row) : undefined;
+}
+
+// The title of wallet-api's status alone. A `replaced` payment was cancelled only when wallet-api names its cancellation
+// as done, which it does whatever its switches say. Otherwise its faster version is in a block and reached the
+// recipient, also while wallet-api's bitcoinSpeedUp is off and the row has no `currentTxid`: «Cancelled» would invite a
+// second payment. A replacement (`replacesTxid`) that is `replaced` lost to a newer version of the payment, and its row
+// does not say to which: it names only itself.
+export function statusTitle(row: WalletBitcoinOutgoing, sale: boolean): string {
+  const titles = sale ? SALE_OUTGOING_TITLES : OUTGOING_TITLES;
+  if (row.status !== 'replaced' || row.cancellation?.state === 'cancelled') return titles[row.status];
+  return row.replacesTxid ? NOT_CONFIRMED : titles.confirmed;
+}
+
+function titleOf(row: WalletBitcoinOutgoing, sale: boolean): string {
+  if (row.status === 'replaced') return statusTitle(row, sale);
   if (row.cancellation?.state === 'cancelled') return sale ? SALE_OUTGOING_TITLES.replaced : OUTGOING_TITLES.replaced;
   if (row.cancellation?.state === 'pending') return sale ? SALE_CANCELLING : CANCELLING_TITLE;
   if (speedingUp(row)) return sale ? SALE_SPEEDING_UP : SPEEDING_UP_TITLE;
-  const titles = sale ? SALE_OUTGOING_TITLES : OUTGOING_TITLES;
-  if (row.status === 'replaced' && spedUp(row)) return titles.confirmed;
-  return titles[row.status];
-}
-
-function spedUp(row: WalletBitcoinOutgoing): boolean {
-  return typeof row.currentTxid === 'string' && row.currentTxid !== row.txid;
+  if (outcomeOpen(row)) return sale ? SALE_NOT_FINAL : PAYMENT_NOT_FINAL;
+  return statusTitle(row, sale);
 }
 
 // Whether the app offers Cancel payment for a row: wallet-api decides (`cancellable`), the switch decides whether the
@@ -60,13 +106,13 @@ export function cancelTxid(row: WalletBitcoinOutgoing): string {
   return typeof row.currentTxid === 'string' && row.currentTxid !== '' ? row.currentTxid : row.txid;
 }
 
-// A payment whose cancelling replacement is in a block (wallet-api's status `replaced`, or its cancellation `cancelled`):
-// it never reaches the chain, and the history shows only the replacement with its fee.
-function cancelled(row: WalletBitcoinOutgoing): boolean {
+// A payment whose replacement is in a block (wallet-api's status `replaced`: its cancellation or its faster version; or its
+// cancellation `cancelled`): it never reaches the chain itself, and the history shows only the replacement with its fee.
+function replacedInBlock(row: WalletBitcoinOutgoing): boolean {
   return row.status === 'replaced' || row.cancellation?.state === 'cancelled';
 }
 
-// The payments wallet-api still sends, or that ended without reaching the chain in the last days. A confirmed payment
+// The payments wallet-api still sends, or whose outcome is open (outcomeOpen). A confirmed payment
 // is in the history already and is left out here, and so is every replacement: a cancelled payment shows its state while
 // the cancellation waits for a block and leaves the list once it is cancelled, and a sped-up payment is listed once, by
 // itself (wallet-api's bitcoinSpeedUp; it leaves the list once a version is in a block). A child that pays for an
@@ -75,7 +121,7 @@ export function shownOutgoing(
   unresolved: WalletBitcoinOutgoing | undefined,
   outgoing: WalletBitcoinOutgoing[],
 ): WalletBitcoinOutgoing[] {
-  const listed = (row: WalletBitcoinOutgoing) => !row.replacesTxid && !cancelled(row) && !isChildRow(row);
+  const listed = (row: WalletBitcoinOutgoing) => !row.replacesTxid && !replacedInBlock(row) && !isChildRow(row);
   const rows = outgoing.filter((row) => row.status !== 'confirmed' && listed(row));
   if (unresolved && listed(unresolved) && !rows.some((row) => row.txid === unresolved.txid)) {
     rows.unshift(unresolved);
@@ -148,23 +194,14 @@ export function pendingBitcoinRow<T extends { txid: string; confirmed: boolean; 
   return history.find((row) => !row.confirmed && row.direction !== 'outgoing' && chainTxids.includes(row.txid));
 }
 
-// A payment that ended without reaching the chain (refused by the network, or not sent at all) and whose cancellation
-// does not run: the history names its state in red, like a failed entry. Every other shown payment can still change and
-// names its state in yellow.
-function paymentEnded(row: WalletBitcoinOutgoing): boolean {
-  return row.cancellation?.state !== 'pending' && (row.status === 'rejected' || row.status === 'failed');
-}
-
-// The state of a payment as the history row shows it: wallet-api's status under the date.
+// The state of a payment as the history row shows it: wallet-api's status under the date. Every payment shown here can
+// still change, also one with an open outcome, so its state stands in yellow, never in red like a failed entry.
 function paymentState(row: WalletBitcoinOutgoing): Pick<PasskeyTx, 'pending' | 'pendingLabel' | 'statusLabel'> {
-  const title = outgoingTitle(row);
-  return paymentEnded(row)
-    ? { pending: false, pendingLabel: undefined, statusLabel: title }
-    : { pending: true, pendingLabel: title, statusLabel: undefined };
+  return { pending: true, pendingLabel: outgoingTitle(row), statusLabel: undefined };
 }
 
 // The history row of a payment the history does not hold (yet): queued by wallet-api and not yet seen by the chain
-// sync, refused by the network, or not sent at all. `id` is the id its row opens (the payment's page id); without one
+// sync, or with an open outcome. `id` is the id its row opens (the payment's page id); without one
 // (with opaque links: no historyId) the row is shown without a link.
 // A payment of a sale is a row of a sale: «Sold», the coins sold and the proceeds DFX quoted, never «Sent».
 export function paymentRow(

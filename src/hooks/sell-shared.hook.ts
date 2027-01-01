@@ -15,6 +15,7 @@ import {
   useSell,
 } from '@dfx.swiss/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useSubmittedPayment } from '../components/home/wallet/passkey-payment-status';
 import {
   dropKeptSellPayment,
   getOpenPasskey,
@@ -24,6 +25,7 @@ import {
 import { isEvmAsset } from '../components/home/wallet-trade-kit/evm-trade';
 import {
   endedNote,
+  keptPaymentTxid,
   paymentAlreadyOut,
   paymentCause,
   paymentFailure,
@@ -294,6 +296,9 @@ export interface SellPayment {
   isTxDone: boolean;
   confirmedPaymentInfo?: Sell;
   sellTxId?: string;
+  // wallet-api's row of the passkey payment that went through, once it is known. The network can refuse the payment
+  // after its submit: the sale then stays done with an open outcome (sentNotFinal), and the form does not come back.
+  sentPayment: ReturnType<typeof useSubmittedPayment>;
   // Pays the quote: keeps the payout currency on the bank account, then the wallet pays (or the integrator's wallet
   // gets the order handed off, or the customer transfers by hand on the app's /sell). `asked`: the side the quote was
   // asked by, the quote's own amount when absent. `shown`: what the page shows at the click (shownSale); when absent the
@@ -480,6 +485,32 @@ export function useSellPayment({
     }
   }
 
+  // wallet-api's Bitcoin account does not know an EVM payment: only a Bitcoin payment is followed.
+  const followed =
+    isTxDone && activeWallet === WalletType.PASSKEY && !(confirmedPaymentInfo && evmOrder(confirmedPaymentInfo));
+  // A kept Bitcoin payment whose outcome is not known is followed too, from the moment it is kept, by the transaction it
+  // was prepared as (keptPaymentTxid): wallet-api's row of it says that the payment was sent, so the sale is shown as
+  // paid without Try again. The hook repeats a failed read of that row and reads it on every live event.
+  const keptTxid =
+    !isTxDone && activeWallet === WalletType.PASSKEY && keptPayment && !evmOrder(keptPayment.paymentInfo)
+      ? keptPaymentTxid(keptPayment.failure)
+      : undefined;
+  const sentPayment = useSubmittedPayment(followed ? sellTxId : keptTxid);
+  const arrivedTxid = keptTxid === undefined ? undefined : sentPayment?.txid;
+
+  // Not while Try again runs: its answer settles the payment itself, and this runs again when it ends.
+  // The row that names the payment can also say that it is being or was cancelled. The sale then leaves the kept view
+  // all the same (Try again would submit a payment that is over), and the row stays followed as `sentPayment`: the page
+  // shows its cancellation instead of a success (saleCancellationTitle).
+  useEffect(() => {
+    if (arrivedTxid === undefined || !keptPayment || isProcessing) return;
+    setKeptPayment(undefined);
+    setKeptError(undefined);
+    setSellTxId(arrivedTxid);
+    setConfirmedPaymentInfo(keptPayment.paymentInfo);
+    setTxDone(true);
+  }, [arrivedTxid, isProcessing]);
+
   async function pay(
     confirmed: Sell,
     account: BankAccount | undefined,
@@ -582,6 +613,7 @@ export function useSellPayment({
     isTxDone,
     confirmedPaymentInfo,
     sellTxId,
+    sentPayment,
     pay,
     resubmitKept,
   };
