@@ -486,8 +486,9 @@ live updates (switch `walletLiveUpdates`, on in `test.json`): on every wallet-ap
 the stream, every 60 s while the stream is down, when the window gets the focus and when the tab becomes
 visible again. Under the
 [hard rule on events](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based)
-the load every 60 s is a defect, because it runs in place of the stream, so the user depends on it, and logs no
-event it finds; so is a state that no event announces. `reloadUntilShown(page, locator)` does what a visitor
+the load every 60 s is only a safety net: the stream is opened again by itself, and a change of the balance, the
+chain rows or a payment that the load finds first is logged as a defect of the event path. A state that no event
+announces is a defect. `reloadUntilShown(page, locator)` does what a visitor
 would do until a state shows up, also one that no event announces. wallet-api
 answers an address it has not synced since the account first asked about it as `syncing`, and `prepare`
 refuses it with 409 `AccountSyncPending`; a test that is not about that state waits with

@@ -1,0 +1,7 @@
+79e38410,2026-12-31T19:06:38Z,1169.857,8,pass,,e2e/passkey cancel
+79e38410,2026-12-31T19:26:09Z,1182.448,8,pass,,e2e/passkey wallet
+79e38410,2026-12-31T18:43:48Z,1402.572,8,pass,,e2e/stack setup
+79e38410,2026-12-31T17:47:17Z,47.342,8,pass,,jest/passkey desk
+79e38410,2026-12-31T17:48:38Z,118.976,8,pass,,jest/passkey sign-in
+79e38410,2026-12-31T17:51:10Z,5.741,8,pass,,jest/passkey values
+79e38410,2026-12-31T17:51:17Z,208.410,8,fail,,visual/passkey sign-in
