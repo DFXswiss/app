@@ -1143,7 +1143,9 @@ export function ReceiveDeposit({
       {shown !== undefined ? (
         <div className="passkey-receive-card" data-testid="passkey-receive-card">
           <div className="passkey-receive-qr" data-testid="passkey-receive-qr">
-            {shown !== '' && !locked ? <QrBasic data={whole ? Lnurl.addressToPaymentLink(shown) : shown} frame={false} /> : null}
+            {shown !== '' && !locked ? (
+              <QrBasic data={whole ? Lnurl.addressToPaymentLink(shown) : shown} frame={false} />
+            ) : null}
           </div>
           {whole ? (
             <p

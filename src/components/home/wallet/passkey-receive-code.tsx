@@ -60,7 +60,9 @@ export default function PasskeyReceiveCode({
           ) : null}
         </div>
         <div className="passkey-receive-qr" data-testid="passkey-receive-qr">
-          {address !== '' && !locked ? <QrBasic data={code} frame={false} mark={sign && <PasskeyQrMark sign={sign} />} /> : null}
+          {address !== '' && !locked ? (
+            <QrBasic data={code} frame={false} mark={sign && <PasskeyQrMark sign={sign} />} />
+          ) : null}
         </div>
         <button
           type="button"
