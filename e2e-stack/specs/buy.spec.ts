@@ -29,6 +29,7 @@ import {
   type QuoteForFeeDisclosure,
   type QuoteRequestExpectation,
 } from './fixtures/quote-fees';
+import { staffPagesOn } from './fixtures/staff-pages';
 import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 
 // ---------------------------------------------------------------------------
@@ -1670,6 +1671,7 @@ test.describe('Buy flow', () => {
   // =========================================================================
 
   test('/buyCrypto/update: non-Admin is redirected away', async ({ page }) => {
+    if (!(await staffPagesOn(page, 'Admin', '/buyCrypto/update'))) return;
     const { jwt } = await loginAs('User');
     await gotoWithSession(page, '/buyCrypto/update', jwt);
     await page.waitForLoadState('networkidle');
@@ -1682,6 +1684,7 @@ test.describe('Buy flow', () => {
   });
 
   test('/buyCrypto/update: Admin can open form with BuyCrypto ID and New Buy ID fields', async ({ page }) => {
+    if (!(await staffPagesOn(page, 'Admin', '/buyCrypto/update'))) return;
     const { jwt } = await loginAs('Admin');
 
     await openScreen(page, '/buyCrypto/update', jwt);
@@ -1699,6 +1702,7 @@ test.describe('Buy flow', () => {
   });
 
   test('/buyCrypto/update: Admin save updates buyId and shows Saved', async ({ page }) => {
+    if (!(await staffPagesOn(page, 'Admin', '/buyCrypto/update'))) return;
     test.setTimeout(90000);
     const { jwt: adminJwt } = await loginAs('Admin');
 

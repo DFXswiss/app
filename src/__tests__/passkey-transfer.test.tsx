@@ -295,13 +295,13 @@ describe('PasskeyReceivePanel', () => {
   it('shows no Bank purchase without a purchase to start (Bitcoin Onchain not offered)', () => {
     render(
       <PasskeyReceivePanel
-        families={['evm']}
+        families={['bitcoin']}
         bitcoinLabel="Bitcoin"
-        readReceive={() => '0xaddress'}
+        readReceive={() => 'bc1address'}
         onReceiveError={jest.fn()}
       />,
     );
-    expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', '0xaddress');
+    expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', 'bc1address');
     expect(screen.queryByRole('button', { name: 'Bank purchase' })).not.toBeInTheDocument();
   });
 
@@ -367,13 +367,14 @@ describe('PasskeyReceivePanel', () => {
 
   it('lets the user choose among several families and reports a failed derivation', () => {
     const onReceiveError = jest.fn();
-    const readReceive = jest.fn((family: string) => {
-      if (family === 'bitcoin') throw new Error('No bitcoin');
-      return `${family}-address`;
+    const readReceive = jest.fn().mockReturnValueOnce('bitcoin-address');
+    readReceive.mockImplementation(() => {
+      throw new Error('No bitcoin');
     });
     render(
       <PasskeyReceivePanel
-        families={['evm', 'bitcoin']}
+        families={['bitcoin', 'spark']}
+        spark={<p>Spark receive</p>}
         bitcoinLabel="Bitcoin"
         readReceive={readReceive}
         onReceiveError={onReceiveError}
@@ -381,10 +382,10 @@ describe('PasskeyReceivePanel', () => {
         onBuy={jest.fn()}
       />,
     );
-    fireEvent.click(screen.getByRole('button', { name: 'EVM' }));
-    expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', 'evm-address');
+    fireEvent.click(screen.getByRole('button', { name: 'Bitcoin' }));
+    expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', 'bitcoin-address');
     expect(onReceiveError).toHaveBeenLastCalledWith(undefined);
-    fireEvent.click(screen.getByRole('button', { name: 'EVM' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Bitcoin' }));
     expect(readReceive).toHaveBeenCalledTimes(1);
     const reached = screen.getByTestId('passkey-receive-dfx');
     expect(reached).toHaveTextContent('DFX could not be reached');
@@ -392,6 +393,7 @@ describe('PasskeyReceivePanel', () => {
       screen.getByTestId('passkey-receive-card').compareDocumentPosition(reached) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(screen.getByRole('button', { name: 'Bank purchase' })).toHaveTextContent('Bank purchase');
+    fireEvent.click(screen.getByRole('button', { name: 'Lightning' }));
     fireEvent.click(screen.getByRole('button', { name: 'Bitcoin' }));
     expect(onReceiveError).toHaveBeenLastCalledWith('Something went wrong. Your bitcoin is safe. Please try again.');
     expect(screen.queryByTestId('passkey-receive-address')).not.toBeInTheDocument();
@@ -477,15 +479,15 @@ describe('PasskeyReceivePanel', () => {
       readReceive: (family: string) => `${family}-address`,
       onReceiveError: jest.fn(),
     };
-    const view = render(<PasskeyReceivePanel {...props} families={['evm']} />);
-    expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', 'evm-address');
-
-    view.rerender(<PasskeyReceivePanel {...props} families={['evm', 'bitcoin']} />);
-
-    expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', 'evm-address');
-    expect(screen.getByTestId('passkey-receive-qr')).toBeInTheDocument();
+    const view = render(<PasskeyReceivePanel {...props} families={['bitcoin']} />);
+    expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', 'bitcoin-address');
 
     view.rerender(<PasskeyReceivePanel {...props} families={['bitcoin', 'spark']} />);
+
+    expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', 'bitcoin-address');
+    expect(screen.getByTestId('passkey-receive-qr')).toBeInTheDocument();
+
+    view.rerender(<PasskeyReceivePanel {...props} families={['spark']} />);
 
     expect(screen.queryByTestId('passkey-receive-address')).not.toBeInTheDocument();
     expect(screen.queryByTestId('passkey-receive-qr')).not.toBeInTheDocument();

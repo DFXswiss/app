@@ -1,7 +1,17 @@
 import { DfxContextProvider, PaymentRoutesContextProvider, SupportChatContextProvider } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
 import type { DataRouter as Router } from 'react-router-dom';
-import { ComponentType, Suspense, lazy, useRef, type JSX } from 'react';
+import {
+  Children,
+  ComponentType,
+  PropsWithChildren,
+  ReactNode,
+  Suspense,
+  isValidElement,
+  lazy,
+  useRef,
+  type JSX,
+} from 'react';
 import { LoaderFunctionArgs, Outlet, RouteObject, RouterProvider, redirect } from 'react-router-dom';
 import { DeletedAddressGate } from './components/deleted-address-notice';
 import PasskeyConfirmHost from './components/home/wallet/passkey-confirm-host';
@@ -882,6 +892,8 @@ export const Routes = [
   },
 ];
 
+switchInternalPages(Routes);
+
 export enum Service {
   BUY = 'buy',
   SELL = 'sell',
@@ -955,6 +967,33 @@ function App({ routerFactory, params }: AppProps) {
 export function featureRoute(feature: Feature): null {
   if (!FeatureFlags[feature]) throw new Response('Not Found', { status: 404, statusText: 'Not Found' });
   return null;
+}
+
+// The one place that ties the switch `internalPages` to the staff pages: every route with HardwareKeyGate in its
+// element is covered, also one added later, so no route names the switch itself. While it is off, such a route (and
+// with it its children) answers 404 before the gate, the screen or a request of either starts. While it is on, the
+// route keeps exactly the loader it declares, or none: a loader of its own would make every navigation to a staff page
+// wait for it. The table is adjusted in place because scripts and tests read `Routes` as a literal list.
+function switchInternalPages(routes: RouteObject[]): void {
+  for (const route of routes) {
+    if (route.children) switchInternalPages(route.children);
+    if (!holdsHardwareKeyGate(route.element)) continue;
+
+    const { loader } = route;
+    Object.defineProperty(route, 'loader', {
+      configurable: true,
+      enumerable: true,
+      get: () => (FeatureFlags.internalPages ? loader : () => featureRoute('internalPages')),
+    });
+  }
+}
+
+function holdsHardwareKeyGate(node: ReactNode): boolean {
+  return Children.toArray(node).some(
+    (child) =>
+      isValidElement<PropsWithChildren>(child) &&
+      (child.type === HardwareKeyGate || holdsHardwareKeyGate(child.props.children)),
+  );
 }
 
 function withSuspense(WrappedComponent: JSX.Element): JSX.Element {

@@ -408,7 +408,7 @@ export const PASSKEY_APP_ERROR_TEXTS: readonly string[] = [
 
 // Every code wallet-api answers (`{ statusCode, code, message }`, DFXswiss/wallet-api README and
 // src/common/wallet-error.ts, wallet-exception.filter.ts), and every code of @dfx.swiss/core's WalletApiErrorCode (a
-// test checks the installed 2.0.0-beta.19). `null`: known, but the person can do nothing specific, so
+// test checks the installed version). `null`: known, but the person can do nothing specific, so
 // the fallback shows and the code goes to the diagnostic.
 export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   AccountRateLimited: PASSKEY_ERROR_RATE_LIMITED,
@@ -707,6 +707,29 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   LnurlLookupNotReady: PASSKEY_ERROR_LOOKUP_NOT_READY,
   LnurlLookupFailed: PASSKEY_ERROR_LOOKUP_FAILED,
   SparkLookupConflict: PASSKEY_ERROR_LOOKUP_CONFLICT,
+  // Listed by @dfx.swiss/core 2.0.0-beta.43. The EVM networks: another payment of the address took the nonce, nothing
+  // was sent, and it has to be prepared again (409). The others name a request the app built wrongly or an address
+  // wallet-api has not stored: nothing the person can fix.
+  NonceTaken: PASSKEY_ERROR_NOT_SENT,
+  EvmNetworkUnknown: null,
+  AddressNotRegistered: null,
+  AssetUnsupported: null,
+  // The price, chart and position of one asset: no asset with this key is listed, or it has no price source.
+  AssetNotFound: null,
+  AssetWithoutPrice: null,
+  // A `swap` of a prepare that wallet-api refuses, as SaleInvalid for a `sale`.
+  SwapInvalid: null,
+  // The key proofs of a wallet of own keys (ProofRequired, SecondProofRequired, KeyFingerprintRepeated, ProofInvalid,
+  // ProofRateLimited) have their own texts above, with the wallets of own keys.
+  // Paying an OpenCryptoPay link through wallet-api: the app does not call these routes yet; their own texts come with
+  // that change. Until then the general sentence shows and the code goes to the diagnostic.
+  OpenCryptoPayNotFound: null,
+  OpenCryptoPayNotReady: null,
+  OpenCryptoPayMethodUnavailable: null,
+  OpenCryptoPayUnresolved: null,
+  OpenCryptoPayNotRecoverable: null,
+  OpenCryptoPayExpired: null,
+  OpenCryptoPayRateLimited: PASSKEY_ERROR_RATE_LIMITED,
 };
 
 // Every `WalletError.code` of @dfx.swiss/wallet (DFXswiss/packages, packages/wallet/src/util/errors.ts and its

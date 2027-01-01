@@ -14,6 +14,7 @@
     "passkey-new-entry.spec.ts",
     "passkey-expert-mode.spec.ts",
     "passkey-wallet-support.spec.ts",
+    "passkey-evm-receive.spec.ts",
     "passkey-account-choice.spec.ts"
   ],
   "routes": {
@@ -1116,9 +1117,9 @@
     },
     {
       "id": "receive-choose",
-      "source": "src/components/home/wallet/passkey-transfer.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-receive-choose",
-      "description": "Several families, none chosen"
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-evm-receive.spec.ts-passkey-receive-choose",
+      "description": "Bitcoin open, the EVM address as a further choice"
     },
     {
       "id": "receive-family-spark",
@@ -1127,10 +1128,28 @@
       "description": "Several families where wallet-api offers Spark without Lightning: the Spark family is named Spark (desktop)"
     },
     {
+      "id": "receive-evm-choose",
+      "source": "src/components/home/wallet/passkey-evm-receive.tsx",
+      "baseline": "passkey-evm-receive.spec.ts-passkey-receive-evm-choose",
+      "description": "EVM chosen: the choice of its network"
+    },
+    {
       "id": "receive-evm",
-      "source": "src/components/home/wallet/passkey-transfer.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-receive-evm",
-      "description": "EVM address chosen"
+      "source": "src/components/home/wallet/passkey-evm-receive.tsx",
+      "baseline": "passkey-evm-receive.spec.ts-passkey-receive-evm",
+      "description": "EVM address on the chosen network with the warning of a test environment, which names the simulated networks"
+    },
+    {
+      "id": "receive-evm-unconfirmed",
+      "source": "src/components/home/wallet/passkey-evm-receive.tsx",
+      "baseline": "passkey-evm-receive.spec.ts-passkey-receive-evm-unconfirmed",
+      "description": "EVM chosen while wallet-api has not stored its address: no address, the error with Try again"
+    },
+    {
+      "id": "receive-evm-desktop",
+      "source": "src/components/home/wallet/passkey-evm-receive.tsx",
+      "baseline": "passkey-evm-receive.spec.ts-passkey-receive-evm-desktop",
+      "description": "EVM address on the chosen network with its warning (desktop)"
     },
     {
       "id": "receive-reuse",
