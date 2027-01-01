@@ -107,7 +107,11 @@ import {
   type EntryUnit,
 } from './passkey-fiat-amount';
 import { PASSKEY_ERROR_FUNDS } from './passkey-error-text';
+import { liveVersionFromPoll, reportPollFinding } from './passkey-live';
 import type { WalletCurrency } from './passkey-price';
+
+/** What the log names when the safety poll brings other fees to an open send form ({@link reportPollFinding}). */
+export const SEND_FEES_POLL_FINDING = 'the fees of an open send form';
 
 export type ReceiveFamily = 'evm' | 'bitcoin' | 'spark';
 export const RECEIVE_FAMILIES: ReceiveFamily[] = ['evm', 'bitcoin', 'spark'];
@@ -2271,6 +2275,8 @@ export function PasskeySendPanel({
   // silently; the amount step and "Check the payment" say that it goes on-chain, not over Lightning).
   const [onChainFallback, setOnChainFallback] = useState<SendFallbackReason>();
   const destinationGenRef = useRef(0);
+  // Raised by every change of the amount by hand (editAmount).
+  const amountEditRef = useRef(0);
   // A refused destination mounts a new recipient field, which starts its camera again.
   const [captureKey, setCaptureKey] = useState(0);
   const [review, setReview] = useState<SendReview | undefined>(progress?.review);
@@ -2348,18 +2354,40 @@ export function PasskeySendPanel({
     setStage('done');
   }, [settled?.txid, stage]);
 
+  // Every read of the fees (the one of opening the panel, the one of each live version and the one before a prepare) in
+  // the order it was asked: an answer counts only while no read asked after it has been taken, so a slow answer never
+  // puts older fees over newer ones. `dropFeeReads` ends every read on its way; one it ended is owed to the form.
+  const feeReadsRef = useRef({ asked: 0, taken: 0, owed: false, text: undefined as string | undefined });
+  const panelAliveRef = useRef(true);
+  function takeFees(own: number, next: SendFees): boolean {
+    const reads = feeReadsRef.current;
+    if (!panelAliveRef.current || own <= reads.taken) return false;
+    reads.taken = own;
+    reads.text = JSON.stringify(next);
+    setFees(next);
+    setFeesFailed(false);
+    return true;
+  }
+  function dropFeeReads(): void {
+    const reads = feeReadsRef.current;
+    if (reads.taken < reads.asked) reads.owed = true;
+    reads.taken = reads.asked;
+  }
+
   useEffect(() => {
-    let alive = true;
+    panelAliveRef.current = true;
+    const reads = feeReadsRef.current;
+    const own = ++reads.asked;
     loadFeesRef.current().then(
       (next) => {
-        if (alive) setFees(next);
+        takeFees(own, next);
       },
       () => {
-        if (alive) setFeesFailed(true);
+        if (panelAliveRef.current && own > reads.taken) setFeesFailed(true);
       },
     );
     return () => {
-      alive = false;
+      panelAliveRef.current = false;
       sendGenerationRef.current += 1;
       decideRef.current?.(false);
       decideRef.current = undefined;
@@ -2370,23 +2398,31 @@ export function PasskeySendPanel({
   // amount step), so an open form never offers the rates of the moment it opened. A payment that is prepared, reviewed
   // or being sent is left alone: nothing is read and no answer is taken while one exists, and the version that passed
   // meanwhile is read as soon as the form shows again. A failed read keeps the fees shown and is asked again with the
-  // next version or the next step of the form.
+  // next version or the next step of the form. Such a read ends every read asked before it, the one of opening the panel
+  // too, and so does a prepare (prepareSend): the read it ended is asked again when the form shows next. Fees that only
+  // the safety poll brought, in place of others shown, are logged as a defect of the event path (CONTRIBUTING.md, hard
+  // rule on events, point 6).
   const feesLiveRef = useRef(live);
   useEffect(() => {
-    if (live === undefined || feesLiveRef.current === live) return undefined;
+    const reads = feeReadsRef.current;
+    if (live === undefined || (feesLiveRef.current === live && !reads.owed)) return undefined;
     if (stage !== 'camera' && stage !== 'amount') return undefined;
-    let alive = true;
+    const fromPoll = feesLiveRef.current !== live && liveVersionFromPoll();
+    dropFeeReads();
+    reads.owed = false;
+    const own = ++reads.asked;
     loadFeesRef.current().then(
       (next) => {
-        if (!alive) return;
+        const before = reads.text;
+        if (!takeFees(own, next)) return;
         feesLiveRef.current = live;
-        setFees(next);
-        setFeesFailed(false);
+        if (fromPoll && before !== undefined && before !== reads.text) reportPollFinding(SEND_FEES_POLL_FINDING);
       },
       () => undefined,
     );
     return () => {
-      alive = false;
+      // The next version or another step of the panel: this read counts no longer.
+      if (reads.taken < own) reads.taken = own;
     };
   }, [live, stage]);
 
@@ -2614,10 +2650,10 @@ export function PasskeySendPanel({
   // next-block rate follows the mempool from block to block. The Ultra choice takes the fresh rate; when wallet-api no
   // longer sends one, the payment is prepared at Fast. A failed reload keeps the fees and the rate already shown.
   async function freshFeeRate(choice: SendFeeRate): Promise<SendFeeRate> {
+    const own = ++feeReadsRef.current.asked;
     const fresh = await loadFeesRef.current().catch(() => undefined);
-    if (fresh === undefined) return choice;
-    setFees(fresh);
-    setFeesFailed(false);
+    // A read asked after this one has answered already: its fees stay, and the choice as it is.
+    if (fresh === undefined || !takeFees(own, fresh)) return choice;
     if (!isUltraFeeRate(choice)) return choice;
     const rate = ultraFeeRate(fresh);
     const next: SendFeeRate = rate === undefined ? 'fast' : { ultra: rate };
@@ -2636,6 +2672,9 @@ export function PasskeySendPanel({
   ): Promise<void> {
     const generation = ++sendGenerationRef.current;
     confirmedRef.current = false;
+    // A view that follows the live version leaves a prepared payment alone: no read of the fees that is still on its way,
+    // the one of opening the panel either, may change the options under its review.
+    if (live !== undefined) dropFeeReads();
     setSendError(undefined);
     setSubmitFailure(undefined);
     setFeeFallback(undefined);
@@ -2897,6 +2936,17 @@ export function PasskeySendPanel({
     setStage('amount');
   }
 
+  // The visitor changed the amount or its unit: the text of a unit switch no longer names its sats, and the amount of a
+  // code still being checked no longer replaces this one.
+  function editAmount(text?: string): void {
+    amountEditRef.current += 1;
+    setAmountFromCode(false);
+    if (text === undefined) return;
+    setSendMax(false);
+    setKeptSats(undefined);
+    setAmount(text);
+  }
+
   // Asks wallet-api what the text is; its answer decides the path. Only the newest text counts. A refused text brings
   // the recipient field back (a new mount, which starts the camera again) with the reason as a notice.
   async function resolveDestination(
@@ -2904,6 +2954,7 @@ export function PasskeySendPanel({
     value: string,
   ): Promise<void> {
     const generation = ++destinationGenRef.current;
+    const edit = amountEditRef.current;
     setDestinationError(undefined);
     setChecking(true);
     let answer: WalletDestination;
@@ -2931,7 +2982,11 @@ export function PasskeySendPanel({
       return;
     }
     if (bound.paid.kind === 'bitcoinAddress') {
-      acceptDestination(bound.paid.address, bound.uriAmountSats, sendFallbackOf(answer));
+      acceptDestination(
+        bound.paid.address,
+        edit === amountEditRef.current ? bound.uriAmountSats : undefined,
+        sendFallbackOf(answer),
+      );
     } else if (answer.openCryptoPay === true && openCryptoPay) {
       setPayLink({ input: value, receiver: scannedReceiver(bound.paid), destination: answer });
       setStage('openCryptoPay');
@@ -3541,13 +3596,15 @@ export function PasskeySendPanel({
   }
 
   if (stage === 'lightning') {
+    // Not in SendStageFrame: a payment is often longer than the screen, and that frame cuts off taller content when the
+    // window changes and takes away the page's space below. Here the page scrolls like any other.
     return (
-      <SendStageFrame scrollRef={scrollRef} className={`${flow} min-h-0 gap-3`} testId="passkey-send-lightning">
+      <div className={`${flow} gap-3`} data-testid="passkey-send-lightning">
         {/* The stage is only entered with the view (see the initial stage and resolveDestination). */}
         <LightningBackContext.Provider value={registerLightningBack}>
           {(lightning as NonNullable<typeof lightning>)(handover, leaveLightning)}
         </LightningBackContext.Provider>
-      </SendStageFrame>
+      </div>
     );
   }
 
@@ -3577,11 +3634,7 @@ export function PasskeySendPanel({
         amount={{
           inputRef: glassAmountRef,
           value: sendMax ? maxText : amount,
-          onChange: (next) => {
-            setSendMax(false);
-            setAmountFromCode(false);
-            setAmount(next);
-          },
+          onChange: editAmount,
           label: fiatUnit
             ? t('Amount ({{currency}})', { currency: fiatUnit })
             : t(unit === 'btc' ? 'Amount (BTC)' : 'Amount (sats)'),
@@ -3592,7 +3645,10 @@ export function PasskeySendPanel({
                 { value: display, label: display, ready: priceOf(display) !== undefined },
               ]
             : [],
-          onUnit: (next) => enterIn(next === 'BTC' ? 'btc' : (next as WalletCurrency)),
+          onUnit: (next) => {
+            editAmount();
+            enterIn(next === 'BTC' ? 'btc' : (next as WalletCurrency));
+          },
           error:
             dust && satsAmount !== '0'
               ? t(AMOUNT_BELOW_DUST, { amount: shownAmount(dustLimit as number) })
@@ -3621,7 +3677,10 @@ export function PasskeySendPanel({
                   ? t('Available {{amount}} BTC', { amount: btcText(availableSats, separator) as string })
                   : t('Available {{amount}} sats', { amount: availableSats }),
           max: sendMax,
-          onMax: () => setSendMax((on) => !on),
+          onMax: () => {
+            editAmount();
+            setSendMax((on) => !on);
+          },
           onReceive,
         }}
         address={{
@@ -3661,7 +3720,12 @@ export function PasskeySendPanel({
                 {t(DESTINATION_CHECKING)}
               </p>
             ) : null}
-            {lightning && lightningOpen ? lightningOpen(showLightning) : null}
+            {/* A payment being prepared ends on its review: no way into the Lightning view until then. */}
+            {lightning && lightningOpen ? (
+              <fieldset className="contents" disabled={stage === 'preparing'}>
+                {lightningOpen(showLightning)}
+              </fieldset>
+            ) : null}
           </>
         }
         hint={sendMax ? t(SEND_ALL_NOTE) : amountFromCode ? t(AMOUNT_FROM_CODE) : undefined}
@@ -3744,7 +3808,9 @@ export function PasskeySendPanel({
                 disabled={stage === 'preparing'}
                 placeholder="0"
                 onChange={(event) => {
+                  setAmountFromCode(false);
                   setSendMax(false);
+                  setKeptSats(undefined);
                   setAmount(event.target.value);
                 }}
                 className="passkey-amount-input h-full w-full rounded-[16px] border border-dfxGray-500 bg-white text-center font-bold tabular-nums text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800 disabled:bg-white"

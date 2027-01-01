@@ -391,7 +391,8 @@ describe('a wallet of own keys', () => {
     });
 
     it.each<[string, (view: Awaited<ReturnType<typeof openAccount>>) => void | Promise<void>]>([
-      ['another view of the wallet was opened', () => click('Receive')],
+      // The wallet sheet reads nothing by itself; Receive reads the account once when it opens (RCV-4).
+      ['another view of the wallet was opened', () => click('Wallet sheet')],
       ['the page was left', (view) => view.unmount()],
       [
         'the wallet was locked',
@@ -520,15 +521,31 @@ describe('a wallet of own keys', () => {
       const { keys, show } = open(ownKeys([listed(THREE_DEVICES, { receive: null, receiveMissing: 'scanning' })]));
       await click('Receive');
       expect(screen.getByText(RECEIVE_SCANNING)).toBeInTheDocument();
+      // RCV-4: opening the view reads the account once; no timer reads it again.
+      expect(keys.load).toHaveBeenCalledTimes(1);
       await act(async () => {
         jest.advanceTimersByTime(60 * 60 * 1000);
       });
-      expect(keys.load).not.toHaveBeenCalled();
+      expect(keys.load).toHaveBeenCalledTimes(1);
       show({ keys: ownKeys([listed(THREE_DEVICES)]) });
       expect(document.body).toHaveTextContent(ADDRESS);
       const failed = listed(THREE_DEVICES, { receive: null, receiveMissing: 'sync-error' as never });
       show({ keys: ownKeys([failed]) });
       expect(screen.getByText(RECEIVE_SYNC_ERROR)).toBeInTheDocument();
+    });
+
+    // RCV-4: without live updates the address changes when the view is opened, so each opening reads the account.
+    it('reads the account each time it is opened, and shows the address also when that read fails', async () => {
+      const keys = ownKeys([listed(THREE_DEVICES)]);
+      (keys.load as jest.Mock).mockRejectedValueOnce(coded('x'));
+      open(keys);
+      expect(keys.load).not.toHaveBeenCalled();
+      await click('Receive');
+      expect(keys.load).toHaveBeenCalledTimes(1);
+      expect(document.body).toHaveTextContent(ADDRESS);
+      await click('Back');
+      await click('Receive');
+      expect(keys.load).toHaveBeenCalledTimes(2);
     });
 
     it('shows no check where this browser reaches no BitBox02', async () => {

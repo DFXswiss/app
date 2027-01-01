@@ -156,11 +156,15 @@ export type RetryStep = 'repeat' | 'authorize';
  * Try again of a payment whose submit failed: the same signed payment on the same send, never a new one. A lost submit may
  * have used its confirmation up, and wallet-api then refuses the confirmation and not the payment. The account view says
  * what became of it: a payment it lists as sent was sent, and one it still lists as prepared was not, so its confirmation
- * is asked once more. Else the outcome stays unknown. `mayGoOn` is asked right before each step, as the end of a send
- * reaches only the steps that run already; where it says no, the failure stays as it was.
+ * is asked once more, and only where that same answer still lets this account send from the wallet `walletId` the
+ * payment was prepared from: own-key wallets are offered, and that wallet is listed, bound and holds the prepared payment
+ * itself. The answer is judged here, before anything is asked, and not by what the page has drawn of it. Else the outcome
+ * stays unknown. `mayGoOn` is asked right before each step, as the end of a send reaches only the steps that run already;
+ * where it says no, the failure stays as it was.
  */
 export async function resubmitKeySet(
   { sender }: KeySetSend,
+  walletId: string,
   failure: KeySetSubmitFailure,
   load: () => Promise<WalletUltraAccount>,
   mayGoOn: (step: RetryStep) => boolean,
@@ -168,10 +172,12 @@ export async function resubmitKeySet(
   const { prepared, signed, refusal, confirmation } = failure;
   const outcomeUnknown = submitFailureCode(failure) === 'submit-unknown';
   if (outcomeUnknown && String(refusal?.code).startsWith('TransactionConfirmation')) {
-    const { wallets } = await load().catch(() => ({ wallets: [] as KeySet[] }));
+    const account = await load().catch(() => undefined);
+    const wallets: KeySet[] = account?.wallets ?? [];
     const { txid, preparedId } = prepared.prepare;
     if (wallets.some((wallet) => listsPayment(wallet, txid))) return { txid, alreadySubmitted: true };
-    if (!wallets.some(({ prepared: open }) => open?.some((row) => row.preparedId === preparedId))) throw failure;
+    const own = account?.ownKeys === true ? wallets.find(({ id }) => id === walletId) : undefined;
+    if (own?.bound !== true || own.prepared?.some((row) => row.preparedId === preparedId) !== true) throw failure;
     if (!mayGoOn('authorize')) throw failure;
     return sender.confirmAndSubmit(prepared, signed);
   }

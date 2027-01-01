@@ -231,6 +231,32 @@ describe('a change of the own-key wallets that the safety poll finds', () => {
     expect(mockFinding).toHaveBeenCalledWith(OWN_KEYS_POLL_FINDING);
   });
 
+  it.each([
+    ['its 404', coded('DescriptorNotRegistered', { statusCode: 404 })],
+    ['its feature switched off', coded('WalletFeatureDisabled')],
+  ])('is logged when the poll finds that wallet-api took the shown wallets back with %s', async (_name, refusal) => {
+    const view = await open();
+    expect(view.result.current.wallets).toEqual([SET]);
+    mockAccount.mockRejectedValue(refusal);
+    await news(view, true);
+    expect(view.result.current).toMatchObject({ offered: false, wallets: [] });
+    expect(mockFinding).toHaveBeenCalledTimes(1);
+    expect(mockFinding).toHaveBeenCalledWith(OWN_KEYS_POLL_FINDING);
+  });
+
+  it('is not logged when an event brings that refusal, nor when the poll finds it with nothing shown', async () => {
+    mockAccount.mockRejectedValue(coded('WalletFeatureDisabled'));
+    const first = await open();
+    await news(first, true);
+    first.unmount();
+    mockAccount.mockResolvedValueOnce(accountView([SET]));
+    const view = await open(session('two'));
+    mockAccount.mockRejectedValue(coded('WalletFeatureDisabled'));
+    await news(view, false, session('two'));
+    expect(view.result.current.wallets).toEqual([]);
+    expect(mockFinding).not.toHaveBeenCalled();
+  });
+
   it('is not logged for the first answer of a page or of a session', async () => {
     mockFromPoll = true;
     const view = await open();

@@ -2,6 +2,7 @@ import BigNumber from 'bignumber.js';
 import { useEffect, useRef, useState } from 'react';
 import { amountSats, amountText, type AmountUnit } from './passkey-bitcoin';
 import type { SendFiat } from './passkey-fiat-value';
+import { liveVersionFromPoll, reportPollFinding } from './passkey-live';
 import { fiatKey, WALLET_CURRENCIES, type WalletCurrency } from './passkey-price';
 
 // The send amount in the display currency (switch walletFiatAmount, with walletBtcAmount and walletFiatValues). The
@@ -129,6 +130,9 @@ export interface BtcPrice {
 // each time it changes while `active`, and once on the next entry when it changed meanwhile: an open form then follows
 // the price wallet-api has, and keeps the one it shows until the answer is in, also when that answer fails. The sats of
 // a payment are fixed when Continue asks for its review, so a later price never moves a prepared payment.
+/** What the log names when the safety poll brings another price to an open form ({@link reportPollFinding}). */
+export const SEND_PRICE_POLL_FINDING = 'the price of one bitcoin in an open form';
+
 export function useBtcPrices(
   fiat: SendFiat | undefined,
   active: boolean,
@@ -136,6 +140,8 @@ export function useBtcPrices(
 ): Partial<Record<WalletCurrency, BtcPrice>> {
   // Keyed by currency and blockchain, so an answer for another blockchain is never a price of this one.
   const [prices, setPrices] = useState<Record<string, BtcPrice>>({});
+  // The prices as they were last answered, to tell another price from the same one once more.
+  const shownRef = useRef<Record<string, BtcPrice>>({});
   const askedRef = useRef(new Set<string>());
   // The requests on their way, and the live version the prices were last asked at.
   const flyingRef = useRef(new Set<string>());
@@ -159,6 +165,9 @@ export function useBtcPrices(
     if (!on) return;
     const again = liveRef.current !== live;
     liveRef.current = live;
+    // A price that only the safety poll brought, in place of another one shown, is logged once per version as a defect of
+    // the event path (CONTRIBUTING.md, hard rule on events, point 6).
+    let fromPoll = again && liveVersionFromPoll();
     const ask = (currency: WalletCurrency, key: string): void => {
       const load = loadRef.current;
       if (!load) return;
@@ -181,10 +190,18 @@ export function useBtcPrices(
             askedRef.current.delete(key);
             return;
           }
-          setPrices((current) => ({
-            ...current,
-            [key]: { price: answer.value, testValue: answer.testValue === true, stale: answer.stale === true },
-          }));
+          const next = { price: answer.value, testValue: answer.testValue === true, stale: answer.stale === true };
+          const before = shownRef.current[key];
+          if (
+            fromPoll &&
+            before !== undefined &&
+            (before.price !== next.price || before.testValue !== next.testValue || before.stale !== next.stale)
+          ) {
+            fromPoll = false;
+            reportPollFinding(SEND_PRICE_POLL_FINDING);
+          }
+          shownRef.current = { ...shownRef.current, [key]: next };
+          setPrices((current) => ({ ...current, [key]: next }));
         },
         () => {
           if (landed()) askedRef.current.delete(key);

@@ -200,13 +200,21 @@ function Overview({
   );
 }
 
-function Receive({ session, wallet, keySet, device, unsupported }: KeySetProps): JSX.Element {
+function Receive({ session, wallet, keySet, device, unsupported, keys }: KeySetProps): JSX.Element {
   const { translate } = useSettingsContext();
   const t = (key: string) => translate('screens/home', key);
   const network = session.bitcoinNetwork;
   const [checking, setChecking] = useState(false);
   const receive = namedReceive(wallet, network);
   useViewDevice(device);
+
+  // Opening Receive reads the account once (RCV-4): the address shown is wallet-api's of now, also without live updates.
+  // Whether the read failed says `keys.failed`; the address of the read before stays until then.
+  const loadRef = useRef(keys.load);
+  loadRef.current = keys.load;
+  useEffect(() => {
+    loadRef.current().catch(() => undefined);
+  }, []);
 
   // Any BitBox02 of the wallet shows the address; one that does not hold the wallet yet registers it first.
   async function check(address: string, index: number): Promise<AddressCheck> {

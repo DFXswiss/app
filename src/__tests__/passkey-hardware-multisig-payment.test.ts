@@ -195,33 +195,37 @@ describe('Try again of a payment whose submit failed', () => {
     sender.submit.mockResolvedValue(SENT);
     const confirmation = { challengeId: 'c' } as never;
     const failed = failure(code, { confirmation });
-    await expect(resubmitKeySet(send, failed, load, mayGoOn)).resolves.toBe(SENT);
+    await expect(resubmitKeySet(send, 'set-1', failed, load, mayGoOn)).resolves.toBe(SENT);
     expect(sender.submit).toHaveBeenCalledWith(PREPARED, SIGNED, { outcomeUnknown, confirmation });
     expect(load).not.toHaveBeenCalled();
     expect(mayGoOn).toHaveBeenCalledWith(step);
 
     mayGoOn.mockReturnValue(false);
-    await expect(resubmitKeySet(send, failed, load, mayGoOn)).rejects.toBe(failed);
+    await expect(resubmitKeySet(send, 'set-1', failed, load, mayGoOn)).rejects.toBe(failed);
     expect(sender.submit).toHaveBeenCalledTimes(1);
   });
 
   // The lost submit used the confirmation up, so wallet-api refuses it on the next one: the account says what happened.
   describe('when wallet-api refused the confirmation of the lost submit', () => {
     const lost = failure('submit-unknown', { refusal: { code: 'TransactionConfirmationInvalid' } });
+    const HELD = [{ preparedId: 'prep-1' }] as never;
 
     it.each([
       ['on its way', { outgoing: [{ txid: TXID }] }],
       ['in the history', { history: [{ txid: TXID }] }],
     ])('counts it as sent when the account lists it %s', async (_name, patch) => {
       load.mockResolvedValue(accountView([listed(THREE_DEVICES, patch as never)]));
-      await expect(resubmitKeySet(send, lost, load, mayGoOn)).resolves.toEqual({ txid: TXID, alreadySubmitted: true });
+      await expect(resubmitKeySet(send, 'set-1', lost, load, mayGoOn)).resolves.toEqual({
+        txid: TXID,
+        alreadySubmitted: true,
+      });
       expect(sender.submit).not.toHaveBeenCalled();
     });
 
     it('asks for its confirmation once more while it is still prepared', async () => {
       load.mockResolvedValue(accountView([listed(THREE_DEVICES, { prepared: [{ preparedId: 'prep-1' }] as never })]));
       sender.confirmAndSubmit.mockResolvedValue(SENT);
-      await expect(resubmitKeySet(send, lost, load, mayGoOn)).resolves.toBe(SENT);
+      await expect(resubmitKeySet(send, 'set-1', lost, load, mayGoOn)).resolves.toBe(SENT);
       expect(sender.confirmAndSubmit).toHaveBeenCalledWith(PREPARED, SIGNED);
       expect(mayGoOn.mock.calls).toEqual([['authorize']]);
     });
@@ -231,7 +235,7 @@ describe('Try again of a payment whose submit failed', () => {
         mayGoOn.mockReturnValue(false);
         return accountView([listed(THREE_DEVICES, { prepared: [{ preparedId: 'prep-1' }] as never })]);
       });
-      await expect(resubmitKeySet(send, lost, load, mayGoOn)).rejects.toBe(lost);
+      await expect(resubmitKeySet(send, 'set-1', lost, load, mayGoOn)).rejects.toBe(lost);
       expect(sender.confirmAndSubmit).not.toHaveBeenCalled();
       expect(sender.submit).not.toHaveBeenCalled();
     });
@@ -250,9 +254,27 @@ describe('Try again of a payment whose submit failed', () => {
         () => load.mockResolvedValue(accountView([{ ...SET, prepared: undefined }])),
       ],
       ['the account does not answer', () => load.mockRejectedValue(new Error('network'))],
+      // The answer of the retry itself is what counts, whatever the page has drawn of it by then: `mayGoOn` still says yes.
+      ...(
+        [
+          [
+            'offers own-key wallets no longer',
+            accountView([listed(THREE_DEVICES, { prepared: HELD })], { ownKeys: false }),
+          ],
+          ['names the wallet as not bound', accountView([listed(THREE_DEVICES, { prepared: HELD, bound: false })])],
+          [
+            'lists the payment on another wallet only',
+            accountView([listed(THREE_DEVICES, { id: 'set-2', prepared: HELD })]),
+          ],
+          [
+            'lists the wallet without the payment, which another wallet holds',
+            accountView([listed(THREE_DEVICES), listed(THREE_DEVICES, { id: 'set-2', prepared: HELD })]),
+          ],
+        ] as const
+      ).map(([name, answer]): [string, () => void] => [`the answer ${name}`, () => load.mockResolvedValue(answer)]),
     ])('keeps the outcome unknown when %s', async (_name, prepare) => {
       prepare();
-      await expect(resubmitKeySet(send, lost, load, mayGoOn)).rejects.toBe(lost);
+      await expect(resubmitKeySet(send, 'set-1', lost, load, mayGoOn)).rejects.toBe(lost);
       expect(sender.submit).not.toHaveBeenCalled();
       expect(sender.confirmAndSubmit).not.toHaveBeenCalled();
     });

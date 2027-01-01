@@ -116,7 +116,8 @@ interface Answers {
  * before it offered. A read of a change that failed for another reason is repeated by itself ({@link ownKeysRetryDelay})
  * until one answers, the session ends, the internet is lost or the page closes: the news of that change never waits for
  * the next one. Of answers that overtake each other the newest account stays, also when a read asked after it failed.
- * A change that the safety poll finds while the stream is down is logged as a defect of the event path.
+ * A change that the safety poll finds while the stream is down is logged as a defect of the event path, also the one that
+ * takes the shown account away (wallet-api's 404 or its feature switched off).
  * Nothing is asked for a session that is no longer the open one.
  */
 export function useOwnKeys(session: OpenPasskey, online: boolean): OwnKeys {
@@ -143,7 +144,9 @@ export function useOwnKeys(session: OpenPasskey, online: boolean): OwnKeys {
         order.shown = own;
         order.failed = true;
         if (isWithdrawn(error)) {
-          // That wallet-api has no own-key wallets is an answer: no account of a read before it comes back.
+          // That wallet-api has no own-key wallets is an answer: no account of a read before it comes back. Where it
+          // takes an account off the screen that no event took off, the safety poll found the change.
+          if (fromPoll && order.text !== undefined) reportPollFinding(OWN_KEYS_POLL_FINDING);
           order.account = own;
           order.text = undefined;
           show({ account: undefined, changed: undefined, missing: true, failed: true });

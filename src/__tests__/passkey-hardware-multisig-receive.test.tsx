@@ -111,6 +111,37 @@ describe('the Receive view of a 2-of-3 wallet', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('second');
   });
 
+  // RCV-5: the address left and came back (its payment was replaced). What a device said or says of it from before counts
+  // no longer: the address has the notice again until it is checked anew.
+  it('drops a running check of an address that left and came back', async () => {
+    let answer!: (check: AddressCheck) => void;
+    onCheck.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    const { rerender } = render(view(at(1)));
+    fireEvent.click(screen.getByRole('button', { name: CHECK_ON_BITBOX }));
+    rerender(view(at(2)));
+    rerender(view(at(1)));
+    expect(screen.getByTestId('address')).toHaveTextContent('bc1q1');
+    expect(screen.queryByText(COMPARE_ON_DEVICE)).not.toBeInTheDocument();
+    await act(async () => answer({ matched: true }));
+    expect(screen.queryByText(DEVICE_SHOWS_SAME)).not.toBeInTheDocument();
+    expect(screen.getByText(ONLY_DEVICE_PROVES)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['the same address', { matched: true }],
+    ['another address', { matched: false }],
+    ['why the check failed', { error: 'unplugged' }],
+  ])('drops a finished check (%s) of an address that left and came back', async (_name, check) => {
+    onCheck.mockResolvedValueOnce(check);
+    const { rerender } = render(view(at(1)));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: CHECK_ON_BITBOX })));
+    rerender(view(at(2)));
+    rerender(view(at(1)));
+    expect(screen.queryByText(DEVICE_SHOWS_SAME)).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByText(ONLY_DEVICE_PROVES)).toBeInTheDocument();
+  });
+
   // The payment on the higher address was replaced or dropped: wallet-api names the earlier one again.
   it('says nothing of a used address when the index goes down', () => {
     const { rerender } = render(view(at(2)));

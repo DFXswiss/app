@@ -82,7 +82,7 @@ services:
       wallet-sync-dev:
         condition: service_healthy
       # The BitBox02 firmware simulators (compose.yml), seeded by scripts/up.sh, for specs/bitbox02-simulator.spec.ts and
-      # the BitBox02 case of specs/hardware-wallet.spec.ts.
+      # the BitBox02 cases of specs/hardware-wallet.spec.ts.
       bitbox02-a:
         condition: service_healthy
       bitbox02-b:

@@ -118,8 +118,9 @@ the next answer: after another event of the account, or when the page is shown a
   own `outgoing` lists it. `unresolvedPayment` of the account is not read: it is the oldest queued payment of any wallet
   of the account, also of the DFX Web Wallet's own. There is no Cancel and no Speed up.
 - **MS-10 Receive.** RCV-1 to RCV-7. Any BitBox02 of the set makes the check of the address; one that does not hold the
-  account registers it first, with the instruction of MS-3. Open: the view shows the newest answer the page holds and
-  does not ask for another one when it is opened (RCV-4).
+  account registers it first, with the instruction of MS-3. Opening the view reads the account once (RCV-4), and it
+  shows the newest answer the page holds until that read answers. Every change of the address ends the check that was
+  made or is running for the one before: its result is not shown, also not when that address comes back (RCV-5).
 - **MS-11 Prepare.** The form, the destination check and the fee choice are those of the DFX Web Wallet's own send, with
   `spendable` as the upper bound. wallet-api prepares the payment and `@dfx.swiss/wallet` checks it before any key signs
   (PKG-4). Where "send all" needs more inputs than one payment takes (`TooManyInputs`), the page offers the highest

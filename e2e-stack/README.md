@@ -533,13 +533,17 @@ with `E2E_WALLET_NETWORK_PROFILE`, and removes the stack and the images at the e
 wallet-api's Spark simulator ("Spark in DEV" above): the DEV build on `http://localhost:3003`, two wallets
 (and a third for the wrong key of the passkey confirmation), the camera of Chromium playing a QR code rendered as an image, and play money from the simulator's faucet (an invoice the visitor
 describes `faucet`). The glass design has no invoice form: there a wallet in the look without glass gets that money and
-pays the others at their Spark address (`receiveFromFaucet` of `specs/fixtures/spark.ts`). The harness adds no service for it. A Lightning address or LNURL-pay of a third-party server is a
+pays the others at their Spark address (`receiveFromFaucet` of `specs/fixtures/spark.ts`); while wallet-api offers Lightning but not Spark, the test asks for the
+faucet's invoice with the session of the glass wallet itself. The harness adds no service for it. A Lightning address or LNURL-pay of a third-party server is a
 route of the browser (`specs/fixtures/third-party.ts`), as the harness answers every external host. The spec is part of
 the default project, so every run of the suite runs it; alone:
-`npm run e2e:stack -- specs/spark-lightning.spec.ts`. Each case reads wallet-api's switches in DEV and is skipped with
-the reason while one it needs is off (`destinationCheck` for every payment started from a scan, the LNURL lookup for a
-Lightning address or an LNURL-pay); the case of a DFX payment link runs in both positions of `openCryptoPay`. What it
-leaves out is in the reality declaration of `docs/test-architecture.md`.
+`npm run e2e:stack -- specs/spark-lightning.spec.ts`. Each case reads wallet-api's switches in DEV; cases 1, 3 to 6 and
+8 to 10 are skipped with the reason while one they need is off (`destinationCheck` for every payment started from a scan), cases
+2, 7 and 11 to 17 prove the off position of the spark family, of its networks, of `destinationCheck` and, for a Lightning
+address or an LNURL-pay, of the LNURL lookup instead (12 only for a wallet package without `cancelSend`; it is skipped, as the app
+pins one that has it; what each case proves in which position is in the reality declaration);
+case 7 (a Lightning address and an LNURL-pay) runs in both positions of the lookup, case 8 (a DFX payment link) in both
+positions of `openCryptoPay`. What it leaves out is in the reality declaration of `docs/test-architecture.md`.
 
 ### OpenCryptoPay in the DFX Web Wallet
 
@@ -625,9 +629,8 @@ page is visible.
 
 What it leaves: the result and the five public transaction IDs of the two welcome grants and the three payments, each
 only once it is confirmed, in the test's annotations and printed once, for an independent check on the explorer. The
-project records no trace, video or screenshot, uses real certificates only, writes no HTML report and copies no failure
-prompt. Its output directory, where Playwright may still write the page snapshot of a failure, lies in the run's own
-directory, which the script removes. No session, key, recovery word or token is read into
+project records no trace, video, screenshot or page snapshot of a failure, uses real certificates only and writes no
+HTML report. Its output directory lies in the run's own directory, which the script removes. No session, key, recovery word or token is read into
 the test or logged, and both browser contexts are closed at the end.
 
 The target is the constant DEV origin; no variable can point it at STG or PRD. The run checks the host after the first
@@ -679,7 +682,7 @@ the running stack has no route to the download.
   reaches no build of the product: the app's own `package.json` overrides the version (`docs/hardware-wallets.md`).
 
 `specs/bitbox02-simulator.spec.ts` holds the proofs of `docs/own-key-wallets.md`, section 8.2, on
-`@bitboxswiss/bitbox-api`, and proof 1 is in `specs/hardware-wallet.spec.ts`. All have passed but proof 6, a refusal on
+`@bitboxswiss/bitbox-api`, and proof 1 is in `specs/hardware-wallet.spec.ts`, whose second BitBox02 case connects `bitbox02-old` and whose third leaves the page while a request waits at `bitbox02-a` and connects it again. All proofs have passed but proof 6, a refusal on
 the device, which the published simulator cannot make (`test.fixme`). The last case of the file shows the limit of
 `bitbox-api` 0.13.0, on which proof 11 failed. Section 8.2 has the results.
 

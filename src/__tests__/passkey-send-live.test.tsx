@@ -17,8 +17,15 @@ jest.mock('@dfx.swiss/wallet', () => ({
   bitcoinOutputScript: jest.requireActual('@dfx.swiss/wallet').bitcoinOutputScript,
 }));
 
+let mockFromPoll = false;
+const mockFinding = jest.fn();
+jest.mock('../components/home/wallet/passkey-live', () => ({
+  liveVersionFromPoll: () => mockFromPoll,
+  reportPollFinding: (...args: unknown[]) => mockFinding(...args),
+}));
+
 import { act, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
-import { SATS_PER_BTC, useBtcPrices } from '../components/home/wallet/passkey-fiat-amount';
+import { SATS_PER_BTC, SEND_PRICE_POLL_FINDING, useBtcPrices } from '../components/home/wallet/passkey-fiat-amount';
 import {
   FIAT_VALUE_DEBOUNCE_MS,
   useFiatValue,
@@ -28,6 +35,7 @@ import {
 import type { WalletCurrency } from '../components/home/wallet/passkey-price';
 import {
   PasskeySendPanel,
+  SEND_FEES_POLL_FINDING,
   type SendFees,
   type SendPayment,
   type SendReview,
@@ -41,6 +49,8 @@ const REVIEW: SendReview = { destination: ADDR, amount: 15000, fee: 141, feeRate
 const flags = { ...FeatureFlags };
 
 beforeEach(() => {
+  mockFromPoll = false;
+  mockFinding.mockReset();
   FeatureFlags.walletBtcAmount = true;
   FeatureFlags.walletFiatValues = true;
   FeatureFlags.walletFiatAmount = true;
@@ -124,6 +134,30 @@ describe('the prices of one bitcoin on a change wallet-api reports', () => {
     await act(async () => pending.splice(0).forEach((resolve) => resolve({ value: '81000' })));
     expect(result.current.CHF?.price).toBe('81000');
     expect(load).toHaveBeenCalledTimes(6);
+  });
+
+  // CONTRIBUTING.md, hard rule on events, point 6: what the safety poll detects is a defect of the event path.
+  it('are logged as a defect of the event path when only the safety poll brings another price, once', async () => {
+    const price = { value: '80000' };
+    const load = route(price);
+    const { rerender } = hook({ currency: 'CHF', load }, 1);
+    await settle();
+    // The poll reads what is shown: no change.
+    mockFromPoll = true;
+    rerender({ version: 2, on: true });
+    await settle();
+    expect(mockFinding).not.toHaveBeenCalled();
+    price.value = '81000';
+    rerender({ version: 3, on: true });
+    await settle();
+    expect(mockFinding).toHaveBeenCalledTimes(1);
+    expect(mockFinding).toHaveBeenCalledWith(SEND_PRICE_POLL_FINDING);
+    // A price an event brings is none.
+    mockFromPoll = false;
+    price.value = '82000';
+    rerender({ version: 4, on: true });
+    await settle();
+    expect(mockFinding).toHaveBeenCalledTimes(1);
   });
 
   it('are asked on the next entry into the amount step for a version that came while it was left', async () => {
@@ -310,6 +344,74 @@ describe('the send panel on a change wallet-api reports', () => {
     await act(async () => answer({ rates: { fast: 77, normal: 66, slow: 55 } }));
     expect(screen.getByTestId('passkey-send-review')).toHaveTextContent('9 sat/vB');
     expect(screen.getByTestId('passkey-send-review')).not.toHaveTextContent('77 sat/vB');
+  });
+
+  // The read of opening the panel is one of these reads: answered late, it never puts its fees over those of a version
+  // that was read after it, on the form or under a prepared review (tr-c1d5ec8a55ac: Fast fell back from 31 to 9 sat/vB).
+  it.each([
+    ['on the form', false],
+    ['under the review of a prepared payment', true],
+  ])('drops the answer of the first fee read that arrives after a newer one, %s', async (_name, prepared) => {
+    let first!: (fees: SendFees) => void;
+    const loadFees = jest
+      .fn<Promise<SendFees>, []>()
+      .mockReturnValueOnce(new Promise((resolve) => (first = resolve)))
+      .mockResolvedValue(LATER);
+    const send = reviewingSend();
+    const view = render(panel(1, loadFees, send));
+    await settle();
+    view.rerender(panel(2, loadFees, send));
+    await settle();
+    expect(loadFees).toHaveBeenCalledTimes(2);
+    await openAmount();
+    if (prepared) await toReview();
+    await act(async () => first(FEES));
+    const review = prepared ? screen.getByTestId('passkey-send-review') : await toReview();
+    expect(review).toHaveTextContent('31 sat/vB');
+    expect(review).not.toHaveTextContent('9 sat/vB');
+  });
+
+  it('drops the first fee read when the payment is prepared before it answers, and reads again on the form', async () => {
+    let first!: (fees: SendFees) => void;
+    const loadFees = jest
+      .fn<Promise<SendFees>, []>()
+      .mockReturnValueOnce(new Promise((resolve) => (first = resolve)))
+      .mockResolvedValue(LATER);
+    const send = reviewingSend();
+    render(panel(1, loadFees, send));
+    await settle();
+    await openAmount();
+    const review = await toReview();
+    await act(async () => first(FEES));
+    expect(screen.getByTestId('passkey-send-review')).not.toHaveTextContent('9 sat/vB');
+    // Back on the form the read that was ended is asked again.
+    await act(async () => fireEvent.click(within(review).getByRole('button', { name: 'Back' })));
+    await settle();
+    expect(loadFees).toHaveBeenCalledTimes(2);
+    expect(await toReview()).toHaveTextContent('31 sat/vB');
+  });
+
+  // CONTRIBUTING.md, hard rule on events, point 6.
+  it('logs fees that only the safety poll brought as a defect of the event path, once', async () => {
+    let now = FEES;
+    const loadFees = jest.fn(async () => now);
+    const send = reviewingSend();
+    const view = render(panel(1, loadFees, send));
+    await settle();
+    mockFromPoll = true;
+    view.rerender(panel(2, loadFees, send));
+    await settle();
+    expect(mockFinding).not.toHaveBeenCalled();
+    now = LATER;
+    view.rerender(panel(3, loadFees, send));
+    await settle();
+    expect(mockFinding).toHaveBeenCalledTimes(1);
+    expect(mockFinding).toHaveBeenCalledWith(SEND_FEES_POLL_FINDING);
+    mockFromPoll = false;
+    now = FEES;
+    view.rerender(panel(4, loadFees, send));
+    await settle();
+    expect(mockFinding).toHaveBeenCalledTimes(1);
   });
 
   it('keeps the fees shown when the read of a change fails, and reads again with the next one', async () => {

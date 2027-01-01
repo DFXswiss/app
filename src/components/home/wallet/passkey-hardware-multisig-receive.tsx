@@ -1,4 +1,4 @@
-import { useState, type JSX } from 'react';
+import { useRef, useState, type JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { RECEIVE_ADDRESS_MOVED, type NamedReceive } from './passkey-hardware-multisig-api';
 import { CompareKeys, HARDWARE_ALERT, HARDWARE_PRIMARY, HARDWARE_TEXT } from './passkey-hardware-multisig-parts';
@@ -36,12 +36,21 @@ export default function KeySetReceive({ receive, action, busy, onCheck }: KeySet
   const address = 'address' in receive ? receive.address : undefined;
   const [seen, setSeen] = useState<{ address: string; index: number; moved: boolean }>();
   const [check, setCheck] = useState<CheckState>();
+  // The check that counts: every change of the address and every new check takes the turn of the one before, so a result
+  // that was asked for an address which left and came back (A, B, A) is not shown for it.
+  const turn = useRef(0);
+  const shownAddress = useRef(address);
+  if (shownAddress.current !== address) {
+    shownAddress.current = address;
+    turn.current += 1;
+  }
   if ('address' in receive && receive.address !== seen?.address) {
     setSeen({
       address: receive.address,
       index: receive.index,
       moved: seen !== undefined && receive.index > seen.index,
     });
+    if (check !== undefined) setCheck(undefined);
   }
 
   if (!('address' in receive)) {
@@ -57,10 +66,12 @@ export default function KeySetReceive({ receive, action, busy, onCheck }: KeySet
   const matched = result !== undefined && 'matched' in result && result.matched;
 
   async function start(asked: string, index: number): Promise<void> {
+    const own = ++turn.current;
     setCheck({ address: asked });
     const found = await onCheck(asked, index);
-    // Only the newest check of the address it was asked for is shown.
-    setCheck((now) => (now?.address !== asked ? now : found && { address: asked, result: found }));
+    // Only the newest check is shown, and only while the address it was asked for has stayed the one on the screen.
+    if (turn.current !== own) return;
+    setCheck(found && { address: asked, result: found });
   }
 
   return (
