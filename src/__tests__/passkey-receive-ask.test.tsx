@@ -773,6 +773,20 @@ describe('a payment that comes in while Receive is open', () => {
     expect(screen.getByTestId('passkey-send-done')).toHaveTextContent('Waiting for confirmation');
   });
 
+  it('keeps the payment on screen while it can still be the new one of three', async () => {
+    const later: IncomingRow = { ...fresh, txid: 'later', confirmed: true };
+    const { again } = await show('bitcoin', { history: [first, second] });
+    await again('bitcoin', { history: [firstRaised] });
+    await again('bitcoin', { history: [fresh, second] });
+    expect(screen.queryByTestId('passkey-send-done')).toBeNull();
+    await again('bitcoin', { history: [fresh, firstRaised, later] });
+    expect(screen.getByTestId('passkey-send-done')).toHaveTextContent('Waiting for confirmation');
+    // The raised fee belongs to the second known one now, so the payment on screen or the later one is the new one.
+    await again('bitcoin', { history: [firstRaised, first], complete: false });
+    await again('bitcoin', { history: [fresh, firstRaised, later] });
+    expect(screen.getByTestId('passkey-send-done')).toHaveTextContent('Waiting for confirmation');
+  });
+
   it('keeps the payment on screen when the page gave up drawing an answer without it', async () => {
     const later: IncomingRow = { ...fresh, txid: 'later', netAmount: 7000 };
     const never = new Promise<void>(() => undefined);
