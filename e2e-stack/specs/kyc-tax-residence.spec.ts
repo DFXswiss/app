@@ -2320,6 +2320,8 @@ test.describe('KYC step TaxResidence', () => {
       const wallet = await tradeReadyWallet(page, 'E2E tax sell wallet');
       if (!wallet) return;
 
+      // Leave Receive before the payment: the open page would show the payment in place of its code, a view without Back.
+      await backToDesk(page, 'Receive');
       // the sale lies within the wallet's balance and has a deposit address to quote
       await payForSale(wallet.address, 300_000);
       const account = required(
@@ -2339,7 +2341,6 @@ test.describe('KYC step TaxResidence', () => {
       trackRow('deposit', deposit.id);
 
       const answers = recordAnswers(page, 'PUT', (pathname) => pathname === '/v1/sell/paymentInfos');
-      await backToDesk(page, 'Receive');
       await openSellFromDesk(page);
       await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 60_000 });
       const sell = walletPage(page, 'Sell');
