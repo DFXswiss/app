@@ -409,6 +409,61 @@ describe('a refused prepare keeps every way on (16:05 and 15:54 UTC)', () => {
     });
   });
 
+  // DFXswiss/wallet-api#430: the network had taken the payment and now refuses it, so it may still be confirmed.
+  describe('a payment the network refuses after it was sent', () => {
+    const sentence =
+      'The Bitcoin network had accepted this payment and now refuses it. It may still be confirmed. Please check your history and your balance before you pay again.';
+    const refused = () =>
+      Object.assign(refusal('BroadcastRejected', sentence), { statusCode: 422, reason: 'refusedAfterSent' });
+
+    function expectNoSecondPayment(testId: string): void {
+      const notice = screen.getByTestId(testId);
+      expect(notice).toHaveTextContent(sentence);
+      expect(notice).not.toHaveTextContent('Nothing was sent.');
+      expect(notice).not.toHaveTextContent('The payment was refused.');
+      for (const name of ['Try again', CHANGE_AMOUNT, 'Apply', 'Confirm and send']) {
+        expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
+      }
+    }
+
+    it('is told apart from a payment the network refused before it was sent', () => {
+      expect(refusalRemedy(refused())).toBe('sent');
+      expect(refusalRemedy(refusal('BroadcastRejected', 'Refused.'))).toBeUndefined();
+    });
+
+    it('offers no other fee or amount and prepares nothing again before the confirmation', async () => {
+      const send = jest.fn<ReturnType<SendPayment>, Parameters<SendPayment>>(async () => {
+        throw Object.assign(refused(), { retryable: undefined });
+      });
+      await renderSend(send);
+      enterAmount('4000');
+      await continueTo('passkey-send-review-error');
+      expectNoSecondPayment('passkey-send-review-error');
+      expect(screen.queryByRole('group', { name: 'Network fee' })).not.toBeInTheDocument();
+      expect(send).toHaveBeenCalledTimes(1);
+    });
+
+    it('prepares nothing again after the confirmation', async () => {
+      const send = jest.fn<ReturnType<SendPayment>, Parameters<SendPayment>>(async (input, confirm) => {
+        await confirm({ destination: ADDR, amount: Number(input.amount), fee: 705, feeRate: 4, change: 0 });
+        throw Object.assign(new Error('x'), { code: 'submit-refused', refusal: refused() });
+      });
+      await renderSend(send);
+      enterAmount('4000');
+      fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Confirm and send' }));
+      await screen.findByTestId('passkey-send-confirmed-error');
+      expectNoSecondPayment('passkey-send-confirmed-error');
+      // The fee options stay on the screen with the payment, but choose nothing.
+      for (const option of within(feeGroup()).getAllByRole('button')) {
+        expect(option).toHaveAttribute('aria-disabled', 'true');
+        fireEvent.click(option);
+      }
+      await act(async () => undefined);
+      expect(send).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it('keeps the screen of a refusal no fee or amount resolves as it was', async () => {
     const send = jest.fn<ReturnType<SendPayment>, Parameters<SendPayment>>(async () => {
       throw refusal('TooManyUnconfirmedAncestors', 'Wait for a confirmation.');

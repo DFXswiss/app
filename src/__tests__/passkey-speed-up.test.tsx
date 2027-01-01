@@ -193,6 +193,7 @@ import PasskeySpeedUp, {
   SPEED_UP_PREPARING,
   SPEED_UP_READ_FAILED,
   SPEED_UP_RECIPIENT,
+  SPEED_UP_REFUSED_AFTER_SENT,
   SPEED_UP_REMAINING,
   SPEED_UP_RETRY,
   SPEED_UP_SENDING,
@@ -2735,6 +2736,27 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
       expect(screen.queryByRole('button', { name: SPEED_UP_RETRY })).not.toBeInTheDocument();
       expect(mockReceiveAccount.mock.calls.length).toBeGreaterThan(reads);
     });
+
+    // DFXswiss/wallet-api#430: the network had taken the speed-up and now refuses it, so it may still be confirmed.
+    it.each(['at the submit', 'before the signature'])(
+      'never says of a speed-up the network had taken that it was not sent (%s)',
+      async (when) => {
+        await renderPage();
+        await openReview();
+        const reads = mockReceiveAccount.mock.calls.length;
+        const answer = { code: 'BroadcastRejected', reason: 'refusedAfterSent', userMessage: 'x', retryable: false };
+        mockSign.mockRejectedValueOnce(
+          when === 'at the submit'
+            ? submitError('submit-refused', prepared({}, 'su-2'), answer)
+            : Object.assign(new Error('BroadcastRejected'), { statusCode: 422, ...answer }),
+        );
+        await confirmSpeedUp();
+        expect(screen.getByTestId('passkey-speed-up-end')).toHaveTextContent(SPEED_UP_REFUSED_AFTER_SENT);
+        expect(screen.queryByRole('button', { name: SPEED_UP_RETRY })).not.toBeInTheDocument();
+        expect(mockSign).toHaveBeenCalledTimes(1);
+        expect(mockReceiveAccount.mock.calls.length).toBeGreaterThan(reads);
+      },
+    );
   });
 
   it("names no recipient in the review of a sale's payment: DFX's deposit address is never shown as one", async () => {
@@ -5961,6 +5983,9 @@ describe('the helpers of the review', () => {
     pin(SPEED_UP_SENT).toBe('The speed-up was sent. Its status is shown on this page.');
     pin(SPEED_UP_MAY_BE_SENT).toBe('The speed-up may have been sent. Try again submits this same speed-up again.');
     pin(SPEED_UP_NOT_SENT).toBe('The speed-up was not sent. Nothing changed for this transaction.');
+    pin(SPEED_UP_REFUSED_AFTER_SENT).toBe(
+      'The Bitcoin network had accepted this speed-up and now refuses it. It may still be confirmed. Please check the status in the history.',
+    );
     pin(SPEED_UP_EXPIRED).toBe('This speed-up can no longer be sent. Nothing was sent.');
     pin(SPEED_UP_EXPIRED_NEW).toBe('Speed up prepares a new one.');
     pin(SPEED_UP_PREPARED_AGAIN).toBe(

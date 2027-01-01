@@ -483,7 +483,9 @@ cancellation…**), **Keep payment** schliesst die Prüfung sofort und gibt die 
 wenn du die Seite verlässt. Bleibt das Einreichen ohne Antwort, steht **The cancellation may have been sent.** mit
 **Try again**, das dieselbe signierte Stornierung noch einmal einreicht, nie eine neue. Lehnt wallet-api das Einreichen
 ab, sprechen die Texte von der Stornierung, nie von der Zahlung, die ja gesendet ist: **The cancellation was not
-sent. The payment is still waiting for confirmation.** Eine Stornierung hat kein Zeitlimit. Sagt wallet-api, dass die
+sent. The payment is still waiting for confirmation.** Hatte das Bitcoin-Netzwerk die Stornierung schon angenommen und
+lehnt sie jetzt ab, steht **The Bitcoin network had accepted this cancellation and now refuses it. It may still be
+confirmed. Please check the status in the history.** Eine Stornierung hat kein Zeitlimit. Sagt wallet-api, dass die
 bestätigte Stornierung nicht mehr gesendet werden kann, bereitet die Seite sie einmal neu vor und zeigt sie zur neuen
 Bestätigung: **This cancellation had to be prepared again. Nothing was sent. Check it and confirm again.** Endet auch
 diese so, steht **This cancellation can no longer be sent. Nothing was sent. Cancel payment prepares a new one.**
@@ -718,7 +720,9 @@ wieder anbietet, siehe die Regel oben), und ihre Vorbereitung wird freigegeben; 
 Während der Abfrage liest das Gerät den Schalter nicht mehr, bevor es signiert (zwischen der Abfrage und der Signatur
 prüft das Gerät nur die Vorbereitung selbst und ob die Sitzung noch offen ist, siehe «Prüfung vor der Signatur»);
 wallet-api lehnt das Einreichen dann ab, solange `bitcoinSpeedUp` aus ist (`WalletFeatureDisabled`), und
-es steht **The speed-up was not sent. Nothing changed for this transaction.** Eine schon signierte und eingereichte
+es steht **The speed-up was not sent. Nothing changed for this transaction.** Hatte das Bitcoin-Netzwerk die
+Beschleunigung schon angenommen und lehnt sie jetzt ab, steht **The Bitcoin network had accepted this speed-up and now
+refuses it. It may still be confirmed. Please check the status in the history.** Eine schon signierte und eingereichte
 Beschleunigung behält **Try again**.
 
 ![Transaktionsseite mit Speed up und Cancel payment](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-speed-up-offer-chromium-linux.png)
@@ -1679,7 +1683,10 @@ failed.** Wurde genau dieselbe Zahlung schon gesendet, sagt wallet-api das mit e
 **This payment is already on its way, so it is not sent a second time.**), und keine Seite bereitet sie von selbst neu vor;
 die Seite zum Senden bietet dann weder eine andere Gebühr noch einen anderen Betrag an, denn das wäre eine zweite Zahlung
 (ändern lässt sich die gesendete nur durch Beschleunigen oder Stornieren), und
-ein Verkauf bietet dann weder eine zweite Zahlung noch die Einzahlungsadresse an.
+ein Verkauf bietet dann weder eine zweite Zahlung noch die Einzahlungsadresse an. Dasselbe gilt, wenn das Bitcoin-Netzwerk
+eine Zahlung schon angenommen hatte und sie jetzt ablehnt, denn sie kann trotzdem noch bestätigt werden: **The Bitcoin
+network had accepted this payment and now refuses it. It may still be confirmed. Please check your history and your
+balance before you pay again.**
 
 Vor der Signatur fragt die Wallet wallet-api, ob die Zahlung noch gesendet werden kann (`@dfx.swiss/wallet`
 2.0.0-beta.48, DFXswiss/packages#451). Sie fragt dich ein zweites Mal nach der Bestätigung, wenn wallet-api die erste

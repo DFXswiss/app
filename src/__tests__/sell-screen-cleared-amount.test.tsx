@@ -2921,15 +2921,19 @@ describe('SellScreen', () => {
       expect(mockResubmitTransaction).not.toHaveBeenCalled();
     });
 
-    // DFXswiss/wallet-api#430: a faster version of the payment is in a block, so the order is not offered a second time.
-    it('offers no second payment of an order that is paid already', async () => {
-      const text = 'Another version of this payment takes its place.';
+    // DFXswiss/wallet-api#430: a faster version of the payment is in a block, or the network had taken the payment and now
+    // refuses it, so that it may still be confirmed: the order is not offered a second time.
+    it.each([
+      ['PaymentSpedUp', undefined],
+      ['BroadcastRejected', 'refusedAfterSent'],
+    ])('offers no second payment of an order that is or may be paid already (%s)', async (code, reason) => {
+      const text = `wallet-api says ${code}`;
       mockCanSendTransaction.mockReturnValue(true);
       mockSendTransaction.mockRejectedValue({
         code: 'submit-refused',
         prepared: {},
         signed: {},
-        refusal: { code: 'PaymentSpedUp', userMessage: text, retryable: false },
+        refusal: { code, reason, userMessage: text, retryable: false },
       });
       renderWallet();
       await flushQuote();

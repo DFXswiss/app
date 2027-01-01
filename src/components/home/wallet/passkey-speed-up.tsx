@@ -8,6 +8,7 @@ import {
   PASSKEY_ERROR_FEE_RATE,
   PASSKEY_ERROR_SPEED_UP_RATE_TOO_LOW as SPEED_UP_RATE_TOO_LOW,
   passkeyErrorCode,
+  passkeyRefusedAfterSent,
   speedUpErrorMessage,
 } from './passkey-error-text';
 import { formatFiatValue, PRICES_NOT_CURRENT, reviewFiat, withPrepareFiat } from './passkey-fiat-value';
@@ -67,8 +68,13 @@ export const SPEED_UP_PREPARING = 'Preparing the speed-up…';
 export const SPEED_UP_SENDING = 'Sending the speed-up…';
 export const SPEED_UP_SENT = 'The speed-up was sent. Its status is shown on this page.';
 export const SPEED_UP_MAY_BE_SENT = 'The speed-up may have been sent. Try again submits this same speed-up again.';
-// A refused submit changes nothing about the transaction, whatever state it is in now (it may also have been confirmed).
+// A refused submit changes nothing about the transaction, whatever state it is in now (it may also have been confirmed),
+// except one the network had taken before (SPEED_UP_REFUSED_AFTER_SENT).
 export const SPEED_UP_NOT_SENT = 'The speed-up was not sent. Nothing changed for this transaction.';
+// The network had taken the speed-up and now refuses it (passkeyRefusedAfterSent): which of the two transactions is
+// confirmed is open.
+export const SPEED_UP_REFUSED_AFTER_SENT =
+  'The Bitcoin network had accepted this speed-up and now refuses it. It may still be confirmed. Please check the status in the history.';
 // The sentence of a speed-up that can no longer be sent (prepareEnded) promises no button: the page adds
 // SPEED_UP_EXPIRED_NEW below it only while it offers Speed up (passkey-tx-detail.tsx), since a later answer may no longer
 // offer it, and nothing is offered offline or while the page reads again. The review ends with it only when the speed-up
@@ -650,6 +656,12 @@ export default function PasskeySpeedUp({
     const named = refusedRateBounds(error);
     if (named) limits.current = named;
     if (code !== undefined && SPEED_UP_STALE_CODES.includes(code)) onRefusedRef.current();
+    // wallet-api's answer on a speed-up it had sent, at the submit or before the signature: nothing is asked again here.
+    if (passkeyRefusedAfterSent(error)) {
+      onRefusedRef.current();
+      onEndedRef.current(SPEED_UP_REFUSED_AFTER_SENT);
+      return;
+    }
     // The lowest rate wallet-api named for a prepare (at `rate`: the review's own or the confirmation's), as the field
     // would send it: a later refusal at exactly that rate advises no lower rate (rateRefusal `atMin`).
     const min = lowestReplacementRate(error);

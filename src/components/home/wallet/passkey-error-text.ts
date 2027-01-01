@@ -53,6 +53,10 @@ export const PASSKEY_ERROR_ALREADY_SUBMITTED =
 // built exactly a transaction that was sent already. Waiting, as the code's own text asks, may never end for it.
 export const PASSKEY_ERROR_ALREADY_SENT =
   'This payment is already on its way, so it is not sent a second time. If it is not confirmed yet, you can speed it up or cancel it where the wallet offers this.';
+// wallet-api's own sentence of 422 BroadcastRejected with `reason` `refusedAfterSent` (DFXswiss/wallet-api#430): the
+// network had taken the payment before, so it may still be confirmed, and the code's own text would be wrong.
+export const PASSKEY_ERROR_REFUSED_AFTER_SENT =
+  'The Bitcoin network had accepted this payment and now refuses it. It may still be confirmed. Please check your history and your balance before you pay again.';
 export const PASSKEY_ERROR_CANCELLED = 'The payment was cancelled. Nothing was sent.';
 export const PASSKEY_ERROR_INVOICE_OPEN = 'This invoice is already being paid.';
 // A custom fee rate (switch walletCustomFee) that the device refuses before wallet-api is asked (no multiple of 0.1
@@ -1132,13 +1136,21 @@ export function passkeyErrorCode(error: unknown): string | undefined {
   return chosenCode(codes) ?? codes[0];
 }
 
+// Whether the error is wallet-api's refusal `code` with the `reason`; the reason of another code decides nothing.
+function refusedFor(error: unknown, code: string, reason: string): boolean {
+  return passkeyErrorCode(error) === code && chain(error).some((item) => item.code === code && item.reason === reason);
+}
+
 // Whether wallet-api refused a prepare because it built exactly a transaction that was sent already (409
 // PaymentUnresolved with `reason` `alreadySent`). Without that reason another payment is still being sent.
 export function passkeyAlreadySent(error: unknown): boolean {
-  return (
-    passkeyErrorCode(error) === 'PaymentUnresolved' &&
-    chain(error).some((item) => item.code === 'PaymentUnresolved' && item.reason === 'alreadySent')
-  );
+  return refusedFor(error, 'PaymentUnresolved', 'alreadySent');
+}
+
+// Whether the network refuses a transaction it had taken before (422 BroadcastRejected with `reason`
+// `refusedAfterSent`): it may still be confirmed. Without that reason it was never sent.
+export function passkeyRefusedAfterSent(error: unknown): boolean {
+  return refusedFor(error, 'BroadcastRejected', 'refusedAfterSent');
 }
 
 // A password the wallet package could not open the seed with (EncryptedSecretUnreadableError `slot-auth-failed`). Here
@@ -1241,6 +1253,7 @@ export function passkeyErrorText(error: unknown): string | undefined {
     return PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED;
   }
   if (passkeyAlreadySent(error)) return PASSKEY_ERROR_ALREADY_SENT;
+  if (passkeyRefusedAfterSent(error)) return PASSKEY_ERROR_REFUSED_AFTER_SENT;
   if (chosen !== undefined) {
     const text = codeText(chosen);
     if (text !== null) return text;

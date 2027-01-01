@@ -1213,7 +1213,11 @@ cover API data with and without the feature.
   final too: every page shows its own sentence (`passkeyAlreadySent`), and none waits for it or prepares again by itself.
   The send page then offers no other fee, no other amount and no Try again (`refusalRemedy` `sent`), as each would be a
   second payment: only a speed-up or a cancellation changes the payment that is out.
-  After it, `PaymentSpedUp` or `PrepareAlreadySubmitted` (`paymentAlreadyOut`) a page of a sale offers neither a second payment of that order, also
+  422 `BroadcastRejected` with `reason` `refusedAfterSent` (the network had taken the transaction and now refuses it, so it
+  may still be confirmed) is handled the same way (`passkeyRefusedAfterSent`); Cancel payment and Speed up say it in their
+  own words and read wallet-api's status again, never that the cancellation or speed-up was not sent.
+  After one of these two reasons, `PaymentSpedUp` or `PrepareAlreadySubmitted` (`paymentAlreadyOut`) a page of a sale
+  offers neither a second payment of that order, also
   not after Back and Continue (`useSellPayment` remembers the order), nor its deposit address. The gate hands these
   refusals of `confirm/begin`, and `SpendLockBusy`, on as they are
   (`NOT_THE_PASSKEY`): none of them is a failure of the passkey. A submit answered with `queued` or `broadcast` and

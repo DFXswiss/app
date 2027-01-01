@@ -25,6 +25,7 @@ import {
   PASSKEY_ERROR_ALREADY_SENT,
   PASSKEY_ERROR_FALLBACK,
   PASSKEY_ERROR_PREPARE_ENDED,
+  PASSKEY_ERROR_REFUSED_AFTER_SENT,
   PASSKEY_ERROR_SIGN_CHECK_REFUSED,
 } from '../components/home/wallet/passkey-error-text';
 
@@ -229,6 +230,37 @@ describe('passkey submit failure', () => {
     );
     for (const reason of [undefined, 'something-new']) {
       expect(paymentAlreadyOut(apiAnswer({ ...refusal, reason }))).toBe(false);
+    }
+    expect(paymentAlreadyOut(submitError('submit-unknown', sent))).toBe(false);
+  });
+
+  // The network had taken the payment and now refuses it (DFXswiss/wallet-api#430): it may still be confirmed, unlike the
+  // same code for a payment that was never sent.
+  it('reads BroadcastRejected with the reason refusedAfterSent as a payment that may be out', () => {
+    const refusal = { statusCode: 422, code: 'BroadcastRejected', userMessage: 'Refused now.', retryable: false };
+    const sent = { ...refusal, reason: 'refusedAfterSent' };
+    const refused = submitError('submit-refused', sent);
+    for (const error of [
+      apiAnswer(sent),
+      refused,
+      Object.assign(submitError('submit-refused'), { cause: apiAnswer(sent) }),
+      { code: 'confirmation-failed', cause: apiAnswer(sent) },
+    ]) {
+      expect(paymentAlreadyOut(error)).toBe(true);
+      expect(paymentSettled(error)).toBe(true);
+      expect(sendEnded(error)).toBe(false);
+      expect(prepareEnded(error)).toBe(false);
+      expect(endedNote(error)).toBeUndefined();
+    }
+    expect(paymentFailure(refused)).toEqual({ text: 'Refused now.', retry: false });
+    // Without wallet-api's sentence the app's own text is the same sentence, never that nothing was sent.
+    const bare = apiAnswer({ code: 'BroadcastRejected', reason: 'refusedAfterSent' });
+    expect(paymentCause(bare)).toBe(PASSKEY_ERROR_REFUSED_AFTER_SENT);
+    expect(refusalDetail(Object.assign(submitError('submit-refused'), { cause: bare }))).toBe(
+      PASSKEY_ERROR_REFUSED_AFTER_SENT,
+    );
+    for (const reason of [undefined, 'alreadySent', 'feeTooLow', 'inputsSpent', 'something-new']) {
+      expect(paymentAlreadyOut(submitError('submit-refused', { ...refusal, reason }))).toBe(false);
     }
     expect(paymentAlreadyOut(submitError('submit-unknown', sent))).toBe(false);
   });

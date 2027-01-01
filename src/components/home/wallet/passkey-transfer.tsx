@@ -47,6 +47,7 @@ import {
   PASSKEY_ERROR_FEE_RATE,
   passkeyAlreadySent,
   passkeyErrorCode,
+  passkeyRefusedAfterSent,
 } from './passkey-error-text';
 import {
   AMOUNT_BELOW_DUST,
@@ -157,10 +158,11 @@ const LOWER_FEE_REFUSALS = FEE_REFUSALS;
 export type RefusalRemedy = 'fee' | 'rate' | 'sent' | 'amount';
 
 // What can resolve a refused prepare: another fee or the amount ('fee'), another fee only ('rate'), the amount only
-// ('amount'), or neither (undefined). 'sent': exactly this payment was sent already, so nothing is left to resolve here;
-// another fee or amount would be a second payment, and only a speed-up or a cancellation changes the one that is out.
+// ('amount'), or neither (undefined). 'sent': exactly this payment was sent already, or the network had taken it and may
+// still confirm it, so nothing is left to resolve here; another fee or amount would be a second payment, and only a
+// speed-up or a cancellation changes the one that is out.
 export function refusalRemedy(error: unknown): RefusalRemedy | undefined {
-  if (passkeyAlreadySent(error)) return 'sent';
+  if (passkeyAlreadySent(error) || passkeyRefusedAfterSent(error)) return 'sent';
   const code = passkeyErrorCode(error);
   if (code === undefined) return undefined;
   if (FEE_REFUSALS.includes(code)) return 'fee';

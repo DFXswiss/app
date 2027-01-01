@@ -993,24 +993,35 @@ describe('imported wallets sheet (M-03 part B)', () => {
   });
 
   // DFXswiss/wallet-api#430: the payment was made by a faster version or cancelled in a block, not refused.
+  // BroadcastRejected with the reason refusedAfterSent: the network had taken the payment, so it may still be confirmed.
   it.each([
-    ['PaymentSpedUp', 'Another version of this payment takes its place.'],
-    ['PaymentCancelled', 'This payment was cancelled. The coins are back in your wallet.'],
-  ])('shows only the sentence of %s, and prepares and submits nothing again', async (code, userMessage) => {
-    mockSend.mockImplementation(async (_params, confirm) => {
-      await confirm(PREPARED);
-      throw submitFailure('submit-refused', { code, userMessage, retryable: false } as never);
-    });
-    await openSavings(fakeImports());
-    mockSend.mockClear();
-    await reviewPayment();
-    await act(async () => {
-      fireEvent.click(screen.getByText('Confirm and send'));
-    });
-    expect(screen.getByRole('alert').textContent).toBe(userMessage);
-    expect(screen.queryByText('Try again')).toBeNull();
-    expect(mockSend).toHaveBeenCalledTimes(1);
-  });
+    ['PaymentSpedUp', undefined, 'Another version of this payment takes its place.', 'Close'],
+    ['PaymentCancelled', undefined, 'This payment was cancelled. The coins are back in your wallet.', 'Cancel'],
+    ['BroadcastRejected', 'refusedAfterSent', 'The network had accepted this payment and now refuses it.', 'Close'],
+  ])(
+    'shows only the sentence of %s, and prepares and submits nothing again',
+    async (code, reason, userMessage, leave) => {
+      mockSend.mockImplementation(async (_params, confirm) => {
+        await confirm(PREPARED);
+        throw submitFailure('submit-refused', { code, reason, userMessage, retryable: false } as never);
+      });
+      await openSavings(fakeImports());
+      mockSend.mockClear();
+      await reviewPayment();
+      await act(async () => {
+        fireEvent.click(screen.getByText('Confirm and send'));
+      });
+      expect(screen.getByRole('alert').textContent).toBe(userMessage);
+      expect(screen.queryByText('Try again')).toBeNull();
+      // A payment that is or may be out is not offered a second time: its form is empty.
+      const kept = screen.getAllByRole('button', { name: leave });
+      fireEvent.click(kept[kept.length - 1]);
+      const out = leave === 'Close';
+      expect(screen.getByLabelText('Recipient address')).toHaveValue(out ? '' : 'bc1qdest');
+      expect(screen.getByLabelText('Amount in BTC')).toHaveValue(out ? '' : '0.000015');
+      expect(mockSend).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it('shows wallet-api words next to a payment whose outcome is unknown, and offers to submit it again', async () => {
     mockSend.mockImplementation(async (_params, confirm) => {

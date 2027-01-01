@@ -2,7 +2,7 @@ import type { WalletSubmitConfirmation } from '@dfx.swiss/core';
 import type { BitcoinSend, PreparedBitcoinCancel } from '@dfx.swiss/wallet';
 import { useContext, useEffect, useRef, useState, type JSX } from 'react';
 import { formatBtc } from './passkey-bitcoin';
-import { passkeyErrorCode, passkeyErrorMessage } from './passkey-error-text';
+import { passkeyErrorCode, passkeyErrorMessage, passkeyRefusedAfterSent } from './passkey-error-text';
 import { GlassDesignContext } from './passkey-glass/context';
 import { checkCancelFee } from './passkey-send-review';
 import {
@@ -30,6 +30,10 @@ export const CANCEL_SENT = 'The cancellation was sent. Its status is shown on th
 export const CANCEL_MAY_BE_SENT =
   'The cancellation may have been sent. Try again submits this same cancellation again.';
 export const CANCEL_NOT_SENT = 'The cancellation was not sent. The payment is still waiting for confirmation.';
+// The network had taken the cancellation and now refuses it (passkeyRefusedAfterSent), of a payment or of a sale: which of
+// the two transactions is confirmed is open.
+export const CANCEL_REFUSED_AFTER_SENT =
+  'The Bitcoin network had accepted this cancellation and now refuses it. It may still be confirmed. Please check the status in the history.';
 export const CANCEL_EXPIRED =
   'This cancellation can no longer be sent. Nothing was sent. Cancel payment prepares a new one.';
 // On the review of a cancellation that was prepared again (prepareEnded), of a payment or of a sale.
@@ -110,6 +114,7 @@ export function liveVersionOf(error: unknown): string | undefined {
 function refusedText(error: unknown, sale: boolean): string {
   const code = passkeyErrorCode(error);
   if (code !== undefined && CANCEL_CODES.includes(code)) return passkeyErrorMessage(error);
+  if (passkeyRefusedAfterSent(error)) return CANCEL_REFUSED_AFTER_SENT;
   if (code === 'PrepareExpired' || code === 'PrepareNotFound') return sale ? SALE_CANCEL_EXPIRED : CANCEL_EXPIRED;
   return sale ? SALE_CANCEL_NOT_SENT : CANCEL_NOT_SENT;
 }
@@ -122,6 +127,8 @@ function refusedText(error: unknown, sale: boolean): string {
 // cancellation.
 function refusalBeforeSignature(error: unknown, code: string | undefined, sale: boolean): string | undefined {
   if (prepareEnded(error)) return sale ? SALE_CANCEL_EXPIRED : CANCEL_EXPIRED;
+  // Not a refusal of this device: wallet-api's answer on a cancellation that was submitted before.
+  if (passkeyRefusedAfterSent(error)) return CANCEL_REFUSED_AFTER_SENT;
   if (code === 'prepare-changed') return sale ? SALE_CANCEL_CHANGED : CANCEL_CHANGED;
   if (code === 'sign-check-refused') return sale ? SALE_CANCEL_NOT_SENT : CANCEL_NOT_SENT;
   return undefined;
@@ -199,7 +206,8 @@ export default function PasskeyCancelPayment({
   function failed(error: unknown): void {
     const code = passkeyErrorCode(error);
     const live = liveVersionOf(error);
-    if ((code !== undefined && CANCEL_CODES.includes(code)) || live !== undefined) onRefusedRef.current(live);
+    const stale = (code !== undefined && CANCEL_CODES.includes(code)) || passkeyRefusedAfterSent(error);
+    if (stale || live !== undefined) onRefusedRef.current(live);
     const failure = submitFailure(error);
     if (failure) {
       setStep({

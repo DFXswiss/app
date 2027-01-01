@@ -4,7 +4,7 @@ import { passkeyMessage } from './passkey-host';
 import type { BitcoinSubmitFailure } from './wallet-client';
 
 // BitcoinSend reports a failure after signing as a BitcoinSubmitError with the code `submit-unknown` (it may have
-// been broadcast) or `submit-refused` (wallet-api refused it, nothing was broadcast). It keeps the prepared payment
+// been broadcast) or `submit-refused` (wallet-api refused it; not broadcast unless paymentAlreadyOut). It keeps the prepared payment
 // and the signed transaction; its contract is to retry with submit() of that payment, never with send().
 export const PAYMENT_MAY_HAVE_BEEN_SENT = 'The payment may have been sent.';
 export const PAYMENT_RESUBMIT_HINT = 'Try again submits this same payment again.';
@@ -124,16 +124,22 @@ export function sendEnded(error: unknown): boolean {
   return prepareEnded(error) || (endCode(error) === 'BroadcastRejected' && REJECTED_ENDED.has(endReason(error)));
 }
 
-// wallet-api's answers that the transaction of a payment is out already (DFXswiss/wallet-api#430): it was submitted
-// (409 PrepareAlreadySubmitted, before the signature), it was sped up and the faster version is in a block (409
-// PaymentSpedUp, at the submit), or the prepare built exactly a transaction that was sent before (409 PaymentUnresolved
-// with `reason` `alreadySent`). No page prepares such a payment again by itself, and a page of one order offers no second
-// payment of it.
+// wallet-api's answers that the transaction of a payment is or may be out already (DFXswiss/wallet-api#430): it was
+// submitted (409 PrepareAlreadySubmitted, before the signature), it was sped up and the faster version is in a block (409
+// PaymentSpedUp, at the submit), the prepare built exactly a transaction that was sent before (409 PaymentUnresolved
+// with `reason` `alreadySent`), or the network had taken it and now refuses it, so that it may still be confirmed (422
+// BroadcastRejected with `reason` `refusedAfterSent`). No page prepares such a payment again by itself, and a page of one
+// order offers no second payment of it.
 const ALREADY_OUT = new Set<unknown>(['PrepareAlreadySubmitted', 'PaymentSpedUp']);
+const ALREADY_OUT_REASONS = new Map<unknown, string>([
+  ['PaymentUnresolved', 'alreadySent'],
+  ['BroadcastRejected', 'refusedAfterSent'],
+]);
 
 export function paymentAlreadyOut(error: unknown): boolean {
   const code = endCode(error);
-  return ALREADY_OUT.has(code) || (code === 'PaymentUnresolved' && endReason(error) === 'alreadySent');
+  const reason = ALREADY_OUT_REASONS.get(code);
+  return ALREADY_OUT.has(code) || (reason !== undefined && endReason(error) === reason);
 }
 
 // The same, or the payment was cancelled in a block (409 PaymentCancelled, its coins are back): the payment has an end

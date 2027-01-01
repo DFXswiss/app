@@ -703,6 +703,22 @@ describe('wrapped errors', () => {
     expect(passkeyErrorMessage(other)).toBe(passkeyErrorMessage(apiError('InsufficientFunds', 422)));
   });
 
+  it('says that the network refuses a payment it had taken, only with the reason refusedAfterSent', () => {
+    const sentence =
+      'The Bitcoin network had accepted this payment and now refuses it. It may still be confirmed. Please check your history and your balance before you pay again.';
+    const sent = Object.assign(apiError('BroadcastRejected', 422), { reason: 'refusedAfterSent' });
+    for (const error of [sent, new WalletError('confirmation-failed', 'x', { cause: sent })]) {
+      expect(passkeyErrorMessage(error)).toBe(sentence);
+      expect(passkeyErrorCode(error)).toBe('BroadcastRejected');
+    }
+    expect(passkeyErrorMessage(apiError('BroadcastRejected', 422))).toBe(
+      'The payment was not sent. Please start it again.',
+    );
+    // The reason of another code decides nothing.
+    const other = Object.assign(apiError('InsufficientFunds', 422), { reason: 'refusedAfterSent' });
+    expect(passkeyErrorMessage(other)).toBe(passkeyErrorMessage(apiError('InsufficientFunds', 422)));
+  });
+
   it("takes wallet-api's answer under passkey-refused", () => {
     // PasskeyRefusedError of the wallet package keeps wallet-api's answer as `refusal`.
     const refusedWith = (code: string, statusCode: number) =>

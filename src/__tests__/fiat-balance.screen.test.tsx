@@ -954,6 +954,14 @@ describe('FiatBalanceScreen', () => {
           }),
       ],
       [
+        'taken by the network, which refuses it now',
+        'The Bitcoin network had accepted this payment and now refuses it.',
+        (userMessage: string) =>
+          Object.assign(submitError('submit-refused'), {
+            refusal: { code: 'BroadcastRejected', reason: 'refusedAfterSent', userMessage, retryable: false },
+          }),
+      ],
+      [
         'at the prepare',
         'This payment is already on its way, so it is not sent a second time.',
         (userMessage: string) =>

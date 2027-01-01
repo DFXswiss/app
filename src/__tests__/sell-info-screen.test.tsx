@@ -498,6 +498,12 @@ describe('SellInfoScreen', () => {
         (refusal: Record<string, unknown>) => coded('PaymentUnresolved', { ...refusal, reason: 'alreadySent' }),
       ],
       ['PaymentSpedUp', (refusal: Record<string, unknown>) => coded('submit-refused', { refusal })],
+      // The network had taken the payment and now refuses it: it may still be confirmed.
+      [
+        'BroadcastRejected',
+        (refusal: Record<string, unknown>) =>
+          coded('submit-refused', { refusal: { ...refusal, reason: 'refusedAfterSent' } }),
+      ],
     ])('shows the sentence of %s and offers no second payment', async (code, failure) => {
       const userMessage = `wallet-api says ${code}`;
       mockSendTransaction.mockRejectedValueOnce(failure({ code, userMessage, retryable: false }));

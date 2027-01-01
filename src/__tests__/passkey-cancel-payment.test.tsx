@@ -58,6 +58,7 @@ import {
   CANCEL_MAY_BE_SENT,
   CANCEL_NEW_FEE_LABEL,
   CANCEL_NOT_SENT,
+  CANCEL_REFUSED_AFTER_SENT,
   CANCEL_PAID_FEE_LABEL,
   CANCEL_PAGE_BODY,
   CANCEL_PREPARED_AGAIN,
@@ -1129,6 +1130,30 @@ describe('Cancel payment on the transaction page', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(text);
   });
 
+  // DFXswiss/wallet-api#430: the network had taken the cancellation and now refuses it, so it may still be confirmed.
+  it.each(['at the submit', 'before the signature'])(
+    'never says of a cancellation the network had taken that it was not sent (%s)',
+    async (when) => {
+      const refusal = { statusCode: 422, code: 'BroadcastRejected', reason: 'refusedAfterSent', retryable: false };
+      mockSend.mockRejectedValueOnce(
+        when === 'at the submit'
+          ? submitError('submit-refused', refusal)
+          : Object.assign(new Error('BroadcastRejected'), refusal),
+      );
+      await renderPage();
+      await openReview();
+      const reads = mockReceiveAccount.mock.calls.length;
+      fireEvent.click(screen.getByRole('button', { name: CANCEL_CONFIRM }));
+      await settle();
+      expect(screen.getByRole('alert').textContent).toBe(CANCEL_REFUSED_AFTER_SENT);
+      expect(screen.queryByRole('button', { name: CANCEL_RETRY })).not.toBeInTheDocument();
+      expect(mockPrepare).toHaveBeenCalledTimes(1);
+      expect(mockSend).toHaveBeenCalledTimes(1);
+      // The page reads wallet-api's status again.
+      expect(mockReceiveAccount.mock.calls.length).toBeGreaterThan(reads);
+    },
+  );
+
   it('offers Try again after a refused submit only where wallet-api calls it retryable', async () => {
     mockSend.mockRejectedValueOnce(submitError('submit-refused', { retryable: false }));
     await renderPage();
@@ -1648,6 +1673,7 @@ describe('the texts of Cancel payment', () => {
       CANCEL_SENT,
       CANCEL_MAY_BE_SENT,
       CANCEL_NOT_SENT,
+      CANCEL_REFUSED_AFTER_SENT,
       CANCEL_EXPIRED,
       CANCEL_CHANGED,
       CANCEL_CONFIRM,

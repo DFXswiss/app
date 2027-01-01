@@ -42,6 +42,7 @@ import {
   PAYMENT_MAY_HAVE_BEEN_SENT,
   PAYMENT_REFUSED,
   PAYMENT_RESUBMIT_HINT,
+  paymentAlreadyOut,
   paymentFailure,
   paymentSettled,
   PREPARED_AGAIN,
@@ -1100,7 +1101,8 @@ function ImportDetail(props: {
         <div className="mt-2 rounded-[16px] bg-dfxGray-300 p-4 text-sm">
           {kept && (
             <div role="alert" className="mb-3 text-dfxRedBlue-400">
-              {/* A payment that was sped up or cancelled in a block was not refused: its sentence stands alone. */}
+              {/* A payment that is or may be out, or was cancelled in a block, was not just refused: its sentence stands
+                  alone. */}
               {!paymentSettled(kept.failure) && (
                 <p className="font-semibold">
                   {t(kept.failure.code === 'submit-unknown' ? PAYMENT_MAY_HAVE_BEEN_SENT : PAYMENT_REFUSED)}
@@ -1145,12 +1147,26 @@ function ImportDetail(props: {
             </p>
           ) : (
             <div className="mt-3 grid grid-cols-2 gap-2">
-              {/* A refused payment was not broadcast and may be dropped; one with an unknown outcome may not. */}
-              {kept?.failure.code === 'submit-refused' && (
-                <button className={button} disabled={busy} onClick={() => record(undefined)}>
-                  {t('Cancel')}
-                </button>
-              )}
+              {/* A refused payment was not broadcast and may be dropped; one with an unknown outcome may not. One that is
+                  or may be out (paymentAlreadyOut) is only closed, and the form does not offer it a second time. */}
+              {kept?.failure.code === 'submit-refused' &&
+                (paymentAlreadyOut(kept.failure) ? (
+                  <button
+                    className={button}
+                    disabled={busy}
+                    onClick={() => {
+                      record(undefined);
+                      setDestination('');
+                      setAmount('');
+                    }}
+                  >
+                    {t('Close')}
+                  </button>
+                ) : (
+                  <button className={button} disabled={busy} onClick={() => record(undefined)}>
+                    {t('Cancel')}
+                  </button>
+                ))}
               {/* Submitting again only where the SDK allows it: an unknown outcome or a refusal wallet-api calls retryable. */}
               {canResubmit((kept as KeptPayment).failure) && (
                 <button

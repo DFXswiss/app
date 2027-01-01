@@ -777,6 +777,16 @@ const walletApiRefusalKeys = [
   'Another payment from your account is still being sent. Please wait until it is sent or has failed.',
   // PaymentUnresolved with the reason alreadySent (DFXswiss/wallet-api#430, src/common/wallet-error-catalog.ts).
   'This payment is already on its way, so it is not sent a second time. If it is not confirmed yet, you can speed it up or cancel it where the wallet offers this.',
+  // The other sentences DFXswiss/wallet-api#430 adds or rewords there: BroadcastRejected with the reason refusedAfterSent,
+  // a cancellation or speed-up that was not sent itself, PrepareExpired, and the reasons released, superseded,
+  // inputsSpent and feeTooLow.
+  'The Bitcoin network had accepted this payment and now refuses it. It may still be confirmed. Please check your history and your balance before you pay again.',
+  'This transaction was meant to replace a payment that was already sent, and was not sent itself. That payment may still be confirmed. Please check its status before you try again.',
+  'This payment can no longer be sent. Nothing left your wallet. Please start a new payment.',
+  'This payment was discarded before it was sent. Nothing left your wallet. Please start a new payment.',
+  'A newer payment replaced this one. Nothing left your wallet with it. Please start a new payment.',
+  'The coins of this payment were spent in the meantime. This payment was not sent. Please check your balance and start a new payment.',
+  'The Bitcoin network now asks for a higher fee. Nothing left your wallet. Please start a new payment.',
   'This payment was already submitted and can no longer be cancelled.',
   'This payment was already submitted. Please check its status before you pay again.',
   'Another version of this payment takes its place.',
