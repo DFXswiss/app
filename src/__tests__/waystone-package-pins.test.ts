@@ -2,14 +2,17 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 
 // The Waystone network of the wallet (passkey-waystone.tsx, src/util/waystone-wallet.ts), the wallet's Bitcoin networks
-// and its Lightning on Spark run the published package bytes of @dfx.swiss/wallet, @dfx.swiss/core and @dfx.swiss/react
-// 2.0.0-beta.52 (`gitHead` 161d92ad of the three, which share one version since DFXswiss/packages#448) and of
-// @dfx.swiss/waystone 1.0.0-beta.0 (DFXswiss/packages#459). The wallet brings the payments on the EVM networks
-// (`EvmSend`: send, speed up and cancel, with DFXswiss/packages#465 and #466). Wallet and react need
-// core ^2.0.0-beta.52. Waystone follows the published BIP drafts (`WAYSTONE_SPECS`) on the DFX test network v3: the
-// triple identity with the key type 0x43. The wallet asks wallet-api before the signature whether a prepared Bitcoin
-// payment can still be sent and no longer reads this device's clock (DFXswiss/packages#451), and its BitBox02 signer uses
-// @bitboxswiss/bitbox-api 0.4.0 (DFXswiss/packages#439).
+// and its Lightning on Spark run the published package bytes of @dfx.swiss/wallet 2.0.0-beta.52, @dfx.swiss/core
+// 2.0.0-beta.54 and @dfx.swiss/react 2.0.0-beta.54, and of @dfx.swiss/waystone 1.0.0-beta.0 (DFXswiss/packages#459).
+// Core and react 2.0.0-beta.54 are the release of DFXswiss/packages#468 (their `gitHead` 27114649): the status of a
+// login address and the sign-in that adds one to exactly one account (`addressStatus`, `accountId` and `token` of
+// `authenticate`). Wallet 2.0.0-beta.52 (`gitHead` 161d92ad, one version with core and react since
+// DFXswiss/packages#448) brings the payments on the EVM networks (`EvmSend`: send, speed up and cancel, with
+// DFXswiss/packages#465 and #466); the ranges of wallet (core ^2.0.0-beta.52) and react (core ^2.0.0-beta.54) take core
+// 2.0.0-beta.54 as the one copy. Waystone follows the published BIP drafts (`WAYSTONE_SPECS`) on the DFX test network
+// v3: the triple identity with the key type 0x43. The wallet asks wallet-api before the signature whether a prepared
+// Bitcoin payment can still be sent and no longer reads this device's clock (DFXswiss/packages#451), and its BitBox02
+// signer uses @bitboxswiss/bitbox-api 0.4.0 (DFXswiss/packages#439).
 // Wallet 2.0.0-beta.37 and react 2.0.0-beta.26 (core ^2.0.0-beta.23) before them were the release of
 // DFXswiss/packages#446 (release commit bd627712, their `gitHead`): the payment of an OpenCryptoPay link. Core
 // 2.0.0-beta.43 (`gitHead` a60d0915) brought the ids of the six EVM networks (`WALLET_EVM_NETWORK_IDS`,
@@ -50,7 +53,7 @@ import { join } from 'path';
 // Wallet of Satoshi answers on walletofsatoshi.com with a callback on livingroomofsatoshi.com). React 2.0.0-beta.9
 // (core ^2.0.0-beta.7) before it was the release of
 // DFXswiss/packages#404 (release commit 2da17a7a, its `gitHead`): a call refused with 401 goes out again only with a
-// refreshed session of the same account (sdk-api-resend-account.test.ts), which react 2.0.0-beta.52 keeps; its code
+// refreshed session of the same account (sdk-api-resend-account.test.ts), which react 2.0.0-beta.54 keeps; its code
 // differs from 2.0.0-beta.3 only in hooks/api.hook. Core 2.0.0-beta.7 (`gitHead` f7595fac) had the code of
 // 2.0.0-beta.4 and differed only in its version; core moves with react and stays one copy for wallet and react. React
 // 2.0.0-beta.3 before it was the release of
@@ -62,7 +65,8 @@ import { join } from 'path';
 // @dfx.swiss/waystone was 0.2.0-beta.4 (the release of 48e96ee) until then, with the triple identity of the DFX test
 // network v2 (DFXswiss/packages#392). The lock file pins each to its registry tarball by its SHA-512 (npm ci refuses a
 // tarball with other bytes). The values below are the registry's `dist.integrity` of these versions, as npm wrote them
-// into the lock file on 2026-12-31; a change of a pin or of its bytes shows here as a failing test, never silently.
+// into the lock file (wallet and waystone on 2026-12-31, core and react on 2027-01-01); a change of a pin or of its
+// bytes shows here as a failing test, never silently.
 
 const ROOT = join(__dirname, '..', '..');
 
@@ -75,15 +79,15 @@ const PINS = [
   },
   {
     name: '@dfx.swiss/core',
-    version: '2.0.0-beta.52',
+    version: '2.0.0-beta.54',
     direct: true,
-    integrity: 'sha512-bZoSQSx3gs359oCgdL4B6MSGlPd0O7RC7fwycMsDYnOrIHm1+6EyMXJooPrcwQFCDfKfFLg1fy2iIFst6TqT6w==',
+    integrity: 'sha512-MfDLLthucs8LbI7yzBrxLjqXBcvjTVqeEhXF79uwWwxkXX9zZISgcFKL77CDd9tz+aprLVKvB6u+MThK6+SteQ==',
   },
   {
     name: '@dfx.swiss/react',
-    version: '2.0.0-beta.52',
+    version: '2.0.0-beta.54',
     direct: true,
-    integrity: 'sha512-z+g47kJuaxfDJzOSnXtrxvY2w+zThrr1Ui6rPDMskBVgYEVTwdXWAPsDnSQvHP2H+0+LxnmA/ByaH0DTjIxugg==',
+    integrity: 'sha512-kwZvYg84DKyugcdRilxSChBG+FnCpquChMpaLSDCAvhIOvDd9/5bgezZAe31XtGp78cXltNgA5csWLf/rILblQ==',
   },
   {
     name: '@dfx.swiss/waystone',
@@ -146,6 +150,6 @@ describe('the pinned package bytes of the Waystone network', () => {
       string,
       LockEntry & { dependencies?: Record<string, string> },
     ][];
-    expect(react.dependencies?.['@dfx.swiss/core']).toBe('^2.0.0-beta.52');
+    expect(react.dependencies?.['@dfx.swiss/core']).toBe('^2.0.0-beta.54');
   });
 });
