@@ -104,6 +104,7 @@ import {
 import { LOC_WALLET_API_URL, switchOn, walletApiFeatureOn } from './fixtures/password-wallet';
 import { followLocChain } from './fixtures/loc-chain';
 import { receiverAddress } from './fixtures/regtest';
+import { staffPagesOn } from './fixtures/staff-pages';
 import { seedStrictTfa } from './fixtures/strict-tfa';
 import { testEmail } from './fixtures/test-data';
 import { walletBuyFlowOn } from './fixtures/wallet-buy';
@@ -886,6 +887,7 @@ test.describe('KYC step TaxResidence', () => {
     ]);
 
     // staff review the submitted self-certification
+    if (!(await staffPagesOn(page, 'Compliance', `/compliance/user/${user.userDataId}/kyc`))) return;
     const staff = await loginAs('Compliance');
     await gotoWithSession(page, `/compliance/user/${user.userDataId}/kyc?tab=taxResidence`, staff.jwt);
     await expect(page.getByText('Selbstauskunft')).toBeVisible({ timeout: 20000 });
@@ -902,6 +904,7 @@ test.describe('KYC step TaxResidence', () => {
   test('staff see no tab Steuerlicher Wohnsitz for an account without the step, also when the URL names it', async ({
     page,
   }) => {
+    if (!(await staffPagesOn(page, 'Compliance', '/compliance/user/1/kyc'))) return;
     // the staff tab shows when the account's data hold a TaxResidence step, whatever the position of the customer
     // switch: an account without the step has no tab
     const user = await createUser({ country: 'CH', tag: 'tax-residence-none' });
@@ -1129,6 +1132,7 @@ test.describe('KYC step TaxResidence', () => {
       },
     ]);
 
+    if (!(await staffPagesOn(page, 'Compliance', `/compliance/user/${customer.userDataId}/kyc`))) return;
     const staff = await loginAs('Compliance');
     await gotoWithSession(page, `/compliance/user/${customer.userDataId}/kyc?tab=taxResidence`, staff.jwt);
     await expect(page.getByText('Beherrschende Person 1')).toBeVisible({ timeout: 20000 });
@@ -1374,6 +1378,7 @@ test.describe('KYC step TaxResidence', () => {
     expect(result.entityType).toBe('PassiveEntity');
     expect(result.controllingPersons).toEqual([STORED_DIRECTOR]);
 
+    if (!(await staffPagesOn(page, 'Compliance', `/compliance/user/${customer.userDataId}/kyc`))) return;
     const staff = await loginAs('Compliance');
     await gotoWithSession(page, `/compliance/user/${customer.userDataId}/kyc?tab=taxResidence`, staff.jwt);
     await expect(page.getByText('Selbstauskunft', { exact: true })).toBeVisible({ timeout: 20000 });
@@ -1389,6 +1394,7 @@ test.describe('KYC step TaxResidence', () => {
   test('staff find a pending self-certification in the Pending Reviews overview and open it from its row', async ({
     page,
   }) => {
+    if (!(await staffPagesOn(page, 'Compliance', '/compliance', '/compliance/user/1/kyc'))) return;
     const user = await createUser({ country: 'CH', tag: 'tax-residence-pending' });
     await setPersonalAccount(user.userDataId, '1980-01-31');
     const kycStepId = await submitForManualReview(
@@ -1420,6 +1426,7 @@ test.describe('KYC step TaxResidence', () => {
     page,
   }) => {
     test.setTimeout(180000);
+    if (!(await staffPagesOn(page, 'Compliance', '/compliance', '/compliance/user/1/kyc'))) return;
     const user = await createUser({ country: 'CH', tag: 'tax-residence-two-pending' });
     await setPersonalAccount(user.userDataId, '1980-01-31');
     const austrian = await submitForManualReview(
@@ -1510,6 +1517,7 @@ test.describe('KYC step TaxResidence', () => {
   test('staff accept an entity’s self-certification in ManualReview: the step is Completed and the KYC log holds the checks', async ({
     page,
   }) => {
+    if (!(await staffPagesOn(page, 'Compliance', '/compliance/user/1/kyc'))) return;
     const customer = await createOrganizationCustomer('tax-residence-accept');
     const kycStepId = await submitForManualReview(
       customer.userDataId,
@@ -1550,6 +1558,7 @@ test.describe('KYC step TaxResidence', () => {
   test('staff reject an individual’s self-certification with a reason: the step is Failed with its code, and the KYC log names it', async ({
     page,
   }) => {
+    if (!(await staffPagesOn(page, 'Compliance', '/compliance/user/1/kyc'))) return;
     const user = await createUser({ country: 'CH', tag: 'tax-residence-reject' });
     await setPersonalAccount(user.userDataId, '1980-01-31');
     const kycStepId = await submitForManualReview(
@@ -1621,6 +1630,7 @@ test.describe('KYC step TaxResidence', () => {
   test('staff reject a self-certification made as an individual on an account that is an organization now: the checks are those of an individual, and the KYC log names both account types', async ({
     page,
   }) => {
+    if (!(await staffPagesOn(page, 'Compliance', '/compliance/user/1/kyc'))) return;
     const user = await createUser({ country: 'CH', tag: 'tax-residence-type-personal' });
     await setPersonalAccount(user.userDataId, '1980-01-31');
     const kycStepId = await submitForManualReview(
@@ -1675,6 +1685,7 @@ test.describe('KYC step TaxResidence', () => {
   test('staff accept a self-certification made as an organization on an account that is personal now: the checks are those of an organization, and the KYC log names both account types', async ({
     page,
   }) => {
+    if (!(await staffPagesOn(page, 'Compliance', '/compliance/user/1/kyc'))) return;
     const customer = await createOrganizationCustomer('tax-residence-type-entity');
     const kycStepId = await submitForManualReview(
       customer.userDataId,
@@ -1724,6 +1735,7 @@ test.describe('KYC step TaxResidence', () => {
   test('staff accept an entity’s self-certification whose organization is missing: the step stays in ManualReview with OrganizationMissing, and the KYC log and the tab say so', async ({
     page,
   }) => {
+    if (!(await staffPagesOn(page, 'Compliance', '/compliance/user/1/kyc'))) return;
     const customer = await createOrganizationCustomer('tax-residence-no-organization');
     const kycStepId = await submitForManualReview(
       customer.userDataId,
@@ -1853,6 +1865,7 @@ test.describe('KYC step TaxResidence', () => {
       expect(result.taxResidences).toEqual([{ country: expect.objectContaining({ symbol: 'DE' }), noTin: true }]);
 
       // the declaration without a TIN goes to staff
+      if (!(await staffPagesOn(page, 'Compliance', `/compliance/user/${user.userDataId}/kyc`))) return;
       const staff = await loginAs('Compliance');
       await gotoWithSession(page, `/compliance/user/${user.userDataId}/kyc?tab=taxResidence`, staff.jwt);
       await expect(page.getByText('Selbstauskunft')).toBeVisible({ timeout: 20000 });

@@ -67,7 +67,7 @@ import {
   trackRow,
   waitForRow,
 } from './fixtures';
-import { apiPut } from './fixtures/api-client';
+import { apiPost, apiPut } from './fixtures/api-client';
 import { loginAs } from './fixtures/auth';
 import { enterTestnet, switchExpertModeOn } from './fixtures/expert-mode';
 import { cleanupCreatedData, createUser } from './fixtures/factories';
@@ -85,6 +85,7 @@ import {
   signOutWallet,
   walletPage,
 } from './fixtures/passkey-wallet';
+import { staffPagesOn } from './fixtures/staff-pages';
 import { afterNextPaint, expectUnknownPage } from './fixtures/switch-off';
 import { resetWalletLink } from './fixtures/wallet-api';
 import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN, SIGN_IN } from './passkey-virtual-authenticator';
@@ -121,6 +122,23 @@ async function holdRequest(
     await route.continue();
   });
   return { held, release };
+}
+
+/**
+ * The support answers the ticket on its real staff screen, in the page `staff`. While the switch internalPages is off,
+ * that page is proven closed, and the answer goes to the DFX API with the request the screen sends, so the wallet's side
+ * of the case runs in both positions.
+ */
+async function answerAsSupport(staff: Page, jwt: string, issueId: number, text: string): Promise<void> {
+  const path = `/support/dashboard/issue/${issueId}`;
+  if (await staffPagesOn(staff, 'Support', path)) {
+    await openScreen(staff, path, jwt);
+    await staff.getByPlaceholder('Type a message... (Enter = neue Zeile, Cmd/Ctrl+Enter = senden)').fill(text);
+    await staff.getByRole('button', { name: 'Send', exact: true }).click();
+  } else {
+    // the author is the verified name loginAs gives the staff account, as the screen sends it
+    await apiPost(`support/issue/${issueId}/message`, { author: 'E2E Test Staff', message: text }, { jwt });
+  }
 }
 
 /**
@@ -396,10 +414,8 @@ test.describe('Passkey wallet support', () => {
     // The support answers through its real staff screen.
     const staff = await browser.newPage();
     const { jwt } = await loginAs('Support');
-    await openScreen(staff, `/support/dashboard/issue/${issue.id}`, jwt);
     const reply = `E2E staff answer ${Date.now()}`;
-    await staff.getByPlaceholder('Type a message... (Enter = neue Zeile, Cmd/Ctrl+Enter = senden)').fill(reply);
-    await staff.getByRole('button', { name: 'Send', exact: true }).click();
+    await answerAsSupport(staff, jwt, issue.id, reply);
     await waitForRow(`SELECT id FROM support_message WHERE "issueId" = $1 AND message = $2`, [issue.id, reply], 20000);
     await staff.close();
 
@@ -610,13 +626,18 @@ test.describe('Passkey wallet support', () => {
 
     // The support closes the ticket on its real staff screen; the list and the chat show it as closed.
     const closer = await browser.newPage();
-    await openScreen(closer, `/support/dashboard/issue/${issue.id}`, jwt);
-    await closer
-      .locator('label')
-      .filter({ hasText: /^State$/ })
-      .locator('xpath=following-sibling::select')
-      .selectOption('Completed');
-    await closer.getByRole('button', { name: 'Update', exact: true }).click();
+    if (await staffPagesOn(closer, 'Support', `/support/dashboard/issue/${issue.id}`)) {
+      await openScreen(closer, `/support/dashboard/issue/${issue.id}`, jwt);
+      await closer
+        .locator('label')
+        .filter({ hasText: /^State$/ })
+        .locator('xpath=following-sibling::select')
+        .selectOption('Completed');
+      await closer.getByRole('button', { name: 'Update', exact: true }).click();
+    } else {
+      // the switch internalPages off: the page is proven closed, and the ticket is closed with the request of that page
+      await apiPut(`support/issue/${issue.id}`, { state: 'Completed' }, { jwt });
+    }
     await waitForRow(`SELECT id FROM support_issue WHERE id = $1 AND state = 'Completed'`, [issue.id], 20000);
     await closer.close();
     await opened.getByRole('button', { name: 'Back' }).click();
@@ -1555,9 +1576,7 @@ test.describe('Passkey wallet support', () => {
     const { jwt } = await loginAs('Support');
     async function supportAnswers(text: string): Promise<void> {
       const staff = await browser.newPage();
-      await openScreen(staff, `/support/dashboard/issue/${issue.id}`, jwt);
-      await staff.getByPlaceholder('Type a message... (Enter = neue Zeile, Cmd/Ctrl+Enter = senden)').fill(text);
-      await staff.getByRole('button', { name: 'Send', exact: true }).click();
+      await answerAsSupport(staff, jwt, issue.id, text);
       await waitForRow(`SELECT id FROM support_message WHERE "issueId" = $1 AND message = $2`, [issue.id, text], 20000);
       await staff.close();
     }

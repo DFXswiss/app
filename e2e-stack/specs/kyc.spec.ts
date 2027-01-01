@@ -28,6 +28,7 @@ import {
 } from './fixtures';
 import { proveStaffSession } from './fixtures/hardware-key-proof';
 import { followSwitch } from './fixtures/follow-switch';
+import { staffPagesOn } from './fixtures/staff-pages';
 import { seedStrictTfa } from './fixtures/strict-tfa';
 
 /** The switch rootLoginRedirect in the switch set of the run, followed and recorded for the running case. */
@@ -1536,6 +1537,7 @@ test.describe('KYC area e2e', () => {
   test('/kyc/log as a Compliance account outside the seeded clearance list redirects to /staff-kyc-required', async ({
     page,
   }) => {
+    if (!(await staffPagesOn(page, 'Compliance', '/kyc/log'))) return;
     const target = await createUser({ tag: 'kyc-log-target', kycLevel: 0, language: 'EN' });
     const staff = await createUser({ tag: 'staff-no-clearance', role: 'Compliance', kycLevel: 0, language: 'EN' });
     // createUser's returned jwt was minted before the role update above (see factories.ts createUser:
@@ -1574,6 +1576,7 @@ test.describe('KYC area e2e', () => {
   // runs. `loginAs('Compliance')` below is one of those wallets.
 
   test('/kyc/log as Compliance saves a manual log entry and persists a kyc_log row', async ({ page }) => {
+    if (!(await staffPagesOn(page, 'Compliance', '/kyc/log'))) return;
     const target = await createUser({ tag: 'kyc-log-target', kycLevel: 0, language: 'EN' });
     const staff = await loginAs('Compliance');
 
@@ -1606,6 +1609,7 @@ test.describe('KYC area e2e', () => {
   });
 
   test('/kyc/log sends a plain User role through the root according to rootLoginRedirect', async ({ page }) => {
+    if (!(await staffPagesOn(page, 'Compliance', '/kyc/log'))) return;
     const { jwt } = await loginAs('User');
     await gotoWithSession(page, '/kyc/log', jwt);
     if (rootLoginRedirect()) {
@@ -1626,6 +1630,7 @@ test.describe('KYC area e2e', () => {
   // COMPLIANCE is also a KycGatedRole - same seeded clearance as /kyc/log above.
 
   test('/file/download as Compliance triggers a real browser download for userDataId', async ({ page }) => {
+    if (!(await staffPagesOn(page, 'Compliance', '/file/download'))) return;
     const target = await createUser({ tag: 'file-dl-target', kycLevel: 0, language: 'EN' });
     const staff = await loginAs('Compliance');
 
@@ -1647,6 +1652,7 @@ test.describe('KYC area e2e', () => {
   });
 
   test('/file/download sends a plain User role through the root according to rootLoginRedirect', async ({ page }) => {
+    if (!(await staffPagesOn(page, 'Compliance', '/file/download'))) return;
     const { jwt } = await loginAs('User');
     await gotoWithSession(page, '/file/download', jwt);
     if (rootLoginRedirect()) {

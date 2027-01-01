@@ -188,6 +188,18 @@ describe('useBackNavigation', () => {
     // without a route table every other candidate counts
     expect(parentPage('/support/dashboard/issue/3')).toBe('/support');
     expect(parentPage('/buy/info', ROUTES)).toBe('/buy');
+    // an encoded address is the same page to the router
+    expect(parentPage('/%63ompliance/user/7', ROUTES)).toBe('/');
+    expect(parentPage('/support/%64ashboard/issue/3')).toBe('/support');
+    // so is one with an encoded dot segment, which the memory router of the widget keeps
+    expect(parentPage('/compliance/%2e%2E/x')).toBe('/');
+    expect(parentPage('/compliance/.%2e/buy/x')).toBe('/');
+    expect(parentPage('/support/%2e/../user/7')).toBe('/support/%2e/..');
+  });
+
+  it('opens the encoded parent page while the switch internalPages is on', () => {
+    expect(parentPage('/%63ompliance/user/7/kyc-step/9', ROUTES)).toBe('/%63ompliance/user/7');
+    expect(parentPage('/compliance/%2e%2E/x')).toBe('/compliance/%2e%2E');
   });
 
   it('opens the start page when no candidate is a page of its own', () => {
