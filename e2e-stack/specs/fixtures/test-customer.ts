@@ -8,8 +8,10 @@
  * the message with the one text this customer signs, and POST /v1/auth/signIn with the address and the signature alone.
  * That is a write: the DFX API stores one ip_log row for it (allowed-requests.json, the entry's reason). signIn answers
  * 404 for an unknown address and never opens an account, unlike POST /v1/auth and POST /v1/auth/signUp, which no test
- * here sends. The entry of the list matches method, host and path only; that no other sign-in is sent is this file's
- * and the review's to keep. A run on a real environment signs in once and never a second time (claimSignIn below).
+ * here sends. On prd the guard sends that write only for the claimed request of this file (sendClaimedWrite), never for a
+ * page or another request. The entry of the list matches method, host and path only; that it is the test customer who
+ * signs in is this file's and the review's to keep. A run on a real environment signs in once and never a second time,
+ * also while another run is under way (claimSignIn below).
  *
  * Secrets: the key stays in this process and reaches no page. The session token goes into the app's own storage as an
  * argument of page.evaluate, never into an address. The key, the signature, the token and the customer's KYC code
@@ -27,17 +29,17 @@
  * A listed module (ALLOWED_LOCAL_MODULES of test-environments.ts): its own requests are the two of the sign-in, through
  * the guarded `request` fixture; on the pages it opens it only opens and closes selections to read their entries. It
  * chooses nothing, fills nothing and saves nothing. The one file it writes is the marker of the run's sign-in, in the
- * run's own output directory.
+ * directory SIGN_IN_MARKERS beside the output directory; there it also removes the markers of runs older than a day.
  */
 
 import * as fs from 'fs';
 import * as path from 'path';
 import type { APIRequestContext, Locator, Page, Response } from '@playwright/test';
-import { expect, featureSwitch, runEnvironment, test } from './environment';
+import { expect, featureSwitch, runEnvironment, sendClaimedWrite, test } from './environment';
 import { evmSigner, type EvmSigner } from './evm-signer';
 import { APP_LANGUAGES } from './master-data';
 import { waitForNetworkQuiet } from './network-quiet';
-import { readMarkerFile, runStartedAt } from './run-wallet';
+import { readMarkerFile, runId, runIdStart } from './run-wallet';
 
 /** How long the app may take to get an answer; below the 60 s of a test, so a wait that runs out names its step. */
 const ANSWER_MS = 20_000;
@@ -123,10 +125,10 @@ async function signIn(request: APIRequestContext, key: string): Promise<TestCust
   const offered = (await asked.json().catch(() => null)) as { message?: unknown } | null;
   const signature = signSignInMessage(signer, name, offered?.message);
 
-  const answer = await request.post(`${auth}/signIn`, {
-    data: { address: signer.address, signature },
-    maxRedirects: 0,
-  });
+  const signInUrl = `${auth}/signIn`;
+  const answer = await sendClaimedWrite('POST', signInUrl, () =>
+    request.post(signInUrl, { data: { address: signer.address, signature }, maxRedirects: 0 }),
+  );
   expect(answer.status(), 'POST /v1/auth/signIn, status (404 without an account)').toBe(201);
   const body = (await answer.json().catch(() => null)) as { accessToken?: unknown } | null;
   const token = typeof body?.accessToken === 'string' ? body.accessToken : '';
@@ -134,50 +136,80 @@ async function signIn(request: APIRequestContext, key: string): Promise<TestCust
   return { address: signer.address, token };
 }
 
-/** The marker of a run's one sign-in, in the run's output directory (emptied by the runner at each start). */
-export const SIGN_IN_MARKER = 'test-customer-sign-in.json';
+/**
+ * The directory with the markers of the runs' sign-ins, one file per run, beside the output directory. The output
+ * directory itself belongs to every run against the same environment, and each runner empties it at its start, also while
+ * another run is under way; this directory no start and no clean-up of a run empties.
+ */
+export const SIGN_IN_MARKERS = 'sign-ins';
 
-/** The start of the run that wrote the marker and the test that signed in; undefined for a text that says neither. */
-function parseSignInMarker(text: string | undefined): { run: number; test: string } | undefined {
+/**
+ * How long a marker is kept. No run takes its sign-in this long after its start (claimSignIn refuses it), so a marker
+ * of an older run can no longer change anything. With a run every 5 minutes at most about 290 small files stay.
+ */
+export const SIGN_IN_MARKER_KEPT_MS = 24 * 60 * 60 * 1000;
+
+/** The marker of the run `run` (runId of run-wallet.ts) whose output directory is `outputDir`. */
+export function signInMarker(outputDir: string, run: string): string {
+  return path.join(path.dirname(outputDir), SIGN_IN_MARKERS, `${run}.json`);
+}
+
+/** The test that took the sign-in, as the marker names it; undefined for a text that names none. */
+function signedInBy(text: string | undefined): string | undefined {
   try {
     const parsed = JSON.parse(text ?? '') as unknown;
-    if (!isFields(parsed) || !Number.isSafeInteger(parsed.run) || typeof parsed.test !== 'string') return undefined;
-    return { run: parsed.run as number, test: parsed.test };
+    return isFields(parsed) && typeof parsed.test === 'string' ? parsed.test : undefined;
   } catch {
     return undefined;
   }
 }
 
 /**
- * Takes the one sign-in of the run that started at `runStart`, for the test `title`, or throws: when this run took it
- * already, and when its marker cannot be read or written. The caller sends its first request only after this returned, so
- * a sign-in that fails or a worker that dies in it counts as well. The marker holds the start of the run, the test and the time,
- * and nothing of the customer. Only a readable marker of another run (an output directory the runner did not empty) is
- * replaced. The same rules as for the run's wallet (markerDecision of run-wallet.ts), but the test fails here instead of
- * being skipped: what it should have checked must not pass for a harmless skip.
+ * Takes the one sign-in of the run `run` for the test `title`, or throws: when this run took it already, when it started
+ * more than SIGN_IN_MARKER_KEPT_MS ago, and when its marker cannot be written. The caller sends its first request only
+ * after this returned, so a sign-in that fails or a worker that dies in it counts as well.
+ *
+ * The marker is a file named after the run, so runs that overlap never read, replace or remove each other's. It holds the
+ * ID of the run, the test and the time, and nothing of the customer. Removed are only the markers of runs so old that
+ * their own claim would be refused; a file that is not named after a run stays.
+ *
+ * Unlike a test of the run's wallet (markerDecision of run-wallet.ts) a refused one fails here and is not skipped: what it
+ * should have checked must not pass for a harmless skip.
  */
-export function claimSignIn(outputDir: string, runStart: number, title: string): void {
-  const refusal = (why: string): Error =>
+export function claimSignIn(outputDir: string, run: string, title: string, now = Date.now()): void {
+  const notAgain = (why: string): Error =>
     new Error(
       `The test customer is not signed in again, ${why}. Each sign-in is stored, so a run makes at most one. This test ` +
         'sent nothing and checked nothing; the next run checks it.',
     );
-  const file = path.join(outputDir, SIGN_IN_MARKER);
-  const found = readMarkerFile(() => fs.readFileSync(file, 'utf8'));
-  if (found.exists) {
-    const marker = parseSignInMarker(found.text);
-    if (!marker) {
-      throw refusal(`the marker ${SIGN_IN_MARKER} cannot be read and this run may have used its one sign-in already`);
+  const expired = (id: string): boolean => {
+    const start = runIdStart(id);
+    return start !== undefined && now - start > SIGN_IN_MARKER_KEPT_MS;
+  };
+  if (runIdStart(run) === undefined) throw notAgain('this run has no ID to keep its one sign-in by');
+  if (expired(run)) throw notAgain('this run started more than a day ago and its marker may be gone');
+
+  const file = signInMarker(outputDir, run);
+  const markers = path.dirname(file);
+  fs.mkdirSync(markers, { recursive: true });
+  for (const name of fs.readdirSync(markers)) {
+    if (name.endsWith('.json') && expired(name.slice(0, -'.json'.length))) {
+      fs.rmSync(path.join(markers, name), { force: true });
     }
-    if (marker.run === runStart) {
-      throw refusal(`this run used its one sign-in in "${marker.test}" and a failed test ended that worker`);
-    }
-    fs.rmSync(file);
   }
-  fs.mkdirSync(outputDir, { recursive: true });
-  // `wx` creates the file or throws: two claims never both pass.
-  const content = { run: runStart, test: title, time: new Date().toISOString() };
-  fs.writeFileSync(file, `${JSON.stringify(content)}\n`, { flag: 'wx' });
+  try {
+    // `wx` creates the file or throws: two claims of a run never both pass.
+    const content = { run, test: title, time: new Date(now).toISOString() };
+    fs.writeFileSync(file, `${JSON.stringify(content)}\n`, { flag: 'wx' });
+  } catch (error) {
+    if ((error as { code?: unknown }).code !== 'EEXIST') throw error;
+    const by = signedInBy(readMarkerFile(() => fs.readFileSync(file, 'utf8')).text);
+    throw notAgain(
+      by === undefined
+        ? 'its marker cannot be read and this run may have used its one sign-in already'
+        : `this run used its one sign-in in "${by}" and a failed test ended that worker`,
+    );
+  }
 }
 
 /** The customers this worker has signed in, by key: the tests of a file share one sign-in. */
@@ -194,7 +226,7 @@ export async function testCustomer(request: APIRequestContext, key: string): Pro
   if (known) return known;
   if (!runEnvironment().ci) {
     const { project, titlePath } = test.info();
-    claimSignIn(project.outputDir, runStartedAt(process.env), titlePath.filter(Boolean).join(' > '));
+    claimSignIn(project.outputDir, runId(process.env), titlePath.filter(Boolean).join(' > '));
   }
   const customer = await signIn(request, key);
   signedIn.set(key, customer);

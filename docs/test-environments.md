@@ -166,7 +166,8 @@ and refuses an answer without the header.
   against the prd list, and of its behaviour with the switches of `src/config/features/prd.json`.
 - prd has one dedicated DFX test customer. Live tests may sign it in and read its own data
   ([The dedicated test customer](#the-dedicated-test-customer)).
-- That sign-in is the one write on prd. Nothing else is stored or triggered there: no buy, sell, swap or payment, no KYC
+- That sign-in is the one write on prd, and only the test itself may send it, once per run; a page never sends a write
+  there. Nothing else is stored or triggered there: no buy, sell, swap or payment, no KYC
   submission, no mail, no support ticket and no other stored change.
 - The prd list names each read by its exact path; only the app's own static files and its pictures have a `/*`.
 - A run stays below 200 s, so that it fits the pace of the live check: on dev that starts a run every 5 minutes, and prd
@@ -396,16 +397,23 @@ status, the settings and the buy form.
   (`e2e-stack/specs/fixtures/test-customer.ts`): `GET /v1/auth/signMessage`, then `POST /v1/auth/signIn` with the
   address and the signature and nothing else. The tests of the file share that session. A failed test ends Playwright's
   worker and the session with it. Every signed-in test after it, and a retry, then fails with a message that says so, and
-  sends nothing. Before its first request the sign-in leaves a marker in the run's output directory, with the start of
-  the run, the test and the time and no secret, so a failed sign-in counts as the one too (`claimSignIn`, proven in
+  sends nothing. Before its first request the sign-in leaves a marker with the ID of the run, the test and the time and
+  no secret, so a failed sign-in counts as the one too (`claimSignIn`, proven in
   `specs/test-environments.unit.spec.ts`).
+- This also holds while two runs overlap. Each run has an ID of its own (`E2E_RUN_ID`, new at every start and inherited
+  by its workers), and its marker is a file named after it in `e2e-stack/environment-results/sign-ins/`, beside the
+  output directory that every start empties. No run reads or removes the marker of another one, except those of runs that
+  started more than a day ago. Such a run is refused a sign-in anyway, so removing its marker gives it none.
 - Each sign-in stores one row of table `ip_log` (`IpCountryGuard`), the change log row of that insert where the change log
   triggers are installed, and one login event at the fraud screening provider where it is configured. No mail, no KYC and
   no payment follows. From an IP on the DFX API's block list (setting `ipBlacklist`) a sign-in also sets `hasIpRisk` on
   the account, and it stays set. This is the one write on the list of prd, an entry whose reason says
   `a write (owner decision of 2026-12-31, prd: this one write only)`.
-- The entry matches method, host and path only, so it would let any sign-in through. That only the test customer's is sent
-  is kept by the one helper above and its review.
+- On prd the entry alone lets nothing through. The guard sends this write only for the one request the helper above starts
+  after it took the run's sign-in (`sendClaimedWrite`), with exactly that method and address. The same `POST` from a page,
+  from `fetch` or from any other request is blocked before it leaves and fails the run. Whose sign-in it is the guard
+  cannot tell, because it compares method and address only; that it is the test customer's is kept by the helper and its
+  review.
 - `signIn` never opens an account: an unknown address gets a 404 and the test fails. `POST /v1/auth` and
   `POST /v1/auth/signUp`, which do open one, are not on the list of prd.
   `ALLOWED_WRITES` in `e2e-stack/specs/fixtures/test-environments.ts` names the one write, loading the lists refuses every
@@ -522,7 +530,8 @@ position × 1000000 + group position × 1000 + position in the group, by file na
 A run on dev, stg or prd may send only the requests its environment's list in `e2e-stack/allowed-requests.json` names,
 and those lists take reads only, except on dev the writes of the passkey wallet and the functions of the DFX Web Wallet,
 the key pair login and the company sign-in, and on dev and prd the sign-in of the test customer, all above. Everything else - from the browser, the test or Node - is blocked
-before it leaves and fails the run, naming it. Before anything is sent, each switched-on spec file is checked: no
+before it leaves and fails the run, naming it. On stg and prd the browser sends reads only, whatever the list names: the
+sign-in on prd passes only as the one request of the test customer's helper. Before anything is sent, each switched-on spec file is checked: no
 database, test data or seeding, and only code the check can follow. Each test starts with a fresh browser and uses the
 environment's own feature switches, except a test of the run's one wallet (fixture `runWallet`): it gets the page of
 that wallet, which the earlier tests of the run used

@@ -20,6 +20,8 @@
  * Playwright's own message (it writes the locator with String(locator)).
  * And in child runs of specs/environment-checks/answered.check.ts: a read of answeredByGuard (test-only configurations)
  * is answered with an empty 200 and never sent; without the entry it is blocked.
+ * And in child runs of specs/environment-checks/page-write.check.ts: a page's POST that the list names is blocked in a run
+ * that only reads (as on stg and prd) and never reaches the stand-in, while a run that may write (as on dev) sends it.
  * And in a child run of specs/environment-checks/trickle-browser.check.ts: a page read whose answer keeps trickling is
  * ended at the guard's limit for the whole request (a short one, requestLimitMs of the test-only configuration),
  * logged `timed_out` and aborted in the browser, and the stand-in sees its connection closed.
@@ -253,6 +255,45 @@ test.describe('Run mode in the browser (local stand-in)', () => {
     const blocked = await runStandIn({ standIn, specs: { 'answered.check.ts': true } });
     expect(blocked.status, blocked.stderr).toBe(1);
     expect(standIn.outside.hits).toEqual([]);
+  });
+
+  test('a page cannot send a write of the list in a run that only reads, and can in one that may write', async () => {
+    test.setTimeout(180_000);
+    const allowed: AllowedRequest[] = [
+      { method: 'GET', host: standIn.host, path: '/v1/read', why: 'a read' },
+      { method: 'GET', host: standIn.host, path: '/version.json', why: 'the app version' },
+      { method: 'GET', host: standIn.host, path: '/version', why: 'the API version' },
+      { method: 'POST', host: standIn.host, path: '/v1/auth/signIn', why: 'the sign-in' },
+    ];
+    const run = (readsOnly: boolean, answer: string) =>
+      runStandIn({
+        standIn,
+        specs: { 'page-write.check.ts': true },
+        allowed,
+        readsOnly,
+        env: { E2E_STAND_IN_EXPECTED_ANSWER: answer },
+      });
+    const writes = (): string[] => standIn.hits.filter((hit) => hit.startsWith('POST '));
+
+    // As on stg and prd: the list names the sign-in, and the page's POST of it never leaves.
+    standIn.hits.length = 0;
+    const reads = await run(true, 'no answer');
+    expect(writes(), 'writes the stand-in received').toEqual([]);
+    expect(reads.status, reads.stderr).toBe(1);
+    const problem =
+      `blocked POST ${standIn.url}/v1/auth/signIn, a write, and a run on stand-in sends reads only: the one write its ` +
+      'list may name is the claimed sign-in of the test customer, never one of a page or of another request';
+    const error = String(reads.lines.find((line) => line.type === 'test')?.error);
+    expect(error).toContain(problem);
+    expect(error, "the check's own assertion passed").not.toContain('expect(');
+    expect(reads.lines.filter((line) => line.type === 'request' && line.method === 'POST')).toEqual([
+      expect.objectContaining({ source: 'browser', outcome: 'blocked', status: null, timing: 'none' }),
+    ]);
+
+    // As on dev: the list alone decides.
+    const writing = await run(false, 'answered 201');
+    expect(writing.status, `${writing.stderr}\n${writing.stdout}`).toBe(0);
+    expect(writes()).toEqual(['POST /v1/auth/signIn']);
   });
 
   test('a page read whose answer keeps trickling is ended at the limit, logged timed_out and aborted in the browser', async () => {

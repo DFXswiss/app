@@ -403,7 +403,7 @@ export interface StandInRun {
   stderr: string;
   /** The JSON lines of stdout; a line that is no JSON is kept as { type: 'not-json', text }. */
   lines: Array<Record<string, unknown>>;
-  /** Where the run kept the screenshot of a failed test (a new temporary directory per run). */
+  /** Where the run kept the screenshot of a failed test (a new temporary directory per run, unless the caller named it). */
   outputDir: string;
 }
 
@@ -415,6 +415,10 @@ export async function runStandIn(options: {
   /** Where the switched-on files are: the stand-in checks by default, or e2e-stack/specs for a real spec file. */
   specsDir?: string;
   allowed?: AllowedRequest[];
+  /** A run that only reads, as on stg and prd: a write its list names is refused unless it is the claimed sign-in. */
+  readsOnly?: boolean;
+  /** The output directory of the run, for runs that share one as the runs against a real environment do. */
+  outputDir?: string;
   /** Reads the guard answers itself and never sends (answeredByGuard of the test-only configuration). */
   answered?: AllowedRequest[];
   name?: string;
@@ -435,6 +439,7 @@ export async function runStandIn(options: {
     throw new Error('runStandIn needs a stand-in, or appUrl, apiUrl and allowed');
   }
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'environment-run-'));
+  const outputDir = options.outputDir ?? path.join(dir, 'output');
   const config = path.join(dir, 'stand-in.json');
   fs.writeFileSync(
     config,
@@ -446,7 +451,8 @@ export async function runStandIn(options: {
       specsDir: options.specsDir ?? CHECKS_DIR,
       specs: options.specs,
       allowedRequests,
-      outputDir: path.join(dir, 'output'),
+      readsOnly: options.readsOnly,
+      outputDir,
       settleLimitMs: options.settleLimitMs,
       requestLimitMs: options.requestLimitMs,
       answeredByGuard: options.answered,
@@ -466,7 +472,6 @@ export async function runStandIn(options: {
     ...options.env,
   };
   for (const key of Object.keys(env)) if (env[key] === undefined) delete env[key];
-  const outputDir = path.join(dir, 'output');
   return await new Promise<StandInRun>((resolve, reject) => {
     const child = spawn(
       process.execPath,

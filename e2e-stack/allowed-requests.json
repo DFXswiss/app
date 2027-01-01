@@ -506,7 +506,7 @@
       "method": "POST",
       "host": "api.dfx.swiss",
       "path": "/v1/auth/signIn",
-      "why": "the signed-in test customer (shared/test-customer.spec.ts), a write (owner decision of 2026-12-31, prd: this one write only): signs in the dedicated DFX test customer of prd, once per run and never a second time, and returns its session. Each sign-in stores one ip_log row (IpCountryGuard), the change log row of that insert where the change log triggers are installed, one login event at the fraud screening provider where it is configured, and hasIpRisk on the account when the caller's IP is on the API's block list; it opens no account (404 for an unknown address). The entry matches method and path only, so it would let any sign-in through; fixtures/test-customer.ts sends only the one of the test customer"
+      "why": "the signed-in test customer (shared/test-customer.spec.ts), a write (owner decision of 2026-12-31, prd: this one write only): signs in the dedicated DFX test customer of prd, once per run and never a second time, and returns its session. Each sign-in stores one ip_log row (IpCountryGuard), the change log row of that insert where the change log triggers are installed, one login event at the fraud screening provider where it is configured, and hasIpRisk on the account when the caller's IP is on the API's block list; it opens no account (404 for an unknown address). The guard sends it only as the one request fixtures/test-customer.ts claims, never from a page or another request; that it signs in the test customer and nobody else is kept by that file"
     },
     {
       "method": "GET",

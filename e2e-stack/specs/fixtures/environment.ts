@@ -10,6 +10,8 @@
  *   checked against the environment's list of e2e-stack/allowed-requests.json before it leaves. A request that is
  *   not on it is aborted (browser) or refused (the others), logged as blocked, and fails the test when the test ends,
  *   also when the test caught the error.
+ * - On stg and prd (`readsOnly`) a write is refused although the list names it, from a page as from the test: the one
+ *   sign-in of the test customer leaves only through sendClaimedWrite below, which fixtures/test-customer.ts alone calls.
  * - Every other way out of the worker process is closed below that, by node-guard.cjs, which the run loads into each
  *   worker before any spec module: TCP and TLS connections (so also a fetch or WebSocket a spec saved before this
  *   file loaded, and a network module it loaded without an import), UDP, child processes, worker threads and native
@@ -100,6 +102,7 @@ import {
   keptConnectionClosed,
   redactText,
   redactUrl,
+  refusal,
   REFUSED_AFTER_TESTS,
   requestRecord,
   resolveEnvironmentRun,
@@ -859,10 +862,12 @@ async function guardContext(
       log.add(requestRecord({ source: 'browser', method, url, status: 200, size: 0, timing: 'none', outcome, reason }));
       return;
     }
-    if (!allowedEntry(run.allowed, method, url, run.requireHttps)) {
-      const reason = blockedReason(run) + clientErrorReport(request);
+    const refused = refusal(run, method, url);
+    if (refused) {
+      const report = clientErrorReport(request);
+      const reason = refused.reason + report;
       log.add(requestRecord({ source: 'browser', method, url, timing: 'none', outcome: 'blocked', reason }));
-      log.violation(`blocked ${method} ${redactUrl(url)}: ${reason}`);
+      log.violation(`blocked ${refused.text}${report}`);
       await route.abort('blockedbyclient').catch(() => undefined);
       return;
     }
@@ -898,11 +903,12 @@ async function guardContext(
 
       const next = new URL(location, url).toString();
       const method2 = nextMethod(passed.status, method);
+      const refusedHop = refusal(run, method2, next);
       const stop =
         hop + 1 > MAX_REDIRECTS
           ? `redirect ${hop + 1} of ${firstMethod} ${redactUrl(firstUrl)}: more than ${MAX_REDIRECTS} redirects; the guard did not send it`
-          : !allowedEntry(run.allowed, method2, next, run.requireHttps)
-            ? `redirect ${hop + 1} of ${firstMethod} ${redactUrl(firstUrl)}, from ${redactUrl(url)} to ${method2} ${redactUrl(next)}, which is ${blockedReason(run)}; the guard did not send it`
+          : refusedHop
+            ? `redirect ${hop + 1} of ${firstMethod} ${redactUrl(firstUrl)}, from ${redactUrl(url)} to ${method2} ${redactUrl(next)}, which is ${refusedHop.reason}; the guard did not send it`
             : null;
       if (stop) {
         log.add(hopRecord(method, url, passed, 'blocked', stop));
@@ -1155,6 +1161,32 @@ function guardPlaywright(playwright: unknown, run: EnvironmentRun): void {
 const API_METHODS = ['fetch', 'get', 'post', 'put', 'patch', 'delete', 'head'];
 const guardedApis = new WeakSet<APIRequestContext>();
 
+/** The write sendClaimedWrite starts right now; it never outlives the synchronous start of that one request. */
+let claimedWrite: { method: string; url: string } | undefined;
+
+/**
+ * Starts the one write a run that only reads may send (EnvironmentRun.readsOnly, stg and prd): `send` is called at once
+ * and may start exactly one request of a request fixture, with this method and this whole address. The list must name it
+ * all the same. Every other request of such a run, a second one of `send` and each request of a page is still refused.
+ * Only fixtures/test-customer.ts calls it, after claimSignIn took the run's one sign-in; a spec file may not import it
+ * (checkEnvironmentSpecs). Where writes are allowed by the list alone (dev, ci) it changes nothing.
+ */
+export function sendClaimedWrite<T>(method: string, url: string, send: () => Promise<T>): Promise<T> {
+  claimedWrite = { method: method.toUpperCase(), url: new URL(url).toString() };
+  try {
+    return send();
+  } finally {
+    claimedWrite = undefined;
+  }
+}
+
+/** Whether this request is the claimed write being started; it can be taken once. */
+function takeClaimedWrite(method: string, url: string): boolean {
+  if (claimedWrite?.method !== method || claimedWrite.url !== url) return false;
+  claimedWrite = undefined;
+  return true;
+}
+
 /**
  * The address Playwright sends a request to: a relative URL resolved against the baseURL of that request context
  * (constructURLBasedOnBaseURL in playwright-core), the URL unchanged where that fails. The guard checks and logs this
@@ -1234,16 +1266,16 @@ function guardApi(
       ): Promise<APIResponse> {
         // Playwright repeats a request with maxRetries on a reset connection; the log would show one request for two.
         const retries = options.maxRetries;
-        const reason =
+        const retried = `maxRetries ${String(retries)} is not allowed in a run on ${run.name}: each attempt would be a request the log does not show`;
+        const refused =
           retries !== undefined && retries !== 0
-            ? `maxRetries ${String(retries)} is not allowed in a run on ${run.name}: each attempt would be a request the log does not show`
-            : !allowedEntry(run.allowed, method, url, run.requireHttps)
-              ? blockedReason(run)
-              : null;
-        if (reason) {
+            ? { reason: retried, text: `${method} ${redactUrl(url)}: ${retried}` }
+            : refusal(run, method, url, takeClaimedWrite(method, url));
+        if (refused) {
+          const { reason, text } = refused;
           log.add(requestRecord({ source, method, url, timing: 'none', outcome: 'blocked', reason }));
-          log.violation(`blocked ${method} ${redactUrl(url)}: ${reason}`);
-          throw new Error(`Blocked ${method} ${redactUrl(url)}: ${reason}`);
+          log.violation(`blocked ${text}`);
+          throw new Error(`Blocked ${text}`);
         }
         const start = Date.now();
         const t0 = performance.now();
@@ -1676,12 +1708,12 @@ function guardFetch(run: EnvironmentRun): typeof fetch {
     method: string,
     url: string,
   ): Promise<Response> {
-    if (!allowedEntry(run.allowed, method, url, run.requireHttps)) {
-      log.add(
-        requestRecord({ source: 'fetch', method, url, timing: 'none', outcome: 'blocked', reason: blockedReason(run) }),
-      );
-      log.violation(`blocked ${method} ${redactUrl(url)}: ${blockedReason(run)}`);
-      throw new Error(`Blocked ${method} ${redactUrl(url)}: ${blockedReason(run)}`);
+    const refused = refusal(run, method, url);
+    if (refused) {
+      const { reason, text } = refused;
+      log.add(requestRecord({ source: 'fetch', method, url, timing: 'none', outcome: 'blocked', reason }));
+      log.violation(`blocked ${text}`);
+      throw new Error(`Blocked ${text}`);
     }
     let passed: Passed;
     try {

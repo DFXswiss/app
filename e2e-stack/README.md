@@ -920,7 +920,8 @@ Loading the config refuses a file of `specs/shared/` or one that is `true` for d
 - the spec imports a package outside `@playwright/test` (`expect` and types only), `assert`, `crypto`, `os`, `path`,
   `url` and `util`, so no `fs`, `module`, `vm`, `child_process`, `worker_threads`, `inspector`, `typescript` or network
   module (the listed modules may also use `fs` and `typescript` to read files; `test-customer.ts` also writes the marker
-  of the run's one sign-in into the run's output directory);
+  of the run's one sign-in into `environment-results/sign-ins/` and removes those older than a day there), or takes
+  `sendClaimedWrite` or the whole module from `fixtures/environment.ts`;
 - the spec calls `route`/`unroute`, opens a new context, page or browser, or sets `serviceWorkers` or `storageState`;
 - the spec uses code the check cannot follow: `eval`, `Function`, `globalThis`/`global`, `Reflect`,
   `process.getBuiltinModule` or `process.binding`, a member whose key is not a fixed name (`x[name]`,
@@ -985,7 +986,8 @@ E2E_RUN_ENVIRONMENT=stg npx playwright test -c playwright.environments.config.ts
   context of that wallet, which the earlier tests of the run used, and the end of the test does not wait for the
   requests of its page ([The run's wallet](#the-runs-wallet-runwallet)).
 - Every request of the browser, of `request`, `page.request` and of Node's `fetch` that is not on the list is blocked
-  before it leaves, and the run fails naming it. Every WebSocket is blocked. A request of the request fixtures with
+  before it leaves, and the run fails naming it. On stg and prd a write is blocked also when the list names it, except
+  the sign-in of the test customer as the one request `fixtures/test-customer.ts` claims. Every WebSocket is blocked. A request of the request fixtures with
   `maxRetries` is refused the same way: Playwright would send it again after a reset connection, and the log would
   show one request for two.
 - A spec gets `playwright`, `browser`, `context`, `page` and `request` behind a shield (`SURFACE` in

@@ -156,7 +156,8 @@ tests:
   [Test environments](docs/test-environments.md). The list of stg takes reads
   only. The list of prd takes reads and exactly one write, the sign-in of the
   dedicated test customer (`POST /v1/auth/signIn`, owner decision of
-  2026-12-31), and nothing else. The list of dev also
+  2026-12-31), and nothing else; only the test itself can send it, once per run,
+  never a page. The list of dev also
   names the writes of four tests: the passkey wallet, which registers at most
   one fresh wallet per run (at most seven an hour) that the tests of the DFX Web Wallet's
   functions share, the key pair login, which opens a new customer on every
