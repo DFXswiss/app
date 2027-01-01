@@ -554,7 +554,13 @@ test waits for its requests still running before its log is written, except thos
 of them is logged where it ends, in the test then running, else in the next test or after the last test, and only the
 close of that page at the end of the run waits for them ([`e2e-stack/README.md`, "The run's
 wallet"](../e2e-stack/README.md#the-runs-wallet-runwallet)). A failed test keeps its screenshot; no trace is recorded
-(with its recording on, a page on dev stopped answering after a navigation). A blocked error report of the app (POST
+(with its recording on, a page on dev stopped answering after a navigation). A failed test also keeps where its page
+went: every navigation of the main frame with its time, seen by Playwright and reported by the page itself (history
+push, replace and popstate), the address the page reads at the end beside the one Playwright holds, the visible headings
+and a picture of each page, as a file beside the screenshot and as `navigation` and `failure-evidence` lines of the log.
+An address in it is origin, path and a short list of harmless parameters; every other parameter keeps its name only and
+the fragment is dropped, and no body, header, cookie or storage is read
+([`e2e-stack/README.md`, "Where a test runs: ci, dev, stg, prd"](../e2e-stack/README.md#where-a-test-runs-ci-dev-stg-prd)). A blocked error report of the app (POST
 /v1/log/clientError) stays blocked, and its line names what the app reported: type, message, route and build, redacted,
 never the account or the stack. A run with nothing switched on says so and ends with exit code 3, no pass.
 

@@ -929,6 +929,8 @@ Loading the config refuses a file of `specs/shared/` or one that is `true` for d
   Ethereum key in the test process, only `crypto`, proven against ethers by `specs/evm-signer.unit.spec.ts`),
   `guard-final-url.ts` (the name of the header with which the guard marks an answer after any redirect),
   `run-wallet.ts` (the pure rules of the run's wallet: budget, marker decision, texts of a refused call),
+  `failure-evidence.ts` (what a failed test keeps about its page: it listens, reads the address and the headings and
+  takes a picture, and sends nothing),
   `run-wallet-desk.ts` (which desk the glass design owes the run's new wallet, and the ways from it), `master-data.ts`
   (the checks of the languages, countries, currencies and assets, which `specs/master-data-proof.spec.ts` proves to
   fail on a 503, an empty list and a request for the assets without its query), `test-customer.ts` (the sign-in of the
@@ -1096,6 +1098,27 @@ E2E_RUN_ENVIRONMENT=stg npx playwright test -c playwright.environments.config.ts
   `environment-results/<environment>/`; no trace is recorded (with its recording on, a page on dev stopped answering
   after a navigation). A blocked error report of the app (`POST /v1/log/clientError`) names in its line what the app
   reported (type, message, route and build, redacted; never the account or the stack).
+- A failed test also keeps where its page went (`specs/fixtures/failure-evidence.ts`; a passed test keeps nothing and
+  pays only for a list in memory). Per page of the test, at most 4: every navigation of the main frame with its time,
+  as Playwright reports it (`framenavigated`, also inside one document) and as the page itself reports it (an init
+  script around `history.pushState` and `history.replaceState` and a `popstate` listener, each with `location.href`
+  right after it, the router's position `history.state.idx`, the length of the history and, for a call, up to 6 frames
+  of the stack that made it); the address Playwright holds at the end (`frame_url`) beside the one the page reads
+  itself (`in_page_url`), so a difference between the two shows; the visible headings (`h1` to `h3` and role heading,
+  at most 10 of 120 characters); and a screenshot of each page (`failure-evidence-page-<n>.png`). It is written twice:
+  as `failure-evidence.json` in the test's folder under `environment-results/<environment>/` (at most 256 KiB; a
+  longer list loses its middle, counted in `navigations_dropped`) and as lines of the log (`navigation`, one per
+  navigation, and `failure-evidence`, one per page), because the folder is emptied when the next run starts and the
+  log is what stays. An address is kept as origin, path and the parameters `feature`, `route`, `lang` and `mode` with
+  a short plain value; every other parameter keeps its name only (`session=[removed]`), a parameter without `=`
+  nothing, and user name, password and fragment are dropped; a script address in a stack frame is reduced the same
+  way. A heading is redacted like every text of the log, without mail addresses and IBANs. No request or response
+  body, no header, no cookie and nothing of the page's storage is read. The list holds 300 navigations per page (the
+  first 50 and the newest), reading a page that no longer answers ends after 3 s and its picture after 5 s, each with
+  its reason in `state_error` or `screenshot_error`, and the evidence itself never fails a test. A page of a context a
+  spec opens itself with `browser.newContext` outside the fixtures `context` and `runWallet` is not in it. Proven by
+  `specs/failure-evidence.unit.spec.ts` (the rules, without a browser) and `specs/environment-run.spec.ts` (a failing
+  and a passing stand-in test in a real browser).
 - When no file is `true` for the environment, the run says so and ends with exit code 3, no test run and no pass.
 
 ### The run's wallet (`runWallet`)
@@ -1153,7 +1176,7 @@ test('the desk shows the settings', { annotation: [/* topic-group, topic-label *
   itself, each connection one line. Without this the stream ran into the guard's 30 s limit (`timed_out`) and held the
   end of every test that waited for it.
 - **Screenshots** (security, low). A failed test keeps its screenshot (`screenshot: 'only-on-failure'`), also of the
-  wallet page. If `wallet-security.spec.ts` fails while the 12 recovery words show, they are in that screenshot. They
+  wallet page, and the picture of each page in its failure evidence (`failure-evidence-page-<n>.png`) shows the same. If `wallet-security.spec.ts` fails while the 12 recovery words show, they are in that screenshot. They
   belong to the run's throwaway wallet on dev, which holds nothing and is used by no one after the run; the screenshots
   stay on the checker VM (14 days) and are not published. The spec hides the words right after its assertion. The
   same holds for the word check ("Check my words"): its screenshot may show the words and their choices, while the run

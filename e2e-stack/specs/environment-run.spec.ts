@@ -34,6 +34,10 @@
  * And in a child run of specs/environment-checks/cut-script.check.ts: a page script whose answer breaks off in its body
  * is failed by the guard's own client, logged `failed` with Node's error code, when the guard took it, how long it ran
  * and how many bytes had arrived, and the browser reports the abort as net::ERR_FAILED.
+ * And in a child run of specs/environment-checks/failure-evidence.check.ts: a failed test keeps the navigations of its
+ * page's main frame (as Playwright reports them and as the page reports its own history calls and popstate), the address
+ * the page reads itself, its visible headings and a picture, in its log and in its evidence file, with no value of a
+ * query parameter outside the harmless ones; a passed test keeps nothing (fixtures/failure-evidence.ts).
  * And in a child run of specs/environment-checks/challenge-redirect.check.ts: a company challenge the guard received
  * through any redirect, also a round trip A -> B -> A back to the address asked, carries the final address in the
  * guard's header, and the test wallet gives it no signature, while the same challenge answered directly is signed, also
@@ -64,6 +68,7 @@ import {
   type ListSource,
   type StandIn,
 } from './fixtures/environment-stand-in';
+import { EVIDENCE_FILE, type FailureEvidence } from './fixtures/failure-evidence';
 import {
   budgetSkipReason,
   creationCall,
@@ -81,6 +86,15 @@ import {
   type RunWalletMarker,
 } from './fixtures/run-wallet';
 import { HELD_REASON, heldRecord, REQUEST_KEYS, type AllowedRequest } from './fixtures/test-environments';
+
+function pathsBelow(dir: string): string[] {
+  if (!fs.existsSync(dir)) return [];
+  return fs
+    .readdirSync(dir, { withFileTypes: true })
+    .flatMap((entry) =>
+      entry.isDirectory() ? pathsBelow(path.join(dir, entry.name)) : [path.join(dir, entry.name)],
+    );
+}
 
 function filesBelow(dir: string): string[] {
   if (!fs.existsSync(dir)) return [];
@@ -468,6 +482,93 @@ test.describe('Run mode in the browser (local stand-in)', () => {
     expect(
       result.lines.filter((line) => line.type === 'console' && String(line.text).includes('net::ERR_FAILED')).length,
     ).toBeGreaterThanOrEqual(1);
+  });
+
+  test('a failed test keeps its navigations, its own address, its headings and a picture; a passed one keeps nothing', async () => {
+    test.setTimeout(180_000);
+    const result = await runStandIn({ standIn, specs: { 'failure-evidence.check.ts': true } });
+    expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(1);
+    const FAILED = 'a failed test keeps where its page went and what it showed';
+    const PASSED = 'a passed test keeps nothing';
+    expect(result.lines.filter((line) => line.type === 'test').map((line) => [testName(line), line.result])).toEqual([
+      [FAILED, 'failed'],
+      [PASSED, 'passed'],
+    ]);
+    // The failure is the check's own; the guard and the evidence added none.
+    expect(result.lines.find((line) => line.type === 'run')?.problems, result.stderr).toEqual([]);
+
+    // One evidence file, in the output directory of the failed test, with its picture beside it.
+    const files = pathsBelow(result.outputDir);
+    const evidenceFiles = files.filter((file) => path.basename(file) === EVIDENCE_FILE);
+    expect(evidenceFiles, `evidence files in ${result.outputDir}`).toHaveLength(1);
+    const text = fs.readFileSync(evidenceFiles[0], 'utf8');
+    const evidence = JSON.parse(text) as FailureEvidence;
+    expect(evidence.status).toBe('failed');
+    expect(evidence.test.split(' > ').pop()).toBe(FAILED);
+    expect(evidence.pages).toHaveLength(1);
+    const [page] = evidence.pages;
+    // The address the page ended on: the page's own reading and Playwright's agree.
+    const first = `${standIn.url}/v1/read?token=[removed]&feature=Agent`;
+    const ended = `${standIn.url}/v1/read?feature=Agent&mode=end`;
+    expect(page).toMatchObject({
+      page: 1,
+      frame_url: ended,
+      in_page_url: ended,
+      idx: 0,
+      headings: ['Stand-in heading'],
+      state_error: null,
+      screenshot: 'failure-evidence-page-1.png',
+      screenshot_error: null,
+      navigations_dropped: 0,
+    });
+    expect(fs.statSync(path.join(path.dirname(evidenceFiles[0]), 'failure-evidence-page-1.png')).size).toBeGreaterThan(
+      0,
+    );
+    // What the page reported itself, in its order: each call with the address it left the page on; the token of the
+    // first address, the session of the pushed one and its fragment are gone.
+    const pushed = `${standIn.url}/v1/read?feature=Agent&session=[removed]`;
+    const replaced = `${standIn.url}/v1/read?feature=Agent&route=buy`;
+    expect(
+      page.navigations
+        .filter((entry) => entry.source !== 'framenavigated')
+        .map((entry) => [entry.source, entry.url, entry.idx, entry.threw]),
+    ).toEqual([
+      ['pushState', pushed, 1, null],
+      ['replaceState', replaced, 1, null],
+      ['popstate', first, null, null],
+      ['replaceState', ended, 0, null],
+    ]);
+    // What Playwright saw from outside: the load and each move inside the document.
+    expect(page.navigations.filter((entry) => entry.source === 'framenavigated').map((entry) => entry.url)).toEqual([
+      first,
+      pushed,
+      replaced,
+      first,
+      ended,
+    ]);
+    for (const entry of page.navigations) expect(Number.isNaN(Date.parse(entry.time)), entry.time).toBe(false);
+
+    // The log of the failed test carries the same: a line per navigation and one for the page.
+    const navigationLines = result.lines.filter((line) => line.type === 'navigation');
+    expect(navigationLines.map((line) => [testName(line), line.page, line.source, line.url])).toEqual(
+      page.navigations.map((entry) => [FAILED, 1, entry.source, entry.url]),
+    );
+    expect(result.lines.filter((line) => line.type === 'failure-evidence')).toEqual([
+      expect.objectContaining({
+        page: 1,
+        frame_url: ended,
+        in_page_url: ended,
+        headings: ['Stand-in heading'],
+        screenshot: 'failure-evidence-page-1.png',
+        navigations: page.navigations.length,
+      }),
+    ]);
+
+    // Neither the planted value of the addresses nor the hidden heading reached the log or the evidence file.
+    for (const kept of [text, result.stdout]) {
+      expect(kept).not.toContain('evidence-planted-value');
+      expect(kept).not.toContain('Hidden heading');
+    }
   });
 
   test('a spec reaches only the listed members of its fixtures: _innerFetch is refused and its write never leaves', async () => {

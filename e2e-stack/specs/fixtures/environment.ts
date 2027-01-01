@@ -70,6 +70,18 @@ import {
   type TestInfo,
 } from '@playwright/test';
 import { isolateFromExternalHosts } from './external-hosts';
+import {
+  EVIDENCE_FILE,
+  evidenceRecords,
+  fitEvidence,
+  HISTORY_BINDING,
+  historyRecorderSource,
+  MAX_PAGES,
+  NavigationRecorder,
+  pageEvidence,
+  watchNavigations,
+  type PageEvidence,
+} from './failure-evidence';
 import { runSwitchSet, switchSet } from './feature-switches';
 import { GUARD_FINAL_URL_HEADER } from './guard-final-url';
 import { recordVisitedRoute } from './routes';
@@ -814,6 +826,48 @@ let contextsOfThisTest: BrowserContext[] = [];
 /** Opens a DevTools session of a guarded context for the guard's own fixtures (set before `newCDPSession` is locked). */
 const devToolsOf = new WeakMap<BrowserContext, (page: Page) => Promise<CDPSession>>();
 
+/** The navigations of each page of a guarded context, kept in memory while its test runs (failure-evidence.ts). */
+const navigationsOf = new WeakMap<Page, NavigationRecorder>();
+/** The evidence this test kept so far, and the pages it is of: a page is read once per test. */
+let evidenceOfThisTest: PageEvidence[] = [];
+let evidencePagesOfThisTest = new WeakSet<Page>();
+
+/**
+ * For a failed test, before its pages close: what each of `pages` shows and where it went (failure-evidence.ts), as
+ * lines of the test's log and as EVIDENCE_FILE with a picture per page in the test's output directory. A test that
+ * passed, or was skipped, keeps nothing: its recording is dropped with its pages. Never throws, so a page that no longer
+ * answers changes nothing about the failure the test already has.
+ */
+async function keepFailureEvidence(testInfo: TestInfo, log: TestLog | undefined, pages: Page[]): Promise<void> {
+  const failed =
+    testInfo.status === 'failed' || testInfo.status === 'timedOut' || (log !== undefined && log.violations.length > 0);
+  if (!failed) return;
+  try {
+    const added: PageEvidence[] = [];
+    for (const page of pages) {
+      if (evidencePagesOfThisTest.has(page) || evidenceOfThisTest.length >= MAX_PAGES) continue;
+      evidencePagesOfThisTest.add(page);
+      const index = evidenceOfThisTest.length + 1;
+      const picture = testInfo.outputPath(`failure-evidence-page-${index}.png`);
+      const evidence = await pageEvidence(page, navigationsOf.get(page), index, picture);
+      evidenceOfThisTest.push(evidence);
+      added.push(evidence);
+    }
+    if (added.length === 0) return;
+    const header = {
+      test: redactText(testInfo.titlePath.filter(Boolean).join(' > ')),
+      status: String(testInfo.status),
+      time: new Date().toISOString(),
+    };
+    const file = testInfo.outputPath(EVIDENCE_FILE);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, fitEvidence({ ...header, pages: evidenceOfThisTest }));
+    for (const record of evidenceRecords({ ...header, pages: added })) log?.add(record);
+  } catch (error) {
+    process.stderr.write(`failure-evidence: not kept for "${testInfo.title}": ${redactText(String(error))}\n`);
+  }
+}
+
 /**
  * Guards a context: every request, WebSocket, console line and page error of it goes to the log `logOf` names when it
  * happens. A context of one test names that test's log: a request writes its line there, and the end of the test waits
@@ -980,8 +1034,17 @@ async function guardContext(
   context.on('requestfinished', (request) => routeWatch.ended(request));
   context.on('requestfailed', (request) => routeWatch.ended(request));
 
+  // Where the main frame of each page goes, kept in memory for the evidence of a failed test (failure-evidence.ts): the
+  // page reports its own history calls and popstate through this function, from a script that runs before its own.
+  await context.exposeBinding(HISTORY_BINDING, ({ page, frame }, payload: unknown) => {
+    if (frame !== page.mainFrame()) return;
+    navigationsOf.get(page)?.fromPage(payload);
+  });
+  await context.addInitScript(historyRecorderSource());
+
   // Console errors and warnings, and uncaught page errors, of every page of the context.
   const watch = (page: Page): void => {
+    navigationsOf.set(page, watchNavigations(page));
     lock(page, ROUTING, run, 'page');
     Object.defineProperty(page, 'request', {
       value: guardApi(page.request, run, logOf, 'request', contextBaseURL(context)),
@@ -2298,6 +2361,8 @@ export const test = base.extend<EnvironmentFixtures, EnvironmentWorkerFixtures>(
       const log = new TestLog();
       currentLog = log;
       contextsOfThisTest = [];
+      evidenceOfThisTest = [];
+      evidencePagesOfThisTest = new WeakSet<Page>();
       takeNodeRefusals(log);
       takeBetweenTests(log);
       logUncheckedBetweenTests(run, log);
@@ -2333,6 +2398,21 @@ export const test = base.extend<EnvironmentFixtures, EnvironmentWorkerFixtures>(
     // The worker's browser guards every new context (guardWorker); this covers a context made before it was guarded.
     if (run && environmentLog) await guardContext(context, run, () => environmentLog);
     await use(run ? shield(context, run) : context);
+    // Before anything closes: a failed test keeps what its pages show and where they went (keepFailureEvidence), those of
+    // this context and of every other context the test opened; the page of the run's wallet is its own fixture's.
+    if (run) {
+      const shared = runWalletState?.context;
+      const pages = [context, ...contextsOfThisTest.filter((other) => other !== context && other !== shared)].flatMap(
+        (open) => {
+          try {
+            return open.pages();
+          } catch {
+            return [];
+          }
+        },
+      );
+      await keepFailureEvidence(testInfo, environmentLog, pages);
+    }
     // Before Playwright closes the context: a request the browser announced as the test ended reaches the route now,
     // instead of being counted unchecked (untilRouted).
     const watch = routeWatches.get(context);
@@ -2387,6 +2467,8 @@ export const test = base.extend<EnvironmentFixtures, EnvironmentWorkerFixtures>(
       runWalletFile = testInfo.file;
       const wallet = await takeRunWallet(unshield(browser) as Browser, testInfo, environmentLog);
       await use({ page: CURRENT.run ? shield(wallet.page, CURRENT.run) : wallet.page, app: wallet.app });
+      // A failed wallet test keeps what the wallet page shows and where it went, before the failure ends the worker.
+      if (CURRENT.run) await keepFailureEvidence(testInfo, environmentLog, [wallet.page]);
     },
     { timeout: RUN_WALLET_CREATION_MS },
   ],
