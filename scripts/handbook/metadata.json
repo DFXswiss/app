@@ -469,7 +469,7 @@
   },
   "payment-routes-deposit": {
     "title": "Zahlungsrouten",
-    "description": "Seite Zahlungsrouten (/routes), jeweils der sichtbare Ausschnitt: eine Verkaufsroute mit Einzahlungsadresse und Blockchains, eine Verkaufsroute ohne Einzahlung und eine Swap-Route ohne Einzahlung (Blockchain zur Laufzeit ausgeschaltet); Routen ohne Einzahlung zeigen weder Adresse noch Blockchains. Dazu das Formular der Standardkonfiguration nach einem abgelehnten Speichern: Es bleibt mit den Eingaben offen und zeigt die Meldung der API über «Cancel» und «Save»."
+    "description": "Seite Zahlungsrouten (/routes), jeweils der sichtbare Ausschnitt: eine Verkaufsroute mit Einzahlungsadresse und Blockchains, eine Verkaufsroute ohne Einzahlung und eine Swap-Route ohne Einzahlung (Blockchain zur Laufzeit ausgeschaltet); Routen ohne Einzahlung zeigen weder Adresse noch Blockchains. Dazu das Formular der Standardkonfiguration nach einem abgelehnten Speichern: Es bleibt mit den Eingaben offen und zeigt die Meldung der API über «Cancel» und «Save». Davor die geöffnete Standardkonfiguration: «Always show QR code» mit «No» heisst, dass das Gerät des Zahlenden entscheidet, ob die Zahlungsseite den QR-Code gross zeigt."
   },
   "payment-link-assign": {
     "title": "Blanko-Zahlungslink zuweisen",
@@ -478,6 +478,10 @@
   "payment-link-in-app-wallet": {
     "title": "Zahlungslink im Wallet-Browser",
     "description": "Zahlungslink im In-App-Browser einer Wallet (MetaMask mobile), jeweils die ganze Seite. Die Seite nennt der API nur Konto und Netzwerk der Wallet und zeigt deren Antwort: «Complete this payment using {Betrag} {Asset} on {Blockchain}.» mit «Pay»; nach gesendeter Zahlung «Payment sent, waiting for its confirmation.» ohne «Pay», auch nach einem Neuladen; «Selected blockchain is not supported», wenn das Netzwerk der Wallet keine Zahlungsmethode des Angebots ist; «Your wallet does not hold enough funds for this payment on its current network.», wenn die Wallet auf diesem Netzwerk kein Asset des Angebots im nötigen Betrag hält. «Pay» lässt die Wallet genau die Transaktion der API senden; ein Fehler der Wallet erscheint über «Pay», ebenso die Meldung der API, wenn sie die gemeldete Transaktion ablehnt, und «Pay» bleibt für einen neuen Versuch. Erreicht die Meldung der gesendeten Transaktion die API nicht (z.B. 503), zeigt die Seite den Fehler und statt «Pay» «Report the payment again», das dieselbe Transaktion erneut meldet; eine zweite Zahlung ist dann nicht möglich. Verarbeitet die Wallet noch eine frühere Anfrage (\"Already processing … Please wait.\"), zeigt die Seite statt dieses Texts den Hinweis, die offene Anfrage in der Wallet zu bestätigen oder zu schliessen: ohne «Pay», wenn die Wallet die Kontoanfrage ablehnt, und über «Pay», das für einen neuen Versuch bleibt, wenn sie die Überweisung eines Tipps auf «Pay» ablehnt. Die Seite hält die Transaktion ab dem Senden, auch über ein Neuladen, bis die API die Meldung beantwortet hat. Ein Abbruch in der Wallet zeigt keinen Fehler."
+  },
+  "payment-link-qr-device": {
+    "title": "QR-Code auf der Zahlungsseite",
+    "description": "Zahlungsseite (/pl) mit einer offenen Zahlung, jeweils die ganze Seite. Am Desktop steht der QR-Code gross auf der Seite, darunter «Scan the QR-Code with a compatible app to complete the payment.». Auf Handy und Tablet führt die Seite zur Wahl der Wallet («Choose your wallet to open the payment.»); der QR-Code bleibt in den Zahlungsdetails in der Zeile «QR Code». Ist keine Wallet aufgeführt, verweist die Seite auf die Zahlungsdetails («The QR code of this payment is in the payment details.»). Hat der Händler «Always show QR code» eingeschaltet, steht der QR-Code auch auf dem Handy gross. Bei einem anderen Zahlungsstandard als OpenCryptoPay zeigt die Seite keinen QR-Code, weil er den OpenCryptoPay-Link enthält."
   },
   "spar-place-map": {
     "title": "SPAR-Standorte",
