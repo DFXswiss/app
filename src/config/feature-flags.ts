@@ -69,6 +69,7 @@ export const FEATURE_FLAG_NAMES = [
   'walletKyc', // passkey wallet: identity verification on the wallet's own page /wallet/kyc (the app's KYC flow); off means no route
   'sparPlaceDetails', // SPAR map on /pl: places by shopType with address and description; off means places by shopName with name and category only
   'paymentPageQrByDevice', // payment page /pl: large QR code on a desktop, wallet choice on a phone or tablet, displayQr forces the QR code; off means displayQr alone decides
+  'invoicePayerMode', // /invoice with `pay`: the page for the person who pays an invoice; off means `pay` is ignored and the page stays the merchant's
 ] as const;
 
 export type Feature = (typeof FEATURE_FLAG_NAMES)[number];

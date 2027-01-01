@@ -10,10 +10,9 @@
  * send; fixtures/environment.ts blocks every other one before it leaves.
  *
  * A spec file holds either only shared tests (they only read, need no login, database or test data, trigger nothing
- * on the server, and the running environment shows the same; the exceptions on dev are the writes of
- * WRITING_ENVIRONMENTS below: the passkey wallet, the key pair login and the company sign-in) or only ci-only tests.
- * The shared files live in
- * e2e-stack/specs/shared/ (SHARED_DIR): only a file there may be true for dev, stg or prd, and every file there passes
+ * on the server, and the running environment shows the same; the exceptions are the writes of WRITING_ENVIRONMENTS and
+ * ALLOWED_WRITES below: on dev the passkey wallet, the key pair login and the company sign-in, on dev and prd the
+ * sign-in of the test customer) or only ci-only tests. The shared files live in e2e-stack/specs/shared/ (SHARED_DIR): only a file there may be true for dev, stg or prd, and every file there passes
  * the check of a real environment (checkEnvironmentSpecs) even while all its values are false.
  *
  * The checks here need no stack, no browser and no network. A run (playwright.config.ts, playwright.environments.config.ts)
@@ -341,6 +340,14 @@ export const ALLOWED_LOCAL_MODULES = [
   // The desk of the run's new wallet in the glass design: reads and clicks on the page a spec hands it, and one public GET
   // of wallet-api with the spec's own request fixture, so the guard checks both.
   'specs/fixtures/run-wallet-desk.ts',
+  // The checks of the master data tests: opens pages of the app, reads the answers to the app's own requests, and fills
+  // one field of a form it never submits. No request of its own, no route.
+  'specs/fixtures/master-data.ts',
+  // The dedicated test customer: reads its key from the environment's variable, signs it in with the spec's own guarded
+  // request fixture (the one write of the prd list, once per run), and reads pages of the app, the entries of their
+  // selections and their answers; it chooses and saves nothing. It writes one local file per run, the marker of the run's
+  // sign-in, in the directory `sign-ins` beside the output directory, and removes markers older than a day. No route.
+  'specs/fixtures/test-customer.ts',
 ];
 
 /**
@@ -376,6 +383,14 @@ const LISTED_MODULE_PACKAGES = [...ALLOWED_PACKAGES, 'fs', 'typescript'];
  */
 const LISTED_MODULE_VALUES: Record<string, string[]> = {
   'specs/fixtures/routes.ts': ['normPath', 'routeMatches', 'specClaimName', 'extractAppRoutes', 'resolveAppSourcePath'],
+};
+
+/**
+ * What a spec file itself may not import from a listed module: the way a claimed write passes the guard of a run that
+ * only reads belongs to fixtures/test-customer.ts, which claims the run's one sign-in first.
+ */
+const REFUSED_SPEC_VALUES: Record<string, string[]> = {
+  'specs/fixtures/environment.ts': ['sendClaimedWrite'],
 };
 
 /** Calls that would add, remove or go around the request guard, or open a browser or context it does not watch. */
@@ -592,7 +607,8 @@ function forbiddenCode(source: ts.SourceFile): string[] {
  * Checks every spec file that a real environment runs, and everything it imports, directly or transitively:
  * - no local module outside ALLOWED_LOCAL_MODULES (so no database helper, test-data factory, seeding, chain funding or
  *   writing API client, and no module the list does not know yet), only the read-only exports of a listed module that
- *   also writes (LISTED_MODULE_VALUES), and no package outside ALLOWED_PACKAGES in the spec (so no file writing, code
+ *   also writes (LISTED_MODULE_VALUES), never the claimed write in the spec itself (REFUSED_SPEC_VALUES), and no package
+ *   outside ALLOWED_PACKAGES in the spec (so no file writing, code
  *   loading, database driver, network module, process or other Playwright of its own); the listed modules that are no
  *   guard file may also read files (LISTED_MODULE_PACKAGES);
  * - the spec takes `test` from ./fixtures/environment, the request guard, as its first import, and nothing imports a
@@ -658,6 +674,13 @@ export function checkEnvironmentSpecs(
                 `${trail}: imports ${refusedValues.join(', ')} from ${relative(target)}, which may write; a spec of dev, stg or prd may take only ${allowedValues?.join(', ')} from it`,
               );
             }
+            const reserved = file === specPath ? REFUSED_SPEC_VALUES[relative(target)] : undefined;
+            const taken = reserved ? use.values.filter((value) => value === '*' || reserved.includes(value)) : [];
+            if (taken.length > 0) {
+              problems.push(
+                `${trail}: imports ${taken.join(', ')} from ${relative(target)}; ${reserved?.join(', ')} is for specs/fixtures/test-customer.ts only, so name what the spec needs`,
+              );
+            }
             visit(target, here);
           }
           continue;
@@ -721,26 +744,42 @@ export interface AllowedRequest {
 
 const METHODS = ['GET', 'HEAD', 'OPTIONS', 'PUT', 'POST', 'PATCH', 'DELETE'];
 /**
- * The methods a list of stg or prd may name: reads only (dev: see WRITING_ENVIRONMENTS below). PUT /v1/buy/quote, the public price quote, is no pure
- * read (it can start a background price refresh on the API that stores the price and, rarely, sends a monitoring
- * mail), so it stays out until the owner decides; a test-only stand-in list may name any method.
+ * The methods a list of stg or prd may name: reads only (dev: see WRITING_ENVIRONMENTS below; prd: the one write of
+ * ALLOWED_WRITES). PUT /v1/buy/quote, the public price quote, is no pure read (it can start a background price refresh
+ * on the API that stores the price and, rarely, sends a monitoring mail), so it stays out until the owner decides; a
+ * test-only stand-in list may name any method.
  */
 export const REAL_ENVIRONMENT_METHODS = ['GET', 'HEAD'];
 /**
- * The real environments whose list may also name writes (owner decision of 2026-12-27): dev only, for three tests of
+ * The real environments whose list may also name writes (owner decision of 2026-12-27): dev only, for four tests of
  * the live check: the passkey wallet, which registers a fresh wallet and signs in at DFX on every run
  * (specs/shared/wallet-z-sell.spec.ts), the key pair login, which opens a new customer on every run
- * (specs/shared/key-pair-new-customer.spec.ts), and the company sign-in of the WalletPartner dashboard with the live
- * check's company wallet, which stores one ip_log row per sign-in (specs/shared/wallet-partner-dashboard.spec.ts).
- * Each write is one entry with its reason; stg and prd keep reads only.
+ * (specs/shared/key-pair-new-customer.spec.ts), the company sign-in of the WalletPartner dashboard with the live
+ * check's company wallet, which stores one ip_log row per sign-in (specs/shared/wallet-partner-dashboard.spec.ts), and
+ * the signed-in test of dev's test customer (specs/shared/test-customer.spec.ts, owner decision of 2026-12-31), whose
+ * sign-in uses the same entry as the company sign-in.
+ * Each write is one entry with its reason; stg keeps reads only, and prd has the one write of ALLOWED_WRITES.
  */
 export const WRITING_ENVIRONMENTS: readonly RealEnvironment[] = ['dev'];
+/**
+ * The exact writes a list of reads may name all the same (`<method> <host><path>`, no wildcard), by owner decision of
+ * 2026-12-31: on prd the sign-in of the dedicated test customer (specs/shared/test-customer.spec.ts) and nothing else.
+ * Being on the list is not enough there: the guard sends such a write only as the claimed request of
+ * fixtures/test-customer.ts, and refuses it from a page and from any other request (`refusal` below).
+ */
+export const ALLOWED_WRITES: Readonly<Partial<Record<RealEnvironment, readonly string[]>>> = {
+  prd: ['POST api.dfx.swiss/v1/auth/signIn'],
+};
 
-/** Checks one list of allowed requests; `label` names it in the errors; `readsOnly` for the lists of dev, stg, prd. */
+/**
+ * Checks one list of allowed requests; `label` names it in the errors; `readsOnly` for the lists of stg and prd, with
+ * the exact writes such a list may name all the same (`writes`, ALLOWED_WRITES).
+ */
 export function checkAllowedList(
   list: unknown,
   label: string,
   readsOnly = false,
+  writes: readonly string[] = [],
 ): { list: AllowedRequest[]; errors: string[] } {
   const errors: string[] = [];
   const valid: AllowedRequest[] = [];
@@ -758,11 +797,16 @@ export function checkAllowedList(
     const { method, host, path: pathname, why } = entry;
     if (typeof method !== 'string' || !METHODS.includes(method))
       errors.push(`${at}.method must be one of ${METHODS.join(', ')}`);
-    else if (readsOnly && !REAL_ENVIRONMENT_METHODS.includes(method)) {
+    else if (
+      readsOnly &&
+      !REAL_ENVIRONMENT_METHODS.includes(method) &&
+      !writes.includes(`${method} ${String(host)}${String(pathname)}`)
+    ) {
+      const exceptions = writes.length > 0 ? `, and of the writes only ${writes.join(', ')}` : '';
       errors.push(
-        `${at} allows ${method} ${String(pathname)}: a real environment allows reads only (` +
-          `${REAL_ENVIRONMENT_METHODS.join(', ')}). A request that may write or trigger anything needs the owner's` +
-          ' decision first.',
+        `${at} allows ${method} ${String(pathname)}: this list allows reads only (` +
+          `${REAL_ENVIRONMENT_METHODS.join(', ')})${exceptions}. A request that may write or trigger anything needs the` +
+          " owner's decision first.",
       );
     }
     if (typeof host !== 'string' || !/^[a-z0-9.-]+(:\d+)?$/.test(host))
@@ -800,6 +844,7 @@ export function loadAllowedRequests(file = ALLOWED_REQUESTS_FILE): Record<RealEn
       parsed[environment],
       `${ALLOWED_LABEL} ${environment}`,
       !WRITING_ENVIRONMENTS.includes(environment),
+      ALLOWED_WRITES[environment],
     );
     errors.push(...checked.errors);
     lists[environment] = checked.list;
@@ -1277,6 +1322,71 @@ export function blockedReason(run: Pick<EnvironmentRun, 'name'>): string {
   return `not in the allowed requests of ${run.name} (e2e-stack/allowed-requests.json)`;
 }
 
+/**
+ * The request headers that count as a credential (names in lower case): a session token (`authorization`,
+ * `proxy-authorization`), a cookie, the KYC code of GET /v2/kyc (`x-kyc-code`) and an API key. The guard refuses every
+ * redirect of a request that carries one of them. A new header that holds a credential is added here.
+ */
+export const CREDENTIAL_HEADERS: readonly string[] = [
+  'authorization',
+  'proxy-authorization',
+  'cookie',
+  'x-kyc-code',
+  'x-api-key',
+];
+
+/**
+ * Why the guard does not follow the redirect that answered a request with these headers, or undefined when it may: the
+ * request carries a credential (CREDENTIAL_HEADERS). It names the headers, never their values. It stands after the
+ * address of the request and a comma: a colon there could cut it from the log (redactText).
+ */
+export function credentialRedirect(status: number, headers: Record<string, string>): string | undefined {
+  const carried = Object.keys(headers)
+    .map((name) => name.toLowerCase())
+    .filter((name) => CREDENTIAL_HEADERS.includes(name));
+  if (carried.length === 0) return undefined;
+  return (
+    `answered with a redirect (status ${status}), and the request carries a credential (${carried.join(', ')}): the ` +
+    'guard refuses every redirect of such a request and sent nothing further'
+  );
+}
+
+/** What the guard says of a request it does not send: the reason alone, and the request with its reason. */
+export interface Refusal {
+  reason: string;
+  text: string;
+}
+
+/**
+ * Why the guard does not send a request, or undefined when it may leave; the one decision for pages, redirects, the
+ * request fixtures and fetch. A request outside the list is refused. In a run that only reads (`readsOnly`: stg and prd)
+ * a write is refused as well, also one its list names (ALLOWED_WRITES), unless it is `claimed`: the sign-in of the test
+ * customer, which fixtures/test-customer.ts sends through sendClaimedWrite of fixtures/environment.ts. A page never
+ * sends a claimed request.
+ *
+ * In that text a comma follows the address, not a colon: the log would cut the reason after a colon behind the
+ * sensitive word in an address like /v1/auth/signIn (redactText).
+ */
+export function refusal(
+  run: Pick<EnvironmentRun, 'name' | 'allowed' | 'requireHttps' | 'readsOnly'>,
+  method: string,
+  url: string,
+  claimed = false,
+): Refusal | undefined {
+  const request = `${method} ${redactUrl(url)}`;
+  if (!allowedEntry(run.allowed, method, url, run.requireHttps)) {
+    const reason = blockedReason(run);
+    return { reason, text: `${request}: ${reason}` };
+  }
+  if (run.readsOnly && !claimed && !REAL_ENVIRONMENT_METHODS.includes(method.toUpperCase())) {
+    const reason =
+      `a write, and a run on ${run.name} sends reads only: the one write its list may name is the claimed sign-in of ` +
+      'the test customer, never one of a page or of another request';
+    return { reason, text: `${request}, ${reason}` };
+  }
+  return undefined;
+}
+
 /** The parts of a Playwright request the line of an unchecked request reads. */
 export interface UncheckedRequest {
   method(): string;
@@ -1286,18 +1396,20 @@ export interface UncheckedRequest {
 
 /**
  * The line of a request the browser sent without the guard's route (outcome `unchecked`), and the violation that fails
- * the run when its address is outside the allowed list (null when it is on the list). `start` is when the browser
- * announced it (Playwright's start time, epoch ms; null when it gave none) and `wait` how long it has waited since,
- * at `now`; the guard never answered it, so no first byte came from the guard.
+ * the run when the guard would have refused it (`refusal`; null for a request it would have sent). `start` is when the
+ * browser announced it (Playwright's start time, epoch ms; null when it gave none) and `wait` how long it has waited
+ * since, at `now`; the guard never answered it, so no first byte came from the guard.
  */
 export function uncheckedRecord(
   request: UncheckedRequest,
-  run: Pick<EnvironmentRun, 'name' | 'allowed' | 'requireHttps'>,
+  run: Pick<EnvironmentRun, 'name' | 'allowed' | 'requireHttps' | 'readsOnly'>,
   now: number,
 ): { record: LogRecord; violation: string | null } {
   const method = request.method();
   const url = request.url();
-  const allowed = allowedEntry(run.allowed, method, url, run.requireHttps) !== undefined;
+  const refused = refusal(run, method, url);
+  const offList = refused?.reason === blockedReason(run);
+  const why = refused ? `, ${offList ? 'to an address ' : ''}${refused.reason}` : '';
   const announced = request.timing().startTime;
   const start = announced > 0 ? announced : null;
   return {
@@ -1309,9 +1421,9 @@ export function uncheckedRecord(
       wait: start === null ? null : now - start,
       timing: 'none',
       outcome: 'unchecked',
-      reason: `the browser sent it without the guard's route${allowed ? '' : `, to an address ${blockedReason(run)}`}`,
+      reason: `the browser sent it without the guard's route${why}`,
     }),
-    violation: allowed ? null : `unchecked ${method} ${redactUrl(url)}`,
+    violation: refused ? `unchecked ${method} ${redactUrl(url)}` : null,
   };
 }
 
@@ -1437,6 +1549,12 @@ export interface EnvironmentRun {
   specsDir: string;
   specs: string[];
   allowed: AllowedRequest[];
+  /**
+   * True for stg and prd, whose lists take reads only: a write leaves only as the claimed sign-in of the test customer,
+   * never from a page (`refusal`). False for dev (WRITING_ENVIRONMENTS) and, unless it says so, for a test-only
+   * configuration.
+   */
+  readsOnly: boolean;
   requireHttps: boolean;
   outputDir: string;
   /**
@@ -1469,6 +1587,7 @@ interface TestOnlyConfiguration {
   specsDir: string;
   specs: Record<string, boolean>;
   allowedRequests: unknown;
+  readsOnly?: unknown;
   outputDir: string;
   settleLimitMs?: unknown;
   requestLimitMs?: unknown;
@@ -1520,6 +1639,8 @@ function loadTestOnlyConfiguration(file: string, name: string): EnvironmentRun {
   if (!isLimit(settle)) errors.push('settleLimitMs must be a whole number of milliseconds from 1 to 60000');
   const requestLimit = config.requestLimitMs;
   if (!isLimit(requestLimit)) errors.push('requestLimitMs must be a whole number of milliseconds from 1 to 60000');
+  const readsOnly = config.readsOnly ?? false;
+  if (typeof readsOnly !== 'boolean') errors.push('readsOnly must be true or false');
   const allowed = checkAllowedList(config.allowedRequests, 'allowedRequests');
   errors.push(...allowed.errors);
   for (const entry of allowed.list) {
@@ -1544,6 +1665,7 @@ function loadTestOnlyConfiguration(file: string, name: string): EnvironmentRun {
     specsDir: config.specsDir as string,
     specs,
     allowed: allowed.list,
+    readsOnly: readsOnly === true,
     requireHttps: false,
     outputDir: config.outputDir as string,
     ...(settle === undefined ? {} : { settleLimitMs: settle as number }),
@@ -1573,6 +1695,7 @@ export function resolveEnvironmentRun(env: NodeJS.ProcessEnv): EnvironmentRun {
       // A spec file without its line is ci only, so never selected here (playwright.environments.config.ts names it).
       specs: selectedSpecs(loadRunTestEnvironments().entries, name),
       allowed: loadAllowedRequests()[name],
+      readsOnly: !WRITING_ENVIRONMENTS.includes(name),
       requireHttps: true,
       outputDir: path.join(HARNESS_DIR, 'environment-results', name),
       // A running system: every request is sent and answered by that system, nothing by the guard.

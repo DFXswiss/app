@@ -9,7 +9,7 @@ jest.mock('../components/home/wallet/passkey-payment', () => ({
   resubmitSellPayment: (failure: unknown) => mockResubmit(failure),
 }));
 jest.mock('../components/home/wallet/passkey-spendable', () => ({
-  readPasskeyPayment: (id: string) => mockStatus(id),
+  loadPasskeyPayment: (id: string) => mockStatus(id),
   readPasskeySwapPayments: async () => (await mockSwapRows()) ?? [],
 }));
 const mockOutcome = jest.fn();

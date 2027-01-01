@@ -12,7 +12,7 @@ import {
   swapPaymentsRead,
   type OpenPasskey,
 } from '../wallet/passkey-session';
-import { readPasskeyPayment, readPasskeySwapPayments } from '../wallet/passkey-spendable';
+import { loadPasskeyPayment, readPasskeySwapPayments } from '../wallet/passkey-spendable';
 import { spedUp } from '../wallet/passkey-speed-up-state';
 import { PAYMENT_MAY_HAVE_BEEN_SENT, paymentCause, paymentFailure, submitFailureCode } from '../wallet/passkey-submit';
 import { createWalletApi, createWalletClient } from '../wallet/wallet-client';
@@ -324,7 +324,7 @@ export async function bitcoinSwapStatus(paymentId: string): Promise<SwapPaymentS
   const session = getOpenPasskey();
   const held = heldSwapPayment(session);
   const followed = held?.follow === paymentId ? held : undefined;
-  const row = paymentId === NO_TXID ? undefined : await readPasskeyPayment(paymentId);
+  const row = paymentId === NO_TXID ? undefined : await loadPasskeyPayment(paymentId);
   const status = row
     ? statusOf(row)
     : followed && (await outcomeOf(session, followed.prepareId ?? keptPrepare(followed.failure).prepareId));
@@ -343,7 +343,7 @@ export async function bitcoinSwapStatus(paymentId: string): Promise<SwapPaymentS
 export async function bitcoinKeptOutcome(kept: KeptSwap): Promise<SwapPayResult | undefined> {
   const txid = keptTxid(kept.failure);
   if (kept.follow !== undefined || txid === undefined) return undefined;
-  const row = await readPasskeyPayment(txid);
+  const row = await loadPasskeyPayment(txid);
   if (!row) return undefined;
   const status = statusOf(row);
   const session = getOpenPasskey();

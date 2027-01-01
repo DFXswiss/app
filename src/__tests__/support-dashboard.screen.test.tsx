@@ -318,6 +318,21 @@ describe('SupportDashboardScreen', () => {
     expect(mockGetIssueList).toHaveBeenCalledWith({ states: 'Created,Pending', type: 'SecurityIssue' });
   });
 
+  it('drops the security filter when the API withdraws the signal', async () => {
+    mockSecuritySignal = true;
+    const { rerender } = render(<SupportDashboardScreen />);
+    fireEvent.change(filterSelect('Type'), { target: { value: 'SecurityIssue' } });
+    await flushDebounce();
+    mockGetIssueList.mockClear();
+
+    mockSecuritySignal = undefined;
+    rerender(<SupportDashboardScreen />);
+    await flushDebounce();
+    expect(filterSelect('Type')).toHaveValue('');
+    expect(mockGetIssueList).toHaveBeenCalledWith({ states: 'Created,Pending' });
+    expect(mockGetIssueList).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'SecurityIssue' }));
+  });
+
   it('hides the department filter on Open for Support role', async () => {
     mockAuth.role = 'Support';
     render(<SupportDashboardScreen />);

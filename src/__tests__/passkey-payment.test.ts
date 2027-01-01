@@ -39,6 +39,7 @@ import {
   setOpenPasskey,
   settleDeskSend,
   settleSellPayment,
+  submittedPayment,
   subscribeDeskSend,
   withDeskRevocation,
   type OpenPasskey,
@@ -657,6 +658,63 @@ describe('passkey payment', () => {
       setOpenPasskey({ ...session, keys: undefined });
       await expect(passkeyResubmit(failure('submit-unknown'))).rejects.toThrow(PASSKEY_LOCKED);
       expect(mockBitcoinSend).not.toHaveBeenCalled();
+    });
+  });
+
+  // wallet-api answers a submit and its repeats with the refusal of the last attempt. An attempt before it may have
+  // reached the network, so the payment counts as sent, for each way an account keeps its seed.
+  describe.each<[string, OpenPasskey]>([
+    ['a PRF session', session],
+    ['a password session', { ...session, password: { lock: jest.fn() } as never }],
+    ['an e-mail session', { ...session, credentialId: undefined, password: { lock: jest.fn() } as never, email: {} }],
+  ])('a payment the network refused, in %s', (_kind, wallet) => {
+    const txid = 'd'.repeat(64);
+    const refusal = Object.assign(new Error('refused'), {
+      code: 'submit-refused',
+      prepared: { prepare: { prepareId: 'prep-3', txid } },
+      signed: { txid, hex: '02ef' },
+      refusal: { code: 'BroadcastRejected', userMessage: 'Nothing left your wallet.', retryable: false },
+    });
+    const answerRow = (broadcastAt: string | null) =>
+      mockReceiveAccount.mockImplementation(async () =>
+        receiveAnswer(0, { outgoing: [{ txid, status: 'rejected', broadcastAt }] }),
+      );
+    const attempts: [string, () => Promise<unknown>][] = [
+      ['Try again', () => passkeyResubmit(refusal)],
+      ['the first submit', () => passkeySend({ destination: 'x', amount: '1', feeRate: 'fast' }, async () => true)],
+    ];
+
+    beforeEach(() => {
+      setOpenPasskey(wallet);
+      mockSubmit.mockRejectedValue(refusal);
+      mockSend.mockRejectedValue(refusal);
+    });
+
+    it.each(attempts)('answers %s as sent, whatever the row says of the network', async (_name, attempt) => {
+      for (const broadcastAt of [null, '2026-12-30T10:00:00.000Z']) {
+        answerRow(broadcastAt);
+        await expect(attempt()).resolves.toEqual({ txid, alreadySubmitted: true });
+      }
+    });
+
+    // The page that shows the payment as sent starts from this row (useSubmittedPayment).
+    const loadFees = async () => ({ rates: { fast: 5, normal: 3, slow: 1 } });
+    it.each<[string, () => Promise<unknown>]>([
+      ...attempts,
+      ['a sale', () => sendPasskeyPayment(DEPOSIT, 0.00012345, loadFees)],
+      ['Try again of a sale', () => resubmitSellPayment(refusal)],
+    ])('keeps the row %s was answered with, until the payment is accepted', async (_name, attempt) => {
+      answerRow(null);
+      await attempt();
+      expect(submittedPayment(txid)).toMatchObject({ txid, status: 'rejected' });
+      mockSubmit.mockResolvedValue({ txid });
+      mockSend.mockResolvedValue({ txid });
+      await attempt();
+      expect(submittedPayment(txid)).toBeUndefined();
+    });
+
+    it.each(attempts)('leaves the outcome of %s open when no row names the payment', async (_name, attempt) => {
+      await expect(attempt()).rejects.toMatchObject({ code: 'submit-unknown', signed: refusal.signed });
     });
   });
 

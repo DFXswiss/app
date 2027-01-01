@@ -144,18 +144,38 @@ describe('Try again after a lost answer and a refused confirmation: wallet-api i
     await expect(resubmitBitcoinSwap(kept)).resolves.toEqual({ kind: 'sent', paymentId: faster });
   });
 
-  // The stored outcome of the queued payment: the network refused it, or no node took it within 24 hours. That is an
-  // answer about the payment, not a failed request: Try again ends, with wallet-api's sentence.
+  // The stored outcome of the queued payment: the network refused it, or no node took it within 24 hours. wallet-api
+  // had taken the payment, so the wallet's retry reads the answer against the payment's row (checkedSubmit of
+  // passkey-submit.ts): with the row the payment was sent and is followed by it, and the result page reads its state.
   it.each([
-    [422, 'BroadcastRejected'],
-    [502, 'BroadcastFailed'],
-  ])('ends with wallet-api`s sentence when the outcome answers %s %s, never with Try again', async (status, code) => {
+    [422, 'BroadcastRejected', 'rejected'],
+    [502, 'BroadcastFailed', 'failed'],
+  ])('reads the outcome %s %s against the row of the payment, never with Try again', async (status, code, row) => {
     const kept = keepAfterRefusedConfirmation();
     mockOutcome.mockRejectedValue(apiAnswer(status, code, 'Nothing left your wallet.'));
-    await expect(resubmitBitcoinSwap(kept)).resolves.toEqual({ kind: 'failed', text: 'Nothing left your wallet.' });
+    mockReceiveAccount.mockResolvedValue({ outgoing: [{ txid: TXID, status: row }] });
+    await expect(resubmitBitcoinSwap(kept)).resolves.toEqual({ kind: 'sent', paymentId: TXID });
     expect(mockOutcome).toHaveBeenCalledTimes(1);
     expect(mockSubmit).not.toHaveBeenCalled();
     expect(keptSwapPayment(SESSION)).toBeUndefined();
+    await expect(bitcoinSwapStatus(TXID)).resolves.toBe('notSent');
+  });
+
+  // Without the row nothing is known of the payment: the signed payment stays kept, and no second one is paid.
+  it.each([
+    [422, 'BroadcastRejected'],
+    [502, 'BroadcastFailed'],
+  ])('keeps the payment when the outcome answers %s %s and its row cannot be read', async (status, code) => {
+    const kept = keepAfterRefusedConfirmation();
+    mockOutcome.mockRejectedValue(apiAnswer(status, code, 'Nothing left your wallet.'));
+    mockReceiveAccount.mockRejectedValue(new Error('offline'));
+    await expect(resubmitBitcoinSwap(kept)).resolves.toMatchObject({
+      kind: 'kept',
+      kept: { text: PAYMENT_MAY_HAVE_BEEN_SENT, lost: true },
+    });
+    expect(mockSubmit).not.toHaveBeenCalled();
+    expect(keptSwapPayment(SESSION)).toMatchObject({ pair: PAIR, lost: true });
+    expect(mockSend).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -208,13 +228,34 @@ describe('Try again after a lost answer: the same signed payment is submitted ag
   });
 
   // wallet-api's stored state of the payment's row, answered to the repeat: the network refused the payment, or no
-  // node took it. Nothing left the wallet, also after a lost answer (the row is the payment's, not the attempt's).
-  it.each(['BroadcastRejected', 'BroadcastFailed'])('ends when the submit is refused with %s', async (code) => {
+  // node took it. wallet-api had taken the payment, so the answer is read against its row (checkedSubmit): with the
+  // row the payment was sent and the result page reads its state; without it the signed payment stays kept.
+  it.each([
+    ['BroadcastRejected', 'rejected'],
+    ['BroadcastFailed', 'failed'],
+  ])('reads a submit refused with %s against the row of the payment', async (code, row) => {
     const kept = keepLost();
     mockSubmit.mockRejectedValue(failure('submit-refused', code));
-    await expect(resubmitBitcoinSwap(kept)).resolves.toEqual({ kind: 'failed', text: `${code}.` });
+    mockReceiveAccount.mockResolvedValue({ outgoing: [{ txid: TXID, status: row }] });
+    await expect(resubmitBitcoinSwap(kept)).resolves.toEqual({ kind: 'sent', paymentId: TXID });
     expect(keptSwapPayment(SESSION)).toBeUndefined();
+    await expect(bitcoinSwapStatus(TXID)).resolves.toBe('notSent');
   });
+
+  it.each(['BroadcastRejected', 'BroadcastFailed'])(
+    'keeps the payment when the submit is refused with %s and its row is not listed',
+    async (code) => {
+      const kept = keepLost();
+      mockSubmit.mockRejectedValue(failure('submit-refused', code));
+      mockReceiveAccount.mockResolvedValue({ outgoing: [] });
+      await expect(resubmitBitcoinSwap(kept)).resolves.toMatchObject({
+        kind: 'kept',
+        kept: { text: PAYMENT_MAY_HAVE_BEEN_SENT, lost: true },
+      });
+      expect(keptSwapPayment(SESSION)).toMatchObject({ pair: PAIR, lost: true });
+      expect(mockSend).not.toHaveBeenCalled();
+    },
+  );
 
   // The whole way of a followed payment with the real read of wallet-api's account: the repeat was refused with a code
   // that speaks of that attempt alone, the payment is followed by its txid, a read wallet-api does not answer is told

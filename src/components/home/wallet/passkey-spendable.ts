@@ -1,4 +1,4 @@
-import type { WalletBitcoinAccount, WalletBitcoinOutgoing, WalletBitcoinOutgoingStatus } from '@dfx.swiss/core';
+import type { WalletBitcoinAccount, WalletBitcoinOutgoing } from '@dfx.swiss/core';
 import { bitcoinBlockchain, type PasskeyBitcoinBlockchain } from './passkey-bitcoin';
 import { getOpenPasskey } from './passkey-session';
 import { createWalletClient } from './wallet-client';
@@ -35,18 +35,6 @@ export async function readPasskeySpendable(): Promise<PasskeySpendable | undefin
   return { blockchain: bitcoinBlockchain(session.bitcoinNetwork), sats: spendableSats(account) };
 }
 
-// wallet-api's row of a payment the open wallet submitted (`txid`), from the same account answer: its row of `outgoing`
-// or the unresolved payment, with its status, its live version (`currentTxid`) and its cancellation. Undefined while no
-// wallet is open or when wallet-api's answer names no such payment. A read wallet-api did not answer is thrown: it
-// says nothing about the payment, and a caller that was told of a change repeats it (the result page of a swap).
-export async function readPasskeyPayment(txid: string): Promise<WalletBitcoinOutgoing | undefined> {
-  const session = getOpenPasskey();
-  if (!session?.keys) return undefined;
-  const account = await createWalletClient().bitcoinSend(session, session.keys).receiveAccount();
-  const rows = [...(account.outgoing ?? []), ...(account.unresolvedPayment ? [account.unresolvedPayment] : [])];
-  return rows.find((row) => row.txid === txid);
-}
-
 // wallet-api's rows of the payments the open wallet sent for a swap through DFX (`swap` on the row, which wallet-api
 // names while its feature `dfxSwap` is on), from the same account answer: the unresolved payment first, then its list
 // of `outgoing` in its order. Empty while no wallet is open. A read wallet-api did not answer is thrown.
@@ -58,16 +46,20 @@ export async function readPasskeySwapPayments(): Promise<WalletBitcoinOutgoing[]
   return rows.filter((row, index) => row.swap != null && rows.findIndex(({ txid }) => txid === row.txid) === index);
 }
 
-// The same for a screen that names no status without an answer: undefined also when wallet-api gives none.
-export async function loadPasskeyPayment(txid: string): Promise<WalletBitcoinOutgoing | undefined> {
-  try {
-    return await readPasskeyPayment(txid);
-  } catch {
-    return undefined;
-  }
+// The row of the payment `txid` in an account answer: one of `outgoing` or the unresolved payment.
+export function outgoingPaymentOf(
+  account: Pick<WalletBitcoinAccount, 'outgoing' | 'unresolvedPayment'>,
+  txid: string,
+): WalletBitcoinOutgoing | undefined {
+  const rows = [...(account.outgoing ?? []), ...(account.unresolvedPayment ? [account.unresolvedPayment] : [])];
+  return rows.find((row) => row.txid === txid);
 }
 
-// wallet-api's status of that row alone.
-export async function loadPasskeyPaymentStatus(txid: string): Promise<WalletBitcoinOutgoingStatus | undefined> {
-  return (await loadPasskeyPayment(txid))?.status;
+// wallet-api's row of a payment the open wallet submitted (`txid`), from the same account answer. Undefined while no
+// wallet is open or when wallet-api names no such payment: a screen then names no state. Rejects without an answer: it
+// says nothing about the payment, and a caller that was told of a change repeats it (the result page of a swap).
+export async function loadPasskeyPayment(txid: string): Promise<WalletBitcoinOutgoing | undefined> {
+  const session = getOpenPasskey();
+  if (!session?.keys) return undefined;
+  return outgoingPaymentOf(await createWalletClient().bitcoinSend(session, session.keys).receiveAccount(), txid);
 }

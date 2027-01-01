@@ -260,7 +260,8 @@ describe('the maximum of a page', () => {
 
 describe('a pull request', () => {
   // Judges a pull request that changes the file from `before` to `after`, and the router with it when `router` is given.
-  function judgeChange(before, after, router = ROUTER) {
+  // `removed` are entries of its base it removes.
+  function judgeChange(before, after, router = ROUTER, removed = {}) {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'response-times-change-'));
     const git = (...args) =>
       spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd: root });
@@ -272,9 +273,12 @@ describe('a pull request', () => {
       return String(git('rev-parse', 'HEAD').stdout).trim();
     };
     try {
-      for (const folder of ['src', 'docs']) fs.mkdirSync(path.join(root, folder));
+      const entries = path.join(root, 'docs', 'response-times');
+      for (const folder of [path.join(root, 'src'), entries]) fs.mkdirSync(folder, { recursive: true });
       git('init', '-q');
+      for (const [name, line] of Object.entries(removed)) fs.writeFileSync(path.join(entries, name), line);
       const base = commit(before, ROUTER);
+      for (const name of Object.keys(removed)) fs.rmSync(path.join(entries, name));
       commit(after, router);
       const output = [];
       const code = main(['--root', root, '--base-ref', base], { log: (line) => output.push(line), now: NOW });
@@ -291,6 +295,31 @@ describe('a pull request', () => {
     assert.equal(code, 0);
     assert.equal(output[0], '2 pages: 1 older than 72 h; 0 over their maximum, 0 ignored');
     assert.equal(output.at(-1), 'Nothing of this comes from this change: it holds develop, not it.');
+  });
+
+  test('is held by an old row it no longer ignores, not by one whose ignored time ran out', () => {
+    const [until, expired] = ['2026-02-20T00:00:00Z', '2026-01-31T11:00:00Z'];
+    const { code, output } = judgeChange(csv(A, `${old},${until}`), csv(A, old));
+
+    assert.equal(code, 1);
+    assert.deepEqual(output.slice(-3), ['## Brought by this change', '', '- /b/{id}: old']);
+    for (const after of [old, `${old},${expired}`]) {
+      assert.equal(judgeChange(csv(A, `${old},${expired}`), csv(A, after)).code, 0);
+    }
+  });
+
+  test('is held when it removes the newest entry of a page and an old row is left, not by removing an old entry', () => {
+    const removing = (hours) => {
+      const name = `${hoursAgo(hours).slice(0, 19).replace(/[-:]/g, '')}Z-0a1b2c3d.csv`;
+      return judgeChange(csv(A, old), csv(A, old), ROUTER, {
+        [name]: `0a1b2c3d,${hoursAgo(hours)},45.0,,/b/{id}\n`,
+      });
+    };
+    const { code, output } = removing(1);
+
+    assert.equal(code, 1);
+    assert.deepEqual(output.slice(-3), ['## Brought by this change', '', '- /b/{id}: old']);
+    assert.equal(removing(75).code, 0);
   });
 
   test('is held by a row it removed or broke and by a new page that was never measured', () => {
