@@ -295,6 +295,9 @@ export interface WalletTradeActions {
 // to DFX (evmLogin of passkey-dfx-account.ts), and the networks wallet-api offers, by their DFX blockchain names.
 export interface WalletTradeEvm extends EvmLogin {
   networks: string[];
+  // DFX refused this session of the wallet as ended, or its account as merged, when the address was to be added: the
+  // wallet signs in to DFX again at its next use of it, never while this page is still open.
+  sessionEnded: (session: string) => void;
   // The wallet's own EVM payments. Without them the wallet can receive but not pay: the sale offers no EVM asset.
   payments?: WalletEvmPayments;
 }
@@ -852,6 +855,9 @@ export default function PasskeyDesk({
   const [tradeHolding, setTradeHolding] = useState(false);
   // The trade or support page that held during this visit of it: it shows that result until it is left.
   const [tradeRun, setTradeRun] = useState<WalletPage>();
+  // The page that was open when DFX refused the wallet's session as ended (WalletTradeEvm.sessionEnded): it keeps its
+  // form with that message, or with a transfer already shown, until it is left.
+  const [endedOn, setEndedOn] = useState<WalletPage>();
   // Back from the support list opened from the settings (supportFromSettings) carries that to the wallet home.
   const reopenSettings = useRef(false);
   // A settings page this wallet does not have left for the wallet home: the settings stay closed.
@@ -1044,6 +1050,7 @@ export default function PasskeyDesk({
     answerAccount();
     closeSheet();
     setTradeRun(undefined);
+    setEndedOn(undefined);
     if (!isSupportPage(page)) supportFromSettings = undefined;
     if (glass && opensFromSettings(left)) reopenSettings.current = !settingsRefused.current;
     settingsRefused.current = false;
@@ -1572,8 +1579,9 @@ export default function PasskeyDesk({
   }
 
   // The DFX session is this wallet's own (signed in with its DFX login address): only then does a trade page show its
-  // form, so a buy always pays out to this wallet and a sell is always paid by it.
-  const ownDfx = keys !== undefined && dfxAccount.isOwnSession(keys);
+  // form, so a buy always pays out to this wallet and a sell is always paid by it. One that DFX refused as ended is no
+  // longer enough for any page opened after that: such a page signs in again.
+  const ownDfx = keys !== undefined && dfxAccount.isOwnSession(keys, endedOn === page);
 
   // A support page requests its code on arrival, before the sign-in below starts, so code and sign-in run side by side
   // (the code is requested once; a later support page finds it). The KYC page does the same with the code of its flow.
@@ -2432,7 +2440,14 @@ export default function PasskeyDesk({
     const networks = familyNetworks('evm', session.bitcoinNetwork).filter((id) =>
       evmNetworks.some((network) => network === id),
     );
-    return { ...evmLogin(session.keys), networks };
+    return {
+      ...evmLogin(session.keys),
+      networks,
+      sessionEnded: (token) => {
+        dfxAccount.sessionEnded(token);
+        setEndedOn(currentPage.current);
+      },
+    };
   }
 
   // /wallet/buy and /wallet/sell, and the support pages: the DFX form or the support once the DFX session is the

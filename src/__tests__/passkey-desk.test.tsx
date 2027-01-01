@@ -92,6 +92,7 @@ const mockDfxAccountInvitation = jest.fn();
 // The open DFX session is the wallet's own: a successful sign-in of the mock makes it so for the next render.
 let mockOwnSession = false;
 const mockIsOwnSession = jest.fn();
+const mockSessionEnded = jest.fn();
 // Whether the sign-in would replace the DFX session of another account (keys, renew). Unset it answers false: no DFX
 // session of another account is live, and only the cases of the support's renewal set it (passkey-replace-session.test.tsx
 // covers the question of the other sign-ins with the real hook).
@@ -111,7 +112,10 @@ jest.mock('../components/home/wallet/passkey-dfx-account', () => ({
       failedAdd: () => undefined,
       forgetFailedAdd: () => undefined,
       disconnect: mockDisconnect,
-      isOwnSession: (keys: unknown) => mockIsOwnSession(keys),
+      // Named only where the desk asks for the page that shows its session as ended.
+      isOwnSession: (keys: unknown, endedToo?: boolean) =>
+        endedToo ? mockIsOwnSession(keys, endedToo) : mockIsOwnSession(keys),
+      sessionEnded: (token: string) => mockSessionEnded(token),
       invitationPending: mockInvitationPending,
       // The grant bound to the DFX session of the login; none while the test has no DFX session token.
       sessionHistoryGrant: () => (mockNoDfxSession ? undefined : mockGrantHistory),
@@ -4836,7 +4840,8 @@ describe('PasskeyDesk', () => {
       mockOwnSession = true;
       open(ring(), { bitcoinNetwork: 'mainnet' });
       await renderDesk({}, '/wallet/buy');
-      const side = networks && { address: 'evm login of the ring', networks };
+      // `sessionEnded` is a new function with every render; the next case pins what it does.
+      const side = networks && { address: 'evm login of the ring', networks, sessionEnded: expect.any(Function) };
       await waitFor(() =>
         expect(mockTradeCalls).toHaveBeenLastCalledWith(
           'buy',
@@ -4845,6 +4850,26 @@ describe('PasskeyDesk', () => {
       );
     },
   );
+
+  it('marks exactly the session a form reports as ended, and keeps only that page open with it', async () => {
+    mockGetConfig.mockResolvedValue({ networks: NETWORKS_ALL, families: { bitcoin: true, evm: true, spark: false } });
+    mockOwnSession = true;
+    const session = open(ring(), { bitcoinNetwork: 'mainnet' });
+    await renderDesk({}, '/wallet/buy');
+    const evmSide = () => mockTradeCalls.mock.calls[mockTradeCalls.mock.calls.length - 1][1].evm;
+    await waitFor(() => expect(evmSide()).toBeDefined());
+    expect(mockSessionEnded).not.toHaveBeenCalled();
+    expect(mockIsOwnSession).toHaveBeenLastCalledWith(session.keys);
+
+    await act(async () => evmSide().sessionEnded('refused session'));
+    expect(mockSessionEnded.mock.calls).toEqual([['refused session']]);
+    expect(mockIsOwnSession).toHaveBeenLastCalledWith(session.keys, true);
+    expect(screen.getByTestId('trade-buy')).toBeInTheDocument();
+    expect(mockConnect).not.toHaveBeenCalled();
+
+    await browse('/wallet/sell');
+    expect(mockIsOwnSession).toHaveBeenLastCalledWith(session.keys);
+  });
 
   it('frames nothing on a trade page that got no form', async () => {
     mockOwnSession = true;

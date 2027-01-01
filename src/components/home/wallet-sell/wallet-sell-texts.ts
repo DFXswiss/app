@@ -13,19 +13,29 @@ export const BTC_DECIMALS = 8;
 // is taken (no sign, no thousands separator, no letters): the field keeps what it had.
 const AMOUNT_INPUT = new RegExp(`^\\d*([.,]\\d{0,${BTC_DECIMALS}})?$`);
 
+// Whether the number a quote carries is exactly the amount of the text. A JavaScript number holds about 15 digits:
+// 999999999.99999999 would be quoted, checked and paid as 1000000000.
+function isExact(text: string): boolean {
+  return new BigNumber(text).eq(String(Number(text)));
+}
+
 // The text of the amount field after a keystroke: the typed text with its comma shown as the decimal point, or the
-// text before when the typed one is no amount. So the amount shown is exactly the amount quoted, sent and signed.
+// text before when the typed one is no amount or none a quote carries exactly. So the amount shown is exactly the amount
+// quoted, sent and signed.
 // `decimals`: those of the asset, where it has fewer (USDC has 6): a longer amount could not be sent.
 export function amountInput(previous: string, typed: string, decimals = BTC_DECIMALS): string {
   if (!AMOUNT_INPUT.test(typed) || (typed.split(/[.,]/)[1] ?? '').length > decimals) return previous;
-  return typed.replace(',', '.');
+  const next = typed.replace(',', '.');
+  // An empty field and a point alone are the beginning of an amount.
+  return next === '' || next === '.' || isExact(next) ? next : previous;
 }
 
-// The amount of the field as a number for the quote, or undefined while it is empty, zero or no amount.
+// The amount of the field as a number for the quote, or undefined while it is empty, zero, no amount or one the number
+// would change. The review and the check before the payment compare the order with this number.
 export function quotableAmount(text: string): number | undefined {
   if (!AMOUNT_INPUT.test(text) || text.includes(',') || text === '' || text === '.') return undefined;
   const value = Number(text);
-  return Number.isFinite(value) && value > 0 ? value : undefined;
+  return value > 0 && isExact(text) ? value : undefined;
 }
 
 // The base rate of one unit of the sold asset in the payout currency, as the app's sell form shows it: the quote

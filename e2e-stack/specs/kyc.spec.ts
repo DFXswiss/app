@@ -292,8 +292,10 @@ test.describe('KYC area e2e', () => {
   // (compose.yml, front-api: FRONT_API_DB_ROUTES), read with its read-only login: the browser's requests are answered
   // with `x-front-api: db`, and each body is the API's own answer for the same rows, for a country with the four TIN
   // keys of the tax self-certification (tinIndividual, tinEntity, tinFormat, tinFormatDescription; the API has their
-  // columns since DFXswiss/backend#6927). A signed-in visitor's requests carry a token in their Authorization header,
-  // which front-api always forwards to the API, so this case runs without a session (the header is then empty).
+  // columns since DFXswiss/backend#6927), and with its two CARF settings (carfEnable, carfReciprocal) where the API
+  // sends them: a field that front-api leaves out fails here. A signed-in visitor's requests carry a token in their
+  // Authorization header, which front-api always forwards to the API, so this case runs without a session (the header
+  // is then empty).
   // The case keeps its name, since front-api's offered-routes.json points at it.
   test('/kyc without session loads countries and languages from front-api database routes', async ({ page }) => {
     const answerOf = (path: string) =>
@@ -948,6 +950,35 @@ test.describe('KYC area e2e', () => {
 
     const result = await waitForStepResult<{ nationality?: { symbol?: string } }>(step.kycStepId);
     expect(result.nationality?.symbol).toBe('DE');
+  });
+
+  // The stack's requests come from private addresses, for which the API names no country, so the case adds the field
+  // `connectionCountry` to the API's own step answer (docs/test-architecture.md).
+  test('/kyc nationality preselects the country of the connection and stores it', async ({ page }) => {
+    const user = await createUser({
+      tag: 'kyc-connection-country',
+      kycLevel: 0,
+      language: 'EN',
+      completePersonalData: true,
+    });
+    const step = await createKycStep(user.userDataId, { name: 'NationalityData' });
+    await page.route(
+      (url) => url.pathname === '/v2/kyc/NationalityData',
+      async (route) => {
+        const response = await route.fetch();
+        await route.fulfill({ response, json: { ...(await response.json()), connectionCountry: 'CH' } });
+      },
+    );
+
+    await openKycStep(page, user.userDataId, 'NationalityData');
+    await expect(page.locator('input[name="nationality"]')).toHaveValue('Switzerland', { timeout: 25000 });
+    // the preselection alone sends nothing
+    await page.waitForLoadState('networkidle');
+    expect(await kycStepState(step.kycStepId)).toEqual({ status: 'InProgress', result: null });
+
+    await page.getByRole('button', { name: 'Next' }).click();
+    const result = await waitForStepResult<{ nationality?: { symbol?: string } }>(step.kycStepId);
+    expect(result.nationality?.symbol).toBe('CH');
   });
 
   // One form runs the sub-steps of the beneficial owner step: the reason shows for the attempt of the shown sub-step
