@@ -232,9 +232,10 @@
     background-color: var(--glass-ground);
   }
 
-  /* A long value of the payment details, like an IBAN, fills its line and still stands apart from its label. */
+  /* A long value of the payment details, like an IBAN, fills its line and still stands apart from its label. Not more: a
+     remittance info needs all but 7px of its line on a phone. */
   .dfx-wallet-glass .dfx-wallet-content .border-x.text-sm .flex-none + .flex.justify-end {
-    padding-inline-start: 12px;
+    padding-inline-start: 6px;
   }
 
   .dfx-wallet-glass :is(.bg-dfxGray-300, .passkey-action-choice) button > span.grid.h-10.w-10,
