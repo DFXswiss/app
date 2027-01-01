@@ -1190,6 +1190,13 @@ denselben Weg und bestätigt wie sonst mit seinem Passkey; ein Konto mit E-Mail 
 seinem Wallet-Passwort. Ein LNURL und eine Lightning-Adresse fragen wie bisher zuerst ihren Server. Fehlt der Betrag, gibst du ihn ein, und das Vorbereiten beginnt erst mit
 **Continue**, nie beim Tippen. Scheitert das Vorbereiten, beginnt es nicht von selbst neu, sondern nur mit **Try again**.
 
+Auch bei festem Betrag kann **Continue** erscheinen: wenn die unbestätigte Zahlung dieses Scans weg ist, ohne dass du die
+Seite verlassen hast. Meldet wallet-api zum Beispiel das Netz der Zahlung kurz als nicht verfügbar, endet sie unsigniert.
+Ist das Netz wieder da, zeigt die Seite Empfänger und Betrag des Codes, dazu **Expires**, wenn die Zielprüfung einen Ablauf
+nennt. Eine neue Zahlung beginnt erst mit **Continue**, nicht von selbst. Hat die App inzwischen die Lightning-Sitzung der
+Wallet neu aufgebaut, hält diese die Antwort der Zielprüfung nicht mehr: **To** bleibt leer, **Continue** ist gesperrt, und
+du scannst den Code neu.
+
 Während des Vorbereitens stehen Empfänger und Betrag der gescannten Rechnung oder Spark-Adresse schon auf der
 Zahlungsseite, die weiter unten beschrieben ist, dazu der Ablauf, wenn die Zielprüfung einen nennt. Zurück führt der
 Pfeil der Kopfzeile. Danach folgt die vorbereitete Zahlung: der Gesamtbetrag gross, darunter
