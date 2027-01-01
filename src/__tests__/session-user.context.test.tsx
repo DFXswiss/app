@@ -428,11 +428,13 @@ describe('SessionUserProvider', () => {
     // A reader that asks once per session (useFreshUserForKyc) asks in the very commit of a change of the session, before
     // the provider took the change, and for the reason it asked for before: the load of the new session carries it.
     it.each([
-      ['answers', true],
-      ['fails', false],
+      ['another address, user and role', userSession, 'answers', true],
+      ['another address, user and role', userSession, 'fails', false],
+      ['only another address', { ...partnerSession, address: '0xc' }, 'answers', true],
+      ['only another address', { ...partnerSession, address: '0xc' }, 'fails', false],
     ])(
-      'loads a reason asked in the commit of a change with the new session, confirmed only when it %s',
-      async (_, ok) => {
+      'carries a reason asked in a change to %s of the account into the new load, confirmed only when it %s',
+      async (_, next, _end, ok) => {
         function AskingProbe(): JSX.Element {
           current = useSessionUser();
           const { refreshUser, session } = current;
@@ -451,8 +453,8 @@ describe('SessionUserProvider', () => {
         await answer(0, partnerUser);
         expect(current.confirmedReason).toBe('kyc');
 
-        // another address of the same account
-        mockSession = userSession;
+        // another session of the same account
+        mockSession = next;
         view.rerender(askingTree());
         expect(mockGetUser).toHaveBeenCalledTimes(2);
         expect(current.confirmedReason).toBeUndefined();
@@ -461,8 +463,7 @@ describe('SessionUserProvider', () => {
       },
     );
 
-    // GET /v2/user answers for the session's token; an answer of another account is never handed out or confirmed, and
-    // counts as a failed load.
+    // An answer counts only when its accountId equals the session's account; any other answer counts as a failed load.
     it('hands out no user when the first load answers with another account, and settles without one', async () => {
       render(refreshTree());
       await answer(0, foreignUser);

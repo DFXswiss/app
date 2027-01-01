@@ -15,8 +15,8 @@ import { createContext, PropsWithChildren, useContext, useEffect, useRef, useSta
 // - Which answer: the loads are numbered when they start; an answer counts only while no load that
 //   started later has answered. A failed load changes nothing and does not count as done.
 // - For which account: the one of the session the load started in; a change of the session drops
-//   every load before it, and an answer whose accountId is not that session's account counts as a
-//   failed load, so a user of another account is never handed out or confirmed.
+//   every load before it. An answer counts only when its accountId equals that session's account;
+//   any other answer counts as a failed load.
 // - When it is loaded again: on a change of the session; on request (refreshUser), once per reason;
 //   and when the SDK replaces its user after a load started here with the SDK's user already known,
 //   or after a load asked for with a reason (the SDK may get its first user only while or after that
@@ -146,14 +146,14 @@ export function SessionUserProvider({ children }: PropsWithChildren): JSX.Elemen
     const number = ++lastLoad.current;
     const isNewest = sdkUser !== undefined;
     followsSdk.current = isNewest || reason !== undefined;
-    // the account of the session this load is for: an answer of another account is never handed out
+    // the account of the session this load is for: an answer counts only when its accountId equals it
     const account = session?.account;
 
     setRunningLoad(number);
     getUser()
       .then((user) => {
         if (!user) throw new Error('Empty user answer');
-        if (user.accountId !== account) throw new Error('User answer of another account');
+        if (user.accountId !== account) throw new Error('User answer for a different account');
         if (number <= outdatedLoad.current) return;
         outdatedLoad.current = number;
         setAnswer({ key, user, isNewest });
