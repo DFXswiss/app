@@ -161,8 +161,8 @@ describe.each(['speedUp', 'cancel'] as const)('a refused %s', (kind) => {
 });
 
 // A payment on an EVM network can end with any code of the two lists. None of their texts may send the user to Bitcoin.
-// The codes only a Bitcoin or a Lightning payment ends with.
-const isOther = (code: string) => code === 'ParentReplaced' || /^spark/i.test(code);
+// The codes only a Bitcoin or a Lightning payment ends with, also one of an OpenCryptoPay link.
+const isOther = (code: string) => code === 'ParentReplaced' || /^(?:spark|open-?crypto-?pay)/i.test(code);
 it.each(codes.filter((code) => !isOther(code)))('the text of %s names neither bitcoin nor sats', (code) => {
   const { text } = evmErrorText(Object.assign(new Error(code), { code, statusCode: 400 }), assets);
   expect(text).not.toBe('');

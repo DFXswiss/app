@@ -10,12 +10,16 @@ import { join } from 'path';
 // triple identity with the key type 0x43. The wallet asks wallet-api before the signature whether a prepared Bitcoin
 // payment can still be sent and no longer reads this device's clock (DFXswiss/packages#451), and its BitBox02 signer uses
 // @bitboxswiss/bitbox-api 0.4.0 (DFXswiss/packages#439).
-// Wallet 2.0.0-beta.14 before it was the release of DFXswiss/packages#410 (merge
+// Wallet 2.0.0-beta.37 and react 2.0.0-beta.26 (core ^2.0.0-beta.23) before them were the release of
+// DFXswiss/packages#446 (release commit bd627712, their `gitHead`): the payment of an OpenCryptoPay link. Core
+// 2.0.0-beta.43 (`gitHead` a60d0915) brought the ids of the six EVM networks (`WALLET_EVM_NETWORK_IDS`,
+// DFXswiss/packages#454), which Receive names.
+// Before them, wallet 2.0.0-beta.14 was the release of DFXswiss/packages#410 (merge
 // 94366d2b, release commit 2bb56c59, its `gitHead`): a sign-in may start without a click when the caller asks for it
 // (`withoutUserActivation`, the prompt /wallet opens by itself). Since 2.0.0-beta.5 it also has the check between the
 // passkey confirmation and the signature (DFXswiss/packages#405) and the parallel answers to the public-key requests of
 // one poll (DFXswiss/packages#400).
-// Core 2.0.0-beta.19 and react 2.0.0-beta.22 before them were the release of DFXswiss/packages#443 (their
+// Core 2.0.0-beta.19 and react 2.0.0-beta.22 (core ^2.0.0-beta.19) were the release of DFXswiss/packages#443 (their
 // `gitHead` 1db70e23): the portfolio by asset (`WalletPortfolioHolding`, the optional `WalletPortfolio.holdings`), the
 // asset of a registry entry (`WalletRegistryAsset.asset`) and the portfolio source `spark`. They differ from core
 // 2.0.0-beta.18 and react 2.0.0-beta.21 before them, built from the base of that pull request (`gitHead` e1110ee7),
@@ -25,8 +29,8 @@ import { join } from 'path';
 // request of a device), the next receive address of a wallet (`WalletReceive`) and a long poll of a Spark send that an
 // `AbortSignal` ends; a failed asset list of react's asset context is logged and keeps the list loaded before, so it is
 // no uncaught error; and `useSparkWallet` cancels a Lightning send whose view closes before the user's yes
-// (`cancelSend`). Core 2.0.0-beta.13 and react 2.0.0-beta.15 (core ^2.0.0-beta.13) before them were the
-// release of DFXswiss/packages#423 (their
+// (`cancelSend`). Core 2.0.0-beta.13 and react 2.0.0-beta.15 (core ^2.0.0-beta.13) before them were the release of
+// DFXswiss/packages#423 (their
 // `gitHead` d50e51a1): the calls of the key pair login (`getInviteConfig`, `requestKeyPairChallenge`,
 // `signInWithKeyPair`) with their types, and `AccountMergePreview.loginKey`. Against core 2.0.0-beta.9 and react
 // 2.0.0-beta.11 before them their code differs besides only in `Blockchain`, which no longer names Arweave

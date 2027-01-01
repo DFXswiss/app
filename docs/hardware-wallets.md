@@ -46,10 +46,12 @@ exports, and `src/__tests__/passkey-wallet-api-only.test.ts` checks that the mod
 its own files and uses no network global. The signers load their device SDK themselves (`@ledgerhq/hw-transport-*` with
 `ledger-bitcoin`, `@trezor/connect-web`, `@bitboxswiss/bitbox-api`), each only when its device is chosen.
 
-`BitBox02Signer` uses `@bitboxswiss/bitbox-api` since `@dfx.swiss/wallet` `2.0.0-beta.25`: a request that waits at the
-device can be ended, and the page connects the device again (proof 11 of section 8.2 of `docs/own-key-wallets.md`). The
-BitBox02 sign-in of the login screen (`src/hooks/wallets/bitbox.hook.ts`) stays on `bitbox-api`, which npm marks as
-deprecated in favour of `@bitboxswiss/bitbox-api`.
+`BitBox02Signer` runs on `@bitboxswiss/bitbox-api` 0.4.0 since `@dfx.swiss/wallet` `2.0.0-beta.25`. It closes the device
+also while a request waits there, which `bitbox-api` 0.13.0 could not (`docs/own-key-wallets.md`, proof 11 of section
+8.2), and refuses a firmware below 9.29.0; the page then asks to update it. The BitBox02 sign-in of the main app stays on
+`bitbox-api`. Both keep the pairing in the same `localStorage` entry (`bitbox02Config`), so a paired device stays paired.
+`package.json` overrides the `bitcoinjs-lib` 7.0.1 below `@bitboxswiss/bitbox-api` with the version of the app
+(GHSA-8vv3-6qpc-gpw6).
 
 ## Device and platform
 

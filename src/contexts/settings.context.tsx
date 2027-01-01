@@ -59,6 +59,10 @@ interface SettingsInterface {
   // starts without them, in the browser's language, and takes them once a retry succeeds
   languagesUnavailable: boolean;
   countries: Country[];
+  // true while the DFX API could not give the countries; they are loaded again by themselves (retried-load.hook.ts) and
+  // at once with reloadCountries
+  countriesFailed: boolean;
+  reloadCountries: () => void;
   allowedCountries: Country[];
   nationalityCountries: Country[];
   allowedOrganizationCountries: Country[];
@@ -262,6 +266,8 @@ export function SettingsContextProvider(props: PropsWithChildren): JSX.Element {
       availableStickerLanguages,
       languagesUnavailable,
       countries,
+      countriesFailed: loadedCountries.failed,
+      reloadCountries: loadedCountries.retry,
       allowedCountries: countries.filter((c) => c.kycAllowed),
       allowedOrganizationCountries: countries.filter((c) => c.kycOrganizationAllowed),
       nationalityCountries: countries.filter((c) => c.nationalityAllowed),
@@ -284,6 +290,7 @@ export function SettingsContextProvider(props: PropsWithChildren): JSX.Element {
       availableStickerLanguages,
       languagesUnavailable,
       countries,
+      loadedCountries.failed,
       language,
       languageToLocale,
       currency,
