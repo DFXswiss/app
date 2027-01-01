@@ -897,7 +897,7 @@ test.describe('KYC step TaxResidence', () => {
     await expect(page.getByRole('cell', { name: 'Österreich (AT)', exact: true })).toBeVisible();
     const confirmation = page.getByRole('row', { name: /^Bestätigt / });
     await expect(confirmation).toHaveText(
-      isConfirmed ? /^BestätigtJa \(\d{2}\.\d{2}\.\d{4}, \d{2}:\d{2}:\d{2}\)$/ : 'BestätigtNein',
+      isConfirmed ? /^BestätigtJa \(\d{2}\.\d{2}\.\d{4}, \d{2}:\d{2}:\d{2}\)$/ : 'Bestätigtnicht abgefragt',
     );
     // the submission time has a row of its own, also where the API asks no confirmation
     await expect(page.getByRole('row', { name: /^Eingereicht am \d{2}\.\d{2}\.\d{4}, [\d:]{8}$/ })).toHaveCount(
