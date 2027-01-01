@@ -417,6 +417,33 @@ describe('useSubmittedPayment', () => {
     });
   });
 
+  // Review 2 at 13892493: events that follow each other faster than a read answers must not hold every answer back.
+  it('shows the answer of a read a newer event overtook, and never an older answer over a newer one', async () => {
+    const answers: ((value: unknown) => void)[] = [];
+    mockLoad.mockResolvedValueOnce(row('queued'));
+    const { result } = follow('txid');
+    await advance(0);
+    mockLoad.mockImplementation(() => new Promise((resolve) => answers.push(resolve)));
+    await announce();
+    await announce();
+    expect(answers).toHaveLength(2);
+    // The first of the two reads answers while the second still runs: it is shown.
+    await act(async () => answers[0](row('broadcast', SENT_AT)));
+    await advance(0);
+    expect(result.current).toEqual(row('broadcast', SENT_AT));
+
+    await announce();
+    expect(answers).toHaveLength(3);
+    await act(async () => answers[2](row('confirmed', SENT_AT)));
+    await advance(0);
+    expect(result.current).toEqual(row('confirmed', SENT_AT));
+    // The read before it answers last: the newer answer stays.
+    await act(async () => answers[1](row('rejected', SENT_AT)));
+    await advance(0);
+    expect(result.current).toEqual(row('confirmed', SENT_AT));
+    expect(mockLoad).toHaveBeenCalledTimes(4);
+  });
+
   it('keeps the last known row while an answer does not name the payment', async () => {
     mockLoad.mockResolvedValueOnce(row('broadcast', SENT_AT)).mockResolvedValue(undefined);
     const { result } = follow('txid');

@@ -3121,6 +3121,37 @@ describe('PasskeySendPanel after a failed submit', () => {
     expect(send).toHaveBeenCalledTimes(1);
   });
 
+  // The kept payment is followed by the transaction it was prepared as: once wallet-api names it, it was sent.
+  it('shows a kept payment as sent once wallet-api names its prepared transaction, without Try again', async () => {
+    const txid = 'd'.repeat(64);
+    const failure = Object.assign(submitError('submit-unknown'), {
+      prepared: { prepare: { prepareId: 'prep-1', txid } },
+    });
+    const resubmit: Resubmit = jest.fn();
+    const send = jest.fn<ReturnType<SendPayment>, Parameters<SendPayment>>(async (_input, confirm) => {
+      await confirm(REVIEW);
+      throw failure;
+    });
+    mockRow = { txid, status: 'broadcast', broadcastAt: '2026-12-30T10:00:00.000Z' };
+    try {
+      await renderSend(send, undefined, undefined, { resubmit });
+      enterAmount(ADDR, '15000');
+      fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+      await screen.findByTestId('passkey-send-review');
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+      expect(await screen.findByText('This payment was already submitted.')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 2, name: 'Payment sent' })).toBeInTheDocument();
+      expect(screen.getByTestId('passkey-send-txid')).toHaveTextContent(txid);
+      expect(mockFollowed.txid).toBe(txid);
+      expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-send-confirmed-error')).not.toBeInTheDocument();
+      expect(resubmit).not.toHaveBeenCalled();
+      expect(send).toHaveBeenCalledTimes(1);
+    } finally {
+      mockRow = undefined;
+    }
+  });
+
   it("shows wallet-api's refusal and offers Try again only while wallet-api says it can succeed", async () => {
     const unresolved =
       'Another payment from your account is still being sent. Please wait until it is sent or has failed.';

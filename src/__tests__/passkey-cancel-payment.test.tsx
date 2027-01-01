@@ -1227,6 +1227,18 @@ describe('the transaction page follows wallet-api while the payment waits for a 
       expect(mockReceiveAccount).toHaveBeenCalledTimes(2);
     });
 
+    // Review 2 at 13892493: the refusal ended the delivery, so nothing is owed that would hide a lost event.
+    it('logs a change only the safety poll finds after a read wallet-api refused', async () => {
+      const log = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+      await failedRead(Object.assign(new Error('refused'), { statusCode: 403 }));
+      mockReceiveAccount.mockResolvedValue(confirmedAccount());
+      await act(async () => publishLiveVersion(true));
+      await settle();
+      expectConfirmed();
+      expect(log.mock.calls).toEqual([[LOST_LIVE_EVENT]]);
+      log.mockRestore();
+    });
+
     it('stops after the page was left, with a newer read, and offline', async () => {
       const first = await failedRead();
       first.unmount();

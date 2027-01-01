@@ -669,7 +669,13 @@ export default function PasskeyTxDetail({
         // which a reorganisation of the chain can take out of it again. Offline nothing is sent; the live updates read
         // again when the browser is online.
         const failures = undelivered.current;
-        if (failures === undefined || liveReadRefused(error)) return;
+        if (failures === undefined) return;
+        // A refusal that no repetition changes ends the delivery of what was announced: nothing is owed any more, so a
+        // change only the safety poll finds later is named as one (noteNews), as in passkey-payment-status.ts.
+        if (liveReadRefused(error)) {
+          undelivered.current = undefined;
+          return;
+        }
         undelivered.current = failures + 1;
         retry = setTimeout(() => {
           if (isOnline()) refreshView();

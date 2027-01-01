@@ -1207,7 +1207,13 @@ export default function PasskeyDesk({
   // load again when the browser is online.
   function repeatLiveLoad(session: OpenPasskey, error: unknown): void {
     const failures = undelivered.current;
-    if (failures === undefined || !isLive(session) || liveReadRefused(error)) return;
+    if (failures === undefined || !isLive(session)) return;
+    // A refusal that no repetition changes ends the delivery of what was announced: nothing is owed any more, so a
+    // change only the safety poll finds later is named as one (noteNews), as in passkey-payment-status.ts.
+    if (liveReadRefused(error)) {
+      undelivered.current = undefined;
+      return;
+    }
     undelivered.current = failures + 1;
     accountTimer.current = setTimeout(() => {
       accountTimer.current = undefined;

@@ -47,6 +47,11 @@ export function useSubmittedPayment(
   const versionSeen = useRef(version);
   // A read other than the safety poll's was due and has not succeeded yet.
   const undelivered = useRef(false);
+  // The payment that is followed (it changes when the page follows another one or is left), the reads started, and the
+  // newest of them whose answer was shown.
+  const following = useRef(0);
+  const reads = useRef(0);
+  const shownRead = useRef(0);
   const loader = useRef(load);
   loader.current = load;
 
@@ -63,6 +68,8 @@ export function useSubmittedPayment(
       setSeen(known);
     }
     return () => {
+      // No answer of a read of this payment counts any more (the page was left, or it follows another payment).
+      following.current += 1;
       news.current = undefined;
       setSeen(undefined);
     };
@@ -75,14 +82,21 @@ export function useSubmittedPayment(
     versionSeen.current = version;
     if (txid === undefined || !online) return undefined;
     if (!polled) undelivered.current = true;
+    // A newer read (the next event) ends the repetitions of this one, but not its answer: with events that follow each
+    // other faster than a read answers, every answer would be dropped until the events stop. So an answer is shown
+    // unless a read that started later was shown already, and it is dropped once the payment is no longer followed.
     let stopped = false;
     let retry: ReturnType<typeof setTimeout> | undefined;
+    const followed = following.current;
     const read = (failures: number): void => {
       const session = getOpenPasskey();
+      const started = ++reads.current;
       loader.current(txid).then(
         (payment) => {
-          if (stopped) return;
-          undelivered.current = false;
+          if (followed !== following.current || started < shownRead.current) return;
+          shownRead.current = started;
+          // The newest read alone says that nothing is owed: an older answer may be from before the last event.
+          if (started === reads.current) undelivered.current = false;
           if (payment === undefined) {
             // An answer all the same: a row the safety poll finds after it was announced by no event.
             news.current ??= '';

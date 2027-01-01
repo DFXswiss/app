@@ -666,6 +666,32 @@ describe('imported wallets sheet (M-03 part B)', () => {
     }
   });
 
+  // The kept payment is followed by the transaction it was prepared as: once wallet-api names it, it was sent.
+  it('shows a kept payment as sent once wallet-api names its prepared transaction, without Try again', async () => {
+    const txid = 'e'.repeat(64);
+    const payable = { ...PREPARED, prepare: { ...PREPARED.prepare, txid } };
+    mockSend.mockImplementation(async (_params, confirm) => {
+      await confirm(payable);
+      throw Object.assign(submitFailure('submit-unknown'), { prepared: payable });
+    });
+    mockRow = { txid, status: 'broadcast', broadcastAt: '2026-12-30T10:00:00.000Z' };
+    try {
+      await openSavings(fakeImports());
+      await reviewPayment();
+      await act(async () => {
+        fireEvent.click(screen.getByText('Confirm and send'));
+      });
+      expect(await screen.findByText(`Sent. Transaction: ${txid}`)).toBeTruthy();
+      expect(mockFollowed.txid).toBe(txid);
+      expect(screen.queryByText('Try again')).toBeNull();
+      expect(screen.queryByText('The payment may have been sent.')).toBeNull();
+      expect(mockSubmit).not.toHaveBeenCalled();
+      expect(mockSend).toHaveBeenCalledTimes(1);
+    } finally {
+      mockRow = undefined;
+    }
+  });
+
   it('cancels at the review without sending, and closes the review after a failure', async () => {
     mockSend.mockImplementation(async (_params, confirm) => {
       const ok = await confirm(PREPARED);

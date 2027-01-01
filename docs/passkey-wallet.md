@@ -1808,8 +1808,8 @@ einer signierten Zahlung dort ohne Antwort, steht **The payment may have been se
 keine zweite Zahlung entsteht, und der Auftrag bleibt ohne neuen Kurs. Die Seite folgt von da an der vorbereiteten
 Transaktion bei wallet-api und fragt den Auftrag bei DFX nicht mehr ab: Nennt wallet-api die Transaktion, zeigt die
 Seite den Abschluss, bei einer abgelehnten Zahlung **Sale sent, outcome open**, bei einer stornierten **Sale
-cancelled** ohne Erfolg; **Close** meldet der aufrufenden Seite eine stornierte Zahlung als Abbruch, nie als
-ausgeführten Verkauf. Eine andere Wallet als die DFX Web Wallet zeigt dort nach einem Fehler **Transaction failed. Click Retry to
+cancelled** ohne Erfolg; **Close** meldet der aufrufenden Seite eine abgelehnte oder stornierte Zahlung als
+Abbruch, nie als ausgeführten Verkauf und nie als Auftrag, noch zu zahlen. Eine andere Wallet als die DFX Web Wallet zeigt dort nach einem Fehler **Transaction failed. Click Retry to
 see the deposit address for manual transfer.** mit **Retry**, wie **/sell**.
 
 Bei **Cancel payment** stehen dieselben Fälle in den Worten der Stornierung: **This cancellation has expired. Nothing

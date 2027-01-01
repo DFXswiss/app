@@ -79,8 +79,10 @@ describe('SellCompletion', () => {
     expect(screen.queryByText(/You are all set/)).not.toBeInTheDocument();
     expect(screen.queryByText(/We will inform you by email/)).not.toBeInTheDocument();
     expect(screen.queryByTestId('simulate-payout')).not.toBeInTheDocument();
+    // Review 2 at 13892493: neither paid (`isComplete: true`) nor pay again (`false`) for an open outcome.
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(mockCloseServices).toHaveBeenCalledTimes(1);
+    expect(mockCloseServices).toHaveBeenCalledWith({ type: 'cancel' }, false);
   });
 
   // Review 2 at b82aa665: a payment that is being or was cancelled pays nothing to DFX.

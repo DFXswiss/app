@@ -192,11 +192,8 @@ export function cancelPair(
   const sale = saleOf(original) !== undefined;
   // A payment with an open outcome reads as on its page and in the history (outcomeOpen).
   const notFinal = sale ? SALE_NOT_FINAL : PAYMENT_NOT_FINAL;
-  const status = outcomeOpen(first)
-    ? notFinal
-    : first
-      ? statusTitle(first, sale)
-      : (sale ? SALE_OUTGOING_TITLES : OUTGOING_TITLES).broadcast;
+  // Without its row the payment is not known as a sale (saleOf above), so it reads as a payment.
+  const status = outcomeOpen(first) ? notFinal : first ? statusTitle(first, sale) : OUTGOING_TITLES.broadcast;
   const own = sale ? SALE_ORIGINAL_STATUS[state] : ORIGINAL_STATUS[state];
   return {
     state,

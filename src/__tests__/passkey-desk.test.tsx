@@ -977,6 +977,16 @@ describe('PasskeyDesk', () => {
       expect(mockGetAccount).toHaveBeenCalledTimes(2);
     });
 
+    // Review 2 at 13892493: the refusal ended the delivery, so nothing is owed that would hide a lost event.
+    it('logs a change only the safety poll finds after a load wallet-api refused', async () => {
+      await failedLoad(Object.assign(new Error('refused'), { statusCode: 403 }));
+      expect(lost()).toBe(0);
+      await event(true);
+      expect(mockGetAccount).toHaveBeenCalledTimes(3);
+      expect(screen.getByText(OPEN)).toBeInTheDocument();
+      expect(lost()).toBe(1);
+    });
+
     it('stops with a newer load, and after the desk is gone', async () => {
       const view = await failedLoad();
       mockGetAccount.mockRejectedValueOnce(down());
