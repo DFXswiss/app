@@ -123,7 +123,7 @@ type NewPayment = readonly string[];
 // The new payments among those of one amount, in the order they came in. Each txid is a raised fee of a payment before
 // it, or a payment of its own, which is new when its first txid is not known. Of all ways to read them the one with the
 // fewest known payments counts, then with the fewest new ones, then one that keeps the payment on screen, then the one in
-// which each txid belongs to the first payment it can.
+// which each txid belongs to the first payment it can: a known one, then the one on screen, then another new one.
 function newOfOneAmount(txids: readonly (readonly [string, SeenPayment])[], announced?: string): NewPayment[] {
   const payments: (readonly [string, SeenPayment])[][] = [];
   const isKnown = ([[, first]]: (typeof payments)[number]) => first.known;
@@ -141,7 +141,10 @@ function newOfOneAmount(txids: readonly (readonly [string, SeenPayment])[], anno
       return;
     }
     const [txid, next] = txids[index];
-    for (const payment of next.older ? [] : payments) {
+    const isOther = (payment: (typeof payments)[number]) =>
+      !isKnown(payment) && !payment.some(([old]) => old === announced);
+    const inOrder = [...payments.filter((payment) => !isOther(payment)), ...payments.filter(isOther)];
+    for (const payment of next.older ? [] : inOrder) {
       if (!payment.every(([, old]) => canReplace(txid, next, old))) continue;
       payment.push(txids[index]);
       place(index + 1, hidden || (txid === announced && isKnown(payment)));
