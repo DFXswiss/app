@@ -733,6 +733,18 @@ describe('a payment that comes in while Receive is open', () => {
     expect(screen.getByTestId('passkey-send-done')).toHaveTextContent('+0.00007 BTC');
   });
 
+  it.each([true, false])('follows the raised fee of the payment on screen below a later one (whole %s)', async (whole) => {
+    const state = { complete: true, historyComplete: whole };
+    const later: IncomingRow = { ...fresh, txid: 'later', netAmount: 7000 };
+    const freshRaised: IncomingRow = { ...fresh, txid: 'fresh raised', confirmed: true };
+    const { again } = await show('bitcoin', { history: [old], ...state });
+    await again('bitcoin', { history: [fresh, old], ...state });
+    await again('bitcoin', { history: [later, fresh, old], ...state });
+    await again('bitcoin', { history: [later, freshRaised, old], ...state });
+    expect(screen.getByTestId('passkey-send-done')).toHaveTextContent('+0.0005 BTC');
+    expect(screen.getByTestId('passkey-send-done')).toHaveTextContent(SPARK_RECEIVE_PAID);
+  });
+
   it.each([
     ['first', firstRaised, secondRaised, { ...first, confirmed: true }, secondRaised],
     ['second', firstRaised, secondRaised, { ...second, confirmed: true }, firstRaised],
