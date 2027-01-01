@@ -6485,6 +6485,7 @@ test.describe('Passkey OpenCryptoPay states', () => {
     await enterDestination(page, SCAN_LINK);
     const view = page.getByTestId('passkey-send-ocp');
     await expect(view).toBeVisible();
+    await expectBarTop(page);
     return view;
   }
 
@@ -6530,6 +6531,20 @@ test.describe('Passkey OpenCryptoPay states', () => {
     await expect(view.getByTestId('passkey-ocp-review')).toContainText(SEND_DESTINATION);
     await expect(view.getByRole('button', { name: 'Confirm and send', exact: true })).toBeEnabled();
     await shot(page, 'passkey-ocp-review.png');
+  });
+
+  // As for a Lightning payment: the page scrolls to the last button, nothing of the payment is cut off.
+  test('scrolls to the end of the review after the window got smaller', async ({ page }) => {
+    const view = await openOcp(page, onChain('ready'));
+    await expect(view.getByRole('button', { name: 'Confirm and send', exact: true })).toBeEnabled();
+    const last = view.getByRole('button', { name: 'Back', exact: true });
+    await page.setViewportSize({ width: 390, height: 400 });
+    await expect(last).not.toBeInViewport();
+    await page.mouse.move(195, 200);
+    await expect(async () => {
+      await page.mouse.wheel(0, 2000);
+      await expect(last).toBeInViewport({ ratio: 1, timeout: 500 });
+    }).toPass({ timeout: 10_000 });
   });
 
   test('offers only a new offer once it ran out during the review', async ({ page }) => {

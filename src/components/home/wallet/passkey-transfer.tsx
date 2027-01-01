@@ -3465,13 +3465,14 @@ export function PasskeySendPanel({
   }
 
   if (stage === 'openCryptoPay') {
+    // Not in SendStageFrame either: the view also shows the Lightning payment of the link.
     return (
-      <SendStageFrame scrollRef={scrollRef} className={`${flow} min-h-0 gap-3`} testId="passkey-send-ocp">
+      <div className={`${flow} gap-3`} data-testid="passkey-send-ocp">
         {/* The stage is only entered with the view and a link (resolveDestination). */}
         <LightningBackContext.Provider value={registerLightningBack}>
           {openCryptoPay?.(payLink as OpenCryptoPayLink, leaveLightning)}
         </LightningBackContext.Provider>
-      </SendStageFrame>
+      </div>
     );
   }
 

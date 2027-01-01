@@ -496,9 +496,18 @@ describe('send page with the destination check', () => {
     it.each(['spark', 'bitcoin'] as const)('opens its view for the family %s and comes back', async (family) => {
       const onFit = jest.fn();
       const checkDestination: Check = jest.fn().mockResolvedValue(link(family));
-      await renderPanel({ checkDestination, openCryptoPay, onFit });
+      await renderPanel({
+        checkDestination,
+        openCryptoPay,
+        onFit,
+        scrollRef: { current: document.createElement('div') },
+      });
       typeDestination('lightning:LNURL1TEST');
       const view = await screen.findByTestId('ocp-view');
+      // The page scrolls, as for a Lightning payment: no frame of the send steps sets a height.
+      const stage = screen.getByTestId('passkey-send-ocp');
+      expect(stage).toContainElement(view);
+      expect(stage).not.toHaveAttribute('style');
       expect(view).toHaveAttribute('data-input', 'lightning:LNURL1TEST');
       expect(view).toHaveAttribute('data-receiver', LINK);
       expect(view).toHaveAttribute('data-family', family);

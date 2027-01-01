@@ -2154,14 +2154,24 @@
     }
   }
 
-  /* A Lightning or Spark payment, and Send where the wallet cannot send, keep a frame of their own: the font of the wallet
-     and, on a phone, the title bar where every other page has it. */
-  .dfx-wallet-glass main:has([data-testid='passkey-send-lightning'], [data-testid='passkey-send-none']) {
+  /* A Lightning or Spark payment, the payment of an OpenCryptoPay link, and Send where the wallet cannot send, keep a frame
+     of their own: the font of the wallet and, on a phone, the title bar where every other page has it. */
+  .dfx-wallet-glass
+    main:has(
+      [data-testid='passkey-send-lightning'],
+      [data-testid='passkey-send-ocp'],
+      [data-testid='passkey-send-none']
+    ) {
     font-family: var(--passkey-font);
   }
 
   @media (max-width: 639px) {
-    .dfx-wallet-glass main:has([data-testid='passkey-send-lightning'], [data-testid='passkey-send-none']) {
+    .dfx-wallet-glass
+      main:has(
+        [data-testid='passkey-send-lightning'],
+        [data-testid='passkey-send-ocp'],
+        [data-testid='passkey-send-none']
+      ) {
       padding-block-start: calc(env(safe-area-inset-top, 0px) + var(--glass-card-top));
     }
   }
