@@ -200,6 +200,9 @@ export function SessionUserProvider({ children }: PropsWithChildren): JSX.Elemen
       })
       .catch(() => {
         if (number <= outdatedLoad.current) return;
+        // a failed load confirms nothing: the reason waiting for this load (by its number) waits no longer, so no later
+        // answer counts it as done
+        if (pendingReason.current?.load === number) pendingReason.current = undefined;
         // the reason of a failed load may load again, and so may any reason after the load of a dispute failed
         if (number === disputeLoad.current || (reason !== undefined && refreshReason.current === reason))
           refreshReason.current = undefined;

@@ -405,6 +405,24 @@ describe('the KYC status', () => {
     expect(mockFetches).toHaveLength(3);
   });
 
+  // The SDK has its user, the KYC is complete, and the refresh fails while the first load of the provider still runs; that
+  // slower first load then answers with a grant. The failed reason counts as not loaded: the next visit loads the user
+  // again, and its answer offers the limit request.
+  it('loads the KYC answer again after its refresh failed and the slower first load answered', async () => {
+    mockSdk.user = user(false);
+    open(<KycStatus />);
+    await settle();
+    expect(mockFetches).toHaveLength(2);
+    await fail(1);
+    await answer(0, user(true));
+    expect(offersLimit()).toBe(false);
+
+    await visitAgain();
+    expect(mockFetches).toHaveLength(3);
+    await answer(2, user(true));
+    expect(offersLimit()).toBe(true);
+  });
+
   // Another address of the same account: the session changes, the mounted KYC answer and its need do not. The KYC status
   // asks again for the new session, and the load of that session confirms the answer; before it and after a failed one
   // nothing is granted.
