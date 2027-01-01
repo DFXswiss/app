@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import useDebounce from '../../../hooks/debounce.hook';
-import { useLiveVersion } from '../wallet/passkey-live';
+import { noteLiveChange, useLiveVersion } from '../wallet/passkey-live';
+import { readUntilAnswered } from '../wallet/passkey-read-again';
 import { isOrderExpired, orderExpiresAt } from './wallet-swap-deposit';
 import { judgeSwapOrder, swapRequestFailure, type SwapQuoteState } from './wallet-swap-quote';
 import { swapAmount } from './wallet-swap-texts';
@@ -55,19 +56,24 @@ export function useWalletSwapQuote(
   const paysBitcoin = pair !== undefined;
   // The Bitcoin balance follows the open wallet's live version (passkey-live.ts), like every screen that shows
   // wallet-api data: an event of the account (a receipt, a payment from another device) and every `ready` of the event
-  // stream, also after a reconnect, read it again in the background. The balance shown stays until the answer is in,
-  // and a read without an answer keeps the last one known.
+  // stream, also after a reconnect, read it again in the background. The balance shown stays until the answer is in.
+  // A read wallet-api did not answer says nothing about the balance, and the event that announced the change is not
+  // sent again: the read is repeated until it is answered (readUntilAnswered) or the next event takes over, so an old
+  // amount never stays until unrelated news arrive.
   const live = useLiveVersion();
+  const shownBalance = useRef<number | undefined>(undefined);
   useEffect(() => {
     if (!paysBitcoin) return;
-    let current = true;
-    const answer = (value?: number) => {
-      if (current) setBalance((shown) => ({ value: value ?? shown.value, loading: false }));
-    };
-    client.balance().then(answer, () => answer());
-    return () => {
-      current = false;
-    };
+    return readUntilAnswered(
+      () => client.balance(),
+      (value) => {
+        if (value !== undefined && shownBalance.current !== undefined && value !== shownBalance.current) {
+          noteLiveChange(live, 'the Bitcoin balance of the swap');
+        }
+        shownBalance.current = value ?? shownBalance.current;
+        setBalance((shown) => ({ value: value ?? shown.value, loading: false }));
+      },
+    );
   }, [client, paysBitcoin, live]);
 
   const available = balance.value;

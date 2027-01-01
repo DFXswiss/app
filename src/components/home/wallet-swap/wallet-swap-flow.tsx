@@ -3,7 +3,8 @@ import { useContext, useEffect, useRef, useState, type JSX, type ReactNode } fro
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { QUOTE_ERROR_ACTION_LABELS } from '../../quote-error-hint';
 import { GlassDesignContext } from '../wallet/passkey-glass/context';
-import { useLiveVersion } from '../wallet/passkey-live';
+import { noteLiveChange, useLiveVersion } from '../wallet/passkey-live';
+import { readUntilAnswered } from '../wallet/passkey-read-again';
 import { getOpenPasskey } from '../wallet/passkey-session';
 import { useSendPageStep } from '../wallet/passkey-wallet-page';
 import { cryptoAmount } from '../wallet-buy/wallet-buy-texts';
@@ -162,6 +163,24 @@ export default function WalletSwapFlow({ pairs, client, onDone, onBusy, onVerify
       setPaying(false);
     }
   }
+
+  // A kept payment that waits for Try again follows wallet-api's word about it as well, from the first moment and with
+  // every event of the open wallet (its live version): the attempt whose answer was lost may have queued it, and then
+  // it goes its way, or ends, without a click. Once wallet-api has it on its way or in a block it is a sent payment
+  // (the result page follows it); once it ended unpaid, the page is free again. Until then Try again and the held Back
+  // stay. A read that fails is repeated until it is answered, like every read an event announced. While a Try again
+  // runs, its own answer decides.
+  const live = useLiveVersion();
+  const waiting = kept !== undefined && kept.follow === undefined && !paying ? kept : undefined;
+  useEffect(() => {
+    if (!waiting) return;
+    return readUntilAnswered(
+      () => client.keptOutcome(waiting),
+      (result) => {
+        if (result && !running.current) settle(result, waiting);
+      },
+    );
+  }, [client, waiting, live]);
 
   if (ended) {
     return <SwapDone sent={ended} client={client} unknown={sent === undefined} onDone={onDone} />;
@@ -587,10 +606,6 @@ function SwapKept({ kept, busy, onResubmit }: { kept: KeptSwap; busy: boolean; o
   );
 }
 
-// The waits before a failed read of the payment's state is repeated (SwapDone).
-const STATUS_RETRY_MS = 1000;
-const STATUS_RETRY_MAX_MS = 30_000;
-
 // The result: the state of the payment to DFX as wallet-api names it. What DFX does with it (also a return) shows the
 // swap's one entry in the wallet's history.
 function SwapDone({
@@ -613,34 +628,33 @@ function SwapDone({
   // network refused it, it was replaced or confirmed) and every `ready` of the event stream, also after a reconnect,
   // read it again. So a payment that is refused after this page said "Sent to DFX" no longer stays shown as sent.
   // A read that fails (no connection, wallet-api did not answer) says nothing about the payment, and the event that
-  // announced the change is not sent a second time: the read is repeated until wallet-api answers it, after 1 s, then
-  // doubled up to 30 s, or until the next event or the end of the page takes over. That timer only delivers a read
-  // that was announced; the news themselves come with the events. An answer that lists no such payment is an answer:
-  // the page keeps the state it last knew.
+  // announced the change is not sent a second time: the read is repeated until wallet-api answers it (readUntilAnswered:
+  // after 1 s, then doubled up to 30 s), or until the next event or the end of the page takes over. That timer only
+  // delivers a read that was announced; the news themselves come with the events. An answer that names no state of
+  // such a payment is an answer: the page keeps the state it last knew.
+  // A state that changed with a version only the safety poll raised is an event the stream lost, and is logged as
+  // that (noteLiveChange).
   const live = useLiveVersion();
-  useEffect(() => {
-    let current = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const read = (retryMs: number): void => {
-      client.paymentStatus(pair, paymentId).then(
+  const known = useRef<SwapPaymentStatus | undefined>(undefined);
+  useEffect(
+    () =>
+      readUntilAnswered(
+        () => client.paymentStatus(pair, paymentId),
         (answer) => {
-          if (current && answer !== undefined) setStatus(answer);
+          if (answer === undefined) return;
+          if (known.current !== undefined && known.current !== answer) {
+            noteLiveChange(live, 'the state of the payment of a swap');
+          }
+          known.current = answer;
+          setStatus(answer);
         },
-        () => {
-          if (current) timer = setTimeout(() => read(Math.min(retryMs * 2, STATUS_RETRY_MAX_MS)), retryMs);
-        },
-      );
-    };
-    read(STATUS_RETRY_MS);
-    return () => {
-      current = false;
-      if (timer !== undefined) clearTimeout(timer);
-    };
-  }, [client, pair, paymentId, live]);
+      ),
+    [client, pair, paymentId, live],
+  );
 
-  // Only a cancelled payment "did not go out" (SwapPaymentStatus): that sentence invites a second swap. A state that
-  // does not say whether DFX is paid, and a followed payment wallet-api has named no state of yet, promise nothing and
-  // point to the history.
+  // Only a payment wallet-api names as ended unpaid "did not go out" (SwapPaymentStatus): that sentence invites a
+  // second swap. A state that does not say whether DFX is paid, and a followed payment wallet-api has named no state
+  // of yet, promise nothing and point to the history.
   const notSent = status === 'notSent';
   const unknown = status === 'unknown' || (followed && status === undefined);
   const out = !notSent && !unknown;

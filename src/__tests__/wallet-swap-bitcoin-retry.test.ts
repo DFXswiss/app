@@ -133,6 +133,27 @@ describe('Try again after a lost answer and a refused confirmation: wallet-api i
     expect(keptSwapPayment(SESSION)).toBeUndefined();
   });
 
+  it('names the faster version wallet-api names as the payment that is followed', async () => {
+    const kept = keepAfterRefusedConfirmation();
+    const faster = 'ef'.repeat(32);
+    mockOutcome.mockRejectedValue(Object.assign(apiAnswer(409, 'PaymentSpedUp'), { replacedBy: faster }));
+    await expect(resubmitBitcoinSwap(kept)).resolves.toEqual({ kind: 'sent', paymentId: faster });
+  });
+
+  // The stored outcome of the queued payment: the network refused it, or no node took it within 24 hours. That is an
+  // answer about the payment, not a failed request: Try again ends, with wallet-api's sentence.
+  it.each([
+    [422, 'BroadcastRejected'],
+    [502, 'BroadcastFailed'],
+  ])('ends with wallet-api`s sentence when the outcome answers %s %s, never with Try again', async (status, code) => {
+    const kept = keepAfterRefusedConfirmation();
+    mockOutcome.mockRejectedValue(apiAnswer(status, code, 'Nothing left your wallet.'));
+    await expect(resubmitBitcoinSwap(kept)).resolves.toEqual({ kind: 'failed', text: 'Nothing left your wallet.' });
+    expect(mockOutcome).toHaveBeenCalledTimes(1);
+    expect(mockSubmit).not.toHaveBeenCalled();
+    expect(keptSwapPayment(SESSION)).toBeUndefined();
+  });
+
   it.each([
     [409, 'PaymentNotSubmitted'],
     [410, 'PrepareExpired'],
@@ -182,13 +203,23 @@ describe('Try again after a lost answer: the same signed payment is submitted ag
     expect(keptSwapPayment(SESSION)).toBeUndefined();
   });
 
-  // The whole way of a followed payment with the real read of wallet-api's account: the node refused the repeat, the
-  // payment is followed by its txid, a read wallet-api does not answer is told apart from a row that is missing, and
-  // the row of the payment replaced by its faster version (no `currentTxid`: bitcoinSpeedUp is off) releases it.
-  it('follows the payment after a refused broadcast, through a failed read, to its end as its faster version', async () => {
+  // wallet-api's stored state of the payment's row, answered to the repeat: the network refused the payment, or no
+  // node took it. Nothing left the wallet, also after a lost answer (the row is the payment's, not the attempt's).
+  it.each(['BroadcastRejected', 'BroadcastFailed'])('ends when the submit is refused with %s', async (code) => {
     const kept = keepLost();
-    mockSubmit.mockRejectedValue(failure('submit-refused', 'BroadcastRejected'));
-    const followed = { ...kept, text: 'BroadcastRejected.', follow: TXID };
+    mockSubmit.mockRejectedValue(failure('submit-refused', code));
+    await expect(resubmitBitcoinSwap(kept)).resolves.toEqual({ kind: 'failed', text: `${code}.` });
+    expect(keptSwapPayment(SESSION)).toBeUndefined();
+  });
+
+  // The whole way of a followed payment with the real read of wallet-api's account: the repeat was refused with a code
+  // that speaks of that attempt alone, the payment is followed by its txid, a read wallet-api does not answer is told
+  // apart from a row that is missing, and the row of the payment replaced by its faster version (no `currentTxid`:
+  // bitcoinSpeedUp is off) releases it.
+  it('follows the payment after a later refusal, through a failed read, to its end as its faster version', async () => {
+    const kept = keepLost();
+    mockSubmit.mockRejectedValue(failure('submit-refused', 'SomeLaterCode'));
+    const followed = { ...kept, text: 'SomeLaterCode.', follow: TXID };
     await expect(resubmitBitcoinSwap(kept)).resolves.toEqual({ kind: 'followed', kept: followed });
 
     const offline = new Error('offline');
@@ -196,9 +227,12 @@ describe('Try again after a lost answer: the same signed payment is submitted ag
     await expect(bitcoinSwapStatus(TXID)).rejects.toBe(offline);
     expect(keptSwapPayment(SESSION)).toEqual(followed);
 
-    // wallet-api answers and lists no such payment: an answer, and no end.
+    // wallet-api answers and lists no such payment: it is asked for the stored outcome of the prepared payment, and
+    // has it queued.
     mockReceiveAccount.mockResolvedValueOnce({ outgoing: [] });
-    await expect(bitcoinSwapStatus(TXID)).resolves.toBeUndefined();
+    mockOutcome.mockResolvedValueOnce({ txid: TXID });
+    await expect(bitcoinSwapStatus(TXID)).resolves.toBe('sent');
+    expect(mockOutcome).toHaveBeenCalledWith('prepare-1');
     expect(keptSwapPayment(SESSION)).toEqual(followed);
 
     // While it is followed nothing is prepared, signed or submitted.
@@ -214,7 +248,7 @@ describe('Try again after a lost answer: the same signed payment is submitted ag
 
   it('reads the unresolved payment of the account as the row of the followed payment', async () => {
     const kept = keepLost();
-    mockSubmit.mockRejectedValue(failure('submit-refused', 'BroadcastRejected'));
+    mockSubmit.mockRejectedValue(failure('submit-refused', 'SomeLaterCode'));
     await resubmitBitcoinSwap(kept);
     mockReceiveAccount.mockResolvedValueOnce({
       outgoing: [],

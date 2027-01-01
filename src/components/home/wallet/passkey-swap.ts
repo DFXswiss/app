@@ -1,6 +1,8 @@
 import type { WalletAssetRegistry } from '@dfx.swiss/core';
 import type { Fees } from '@dfx.swiss/react';
 import { useEffect, useMemo, useState } from 'react';
+import { getLiveVersion, noteLiveChange } from './passkey-live';
+import { readUntilAnswered } from './passkey-read-again';
 import { createWalletApi } from './wallet-client';
 
 // The swap through DFX (/wallet/swap): what it can swap comes from wallet-api alone (GET /v1/wallet/swap/assets and the
@@ -137,9 +139,9 @@ const NO_PAIRS: readonly SwapPair[] = [];
 type SwapData = { token: string; answer: unknown; registry: WalletAssetRegistry } | { token: string; failed: true };
 
 // The pairs of the open wallet: undefined while they are not known (`on` undefined: no config answer yet), none while
-// the feature is off (nothing is asked then) or the read failed. `reload` reads them again; the last answer of the
-// session stays until the new one is in, and a failed second read keeps it, unless wallet-api refuses it (403: one of
-// the two features went off since).
+// the feature is off (nothing is asked then) or the read has not been answered. `reload` reads them again; the last
+// answer of the session stays until the new one is in. A read that fails is repeated until wallet-api answers it, and
+// the last answer stays meanwhile, unless wallet-api refuses the read (403: one of the two features went off since).
 export function useSwapPairs(
   on: boolean | undefined,
   token: string | undefined,
@@ -150,21 +152,30 @@ export function useSwapPairs(
 
   useEffect(() => {
     if (!on || token === undefined) return;
-    let current = true;
     const api = createWalletApi();
-    Promise.all([api.swapAssets(), api.assets()]).then(
-      ([answer, registry]) => {
-        if (current) setData({ token, answer, registry });
-      },
-      (error: { statusCode?: number } | undefined) => {
-        if (!current) return;
-        const off = error?.statusCode === 403;
+    // The live version that asked for this read, when one did (the desk raises `reload` with it).
+    const version = getLiveVersion();
+    // A read wallet-api did not answer says nothing about the pairs, and the event that announced a change is not sent
+    // again: the read is repeated until it is answered (readUntilAnswered) or the next `reload` takes over. Only
+    // wallet-api's refusal (403) is an answer: the swap is off.
+    return readUntilAnswered(
+      () => Promise.all([api.swapAssets(), api.assets()]),
+      ([answer, registry]) =>
+        setData((shown) => {
+          const changed =
+            shown?.token === token &&
+            'answer' in shown &&
+            JSON.stringify([shown.answer, shown.registry]) !== JSON.stringify([answer, registry]);
+          if (changed) noteLiveChange(version, 'the pairs of the swap');
+          return { token, answer, registry };
+        }),
+      (error) => {
+        const off = (error as { statusCode?: number } | undefined)?.statusCode === 403;
+        // Until the read is answered the last answer of the session stays; without one the page has no pair yet.
         setData((shown) => (!off && shown?.token === token && 'answer' in shown ? shown : { token, failed: true }));
+        return off;
       },
     );
-    return () => {
-      current = false;
-    };
   }, [on, token, reload]);
 
   return useMemo(() => {

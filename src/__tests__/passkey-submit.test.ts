@@ -172,14 +172,16 @@ describe('passkey submit failure', () => {
     });
 
     // The lost attempt was queued and the payment has ended since: wallet-api's answer is final, so the old failure is
-    // not thrown again (Try again would ask for ever). The refusal carries wallet-api's code, which tells a cancelled
-    // payment from one that paid as its faster version.
+    // not thrown again (Try again would ask for ever). The refusal carries wallet-api's code. BroadcastRejected and
+    // BroadcastFailed are such stored ends too (the network refused the payment, no node took it), never a failed
+    // request that is asked again.
     it.each([
-      ['PaymentCancelled', 'This payment was cancelled.'],
-      ['PaymentSpedUp', 'This payment was confirmed as its faster version.'],
-    ])('ends the payment as refused with the code %s when the outcome names that end', async (code, text) => {
+      [409, 'PaymentCancelled', 'This payment was cancelled.'],
+      [422, 'BroadcastRejected', 'The Bitcoin network refused this payment. Nothing left your wallet.'],
+      [502, 'BroadcastFailed', 'This payment could not be sent within 24 hours. Nothing left your wallet.'],
+    ])('ends the payment as refused when the outcome answers %s %s', async (statusCode, code, text) => {
       const failure = kept('submit-unknown', { code: 'TransactionConfirmationInvalid' }, true);
-      const answer = apiAnswer({ statusCode: 409, code, userMessage: text, retryable: false });
+      const answer = apiAnswer({ statusCode, code, userMessage: text, retryable: false });
       const send = sender();
       send.outcome.mockRejectedValue(answer);
       const thrown = await retryKeptPayment(send, failure).catch((error: unknown) => error);
@@ -195,16 +197,63 @@ describe('passkey submit failure', () => {
       expect(send.submit).not.toHaveBeenCalled();
     });
 
-    it('never says "not sent" for a payment that paid as its faster version when the answer carries no sentence', async () => {
-      const send = sender();
-      send.outcome.mockRejectedValueOnce(apiAnswer({ statusCode: 409, code: 'PaymentSpedUp' }));
-      const thrown = await retryKeptPayment(
-        send,
-        kept('submit-unknown', { code: 'TransactionConfirmationRequired' }),
-      ).catch((error: unknown) => error);
-      const { text, retry } = paymentFailure(thrown);
-      expect(retry).toBe(false);
-      expect(text).not.toMatch(/not sent/i);
+    // wallet-api's 409 PaymentSpedUp: the payment's faster version is in a block and paid the recipient. That is a paid
+    // payment: it resolves like an accepted repeat, under the txid of the faster version, and no page can take it for
+    // a refusal and offer its order for a second payment.
+    describe('a payment that paid as its faster version', () => {
+      const FASTER = 'ab'.repeat(32);
+      const OWN = 'cd'.repeat(32);
+      const paid = (extra: Record<string, unknown> = {}) =>
+        apiAnswer({ statusCode: 409, code: 'PaymentSpedUp', userMessage: 'Paid as its faster version.', ...extra });
+      const keptWithTxid = (code: 'submit-unknown' | 'submit-refused', refusal?: unknown) =>
+        Object.assign(kept(code, refusal), { prepared: { prepare: { prepareId: 'p-1', txid: OWN } } });
+
+      it('resolves as sent when the outcome answers PaymentSpedUp, under the txid wallet-api names', async () => {
+        const send = sender();
+        send.outcome.mockRejectedValueOnce(paid({ replacedBy: FASTER }));
+        await expect(
+          retryKeptPayment(send, keptWithTxid('submit-unknown', { code: 'TransactionConfirmationInvalid' })),
+        ).resolves.toEqual({ txid: FASTER, alreadySubmitted: true });
+        expect(send.submit).not.toHaveBeenCalled();
+      });
+
+      it('resolves under the payment`s own txid when wallet-api names no faster version', async () => {
+        const send = sender();
+        send.outcome.mockRejectedValueOnce(paid({ replacedBy: 'not-a-txid' }));
+        await expect(
+          retryKeptPayment(send, keptWithTxid('submit-unknown', { code: 'TransactionConfirmationRequired' })),
+        ).resolves.toEqual({ txid: OWN, alreadySubmitted: true });
+      });
+
+      it('resolves as sent when the repeated submit itself is refused with PaymentSpedUp', async () => {
+        for (const refused of [
+          // The package's refusal, with wallet-api's answer as the cause.
+          Object.assign(kept('submit-refused', { code: 'PaymentSpedUp', userMessage: 'x', retryable: false }), {
+            cause: paid({ replacedBy: FASTER }),
+          }),
+          Object.assign(kept('submit-refused'), { cause: paid({ replacedBy: FASTER }) }),
+        ]) {
+          const send = sender();
+          send.submit.mockRejectedValueOnce(refused);
+          await expect(retryKeptPayment(send, keptWithTxid('submit-unknown'))).resolves.toEqual({
+            txid: FASTER,
+            alreadySubmitted: true,
+          });
+        }
+      });
+
+      it('passes every other failure of the repeated submit on as it is', async () => {
+        for (const refused of [
+          kept('submit-refused', { code: 'PaymentCancelled', userMessage: 'x', retryable: false }),
+          // An outcome that is not known says nothing, whatever the last answer was.
+          kept('submit-unknown', { code: 'PaymentSpedUp', userMessage: 'x', retryable: false }),
+          new Error('offline'),
+        ]) {
+          const send = sender();
+          send.submit.mockRejectedValueOnce(refused);
+          await expect(retryKeptPayment(send, keptWithTxid('submit-unknown'))).rejects.toBe(refused);
+        }
+      });
     });
 
     it('keeps the failure when the outcome cannot be read', async () => {

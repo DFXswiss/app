@@ -127,6 +127,7 @@ function swapClient() {
     })),
     kept: jest.fn((): KeptSwap | undefined => undefined),
     resubmit: jest.fn(async (_kept: KeptSwap): Promise<SwapPayResult> => ({ kind: 'sent', paymentId: 'payment-1' })),
+    keptOutcome: jest.fn(async (_kept: KeptSwap): Promise<SwapPayResult | undefined> => undefined),
     paymentStatus: jest.fn(async (_pair: SwapPair, _id: string): Promise<SwapPaymentStatus | undefined> => 'sent'),
   };
 }
@@ -722,9 +723,9 @@ describe('a live change of the open wallet', () => {
 });
 
 // The order of events of a lost answer: the submit of the signed payment got no answer (wallet-api may have queued
-// it), and a later submit of it is refused for good (the node refuses the broadcast; a speed-up of it is in a block).
-// The refusal does not say that nothing reaches DFX: the payment is followed by its own txid until wallet-api names its
-// end, and the page offers neither its order nor any other one meanwhile.
+// it), and a later submit of it is refused for good with an answer that speaks of that attempt alone. The refusal does
+// not say that nothing reaches DFX: the payment is followed by its own txid until wallet-api names its end, and the
+// page offers neither its order nor any other one meanwhile.
 describe('a payment whose answer was lost and which wallet-api takes no second time', () => {
   const lost = (): KeptSwap => ({
     pair: TO_LIGHTNING,
@@ -764,7 +765,7 @@ describe('a payment whose answer was lost and which wallet-api takes no second t
     expect(onBusy).toHaveBeenLastCalledWith(false);
     expect(lastBack()).toBe(onDone);
 
-    // wallet-api lists it as refused by the network: still no word that nothing reaches DFX.
+    // wallet-api lists it as replaced while its cancellation still waits: no word yet whether DFX is paid.
     client.paymentStatus.mockResolvedValue('unknown');
     await live();
     expect(screen.getByTestId('wallet-swap-done-title')).toHaveTextContent('The payment may have been sent.');
@@ -823,5 +824,215 @@ describe('a payment whose answer was lost and which wallet-api takes no second t
     expect(client.paymentStatus).toHaveBeenCalledWith(TO_LIGHTNING, 'txid-lost');
     fireEvent.click(screen.getByTestId('wallet-swap-to-wallet'));
     expect(onDone).toHaveBeenCalledTimes(1);
+  });
+});
+
+// The order of events: the submit of the signed payment got no answer, so it is kept with Try again and the page holds
+// its Back. wallet-api had queued it all the same, and it goes its way (or ends) without this page. wallet-api's word
+// about the kept payment is read from the first moment and with every event of the open wallet, and a definitive state
+// settles the page without a click.
+describe('a kept payment that wallet-api settles while it waits for Try again', () => {
+  const kept = (): KeptSwap => ({
+    pair: TO_LIGHTNING,
+    order: swapOrder({ ...TO_LIGHTNING, amount: 0.01 }),
+    text: 'The payment may have been sent.',
+    failure: new Error('submit-unknown'),
+    lost: true,
+  });
+  async function live() {
+    await act(async () => publishLiveVersion());
+  }
+
+  it('reads wallet-api`s word at once and with every event, and stays kept while there is none', async () => {
+    const payment = kept();
+    client.kept.mockReturnValue(payment);
+    await show();
+    expect(client.keptOutcome).toHaveBeenCalledTimes(1);
+    expect(client.keptOutcome).toHaveBeenCalledWith(payment);
+    expect(screen.getByTestId('wallet-swap-kept')).toBeInTheDocument();
+    expect(onBusy).toHaveBeenLastCalledWith(true);
+
+    await live();
+    expect(client.keptOutcome).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('wallet-swap-resubmit')).toBeInTheDocument();
+    expect(onBusy).toHaveBeenLastCalledWith(true);
+  });
+
+  it('becomes a sent payment once wallet-api has it: no Try again, Back is free, its state is followed', async () => {
+    const payment = kept();
+    client.kept.mockReturnValue(payment);
+    await show();
+    client.keptOutcome.mockResolvedValue({ kind: 'sent', paymentId: 'txid-kept' });
+    client.paymentStatus.mockResolvedValue('confirmed');
+    await live();
+
+    expect(screen.getByTestId('wallet-swap-done-title')).toHaveTextContent('Sent to DFX');
+    expect(screen.queryByTestId('wallet-swap-resubmit')).not.toBeInTheDocument();
+    expect(client.paymentStatus).toHaveBeenLastCalledWith(TO_LIGHTNING, 'txid-kept');
+    expect(onBusy).toHaveBeenLastCalledWith(false);
+    expect(lastBack()).toBe(onDone);
+    expect(client.resubmit).not.toHaveBeenCalled();
+    expect(client.pay).not.toHaveBeenCalled();
+  });
+
+  it('gives way to the form once wallet-api says that it ended unpaid', async () => {
+    client.kept.mockReturnValue(kept());
+    client.keptOutcome.mockResolvedValue({ kind: 'failed', text: 'The payment was not sent. Please start it again.' });
+    await show();
+
+    expect(screen.getByTestId('wallet-swap-form')).toBeInTheDocument();
+    expect(screen.getByTestId('wallet-swap-send-error')).toHaveTextContent(
+      'The payment was not sent. Please start it again.',
+    );
+    expect(screen.queryByTestId('wallet-swap-resubmit')).not.toBeInTheDocument();
+    expect(onBusy).toHaveBeenLastCalledWith(false);
+    expect(client.resubmit).not.toHaveBeenCalled();
+  });
+
+  it('settles a payment kept by this visit of the page as well', async () => {
+    const payment = kept();
+    client.pay.mockResolvedValueOnce({ kind: 'kept', kept: payment });
+    client.keptOutcome.mockResolvedValue({ kind: 'sent', paymentId: 'txid-kept' });
+    await show();
+    await review();
+    await press(confirm());
+    expect(client.keptOutcome).toHaveBeenCalledWith(payment);
+    expect(screen.getByTestId('wallet-swap-done')).toBeInTheDocument();
+    expect(client.resubmit).not.toHaveBeenCalled();
+    expect(client.pay).toHaveBeenCalledTimes(1);
+  });
+
+  it('repeats a read wallet-api did not answer, without a further event', async () => {
+    client.kept.mockReturnValue(kept());
+    client.keptOutcome.mockRejectedValueOnce(new Error('offline'));
+    client.keptOutcome.mockResolvedValue({ kind: 'sent', paymentId: 'txid-kept' });
+    await show();
+    expect(client.keptOutcome).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('wallet-swap-kept')).toBeInTheDocument();
+    await wait(999);
+    expect(client.keptOutcome).toHaveBeenCalledTimes(1);
+    await wait(1);
+    expect(client.keptOutcome).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('wallet-swap-done')).toBeInTheDocument();
+  });
+
+  it('leaves the answer to a Try again that runs', async () => {
+    const payment = kept();
+    client.kept.mockReturnValue(payment);
+    let answer: (result: SwapPayResult | undefined) => void = () => undefined;
+    let finish: (result: SwapPayResult) => void = () => undefined;
+    await show();
+    client.keptOutcome.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    await live();
+    client.resubmit.mockImplementation(() => new Promise((resolve) => (finish = resolve)));
+    await press(screen.getByTestId('wallet-swap-resubmit'));
+    const reads = client.keptOutcome.mock.calls.length;
+
+    // The read that was on its way answers while the Try again runs, and an event arrives: neither settles the page.
+    await act(async () => answer({ kind: 'failed', text: 'Nothing was sent.' }));
+    await live();
+    expect(client.keptOutcome).toHaveBeenCalledTimes(reads);
+    expect(screen.getByTestId('wallet-swap-kept')).toBeInTheDocument();
+
+    await act(async () => finish({ kind: 'sent', paymentId: 'txid-kept' }));
+    expect(screen.getByTestId('wallet-swap-done')).toBeInTheDocument();
+    expect(screen.queryByTestId('wallet-swap-send-error')).not.toBeInTheDocument();
+  });
+
+  it('reads nothing after the page was left', async () => {
+    client.kept.mockReturnValue(kept());
+    client.keptOutcome.mockRejectedValue(new Error('offline'));
+    const view = await show();
+    view.unmount();
+    await wait(60_000);
+    expect(client.keptOutcome).toHaveBeenCalledTimes(1);
+  });
+});
+
+// A read that an event announced and wallet-api did not answer is repeated until it is answered: an old balance does
+// not stay until unrelated news arrive.
+describe('a read of the balance wallet-api did not answer', () => {
+  it('is repeated until it is answered, and the new balance lifts the limit of the amount', async () => {
+    await show([TO_LIGHTNING]);
+    await type('0.05');
+    expect(screen.getByRole('alert')).toHaveTextContent('More than your balance of 0.04 BTC');
+
+    client.balance.mockRejectedValueOnce(new Error('offline'));
+    client.balance.mockRejectedValueOnce(new Error('offline'));
+    client.balance.mockResolvedValue(0.1);
+    await act(async () => publishLiveVersion());
+    expect(client.balance).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('alert')).toHaveTextContent('More than your balance of 0.04 BTC');
+    await wait(1000);
+    expect(client.balance).toHaveBeenCalledTimes(3);
+    await wait(2000);
+    expect(client.balance).toHaveBeenCalledTimes(4);
+    expect(screen.getByTestId('wallet-swap-amount-line')).toHaveTextContent('Bitcoin · Available 0.1 BTC');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await wait(60_000);
+    expect(client.balance).toHaveBeenCalledTimes(4);
+  });
+
+  it('is repeated from the first read on, and a new event takes over a repeat that waits', async () => {
+    client.balance.mockRejectedValue(new Error('offline'));
+    const view = await show([TO_LIGHTNING]);
+    expect(client.balance).toHaveBeenCalledTimes(1);
+    await wait(1000);
+    expect(client.balance).toHaveBeenCalledTimes(2);
+    // 2 s until the next repeat; the event reads at once and starts over.
+    await act(async () => publishLiveVersion());
+    expect(client.balance).toHaveBeenCalledTimes(3);
+    await wait(999);
+    expect(client.balance).toHaveBeenCalledTimes(3);
+    await wait(1);
+    expect(client.balance).toHaveBeenCalledTimes(4);
+    view.unmount();
+    await wait(60_000);
+    expect(client.balance).toHaveBeenCalledTimes(4);
+  });
+});
+
+// CONTRIBUTING.md, hard rule on events, point 6: the periodic comparison is only a safety net, and a change it finds
+// is an event the stream lost, logged as that defect. Only a version the safety poll raised alone counts, and the log
+// names the kind of data, never a value of the wallet.
+describe('a change the safety poll finds', () => {
+  let logged: jest.SpyInstance;
+  beforeEach(() => {
+    logged = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+  });
+  afterEach(() => logged.mockRestore());
+  const lostEvents = () => logged.mock.calls.filter(([text]) => String(text).includes('safety poll'));
+
+  it('logs a changed balance as a lost event, without the amount', async () => {
+    await show([TO_LIGHTNING]);
+    client.balance.mockResolvedValue(0.1);
+    await act(async () => publishLiveVersion(true));
+    expect(screen.getByTestId('wallet-swap-amount-line')).toHaveTextContent('Available 0.1 BTC');
+    expect(lostEvents()).toHaveLength(1);
+    expect(String(lostEvents()[0][0])).toContain('the Bitcoin balance of the swap');
+    expect(JSON.stringify(lostEvents())).not.toContain('0.1');
+  });
+
+  it('logs nothing for an unchanged balance, and nothing for a change an event announced', async () => {
+    await show([TO_LIGHTNING]);
+    await act(async () => publishLiveVersion(true));
+    expect(lostEvents()).toHaveLength(0);
+    client.balance.mockResolvedValue(0.1);
+    await act(async () => publishLiveVersion());
+    expect(screen.getByTestId('wallet-swap-amount-line')).toHaveTextContent('Available 0.1 BTC');
+    expect(lostEvents()).toHaveLength(0);
+  });
+
+  it('logs a changed state of the payment as a lost event', async () => {
+    await show([TO_LIGHTNING]);
+    await review();
+    await press(confirm());
+    expect(screen.getByTestId('wallet-swap-done-title')).toHaveTextContent('Sent to DFX');
+    client.paymentStatus.mockResolvedValue('notSent');
+    await act(async () => publishLiveVersion(true));
+    expect(screen.getByTestId('wallet-swap-done-title')).toHaveTextContent('The payment to DFX did not go out');
+    expect(lostEvents()).toHaveLength(1);
+    expect(String(lostEvents()[0][0])).toContain('the state of the payment of a swap');
+    expect(JSON.stringify(lostEvents())).not.toContain('payment-1');
   });
 });

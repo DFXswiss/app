@@ -18,6 +18,9 @@ let mockContextAccountsError: unknown;
 let mockContextCurrencies: unknown[] | undefined;
 let mockActiveWallet: string | undefined;
 
+// The real passkey-submit (the cases of a payment that paid as its faster version) reads its texts from passkey-host,
+// which imports the wallet package; nothing here uses its keys.
+jest.mock('@dfx.swiss/wallet', () => ({ RP_IDS: {} }));
 jest.mock('@dfx.swiss/react', () => ({
   Blockchain: { BITCOIN: 'Bitcoin', ETHEREUM: 'Ethereum' },
   AssetCategory: { PUBLIC: 'Public', PRIVATE: 'Private' },
@@ -528,6 +531,67 @@ describe('useSellPayment', () => {
     await act(async () => expect(await result.current.resubmitKept(kept)).toBe('failed'));
     expect(result.current.keptPayment).toBeUndefined();
     expect(result.current.walletError).toBe('screens/home:gone');
+  });
+
+  // The order of events: the submit got no answer and wallet-api had queued the payment; it was sped up and the faster
+  // version is in a block, so DFX is paid. Try again asks wallet-api, which answers 409 PaymentSpedUp (from the outcome
+  // after a refused confirmation, or from the repeated submit). With the wallet's real retry (retryKeptPayment; only
+  // the package's sender is scripted) the sale ends as paid: it is never shown as refused, and never free for a second
+  // transfer.
+  describe('a kept payment that paid as its faster version', () => {
+    const OWN = 'cd'.repeat(32);
+    const FASTER = 'ab'.repeat(32);
+    const paid = Object.assign(new Error('PaymentSpedUp'), {
+      statusCode: 409,
+      code: 'PaymentSpedUp',
+      userMessage: 'This payment was confirmed as its faster version.',
+      retryable: false,
+      replacedBy: FASTER,
+    });
+    const lost = (refusal?: unknown) => ({
+      code: 'submit-unknown',
+      retry: true,
+      prepared: { prepare: { prepareId: 'p-1', txid: OWN } },
+      signed: {},
+      ...(refusal === undefined ? {} : { refusal }),
+    });
+    const senders = {
+      outcome: {
+        failure: lost({ code: 'TransactionConfirmationInvalid' }),
+        submit: () => Promise.reject(new Error('not submitted again')),
+        outcome: () => Promise.reject(paid),
+      },
+      submit: {
+        failure: lost(),
+        submit: () =>
+          Promise.reject({ code: 'submit-refused', refusal: { code: 'PaymentSpedUp', retryable: false }, cause: paid }),
+        outcome: () => Promise.reject(new Error('not asked')),
+      },
+    };
+
+    it.each([
+      ['outcome', true],
+      ['outcome', false],
+      ['submit', true],
+      ['submit', false],
+    ] as const)('ends the sale as paid when the %s names it (wallet page %p)', async (way, wallet) => {
+      const { retryKeptPayment } = jest.requireActual('../components/home/wallet/passkey-submit');
+      const { failure, ...sender } = senders[way];
+      const kept = { failure, paymentInfo: ORDER, iban: 'CH01' };
+      mockKept = kept;
+      mockResubmit.mockImplementationOnce(async (again: unknown) => (await retryKeptPayment(sender, again)).txid);
+      const { result, setErrorMessage } = pay(wallet);
+      await act(async () => expect(await result.current.resubmitKept(kept)).toBe('done'));
+
+      expect(result.current.sellTxId).toBe(FASTER);
+      expect(result.current.isTxDone).toBe(true);
+      expect(result.current.confirmedPaymentInfo).toBe(ORDER);
+      expect(result.current.keptPayment).toBeUndefined();
+      expect(result.current.walletError).toBeUndefined();
+      expect(result.current.keptError).toBeUndefined();
+      expect(setErrorMessage).not.toHaveBeenCalledWith(`screens/sell:${SELL_FAILED_MANUAL}`);
+      expect(mockSend).not.toHaveBeenCalled();
+    });
   });
 
   it('offers the manual transfer for a resubmit wallet-api refused for good on the app page', async () => {

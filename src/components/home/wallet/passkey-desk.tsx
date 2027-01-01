@@ -24,6 +24,7 @@ import { useLocation } from 'react-router-dom';
 import { FEATURE_ENVIRONMENT, FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { useNavigation } from '../../../hooks/navigation.hook';
+import { heldSwapPayment } from '../wallet-swap/wallet-swap-guard';
 import PasskeyActionChoice, { type ActionChoice } from './passkey-action-choice';
 import PasskeyAssetList, { type AssetAddresses } from './passkey-asset-list';
 import PasskeyBalanceChart from './passkey-balance-chart';
@@ -133,7 +134,6 @@ import {
   getDeskSend,
   getOpenPasskey,
   keptSellPayment,
-  keptSwapPayment,
   reserveDeskSend,
   sameSession,
   setOpenPasskey,
@@ -1684,7 +1684,7 @@ export default function PasskeyDesk({
     if (
       !isDfxPage(page) ||
       // The swap page signs in only for a pair, or for a payment of this session it still has to submit.
-      (page === 'swap' && !swapOffered && keptSwapPayment(session) === undefined) ||
+      (page === 'swap' && !swapOffered && heldSwapPayment(session) === undefined) ||
       (isTradePage(page) &&
         (!session ||
           session.token !== token ||
@@ -1998,7 +1998,8 @@ export default function PasskeyDesk({
   // In the glass design the way to it is the selection behind Send.
   const sendOutcomeShown =
     (sendPage && sendProgress !== undefined) || ((sendPage || page === 'send-choice') && keptSell && online);
-  const keptSwap = open !== undefined && keptSwapPayment(open) !== undefined;
+  // Also a payment a reload of the tab left behind (wallet-swap-guard.ts).
+  const keptSwap = open !== undefined && heldSwapPayment(open) !== undefined;
   const tradeOutcomeShown =
     tradeRun === page ||
     (page === 'sell' && keptSell) ||

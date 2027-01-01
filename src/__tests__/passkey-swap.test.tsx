@@ -8,8 +8,12 @@ jest.mock('../components/home/wallet/wallet-client', () => ({
   },
 }));
 
+// passkey-live, whose version the pairs are read for, takes a hook of the SDK; nothing here calls it.
+jest.mock('@dfx.swiss/react', () => ({ useWalletApi: jest.fn() }));
+
 import type { WalletAssetRegistry } from '@dfx.swiss/core';
 import { act, renderHook } from '@testing-library/react';
+import { publishLiveVersion } from '../components/home/wallet/passkey-live';
 import {
   SWAP_FEATURES,
   swapPairs,
@@ -227,6 +231,117 @@ describe('useSwapPairs', () => {
     view.rerender({ on: true, token: 'a', reload: 1 });
     await settle();
     expect(view.result.current).toEqual([BITCOIN_PAIR]);
+  });
+
+  // A read wallet-api did not answer says nothing about the pairs, and the event that announced a change is not sent a
+  // second time: the read is repeated until it is answered, so old pairs do not stay until unrelated news arrive.
+  describe('a read wallet-api did not answer', () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+    const wait = (ms: number) =>
+      act(async () => {
+        jest.advanceTimersByTime(ms);
+      });
+
+    it.each([
+      ['the pairs', mockAssets],
+      ['the registry', mockRegistry],
+    ])('is repeated for %s until it is answered, without another reload', async (_, route) => {
+      const view = hook({ on: true, token: 'a' });
+      await settle();
+      expect(view.result.current).toEqual([BITCOIN_PAIR]);
+
+      // wallet-api names no source any more; the read that an event announced fails twice.
+      mockAssets.mockResolvedValue(answer([]));
+      route.mockRejectedValueOnce(new Error('offline')).mockRejectedValueOnce(new Error('offline'));
+      view.rerender({ on: true, token: 'a', reload: 1 });
+      await settle();
+      expect(mockAssets).toHaveBeenCalledTimes(2);
+      expect(view.result.current).toEqual([BITCOIN_PAIR]);
+      await wait(1000);
+      expect(mockAssets).toHaveBeenCalledTimes(3);
+      expect(view.result.current).toEqual([BITCOIN_PAIR]);
+      await wait(2000);
+      expect(mockAssets).toHaveBeenCalledTimes(4);
+      expect(view.result.current).toEqual([]);
+      await wait(120_000);
+      expect(mockAssets).toHaveBeenCalledTimes(4);
+    });
+
+    it('is repeated from the first read on, and ends with the page', async () => {
+      mockAssets.mockRejectedValue(new Error('offline'));
+      const view = hook({ on: true, token: 'a' });
+      await settle();
+      expect(view.result.current).toEqual([]);
+      await wait(1000);
+      expect(mockAssets).toHaveBeenCalledTimes(2);
+      mockAssets.mockResolvedValue(answer([FROM_BITCOIN]));
+      await wait(2000);
+      expect(view.result.current).toEqual([BITCOIN_PAIR]);
+      expect(mockAssets).toHaveBeenCalledTimes(3);
+
+      mockAssets.mockRejectedValue(new Error('offline'));
+      view.rerender({ on: true, token: 'a', reload: 1 });
+      await settle();
+      view.unmount();
+      await wait(120_000);
+      expect(mockAssets).toHaveBeenCalledTimes(4);
+    });
+
+    it('is not repeated when wallet-api refuses it: the swap is off', async () => {
+      mockAssets.mockRejectedValue(Object.assign(new Error('WalletFeatureDisabled'), { statusCode: 403 }));
+      const view = hook({ on: true, token: 'a' });
+      await settle();
+      await wait(120_000);
+      expect(mockAssets).toHaveBeenCalledTimes(1);
+      expect(view.result.current).toEqual([]);
+    });
+
+    it('gives way to the next reload: one read, not two', async () => {
+      mockAssets.mockRejectedValue(new Error('offline'));
+      const view = hook({ on: true, token: 'a' });
+      await settle();
+      view.rerender({ on: true, token: 'a', reload: 1 });
+      await settle();
+      expect(mockAssets).toHaveBeenCalledTimes(2);
+      await wait(999);
+      expect(mockAssets).toHaveBeenCalledTimes(2);
+      await wait(1);
+      expect(mockAssets).toHaveBeenCalledTimes(3);
+    });
+  });
+
+  // CONTRIBUTING.md, hard rule on events, point 6: pairs that changed with a version only the safety poll raised are an
+  // event the stream lost, and are logged as that.
+  it('logs pairs the safety poll found changed, and none an event announced or that stayed the same', async () => {
+    const logged = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const lostEvents = () => logged.mock.calls.filter(([text]) => String(text).includes('safety poll'));
+    try {
+      const view = hook({ on: true, token: 'a' });
+      await settle();
+      act(() => publishLiveVersion(true));
+      view.rerender({ on: true, token: 'a', reload: 1 });
+      await settle();
+      expect(lostEvents()).toHaveLength(0);
+
+      mockAssets.mockResolvedValue(answer([]));
+      act(() => publishLiveVersion());
+      view.rerender({ on: true, token: 'a', reload: 2 });
+      await settle();
+      expect(view.result.current).toEqual([]);
+      expect(lostEvents()).toHaveLength(0);
+
+      mockAssets.mockResolvedValue(answer([FROM_BITCOIN]));
+      act(() => publishLiveVersion(true));
+      view.rerender({ on: true, token: 'a', reload: 3 });
+      await settle();
+      expect(view.result.current).toEqual([BITCOIN_PAIR]);
+      expect(lostEvents().map(([text]) => text)).toEqual([
+        'The safety poll of the open wallet found a change its event stream did not deliver: the pairs of the swap.',
+      ]);
+    } finally {
+      logged.mockRestore();
+    }
   });
 
   it.each(['resolve', 'reject'])('ignores an answer of a session that is over (%s)', async (way) => {

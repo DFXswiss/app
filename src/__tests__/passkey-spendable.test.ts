@@ -14,6 +14,7 @@ import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/pass
 import {
   loadPasskeyPaymentStatus,
   loadPasskeySpendable,
+  readPasskeySpendable,
   spendableSats,
 } from '../components/home/wallet/passkey-spendable';
 
@@ -46,6 +47,17 @@ describe('passkey-spendable', () => {
     setOpenPasskey(wallet);
     mockReceiveAccount.mockRejectedValue(Object.assign(new Error('down'), { statusCode: 503 }));
     await expect(loadPasskeySpendable()).resolves.toBeUndefined();
+  });
+
+  // The read of a screen that repeats it: a read wallet-api did not answer says nothing about the balance.
+  it('throws a read wallet-api did not answer to a screen that repeats it, and has none without an open wallet', async () => {
+    await expect(readPasskeySpendable()).resolves.toBeUndefined();
+    setOpenPasskey(wallet);
+    const down = Object.assign(new Error('down'), { statusCode: 503 });
+    mockReceiveAccount.mockRejectedValueOnce(down);
+    await expect(readPasskeySpendable()).rejects.toBe(down);
+    mockReceiveAccount.mockResolvedValue({ balance: { confirmed: 38181, unconfirmed: 0, total: 38181 } });
+    await expect(readPasskeySpendable()).resolves.toEqual({ blockchain: 'BitcoinTestnet4', sats: 38181 });
   });
 
   it("reads a submitted payment's status from the account answer: its outgoing row or the unresolved payment", async () => {

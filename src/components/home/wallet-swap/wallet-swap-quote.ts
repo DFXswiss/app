@@ -58,22 +58,52 @@ export function isOrderOf(order: SwapOrder, { source, target }: SwapPair): boole
 // checks: an answer that fails one of them is never offered.
 export function judgeSwapOrder(order: SwapOrder, request: SwapRequest, now: number): SwapQuoteState {
   const { error } = order;
-  if (error === TransactionError.AMOUNT_TOO_LOW) return { kind: 'amount', bound: 'low', limit: order.minVolume };
-  if (error === TransactionError.AMOUNT_TOO_HIGH) return { kind: 'amount', bound: 'high', limit: order.maxVolume };
+  const INVALID: SwapQuoteState = { kind: 'fault', fault: 'invalid' };
+  // A limit the page names must be a number: an answer without it is an offer that is not available.
+  if (error === TransactionError.AMOUNT_TOO_LOW) {
+    return isAmount(order.minVolume) ? { kind: 'amount', bound: 'low', limit: order.minVolume } : INVALID;
+  }
+  if (error === TransactionError.AMOUNT_TOO_HIGH) {
+    return isAmount(order.maxVolume) ? { kind: 'amount', bound: 'high', limit: order.maxVolume } : INVALID;
+  }
   if (error === TransactionError.LIMIT_EXCEEDED) return { kind: 'limit' };
   if (error && Object.prototype.hasOwnProperty.call(VERIFICATIONS, error)) {
     return { kind: 'verification', needs: VERIFICATIONS[error] };
   }
   if (error && RESTRICTIONS.includes(error)) return { kind: 'restricted' };
-  if (error || !order.isValid) return { kind: 'fault', fault: 'invalid' };
+  if (error || !order.isValid) return INVALID;
 
   if (order.amount !== request.amount || !isOrderOf(order, request)) return { kind: 'fault', fault: 'mismatch' };
+  // What the page shows and compares of an order it offers: its limits, what it gives, its rate and every fee it
+  // lists. An answer that lacks one of them, or holds something else than a number there, is never offered; the page
+  // renders no part of it.
+  if (!isAmount(order.minVolume) || !isAmount(order.maxVolume)) return INVALID;
   if (order.amount < order.minVolume) return { kind: 'amount', bound: 'low', limit: order.minVolume };
   if (order.amount > order.maxVolume) return { kind: 'amount', bound: 'high', limit: order.maxVolume };
   const complete =
-    order.estimatedAmount > 0 && order.exchangeRate > 0 && depositOf(order, request.payment) !== undefined;
-  if (!complete || isOrderExpired(order, now)) return { kind: 'fault', fault: 'invalid' };
+    isAmount(order.estimatedAmount) &&
+    order.estimatedAmount > 0 &&
+    isAmount(order.exchangeRate) &&
+    order.exchangeRate > 0 &&
+    hasFees(order.fees) &&
+    depositOf(order, request.payment) !== undefined;
+  if (!complete || isOrderExpired(order, now)) return INVALID;
   return { kind: 'quote', order };
+}
+
+function isAmount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0;
+}
+
+// The fees the page lists (walletFeeRows of exchange-rate.tsx): the DFX fee with its rate, the network fee and the
+// total are always there; the minimum, the start fee of the network and the platform fee only when the API names them.
+function hasFees(fees: unknown): boolean {
+  if (typeof fees !== 'object' || fees === null) return false;
+  const { rate, dfx, network, total, min, networkStart, platform } = fees as Record<string, unknown>;
+  return (
+    [rate, dfx, network, total].every(isAmount) &&
+    [min, networkStart, platform].every((value) => value == null || isAmount(value))
+  );
 }
 
 const PAUSED = 'TRANSACTIONS_PAUSED';

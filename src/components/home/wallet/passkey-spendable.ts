@@ -19,14 +19,20 @@ export interface PasskeySpendable {
 // Undefined while no wallet is open or when wallet-api gives no answer: a form then shows no balance and checks none,
 // and wallet-api still refuses a payment above the balance.
 export async function loadPasskeySpendable(): Promise<PasskeySpendable | undefined> {
-  const session = getOpenPasskey();
-  if (!session?.keys) return undefined;
   try {
-    const account = await createWalletClient().bitcoinSend(session, session.keys).receiveAccount();
-    return { blockchain: bitcoinBlockchain(session.bitcoinNetwork), sats: spendableSats(account) };
+    return await readPasskeySpendable();
   } catch {
     return undefined;
   }
+}
+
+// The same for a screen that was told of a change and repeats a read wallet-api did not answer (the swap page's
+// balance): such a read is thrown, as it says nothing about the balance. Undefined only while no wallet is open.
+export async function readPasskeySpendable(): Promise<PasskeySpendable | undefined> {
+  const session = getOpenPasskey();
+  if (!session?.keys) return undefined;
+  const account = await createWalletClient().bitcoinSend(session, session.keys).receiveAccount();
+  return { blockchain: bitcoinBlockchain(session.bitcoinNetwork), sats: spendableSats(account) };
 }
 
 // wallet-api's row of a payment the open wallet submitted (`txid`), from the same account answer: its row of `outgoing`
