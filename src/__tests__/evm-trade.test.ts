@@ -7,7 +7,10 @@ import {
   assetChoices,
   checkEvmSale,
   chooseAsset,
+  EVM_LOGIN_TEXTS,
+  EVM_LOGIN_WAYS,
   evmChains,
+  evmLinkFault,
   isEvmAsset,
   networkAssets,
   paymentAsset,
@@ -67,6 +70,53 @@ describe('the choice of asset and network', () => {
     for (const chainId of [undefined, '', '0x12']) {
       expect(paymentAsset({ ...(USDC as object), chainId } as never)).toBeUndefined();
     }
+  });
+});
+
+describe('evmLinkFault', () => {
+  it.each([
+    [401, 'SESSION_ACCOUNT_MISMATCH', 'session', 'leave'],
+    [401, 'ACCOUNT_MERGED', 'merged', 'leave'],
+    [403, 'ACCOUNT_CANNOT_ADD_ADDRESS', 'denied', 'none'],
+    [409, 'ADDRESS_LINKED_TO_OTHER_ACCOUNT', 'taken', 'none'],
+    [409, 'ACCOUNT_UPDATE_IN_PROGRESS', 'busy', 'retry'],
+    [400, 'INVALID_SIGNATURE', 'signature', 'retry'],
+    [401, 'INVALID_CREDENTIALS', 'signature', 'retry'],
+    [403, 'IP_COUNTRY_NOT_ALLOWED', 'country', 'none'],
+    [403, 'LOGIN_DENIED', 'blocked', 'none'],
+    // A refusal without a code of this request, or with none at all, is the general one.
+    [403, 'TFA_REQUIRED', 'failed', 'retry'],
+    [403, 'toString', 'failed', 'retry'],
+    [401, undefined, 'failed', 'retry'],
+    [409, undefined, 'failed', 'retry'],
+    [429, 7, 'failed', 'retry'],
+  ] as const)('reads %s %s of a request that names the account as %s', (statusCode, code, fault, way) => {
+    expect(evmLinkFault({ statusCode, code }, true)).toBe(fault);
+    expect(EVM_LOGIN_WAYS[fault]).toBe(way);
+  });
+
+  it('reads a conflict of a request without the account as the address of another one, and any other refusal as failed', () => {
+    expect(evmLinkFault({ statusCode: 409 }, false)).toBe('taken');
+    for (const statusCode of [400, 401, 403, 429]) expect(evmLinkFault({ statusCode }, false)).toBe('failed');
+    // A code of the request with the account says nothing here.
+    expect(evmLinkFault({ statusCode: 401, code: 'ACCOUNT_MERGED' }, false)).toBe('failed');
+  });
+
+  it('reads the refusals of every sign-in also without the account', () => {
+    expect(evmLinkFault({ statusCode: 403, code: 'IP_COUNTRY_NOT_ALLOWED' }, false)).toBe('country');
+    expect(evmLinkFault({ statusCode: 403, code: 'LOGIN_DENIED' }, false)).toBe('blocked');
+  });
+
+  it('knows nothing of the address without an answer of the API', () => {
+    for (const statusCode of [undefined, 0, 500, 503]) {
+      expect(evmLinkFault({ statusCode, code: 'ACCOUNT_MERGED' }, true)).toBeUndefined();
+      expect(evmLinkFault({ statusCode }, false)).toBeUndefined();
+    }
+  });
+
+  it('has a text of its own for every fault', () => {
+    const texts = Object.values(EVM_LOGIN_TEXTS);
+    expect(new Set(texts).size).toBe(Object.keys(EVM_LOGIN_WAYS).length);
   });
 });
 

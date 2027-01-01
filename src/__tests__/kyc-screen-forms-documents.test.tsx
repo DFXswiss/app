@@ -300,7 +300,6 @@ const mockSettings: any = {
 jest.mock('../contexts/settings.context', () => ({ useSettingsContext: () => mockSettings }));
 
 jest.mock('../components/kyc-status', () => ({ KycStatusTable: () => null }));
-jest.mock('../hooks/geo-location.hook', () => ({ useGeoLocation: () => ({ countryCode: 'CH' }) }));
 jest.mock('../hooks/guard.hook', () => ({ useUserGuard: () => undefined }));
 jest.mock('../hooks/kyc-helper.hook', () => ({
   useKycHelper: () => ({

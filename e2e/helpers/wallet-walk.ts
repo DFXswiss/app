@@ -118,7 +118,7 @@ function token(address: string): string {
 }
 
 // The DFX sign-in of the wallet, the support and the recommendations; every other DFX API call is answered 404.
-async function installDfx(page: Page): Promise<void> {
+export async function installDfx(page: Page): Promise<void> {
   let address = '';
   await page.route(/\/v[12]\//, async (route: Route) => {
     const request = route.request();
@@ -172,7 +172,7 @@ async function openWallet(page: Page, options: DeskRouteOptions = {}): Promise<v
 }
 
 // An in-app navigation, as a click on a link inside the app makes it: the wallet stays unlocked.
-async function goTo(page: Page, path: string): Promise<void> {
+export async function goTo(page: Page, path: string): Promise<void> {
   await page.evaluate((target) => {
     window.history.pushState({}, '', target);
     window.dispatchEvent(new PopStateEvent('popstate'));

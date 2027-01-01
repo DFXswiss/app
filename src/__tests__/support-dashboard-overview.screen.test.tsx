@@ -34,6 +34,7 @@ jest.mock('@dfx.swiss/react', () => ({
     NOTIFICATION_OF_CHANGES: 'NotificationOfChanges',
     BUG_REPORT: 'BugReport',
     VERIFICATION_CALL: 'VerificationCall',
+    SECURITY_ISSUE: 'SecurityIssue',
   },
   Department: {
     SUPPORT: 'Support',

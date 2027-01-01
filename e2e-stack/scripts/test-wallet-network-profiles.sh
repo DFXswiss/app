@@ -46,7 +46,8 @@ const block = blocks[0][0].replace(/^(    (\w+): )(true|false),/gm, (_, prefix, 
   return prefix + offered[profile].includes(id) + ',';
 });
 assert.deepEqual(ids.sort(), [
-  'Bitcoin', 'BitcoinMutinynet', 'BitcoinRegtest', 'BitcoinTestnet4', 'Ethereum', 'Lightning', 'Spark', 'Waystone',
+  'Arbitrum', 'Base', 'BinanceSmartChain', 'Bitcoin', 'BitcoinMutinynet', 'BitcoinRegtest', 'BitcoinTestnet4',
+  'Ethereum', 'Lightning', 'Optimism', 'Polygon', 'Spark', 'Waystone',
 ]);
 fs.writeFileSync(path, source.replace(blocks[0][0], () => block));
 NODE

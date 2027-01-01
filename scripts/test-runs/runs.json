@@ -323,6 +323,7 @@
     {
       "name": "jest/passkey networks",
       "tests": [
+        "passkey-evm",
         "passkey-hardware",
         "passkey-network",
         "passkey-onchain-icon",
@@ -368,6 +369,7 @@
       "topics": ["passkey opening", "passkey lock", "passkey reload"],
       "tests": [
         "connect-passkey",
+        "passkey-ended-session",
         "passkey-guard",
         "passkey-last-credential",
         "passkey-lock",
@@ -944,7 +946,7 @@
     {
       "name": "visual/passkey wallet states",
       "topics": ["passkey desk", "passkey speed-up"],
-      "files": ["passkey-wallet-states.spec.ts"]
+      "files": ["passkey-evm-receive.spec.ts", "passkey-wallet-states.spec.ts"]
     },
     {
       "name": "visual/payment links",
@@ -987,8 +989,10 @@
       "files": [
         "support-dashboard-issue.spec.ts",
         "support-debug.spec.ts",
+        "support-issue-security-type.spec.ts",
         "support-issue-ticket-closed.spec.ts",
-        "support-message-origin.spec.ts"
+        "support-message-origin.spec.ts",
+        "support-staff-security-type.spec.ts"
       ]
     },
     { "name": "visual/wallet support", "topics": ["wallet support"], "files": ["passkey-wallet-support.spec.ts"] }

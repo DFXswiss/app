@@ -314,7 +314,6 @@ const mockSettings = {
 };
 jest.mock('../contexts/settings.context', () => ({ useSettingsContext: () => mockSettings }));
 jest.mock('../components/kyc-status', () => ({ KycStatusTable: () => null }));
-jest.mock('../hooks/geo-location.hook', () => ({ useGeoLocation: () => ({ countryCode: 'CH' }) }));
 jest.mock('../hooks/guard.hook', () => ({ useUserGuard: () => undefined }));
 jest.mock('../hooks/kyc-helper.hook', () => ({
   useKycHelper: () => ({
@@ -393,7 +392,18 @@ function kycSession(stepName: string, hasSession = true) {
     kycClients: [],
     kycSteps: [{ name: stepName, status: 'InProgress' }],
     currentStep,
+    connectionCountry: 'CH',
   };
+}
+
+function kycPage(stepName: string) {
+  return (
+    <MemoryRouter initialEntries={[`/kyc?code=TESTCODE&step=${stepName}`]}>
+      <Routes>
+        <Route path="/kyc" element={<KycScreen />} />
+      </Routes>
+    </MemoryRouter>
+  );
 }
 
 async function renderStep(stepName: string, { hasSession = true, cancelable = CHANGE_STEPS.includes(stepName) } = {}) {
@@ -402,13 +412,7 @@ async function renderStep(stepName: string, { hasSession = true, cancelable = CH
   mockStartStep.mockResolvedValue(current);
   mockContinueKyc.mockResolvedValue(current);
   mockGetKycInfo.mockResolvedValue(current);
-  render(
-    <MemoryRouter initialEntries={[`/kyc?code=TESTCODE&step=${stepName}`]}>
-      <Routes>
-        <Route path="/kyc" element={<KycScreen />} />
-      </Routes>
-    </MemoryRouter>,
-  );
+  const view = render(kycPage(stepName));
   await waitFor(() => expect(mockStartStep).toHaveBeenCalledWith('TESTCODE', stepName, undefined, undefined), {
     timeout: 10000,
   });
@@ -423,6 +427,7 @@ async function renderStep(stepName: string, { hasSession = true, cancelable = CH
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
   await screen.findByTestId('kyc-form', undefined, { timeout: 10000 });
+  return view;
 }
 
 async function typeField(name: string, value: string) {
@@ -482,6 +487,7 @@ beforeEach(() => {
   mockCreatedRules.splice(0, mockCreatedRules.length);
   mockCancelable.splice(0, mockCancelable.length);
   mockToggles.allowEmptyRequired = false;
+  mockSettings.allowedCountries = [COUNTRY_DE, COUNTRY_CH];
   mockToBase64.mockResolvedValue('data:application/pdf;base64,cHJvb2Y=');
   mockSetPhoneChangeData.mockResolvedValue(undefined);
   mockSetAddressChangeData.mockResolvedValue(undefined);
@@ -619,6 +625,24 @@ describe('KycScreen address change', () => {
     expect(screen.getByTestId('address.country-filter-hit')).toHaveTextContent('true');
     expect(screen.getByTestId('address.country-match-hit')).toHaveTextContent('true');
     expect(screen.getByTestId('address.country-match-empty')).toHaveTextContent('false');
+  });
+
+  it('preselects the country of a late country list only while the customer chose none', async () => {
+    mockSettings.allowedCountries = [COUNTRY_DE];
+    const view = await renderStep('AddressChange');
+    expect(screen.getByTestId('address.country-current')).toBeEmptyDOMElement();
+
+    mockSettings.allowedCountries = [COUNTRY_DE, COUNTRY_CH];
+    view.rerender(kycPage('AddressChange'));
+    await waitFor(() => expect(screen.getByTestId('address.country-current')).toHaveTextContent('CH'));
+
+    await pick('address.country', 0);
+    mockSettings.allowedCountries = [COUNTRY_DE, COUNTRY_CH];
+    view.rerender(kycPage('AddressChange'));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.getByTestId('address.country-current')).toHaveTextContent('DE');
   });
 
   it('names the missing fields when Next is clicked', async () => {

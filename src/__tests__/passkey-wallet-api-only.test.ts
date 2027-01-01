@@ -120,9 +120,11 @@ const NETWORK_MODULES: RegExp[] = [
 const ALLOWED_IMPORTS: Record<string, Set<string>> = {
   // WalletApi itself only in wallet-client.ts (FILE_EXCEPTIONS); as a type it is free like every type-only import.
   // The typed network checks of DFXswiss/packages#398: pure functions of wallet-api's config answer (`networks`), no
-  // request; the wallet reads which network wallet-api offers only through them.
+  // request; the wallet reads which network wallet-api offers only through them. WALLET_EVM_NETWORK_IDS is the list of
+  // the EVM ids among them (DFXswiss/packages#454), a constant.
   '@dfx.swiss/core': new Set([
     'ApiException',
+    'WALLET_EVM_NETWORK_IDS',
     'isWalletNetworkEnabled',
     'isWalletNetworkId',
     'walletNetworkAvailability',
