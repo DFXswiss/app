@@ -19,6 +19,7 @@ import { AddToAccount } from '../util/login-address.util';
 import { storageGet } from '../util/safe-storage';
 import { storedSessionReplacedBy } from '../util/stored-session';
 import { ReplacedSession, checkLinkSession, installLinkSessionCheck, takeReplacedSession } from '../util/url-login';
+import { webWalletType } from '../util/wallet-type-capability.util';
 import { useAppHandlingContext } from './app-handling.context';
 import { useBalanceContext } from './balance.context';
 
@@ -190,8 +191,14 @@ const WalletTypeMap: { [k in WalletType]: AuthWalletType | undefined } = {
   [WalletType.MONERO]: undefined,
   [WalletType.MAIL]: undefined,
   [WalletType.ADDRESS]: undefined,
+  // only while the DFX API names it (webWalletType, login)
   [WalletType.PASSKEY]: undefined,
 };
+
+// The wallet a new address of the passkey wallet belongs to on the DFX API, unless its link names another one. It is sent
+// only together with the wallet type (webWalletType): an API that does not name the type may still have a wallet of this
+// name, and would store it with the address. Without the name it takes its default wallet, as before.
+const WEB_WALLET_NAME = 'WebWallet';
 
 /**
  * How the browser wallet screen bounds and guards the steps of its login (switch walletLoginResilience): each step runs
@@ -441,8 +448,20 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
       // so it signs that message and sends no challenge either.
       const challenge = wallet === WalletType.PASSKEY || signsStaticMessage(address) ? undefined : info.challenge;
       const signature = await step(WalletLoginPhase.SIGNING, () => onSignMessage(address, challenge ?? info.message));
+      const webWallet = wallet === WalletType.PASSKEY ? webWalletType(info) : undefined;
       await step(WalletLoginPhase.AUTH, () =>
-        createSession(address, signature, key, wallet, challenge, replacesSession, steps, withoutSession, addTo),
+        createSession(
+          address,
+          signature,
+          key,
+          wallet,
+          challenge,
+          replacesSession,
+          steps,
+          withoutSession,
+          addTo,
+          webWallet,
+        ),
       );
     } catch (e) {
       // An attempt that already ended (a cancel, a retry, a deadline) leaves the session as it is now: a logout here
@@ -491,8 +510,9 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
     steps?: LoginSteps,
     withoutSession?: boolean,
     addTo?: AddToAccount,
+    webWallet?: AuthWalletType,
   ): Promise<string> {
-    let authWallet = wallet && WalletTypeMap[wallet];
+    let authWallet = webWallet ?? (wallet && WalletTypeMap[wallet]);
 
     if (wallet === WalletType.META_MASK) {
       const detectedWallet = getWalletType();
@@ -523,7 +543,9 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
     // render before a logout that ended them; a sign-in that replaces a live session sends only what this page load's
     // own link or widget brought.
     const sent = signInParams(replacesSession);
-    const sentWallet = walletParam(sent);
+    // Next to the key of a pending invite the name of the web wallet is only the fallback: the API replaces it with the
+    // invitation's wallet, and uses it when the invite can no longer be redeemed.
+    const sentWallet = walletParam(sent) || (webWallet ? WEB_WALLET_NAME : undefined);
 
     // The API adds a special code sent with the login to the account, also to an existing one: the special code of
     // a link waits for the customer's confirmation after the login instead (special-code-confirmation.tsx, SEC-082).
