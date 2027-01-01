@@ -191,12 +191,14 @@ describe('hardware device transport', () => {
     // The signer's own codes, and the SDK errors it keeps as cause: Ledger an Error with its own name, WebHID/WebUSB
     // a DOMException, bitbox-api a plain { code, message }.
     [walletError('hardware-cancelled'), 'cancelled'],
+    [walletError('hardware-not-selected'), 'cancelled'],
+    [walletError('hardware-firmware-outdated', { code: 'version', message: 'Unsupported version' }), 'firmware'],
+    [walletError('hardware-cancelled', { code: 'pairing-rejected', message: 'Pairing rejected' }), 'pairing-rejected'],
     [walletError('hardware-address-mismatch'), 'mismatch'],
     [walletError('hardware-account-mismatch'), 'mismatch'],
     [walletError('hardware-sdk-unavailable'), 'unavailable'],
     [walletError('hardware-firmware-outdated'), 'firmware'],
     [walletError('hardware-invalid-message'), 'message'],
-    [walletError('hardware-not-selected'), 'cancelled'],
     // Only the BitBox02 tells a refusal typed on the device from a closed chooser.
     [Object.assign(walletError('hardware-cancelled'), { device: 'bitbox02' }), 'declined'],
     [Object.assign(walletError('hardware-cancelled'), { device: 'ledger' }), 'cancelled'],

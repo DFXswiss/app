@@ -54,6 +54,7 @@
   "passkey-offline-read-only.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "passkey-offline.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "passkey-open-bfcache.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
+  "passkey-open-crypto-pay.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "passkey-open.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "passkey-password-functions.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "passkey-password-manager.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },

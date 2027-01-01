@@ -104,6 +104,7 @@ export function deviceError(error: unknown): DeviceTransportError {
   if (code === 'hardware-address-mismatch' || code === 'hardware-account-mismatch') {
     return new DeviceTransportError('mismatch', text);
   }
+  // The BitBox02 signer refuses a firmware below its lowest one (9.29.0) before it reads anything.
   if (code === 'hardware-firmware-outdated') return new DeviceTransportError('firmware', text);
   if (code === 'hardware-invalid-message') return new DeviceTransportError('message', text);
   if (code === 'hardware-sdk-unavailable') return new DeviceTransportError('unavailable', text);
@@ -113,6 +114,7 @@ export function deviceError(error: unknown): DeviceTransportError {
   }
   // The firmware takes no new request while it holds another one: it answers a wrong state or refuses the frame.
   if (/bitbox-invalid-state|HWW response opcode/i.test(text)) return new DeviceTransportError('earlier-request', text);
+  // `hardware-not-selected`: the chooser of the BitBox02 was closed.
   if (
     code === 'hardware-cancelled' ||
     code === 'hardware-not-selected' ||

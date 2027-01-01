@@ -322,6 +322,8 @@ describe('wallet package codes', () => {
       // SparkLnurlMismatchError takes the part of a scan-to-pay check that failed (for example `lnurl-offer`) under its
       // fixed code `spark-lnurl-mismatch`.
       'SparkLnurlMismatch',
+      // EvmDestinationMismatchError takes the part that differs (for example `kind`) under `evm-destination-mismatch`.
+      'EvmDestinationMismatch',
     ];
     const codes = new Set<string>();
     for (const file of files) {
@@ -383,6 +385,16 @@ describe('wallet package codes', () => {
       'spark-send-too-large',
       new WalletError('spark-send-too-large', 'leaves'),
       'This amount is too large to send in one payment.',
+    ],
+    [
+      'spark-send-cancelled',
+      new WalletError('spark-send-cancelled', 'cancelled'),
+      'The payment was cancelled. Nothing was sent.',
+    ],
+    [
+      'confirmation-failed',
+      new WalletError('confirmation-failed', 'second confirmation'),
+      'The payment could not be confirmed. Nothing was sent. Please try again.',
     ],
   ])('shows its own sentence for %s', (_code, error, sentence) => {
     expect(passkeyErrorMessage(error)).toContain(sentence);

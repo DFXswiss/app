@@ -156,9 +156,15 @@ The device transport module is not wallet code. The wallet client rule allows th
 exports, and `src/__tests__/passkey-wallet-api-only.test.ts` checks that the module loads only the hardware signers of
 `@dfx.swiss/wallet` (`@dfx.swiss/wallet/hardware` and its subpaths `ledger`, `ledger-ble`, `trezor`, `bitbox02`) and
 its own files and uses no network global. The signers load their device SDK themselves (`@ledgerhq/hw-transport-*` with
-`ledger-bitcoin`, `@trezor/connect-web`, `@bitboxswiss/bitbox-api`), each only when its device is chosen. The BitBox02
-sign-in of the main app (`src/hooks/wallets/bitbox.hook.ts`) uses `bitbox-api` 0.13.0, which npm marks as deprecated in
-favour of `@bitboxswiss/bitbox-api`.
+`ledger-bitcoin`, `@trezor/connect-web`, `@bitboxswiss/bitbox-api`), each only when its device is chosen.
+
+`BitBox02Signer` runs on `@bitboxswiss/bitbox-api` 0.4.0 since `@dfx.swiss/wallet` `2.0.0-beta.25`. It closes the device
+also while a request waits there, which `bitbox-api` 0.13.0 could not (`docs/own-key-wallets.md`, proof 11 of section
+8.2), and refuses a firmware below 9.29.0; the page then asks to update it. The BitBox02 sign-in of the main app
+(`src/hooks/wallets/bitbox.hook.ts`) stays on `bitbox-api` 0.13.0, which npm marks as deprecated in favour of
+`@bitboxswiss/bitbox-api`. Both keep the pairing in the same `localStorage` entry (`bitbox02Config`), so a paired device stays paired.
+`package.json` overrides the `bitcoinjs-lib` 7.0.1 below `@bitboxswiss/bitbox-api` with the version of the app
+(GHSA-8vv3-6qpc-gpw6).
 
 ## Device and platform
 
@@ -200,8 +206,8 @@ instead of the steps and the button (`UNSUPPORTED_TEXT`).
 
 ## Dependencies
 
-- `@dfx.swiss/wallet` `2.0.0-beta.25` (DFXswiss/packages#439), `@dfx.swiss/react` `2.0.0-beta.22` and `@dfx.swiss/core`
-  `2.0.0-beta.43` (both keep the calls of DFXswiss/packages#439): the signers of
+- `@dfx.swiss/wallet` `2.0.0-beta.37`, `@dfx.swiss/react` `2.0.0-beta.26` and `@dfx.swiss/core` `2.0.0-beta.43`, which
+  keep the calls of DFXswiss/packages#439 (first in wallet `2.0.0-beta.25`): the signers of
   `@dfx.swiss/wallet/hardware` (`connect`, `showAddress`, `signPsbt`, `disconnect`, and `signKeyProof` of the BitBox02),
   the send of a device account in `BitcoinSend`, the receive address (`walletReceiveAddress`, `hardwareCanShowAddress`)
   and the calls of `useWalletApi`.

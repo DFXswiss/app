@@ -13,6 +13,12 @@ const mockSign = jest.fn();
 const mockRelease = jest.fn();
 const mockCeremony = jest.fn();
 const mockConfig = jest.fn();
+const mockOpenCryptoPay = {
+  openCryptoPayCreate: jest.fn(),
+  openCryptoPayPayment: jest.fn(),
+  openCryptoPayRenew: jest.fn(),
+  openCryptoPaySelect: jest.fn(),
+};
 
 jest.mock('@dfx.swiss/wallet', () => ({
   KeyRing: { fromMnemonic: jest.fn() },
@@ -75,6 +81,9 @@ jest.mock('@dfx.swiss/wallet', () => ({
     return {};
   },
   createDefaultKeyValueStore: () => ({}),
+  openCryptoPaySendApi: (api: object, payment: object) => ({ ...api, pays: payment }),
+  openCryptoPaySendParams: (payment: object, own: object) => ({ pays: payment, ...own }),
+  openCryptoPayRecoveryApi: (api: object, payment: object, own: object) => ({ ...api, recovers: payment, ...own }),
 }));
 
 jest.mock('@dfx.swiss/core', () => ({
@@ -82,7 +91,7 @@ jest.mock('@dfx.swiss/core', () => ({
     return {};
   },
   WalletApi: function WalletApi() {
-    return { config: () => mockConfig() };
+    return { config: () => mockConfig(), ...mockOpenCryptoPay };
   },
   isConfirmationKeyMissing: () => false,
 }));
@@ -92,6 +101,7 @@ jest.mock('../components/home/wallet/passkey-host', () => ({
   walletEnvForHost: () => 'stg',
 }));
 
+import type { WalletOpenCryptoPayPayment } from '@dfx.swiss/core';
 import type { KeyRing, OpenedImportedWallet } from '@dfx.swiss/wallet';
 import { passkeyErrorMessage } from '../components/home/wallet/passkey-error-text';
 import { setOpenPasskey, updateOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
@@ -210,6 +220,40 @@ describe('the check before the signature of every send of the wallet client', ()
     await expect(Promise.resolve(check(PREPARED))).resolves.toBe(true);
     imported.wipe();
     await expect(Promise.resolve(check(PREPARED))).resolves.toBe(false);
+  });
+
+  it.each([
+    ['a passkey', passkeySession],
+    ['a password or e-mail', emailSession],
+  ])('checks and gates the OpenCryptoPay payment of %s session on its own routes', async (_name, sessionOf) => {
+    const keys = ring();
+    const session = sessionOf(keys);
+    setOpenPasskey(session);
+    const payment = { id: 'p-1' } as unknown as WalletOpenCryptoPayPayment;
+    const own = { addresses: ['bcrt1qown'], changeAddress: 'bcrt1qown' };
+    const gated = { keys, token: session.token, confirmTransaction: expect.any(Function) };
+    const pay = createWalletClient().openCryptoPaySend(session, keys, payment);
+    expect(pay.sender).toMatchObject({ options: { api: { pays: payment }, ...gated } });
+    expect(pay.params(own)).toEqual({ pays: payment, ...own });
+    const back = { changeAddress: 'bcrt1qown', feeRate: 'fast' as const };
+    const recovery = createWalletClient().openCryptoPayRecovery(session, keys, payment, back);
+    expect(recovery).toMatchObject({ options: { api: { recovers: payment, ...back }, ...gated } });
+    const checks = [checkOf(pay.sender), checkOf(recovery)];
+    for (const check of checks) await expect(Promise.resolve(check(PREPARED))).resolves.toBe(true);
+    setOpenPasskey(undefined);
+    for (const check of checks) await expect(Promise.resolve(check(PREPARED))).resolves.toBe(false);
+  });
+
+  it("asks wallet-api's OpenCryptoPay routes with the token of the session", async () => {
+    const routes = createWalletClient().openCryptoPay(passkeySession(ring()));
+    await routes.create('link');
+    await routes.read('p-1', 20);
+    await routes.renew('p-1');
+    await routes.select('p-1', 'm-1');
+    expect(mockOpenCryptoPay.openCryptoPayCreate).toHaveBeenCalledWith({ input: 'link' }, 'passkey-token');
+    expect(mockOpenCryptoPay.openCryptoPayPayment).toHaveBeenCalledWith('p-1', { waitSeconds: 20 }, 'passkey-token');
+    expect(mockOpenCryptoPay.openCryptoPayRenew).toHaveBeenCalledWith('p-1', 'passkey-token');
+    expect(mockOpenCryptoPay.openCryptoPaySelect).toHaveBeenCalledWith('p-1', { methodId: 'm-1' }, 'passkey-token');
   });
 
   it('signs nothing when the wallet is locked during the passkey ceremony, and says that nothing was sent', async () => {
