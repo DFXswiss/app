@@ -287,6 +287,10 @@ test('a pull request is held only by what it brings itself', (t) => {
     ['a wrong ignored_until', `${passed(80)},`, `${passed(80)},soon`, 1],
     ['a red row it no longer ignores', `${red}${UNTIL}`, red, 1],
     ['a green row', red, `${passed(1)},`, 0],
+    ['an old row it no longer ignores', `${passed(80)},${UNTIL}`, `${passed(80)},`, 1],
+    ['an old row whose ignored time ran out', `${passed(80)},${at(1)}`, `${passed(80)},${at(1)}`, 0],
+    ['an old row whose ignored time ran out and that it clears', `${passed(80)},${at(1)}`, `${passed(80)},`, 0],
+    ['an old result in place of a fresh one', `${passed(1)},`, `${passed(80)},`, 1],
   ]) {
     assert.equal(judgeChange(t, row(before), row(after)).code, code, what);
   }
@@ -329,6 +333,19 @@ test('a pull request is compared with the entries of its base too, and its own e
   // Red by an entry of the change: it did, unless it changes nothing but the lists.
   assert.equal(change(list({}), list(red), other).code, 1);
   assert.equal(change(list({}), list(red), {}).code, 0);
+
+  // It removes the newest entry, so the old row of the file is the last result again, also when it changes only lists.
+  const fresh = entry(at(2), '0a1b2c3d', 'pass,');
+  const removed = Object.fromEntries(Object.keys(fresh).map((file) => [file, null]));
+  for (const files of [other, {}]) {
+    const { code, lines } = change(list(fresh), list(removed), files);
+    assert.equal(code, 1);
+    assert.deepEqual(lines.slice(-3), ['## Brought by this change', '', '- jest/b c: old']);
+  }
+  // An entry that was old itself made nothing fresh.
+  const stale = entry(at(75), '0a1b2c3d', 'pass,');
+  const gone = Object.fromEntries(Object.keys(stale).map((file) => [file, null]));
+  assert.equal(change(list(stale), list(gone), other).code, 0);
 });
 
 test('a change of the lists alone, as of a measuring run, enters a red run without being held', (t) => {
