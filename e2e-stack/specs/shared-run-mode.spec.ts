@@ -107,6 +107,12 @@ test.describe('Shared spec files in the run mode (stand-in of the test stack)', 
         spec === 'shared/key-pair-new-customer.spec.ts',
         'the login of a fresh key pair writes; auth.spec.ts does it in the stack',
       );
+      // Every test of the file is skipped without the key of a customer, and the stand-in has none, so nothing of it
+      // could pass here.
+      test.skip(
+        spec === 'shared/test-customer.spec.ts',
+        'it needs the key of a test customer; test-customer-proof.spec.ts runs its checks in the stack',
+      );
       const { allowed, answered } = standInListOf(loadAllowedRequests().dev, DEV, {
         appHost: app.host,
         apiHost: new URL(STACK_API_URL).host,
