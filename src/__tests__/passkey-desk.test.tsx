@@ -163,15 +163,19 @@ jest.mock('../components/home/wallet/wallet-client', () => ({
 // passkey-spark-receive.test.tsx); here they only show where the desk puts them and what it hands them.
 const mockSparkScope = jest.fn();
 let mockSparkCheck: ((input: string) => Promise<unknown>) | undefined;
+let mockSparkCompare: (() => Promise<unknown> | undefined) | undefined;
 let mockOpenSendsAsked = false;
 jest.mock('../components/home/wallet/passkey-spark', () => ({
   PasskeySparkScope: (props: {
     open: unknown;
     config?: unknown;
     checkRef?: { current: unknown };
+    compareRef?: { current: unknown };
     children: React.ReactNode;
   }) => {
     mockSparkScope({ open: props.open, config: props.config });
+    // The comparison with the Spark network, while wallet-api offers it.
+    if (props.compareRef) props.compareRef.current = mockSparkCompare;
     // As the scope does while Lightning is on: it hands the destination check of its Spark wallet to the desk.
     if (props.checkRef) props.checkRef.current = mockSparkCheck;
     return <>{props.children}</>;
@@ -179,6 +183,7 @@ jest.mock('../components/home/wallet/passkey-spark', () => ({
   PasskeySparkBalance: (props: { currency: string }) => (
     <div data-testid="spark-balance" data-currency={props.currency} />
   ),
+  PasskeySparkIncoming: () => <div data-testid="spark-incoming" />,
   PasskeySparkNotice: () => <div data-testid="spark-notice" />,
   // The module's own decisions: the spark family with the network Spark or Lightning, and a destination's network.
   sparkOn: jest.requireActual('../components/home/wallet/passkey-spark').sparkOn,
@@ -354,6 +359,12 @@ import {
   type OpenPasskey,
 } from '../components/home/wallet/passkey-session';
 import { askSettings } from '../components/home/wallet/passkey-settings-return';
+import {
+  SPARK_COMPARE_FAILED,
+  SPARK_COMPARE_LIMIT,
+  SPARK_COMPARE_TIMEOUT,
+  SPARK_COMPARING,
+} from '../components/home/wallet/passkey-spark-refresh';
 import {
   forgetTransactionConfirmationState,
   transactionConfirmationOn,
@@ -973,6 +984,114 @@ describe('PasskeyDesk', () => {
       statusCode: 503,
       code: 'WalletApiBusy',
       userMessage: 'The wallet is busy. Try again in a moment.',
+    });
+
+    // A reload of the visitor also has wallet-api compare the Spark wallet with the Spark network, where it offers that.
+    describe('with the comparison with the Spark network', () => {
+      let ends: ((outcome: unknown) => void)[];
+      const compare = jest.fn();
+
+      beforeEach(() => {
+        ends = [];
+        compare.mockImplementation(() => new Promise((resolve) => ends.push(resolve)));
+        mockSparkCompare = compare;
+      });
+      afterEach(() => {
+        mockSparkCompare = undefined;
+      });
+
+      const finish = (outcome: unknown) => act(async () => ends.forEach((end) => end(outcome)));
+
+      it('shows the reload as running until the comparison has ended, and leaves the wallet usable meanwhile', async () => {
+        open();
+        await renderHome();
+        await click('Reload wallet');
+        await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
+        expect(compare).toHaveBeenCalledTimes(1);
+        expect(mockGetAccount).toHaveBeenCalledTimes(2);
+        expect(reloadButton()).toHaveAttribute('aria-busy', 'true');
+        expect(actionButton('Send')).toBeEnabled();
+
+        await finish({ kind: 'done' });
+        expect(reloadButton()).toHaveAttribute('aria-busy', 'false');
+        expect(screen.queryByRole('status')).not.toBeInTheDocument();
+      });
+
+      it('compares nothing while the desk is busy, when the reload does not run either', async () => {
+        open();
+        await renderHome();
+        const button = reloadButton();
+        // The second click comes before the screen shows the first one's reload.
+        await act(async () => {
+          button.click();
+          button.click();
+        });
+        expect(compare).toHaveBeenCalledTimes(1);
+        expect(mockGetAccount).toHaveBeenCalledTimes(2);
+        await finish({ kind: 'done' });
+      });
+
+      it.each([
+        ['failed', { kind: 'failed', code: 'no-session' }, SPARK_COMPARE_FAILED],
+        ['took too long', { kind: 'failed', code: 'timeout' }, SPARK_COMPARE_TIMEOUT],
+        ['was refused by the limit', { kind: 'limit', seconds: 42 }, SPARK_COMPARE_LIMIT.replace('{{seconds}}', '42')],
+      ])('says on the home that the comparison %s', async (_name, outcome, text) => {
+        open();
+        await renderHome();
+        await click('Reload wallet');
+        await finish(outcome);
+        expect(await screen.findByText(text)).toBeInTheDocument();
+        expect(reloadButton()).toHaveAttribute('aria-busy', 'false');
+      });
+
+      it('says nothing of a failed comparison after the visitor left the home', async () => {
+        open();
+        await renderHome();
+        await click('Reload wallet');
+        await browse('/wallet/receive');
+        await finish({ kind: 'failed', code: null });
+        expect(screen.queryByText(SPARK_COMPARE_FAILED)).not.toBeInTheDocument();
+      });
+
+      it('says nothing where wallet-api has no comparison after all', async () => {
+        open();
+        await renderHome();
+        await click('Reload wallet');
+        await finish({ kind: 'none' });
+        expect(reloadButton()).toHaveAttribute('aria-busy', 'false');
+        expect(screen.queryByRole('status')).not.toBeInTheDocument();
+      });
+
+      it('names the running comparison in the settings, then how it ended', async () => {
+        open();
+        await renderHome();
+        await click('Settings');
+        await click('Reload data');
+        expect(await screen.findByText(SPARK_COMPARING)).toBeInTheDocument();
+        expect(screen.queryByText('Data reloaded.')).not.toBeInTheDocument();
+        await finish({ kind: 'done' });
+        expect(screen.getByText('Data reloaded.')).toBeInTheDocument();
+
+        ends = [];
+        await click('Reload data');
+        await finish({ kind: 'limit', seconds: 7 });
+        expect(screen.getByText(SPARK_COMPARE_LIMIT.replace('{{seconds}}', '7'))).toBeInTheDocument();
+        expect(screen.queryByText('Data reloaded.')).not.toBeInTheDocument();
+      });
+
+      it('leaves the note of another action of the settings alone', async () => {
+        open();
+        await renderHome();
+        await click('Settings');
+        await click('Reload data');
+        expect(await screen.findByText(SPARK_COMPARING)).toBeInTheDocument();
+        mockClient.credentials.mockResolvedValueOnce([{}]);
+        await click('Check passkey status');
+        expect(await screen.findByText('Passkeys on this account: 1.')).toBeInTheDocument();
+        await finish({ kind: 'failed', code: null });
+        expect(screen.getByText('Passkeys on this account: 1.')).toBeInTheDocument();
+        expect(screen.queryByText(SPARK_COMPARE_FAILED)).not.toBeInTheDocument();
+      });
     });
 
     it('shows a failed reload of the reload button as a toast', async () => {
@@ -4155,6 +4274,8 @@ describe('PasskeyDesk', () => {
       try {
         await browse('/wallet/ultra');
         expect(page('DFX Ultra').closest('main')).not.toHaveClass('passkey-page-top');
+        // The frame wallet-glass.css gives its distance from the edges.
+        expect(page('DFX Ultra').closest('main')).toHaveClass('passkey-page-main');
       } finally {
         FeatureFlags.ultra = ultra;
       }
@@ -9376,6 +9497,8 @@ describe('PasskeyDesk with the portfolio', () => {
     expect(rows[0]).not.toHaveTextContent('Bitcoin Regtest');
     expect(screen.queryByTestId('spark-balance')).not.toBeInTheDocument();
     expect(screen.getByTestId('spark-notice')).toBeInTheDocument();
+    // A payment that arrived and is not in the row of Bitcoin yet shows beside the list.
+    expect(screen.getByTestId('spark-incoming')).toBeInTheDocument();
     // The account's own asset row gives way to the asset list, and there is no address section of its own.
     expect(screen.queryByText('0.00015 BTC')).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Your wallet' })).not.toBeInTheDocument();
@@ -9624,6 +9747,106 @@ describe('PasskeyDesk with the portfolio', () => {
     expect(within(panel).queryByTestId('passkey-address-reuse')).not.toBeInTheDocument();
   });
 
+  // A holding read earlier stays in the list when wallet-api takes its network off: its address must not.
+  describe('the EVM address of an asset after a later config answer', () => {
+    const COPY_EVM = 'Copy address Ethereum & EVM';
+    const offerEvm = (evm: boolean, ...ids: string[]) => ({
+      networks: { BitcoinRegtest: true, ...Object.fromEntries(ids.map((id) => [id, true])) },
+      families: { bitcoin: true, evm, spark: false },
+      features: PORTFOLIO_ON,
+    });
+    const row = (name: string) =>
+      within(screen.getByRole('region', { name: 'Your assets' }))
+        .getAllByTestId('passkey-asset-row')
+        .find((item) => item.getAttribute('data-asset') === name) as HTMLElement;
+    const refresh = async () => {
+      const calls = mockGetConfig.mock.calls.length;
+      await act(async () => publishLiveVersion());
+      await waitFor(() => expect(mockGetConfig.mock.calls.length).toBeGreaterThan(calls));
+      await act(async () => undefined);
+    };
+    const expectAddress = (name: string, networks: string) => {
+      const panel = within(row(name)).getByTestId('passkey-asset-address');
+      expect(within(panel).getByTitle(EVM_ADDRESS)).toBeInTheDocument();
+      expect(within(panel).getByRole('button', { name: COPY_EVM })).toBeInTheDocument();
+      expect(within(panel).getByTestId('passkey-evm-warning')).toHaveTextContent(`simulated networks: ${networks}.`);
+    };
+    // The row is still there and open, with its balance, but without an address, Copy or a warning.
+    const expectNoAddress = (name: string) => {
+      const item = row(name);
+      expect(within(item).getByTestId('passkey-asset-network')).toBeInTheDocument();
+      expect(within(item).queryByTestId('passkey-asset-address')).toBeNull();
+      expect(within(item).queryByRole('button', { name: COPY_EVM })).toBeNull();
+      expect(within(item).queryByTestId('passkey-evm-warning')).toBeNull();
+      expect(item.innerHTML).not.toContain(EVM_ADDRESS);
+    };
+
+    // Ether on Ethereum and a token on Base alone, both open with the address of the wallet.
+    beforeEach(async () => {
+      const assetOf = (network: string, asset: string) => ({
+        ...REGISTRY.assets[0],
+        id: `${network}:${asset}`,
+        asset,
+        network,
+        family: 'evm',
+        symbol: asset,
+        name: asset,
+      });
+      mockGetAssets.mockResolvedValue({
+        ...REGISTRY,
+        networks: ['Ethereum', 'Base'].map((id) => ({ id, name: id, family: 'evm', testnet: false })),
+        assets: [assetOf('Ethereum', 'ETH'), assetOf('Base', 'TOKEN')],
+      });
+      mockGetPortfolio.mockImplementation(async (currency: string) => {
+        const answer = portfolioAnswer(currency);
+        const ether = { ...answer.assets[0], assetId: 'Ethereum:ETH' };
+        const token = { ...answer.assets[0], assetId: 'Base:TOKEN' };
+        return {
+          ...answer,
+          assets: [ether, token],
+          holdings: [
+            holdingOf('ETH', 'Ether', [ether], { symbol: 'ETH' }),
+            holdingOf('TOKEN', 'Token', [token], { symbol: 'TOKEN' }),
+          ],
+        };
+      });
+      mockGetConfig.mockResolvedValue(offerEvm(true, 'Ethereum', 'Base'));
+      open();
+      await renderDesk();
+      await click(/^Ether/, row('ETH'));
+      await click(/^Token/, row('TOKEN'));
+      expectAddress('ETH', 'Ethereum, Base');
+      expectAddress('TOKEN', 'Ethereum, Base');
+    });
+
+    it('goes from the asset of a network that is off, and stays at that of a network still on', async () => {
+      mockGetConfig.mockResolvedValue(offerEvm(true, 'Ethereum'));
+      await refresh();
+      expectNoAddress('TOKEN');
+      expectAddress('ETH', 'Ethereum');
+
+      mockGetConfig.mockResolvedValue(offerEvm(true, 'Ethereum', 'Base'));
+      await refresh();
+      expectAddress('TOKEN', 'Ethereum, Base');
+    });
+
+    it.each<[string, () => unknown]>([
+      ['has the family off', () => mockGetConfig.mockResolvedValueOnce(offerEvm(false, 'Ethereum', 'Base'))],
+      ['fails', () => mockGetConfig.mockRejectedValueOnce(new Error('server error'))],
+      ['is malformed', () => mockGetConfig.mockResolvedValueOnce({ families: null, networks: { Ethereum: true } })],
+    ])('goes from every asset when that answer %s, until a later one offers EVM', async (_name, answer) => {
+      answer();
+      await refresh();
+      expectNoAddress('ETH');
+      expectNoAddress('TOKEN');
+      expect(document.body.innerHTML).not.toContain(EVM_ADDRESS);
+
+      await refresh();
+      expectAddress('ETH', 'Ethereum, Base');
+      expectAddress('TOKEN', 'Ethereum, Base');
+    });
+  });
+
   it('leads from the address of Bitcoin in the glass list to its code on Receive', async () => {
     open();
     await renderDesk({}, '/wallet', true);
@@ -9631,6 +9854,23 @@ describe('PasskeyDesk with the portfolio', () => {
     await click(/^Test Bitcoin/, row);
     await click(/^Show QR code/, row);
     expect(pathname()).toBe('/wallet/receive');
+  });
+
+  it('leads to no code from the glass list while a payment is being submitted', async () => {
+    const session = open();
+    await renderDesk({}, '/wallet', true);
+    const row = within(screen.getByRole('region', { name: 'Your assets' })).getByTestId('passkey-asset-row');
+    await click(/^Test Bitcoin/, row);
+    const operation = new Promise(() => undefined);
+    await act(async () => {
+      reserveDeskSend(session, operation, { status: 'submitting' });
+      // Before the button is gone from the screen.
+      fireEvent.click(within(row).getByRole('button', { name: /^Show QR code/ }));
+    });
+    expect(pathname()).toBe('/wallet');
+    expect(within(row).queryByRole('button', { name: /^Show QR code/ })).toBeNull();
+    await act(async () => settleDeskSend(session, operation, undefined));
+    expect(within(row).getByRole('button', { name: /^Show QR code/ })).toBeInTheDocument();
   });
 
   it('says why the address of a family cannot be shown, without a copy button', async () => {
@@ -11782,6 +12022,80 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       }
     });
 
+    // The home page follows the same newest answer as the address itself; an open Receive page only loses EVM.
+    describe('without Expert mode, when EVM goes off', () => {
+      beforeEach(() => {
+        FeatureFlags.walletExpertMode = false;
+      });
+      const OFFS: [string, () => unknown][] = [
+        ['the request fails', () => mockGetConfig.mockRejectedValueOnce(new Error('server error'))],
+        ['the answer is malformed', () => mockGetConfig.mockResolvedValueOnce({ families: null, networks: {} })],
+      ];
+
+      it.each(OFFS)('the rows of Show wallet name only networks still on, and none once %s', async (_name, fail) => {
+        offer('Bitcoin', 'Ethereum', 'Base');
+        await home(OFF);
+        await click('Show wallet');
+        expect(screen.getByTitle(EVM_ADDRESS)).toBeInTheDocument();
+        expect(screen.getByTestId('passkey-evm-warning')).toHaveTextContent('simulated networks: Ethereum, Base.');
+
+        offer('Bitcoin', 'Ethereum');
+        await refresh();
+        expect(screen.getByTitle(EVM_ADDRESS)).toBeInTheDocument();
+        expect(screen.getByTestId('passkey-evm-warning')).toHaveTextContent('simulated networks: Ethereum.');
+
+        fail();
+        await refresh();
+        expectNoEvmAddress();
+        expect(screen.queryByRole('button', { name: 'Copy address Ethereum & EVM' })).toBeNull();
+        expect(screen.queryByText('Ethereum & EVM')).toBeNull();
+      });
+
+      it.each(OFFS)('Receive keeps its page and open Bitcoin address, without EVM, while %s', async (_name, fail) => {
+        offer(...EVM_IDS);
+        await home(OFF);
+        await click('Receive');
+        const offered = networkButtons();
+        expect(offered).toContain('EVM');
+        await click('Bitcoin Onchain');
+        const shown = receiveAddress()?.getAttribute('aria-label');
+        expect(shown).toContain('bcrt1q');
+
+        fail();
+        await refresh();
+        expect(screen.queryByTestId('receive-panel')).toBeNull();
+        expect(networkButtons()).toEqual(offered.filter((name) => name !== 'EVM'));
+        expect(receiveAddress()).toHaveAttribute('aria-label', shown);
+        expect(document.body.innerHTML).not.toContain(EVM_ADDRESS);
+
+        await refresh();
+        expect(networkButtons()).toEqual(offered);
+        expect(receiveAddress()).toHaveAttribute('aria-label', shown);
+      });
+
+      it.each(OFFS)('a Mainnet with EVM alone offers no network while %s', async (_name, fail) => {
+        offer('Ethereum');
+        await home(OFF);
+        expect(screen.queryByTestId('passkey-no-network')).toBeNull();
+        fail();
+        await refresh();
+        expect(screen.getByTestId('passkey-no-network')).toBeInTheDocument();
+        await refresh();
+        expect(screen.queryByTestId('passkey-no-network')).toBeNull();
+      });
+
+      it.each(OFFS)('the wallet shows Testnet where only that is left while %s', async (_name, fail) => {
+        offer('Ethereum', 'Waystone');
+        await home(OFF);
+        expect(screen.queryByTestId('passkey-testnet')).toBeNull();
+        fail();
+        await refresh();
+        expect(testnetRows()).toEqual(['waystone']);
+        await refresh();
+        expect(screen.queryByTestId('passkey-testnet')).toBeNull();
+      });
+    });
+
     it('keeps the open Bitcoin address when the newest config request fails', async () => {
       offer(...EVM_IDS);
       await home(MAINNET);
@@ -12417,6 +12731,8 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
           expect(address).toHaveAttribute('aria-label', 'bcrt1qreceiveaddress2');
           await click('Spark', screen.getByRole('group', { name: 'Network' }));
           expect(screen.getByTestId('passkey-network-spark')).toBeInTheDocument();
+          // This page shows no balance: a transfer that arrives shows below its address.
+          expect(screen.getByTestId('spark-incoming')).toBeInTheDocument();
         } else {
           expect(mockNavigate).toHaveBeenLastCalledWith({ pathname: path }, { state, clearParams: ['network'] });
         }
@@ -12600,6 +12916,8 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
         for (const name of ['History', 'Your assets', 'Cash balances'])
           expect(screen.queryByRole('region', { name })).toBeNull();
         expect(screen.queryByText(/^Total balance/)).toBeNull();
+        // The first payment that arrives shows here too, while it is not credited yet.
+        expect(screen.getByTestId('spark-incoming')).toBeInTheDocument();
         await click('Transfer to your wallet From another wallet or an exchange');
         expect(pathname()).toBe('/wallet/receive');
         await click('Back', page('Receive'));
@@ -12701,6 +13019,30 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
         await waitFor(() => expect(welcome()).toBeNull());
         expect(dock()).toBeInTheDocument();
       });
+    });
+
+    it.each([
+      ['a passkey wallet', {}],
+      ['a password wallet', { password: {} }],
+    ])('asks for an amount and shows the incoming payment beside an EVM address: %s', async (_kind, patch) => {
+      await sendGlassCode.load();
+      FeatureFlags.walletExpertMode = false;
+      offer('Bitcoin', 'Ethereum');
+      open(ring(), { bitcoinNetwork: 'mainnet', ...(patch as Partial<OpenPasskey>) });
+      await renderDesk({}, '/wallet/receive?network=bitcoin', true);
+      expect(networkButtons()).toEqual(['On-Chain', 'EVM']);
+      expect(await screen.findByRole('button', { name: 'Set an amount' })).toBeInTheDocument();
+      expect(screen.getByTestId('passkey-qr-mark')).toHaveAttribute('data-sign', 'onchain');
+      mockGetAccount.mockImplementation(async (_blockchain: string, body: { receiveAddresses?: string[] }) => {
+        const answer = await account(2)(body);
+        const incoming = { txid: 't2', confirmed: false, time: null, netAmount: 5000, direction: 'incoming' };
+        return { ...answer, history: [incoming, ...answer.history] };
+      });
+      await act(async () => publishLiveVersion());
+      expect(await screen.findByText('Payment on its way')).toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-receive-address')).toBeNull();
+      await click('Done');
+      expect(pathname()).toBe('/wallet');
     });
 
     // wallet-api offers Lightning and an EVM address but not the network Spark: Lightning says what it waits for.

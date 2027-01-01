@@ -30,6 +30,16 @@ export async function switchExpertModeOn(page: Page): Promise<void> {
 }
 
 /**
+ * The choice Off and On of Expert mode in the open settings: the glass design unfolds it below a row of that name, without
+ * it the choice stands in the group Display.
+ */
+export async function expertModeChoice(sheet: Locator): Promise<Locator> {
+  if (!glassOn()) return sheet.getByRole('group', { name: 'Expert mode', exact: true });
+  await sheet.getByRole('button', { name: 'Expert mode' }).click();
+  return sheet.getByRole('group', { name: 'Additional features' });
+}
+
+/**
  * Settings -> Expert mode -> Testnet, as a visitor does (DFXswiss/app#2315): each choice shows as made only once
  * wallet-api stored it (POST /v1/wallet/settings, DFXswiss/wallet-api#232); the desk then shows Testnet's one notice and
  * the asset list of Testnet's networks. Returns those networks, as wallet-api in DEV offers them.
@@ -37,10 +47,7 @@ export async function switchExpertModeOn(page: Page): Promise<void> {
 export async function enterTestnet(page: Page): Promise<readonly TestnetNetwork[]> {
   await page.getByRole('button', { name: 'Settings' }).click();
   const sheet = page.getByRole('dialog', { name: 'Settings' });
-  // The glass design has a row for it that unfolds the choice; without the design the choice stands open.
-  if (glassOn()) await sheet.getByRole('button', { name: 'Expert mode' }).click();
-  const choice = sheet.getByRole('group', { name: glassOn() ? 'Additional features' : 'Expert mode' });
-  const on = choice.getByRole('button', { name: 'On', exact: true });
+  const on = (await expertModeChoice(sheet)).getByRole('button', { name: 'On', exact: true });
   await on.click({ timeout: 60_000 });
   await expect(on).toHaveAttribute('aria-pressed', 'true', { timeout: 60_000 });
   const network = sheet.getByRole('group', { name: 'Network' });

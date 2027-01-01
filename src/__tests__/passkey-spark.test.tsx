@@ -12,7 +12,10 @@ jest.mock('@dfx.swiss/react', () => ({
   // A case that resets every mock still gets the stable routes.
   useWalletApi: (token?: string) => mockUseWalletApi(token) ?? mockLookups,
 }));
+// POST /v1/wallet/spark/refresh of the open wallet.
+const mockRequestRefresh = jest.fn();
 jest.mock('../components/home/wallet/wallet-client', () => ({
+  requestSparkRefresh: (token: string) => mockRequestRefresh(token),
   createWalletClient: () => ({
     sparkSession: (session: unknown, config: unknown) => mockSparkSession(session, config),
     // A case that resets every mock still gets the stable requests.
@@ -28,6 +31,7 @@ jest.mock('../contexts/settings.context', () => ({
 }));
 
 import { act, render, screen } from '@testing-library/react';
+import type { JSX } from 'react';
 import type { WalletCurrency } from '../components/home/wallet/passkey-price';
 import type { OpenPasskey } from '../components/home/wallet/passkey-session';
 import {
@@ -35,6 +39,7 @@ import {
   PasskeySparkNotice,
   sparkClaimBlocked,
   sparkClaimText,
+  PasskeySparkIncoming,
   PasskeySparkScope,
   SPARK_BALANCE_FAILED,
   SPARK_CONNECTING,
@@ -49,7 +54,9 @@ import {
   sparkStatusText,
   usePasskeySpark,
   type PasskeySpark,
+  type SparkCompare,
 } from '../components/home/wallet/passkey-spark';
+import { forgetSparkStarts, SPARK_COMPARING } from '../components/home/wallet/passkey-spark-refresh';
 
 type Wallet = Extract<PasskeySpark, { status: 'open' }>['wallet'];
 
@@ -86,16 +93,33 @@ function walletState(
       loading: false,
       ...patch.balance,
     },
+    payments: { items: [], loadedAt: 1, loading: false },
+    sends: { open: [], recent: [], loadedAt: 1, loading: false },
+    refresh: () => Promise.resolve(),
   } as unknown as Wallet;
 }
 
 interface Device {
+  name: string;
   connect: jest.Mock;
   disconnect: jest.Mock;
+  state: jest.Mock;
 }
 
-function device(): Device {
-  return { connect: jest.fn(() => Promise.resolve()), disconnect: jest.fn(() => Promise.resolve()) };
+function device(name = 'device'): Device {
+  return {
+    name,
+    connect: jest.fn(() => Promise.resolve()),
+    disconnect: jest.fn(() => Promise.resolve()),
+    state: jest.fn(() => Promise.resolve({ wallet: null })),
+  };
+}
+
+// The hook gets the session through the link of passkey-spark-live.ts, never a timer of its own.
+function expectHooked(session: object, options: { sessionToken: string; blockchain: string }): void {
+  const [linked, given] = mockUseSparkWallet.mock.calls[mockUseSparkWallet.mock.calls.length - 1];
+  for (const [key, value] of Object.entries(session)) if (typeof value !== 'function') expect(linked[key]).toBe(value);
+  expect(given).toEqual({ ...options, refreshMs: 0 });
 }
 
 let seen: PasskeySpark | undefined;
@@ -126,6 +150,7 @@ async function settle(): Promise<void> {
 
 beforeEach(() => {
   seen = undefined;
+  forgetSparkStarts();
   delete window.__dfxHandbookSpark;
   // One object per test, as the package's hook keeps its state object while nothing changed.
   mockUseSparkWallet.mockReturnValue(walletState());
@@ -184,15 +209,12 @@ describe('PasskeySparkScope', () => {
     expect(mockSparkSession).toHaveBeenCalledWith(open, { families: { spark: true }, sparkNetwork: 'regtest' });
     expect(session.connect).toHaveBeenCalledTimes(1);
     expect(session.connect).toHaveBeenCalledWith(keys);
-    expect(mockUseSparkWallet).toHaveBeenLastCalledWith(session, {
-      sessionToken: 'wallet-token',
-      blockchain: BLOCKCHAIN,
-    });
+    expectHooked(session, { sessionToken: 'wallet-token', blockchain: BLOCKCHAIN });
     // The lookup routes of scan to pay go with the wallet, with the session of this wallet, and the device's own
     // requests of a third-party server for the same config (owner decision D2).
     expect(seen).toEqual({
       status: 'open',
-      wallet,
+      wallet: { ...wallet, loadMorePayments: expect.any(Function), declineOpenSend: expect.any(Function) },
       lookups: mockLookups,
       deviceLnurl: mockDeviceLnurl,
       confirmation: 'passkey',
@@ -361,8 +383,8 @@ describe('PasskeySparkScope', () => {
   });
 
   it('starts a new session for another wallet session and keeps the one it has for the same', async () => {
-    const first = device();
-    const second = device();
+    const first = device('first');
+    const second = device('second');
     mockSparkSession.mockReturnValueOnce(first).mockReturnValueOnce(second);
     const view = render(scope(passkey(), SPARK_ON));
     await settle();
@@ -379,10 +401,7 @@ describe('PasskeySparkScope', () => {
     expect(first.disconnect).toHaveBeenCalledTimes(1);
     expect(mockSparkSession).toHaveBeenLastCalledWith(other, { families: { spark: true }, sparkNetwork: 'regtest' });
     expect(second.connect).toHaveBeenCalledWith(keys);
-    expect(mockUseSparkWallet).toHaveBeenLastCalledWith(second, {
-      sessionToken: 'other-token',
-      blockchain: BLOCKCHAIN,
-    });
+    expectHooked(second, { sessionToken: 'other-token', blockchain: BLOCKCHAIN });
 
     // Another network in wallet-api's config is another session as well.
     const third = device();
@@ -458,10 +477,7 @@ describe('PasskeySparkScope', () => {
       await settle();
 
       expect(mockSparkSession).not.toHaveBeenCalled();
-      expect(mockUseSparkWallet).toHaveBeenLastCalledWith(shown, {
-        sessionToken: 'wallet-token',
-        blockchain: BLOCKCHAIN,
-      });
+      expectHooked(shown, { sessionToken: 'wallet-token', blockchain: BLOCKCHAIN });
       // Without scripted requests of the device the wallet offers none.
       expect(seen).toEqual({
         status: 'open',
@@ -508,13 +524,98 @@ describe('PasskeySparkScope', () => {
       await settle();
 
       expect(mockSparkSession).toHaveBeenCalledTimes(1);
-      expect(mockUseSparkWallet).toHaveBeenLastCalledWith(session, {
-        sessionToken: 'wallet-token',
-        blockchain: BLOCKCHAIN,
-      });
+      expectHooked(session, { sessionToken: 'wallet-token', blockchain: BLOCKCHAIN });
       expect((seen as Extract<PasskeySpark, { status: 'open' }>).deviceLnurl).toBe(mockDeviceLnurl);
       delete window.__dfxHandbookSparkLnurl;
     });
+  });
+});
+
+// wallet-api's constant `sparkRefresh` in the features of its config: with it the open wallet compares with the Spark
+// network; without it (an older wallet-api) nothing of that is asked for and nothing of it shows.
+describe('the comparison with the Spark network', () => {
+  const OFFERED = { ...SPARK_ON, features: { sparkRefresh: true } };
+  const RUNNING = {
+    id: 'r1',
+    status: 'running',
+    requestedAt: '2026-12-01T10:00:00.000Z',
+    finishedAt: null,
+    errorCode: null,
+  };
+  const DONE = { ...RUNNING, status: 'done', finishedAt: '2026-12-01T10:00:02.000Z' };
+
+  function shown(ref: { current: SparkCompare | undefined }, config: typeof SPARK_ON, open = passkey()): JSX.Element {
+    return (
+      <PasskeySparkScope open={open} config={config} compareRef={ref}>
+        <Probe />
+        <PasskeySparkBalance currency="CHF" />
+      </PasskeySparkScope>
+    );
+  }
+
+  // The hook reads the state through the session it was given, as the package's does, and then reports a new state.
+  async function read(session: Device, state: object): Promise<void> {
+    session.state.mockResolvedValue(state);
+    const calls = mockUseSparkWallet.mock.calls;
+    await act(async () => void (await calls[calls.length - 1][0].state()));
+    mockUseSparkWallet.mockReturnValue(walletState());
+  }
+
+  it.each([
+    ['a passkey session', passkey()],
+    ['an e-mail session, whose seed its password opens', passkey({ email: { address: 'person@example.com' } })],
+    ['a password session', passkey({ password: true } as never)],
+    ['a session that names no account', passkey({ accountId: undefined })],
+  ])('starts by itself once %s runs, shows while it runs and ends with its result', async (_name, open) => {
+    const session = device();
+    mockSparkSession.mockReturnValue(session);
+    mockRequestRefresh.mockResolvedValue({ refresh: RUNNING, joined: false });
+    const ref: { current: SparkCompare | undefined } = { current: undefined };
+    const view = render(shown(ref, OFFERED, open));
+    await settle();
+
+    expect(mockRequestRefresh.mock.calls).toEqual([['wallet-token']]);
+    expect(screen.getByRole('status')).toHaveTextContent(SPARK_COMPARING);
+
+    // What arrived shows at once, apart from the balance.
+    await read(session, { wallet: { incoming: { count: 1, amountSats: 700 } }, refresh: RUNNING });
+    view.rerender(shown(ref, OFFERED, open));
+    await settle();
+    expect(screen.getByTestId('passkey-spark-incoming')).toHaveTextContent(
+      'Incoming: 700 sats, not part of the balance yet.',
+    );
+    expect(screen.getByTestId('passkey-spark-sats')).toHaveTextContent('2100 sats');
+
+    const outcome = ref.current?.();
+    await read(session, { wallet: { incoming: null }, refresh: DONE });
+    view.rerender(shown(ref, OFFERED, open));
+    await settle();
+    await expect(outcome).resolves.toEqual({ kind: 'done' });
+    // The visitor's request shared the one under way.
+    expect(mockRequestRefresh).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('passkey-spark-incoming')).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).not.toHaveTextContent(SPARK_COMPARING);
+
+    view.unmount();
+    expect(ref.current).toBeUndefined();
+  });
+
+  it.each([
+    ['names no such feature', SPARK_ON],
+    ['has it off', { ...SPARK_ON, features: { sparkRefresh: false } }],
+  ])('asks for nothing while wallet-api %s', async (_name, config) => {
+    mockSparkSession.mockReturnValue(device());
+    const ref: { current: SparkCompare | undefined } = { current: undefined };
+    render(shown(ref, config));
+    await settle();
+    expect(mockRequestRefresh).not.toHaveBeenCalled();
+    expect(ref.current).toBeUndefined();
+    expect(screen.getByRole('status')).toHaveTextContent(/^Updated /);
+  });
+
+  it('shows what is incoming only while there is something', () => {
+    const { container } = render(<PasskeySparkIncoming />);
+    expect(container).toBeEmptyDOMElement();
   });
 });
 
@@ -732,12 +833,20 @@ describe('PasskeySparkBalance', () => {
     expect(screen.queryByTestId('passkey-spark-sats')).not.toBeInTheDocument();
   });
 
-  it('keeps the last balance and says so when the last read failed', async () => {
+  it('keeps the last balance and says nothing when a later read in the background failed', async () => {
     await renderBalance(walletState({ balance: { errorCode: 'PricesNotSynced' } }));
+
+    expect(screen.getByRole('status')).toHaveTextContent(/^Updated /);
+    expect(screen.getByTestId('passkey-spark-sats')).toHaveTextContent('2100 sats');
+  });
+
+  it('says that the balance could not be read while there is none, never the code', async () => {
+    await renderBalance(
+      walletState({ balance: { sats: null, syncedAt: null, loadedAt: null, errorCode: 'PricesNotSynced' } }),
+    );
 
     expect(screen.getByRole('status')).toHaveTextContent(SPARK_BALANCE_FAILED);
     expect(screen.getByRole('status')).not.toHaveTextContent('PricesNotSynced');
-    expect(screen.getByTestId('passkey-spark-sats')).toHaveTextContent('2100 sats');
   });
 
   it('shows the stop reason of the session beside the last balance', async () => {
