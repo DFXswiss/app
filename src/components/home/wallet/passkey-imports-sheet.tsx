@@ -40,6 +40,7 @@ import {
 import { outgoingPaymentOf } from './passkey-spendable';
 import {
   checkedSubmit,
+  keptPaymentTxid,
   IMPORT_NOT_FINAL_HINT,
   PAYMENT_MAY_HAVE_BEEN_SENT,
   PAYMENT_NOT_FINAL,
@@ -991,8 +992,18 @@ function ImportDetail(props: {
 
   // The network can refuse a payment after its submit: it is then shown as sent with an open outcome and without a new
   // payment (sentNotFinal).
+  // A kept payment whose outcome is not known is followed too, from the moment it is kept, by the transaction it was
+  // prepared as (keptPaymentTxid): wallet-api's row of it says that the payment was sent, and the screen shows it as
+  // sent without Try again. The hook repeats a failed read of that row and reads it on every live event.
   const sent = payment?.kind === 'sent' ? payment.txid : undefined;
-  const notFinal = sentNotFinal(useSubmittedPayment(sent, loadPayment));
+  const keptTxid = payment?.kind === 'kept' ? keptPaymentTxid(payment.payment.failure) : undefined;
+  const followedPayment = useSubmittedPayment(sent ?? keptTxid, loadPayment);
+  const notFinal = sent !== undefined && sentNotFinal(followedPayment);
+  const arrivedTxid = sent === undefined && keptTxid !== undefined ? followedPayment?.txid : undefined;
+
+  useEffect(() => {
+    if (arrivedTxid !== undefined) record({ kind: 'sent', txid: arrivedTxid });
+  }, [arrivedTxid]);
 
   const button = 'min-h-[44px] rounded-[12px] border border-dfxGray-500 bg-white px-3 text-sm';
   const field =

@@ -83,6 +83,8 @@ jest.mock('../components/home/wallet/passkey-session', () => ({
 }));
 jest.mock('../components/home/wallet/passkey-submit', () => ({
   submitFailureCode: (error: { code?: string }) => error?.code,
+  keptPaymentTxid: (error?: { code?: string; prepared?: { prepare?: { txid?: string } } }) =>
+    error?.code === 'submit-unknown' ? error.prepared?.prepare?.txid : undefined,
   paymentFailure: (error: { retry?: boolean; text?: string }) => ({
     text: error.text ?? 'failure',
     retry: !!error.retry,
@@ -468,6 +470,32 @@ describe('useSellPayment', () => {
     // Without an account the payout currency cannot be kept: nothing is sent.
     await act(async () => expect(await result.current.pay(ORDER, undefined, CHF as never)).toBe('failed'));
     expect(mockSend).toHaveBeenCalledTimes(2);
+  });
+
+  // Review 2 at 289a2d3b: the transaction of a kept payment is known, so it is followed from the moment it is kept. The
+  // double of the hook names every transaction it is asked for at once, as wallet-api does for a payment it took.
+  it('follows the prepared transaction of a kept payment and shows the sale as paid once wallet-api names it', async () => {
+    const failure = { code: 'submit-unknown', retry: true, prepared: { prepare: { txid: 'txid-9' } } };
+    mockSend.mockRejectedValueOnce(failure);
+    const { result } = pay();
+    await act(async () => expect(await result.current.pay(ORDER, ACCOUNT as never, CHF as never)).toBe('kept'));
+
+    expect(result.current.keptPayment).toBeUndefined();
+    expect(result.current.isTxDone).toBe(true);
+    expect(result.current.sellTxId).toBe('txid-9');
+    expect(result.current.confirmedPaymentInfo).toBe(ORDER);
+    expect(mockFollowed.txid).toBe('txid-9');
+    expect(mockResubmit).not.toHaveBeenCalled();
+    expect(mockSend).toHaveBeenCalledTimes(1);
+  });
+
+  it('follows no transaction for a kept refusal, whose outcome is known', async () => {
+    mockSend.mockRejectedValueOnce({ code: 'submit-refused', retry: true, prepared: { prepare: { txid: 'txid-9' } } });
+    const { result } = pay();
+    await act(async () => expect(await result.current.pay(ORDER, ACCOUNT as never, CHF as never)).toBe('kept'));
+    expect(mockFollowed.txid).toBeUndefined();
+    expect(result.current.keptPayment).toBeDefined();
+    expect(result.current.isTxDone).toBe(false);
   });
 
   it('offers the manual transfer for a final refusal and an unknown failure on the app page', async () => {

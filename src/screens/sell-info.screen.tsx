@@ -39,6 +39,7 @@ import { BankAccountParamConfirmation } from 'src/components/payment/bank-accoun
 import { PaymentInformationContent } from 'src/components/payment/payment-info-sell';
 import { useSubmittedPayment } from 'src/components/home/wallet/passkey-payment-status';
 import {
+  keptPaymentTxid,
   paymentCause,
   paymentFailure,
   sentNotFinal,
@@ -98,10 +99,11 @@ export default function SellInfoScreen(): JSX.Element {
   const [kycError, setKycError] = useState<TransactionError>();
   const [isProcessing, setIsProcessing] = useState(false);
   const [sellTxId, setSellTxId] = useState<string>();
-  // The cause of a failed passkey payment, under the button (showPaymentFailure), and whether that payment may be on
-  // its way, which hides the button.
+  // The cause of a failed passkey payment, under the button (showPaymentFailure), and the failure of a payment that may
+  // be on its way, which hides the button and whose prepared transaction the page follows (keptPaymentTxid).
   const [paymentError, setPaymentError] = useState<string>();
-  const [paymentMayBeSent, setPaymentMayBeSent] = useState(false);
+  const [unknownFailure, setUnknownFailure] = useState<unknown>();
+  const paymentMayBeSent = unknownFailure !== undefined;
 
   // default params
   useEffect(() => {
@@ -269,17 +271,30 @@ export default function SellInfoScreen(): JSX.Element {
 
   // The network can refuse a passkey payment after its submit: the completion then shows its open outcome, and the order
   // is not offered again (sentNotFinal).
-  const sentPayment = useSubmittedPayment(
-    showsCompletion && activeWallet === WalletType.PASSKEY ? sellTxId : undefined,
-  );
+  // A payment whose outcome is not known is followed as well, from the moment it failed, by the transaction it was
+  // prepared as: wallet-api's row of it says that the payment was sent, and the completion opens with it. A failed read
+  // of that row is repeated by the hook, and a later change reaches the page on wallet-api's live events; the poll of
+  // the order above is no replacement for either.
+  const followedTxid = showsCompletion ? sellTxId : keptPaymentTxid(unknownFailure);
+  const sentPayment = useSubmittedPayment(activeWallet === WalletType.PASSKEY ? followedTxid : undefined);
+  const arrivedTxid = showsCompletion ? undefined : sentPayment?.txid;
+
+  useEffect(() => {
+    if (arrivedTxid === undefined || !paymentInfo) return;
+    setSellTxId(arrivedTxid);
+    setConfirmedPaymentInfo(paymentInfo);
+    setPaymentError(undefined);
+    setShowsCompletion(true);
+  }, [arrivedTxid]);
 
   // A failed wallet payment, as /sell shows it (sell.screen.tsx showPaymentFailure and showFinalFailure). A rejection
   // in the wallet keeps the customer on the order. The passkey wallet names the cause under the button and keeps the
   // order and its rate: wallet-api's sentence or the text of the error's code (the device's refusals before the
   // signature included), else the general failure; nothing was signed or sent, and the next click prepares a new
   // payment. A signed payment whose submit got no answer (submit-unknown) may be on its way: its sentence stays and the
-  // button goes, so that no second payment follows; the polling above shows the completion once it arrives. Another
-  // wallet shows the manual transfer, whose Retry loads the order again.
+  // button goes, so that no second payment follows; its prepared transaction is followed at wallet-api from then on
+  // (above), and the completion opens once wallet-api names it or the order's poll finds it. Another wallet shows the
+  // manual transfer, whose Retry loads the order again.
   function showPaymentFailure(error: unknown): void {
     if (hasUserRejectedCode(error)) return;
     if (activeWallet !== WalletType.PASSKEY) {
@@ -288,7 +303,7 @@ export default function SellInfoScreen(): JSX.Element {
     }
     if (submitFailureCode(error)) {
       setPaymentError(translate('screens/home', paymentFailure(error).text));
-      if (submitFailureCode(error) === 'submit-unknown') setPaymentMayBeSent(true);
+      if (submitFailureCode(error) === 'submit-unknown') setUnknownFailure(error);
       return;
     }
     const cause = paymentCause(error);

@@ -457,6 +457,51 @@ describe('SellInfoScreen', () => {
       expect(screen.getByText(completionText)).toBeInTheDocument();
       expect(mockSendTransaction).toHaveBeenCalledTimes(1);
     });
+
+    // Review 2 at 289a2d3b: wallet-api refused the submit of a payment it had taken and the read of its row failed
+    // (checkedSubmit keeps it as unknown, with the prepared transaction). The page follows that transaction at
+    // wallet-api from this moment; the poll of the order never answers here.
+    const unknownWithTxid = () =>
+      coded('submit-unknown', { prepared: { prepare: { prepareId: 'p-1', txid: 'txid-9' } }, signed: {} });
+
+    it('follows the prepared transaction of an unknown outcome at once and completes when wallet-api names it', async () => {
+      mockSendTransaction.mockRejectedValueOnce(unknownWithTxid());
+      await renderRunningQuote();
+      await clickButton(confirmLabel);
+
+      expect(mockFollowed.txid).toBe('txid-9');
+      expect(screen.getByTestId('sell-info-payment-error')).toHaveTextContent(PAYMENT_MAY_HAVE_BEEN_SENT);
+      expect(screen.queryByRole('button', { name: confirmLabel })).not.toBeInTheDocument();
+      expect(screen.queryByText(completionText)).not.toBeInTheDocument();
+
+      // The transaction is confirmed later: the row reaches the page through the hook, and the completion opens.
+      mockRow = { txid: 'txid-9', status: 'confirmed', broadcastAt: '2026-12-30T10:00:00.000Z' };
+      try {
+        await advance(1000);
+        expect(screen.getByText(completionText)).toBeInTheDocument();
+        expect(screen.queryByTestId('sell-info-payment-error')).not.toBeInTheDocument();
+        expect(mockFollowed.txid).toBe('txid-9');
+        expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+        expect(mockReceiveFor).toHaveBeenCalledTimes(1);
+      } finally {
+        mockRow = undefined;
+      }
+    });
+
+    it('shows the open outcome when wallet-api names the followed transaction as refused', async () => {
+      mockSendTransaction.mockRejectedValueOnce(unknownWithTxid());
+      await renderRunningQuote();
+      await clickButton(confirmLabel);
+      mockRow = { txid: 'txid-9', status: 'rejected', broadcastAt: null };
+      try {
+        await advance(1000);
+        expect(screen.getByTestId('sell-not-final')).toHaveTextContent('Sale sent, outcome open');
+        expect(screen.queryByRole('button', { name: confirmLabel })).not.toBeInTheDocument();
+        expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+      } finally {
+        mockRow = undefined;
+      }
+    });
   });
 
   it('offers the manual transfer after a failed payment of another wallet', async () => {

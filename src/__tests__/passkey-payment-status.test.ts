@@ -25,7 +25,7 @@ import {
 } from '../components/home/wallet/passkey-live';
 import { useSubmittedPayment } from '../components/home/wallet/passkey-payment-status';
 import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
-import { checkedSubmit, sentNotFinal } from '../components/home/wallet/passkey-submit';
+import { checkedSubmit, keptPaymentTxid, sentNotFinal } from '../components/home/wallet/passkey-submit';
 
 const SENT_AT = '2026-12-30T10:00:00.000Z';
 const HOUR = 60 * 60_000;
@@ -263,6 +263,49 @@ describe('useSubmittedPayment', () => {
     await setOnline(true);
     expect(result.current).toEqual(row('rejected', SENT_AT));
     expect(log).not.toHaveBeenCalled();
+  });
+
+  // The order of Review 2 at 289a2d3b: wallet-api refuses the submit of a payment it had taken, the read of its row
+  // fails, and the transaction is confirmed later. The prepared transaction is followed from the first moment.
+  it('follows the prepared transaction of a taken refusal whose row could not be read, to its confirmation', async () => {
+    const down = new TypeError('Failed to fetch');
+    const refused = Object.assign(new Error('BroadcastRejected'), {
+      code: 'submit-refused',
+      prepared: { prepare: { prepareId: 'p-1', txid: 'txid' } },
+      signed: { hex: '00' },
+      refusal: { code: 'BroadcastRejected', userMessage: 'Nothing left your wallet.', retryable: false },
+    });
+    mockLoad.mockRejectedValue(down);
+    const failure = await checkedSubmit(Promise.reject(refused), mockLoad).catch((error: unknown) => error);
+    expect(failure).toMatchObject({ code: 'submit-unknown' });
+    expect(mockLoad).toHaveBeenCalledTimes(1);
+
+    // The page keeps the payment and follows its transaction at once: a read and the stream, no timer of its own.
+    const { result } = follow(keptPaymentTxid(failure));
+    await advance(0);
+    expect(mockLoad).toHaveBeenLastCalledWith('txid');
+    expect(mockLoad).toHaveBeenCalledTimes(2);
+    expect(streams).toHaveLength(1);
+    expect(result.current).toBeUndefined();
+
+    // The failed read is repeated with a growing pause until it succeeds, without an event.
+    await advance(499);
+    expect(mockLoad).toHaveBeenCalledTimes(2);
+    await advance(1);
+    expect(mockLoad).toHaveBeenCalledTimes(3);
+    mockLoad.mockResolvedValue(row('rejected'));
+    await advance(999);
+    expect(mockLoad).toHaveBeenCalledTimes(3);
+    await advance(1);
+    expect(mockLoad).toHaveBeenCalledTimes(4);
+    expect(sentNotFinal(result.current)).toBe(true);
+    await advance(HOUR);
+    expect(mockLoad).toHaveBeenCalledTimes(4);
+
+    // The transaction is confirmed later: wallet-api announces it, and the page has it with that event.
+    mockLoad.mockResolvedValue(row('confirmed', SENT_AT));
+    await announce();
+    expect(result.current).toEqual(row('confirmed', SENT_AT));
   });
 
   describe('when the read of an announced change fails', () => {

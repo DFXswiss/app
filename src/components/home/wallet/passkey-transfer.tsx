@@ -75,6 +75,7 @@ import {
   PAYMENT_NOT_FINAL_STATUS,
   PAYMENT_REFUSED,
   PAYMENT_RESUBMIT_HINT,
+  keptPaymentTxid,
   paymentFailure,
   paymentRefusal,
   refusalDetail,
@@ -3017,7 +3018,22 @@ export function PasskeySendPanel({
 
   // The network can refuse a payment after its submit: the page then shows its open outcome, and no new payment is
   // offered (sentNotFinal).
-  const followed = useSubmittedPayment(stage === 'done' ? result?.txid : undefined);
+  // A kept payment whose outcome is not known is followed too, from the moment it is kept, by the transaction it was
+  // prepared as (keptPaymentTxid): wallet-api's row of it says that the payment was sent, and the page shows it as sent
+  // without Try again. The hook repeats a failed read of that row and reads it on every live event.
+  const keptTxid = stage === 'send-failed' ? keptPaymentTxid(submitFailure) : undefined;
+  const followed = useSubmittedPayment(stage === 'done' ? result?.txid : keptTxid);
+  const arrivedTxid = keptTxid === undefined ? undefined : followed?.txid;
+
+  useEffect(() => {
+    if (arrivedTxid === undefined) return;
+    // An answer of Try again that is still on its way is not needed any more.
+    sendGenerationRef.current += 1;
+    setSendError(undefined);
+    setSubmitFailure(undefined);
+    setResult({ txid: arrivedTxid, alreadySubmitted: true });
+    setStage('done');
+  }, [arrivedTxid]);
 
   const done = readySendDone(stage, result, review);
   if (done) {

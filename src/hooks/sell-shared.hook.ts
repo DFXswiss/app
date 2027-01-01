@@ -23,7 +23,12 @@ import {
   keptSellPayment,
 } from '../components/home/wallet/passkey-session';
 import { isEvmAsset } from '../components/home/wallet-trade-kit/evm-trade';
-import { paymentCause, paymentFailure, submitFailureCode } from '../components/home/wallet/passkey-submit';
+import {
+  keptPaymentTxid,
+  paymentCause,
+  paymentFailure,
+  submitFailureCode,
+} from '../components/home/wallet/passkey-submit';
 import { CloseType, useAppHandlingContext } from '../contexts/app-handling.context';
 import { AssetBalance } from '../contexts/balance.context';
 import { useSettingsContext } from '../contexts/settings.context';
@@ -401,7 +406,25 @@ export function useSellPayment({
   // wallet-api's Bitcoin account does not know an EVM payment: only a Bitcoin payment is followed.
   const followed =
     isTxDone && activeWallet === WalletType.PASSKEY && !(confirmedPaymentInfo && evmOrder(confirmedPaymentInfo));
-  const sentPayment = useSubmittedPayment(followed ? sellTxId : undefined);
+  // A kept Bitcoin payment whose outcome is not known is followed too, from the moment it is kept, by the transaction it
+  // was prepared as (keptPaymentTxid): wallet-api's row of it says that the payment was sent, so the sale is shown as
+  // paid without Try again. The hook repeats a failed read of that row and reads it on every live event.
+  const keptTxid =
+    !isTxDone && activeWallet === WalletType.PASSKEY && keptPayment && !evmOrder(keptPayment.paymentInfo)
+      ? keptPaymentTxid(keptPayment.failure)
+      : undefined;
+  const sentPayment = useSubmittedPayment(followed ? sellTxId : keptTxid);
+  const arrivedTxid = keptTxid === undefined ? undefined : sentPayment?.txid;
+
+  // Not while Try again runs: its answer settles the payment itself, and this runs again when it ends.
+  useEffect(() => {
+    if (arrivedTxid === undefined || !keptPayment || isProcessing) return;
+    setKeptPayment(undefined);
+    setKeptError(undefined);
+    setSellTxId(arrivedTxid);
+    setConfirmedPaymentInfo(keptPayment.paymentInfo);
+    setTxDone(true);
+  }, [arrivedTxid, isProcessing]);
 
   async function pay(
     paymentInfo: Sell,

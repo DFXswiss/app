@@ -5,6 +5,7 @@ import {
   PAYMENT_MAY_HAVE_BEEN_SENT,
   PAYMENT_REFUSED,
   checkedSubmit,
+  keptPaymentTxid,
   paymentCause,
   paymentFailure,
   paymentRefusal,
@@ -349,6 +350,34 @@ describe('passkey submit failure', () => {
           confirmation,
         });
       }
+    });
+
+    it('never drops the prepared transaction of a taken refusal whose row could not be read', async () => {
+      const down = () => Promise.reject(new Error('offline'));
+      const thrown = await checkedSubmit(Promise.reject(refused('BroadcastRejected')), down).catch(
+        (failure: unknown) => failure,
+      );
+      // The page follows this transaction from now on (useSubmittedPayment), whatever Try again does.
+      expect(keptPaymentTxid(thrown)).toBe('t');
+    });
+  });
+
+  describe('keptPaymentTxid', () => {
+    const kept = (code: string, prepared: unknown) => Object.assign(new Error(code), { code, prepared });
+
+    it('names the prepared transaction of a payment whose outcome is not known', () => {
+      expect(keptPaymentTxid(kept('submit-unknown', { prepare: { prepareId: 'p-1', txid: 't' } }))).toBe('t');
+    });
+
+    it.each([
+      ['a refusal, which is known', kept('submit-refused', { prepare: { txid: 't' } })],
+      ['an error that signed nothing', new Error('offline')],
+      ['a failure without a prepared payment', kept('submit-unknown', undefined)],
+      ['a prepared payment without a transaction', kept('submit-unknown', { prepare: { txid: '' } })],
+      ['a transaction that is no text', kept('submit-unknown', { prepare: { txid: 7 } })],
+      ['nothing', undefined],
+    ])('names none for %s', (_name, failure) => {
+      expect(keptPaymentTxid(failure)).toBeUndefined();
     });
   });
 

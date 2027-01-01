@@ -850,6 +850,27 @@ describe('FiatBalanceScreen', () => {
       expect(screen.getByRole('status')).toHaveTextContent('Your payment was sent.');
     });
 
+    it('follows the prepared transaction of a kept payment at once and shows it as sent when wallet-api names it', async () => {
+      const failure = Object.assign(submitError('submit-unknown'), { prepared: { prepare: { txid: 'txid-9' } } });
+      await failAfterSigning(failure);
+      expect(mockFollowed.txid).toBe('txid-9');
+      expect(screen.getByTestId('error-hint')).toHaveTextContent('[home] The payment may have been sent.');
+
+      // wallet-api names the transaction (the hook of the page is a double here and answers on the next render, which
+      // a Try again without an answer brings): the sale is paid, although Try again got no answer.
+      mockRow = { txid: 'txid-9', status: 'confirmed', broadcastAt: '2026-12-30T10:00:00.000Z' };
+      try {
+        mockResubmitSellPayment.mockRejectedValueOnce(new Error('Open your DFX Web Wallet first.'));
+        await press('[home] Try again');
+        expect(screen.getByRole('status')).toHaveTextContent('Your payment was sent.');
+        expect(screen.queryByRole('button', { name: '[home] Try again' })).not.toBeInTheDocument();
+        expect(mockFollowed.txid).toBe('txid-9');
+        expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+      } finally {
+        mockRow = undefined;
+      }
+    });
+
     it('never asks for a transfer by hand while a payment that may have been sent is kept', async () => {
       await failAfterSigning(submitError('submit-unknown'));
 

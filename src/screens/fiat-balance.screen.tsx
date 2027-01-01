@@ -32,6 +32,7 @@ import {
 import {
   PAYMENT_NOT_FINAL_HINT,
   PAYMENT_RESUBMIT_HINT,
+  keptPaymentTxid,
   paymentFailure,
   sentNotFinal,
   submitFailureCode,
@@ -696,7 +697,20 @@ function SellPanel({ currency }: PanelProps): JSX.Element {
   }
 
   // The network can refuse a payment after its submit: the sale then stays paid with its open outcome (sentNotFinal).
-  const sentPayment = useSubmittedPayment(activeWallet === WalletType.PASSKEY ? paid : undefined);
+  // A kept payment whose outcome is not known is followed too, from the moment it is kept, by the transaction it was
+  // prepared as (keptPaymentTxid): wallet-api's row of it says that the payment was sent, so the sale is paid without
+  // Try again. The hook repeats a failed read of that row and reads it on every live event.
+  const keptTxid = paid ? undefined : keptPaymentTxid(kept?.failure);
+  const sentPayment = useSubmittedPayment(activeWallet === WalletType.PASSKEY ? (paid ?? keptTxid) : undefined);
+  const arrivedTxid = paid ? undefined : sentPayment?.txid;
+
+  // Not while Try again runs: its answer settles the payment itself, and this runs again when it ends.
+  useEffect(() => {
+    if (arrivedTxid === undefined || paying) return;
+    setKept(undefined);
+    setPaymentError(undefined);
+    setPaid(arrivedTxid);
+  }, [arrivedTxid, paying]);
 
   // The wallet's sell page keeps a payment that may have been sent: no new payment here until it is finished there, and
   // this page, which keeps or drops only its own payment (setKept), never reaches a pay() that would drop or replace it.

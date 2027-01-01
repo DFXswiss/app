@@ -185,11 +185,25 @@ function takenFailure<P, S>(
   });
 }
 
+// The transaction a kept payment whose outcome is not known (`submit-unknown`) is: its ID is fixed when the payment is
+// prepared, before it is signed or sent, so it is known whatever became of the submit. The page that keeps such a payment
+// follows this transaction on wallet-api's live events from the moment it keeps it (useSubmittedPayment of
+// passkey-payment-status.ts, which also repeats a failed read until it succeeds): once wallet-api names it, the payment
+// was sent, and the page shows it as sent without waiting for Try again or for anything else. Undefined for every other
+// failure: a refusal is known, and an error without a prepared payment signed nothing.
+export function keptPaymentTxid(failure: unknown): string | undefined {
+  if (submitFailureCode(failure) !== 'submit-unknown') return undefined;
+  const txid = (failure as { prepared?: { prepare?: { txid?: unknown } } }).prepared?.prepare?.txid;
+  return typeof txid === 'string' && txid !== '' ? txid : undefined;
+}
+
 // The outcome of a submit, with wallet-api's refusals of a payment it had taken (TAKEN_PAYMENT_CODES) read as what they
 // are: "Nothing left your wallet" of the first two is not proven (above), and a sped-up payment reached its destination.
 // The payment was sent, and the page follows its row (passkey-payment-status.ts) from the one read here, which is kept
 // for it (keepSubmittedPayment). Without a row, also when `load` rejects, nothing is known, and the signed payment stays
-// kept (`submit-unknown`). An accepted submit starts without a row: an older one of the same transaction is dropped.
+// kept (`submit-unknown`) with its prepared transaction, which the page follows from then on (keptPaymentTxid): the
+// failed read is repeated there, and the row or a live event of it ends the wait. An accepted submit starts without a
+// row: an older one of the same transaction is dropped.
 export async function checkedSubmit(
   attempt: Promise<{ txid: string; alreadySubmitted?: boolean }>,
   load: (txid: string) => Promise<WalletBitcoinOutgoing | undefined>,
