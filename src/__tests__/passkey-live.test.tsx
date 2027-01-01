@@ -633,24 +633,34 @@ describe('startLiveUpdates with the stream', () => {
     expect(calls).toHaveLength(5);
   });
 
-  it.each([401, 403])('ends the stream for the session on %s, with no retry and no poll', async (status) => {
+  // After a 401 one load lets the screens find the end of the session; a switched off feature says nothing about it.
+  it.each([
+    [401, 'SessionRequired', 1],
+    [403, 'WalletFeatureDisabled', 0],
+  ])('ends the stream for the session on %s %s, with no retry and no poll, and %s load', async (status, code, loads) => {
+    const { result } = renderHook(() => usePushedVersion());
+    const before = result.current;
     stop = startLiveUpdates('token', true);
     await act(async () => {
-      lastCall().reject(new WalletStreamRefused(status, status === 401 ? 'SessionRequired' : 'WalletFeatureDisabled'));
+      lastCall().reject(new WalletStreamRefused(status, code));
       await flush();
     });
+    await advance(LIVE_DEBOUNCE_MS);
+    expect(refreshes).toHaveBeenCalledTimes(loads);
+    // Also for the page of an asset, which leaves out the load every 60 s.
+    expect(result.current).toBe(before + loads);
     await advance(LIVE_FALLBACK_POLL_MS * 3);
     expect(calls).toHaveLength(1);
-    expect(refreshes).not.toHaveBeenCalled();
+    expect(refreshes).toHaveBeenCalledTimes(loads);
     // The tab shows again: still no stream, but a load.
     setVisibility('hidden');
     setVisibility('visible');
     await advance(LIVE_DEBOUNCE_MS);
     expect(calls).toHaveLength(1);
-    expect(refreshes).toHaveBeenCalledTimes(1);
+    expect(refreshes).toHaveBeenCalledTimes(loads + 1);
   });
 
-  it('ends the poll after a 401 that follows a failure', async () => {
+  it('ends the poll after a 401 that follows a failure, and loads once', async () => {
     stop = startLiveUpdates('token', true);
     await act(async () => {
       lastCall().reject(new Error('network'));
@@ -662,7 +672,7 @@ describe('startLiveUpdates with the stream', () => {
       await flush();
     });
     await advance(LIVE_FALLBACK_POLL_MS * 2);
-    expect(refreshes).not.toHaveBeenCalled();
+    expect(refreshes).toHaveBeenCalledTimes(1);
   });
 
   it('drops a pending retry when the tab hides and opens the stream at once when it shows', async () => {

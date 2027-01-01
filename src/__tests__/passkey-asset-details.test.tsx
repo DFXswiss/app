@@ -48,7 +48,12 @@ import type { AssetApi } from '../components/home/wallet/passkey-asset-price';
 import { PASSKEY_ERROR_SESSION } from '../components/home/wallet/passkey-error-text';
 import { PRICES_NOT_CURRENT } from '../components/home/wallet/passkey-fiat-value';
 import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
-import { publishAssetChange, publishLiveVersion, startLiveUpdates } from '../components/home/wallet/passkey-live';
+import {
+  LIVE_DEBOUNCE_MS,
+  publishAssetChange,
+  publishLiveVersion,
+  startLiveUpdates,
+} from '../components/home/wallet/passkey-live';
 import { OFFLINE_HINT } from '../components/home/wallet/passkey-offline';
 import { clearPortfolioCache, writeRegistryCache } from '../components/home/wallet/passkey-portfolio';
 import { noteWalletCurrency, WALLET_CURRENCY_KEY } from '../components/home/wallet/passkey-price';
@@ -901,6 +906,165 @@ describe('the page of an open wallet', () => {
     expect(getOpenPasskey()).toBeDefined();
     fireEvent.click(screen.getByRole('button', { name: 'Log in' }));
     expect(getOpenPasskey()).toBeUndefined();
+  });
+
+  it.each(failing)('shows no figure when the first read of the %s says that the session ended', async (_part, call) => {
+    client({ [call]: fails(SESSION_ENDED) });
+    await show();
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(screen.getByRole('alert')).toHaveTextContent(PASSKEY_ERROR_SESSION);
+    expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-asset-price')).not.toBeInTheDocument();
+    expect(screen.queryByRole('img')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-asset-position')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+  });
+
+  it.each(failing)('keeps the one mark of the %s when its slow read then fails', async (_part, call, mark) => {
+    jest.useFakeTimers();
+    try {
+      const api = client();
+      await show();
+      const late = deferred<never>();
+      api[call].mockReturnValueOnce(late.promise);
+      act(() => publishLiveVersion());
+      act(() => {
+        jest.advanceTimersByTime(OUTDATED_AFTER_MS);
+      });
+      expect(marks()).toEqual([mark]);
+      await act(async () => late.reject(BROKEN));
+      expect(marks()).toEqual([mark]);
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(priceText()).toHaveTextContent('CHF 80,000.00');
+      expect(screen.getByRole('img')).toBeInTheDocument();
+      expect(fact('Balance')).toHaveTextContent('1.5 BTC');
+      act(() => publishLiveVersion());
+      await settle();
+      expect(marks()).toEqual([]);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('shows no figure once a slow, marked read says that the session ended', async () => {
+    jest.useFakeTimers();
+    try {
+      const api = client();
+      await show();
+      const late = deferred<never>();
+      api.getAssetPosition.mockReturnValueOnce(late.promise);
+      act(() => publishLiveVersion());
+      act(() => {
+        jest.advanceTimersByTime(OUTDATED_AFTER_MS);
+      });
+      expect(marks()).toEqual([POSITION_MARK]);
+      await act(async () => late.reject(SESSION_ENDED));
+      expect(screen.getByRole('alert')).toHaveTextContent(PASSKEY_ERROR_SESSION);
+      expect(marks()).toEqual([]);
+      expect(screen.queryByTestId('passkey-asset-price')).not.toBeInTheDocument();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  // The chart is marked; with `retrying` its Try again has no answer yet. What the customer then chooses is a new question:
+  // it has neither the mark nor the late answer of the one before.
+  async function markedChart(api: jest.Mocked<AssetApi>, retrying: boolean) {
+    api.getAssetPriceHistory.mockRejectedValueOnce(BROKEN);
+    act(() => publishLiveVersion());
+    await settle();
+    expect(marks()).toEqual([CHART_MARK]);
+    const late = deferred<WalletAssetPriceHistory>();
+    if (retrying) {
+      api.getAssetPriceHistory.mockReturnValueOnce(late.promise);
+      fireEvent.click(within(screen.getByTestId('passkey-asset-outdated')).getByRole('button', { name: 'Try again' }));
+      await settle();
+      expect(screen.getByTestId('passkey-asset-chart-skeleton')).toBeInTheDocument();
+    }
+    return late;
+  }
+  const other = { absolute: 1, percent: 1, from: 1, to: 2, wholePeriod: true };
+  const changes = [
+    ['the chart is marked', false, 'answers'],
+    ['its retry has no answer yet, which then comes', true, 'answers'],
+    ['its retry has no answer yet, which then fails', true, 'fails'],
+  ] as const;
+
+  it.each(changes)('shows another period without the mark of the former one while %s', async (_when, retrying, end) => {
+    const api = client();
+    await show();
+    const late = await markedChart(api, retrying);
+    const month = deferred<WalletAssetPriceHistory>();
+    api.getAssetPriceHistory.mockReturnValueOnce(month.promise);
+    fireEvent.click(screen.getByRole('button', { name: '1M' }));
+    await settle();
+    expect(api.getAssetPriceHistory).toHaveBeenLastCalledWith('BTC', 'chf', '1m');
+    expect(marks()).toEqual([]);
+    expect(screen.getByTestId('passkey-asset-chart-skeleton')).toBeInTheDocument();
+    await act(async () => (end === 'fails' ? late.reject(BROKEN) : late.resolve({ ...history, change: other })));
+    expect(screen.getByTestId('passkey-asset-chart-skeleton')).toBeInTheDocument();
+    await act(async () => month.resolve({ ...history, period: '1m' }));
+    expect(screen.getByTestId('passkey-asset-change')).toHaveTextContent('Price change 1M: +CHF 70.20 (+3.04 %)');
+    expect(marks()).toEqual([]);
+  });
+
+  it.each(changes)('shows another currency without the mark of the former one while %s', async (_when, retrying, end) => {
+    FeatureFlags.walletDataCentral = true;
+    noteWalletCurrency('wallet-token', 'CHF');
+    mockWalletSettings.mockResolvedValue({ currency: 'CHF' });
+    const api = client();
+    await show();
+    const late = await markedChart(api, retrying);
+
+    // Another device changed the currency. The refresh that says so first asks once more in the former one.
+    const settings = deferred<{ currency: string }>();
+    mockWalletSettings.mockReturnValue(settings.promise);
+    const former = deferred<WalletAssetPriceHistory>();
+    const euro = deferred<WalletAssetPriceHistory>();
+    api.getAssetPriceHistory.mockReturnValueOnce(former.promise).mockReturnValueOnce(euro.promise);
+    act(() => publishLiveVersion());
+    await act(async () => settings.resolve({ currency: 'EUR' }));
+    expect(api.getAssetPriceHistory).toHaveBeenLastCalledWith('BTC', 'eur', '1w');
+    expect(marks()).toEqual([]);
+    expect(screen.getByTestId('passkey-asset-chart-skeleton')).toBeInTheDocument();
+    await act(async () => {
+      for (const read of [late, former]) {
+        if (end === 'fails') read.reject(BROKEN);
+        else read.resolve({ ...history, change: other });
+      }
+    });
+    expect(screen.getByTestId('passkey-asset-chart-skeleton')).toBeInTheDocument();
+    await act(async () => euro.resolve({ ...history, currency: 'eur' }));
+    expect(screen.getByTestId('passkey-asset-change')).toHaveTextContent('Price change 1W: +€ 70.20 (+3.04 %)');
+    expect(marks()).toEqual([]);
+  });
+
+  it('shows the end of the session at once when the event stream is refused with 401', async () => {
+    jest.useFakeTimers();
+    mockOpenStream.mockRejectedValue(new WalletStreamRefused(401, 'SessionRequired'));
+    let stop: () => void = () => undefined;
+    try {
+      const api = client();
+      await show();
+      // As wallet-api does it: the position needs the session, price and chart do not.
+      api.getAssetPosition.mockRejectedValue(SESSION_ENDED);
+      await act(async () => {
+        stop = startLiveUpdates('wallet-token', true);
+      });
+      expect(screen.getByTestId('passkey-asset-interrupted')).toBeInTheDocument();
+      await act(async () => {
+        jest.advanceTimersByTime(LIVE_DEBOUNCE_MS);
+      });
+      expect(api.getAssetPosition).toHaveBeenCalledTimes(2);
+      expect(screen.getByRole('alert')).toHaveTextContent(PASSKEY_ERROR_SESSION);
+      expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-asset-interrupted')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-asset-price')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-asset-position')).not.toBeInTheDocument();
+    } finally {
+      act(() => stop());
+      jest.useRealTimers();
+    }
   });
 
   it('takes no part in the load every 60 s, and reads everything with the next event', async () => {

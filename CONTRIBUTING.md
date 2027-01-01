@@ -932,7 +932,8 @@ build with the switch off has it.
   could not be read, it says that live updates are interrupted, and the `ready` of the next stream loads everything it
   missed. Unlike the other screens it also shows a background load that failed or takes longer than one second: the
   price, the chart or the position it concerns is marked as not current, with Try again, until a load succeeds, and
-  after a 401 the page shows no figure, only that the session has ended, with Log in. The page has no reload control. A
+  after a 401 the page shows no figure, only that the session has ended, with Log in. A stream refused with 401 makes the
+  screens load once, so the page learns of that end at once. The page has no reload control. A
   reload in the browser, and Try again, read only what wallet-api stored last, which is a defect under point 4:
   wallet-api has no call yet that starts a fresh comparison of an asset's price, history and position with their source
   and delivers its result over the stream. The event `assets` (DFXswiss/wallet-api#422) names the assets with a new price

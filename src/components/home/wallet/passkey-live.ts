@@ -20,11 +20,12 @@ import { isWalletFeatureEnabled } from './passkey-wallet-features';
 // The page of an asset takes no part in that load (usePushedVersion below): it loads with the events, with `ready` after
 // a reconnect, on focus and when the tab shows or is online again, and says while the stream is down that live updates
 // are interrupted (useLiveInterrupted).
-// 401 (the session ended) and 403 (wallet-api has the feature off) end the stream for this session. Without wallet-api's
-// feature liveUpdates there is no stream and no poll. With the switch on, the wallet also loads when the window gets the
-// focus and when the tab becomes visible. While the browser is offline nothing of this runs (the offline view sends
-// nothing): the `offline` event closes the stream and stops the poll, no retry or load starts, and the `online` event
-// opens the stream again with its first delay and loads once.
+// 401 (the session ended) and 403 (wallet-api has the feature off) end the stream for this session. After a 401 the
+// screens load once, so their own reads find the end of the session at once and not with the next focus. Without
+// wallet-api's feature liveUpdates there is no stream and no poll. With the switch on, the wallet also loads when the
+// window gets the focus and when the tab becomes visible. While the browser is offline nothing of this runs (the offline
+// view sends nothing): the `offline` event closes the stream and stops the poll, no retry or load starts, and the
+// `online` event opens the stream again with its first delay and loads once.
 
 export const LIVE_DEBOUNCE_MS = 250;
 export const LIVE_HEARTBEAT_TIMEOUT_MS = 45_000;
@@ -253,6 +254,8 @@ export function startLiveUpdates(token: string, stream: boolean): () => void {
       stopPoll();
       disarmInterrupted();
       setInterrupted(true);
+      // No event will tell the screens that the session ended: their own reads have to find out now.
+      if (error.status === 401) refresh();
       return;
     }
     if (openedAt !== undefined && Date.now() - openedAt > LIVE_STABLE_MS) failures = 0;
