@@ -24,14 +24,16 @@ jest.mock('react-qr-code', () => ({
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
+import { PasskeyEvmReceive } from '../components/home/wallet/passkey-evm-receive';
 import { PasskeyNetworkReceive, type NetworkSources } from '../components/home/wallet/passkey-network-receive';
 import PasskeySparkReceive from '../components/home/wallet/passkey-spark-receive';
-import { PasskeyReceivePanel, ReceiveDeposit } from '../components/home/wallet/passkey-transfer';
+import { ReceiveDeposit } from '../components/home/wallet/passkey-transfer';
 import { Lnurl } from '../util/lnurl';
 
 const BITCOIN = 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq';
 const SPARK = `sparkrt1${'p'.repeat(54)}receive1`;
 const LIGHTNING = 'satoshi@example.org';
+const EVM = '0x52908400098527886E0F7030069857D2E4169EE7';
 const writeText = jest.fn();
 
 const glass = (view: ReactNode) => (
@@ -176,22 +178,49 @@ describe('the kinds of Receive in the glass design', () => {
     expect(screen.queryByTestId('spark-balance')).toBeNull();
   });
 
-  it('shows the Lightning address alone where the family panel has no Spark address', async () => {
+  it('opens the first kind beside the EVM address, which then shows with its warning', async () => {
+    const evm = (
+      <PasskeyEvmReceive
+        networks={['Ethereum', 'Base']}
+        registration="confirmed"
+        onRegister={jest.fn()}
+        read={() => EVM}
+        dfxUnreachable={false}
+      />
+    );
     render(
       glass(
-        <PasskeyReceivePanel
-          families={['evm', 'spark']}
-          preferredFamily="spark"
-          bitcoinLabel="Bitcoin"
-          readReceive={() => '0x0'}
-          readLightningAddress={async () => ({ status: 'registered', address: LIGHTNING })}
-          onReceiveError={jest.fn()}
-          spark={null}
+        <PasskeyNetworkReceive
+          mode="mainnet"
+          networks={['bitcoin', 'spark']}
+          sources={{ ...sources, evm }}
+          onDone={jest.fn()}
         />,
       ),
     );
-    await act(async () => undefined);
-    expect(address()).toHaveAttribute('aria-label', LIGHTNING);
-    expect(screen.queryByTestId('passkey-receive-kind')).toBeNull();
+    const kinds = within(screen.getByRole('group', { name: 'Network' })).getAllByRole('button');
+    expect(kinds.map((kind) => kind.textContent)).toEqual(['On-Chain', 'Spark', 'EVM']);
+    expect(address()).toHaveAttribute('aria-label', BITCOIN);
+    await press('EVM');
+    await press('Base');
+    expect(address()).toHaveAttribute('aria-label', EVM);
+    expect(screen.getByTestId('qr')).toHaveAttribute('data-value', EVM);
+    expect(screen.getByTestId('passkey-deposit-network')).toHaveTextContent('Base');
+    expect(screen.getByTestId('passkey-evm-warning')).toBeInTheDocument();
+  });
+
+  it('names the sole network beside the EVM address and opens it at once', () => {
+    render(
+      glass(
+        <PasskeyNetworkReceive
+          mode="mainnet"
+          networks={['bitcoin']}
+          sources={{ ...sources, evm: <p>EVM view</p> }}
+          onDone={jest.fn()}
+        />,
+      ),
+    );
+    expect(address()).toHaveAttribute('aria-label', BITCOIN);
+    expect(screen.queryByText('EVM view')).toBeNull();
   });
 });

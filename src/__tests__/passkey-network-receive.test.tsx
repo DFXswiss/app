@@ -613,6 +613,98 @@ describe('PasskeyNetworkReceive', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  describe('with the EVM address', () => {
+    const evm = <p data-testid="evm-view">The EVM view</p>;
+    const names = () =>
+      within(choice())
+        .getAllByRole('button')
+        .map((button) => button.textContent);
+
+    it('offers it as one more choice of Mainnet, whose view names its network itself', async () => {
+      await renderReceive('mainnet', { evm });
+      expect(names()).toEqual(['Bitcoin Onchain', 'Spark', 'Lightning', 'EVM']);
+      expect(screen.queryByTestId('evm-view')).toBeNull();
+      await choose('EVM');
+      expect(screen.getByTestId('evm-view')).toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-deposit-network')).toBeNull();
+      expect(screen.queryByTestId('passkey-network-hint')).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Bank purchase' })).toBeNull();
+      await choose('Bitcoin Onchain');
+      expect(screen.queryByTestId('evm-view')).toBeNull();
+      expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', BITCOIN);
+    });
+
+    it('waits for the choice where one other network is offered beside it', async () => {
+      await renderReceive('mainnet', { evm }, { networks: ['bitcoin'] });
+      expect(names()).toEqual(['Bitcoin Onchain', 'EVM']);
+      expect(screen.getByTestId('passkey-network-hint')).toHaveTextContent(CHOOSE_RECEIVE);
+      expect(screen.queryByTestId('passkey-receive-card')).toBeNull();
+    });
+
+    it('opens it at once, without a choice, where wallet-api offers no other network', async () => {
+      await renderReceive('mainnet', { evm }, { networks: [] });
+      expect(screen.queryByRole('group', { name: 'Network' })).toBeNull();
+      expect(screen.getByTestId('evm-view')).toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-no-network')).toBeNull();
+    });
+
+    it('opens the network a link names, or says that it is not available, never the EVM address in its place', async () => {
+      const { unmount } = await renderReceive('mainnet', { evm }, { networks: ['bitcoin'], linked: 'bitcoin' });
+      expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', BITCOIN);
+      unmount();
+      await renderReceive('mainnet', { evm }, { networks: [], linked: 'bitcoin' });
+      expect(screen.getByTestId('passkey-link-unavailable')).toHaveTextContent('Bitcoin Onchain is not available');
+      expect(screen.queryByTestId('evm-view')).toBeNull();
+    });
+
+    describe('that goes and comes back while the page is open', () => {
+      const page = (withEvm: boolean, networks: readonly WalletNetwork[]) => (
+        <main>
+          <PasskeyNetworkReceive
+            mode="mainnet"
+            networks={networks}
+            sources={sources(withEvm ? { evm } : {})}
+            onBuy={jest.fn()}
+            onDone={jest.fn()}
+          />
+        </main>
+      );
+      const update = (view: { rerender: (ui: JSX.Element) => void }, next: JSX.Element) =>
+        act(async () => view.rerender(next));
+
+      it('gives an open EVM view back to the choice', async () => {
+        const view = await renderReceive('mainnet', { evm });
+        await choose('EVM');
+        await update(view, page(false, OFFERED.mainnet));
+        expect(screen.queryByTestId('evm-view')).toBeNull();
+        expect(names()).toEqual(['Bitcoin Onchain', 'Spark', 'Lightning']);
+        expect(screen.getByTestId('passkey-network-hint')).toHaveTextContent(CHOOSE_RECEIVE);
+      });
+
+      it('leaves the open view of another network as it is', async () => {
+        const view = await renderReceive('mainnet', { evm });
+        await choose('Bitcoin Onchain');
+        await update(view, page(false, OFFERED.mainnet));
+        expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', BITCOIN);
+        await update(view, page(true, OFFERED.mainnet));
+        expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', BITCOIN);
+      });
+
+      it('opens it at once where it comes back as the only choice', async () => {
+        const view = await renderReceive('mainnet', { evm }, { networks: [] });
+        await update(view, page(false, []));
+        expect(screen.queryByTestId('evm-view')).toBeNull();
+        await update(view, page(true, []));
+        expect(screen.getByTestId('evm-view')).toBeInTheDocument();
+      });
+    });
+
+    it('offers nothing of it on Testnet', async () => {
+      await renderReceive('testnet', { evm });
+      expect(names()).toEqual(['Bitcoin Testnet (Mutinynet)', 'Waystone']);
+    });
+  });
+
   it('offers no Share where the browser cannot share', async () => {
     Object.defineProperty(navigator, 'share', { configurable: true, value: undefined });
     await renderReceive('mainnet', {}, { linked: 'bitcoin' });
