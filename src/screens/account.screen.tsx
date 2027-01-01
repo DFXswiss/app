@@ -114,10 +114,9 @@ export default function AccountScreen(): JSX.Element {
   useAnchor('recommendation', recommendationsRef, !isUserLoading && !isDataLoading);
 
   // the API decides whether the account may recommend (capability canRecommend of /v2/user), read only from the user of
-  // the current session's account (useCustomerUser), never from a user the SDK still holds from another account, and
-  // only from its settled answer
-  const { user: customer, isSettled: isCustomerSettled } = useCustomerUser();
-  const canRecommend = isCustomerSettled && customerKycCapabilities(customer).canRecommend;
+  // the current session's account (useCustomerUser), never from a user the SDK still holds from another account
+  const { user: customer } = useCustomerUser();
+  const canRecommend = customerKycCapabilities(customer).canRecommend;
 
   useUserGuard('/login');
 

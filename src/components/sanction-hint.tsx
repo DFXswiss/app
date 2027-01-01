@@ -5,13 +5,12 @@ import { useCustomerUser } from '../hooks/customer-user.hook';
 import { customerKycCapabilities } from '../util/customer-kyc-capability.util';
 
 // The API decides whether the notice applies (capability screeningNoticeRequired of /v2/user), read only from the user
-// of the current session's account (useCustomerUser), never from a user the SDK still holds from another account, and
-// only from its settled answer.
+// of the current session's account (useCustomerUser), never from a user the SDK still holds from another account.
 export function SanctionHint(): JSX.Element {
   const { translate } = useSettingsContext();
-  const { user, isSettled } = useCustomerUser();
+  const { user } = useCustomerUser();
 
-  return isSettled && customerKycCapabilities(user).screeningNoticeRequired ? (
+  return customerKycCapabilities(user).screeningNoticeRequired ? (
     <StyledInfoText iconColor={IconColor.BLUE}>
       {translate(
         'screens/kyc',

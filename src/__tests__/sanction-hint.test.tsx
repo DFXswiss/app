@@ -4,8 +4,7 @@ let mockSdkUser: object | undefined;
 let mockSessionAccount: number | undefined;
 // The answer SessionUserProvider loaded for the current session itself (src/contexts/session-user.context.tsx, which has
 // its own tests): loaded once per session, it does not follow the SDK's updates; undefined while it is not in.
-// isRefreshing: a later load of the same session runs.
-let mockSessionAnswer: { user?: object; isRefreshing?: boolean } | undefined;
+let mockSessionAnswer: { user?: object } | undefined;
 
 jest.mock('@dfx.swiss/react', () => ({
   useUserContext: () => ({ user: mockSdkUser, isUserLoading: false }),
@@ -13,11 +12,7 @@ jest.mock('@dfx.swiss/react', () => ({
 }));
 
 jest.mock('src/contexts/session-user.context', () => ({
-  useSessionUser: () => ({
-    user: mockSessionAnswer?.user,
-    isSettled: mockSessionAnswer !== undefined,
-    isRefreshing: mockSessionAnswer?.isRefreshing,
-  }),
+  useSessionUser: () => ({ user: mockSessionAnswer?.user, isSettled: mockSessionAnswer !== undefined }),
 }));
 
 jest.mock('@dfx.swiss/react-components', () => ({
@@ -84,24 +79,6 @@ describe('SanctionHint', () => {
       expect(screen.queryByTestId('sanction-hint') !== null).toBe(shown);
     },
   );
-
-  // The notice follows only the settled answer of the session: nothing while a reload of it runs, and nothing when that
-  // reload ends with the notice not required.
-  it('shows the notice only for the settled answer of the session, also when a reload ends without it', () => {
-    mockSessionAccount = 2;
-    mockSdkUser = sdkUser(1, NOT_REQUIRED);
-    mockSessionAnswer = { user: sdkUser(2, REQUIRED), isRefreshing: true };
-    const { rerender } = render(<SanctionHint />);
-    expect(screen.queryByTestId('sanction-hint')).toBeNull();
-
-    mockSessionAnswer = { user: sdkUser(2, NOT_REQUIRED) };
-    rerender(<SanctionHint />);
-    expect(screen.queryByTestId('sanction-hint')).toBeNull();
-
-    mockSessionAnswer = { user: sdkUser(2, REQUIRED) };
-    rerender(<SanctionHint />);
-    expect(screen.getByTestId('sanction-hint')).toBeInTheDocument();
-  });
 
   // A reload of the SDK user within the same session (a KYC step) reaches the notice, while the session's own answer,
   // loaded once, stays fixed at the state from before; each case changes only the SDK user.
