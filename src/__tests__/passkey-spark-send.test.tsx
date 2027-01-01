@@ -1345,6 +1345,24 @@ describe('PasskeySparkSend: a failed payment', () => {
     expect(screen.getByRole('alert')).not.toHaveTextContent('something-new');
   });
 
+  // Below the figures of a long payment the failure would stay under the edge of the screen: its last button is brought
+  // into view, and with it the sentence and the buttons above.
+  it('scrolls the end of a failed payment into view', async () => {
+    const shown: string[] = [];
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value(this: HTMLElement) {
+        shown.push(this.textContent ?? '');
+      },
+    });
+    try {
+      await show(spark(failed({ code: 'spark-swap-changed' })), invoice);
+      expect(shown).toEqual(['Back']);
+    } finally {
+      Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+    }
+  });
+
   // The codes of a send that ended without a payment, each with its own sentence.
   it.each([
     ['spark-send-too-large', 'This amount is too large to send in one payment. Enter a smaller amount.'],

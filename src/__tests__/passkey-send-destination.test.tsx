@@ -409,14 +409,18 @@ describe('send page with the destination check', () => {
   it('hands a Spark answer to the Lightning view and comes back to the camera from it', async () => {
     const checkDestination: Check = jest.fn().mockResolvedValue(invoice);
     const lightning = jest.fn(lightningView);
-    const { send } = await renderPanel({ checkDestination, lightning });
+    const scrollRef = { current: document.createElement('div') };
+    const { send } = await renderPanel({ checkDestination, lightning, scrollRef });
 
     typeDestination(INVOICE, 'Address or invoice');
     const view = await screen.findByTestId('lightning-view');
 
     expect(view).toHaveAttribute('data-destination', INVOICE);
     expect(lightning).toHaveBeenLastCalledWith(invoice, expect.any(Function));
-    expect(screen.getByTestId('passkey-send-lightning')).toContainElement(view);
+    const stage = screen.getByTestId('passkey-send-lightning');
+    expect(stage).toContainElement(view);
+    // The page scrolls: no frame of the send steps sets a height, which would cut off a payment longer than the screen.
+    expect(stage).not.toHaveAttribute('style');
     expect(screen.queryByLabelText('Amount (sats)')).not.toBeInTheDocument();
     expect(send).not.toHaveBeenCalled();
 
@@ -834,6 +838,17 @@ describe('send page with the destination check and the amount in BTC (switch wal
         expect.any(Function),
       ),
     );
+  });
+
+  it('no longer says that the amount comes from the code once it is changed by hand', async () => {
+    const checkDestination: Check = jest.fn().mockResolvedValue(bitcoin({ amountSats: 10000 }));
+    await renderPanel({ checkDestination });
+    typeDestination(`bitcoin:${ADDR}?amount=0.0001`);
+    const amount = await screen.findByLabelText('Amount (BTC)');
+    expect(screen.getByTestId('passkey-send-amount-from-code')).toBeInTheDocument();
+
+    fireEvent.change(amount, { target: { value: '0.0002' } });
+    expect(screen.queryByTestId('passkey-send-amount-from-code')).not.toBeInTheDocument();
   });
 });
 

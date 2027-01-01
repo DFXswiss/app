@@ -1,4 +1,4 @@
-import { useEffect, useState, type JSX } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 
 // The steady screen of a Lightning or Spark payment (passkey-spark-send.tsx, passkey-spark-merchant.tsx and the views
@@ -88,6 +88,12 @@ export function SparkPaymentTitle({ text }: { text: SparkFact }): JSX.Element {
   );
 }
 
+// What the wallet says after a tap at the end of a long payment scrolls into view when it appears (as a ref) or grows,
+// so no sentence and no button of it stays below the edge of the screen. What is in view already does not move.
+export function showWhole(node: HTMLElement | null): void {
+  node?.scrollIntoView?.({ block: 'nearest' });
+}
+
 // The progress of a waiting stage, in the place of the confirm button: a spinner and the stage's text, announced as a
 // status. After SPARK_WAIT_LONG_MS in the same stage a second line says that it takes longer than usual, and, only
 // while the user has not confirmed the payment (`nothingSent`), that nothing has been sent.
@@ -103,9 +109,14 @@ export function SparkProgress({ text, values, testId, nothingSent }: SparkProgre
   const { translate } = useSettingsContext();
   const t = (key: string, keyValues?: Record<string, string | number>) => translate('screens/home', key, keyValues);
   const long = useLongWait(`${testId}|${text}`);
+  const box = useRef<HTMLDivElement>(null);
+  // The whole box, also when a longer text or the second line made it grow: a line that just fits the screen would not
+  // scroll, and the lower edge of its box would stay cut off.
+  useLayoutEffect(() => showWhole(box.current), [long, text]);
   return (
     <div
-      className="flex min-h-[52px] w-full items-center justify-center gap-3 rounded-[12px] border border-dfxGray-400 bg-white px-4 py-2"
+      ref={box}
+      className="flex min-h-[52px] w-full scroll-mb-4 items-center justify-center gap-3 rounded-[12px] border border-dfxGray-400 bg-white px-4 py-2"
       data-testid="passkey-spark-progress"
     >
       <svg
