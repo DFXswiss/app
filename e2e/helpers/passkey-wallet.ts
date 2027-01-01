@@ -152,16 +152,18 @@ export function walletNetworks(...on: WalletNetworkFixtureId[]): Record<WalletNe
 
 // The launch configuration: Bitcoin on-chain only. The app renders what GET /v1/wallet/config enables. wallet-api's
 // transactionPasskeyConfirmation is on, so every payment state passes the passkey gate (its only switch is wallet-api's).
+// Testnet4, Mutinynet and Waystone are off: they carry Regtest's test asset too, and while wallet-api offers one of them
+// beside Regtest, the home shows no amount of the Regtest account alone (sharesTestAsset in passkey-network-mode.ts).
 export const BITCOIN_ONLY: WalletConfigFixture = {
   networks: {
     Bitcoin: true,
-    BitcoinMutinynet: true,
-    BitcoinTestnet4: true,
+    BitcoinMutinynet: false,
+    BitcoinTestnet4: false,
     BitcoinRegtest: true,
     Spark: true,
     Lightning: true,
     Ethereum: true,
-    Waystone: true,
+    Waystone: false,
   },
   families: { bitcoin: true, evm: false, spark: false },
   features: { transactionPasskeyConfirmation: true },
@@ -1348,6 +1350,43 @@ export async function registerThroughGuidance(page: Page): Promise<void> {
 // The first line of the Spark identity proof (SPARK_IDENTITY_PROOF_TITLE of @dfx.swiss/wallet, which Playwright's Node
 // cannot import); a device that finds another title refuses the challenge, so a change of the package shows here.
 const SPARK_IDENTITY_PROOF_TITLE = 'DFX wallet: prove Spark identity';
+
+// The Spark session of the handbook (window.__dfxHandbookSpark, passkey-spark.tsx): running, with a balance, as the
+// package's hook takes it; no device session runs. Spark's receive on the network page is then the Spark
+// address of wallet-api's receive answer.
+export async function installSparkSession(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    (window as unknown as { __dfxHandbookSpark?: unknown }).__dfxHandbookSpark = {
+      sessionState: { status: 'running', attempt: 0 },
+      on: () => () => undefined,
+      state: () =>
+        Promise.resolve({
+          session: null,
+          wallet: { status: 'idle', errorCode: null, balanceSats: 21000, syncedAt: '2026-12-01T10:00:00.000Z' },
+        }),
+      payments: () => Promise.resolve({ payments: [] }),
+      sends: () => Promise.resolve({ sends: [] }),
+      receive: (request: { method: string }) =>
+        Promise.resolve({
+          id: '5d0c7a52-7a0f-4a0e-9c53-2f1d8e3b6a11',
+          method: request.method,
+          amountSats: null,
+          amountFiat: null,
+          rate: null,
+          description: null,
+          status: 'ready',
+          paymentRequest: `sparkrt1pgss${'9qxpqysgqumsaedlu'.repeat(3)}xk7sz8`,
+          errorCode: null,
+          invoiceExpiresAt: null,
+          paid: null,
+          paidAt: null,
+          paymentId: null,
+          createdAt: '2026-12-01T10:00:00.000Z',
+          updatedAt: '2026-12-01T10:00:01.000Z',
+        }),
+    };
+  });
+}
 
 /**
  * wallet-api's challenge of the Spark identity proof (`POST /v1/wallet/spark/identity-challenge`), which the device

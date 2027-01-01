@@ -4,8 +4,10 @@ import { join } from 'path';
 // The Waystone network of the wallet (passkey-waystone.tsx, src/util/waystone-wallet.ts), the wallet's Bitcoin networks
 // and its Lightning on Spark run the published package bytes of @dfx.swiss/wallet 2.0.0-beta.37, @dfx.swiss/core
 // 2.0.0-beta.63 and @dfx.swiss/react 2.0.0-beta.63. Core and react 2.0.0-beta.63 (their `gitHead` cd5790b8) bring the
-// support ticket type `SupportIssueType.SECURITY_ISSUE` (DFXswiss/packages#472); the code of react is the one of
-// 2.0.0-beta.54. Core and react 2.0.0-beta.54 before them are the release of DFXswiss/packages#468
+// support ticket type `SupportIssueType.SECURITY_ISSUE` (DFXswiss/packages#472). Core and react 2.0.0-beta.56 before
+// them were the release of DFXswiss/packages#471 (their `gitHead` ea2236d8): `AuthWalletType.WEB_WALLET`, the wallet
+// type the passkey wallet names at its DFX sign-in (wallet-type-capability.util.ts). Core and react 2.0.0-beta.54
+// before them are the release of DFXswiss/packages#468
 // (their `gitHead` 27114649): the status of a login address and the sign-in that adds one to exactly one account
 // (`addressStatus`, `accountId` and `token` of `authenticate`). Core 2.0.0-beta.43 (`gitHead` a60d0915) before it has the
 // ids of the six EVM networks (`WALLET_EVM_NETWORK_IDS`, DFXswiss/packages#454), which Receive names; the ranges of wallet
@@ -54,7 +56,7 @@ import { join } from 'path';
 // Wallet of Satoshi answers on walletofsatoshi.com with a callback on livingroomofsatoshi.com). React 2.0.0-beta.9
 // (core ^2.0.0-beta.7) before it was the release of
 // DFXswiss/packages#404 (release commit 2da17a7a, its `gitHead`): a call refused with 401 goes out again only with a
-// refreshed session of the same account (sdk-api-resend-account.test.ts), which react 2.0.0-beta.22 keeps; its code
+// refreshed session of the same account (sdk-api-resend-account.test.ts), which react 2.0.0-beta.56 keeps; its code
 // differs from 2.0.0-beta.3 only in hooks/api.hook. Core 2.0.0-beta.7 (`gitHead` f7595fac) had the code of
 // 2.0.0-beta.4 and differed only in its version; core moves with react and stays one copy for wallet and react. React
 // 2.0.0-beta.3 before it was the release of
@@ -66,8 +68,9 @@ import { join } from 'path';
 // @dfx.swiss/waystone 0.2.0-beta.4 is the release of 48e96ee. Waystone keeps the triple identity of DFX test network v2
 // (WaystoneTripleWallet, DFXswiss/packages#392). The lock file pins each to its registry tarball by its SHA-512 (npm ci
 // refuses a tarball with other bytes). The values below are the registry's `dist.integrity` of these versions, as npm
-// wrote them into the lock file (waystone on 2026-12-21, wallet on 2026-12-30, core and react on 2027-01-01) and as the SHA-512 of the downloaded archives confirms; a change of a pin
-// or of its bytes shows here as a failing test, never silently.
+// wrote them into the lock file (waystone on 2026-12-21, wallet on 2026-12-30, core and react on 2026-12-31 with
+// DFXswiss/packages#471) and as the SHA-512 of the downloaded archives confirms; a change of a pin or of its bytes
+// shows here as a failing test, never silently.
 
 const ROOT = join(__dirname, '..', '..');
 

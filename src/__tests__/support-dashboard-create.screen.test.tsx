@@ -143,6 +143,29 @@ describe('SupportDashboardCreateScreen', () => {
     expect(mockCreateIssue).toHaveBeenCalledWith(7, expect.objectContaining({ type: 'GenericIssue' }));
   });
 
+  it.each([
+    ['a general ticket when the API withdraws the signal', { capabilities: {} }, 'GenericIssue'],
+    ['the security ticket when the signal stays', { capabilities: { canCreateSecurityIssue: true } }, 'SecurityIssue'],
+  ])('creates %s while the file is read', async (_, user, type) => {
+    let finishRead: (data: string) => void = () => undefined;
+    mockToBase64.mockReturnValue(new Promise((resolve) => (finishRead = resolve)));
+    const { rerender } = render(<SupportDashboardCreateScreen />);
+    await selectCustomer();
+    fireEvent.change(select('Type *'), { target: { value: 'SecurityIssue' } });
+    fillTexts();
+    const file = new File(['x'], 'proof.pdf', { type: 'application/pdf' });
+    fireEvent.change(document.querySelector('input[type="file"]') as HTMLInputElement, { target: { files: [file] } });
+    await submit();
+    expect(mockCreateIssue).not.toHaveBeenCalled();
+
+    mockStaffUser = user;
+    rerender(<SupportDashboardCreateScreen />);
+    await act(async () => finishRead('data:application/pdf;base64,AA'));
+
+    expect(mockCreateIssue).toHaveBeenCalledTimes(1);
+    expect(mockCreateIssue).toHaveBeenCalledWith(7, expect.objectContaining({ type, fileName: 'proof.pdf' }));
+  });
+
   it('searches from two characters on and shows, closes and reopens the results', async () => {
     render(<SupportDashboardCreateScreen />);
     fireEvent.focus(searchInput());

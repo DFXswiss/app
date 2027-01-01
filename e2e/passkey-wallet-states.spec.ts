@@ -359,8 +359,8 @@ test.describe('Passkey wallet home states', () => {
   });
 
   test('shows the portfolio chart also when Bitcoin is off', async ({ page }) => {
-    // Bitcoin off with another family on (EVM). Not Spark: with Spark on, the home would also show the Lightning row
-    // (see "Passkey Spark states"), and the desk's address sync proves the Spark identity, which needs the session's
+    // Bitcoin off with another family on (EVM). Not Spark: with Spark on, the home could also show the Lightning
+    // notice (see "Passkey Spark states"), and the desk's address sync proves the Spark identity, which needs the session's
     // wallet account id and wallet-api's identity challenge. These fixtures answer neither (DESK_SESSION has no
     // accountId), so the sync failed with `spark-account-missing` and its toast covered History whenever it came
     // before the shot (the baseline of run 50620334006 of DFXswiss/app#2314).
@@ -4499,8 +4499,8 @@ async function installSpark(page: Page, fixture: SparkFixture): Promise<void> {
 }
 
 // `bitcoin` false: wallet-api offers no Bitcoin Onchain, so the home has no Bitcoin history to wait for.
-// The Lightning balance is part of the asset BTC of the asset list. It has a card of its own only on a home without
-// that list (`registryOff`), which this returns; beside the list it returns the place of the Lightning notice.
+// The Lightning balance is part of the asset BTC of the asset list and shows nowhere else on the home, also without that
+// list (`registryOff`); this returns the place of the Lightning notice.
 async function openSparkWallet(
   page: Page,
   fixture: SparkFixture,
@@ -4517,14 +4517,14 @@ async function openSparkWallet(
     if ((request.postData() ?? '').includes('"spark"')) sparkAddressStored += 1;
   });
   await (bitcoin ? openLoadedWallet : openWallet)(page, { config: SPARK_FAMILIES, sparkAccount: true, ...options });
-  const card = page.getByTestId('passkey-spark-balance');
-  const alone = options.portfolio === 'registryOff';
-  await expect(alone ? card : region(page, 'Your assets')).toBeVisible();
-  await expect(card).toHaveCount(alone ? 1 : 0);
+  const listed = options.portfolio !== 'registryOff';
+  if (listed) await expect(region(page, 'Your assets')).toBeVisible();
+  else await expect(page.getByTestId('passkey-portfolio-chart')).toBeVisible();
+  await expect(page.getByTestId('passkey-spark-balance')).toHaveCount(0);
   // Once by the sign-in of the package, once by the desk's own address sync.
   await expect.poll(() => sparkAddressStored, { timeout: 30000 }).toBeGreaterThanOrEqual(2);
   await expect(page.getByRole('status').filter({ hasText: 'wallet account' })).toHaveCount(0);
-  return alone ? card : page.getByTestId('passkey-spark-notice');
+  return page.getByTestId('passkey-spark-notice');
 }
 
 // Receive, then the network Spark, which shows the Spark address of wallet-api's answer.
@@ -4538,64 +4538,39 @@ async function openSparkReceive(page: Page, fixture: SparkFixture): Promise<Loca
 }
 
 test.describe('Passkey Spark states', () => {
-  // A home without the asset list: wallet-api has its registry off.
-  const NO_LIST: DeskRouteOptions = { portfolio: 'registryOff' };
-
-  test('shows the Lightning balance with the time of its last sync', async ({ page }) => {
-    const balance = await openSparkWallet(page, SPARK_RUNNING, NO_LIST);
-    await expect(balance.getByTestId('passkey-spark-sats')).toHaveText('21000 sats');
-    await expect(balance.getByRole('status')).toContainText('Updated');
-    await shot(page, 'passkey-spark-home-balance.png');
+  // A home without the asset list (wallet-api has its registry off) has no balance per asset: the account's Bitcoin and
+  // its Lightning balance would be two balances of one asset, so neither shows. The total stays wallet-api's.
+  test('shows no balance of the Bitcoin account and none of Lightning without the asset list', async ({ page }) => {
+    const notice = await openSparkWallet(page, SPARK_RUNNING, { portfolio: 'registryOff' });
+    await expandWallet(page);
+    await expect(page.getByTestId('passkey-assets-error')).toHaveText('Assets not available');
+    await expect(page.locator('#passkey-wallet-details')).not.toContainText('BTC');
+    await expect(page.getByText('21000 sats')).toHaveCount(0);
+    await expect(notice).toHaveCount(0);
+    await shot(page, 'passkey-spark-home-no-list.png');
   });
 
   test('counts the Lightning wallet in the one row of Bitcoin, without a balance of its own', async ({ page }) => {
     const notice = await openSparkWallet(page, SPARK_RUNNING, { portfolio: 'lightning' });
-    // 150 000 sats on Bitcoin and 21 000 on Spark: wallet-api's sum and total, and no word about a session that runs.
+    // wallet-api's holding, which is not the sum of its parts in the fixture (150 000 and 21 000 sats), its total, and no
+    // word about a session that runs.
     await expect(page.getByTestId('passkey-asset-row')).toHaveCount(1);
-    await expect(page.getByTestId('passkey-asset-value')).toContainText('0.00171 BTC');
+    await expect(page.getByTestId('passkey-asset-value')).toContainText('0.001715 BTC');
     await expect(notice).toHaveCount(0);
     await shot(page, 'passkey-spark-home-portfolio.png');
   });
 
-  const SPARK_FIAT = { chf: '15.23', eur: '16.31', usd: '19.08', priceTime: '2026-12-01T09:59:30.000Z', stale: false };
+  // The sessions that need no word on the home: its screen is the one of a running session.
+  for (const [name, fixture] of [
+    ['connecting', { status: 'starting' }],
+    ['paused', { ...SPARK_RUNNING, status: 'paused' }],
+  ] as [string, SparkFixture][]) {
+    test(`says nothing of the Lightning session state ${name} on the home`, async ({ page }) => {
+      await expect(await openSparkWallet(page, fixture, { portfolio: 'lightning' })).toHaveCount(0);
+    });
+  }
 
-  test("shows wallet-api's value of the Lightning balance in the display currency", async ({ page }) => {
-    const balance = await openSparkWallet(page, { ...SPARK_RUNNING, fiat: SPARK_FIAT }, NO_LIST);
-    await expect(balance.getByTestId('passkey-spark-fiat')).toHaveText('CHF 15.23');
-    await expect(balance.getByTestId('passkey-spark-fiat-stale')).toHaveCount(0);
-    await shot(page, 'passkey-spark-home-balance-fiat.png');
-  });
-
-  test('marks the value of the Lightning balance while not every price is current', async ({ page }) => {
-    const balance = await openSparkWallet(
-      page,
-      { ...SPARK_RUNNING, fiat: { ...SPARK_FIAT, usd: null, stale: true } },
-      NO_LIST,
-    );
-    await expect(balance.getByTestId('passkey-spark-fiat')).toHaveText('CHF 15.23');
-    await expect(balance.getByTestId('passkey-spark-fiat-stale')).toHaveText('Not every price is current.');
-    await shot(page, 'passkey-spark-home-balance-fiat-stale.png');
-  });
-
-  test('says syncing until wallet-api names a Lightning balance', async ({ page }) => {
-    const balance = await openSparkWallet(page, { status: 'running', sats: null, syncedAt: null }, NO_LIST);
-    await expect(balance.getByRole('status')).toHaveText('Syncing…');
-    await shot(page, 'passkey-spark-home-syncing.png');
-  });
-
-  test('says that the Lightning balance could not be updated', async ({ page }) => {
-    const balance = await openSparkWallet(page, { status: 'running', stateFails: true }, NO_LIST);
-    await expect(balance.getByRole('status')).toHaveText('The Lightning balance could not be updated.');
-    await shot(page, 'passkey-spark-home-balance-failed.png');
-  });
-
-  const sessionStates: [string, SparkFixture, string][] = [
-    ['connecting', { status: 'starting' }, 'Connecting to Lightning…'],
-    [
-      'paused',
-      { ...SPARK_RUNNING, status: 'paused' },
-      'Lightning is paused while this page is in the background or offline.',
-    ],
+  const noticeStates: [string, SparkFixture, string][] = [
     ['retrying', { ...SPARK_RUNNING, status: 'retrying' }, 'Lightning is not reachable right now. Trying again…'],
     [
       'stopped-in-use',
@@ -4619,29 +4594,40 @@ test.describe('Passkey Spark states', () => {
       'Lightning could not be started for this wallet.',
     ],
   ];
-  for (const [name, fixture, sentence] of sessionStates) {
-    test(`shows the Lightning session state ${name}`, async ({ page }) => {
-      const balance = await openSparkWallet(page, fixture, NO_LIST);
-      await expect(balance.getByRole('status')).toHaveText(sentence);
-      await shot(page, `passkey-spark-home-${name}.png`);
-    });
-  }
-
-  // Beside the asset list Lightning names no balance: only a session the visitor has to know about has a word there.
-  for (const [name, fixture, sentence] of sessionStates) {
-    const silent = name === 'connecting' || name === 'paused';
-    if (!silent && name !== 'retrying' && name !== 'stopped-in-use') continue;
-    test(`${silent ? 'says nothing of' : 'shows'} the Lightning session state ${name} beside the asset list`, async ({
-      page,
-    }) => {
+  for (const [name, fixture, sentence] of noticeStates) {
+    test(`shows the Lightning session state ${name} on the home without a balance`, async ({ page }) => {
       const notice = await openSparkWallet(page, fixture, { portfolio: 'lightning' });
-      if (silent) {
-        await expect(notice).toHaveCount(0);
-        return;
-      }
       await expect(notice.getByRole('status')).toHaveText(sentence);
       await expect(notice).not.toContainText('sats');
       await shot(page, `passkey-spark-notice-${name}.png`);
+    });
+  }
+
+  // Receive on Spark while the session does not run: why, beside the last Lightning balance with wallet-api's value.
+  const SPARK_FIAT = { chf: '15.23', eur: '16.31', usd: '19.08', priceTime: '2026-12-01T09:59:30.000Z', stale: false };
+  const receiveStates: [string, SparkFixture, string, string | undefined][] = [
+    ['connecting', { status: 'starting' }, 'Connecting to Lightning…', undefined],
+    [
+      'paused',
+      { ...SPARK_RUNNING, status: 'paused', fiat: SPARK_FIAT },
+      'Lightning is paused while this page is in the background or offline.',
+      'CHF 15.23',
+    ],
+    [
+      'paused-stale',
+      { ...SPARK_RUNNING, status: 'paused', fiat: { ...SPARK_FIAT, usd: null, stale: true } },
+      'Lightning is paused while this page is in the background or offline.',
+      'CHF 15.23',
+    ],
+  ];
+  for (const [name, fixture, sentence, fiat] of receiveStates) {
+    test(`shows the Lightning session state ${name} on Receive`, async ({ page }) => {
+      const balance = (await openSparkReceive(page, fixture)).getByTestId('passkey-spark-balance');
+      await expect(balance.getByRole('status')).toHaveText(sentence);
+      await expect(balance.getByTestId('passkey-spark-sats')).toHaveCount(fiat ? 1 : 0);
+      if (fiat) await expect(balance.getByTestId('passkey-spark-fiat')).toHaveText(fiat);
+      await expect(balance.getByTestId('passkey-spark-fiat-stale')).toHaveCount(name === 'paused-stale' ? 1 : 0);
+      await shot(page, `passkey-spark-receive-${name}.png`);
     });
   }
 

@@ -40,6 +40,9 @@ export default function SupportDashboardCreateScreen(): JSX.Element {
   // Form fields
   const [chosenType, setChosenType] = useState<string>(SupportIssueType.GENERIC_ISSUE);
   const type = offeredIssueType(staffUser, chosenType, SupportIssueType.GENERIC_ISSUE);
+  // Set while rendering, so a submission that resumes after the file read knows a signal withdrawn in between.
+  const staffUserRef = useRef(staffUser);
+  staffUserRef.current = staffUser;
   const [reason, setReason] = useState<string>(ISSUE_REASONS[0]);
   const [name, setName] = useState('');
   const [department, setDepartment] = useState<string>(ASSIGNABLE_DEPARTMENTS[0]);
@@ -117,7 +120,7 @@ export default function SupportDashboardCreateScreen(): JSX.Element {
     try {
       const fileData = selectedFile ? await toBase64(selectedFile) : undefined;
       await createIssue(selectedUser.id, {
-        type,
+        type: offeredIssueType(staffUserRef.current, type, SupportIssueType.GENERIC_ISSUE),
         reason,
         name: name.trim(),
         department,
