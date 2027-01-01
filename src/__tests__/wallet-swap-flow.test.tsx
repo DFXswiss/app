@@ -137,6 +137,11 @@ let client: ReturnType<typeof swapClient>;
 let glass = false;
 let lightning: SwapLightningBalance;
 let confirmation: SwapConfirmation | undefined;
+// What the Spark session names of a Lightning or Spark payment with each render; unset as long as a test sets none.
+let lightningStatus: ((paymentId: string) => SwapPaymentStatus | undefined) | undefined;
+afterEach(() => {
+  lightningStatus = undefined;
+});
 const onDone = jest.fn();
 const onBusy = jest.fn();
 const onVerify = jest.fn();
@@ -148,6 +153,7 @@ const page = (pairs: SwapPair[], verify?: () => void) => (
       client={client}
       lightning={lightning}
       confirmation={confirmation}
+      lightningStatus={lightningStatus}
       onDone={onDone}
       onBusy={onBusy}
       onVerify={verify}
@@ -687,5 +693,54 @@ describe('a live change of the open wallet', () => {
     await live();
     expect(client.paymentStatus).toHaveBeenCalledTimes(5);
     expect(screen.getByTestId('wallet-swap-done-title')).toHaveTextContent('The payment to DFX did not go out');
+  });
+});
+
+// A Lightning or Spark payment can end `pending`: signed and on its way. The Spark session names what becomes of it with
+// its sends, which it reads again by itself; the result page follows that with every render, without a live event.
+describe('the state of a Lightning payment in the Spark session', () => {
+  async function paid(view: Awaited<ReturnType<typeof show>>, state: SwapPaymentStatus | undefined) {
+    lightningStatus = jest.fn(() => state);
+    await act(async () => view.rerender(page([TO_BITCOIN], onVerify)));
+  }
+
+  it('takes "Sent to DFX" back when the session names the payment as not sent, and keeps it without a state', async () => {
+    client.paymentStatus.mockResolvedValue(undefined);
+    lightningStatus = jest.fn(() => 'sent' as const);
+    const view = await show();
+    await review();
+    await press(confirm());
+    expect(screen.getByTestId('wallet-swap-done-title')).toHaveTextContent('Sent to DFX');
+    expect(lightningStatus).toHaveBeenLastCalledWith('payment-1');
+
+    // wallet-api refused the payment that was on its way: the session's sends name it with their next read.
+    await paid(view, 'notSent');
+    expect(screen.getByTestId('wallet-swap-done-title')).toHaveTextContent('The payment to DFX did not go out');
+    expect(screen.getByTestId('wallet-swap-done')).not.toHaveTextContent('come into this wallet');
+    // No live event was needed for it.
+    expect(client.paymentStatus).toHaveBeenCalledTimes(1);
+
+    // A session that names no state of it (its list could not be read) keeps what is known.
+    await paid(view, undefined);
+    expect(screen.getByTestId('wallet-swap-done-title')).toHaveTextContent('The payment to DFX did not go out');
+  });
+
+  it('shows a payment the session names as paid later as sent', async () => {
+    client.paymentStatus.mockResolvedValue(undefined);
+    const view = await show();
+    await review();
+    await press(confirm());
+    await paid(view, 'notSent');
+    await paid(view, 'confirmed');
+    expect(screen.getByTestId('wallet-swap-done-title')).toHaveTextContent('Sent to DFX');
+  });
+
+  it('asks the session nothing about a Bitcoin payment', async () => {
+    lightningStatus = jest.fn(() => 'notSent' as const);
+    await show([TO_LIGHTNING]);
+    await review();
+    await press(confirm());
+    expect(screen.getByTestId('wallet-swap-done-title')).toHaveTextContent('Sent to DFX');
+    expect(lightningStatus).not.toHaveBeenCalled();
   });
 });

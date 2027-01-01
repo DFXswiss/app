@@ -4,6 +4,8 @@ const mockResubmit = jest.fn();
 const mockStatus = jest.fn();
 const mockPaySpark = jest.fn();
 const mockSpendable = jest.fn();
+const mockSparkStatus = jest.fn();
+const mockFollow = jest.fn();
 let mockSpark: unknown;
 let mockConfirmation: unknown;
 jest.mock('../components/home/wallet-swap/wallet-swap-flow', () => ({
@@ -22,6 +24,8 @@ jest.mock('../components/home/wallet-swap/wallet-swap-spark.hook', () => ({
   useSparkSwapPayment: (spark: unknown) => ({
     pay: (...args: unknown[]) => mockPaySpark(spark, ...args),
     confirmation: mockConfirmation,
+    status: (id: string) => mockSparkStatus(spark, id),
+    follow: () => mockFollow(spark),
   }),
 }));
 jest.mock('../components/home/wallet/passkey-spark', () => ({ usePasskeySpark: () => mockSpark }));
@@ -124,14 +128,46 @@ describe('WalletSwapPage', () => {
     expect(mockPayBitcoin).toHaveBeenCalledTimes(1);
   });
 
-  it('reads the state of a Bitcoin payment from wallet-api and knows the one of a Lightning payment', async () => {
+  it('reads the state of a Bitcoin payment from wallet-api, without the Spark session', async () => {
     render(page());
     const { client } = shown();
     mockStatus.mockResolvedValue('confirmed');
-    await expect(client.paymentStatus(LIGHTNING, 'send-1')).resolves.toBe('sent');
-    expect(mockStatus).not.toHaveBeenCalled();
     await expect(client.paymentStatus(BITCOIN, 'txid')).resolves.toBe('confirmed');
     expect(mockStatus).toHaveBeenCalledWith('txid');
+    expect(mockFollow).not.toHaveBeenCalled();
+    expect(mockSparkStatus).not.toHaveBeenCalled();
+  });
+
+  // A Lightning or Spark payment that ended `pending` is not known as sent for good: wallet-api may refuse it later.
+  it('reads the state of a Lightning payment from the sends of the newest Spark session, read again first', async () => {
+    const view = render(page());
+    const { client } = shown();
+    mockSpark = running(2);
+    view.rerender(page());
+    expect(shown().client).toBe(client);
+    const steps: string[] = [];
+    mockFollow.mockImplementation(async () => void steps.push('read'));
+    mockSparkStatus.mockImplementation(() => {
+      steps.push('state');
+      return 'notSent';
+    });
+    await expect(client.paymentStatus(LIGHTNING, 'send-1')).resolves.toBe('notSent');
+    expect(steps).toEqual(['read', 'state']);
+    expect(mockFollow).toHaveBeenCalledWith(mockSpark);
+    expect(mockSparkStatus).toHaveBeenCalledWith(mockSpark, 'send-1');
+    expect(mockStatus).not.toHaveBeenCalled();
+
+    // A session that does not know the payment names no state of it.
+    mockSparkStatus.mockReturnValue(undefined);
+    await expect(client.paymentStatus(LIGHTNING, 'send-2')).resolves.toBeUndefined();
+  });
+
+  it('hands the page the state the Spark session names of a payment with each render', () => {
+    render(page());
+    mockSparkStatus.mockReturnValue('confirmed');
+    const { lightningStatus } = shown() as unknown as { lightningStatus: (id: string) => unknown };
+    expect(lightningStatus('send-1')).toBe('confirmed');
+    expect(mockSparkStatus).toHaveBeenCalledWith(mockSpark, 'send-1');
   });
 
   it('answers the spendable Bitcoin of wallet-api, or nothing without its answer', async () => {

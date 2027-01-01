@@ -7,7 +7,7 @@ jest.mock('../components/home/wallet/passkey-payment', () => ({
   resubmitSellPayment: (failure: unknown) => mockResubmit(failure),
 }));
 jest.mock('../components/home/wallet/passkey-spendable', () => ({
-  loadPasskeyPaymentStatus: (id: string) => mockStatus(id),
+  loadPasskeyPayment: (id: string) => mockStatus(id),
 }));
 jest.mock('../components/home/wallet/wallet-client', () => ({
   createWalletApi: () => ({ bitcoinFees: (...args: unknown[]) => mockFees(...args) }),
@@ -223,15 +223,47 @@ describe('resubmitBitcoinSwap', () => {
 
 describe('bitcoinSwapStatus', () => {
   it.each([
-    [undefined, undefined],
     ['confirmed', 'confirmed'],
+    ['queued', 'sent'],
     ['broadcast', 'sent'],
     ['rejected', 'notSent'],
     ['failed', 'notSent'],
     ['replaced', 'notSent'],
   ])('reads %s of wallet-api as %s', async (status, shown) => {
-    mockStatus.mockResolvedValue(status);
+    mockStatus.mockResolvedValue({ txid: 'txid-1', status });
     await expect(bitcoinSwapStatus('txid-1')).resolves.toBe(shown);
     expect(mockStatus).toHaveBeenCalledWith('txid-1');
+  });
+
+  it('names no state without a row of wallet-api', async () => {
+    mockStatus.mockResolvedValue(undefined);
+    await expect(bitcoinSwapStatus('txid-1')).resolves.toBeUndefined();
+  });
+
+  // wallet-api's bitcoinSpeedUp: the payment is `replaced`, its live version is another transaction and pays DFX.
+  it('reads a payment whose faster version is in a block as confirmed, never as not sent', async () => {
+    mockStatus.mockResolvedValue({ txid: 'txid-1', status: 'replaced', currentTxid: 'txid-2' });
+    await expect(bitcoinSwapStatus('txid-1')).resolves.toBe('confirmed');
+    // While the faster version waits for its block the payment is on its way.
+    mockStatus.mockResolvedValue({ txid: 'txid-1', status: 'broadcast', currentTxid: 'txid-2' });
+    await expect(bitcoinSwapStatus('txid-1')).resolves.toBe('sent');
+  });
+
+  it.each([
+    ['without a live version', { status: 'replaced' }],
+    ['whose live version is itself', { status: 'replaced', currentTxid: 'txid-1' }],
+    [
+      'that was cancelled after a speed-up',
+      { status: 'replaced', currentTxid: 'txid-2', cancellation: { state: 'cancelled' } },
+    ],
+    ['whose cancellation is in a block', { status: 'broadcast', cancellation: { state: 'cancelled' } }],
+  ])('reads a replaced payment %s as not sent', async (_, row) => {
+    mockStatus.mockResolvedValue({ txid: 'txid-1', ...row });
+    await expect(bitcoinSwapStatus('txid-1')).resolves.toBe('notSent');
+  });
+
+  it('keeps a payment whose cancellation still waits for its block as sent', async () => {
+    mockStatus.mockResolvedValue({ txid: 'txid-1', status: 'broadcast', cancellation: { state: 'pending' } });
+    await expect(bitcoinSwapStatus('txid-1')).resolves.toBe('sent');
   });
 });

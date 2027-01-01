@@ -1,4 +1,4 @@
-import type { WalletBitcoinAccount, WalletBitcoinOutgoingStatus } from '@dfx.swiss/core';
+import type { WalletBitcoinAccount, WalletBitcoinOutgoing, WalletBitcoinOutgoingStatus } from '@dfx.swiss/core';
 import { bitcoinBlockchain, type PasskeyBitcoinBlockchain } from './passkey-bitcoin';
 import { getOpenPasskey } from './passkey-session';
 import { createWalletClient } from './wallet-client';
@@ -29,17 +29,22 @@ export async function loadPasskeySpendable(): Promise<PasskeySpendable | undefin
   }
 }
 
-// wallet-api's status of a payment the open wallet submitted (`txid`), from the same account answer: its row of
-// `outgoing` or the unresolved payment. Undefined while no wallet is open, when wallet-api gives no answer or names no
-// such payment: a screen then names no status.
-export async function loadPasskeyPaymentStatus(txid: string): Promise<WalletBitcoinOutgoingStatus | undefined> {
+// wallet-api's row of a payment the open wallet submitted (`txid`), from the same account answer: its row of `outgoing`
+// or the unresolved payment, with its status, its live version (`currentTxid`) and its cancellation. Undefined while no
+// wallet is open, when wallet-api gives no answer or names no such payment: a screen then names no status.
+export async function loadPasskeyPayment(txid: string): Promise<WalletBitcoinOutgoing | undefined> {
   const session = getOpenPasskey();
   if (!session?.keys) return undefined;
   try {
     const account = await createWalletClient().bitcoinSend(session, session.keys).receiveAccount();
     const rows = [...(account.outgoing ?? []), ...(account.unresolvedPayment ? [account.unresolvedPayment] : [])];
-    return rows.find((row) => row.txid === txid)?.status;
+    return rows.find((row) => row.txid === txid);
   } catch {
     return undefined;
   }
+}
+
+// wallet-api's status of that row alone.
+export async function loadPasskeyPaymentStatus(txid: string): Promise<WalletBitcoinOutgoingStatus | undefined> {
+  return (await loadPasskeyPayment(txid))?.status;
 }

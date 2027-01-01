@@ -59,6 +59,10 @@ export interface WalletSwapFlowProps {
   lightning: SwapLightningBalance;
   // Set while a prepared Lightning or Spark payment waits for the person's yes.
   confirmation?: SwapConfirmation;
+  // The state of a Lightning or Spark payment as the wallet's Spark session names it with this render (the session's
+  // sends, which it reads again by itself): the result page follows it, so a payment that was on its way and is refused
+  // or confirmed later does not stay "sent".
+  lightningStatus?: (paymentId: string) => SwapPaymentStatus | undefined;
   // Back into the wallet.
   onDone: () => void;
   // A payment runs or waits to be submitted again: the wallet page holds its Back.
@@ -74,6 +78,7 @@ export default function WalletSwapFlow({
   client,
   lightning,
   confirmation,
+  lightningStatus,
   onDone,
   onBusy,
   onVerify,
@@ -164,7 +169,11 @@ export default function WalletSwapFlow({
     }
   }
 
-  if (sent) return <SwapDone sent={sent} client={client} onDone={onDone} />;
+  if (sent) {
+    // A Bitcoin payment has no state in the Spark session: wallet-api's account names it (client.paymentStatus).
+    const listed = sent.pair.payment === 'bitcoin' ? undefined : lightningStatus?.(sent.paymentId);
+    return <SwapDone sent={sent} client={client} listed={listed} onDone={onDone} />;
+  }
   if (kept) {
     return <SwapKept kept={kept} busy={paying} onResubmit={() => void run(kept, () => client.resubmit(kept))} />;
   }
@@ -656,10 +665,13 @@ function SwapKept({ kept, busy, onResubmit }: { kept: KeptSwap; busy: boolean; o
 function SwapDone({
   sent: { pair, order, paymentId },
   client,
+  listed,
   onDone,
 }: {
   sent: ReviewedSwap & { paymentId: string };
   client: SwapClient;
+  // The state of a Lightning or Spark payment in the Spark session's sends, as of this render.
+  listed?: SwapPaymentStatus;
   onDone: () => void;
 }): JSX.Element {
   const { translate } = useSettingsContext();
@@ -683,6 +695,11 @@ function SwapDone({
       current = false;
     };
   }, [client, pair, paymentId, live]);
+  // The Spark session reads its sends again by itself too (its own refresh, and the read the effect above asks for):
+  // what it names of this payment is taken over when it changes, without a live event.
+  useEffect(() => {
+    if (listed !== undefined) setStatus(listed);
+  }, [listed]);
 
   const notSent = status === 'notSent';
   return (

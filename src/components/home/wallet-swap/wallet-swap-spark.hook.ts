@@ -32,7 +32,14 @@ import {
   paymentSwap,
   SwapOrderExpiredError,
 } from './wallet-swap-deposit';
-import type { SwapConfirmation, SwapDeposit, SwapOrder, SwapPair, SwapPayResult } from './wallet-swap-types';
+import type {
+  SwapConfirmation,
+  SwapDeposit,
+  SwapOrder,
+  SwapPair,
+  SwapPaymentStatus,
+  SwapPayResult,
+} from './wallet-swap-types';
 
 // The payment of a swap over Lightning or Spark: the wallet's own send of the open Spark session (useSparkWallet), as on
 // the send page. wallet-api prepares it, the device checks it, the person confirms the binding amount and fee, the
@@ -113,14 +120,35 @@ function resultOf(
   return failed(password ?? sending.userMessage ?? passkeyErrorMessage({ code }));
 }
 
+// wallet-api's status of a send (`status` of its row in the session's sends) as the state of the payment to DFX.
+// `published` is paid; `failed`, `refused` and `expired` never went out (the statuses the package allows a new payment
+// after); a signed send is on its way. Every other status (`unknown`, and one a later wallet-api adds) names no state.
+const NOT_PAID_STATUSES: readonly string[] = ['failed', 'refused', 'expired'];
+const ON_ITS_WAY_STATUSES: readonly string[] = ['signed', 'publishing'];
+export function sparkSendState(status: string): SwapPaymentStatus | undefined {
+  if (status === 'published') return 'confirmed';
+  if (NOT_PAID_STATUSES.includes(status)) return 'notSent';
+  return ON_ITS_WAY_STATUSES.includes(status) ? 'sent' : undefined;
+}
+
 export interface SparkSwapPayment {
   pay: (pair: SwapPair, order: SwapOrder) => Promise<SwapPayResult>;
   // Set while the prepared payment waits for the person's yes.
   confirmation?: SwapConfirmation;
+  // The state of a payment `pay` named as sent (its `paymentId`), as the Spark session knows it with this render: the
+  // row of the send in the session's sends, which wallet-api lists, and until that list holds it what the payment ended
+  // with. A payment that was still on its way (`pending`) so changes to confirmed or not sent when wallet-api settles
+  // it. Undefined for a payment the session does not know, or whose state wallet-api cannot name yet.
+  status: (paymentId: string) => SwapPaymentStatus | undefined;
+  // Reads the session's sends again at wallet-api; their answer comes with the next render (`status`).
+  follow: () => Promise<void>;
 }
 
 export function useSparkSwapPayment(spark: PasskeySpark | undefined): SparkSwapPayment {
   const running = useRef<Run | undefined>(undefined);
+  // The payment `pay` last named as sent, with what the package said of it then: the hook closes the package's send
+  // (resetSend), so the id stays here and the session's list of sends names what becomes of it.
+  const sent = useRef<{ id: string; state: SwapPaymentStatus } | undefined>(undefined);
   const wallet = spark?.status === 'open' ? spark.wallet : undefined;
   const byPassword = spark?.status === 'open' && spark.confirmation === 'password';
   const sending = wallet?.sending;
@@ -156,6 +184,10 @@ export function useSparkSwapPayment(spark: PasskeySpark | undefined): SparkSwapP
     current.seen = true;
     if (sending.stage === 'done' || sending.stage === 'failed') {
       const result = resultOf(sending, current, byPassword);
+      if (result?.kind === 'sent' && sending.stage === 'done') {
+        // `pending` is signed and still on its way: not final, its end comes with the session's sends.
+        sent.current = { id: result.paymentId, state: sending.result.outcome === 'published' ? 'confirmed' : 'sent' };
+      }
       end(result);
       // Its end is shown here, not again on the send page; one that is not known stays for that page to follow.
       if (result) wallet?.resetSend();
@@ -200,11 +232,23 @@ export function useSparkSwapPayment(spark: PasskeySpark | undefined): SparkSwapP
     });
   }
 
-  if (!run || !prepared || refusal || run.declined || run.confirmed || sending?.stage !== 'confirming') return { pay };
+  function status(paymentId: string): SwapPaymentStatus | undefined {
+    const listed = wallet && [...wallet.sends.open, ...wallet.sends.recent].find((send) => send.id === paymentId);
+    // wallet-api's row is newer than the end of the payment; a status it cannot name yet keeps what is known.
+    const known = sent.current?.id === paymentId ? sent.current.state : undefined;
+    return (listed && sparkSendState(listed.status)) ?? known;
+  }
+
+  async function follow(): Promise<void> {
+    await wallet?.refresh();
+  }
+
+  const followed = { pay, status, follow };
+  if (!run || !prepared || refusal || run.declined || run.confirmed || sending?.stage !== 'confirming') return followed;
   const { swapSats } = prepared;
   const hint = sending.passkeyRequired ? (byPassword ? PASSWORD_REQUIRED_HINT : PASSKEY_REQUIRED_HINT) : undefined;
   return {
-    pay,
+    ...followed,
     confirmation: {
       amountSats: prepared.amountSat,
       feeSats: prepared.feeSat,

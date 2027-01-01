@@ -1699,7 +1699,11 @@ Spark-Adresse schon zu einem anderen DFX-Konto, sagt die Seite das und legt kein
    Lightning zeigt ein eigener Schritt vorher die verbindliche Netzwerkgebühr. Mit einer Passwort-Wallet bestätigst du
    mit dem Passwort statt mit dem Passkey.
 4. **Ergebnis:** **Sent to DFX**. DFX zahlt an die eigene Adresse der Wallet aus. Den weiteren Verlauf, auch eine
-   Rückzahlung, zeigt der eine Eintrag im Verlauf der Wallet (wallet-api), nie eine Abfrage bei DFX.
+   Rückzahlung, zeigt der eine Eintrag im Verlauf der Wallet (wallet-api), nie eine Abfrage bei DFX. Die Seite folgt dem
+   Stand der Zahlung bei wallet-api, solange sie offen ist: Lehnt das Netzwerk eine Bitcoin-Zahlung später ab oder
+   meldet wallet-api eine Lightning- oder Spark-Zahlung, die noch unterwegs war, als nicht bezahlt, steht dort **The
+   payment to DFX did not go out**. Eine Bitcoin-Zahlung, die mit **Speed up** durch ihre schnellere Fassung bestätigt
+   wurde, gilt als gesendet; nur eine stornierte nicht.
 
 Eine signierte Zahlung, deren Absenden keine Antwort bekam, bleibt auf der Seite und wird mit **Try again** noch einmal
 abgeschickt, nie neu erstellt. Ist unklar, ob eine Zahlung hinausging, bietet die Seite sie nicht noch einmal an und

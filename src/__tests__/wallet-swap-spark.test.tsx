@@ -89,22 +89,32 @@ const prepared = (patch: Record<string, unknown> = {}) => ({
   ...patch,
 });
 
-const actions = { send: jest.fn(), confirmSend: jest.fn(), declineSend: jest.fn(), resetSend: jest.fn() };
+const actions = {
+  send: jest.fn(),
+  confirmSend: jest.fn(),
+  declineSend: jest.fn(),
+  resetSend: jest.fn(),
+  refresh: jest.fn(),
+};
 
 // The wallet's send of the Spark session: `stage` moves the send this page asked for, as the package reports it.
 type Stage = Record<string, unknown> & { stage: string };
+type Listed = { id: string; status: string };
 let byPassword = false;
 let sessionStatus = 'running';
+// The sends wallet-api lists for the account, as the session read them last.
+let sends: { open: Listed[]; recent: Listed[] } = { open: [], recent: [] };
 const open = (sending: Stage): PasskeySpark =>
   ({
     status: 'open',
-    wallet: { session: { status: sessionStatus }, sending, ...actions },
+    wallet: { session: { status: sessionStatus }, sending, sends, ...actions },
     confirmation: byPassword ? 'password' : 'passkey',
   }) as unknown as PasskeySpark;
 
 beforeEach(() => {
   byPassword = false;
   sessionStatus = 'running';
+  sends = { open: [], recent: [] };
   forgetSparkSendConfirmations();
   Object.values(actions).forEach((action) => action.mockReset());
   actions.send.mockResolvedValue(undefined);
@@ -432,6 +442,85 @@ describe('useSparkSwapPayment: how a payment ends', () => {
     await shown.stage('confirming', { prepared: prepared() });
     await shown.to(undefined);
     expect(end.result).toEqual({ kind: 'cancelled' });
+  });
+});
+
+// The page says "Sent to DFX" for a payment that is signed and on its way (`pending`) and closes the package's send: what
+// becomes of it is read from the sends wallet-api lists for the session, by the id the payment was named with.
+describe('useSparkSwapPayment: the state of a payment that went out', () => {
+  async function sent(outcome: string) {
+    const shown = page();
+    const end = await pay(shown);
+    await shown.stage('confirming', { prepared: prepared() });
+    await confirm(shown);
+    await shown.done(outcome, false);
+    expect(end.result).toEqual({ kind: 'sent', paymentId: 'send-1' });
+    // The package's send is closed: only the session's sends tell more from here on.
+    expect(actions.resetSend).toHaveBeenCalledTimes(1);
+    await shown.to(open({ stage: 'idle' }));
+    return shown;
+  }
+  const listed = async (shown: Shown, list: 'open' | 'recent', status: string, id = 'send-1') => {
+    sends = { open: [], recent: [], [list]: [{ id, status }] };
+    await shown.to(open({ stage: 'idle' }));
+  };
+
+  it('knows a payment on its way as sent, and follows it to a later refusal', async () => {
+    const shown = await sent('pending');
+    expect(shown.current().status('send-1')).toBe('sent');
+    await listed(shown, 'open', 'publishing');
+    expect(shown.current().status('send-1')).toBe('sent');
+    // wallet-api settled it: it did not go out.
+    await listed(shown, 'recent', 'refused');
+    expect(shown.current().status('send-1')).toBe('notSent');
+  });
+
+  it.each([
+    ['signed', 'sent'],
+    ['publishing', 'sent'],
+    ['published', 'confirmed'],
+    ['failed', 'notSent'],
+    ['refused', 'notSent'],
+    ['expired', 'notSent'],
+  ])('reads %s of wallet-api as %s', async (status, state) => {
+    const shown = await sent('pending');
+    await listed(shown, 'recent', status);
+    expect(shown.current().status('send-1')).toBe(state);
+  });
+
+  it.each(['unknown', 'a status of a later wallet-api'])(
+    'keeps what is known while wallet-api says %s',
+    async (status) => {
+      const shown = await sent('pending');
+      await listed(shown, 'open', status);
+      expect(shown.current().status('send-1')).toBe('sent');
+    },
+  );
+
+  it('knows a payment the package named as paid as confirmed, also before the sends list it', async () => {
+    const shown = await sent('published');
+    expect(shown.current().status('send-1')).toBe('confirmed');
+  });
+
+  it('names no state of a payment the session does not know', async () => {
+    const shown = await sent('pending');
+    await listed(shown, 'recent', 'refused', 'send-9');
+    expect(shown.current().status('send-2')).toBeUndefined();
+    expect(shown.current().status('send-9')).toBe('notSent');
+    expect(shown.current().status('send-1')).toBe('sent');
+    // Without a Spark session nothing is known of the list; what the payment ended with stays.
+    await shown.to(undefined);
+    expect(shown.current().status('send-9')).toBeUndefined();
+    expect(shown.current().status('send-1')).toBe('sent');
+  });
+
+  it('reads the sends of the session again when asked to follow, and nothing without a session', async () => {
+    const shown = await sent('pending');
+    await act(async () => shown.current().follow());
+    expect(actions.refresh).toHaveBeenCalledTimes(1);
+    await shown.to(undefined);
+    await expect(shown.current().follow()).resolves.toBeUndefined();
+    expect(actions.refresh).toHaveBeenCalledTimes(1);
   });
 });
 

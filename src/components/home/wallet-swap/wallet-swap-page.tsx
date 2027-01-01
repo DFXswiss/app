@@ -20,8 +20,8 @@ export default function WalletSwapPage({ pairs, order, onDone, onBusy, onVerify 
   const spark = usePasskeySpark();
   const payment = useSparkSwapPayment(spark);
   // The client keeps its identity (the page asks for a new order when it changes) and reads the newest functions.
-  const latest = useRef({ order, pay: payment.pay });
-  latest.current = { order, pay: payment.pay };
+  const latest = useRef({ order, payment });
+  latest.current = { order, payment };
 
   const client = useMemo<SwapClient>(
     () => ({
@@ -32,11 +32,17 @@ export default function WalletSwapPage({ pairs, order, onDone, onBusy, onVerify 
       order: ({ source, target, amount, login }) =>
         latest.current.order({ sourceAssetId: source.dfxAssetId, targetAssetId: target.dfxAssetId, amount, login }),
       pay: (pair, swapOrder) =>
-        pair.payment === 'bitcoin' ? payBitcoinSwap(pair, swapOrder) : latest.current.pay(pair, swapOrder),
+        pair.payment === 'bitcoin' ? payBitcoinSwap(pair, swapOrder) : latest.current.payment.pay(pair, swapOrder),
       kept: () => keptSwapPayment(getOpenPasskey()) as KeptSwap | undefined,
       resubmit: resubmitBitcoinSwap,
-      // A Lightning or Spark payment ended with the wallet's own send already; its state is known.
-      paymentStatus: async (pair, paymentId) => (pair.payment === 'bitcoin' ? bitcoinSwapStatus(paymentId) : 'sent'),
+      // A Lightning or Spark payment may still be on its way when the wallet's send ends (`pending`), and wallet-api can
+      // refuse it later: the Spark session reads its sends again and names the state of this one. What that read
+      // changes also reaches the page by itself, with the render it causes (`lightningStatus` below).
+      paymentStatus: async (pair, paymentId) => {
+        if (pair.payment === 'bitcoin') return bitcoinSwapStatus(paymentId);
+        await latest.current.payment.follow();
+        return latest.current.payment.status(paymentId);
+      },
     }),
     [],
   );
@@ -51,6 +57,7 @@ export default function WalletSwapPage({ pairs, order, onDone, onBusy, onVerify 
         loading: sats === null && spark?.status !== 'unavailable',
       }}
       confirmation={payment.confirmation}
+      lightningStatus={payment.status}
       onDone={onDone}
       onBusy={onBusy}
       onVerify={onVerify}

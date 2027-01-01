@@ -1,7 +1,14 @@
 import type { WalletBitcoinOutgoing } from '@dfx.swiss/core';
 import { FeatureFlags } from '../../../config/feature-flags';
 import { formatBtc, HISTORY_TITLES } from './passkey-bitcoin';
-import { isChildRow, isSpeedUpRow, SPEEDING_UP_TITLE, speedingUp, speedUpEnabled } from './passkey-speed-up-state';
+import {
+  isChildRow,
+  isSpeedUpRow,
+  spedUp,
+  SPEEDING_UP_TITLE,
+  speedingUp,
+  speedUpEnabled,
+} from './passkey-speed-up-state';
 import {
   SALE_CANCELLING,
   SALE_OUTGOING_TITLES,
@@ -40,10 +47,6 @@ export function outgoingTitle(row: WalletBitcoinOutgoing): string {
   const titles = sale ? SALE_OUTGOING_TITLES : OUTGOING_TITLES;
   if (row.status === 'replaced' && spedUp(row)) return titles.confirmed;
   return titles[row.status];
-}
-
-function spedUp(row: WalletBitcoinOutgoing): boolean {
-  return typeof row.currentTxid === 'string' && row.currentTxid !== row.txid;
 }
 
 // Whether the app offers Cancel payment for a row: wallet-api decides (`cancellable`), the switch decides whether the

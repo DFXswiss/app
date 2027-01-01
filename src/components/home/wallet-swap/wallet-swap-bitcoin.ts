@@ -2,7 +2,8 @@ import { PASSKEY_ERROR_NOT_SENT, PASSKEY_ERROR_PAYMENT_MISMATCH, passkeyErrorCod
 import { passkeyDismissed } from '../wallet/passkey-host';
 import { resubmitSellPayment, sendPasskeyPayment } from '../wallet/passkey-payment';
 import { dropKeptSwapPayment, getOpenPasskey, keepSwapPayment, type OpenPasskey } from '../wallet/passkey-session';
-import { loadPasskeyPaymentStatus } from '../wallet/passkey-spendable';
+import { loadPasskeyPayment } from '../wallet/passkey-spendable';
+import { spedUp } from '../wallet/passkey-speed-up-state';
 import { paymentCause, paymentFailure, submitFailureCode } from '../wallet/passkey-submit';
 import { createWalletApi } from '../wallet/wallet-client';
 import {
@@ -89,11 +90,17 @@ export async function resubmitBitcoinSwap(kept: KeptSwap): Promise<SwapPayResult
   }
 }
 
-// wallet-api's state of the payment to DFX, for the result page.
+// wallet-api's state of the payment to DFX, for the result page, read like the title of the payment in the wallet
+// (outgoingTitle of passkey-outgoing.tsx). `replaced` names two ends: a cancellation, which sent nothing to DFX, and a
+// faster version in a block (wallet-api's bitcoinSpeedUp), which pays DFX: only the first reads "did not go out", or the
+// page would invite a second swap for a payment that arrived.
 export async function bitcoinSwapStatus(paymentId: string): Promise<SwapPaymentStatus | undefined> {
-  const status = await loadPasskeyPaymentStatus(paymentId);
-  if (status === undefined) return undefined;
-  if (status === 'confirmed') return 'confirmed';
-  // Refused by the network, not sent, or cancelled.
-  return status === 'rejected' || status === 'failed' || status === 'replaced' ? 'notSent' : 'sent';
+  const row = await loadPasskeyPayment(paymentId);
+  if (row === undefined) return undefined;
+  if (row.cancellation?.state === 'cancelled') return 'notSent';
+  if (row.status === 'confirmed') return 'confirmed';
+  if (row.status === 'replaced') return spedUp(row) ? 'confirmed' : 'notSent';
+  // Refused by the network or not sent; everything else is on its way, also while a faster version or a cancellation
+  // waits for its block.
+  return row.status === 'rejected' || row.status === 'failed' ? 'notSent' : 'sent';
 }
