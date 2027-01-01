@@ -55,7 +55,8 @@ An endpoint may move from the DFX API to front-api only when a live test checks 
 prd. A live test counts as coverage of an endpoint when it checks all of this:
 
 1. **A real flow of the app.** The test opens a page as a person does, and the request it checks is the one the app
-   itself sends there. A request the test sends itself, a mock or a rerouted request does not count.
+   itself sends there, to the API of the environment and answered by it directly. A request the test sends itself, a
+   mock, a rerouted request, an answer of another origin and one behind a redirect do not count.
 2. **The status** of that answer.
 3. **The content:** a filled list or object with the fields the app uses, and at least one entry that must be there. An
    HTTP 503 or an empty list of this endpoint alone turns the test red.
@@ -72,9 +73,10 @@ The checks of such a test are functions of a module in `e2e-stack/specs/fixtures
 same functions that a 503 and an answer without content fail them: `master-data-proof.spec.ts` for
 `shared/master-data.spec.ts` (`fixtures/master-data.ts`) and `test-customer-proof.spec.ts` for
 `shared/test-customer.spec.ts` (`fixtures/test-customer.ts`). For a list that is never empty an empty one must fail too,
-and the display of the currencies and the assets is proven to fail on its own. For the assets the check of
-`shared/master-data.spec.ts` also demands that the app's request carries `includePrivate=true`, and a request without it
-must fail. Only the ci-only spec may change an answer or a request.
+and the display of the currencies and the assets is proven to fail on its own. For the assets both checks also demand
+that the app's request carries `includePrivate=true`, and a request without it must fail. That an answer of another
+origin or behind a redirect fails both checks is proven against the local stand-in (`environment-run.spec.ts`). Only the
+ci-only spec may change an answer or a request.
 
 ### Endpoints and their live tests
 
@@ -128,8 +130,8 @@ the tests are skipped and cover nothing.
 | `GET /v1/bankAccount`                                      | `/settings` says that there is no bank account exactly when the answer has none; the customer has none, so an empty list passes | in part | in part |
 | `GET /v2/user/ref`                                         | status and numbers on `/account`; the page shows them only for an account with a referral code                                  | in part | in part |
 | `GET /v2/user/profile`                                     | status and form on `/account`; the profile of an account without personal data is empty, so no content can be demanded          | in part | in part |
-| `GET /v1/balance/pdf/blockchains`                          | status and a filled list on `/account`; the page uses it only for the PDF                                                       | in part | in part |
-| `GET /v1/buy/personalIban`                                 | status and a list on `/buy`; the test customer has none to show                                                                 | in part | in part |
+| `GET /v1/balance/pdf/blockchains`                          | status and a filled list of names on `/account`; the page uses it only for the PDF                                              | in part | in part |
+| `GET /v1/buy/personalIban`                                 | status and a list on `/buy`, each entry with its fields; the test customer has none to show                                     | in part | in part |
 | `GET /v1/mailPreference`                                   | status and value on `/settings`, by the switch `optionalMails` ([Tests on prd](#tests-on-prd))                                  | in part | in part |
 | `GET /v1/auth/signMessage`, `POST /v1/auth/signIn`         | the test sends them itself to sign in, so this is no coverage of the app's login                                                | no      | no      |
 
@@ -530,7 +532,8 @@ position × 1000000 + group position × 1000 + position in the group, by file na
 A run on dev, stg or prd may send only the requests its environment's list in `e2e-stack/allowed-requests.json` names,
 and those lists take reads only, except on dev the writes of the passkey wallet and the functions of the DFX Web Wallet,
 the key pair login and the company sign-in, and on dev and prd the sign-in of the test customer, all above. Everything else - from the browser, the test or Node - is blocked
-before it leaves and fails the run, naming it. On stg and prd the browser sends reads only, whatever the list names: the
+before it leaves and fails the run, naming it. The guard also refuses every redirect of a request that carries a
+credential, such as a session or the KYC code. On stg and prd the browser sends reads only, whatever the list names: the
 sign-in on prd passes only as the one request of the test customer's helper. Before anything is sent, each switched-on spec file is checked: no
 database, test data or seeding, and only code the check can follow. Each test starts with a fresh browser and uses the
 environment's own feature switches, except a test of the run's one wallet (fixture `runWallet`): it gets the page of

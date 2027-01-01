@@ -18,12 +18,14 @@
  *   bindings. Only this file's own HTTP client (through the access it claims once, when it loads) and Playwright's own
  *   code pass. A refused attempt is logged as blocked and fails the test, also when it was made at module level.
  * - The browser's allowed requests go out through the guard's own HTTP client (passOn), not through the browser. The
- *   guard follows a redirect itself: it checks each hop against the list before it sends it, blocks the request when a
- *   hop is not on it, and gives the browser the final answer, so no redirect reaches the browser; after any redirect
- *   that answer names its own address in the header of fixtures/guard-final-url.ts, because the browser sees it under
- *   the first, and a direct answer never carries that header. Each hop is logged with the times the guard measured
- *   (`timing: "guard"`); `fetch` goes through the same client. The request fixtures give only the total time
- *   (`timing: "total-only"`) and follow no redirect. A time nobody measured is null.
+ *   guard follows a redirect itself: it refuses every redirect of a request that carries a credential
+ *   (CREDENTIAL_HEADERS of test-environments.ts), checks each other hop against the list before it sends it, blocks the
+ *   request when a hop is not on it, and gives the browser the final answer, so no redirect reaches the browser; after
+ *   any redirect that answer names its own address in the header of fixtures/guard-final-url.ts, because the browser
+ *   sees it under the first, and a direct answer never carries that header. Each hop is logged with the times the
+ *   guard measured (`timing: "guard"`); `fetch` goes through the same client and follows no redirect. The request
+ *   fixtures give only the total time (`timing: "total-only"`) and follow no redirect either. A time nobody measured is
+ *   null.
  * - A spec reaches only the listed members of the objects it gets here (SURFACE below): `playwright`, `browser`,
  *   `context`, `page`, `request` and every object of a class named in SURFACE that their listed members return
  *   (pages, frames, locators, responses, `page.request`, ...) are handed out behind a shield; an object of another
@@ -92,6 +94,7 @@ import {
   blockedReason,
   CONNECT_ATTEMPT_MS,
   CONNECTIONS_PER_HOST,
+  credentialRedirect,
   ENVIRONMENT_LOG,
   fulfilOrAborted,
   GuardTimeout,
@@ -756,17 +759,10 @@ function nextMethod(status: number, method: string): string {
   return method;
 }
 
-/** Headers for the next hop: no cookie and no authorization to another origin, no body headers after a change to GET. */
-function nextHeaders(
-  headers: Record<string, string>,
-  from: string,
-  to: string,
-  keepBody: boolean,
-): Record<string, string> {
+/** Headers for the next hop of a request without a credential: no body headers after a change to GET. */
+function nextHeaders(headers: Record<string, string>, keepBody: boolean): Record<string, string> {
   const next: Record<string, string> = {};
-  const sameOrigin = new URL(from).origin === new URL(to).origin;
   for (const [name, value] of Object.entries(headers)) {
-    if (!sameOrigin && (name === 'cookie' || name === 'authorization')) continue;
     if (!keepBody && (name === 'content-type' || name === 'content-length')) continue;
     next[name] = value;
   }
@@ -872,8 +868,8 @@ async function guardContext(
       return;
     }
 
-    // The guard sends the request and follows every redirect itself, each hop checked before it is sent; the browser
-    // gets only the final answer.
+    // The guard sends the request and follows the redirects itself, each hop checked before it is sent and none of a
+    // request that carries a credential; the browser gets only the final answer.
     // The headers come from the browser (request.allHeaders); they too get a limit, so a request whose headers never
     // come is logged and ended instead of keeping the browser's request open until the test times out.
     let headers: Record<string, string>;
@@ -901,6 +897,15 @@ async function guardContext(
       const location = passed.headers.location;
       if (passed.status < 300 || passed.status >= 400 || location === undefined) break;
 
+      // Before anything of the target is read: the guard refuses every redirect of a request that carries a credential.
+      const withCredential = credentialRedirect(passed.status, headers);
+      if (withCredential) {
+        log.add(hopRecord(method, url, passed, 'blocked', withCredential));
+        log.violation(`blocked ${method} ${redactUrl(url)}, ${withCredential}`);
+        await route.abort('blockedbyclient').catch(() => undefined);
+        return;
+      }
+
       const next = new URL(location, url).toString();
       const method2 = nextMethod(passed.status, method);
       const refusedHop = refusal(run, method2, next);
@@ -918,7 +923,7 @@ async function guardContext(
       }
       log.add(hopRecord(method, url, passed, 'finished', `redirect to ${redactUrl(next)}, followed by the guard`));
       const keepBody = method2 === method;
-      headers = nextHeaders(headers, url, next, keepBody);
+      headers = nextHeaders(headers, keepBody);
       body = keepBody ? body : null;
       method = method2;
       url = next;

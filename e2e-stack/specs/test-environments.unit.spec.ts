@@ -31,6 +31,8 @@ import { evmSigner, randomPrivateKey } from './fixtures/evm-signer';
 import { newRunId, RUN_ID_ENV, runId, syncsChain } from './fixtures/run-wallet';
 import {
   claimSignIn,
+  expectPdfBlockchains,
+  expectPersonalIbans,
   SIGN_IN_MARKER_KEPT_MS,
   SIGN_IN_MARKERS,
   signInMarker,
@@ -47,6 +49,8 @@ import {
   checkTestLog,
   CONNECT_ATTEMPT_MS,
   CONNECTIONS_PER_HOST,
+  CREDENTIAL_HEADERS,
+  credentialRedirect,
   entryLine,
   environmentCheckedSpecs,
   defaultMaximum,
@@ -1726,6 +1730,9 @@ test.describe('the run and its log', () => {
       'GET /v1/buy/personalIban, a list',
       'GET /v1/transaction/unassigned, status',
       'GET /v1/mailPreference, the choice',
+      'GET /v1/transaction/unassigned, an answer of the tested API',
+      'GET /v1/buy/personalIban, an answer through a redirect',
+      "GET /v1/asset, the app's request carries includePrivate=true",
     ]) {
       const failure = `Error: ${message}\n\nexpect(received).toBe(expected) // Object.is equality\n\nExpected: 200\nReceived: 503`;
       expect(redactText(failure)).toBe(failure);
@@ -1734,6 +1741,56 @@ test.describe('the run and its log', () => {
       }
     }
     expect(redactText('GET /v1/auth/signMessage: status')).toBe('GET /v1/auth/signMessage: [removed]');
+  });
+
+  test('a redirect is refused for a request with any credential header, and the reason names the header without its value', () => {
+    expect(CREDENTIAL_HEADERS).toEqual(['authorization', 'proxy-authorization', 'cookie', 'x-kyc-code', 'x-api-key']);
+    for (const name of ['Authorization', 'proxy-authorization', 'cookie', 'X-Kyc-Code', 'x-api-key']) {
+      const reason = credentialRedirect(307, { accept: '*/*', [name]: 'abc-secret' });
+      expect(reason, name).toContain(`(status 307), and the request carries a credential (${name.toLowerCase()})`);
+      expect(reason, name).not.toContain('abc-secret');
+      // The reason survives the redaction of the log behind an address that ends in a sensitive word.
+      const logged = `blocked GET https://api.example.test/v1/buy/personalIban, ${reason}`;
+      expect(redactText(logged), name).toBe(logged);
+    }
+    expect(credentialRedirect(302, { 'x-kyc-code': 'a', authorization: 'b' })).toContain('(x-kyc-code, authorization)');
+    expect(credentialRedirect(302, { accept: '*/*', 'x-client': 'app', referer: 'https://a.test/' })).toBeUndefined();
+  });
+
+  test("the blockchains of the PDF and the personal IBANs need whole entries, and no message holds an entry's value", () => {
+    const messageOf = (check: () => void): string => {
+      try {
+        check();
+        return 'passed';
+      } catch (error) {
+        return (error as Error).message;
+      }
+    };
+    expect(messageOf(() => expectPdfBlockchains(['Ethereum', 'Bitcoin']))).toBe('passed');
+    for (const body of [undefined, {}, []]) {
+      expect(messageOf(() => expectPdfBlockchains(body))).toContain('blockchains, a list with entries');
+    }
+    for (const body of [[null], ['Ethereum', ' '], [{ name: 'abc-secret' }], ['abc-secret', 1]]) {
+      const message = messageOf(() => expectPdfBlockchains(body));
+      expect(message).toContain('GET /v1/balance/pdf/blockchains, entries that name no blockchain');
+      expect(message).not.toContain('abc-secret');
+    }
+
+    const whole = { id: 1, iban: 'abc-secret', currency: 'CHF', bank: 'A bank', active: true, acceptsPayments: true };
+    expect(messageOf(() => expectPersonalIbans([]))).toBe('passed');
+    expect(messageOf(() => expectPersonalIbans([whole, { ...whole, id: 2, active: false }]))).toBe('passed');
+    expect(messageOf(() => expectPersonalIbans({}))).toContain('personalIban, a list');
+    const without = Object.keys(whole).map((name) => ({ ...whole, [name]: undefined }));
+    for (const entry of [{}, null, 'abc-secret', ...without]) {
+      const message = messageOf(() => expectPersonalIbans([whole, entry]));
+      expect(message).toContain('GET /v1/buy/personalIban, entries without their fields');
+      expect(message).not.toContain('abc-secret');
+    }
+    for (const change of [{ id: '1' }, { iban: '' }, { currency: 1 }, { bank: {} }, { active: 'true' }]) {
+      const message = messageOf(() => expectPersonalIbans([{ ...whole, ...change }]));
+      expect(message).toContain('GET /v1/buy/personalIban, entries with a field of another type');
+      expect(message).not.toContain('abc-secret');
+    }
   });
 
   test('no generated sensitive name with a separator keeps its value in the log', () => {

@@ -1,13 +1,15 @@
 /**
  * The checks of the live tests of the master data (shared/master-data.spec.ts): the languages, countries, currencies
  * and assets the app loads from the DFX API at its start. Each check opens a page as a visitor without a session, takes
- * the answer to the request the app itself sends, and demands its status, its content and, where front-api answers the
- * request itself, the response header `x-front-api` (docs/test-environments.md, "What counts as live coverage of an
- * endpoint"). For the languages and the countries it also demands that the page works with the list.
+ * the answer to the request the app itself sends, and demands that the tested API gave it directly (expectFromApi), its
+ * status, its content and, where front-api answers the request itself, the response header `x-front-api`
+ * (docs/test-environments.md, "What counts as live coverage of an endpoint"). For the languages and the countries it
+ * also demands that the page works with the list.
  *
  * They live here and not in the spec, because master-data-proof.spec.ts (ci only) runs the same functions against a
  * planted 503, an empty list, a missing header and a request for the assets without its query, and demands that they
- * fail.
+ * fail. That an answer of another origin or behind a redirect fails them is proven against the local stand-in
+ * (environment-checks/answer-origin.check.ts).
  *
  * What the app does with each list without a session (src/, @dfx.swiss/react):
  * - languages (SettingsContextProvider): a page is shown in a language only when the list offers it;
@@ -22,7 +24,8 @@
  */
 
 import type { Page, Response } from '@playwright/test';
-import { expect } from './environment';
+import { expect, runEnvironment } from './environment';
+import { GUARD_FINAL_URL_HEADER } from './guard-final-url';
 
 /** How long the app may take to get an answer; below the 60 s of a test, so a wait that runs out names its step. */
 const ANSWER_MS = 20_000;
@@ -42,13 +45,39 @@ const SWISS_IBAN = 'CH93 0076 2011 6238 5295 7';
 /** The same number in a country that does not exist: ZZ is a user-assigned code of ISO 3166. */
 const UNKNOWN_COUNTRY = 'ZZ';
 
+/** What the app's request for the assets must carry (App.tsx, includePrivateAssets): it decides who answers it. */
+export const ASSET_QUERY = 'includePrivate=true';
+
 type Entry = Record<string, unknown>;
 
-function answerTo(page: Page, path: string): Promise<Response> {
+/** The first answer a page gets to a GET of `path`, from whatever origin: expectFromApi decides whether it counts. */
+export function answerTo(page: Page, path: string): Promise<Response> {
   return page.waitForResponse(
     (response) => response.request().method() === 'GET' && new URL(response.url()).pathname === path,
     { timeout: ANSWER_MS },
   );
+}
+
+/**
+ * Demands that an answer is the one the check is for: it comes from the API this run tests, directly, and to a request
+ * with `query` (the pair `name=value`) where one is named. A redirect does not count, and neither does an answer behind
+ * one, whether the browser followed it (`redirectedFrom`) or the guard did (GUARD_FINAL_URL_HEADER). `what` starts each
+ * message. Booleans are compared, so no message prints an address or a header.
+ */
+export function expectFromApi(answer: Response, what: string, query?: string): void {
+  const sent = new URL(answer.request().url());
+  const api = new URL(runEnvironment().apiUrl).origin;
+  expect(sent.origin === api && new URL(answer.url()).origin === api, `${what} an answer of the tested API`).toBe(true);
+  const status = answer.status();
+  const redirected =
+    (status >= 300 && status < 400) ||
+    answer.request().redirectedFrom() !== null ||
+    answer.headers()[GUARD_FINAL_URL_HEADER] !== undefined;
+  expect(redirected, `${what} an answer through a redirect`).toBe(false);
+  if (query !== undefined) {
+    const carried = sent.search.slice(1).split('&').includes(query);
+    expect(carried, `${what} the app's request carries ${query}`).toBe(true);
+  }
 }
 
 /**
@@ -62,10 +91,7 @@ async function openAndReadList(
   { frontApi, query }: { frontApi: boolean; query?: string },
 ): Promise<Entry[]> {
   const [answer] = await Promise.all([answerTo(page, path), page.goto(address)]);
-  if (query !== undefined) {
-    const sent = new URL(answer.request().url()).search.slice(1).split('&');
-    expect(sent, `GET ${path}: the app's request carries ${query}`).toContain(query);
-  }
+  expectFromApi(answer, `GET ${path}:`, query);
   expect(answer.status(), `GET ${path}: status`).toBe(200);
   if (frontApi) {
     expect(ANSWERED_BY_FRONT_API, `GET ${path}: header x-front-api`).toContain(answer.headers()['x-front-api']);
@@ -154,7 +180,7 @@ export async function checkCountries(page: Page): Promise<void> {
     'GET /v1/country: no unknown country',
   ).not.toContain(UNKNOWN_COUNTRY);
 
-  await order;
+  expectFromApi(await order, 'GET /v1/support/issue/<order>:');
   await expectIbanCheckedByCountry(page);
 }
 
@@ -179,7 +205,7 @@ export async function checkCurrencies(page: Page): Promise<void> {
  * Without it front-api would answer the request itself, so the test would check another answer than the one it is for.
  */
 export async function checkAssets(page: Page): Promise<void> {
-  const assets = await openAndReadList(page, '/sell', '/v1/asset', { frontApi: false, query: 'includePrivate=true' });
+  const assets = await openAndReadList(page, '/sell', '/v1/asset', { frontApi: false, query: ASSET_QUERY });
   expect(
     incomplete(assets, { id: ID, name: TEXT, uniqueName: TEXT, blockchain: TEXT }),
     'GET /v1/asset: entries without their fields',

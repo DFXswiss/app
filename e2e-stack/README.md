@@ -1046,13 +1046,17 @@ E2E_RUN_ENVIRONMENT=stg npx playwright test -c playwright.environments.config.ts
     sent again (`keptConnectionClosed`, `answerBegun`). A kept connection
     opens nothing, so the `connect_ms` of its line is null, and its `total_ms` includes the time the request waited
     for a free one. The reporter's two version reads open one connection each.
-- The browser's allowed requests go out through the guard's own client, which follows each redirect itself: it checks
-  every hop against the list before it sends it, stops the request at the first hop that is not on the list (that hop
-  is never sent; the log names the original request, the hop number and the refused address) and fulfils the browser
-  with the final answer only, so no intermediate answer or its cookies reach the browser. After at least one redirect,
+- The browser's allowed requests go out through the guard's own client. It refuses every redirect of a request that
+  carries a credential (`CREDENTIAL_HEADERS` in `specs/fixtures/test-environments.ts`: `authorization`,
+  `proxy-authorization`, `cookie`, `x-kyc-code` and `x-api-key`): the browser's request is aborted, nothing further is
+  sent, and the run fails with the method, the address and the name of the header, never its value. It follows each
+  redirect of any other request itself: it checks every hop against the list before it sends it, stops the request at
+  the first hop that is not on the list (that hop is never sent; the log names the original request, the hop number and
+  the refused address) and fulfils the browser with the final answer only, so no intermediate answer or its cookies reach the browser. After at least one redirect,
   also a round trip back to the address asked, that answer carries the final address in the header
   `x-e2e-guard-final-url` (`specs/fixtures/guard-final-url.ts`); a direct answer never does, a copy the server sent is
-  removed. Each hop is one log line with the guard's times; at most 10 redirects.
+  removed. Each hop is one log line with the guard's times; at most 10 redirects. The request fixtures and Node's `fetch`
+  follow no redirect at all.
 - The Node side is closed below that (`specs/fixtures/node-guard.cjs`): the config installs it in the runner before
   any spec file is loaded, and `NODE_OPTIONS=--require` loads it first in every worker. It refuses a TCP or TLS
   connection, a UDP socket, a child process, a worker thread and `process.binding`/`_linkedBinding`/`dlopen` unless

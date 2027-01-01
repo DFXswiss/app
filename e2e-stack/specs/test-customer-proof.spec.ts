@@ -6,7 +6,9 @@
  * Per endpoint: an HTTP 503 and an answer without content (`{}`) must fail the check, each with the message of the
  * assertion that catches it. The profile has the 503 only: an account without personal data has an empty profile, so
  * `{}` is a correct answer there. The lists of languages, currencies, assets and the PDF's blockchains are never empty,
- * so there an empty list must fail as well. A control per page passes the real answers through the same change unaltered
+ * so there an empty list must fail as well. Lists the app uses without showing them (the PDF's blockchains, the personal
+ * IBANs, the unassigned transactions on /account) also get entries it could not use, which must fail. The signed-in page
+ * asks for the assets with `includePrivate=true`; a request that lost it must fail the check. A control per page passes the real answers through the same change unaltered
  * and must pass: a failure is the fault's, not the interception's.
  *
  * A request the app sends only with a switch (the mail preference) follows the switch set of the run: with it the two
@@ -30,7 +32,7 @@ import { queryOne } from './fixtures/db';
 import { evmSigner, randomPrivateKey } from './fixtures/evm-signer';
 import { cleanupCreatedData, trackRow } from './fixtures/factories';
 import { trackRequests } from './fixtures/network-quiet';
-import { endPlantedAnswers, type Fault, NOT_SERVED, plant, UNCHANGED } from './fixtures/planted-answer';
+import { endPlantedAnswers, type Fault, loseAssetQuery, NOT_SERVED, plant, UNCHANGED } from './fixtures/planted-answer';
 import {
   checkAccount,
   checkBuyForm,
@@ -56,10 +58,21 @@ interface CheckedPage {
   /**
    * Each endpoint on the page whose check covers it, with the assertion that must catch an answer without content;
    * `empty`: the list has entries whatever the account is, so an empty one must fail too, with this assertion;
+   * `malformed`: lists that are not empty and hold an entry the app could not use, each with the assertion for it;
    * `onlyWith`: the switch without which the page must not send the request at all.
    */
-  endpoints: { path: string; withoutContent?: string; empty?: string; onlyWith?: string }[];
+  endpoints: {
+    path: string;
+    withoutContent?: string;
+    empty?: string;
+    malformed?: { name: string; list: unknown[]; reason: string }[];
+    onlyWith?: string;
+  }[];
 }
+
+const EMPTY_ENTRY = [{ name: 'an empty object', list: [{}], reason: 'entries without their fields' }];
+/** A personal IBAN with every required field and no account behind it, but for its number, which is a text. */
+const MISTYPED_IBAN = { id: '1', iban: 'none', currency: 'CHF', bank: 'none', active: true, acceptsPayments: true };
 
 const PAGES: CheckedPage[] = [
   {
@@ -69,8 +82,17 @@ const PAGES: CheckedPage[] = [
       { path: '/v2/user', withoutContent: "the test customer's own address" },
       { path: '/v2/user/ref', withoutContent: 'fields that are no number' },
       { path: '/v2/user/profile' },
-      { path: '/v1/balance/pdf/blockchains', withoutContent: 'a list with entries', empty: 'a list with entries' },
+      {
+        path: '/v1/balance/pdf/blockchains',
+        withoutContent: 'a list with entries',
+        empty: 'a list with entries',
+        malformed: [
+          { name: 'null', list: [null], reason: 'entries that name no blockchain' },
+          { name: 'an empty text', list: ['Ethereum', ''], reason: 'entries that name no blockchain' },
+        ],
+      },
       { path: '/v1/transaction/detail', withoutContent: 'a list' },
+      { path: '/v1/transaction/unassigned', withoutContent: 'a list', malformed: EMPTY_ENTRY },
       { path: '/v2/kyc', withoutContent: 'a KYC level' },
     ],
   },
@@ -96,7 +118,14 @@ const PAGES: CheckedPage[] = [
     page: '/buy',
     check: checkBuyForm,
     endpoints: [
-      { path: '/v1/buy/personalIban', withoutContent: 'a list' },
+      {
+        path: '/v1/buy/personalIban',
+        withoutContent: 'a list',
+        malformed: [
+          ...EMPTY_ENTRY,
+          { name: 'a field of another type', list: [MISTYPED_IBAN], reason: 'entries with a field of another type' },
+        ],
+      },
       { path: '/v1/fiat', withoutContent: 'a list', empty: 'number of entries' },
       { path: '/v1/asset', withoutContent: 'a list', empty: 'number of entries' },
     ],
@@ -165,7 +194,7 @@ test.describe('The live tests of the signed-in test customer turn red', () => {
       }
     });
 
-    for (const { path, withoutContent, empty, onlyWith } of endpoints) {
+    for (const { path, withoutContent, empty, malformed = [], onlyWith } of endpoints) {
       test(`${name}: a 503 of GET ${path} fails`, async ({ page, request }) => {
         const customer = await testCustomer(request, key);
         const planted = await plant(page, path, NOT_SERVED);
@@ -173,6 +202,15 @@ test.describe('The live tests of the signed-in test customer turn red', () => {
         await failsWith(check(page, customer), `GET ${path}, status`);
         expect(planted.answers).toBeGreaterThan(0);
       });
+
+      for (const { name: entry, list, reason } of malformed) {
+        test(`${name}: a list of GET ${path} with ${entry} fails`, async ({ page, request }) => {
+          const customer = await testCustomer(request, key);
+          const planted = await plant(page, path, (real) => ({ ...real, json: list }));
+          await failsWith(check(page, customer), `GET ${path}, ${reason}`);
+          expect(planted.answers).toBeGreaterThan(0);
+        });
+      }
 
       if (withoutContent === undefined) continue;
       test(`${name}: an answer of GET ${path} without content fails`, async ({ page, request }) => {
@@ -192,6 +230,15 @@ test.describe('The live tests of the signed-in test customer turn red', () => {
       });
     }
   }
+
+  test('/buy: a request of the signed-in page for the assets without includePrivate=true fails', async ({
+    page,
+    request,
+  }) => {
+    const customer = await testCustomer(request, key);
+    await loseAssetQuery(page);
+    await failsWith(checkBuyForm(page, customer), "GET /v1/asset, the app's request carries includePrivate=true");
+  });
 
   for (const { path, list, shown, missing } of SELECTIONS) {
     for (const [name, fault] of [

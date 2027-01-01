@@ -34,15 +34,13 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
-import type { APIRequestContext, Locator, Page, Response } from '@playwright/test';
+import type { APIRequestContext, Locator, Page } from '@playwright/test';
 import { expect, featureSwitch, runEnvironment, sendClaimedWrite, test } from './environment';
 import { evmSigner, type EvmSigner } from './evm-signer';
-import { APP_LANGUAGES } from './master-data';
+import { answerTo, APP_LANGUAGES, ASSET_QUERY, expectFromApi } from './master-data';
 import { waitForNetworkQuiet } from './network-quiet';
 import { readMarkerFile, runId, runIdStart } from './run-wallet';
 
-/** How long the app may take to get an answer; below the 60 s of a test, so a wait that runs out names its step. */
-const ANSWER_MS = 20_000;
 /** How long a page may take to show what an answer says. */
 const SHOWN_MS = 15_000;
 
@@ -248,15 +246,14 @@ function isFields(value: unknown): value is Fields {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-function answerTo(page: Page, path: string): Promise<Response> {
-  return page.waitForResponse(
-    (response) => response.request().method() === 'GET' && new URL(response.url()).pathname === path,
-    { timeout: ANSWER_MS },
-  );
-}
+/** The query the page's own request of a path must carry, where the query decides who answers it. */
+const REQUIRED_QUERY: Record<string, string | undefined> = { '/v1/asset': ASSET_QUERY };
 
 interface OpenedPage {
-  /** The JSON of the answer to the page's own GET of `path`, after its status was checked. */
+  /**
+   * The JSON of the answer to the page's own GET of `path`, after it was checked that the tested API gave it directly, to
+   * a request with its query (expectFromApi), and its status.
+   */
   read(path: string): Promise<unknown>;
   /** Waits until the page is quiet and demands that it sent nothing but reads, and none of the paths in `never`. */
   onlyReads(never?: readonly string[]): Promise<void>;
@@ -296,6 +293,7 @@ async function openSignedIn(
       const answer = answers.get(path);
       if (answer === undefined) throw new Error(`GET ${path} is not followed on this page`);
       const response = await answer;
+      expectFromApi(response, `GET ${path},`, REQUIRED_QUERY[path]);
       expect(response.status(), `GET ${path}, status`).toBe(200);
       return response.json().catch(() => undefined);
     },
@@ -315,8 +313,7 @@ async function readFields(opened: OpenedPage, path: string): Promise<Fields> {
 }
 
 /** The entries of a list, each with its fields. The message gives their number only, never what they hold. */
-async function readList(opened: OpenedPage, path: string, fields: readonly string[]): Promise<Fields[]> {
-  const body = await opened.read(path);
+function expectList(body: unknown, path: string, fields: readonly string[]): Fields[] {
   expect(Array.isArray(body), `GET ${path}, a list`).toBe(true);
   const entries = body as unknown[];
   const incomplete = entries.filter(
@@ -324,6 +321,39 @@ async function readList(opened: OpenedPage, path: string, fields: readonly strin
   );
   expect(incomplete.length, `GET ${path}, entries without their fields`).toBe(0);
   return entries as Fields[];
+}
+
+async function readList(opened: OpenedPage, path: string, fields: readonly string[]): Promise<Fields[]> {
+  return expectList(await opened.read(path), path, fields);
+}
+
+const PDF_BLOCKCHAINS = '/v1/balance/pdf/blockchains';
+const PERSONAL_IBANS = '/v1/buy/personalIban';
+
+/** The blockchains of the PDF: never empty, each entry the name of one (Blockchain of @dfx.swiss/react). */
+export function expectPdfBlockchains(body: unknown): void {
+  expect(Array.isArray(body) && body.length > 0, `GET ${PDF_BLOCKCHAINS}, a list with entries`).toBe(true);
+  const unnamed = (body as unknown[]).filter((entry) => typeof entry !== 'string' || entry.trim() === '');
+  expect(unnamed.length, `GET ${PDF_BLOCKCHAINS}, entries that name no blockchain`).toBe(0);
+}
+
+/** The required fields of a personal IBAN and their types (VirtualIban of @dfx.swiss/core). */
+const PERSONAL_IBAN_FIELDS: Record<string, 'number' | 'string' | 'boolean'> = {
+  id: 'number',
+  iban: 'string',
+  currency: 'string',
+  bank: 'string',
+  active: 'boolean',
+  acceptsPayments: 'boolean',
+};
+
+/** The personal IBANs: the list may be empty, and each entry has its required fields, each of its type. */
+export function expectPersonalIbans(body: unknown): void {
+  const entries = expectList(body, PERSONAL_IBANS, Object.keys(PERSONAL_IBAN_FIELDS));
+  const malformed = entries.filter((entry) =>
+    Object.entries(PERSONAL_IBAN_FIELDS).some(([name, type]) => typeof entry[name] !== type || entry[name] === ''),
+  );
+  expect(malformed.length, `GET ${PERSONAL_IBANS}, entries with a field of another type`).toBe(0);
 }
 
 /** A list that is never empty: the master data, which do not depend on the account. */
@@ -489,7 +519,7 @@ export async function checkAccount(page: Page, customer: TestCustomer): Promise<
     '/v2/user',
     '/v2/user/ref',
     '/v2/user/profile',
-    '/v1/balance/pdf/blockchains',
+    PDF_BLOCKCHAINS,
     '/v2/kyc',
     ...TRANSACTION_PATHS,
   ]);
@@ -500,11 +530,7 @@ export async function checkAccount(page: Page, customer: TestCustomer): Promise<
     'GET /v2/user/ref, fields that are no number',
   ).toEqual([]);
   await readFields(opened, '/v2/user/profile');
-  const blockchains = await opened.read('/v1/balance/pdf/blockchains');
-  expect(
-    Array.isArray(blockchains) && blockchains.length > 0,
-    'GET /v1/balance/pdf/blockchains, a list with entries',
-  ).toBe(true);
+  expectPdfBlockchains(await opened.read(PDF_BLOCKCHAINS));
   for (const path of TRANSACTION_PATHS) await readList(opened, path, TRANSACTION_FIELDS);
   const kyc = await readKyc(opened);
 
@@ -609,7 +635,7 @@ const BUY_BLOCKCHAIN = 'Ethereum';
 /** Opens the buy form with the amount 0 and a fixed blockchain, following the reads whose answers it shows. */
 export function openBuyForm(page: Page, customer: TestCustomer): Promise<OpenedPage> {
   const address = `/buy?amount-in=0&blockchain=${BUY_BLOCKCHAIN}&lang=en`;
-  return openSignedIn(page, customer, address, ['/v1/fiat', '/v1/asset', '/v2/user', '/v1/buy/personalIban']);
+  return openSignedIn(page, customer, address, ['/v1/fiat', '/v1/asset', '/v2/user', PERSONAL_IBANS]);
 }
 
 /** The block of the buy form below one of its headings. */
@@ -661,7 +687,7 @@ export async function checkBuyForm(page: Page, customer: TestCustomer): Promise<
   const currencies = await readFilledList(opened, '/v1/fiat', ['id', 'name']);
   const assets = await readFilledList(opened, '/v1/asset', ['id', 'name', 'uniqueName', 'blockchain']);
   const { currency } = await readCustomer(opened, customer);
-  await readList(opened, '/v1/buy/personalIban', []);
+  expectPersonalIbans(await opened.read(PERSONAL_IBANS));
 
   const spend = page.getByText('You spend', { exact: true }).first();
   await expect(spend, 'the buy form').toBeVisible({ timeout: SHOWN_MS });

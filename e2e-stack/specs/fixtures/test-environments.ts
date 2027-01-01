@@ -1322,6 +1322,35 @@ export function blockedReason(run: Pick<EnvironmentRun, 'name'>): string {
   return `not in the allowed requests of ${run.name} (e2e-stack/allowed-requests.json)`;
 }
 
+/**
+ * The request headers that count as a credential (names in lower case): a session token (`authorization`,
+ * `proxy-authorization`), a cookie, the KYC code of GET /v2/kyc (`x-kyc-code`) and an API key. The guard refuses every
+ * redirect of a request that carries one of them. A new header that holds a credential is added here.
+ */
+export const CREDENTIAL_HEADERS: readonly string[] = [
+  'authorization',
+  'proxy-authorization',
+  'cookie',
+  'x-kyc-code',
+  'x-api-key',
+];
+
+/**
+ * Why the guard does not follow the redirect that answered a request with these headers, or undefined when it may: the
+ * request carries a credential (CREDENTIAL_HEADERS). It names the headers, never their values. It stands after the
+ * address of the request and a comma: a colon there could cut it from the log (redactText).
+ */
+export function credentialRedirect(status: number, headers: Record<string, string>): string | undefined {
+  const carried = Object.keys(headers)
+    .map((name) => name.toLowerCase())
+    .filter((name) => CREDENTIAL_HEADERS.includes(name));
+  if (carried.length === 0) return undefined;
+  return (
+    `answered with a redirect (status ${status}), and the request carries a credential (${carried.join(', ')}): the ` +
+    'guard refuses every redirect of such a request and sent nothing further'
+  );
+}
+
 /** What the guard says of a request it does not send: the reason alone, and the request with its reason. */
 export interface Refusal {
   reason: string;

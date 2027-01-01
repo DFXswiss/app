@@ -31,7 +31,7 @@ import {
   expectIbanCheckedByCountry,
   openOrderTicket,
 } from './fixtures/master-data';
-import { endPlantedAnswers, type Fault, NOT_SERVED, plant, UNCHANGED } from './fixtures/planted-answer';
+import { endPlantedAnswers, type Fault, loseAssetQuery, NOT_SERVED, plant, UNCHANGED } from './fixtures/planted-answer';
 
 const EMPTY: Fault = (real) => ({ ...real, json: [] });
 const NO_HEADER: Fault = (real) => {
@@ -76,16 +76,7 @@ test.describe('The live tests of the master data turn red', () => {
   }
 
   test('GET /v1/asset: a request of the app without includePrivate=true fails', async ({ page }) => {
-    // The page's own fetch loses the query, so the changed request is the one the page sends.
-    await page.addInitScript(() => {
-      const ask = window.fetch.bind(window);
-      window.fetch = (input, init) => {
-        const url = new URL(input instanceof Request ? input.url : input, window.location.href);
-        if (url.pathname !== '/v1/asset') return ask(input, init);
-        url.searchParams.delete('includePrivate');
-        return ask(input instanceof Request ? new Request(url, input) : url, init);
-      };
-    });
+    await loseAssetQuery(page);
     await expect(checkAssets(page)).rejects.toThrow("GET /v1/asset: the app's request carries includePrivate=true");
   });
 

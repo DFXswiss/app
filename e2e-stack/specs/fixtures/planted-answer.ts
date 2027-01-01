@@ -1,7 +1,7 @@
 /**
  * A changed answer of one endpoint, planted in the browser of a ci-only proof (master-data-proof.spec.ts,
  * test-customer-proof.spec.ts): the stack's real answer passes through a fault, and everything else stays real, so the
- * fault alone is what a check can fail on.
+ * fault alone is what a check can fail on. And the one changed request of both proofs (loseAssetQuery).
  *
  * Not a listed module (ALLOWED_LOCAL_MODULES of test-environments.ts): it reroutes a request, which no shared test may.
  */
@@ -19,6 +19,22 @@ export type Fault = (real: PlantedAnswer) => PlantedAnswer;
 /** The control: the real answer through the same change unaltered. */
 export const UNCHANGED: Fault = (real) => real;
 export const NOT_SERVED: Fault = (real) => ({ ...real, status: 503, json: { statusCode: 503, message: 'not served' } });
+
+/**
+ * Takes `includePrivate=true` out of the page's own request for the assets, before the page loads: its fetch loses the
+ * query, so the changed request is the one the page sends.
+ */
+export async function loseAssetQuery(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const ask = window.fetch.bind(window);
+    window.fetch = (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : input, window.location.href);
+      if (url.pathname !== '/v1/asset') return ask(input, init);
+      url.searchParams.delete('includePrivate');
+      return ask(input instanceof Request ? new Request(url, input) : url, init);
+    };
+  });
+}
 
 /**
  * Ends every planted answer while its page is still open: no further request reaches one, and those in flight are given
