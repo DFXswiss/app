@@ -510,6 +510,12 @@ export default function PasskeyTxDetail({
   const [openCryptoPayOn, setOpenCryptoPayOn] = useState(false);
   const [reopened, setReopened] = useState<OpenCryptoPayReopened>();
   const reviewing = reviewTxid !== undefined || speedUpTarget !== undefined || reopened !== undefined;
+  // Without the feature, or without an answer about it, the open view of the payment closes too: its reads and its offer
+  // to take the coins back end with it, and only the button opens it again.
+  const followOpenCryptoPay = (on: boolean): void => {
+    setOpenCryptoPayOn(on);
+    if (!on) setReopened(undefined);
+  };
   const [cancelNote, setCancelNote] = useState<string>();
   // The sentence that ended the review of Speed up (its onEnded or onWithdrawn), shown on the page in the review's place.
   // One rule keeps every end sentence true: a sentence that reports what happened (wallet-api's refusal of the click,
@@ -595,7 +601,7 @@ export default function PasskeyTxDetail({
       const config = await api.getConfig().catch((error: unknown) => {
         if (!cancelled) {
           followWalletConfig(undefined);
-          setOpenCryptoPayOn(false);
+          followOpenCryptoPay(false);
         }
         throw error;
       });
@@ -603,7 +609,7 @@ export default function PasskeyTxDetail({
       rememberWalletConfig(session.token, config);
       if (cancelled) return;
       followWalletConfig(config);
-      setOpenCryptoPayOn(isWalletFeatureEnabled(config, OPEN_CRYPTO_PAY_FEATURE));
+      followOpenCryptoPay(isWalletFeatureEnabled(config, OPEN_CRYPTO_PAY_FEATURE));
       const opaque = opaqueTxLinks(config);
       if (opaque && !isHistoryId(id)) {
         onUnknownRef.current();

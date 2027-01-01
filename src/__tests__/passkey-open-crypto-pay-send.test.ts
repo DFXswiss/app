@@ -253,6 +253,37 @@ describe('openCryptoPayClient', () => {
     expect(mockSender.cancelPayment).not.toHaveBeenCalled();
   });
 
+  it('hands nothing in again after a refused confirmation: the failure stays for the view to read the payment', async () => {
+    const failure = {
+      code: 'submit-unknown',
+      prepared: { prepare: { prepareId: 'prep-1', refundAddress: own(3) } },
+      signed: { txid: 'tx-1' },
+      refusal: { code: 'TransactionConfirmationRequired' },
+    };
+    for (const step of ['pay', 'recover'] as const) {
+      await expect(openCryptoPayClient.resubmit(payment, step, failure)).rejects.toBe(failure);
+    }
+    expect(mockSender.submit).not.toHaveBeenCalled();
+    expect(mockSender.outcome).not.toHaveBeenCalled();
+    expect(mockHold).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a pending recovery', { unresolvedPayment: { openCryptoPayId: 'p-1', cancellation: { state: 'pending' } } }, true],
+    ['a recovery in a block', { outgoing: [{ openCryptoPayId: 'p-1', cancellation: { state: 'cancelled' } }] }, true],
+    ['a failed recovery', { outgoing: [{ openCryptoPayId: 'p-1', cancellation: { state: 'failed' } }] }, false],
+    ['a payment without one', { unresolvedPayment: null, outgoing: [{ openCryptoPayId: 'p-1' }] }, false],
+    [
+      'the recovery of another payment',
+      { outgoing: [{ openCryptoPayId: 'p-2', cancellation: { state: 'pending' } }] },
+      false,
+    ],
+    ['no payment at all', {}, false],
+  ])('reads from the account answer whether the coins are on their way back: %s', async (_what, rows, expected) => {
+    mockSender.receiveAccount.mockResolvedValue({ ...account(0), ...rows });
+    await expect(openCryptoPayClient.recovering('p-1')).resolves.toBe(expected);
+  });
+
   it("asks wallet-api's routes of the payment with the open session, and refuses a locked wallet", async () => {
     Object.entries(mockRoutes).forEach(([name, route]) => route.mockResolvedValue(name));
     await expect(openCryptoPayClient.create('link')).resolves.toBe('create');

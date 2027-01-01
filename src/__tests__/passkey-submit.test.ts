@@ -2,6 +2,7 @@
 jest.mock('@dfx.swiss/wallet', () => ({ RP_IDS: {} }));
 
 import {
+  confirmationRefused,
   PAYMENT_MAY_HAVE_BEEN_SENT,
   PAYMENT_REFUSED,
   paymentCause,
@@ -200,6 +201,16 @@ describe('passkey submit failure', () => {
         expect(send.outcome).not.toHaveBeenCalled();
       }
     });
+  });
+
+  it('tells a confirmation refused after a lost answer from every other failure', () => {
+    for (const code of ['TransactionConfirmationRequired', 'TransactionConfirmationInvalid']) {
+      expect(confirmationRefused(submitError('submit-unknown', { code }))).toBe(true);
+      expect(confirmationRefused(submitError('submit-refused', { code }))).toBe(false);
+    }
+    expect(confirmationRefused(submitError('submit-unknown', { code: 'SpendLockBusy' }))).toBe(false);
+    expect(confirmationRefused(submitError('submit-unknown'))).toBe(false);
+    expect(confirmationRefused(undefined)).toBe(false);
   });
 
   it('never says that nothing was sent when the confirmation was refused after a lost answer', () => {

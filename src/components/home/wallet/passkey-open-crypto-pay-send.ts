@@ -13,7 +13,7 @@ import {
   settleSellPayment,
   type OpenPasskey,
 } from './passkey-session';
-import { retryKeptPayment } from './passkey-submit';
+import { confirmationRefused, retryKeptPayment } from './passkey-submit';
 import { defaultFeeChoice, type SendReview } from './passkey-transfer';
 import { createWalletClient, type BitcoinSubmitFailure, type WalletBitcoinSend } from './wallet-client';
 
@@ -32,6 +32,8 @@ export interface OpenCryptoPayClient {
   send: (payment: WalletOpenCryptoPayPayment, step: OpenCryptoPayStep, confirm: ConfirmReview) => Promise<void>;
   /** Hands the same signed transaction in again after a failed submit; it never prepares a new one. */
   resubmit: (payment: WalletOpenCryptoPayPayment, step: OpenCryptoPayStep, failure: unknown) => Promise<void>;
+  /** Whether wallet-api has a transaction that takes the coins of the payment back, on its way or in a block. */
+  recovering: (id: string) => Promise<boolean>;
 }
 
 export type ConfirmReview = (review: SendReview) => Promise<boolean>;
@@ -96,8 +98,8 @@ async function pay(payment: WalletOpenCryptoPayPayment, confirm: ConfirmReview):
 }
 
 // A recovery spends the coins of the payment, so only one of the two can ever be in a block; to this device it is a
-// cancellation: the package checks that every coin goes back to `changeAddress` of this wallet, and checkCancelFee limits its fee as the one of Cancel payment. The review shows
-// what the checked transaction pays.
+// cancellation: the package checks that every coin goes back to `changeAddress` of this wallet, and checkCancelFee limits
+// its fee as the one of Cancel payment. The review shows what the checked transaction pays.
 async function recover(payment: WalletOpenCryptoPayPayment, confirm: ConfirmReview): Promise<void> {
   const session = openSession();
   if (getDeskSend()?.operation) throw new Error(PASSKEY_PAYMENT_IN_FLIGHT);
@@ -125,7 +127,10 @@ async function recover(payment: WalletOpenCryptoPayPayment, confirm: ConfirmRevi
 const send: OpenCryptoPayClient['send'] = (payment, step, confirm) =>
   step === 'recover' ? recover(payment, confirm) : pay(payment, confirm);
 
+// A payment of a link has no outcome request of its own (`outcome()` of the package's adapter is always refused): after a
+// refused confirmation the failure stays as it is, and the view reads the payment and its recovery instead.
 async function resubmit(payment: WalletOpenCryptoPayPayment, step: OpenCryptoPayStep, failure: unknown): Promise<void> {
+  if (confirmationRefused(failure)) throw failure;
   const session = openSession();
   const client = createWalletClient();
   // The kept recovery names the own address it pays.
@@ -140,6 +145,16 @@ async function resubmit(payment: WalletOpenCryptoPayPayment, step: OpenCryptoPay
   });
 }
 
+// The payment itself does not say that its coins are being taken back; the account answer names it on the transaction.
+async function recovering(id: string): Promise<boolean> {
+  const session = openSession();
+  const account = await createWalletClient().bitcoinSend(session, session.keys).receiveAccount();
+  return [account.unresolvedPayment, ...(account.outgoing ?? [])].some(
+    (row) =>
+      row?.openCryptoPayId === id && (row.cancellation?.state === 'pending' || row.cancellation?.state === 'cancelled'),
+  );
+}
+
 const routes = () => createWalletClient().openCryptoPay(openSession());
 
 export const openCryptoPayClient: OpenCryptoPayClient = {
@@ -149,6 +164,7 @@ export const openCryptoPayClient: OpenCryptoPayClient = {
   select: async (id, methodId) => routes().select(id, methodId),
   send,
   resubmit,
+  recovering,
 };
 
 // The payments the user confirmed in this tab, by the text they were read from: the same code read again shows the
