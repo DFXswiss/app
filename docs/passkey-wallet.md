@@ -842,21 +842,24 @@ mehrere Netze, wählst du dort **On-Chain**, **Spark** oder **Lightning**; geöf
 
 Unter dem QR-Code steht die Adresse auf einer Zeile, gekürzt auf ihre ersten und letzten acht Zeichen. Ein Tipp darauf
 zeigt sie ganz in Vierergruppen. Darunter stehen **Copy** und, wenn dein Browser das Teilen unterstützt, **Share**. Mit
-**Copy** kopierst du immer die vollständige Adresse. Die Schaltfläche sagt danach vier Sekunden lang **Copied**; lehnt
-der Browser das Kopieren ab, sagt sie **Not copied**. Screenreader hören den ganzen Satz, **Address copied** oder
-**Clipboard is not available.** Zeigt die Seite eine andere
-Adresse (eine andere Familie oder ein neuer Empfangsindex), beginnt sie ohne diese Rückmeldung, denn diese Adresse
-ist nicht kopiert. Ohne `walletGlassDesign` steht die Adresse ganz in Vierergruppen da, und die Aktionen sind Kacheln.
+**Copy** kopierst du die vollständige Adresse, mit einem verlangten Betrag den Zahlungslink. Die Schaltfläche sagt danach
+vier Sekunden lang **Copied**; lehnt der Browser das Kopieren ab, sagt sie **Not copied**. Screenreader hören den ganzen
+Satz, **Address copied** oder **Clipboard is not available.** Zeigt die Seite eine andere Adresse (eine andere Familie
+oder ein neuer Empfangsindex), beginnt sie ohne diese Rückmeldung, denn diese Adresse ist nicht kopiert. Ohne
+`walletGlassDesign` steht die Adresse ganz in Vierergruppen da, und die Aktionen sind Kacheln.
 
 Mit `walletGlassDesign` klappt bei **On-Chain** unter der Karte die Zeile **Set an amount** auf. Dort gibst du einen
 Betrag in BTC oder, solange wallet-api einen Preis nennt, in deiner Anzeigewährung ein und, wenn du willst, eine **Note
 for the payer**. Nach **Apply** stehen Betrag, Wert und Notiz über dem QR-Code, die Zeile heisst **Change amount**, und
-**Remove** nimmt den Betrag wieder weg. Der Code, **Copy** und **Share** enthalten dann den Zahlungslink mit Betrag und
-Notiz (BIP 21), den das Gerät aus der gezeigten Adresse baut. Unter **Spark** und **Lightning** gibt es die Zeile nicht.
+der Code, **Copy** und **Share** enthalten den Zahlungslink mit Betrag und Notiz (BIP 21), den das Gerät aus der gezeigten
+Adresse baut; nach **Copy** hören Screenreader **Payment request copied**. **Remove** nimmt den Betrag wieder weg, und
+alle drei enthalten wieder die Adresse allein. Unter **Spark** und **Lightning** gibt es die Zeile nicht.
+
 Trifft eine On-Chain-Zahlung ein, während die Seite offen ist, steht an der Stelle des Codes **Payment on its way**, nach
-der Bestätigung **Payment received**, mit Betrag, Netz, Notiz und Status. Für Spark und Lightning zeigt die Seite das
-nicht. Kürzt wallet-api einen langen Verlauf, gilt nur eine noch unbestätigte Zahlung als neu, damit keine ältere als neue
-erscheint.
+der Bestätigung **Payment received**, mit Betrag, Netz und Status. Die Notiz steht nur dabei, wenn die Zahlung genau den
+verlangten Betrag hat. Für Spark und Lightning zeigt die Seite das nicht. Hatte wallet-api den Verlauf beim Öffnen der
+Seite gekürzt, gilt nur eine noch unbestätigte Zahlung als neu, damit keine ältere als neue erscheint. Erhöht jemand die
+Gebühr einer Zahlung, die du schon kennst, gilt sie weiter als dieselbe.
 
 ![Empfangen: die aufgeklappte Zeile Set an amount mit Betrag, Währung und Notiz](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-receive-amount-chromium-linux.png)
 
@@ -1245,8 +1248,10 @@ Ist das Netz wieder da, zeigt die Seite Empfänger und Betrag des Codes, dazu **
 nennt. Eine neue Zahlung beginnt erst mit **Continue**, nicht von selbst. Hat die App inzwischen die Lightning-Sitzung der
 Wallet neu aufgebaut, hält diese die Antwort der Zielprüfung nicht mehr: **To** bleibt leer, **Continue** ist gesperrt, und
 du scannst den Code neu. Hast du den Code nicht gescannt, sondern auf der Seite mit dem Adressfeld eingegeben, beginnt diese
-Seite von vorn, sobald sich die angebotenen Netze ändern, mit `walletExpertMode` auch die Scan-Seite: Dann gibst du den
-Code neu ein.
+Seite von vorn, sobald sich die angebotenen Netze ändern: Dann gibst du den Code neu ein. Auch die Scan-Seite beginnt dann
+von vorn, und du scannst den Code neu: mit `walletExpertMode` immer, ohne ihn im Testnet und im Mainnet, solange
+wallet-api dort weniger als zwei Netze und keine EVM-Adresse anbietet, auch wenn erst die Änderung dazu führt oder es
+beendet.
 
 ![Rechnung mit festem Betrag, deren Zahlung weg ist: Empfänger, Betrag, Ablauf und Continue](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-lightning-invoice-chromium-linux.png)
 

@@ -82,9 +82,38 @@ const page = (outside: string): string => `<!doctype html>
 </script>
 </body></html>`;
 
+/**
+ * Where the currencies and the assets of the stand-in's /buy page come from (environment-checks/answer-origin.check.ts):
+ * the stand-in itself, the stand-in through a redirect, or the second server; or from the stand-in, with the assets
+ * asked for without their query.
+ */
+export type ListSource = 'direct' | 'redirected' | 'outside' | 'without-query';
+
+/** The lists of the stand-in's /buy page, complete enough for the checks of master-data.ts and test-customer.ts. */
+const LISTS: Record<string, unknown> = {
+  '/v1/fiat': [
+    { id: 1, name: 'CHF', buyable: true, sellable: true },
+    { id: 2, name: 'EUR', buyable: true, sellable: true },
+  ],
+  '/v1/asset': [{ id: 3, name: 'BTC', uniqueName: 'Bitcoin/BTC', blockchain: 'Bitcoin', buyable: true }],
+};
+
+/** The page asks for both lists by the same path in every case; only the origin, a redirect or the query differs. */
+const buyPage = (source: ListSource, outside: string): string => `<!doctype html>
+<html><head><title>stand-in buy</title></head>
+<body>
+<script>
+  const from = ${JSON.stringify(source === 'outside' ? outside : '')};
+  fetch(from + '/v1/fiat').catch(() => undefined);
+  fetch(from + '/v1/asset${source === 'without-query' ? '' : '?includePrivate=true'}').catch(() => undefined);
+</script>
+</body></html>`;
+
 export interface StandIn {
   url: string;
   host: string;
+  /** Where the lists of the page /buy come from, for the next run; undefined: the stand-in has no such page. */
+  lists?: ListSource;
   /** Every request the stand-in got, as `METHOD /path`. */
   hits: string[];
   /** A second server on another port: an address on no list. Its hits prove that nothing reached it. */
@@ -105,12 +134,25 @@ async function listen(server: http.Server): Promise<number> {
   return (server.address() as AddressInfo).port;
 }
 
+/** A list as front-api answers it from its cache, readable from a page of another origin. */
+function answerList(response: http.ServerResponse, list: unknown): void {
+  response.writeHead(200, {
+    'content-type': 'application/json',
+    'x-front-api': 'hit',
+    'access-control-allow-origin': '*',
+  });
+  response.end(JSON.stringify(list));
+}
+
 export async function startStandIn(): Promise<StandIn> {
   const hits: string[] = [];
   const outsideHits: string[] = [];
   let resets = 0;
   const outsideServer = http.createServer((request, response) => {
-    outsideHits.push(`${request.method} ${new URL(request.url ?? '/', 'http://outside').pathname}`);
+    const { pathname } = new URL(request.url ?? '/', 'http://outside');
+    outsideHits.push(`${request.method} ${pathname}`);
+    const list = LISTS[pathname];
+    if (list !== undefined) return answerList(response, list);
     response.writeHead(200, { 'content-type': 'text/plain' });
     response.end('outside');
   });
@@ -154,7 +196,18 @@ export async function startStandIn(): Promise<StandIn> {
     if (url.pathname === '/') {
       response.writeHead(200, { 'content-type': 'text/html' });
       response.end(page(outside));
-    } else if (url.pathname === '/version.json')
+    } else if (standIn.lists && url.pathname === '/buy') {
+      response.writeHead(200, { 'content-type': 'text/html' });
+      response.end(buyPage(standIn.lists, outside));
+    } else if (standIn.lists && url.pathname === '/robots.txt') {
+      response.writeHead(200, { 'content-type': 'text/plain' });
+      response.end('User-agent: *');
+    } else if (standIn.lists === 'redirected' && LISTS[url.pathname] !== undefined) {
+      response.writeHead(302, { location: `/moved${url.pathname}${url.search}` });
+      response.end();
+    } else if (standIn.lists && LISTS[url.pathname.replace(/^\/moved/, '')] !== undefined)
+      answerList(response, LISTS[url.pathname.replace(/^\/moved/, '')]);
+    else if (url.pathname === '/version.json')
       json(200, { version: '0.0.0-stand-in', commit: STAND_IN_COMMIT, buildTime: '2026-12-23T00:00:00.000Z' });
     else if (url.pathname === '/version')
       json(200, {
@@ -215,6 +268,15 @@ export async function startStandIn(): Promise<StandIn> {
         roundTrips.delete(address);
         json(200, { challenge: `stand-in challenge for ${address}` });
       }
+    } else if (url.pathname === '/v1/auth/signMessage') {
+      // The sign-in of the test customer (environment-checks/sign-in-once.check.ts), with the stand-in's own mark.
+      json(200, {
+        message:
+          '[stand-in]_By_signing_this_message,_you_confirm_that_you_are_the_sole_owner_of_the_provided_Blockchain_' +
+          `address._Your_ID:_${url.searchParams.get('address') ?? ''}`,
+      });
+    } else if (url.pathname === '/v1/auth/signIn' && request.method === 'POST') {
+      json(201, { accessToken: STAND_IN_SECRET });
     } else if (url.pathname === '/v1/slow') setTimeout(() => json(200, { slow: true }), SLOW_MS + 100);
     else if (url.pathname === '/v1/delayed') setTimeout(() => json(200, { delayed: true }), 500);
     else if (url.pathname === '/v1/trickle') {
@@ -265,7 +327,7 @@ export async function startStandIn(): Promise<StandIn> {
     socket.destroy();
   });
   const port = await listen(server);
-  return {
+  const standIn: StandIn = {
     url: `http://127.0.0.1:${port}`,
     host: `127.0.0.1:${port}`,
     hits,
@@ -282,6 +344,7 @@ export async function startStandIn(): Promise<StandIn> {
       await new Promise<void>((resolve) => unrelatedServer.close(() => resolve()));
     },
   };
+  return standIn;
 }
 
 /** The reads of the stand-in: its page, its static files, the version addresses, /v1/read and /v1/slow. */
@@ -394,7 +457,7 @@ export interface StandInRun {
   stderr: string;
   /** The JSON lines of stdout; a line that is no JSON is kept as { type: 'not-json', text }. */
   lines: Array<Record<string, unknown>>;
-  /** Where the run kept the screenshot of a failed test (a new temporary directory per run). */
+  /** Where the run kept the screenshot of a failed test (a new temporary directory per run, unless the caller named it). */
   outputDir: string;
 }
 
@@ -406,6 +469,10 @@ export async function runStandIn(options: {
   /** Where the switched-on files are: the stand-in checks by default, or e2e-stack/specs for a real spec file. */
   specsDir?: string;
   allowed?: AllowedRequest[];
+  /** A run that only reads, as on stg and prd: a write its list names is refused unless it is the claimed sign-in. */
+  readsOnly?: boolean;
+  /** The output directory of the run, for runs that share one as the runs against a real environment do. */
+  outputDir?: string;
   /** Reads the guard answers itself and never sends (answeredByGuard of the test-only configuration). */
   answered?: AllowedRequest[];
   name?: string;
@@ -426,6 +493,7 @@ export async function runStandIn(options: {
     throw new Error('runStandIn needs a stand-in, or appUrl, apiUrl and allowed');
   }
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'environment-run-'));
+  const outputDir = options.outputDir ?? path.join(dir, 'output');
   const config = path.join(dir, 'stand-in.json');
   fs.writeFileSync(
     config,
@@ -437,7 +505,8 @@ export async function runStandIn(options: {
       specsDir: options.specsDir ?? CHECKS_DIR,
       specs: options.specs,
       allowedRequests,
-      outputDir: path.join(dir, 'output'),
+      readsOnly: options.readsOnly,
+      outputDir,
       settleLimitMs: options.settleLimitMs,
       requestLimitMs: options.requestLimitMs,
       answeredByGuard: options.answered,
@@ -457,7 +526,6 @@ export async function runStandIn(options: {
     ...options.env,
   };
   for (const key of Object.keys(env)) if (env[key] === undefined) delete env[key];
-  const outputDir = path.join(dir, 'output');
   return await new Promise<StandInRun>((resolve, reject) => {
     const child = spawn(
       process.execPath,

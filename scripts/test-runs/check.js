@@ -121,6 +121,7 @@ function judge(text, names, now = Date.now()) {
     ignored,
     isPassed,
     names,
+    rows,
     strayLines,
     wrong,
   };

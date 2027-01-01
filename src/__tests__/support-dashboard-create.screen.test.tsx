@@ -128,6 +128,21 @@ describe('SupportDashboardCreateScreen', () => {
     expect(optionsOf('Type *')).toEqual(['Generic issue', 'Bug report']);
   });
 
+  it('creates a general ticket when the API withdraws the signal after the security type was chosen', async () => {
+    const { rerender } = render(<SupportDashboardCreateScreen />);
+    await selectCustomer();
+    fireEvent.change(select('Type *'), { target: { value: 'SecurityIssue' } });
+    fillTexts();
+
+    mockStaffUser = { capabilities: {} };
+    rerender(<SupportDashboardCreateScreen />);
+    expect(optionsOf('Type *')).toEqual(['Generic issue', 'Bug report']);
+    expect(select('Type *')).toHaveValue('GenericIssue');
+    await submit();
+
+    expect(mockCreateIssue).toHaveBeenCalledWith(7, expect.objectContaining({ type: 'GenericIssue' }));
+  });
+
   it('searches from two characters on and shows, closes and reopens the results', async () => {
     render(<SupportDashboardCreateScreen />);
     fireEvent.focus(searchInput());

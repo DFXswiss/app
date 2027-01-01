@@ -29,7 +29,7 @@ import {
 } from './passkey-network-mode';
 import type { SendFiat } from './passkey-fiat-value';
 import type { QrSign } from './passkey-qr-mark';
-import { OnchainAsk, type AskView, type IncomingRow } from './passkey-receive-ask';
+import { OnchainAsk, type IncomingRow } from './passkey-receive-ask';
 import type { ReceiveRequest } from './passkey-receive-request';
 import type { OpenPasskey } from './passkey-session';
 import { CHOICE_OFF, CHOICE_ON, ReceiveDeposit, ReceiveDfxNotice, useReceiveMain } from './passkey-transfer';
@@ -476,6 +476,50 @@ function NoChoice({
   );
 }
 
+// On-Chain on Receive in the glass design: the address with the sign of the network, an asked amount and the payment that
+// comes in.
+function PasskeyOnchainReceive({
+  bitcoin,
+  bitcoinLabel,
+  fiat,
+  dfxUnreachable,
+  onDone,
+}: Pick<NetworkSources, 'bitcoinLabel' | 'fiat'> & {
+  bitcoin: NonNullable<NetworkSources['bitcoin']>;
+  dfxUnreachable: boolean;
+  onDone: () => void;
+}): JSX.Element {
+  const t = useT();
+  return (
+    <DerivedDeposit
+      read={bitcoin.read}
+      version={bitcoin.receiveIndex}
+      reading={bitcoin.reading}
+      render={(derived) => (
+        <OnchainAsk
+          state={derived}
+          fiat={fiat}
+          history={bitcoin.history}
+          complete={bitcoin.complete !== false}
+          whole={bitcoin.historyComplete !== false}
+          onDone={onDone}
+        >
+          {({ state, request, amount }) => (
+            <PasskeyDepositView
+              label={t(bitcoinLabel)}
+              state={state}
+              dfxUnreachable={dfxUnreachable}
+              sign="onchain"
+              request={request}
+              amount={amount}
+            />
+          )}
+        </OnchainAsk>
+      )}
+    />
+  );
+}
+
 // The Receive page: the choice of the networks wallet-api offers in the mode, then the deposit view of the chosen one.
 // One network opens its deposit view at once; a linked network as pageStart says.
 export function PasskeyNetworkReceive({
@@ -525,57 +569,36 @@ export function PasskeyNetworkReceive({
   const stageRef = useRef<HTMLDivElement>(null);
   useReceiveMain(stageRef, scrollRef);
   const label = (network: ReceiveNetwork) => t(network === 'evm' ? 'EVM' : networkLabel(network, sources));
-  const view = (network: WalletNetwork) => (state: DepositState) => (
+  // The card of the glass design has the sign of the network.
+  const view = (network: WalletNetwork, sign?: QrSign) => (state: DepositState) => (
     <PasskeyDepositView
       label={label(network)}
       state={state}
       buy={mode === 'mainnet' && onBuy ? { onClick: onBuy, disabled: buyDisabled } : undefined}
       dfxUnreachable={mode === 'mainnet' && dfxUnreachable}
+      sign={sign}
     />
   );
   const unavailable = (network: WalletNetwork) => view(network)({ status: 'unavailable' });
-  // The glass design buys from the selection behind Receive; its card has the sign of the network, and On-Chain an
-  // asked amount.
-  const glassView =
-    (network: 'bitcoin' | 'lightning') =>
-    ({ state, request, amount }: AskView): JSX.Element => (
-      <PasskeyDepositView
-        label={label(network)}
-        state={state}
-        dfxUnreachable={dfxUnreachable}
-        sign={network === 'bitcoin' ? 'onchain' : 'lightning'}
-        request={request}
-        amount={amount}
-      />
-    );
-  const onchainView = (state: DepositState) =>
-    glass ? (
-      <OnchainAsk
-        state={state}
-        fiat={sources.fiat}
-        history={sources.bitcoin?.history}
-        complete={sources.bitcoin?.complete !== false}
-        whole={sources.bitcoin?.historyComplete !== false}
-        onDone={onDone}
-      >
-        {glassView('bitcoin')}
-      </OnchainAsk>
-    ) : (
-      view('bitcoin')(state)
-    );
-  const lightningView = (state: DepositState) => (glass ? glassView('lightning')({ state }) : view('lightning')(state));
 
   function deposit(network: WalletNetwork): JSX.Element {
     if (network === 'bitcoin') {
-      return sources.bitcoin ? (
+      if (!sources.bitcoin) return unavailable(network);
+      return glass ? (
+        <PasskeyOnchainReceive
+          bitcoin={sources.bitcoin}
+          bitcoinLabel={sources.bitcoinLabel}
+          fiat={sources.fiat}
+          dfxUnreachable={dfxUnreachable}
+          onDone={onDone}
+        />
+      ) : (
         <DerivedDeposit
           read={sources.bitcoin.read}
           version={sources.bitcoin.receiveIndex}
           reading={sources.bitcoin.reading}
-          render={onchainView}
+          render={view(network)}
         />
-      ) : (
-        unavailable(network)
       );
     }
     if (network === 'spark') {
@@ -598,7 +621,7 @@ export function PasskeyNetworkReceive({
         );
       }
       return sources.lightning ? (
-        <LightningDeposit read={sources.lightning} render={lightningView} />
+        <LightningDeposit read={sources.lightning} render={view(network, 'lightning')} />
       ) : (
         unavailable(network)
       );
