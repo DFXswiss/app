@@ -15,6 +15,7 @@ import {
   getLiveVersion,
   isLiveStreamOpen,
   LIVE_BACKOFF_MAX_MS,
+  LIVE_BACKOFF_MIN_MS,
   LIVE_DEBOUNCE_MS,
   LIVE_FALLBACK_POLL_MS,
   LIVE_HEARTBEAT_TIMEOUT_MS,
@@ -649,20 +650,32 @@ describe('startLiveUpdates with the stream', () => {
 // CONTRIBUTING.md, hard rule on events, point 6: a screen can tell the load of the safety poll from every other one, and
 // logs a change that load finds as a defect of the event path.
 describe('a live version the safety poll raises', () => {
-  // The stream fails once: the poll runs from then on.
+  // The stream fails once: the poll runs from then on. The retry is on its way and has not opened yet, so the poll goes
+  // on, and an event of it counts: one of a stream that has ended is dropped.
   async function streamDown(): Promise<void> {
     stop = startLiveUpdates('token', true);
     await act(async () => {
       lastCall().reject(new WalletStreamRefused(502, undefined));
       await flush();
     });
+    await advance(LIVE_BACKOFF_MIN_MS);
+    expect(calls).toHaveLength(2);
+  }
+
+  // Up to the first tick of the poll and `after` beyond it. A byte on the way keeps the retried stream from counting as
+  // dead before the tick.
+  async function untilPoll(after = 0): Promise<void> {
+    await advance(LIVE_FALLBACK_POLL_MS / 2);
+    lastCall().handlers.onActivity();
+    await advance(LIVE_FALLBACK_POLL_MS / 2 - LIVE_BACKOFF_MIN_MS + after);
+    expect(calls).toHaveLength(2);
   }
 
   it('is marked as its own, and the version of the next event is not', async () => {
     publishLiveVersion();
     expect(liveVersionFromPoll()).toBe(false);
     await streamDown();
-    await advance(LIVE_FALLBACK_POLL_MS + LIVE_DEBOUNCE_MS);
+    await untilPoll(LIVE_DEBOUNCE_MS);
     expect(refreshes).toHaveBeenCalledTimes(2);
     expect(liveVersionFromPoll()).toBe(true);
     lastCall().handlers.onEvent({ event: 'changed' } as WalletStreamEvent);
@@ -676,7 +689,7 @@ describe('a live version the safety poll raises', () => {
     ['an event', () => lastCall().handlers.onEvent({ event: 'changed' } as WalletStreamEvent)],
   ])('is not marked when %s asks for the same load', async (_name, ask) => {
     await streamDown();
-    await advance(LIVE_FALLBACK_POLL_MS);
+    await untilPoll();
     expect(refreshes).not.toHaveBeenCalled();
     ask();
     await advance(LIVE_DEBOUNCE_MS);
