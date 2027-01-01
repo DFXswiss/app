@@ -2771,12 +2771,6 @@
       "description": "A device account that could not be loaded"
     },
     {
-      "id": "hardware-account-reloading",
-      "source": "src/components/home/wallet/passkey-hardware-page.tsx",
-      "baseline": "passkey-hardware.spec.ts-passkey-hardware-account-reloading",
-      "description": "A device account while «Reload data» still runs: the balance of before, and the button says so"
-    },
-    {
       "id": "hardware-account-send-withdrawn",
       "source": "src/components/home/wallet/passkey-hardware-page.tsx",
       "baseline": "passkey-hardware.spec.ts-passkey-hardware-account-send-withdrawn",
@@ -2834,13 +2828,13 @@
       "id": "hardware-receive-reloading",
       "source": "src/components/home/wallet/passkey-hardware-page.tsx",
       "baseline": "passkey-hardware.spec.ts-passkey-hardware-receive-reloading",
-      "description": "Receive of an account wallet-api still reads, while «Reload data» runs"
+      "description": "Receive of an account wallet-api still reads, while the read of its address runs"
     },
     {
       "id": "hardware-receive-load-error",
       "source": "src/components/home/wallet/passkey-hardware-page.tsx",
       "baseline": "passkey-hardware.spec.ts-passkey-hardware-receive-load-error",
-      "description": "Receive after a «Reload data» that failed, with the reason"
+      "description": "Receive after the read of its address failed, with the reason"
     },
     {
       "id": "hardware-receive-check",

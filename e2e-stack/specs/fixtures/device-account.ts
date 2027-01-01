@@ -456,9 +456,10 @@ export class DeviceDesk {
     await expect(this.page.getByRole('heading', { level: 1, name: 'Receive' })).toBeVisible();
   }
 
-  /** «Reload data», the control of the page that asks wallet-api again. */
-  async reload(): Promise<void> {
-    await this.page.getByRole('button', { name: 'Reload data' }).click();
+  /** Leaves the open Receive view and opens it again, which asks wallet-api for the address. */
+  async reopenReceive(): Promise<void> {
+    await this.back();
+    await this.openReceive();
   }
 
   /** Waits for the address without a reload of the page. */
@@ -468,11 +469,11 @@ export class DeviceDesk {
 
   /**
    * The first scan of the account has ended: the open Receive view shows `address`. The view reads nothing by itself while
-   * wallet-api scans, so the visitor presses «Reload data» until then, also where the run has no live updates.
+   * wallet-api scans, so the visitor opens Receive again until then, also where the run has no live updates.
    */
   async expectScannedAddress(address: string): Promise<void> {
     await expect(async () => {
-      await this.reload();
+      await this.reopenReceive();
       await this.expectAddress(address, 5_000);
     }).toPass({ timeout: 240_000 });
   }
@@ -489,12 +490,12 @@ export class DeviceDesk {
     await this.back();
   }
 
-  /** Whether the wallet list carries `receive`, as the page reads it on «Reload data». */
+  /** Whether the wallet list carries `receive`, as the page reads it when the open Receive view is opened again. */
   async listsReceive(): Promise<boolean> {
     const listed = this.page.waitForResponse(
       (response) => response.request().method() === 'GET' && new URL(response.url()).pathname === '/v1/wallet/wallets',
     );
-    await this.reload();
+    await this.reopenReceive();
     const { items } = (await (await listed).json()) as { items: RegisteredWallet[] };
     return items.every(({ receive }) => receive !== undefined);
   }

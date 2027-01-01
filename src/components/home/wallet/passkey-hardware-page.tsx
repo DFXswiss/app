@@ -50,6 +50,7 @@ import PasskeyHardwareSend from './passkey-hardware-send';
 import { HARDWARE_ALERT, HARDWARE_PRIMARY, HARDWARE_SECONDARY, HARDWARE_TEXT } from './passkey-hardware-style';
 import { passkeyMessage } from './passkey-host';
 import { useLiveVersion, usePasskeyLiveUpdates } from './passkey-live';
+import { newestAnswers } from './passkey-newest';
 import { useOnline } from './passkey-offline';
 import { preloadSendGlass } from './passkey-send-views';
 import { getOpenPasskey, sameSession, subscribeOpenPasskey, type OpenPasskey } from './passkey-session';
@@ -146,19 +147,6 @@ function errorText(error: unknown): string {
   return passkeyMessage(error);
 }
 
-// Answers that overtake each other: an answer counts unless one that was asked for later is shown already.
-function useNewest(): () => () => boolean {
-  const order = useRef({ asked: 0, shown: 0 });
-  return () => {
-    const own = ++order.current.asked;
-    return () => {
-      if (own < order.current.shown) return false;
-      order.current.shown = own;
-      return true;
-    };
-  };
-}
-
 // The column of every view, as wide as the wallet's own subpages whatever a view holds.
 const COLUMN = 'mx-auto w-full max-w-[560px] pb-10 text-left text-dfxBlue-800';
 // The glass design has frames for them, as the desk uses them (passkey-desk.tsx): the one of the wallet's settings pages,
@@ -218,13 +206,13 @@ function SessionPage({ platform, policy, open, online, ended, onEnded }: Session
     return HARDWARE_DEVICES.map((device) => deviceSupport(device, browser));
   }, [platform, policy]);
   const bitbox = support.find((entry) => entry.device === 'bitbox02') as DeviceSupport;
-  // `answered`: how many of the reads the visitor asked for the shown answer, or failure, is an answer to.
+  // `answered`: how many of the reads the visitor waits for the shown answer, or failure, is an answer to.
   const [list, setList] = useState<{ items?: HardwareWalletEntry[]; failed: boolean; answered: number }>({
     failed: false,
     answered: -1,
   });
   const [account, setAccount] = useState<{ id: string; answered: number } & AccountView>();
-  // "Reload data", and every change this page made at wallet-api.
+  // Every change this page made at wallet-api: the end of such an action reads the data again.
   const [reloads, setReloads] = useState(0);
   // Every opening of Receive reads the list, which names the address (RCV-4).
   const [receives, setReceives] = useState(0);
@@ -244,8 +232,8 @@ function SessionPage({ platform, policy, open, online, ended, onEnded }: Session
   // Glass design: the screen of the send that shows now fits the viewport.
   const [sendFit, setSendFit] = useState(false);
   const column = glass ? GLASS_MAIN : COLUMN;
-  const newestList = useNewest();
-  const newestAccount = useNewest();
+  const [newestList] = useState(newestAnswers);
+  const [newestAccount] = useState(newestAnswers);
   const stepHeading = useRef<HTMLHeadingElement>(null);
   // Set by a step change of the visitor: the heading of the new step takes the focus, so a screen reader announces it.
   const focusStep = useRef(false);
@@ -274,8 +262,9 @@ function SessionPage({ platform, policy, open, online, ended, onEnded }: Session
   };
 
   // The device accounts wallet-api answers for the open blockchain (it filters by kind and blockchain): on opening the
-  // page, on every change wallet-api reports (passkey-live.ts), on "Reload data" and on opening Receive. No timer of this
-  // page asks again, also not while an account is scanned.
+  // page, on every change wallet-api reports (passkey-live.ts), after an action of this page and on opening Receive. No
+  // timer of this page asks again, also not while an account is scanned. The page offers no reload of its own: wallet-api
+  // has no call that compares a Bitcoin account with the node anew (the hard rule on events, CONTRIBUTING.md, point 4).
   useEffect(() => {
     if (!loads || !open) return;
     const newest = newestList();
@@ -313,14 +302,12 @@ function SessionPage({ platform, policy, open, online, ended, onEnded }: Session
     );
   }, [loads, live, reloads, openedId]);
 
-  // A read the visitor waits for: the first one, "Reload data" and the opening of Receive. The view says so until the
-  // answer or the failure is in (the hard rule on events, CONTRIBUTING.md, point 4). A later read that a live update
-  // started answers it as well.
+  // A read the visitor waits for: the first one, the one after an action and the opening of Receive. The view says so
+  // until the answer or the failure is in. A later read that a live update started answers it as well.
   const listPending = list.answered < reloads + receives;
   const ownAccount = account !== undefined && account.id === openedId ? account : undefined;
   const accountPending = openedId !== undefined && (ownAccount === undefined || ownAccount.answered < reloads);
   const reading = listPending || accountPending;
-  const firstRead = list.items === undefined || (openedId !== undefined && ownAccount === undefined);
 
   // Glass design: the code of the send pages comes with an account that can send, so Send opens without waiting for it.
   const sends = deviceAccounts && bitbox.supported && sendsFromDevice(wallet);
@@ -542,25 +529,10 @@ function SessionPage({ platform, policy, open, online, ended, onEnded }: Session
     }
   }
 
-  // One read at a time; the label shows it and the status line tells a screen reader.
-  const readingText = firstRead ? 'Loading…' : 'Reloading…';
-  const reloadButton = (
-    <>
-      <button
-        type="button"
-        className={`${HARDWARE_SECONDARY} mt-6`}
-        disabled={busy || reading}
-        aria-busy={reading || undefined}
-        onClick={reload}
-      >
-        {t(reading ? readingText : 'Reload data')}
-      </button>
-      {reading && (
-        <p role="status" className="sr-only" data-testid="hardware-reading">
-          {t(readingText)}
-        </p>
-      )}
-    </>
+  const readingLine = reading && (
+    <p role="status" className={`mt-6 text-center ${HARDWARE_TEXT}`} data-testid="hardware-reading">
+      {t('Loading…')}
+    </p>
   );
   // A failure of before goes while the next read runs.
   const listFailedLine = list.failed && !listPending && (
@@ -678,7 +650,7 @@ function SessionPage({ platform, policy, open, online, ended, onEnded }: Session
             />
             {connectingLine}
             {listFailedLine}
-            {reloadButton}
+            {readingLine}
           </PasskeyWalletPage>
         </main>
       );
@@ -751,7 +723,8 @@ function SessionPage({ platform, policy, open, online, ended, onEnded }: Session
             )}
             {/* The account view says its own failure; one sentence is enough when both reads failed. */}
             {ownAccount?.error === undefined && listFailedLine}
-            {reloadButton}
+            {/* The balance says itself that its first answer is awaited. */}
+            {ownAccount !== undefined && readingLine}
           </div>
         </PasskeyWalletPage>
       </main>
@@ -912,7 +885,7 @@ function SessionPage({ platform, policy, open, online, ended, onEnded }: Session
                 </ul>
               </section>
             )}
-            {reloadButton}
+            {readingLine}
           </>
         )}
       </PasskeyWalletPage>

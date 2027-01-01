@@ -2,6 +2,7 @@ import BigNumber from 'bignumber.js';
 import { useEffect, useRef, useState } from 'react';
 import { amountSats, amountText, type AmountUnit } from './passkey-bitcoin';
 import type { SendFiat } from './passkey-fiat-value';
+import { newestAnswers, type TakeTurn } from './passkey-newest';
 import { fiatKey, WALLET_CURRENCIES, type WalletCurrency } from './passkey-price';
 
 // The send amount in the display currency (switch walletFiatAmount, with walletBtcAmount and walletFiatValues). The
@@ -126,8 +127,10 @@ export interface BtcPrice {
 // is kept as well (only an unmount drops it), so leaving and re-entering the step before the answers never loses a
 // currency: a request still on its way is not asked again, and its answer counts when it comes.
 // wallet-api sends no event for a new price. `version` is the live version (passkey-live.ts): each new one asks again, so
-// a price missed while the stream was down is caught up; the price before shows until the answer is in. While `held` (an
-// amount stands in a currency) no price changes; the prices are asked again once it is released.
+// a price missed while the stream was down is caught up; the price before shows until an answer is in. Of answers that
+// overtake each other the one asked last counts; a read that still runs drops none, so events that never rest do not hold
+// a price back. While `held` (an amount stands in a currency) no price changes; the prices are asked again once it is
+// released.
 export function useBtcPrices(
   fiat: SendFiat | undefined,
   active: boolean,
@@ -139,6 +142,7 @@ export function useBtcPrices(
   // The version each price was asked for last, and the prices that are in.
   const askedRef = useRef(new Map<string, number>());
   const pricedRef = useRef(new Set<string>());
+  const turnsRef = useRef(new Map<string, TakeTurn>());
   const heldRef = useRef(held);
   heldRef.current = held;
   const mountedRef = useRef(true);
@@ -161,24 +165,28 @@ export function useBtcPrices(
       const key = `${currency}:${blockchain ?? ''}`;
       if (askedRef.current.get(key) === version) continue;
       askedRef.current.set(key, version);
-      const newest = () => mountedRef.current && askedRef.current.get(key) === version;
+      const takeTurn = turnsRef.current.get(key) ?? newestAnswers();
+      turnsRef.current.set(key, takeTurn);
+      const newest = takeTurn();
+      // The read of this version brought no price: a later entry or the release of the amount asks again.
+      const askAgain = () => {
+        if (askedRef.current.get(key) === version) askedRef.current.delete(key);
+      };
       (loadRef.current as NonNullable<typeof loadRef.current>)(SATS_PER_BTC, fiatKey(currency), blockchain).then(
         (answer) => {
-          if (!newest()) return;
+          // No price now, or one that would move the amount.
           if (usablePrice(answer?.value) === undefined || (heldRef.current && pricedRef.current.has(key))) {
-            // No price now, or one that would move the amount: a later entry or the release of the amount asks again.
-            askedRef.current.delete(key);
+            askAgain();
             return;
           }
+          if (!mountedRef.current || !newest()) return;
           pricedRef.current.add(key);
           setPrices((current) => ({
             ...current,
             [key]: { price: answer.value, testValue: answer.testValue === true, stale: answer.stale === true },
           }));
         },
-        () => {
-          if (newest()) askedRef.current.delete(key);
-        },
+        askAgain,
       );
     }
   }, [on, blockchain, version, held]);

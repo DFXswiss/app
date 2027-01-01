@@ -22,14 +22,15 @@ wallet-api call is loaded. While it is on, wallet-api decides the rest:
 
 A missing field is no error, and the page sends no request to a route of the function it belongs to. Every function
 follows the newest answer: what a later list or config no longer says is offered no more, also in a view that is open.
-The page follows the live updates of the open session, reads the list on opening Receive and has the control "Reload
-data"; no timer of its own asks wallet-api again (RCV-4). While such a read runs, "Reload data" reads "Reloading…" (at
-the first one "Loading…") and cannot be pressed again, until the list, and in an open account also its balance, is in;
-a list that fails shows "Your hardware wallet accounts could not be loaded. Try again later." in every view that has the
-control. A read that a live update starts shows nothing of that. "Reload data" reads what wallet-api stored last:
-wallet-api has no call that orders a fresh comparison of a Bitcoin account with the node, a known defect against point 4
-of the hard rule on events (CONTRIBUTING.md). Without internet it shows "Your own-key wallets are not
-available offline." and no balance, history or address; only a payment whose submit has started keeps its view (HW-4).
+The page reads the list and the open account when it is opened, with every live update of the open session (an event of
+wallet-api, `ready` after a reconnect, focus) and after an action of its own, and the list also on opening Receive; no
+timer of its own asks wallet-api again (RCV-4). "Loading…" shows while a read runs that the user waits for: the first
+one, the one of an opened Receive and the one after an action, not one that a live update starts. A list that fails shows
+"Your hardware wallet accounts could not be loaded. Try again later." in the list, the overview and Receive. The page
+offers no manual reload: wallet-api has no call that orders a fresh comparison of a Bitcoin account with the node, and a
+control that only reads the stored state again is not allowed (point 4 of the hard rule on events, CONTRIBUTING.md);
+APP-1 names what is open. Without internet the page shows "Your own-key wallets are not available offline." and no
+balance, history or address; only a payment whose submit has started keeps its view (HW-4).
 
 ## A BitBox02 as a device account
 
@@ -52,9 +53,9 @@ The IDs are those `docs/own-key-wallets.md` refers to.
   is no Cancel and no Speed up on a payment of these accounts.
 - **HW-3 Receive.** RCV-1 to RCV-7: `@dfx.swiss/wallet` derives the address again and the page shows it only when it is
   the one wallet-api names. While the first scan of an account runs, the view says "This account has no address yet. Try
-  again in a moment." and reads again on every event of wallet-api, on focus, when it is opened and on "Reload data",
-  never by itself (RCV-4 names what wallet-api still lacks there). "Check on BitBox02" shows it on the device, and the page compares the device's answer with
-  the address it asked for. The answer for an address that was replaced meanwhile is dropped.
+  again in a moment." and reads again on every event of wallet-api, on focus and when it is opened, never by itself
+  (RCV-4 names what wallet-api still lacks there). "Check on BitBox02" shows it on the device, and the page compares the
+  device's answer with the address it asked for. The answer for an address that was replaced meanwhile is dropped.
 - **HW-4 Send.** The form, the destination check, the fee choice and "Check the payment" are those of the DFX Web
   Wallet's own send. wallet-api prepares the payment from the coins of that account and chooses its change address. The
   send (`deviceSend` of `wallet-client.ts`, PKG-8) checks the prepared payment, runs the confirmation with the passkey or
@@ -86,8 +87,11 @@ The IDs are those `docs/own-key-wallets.md` refers to.
     the next prepare of the account or the end of the payment's lifetime.
   - The fee estimates, the price of a bitcoin and the display currency of the account have no event at wallet-api. The
     send reads them when it opens and again with every event of the open session (`ready` after a reconnect included) and
-    on focus; no timer of its own asks for them. An amount typed in a currency keeps the price it was typed at, and a
-    prepared payment keeps its fee, which the review and the BitBox02 show.
+    on focus; no timer of its own asks for them. Every successful answer counts unless a later one is in already, so
+    events that never rest hold none of them back, and a failed read keeps the value before. An amount typed in a
+    currency keeps that currency and the price it was typed at. A prepared payment keeps its fee, which the review and
+    the BitBox02 show, and its fee option keeps the rate it was prepared at. When the estimate of that option changes,
+    the review says so; choosing the option again prepares a new payment and leads to its review.
   - A reload loses the send; the next prepare of the account releases an earlier payment that was not submitted.
 - **HW-5 The device of the account.** A connected BitBox02 whose account key is not the account's reads "This BitBox02
   does not belong to this account."; it signs nothing and shows no address. Checking an address, or sending, without a

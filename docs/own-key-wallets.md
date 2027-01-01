@@ -340,19 +340,17 @@ What the checks of the client do not find, and what does:
   gets the focus. A `receive` with a higher index replaces the address, its QR code and what Copy and Share hand on, and
   a line says "The previous address was used. This is your new address." A `receive` with a lower index, after a payment
   that was replaced or dropped, replaces them the same way without that line. Without live updates the address changes
-  when the view is opened and on "Reload data", the control both pages have (APP-1, APP-2). While `receiveMissing` is
-  `scanning` the view says so and reads the wallet by the same ways only; no timer of the view asks again. While a read
-  the user waits for runs, the first one, "Reload data" or the opening of the view, the control reads "Reloading…" (the
-  first time "Loading…"), is announced to a screen reader and cannot be started twice; a failure shows its sentence.
-  Two things are defects under the
+  when the view is opened, and with the manual reload once there is one (APP-1). While `receiveMissing` is `scanning`
+  the view says so and reads the wallet by the same ways only; no timer of the view asks again. While a read the user
+  waits for runs, the first one or the opening of the view, the view shows "Loading…", which is announced to a screen
+  reader; a failure shows its sentence. Two things are defects under the
   [hard rule on events](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based). The
   load every 60 seconds does not yet meet point 6 of that rule: it runs in place of the stream while the stream is down,
   so the user depends on it, and no event it finds is logged. And a read still drives the scan of an `xpub` wallet that
   was used before: wallet-api adds the next window of addresses only while it answers a read of the wallet. It sends a
   `chain` event when an address has finished its sync, which brings the next read while the stream is up; no event says
-  that the scan has ended, and without the stream it goes on only when the view is opened, gets the focus or "Reload
-  data" is pressed. wallet-api has to drive the scan itself and announce its end on `GET /v1/wallet/events`: work in
-  DFXswiss/wallet-api.
+  that the scan has ended, and without the stream it goes on only when the view is opened or gets the focus. wallet-api
+  has to drive the scan itself and announce its end on `GET /v1/wallet/events`: work in DFXswiss/wallet-api.
 - **RCV-5** "Check on BitBox02" shows the same address on the device: for A the address of the account, for B and C the
   address of the registered multisig account. The page compares the address the device returns with the address of its
   request, the one at the index it asked for, and not with the address the view shows by then; a difference reads "The
@@ -672,12 +670,16 @@ a device account, PKG-8, PKG-9 for an `xpub` wallet and PKG-10.
 
 ### 5.3 App
 
-- **APP-1** `/wallet/hardware`: built (`docs/hardware-wallets.md`), with APP-3 to APP-7 for that page. The page runs the
-  live updates of the open session itself (`usePasskeyLiveUpdates`) and has the control "Reload data". The items below
-  stay for `/wallet/ultra`.
+- **APP-1** `/wallet/hardware`: built (`docs/hardware-wallets.md`), with APP-3 to APP-7 for that page, except its manual
+  reload. The page runs the live updates of the open session itself (`usePasskeyLiveUpdates`). **Open:** the control
+  "Reload data" of the device account. It waits for a call of wallet-api that orders a fresh comparison of a Bitcoin
+  account with the node; the `CONTRIBUTING.md` of DFXswiss/wallet-api calls the absence of such calls a defect. Until
+  then the control could only read the stored state again, which point 4 of the
+  [hard rule on events](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based) does
+  not allow. The items below stay for `/wallet/ultra`.
 - **APP-2** `/wallet/ultra`: MS-1 to MS-19 as steps of the existing page, beside the two co-signer configurations. The
-  page loads the Ultra account view as SWI-2 says; its own-key views follow the live updates of the open session and
-  have the control "Reload data", as APP-1 says.
+  page loads the Ultra account view as SWI-2 says; its own-key views follow the live updates of the open session, and
+  have the control "Reload data" under the condition of APP-1.
 - **APP-3** `src/hardware/`: the multisig signer of PKG-3 through `openDeviceTransport`, with the errors of 4.9. The
   module still loads only the hardware signers of `@dfx.swiss/wallet` and uses no network global;
   `src/__tests__/passkey-wallet-api-only.test.ts` names the new imports. The views of B and C that talk to a device are
@@ -804,7 +806,7 @@ The catalogue reserves the area MS and the ID PW-OFF-015 for them. It holds the 
 | PW-MS-037  | B, C          | refuse the first, and the second, signature on the BitBox02 (needs proof 6)                                                                                  | the sentence of a refusal on the device; first: the payment is released; second: the first signature stays and another BitBox02 can sign                                                                           |
 | PW-MS-038  | B, C          | refuse the registration of MS-3 on a BitBox02 (needs proof 6)                                                                                                | the sentence of a refusal on the device; the setup does not end; the BitBox02 can be connected again                                                                                                               |
 | PW-MS-039  | C             | refuse the proof on the BitBox02 at the end of a setup (needs proof 6)                                                                                       | the sentence of a refusal on the device; the key set stays unbound and offers the proof again (MS-19)                                                                                                              |
-| PW-MS-040  | B, C          | pay the shown address while the event stream is cut; pay the next one and press "Reload data"                                                                | the next address shows after the poll of RCV-4, with its line; "Reload data" brings the one after it at once                                                                                                       |
+| PW-MS-040  | B, C          | pay the shown address while the event stream is cut; pay the next one and open Receive again                                                                 | the next address shows after the poll of RCV-4, with its line; opening Receive brings the one after it at once                                                                                                     |
 | PW-MS-041  | B, C          | the node replaces the unconfirmed payment to the shown address by one that pays elsewhere                                                                    | the earlier address shows again, without the line of RCV-4                                                                                                                                                         |
 | PW-MS-042  | B, C          | lock the wallet while a BitBox02 holds the request, before and after the first signature (needs proof 11)                                                    | the sentence of `sign-check-refused`, no device error; before: the payment is released; after: the late answer is dropped and the payment is offered with Discard when the wallet is open again                    |
 | PW-MS-043  | C             | move a bound key set and wait before the second proof until the challenge has expired                                                                        | the page asks for a new challenge, both keys sign again, and the key set moves                                                                                                                                     |

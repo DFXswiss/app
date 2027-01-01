@@ -176,6 +176,32 @@ describe('the send of a device account', () => {
     expect(panel().fiat?.currency).toBe('USD');
   });
 
+  // Events may start the next read before the last one is answered: every answer still counts.
+  it('follows the currency while events never rest, and takes no answer of another session', async () => {
+    const answers: ((settings: unknown) => void)[] = [];
+    mockSettings.mockImplementation(() => new Promise((resolve) => answers.push(resolve)));
+    const { rerender } = show();
+    act(() => publishLiveVersion());
+    await act(async () => answers[0]({ currency: 'EUR' }));
+    expect(panel().fiat?.currency).toBe('EUR');
+    act(() => publishLiveVersion());
+    await act(async () => answers[1]({ currency: 'USD' }));
+    expect(panel().fiat?.currency).toBe('USD');
+    rerender(
+      <PasskeyHardwareSend
+        session={{ ...SESSION, token: 'other' }}
+        availableSats="200000"
+        devices={devices}
+        offered={true}
+        {...props}
+      />,
+    );
+    await act(async () => answers[2]({ currency: 'EUR' }));
+    expect(panel().fiat?.currency).toBe('USD');
+    await act(async () => answers[3]({ currency: 'CHF' }));
+    expect(panel().fiat?.currency).toBe('CHF');
+  });
+
   it('shows no fiat value and asks for no currency while the wallet shows none', () => {
     FeatureFlags.walletFiatValues = false;
     show();

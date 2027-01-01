@@ -9,6 +9,7 @@ import type { ConnectedDevice, HardwareDevices } from './passkey-hardware-device
 import { resubmitFromDevice, sendFromDevice } from './passkey-hardware-payment';
 import { HARDWARE_PRIMARY, HARDWARE_SECONDARY } from './passkey-hardware-style';
 import { useLiveVersion } from './passkey-live';
+import { newestAnswers } from './passkey-newest';
 import { isWalletCurrency, readWalletCurrency, type WalletCurrency } from './passkey-price';
 import type { OpenPasskey } from './passkey-session';
 import { submitFailureCode } from './passkey-submit';
@@ -86,21 +87,22 @@ export default function PasskeyHardwareSend({
   const turn = useRef(0);
 
   // The display currency the account keeps at wallet-api, as the desk reads it; CHF until it answers. wallet-api sends no
-  // event when another session changes it: it is read again with every live version, so with every `ready` as well.
+  // event when another session changes it: it is read again with every live version, so with every `ready` as well. Of
+  // answers that overtake each other the one asked last counts; one of another session never does.
+  const [takeSettingsTurn] = useState(newestAnswers);
+  const token = useRef(session.token);
+  token.current = session.token;
   useEffect(() => {
-    if (!FeatureFlags.walletDataCentral || !FeatureFlags.walletFiatValues) return undefined;
-    let newest = true;
+    if (!FeatureFlags.walletDataCentral || !FeatureFlags.walletFiatValues) return;
+    const newest = takeSettingsTurn();
     createWalletClient()
       .walletSettings(session)
       .then(
-        (settings) => {
-          if (newest && isWalletCurrency(settings.currency)) setCurrency(settings.currency);
+        ({ currency: kept }) => {
+          if (token.current === session.token && isWalletCurrency(kept) && newest()) setCurrency(kept);
         },
         () => undefined,
       );
-    return () => {
-      newest = false;
-    };
   }, [session.token, live]);
 
   // Ends the payment before, where it was not handed over yet, and answers whether the new turn is still the current one.

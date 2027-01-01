@@ -2135,10 +2135,13 @@ hinzu. Schlüssel und Wörter verlassen das Gerät nie unverschlüsselt.
 verbinden, steht dort **Not available in this browser**. Ein Konto unter **Your hardware wallet accounts** öffnet seine
 Übersicht mit Guthaben und Verlauf. **Receive** zeigt die nächste Empfangsadresse; **Check the address on the device**
 (beim BitBox02 **Check on BitBox02**) zeigt sie auf dem Gerät zum Vergleich. Solange ein schon benutztes Konto noch
-gelesen wird, steht dort **This account has no address yet. Try again in a moment.**; **Reload data** fragt erneut.
-Bis die Antwort da ist, steht auf dem Knopf **Reloading…**; scheitert das Laden, steht der Grund darüber.
-**Send** gibt es für ein BitBox02-Konto, dessen Schlüssel für diese Wallet bestätigt ist: Mit `walletGlassDesign` stehen Betrag und Adresse auf einem Formular, und das
-Gerät zeigt Empfänger, Betrag und Gebühr vor der Signatur. **Remove wallet** entfernt nur die Ansicht. **Back** führt von
+gelesen wird, steht dort **This account has no address yet. Try again in a moment.** Die Seite aktualisiert sich von
+selbst, sobald wallet-api etwas Neues meldet, und **Receive** fragt bei jedem Öffnen nach der Adresse. Solange du auf
+eine Antwort wartest, steht dort **Loading…**; scheitert das Laden, steht der Grund da.
+**Send** gibt es für ein BitBox02-Konto, dessen Schlüssel für diese Wallet bestätigt ist: Mit `walletGlassDesign` stehen
+Betrag und Adresse auf einem Formular, und das Gerät zeigt Empfänger, Betrag und Gebühr vor der Signatur. Ändert sich
+die geschätzte Gebühr, während du eine Zahlung prüfst, bleibt die Zahlung, wie sie ist, und ein Satz nennt die neue
+Schätzung; wählst du die Gebühr noch einmal, wird die Zahlung damit neu vorbereitet. **Remove wallet** entfernt nur die Ansicht. **Back** führt von
 der Geräteauswahl zu den Einstellungen, wenn eine Wallet offen ist.
 
 ![Wahl der Hardware-Wallet und Konten](../screenshots/baseline/passkey-hardware.spec.ts-passkey-hardware-open-chromium-linux.png)

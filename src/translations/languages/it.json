@@ -1562,6 +1562,7 @@
     "Nothing was sent. Choose another network fee below or change the amount.": "Non è stato inviato nulla. Scegli un’altra commissione di rete qui sotto o modifica l’importo.",
     "Nothing was sent. Choose another network fee below.": "Non è stato inviato nulla. Scegli un’altra commissione di rete qui sotto.",
     "{{from}} is not possible for this amount, so {{to}} is selected.": "{{from}} non è possibile per questo importo, quindi è selezionato {{to}}.",
+    "The estimate for {{option}} is now {{rate}} sat/vB. Choose {{option}} again to use it.": "La stima per {{option}} è ora di {{rate}} sat/vB. Scegli di nuovo {{option}} per usarla.",
     "Change amount": "Modifica importo",
     "This amount needs too many coins for one payment. Please send a smaller amount.": "Questo importo richiede troppi coin per un solo pagamento. Inviare un importo più piccolo.",
     "Too many requests were sent for your payments. Please try again in a minute.": "Sono state inviate troppe richieste per i pagamenti. Riprovare tra un minuto.",

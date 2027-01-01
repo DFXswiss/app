@@ -409,6 +409,73 @@ describe('fiat values in the send flow', () => {
     expect(screen.getByTestId('passkey-amount-fiat')).toHaveTextContent('≈ € 0.30');
   });
 
+  // `live` is the live version: wallet-api's events raise it, at most every 250 ms.
+  describe('with live versions', () => {
+    const later = (ms: number, value: () => string) =>
+      jest.fn(() => {
+        const answer = { value: value() };
+        return new Promise<FiatValueAnswer>((resolve) => setTimeout(() => resolve(answer), ms));
+      });
+    async function open(load: SendFiat['load']) {
+      const tree = (live: number) => (
+        <PasskeySendPanel
+          live={live}
+          loadFees={async () => FEES}
+          send={jest.fn()}
+          onDone={jest.fn()}
+          network="regtest"
+          fiat={{ currency: 'CHF', load }}
+        />
+      );
+      const { rerender } = render(tree(0));
+      await act(async () => undefined);
+      enterAddress();
+      return (live: number) => act(async () => rerender(tree(live)));
+    }
+
+    // Events every 260 ms, answers after 350 ms: a newer request is always on its way when an answer arrives.
+    it('shows the value and moves it on while events never rest', async () => {
+      let asked = 0;
+      const load = later(350, () => `${(asked += 1)}.00`);
+      const next = await open(load);
+      typeAmount('15000');
+      const shown: (string | undefined)[] = [];
+      for (let live = 1; live <= 6; live += 1) {
+        await wait(260);
+        await next(live);
+        shown.push(/\d+\.\d+/.exec(screen.queryByTestId('passkey-amount-fiat')?.textContent ?? '')?.[0]);
+      }
+      // Asked first 300 ms after the typing, not 300 ms after the last event.
+      expect(shown).toEqual([undefined, undefined, '1.00', '2.00', '3.00', '4.00']);
+    });
+
+    it('shows no answer that a later one overtook', async () => {
+      const answers: ReturnType<typeof deferred<FiatValueAnswer>>[] = [];
+      const next = await open(() => {
+        const answer = deferred<FiatValueAnswer>();
+        answers.push(answer);
+        return answer.promise;
+      });
+      typeAmount('15000');
+      await wait(FIAT_VALUE_DEBOUNCE_MS);
+      await next(1);
+      await act(async () => answers[1].resolve({ value: '12.00' }));
+      await act(async () => answers[0].resolve({ value: '10.88' }));
+      expect(screen.getByTestId('passkey-amount-fiat')).toHaveTextContent('≈ CHF 12.00');
+      await next(2);
+      await act(async () => answers[2].reject(new Error('PricesNotSynced')));
+      expect(screen.getByTestId('passkey-amount-fiat')).toHaveTextContent('≈ CHF 12.00');
+    });
+
+    it('asks nothing while no amount stands in the field', async () => {
+      const load = later(0, () => '1.00');
+      const next = await open(load);
+      await next(1);
+      await wait(FIAT_VALUE_DEBOUNCE_MS);
+      expect(load).not.toHaveBeenCalled();
+    });
+  });
+
   it('shows nothing and asks nothing for an empty or invalid amount, for Send everything, or after a failure', async () => {
     const load = jest.fn(async (sats: string): Promise<FiatValueAnswer> => {
       throw sats === '99999999999999999'

@@ -41,6 +41,7 @@ import {
   type SendFees,
   type SendInput,
   type SendPayment,
+  type SendProgress,
   type SendReview,
 } from '../components/home/wallet/passkey-transfer';
 
@@ -521,6 +522,136 @@ describe('fresh fees before every prepare (switch walletUltraFee)', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Fast/ }));
     await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
     expect(loadFees).toHaveBeenCalledTimes(1);
+  });
+
+  // The read before the prepare (A) and the one of a live update that starts after it (B) can answer in either order: the
+  // payment takes the newest rate that is in when A ends.
+  describe('beside a live update', () => {
+    const at = (nextBlock: number): SendFees => ({ ...FEES, nextBlock });
+    type Read = { resolve: (fees: SendFees) => void; reject: (error: Error) => void };
+
+    async function chooseUltra(send: SendPayment): Promise<Read[]> {
+      FeatureFlags.walletUltraFee = true;
+      const reads: Read[] = [];
+      const loadFees = jest
+        .fn<Promise<SendFees>, []>(() => new Promise((resolve, reject) => reads.push({ resolve, reject })))
+        .mockResolvedValueOnce(FEES)
+        .mockResolvedValueOnce(FEES);
+      const tree = (live: number) => (
+        <PasskeySendPanel live={live} loadFees={loadFees} send={send} onDone={jest.fn()} network="regtest" />
+      );
+      const { rerender } = render(tree(0));
+      await act(async () => undefined);
+      await toReview();
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: /^Ultra/ })));
+      await act(async () => rerender(tree(1)));
+      expect(reads).toHaveLength(2);
+      expect(send).toHaveBeenCalledTimes(1);
+      return reads;
+    }
+
+    it.each<[string, (read: Read) => void]>([
+      ['answers', (read) => read.resolve(at(20))],
+      ['fails', (read) => read.reject(new Error('down'))],
+    ])('prepares at the rate of the later read when the own one %s after it', async (_name, end) => {
+      const { send } = reviewingSend();
+      const [own, live] = await chooseUltra(send);
+      await act(async () => live.resolve(at(30)));
+      await act(async () => end(own));
+      expect(send).toHaveBeenCalledTimes(2);
+      expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ feeRate: { ultra: 30 } }), expect.any(Function));
+      expect(screen.getByRole('button', { name: /^Ultra/ })).toHaveTextContent('Ultra30 sat/vB');
+      expect(screen.queryByTestId('passkey-send-fee-changed')).not.toBeInTheDocument();
+    });
+
+    it('prepares at its own rate when the later read answers after it, and says the later one', async () => {
+      const { send } = reviewingSend();
+      const [own, live] = await chooseUltra(send);
+      await act(async () => own.resolve(at(20)));
+      expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ feeRate: { ultra: 20 } }), expect.any(Function));
+      await act(async () => live.resolve(at(30)));
+      const ultra = screen.getByRole('button', { name: /^Ultra/ });
+      expect(ultra).toHaveTextContent('Ultra20 sat/vB');
+      expect(screen.getByTestId('passkey-send-fee-changed')).toHaveTextContent(
+        'The estimate for Ultra is now 30 sat/vB. Choose Ultra again to use it.',
+      );
+      expect(send).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps an Ultra payment and prepares nothing when wallet-api sends no next-block rate any more', async () => {
+      FeatureFlags.walletUltraFee = true;
+      const { send } = reviewingSend();
+      let fees = FEES;
+      const tree = (live: number) => (
+        <PasskeySendPanel live={live} loadFees={async () => fees} send={send} onDone={jest.fn()} network="regtest" />
+      );
+      const { rerender } = render(tree(0));
+      await act(async () => undefined);
+      await toReview();
+      const ultra = () => screen.getByRole('button', { name: /^Ultra/ });
+      await act(async () => fireEvent.click(ultra()));
+      fees = OLD_FEES;
+      await act(async () => rerender(tree(1)));
+      await act(async () => fireEvent.click(ultra()));
+      expect(ultra()).toHaveTextContent('Ultra12 sat/vB');
+      expect(ultra()).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.queryByTestId('passkey-send-fee-changed')).not.toBeInTheDocument();
+      expect(send).toHaveBeenCalledTimes(2);
+      expect(confirmButton()).toBeEnabled();
+    });
+  });
+
+  // The desk reports the outcome of a payment to the panel, also when the visitor went back and prepared another one at
+  // the same option meanwhile. The option then shows the rate of the payment that ended.
+  it.each([
+    ['keeps the estimate the payment was prepared at when it fails', true, 'Fast9 sat/vB'],
+    ['shows the rate an earlier payment pays when it fails after another one was prepared', false, 'Fast7.5 sat/vB'],
+  ])('%s', async (_name, own, shown) => {
+    FeatureFlags.walletUltraFee = true;
+    const prepared = { ...reviewAt(9), feeRate: 9.04 };
+    const send: SendPayment = async (_input, confirm) => {
+      await confirm(prepared);
+      return new Promise(() => undefined);
+    };
+    let fees = FEES;
+    const payment = {
+      input: { destination: ADDR, amount: String(AMOUNT), feeRate: 'fast' } as SendInput,
+      review: own ? prepared : { ...reviewAt(7), feeRate: 7.5 },
+    };
+    const tree = (live: number, progress?: SendProgress) => (
+      <PasskeySendPanel
+        live={live}
+        loadFees={async () => fees}
+        send={send}
+        onDone={jest.fn()}
+        network="regtest"
+        progress={progress}
+      />
+    );
+    const { rerender } = render(tree(0));
+    await act(async () => undefined);
+    await toReview();
+    if (own) await act(async () => fireEvent.click(confirmButton()));
+    await act(async () => rerender(tree(0, { status: 'submitting', ...payment })));
+    fees = { ...FEES, rates: { ...FEES.rates, fast: 11 } };
+    await act(async () => rerender(tree(1, { status: 'failed', ...payment, error: 'The payment was refused.' })));
+    expect(screen.getByText('The payment was refused.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Fast/ })).toHaveTextContent(shown);
+  });
+
+  it('keeps the rate of the payment in the review when a changed custom rate is refused', async () => {
+    FeatureFlags.walletUltraFee = true;
+    const { send } = reviewingSend();
+    const loadFees = feesInTurn(FEES, FEES, { ...FEES, rates: { ...FEES.rates, fast: 11 } });
+    await renderWith(send, loadFees);
+    await toReview();
+    send.mockRejectedValueOnce(Object.assign(new Error('FeeRateOutOfRange'), { code: 'FeeRateOutOfRange' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Custom/ }));
+    fireEvent.change(screen.getByLabelText('Fee rate (sat/vB)'), { target: { value: '5' } });
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Apply' })));
+    expect(screen.getByTestId('passkey-custom-fee-error')).toBeInTheDocument();
+    expect(confirmButton()).toBeDisabled();
+    expect(screen.getByRole('button', { name: /^Fast/ })).toHaveTextContent('Fast9 sat/vB');
   });
 
   it('drops a prepare whose fees arrive after the panel closed', async () => {

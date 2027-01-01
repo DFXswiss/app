@@ -7,6 +7,7 @@ import type {
 } from '@dfx.swiss/core';
 import BigNumber from 'bignumber.js';
 import { useEffect, useRef, useState } from 'react';
+import { newestAnswers } from './passkey-newest';
 import { fiatKey, formatMoney, WALLET_CURRENCIES, type WalletCurrency } from './passkey-price';
 
 // Fiat values of the send flow (switch walletFiatValues). Display only: every value comes from wallet-api, computed
@@ -156,7 +157,9 @@ export function reviewFiat(
 // FIAT_VALUE_DEBOUNCE_MS after the amount last changed. Which amounts can be valued (format, at most 21 million BTC)
 // is wallet-api's decision: its refusal, like any failure, shows nothing. An answer for an older amount, currency or
 // blockchain is dropped. While `sats` is undefined (empty, invalid, Send everything) nothing is asked. A new `version`
-// (the live version, passkey-live.ts) asks again for the same amount; the value before shows until the answer is in.
+// (the live version, passkey-live.ts) asks again for the same amount at once: only a change of the amount waits. The value
+// before shows until an answer is in, and of answers that overtake each other the one asked last counts; a read that
+// still runs drops none, so events that never rest do not hold the value back.
 export function useFiatValue(
   fiat: SendFiat | undefined,
   sats: string | undefined,
@@ -171,6 +174,8 @@ export function useFiatValue(
       ? undefined
       : JSON.stringify([sats, fiatKey(fiat.currency), fiat.blockchain ?? null]);
 
+  // Asks for the value of the amount in the field; none while no amount rests there.
+  const askRef = useRef<(() => void) | undefined>(undefined);
   useEffect(() => {
     if (key === undefined) return undefined;
     const [amount, currency, blockchain] = JSON.parse(key) as [
@@ -179,11 +184,13 @@ export function useFiatValue(
       WalletBitcoinBlockchain | null,
     ];
     let current = true;
-    const timer = setTimeout(() => {
+    const takeTurn = newestAnswers();
+    const ask = (): void => {
+      const newest = takeTurn();
       (loadRef.current as LoadFiatValue)(amount, currency, blockchain ?? undefined).then(
         (answer) => {
           // An answer without a decimal value (another shape than wallet-api's) shows nothing, like a failure.
-          if (current && typeof answer?.value === 'string') {
+          if (current && typeof answer?.value === 'string' && newest()) {
             setShown({
               key,
               value: { value: answer.value, testValue: answer.testValue === true, stale: answer.stale === true },
@@ -192,12 +199,18 @@ export function useFiatValue(
         },
         () => undefined,
       );
+    };
+    const timer = setTimeout(() => {
+      askRef.current = ask;
+      ask();
     }, FIAT_VALUE_DEBOUNCE_MS);
     return () => {
       current = false;
+      askRef.current = undefined;
       clearTimeout(timer);
     };
-  }, [key, version]);
+  }, [key]);
+  useEffect(() => askRef.current?.(), [version]);
 
   return shown !== undefined && shown.key === key ? shown.value : undefined;
 }

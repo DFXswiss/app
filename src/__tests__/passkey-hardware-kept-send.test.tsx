@@ -2,6 +2,7 @@
 // view, the send panel and the send of the wallet client as they are. Only the package's BitcoinSend is replaced, by one
 // that ends as the package does: before the submit at once, after its start with the submit's answer. A payment that may
 // have been sent must be named before a second one can be entered.
+const mockPrepare = jest.fn();
 const mockSubmit = jest.fn();
 const mockConfirmAndSubmit = jest.fn();
 const mockPrepared = {
@@ -26,7 +27,11 @@ let mockLive = 0;
 let mockWalletApi: Record<string, unknown> = {};
 
 jest.mock('../contexts/settings.context', () => ({
-  useSettingsContext: () => ({ locale: 'en', translate: (_namespace: string, text: string) => text }),
+  useSettingsContext: () => ({
+    locale: 'en',
+    translate: (_namespace: string, text: string, values: Record<string, string | number> = {}) =>
+      text.replace(/{{(\w+)}}/g, (match, key: string) => String(values[key] ?? match)),
+  }),
 }));
 jest.mock('../contexts/layout.context', () => ({ useLayoutContext: () => undefined }));
 jest.mock('../hooks/navigation.hook', () => ({ useNavigation: () => ({ navigate: jest.fn() }) }));
@@ -51,7 +56,8 @@ jest.mock('@dfx.swiss/wallet', () => ({
       cancel: async () => undefined,
       submit: (...args: unknown[]) => mockSubmit(...args),
       confirmAndSubmit: (...args: unknown[]) => mockConfirmAndSubmit(...args),
-      send: async (_params: unknown, confirm: (prepared: unknown) => Promise<boolean>) => {
+      send: async (params: unknown, confirm: (prepared: unknown) => Promise<boolean>) => {
+        mockPrepare(params);
         if (!(await confirm(mockPrepared))) throw Object.assign(new Error('declined'), { code: 'send-cancelled' });
         if (mockDeviceWaits) await ended;
         if (mockDeviceSigns) await signer.signPsbt('psbt');
@@ -545,7 +551,8 @@ inBothDesigns('the page once the outcome of a payment was seen', () => {
         await act(async () => answer.fails(failed('submit-unknown')));
         await screen.findByRole('heading', { name: 'Choose your hardware wallet' });
         mockWalletApi.getWallets = getWallets;
-        await press('Reload data');
+        mockLive += 1;
+        await act(async () => view.rerender(tree()));
         expect(form()).not.toBeNull();
       },
     ],
@@ -666,6 +673,34 @@ inBothDesigns('a payment whose BitBox02 is unplugged during the review', () => {
     expect(screen.getByText(DEVICE_ERROR_TEXT.failed)).toBeInTheDocument();
     expect(screen.queryByText(/Something went wrong/)).not.toBeInTheDocument();
     expect(mockSignPsbt).not.toHaveBeenCalled();
+    expect(mockSubmit).not.toHaveBeenCalled();
+  });
+});
+
+// wallet-api's estimates move on with every live update, the prepared payment does not.
+inBothDesigns('a prepared payment whose fee estimate changes', () => {
+  it('keeps the rate it was prepared at, and prepares a new one for a new review when that option is chosen', async () => {
+    const view = page();
+    await openAccount();
+    await press('Send');
+    await enterAddress();
+    await review();
+    const fast = () => screen.getByRole('button', { name: /^Fast/ });
+    expect(fast()).toHaveTextContent('9 sat/vB');
+    mockWalletApi.getBitcoinFees = async () => ({ rates: { fast: 2, normal: 1, slow: 1 } });
+    mockLive += 1;
+    await act(async () => view.rerender(tree()));
+    expect(fast()).toHaveTextContent('9 sat/vB');
+    expect(fast()).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('passkey-send-fee-changed')).toBeInTheDocument();
+    expect(mockPrepare).toHaveBeenCalledTimes(1);
+
+    await press(/^Fast/);
+    expect(mockPrepare).toHaveBeenCalledTimes(2);
+    expect(mockPrepare).toHaveBeenLastCalledWith(expect.objectContaining({ feeRate: 'fast' }));
+    expect(fast()).toHaveTextContent('2 sat/vB');
+    expect(screen.queryByTestId('passkey-send-fee-changed')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Confirm and send' })).toBeEnabled();
     expect(mockSubmit).not.toHaveBeenCalled();
   });
 });

@@ -157,7 +157,7 @@ test.describe('A BitBox02 as a device account', () => {
       const { wallet, display } = added;
 
       // wallet-api adds one window of addresses with each read, and no timer of the view reads: until the scan has ended
-      // the view says so, without an error, and «Reload data» goes on with it.
+      // the view says so, without an error, and opening it again goes on with it.
       await desk.openReceive();
       await expect(page.getByTestId('hardware-receive-missing')).toHaveText(SCANNING);
       await expect(page.getByTestId('passkey-receive-address')).toHaveCount(0);
@@ -209,7 +209,7 @@ test.describe('A BitBox02 as a device account', () => {
       await desk.expectAddress(await node.nextAddress());
     });
 
-    test(`PW-HW-021: without the event stream the receive address follows by the poll, and at once with «Reload data» (${session})`, async ({
+    test(`PW-HW-021: without the event stream the receive address follows by the poll, and at once when Receive is opened again (${session})`, async ({
       page,
     }) => {
       test.setTimeout(600_000);
@@ -228,7 +228,7 @@ test.describe('A BitBox02 as a device account', () => {
       const { node } = added;
       await desk.openReceive();
       await desk.expectScannedHere(node);
-      // Without live updates the page neither streams nor polls, and «Reload data» alone brings the next address.
+      // Without live updates the page neither streams nor polls, and opening Receive alone brings the next address.
       const app = followAppSwitch('walletLiveUpdates');
       if ((await walletApiFeatureOn('liveUpdates')) && app) {
         expect(cut, 'the page asked for the event stream').toBeGreaterThan(0);
@@ -239,9 +239,9 @@ test.describe('A BitBox02 as a device account', () => {
 
       await payTo(await node.nextAddress(), 20_000);
       const next = await node.nextAddress();
-      // The visitor presses until wallet-api's sync service has read the payment, well before the next poll.
+      // The visitor opens Receive again until wallet-api's sync service has read the payment, well before the next poll.
       await expect(async () => {
-        await desk.reload();
+        await desk.reopenReceive();
         await desk.expectAddress(next, 2_000);
       }).toPass({ timeout: 40_000 });
     });

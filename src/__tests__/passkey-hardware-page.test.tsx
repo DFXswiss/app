@@ -500,19 +500,19 @@ describe('PasskeyHardwarePage', () => {
     expect(accounts()).toBeInTheDocument();
   });
 
-  it('says when the accounts could not be loaded, keeps the ones it had and loads them again on Reload data', async () => {
+  it('says when the accounts could not be loaded, keeps the ones it had and loads them again on an event', async () => {
     getWallets.mockRejectedValueOnce(new Error('500'));
     setOpenPasskey(session());
-    render(<PasskeyHardwarePage platform={CHROME} />);
+    const view = render(live());
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Your hardware wallet accounts could not be loaded. Try again later.',
     );
     getWallets.mockResolvedValueOnce({ items: [wallet()] });
-    await click('Reload data');
+    await liveUpdate(view);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(accounts()).toBeInTheDocument();
     getWallets.mockRejectedValueOnce(new Error('500'));
-    await click('Reload data');
+    await liveUpdate(view);
     expect(screen.getByRole('alert')).toBeInTheDocument();
     expect(accounts()).toBeInTheDocument();
   });
@@ -545,23 +545,23 @@ describe('PasskeyHardwarePage', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('keeps the balance beside the reason of a failed reload, and says when an account has too many addresses', async () => {
+  it('keeps the balance beside the reason of a failed read, and says when an account has too many addresses', async () => {
     getWallets.mockResolvedValue({ items: [wallet()] });
     setOpenPasskey(session());
-    render(<PasskeyHardwarePage platform={CHROME} />);
+    const view = render(live());
     getBitcoinAccount.mockRejectedValueOnce(Object.assign(new Error('x'), { statusCode: 0 }));
     await openAccount();
     expect(screen.getByRole('alert')).toBeInTheDocument();
     expect(screen.queryByTestId('hardware-balance')).not.toBeInTheDocument();
-    await click('Reload data');
+    await liveUpdate(view);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     getBitcoinAccount.mockRejectedValueOnce(new Error('x'));
-    await click('Reload data');
+    await liveUpdate(view);
     expect(screen.getByRole('alert')).toBeInTheDocument();
     expect(screen.getByTestId('hardware-balance')).toBeInTheDocument();
 
     getBitcoinAccount.mockRejectedValueOnce(Object.assign(new Error('x'), { code: 'TooManyAddresses' }));
-    await click('Reload data');
+    await liveUpdate(view);
     expect(screen.getByText(RECEIVE_ADDRESS_CAP)).toBeInTheDocument();
     expect(screen.queryByTestId('hardware-balance')).not.toBeInTheDocument();
   });
@@ -578,76 +578,56 @@ describe('PasskeyHardwarePage', () => {
     const earlier = deferred<unknown>();
     const later = deferred<unknown>();
     getBitcoinAccount.mockReturnValueOnce(earlier.promise).mockReturnValueOnce(later.promise);
-    await click('Reload data');
+    await liveUpdate(view);
     await liveUpdate(view);
     await act(async () => later.resolve(totalOf(300_000)));
     expect(screen.getByTestId('hardware-balance')).toHaveTextContent('0.003');
-    // The later answer is newer than the reload asked for: nothing waits for the earlier one.
-    expect(screen.getByRole('button', { name: 'Reload data' })).toBeEnabled();
     await act(async () => answer(earlier));
     expect(screen.getByTestId('hardware-balance')).toHaveTextContent('0.003');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  // A reload never hides that it is still working (the hard rule on events, CONTRIBUTING.md, point 4).
+  // The page says while a read runs that the visitor waits for.
   describe('a read the visitor waits for', () => {
     const LOAD_FAILED = 'Your hardware wallet accounts could not be loaded. Try again later.';
     const SCANNED = () => wallet({ receive: null, receiveMissing: 'scanning' });
     type Answer = ReturnType<typeof deferred<{ items: HardwareWalletEntry[] }>>;
 
-    function expectReading(text = 'Reloading…'): void {
-      const control = screen.getByRole('button', { name: text });
-      expect(control).toBeDisabled();
-      expect(control).toHaveAttribute('aria-busy', 'true');
+    // wallet-api has no call that compares a Bitcoin account with the node anew, so no view offers a reload.
+    function expectNoReload(): void {
+      expect(screen.queryByRole('button', { name: /reload/i })).not.toBeInTheDocument();
+    }
+
+    function expectReading(): void {
       expect(screen.getByTestId('hardware-reading')).toHaveAttribute('role', 'status');
-      expect(screen.getByTestId('hardware-reading')).toHaveTextContent(text);
-      expect(screen.queryByRole('button', { name: 'Reload data' })).not.toBeInTheDocument();
-      const reads = getWallets.mock.calls.length;
-      fireEvent.click(control);
-      expect(getWallets).toHaveBeenCalledTimes(reads);
+      expect(screen.getByTestId('hardware-reading')).toHaveTextContent('Loading…');
+      expectNoReload();
     }
 
     function expectRead(): void {
-      const control = screen.getByRole('button', { name: 'Reload data' });
-      expect(control).toBeEnabled();
-      expect(control).not.toHaveAttribute('aria-busy');
       expect(screen.queryByTestId('hardware-reading')).not.toBeInTheDocument();
+      expectNoReload();
     }
 
-    // Presses "Reload data" with the answer of the list held back.
+    // Opens Receive with the answer of the list held back: every opening reads the address.
     async function hold(): Promise<Answer> {
       const answer: Answer = deferred();
       getWallets.mockReturnValueOnce(answer.promise);
-      await click('Reload data');
+      await click('Receive');
       expectReading();
       return answer;
     }
 
-    it.each<[string, () => HardwareWalletEntry, () => Promise<void>]>([
-      ['the device selection', () => wallet(), async () => undefined],
-      ['the account overview', () => wallet(), openAccount],
-      [
-        'Receive',
-        () => wallet(),
-        async () => {
-          await openAccount();
-          await click('Receive');
-        },
-      ],
-      [
-        'Receive of an account that is scanned',
-        SCANNED,
-        async () => {
-          await openAccount();
-          await click('Receive');
-        },
-      ],
-    ])('is shown in %s until its answer or its failure', async (_name, item, open) => {
+    it.each<[string, () => HardwareWalletEntry]>([
+      ['an account', () => wallet()],
+      ['an account that is scanned', SCANNED],
+    ])('is the one that opening Receive of %s starts, until its answer or its failure', async (_name, item) => {
       getWallets.mockResolvedValue({ items: [item()] });
       setOpenPasskey(session());
       render(live());
       await screen.findByRole('region', { name: 'Your hardware wallet accounts' });
-      await open();
+      expectRead();
+      await openAccount();
       expectRead();
 
       const failing = await hold();
@@ -655,33 +635,43 @@ describe('PasskeyHardwarePage', () => {
       expectRead();
       expect(screen.getByRole('alert')).toHaveTextContent(LOAD_FAILED);
 
-      // The sentence of the failure before goes with the next reload.
+      // The sentence of the failure before goes with the next read, which the overview shows as well.
+      back();
       const answering = await hold();
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      back();
+      expectReading();
       await act(async () => answering.resolve({ items: [item()] }));
       expectRead();
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
 
-    it('is shown on the overview until the balance is in as well, or its failure', async () => {
-      getWallets.mockResolvedValue({ items: [wallet()] });
+    // The end of an action of this page reads the balance again.
+    it('is the one after a payment: shown on the overview until the balance is in, or its failure', async () => {
+      getWallets.mockResolvedValue({ items: [sending()] });
       setOpenPasskey(session());
       render(live());
       await openAccount();
+      const afterPayment = async (answer: ReturnType<typeof deferred<unknown>>) => {
+        getBitcoinAccount.mockReturnValueOnce(answer.promise);
+        await click('Send');
+        await act(async () => {
+          (mockSendProps.onSubmitted as () => void)();
+          (mockSendProps.onDone as () => void)();
+        });
+        expectReading();
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+        expect(screen.getByTestId('hardware-balance')).toBeInTheDocument();
+      };
       const failing = deferred<unknown>();
-      getBitcoinAccount.mockReturnValueOnce(failing.promise);
-      await click('Reload data');
-      expectReading();
-      expect(screen.getByTestId('hardware-balance')).toBeInTheDocument();
+      await afterPayment(failing);
       await act(async () => failing.reject(new Error('x')));
       expectRead();
       expect(screen.getByRole('alert')).toBeInTheDocument();
 
+      // The sentence of the failure before goes with the next read.
       const answering = deferred<unknown>();
-      getBitcoinAccount.mockReturnValueOnce(answering.promise);
-      await click('Reload data');
-      expectReading();
-      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      await afterPayment(answering);
       await act(async () => answering.resolve(totalOf(300_000)));
       expectRead();
       expect(screen.getByTestId('hardware-balance')).toHaveTextContent('0.003');
@@ -690,48 +680,70 @@ describe('PasskeyHardwarePage', () => {
     it('says one sentence on the overview when the list and the balance both fail', async () => {
       getWallets.mockResolvedValue({ items: [wallet()] });
       setOpenPasskey(session());
-      render(live());
+      const view = render(live());
       await openAccount();
       getWallets.mockRejectedValueOnce(new Error('500'));
       getBitcoinAccount.mockRejectedValueOnce(new Error('x'));
-      await click('Reload data');
+      await liveUpdate(view);
       expect(screen.getAllByRole('alert')).toHaveLength(1);
       expect(screen.queryByText(LOAD_FAILED)).not.toBeInTheDocument();
     });
 
-    it('is the first one of the accounts and of an account as well', async () => {
+    it('is the first one of the accounts and of an account, which its balance says', async () => {
       const first: Answer = deferred();
       getWallets.mockReturnValueOnce(first.promise);
       setOpenPasskey(session());
       render(live());
-      expectReading('Loading…');
+      expectReading();
       await act(async () => first.resolve({ items: [wallet()] }));
       expectRead();
 
       const balance = deferred<unknown>();
       getBitcoinAccount.mockReturnValueOnce(balance.promise);
       await openAccount();
-      expectReading('Loading…');
+      expect(screen.getAllByText('Loading…')).toHaveLength(1);
       await act(async () => balance.resolve(totalOf(300_000)));
+      expect(screen.queryByText('Loading…')).not.toBeInTheDocument();
       expectRead();
     });
 
-    it('is the one that opening Receive starts, and none that a live update starts', async () => {
+    it('is none that a live update starts', async () => {
       getWallets.mockResolvedValue({ items: [SCANNED()] });
       setOpenPasskey(session());
       const view = render(live());
       await openAccount();
-      const opening: Answer = deferred();
-      getWallets.mockReturnValueOnce(opening.promise);
       await click('Receive');
-      expectReading();
-      await act(async () => opening.resolve({ items: [SCANNED()] }));
-      expectRead();
-
       getWallets.mockReturnValueOnce(new Promise(() => undefined));
       await liveUpdate(view);
       expectRead();
     });
+  });
+
+  // Events may start the next read before the last one is answered: every answer still counts.
+  it('shows every answer of a stream that never rests', async () => {
+    getWallets.mockResolvedValue({ items: [wallet()] });
+    setOpenPasskey(session());
+    const view = render(live());
+    await openAccount();
+    const balances = [deferred<unknown>(), deferred<unknown>(), deferred<unknown>()];
+    const lists = balances.map(() => deferred<{ items: HardwareWalletEntry[] }>());
+    balances.forEach(({ promise }) => getBitcoinAccount.mockReturnValueOnce(promise));
+    lists.forEach(({ promise }) => getWallets.mockReturnValueOnce(promise));
+    await liveUpdate(view);
+    await liveUpdate(view);
+    await act(async () => {
+      balances[0].resolve(totalOf(300_000));
+      lists[0].resolve({ items: [sending()] });
+    });
+    expect(screen.getByTestId('hardware-balance')).toHaveTextContent('0.003');
+    expect(screen.getByRole('button', { name: 'Send' })).toBeInTheDocument();
+    await liveUpdate(view);
+    await act(async () => {
+      balances[1].resolve(totalOf(400_000));
+      lists[1].resolve({ items: [wallet()] });
+    });
+    expect(screen.getByTestId('hardware-balance')).toHaveTextContent('0.004');
+    expect(screen.queryByRole('button', { name: 'Send' })).not.toBeInTheDocument();
   });
 
   it('shows no balance of a session that was left meanwhile, or of another account', async () => {
@@ -1637,11 +1649,11 @@ describe('PasskeyHardwarePage', () => {
       createXpubWallet.mockResolvedValue(at(0, ADDRESS));
       getWallets.mockResolvedValue({ items: [at(0, ADDRESS)] });
       setOpenPasskey(session());
-      render(<PasskeyHardwarePage platform={CHROME} />);
+      const view = render(live());
       await connectDevice('Ledger');
       await click('Receive');
       getWallets.mockResolvedValue({ items: [at(1, SECOND)] });
-      await click('Reload data');
+      await liveUpdate(view);
       expect(screen.getByText(RECEIVE_ADDRESS_MOVED)).toBeInTheDocument();
       device.showAddress.mockResolvedValueOnce(SECOND);
       await click('Check the address on the device');
@@ -1650,7 +1662,7 @@ describe('PasskeyHardwarePage', () => {
     });
 
     // Without live updates nothing tells the page of the payment: every opening of Receive asks for the address (RCV-4).
-    it('shows and copies the new address when Receive is opened again after a payment, without Reload data', async () => {
+    it('shows and copies the new address when Receive is opened again after a payment', async () => {
       const copied = jest.fn().mockResolvedValue(undefined);
       Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: copied } });
       getWallets.mockResolvedValue({ items: [at(0, ADDRESS)] });
@@ -1672,27 +1684,16 @@ describe('PasskeyHardwarePage', () => {
     });
 
     // No timer stands in for an event (the hard rule on events, CONTRIBUTING.md): the view says that the account is still
-    // scanned, and reads again when wallet-api reports a change or the visitor asks.
-    const page = () => <PasskeyHardwarePage platform={CHROME} policy={undefined} />;
-    it.each<[string, (view: ReturnType<typeof render>) => Promise<void>]>([
-      [
-        'an event of wallet-api',
-        async (view) => {
-          mockLive += 1;
-          await act(async () => view.rerender(page()));
-        },
-      ],
-      ['"Reload data"', () => click('Reload data')],
-    ])('asks for the address of an account that is scanned with %s only, never by itself', async (_name, ask) => {
+    // scanned, and reads again when wallet-api reports a change.
+    it('asks for the address of an account that is scanned with an event of wallet-api only, never by itself', async () => {
       getWallets.mockResolvedValue({ items: [wallet({ receive: null, receiveMissing: 'scanning' })] });
       setOpenPasskey(session());
-      const view = render(page());
+      const view = render(live());
       await openAccount();
       jest.useFakeTimers();
       await click('Receive');
       const reads = getWallets.mock.calls.length;
       expect(screen.getByText(RECEIVE_SCANNING)).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Reload data' })).toBeEnabled();
       const waits = () =>
         act(async () => {
           jest.advanceTimersByTime(10 * 60_000);
@@ -1701,13 +1702,13 @@ describe('PasskeyHardwarePage', () => {
       expect(getWallets).toHaveBeenCalledTimes(reads);
 
       // The answer still names no address: that read starts no other one.
-      await ask(view);
+      await liveUpdate(view);
       await waits();
       expect(getWallets).toHaveBeenCalledTimes(reads + 1);
       expect(screen.getByText(RECEIVE_SCANNING)).toBeInTheDocument();
 
       getWallets.mockResolvedValue({ items: [at(0, ADDRESS)] });
-      await ask(view);
+      await liveUpdate(view);
       expect(getWallets).toHaveBeenCalledTimes(reads + 2);
       expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', ADDRESS);
       expect(screen.queryByText(RECEIVE_SCANNING)).not.toBeInTheDocument();

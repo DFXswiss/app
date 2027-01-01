@@ -783,6 +783,7 @@ const walletApiRefusalKeys = [
   'Nothing was sent. Choose another network fee below or change the amount.',
   'Nothing was sent. Choose another network fee below.',
   '{{from}} is not possible for this amount, so {{to}} is selected.',
+  'The estimate for {{option}} is now {{rate}} sat/vB. Choose {{option}} again to use it.',
   'Change amount',
 ];
 
