@@ -90,6 +90,9 @@ export default function InvoiceScreen(): JSX.Element {
   const form = watch();
   const data = useDebounce(form, 500);
 
+  // Nobody types a printed recipient, so its lookup does not wait for the end of the typing.
+  const lookupRecipient = printedRecipient || data?.recipient;
+
   // The payer pays what the form shows: a link or an error of other values counts only once these are checked.
   const isChecked = !isPayer || checkedKey === formKey(form);
   const paymentLink = isChecked ? callback : undefined;
@@ -99,7 +102,7 @@ export default function InvoiceScreen(): JSX.Element {
   const isShown = (recipient?: string) => !isPayer || recipient === form.recipient;
   const foundRecipient = isShown(validatedRecipient) ? validatedRecipient : undefined;
   const unknownRecipient = isShown(errorRecipient) ? errorRecipient : undefined;
-  const lookupError = isShown(data?.recipient) ? errorLookup : undefined;
+  const lookupError = isShown(lookupRecipient) ? errorLookup : undefined;
 
   // The check opens the invoice. Right after a change of the merchant the debounced values are still those typed for
   // the one before, while the form is empty again.
@@ -132,11 +135,11 @@ export default function InvoiceScreen(): JSX.Element {
     if (isPayer) setIsLoadingRecipient(false);
     resetField('invoiceId');
     resetField('amount');
-  }, [data?.recipient]);
+  }, [lookupRecipient]);
 
   useEffect(() => {
-    if (data?.recipient) validateRecipient(data.recipient);
-  }, [data?.recipient]);
+    if (lookupRecipient) validateRecipient(lookupRecipient);
+  }, [lookupRecipient]);
 
   useEffect(() => {
     if (!isSettled || (isPayer && paymentLink)) return;

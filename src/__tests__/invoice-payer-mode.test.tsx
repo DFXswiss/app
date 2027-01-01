@@ -170,7 +170,10 @@ describe('/invoice in the words of the payer', () => {
 
 describe('the merchant of the invoice', () => {
   it('shows a printed merchant as text and marks it once DFX knows it', async () => {
+    const answer = openAnswer(mockGetPaymentRecipient);
     openPage('?recipient=shop&pay=1');
+    // no timer has run: nobody types a printed merchant
+    expect(mockGetPaymentRecipient).toHaveBeenCalledWith('shop');
 
     const merchant = screen.getByRole('group', { name: 'Merchant' });
     expect(merchant).toHaveTextContent('shop');
@@ -179,8 +182,6 @@ describe('the merchant of the invoice', () => {
     expect(screen.queryByRole('img', { name: 'Merchant found' })).not.toBeInTheDocument();
     expect(screen.getByPlaceholderText('Invoice number')).toBeDisabled();
 
-    const answer = openAnswer(mockGetPaymentRecipient);
-    await settle();
     expect(merchant).toHaveAttribute('aria-busy', 'true');
     await answer.resolve({ currency: { name: 'CHF' } });
 
@@ -188,6 +189,19 @@ describe('the merchant of the invoice', () => {
     expect(screen.getByRole('img', { name: 'Merchant found' })).toBeInTheDocument();
     expect(screen.getByPlaceholderText('Invoice number')).toBeEnabled();
     expect(screen.getByText('CHF')).toBeInTheDocument();
+
+    await settle();
+    await fillInvoice();
+    expect(payButton()).toBeEnabled();
+    expect(mockGetPaymentRecipient).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['?recipient=shop', '?pay=1'])('waits for the end of the typing with "%s"', async (search) => {
+    openPage(search);
+    if (search === '?pay=1') type('Merchant', 'shop');
+    expect(mockGetPaymentRecipient).not.toHaveBeenCalled();
+    await settle();
+    expect(mockGetPaymentRecipient).toHaveBeenCalledTimes(1);
   });
 
   it.each(['?pay=1', '?recipient=&pay=1'])('lets the payer type the merchant with "%s"', async (search) => {
