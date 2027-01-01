@@ -67,6 +67,16 @@ type Timer = ReturnType<typeof setTimeout>;
  * on focus and visibility. Returns the stop, which ends everything it started.
  */
 export function startLiveUpdates(token: string, stream: boolean): () => void {
+  return createLiveUpdates(token, stream).stop;
+}
+
+interface LiveUpdates {
+  stop: () => void;
+  /** Opens the stream of live updates that started without it; a load that is pending stays pending. */
+  openStream: () => void;
+}
+
+function createLiveUpdates(token: string, stream: boolean): LiveUpdates {
   let stopped = false;
   // No stream: wallet-api does not offer it, or refused it for this session (401, 403).
   let streamOff = !stream;
@@ -196,16 +206,24 @@ export function startLiveUpdates(token: string, stream: boolean): () => void {
   window.addEventListener('online', onOnline);
   connect();
 
-  return () => {
-    stopped = true;
-    document.removeEventListener('visibilitychange', onVisibility);
-    window.removeEventListener('focus', refresh);
-    window.removeEventListener('offline', onOffline);
-    window.removeEventListener('online', onOnline);
-    disconnect();
-    stopPoll();
-    clearTimeout(refreshTimer);
-    refreshTimer = undefined;
+  return {
+    stop: () => {
+      stopped = true;
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('focus', refresh);
+      window.removeEventListener('offline', onOffline);
+      window.removeEventListener('online', onOnline);
+      disconnect();
+      stopPoll();
+      clearTimeout(refreshTimer);
+      refreshTimer = undefined;
+    },
+    openStream: () => {
+      if (stopped || !streamOff) return;
+      streamOff = false;
+      failures = 0;
+      connect();
+    },
   };
 }
 
@@ -225,7 +243,7 @@ export function usePasskeyLiveUpdates(token: string | undefined): void {
   useEffect(() => {
     if (token === undefined || !FeatureFlags.walletLiveUpdates) return;
     const session = token;
-    let stop: (() => void) | undefined;
+    let live: LiveUpdates | undefined;
     let cancelled = false;
     // The config answered, or will not: nothing reads it again.
     let settled = false;
@@ -235,14 +253,16 @@ export function usePasskeyLiveUpdates(token: string | undefined): void {
 
     const idle = () => document.visibilityState === 'hidden' || navigator.onLine === false;
 
+    // The live updates started without the stream after a failed read stay as they are when the config answers: a
+    // load they have pending (the tab that just showed again) is not dropped, and the stream opens in them.
     function start(stream: boolean): void {
-      stop?.();
-      stop = startLiveUpdates(session, stream);
+      if (!live) live = createLiveUpdates(session, stream);
+      else if (stream) live.openStream();
     }
 
     function failed(error: unknown): void {
       // Without the stream for now: the refresh on focus and visibility.
-      if (!stop) start(false);
+      start(false);
       const status = (error as { statusCode?: unknown } | undefined)?.statusCode;
       if (status === 401 || status === 403 || typeof walletApiRef.current.getConfig !== 'function') {
         settled = true;
@@ -300,7 +320,7 @@ export function usePasskeyLiveUpdates(token: string | undefined): void {
       window.removeEventListener('online', wake);
       window.removeEventListener('offline', wake);
       clearTimeout(retryTimer);
-      stop?.();
+      live?.stop();
     };
   }, [token]);
 }

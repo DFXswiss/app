@@ -6,6 +6,9 @@ const mockCanClose = true;
 const mockSendTransaction = jest.fn();
 const mockCanSendTransaction = jest.fn();
 const mockGetTransactionByRequestId = jest.fn();
+// wallet-api's config and event stream, which only the tests with the real live updates (mockRealLive) reach.
+const mockGetConfig = jest.fn();
+const mockOpenStream = jest.fn();
 
 const mockEth = { name: 'ETH', blockchain: 'Ethereum' };
 const mockChf = { name: 'CHF' };
@@ -68,6 +71,7 @@ jest.mock('@dfx.swiss/react', () => ({
   useTransaction: () => ({
     getTransactionByRequestId: (...args: unknown[]) => mockGetTransactionByRequestId(...args),
   }),
+  useWalletApi: () => ({ getConfig: () => mockGetConfig() }),
 }));
 
 jest.mock('@dfx.swiss/react-components', () => ({
@@ -137,25 +141,37 @@ jest.mock('src/components/home/wallet/passkey-host', () => ({
   PASSKEY_GENERIC_ERROR: 'Something went wrong. Please try again.',
   passkeyMessage: (error: unknown) => (error instanceof Error ? error.message : 'Something went wrong.'),
 }));
-// The wallet's events (passkey-live.ts): the stream the page opens, and the version every announcement raises.
+// The wallet's events (passkey-live.ts): the stream the page opens, and the version every announcement raises. With
+// mockRealLive a test runs the page on the real live updates instead, over wallet-api's config and stream above.
 const mockUsePasskeyLiveUpdates = jest.fn();
 let mockLiveVersion = 0;
 const mockLiveListeners = new Set<() => void>();
 let mockOpenPasskey: { token: string } | undefined;
+let mockRealLive = false;
+jest.mock('src/util/wallet-event-stream', () => ({
+  ...jest.requireActual('src/util/wallet-event-stream'),
+  openWalletEventStream: (...args: unknown[]) => mockOpenStream(...args),
+}));
 jest.mock('src/components/home/wallet/passkey-live', () => {
   const { useSyncExternalStore } = jest.requireActual('react');
+  const actual = jest.requireActual('src/components/home/wallet/passkey-live');
   const subscribe = (listener: () => void) => {
     mockLiveListeners.add(listener);
     return () => mockLiveListeners.delete(listener);
   };
+  const version = () => (mockRealLive ? actual.getLiveVersion() : mockLiveVersion);
   return {
+    LIVE_DEBOUNCE_MS: actual.LIVE_DEBOUNCE_MS,
     useLiveVersion: () =>
       useSyncExternalStore(
-        subscribe,
-        () => mockLiveVersion,
-        () => mockLiveVersion,
+        (listener: () => void) => (mockRealLive ? actual.subscribeLiveVersion(listener) : subscribe(listener)),
+        version,
+        version,
       ),
-    usePasskeyLiveUpdates: (token: string | undefined) => mockUsePasskeyLiveUpdates(token),
+    usePasskeyLiveUpdates: (token: string | undefined) => {
+      mockUsePasskeyLiveUpdates(token);
+      actual.usePasskeyLiveUpdates(mockRealLive ? token : undefined);
+    },
   };
 });
 jest.mock('src/components/home/wallet/passkey-session', () => ({
@@ -177,6 +193,8 @@ jest.mock('src/hooks/tx-helper.hook', () => ({
 
 import { act, cleanup, render, screen } from '@testing-library/react';
 import SellInfoScreen from 'src/screens/sell-info.screen';
+import { FeatureFlags } from 'src/config/feature-flags';
+import { LIVE_DEBOUNCE_MS } from 'src/components/home/wallet/passkey-live';
 import {
   PASSKEY_ERROR_SIGN_CHECK_REFUSED,
   PASSKEY_ERROR_SWAP_CHANGED,
@@ -311,6 +329,17 @@ describe('SellInfoScreen', () => {
     mockOpenPasskey = undefined;
     mockLiveVersion = 0;
     mockLiveListeners.clear();
+    mockRealLive = false;
+    FeatureFlags.walletLiveUpdates = true;
+    mockGetConfig.mockReset();
+    mockGetConfig.mockRejectedValue(new Error('down'));
+    mockOpenStream.mockReset();
+    mockOpenStream.mockImplementation(
+      (_token: string, handlers: { signal: AbortSignal }) =>
+        new Promise<void>((_resolve, reject) => {
+          handlers.signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+        }),
+    );
     mockCanSendTransaction.mockReturnValue(true);
     mockValidateIban.mockReturnValue(true);
     mockGetTransactionByRequestId.mockRejectedValue(new Error('Not Found'));
@@ -669,15 +698,22 @@ describe('SellInfoScreen', () => {
     // The wallet's events do not reach every such page (no stream of wallet-api, a config that does not answer, a
     // locked wallet). A sale that appears after the first 404 must not stay unseen then: the page asks once whenever
     // the customer comes back to it and on "Check again", never by a timer, and the payment stays away meanwhile.
+    // The first case runs the real live updates (passkey-live.ts) over a wallet-api whose config never answers, so
+    // there is no stream: they announce each return themselves, and the page must not ask a second time for it.
     it.each([
-      ['a wallet whose stream never announces anything', { token: 'wallet-session' }],
-      ['a locked wallet, which has no stream', undefined],
-    ])('finds a sale that arrives late with %s', async (_name, passkey) => {
+      ['an open wallet whose live updates have no stream', { token: 'wallet-session' }, true],
+      ['a locked wallet, which has no live updates', undefined, false],
+    ])('finds a sale that arrives late with %s', async (_name, passkey, realLive) => {
       mockOpenPasskey = passkey;
+      mockRealLive = realLive;
       mockSendTransaction.mockRejectedValueOnce(coded('submit-unknown'));
       let visibility = 'visible';
       Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => visibility });
       const questions = () => mockGetTransactionByRequestId.mock.calls.length;
+      // The live updates announce a return after their debounce; the page's own listener asks at once.
+      const settle = async () => {
+        await advance(realLive ? LIVE_DEBOUNCE_MS : 0);
+      };
       const paymentAway = () => {
         expect(screen.queryByRole('button', { name: confirmLabel })).not.toBeInTheDocument();
         expect(screen.queryByTestId('payment-info')).not.toBeInTheDocument();
@@ -704,24 +740,24 @@ describe('SellInfoScreen', () => {
         await act(async () => {
           window.dispatchEvent(new Event('focus'));
         });
-        await flush();
+        await settle();
         expect(questions()).toBe(2);
         await act(async () => {
           window.dispatchEvent(new Event('online'));
         });
-        await flush();
+        await settle();
         expect(questions()).toBe(3);
         await act(async () => {
           visibility = 'hidden';
           document.dispatchEvent(new Event('visibilitychange'));
         });
-        await flush();
+        await settle();
         expect(questions()).toBe(3);
         await act(async () => {
           visibility = 'visible';
           document.dispatchEvent(new Event('visibilitychange'));
         });
-        await flush();
+        await settle();
         expect(questions()).toBe(4);
         paymentAway();
 
@@ -753,8 +789,68 @@ describe('SellInfoScreen', () => {
       }
     });
 
+    // The real live updates with wallet-api's stream: they announce a return to the page and every event of the
+    // stream, and each announcement is exactly one question. The page's own listeners stay away, or one return would
+    // be two questions.
+    it('asks once for each return and each event of an open wallet with the stream', async () => {
+      mockRealLive = true;
+      mockGetConfig.mockResolvedValue({ networks: {}, families: {}, features: { liveUpdates: true } });
+      mockSendTransaction.mockRejectedValueOnce(coded('submit-unknown'));
+      const questions = () => mockGetTransactionByRequestId.mock.calls.length;
+      await renderScreen();
+      await advance(1000);
+      expect(mockOpenStream).not.toHaveBeenCalled();
+      await clickButton(confirmLabel);
+      expect(mockOpenStream).toHaveBeenCalledTimes(1);
+      expect(mockOpenStream.mock.calls[0][0]).toBe('wallet-session');
+      const { onOpen, onEvent } = mockOpenStream.mock.calls[0][1];
+      expect(questions()).toBe(1);
+
+      // The first event of the stream is the catch-up read.
+      await act(async () => {
+        onOpen();
+        onEvent({ event: 'ready', data: '{}' });
+      });
+      await advance(LIVE_DEBOUNCE_MS);
+      expect(questions()).toBe(2);
+
+      for (const back of [
+        () => window.dispatchEvent(new Event('focus')),
+        () => window.dispatchEvent(new Event('online')),
+        () => document.dispatchEvent(new Event('visibilitychange')),
+      ]) {
+        const before = questions();
+        await act(async () => {
+          back();
+        });
+        await advance(LIVE_DEBOUNCE_MS);
+        expect(questions()).toBe(before + 1);
+      }
+
+      // A return and an event of the stream at the same moment are one question too.
+      const asked = questions();
+      await act(async () => {
+        window.dispatchEvent(new Event('focus'));
+        onEvent({ event: 'changed', data: '{"kinds":["history"]}' });
+      });
+      await advance(LIVE_DEBOUNCE_MS);
+      expect(questions()).toBe(asked + 1);
+
+      // The sale arrived: the announcement of the stream completes the order, and the stream closes.
+      mockGetTransactionByRequestId.mockResolvedValue({ inputTxId: '0xin' });
+      await act(async () => {
+        onEvent({ event: 'changed', data: '{"kinds":["history"]}' });
+      });
+      await advance(LIVE_DEBOUNCE_MS);
+      expect(screen.getByText(completionText)).toBeInTheDocument();
+      expect(screen.getByText('0xin')).toBeInTheDocument();
+      expect(mockOpenStream.mock.calls[0][1].signal.aborted).toBe(true);
+    });
+
     // A question the DFX API does not answer changes nothing: the page waits on, and the next return to it asks again.
     it('keeps waiting after a question that fails, with the button free again', async () => {
+      // A locked wallet: no live updates, the page listens for the return itself.
+      mockOpenPasskey = undefined;
       mockSendTransaction.mockRejectedValueOnce(coded('submit-unknown'));
       await renderScreen();
       await advance(1000);

@@ -38,6 +38,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, type JSX } from 'rea
 import { BankAccountParamConfirmation } from 'src/components/payment/bank-account-param-confirmation';
 import { PaymentInformationContent } from 'src/components/payment/payment-info-sell';
 import { useLiveVersion, usePasskeyLiveUpdates } from 'src/components/home/wallet/passkey-live';
+import { FeatureFlags } from 'src/config/feature-flags';
 import { getOpenPasskey, subscribeOpenPasskey } from 'src/components/home/wallet/passkey-session';
 import {
   endedNote,
@@ -120,7 +121,8 @@ export default function SellInfoScreen(): JSX.Element {
   // passkey-live.ts), which this page opens for as long as it waits: `chain` announces what happens to the payment and
   // `history` that the sale of the DFX account changed. Each announcement raises the live version.
   const passkey = useSyncExternalStore(subscribeOpenPasskey, getOpenPasskey, getOpenPasskey);
-  usePasskeyLiveUpdates(paymentMayBeSent && !showsCompletion ? passkey?.token : undefined);
+  const liveToken = paymentMayBeSent && !showsCompletion ? passkey?.token : undefined;
+  usePasskeyLiveUpdates(liveToken);
   const live = useLiveVersion();
   // The order whose payment the page follows by those events; none once its sale arrived or the page is gone.
   const followedOrder = useRef<number | undefined>(undefined);
@@ -232,11 +234,14 @@ export default function SellInfoScreen(): JSX.Element {
 
   // The wallet's events do not reach every such page: wallet-api may have the stream off or refuse it, its config may
   // not answer yet (passkey-live.ts reads it again), and a locked wallet has no session for it. The sale of the payment
-  // must not stay unseen then, so the page also asks once whenever the customer comes back to it (the window gets the
+  // must not stay unseen then, so the page asks once whenever the customer comes back to it (the window gets the
   // focus, the tab shows again, the network is back) and on the customer's own click ("Check again" below, in the
-  // place of the payment button, which stays away). None of this is a timer.
+  // place of the payment button, which stays away). None of this is a timer. With an open wallet session the live
+  // updates above announce each such return themselves, also without the stream, and that announcement is the one
+  // question; the page listens itself only where they do not run, so that one return is never two questions.
+  const liveAnnouncesReturn = liveToken !== undefined && FeatureFlags.walletLiveUpdates;
   useEffect(() => {
-    if (!mayBeSentOrder || showsCompletion) return;
+    if (!mayBeSentOrder || showsCompletion || liveAnnouncesReturn) return;
     const order = mayBeSentOrder;
     const ask = () => askForSale(order);
     const shown = () => {
@@ -250,7 +255,7 @@ export default function SellInfoScreen(): JSX.Element {
       window.removeEventListener('online', ask);
       document.removeEventListener('visibilitychange', shown);
     };
-  }, [mayBeSentOrder, showsCompletion]);
+  }, [mayBeSentOrder, showsCompletion, liveAnnouncesReturn]);
 
   // A payment that may be on its way keeps its order: the page follows it, and a new quote would be another order.
   useEffect(() => {

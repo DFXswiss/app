@@ -730,6 +730,41 @@ describe('usePasskeyLiveUpdates', () => {
     view.unmount();
   });
 
+  // After a failed read the live updates run without the stream. A tab that shows again then loads once and reads the
+  // config at once; its answer must not drop that load, whether it offers the stream or not.
+  it.each([
+    ['does not offer the stream', { ...offered, features: {} }, 0],
+    ['offers the stream', offered, 1],
+  ])(
+    'keeps the load of a tab that shows again when the config read at that moment %s',
+    async (_case, config, streams) => {
+      const getConfig = jest.fn().mockRejectedValueOnce(new Error('down')).mockResolvedValue(config);
+      mockUseWalletApi.mockReturnValue({ getConfig });
+      const view = render(<Probe token="t" />);
+      await act(flush);
+      setVisibility('hidden');
+      await advance(LIVE_BACKOFF_MAX_MS);
+      expect(getConfig).toHaveBeenCalledTimes(1);
+
+      // The return schedules the load and reads the config, which answers before the load runs.
+      setVisibility('visible');
+      await act(flush);
+      expect(getConfig).toHaveBeenCalledTimes(2);
+      expect(calls).toHaveLength(streams);
+      expect(refreshes).not.toHaveBeenCalled();
+      await advance(LIVE_DEBOUNCE_MS);
+      expect(refreshes).toHaveBeenCalledTimes(1);
+
+      // Still one set of live updates: the next focus loads once.
+      window.dispatchEvent(new Event('focus'));
+      await advance(LIVE_DEBOUNCE_MS);
+      expect(refreshes).toHaveBeenCalledTimes(2);
+      await advance(LIVE_BACKOFF_MAX_MS);
+      expect(getConfig).toHaveBeenCalledTimes(2);
+      view.unmount();
+    },
+  );
+
   it.each([401, 403])('does not read a config again that was refused with %s', async (statusCode) => {
     const getConfig = jest.fn().mockRejectedValue(Object.assign(new Error('refused'), { statusCode }));
     mockUseWalletApi.mockReturnValue({ getConfig });
