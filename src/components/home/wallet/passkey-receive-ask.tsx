@@ -56,92 +56,82 @@ function PasskeyReceiveDone({
 
 export type IncomingRow = Pick<PasskeyBitcoinHistoryRow, 'txid' | 'netAmount' | 'confirmed' | 'direction'>;
 
-// The payments the page knows, none of them news: every one it saw up to the first complete history, and their
-// replacements.
-interface KnownPayments {
+// What the histories told since the page is open.
+interface SeenPayments {
   txids: Set<string>;
-  // That first complete history was not cut, so every payment outside it is a later one. Undefined until it is there.
+  // The incoming ones by txid, in the order they came in.
+  incoming: Map<string, SeenPayment>;
+  // The first complete history was not cut, so every payment outside it is a later one. Undefined until it is there.
   whole?: boolean;
-  // The known incoming payments that wait for their block, also one that left the history without a replacement so far.
-  waiting: WaitingPayment[];
-  // The payments each replacement took the place of, the first one first.
-  replaced: Map<string, WaitingPayment[]>;
 }
 
-interface WaitingPayment {
+interface SeenPayment {
+  // As it stood in the last history that held it.
   row: IncomingRow;
-  // Every payment that stood in a history beside it or beside the one it replaced. None of them can be its replacement.
+  // Seen up to the first complete history, so it is no news.
+  known: boolean;
+  // Possibly an older payment that moved in: it came with its block, below every payment the page had seen.
+  older: boolean;
+  // Every payment that stood in a history beside it while it waited for its block.
   beside: Set<string>;
+}
+
+function see(seen: SeenPayments, history: readonly IncomingRow[], complete: boolean, whole: boolean): void {
+  const known = seen.whole === undefined;
+  const txids = history.map((row) => row.txid);
+  const lastSeen = txids.reduce((last, txid, index) => (seen.txids.has(txid) ? index : last), -1);
+  history.forEach((row, index) => {
+    if (row.direction !== 'incoming') return;
+    const older = !seen.whole && row.confirmed && index > lastSeen;
+    const payment = seen.incoming.get(row.txid) ?? { row, known, older, beside: new Set() };
+    payment.row = row;
+    if (!row.confirmed) txids.forEach((txid) => payment.beside.add(txid));
+    seen.incoming.set(row.txid, payment);
+  });
+  txids.forEach((txid) => seen.txids.add(txid));
+  if (!known || !complete) return;
+  seen.whole = whole;
+  // With every payment here, one that is gone was replaced by one that came after it.
+  if (whole) seen.incoming.forEach((payment) => (payment.older = false));
+}
+
+const canReplace = (next: SeenPayment, old: SeenPayment) =>
+  !old.row.confirmed && Number(next.row.netAmount) === Number(old.row.netAmount) && !old.beside.has(next.row.txid);
+
+// The txids of the payments that are news. A sender who raises the fee of a payment gives it a new txid: wallet-api drops
+// the old row and names no link between the two. So a payment belongs to a known one that waited for its block when both
+// have the same amount and never stood in a history together, nor with another one that belongs there. It is worked out
+// anew from all that was seen, so a payment taken for a replacement is news once the old one is back beside it.
+function newTxids({ incoming }: SeenPayments): Set<string> {
+  const waiting: SeenPayment[][] = [];
+  const news = new Set<string>();
+  for (const [txid, payment] of incoming) {
+    const same = payment.older ? undefined : waiting.find((chain) => chain.every((old) => canReplace(payment, old)));
+    if (same) same.push(payment);
+    else if (!payment.known) news.add(txid);
+    else if (!payment.row.confirmed) waiting.push([payment]);
+  }
+  return news;
 }
 
 // The first incoming payment the page does not know. While wallet-api still syncs the account (`complete` false) older
 // payments come in one by one: such an answer announces nothing, and only a payment already announced stays on screen.
 // Where wallet-api cut the first history (`whole` false), an older payment can move into a later one, so there only a
-// payment that still waits for its block counts as new. A sender who raises the fee of a known payment gives it a new
-// txid: wallet-api drops the old row and names no link between the two, so the first payment of the same amount that comes
-// without the old row, in that answer or a later one, is taken as its replacement, unless it once stood beside the old
-// row or is an older payment: one with its block that moved in at the end, below every payment the page knew. When the
-// old row comes back it was not replaced, so the other payment is a new one after all. The desk reads the history itself,
-// also after wallet-api's events; nothing is asked here.
+// payment that still waits for its block counts as new. The desk reads the history itself, also after wallet-api's
+// events; nothing is asked here.
 function useNewIncoming(
   history: readonly IncomingRow[] | undefined,
   complete: boolean,
   whole: boolean,
 ): IncomingRow | undefined {
-  const known = useRef<KnownPayments>({ txids: new Set(), waiting: [], replaced: new Map() });
+  const seen = useRef<SeenPayments>({ txids: new Set(), incoming: new Map() });
   const announced = useRef<string | undefined>(undefined);
   if (!history) return undefined;
-  const before = known.current;
-  const txids = history.map((row) => row.txid);
-  for (const [txid, olds] of before.replaced) {
-    const back = olds.find((old) => txids.includes(old.row.txid));
-    if (!back) continue;
-    before.replaced.delete(txid);
-    before.txids.delete(txid);
-    before.waiting = before.waiting.filter(({ row }) => row.txid !== txid && row.txid !== back.row.txid);
-    before.waiting.push(back);
-  }
-  for (const { row, beside } of before.waiting) {
-    if (txids.includes(row.txid)) txids.forEach((txid) => beside.add(txid));
-  }
-  const learning = before.whole === undefined;
-  if (complete || learning) {
-    const incoming = history.filter((row) => row.direction === 'incoming');
-    const isUnknown = (row: IncomingRow) => !before.txids.has(row.txid);
-    const isLast = (row: IncomingRow) =>
-      !txids.slice(txids.indexOf(row.txid) + 1).some((txid) => before.txids.has(txid));
-    // In a history with every payment of the account the known one is really gone, also in the first complete one.
-    const allHere = before.whole ?? (complete && whole);
-    const isOlder = (row: IncomingRow) => !allHere && row.confirmed && isLast(row);
-    // At the end of the sync also a payment it found before, which could still be an older one then.
-    const canReplace = (row: IncomingRow) => (isUnknown(row) ? !isOlder(row) : learning && allHere);
-    const besides = new Map(before.waiting.map((old) => [old.row.txid, old.beside]));
-    const waiting: WaitingPayment[] = [];
-    for (const old of before.waiting) {
-      // One that is still here is listed again below while it waits.
-      if (txids.includes(old.row.txid)) continue;
-      const replacement = incoming.find(
-        (row) => canReplace(row) && !old.beside.has(row.txid) && Number(row.netAmount) === Number(old.row.netAmount),
-      );
-      if (replacement) {
-        before.txids.add(replacement.txid);
-        besides.set(replacement.txid, old.beside);
-        // What the page saw up to the first complete history stays known, whatever comes back, and replaces one payment.
-        if (learning) before.waiting.forEach(({ beside }) => beside.add(replacement.txid));
-        else before.replaced.set(replacement.txid, [...(before.replaced.get(old.row.txid) ?? []), old]);
-      } else waiting.push(old);
-    }
-    if (learning) txids.forEach((txid) => before.txids.add(txid));
-    for (const row of incoming) {
-      if (row.confirmed || isUnknown(row)) continue;
-      waiting.push({ row, beside: new Set([...(besides.get(row.txid) ?? []), ...txids]) });
-    }
-    before.waiting = waiting;
-    if (complete) before.whole ??= whole;
-    // An announced payment stays on screen while the history holds it, also when a later one stands above it.
-    if (!incoming.some((row) => row.txid === announced.current)) {
-      announced.current = incoming.find((row) => isUnknown(row) && (before.whole || !row.confirmed))?.txid;
-    }
+  see(seen.current, history, complete, whole);
+  // An announced payment stays on screen while the history holds it, also when a later one stands above it.
+  if (complete && !history.some((row) => row.txid === announced.current)) {
+    const news = newTxids(seen.current);
+    announced.current = history.find((row) => news.has(row.txid) && (seen.current.whole || !row.confirmed))?.txid;
   }
   return history.find((row) => row.txid === announced.current);
 }
