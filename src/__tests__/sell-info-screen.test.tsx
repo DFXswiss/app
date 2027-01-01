@@ -847,6 +847,50 @@ describe('SellInfoScreen', () => {
       expect(mockOpenStream.mock.calls[0][1].signal.aborted).toBe(true);
     });
 
+    // The real live updates while wallet-api's config has not answered yet: the page does not listen itself for an
+    // open wallet, so the live updates must announce a return from the first moment, or the return is lost and a
+    // sale that arrived meanwhile stays unseen.
+    it('finds a late sale on a return before the config of the wallet answered, and after it answered without the stream', async () => {
+      mockRealLive = true;
+      let answerConfig: (config: unknown) => void = () => undefined;
+      mockGetConfig.mockReset();
+      mockGetConfig.mockImplementation(() => new Promise((resolve) => (answerConfig = resolve)));
+      mockSendTransaction.mockRejectedValueOnce(coded('submit-unknown'));
+      const questions = () => mockGetTransactionByRequestId.mock.calls.length;
+      await renderScreen();
+      await advance(1000);
+      await clickButton(confirmLabel);
+      // The first question is answered with 404, and the config is still out.
+      expect(mockGetConfig).toHaveBeenCalledTimes(1);
+      expect(questions()).toBe(1);
+
+      for (const back of [
+        () => window.dispatchEvent(new Event('focus')),
+        () => window.dispatchEvent(new Event('online')),
+        () => document.dispatchEvent(new Event('visibilitychange')),
+      ]) {
+        const before = questions();
+        await act(async () => {
+          back();
+        });
+        await advance(LIVE_DEBOUNCE_MS);
+        expect(questions()).toBe(before + 1);
+      }
+      expect(screen.queryByText(completionText)).not.toBeInTheDocument();
+
+      // The sale arrives, the customer returns, and the config answers without the stream before the load runs.
+      mockGetTransactionByRequestId.mockResolvedValue({ inputTxId: '0xlate' });
+      await act(async () => {
+        window.dispatchEvent(new Event('focus'));
+        answerConfig({ networks: {}, families: {}, features: {} });
+      });
+      await advance(LIVE_DEBOUNCE_MS);
+      expect(mockOpenStream).not.toHaveBeenCalled();
+      expect(screen.getByText(completionText)).toBeInTheDocument();
+      expect(screen.getByText('0xlate')).toBeInTheDocument();
+      expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+    });
+
     // A question the DFX API does not answer changes nothing: the page waits on, and the next return to it asks again.
     it('keeps waiting after a question that fails, with the button free again', async () => {
       // A locked wallet: no live updates, the page listens for the return itself.

@@ -765,6 +765,45 @@ describe('usePasskeyLiveUpdates', () => {
     },
   );
 
+  // The refresh on focus, visibility and network holds before the config has answered: a return in that time loads.
+  it.each([
+    ['does not offer the stream', { ...offered, features: {} }, 0],
+    ['offers the stream', offered, 1],
+  ])('loads on a return before the first config answer, which then %s', async (_case, config, streams) => {
+    let answer: (config: unknown) => void = () => undefined;
+    const getConfig = jest.fn(() => new Promise((resolve) => (answer = resolve)));
+    mockUseWalletApi.mockReturnValue({ getConfig });
+    const view = render(<Probe token="t" />);
+    await act(flush);
+    expect(getConfig).toHaveBeenCalledTimes(1);
+
+    window.dispatchEvent(new Event('focus'));
+    await advance(LIVE_DEBOUNCE_MS);
+    expect(refreshes).toHaveBeenCalledTimes(1);
+    setOnline(false);
+    setOnline(true);
+    await advance(LIVE_DEBOUNCE_MS);
+    expect(refreshes).toHaveBeenCalledTimes(2);
+
+    // A return right before the answer: its load is still pending when the answer comes, and it runs.
+    setVisibility('hidden');
+    setVisibility('visible');
+    await act(async () => {
+      answer(config);
+      await flush();
+    });
+    expect(calls).toHaveLength(streams);
+    expect(refreshes).toHaveBeenCalledTimes(2);
+    await advance(LIVE_DEBOUNCE_MS);
+    expect(refreshes).toHaveBeenCalledTimes(3);
+    // One config read, one set of live updates.
+    expect(getConfig).toHaveBeenCalledTimes(1);
+    window.dispatchEvent(new Event('focus'));
+    await advance(LIVE_DEBOUNCE_MS);
+    expect(refreshes).toHaveBeenCalledTimes(4);
+    view.unmount();
+  });
+
   it.each([401, 403])('does not read a config again that was refused with %s', async (statusCode) => {
     const getConfig = jest.fn().mockRejectedValue(Object.assign(new Error('refused'), { statusCode }));
     mockUseWalletApi.mockReturnValue({ getConfig });

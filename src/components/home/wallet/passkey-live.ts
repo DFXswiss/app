@@ -229,8 +229,9 @@ function createLiveUpdates(token: string, stream: boolean): LiveUpdates {
 
 /**
  * Runs the live updates while the wallet session `token` is open (unlocked) and the switch walletLiveUpdates is on. The
- * stream runs only when wallet-api's config offers it. A config that cannot be read leaves the refresh on focus and
- * visibility for the moment and is read again like a stream that failed: after 1 s, 2 s, 4 s ... up to 30 s, with
+ * refresh on focus, visibility and network runs from the start, before the config answers. The stream runs only when
+ * wallet-api's config offers it. A config that cannot be read leaves that refresh and is read again like a stream that
+ * failed: after 1 s, 2 s, 4 s ... up to 30 s, with
  * jitter, only while the tab is visible and the browser online (the tab that shows again and the `online` event read at
  * once). Its answer starts the stream, whose `ready` loads once, so that what happened meanwhile is not missed. A
  * config refused with 401 or 403 (the session ended) and a client without the call are not read again.
@@ -243,7 +244,11 @@ export function usePasskeyLiveUpdates(token: string | undefined): void {
   useEffect(() => {
     if (token === undefined || !FeatureFlags.walletLiveUpdates) return;
     const session = token;
-    let live: LiveUpdates | undefined;
+    // One set of live updates for the whole session, started before the config is asked for: the refresh on focus,
+    // visibility and network holds from the first moment, also while the config has not answered yet, so a return to
+    // the page in that time is not lost. The config's answer never replaces them (a load they have pending is not
+    // dropped); it only opens the stream in them when wallet-api offers it.
+    const live = createLiveUpdates(session, false);
     let cancelled = false;
     // The config answered, or will not: nothing reads it again.
     let settled = false;
@@ -253,16 +258,7 @@ export function usePasskeyLiveUpdates(token: string | undefined): void {
 
     const idle = () => document.visibilityState === 'hidden' || navigator.onLine === false;
 
-    // The live updates started without the stream after a failed read stay as they are when the config answers: a
-    // load they have pending (the tab that just showed again) is not dropped, and the stream opens in them.
-    function start(stream: boolean): void {
-      if (!live) live = createLiveUpdates(session, stream);
-      else if (stream) live.openStream();
-    }
-
     function failed(error: unknown): void {
-      // Without the stream for now: the refresh on focus and visibility.
-      start(false);
       const status = (error as { statusCode?: unknown } | undefined)?.statusCode;
       if (status === 401 || status === 403 || typeof walletApiRef.current.getConfig !== 'function') {
         settled = true;
@@ -291,7 +287,7 @@ export function usePasskeyLiveUpdates(token: string | undefined): void {
             reading = false;
             if (cancelled) return;
             settled = true;
-            start(liveUpdatesOffered(config));
+            if (liveUpdatesOffered(config)) live.openStream();
           },
           (error: unknown) => {
             reading = false;
@@ -320,7 +316,7 @@ export function usePasskeyLiveUpdates(token: string | undefined): void {
       window.removeEventListener('online', wake);
       window.removeEventListener('offline', wake);
       clearTimeout(retryTimer);
-      live?.stop();
+      live.stop();
     };
   }, [token]);
 }
