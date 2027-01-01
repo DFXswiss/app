@@ -51,6 +51,7 @@ import PasskeyOpenCryptoPay, {
   OCP_RECOVER_AGAIN,
   OCP_RECOVER_FAILED,
   OCP_RECOVER_HINT,
+  OCP_RECOVER_HISTORY,
   OCP_RECOVER_NOT_SENT,
   OCP_RECOVER_REVIEW,
   OCP_RECOVER_UNKNOWN,
@@ -565,6 +566,16 @@ describe('over Bitcoin on-chain', () => {
     expect(screen.getByTestId('passkey-ocp-sending')).toBeInTheDocument();
   });
 
+  it("ends a payment wallet-api refused for good with wallet-api's sentence", async () => {
+    client.create.mockResolvedValue(ready);
+    const refusal = { code: 'OpenCryptoPayExpired', userMessage: 'The offer has expired.', retryable: false };
+    sends(() => Promise.reject(Object.assign(new Error('refused'), { code: 'submit-refused', refusal })));
+    await show();
+    await press('Confirm and send');
+    expect(screen.getByTestId('passkey-ocp-error')).toHaveTextContent('The offer has expired.');
+    expect(client.resubmit).not.toHaveBeenCalled();
+  });
+
   it('believes the status of the payment after a lost answer', async () => {
     client.create.mockResolvedValue(ready);
     sends(() => Promise.reject(Object.assign(new Error('lost'), { code: 'submit-unknown' })));
@@ -775,15 +786,55 @@ describe('the reads of a payment on its way', () => {
     expect(screen.getByTestId('passkey-ocp-paid')).toBeInTheDocument();
   });
 
-  it('waits before the next read when an unchanged answer was not held', async () => {
+  it('never spaces successful reads with a timer: after an unchanged answer that was not held the event reads', async () => {
     client.create.mockResolvedValue(submitted);
     client.read.mockResolvedValue(submitted);
     await show();
+    await advance(60_000);
     expect(client.read).toHaveBeenCalledTimes(1);
-    await advance(OCP_RETRY_MS - 1);
-    expect(client.read).toHaveBeenCalledTimes(1);
-    await advance(1);
+    client.read.mockResolvedValue(accepted);
+    await act(async () => publishLiveVersion());
+    expect(screen.getByTestId('passkey-ocp-paid')).toBeInTheDocument();
+  });
+
+  it('shows the confirmation with the event of wallet-api while a read is still held', async () => {
+    client.create.mockResolvedValue(submitted);
+    const first = holdRead();
+    await show();
+    client.read.mockResolvedValueOnce(accepted);
+    // No timer runs: the event alone brings the news.
+    await act(async () => publishLiveVersion());
     expect(client.read).toHaveBeenCalledTimes(2);
+    expect(client.read).toHaveBeenLastCalledWith('p-1', 0);
+    expect(screen.getByTestId('passkey-ocp-paid')).toBeInTheDocument();
+    // The held read answers with what was true before, and changes nothing any more.
+    await first.answer(submitted);
+    expect(screen.getByTestId('passkey-ocp-paid')).toBeInTheDocument();
+  });
+
+  it('keeps the confirmation when the read of an earlier event answers after it', async () => {
+    client.create.mockResolvedValue(submitted);
+    const first = holdRead();
+    const ofEvent = holdRead();
+    await show();
+    await act(async () => publishLiveVersion());
+    await first.answer(accepted);
+    await ofEvent.answer(submitted);
+    expect(screen.getByTestId('passkey-ocp-paid')).toBeInTheDocument();
+  });
+
+  it('repeats the failed read of an event until it is answered', async () => {
+    client.create.mockResolvedValue(accepted);
+    await show();
+    client.read.mockRejectedValue(new Error('offline'));
+    await act(async () => publishLiveVersion());
+    await advance(OCP_RETRY_MS);
+    expect(client.read).toHaveBeenCalledTimes(2);
+    client.read.mockResolvedValue(payment({ status: 'recovered', bitcoin: ONCHAIN }));
+    await advance(OCP_RETRY_MS);
+    expect(screen.getByTestId('passkey-ocp-recovered')).toBeInTheDocument();
+    await advance(60_000);
+    expect(client.read).toHaveBeenCalledTimes(3);
   });
 
   it('shows a new outcome and a new transaction although the status stays, without a wait', async () => {
@@ -807,6 +858,17 @@ describe('the reads of a payment on its way', () => {
     const view = await show();
     view.unmount();
     await (end === 'answers' ? read.answer(submitted) : read.fail());
+    await advance(60_000);
+    expect(client.read).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops the read of an event when the view is gone', async () => {
+    client.create.mockResolvedValue(accepted);
+    const view = await show();
+    const ofEvent = holdRead();
+    await act(async () => publishLiveVersion());
+    view.unmount();
+    await ofEvent.fail();
     await advance(60_000);
     expect(client.read).toHaveBeenCalledTimes(1);
   });
@@ -906,6 +968,19 @@ describe('a payment opened again from its transaction', () => {
     expect(client.read).toHaveBeenCalledTimes(3);
   });
 
+  it('reads after the review what an event announced during it', async () => {
+    client.read.mockResolvedValueOnce(missing('2026-12-01T09:00:00.000Z'));
+    sends();
+    await reopen();
+    await press(OCP_RECOVER);
+    await act(async () => publishLiveVersion());
+    expect(client.read).toHaveBeenCalledTimes(1);
+    client.read.mockResolvedValueOnce(payment({ status: 'recovered', bitcoin: { ...ONCHAIN, txid: 'tx-2' } }));
+    await press('Confirm and send');
+    expect(client.read).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('passkey-ocp-recovered')).toHaveTextContent('tx-2');
+  });
+
   it.each(['rejected', 'ready'] as const)('starts no new payment from a %s one', async (status) => {
     client.read.mockResolvedValueOnce({ ...ready, status });
     await reopen();
@@ -947,8 +1022,8 @@ describe('a payment whose outcome is unknown', () => {
     await press('Confirm and send');
     // The read held since before the review is still open: the view takes its answer and starts no second one.
     expect(client.read).toHaveBeenCalledTimes(1);
+    await advance(OCP_WAIT_SECONDS * 1000);
     await first.answer(unknown('2026-12-01T09:00:00.000Z'));
-    await advance(OCP_RETRY_MS);
     expect(client.read).toHaveBeenCalledTimes(2);
     expect(screen.getByTestId('passkey-ocp-progress')).toHaveTextContent(OCP_RECOVERING);
     expect(screen.queryByRole('button', { name: OCP_RECOVER })).not.toBeInTheDocument();
@@ -962,7 +1037,7 @@ describe('a payment whose outcome is unknown', () => {
     const lost = Object.assign(new Error('lost'), { code: 'submit-unknown' });
     sends(() => Promise.reject(lost));
     client.resubmit.mockRejectedValue({ userMessage: 'Not possible.', retryable: false });
-    client.recovering.mockResolvedValue(false);
+    client.recovering.mockResolvedValue('none');
     await show();
     client.read.mockResolvedValueOnce(unknown('2026-12-01T09:00:00.000Z'));
     await press(OCP_RECOVER);
@@ -990,14 +1065,42 @@ describe('a payment whose outcome is unknown', () => {
     };
 
     it('follows the recovery wallet-api has', async () => {
-      client.recovering.mockResolvedValue(true);
+      client.recovering.mockResolvedValue('returning');
       await recover();
       expect(screen.getByTestId('passkey-ocp-progress')).toHaveTextContent(OCP_RECOVERING);
       expect(client.resubmit).not.toHaveBeenCalled();
     });
 
-    it('offers it anew when wallet-api has none', async () => {
-      client.recovering.mockResolvedValue(false);
+    it('follows the recovery wallet-api has although the payment itself cannot be read', async () => {
+      client.recovering.mockResolvedValue('returning');
+      client.create.mockResolvedValue(unknown('2026-12-01T09:00:00.000Z'));
+      sends(() => Promise.reject(confirmationLost()));
+      await show();
+      client.read.mockRejectedValue(new Error('offline'));
+      await press(OCP_RECOVER);
+      await press('Confirm and send');
+      expect(screen.getByTestId('passkey-ocp-progress')).toHaveTextContent(OCP_RECOVERING);
+    });
+
+    it('points to the history and offers no new one when the answer does not list the payment', async () => {
+      client.recovering.mockResolvedValue('unlisted');
+      client.resubmit.mockRejectedValue(confirmationLost());
+      await recover();
+      for (let round = 0; round < 2; round += 1) {
+        const unsent = screen.getByTestId('passkey-ocp-unsent');
+        expect(unsent).toHaveTextContent(OCP_RECOVER_UNKNOWN);
+        expect(unsent).toHaveTextContent(OCP_RECOVER_HISTORY);
+        expect(unsent).not.toHaveTextContent(OCP_RECOVER_AGAIN);
+        expect(unsent).not.toHaveTextContent(OCP_RECOVER_NOT_SENT);
+        expect(screen.queryByRole('button', { name: OCP_RECOVER })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: OCP_NEW_OFFER })).not.toBeInTheDocument();
+        await press('Try again');
+      }
+      expect(client.send).toHaveBeenCalledTimes(1);
+    });
+
+    it('offers it anew when wallet-api says that it has none', async () => {
+      client.recovering.mockResolvedValue('none');
       await recover();
       expect(screen.getByTestId('passkey-ocp-error')).toHaveTextContent(OCP_RECOVER_FAILED);
       expect(screen.getByTestId('passkey-ocp-error')).toHaveTextContent(OCP_RECOVER_NOT_SENT);
@@ -1006,10 +1109,12 @@ describe('a payment whose outcome is unknown', () => {
     });
 
     it('leaves the unclear state with Try again once wallet-api can be asked', async () => {
-      client.recovering.mockRejectedValueOnce(new Error('offline')).mockResolvedValue(true);
+      client.recovering.mockRejectedValueOnce(new Error('offline')).mockResolvedValue('returning');
       client.resubmit.mockRejectedValue(confirmationLost());
       await recover();
       expect(screen.getByTestId('passkey-ocp-unsent')).toHaveTextContent(OCP_RECOVER_UNKNOWN);
+      // The read failed, so nothing is known of the history either.
+      expect(screen.getByTestId('passkey-ocp-unsent')).toHaveTextContent(OCP_RECOVER_AGAIN);
       await press('Try again');
       expect(screen.queryByTestId('passkey-ocp-unsent')).not.toBeInTheDocument();
       expect(screen.getByTestId('passkey-ocp-progress')).toHaveTextContent(OCP_RECOVERING);

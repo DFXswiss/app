@@ -32,9 +32,15 @@ export interface OpenCryptoPayClient {
   send: (payment: WalletOpenCryptoPayPayment, step: OpenCryptoPayStep, confirm: ConfirmReview) => Promise<void>;
   /** Hands the same signed transaction in again after a failed submit; it never prepares a new one. */
   resubmit: (payment: WalletOpenCryptoPayPayment, step: OpenCryptoPayStep, failure: unknown) => Promise<void>;
-  /** Whether wallet-api has a transaction that takes the coins of the payment back, on its way or in a block. */
-  recovering: (id: string) => Promise<boolean>;
+  /** What wallet-api says of a transaction that takes the coins of the payment back; rejects when it cannot be read. */
+  recovering: (id: string) => Promise<OpenCryptoPayRecovery>;
 }
+
+/**
+ * `returning`: it is on its way or in a block. `none`: wallet-api lists the payment without one. `unlisted`: its answer
+ * does not list the payment, so whether there is one stays unknown.
+ */
+export type OpenCryptoPayRecovery = 'returning' | 'none' | 'unlisted';
 
 export type ConfirmReview = (review: SendReview) => Promise<boolean>;
 
@@ -145,14 +151,20 @@ async function resubmit(payment: WalletOpenCryptoPayPayment, step: OpenCryptoPay
   });
 }
 
-// The payment itself does not say that its coins are being taken back; the account answer names it on the transaction.
-async function recovering(id: string): Promise<boolean> {
+// The payment itself does not say that its coins are being taken back; the account answer names it on the payment's
+// transaction, or lists the transaction that takes them back (`replacesTxid`). It holds only the newest transactions,
+// so one it does not list says nothing. A failed read rejects.
+async function recovering(id: string): Promise<OpenCryptoPayRecovery> {
   const session = openSession();
   const account = await createWalletClient().bitcoinSend(session, session.keys).receiveAccount();
-  return [account.unresolvedPayment, ...(account.outgoing ?? [])].some(
-    (row) =>
-      row?.openCryptoPayId === id && (row.cancellation?.state === 'pending' || row.cancellation?.state === 'cancelled'),
+  const rows = [account.unresolvedPayment, ...(account.outgoing ?? [])].filter((row) => row?.openCryptoPayId === id);
+  const returning = rows.some((row) =>
+    row?.replacesTxid
+      ? ['queued', 'broadcast', 'confirmed'].includes(row.status)
+      : row?.cancellation?.state === 'pending' || row?.cancellation?.state === 'cancelled',
   );
+  if (returning) return 'returning';
+  return rows.some((row) => !row?.replacesTxid && row?.cancellation !== undefined) ? 'none' : 'unlisted';
 }
 
 const routes = () => createWalletClient().openCryptoPay(openSession());

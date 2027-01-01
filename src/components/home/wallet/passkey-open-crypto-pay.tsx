@@ -80,6 +80,8 @@ export const OCP_RECOVER_FAILED = 'Your bitcoin could not be taken back';
 export const OCP_RECOVER_NOT_SENT = 'Nothing was sent. Please try again.';
 export const OCP_RECOVER_UNKNOWN = 'It is not clear yet whether your bitcoin is being taken back.';
 export const OCP_RECOVER_AGAIN = 'Try again checks this and, if it is needed, submits the same transaction again.';
+export const OCP_RECOVER_HISTORY =
+  'The history shows whether your bitcoin is on its way back. Check it before you pay again.';
 export const OCP_RECOVER_UNVERIFIED =
   'The transaction that takes your bitcoin back could not be verified on this device. Nothing was signed.';
 export const OCP_FEE_UNKNOWN = 'The network fee cannot be determined right now. Nothing was signed. Please try again.';
@@ -134,12 +136,12 @@ export function openCryptoPayRefusalText(error: unknown, step: OpenCryptoPayStep
 }
 
 // How long one read waits at wallet-api, how many reads one waiting step gets before the view says that it takes long,
-// and the pause after a read of a payment on its way that failed (no connection, or wallet-api refused it) or that came
-// back sooner than this with nothing new. Any other answer has no pause: wallet-api holds the read while the payment is
-// on its way, and the next one starts at once.
+// and the pause before a read that failed (no connection, or wallet-api refused it) is repeated. No read that was
+// answered is followed by a pause.
 export const OCP_WAIT_SECONDS = 20;
 export const OCP_ROUNDS = 6;
 export const OCP_RETRY_MS = 1_000;
+const beforeRetry = () => new Promise((resolve) => setTimeout(resolve, OCP_RETRY_MS));
 
 // The methods this wallet knows how to pay. A family wallet-api adds later is not shown.
 const FAMILY_LABELS: Readonly<Record<string, string>> = { spark: 'Lightning', bitcoin: SEND_ON_CHAIN };
@@ -167,8 +169,9 @@ type View =
   // What the status of the payment says.
   | { step: 'payment' }
   | { step: 'review'; of: OpenCryptoPayStep; review: SendReview }
-  // A signed transaction whose submit failed and may be handed in again, only as it is.
-  | { step: 'unsent'; of: OpenCryptoPayStep; failure: unknown; text: string };
+  // A signed transaction whose submit failed and may be handed in again, only as it is. `unlisted`: wallet-api takes it
+  // no more, and its answer does not say whether it has it.
+  | { step: 'unsent'; of: OpenCryptoPayStep; failure: unknown; text: string; unlisted: boolean };
 
 const WAITING: readonly string[] = ['resolving', 'selecting'];
 const PAID: readonly string[] = ['accepted', 'confirmed'];
@@ -324,20 +327,23 @@ export default function PasskeyOpenCryptoPay({
       }
       // What wallet-api has is the truth: the status of the payment, and for a recovery whether its transaction is there.
       // Only while wallet-api still waits for the transaction it is handed in again.
-      const [current, returning] = await Promise.all([
+      // `undefined` is a read that failed.
+      const [current, recovery] = await Promise.all([
         client.read(of.id, 0).catch(() => undefined),
         step === 'recover' ? client.recovering(of.id).catch(() => undefined) : undefined,
       ]);
       if (own !== generation.current) return;
-      if (returning) setRecovering(true);
-      if (returning || (current && !BEFORE[step].includes(current.status))) {
+      const refused = confirmationRefused(caught);
+      if (recovery === 'returning') setRecovering(true);
+      if (recovery === 'returning' || (current && !BEFORE[step].includes(current.status))) {
         setPayment(current ?? of);
         setView({ step: 'payment' });
-      } else if (confirmationRefused(caught) && (step === 'recover' ? returning === false : current)) {
-        // wallet-api has no transaction and takes this one no more: the step starts anew.
+      } else if (refused && (step === 'recover' ? recovery === 'none' : current)) {
+        // wallet-api says that it has no transaction, and takes this one no more: the step starts anew.
         setView({ step: 'error', text: step === 'recover' ? OCP_RECOVER_NOT_SENT : PASSKEY_ERROR_NOT_SENT, of: step });
       } else {
-        setView({ step: 'unsent', of: step, failure: caught, text: failure.text });
+        const unlisted = refused && recovery === 'unlisted';
+        setView({ step: 'unsent', of: step, failure: caught, text: failure.text, unlisted });
       }
     }
   }
@@ -403,7 +409,7 @@ export default function PasskeyOpenCryptoPay({
 
   // The read of a payment on its way that wallet-api holds now. It cannot be called back, so a view that follows the
   // payment again (after the review of a recovery) takes its answer instead of starting a second one beside it.
-  type Answer = { next?: WalletOpenCryptoPayPayment; quick: boolean };
+  type Answer = { next?: WalletOpenCryptoPayPayment; atOnce: boolean };
   const held = useRef<{ id: string; answer: Promise<Answer> } | undefined>(undefined);
   function heldRead(id: string): Promise<Answer> {
     if (held.current?.id !== id) {
@@ -411,18 +417,26 @@ export default function PasskeyOpenCryptoPay({
       const answer = client
         .read(id, OCP_WAIT_SECONDS)
         .then(
-          (next): Answer => ({ next, quick: Date.now() - since < OCP_RETRY_MS }),
-          (): Answer => ({ quick: true }),
+          (next): Answer => ({ next, atOnce: Date.now() - since < 1000 }),
+          (): Answer => ({ atOnce: true }),
         )
         .finally(() => (held.current = undefined));
       held.current = { id, answer };
     }
     return held.current.answer;
   }
+  // The two reads below can overtake each other: one that began before the payment moved on does not take it back.
+  const take = (next: WalletOpenCryptoPayPayment): void =>
+    setPayment((shown) => (next.status === 'submitted' && shown?.status !== 'submitted' ? shown : next));
 
-  // A payment on its way is read until it ends, one held read after the other without a gap: wallet-api answers a read
-  // at once when the payment has moved on since the last one. A read that failed, or that was not held and says nothing
-  // new, waits before the next (OCP_RETRY_MS), so the view never asks wallet-api in a tight loop.
+  // The news of a payment come from wallet-api, never from a timer: from its events (passkey-live.ts), one for every
+  // change of the status of a Bitcoin transaction, and, while the payment is on its way (`submitted`, also over
+  // Lightning, which has no event), from a read wallet-api holds until the status changes. Only a read that failed is
+  // repeated after a pause (OCP_RETRY_MS).
+  const live = useLiveVersion();
+
+  // One held read after the other without a gap. wallet-api holds every read of such a payment; should one come back at
+  // once with nothing new, the next event starts the reads again, so the view never asks in a tight loop.
   const onItsWay = view.step === 'payment' && payment?.status === 'submitted' ? payment.id : undefined;
   useEffect(() => {
     if (onItsWay === undefined) return undefined;
@@ -430,14 +444,15 @@ export default function PasskeyOpenCryptoPay({
     let shown = JSON.stringify(payment);
     const follow = async (): Promise<void> => {
       while (current) {
-        const { next, quick } = await heldRead(onItsWay);
+        const { next, atOnce } = await heldRead(onItsWay);
         if (!current) return;
-        const answer = next === undefined ? shown : JSON.stringify(next);
-        if (next !== undefined) {
-          setPayment(next);
-          if (next.status !== 'submitted') return;
+        if (next === undefined) {
+          await beforeRetry();
+          continue;
         }
-        if (quick && answer === shown) await new Promise((resolve) => setTimeout(resolve, OCP_RETRY_MS));
+        take(next);
+        const answer = JSON.stringify(next);
+        if (next.status !== 'submitted' || (atOnce && answer === shown)) return;
         shown = answer;
       }
     };
@@ -445,24 +460,32 @@ export default function PasskeyOpenCryptoPay({
     return () => {
       current = false;
     };
-  }, [onItsWay]);
+  }, [onItsWay, live]);
 
-  // wallet-api holds no read of a payment the merchant accepted. Its events (passkey-live.ts) say when to read it again:
-  // the transaction is in a block, or the coins are back.
-  const live = useLiveVersion();
+  // An event counts as seen once the read it asks for is answered, so one that came during a review is read after it.
   const liveSeen = useRef(live);
+  const followed =
+    view.step === 'payment' && payment && ['submitted', 'accepted'].includes(payment.status) ? payment.id : undefined;
   useEffect(() => {
-    if (liveSeen.current === live) return;
-    liveSeen.current = live;
-    if (view.step !== 'payment' || payment?.status !== 'accepted') return;
-    const own = generation.current;
-    client.read(payment.id, 0).then(
-      (next) => {
-        if (own === generation.current && liveSeen.current === live) setPayment(next);
-      },
-      () => undefined,
-    );
-  }, [live]);
+    if (followed === undefined || liveSeen.current === live) return undefined;
+    let current = true;
+    const readNews = async (): Promise<void> => {
+      while (current) {
+        const next = await client.read(followed, 0).catch(() => undefined);
+        if (!current) return;
+        if (next !== undefined) {
+          liveSeen.current = live;
+          take(next);
+          return;
+        }
+        await beforeRetry();
+      }
+    };
+    void readNews();
+    return () => {
+      current = false;
+    };
+  }, [followed, live]);
 
   const leave = (): void => {
     generation.current += 1;
@@ -563,10 +586,11 @@ export default function PasskeyOpenCryptoPay({
     const { of, failure } = view;
     const recovery = of === 'recover';
     const text = recovery && view.text === PAYMENT_MAY_HAVE_BEEN_SENT ? OCP_RECOVER_UNKNOWN : view.text;
+    const again = recovery ? OCP_RECOVER_AGAIN : PAYMENT_RESUBMIT_HINT;
     return (
       <Step testId="passkey-ocp-unsent" onBack={leave}>
         {head}
-        <DangerNotice title={t(text)} hint={t(recovery ? OCP_RECOVER_AGAIN : PAYMENT_RESUBMIT_HINT)} />
+        <DangerNotice title={t(text)} hint={t(view.unlisted ? OCP_RECOVER_HISTORY : again)} />
         <button
           type="button"
           className={PRIMARY}
