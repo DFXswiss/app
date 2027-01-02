@@ -94,11 +94,15 @@ else
   echo "No certificate authority of tls-edge at ${TLS_CA}: the hosted-name specs cannot open their pages." >&2
 fi
 
-# The machine of the run, for a browser crash that depends on it (hide-sme.c).
+# The machine of the run, for a browser crash that depends on it (hide-sme.c). Only an arm64 machine has these features,
+# in its line `Features`: the flag `sme` of an AMD x86-64 machine is Secure Memory Encryption.
+_cpu_has() {
+  [[ "$(uname -m)" == aarch64 ]] && grep -qE "^Features[[:space:]]*:(.*[[:space:]])?$1([[:space:]]|\$)" /proc/cpuinfo
+}
 _sme=no
 _sve=no
-if grep -qw sme /proc/cpuinfo; then _sme="yes, hidden from the browser"; fi
-if grep -qw sve /proc/cpuinfo; then _sve=yes; fi
+if _cpu_has sme; then _sme="yes, hidden from the browser"; fi
+if _cpu_has sve; then _sve=yes; fi
 echo "Machine of the tests: $(uname -m), $(nproc) cores, SME: ${_sme}, SVE: ${_sve}"
 
 exec npx playwright test "$@"

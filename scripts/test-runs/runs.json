@@ -319,7 +319,7 @@
         "wallet-api-planners"
       ]
     },
-    { "name": "jest/passkey lightning", "tests": ["passkey-lightning", "passkey-spark"] },
+    { "name": "jest/passkey lightning", "tests": ["passkey-lightning", "passkey-open-crypto-pay", "passkey-spark"] },
     {
       "name": "jest/passkey networks",
       "tests": [
@@ -339,7 +339,6 @@
         "passkey-bitcoin",
         "passkey-confirm-host",
         "passkey-lnurl",
-        "passkey-open-crypto-pay",
         "passkey-outgoing",
         "passkey-payment",
         "passkey-qr-decoder",
@@ -940,6 +939,11 @@
         "wallet-glass-look.spec.ts",
         "wallet-sell-flow.spec.ts"
       ]
+    },
+    {
+      "name": "visual/passkey own keys",
+      "topics": ["wallet connections"],
+      "files": ["passkey-own-keys.spec.ts"]
     },
     {
       "name": "visual/passkey wallet states",

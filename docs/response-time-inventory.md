@@ -71,6 +71,7 @@ after it.
 | `PUT /v2/kyc/data/residence/:id`, the upload of the KYC step `ResidencePermit` (`setFileData` in `src/screens/kyc.screen.tsx`)      | 2,469.8 ms, one request, 2026-12-23T14:24:36Z (backend's list `docs/response-times.csv` at `d7424685`, also in its values of production, `docs/production-values.csv`)                                                                                                                                                           | cause not traced; the request uploads the file of the customer to the document storage and then runs the progress step, which can send partner webhooks (`KycService.updateFileData`; backend's `docs/response-time-inventory.md` at `d7424685`)       | none yet                                             |        500 |
 | `PUT /v2/kyc/data/name/:id`, the upload of the KYC step `NameChange` (`setNameChangeData` in `src/screens/kyc.screen.tsx`)          | 1,103.0 ms, one request, 2026-12-23T15:40:50Z (backend's list `docs/response-times.csv` at `d7424685`, also in its values of production, `docs/production-values.csv`)                                                                                                                                                           | cause not traced; the request uploads the file of the customer to the document storage and then runs the progress step, which can send partner webhooks (`KycService.updateNameChangeData`; backend's `docs/response-time-inventory.md` at `d7424685`) | none yet                                             |        500 |
 | `PUT /v2/kyc/data/additional/:id`, the upload of the KYC step `AdditionalDocuments` (`setFileData` in `src/screens/kyc.screen.tsx`) | 547.5 ms, one request, 2026-12-24T21:38:05Z (backend's list `docs/response-times.csv` at `d7424685`)                                                                                                                                                                                                                             | cause not traced; the request uploads the file of the customer to the document storage and then runs the progress step, which can send partner webhooks (`KycService.updateFileData`; backend's `docs/response-time-inventory.md` at `d7424685`)       | none yet                                             |        500 |
+| `POST /v1/wallet/ultra/:blockchain/submit` of a payment of a 2-of-3 wallet of own keys (`/wallet/ultra`, DFXswiss/app#2686)         | 627.3 to 1,316.4 ms with 200 inputs, the most a payment has, in 15 of 15 runs; 8.2 to 19.1 ms with 1 input (wallet-api `docs/response-time-rule.md` at `875a3a6`, "Known violations")                                                                                                                                            | the PSBT library validates the public keys of every input at each step of the combining (same document); the wait for the broadcaster ended with DFXswiss/wallet-api#401                                                                               | none yet                                             |        500 |
 | Pages over their maximum in [response-times.csv](response-times.csv)                                                                | the time in their rows, one load each with the code of the page already there; 19 pages on 2026-12-30, slowest `/buy/personal-iban` (8,062.6 ms), `/realunit/insights` (2,652.1 ms), `/account` (1,862.1 ms), `/buy` (1,459.6 ms) and `/wallet/send/address` (1,394.1 ms); `node scripts/response-times/check.js` names each one | not traced; the database, the backends and the browser of the small stack share one core                                                                                                                                                               | none yet                                             |        500 |
 
 ### Within the maximum since 2026-12-30
@@ -284,6 +285,31 @@ The calls of DFXswiss/app#2693 (EVM assets in the purchase and the sale of the D
   [response-times.csv](response-times.csv) is of the Bitcoin offer alone. Run that delivers the figure: the full-stack
   E2E with a volume like production's, once its wallet-api has the family `evm` on. Entered by DFXswiss/app#2693.
 
+The calls of an OpenCryptoPay payment in the DFX Web Wallet (DFXswiss/app#2698, wallet-api's feature `openCryptoPay`),
+all under `/v1/wallet/open-crypto-pay/payments`. Every one is sent after an action of the visitor in the view of a
+payment link, on `/wallet/send` or on the page of its transaction:
+
+| Call                        | Waited for by                                          | wallet-api alone, ms | Maximum ms |
+| --------------------------- | ------------------------------------------------------ | -------------------: | ---------: |
+| `POST` (a new payment)      | the view after a scanned, pasted or typed link         |                  9.9 |        500 |
+| `GET /:id`                  | the view while wallet-api works or the payment is sent |                  6.0 |     20,500 |
+| `POST /:id/renew`           | the view after **Get a new offer**                     |                 11.2 |        500 |
+| `POST /:id/select`          | the view after the choice of a way to pay              |                 44.5 |        500 |
+| `POST /:id/prepare`         | the review of a payment on the Bitcoin network         |                 67.7 |        500 |
+| `POST /:id/submit`          | the end of that payment, after **Confirm and send**    |                 21.0 |        500 |
+| `POST /:id/recover/prepare` | the review after **Take the bitcoin back**             |                 32.6 |        500 |
+| `POST /:id/recover/submit`  | the end of that recovery, after **Confirm and send**   |                 29.8 |        500 |
+
+- The times are single measurements of DFXswiss/wallet-api (the files of `docs/response-times/` at `d81c6465`,
+  2026-12-31) on its small test data, which is no proof for production's volume. The `GET` is a long poll; its maximum
+  and reason stand under [Calls with a higher maximum](#calls-with-a-higher-maximum).
+- Reason they are not measured here: the time at front-api at a volume like production's comes only from a full-stack run
+  with such a volume, a heavy run the owner holds. In the harness the DFX API offers a payment link no way to pay that
+  the wallet serves, so only the first two calls are reached there at all (`e2e-stack/specs/passkey-open-crypto-pay.spec.ts`).
+- Run that delivers the figures: a full-stack run at a volume like production's that records the times of single calls,
+  once the DFX API and the wallet-api of the harness offer a method; cases 1 to 5 of that spec send all eight. Entered by
+  DFXswiss/app#2771.
+
 The pages and calls of DFXswiss/app#2180 are measured as [response-time-rule.md](response-time-rule.md), section 2, says
 (the full-stack harness, the desktop profile, from the navigation to the frame in which the content selector is visible,
 at the production volume the run is given).
@@ -393,6 +419,23 @@ part is DFXswiss/backend#7237), so the view with data and its call were never lo
 | Page `/partner-dashboard` with the statistics after a company sign-in            | -                                      | no stack sends the signal `canViewPaymentSummary`, and only the full-stack harness at production volume delivers it, a heavy run the owner holds | a full-stack run outside the CI on `develop` of the app and of an API that sends the signal, at a volume like production's, that records this time, started by a person once the owner releases the heavy runs | DFXswiss/app#2477 |        500 |
 | `GET /v2/kyc/client/payments/summary` (the statistics of the company's payments) | the statistics of `/partner-dashboard` | as above                                                                                                                                         | as above; `e2e-stack/specs/partner-dashboard.spec.ts` then needs a case with the signal                                                                                                                        | DFXswiss/app#2477 |        500 |
 
+The page `/hardware-key/approve` (DFXswiss/app#2729) offers the approval only on the DFX API's signal `keySelfApproval`
+of `GET /v1/auth/hardwareKey/status`. Its row of the response times holds the view without the signal, measured on the
+small page stack (43.7 ms, test run tr-7e58233d8b7e), whose API does not send the signal. Each entry below has the
+maximum of 500 ms and is entered by DFXswiss/app#2729:
+
+- **Page `/hardware-key/approve` with the list of the waiting keys, and its call `GET /v1/auth/hardwareKey/selfApproval`.**
+  Reason: no API the stacks run sends the signal. Run that delivers the figure:
+  `node scripts/response-times/measure.js /hardware-key/approve` with an API that sends it. The page asks for the status
+  first and for the list only after the signal, because it calls no route the API does not offer; it reads the list and
+  the account's own keys side by side. The figure holds this whole path.
+- **`GET /v1/auth/hardwareKey/selfApproval/wait` (the event stream of that list; to its first event).** Reason and run: as
+  above.
+- **`POST /v1/auth/hardwareKey/selfApproval/challenge`, `/verify`, `/webAuthn/challenge` and `/webAuthn/verify`.** Reason:
+  as above, and only the confirmation of the person sends them, so no page visit does. Run that delivers the figure: a
+  full-stack run outside the CI with such an API, whose describe "approval of a YubiKey registered on the dashboard" in
+  `e2e-stack/specs/hardware-key.spec.ts` then approves a key on each path.
+
 The quote a sale of the DFX Web Wallet asks for again at the confirmation (DFXswiss/app#2703): the click that pays waits
 for it, because only the DFX API says whether the confirmed offer still holds. `scripts/response-times/measure.js` times
 page visits and never sends it. Both calls have the default maximum of 500 ms.
@@ -428,6 +471,22 @@ The Lightning payment of the DFX Web Wallet after a scan (DFXswiss/app#2731):
   Run that delivers the figure: the same full-stack run outside the CI, once the owner releases the heavy runs; cases 7,
   11, 13, 15 and 16 of `e2e-stack/specs/spark-lightning.spec.ts` send the call. Entered by DFXswiss/app#2731.
 
+The calls of `/wallet/ultra` with a 2-of-3 wallet of own keys (DFXswiss/app#2686). The figures at wallet-api are one
+request each of its `docs/response-times.csv` of 2026-12-24; its `submit` is in the known violations above, and
+`combine` with that many inputs is not measured there. The figures end to end at front-api are missing. The page asks
+for the account view only after the config has reported `ultra` (`docs/multisig-wallets.md`), which costs a round trip.
+
+| Page or call                                                                                                               | Waited for by                                                                             | Why not measured                                                                                                                                                                            | Run that delivers the figure                                                                                                                                                                      | Entered by        | Maximum ms |
+| -------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- | ---------: |
+| Page `/wallet/ultra` with the wallets of own keys of an open wallet                                                        | -                                                                                         | only the full-stack harness at a volume like production's delivers it, a heavy run the owner holds; `docs/response-times.csv` holds the page of the small page stack, whose wallet has none | `node scripts/response-times/measure.js` for the row `/wallet/ultra` on a stack whose wallet has such wallets                                                                                     | DFXswiss/app#2686 |        500 |
+| `GET /v1/wallet/config`, then `POST /v1/wallet/ultra/:blockchain/account` (5.2 ms at wallet-api)                           | the page `/wallet/ultra`, one after the other where the tab holds no config yet           | only the full-stack harness at a volume like production's delivers it, a heavy run the owner holds                                                                                          | the full-stack cases of the 2-of-3 wallets send it, which follow (`docs/own-key-wallets.md`, step 7); its time from a full-stack run outside the CI at a volume like production's that records it | DFXswiss/app#2686 |        500 |
+| `POST /v1/wallet/ultra/:blockchain/descriptor/challenge`                                                                   | the proof of a wallet of own keys, before a key signs                                     | only the full-stack harness at a volume like production's delivers it, a heavy run the owner holds; no figure at wallet-api yet, its route is not on `develop` there                        | the full-stack cases of the 2-of-3 wallets send it, which follow (`docs/own-key-wallets.md`, step 7); its time from a full-stack run outside the CI at a volume like production's that records it | DFXswiss/app#2686 |        500 |
+| `POST /v1/wallet/ultra/:blockchain/descriptor` (9.6 ms at wallet-api, without a proof)                                     | the end of a setup and of a take-over; the end of the proof                               | only the full-stack harness at a volume like production's delivers it, a heavy run the owner holds                                                                                          | the full-stack cases of the 2-of-3 wallets send it, which follow (`docs/own-key-wallets.md`, step 7); its time from a full-stack run outside the CI at a volume like production's that records it | DFXswiss/app#2686 |        500 |
+| `POST /v1/wallet/ultra/:blockchain/prepare` (19.3 ms at wallet-api), after a new `POST …/account`                          | "Check the payment" of a send                                                             | only the full-stack harness at a volume like production's delivers it, a heavy run the owner holds                                                                                          | the full-stack cases of the 2-of-3 wallets send it, which follow (`docs/own-key-wallets.md`, step 7); its time from a full-stack run outside the CI at a volume like production's that records it | DFXswiss/app#2686 |        500 |
+| `POST /v1/wallet/bitcoin/:blockchain/prepare/:prepareId/confirm/begin` and `…/cancel` of a payment of a wallet of own keys | the confirmation, also the second one; the release of a payment that ended, and "Discard" | only the full-stack harness at a volume like production's delivers it, a heavy run the owner holds                                                                                          | the full-stack cases of the 2-of-3 wallets send it, which follow (`docs/own-key-wallets.md`, step 7); its time from a full-stack run outside the CI at a volume like production's that records it | DFXswiss/app#2686 |        500 |
+| `POST /v1/wallet/ultra/:blockchain/combine` (10.3 ms at wallet-api)                                                        | each of the two signatures                                                                | only the full-stack harness at a volume like production's delivers it, a heavy run the owner holds                                                                                          | the full-stack cases of the 2-of-3 wallets send it, which follow (`docs/own-key-wallets.md`, step 7); its time from a full-stack run outside the CI at a volume like production's that records it | DFXswiss/app#2686 |        500 |
+| `POST /v1/wallet/ultra/:blockchain/descriptor/delete`                                                                      | "Remove from this account"                                                                | only the full-stack harness at a volume like production's delivers it, a heavy run the owner holds; no figure at wallet-api yet, its route is not on `develop` there                        | the full-stack cases of the 2-of-3 wallets send it, which follow (`docs/own-key-wallets.md`, step 7); its time from a full-stack run outside the CI at a volume like production's that records it | DFXswiss/app#2686 |        500 |
+
 ## Calls with a higher maximum
 
 Calls the app makes that wait by design for something outside the request, each with its maximum and the reason
@@ -439,10 +498,11 @@ reason from there: a difference is a defect of the row here.
 
 Three calls below have no row in the CSV file of DFXswiss/backend; their maximum and reason stand in its
 `scripts/response-times/requests.jsonl`: `GET /v1/lnurlp/wait/:id`, `GET /v1/paymentLink/payment/wait` and
-`POST /v1/buy/personalIban`. Those of the other eight stand in `docs/response-times.csv` of the repository named.
+`POST /v1/buy/personalIban`. Those of the other nine stand in `docs/response-times.csv` of the repository named.
 
 Compared on 2026-12-31 with `develop` of DFXswiss/backend at `be6feebf` and of DFXswiss/wallet-api at `0fe8f695`: every
-value and reason is the same.
+value and reason is the same. The call of an OpenCryptoPay payment was compared on 2027-01-01 with wallet-api at
+`d81c6465`.
 
 | Call                                                                       | Maximum ms | Reason                                                                                                                                                                                                                                                          | Defined by          |
 | -------------------------------------------------------------------------- | ---------: | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
@@ -456,6 +516,7 @@ value and reason is the same.
 | `GET /v1/plp` (the short form of the same call, from a link that holds it) |     11,500 | held wait of 10 s for a pending payment and at most 1 s to the last poll (createPayRequest in payment-link.service.ts) plus the default for the answer                                                                                                          | DFXswiss/backend    |
 | `POST /v1/buy/personalIban` (`/buy/personal-iban`)                         |     31,500 | waits at most 30 s for the answer of the worker and at most 1 s to the last poll (ANSWER_TIMEOUT_MS in worker-command.service.ts) plus the default for the answer                                                                                               | DFXswiss/backend    |
 | `GET /v1/wallet/lnurl/lookups/:id` (Spark wallet)                          |     20,500 | long poll: waits on purpose up to waitSeconds (at most 20 s) for the result of the lookup; 500 ms for its own work                                                                                                                                              | DFXswiss/wallet-api |
+| `GET /v1/wallet/open-crypto-pay/payments/:id` (OpenCryptoPay)              |     20,500 | long poll: waits on purpose up to waitSeconds (at most 20 s) for the sync service; 500 ms for its own work                                                                                                                                                      | DFXswiss/wallet-api |
 | `GET /v1/wallet/spark/sign-requests` (Spark wallet)                        |     25,500 | long poll: waits on purpose up to waitSeconds (at most 25 s) for a sign request; 500 ms for its own work                                                                                                                                                        | DFXswiss/wallet-api |
 
 ## How it was measured

@@ -210,7 +210,8 @@ export interface FakeWebAuthnState {
   requests: CeremonyRequest[];
 }
 
-function testChainAttestation(): { certificate: Buffer; key: KeyObject } {
+/** The attestation of a YubiKey of this run's FIDO test chain, for a registration (FakeYubiKey.create). */
+export function fidoTestAttestation(): { certificate: Buffer; key: KeyObject } {
   return {
     certificate: new X509Certificate(fromEnv('E2E_WEBAUTHN_TEST_LEAF_CERT')).raw,
     key: createPrivateKey(fromEnv('E2E_WEBAUTHN_TEST_LEAF_KEY')),
@@ -223,7 +224,7 @@ function testChainAttestation(): { certificate: Buffer; key: KeyObject } {
  */
 export async function serveFakeWebAuthn(page: Page, key: FakeYubiKey = new FakeYubiKey()): Promise<FakeWebAuthnState> {
   const state: FakeWebAuthnState = { key, mode: 'touch', created: [], asserted: [], requests: [] };
-  const attestation = testChainAttestation();
+  const attestation = fidoTestAttestation();
 
   await page.exposeFunction('__e2eFakeYubiKey', (kind: 'create' | 'get', request: CeremonyRequest): Answer => {
     state.requests.push(request);

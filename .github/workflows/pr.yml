@@ -201,6 +201,16 @@ jobs:
           node scripts/checks/visual-image.mjs
           node scripts/checks/passkey-visual-catalog.mjs
 
+      # DESIGN.md is the source of the app's design: it passes the linter of its format and its colours reach their
+      # contrast, the CSS variables and Tailwind values generated from it are current, and docs/page-inventory.csv names
+      # every route of src/App.tsx.
+      - name: Check the design system
+        run: |
+          node --test --experimental-test-coverage --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-coverage-include='scripts/design/generate.mjs' --test-coverage-include='scripts/checks/design-md.mjs' --test-coverage-include='scripts/checks/page-inventory.mjs' scripts/design/generate.test.mjs scripts/checks/design-md.test.mjs scripts/checks/page-inventory.test.mjs
+          node scripts/checks/design-md.mjs
+          node scripts/design/generate.mjs --check
+          node scripts/checks/page-inventory.mjs
+
       # In a job with `container:` a `run` step defaults to sh, not Bash: Bash-only syntax there needs the Bash shell.
       - name: Check the shell of container jobs
         run: |

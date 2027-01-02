@@ -573,6 +573,7 @@ describe('App routes', () => {
       'kyc/log',
       'file/download',
       'admin/hardware-keys',
+      'hardware-key/approve',
       'support/debug',
     ])('puts the staff route %s behind the gate', (path) => {
       expect(gated).toContain(path);
@@ -615,7 +616,7 @@ describe('App routes', () => {
   // The staff sign-in has no switch of this app: the API's switch hardwareKeyLogin only decides whether the proof is
   // required, and the API serves the hardware-key routes in both positions.
   describe('staff sign-in routes', () => {
-    const paths = ['hardware-key', 'hardware-key/add', 'admin/hardware-keys'];
+    const paths = ['hardware-key', 'hardware-key/add', 'hardware-key/approve', 'admin/hardware-keys'];
 
     // the page for a further YubiKey works with the pending session, so no gate may ask it for a proof first
     it('serves /hardware-key/add without the gate, as a screen of its own', () => {
@@ -629,6 +630,54 @@ describe('App routes', () => {
     it.each(paths)('serves /%s without a switch loader of the app', (path) => {
       expect(findRoute(Routes as RouteObject[], path).loader).toBeUndefined();
     });
+  });
+
+  // The staff pages move to the dashboard, and this page approves the YubiKey registered there: it is the one deliberate
+  // exception to the switch internalPages, and stays reachable behind the proof gate.
+  describe('approval of a YubiKey registered on the dashboard', () => {
+    const original = { ...FeatureFlags };
+
+    afterEach(() => {
+      Object.assign(FeatureFlags, original);
+    });
+
+    // Opens the address with every switch of the app in one position, also a switch added later, and answers the status
+    // with which the route table refused it (undefined: the page opens). A switched-off route answers from its loader.
+    async function refusalOf(address: string, on: boolean): Promise<number | undefined> {
+      for (const name of Object.keys(FeatureFlags)) FeatureFlags[name as keyof typeof FeatureFlags] = on;
+      const router = createMemoryRouter(Routes as RouteObject[], { initialEntries: [address] });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const [error] = Object.values(router.state.errors ?? {});
+      const matched = router.state.matches.map(({ route }) => route.path);
+      router.dispose();
+      expect(matched).toContain(address.slice(1));
+      return error?.status;
+    }
+
+    it('asks for the proof by the status of the API, without a role list, with a gate of its own identity', () => {
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const { HardwareKeyGate } = require('../components/hardware-key/hardware-key-gate');
+      const element = findRoute(Routes as RouteObject[], 'hardware-key/approve').element as JSX.Element;
+      const gate = element.props.children as JSX.Element;
+
+      expect(gate.type).toBe(HardwareKeyGate);
+      expect(gate.key).toBe('hardware-key-approve');
+      expect(gate.props.proofFor).toBeUndefined();
+      expect(lazyScreenLoads.map(({ path }) => path)).toContain('screens/hardware-key-approve.screen');
+    });
+
+    // A switch that closes this page with the staff pages fails here, whatever its name. The switched staff page next to
+    // it shows that the check sees a closed page.
+    it.each([
+      [true, undefined],
+      [false, 404],
+    ])(
+      'opens with every switch of the app %s, while a switched staff page then answers %s',
+      async (on, switchedStaffPage) => {
+        expect(await refusalOf('/support/debug', on)).toBe(switchedStaffPage);
+        expect(await refusalOf('/hardware-key/approve', on)).toBeUndefined();
+      },
+    );
   });
 
   describe('switch debugQuery', () => {
@@ -688,9 +737,11 @@ describe('App routes', () => {
     unmount();
   });
 
-  // The switch covers every route behind the hardware-key gate and nothing else. Every page of the real route table is
-  // opened in both positions, so a route that gets the gate later and is not covered fails here.
+  // The switch covers every route behind the hardware-key gate but one, and nothing else. Every page of the real route
+  // table is opened in both positions, so a route that gets the gate later and is not covered fails here.
   describe('switch internalPages', () => {
+    // the one page behind the gate that stays open: staff need it to move to the dashboard
+    const EXCEPTION = 'hardware-key/approve';
     const originalDebugQuery = FeatureFlags.debugQuery;
     const originalFetch = global.fetch;
     const mockFetch = jest.fn();
@@ -749,7 +800,16 @@ describe('App routes', () => {
       );
     });
 
-    it.each(pages)('covers the page "/%s" exactly when it is behind the gate', async (page) => {
+    it('keeps the approval of a YubiKey registered on the dashboard open, behind the gate', async () => {
+      const on = await visit(`/${EXCEPTION}`, true);
+
+      expect(on).toEqual({ location: `/${EXCEPTION}`, status: undefined, rendered: ['gate', expect.any(String)] });
+      expect(await visit(`/${EXCEPTION}`, false)).toEqual(on);
+      expect(isInternalPage(`/${EXCEPTION}`)).toBe(false);
+    });
+
+    const coveredPages = pages.filter((page) => page !== EXCEPTION);
+    it.each(coveredPages)('covers the page "/%s" exactly when it is behind the gate', async (page) => {
       const address = addressOf(page);
       const on = await visit(address, true);
       const off = await visit(address, false);
