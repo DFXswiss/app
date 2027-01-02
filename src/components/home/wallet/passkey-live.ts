@@ -324,6 +324,8 @@ export function startLiveUpdates(token: string, stream: boolean): () => void {
   return createLiveUpdates(token, stream).stop;
 }
 
+// Only the config's answer or failure opens and closes the stream, and holdLiveUpdates ends the config read (readConfig)
+// before it stops the live updates: neither is called after `stop`.
 interface LiveUpdates {
   stop: () => void;
   /**
@@ -530,13 +532,12 @@ function createLiveUpdates(token: string, stream: boolean): LiveUpdates {
       refreshTimer = undefined;
     },
     openStream: () => {
-      if (stopped || refused || !streamOff) return;
+      if (refused || !streamOff) return;
       streamOff = false;
       failures = 0;
       connect();
     },
     closeStream: () => {
-      if (stopped) return;
       // wallet-api answered that it has no stream: nothing is interrupted, also after a stream that was down or refused.
       setInterrupted(false);
       if (streamOff) return;

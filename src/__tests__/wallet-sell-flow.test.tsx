@@ -134,6 +134,7 @@ const mockTrade = {
   receiveSell: jest.fn(),
   pay: jest.fn(),
   resubmit: jest.fn(),
+  status: (txId: string): Promise<string | undefined> => mockTrade.payments.status(txId),
 };
 const mockUseEvmTrade = jest.fn();
 const mockJudgeEvm = jest.fn();
@@ -1928,6 +1929,30 @@ describe('WalletSellFlow for an EVM asset', () => {
       await polled.answer('confirmed');
       expect(doneTitle()).toHaveTextContent('Sale confirmed, DFX is processing it');
       expect(error).toHaveBeenCalledWith(LOST_LIVE_EVENT);
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  it('shows an older answer while a newer read is on its way, which stays owed when it fails', async () => {
+    const error = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const older = heldRead();
+      show(evmQuote(), done());
+      const newer = heldRead();
+      await act(async () => publishLiveVersion());
+      expect(mockTrade.payments.status).toHaveBeenCalledTimes(2);
+      await older.answer('broadcast');
+      expect(doneTitle()).toHaveTextContent('Sale waits for confirmation');
+      await newer.fail(new Error('down'));
+      expect(doneTitle()).toHaveTextContent('Sale waits for confirmation');
+      // The safety load comes before the repetition: it delivers what the event announced, so nothing was lost.
+      const delivered = heldRead();
+      await act(async () => publishLiveVersion(true));
+      expect(mockTrade.payments.status).toHaveBeenCalledTimes(3);
+      await delivered.answer('confirmed');
+      expect(doneTitle()).toHaveTextContent('Sale confirmed, DFX is processing it');
+      expect(error).not.toHaveBeenCalledWith(LOST_LIVE_EVENT);
     } finally {
       error.mockRestore();
     }

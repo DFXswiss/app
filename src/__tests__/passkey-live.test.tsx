@@ -1342,6 +1342,43 @@ describe('usePasskeyLiveUpdates', () => {
     view.unmount();
   });
 
+  // The wallet was left while its config was on the way: the failure that comes then starts nothing, the return does.
+  it.each([
+    ['the tab is hidden', () => setVisibility('hidden'), () => setVisibility('visible')],
+    ['the browser is offline', () => setOnline(false), () => setOnline(true)],
+  ])('waits for the return with a config read that fails while %s', async (_case, leave, comeBack) => {
+    let fail: (error: unknown) => void = () => undefined;
+    const getConfig = jest
+      .fn()
+      .mockReturnValueOnce(new Promise((_resolve, reject) => (fail = reject)))
+      .mockResolvedValue(offered);
+    mockUseWalletApi.mockReturnValue({ getConfig });
+    const view = render(<Probe token="t" />);
+    await act(flush);
+    expect(getConfig).toHaveBeenCalledTimes(1);
+
+    leave();
+    await act(async () => {
+      fail(new Error('down'));
+      await flush();
+    });
+    await advance(LIVE_BACKOFF_MAX_MS * 2);
+    expect(getConfig).toHaveBeenCalledTimes(1);
+    expect(calls).toHaveLength(0);
+    expect(refreshes).not.toHaveBeenCalled();
+
+    // The return reads the config at once, opens the one stream and loads once.
+    comeBack();
+    await act(flush);
+    expect(getConfig).toHaveBeenCalledTimes(2);
+    expect(calls).toHaveLength(1);
+    await advance(LIVE_DEBOUNCE_MS);
+    expect(refreshes).toHaveBeenCalledTimes(1);
+    await advance(LIVE_BACKOFF_MAX_MS);
+    expect(getConfig).toHaveBeenCalledTimes(2);
+    view.unmount();
+  });
+
   // A tab that shows again after a failed read loads once and reads the config at once; its answer must not drop that
   // load, whether it offers the stream, which goes on, or not, which ends it.
   it.each([
