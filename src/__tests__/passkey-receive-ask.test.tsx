@@ -916,6 +916,19 @@ describe('a payment that comes in while Receive is open', () => {
     expect(screen.queryByTestId('passkey-send-done')).toBeNull();
   });
 
+  it('takes no older payment for the one on screen when only an incomplete answer lacked the known one above it', async () => {
+    const cut = { complete: true, historyComplete: false };
+    const older: IncomingRow = { ...fresh, txid: 'older', confirmed: true };
+    const back: IncomingRow = { ...sent, txid: 'back' };
+    const { again } = await show('bitcoin', { history: [sent, old], ...cut });
+    await again('bitcoin', { history: [back, sent], ...cut });
+    await again('bitcoin', { history: [fresh, old], ...cut });
+    expect(screen.getByTestId('passkey-send-done')).toHaveTextContent(PAYMENT_INCOMING);
+    await again('bitcoin', { history: [back, older], ...cut, complete: false });
+    await again('bitcoin', { history: [old, older], ...cut });
+    expect(screen.queryByTestId('passkey-send-done')).toBeNull();
+  });
+
   it('takes no older payment for the one on screen once an incomplete answer showed the known one without its block', async () => {
     const cut = { complete: true, historyComplete: false };
     const older: IncomingRow = { ...fresh, txid: 'older', confirmed: true };
