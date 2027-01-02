@@ -113,7 +113,7 @@ the recorded navigations before each run, so each route gate judges its own run 
 Adding a route therefore means adding a claim in `e2e-stack/specs/registry/` and a test that navigates
 there.
 
-The ownership half of the gate needs neither the stack nor a browser. The lint job of the PR workflow
+The ownership half of the gate needs neither the stack nor a browser. The job `types` of the PR workflow
 runs it with the light checks ([their start](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#start-and-budget-of-the-checks)) (`npx playwright test --project=coverage-gate --no-deps` in `e2e-stack/`,
 without `E2E_FULL_RUN`), so a route without a claim, a second claim or a claim naming a missing suite
 fails before the stack is up. The same run loads every spec file of the harness that `e2e-stack/test-environments.json`
