@@ -6,7 +6,7 @@ import type {
   WalletSparkReceive,
   WalletSparkState,
 } from '@dfx.swiss/core';
-import { SPARK_WALLET_PAYMENTS_LIMIT, type SparkWalletInterface } from '@dfx.swiss/react';
+import type { SparkWalletInterface } from '@dfx.swiss/react';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   isLiveStreamOpen,
@@ -42,6 +42,8 @@ export const SPARK_COMPARE_READ_MS = 1_000;
 export const SPARK_RETRY_READ_MS = 1_000;
 /** How long one read may take. As long as the pause without events: the reads by the clock gave up a read by then too. */
 export const SPARK_READ_DEADLINE_MS = 15_000;
+/** How many payments "Show more" adds: the page of the package (its SPARK_WALLET_PAYMENTS_LIMIT). */
+export const SPARK_PAGE_SIZE = 20;
 // The package calls an invoice expired only on a read a minute after its end; the read here comes right after that.
 const RECEIVE_GRACE_MS = 61_000;
 const MAX_TIMEOUT_MS = 2 ** 31 - 1;
@@ -68,8 +70,8 @@ export interface SparkLink {
   subscribeOlder: (listener: () => void) => () => void;
   /** An older page of payments turned out to be another than the one the wallet was answered with: read it again. */
   subscribePayments: (listener: () => void) => () => void;
-  /** The payments read so far that follow `payment` in the list; undefined while no read said what follows it. */
-  paymentsAfter: (payment: WalletSparkPayment) => WalletSparkPayment[] | undefined;
+  /** The `count` payments read so far that follow `payment`, fewer only at the end of the list; undefined while unread. */
+  paymentsAfter: (payment: WalletSparkPayment, count: number) => WalletSparkPayment[] | undefined;
 }
 
 function pageReads(): boolean {
@@ -326,10 +328,11 @@ export function linkSparkSession(session: SparkWalletSession, eventDriven: () =>
         paymentsListeners.delete(listener);
       };
     },
-    paymentsAfter: ({ id }) => {
+    paymentsAfter: ({ id }, count) => {
       const place = known.findIndex((payment) => payment.id === id);
-      const after = known.slice(place + 1);
-      return place >= 0 && (ended || after.length > 0) ? after : undefined;
+      const after = known.slice(place + 1, place + 1 + count);
+      // Fewer may be what a new payment pushed out of the newest page: no answer for the page behind it.
+      return place >= 0 && (ended || after.length === count) ? after : undefined;
     },
   };
 }
@@ -426,7 +429,7 @@ export function useQuietSparkWallet(wallet: SparkWalletInterface): SparkWalletIn
 // page, as the package adds it: more would go again once the package has that page.
 function answeredPage(link: SparkLink | undefined, items: WalletSparkPayment[]): WalletSparkPayment[] | undefined {
   const last = items[items.length - 1];
-  return link && last && link.paymentsAfter(last)?.slice(0, SPARK_WALLET_PAYMENTS_LIMIT);
+  return link && last && link.paymentsAfter(last, SPARK_PAGE_SIZE);
 }
 
 /**

@@ -24,7 +24,7 @@ jest.mock('../components/home/wallet/passkey-live', () => {
 });
 
 import type { SparkWalletSession } from '@dfx.swiss/core';
-import { SparkWalletStore, type SparkWalletInterface } from '@dfx.swiss/react';
+import { SPARK_WALLET_PAYMENTS_LIMIT, SparkWalletStore, type SparkWalletInterface } from '@dfx.swiss/react';
 import { act, renderHook } from '@testing-library/react';
 import { useMemo, useSyncExternalStore } from 'react';
 import {
@@ -33,6 +33,7 @@ import {
   SPARK_COMPARE_READ_MS,
   SPARK_FALLBACK_READ_MS,
   SPARK_FALLBACK_RECEIVE_MS,
+  SPARK_PAGE_SIZE,
   SPARK_READ_DEADLINE_MS,
   SPARK_RETRY_READ_MS,
   useKeptShowMore,
@@ -563,21 +564,27 @@ describe('linkSparkSession', () => {
 
     it('names the payments behind one it read, and nothing while no read said what follows', async () => {
       const { link } = api(many(4));
-      expect(link.paymentsAfter(pay('p2') as never)).toBeUndefined();
+      const after = (id: string, count = 2) => link.paymentsAfter(pay(id) as never, count);
+      expect(after('p2')).toBeUndefined();
       await settled(link.session.payments({ offset: 0, limit: 2 }), 1);
-      expect(link.paymentsAfter(pay('p1') as never)).toEqual([pay('p2')]);
-      expect(link.paymentsAfter(pay('p2') as never)).toBeUndefined();
+      expect(after('p1', 1)).toEqual([pay('p2')]);
+      // One payment where two are asked for, and the end of the list is not known: no answer.
+      expect(after('p1')).toBeUndefined();
+      expect(after('p2')).toBeUndefined();
       await settled(link.session.payments({ offset: 2, limit: 2 }), 1);
-      expect(link.paymentsAfter(pay('p2') as never)).toEqual([pay('p3'), pay('p4')]);
-      expect(link.paymentsAfter(pay('p4') as never)).toBeUndefined();
+      expect(after('p2')).toEqual([pay('p3'), pay('p4')]);
+      expect(after('p1')).toEqual([pay('p2'), pay('p3')]);
+      expect(after('p4')).toBeUndefined();
       // The page behind the last payment is empty: the list ends there.
       await settled(link.session.payments({ offset: 4, limit: 2 }), 1);
-      expect(link.paymentsAfter(pay('p4') as never)).toEqual([]);
-      expect(link.paymentsAfter(pay('other') as never)).toBeUndefined();
+      expect(after('p3')).toEqual([pay('p4')]);
+      expect(after('p4')).toEqual([]);
+      expect(after('other')).toBeUndefined();
     });
 
     it('puts an older page behind the payment it follows, whatever moved the list while it was on its way', async () => {
-      const ids = (link: SparkLink) => link.paymentsAfter(pay('p1') as never)?.map(({ id }) => id);
+      const ids = (link: SparkLink, count: number) =>
+        link.paymentsAfter(pay('p1') as never, count)?.map(({ id }) => id);
       // The newest page moves the known payments before the older page, which wallet-api read before that, arrives.
       const first = api(many(4));
       await settled(first.link.session.payments({ offset: 0, limit: 2 }), 1);
@@ -587,28 +594,29 @@ describe('linkSparkSession', () => {
       await advance(100);
       void first.link.session.payments({ offset: 2, limit: 2 });
       await advance(READ_MS);
-      expect(ids(first.link)).toEqual(['p2', 'p3', 'p4']);
+      expect(ids(first.link, 3)).toEqual(['p2', 'p3', 'p4']);
 
       // wallet-api has the new payment already, and no read of the newest page told it yet.
       const second = api(many(4));
       await settled(second.link.session.payments({ offset: 0, limit: 2 }), 1);
       second.server.list = [pay('new'), ...many(4)];
       await settled(second.link.session.payments({ offset: 2, limit: 2 }), 1);
-      expect(ids(second.link)).toEqual(['p2', 'p3']);
+      expect(ids(second.link, 2)).toEqual(['p2', 'p3']);
+      expect(ids(second.link, 3)).toBeUndefined();
     });
 
     it('remembers the end of a list of exactly one page, until a page brings none of it', async () => {
       const { server, link } = api(many(2));
       const newest = () => settled(link.session.payments({ offset: 0, limit: 2 }), 1);
       await newest();
-      expect(link.paymentsAfter(pay('p2') as never)).toBeUndefined();
+      expect(link.paymentsAfter(pay('p2') as never, 2)).toBeUndefined();
       await settled(link.session.payments({ offset: 2, limit: 2 }), 1);
       await newest();
-      expect(link.paymentsAfter(pay('p2') as never)).toEqual([]);
+      expect(link.paymentsAfter(pay('p2') as never, 2)).toEqual([]);
       // The list grew by more than a page: the page behind the known ones is full and does not reach its old end.
       server.list = [pay('a'), pay('b'), pay('c'), pay('d'), ...many(2)];
       await settled(link.session.payments({ offset: 2, limit: 2 }), 1);
-      expect(link.paymentsAfter(pay('d') as never)).toBeUndefined();
+      expect(link.paymentsAfter(pay('d') as never, 2)).toBeUndefined();
     });
   });
 });
@@ -827,6 +835,27 @@ describe('useKeptShowMore', () => {
     for (let second = 0; second < 6; second += 1) await advance(1_000);
     expect(list.payments().loadingMore).toBe(false);
     expect(list.payments().items.map(({ id }) => id)).toEqual(ids.slice(0, 40));
+  });
+
+  it('gives up a page that never answers also when a payment arrives meanwhile', async () => {
+    const ids = [...all];
+    const list = await show(ids);
+    list.slow(100);
+    list.hang(true);
+    list.click();
+    await act(flush);
+    // The new payment pushes one out of the newest page: it is known, and no answer for the page behind the list.
+    ids.unshift('new');
+    for (let read = 0; read < 3; read += 1) {
+      await advance(SPARK_FALLBACK_READ_MS);
+      await advance(100);
+    }
+    expect(list.payments()).toMatchObject({ loadingMore: false, errorCode: 'page_timeout' });
+    expect(list.payments().items.map(({ id }) => id)).toEqual(ids.slice(0, 20));
+  });
+
+  it('counts a page as the package does', () => {
+    expect(SPARK_PAGE_SIZE).toBe(SPARK_WALLET_PAYMENTS_LIMIT);
   });
 
   it('ends the loading at the known end of the list, also when that page never answers again', async () => {
