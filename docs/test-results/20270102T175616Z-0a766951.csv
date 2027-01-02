@@ -1,0 +1,10 @@
+0a766951,2027-01-02T17:41:35Z,157.776,8,pass,,e2e/sign-in with a wallet
+0a766951,2027-01-02T17:11:30Z,1838.470,8,pass,,e2e/stack setup
+0a766951,2027-01-02T17:44:14Z,552.823,8,pass,,e2e/wallet connections
+0a766951,2027-01-02T16:09:18Z,6.996,4,pass,,jest/account
+0a766951,2027-01-02T16:10:00Z,70.421,4,pass,,jest/passkey sign-in
+0a766951,2027-01-02T16:11:52Z,12.631,4,pass,,jest/tooling
+0a766951,2027-01-02T16:12:48Z,27.016,4,pass,,jest/wallet connections
+0a766951,2027-01-02T16:13:54Z,5.697,4,pass,,jest/wallet support
+0a766951,2027-01-02T16:52:28Z,215.540,8,pass,,visual/sign-in
+0a766951,2027-01-02T16:56:05Z,190.907,8,pass,,visual/wallet support
