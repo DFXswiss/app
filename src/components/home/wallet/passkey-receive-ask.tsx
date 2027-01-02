@@ -56,15 +56,23 @@ function PasskeyReceiveDone({
 
 export type IncomingRow = Pick<PasskeyBitcoinHistoryRow, 'txid' | 'netAmount' | 'confirmed' | 'direction'>;
 
+// Where a payment stood in the complete answers.
+interface Stood {
+  // When it was last listed with its block; never (Infinity) while it waits for it, also after it lost it again.
+  readonly last: number;
+  // Those with their block that ever stood below it.
+  readonly below: ReadonlySet<string>;
+}
+
 // What the histories told since the page is open. It is never changed: every look at a history gives a new one.
 interface SeenPayments {
-  // How often a history was looked at: the time `came` and `blocked` are told in.
+  // How often a history was looked at: the time `came`, `blocked` and `last` are told in.
   readonly looks: number;
   readonly txids: ReadonlySet<string>;
   // The receive index wallet-api named last.
   readonly index?: number;
-  // Those a complete answer held with their block: when last, and which ones with their block ever stood below them.
-  readonly inBlock: ReadonlyMap<string, { readonly last: number; readonly below: ReadonlySet<string> }>;
+  // Every payment a complete answer listed.
+  readonly stood: ReadonlyMap<string, Stood>;
   // The incoming ones by txid, in the order they came in.
   readonly incoming: ReadonlyMap<string, SeenPayment>;
   // The first complete history was not cut, so every payment outside it is a later one. Undefined until it is there.
@@ -81,9 +89,11 @@ interface SeenPayment {
   readonly known: boolean;
   // Possibly an older payment that moved in: it came with its block, below every payment the page had seen.
   readonly older: boolean;
-  // The receive index wallet-api named until this payment came as the only new row and it named a later one: the address
+  // The receive index wallet-api named until this payment came as the only new row and it named the next one: the address
   // of that index was paid. Undefined where that is not certain.
   readonly paid?: number;
+  // The receive index wallet-api named when it came.
+  readonly named?: number;
   // When it was first seen, and since when it has its block: undefined while it waits for it.
   readonly came: number;
   readonly blocked?: number;
@@ -94,7 +104,7 @@ interface SeenPayment {
 const NOTHING_SEEN: SeenPayments = {
   looks: 0,
   txids: new Set(),
-  inBlock: new Map(),
+  stood: new Map(),
   incoming: new Map(),
   announced: [],
 };
@@ -113,25 +123,32 @@ function see(seen: SeenPayments, { history, complete, whole, index }: AccountAns
   const now = seen.looks + 1;
   const txids = history.map((row) => row.txid);
   const lastSeen = txids.reduce((last, txid, place) => (seen.txids.has(txid) ? place : last), -1);
-  // wallet-api lists the newest first and cuts at the end. So once a payment with its block is pushed out, every row still
-  // here stands above it, and one that was not listed above it then is no older one that moved in. An answer that is
-  // incomplete or not cut lacks rows for another reason, and so does one that still holds a payment from below the missing
-  // one: the chain was reorganised, and the missing one proves nothing.
-  const gone = [...seen.inBlock].filter(
+  // wallet-api lists the newest first and cuts at the end, so a payment with its block that is gone was pushed out by those
+  // above it, and a row that came after it was last listed is no older one that moved in. But a payment is also gone when
+  // the chain was reorganised, and then it proves nothing. That can be so when the answer still lists one from below it,
+  // or the row stands below one that stood above it. An answer that is incomplete or not cut lacks rows for another reason.
+  const gone = [...seen.stood].filter(
     ([txid, { below }]) => complete && !whole && !txids.includes(txid) && !txids.some((other) => below.has(other)),
   );
-  const pushedOut = Math.min(...gone.map(([, { last }]) => last));
+  const isLater = (came: number, place: number) => {
+    const above = txids.slice(0, place).map((txid) => seen.stood.get(txid)?.below);
+    return gone.some(([txid, { last }]) => last < came && !above.some((below) => below?.has(txid)));
+  };
+  const named = index ?? seen.index;
   const cameAlone = txids.filter((txid) => !seen.txids.has(txid)).length === 1;
-  const paid = cameAlone && Number(index) > Number(seen.index) ? seen.index : undefined;
+  const paid = cameAlone && Number(index) === Number(seen.index) + 1 ? seen.index : undefined;
   const incoming = new Map(seen.incoming);
   history.forEach((row, place) => {
     if (row.direction !== 'incoming') return;
     const older = !seen.whole && row.confirmed && place > lastSeen;
     const sats = Number(row.netAmount);
-    const payment = incoming.get(row.txid) ?? { sats, known, older, paid, came: now, beside: new Set<string>() };
+    const first = { sats, known, older, paid, named, came: now, beside: new Set<string>() };
+    const payment = incoming.get(row.txid) ?? first;
     incoming.set(row.txid, {
       ...payment,
-      older: payment.older && payment.came <= pushedOut,
+      // The first complete answer that lists it decides: in a later one the rows that tell of a reorganised chain can be
+      // gone themselves.
+      older: payment.older && (seen.stood.has(row.txid) || !isLater(payment.came, place)),
       blocked: row.confirmed ? (payment.blocked ?? now) : undefined,
       beside: new Set([...payment.beside, ...txids]),
     });
@@ -139,23 +156,22 @@ function see(seen: SeenPayments, { history, complete, whole, index }: AccountAns
   const settles = known && complete;
   // With every payment here, one that is gone was replaced by one that came after it.
   if (settles && whole) incoming.forEach((payment, txid) => incoming.set(txid, { ...payment, older: false }));
-  const inBlock = new Map(seen.inBlock);
+  const stood = new Map(seen.stood);
   if (complete) {
-    // From the last row up, so each one also takes over what ever stood below those under it.
-    const below = new Set<string>();
+    // From the last row up, so each one also takes over what ever stood below those with their block under it.
+    const lower = new Set<string>();
     [...history].reverse().forEach(({ txid, confirmed }) => {
-      if (!confirmed) return;
-      inBlock.get(txid)?.below.forEach((lower) => below.add(lower));
-      inBlock.set(txid, { last: now, below: new Set(below) });
-      below.add(txid);
+      const below = new Set([...lower, ...(stood.get(txid)?.below ?? [])]);
+      stood.set(txid, { last: confirmed ? now : Infinity, below });
+      if (confirmed) [txid, ...below].forEach((other) => lower.add(other));
     });
   }
   return {
     ...seen,
     looks: now,
     txids: new Set([...seen.txids, ...txids]),
-    index: index ?? seen.index,
-    inBlock,
+    index: named,
+    stood,
     incoming,
     whole: settles ? whole : seen.whole,
   };
@@ -175,8 +191,12 @@ const isKnown = ([[, first]]: Payment) => first.known;
 const hasOneOf = (payment: Payment, txids: readonly string[]) => payment.some(([txid]) => txids.includes(txid));
 // It waited for its block when it was first seen, so it is no older payment that moved in.
 const cameWaiting = (payment: Payment) => payment.some(([, { came, blocked }]) => came !== blocked);
-// A raised fee pays the same address, so what its first txid used up counts for it too.
-const paidIndex = (payment: Payment = []) => payment.map(([, { paid }]) => paid).find((paid) => paid !== undefined);
+// A raised fee pays the same address, so what its first txid used up counts for it too. But when wallet-api named that
+// address as unused again as this txid came, it pays another one and is no raised fee.
+function paidIndex(payment: Payment = [], current?: string): number | undefined {
+  const paid = payment.map(([, seen]) => seen.paid).find((index) => index !== undefined);
+  return payment.some(([txid, { named }]) => txid === current && Number(named) > Number(paid)) ? paid : undefined;
+}
 
 // The new payments among those of one amount, in the order they came in. Each txid is a raised fee of a payment before
 // it, or a payment of its own, which is new when its first txid is not known. Of all ways to read them the one with the
@@ -239,11 +259,11 @@ function look(seen: SeenPayments, answer: AccountAnswer): SeenPayments {
   if (onScreen && current) {
     // A txid that turned out to be another payment is none of it any more.
     const earlier = next.announced.filter((txid) => txid !== current && hasOneOf(onScreen, [txid]));
-    return { ...next, announced: [...earlier, current], paid: paidIndex(onScreen) };
+    return { ...next, announced: [...earlier, current], paid: paidIndex(onScreen, current) };
   }
   const first = txids.find((txid) => payments.some((payment) => hasOneOf(payment, [txid])));
   const announced = first ? [first] : [];
-  return { ...next, announced, paid: paidIndex(payments.find((payment) => hasOneOf(payment, announced))) };
+  return { ...next, announced, paid: paidIndex(payments.find((payment) => hasOneOf(payment, announced)), first) };
 }
 
 // The first incoming payment the page does not know. While wallet-api still syncs the account (`complete` false) older
@@ -272,7 +292,7 @@ function useNewIncoming(
 
 // The payment link of the asked amount for the address on screen, also when wallet-api names a newer one. A history row
 // does not name the address that was paid, so the note shows only with a payment of exactly that amount that used up the
-// address shown then, and only when the request stood by then. wallet-api names a later receive index once the address of
+// address shown then, and only when the request stood by then. wallet-api names the next receive index once the address of
 // the last one was used, in the same answer as the payment, and not when an earlier address was paid. The change of an own
 // payment can use the address too, but that payment is a new row of its own. With every address used wallet-api names no
 // later index, and the note stays away.

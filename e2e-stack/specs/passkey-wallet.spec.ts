@@ -1358,6 +1358,45 @@ test.describe('Passkey wallet with wallet-api', () => {
     await expectDesk(page);
   });
 
+  // The history names no address, so Receive tells by the receive index of wallet-api which payment answers the request.
+  it('Receive shows the note of a request with a payment to its address, and not with one to an earlier address', async ({
+    page,
+  }) => {
+    test.setTimeout(480_000);
+    test.skip(!switchOn('walletGlassDesign'), 'Receive asks for an amount with a note in the glass design');
+    await installPrfAuthenticator(page);
+    await openWallet(page);
+    await registerWallet(page, 'E2E receive note');
+    await expectEmptyWalletLoaded(page);
+    const done = page.getByTestId('passkey-send-done');
+    const amount = page.getByTestId('passkey-send-done-amount');
+    const leave = async () => {
+      await page.getByRole('button', { name: 'Done', exact: true }).click();
+      await expectDesk(page);
+    };
+    const earlier = await openReceiveAddress(page);
+    await payTo(earlier, 100_000);
+    await expectIncomingAfterFocus(page, 'Payment on its way');
+    await leave();
+
+    const address = await openReceiveAddress(page);
+    expect(address, 'wallet-api names the next address once the first one was paid').not.toBe(earlier);
+    await askForAmount(page, '0.002', 'Earlier address');
+    await payTo(earlier, 200_000);
+    await expectIncomingAfterFocus(page, 'Payment on its way');
+    await expect(amount).toHaveText('+0.002 BTC');
+    await expect(done).not.toContainText('Earlier address');
+    await leave();
+
+    expect(await openReceiveAddress(page), 'a payment to an earlier address uses up no other one').toBe(address);
+    await askForAmount(page, '0.003', 'This address');
+    await payTo(address, 300_000);
+    await expectIncomingAfterFocus(page, 'Payment on its way');
+    await expect(amount).toHaveText('+0.003 BTC');
+    await expect(done).toContainText('This address');
+    await leave();
+  });
+
   it('a payment to the receive address shows up, first unconfirmed, then confirmed', async ({ page }) => {
     // The failing price series waits for a run of the sync service's series jobs (every 10 minutes), and in another
     // run of this case on the same stack for one more before it; the three failures of the current price each wait

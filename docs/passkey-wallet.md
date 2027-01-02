@@ -894,8 +894,9 @@ der Bestätigung **Payment received**, mit Betrag, Netz und Status. Die Notiz st
 verlangten Betrag hat und als einzige neue Zahlung in der Antwort kam, in der wallet-api eine neue Empfangsadresse nennt:
 Dann ging sie an die Adresse der Anfrage. Eine Zahlung an eine frühere Adresse zeigt keine Notiz. Sind alle
 Empfangsadressen benutzt oder kommen mehrere Zahlungen zusammen, fehlt die Notiz. Für Spark und Lightning zeigt die Seite
-das nicht. Hatte wallet-api den Verlauf beim Öffnen der Seite gekürzt, gilt nur eine noch unbestätigte Zahlung als neu, damit keine ältere als neue erscheint. Erhöht jemand die
-Gebühr einer Zahlung, die du schon kennst, gilt sie bei gleichem Betrag weiter als dieselbe.
+das nicht. Hatte wallet-api den Verlauf beim Öffnen der Seite gekürzt, gilt nur eine noch unbestätigte Zahlung als neu,
+damit keine ältere als neue erscheint. Erhöht jemand die Gebühr einer Zahlung, die du schon kennst, gilt sie bei gleichem
+Betrag weiter als dieselbe.
 
 ![Empfangen: die aufgeklappte Zeile Set an amount mit Betrag, Währung und Notiz](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-receive-amount-chromium-linux.png)
 
