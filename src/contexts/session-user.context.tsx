@@ -39,7 +39,8 @@ import { createContext, PropsWithChildren, useContext, useEffect, useRef, useSta
 //   askAgain: a reader that still shows it asks again, one that is gone asks for nothing. When the load
 //   of a dispute fails while a load of a reason asked after it started is still running, that load
 //   carries the dispute: its reason keeps its place, no try is planned, and only its failure tries the
-//   dispute again. A session left or a provider gone plans no further try. The dispute never ends without an answer, because
+//   dispute again. A load of a reason asked while the try of a dispute waits carries the dispute the
+//   same way, and the planned try is cancelled. A session left or a provider gone plans no further try. The dispute never ends without an answer, because
 //   a state settled without one could refuse wrongly.
 // - Which reason is confirmed: confirmedReason names the last reason for which a load that started
 //   at or after its request has answered, so a reader can withhold what the user grants until the
@@ -133,7 +134,7 @@ export function SessionUserProvider({ children }: PropsWithChildren): JSX.Elemen
   // The SDK's user disputes the answer held here: that answer is disputed until a load from this one on answers.
   const [isDisputed, setIsDisputed] = useState(false);
   const disputeLoad = useRef(0);
-  // the load of a reason that carries a dispute whose own load failed while that load was running
+  // the load of a reason that carries a dispute: asked while its load ran and that load failed, or while its try waited
   const disputeCarrier = useRef(0);
   // the SDK's user object the effect below took last: a different one of the session's account in a render is a
   // replacement, disputed from that render on, before the effect starts its load
@@ -298,7 +299,15 @@ export function SessionUserProvider({ children }: PropsWithChildren): JSX.Elemen
     refreshReason.current = reason;
     // the reader asked itself: a try planned for the reason asks for nothing more
     waits.current.reason = false;
-    pendingReason.current = { reason, load: load(key, reason) };
+    const number = load(key, reason);
+    pendingReason.current = { reason, load: number };
+    // A dispute whose try waits goes to this load, which started after it: its answer ends the dispute, so the planned
+    // try is cancelled, and only a failure of this load plans it again.
+    if (waits.current.dispute) {
+      waits.current.dispute = false;
+      stopRetry();
+      disputeCarrier.current = number;
+    }
   }
 
   useEffect(() => {
