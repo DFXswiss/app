@@ -669,10 +669,11 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   // The same for the `swap` of a payment to DFX (wallet-api feature dfxSwap): nothing was stored or sent. The page of the
   // swap says that nothing was sent.
   SwapInvalid: null,
-  // Listed by @dfx.swiss/core 2.0.0-beta.15 to beta.21: the details of one asset, which the app does not offer yet, so
-  // the general sentence shows and the code goes to the diagnostic. The key proofs of a wallet of own keys
-  // (ProofRequired, SecondProofRequired, KeyFingerprintRepeated, ProofInvalid, ProofRateLimited) have their own texts
-  // above, with the wallets of own keys.
+  // Listed by @dfx.swiss/core 2.0.0-beta.15 to beta.21: the price, chart and position of one asset, when no asset with
+  // this key is listed. The page of an asset (passkey-asset-details.tsx) reads AssetNotFound itself and shows its own
+  // sentence; elsewhere the general sentence shows and the code goes to the diagnostic. The key proofs of a wallet of
+  // own keys (ProofRequired, SecondProofRequired, KeyFingerprintRepeated, ProofInvalid, ProofRateLimited) have their
+  // own texts above, with the wallets of own keys.
   AssetNotFound: null,
   // The e-mail routes of DFXswiss/wallet-api#183 (feature emailPasswordLogin), listed by @dfx.swiss/core of
   // DFXswiss/packages#356. The e-mail steps (passkey-email.tsx) read the retry time of the rate limit themselves.

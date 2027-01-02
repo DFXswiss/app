@@ -1,0 +1,21 @@
+5267e836,2026-12-31T19:12:58Z,716.169,8,pass,,e2e/passkey fiat values
+5267e836,2026-12-31T19:24:55Z,1559.955,8,fail,2027-01-10T00:00:00Z,e2e/passkey wallet
+5267e836,2026-12-31T19:50:56Z,89.071,8,pass,,e2e/passkey wallet functions
+5267e836,2026-12-31T18:45:21Z,1468.499,8,pass,,e2e/stack setup
+5267e836,2026-12-31T19:09:14Z,222.428,8,pass,,e2e/wallet entry points
+5267e836,2026-12-31T15:07:23Z,12.267,8,pass,,handbook image
+5267e836,2026-12-31T15:07:54Z,3.349,8,pass,,jest/app shell
+5267e836,2026-12-31T15:08:17Z,1.918,8,pass,,jest/errors
+5267e836,2026-12-31T15:08:38Z,3.306,8,pass,,jest/navigation and layout
+5267e836,2026-12-31T15:09:00Z,36.996,8,pass,,jest/passkey desk
+5267e836,2026-12-31T15:09:55Z,6.394,8,pass,,jest/passkey lightning
+5267e836,2026-12-31T15:10:20Z,7.329,8,pass,,jest/passkey settings
+5267e836,2026-12-31T15:10:47Z,117.936,8,pass,,jest/passkey sign-in
+5267e836,2026-12-31T15:13:05Z,4.466,8,pass,,jest/passkey values
+5267e836,2026-12-31T15:13:28Z,6.470,8,pass,,jest/passkey wallet
+5267e836,2026-12-31T15:13:53Z,4.809,8,pass,,jest/tooling
+5267e836,2026-12-31T15:14:18Z,3.990,8,pass,,jest/wallet client
+5267e836,2026-12-31T15:14:24Z,215.505,8,pass,,visual/passkey settings
+5267e836,2026-12-31T15:17:59Z,147.542,8,pass,,visual/passkey sign-in
+5267e836,2026-12-31T15:20:27Z,351.878,8,pass,,visual/passkey wallet
+5267e836,2026-12-31T15:26:19Z,326.643,8,pass,,visual/passkey wallet states

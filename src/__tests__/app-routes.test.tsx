@@ -217,6 +217,13 @@ describe('App routes', () => {
     expect((transaction.element as JSX.Element).type).toBe((wallet.element as JSX.Element).type);
   });
 
+  it('opens the details page of an asset on the same home screen as /wallet', () => {
+    const wallet = findRoute(Routes as RouteObject[], 'wallet');
+    const asset = findRoute(Routes as RouteObject[], 'wallet/asset/:asset');
+
+    expect((asset.element as JSX.Element).type).toBe((wallet.element as JSX.Element).type);
+  });
+
   it('declares exactly the passkey wallet routes that getMode treats as the wallet', () => {
     // /wallet/hardware is a screen of its own behind the switch hardwareWallets (tested below), not a desk page.
     const declared = collectPaths(Routes as RouteObject[]).filter(
