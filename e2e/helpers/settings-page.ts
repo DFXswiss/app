@@ -270,9 +270,14 @@ export function option(root: Page | FrameLocator, name: string | RegExp): Locato
   return root.getByRole('button', { name });
 }
 
-/** The three-dots button of a list row, found by a text in that row. */
-export function rowMenu(root: Page | FrameLocator, text: string): Locator {
-  return root.getByText(text, { exact: true }).first().locator('xpath=following::button[1]');
+/** The title of a list row. A tag such as "Active" stands in the same element, behind the title. */
+export function row(root: Page | FrameLocator, title: string): Locator {
+  return root.getByText(new RegExp(`^${title}`)).first();
+}
+
+/** The three-dots button of a list row, found by the title of that row. */
+export function rowMenu(root: Page | FrameLocator, title: string): Locator {
+  return row(root, title).locator('xpath=following::button[1]');
 }
 
 /** An entry of the open menu of a row. */

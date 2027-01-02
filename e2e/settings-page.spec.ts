@@ -8,6 +8,7 @@ import {
   menuEntry,
   openSettings,
   option,
+  row,
   rowMenu,
   select,
   settingsUrl,
@@ -79,13 +80,13 @@ test('empty lists', async ({ page }) => {
 
 test('bank accounts while they load', async ({ page }) => {
   const api = await openSettings(page, { banks: 'hold' });
-  await expect(page.getByText('Savings', { exact: true })).toBeVisible();
+  await expect(row(page, 'Savings')).toBeVisible();
   await shoot(page, api, 'banks-loading');
 });
 
 test('bank accounts that could not be loaded', async ({ page }) => {
   const api = await openSettings(page, { banks: 'error' });
-  await expect(page.getByText('Savings', { exact: true })).toBeVisible();
+  await expect(row(page, 'Savings')).toBeVisible();
   await expect(addBankAccount(page)).toHaveCount(0);
   await shoot(page, api, 'banks-failed');
 });
