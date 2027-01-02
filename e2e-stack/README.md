@@ -601,7 +601,8 @@ Because it reaches a public service, it belongs to no default run and to no CI j
 What the run does:
 
 1. It creates two fresh DFX Web Wallets, each in its own browser context with its own virtual authenticator.
-   Each turns on Settings → Expert mode and chooses Testnet (switch `walletExpertMode`, DFXswiss/app#2315), where
+   Each turns on Settings → Expert mode and chooses Testnet (switch `walletExpertMode` and a network of Testnet in
+   `networks` of wallet-api's config answer, without which the settings have no Expert mode; DFXswiss/app#2315), where
    Waystone is a network; wallet-api stores the choice, and every reload below checks that the wallet opens on Testnet
    again. Waystone is a row of the one asset list; Receive and Send are the desk's own buttons; Receive is followed by
    the Network choice of Testnet, Send opens Waystone at once without a choice; its grant, transfers and payments are rows of the one common history with links to waystone.info.

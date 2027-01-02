@@ -2757,7 +2757,8 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   the config answer the app loads: a choice for several networks of a mode, the deposit view at once for one. It follows the switch
   `walletExpertMode` of the switch set of the run: while that is off, Receive offers the families of the same networks
   where there is a choice (several of them, or the Ethereum address), the settings offer no mode, and the case ends on
-  Mainnet. Its loc counterpart
+  Mainnet. The settings offer no mode either while wallet-api offers no network of Testnet (`BitcoinMutinynet` or
+  `Waystone` in `networks`), whatever the switch says, and the case ends on Mainnet then too. Its loc counterpart
   `e2e-stack/specs/passkey-wallet-networks.spec.ts` checks one network on Mainnet: a build of the test switch set serves
   the regtest chain, a build of another set names Bitcoin Onchain on Receive and Send and says that it is not available.
   Its isolated cases are described under "Isolated wallet-api network profiles".
@@ -2793,7 +2794,7 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   DEV build, the only host where the app opens Waystone) against `wallet-api-dev-waystone`, the wallet-api image with
   `ENVIRONMENT=loc`, `WALLET_LOC_PROFILE=dev` and `WAYSTONE_REGTEST_MODE=shared` on `wallet-db-dev`, reached through the upstream `waystone` of
   `wallet-link-dev`. Waystone is a network of Testnet in Expert mode (DFXswiss/app#2315): each case turns on Settings ->
-  Expert mode -> Testnet (switch `walletExpertMode` on, wallet-api's settings of DFXswiss/wallet-api#232) and reads
+  Expert mode -> Testnet (switch `walletExpertMode` on, a network of Testnet offered by wallet-api, wallet-api's settings of DFXswiss/wallet-api#232) and reads
   Waystone through the shared screens only: its state on the Testnet home and its notice (alert, Try again; no row and no balance), the common history (the
   welcome grant's row with its state) and the deposit view of the one Receive flow. It proves the first opening's
   registration of the stable Waystone address after a refusal: the refusal with Try again in Waystone's notice, the wallet
@@ -2823,7 +2824,8 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   neither `walletExpertMode` nor `walletSettings`) and the app
   switch `walletReload` (off: nothing is restored, and the visitor signs in again, the e-mail account with its address
   and password). Any other run
-  declares one case per kind of wallet instead: the settings offer Expert mode exactly while its switch is on (Testnet
+  declares one case per kind of wallet instead: the settings offer Expert mode exactly while its switch is on and
+  wallet-api offers a network of Testnet in `networks` of its config answer (Testnet
   then names Waystone as unavailable where wallet-api offers it), a link to Waystone says that it is not available (where the wallet shows Testnet by itself, its notice on the home and its Receive page say so), the page asks no live Waystone
   route, and wallet-api holds no address, grant or archived address. What is
   replaced: there is no Waystone node, submission queue or grant reserve, and no sync service runs in the shared

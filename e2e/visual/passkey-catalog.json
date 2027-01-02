@@ -5446,7 +5446,7 @@
       "id": "expert-desk-settings-closed",
       "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-settings-closed",
-      "description": "Settings: the closed row Expert mode in the Advanced group (switch walletExpertMode), Off below its title"
+      "description": "Settings: the closed row Expert mode in the Advanced group (switch walletExpertMode and a network of Testnet offered by wallet-api), Off below its title"
     },
     {
       "id": "expert-desk-settings-mainnet",
@@ -5530,7 +5530,7 @@
       "id": "expert-phone-settings-closed",
       "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-settings-closed",
-      "description": "Settings: the closed row Expert mode in the Advanced group (switch walletExpertMode), Off below its title (phone)"
+      "description": "Settings: the closed row Expert mode in the Advanced group (switch walletExpertMode and a network of Testnet offered by wallet-api), Off below its title (phone)"
     },
     {
       "id": "expert-phone-settings-mainnet",
