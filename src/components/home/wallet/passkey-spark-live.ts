@@ -74,6 +74,8 @@ export interface SparkLink {
   paymentsAfter: (payment: WalletSparkPayment, count: number) => WalletSparkPayment[] | undefined;
   /** When the wallet last waited for the page behind its first `count` payments and got it; 0 while it never did. */
   answeredAt: (count: number) => number;
+  /** The user asks for a page anew: no answer to a request before this counts for `answeredAt` any more. */
+  forgetAnswers: () => void;
 }
 
 function pageReads(): boolean {
@@ -175,12 +177,14 @@ export function linkSparkSession(session: SparkWalletSession, eventDriven: () =>
   }
 
   // When a page the wallet waited for answered last, by its offset: a new payment changes what it follows, not that.
-  const answers = new Map<number, number>();
+  // Each click of the user starts a new one, and a request notes its answer in the one it started with.
+  let answers = new Map<number, number>();
 
   async function readPage(offset: number, limit: number): Promise<WalletSparkPayment[]> {
     const place = placeOf(offset);
+    const own = answers;
     const answer = await bounded(session.payments({ offset, limit }));
-    answers.set(offset, Date.now());
+    own.set(offset, Date.now());
     keep(place(), limit, answer.payments);
     return answer.payments;
   }
@@ -341,6 +345,9 @@ export function linkSparkSession(session: SparkWalletSession, eventDriven: () =>
       return place >= 0 && (ended || after.length === count) ? after : undefined;
     },
     answeredAt: (count) => answers.get(count) ?? 0,
+    forgetAnswers: () => {
+      answers = new Map();
+    },
   };
 }
 
@@ -447,7 +454,7 @@ function answeredPage(link: SparkLink | undefined, items: WalletSparkPayment[]):
  * clock overtake it each time before its own deadline. Then the list says that it failed, until the user asks again. A
  * page that did answer did not fail, however long the reads go on without a gap: `link` keeps it, the list shows it with
  * the next end of a read, and it is asked for until the package has it too. An answer `link` cannot show yet, because a
- * new payment moved the list and no newest page named it so far, starts that time anew.
+ * new payment moved the list and no newest page named it so far, starts that time anew, unless it answers a request of an earlier click.
  */
 export function useKeptShowMore(wallet: SparkWalletInterface, link: SparkLink | undefined): SparkWalletInterface {
   const [asked, setAsked] = useState(false);
@@ -476,6 +483,7 @@ export function useKeptShowMore(wallet: SparkWalletInterface, link: SparkLink | 
   return useMemo(() => {
     const ask = async (): Promise<void> => {
       firstAsk.current = 0;
+      link?.forgetAnswers();
       setFailed(false);
       setAsked(true);
     };
