@@ -21,6 +21,9 @@ import { expect, Page, Route, test } from './visual/fixtures';
  *   - GET /v2/user                (a mail, KYC level 50, both support capabilities not available without prerequisite)
  */
 
+// The app counts a user only for the account of its session (src/contexts/session-user.context.tsx). Any other user reads
+// as a failed load, which shows the same hint without proving the capability.
+const ACCOUNT = 1;
 const ADDRESS = '0x0000000000000000000000000000000000000001';
 const CLOSED_HINT = 'A support ticket cannot be created for this account.';
 
@@ -31,7 +34,7 @@ async function json(route: Route, body: unknown, status = 200): Promise<void> {
 function jwt(): string {
   const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
   return `${encode({ alg: 'none', typ: 'JWT' })}.${encode({
-    account: 1,
+    account: ACCOUNT,
     user: 1,
     address: ADDRESS,
     role: 'User',
@@ -87,6 +90,7 @@ async function installClosedTicketRoutes(page: Page): Promise<void> {
     if (method === 'GET' && path === '/v2/user') {
       const address = { address: ADDRESS, wallet: 'DFX', explorerUrl: 'https://example.invalid' };
       return json(route, {
+        accountId: ACCOUNT,
         id: 1,
         activeAddress: address,
         addresses: [address],

@@ -249,14 +249,17 @@ export function SessionUserProvider({ children }: PropsWithChildren): JSX.Elemen
         if (number <= outdatedLoad.current) return;
         // a failed load confirms nothing: the reason waiting for this load (by its number) waits no longer, so no later
         // answer counts it as done
-        if (pendingReason.current?.load === number) pendingReason.current = undefined;
+        const isPending = pendingReason.current?.load === number;
+        if (isPending) pendingReason.current = undefined;
         if (number === disputeLoad.current) {
           // any reason may load again after the load of a dispute failed; the next try of the dispute carries it
           refreshReason.current = undefined;
           waits.current.dispute = true;
           planRetry();
-        } else if (reason !== undefined && refreshReason.current === reason) {
-          // the reason asked for last may load again, and a reader that still shows it asks again after the wait
+        } else if (isPending) {
+          // The reason waited for this load (by its number, not by the reason: a later load of the same reason, such as
+          // the load of a dispute that carries it, keeps its place): it may load again, and a reader that still shows it
+          // asks again after the wait.
           refreshReason.current = undefined;
           waits.current.reason = true;
           planRetry();

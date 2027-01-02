@@ -388,6 +388,7 @@ export interface NetworkSources {
   // view says that the receive address is not known yet instead of loading.
   // `history`: the rows the desk already holds, so the page can say that a payment came in; `complete` false while
   // wallet-api still syncs the account, so rows may be missing; `historyComplete` false where wallet-api cut the list.
+  // `historyIndex`: the receive index of the same answer as the rows; `receiveIndex`, kept on the session, can be newer.
   bitcoin?: {
     read: () => string;
     receiveIndex: number | undefined;
@@ -395,6 +396,7 @@ export interface NetworkSources {
     history?: readonly IncomingRow[];
     complete?: boolean;
     historyComplete?: boolean;
+    historyIndex?: number;
   };
   // Values in the display currency for an asked amount (glass design), as on the send page.
   fiat?: SendFiat;
@@ -492,6 +494,7 @@ function PasskeyOnchainReceive({
           history={bitcoin.history}
           complete={bitcoin.complete !== false}
           whole={bitcoin.historyComplete !== false}
+          index={bitcoin.historyIndex}
           onDone={onDone}
         >
           {({ state, request, amount }) => (

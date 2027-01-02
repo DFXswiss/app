@@ -202,6 +202,14 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   SQL, the scope of `GET /v1/realunit/support/list`. A green run does not prove that the RealUnit app sends that
   header, how the account of a real RealUnit customer gets its service provider, or that production's wallet carries
   the name the API looks for.
+- **The VIP customer visuals and the full-stack case supply the volume's result and the volume.**
+  `e2e/support-vip-customer.spec.ts` answers the ticket list and the ticket data itself, with `isVipCustomer` as fixed
+  values, so a green run proves how the screens show those answers, not who is a VIP customer. It also builds the staff
+  session and answers `GET /v2/user` with the staff capabilities, so it does not prove who may open these screens. The
+  VIP customer case of
+  `e2e-stack/specs/support-dashboard.spec.ts` writes `user_data.buyVolume` by SQL, because the payment chain does not
+  run in the harness, and reads the answer of the real API. A green run does not prove that a transaction raises that
+  volume, and while the API leaves the field out it proves only that the screens show no star.
 - **The full-stack debug-query case switches the endpoint off through a planted setting.**
   `e2e-stack/specs/support-debug.spec.ts` adds `SupportDebug` to the list in the `disabledProcess` setting row as the
   starting state of its 403 case and restores the row afterwards, so a green run proves the page shows the API's
@@ -5074,8 +5082,9 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   type-checks; it runs in the full-stack runs outside the CI.
 - **What the passkey reload keeps on the device, key by key, and the unit cases that prove each removal leaves nothing
   behind** (switch `walletPasskeyOnOpen` on unless a case says otherwise; "reload tests" is
-  `src/__tests__/passkey-reload.test.ts`). The time of activity exists only together with the marker (the rule in the
-  header of `passkey-reload.ts`); `src/__tests__/passkey-reload-marker.test.ts` parses `passkey-reload.ts` and
+  `src/__tests__/passkey-reload-cases.ts`, whose cases run from `passkey-reload.test.ts`,
+  `passkey-reload-password.test.ts`, `passkey-reload-prf.test.ts` and `passkey-reload-idle.test.ts` beside it). The time of
+  activity exists only together with the marker (the rule in the header of `passkey-reload.ts`); `src/__tests__/passkey-reload-marker.test.ts` parses `passkey-reload.ts` and
   `passkey-opening.ts` with the TypeScript compiler and fails on any node whose text is `localStorage` or
   `sessionStorage` (an identifier, a string literal or a template without substitutions) other than the storage of a
   direct call of its own method with its own key in an accessor function, on any computed access (`[…]`) on `window`,
