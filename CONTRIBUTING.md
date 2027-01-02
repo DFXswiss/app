@@ -762,8 +762,8 @@ build with the switch off has it.
   off or names no `features`, or before it arrives, the desk shows the balance chart and asks
   wallet-api for none of `GET /v1/wallet/portfolio`, `/portfolio/history` and `/assets`; a portfolio read answered with
   403 `WalletFeatureDisabled` shows the balance chart as well, and without `assetList` the desk leaves out the asset list.
-  The home without the asset list never shows a row with the amount of the Bitcoin account: its details ("Show wallet")
-  say "Assets not available" and keep the addresses. With Lightning on (the spark family below) it names no amount of the Bitcoin
+  The home without the asset list never shows a row with the amount of the Bitcoin account: once the config of
+  wallet-api has answered, its details ("Show wallet") say "Assets not available" and list the addresses. With Lightning on (the spark family below) it names no amount of the Bitcoin
   account at all, neither as the total nor as the balance chart, because it would be one network of the asset Bitcoin
   alone. The asset list has one row per entry of
   `holdings` of `GET /v1/wallet/portfolio`, the balance of an asset over all its networks: wallet-api sums, names, orders
@@ -2598,8 +2598,8 @@ DFXswiss/wallet-api, part "Portfolio", "Balances by asset, never by blockchain".
 Known gap: the test coins on Waystone (Testnet of Expert mode) are in no balance by asset yet. The asset registry of
 wallet-api states them as the test Bitcoin (`Waystone:BTC` is `test:BTC`), but wallet-api has no portfolio source for
 Waystone: it stores no balance of it as a holding, so `holdings` lacks it. The row of the test Bitcoin therefore lacks
-these coins, and the overview says so without an amount: "Some of your test coins are not in this list yet.", or "Assets
-not available" where the wallet holds test coins on Waystone alone. Until then Send names the confirmed balance on
+these coins, and the overview says so without an amount: below a list that has rows, "Some of your test coins are not
+in this list yet."; where the list has no row once the networks have answered, "Assets not available". Until then Send names the confirmed balance on
 Waystone. The gap closes in wallet-api, with no change here: as soon as `holdings` counts these coins, the row shows them
 and the sentence is gone. The app never adds them itself.
 
