@@ -8,8 +8,10 @@ const mockKept = jest.fn();
 const mockKeep = jest.fn();
 const mockForget = jest.fn();
 const mockClaim = jest.fn();
-// Whether another view may have sent the payment this one leaves.
+const mockHold = jest.fn();
+// What the record says of the payment this view leaves.
 const mockLeave = jest.fn();
+const mockOutcome = jest.fn();
 const mockWalletApi = { getBitcoinFees: jest.fn(), getBtcValue: jest.fn(), checkDestination: jest.fn() };
 let mockDestinationCheck = false;
 let mockPanel: Record<string, unknown> = {};
@@ -25,6 +27,7 @@ jest.mock('../components/home/wallet/passkey-wallet-features', () => ({
 jest.mock('../components/home/wallet/passkey-hardware-payment', () => ({
   sendFromDevice: (...args: unknown[]) => mockSend(...args),
   resubmitFromDevice: (...args: unknown[]) => mockResubmit(...args),
+  outcomeFromDevice: (...args: unknown[]) => mockOutcome(...args),
 }));
 jest.mock('../components/home/wallet/passkey-hardware-kept', () => ({
   ...jest.requireActual('../components/home/wallet/passkey-hardware-kept'),
@@ -32,7 +35,8 @@ jest.mock('../components/home/wallet/passkey-hardware-kept', () => ({
   keepPayment: (...args: unknown[]) => mockKeep(...args),
   forgetPayment: (...args: unknown[]) => mockForget(...args),
   claimPayment: (...args: unknown[]) => mockClaim(...args),
-  leavePayment: async (...args: unknown[]) => (await mockLeave(...args)) ?? false,
+  holdPayment: async (...args: unknown[]) => mockHold(...args),
+  leavePayment: async (...args: unknown[]) => (await mockLeave(...args)) ?? 'unsent',
   newView: () => 'view-1',
 }));
 jest.mock('../components/home/wallet/wallet-client', () => ({
@@ -625,18 +629,22 @@ describe('the send of a device account', () => {
     Object.assign(coded('submit-refused'), { refusal: { code, userMessage: 'Refused.', retryable } });
   const own = [['w1', 'view-1', 'p1']];
 
-  // What a submit ends with, whether another view may have sent the payment, and what then becomes of the record and of
-  // the failure this view shows.
-  it.each<[string, () => Error, boolean, string, unknown[][], unknown[][]]>([
-    ['an unknown outcome', () => coded('submit-unknown'), false, 'submit-unknown', [], []],
-    ['a refusal for now', () => refusedWith('PaymentUnresolved', true), false, 'submit-refused', own, []],
-    ['one while another view sends it', () => refusedWith('PaymentUnresolved', true), true, 'submit-unknown', own, []],
-    ['a refusal for good', () => refusedWith('PrepareExpired', false), true, 'submit-refused', [], [['w1', 'p1']]],
-    ['a final refusal of something else', () => refusedWith('Unknown', false), false, 'submit-unknown', [], []],
-    ['an end before the submit', () => coded('sign-check-refused'), false, 'sign-check-refused', own, []],
-    ['one while another view sends it', () => coded('sign-check-refused'), true, 'submit-unknown', own, []],
-  ])('keeps the payment before its submit, and after %s as it says', async (_n, answer, stays, code, left, over) => {
-    mockLeave.mockResolvedValue(stays);
+  // What a submit ends with, what the record says of the payment then, and what becomes of the record and of the failure
+  // this view shows while wallet-api does not say the outcome.
+  const forNow = () => refusedWith('PaymentUnresolved', true);
+  const ended = () => coded('sign-check-refused');
+  it.each<[string, () => Error, string, string, unknown[][], unknown[][]]>([
+    ['an unknown outcome', () => coded('submit-unknown'), 'unsent', 'submit-unknown', [], []],
+    ['a refusal for now', forNow, 'unsent', 'submit-refused', own, []],
+    ['one while another view sends it', forNow, 'held', 'submit-unknown', own, []],
+    ['one while the record says nothing', forNow, 'unknown', 'submit-unknown', own, []],
+    ['a refusal for good', () => refusedWith('PrepareExpired', false), 'held', 'submit-refused', [], [['w1', 'p1']]],
+    ['a final refusal of something else', () => refusedWith('Unknown', false), 'unsent', 'submit-unknown', [], []],
+    ['an end before the submit', ended, 'unsent', 'sign-check-refused', own, []],
+    ['one while another view sends it', ended, 'held', 'submit-unknown', own, []],
+  ])('keeps the payment before its submit, and after %s as it says', async (_n, answer, leaving, code, left, over) => {
+    mockLeave.mockResolvedValue(leaving);
+    mockOutcome.mockRejectedValue(coded('submit-unknown'));
     mockSend.mockImplementation(async (_send, _wallet, _input, confirm) => {
       await confirm(REVIEW);
       await mockDeviceSend.mock.calls[0][2](KEPT.prepared, KEPT.signed, undefined, false);
@@ -646,6 +654,8 @@ describe('the send of a device account', () => {
     await expect(pay()).resolves.toMatchObject({ code });
     expect(mockLeave.mock.calls).toEqual(left);
     expect(mockForget.mock.calls).toEqual(over);
+    // What stays open holds the next payment off.
+    expect(mockHold).toHaveBeenCalledTimes(code === 'submit-unknown' ? 1 : 0);
     expect(props.onHeld).toHaveBeenLastCalledWith(code !== 'sign-check-refused');
     expect(mockKeep).toHaveBeenCalledWith(
       'w1',
@@ -656,6 +666,42 @@ describe('the send of a device account', () => {
       { input: INPUT, review: REVIEW },
       expect.any(Function),
     );
+  });
+
+  // wallet-api is asked where neither the refusal nor the record says how the payment ended.
+  it.each<[string, () => Error, string, () => Promise<unknown>, object, unknown[][]]>([
+    ['was sent', forNow, 'unknown', async () => SENT, SENT, []],
+    ['is in a block', forNow, 'unknown', async () => ({ ...SENT, status: 'confirmed' }), SENT, [['w1', 'p1']]],
+    [
+      'was never sent, and offers no submit of it again',
+      forNow,
+      'unknown',
+      () => Promise.reject(refusedWith('PaymentNotSubmitted', false)),
+      { code: 'submit-refused', refusal: { code: 'PaymentNotSubmitted' } },
+      [['w1', 'p1']],
+    ],
+    [
+      'was never sent, and keeps the final refusal',
+      () => refusedWith('Unknown', false),
+      'unsent',
+      () => Promise.reject(refusedWith('PaymentNotSubmitted', false)),
+      { code: 'submit-refused', refusal: { code: 'Unknown' } },
+      [['w1', 'p1']],
+    ],
+  ])('shows what wallet-api says: the payment %s', async (_name, answer, leaving, outcome, shown, over) => {
+    mockLeave.mockResolvedValue(leaving);
+    mockOutcome.mockImplementation(outcome);
+    mockSend.mockImplementation(async (_send, _wallet, _input, confirm) => {
+      await confirm(REVIEW);
+      await mockDeviceSend.mock.calls[0][2](KEPT.prepared, KEPT.signed, undefined, false);
+      throw answer();
+    });
+    show();
+    await expect(pay()).resolves.toMatchObject(shown);
+    expect(mockOutcome).toHaveBeenCalledWith(send, expect.objectContaining({ code: 'submit-unknown' }));
+    // The record is there before wallet-api is asked.
+    expect(mockHold.mock.invocationCallOrder[0]).toBeLessThan(mockOutcome.mock.invocationCallOrder[0]);
+    expect(mockForget.mock.calls).toEqual(over);
   });
 
   // An earlier submit of it had no answer: no refusal of the next one proves that it was not sent, unless it is final.
@@ -723,6 +769,17 @@ describe('the send of a device account', () => {
     // A submit that may not be the first needs the record; only a first one writes it.
     await mockDeviceSend.mock.calls[0][2](KEPT.prepared, KEPT.signed, undefined, true);
     expect(mockClaim.mock.calls).toEqual(own);
+    // Only a record that is gone is put back before the outcome is asked; the last submit failed without an answer.
+    const held = mockHold.mock.calls.length;
+    for (const [code, puts] of [
+      ['payment-record-unavailable', 0],
+      ['payment-record-gone', 1],
+    ] as const) {
+      mockClaim.mockRejectedValueOnce(coded(code));
+      const submit = mockDeviceSend.mock.calls[0][2](KEPT.prepared, KEPT.signed, undefined, true);
+      await expect(submit).rejects.toMatchObject({ code });
+      expect(mockHold).toHaveBeenCalledTimes(held + puts);
+    }
     expect(mockKeep).not.toHaveBeenCalled();
     await mockDeviceSend.mock.calls[0][2](KEPT.prepared, KEPT.signed, undefined, false);
     expect(mockKeep).toHaveBeenCalledTimes(1);

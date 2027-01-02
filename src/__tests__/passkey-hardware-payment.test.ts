@@ -8,7 +8,11 @@ jest.mock('../components/home/wallet/passkey-send-review', () => ({
 }));
 
 import type { HardwareWalletEntry } from '../components/home/wallet/passkey-hardware-api';
-import { resubmitFromDevice, sendFromDevice } from '../components/home/wallet/passkey-hardware-payment';
+import {
+  outcomeFromDevice,
+  resubmitFromDevice,
+  sendFromDevice,
+} from '../components/home/wallet/passkey-hardware-payment';
 import type { SendInput, SendReview } from '../components/home/wallet/passkey-transfer';
 import type { DeviceSend } from '../components/home/wallet/wallet-client';
 import { DEVICE_ERROR_TEXT, DeviceTransportError } from '../hardware/device-transport';
@@ -266,6 +270,17 @@ describe('a payment of a device account', () => {
       expect(await failure(resubmitFromDevice(device(), kept))).toBe(kept);
       expect(sender.outcome).not.toHaveBeenCalled();
     });
+  });
+
+  it('is asked for its outcome without a submit, and stays open where a block can still turn the answer', async () => {
+    const kept = coded('submit-unknown', { prepared: PREPARED, signed: SIGNED });
+    sender.outcome.mockResolvedValueOnce({ ...SENT, status: 'queued' });
+    await expect(outcomeFromDevice(device(), kept)).resolves.toMatchObject({ ...SENT, status: 'queued' });
+    sender.outcome.mockRejectedValueOnce(coded('BroadcastRejected'));
+    expect(await failure(outcomeFromDevice(device(), kept))).toMatchObject({ code: 'submit-unknown' });
+    sender.outcome.mockRejectedValueOnce(new Error('network'));
+    expect(await failure(outcomeFromDevice(device(), kept))).toBe(kept);
+    expect(sender.submit).not.toHaveBeenCalled();
   });
 
   it('submits the same signed payment on Try again, never a new one', async () => {

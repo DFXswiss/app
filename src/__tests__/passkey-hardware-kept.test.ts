@@ -41,17 +41,13 @@ function keep(
   txid = TXID,
   view = 'view-1',
 ) {
+  return tab.keepPayment('w1', view, ...signedPayment(prepareId, txid), undefined, SHOWN, landed);
+}
+const hold = (tab: Tab, prepareId: string) =>
+  tab.holdPayment('w1', ...signedPayment(prepareId, TXID), undefined, SHOWN);
+function signedPayment(prepareId: string, txid: string): [Parameters<Tab['keepPayment']>[2], Kept.SignedTransaction] {
   const prepared = { blockchain: 'Bitcoin', prepare: { prepareId, expiresAt: '2030-01-01', psbt: 'psbt', txid } };
-  const signed = { hex: '00', txid };
-  return tab.keepPayment(
-    'w1',
-    view,
-    prepared as unknown as Parameters<Tab['keepPayment']>[2],
-    signed as Kept.SignedTransaction,
-    undefined,
-    SHOWN,
-    landed,
-  );
+  return [prepared as unknown as Parameters<Tab['keepPayment']>[2], { hex: '00', txid } as Kept.SignedTransaction];
 }
 const idOf = (kept: KeptPayment) => kept.prepared.prepare.prepareId;
 const keptIds = async (tab: Tab) => (await tab.keptPayments('w1')).map(idOf);
@@ -133,20 +129,77 @@ describe('the kept payments of an account in two tabs of a browser', () => {
     await keep(first, X);
     await second.claimPayment('w1', 'view-2', X);
     expect(await viewsOf(first)).toEqual([['view-1', 'view-2']]);
-    expect(await first.leavePayment('w1', 'view-1', X)).toBe(true);
+    expect(await first.leavePayment('w1', 'view-1', X)).toBe('held');
     expect(await viewsOf(second)).toEqual([['view-2']]);
-    expect(await second.leavePayment('w1', 'view-2', X)).toBe(false);
+    // It left already; the other one still may have sent it.
+    expect(await first.leavePayment('w1', 'view-1', X)).toBe('held');
+    expect(await second.leavePayment('w1', 'view-2', X)).toBe('unsent');
     expect(await keptIds(first)).toEqual([]);
+    expect(await first.leavePayment('w1', 'view-1', X)).toBe('unknown');
+  });
+
+  it('are unsent for a view that never wrote them, and for one that removed them before', async () => {
+    expect(await first.leavePayment('w1', 'view-1', X)).toBe('unsent');
+    await keep(first, X);
+    expect(await first.leavePayment('w1', 'view-1', X)).toBe('unsent');
+    expect(await first.leavePayment('w1', 'view-1', X)).toBe('unsent');
+  });
+
+  it('are not called unsent by a view whose record another tab removed', async () => {
+    await keep(first, X);
+    await second.claimPayment('w1', 'view-2', X);
+    await second.forgetPayments('w1', () => true);
+    expect(await first.leavePayment('w1', 'view-1', X)).toBe('unknown');
+  });
+
+  it('are not called unsent, and stay, when the record names no views', async () => {
+    await keep(first, X);
+    const database = await new Promise<IDBDatabase>((resolve) => {
+      const request = indexedDB.open('dfx-wallet');
+      request.onsuccess = () => resolve(request.result as unknown as IDBDatabase);
+    });
+    await new Promise<void>((resolve) => {
+      const transaction = database.transaction('kv', 'readwrite');
+      const store = transaction.objectStore('kv');
+      const key = ['hardware-kept-payment', 'w1'];
+      const request = store.get(key);
+      request.onsuccess = () => {
+        const [{ views: _views, ...payment }] = request.result as KeptPayment[];
+        store.put([payment], key);
+      };
+      transaction.oncomplete = () => resolve();
+    });
+    database.close();
+    expect(await first.leavePayment('w1', 'view-1', X)).toBe('unknown');
+    expect(await keptIds(second)).toEqual([X]);
+  });
+
+  it('are put back only for their outcome: they hold the next one off and are submitted no more', async () => {
+    await hold(first, X);
+    expect(await second.keptPayments('w1')).toMatchObject([{ views: [], outcomeOnly: true, ...SHOWN }]);
+    await expect(keep(second, Y)).rejects.toMatchObject({ code: 'PaymentUnresolved' });
+    await expect(second.claimPayment('w1', 'view-2', X)).rejects.toMatchObject({ code: 'payment-record-gone' });
+    await expect(keep(first, X)).rejects.toMatchObject({ code: 'payment-record-gone' });
+    await first.forgetPayment('w1', X);
+    expect(await keptIds(second)).toEqual([]);
+  });
+
+  it('stay as they are when one that is there is put back', async () => {
+    await keep(first, X);
+    await hold(second, X);
+    const [payment] = await first.keptPayments('w1');
+    expect(payment.views).toEqual(['view-1']);
+    expect(payment).not.toHaveProperty('outcomeOnly');
   });
 
   it('are submitted again only while they are there', async () => {
     await keep(first, X);
-    expect(await first.leavePayment('w1', 'view-1', X)).toBe(false);
+    expect(await first.leavePayment('w1', 'view-1', X)).toBe('unsent');
     await expect(second.claimPayment('w1', 'view-2', X)).rejects.toMatchObject({ code: 'payment-record-gone' });
     // Neither brings it back beside the next payment, and a refusal of the one that is gone leaves that alone.
     await keep(first, Y);
     await expect(second.claimPayment('w1', 'view-2', X)).rejects.toMatchObject({ code: 'payment-record-gone' });
-    expect(await second.leavePayment('w1', 'view-2', X)).toBe(false);
+    expect(await second.leavePayment('w1', 'view-2', X)).toBe('unsent');
     expect(await keptIds(second)).toEqual([Y]);
   });
 
@@ -157,7 +210,7 @@ describe('the kept payments of an account in two tabs of a browser', () => {
       second.claimPayment('w1', 'view-2', X),
     ]);
     const claimed = claim.status === 'fulfilled';
-    expect(stays).toEqual({ status: 'fulfilled', value: claimed });
+    expect(stays).toEqual({ status: 'fulfilled', value: claimed ? 'held' : 'unsent' });
     expect(await keptIds(first)).toEqual(claimed ? [X] : []);
   });
 
@@ -224,7 +277,29 @@ describe('a change of the record', () => {
     await expect(keep(tab, Y, () => true)).rejects.toMatchObject({ code: 'PaymentNotSubmitted' });
     await expect(tab.claimPayment('w1', 'view-2', X)).rejects.toMatchObject({ code: 'payment-record-unavailable' });
     await tab.forgetPayment('w1', X);
-    expect(await tab.leavePayment('w1', 'view-1', X)).toBe(false);
+    expect(await tab.leavePayment('w1', 'view-1', X)).toBe('unknown');
+    jest.restoreAllMocks();
+    expect(await keptIds(tab)).toEqual([X]);
+  });
+
+  it('reads no payments until one it has to put back is written', async () => {
+    const tab = openTab();
+    await keep(tab, X);
+    await tab.forgetPayment('w1', X);
+    const broken = () =>
+      jest.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(() => {
+        throw new Error('no space');
+      });
+    broken();
+    await hold(tab, X);
+    await expect(tab.keptPayments('w1')).rejects.toThrow('no space');
+    jest.restoreAllMocks();
+    expect(await keptIds(tab)).toEqual([X]);
+    expect(await keptIds(openTab())).toEqual([X]);
+    // One that is over by then is not written any more.
+    broken();
+    await hold(tab, Y);
+    await tab.forgetPayment('w1', Y);
     jest.restoreAllMocks();
     expect(await keptIds(tab)).toEqual([X]);
   });

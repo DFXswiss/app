@@ -92,10 +92,19 @@ The IDs are those `docs/own-key-wallets.md` refers to.
     record: once it is gone, nothing is submitted and wallet-api is asked for the outcome, which also ends a payment it
     never received; while the device cannot read it, nothing is submitted and the payment stays as it was. A refusal that
     proves only that this view sent nothing (one that holds for now, or an end before the submit) takes this view out of
-    the record. The record goes when no view is left in it; else this view reads "The payment may have been sent." as
+    the record. The payment is shown as refused, and the form comes back, only when this view removed the record as the
+    last one in it, or never wrote it. While another view is in it, this view reads "The payment may have been sent." as
     well and offers no new payment.
+  - A record that is gone, does not name this view or cannot be changed says nothing of the payment: another tab may
+    have removed it because a block holds the payment. wallet-api is asked for the outcome then, and also after a final
+    refusal that does not say that it never takes the payment, as every further submit would only meet it again. The
+    payment was sent, or was never sent and is over; while wallet-api does not say, the view reads "The payment may have
+    been sent." and follows the account.
+  - A payment that stays open and whose record is gone is written back only for its outcome, before wallet-api is asked:
+    Send opens on it and no other payment can be sent, and "Try again" asks for the outcome and submits nothing. While
+    the device cannot write it, this tab remembers it and Send shows no form.
   - The record goes only with the end of the payment: the account shows it, or what replaced it, in a block; wallet-api
-    answers a submit that it is in a block, or that it never takes the payment; no view that may have sent it is left; or
+    answers a submit or the question for the outcome that it is in a block, or that it never takes the payment; no view that may have sent it is left; or
     the account is removed. That
     wallet-api took the payment or that the network has it is no end. The form comes back as soon as the network has the
     payment, and the record stays beside the next payment: when the network drops and refuses the first one later, Send

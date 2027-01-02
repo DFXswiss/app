@@ -8,8 +8,10 @@ import { bitcoinBlockchain } from './passkey-bitcoin';
 import { SEND_WITHDRAWN, errorCode, type HardwareWalletEntry } from './passkey-hardware-api';
 import type { ConnectedDevice, HardwareDevices } from './passkey-hardware-devices';
 import {
+  PAYMENT_RECORD_GONE,
   claimPayment,
   forgetPayment,
+  holdPayment,
   keepPayment,
   keptFailure,
   keptPayments,
@@ -19,8 +21,9 @@ import {
   submittedPayment,
   unresolvedPaymentError,
   type KeptPayment,
+  type SignedTransaction,
 } from './passkey-hardware-kept';
-import { resubmitFromDevice, sendFromDevice } from './passkey-hardware-payment';
+import { outcomeFromDevice, resubmitFromDevice, sendFromDevice } from './passkey-hardware-payment';
 import { CONFIRM_AGAIN, CONFIRM_ON_BITBOX, HARDWARE_PRIMARY, HARDWARE_SECONDARY } from './passkey-hardware-style';
 import { useLiveVersion } from './passkey-live';
 import { newestAnswers } from './passkey-newest';
@@ -28,7 +31,13 @@ import { useOnline } from './passkey-offline';
 import { isWalletCurrency, readWalletCurrency, type WalletCurrency } from './passkey-price';
 import { shownByChain, type SubmittedPayment } from './passkey-outgoing';
 import type { OpenPasskey } from './passkey-session';
-import { provenUnsent, submitFailureCode, unknownOutcome } from './passkey-submit';
+import {
+  paymentFailure,
+  provenUnsent,
+  submitFailureCode,
+  unknownOutcome,
+  type KeptSubmitFailure,
+} from './passkey-submit';
 import {
   DangerNotice,
   PasskeySendPanel,
@@ -40,12 +49,19 @@ import {
   type SendReview,
 } from './passkey-transfer';
 import { useWalletFeature } from './passkey-wallet-features';
-import { createWalletClient, type BitcoinAccountKeys, type DeviceSend, type KeepBeforeSubmit } from './wallet-client';
+import {
+  createWalletClient,
+  type BitcoinAccountKeys,
+  type DeviceSend,
+  type KeepBeforeSubmit,
+  type PreparedBitcoinAccountSend,
+} from './wallet-client';
 
 export { CONFIRM_AGAIN, CONFIRM_ON_BITBOX };
 
-// A signed payment as its failure names it, for a submit of the same one again.
-type SignedPayment = Parameters<typeof unknownOutcome>[0] & { prepared: { prepare: { prepareId: string } } };
+// A signed payment as its failure names it, for a submit of the same one again, and what the screen shows of it.
+type SignedPayment = Omit<KeptSubmitFailure<PreparedBitcoinAccountSend, SignedTransaction>, 'code' | 'refusal'>;
+type Shown = Pick<KeptPayment, 'input' | 'review'>;
 
 interface PasskeyHardwareSendProps {
   session: OpenPasskey;
@@ -205,31 +221,58 @@ export default function PasskeyHardwareSend({
   }
 
   // Before every submit of this view: a payment that may have been sent needs the record the device has of it, any other
-  // one is written.
-  function keep(
-    ...[prepared, signed, confirmation, maybeSent, shown]: [
-      ...Parameters<KeepBeforeSubmit>,
-      Pick<KeptPayment, 'input' | 'review'>,
-    ]
+  // one is written. One whose record is gone is put back before its outcome is asked.
+  async function keep(
+    ...[prepared, signed, confirmation, maybeSent, shown]: [...Parameters<KeepBeforeSubmit>, Shown]
   ): Promise<void> {
-    return maybeSent
-      ? claimPayment(listed.id, view, prepared.prepare.prepareId)
-      : keepPayment(listed.id, view, prepared, signed, confirmation, shown, landed);
+    if (!maybeSent) return keepPayment(listed.id, view, prepared, signed, confirmation, shown, landed);
+    try {
+      await claimPayment(listed.id, view, prepared.prepare.prepareId);
+    } catch (error) {
+      if (errorCode(error) === PAYMENT_RECORD_GONE) {
+        await holdPayment(listed.id, prepared, signed, confirmation, shown);
+      }
+      throw error;
+    }
   }
 
-  // The failure of a signed payment as this view shows it, with the record brought in line. wallet-api's answer that it
-  // never takes the payment ends it for every tab. Any other proof that nothing was sent speaks of this view alone
-  // (`lost`: not of an earlier submit whose answer never came): while another tab may have sent the payment the record
-  // stays, and this view says so too instead of offering a new payment.
-  async function settle(error: unknown, signed: SignedPayment, lost: boolean): Promise<unknown> {
-    const { prepareId } = signed.prepared.prepare;
+  // What the failure of a signed payment comes to, with the record brought in line: the payment was sent after all, or the
+  // failure this view shows. wallet-api's answer that it never takes the payment ends it for every tab. Any other proof
+  // that nothing was sent speaks of this view alone (`lost`: not of an earlier submit whose answer never came), so it
+  // counts only once this view has removed the record as the last one in it. Else the payment stays open and its record
+  // holds the next one off. wallet-api is asked for the outcome where the record says nothing of the payment, and after a
+  // final refusal, which every further submit would only meet again.
+  async function settle(
+    error: unknown,
+    signed: SignedPayment,
+    shown: Shown,
+    lost: boolean,
+    send: DeviceSend,
+  ): Promise<SendResult> {
+    const { prepared, signed: transaction, confirmation } = signed;
+    const { prepareId } = prepared.prepare;
     const proof = provenUnsent(error);
     if (proof === 'over') {
       await forgetPayment(listed.id, prepareId);
-      return error;
+      throw error;
     }
-    if (proof === 'unsent' && !lost && !(await leavePayment(listed.id, view, prepareId))) return error;
-    return submitFailureCode(error) === 'submit-unknown' ? error : unknownOutcome(signed, error);
+    const leaving = proof === 'unsent' && !lost ? await leavePayment(listed.id, view, prepareId) : undefined;
+    if (leaving === 'unsent') throw error;
+    await holdPayment(listed.id, prepared, transaction, confirmation, shown);
+    if (submitFailureCode(error) === 'submit-unknown') throw error;
+    const open = unknownOutcome(signed, error);
+    if (proof === 'unsent' && leaving !== 'unknown') throw open;
+    let sent: SendResult;
+    try {
+      sent = await outcomeFromDevice(send, open);
+    } catch (answer) {
+      if (provenUnsent(answer) !== 'over') throw answer;
+      await forgetPayment(listed.id, prepareId);
+      // Never a failure that offers to submit it again: the question ended the payment.
+      throw paymentFailure(error).retry ? answer : error;
+    }
+    await accepted(prepareId, sent);
+    return sent;
   }
 
   const payment: SendPayment = async (input, confirm) => {
@@ -297,7 +340,14 @@ export default function PasskeyHardwareSend({
       await accepted(handed?.prepared.prepare.prepareId, sent);
       return sent;
     } catch (caught) {
-      const error = handed ? await settle(caught, handed, false) : caught;
+      let error: unknown = caught;
+      if (handed) {
+        try {
+          return await settle(caught, handed, { input, review: shown as SendReview }, false, send);
+        } catch (settled) {
+          error = settled;
+        }
+      }
       // Only this code says that nothing was sent; a payment whose submit had started keeps the answer of the submit.
       if (errorCode(error) === 'sign-check-refused') {
         if (send.closed) onEnded(paymentErrorText(error));
@@ -333,14 +383,15 @@ export default function PasskeyHardwareSend({
     const signed = failure as SignedPayment;
     const lost = submitFailureCode(failure) === 'submit-unknown';
     onHeld(true);
+    const send = resubmitter(input, review);
     try {
-      const sent = await resubmitFromDevice(resubmitter(input, review), failure);
+      const sent = await resubmitFromDevice(send, failure);
       await accepted(signed.prepared.prepare.prepareId, sent);
       return sent;
     } catch (error) {
       // Nothing was submitted now, which says nothing of the earlier submit: the panel keeps that failure.
       if (lost && submitFailureCode(error) === undefined) throw error;
-      throw await settle(error, signed, lost);
+      return await settle(error, signed, { input, review }, lost, send);
     } finally {
       onSubmitted();
     }

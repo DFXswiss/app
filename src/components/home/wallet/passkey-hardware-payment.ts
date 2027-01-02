@@ -20,6 +20,8 @@ interface SignedPayment {
   cause: unknown;
 }
 
+type KeptPaymentFailure = KeptSubmitFailure<PreparedBitcoinAccountSend, SignedPayment['signed']>;
+
 function coded(code: string): Error {
   return Object.assign(new Error(code), { code });
 }
@@ -104,12 +106,24 @@ export async function sendFromDevice(
  * device cannot tell, nothing is submitted and the payment stays as it was.
  */
 export async function resubmitFromDevice(send: DeviceSend, failure: unknown): Promise<SendResult> {
-  const kept = failure as KeptSubmitFailure<PreparedBitcoinAccountSend, SignedPayment['signed']>;
+  const kept = failure as KeptPaymentFailure;
   try {
     return await retryKeptPayment(send.sender, kept).catch((error: unknown) => {
       if (errorCode(error) === PAYMENT_RECORD_GONE) return keptOutcome(send.sender, kept);
       throw errorCode(error) === PAYMENT_RECORD_UNAVAILABLE ? failure : error;
     });
+  } catch (error) {
+    throw openOutcome(error);
+  }
+}
+
+/**
+ * The outcome of a signed payment that may have been sent (`failure`), without a submit and without the device. wallet-api
+ * ends a payment it never received. An outcome it does not say, or that a block can still turn, rejects as unknown.
+ */
+export async function outcomeFromDevice(send: DeviceSend, failure: unknown): Promise<SendResult> {
+  try {
+    return await keptOutcome(send.sender, failure as KeptPaymentFailure);
   } catch (error) {
     throw openOutcome(error);
   }

@@ -109,7 +109,7 @@ import {
 } from '../components/home/wallet/passkey-hardware-api';
 import PasskeyHardwarePage from '../components/home/wallet/passkey-hardware-page';
 import { CONFIRM_AGAIN } from '../components/home/wallet/passkey-hardware-send';
-import { keptPayments } from '../components/home/wallet/passkey-hardware-kept';
+import { forgetPayments, keptPayments } from '../components/home/wallet/passkey-hardware-kept';
 import { preloadSendGlass } from '../components/home/wallet/passkey-send-views';
 import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 import {
@@ -161,6 +161,15 @@ const refusedForGood = () =>
   failed('submit-refused', { refusal: { code: 'TransactionMismatch', userMessage: REFUSED, retryable: false } });
 const refusedForNow = () =>
   failed('submit-refused', { refusal: { code: 'PaymentUnresolved', userMessage: REFUSED, retryable: true } });
+
+// wallet-api's answer to the question for the outcome of a payment it never received.
+const NEVER_SENT = 'It was never sent.';
+const neverSent = () =>
+  Object.assign(new Error('PaymentNotSubmitted'), {
+    code: 'PaymentNotSubmitted',
+    userMessage: NEVER_SENT,
+    retryable: false,
+  });
 
 type Submit = { sent: () => void; fails: (error: unknown) => void };
 
@@ -273,6 +282,8 @@ beforeEach(async () => {
     getBitcoinFees: async () => ({ rates: { fast: 9, normal: 4, slow: 1 } }),
   };
   await passwordDeviceStore().clear('hardware-kept-payment');
+  // Also what the tab of the case before could not write back.
+  await forgetPayments('w1');
   setOpenPasskey(open());
 });
 
@@ -966,6 +977,11 @@ inBothDesigns('a payment whose submit runs when its view is lost', () => {
     transaction.mockRestore();
     expect(screen.getByText('The payment was not sent. Please start it again.')).toBeInTheDocument();
     expect(mockSubmit).not.toHaveBeenCalled();
+    // It never was in the record, so nothing can have been sent: the form comes back.
+    await press('Back');
+    expect(form()).not.toBeNull();
+    expect(mockOutcome).not.toHaveBeenCalled();
+    expect(await keptPayments('w1')).toEqual([]);
   });
 
   it('is not even prepared in a browser without IndexedDB: Send shows a sentence and no form', async () => {
@@ -1032,15 +1048,15 @@ inBothDesigns('a payment that two tabs hold', () => {
 
   const kept = async () => (await keptPayments('w1')).map(({ prepared }) => prepared.prepare.prepareId);
   const mayBeSent = (tab: ReturnType<typeof page>) => within(tab.container).queryByText(PAYMENT_MAY_HAVE_BEEN_SENT);
+  const refused = () => act(async () => submit.fails(refusedForNow()));
 
   it('is not submitted from the second one once the first was refused: wallet-api is asked for its end', async () => {
     await act(async () => submit.fails(refusedForNow()));
     expect(within(first.container).getByText(REFUSED)).toBeInTheDocument();
     expect(await kept()).toEqual([]);
-    const over = { code: 'PaymentNotSubmitted', userMessage: 'It was never sent.', retryable: false };
-    mockOutcome.mockRejectedValueOnce(Object.assign(new Error(over.code), over));
+    mockOutcome.mockRejectedValueOnce(neverSent());
     await press('Try again');
-    expect(within(second.container).getByText(over.userMessage)).toBeInTheDocument();
+    expect(within(second.container).getByText(NEVER_SENT)).toBeInTheDocument();
     expect(mockOutcome).toHaveBeenCalledWith('prep-1');
     expect(mockSubmit).toHaveBeenCalledTimes(1);
   });
@@ -1051,11 +1067,128 @@ inBothDesigns('a payment that two tabs hold', () => {
     await press('Try again');
     expect(mayBeSent(second)).toBeInTheDocument();
     expect(mockSubmit).toHaveBeenCalledTimes(1);
+    // Until then it is the only payment Send shows, and it is never submitted from there.
+    await press('Back');
+    await press('Send');
+    expect(mayBeSent(second)).toBeInTheDocument();
+    mockOutcome.mockRejectedValueOnce(neverSent());
+    await press('Try again');
+    expect(within(second.container).getByText(NEVER_SENT)).toBeInTheDocument();
+    expect(mockSubmit).toHaveBeenCalledTimes(1);
+    expect(await kept()).toEqual([]);
+  });
+
+  // The second tab submits it again, sees it in a block, which removes the record, and is closed. Only then the first one
+  // hears that its own submit was refused.
+  describe('and that the second one saw in a block before the first one is refused', () => {
+    let silent: unknown;
+
+    beforeEach(async () => {
+      silent = mockWalletApi.getBitcoinAccount;
+      const again = submitWaits();
+      await press('Try again');
+      listed('confirmed');
+      await act(async () => again.sent());
+      expect(await kept()).toEqual([]);
+      second.unmount();
+    });
+
+    afterEach(() => {
+      expect(screen.queryByText(REFUSED)).not.toBeInTheDocument();
+      expect(mockSubmit).toHaveBeenCalledTimes(2);
+      expect(mockPrepare).toHaveBeenCalledTimes(1);
+    });
+
+    it('was sent when wallet-api says so', async () => {
+      mockWalletApi.getBitcoinAccount = silent;
+      mockOutcome.mockResolvedValueOnce({ txid: TXID, status: 'confirmed' });
+      await refused();
+      expect(screen.getByText('Payment sent')).toBeInTheDocument();
+      expect(await kept()).toEqual([]);
+    });
+
+    it('was sent when the account lists it', async () => {
+      mockOutcome.mockRejectedValueOnce(new Error('network'));
+      await refused();
+      expect(screen.getByText('Payment sent')).toBeInTheDocument();
+      expect(await kept()).toEqual([]);
+    });
+
+    it('stays open and the only one Send shows until wallet-api says so', async () => {
+      mockWalletApi.getBitcoinAccount = silent;
+      mockOutcome.mockRejectedValueOnce(new Error('network'));
+      await refused();
+      expect(mayBeSent(first)).toBeInTheDocument();
+      await press('Back');
+      expect(form()).toBeNull();
+      await press('Send');
+      expect(mayBeSent(first)).toBeInTheDocument();
+      expect(form()).toBeNull();
+      mockOutcome.mockResolvedValueOnce({ txid: TXID, status: 'confirmed' });
+      await press('Try again');
+      expect(screen.getByText('Payment sent')).toBeInTheDocument();
+      expect(await kept()).toEqual([]);
+    });
+  });
+
+  // The first tab is refused while the device cannot change its record: that says nothing of the other tab.
+  describe.each<[string, () => () => void]>([
+    [
+      'opened',
+      () => {
+        const { indexedDB } = browser;
+        browser.indexedDB = {
+          open: () => {
+            const request = { error: new Error('denied'), onerror: () => undefined };
+            void Promise.resolve().then(() => request.onerror());
+            return request;
+          },
+        };
+        return () => void (browser.indexedDB = indexedDB);
+      },
+    ],
+    [
+      'read',
+      () => {
+        const transaction = jest.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(() => {
+          throw new Error('no store');
+        });
+        return () => transaction.mockRestore();
+      },
+    ],
+  ])('and whose record cannot be %s when the first one is refused', (_name, breaks) => {
+    async function refusedWithoutStore(outcome: Error): Promise<void> {
+      second.unmount();
+      mockOutcome.mockRejectedValueOnce(outcome);
+      const repair = breaks();
+      try {
+        await refused();
+      } finally {
+        repair();
+      }
+      expect(mockOutcome).toHaveBeenCalledWith('prep-1');
+    }
+
+    it('stays open while wallet-api does not say how it ended', async () => {
+      await refusedWithoutStore(new Error('network'));
+      expect(mayBeSent(first)).toBeInTheDocument();
+      await press('Back');
+      await press('Send');
+      expect(mayBeSent(first)).toBeInTheDocument();
+      expect(form()).toBeNull();
+      expect(await kept()).toEqual(['prep-1']);
+      expect(mockPrepare).toHaveBeenCalledTimes(1);
+    });
+
+    it('is over when wallet-api never took it', async () => {
+      await refusedWithoutStore(neverSent());
+      expect(within(first.container).getByText(NEVER_SENT)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    });
   });
 
   // The second tab submits it again, and the answer to that is lost; the first one is refused before or after that, or
   // once the second tab is closed.
-  const refused = () => act(async () => submit.fails(refusedForNow()));
   it.each<[string, (lost: () => Promise<void>, close: () => void) => Promise<void>]>([
     [
       'before the answer to the second is lost',
@@ -1120,6 +1253,54 @@ inBothDesigns('a payment that two tabs hold', () => {
     expect(mayBeSent(second)).toBeInTheDocument();
     expect(mockOutcome).not.toHaveBeenCalled();
     expect(mockSubmit).toHaveBeenCalledTimes(1);
+  });
+});
+
+// A final refusal that does not say that wallet-api never took the payment: every further submit meets it again, so the
+// outcome is asked.
+inBothDesigns('a payment whose submit is refused for good for another reason', () => {
+  const refusal = { code: 'InputAlreadySpent', userMessage: REFUSED, retryable: false };
+  const refuse = () => mockSubmit.mockRejectedValueOnce(failed('submit-refused', { refusal }));
+
+  beforeEach(async () => {
+    page();
+    await openAccount();
+    await press('Send');
+    refuse();
+  });
+
+  it('was sent when wallet-api has it', async () => {
+    mockOutcome.mockResolvedValueOnce({ txid: TXID, status: 'queued' });
+    await pay();
+    expect(screen.getByText('Payment sent')).toBeInTheDocument();
+    expect(mockOutcome).toHaveBeenCalledWith('prep-1');
+    expect(await keptPayments('w1')).toHaveLength(1);
+  });
+
+  it('is refused when wallet-api never took it, and the form comes back', async () => {
+    mockOutcome.mockRejectedValueOnce(neverSent());
+    await pay();
+    expect(screen.getByText(REFUSED)).toBeInTheDocument();
+    expect(await keptPayments('w1')).toEqual([]);
+    await press('Back');
+    expect(form()).not.toBeNull();
+  });
+
+  it('stays open until wallet-api says how it ended, also after Try again is refused like that', async () => {
+    mockOutcome.mockRejectedValueOnce(new Error('network'));
+    await pay();
+    expect(screen.getByText(PAYMENT_MAY_HAVE_BEEN_SENT)).toBeInTheDocument();
+    await press('Back');
+    await press('Send');
+    expect(form()).toBeNull();
+    refuse();
+    mockOutcome.mockRejectedValueOnce(neverSent());
+    await press('Try again');
+    expect(screen.getByText(REFUSED)).toBeInTheDocument();
+    expect(await keptPayments('w1')).toEqual([]);
+    await press('Back');
+    expect(form()).not.toBeNull();
+    expect(mockPrepare).toHaveBeenCalledTimes(1);
   });
 });
 
