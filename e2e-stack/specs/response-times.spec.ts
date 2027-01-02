@@ -198,9 +198,12 @@ const FRONT_API = 'http://localhost:3000';
 const SELF_APPROVAL = '/v1/auth/hardwareKey/selfApproval';
 const READS = 20;
 const REGISTRATIONS = 10;
+/** How long a stream may stay silent, or a registration may stay away from the open page, before it counts as missing. */
+const SILENT_MS = 10_000;
 
 /** One line per figure: every single value counts, in the order of the requests, and the highest is named. */
 function report(what: string, values: number[]): void {
+  if (!values.length) return console.log(`call-time ${what}: no value`);
   const highest = Math.max(...values).toFixed(1);
   const all = values.map((value) => value.toFixed(1)).join(' ');
   console.log(`call-time ${what}: highest ${highest} ms of ${values.length}: ${all}`);
@@ -217,10 +220,13 @@ async function listMs(jwt: string): Promise<number> {
   return elapsed;
 }
 
-/** Opens the stream of the list through front-api: from before the request until its first event is there whole. */
-async function firstEventMs(jwt: string): Promise<number> {
+/** Opens the stream of the list at `api`: from before the request until its first event is there whole. */
+async function firstEventMs(api: string, jwt: string): Promise<number> {
   const start = performance.now();
-  const response = await fetch(`${FRONT_API}${SELF_APPROVAL}/wait`, { headers: { Authorization: `Bearer ${jwt}` } });
+  const response = await fetch(`${api}${SELF_APPROVAL}/wait`, {
+    headers: { Authorization: `Bearer ${jwt}` },
+    signal: AbortSignal.timeout(SILENT_MS),
+  });
   if (!response.ok || !response.body) throw new Error(`the stream was refused: ${response.status}`);
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
@@ -236,6 +242,21 @@ async function firstEventMs(jwt: string): Promise<number> {
   await reader.cancel();
   expect(JSON.parse(event[1])).toHaveLength(WAITING_DASHBOARD_KEYS);
   return elapsed;
+}
+
+/** Times the first events at `api`. A silent stream fails the case by name, and the case still times the other calls. */
+async function timeStreams(where: string, api: string, jwt: string): Promise<void> {
+  const times: number[] = [];
+  while (times.length < READS) {
+    const elapsed = await firstEventMs(api, jwt).catch((error: Error) => {
+      if (error.name === 'TimeoutError') return undefined;
+      throw error;
+    });
+    if (elapsed === undefined) break;
+    times.push(elapsed);
+  }
+  report(`GET ${SELF_APPROVAL}/wait to its first event, ${where}`, times);
+  expect.soft(times.length, `streams ${where} with a first event within ${SILENT_MS} ms`).toBe(READS);
 }
 
 /** The time of a call of the page as the browser took it: from sending the request until the last byte of the answer. */
@@ -337,11 +358,11 @@ test.describe('Response times', () => {
     const { jwt, account } = await adminWithDashboardKeys(await createCustomer());
 
     const lists: number[] = [];
-    const streams: number[] = [];
     for (let read = 0; read < READS; read++) lists.push(await listMs(jwt));
-    for (let read = 0; read < READS; read++) streams.push(await firstEventMs(jwt));
     report(`GET ${SELF_APPROVAL}`, lists);
-    report(`GET ${SELF_APPROVAL}/wait to its first event`, streams);
+    // The DFX API itself as well, so a silent stream shows which of the two holds the events back.
+    await timeStreams('at the DFX API', process.env.E2E_API_URL ?? 'http://api:3000', jwt);
+    await timeStreams('through front-api', FRONT_API, jwt);
 
     // The helper signs with the key that proved the session of the admin.
     await serveFakeHelper(page, {
@@ -360,36 +381,52 @@ test.describe('Response times', () => {
     const appearancesAfterAnswer: number[] = [];
     const challenges: number[] = [];
     const verifications: number[] = [];
+    // One registration the open page misses is the finding; the rounds after it still time the calls, after a reload.
+    let follows = true;
 
     for (let index = 0; index < REGISTRATIONS; index++) {
-      const connected = answerOf('/wait', 'GET');
+      const connected = page
+        .waitForResponse((response) => new URL(response.url()).pathname === `${SELF_APPROVAL}/wait`, {
+          timeout: SILENT_MS,
+        })
+        .then(
+          (response) => response.status(),
+          () => 'no answer',
+        );
       if (index) await page.reload();
       else await gotoWithSession(page, '/hardware-key/approve', jwt);
-      expect((await connected).status()).toBe(200);
+      if (follows) expect.soft(await connected, `the stream of the open page within ${SILENT_MS} ms`).toBe(200);
       // The key of the round before is approved, so the list always starts with the same number.
       await expect(radios).toHaveCount(WAITING_DASHBOARD_KEYS, { timeout: LIMIT_MS });
 
       // The first frame that holds one more registration, in the time of the clock the test reads too.
-      const appeared = page.evaluate(
-        ([count, limitMs]) =>
-          new Promise<number>((resolve, reject) => {
-            const start = Date.now();
-            const check = () => {
-              if (document.querySelectorAll('input[type="radio"]').length > count) return resolve(Date.now());
-              if (Date.now() - start > limitMs) return reject(new Error('the new registration did not appear'));
-              requestAnimationFrame(check);
-            };
-            check();
-          }),
-        [WAITING_DASHBOARD_KEYS, LIMIT_MS],
-      );
+      const appeared = follows
+        ? page.evaluate(
+            ([count, limitMs]) =>
+              new Promise<number | undefined>((resolve) => {
+                const start = Date.now();
+                const check = () => {
+                  if (document.querySelectorAll('input[type="radio"]').length > count) return resolve(Date.now());
+                  if (Date.now() - start > limitMs) return resolve(undefined);
+                  requestAnimationFrame(check);
+                };
+                check();
+              }),
+            [WAITING_DASHBOARD_KEYS, SILENT_MS],
+          )
+        : undefined;
       const [appearedAt, { key, sentAt, answeredAt }] = await Promise.all([
         appeared,
         registerOnDashboard(jwt, new FakeYubiKey(), FRONT_API),
       ]);
       registrations.push(answeredAt - sentAt);
-      appearances.push(appearedAt - sentAt);
-      appearancesAfterAnswer.push(appearedAt - answeredAt);
+      if (appearedAt === undefined) {
+        follows = false;
+        await page.reload();
+      } else {
+        appearances.push(appearedAt - sentAt);
+        appearancesAfterAnswer.push(appearedAt - answeredAt);
+      }
 
       const challenge = answerOf('/challenge', 'POST');
       const verification = answerOf('/verify', 'POST');
@@ -405,5 +442,6 @@ test.describe('Response times', () => {
     report('POST /v1/auth/hardwareKey/webAuthn/registration', registrations);
     report('a registration on the open page, from sending it', appearances);
     report('a registration on the open page, from its answer', appearancesAfterAnswer);
+    expect(appearances.length, `registrations on the open page within ${SILENT_MS} ms`).toBe(REGISTRATIONS);
   });
 });
