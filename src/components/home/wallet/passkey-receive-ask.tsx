@@ -145,7 +145,7 @@ function see(seen: SeenPayments, { history, complete, whole, index }: AccountAns
     if (row.direction !== 'incoming') return;
     const older = !seen.whole && row.confirmed && place > lastSeen;
     const sats = Number(row.netAmount);
-    const first = { sats, known, older, paid, named, came: now, beside: new Set<string>() };
+    const first: SeenPayment = { sats, known, older, paid, named, came: now, beside: new Set() };
     const payment = incoming.get(row.txid) ?? first;
     incoming.set(row.txid, {
       ...payment,
@@ -265,7 +265,8 @@ function look(seen: SeenPayments, answer: AccountAnswer): SeenPayments {
   }
   const first = txids.find((txid) => payments.some((payment) => hasOneOf(payment, [txid])));
   const announced = first ? [first] : [];
-  return { ...next, announced, paid: paidIndex(payments.find((payment) => hasOneOf(payment, announced)), first) };
+  const shown = payments.find((payment) => hasOneOf(payment, announced));
+  return { ...next, announced, paid: paidIndex(shown, first) };
 }
 
 // The first incoming payment the page does not know. While wallet-api still syncs the account (`complete` false) older
