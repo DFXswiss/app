@@ -53,8 +53,8 @@ not guarantee that a later push stays within the budget.
 | Release source branch | Release source branch |      23 |
 | **Total**             |                       | **337** |
 
-`Lint and build` installs the packages once, runs eslint and builds the app and the widget. `Deploy to DEV` starts
-only after it succeeded. This push ran no Jest test. All four jobs are first attempts and succeeded.
+`Lint and build` installed the packages once, ran eslint and built the app and the widget. Since then the job is called
+`Build` and runs no eslint: PR CI runs it on the same commit. `Deploy to DEV` starts only after the builds succeeded. This push ran no Jest test. All four jobs are first attempts and succeeded.
 
 Only the runs this push and its release PR update started count. The Actions list of the same SHA keeps growing with
 runs of other events, and those do not belong to this total. Examples are the cancellation runs of a branch that
@@ -71,8 +71,8 @@ builds nothing. Two jobs of a few seconds set the commit statuses of the two lig
 `heavy test rows`, one more call and no job of its own.
 
 A push to `develop` runs the light checks again, with Jest in the scope of what changed since the newest earlier commit
-whose `Build and test` passed. A push to `staging` runs no Jest. The deploy workflow of each lints and builds, then
-deploys.
+whose `Build and test` passed. A push to `staging` runs no Jest. The deploy workflow of `develop` builds and
+deploys; that of `staging` also runs eslint before the deploy and a smoke test after it, each in a job of its own.
 
 A push to `main` runs no Jest and no build. Its `Build and test` passes only when the release gate passed on its tree,
 and otherwise fails.
@@ -90,12 +90,14 @@ These are estimates, not measured sums. Their basis is the durations in the comm
 |                             | `Report the light checks`                       | about 10, assumed: one call per status                                        |
 |                             | Code Quality (GitHub-managed)                   | 122                                                                           |
 |                             | **Sum**                                         | **about 388 without Jest, up to about 610 with the whole suite**              |
-| Push to `staging`           | `Lint and build`                                | about 285: the mean of STG CI/CD, 318, without its deploy job                 |
-|                             | `Deploy to STG`                                 | about 33, as `Deploy to DEV` above, which lacks its last step, a short check  |
+| Push to `staging`           | `Lint`                                          | about 86: checkout 19, packages 34, eslint 33                                 |
+|                             | `Build`                                         | about 252: the mean of STG CI/CD, 318, without its deploy job and eslint      |
+|                             | `Deploy to STG`                                 | about 33, as `Deploy to DEV` above                                            |
+|                             | `Verify STG`                                    | about 10, assumed; at most 75                                                 |
 |                             | `Create Release PR`                             | 24                                                                            |
 |                             | `Release source branch`                         | 21                                                                            |
 |                             | `release gate`                                  | 12                                                                            |
-|                             | **Sum**                                         | **about 375**                                                                 |
+|                             | **Sum**                                         | **about 438**                                                                 |
 | Push to `main`              | `Lint and Markdown format`                      | about 120                                                                     |
 |                             | `Build and test`, which only looks for evidence | about 30, assumed: a checkout of up to 19 and a few calls                     |
 |                             | **Sum**                                         | **about 150**                                                                 |
