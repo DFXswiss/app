@@ -561,8 +561,8 @@ and a picture of each page, as a file beside the screenshot and as `navigation` 
 These lines stay, so they hold no text that can be data: a heading is written only when it is a fixed text of the app's
 translation files without a placeholder, and every other heading is only counted; an address keeps the origin of the
 run, the fixed segments of the app's routes, the parameter names the app knows and no value but a language and a route;
-an error is one of a few fixed reasons; a stack frame names only a script file of the app's build with line and column,
-never a function; and no title, body, header, cookie or storage is read. The picture shows the page as it is
+an error is one of a few fixed reasons; a stack frame names only a script file of the app's build that the app delivered to the page in this run, with line and
+column, never a function; and no title, body, header, cookie or storage is read. The picture shows the page as it is
 ([`e2e-stack/README.md`, "Where a test runs: ci, dev, stg, prd"](../e2e-stack/README.md#where-a-test-runs-ci-dev-stg-prd)). A blocked error report of the app (POST
 /v1/log/clientError) stays blocked, and its line names what the app reported: type, message, route and build, redacted,
 never the account or the stack. A run with nothing switched on says so and ends with exit code 3, no pass.

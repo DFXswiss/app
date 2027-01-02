@@ -20,8 +20,9 @@
  *   name, a password or a fragment. An address of another scheme keeps a known scheme only.
  * - A heading: only a text of the app's translation files without a placeholder (FixedTexts: the English texts, which
  *   are the keys, and their translations); every other visible heading is counted (`headings_unknown`), never written.
- * - A stack frame of a history call: the script's address only when it is a script file of the app's build on the
- *   app's own origin of the run (BUILD_SCRIPT), else OTHER_SCRIPT, with line and column as numbers; never the name of
+ * - A stack frame of a history call: the script's address only when the app's own origin of the run delivered exactly
+ *   this address to the page in this run as a script file of the build (an ok answer with a script's content type,
+ *   BUILD_SCRIPT, at most MAX_SCRIPTS per page), else OTHER_SCRIPT, with line and column as numbers; never the name of
  *   the function, which nothing here can compare with anything known.
  * - An error: one of the fixed reasons of this file, never the text of the error. The name of an error a history call
  *   threw: one of ERROR_NAMES, else OTHER_ERROR.
@@ -35,7 +36,8 @@
  * The screenshot is a picture of the page and shows what the page shows, as Playwright's own does
  * (e2e-stack/README.md, "Screenshots"); it is a file of the run's output folder, never a line of the log.
  *
- * A listed module (ALLOWED_LOCAL_MODULES of test-environments.ts): it listens to a page it is given, reads its address
+ * A listed module (ALLOWED_LOCAL_MODULES of test-environments.ts): it listens to a page it is given (its navigations,
+ * and of its answers the address, the status and the content type, never a body or another header), reads its address
  * and headings and takes a picture of it, and reads the route list and the translation files of the repository. It
  * sends no request, routes nothing and writes no file but that picture.
  */
@@ -131,6 +133,19 @@ export const OTHER_SCRIPT = '[other script]';
  * a file of another build (the widget's `v<version>-chunks`) are OTHER_SCRIPT.
  */
 export const BUILD_SCRIPT = /^\/static\/js\/(?:main|runtime-main|\d{1,6})\.[0-9a-f]{8}(?:\.chunk)?\.js$/;
+/**
+ * At most this many delivered script addresses are kept per page (NavigationRecorder.delivered). Beyond it a further
+ * address is not taken, so a frame of such a script is OTHER_SCRIPT.
+ */
+export const MAX_SCRIPTS = 300;
+/** The content types of an answer that is a script; an answer of another type (a page in place of a file) is none. */
+const SCRIPT_TYPES: readonly string[] = [
+  'application/ecmascript',
+  'application/javascript',
+  'application/x-javascript',
+  'text/ecmascript',
+  'text/javascript',
+];
 /** Stands for a title of a test that does not stand in its spec file as it is written (a title made at run time). */
 export const UNKNOWN_TITLE = '[title]';
 /** The states Playwright gives a test. */
@@ -362,20 +377,40 @@ export function evidenceUrl(raw: unknown, knows: Known = NOTHING_KNOWN): string 
   return `${originOf(url, knows.origins)}/${shown.join('/')}${params.length > 0 ? `?${params.join('&')}` : ''}`;
 }
 
+const NO_SCRIPTS: ReadonlySet<string> = new Set();
+
 /**
- * The address of a script in a stack frame: written only when it is a script file of the app's build (BUILD_SCRIPT) on
- * the app's own origin of the run, as origin and path, without its query and fragment. Every other address (another
- * origin, another path, a path that only looks like a file) is OTHER_SCRIPT: nothing of it is written.
+ * The address of a script file of a build as the run can know it: origin and path of an address that has the form of
+ * such a file (BUILD_SCRIPT) and neither a query nor a fragment nor a user name; null for every other address.
  */
-export function scriptAddress(raw: string, app: string | null = null): string {
+function buildScript(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
   let url: URL;
   try {
     url = new URL(raw);
   } catch {
-    return OTHER_SCRIPT;
+    return null;
   }
-  const ofTheBuild = app !== null && url.origin === app && BUILD_SCRIPT.test(url.pathname);
-  return ofTheBuild ? `${url.origin}${url.pathname}` : OTHER_SCRIPT;
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+  if (url.search !== '' || url.hash !== '' || url.username !== '' || url.password !== '') return null;
+  if (raw.includes('?') || raw.includes('#')) return null;
+  return BUILD_SCRIPT.test(url.pathname) ? `${url.origin}${url.pathname}` : null;
+}
+
+/**
+ * The address of a script in a stack frame: written only when the app's own origin of the run delivered exactly this
+ * address to the page in this run as a script (`delivered`, NavigationRecorder.delivered). Every other address
+ * (another origin, a file nobody delivered, a file answered with a page, an address with a query) is OTHER_SCRIPT:
+ * nothing of it is written. So what is written is an address the run itself saw, never one kept for its form.
+ */
+export function scriptAddress(
+  raw: string,
+  app: string | null = null,
+  delivered: ReadonlySet<string> = NO_SCRIPTS,
+): string {
+  const script = buildScript(raw);
+  if (script === null || app === null || !script.startsWith(`${app}/`)) return OTHER_SCRIPT;
+  return delivered.has(script) ? script : OTHER_SCRIPT;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -540,12 +575,16 @@ function wholeNumber(value: unknown): number | null {
 
 /**
  * The frames of a stack text as the evidence may hold them: without the recorder's own frame, each as
- * `<script address>:<line>:<column>`, the address a script file of the app's build or OTHER_SCRIPT (scriptAddress),
- * line and column digits only, at most STACK_FRAMES. The name of the function is never written: a script names its
- * functions as it likes, and nothing here can compare such a name with anything known; file, line and column find the
- * code. A line that names no script address is left out.
+ * `<script address>:<line>:<column>`, the address a script file of the app's build that was delivered to the page in
+ * this run or OTHER_SCRIPT (scriptAddress), line and column digits only, at most STACK_FRAMES. The name of the function
+ * is never written: a script names its functions as it likes, and nothing here can compare such a name with anything
+ * known; file, line and column find the code. A line that names no script address is left out.
  */
-export function stackFrames(raw: unknown, app: string | null = null): string[] | null {
+export function stackFrames(
+  raw: unknown,
+  app: string | null = null,
+  delivered: ReadonlySet<string> = NO_SCRIPTS,
+): string[] | null {
   if (typeof raw !== 'string' || raw === '') return null;
   const frames: string[] = [];
   // The first line is the error's own, the second the recorder's wrapper around the history call, whatever the page
@@ -553,7 +592,7 @@ export function stackFrames(raw: unknown, app: string | null = null): string[] |
   for (const line of raw.split('\n').slice(2)) {
     const found = /^\s*at (?:(.*?) \(?)?((?:https?|file|blob|data):[^\s()]*?):(\d{1,9}):(\d{1,9})\)?\s*$/.exec(line);
     if (!found) continue;
-    frames.push(`${scriptAddress(found[2], app)}:${found[3]}:${found[4]}`);
+    frames.push(`${scriptAddress(found[2], app, delivered)}:${found[3]}:${found[4]}`);
   }
   return frames.slice(0, STACK_FRAMES);
 }
@@ -566,6 +605,24 @@ export function stackFrames(raw: unknown, app: string | null = null): string[] |
 export class NavigationRecorder {
   readonly recorded: RecordedNavigation[] = [];
   dropped = 0;
+  /** The script files of a build the page was delivered in this run, each as origin and path; at most MAX_SCRIPTS. */
+  readonly scripts = new Set<string>();
+
+  /**
+   * An answer the page got. Its address is taken as a delivered script when the answer is ok (2xx), its content type is
+   * a script's (a page answered in place of a missing file is HTML and is none) and the address has the form of a
+   * script file of a build, without a query. Beyond MAX_SCRIPTS no further address is taken. True when it was taken.
+   */
+  delivered(url: unknown, status: unknown, contentType: unknown): boolean {
+    if (typeof status !== 'number' || status < 200 || status > 299 || typeof contentType !== 'string') return false;
+    if (!SCRIPT_TYPES.includes(contentType.split(';')[0].trim().toLowerCase())) return false;
+    const script = buildScript(url);
+    if (script === null) return false;
+    if (this.scripts.has(script)) return true;
+    if (this.scripts.size >= MAX_SCRIPTS) return false;
+    this.scripts.add(script);
+    return true;
+  }
 
   private add(entry: RecordedNavigation): void {
     this.recorded.push(entry);
@@ -611,7 +668,7 @@ export class NavigationRecorder {
       idx: entry.idx,
       history_length: entry.history_length,
       threw: entry.threw === null ? null : ERROR_NAMES.includes(entry.threw) ? entry.threw : OTHER_ERROR,
-      stack: stackFrames(entry.stack, knows.app),
+      stack: stackFrames(entry.stack, knows.app, this.scripts),
     }));
   }
 }
@@ -619,11 +676,22 @@ export class NavigationRecorder {
 /** The parts of a page the recording listens to (a Playwright page; a stand-in in the unit test). */
 export type WatchedPage = Pick<Page, 'on' | 'mainFrame'>;
 
-/** Starts recording the navigations of the page's main frame as Playwright reports them; returns the recorder. */
+/**
+ * Starts recording the navigations of the page's main frame as Playwright reports them, and the script files the page
+ * is delivered (address, status and content type of each answer; nothing else of an answer is read). Returns the
+ * recorder.
+ */
 export function watchNavigations(page: WatchedPage, recorder = new NavigationRecorder()): NavigationRecorder {
   page.on('framenavigated', (frame) => {
     if (frame !== page.mainFrame()) return;
     recorder.navigated(frame.url());
+  });
+  page.on('response', (response) => {
+    try {
+      recorder.delivered(response.url(), response.status(), response.headers()['content-type']);
+    } catch {
+      // An answer that cannot be read is no delivered script; the recording never disturbs the page.
+    }
   });
   return recorder;
 }

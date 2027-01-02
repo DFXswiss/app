@@ -65,6 +65,7 @@ import {
   runStandIn,
   STAND_IN_COMMIT,
   STAND_IN_SECRET,
+  standInReads,
   startStandIn,
   type ListSource,
   type StandIn,
@@ -487,7 +488,14 @@ test.describe('Run mode in the browser (local stand-in)', () => {
 
   test('a failed test keeps its navigations, its own address, its headings and a picture; a passed one keeps nothing', async () => {
     test.setTimeout(180_000);
-    const result = await runStandIn({ standIn, specs: { 'failure-evidence.check.ts': true } });
+    const result = await runStandIn({
+      standIn,
+      specs: { 'failure-evidence.check.ts': true },
+      allowed: [
+        ...standInReads(standIn.host),
+        { method: 'GET', host: standIn.host, path: '/static/js/*', why: 'the script files of the stand-in build' },
+      ],
+    });
     expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(1);
     const FAILED = 'a failed test keeps where its page went and what it showed';
     const PASSED = 'a passed test keeps nothing';
@@ -546,6 +554,15 @@ test.describe('Run mode in the browser (local stand-in)', () => {
       ['popstate', first, null, null],
       ['replaceState', ended, 0, null],
     ]);
+    // The frames that made each call: the push came from a script file the app's origin delivered to the page as a
+    // script in this run, so its address is written; the replace came from an address of the same form that was
+    // answered as a page, so only the marker stands there. The frames of the test's own script have no address.
+    const calls = page.navigations.filter((entry) => entry.source === 'pushState' || entry.source === 'replaceState');
+    expect(calls[0].stack).toEqual([
+      expect.stringMatching(new RegExp(`^${standIn.url.replace(/\./g, '\\.')}/static/js/main\\.0a1b2c3d\\.js:\\d+:\\d+$`)),
+    ]);
+    expect(calls[1].stack).toEqual([expect.stringMatching(/^\[other script\]:\d+:\d+$/)]);
+    expect(text).not.toContain('7.0a1b2c3d.chunk.js');
     // What Playwright saw from outside: the load and each move inside the document.
     expect(page.navigations.filter((entry) => entry.source === 'framenavigated').map((entry) => entry.url)).toEqual([
       first,

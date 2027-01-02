@@ -293,6 +293,14 @@ export async function startStandIn(): Promise<StandIn> {
       // script whose download is cut on the way. The guard's own client fails it; the browser gets the abort `failed`.
       response.writeHead(200, { 'content-type': 'application/javascript', 'content-length': '1000' });
       response.write('/* cut */ ', () => setTimeout(() => request.socket.destroy(), 50));
+    } else if (url.pathname === '/static/js/main.0a1b2c3d.js') {
+      // A script file of a build, delivered as a script (environment-checks/failure-evidence.check.ts).
+      response.writeHead(200, { 'content-type': 'application/javascript' });
+      response.end("window.__standInPush = function (to) { window.history.pushState({ idx: 1 }, '', to); };\n");
+    } else if (url.pathname === '/static/js/7.0a1b2c3d.chunk.js') {
+      // The same form of address answered as a page, as an app's host answers a file it does not have.
+      response.writeHead(200, { 'content-type': 'text/html' });
+      response.end("window.__standInReplace = function (to) { window.history.replaceState({ idx: 1 }, '', to); };\n");
     } else if (url.pathname === '/v1/reset') {
       // Every first, third, ... request loses its connection before any answer: what a client may retry.
       resets += 1;

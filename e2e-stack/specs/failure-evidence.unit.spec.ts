@@ -37,6 +37,7 @@ import {
   installHistoryRecorder,
   known,
   MAX_NAVIGATIONS,
+  MAX_SCRIPTS,
   NavigationRecorder,
   notKeptNote,
   OTHER_ERROR,
@@ -256,17 +257,31 @@ test.describe('an address in the evidence', () => {
     }
   });
 
-  test("the address of a script is written only for a script file of the app's build on the app's origin", () => {
+  test("the address of a script is written only for a script file of the app's build the app's origin delivered", () => {
     // The files the build makes: the entry, the runtime and a chunk by its number, each with its eight hex digits.
-    for (const file of ['main.0a1b2c3d.js', 'runtime-main.deadbeef.js', '417.0a1b2c3d.chunk.js', '7.ffffffff.js']) {
+    const files = ['main.0a1b2c3d.js', 'runtime-main.deadbeef.js', '417.0a1b2c3d.chunk.js', '7.ffffffff.js'];
+    const recorder = new NavigationRecorder();
+    for (const file of files) {
+      expect(recorder.delivered(`${APP}/static/js/${file}`, 200, 'application/javascript')).toBe(true);
+      expect(recorder.delivered(`https://api.example/static/js/${file}`, 200, 'application/javascript')).toBe(true);
+    }
+    for (const file of files) {
       const script = `${APP}/static/js/${file}`;
       expect(BUILD_SCRIPT.test(`/static/js/${file}`), file).toBe(true);
-      expect(scriptAddress(script, APP), file).toBe(script);
-      expect(scriptAddress(`${script}?token=${SECRET}#${SECRET}`, APP), file).toBe(script);
-      // The same file on another origin, also the API's, or with no app of the run known, is no file of the build.
-      expect(scriptAddress(`https://api.example/static/js/${file}`, APP), file).toBe(OTHER_SCRIPT);
-      expect(scriptAddress(`https://${SECRET}.example/static/js/${file}`, APP), file).toBe(OTHER_SCRIPT);
-      expect(scriptAddress(script), file).toBe(OTHER_SCRIPT);
+      expect(scriptAddress(script, APP, recorder.scripts), file).toBe(script);
+      // Exactly the delivered address: the same file with a query or a fragment is another address.
+      expect(scriptAddress(`${script}?token=${SECRET}`, APP, recorder.scripts), file).toBe(OTHER_SCRIPT);
+      expect(scriptAddress(`${script}#${SECRET}`, APP, recorder.scripts), file).toBe(OTHER_SCRIPT);
+      expect(scriptAddress(`${script}?`, APP, recorder.scripts), file).toBe(OTHER_SCRIPT);
+      // The same file on another origin, also the API's and also when it was delivered there, or with no app of the
+      // run known, is no file of the build.
+      expect(scriptAddress(`https://api.example/static/js/${file}`, APP, recorder.scripts), file).toBe(OTHER_SCRIPT);
+      expect(scriptAddress(`https://${SECRET}.example/static/js/${file}`, APP, recorder.scripts), file).toBe(
+        OTHER_SCRIPT,
+      );
+      expect(scriptAddress(script, null, recorder.scripts), file).toBe(OTHER_SCRIPT);
+      // And without a delivery nothing is known.
+      expect(scriptAddress(script, APP), file).toBe(OTHER_SCRIPT);
     }
     // A data text in the form of a file name, a folder or a script is no file of the build: nothing of it is written.
     const planted = [
@@ -285,7 +300,94 @@ test.describe('an address in the evidence', () => {
       `file:///home/erika/main.0a1b2c3d.js`,
       SECRET,
     ];
-    for (const address of planted) expect(scriptAddress(address, APP), address).toBe(OTHER_SCRIPT);
+    for (const address of planted) {
+      // Not even when the page was answered such an address as a script: it is no file of the build.
+      expect(recorder.delivered(address, 200, 'application/javascript'), address).toBe(false);
+      expect(scriptAddress(address, APP, recorder.scripts), address).toBe(OTHER_SCRIPT);
+    }
+  });
+
+  test("an address in the form of a build file on the app's origin that nobody delivered is not written", () => {
+    const recorder = new NavigationRecorder();
+    const delivered = `${APP}/static/js/main.0a1b2c3d.js`;
+    expect(recorder.delivered(delivered, 200, 'application/javascript; charset=utf-8')).toBe(true);
+    // Eight hex digits and a chunk number can be anything a page likes to put there: only a delivery makes them known.
+    const unknown = [
+      `${APP}/static/js/main.deadbeef.js`,
+      `${APP}/static/js/main.19800101.js`,
+      `${APP}/static/js/198001.0a1b2c3d.js`,
+      `${APP}/static/js/417.0a1b2c3d.chunk.js`,
+      `${APP}/static/js/runtime-main.0a1b2c3d.js`,
+    ];
+    for (const address of unknown) {
+      expect(BUILD_SCRIPT.test(new URL(address).pathname), address).toBe(true);
+      expect(scriptAddress(address, APP, recorder.scripts), address).toBe(OTHER_SCRIPT);
+    }
+    const stack = ['Error', '    at History.pushState (<anonymous>:20:17)']
+      .concat([delivered, ...unknown].map((address, index) => `    at f (${address}:${index + 1}:7)`))
+      .join('\n');
+    expect(stackFrames(stack, APP, recorder.scripts)).toEqual([
+      `${delivered}:1:7`,
+      ...unknown.map((_address, index) => `${OTHER_SCRIPT}:${index + 2}:7`),
+    ]);
+    expect(JSON.stringify(stackFrames(stack, APP, recorder.scripts))).not.toContain('19800101');
+  });
+
+  test('an address answered with a page, with an error or with no script is not delivered and not written', () => {
+    const recorder = new NavigationRecorder();
+    const script = `${APP}/static/js/417.0a1b2c3d.chunk.js`;
+    const none: Array<[unknown, unknown]> = [
+      // The page an app's host answers in place of a missing file.
+      [200, 'text/html; charset=utf-8'],
+      [200, 'text/html'],
+      [200, 'text/plain'],
+      [200, 'application/json'],
+      [200, 'application/javascript-but-not'],
+      [200, ''],
+      [200, undefined],
+      [404, 'application/javascript'],
+      [301, 'application/javascript'],
+      [304, 'application/javascript'],
+      [500, 'text/javascript'],
+      [0, 'text/javascript'],
+      ['200', 'text/javascript'],
+      [undefined, 'text/javascript'],
+    ];
+    for (const [status, type] of none) {
+      expect(recorder.delivered(script, status, type), `${String(status)} ${String(type)}`).toBe(false);
+    }
+    expect([...recorder.scripts]).toEqual([]);
+    expect(scriptAddress(script, APP, recorder.scripts)).toBe(OTHER_SCRIPT);
+    // An address that is none, or one with a query, a fragment or a user name, is not taken either.
+    for (const address of [undefined, null, 7, '', SECRET, `${script}?v=${SECRET}`, `${script}#${SECRET}`]) {
+      expect(recorder.delivered(address, 200, 'text/javascript'), String(address)).toBe(false);
+    }
+    const withUser = `https://${SECRET}:x@app.example/static/js/417.0a1b2c3d.chunk.js`;
+    expect(recorder.delivered(withUser, 200, 'text/javascript')).toBe(false);
+    expect([...recorder.scripts]).toEqual([]);
+    // The same address answered as a script, in any spelling of a script's content type, is delivered and written.
+    for (const type of ['text/javascript', 'Application/JavaScript; charset=UTF-8', ' application/x-javascript ']) {
+      const one = new NavigationRecorder();
+      expect(one.delivered(script, 200, type), type).toBe(true);
+      expect(scriptAddress(script, APP, one.scripts), type).toBe(script);
+    }
+  });
+
+  test('a page keeps a fixed number of delivered scripts; a further one is not taken and not written', () => {
+    const recorder = new NavigationRecorder();
+    const file = (index: number): string => `${APP}/static/js/${index}.0a1b2c3d.chunk.js`;
+    for (let index = 0; index < MAX_SCRIPTS; index += 1) {
+      expect(recorder.delivered(file(index), 200, 'text/javascript'), String(index)).toBe(true);
+    }
+    expect(recorder.scripts.size).toBe(MAX_SCRIPTS);
+    expect(recorder.delivered(file(MAX_SCRIPTS), 200, 'text/javascript')).toBe(false);
+    expect(recorder.delivered(file(MAX_SCRIPTS + 1), 200, 'text/javascript')).toBe(false);
+    expect(recorder.scripts.size).toBe(MAX_SCRIPTS);
+    // One it has already is still known, and delivered again it takes no further place.
+    expect(recorder.delivered(file(0), 200, 'text/javascript')).toBe(true);
+    expect(recorder.scripts.size).toBe(MAX_SCRIPTS);
+    expect(scriptAddress(file(MAX_SCRIPTS - 1), APP, recorder.scripts)).toBe(file(MAX_SCRIPTS - 1));
+    expect(scriptAddress(file(MAX_SCRIPTS), APP, recorder.scripts)).toBe(OTHER_SCRIPT);
   });
 });
 
@@ -435,6 +537,9 @@ test.describe('the recording in memory', () => {
 
   test("takes a report of the page with the page's own time, and gives it out reduced", () => {
     const recorder = new NavigationRecorder();
+    // What the page was delivered before: the entry and one chunk of the build.
+    recorder.delivered(`${APP}/static/js/main.0a1b2c3d.js`, 200, 'application/javascript');
+    recorder.delivered(`${APP}/static/js/417.deadbeef.chunk.js`, 200, 'application/javascript');
     const taken = recorder.fromPage(
       {
         kind: 'pushState',
@@ -443,7 +548,7 @@ test.describe('the recording in memory', () => {
         idx: 3,
         length: 4,
         threw: null,
-        stack: `Error\n    at History.pushState (<anonymous>:20:17)\n    at push (${APP}/static/js/main.0a1b2c3d.js?v=${SECRET}:1:2345)\n    at ${APP}/static/js/417.deadbeef.chunk.js:9:87`,
+        stack: `Error\n    at History.pushState (<anonymous>:20:17)\n    at push (${APP}/static/js/main.0a1b2c3d.js:1:2345)\n    at ${APP}/static/js/417.deadbeef.chunk.js:9:87\n    at f (${APP}/static/js/9.0a1b2c3d.chunk.js?v=${SECRET}:2:3)`,
       },
       NOW,
     );
@@ -456,9 +561,17 @@ test.describe('the recording in memory', () => {
         idx: 3,
         history_length: 4,
         threw: null,
-        stack: [`${APP}/static/js/main.0a1b2c3d.js:1:2345`, `${APP}/static/js/417.deadbeef.chunk.js:9:87`],
+        stack: [
+          `${APP}/static/js/main.0a1b2c3d.js:1:2345`,
+          `${APP}/static/js/417.deadbeef.chunk.js:9:87`,
+          `${OTHER_SCRIPT}:2:3`,
+        ],
       },
     ]);
+    // Another recorder (another page) was delivered nothing: it writes no script address at all.
+    const other = new NavigationRecorder();
+    other.fromPage({ kind: 'pushState', href: `${APP}/buy`, stack: recorder.recorded[0].stack }, NOW);
+    expect(other.reduced(KNOWS)[0].stack).toEqual([`${OTHER_SCRIPT}:1:2345`, `${OTHER_SCRIPT}:9:87`, `${OTHER_SCRIPT}:2:3`]);
     expect(JSON.stringify(recorder.reduced(KNOWS))).not.toContain(SECRET);
     expect(JSON.stringify(recorder.reduced())).not.toContain(SECRET);
   });
@@ -507,15 +620,23 @@ test.describe('the recording in memory', () => {
       `    at handler (${APP}/user/${SECRET}.js:3:4)`,
       ...Array.from({ length: 10 }, (_value, index) => `    at f${index} (https://cdn.example/x.js:${index}:1)`),
     ].join('\n');
-    const frames = stackFrames(stack, APP);
-    // The caller of the history call is the first frame kept; a line without a script address is left out.
+    const delivered = new Set([main, chunk]);
+    const frames = stackFrames(stack, APP, delivered);
+    // The caller of the history call is the first frame kept; a line without a script address is left out; the
+    // delivered file with a query is another address.
     expect(frames).toEqual([
       `${main}:1:100`,
-      `${main}:1:200`,
+      `${OTHER_SCRIPT}:1:200`,
       `${chunk}:9:87`,
       `${OTHER_SCRIPT}:3:4`,
       `${OTHER_SCRIPT}:0:1`,
       `${OTHER_SCRIPT}:1:1`,
+    ]);
+    // Without a delivery every frame is a marker with its line and column.
+    expect(stackFrames(stack, APP)?.slice(0, 3)).toEqual([
+      `${OTHER_SCRIPT}:1:100`,
+      `${OTHER_SCRIPT}:1:200`,
+      `${OTHER_SCRIPT}:9:87`,
     ]);
     expect(stackFrames('Error\n    at History.pushState (<anonymous>:20:17)')).toEqual([]);
     expect(stackFrames('')).toBeNull();
@@ -529,14 +650,40 @@ test.describe('the recording in memory', () => {
     const stack = ['Error', '    at History.pushState (<anonymous>:20:17)']
       .concat(names.map((name, index) => `    at ${name} (${main}:${index + 1}:7)`))
       .join('\n');
-    const frames = stackFrames(stack, APP);
+    const delivered = new Set([main]);
+    const frames = stackFrames(stack, APP, delivered);
     expect(frames).toEqual(names.map((_name, index) => `${main}:${index + 1}:7`));
     for (const word of ['Erika', 'erika', 'Mustermann', 'mustermann', 'CH93', 'planted', 'Object']) {
       expect(JSON.stringify(frames), word).not.toContain(word);
     }
     // Line and column are digits only; a frame whose line or column is anything else is no frame.
     const strange = `Error\n  at wrapper (x:1:1)\n  at f (${main}:1e3:7)\n  at f (${main}:12:${SECRET})\n  at f (${main}:12:34)`;
-    expect(stackFrames(strange, APP)).toEqual([`${main}:12:34`]);
+    expect(stackFrames(strange, APP, delivered)).toEqual([`${main}:12:34`]);
+  });
+
+  test('takes the delivered scripts from the answers of the page: address, status and content type', () => {
+    const page = new EventEmitter();
+    const watched = Object.assign(page, { mainFrame: () => ({}) }) as unknown as WatchedPage;
+    const recorder = watchNavigations(watched);
+    const answer = (url: string, status: number, type: string | undefined) => ({
+      url: () => url,
+      status: () => status,
+      headers: () => (type === undefined ? {} : { 'content-type': type }),
+    });
+    const main = `${APP}/static/js/main.0a1b2c3d.js`;
+    const missing = `${APP}/static/js/417.0a1b2c3d.chunk.js`;
+    page.emit('response', answer(main, 200, 'application/javascript'));
+    // A missing chunk, answered with the app's page.
+    page.emit('response', answer(missing, 200, 'text/html'));
+    page.emit('response', answer(`${APP}/static/js/9.0a1b2c3d.chunk.js`, 404, 'application/javascript'));
+    page.emit('response', answer(`${APP}/static/js/8.0a1b2c3d.chunk.js`, 200, undefined));
+    page.emit('response', answer(`${APP}/v1/user/${SECRET}.js`, 200, 'application/javascript'));
+    // An answer that cannot be read disturbs nothing.
+    page.emit('response', { url: () => main, status: () => 200 });
+    page.emit('response', null);
+    expect([...recorder.scripts]).toEqual([main]);
+    recorder.fromPage({ kind: 'pushState', href: `${APP}/buy`, stack: `Error\n at w (x:1:1)\n at a (${main}:1:2)\n at b (${missing}:3:4)` });
+    expect(recorder.reduced(KNOWS)[0].stack).toEqual([`${main}:1:2`, `${OTHER_SCRIPT}:3:4`]);
   });
 
   test('records what Playwright reports for the main frame only', () => {

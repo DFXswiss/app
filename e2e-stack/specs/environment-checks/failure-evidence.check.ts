@@ -18,6 +18,18 @@ import type { Page } from '@playwright/test';
 const PLANTED = 'evidence-planted-value';
 
 async function moveInsideTheDocument(page: Page): Promise<void> {
+  // Two script files in the form of a build's: one delivered as a script, one answered as a page.
+  await page.evaluate(async () => {
+    for (const src of ['/static/js/main.0a1b2c3d.js', '/static/js/7.0a1b2c3d.chunk.js']) {
+      await new Promise<void>((resolve, reject) => {
+        const script = document.createElement('script');
+        script.src = src;
+        script.onload = () => resolve();
+        script.onerror = () => reject(new Error('a script of the stand-in did not load'));
+        document.head.appendChild(script);
+      });
+    }
+  });
   await page.evaluate(
     (value) =>
       new Promise<void>((resolve) => {
@@ -28,8 +40,11 @@ async function moveInsideTheDocument(page: Page): Promise<void> {
           '<h3>statement-2027-erika.pdf</h3>',
           '<h2 style="display:none">Hidden heading</h2>',
         ].join('');
-        window.history.pushState({ idx: 1 }, '', `/tx/${value}/assign?feature=Agent&session=${value}#${value}`);
-        window.history.replaceState({ idx: 1 }, '', '/buy?feature=Agent&route=/wallet/receive&lang=de');
+        // The push comes from a script file the stand-in delivered as a script, the replace from one it answered as a
+        // page: the first is a script address the run knows, the second is none.
+        const moves = window as unknown as { __standInPush: (to: string) => void; __standInReplace: (to: string) => void };
+        moves.__standInPush(`/tx/${value}/assign?feature=Agent&session=${value}#${value}`);
+        moves.__standInReplace('/buy?feature=Agent&route=/wallet/receive&lang=de');
         window.addEventListener(
           'popstate',
           () => {
