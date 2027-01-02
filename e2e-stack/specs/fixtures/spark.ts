@@ -338,6 +338,39 @@ export async function expectSparkBalance(page: Page, expected: number, timeout =
 }
 
 /**
+ * The Lightning balance of `wallet` once it is settled, in sats: the balance wallet-api stored with a sync that ended
+ * after the newest send of the account was published, shown by the desk. Right after a send the desk, and wallet-api's
+ * stored balance too, may still be the one from before it: a case that counts on from its start value takes it here.
+ * The sync service works on one wallet at a time, so a balance stored after a send was read after it.
+ */
+export async function settledSparkBalance(wallet: Pick<SparkWalletPage, 'page' | 'accountId'>): Promise<number> {
+  const stored = async (): Promise<number | null> => {
+    const [row] = await walletDb<{ balance: string }>(
+      `SELECT w."balance_sats"::text AS balance FROM spark_wallet_state w
+        WHERE w."wallet_account_id" = $1 AND w."balance_sats" IS NOT NULL
+          AND w."synced_at" > coalesce((SELECT max(s."published_at") FROM spark_send_request s
+                                         WHERE s."wallet_account_id" = $1), '-infinity')`,
+      [wallet.accountId],
+      SPARK_ENV,
+    );
+    return row ? Number(row.balance) : null;
+  };
+  // The balance the poll saw last: the one it ended on.
+  const seen: { balance: number | null } = { balance: null };
+  await expect
+    .poll(async () => (seen.balance = await stored()), {
+      message: 'wallet-api stored the Lightning balance with a sync after the newest send',
+      timeout: 180_000,
+      intervals: [1_000],
+    })
+    .not.toBeNull();
+  const { balance } = seen;
+  if (balance === null) throw new Error('wallet-api stored no Lightning balance after the newest send');
+  await expectSparkBalance(wallet.page, balance);
+  return balance;
+}
+
+/**
  * Receive -> the network page with the receive of the Spark session (PasskeySparkReceive). Where wallet-api offers the
  * network Spark, that is the page Spark, with the Lightning invoice and the Spark address; the page Lightning then shows
  * only the wallet's Lightning address (sparkMethods and networkSources of passkey-desk.tsx). Without the network Spark

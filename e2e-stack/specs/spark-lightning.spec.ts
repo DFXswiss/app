@@ -148,6 +148,7 @@ import {
   scan,
   scanEnd,
   scannedOffer,
+  settledSparkBalance,
   showOnCamera,
   sparkBalance,
   sparkBalanceShown,
@@ -1545,7 +1546,9 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     const apiLive = followWalletApiFeature(features, 'liveUpdates');
     const byEvents = compares && appLive && apiLive;
 
-    const before = await sparkBalance(page);
+    // The desk may still show the balance from before the send of the case before, which only a later read brings (see
+    // case 2): the start value is the balance wallet-api stored after that send, once the desk shows it.
+    const before = await settledSparkBalance(a);
     const timedReads = byEvents ? await dropTimedReads(page) : undefined;
     await receiveFromFaucet(a, 1_900);
     // wallet-api has stored the payment by now; the row of Bitcoin follows its portfolio, which its job computes when the
