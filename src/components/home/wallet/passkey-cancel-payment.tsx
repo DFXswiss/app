@@ -2,7 +2,7 @@ import type { WalletSubmitConfirmation } from '@dfx.swiss/core';
 import type { BitcoinSend, PreparedBitcoinCancel } from '@dfx.swiss/wallet';
 import { useContext, useEffect, useRef, useState, type JSX } from 'react';
 import { formatBtc } from './passkey-bitcoin';
-import { passkeyErrorCode, passkeyErrorMessage } from './passkey-error-text';
+import { passkeyErrorCode, passkeyErrorMessage, passkeyRefusedAfterSent } from './passkey-error-text';
 import { GlassDesignContext } from './passkey-glass/context';
 import { checkCancelFee } from './passkey-send-review';
 import {
@@ -15,7 +15,7 @@ import {
   SALE_CANCEL_REVIEW_TITLE,
 } from './passkey-sale';
 import { speedUpReadAsOff } from './passkey-speed-up-state';
-import { retryKeptPayment } from './passkey-submit';
+import { endedNote, FEE_CHANGED_NOTE, prepareEnded, retryKeptPayment, sendEnded } from './passkey-submit';
 import TxReviewPage, { REVIEW_ACTIONS, type ReviewedTx } from './passkey-tx-review';
 
 export const CANCEL_REVIEW_TITLE = 'Cancel this payment?';
@@ -30,7 +30,15 @@ export const CANCEL_SENT = 'The cancellation was sent. Its status is shown on th
 export const CANCEL_MAY_BE_SENT =
   'The cancellation may have been sent. Try again submits this same cancellation again.';
 export const CANCEL_NOT_SENT = 'The cancellation was not sent. The payment is still waiting for confirmation.';
-export const CANCEL_EXPIRED = 'This cancellation has expired. Nothing was sent. Cancel payment prepares a new one.';
+// The network had taken the cancellation and now refuses it (passkeyRefusedAfterSent), of a payment or of a sale: which of
+// the two transactions is confirmed is open.
+export const CANCEL_REFUSED_AFTER_SENT =
+  'The Bitcoin network had accepted this cancellation and now refuses it. It may still be confirmed. Please check the status in the history.';
+export const CANCEL_EXPIRED =
+  'This cancellation can no longer be sent. Nothing was sent. Cancel payment prepares a new one.';
+// On the review of a cancellation that was prepared again (prepareEnded), of a payment or of a sale.
+export const CANCEL_PREPARED_AGAIN =
+  'This cancellation had to be prepared again. Nothing was sent. Check it and confirm again.';
 // The prepared cancellation changed after its review (`prepare-changed` of @dfx.swiss/wallet, DFXswiss/packages#405):
 // nothing was signed.
 export const CANCEL_CHANGED =
@@ -106,18 +114,21 @@ export function liveVersionOf(error: unknown): string | undefined {
 function refusedText(error: unknown, sale: boolean): string {
   const code = passkeyErrorCode(error);
   if (code !== undefined && CANCEL_CODES.includes(code)) return passkeyErrorMessage(error);
+  if (passkeyRefusedAfterSent(error)) return CANCEL_REFUSED_AFTER_SENT;
   if (code === 'PrepareExpired' || code === 'PrepareNotFound') return sale ? SALE_CANCEL_EXPIRED : CANCEL_EXPIRED;
   return sale ? SALE_CANCEL_NOT_SENT : CANCEL_NOT_SENT;
 }
 
-// The device's refusals before the signature (@dfx.swiss/wallet 2.0.0-beta.10, DFXswiss/packages#405): the prepared
-// cancellation expired or changed after its review, or the app's check after the passkey ceremony refused it (the wallet
-// was locked or another session opened). wallet-api's `PrepareExpired` at the begin of the confirmation says the same as
-// `prepare-expired`. Nothing was signed and the package released the prepared cancellation. Their
-// general texts speak of a payment and ask to start it again, which would be wrong here: the payment is sent and still
-// waits, and Cancel payment prepares a new cancellation.
-function deviceRefusalText(code: string | undefined, sale: boolean): string | undefined {
-  if (code === 'prepare-expired' || code === 'PrepareExpired') return sale ? SALE_CANCEL_EXPIRED : CANCEL_EXPIRED;
+// The refusals before the signature: the prepared cancellation can no longer be sent (the second time in a row,
+// prepareEnded: wallet-api's answer or the device's), and the device's own (@dfx.swiss/wallet 2.0.0-beta.10,
+// DFXswiss/packages#405) that it changed after its review, or that the app's check after the passkey ceremony refused it
+// (the wallet was locked or another session opened). Nothing was signed. Their general texts speak of a payment and ask
+// to start it again, which would be wrong here: the payment is sent and still waits, and Cancel payment prepares a new
+// cancellation.
+function refusalBeforeSignature(error: unknown, code: string | undefined, sale: boolean): string | undefined {
+  if (prepareEnded(error)) return sale ? SALE_CANCEL_EXPIRED : CANCEL_EXPIRED;
+  // Not a refusal of this device: wallet-api's answer on a cancellation that was submitted before.
+  if (passkeyRefusedAfterSent(error)) return CANCEL_REFUSED_AFTER_SENT;
   if (code === 'prepare-changed') return sale ? SALE_CANCEL_CHANGED : CANCEL_CHANGED;
   if (code === 'sign-check-refused') return sale ? SALE_CANCEL_NOT_SENT : CANCEL_NOT_SENT;
   return undefined;
@@ -133,9 +144,13 @@ function submitFailure(error: unknown): SubmitFailure | undefined {
     : undefined;
 }
 
+// A confirmed cancellation that could no longer be sent, and what ended it (endedNote).
+type EndedCancel = { prepared: PreparedBitcoinCancel; note?: string };
+
 type Step =
   | { status: 'preparing' }
-  | { status: 'review'; prepared: PreparedBitcoinCancel; paidFee?: bigint }
+  // `ended`: while the cancellation prepared again for it shows.
+  | { status: 'review'; prepared: PreparedBitcoinCancel; paidFee?: bigint; ended?: EndedCancel }
   | { status: 'sending'; prepared: PreparedBitcoinCancel; paidFee?: bigint }
   | { status: 'submit-failed'; failure: SubmitFailure; message: string; retry: boolean }
   | { status: 'error'; message: string };
@@ -185,11 +200,14 @@ export default function PasskeyCancelPayment({
   onRefusedRef.current = onRefused;
   // The answer to the SDK's confirm callback while the review is shown.
   const decision = useRef<((confirmed: boolean) => void) | undefined>(undefined);
+  // Prepares the cancellation (again) while this step is open; set by the effect below.
+  const prepareRef = useRef<(ended?: EndedCancel) => void>(() => undefined);
 
   function failed(error: unknown): void {
     const code = passkeyErrorCode(error);
     const live = liveVersionOf(error);
-    if ((code !== undefined && CANCEL_CODES.includes(code)) || live !== undefined) onRefusedRef.current(live);
+    const stale = (code !== undefined && CANCEL_CODES.includes(code)) || passkeyRefusedAfterSent(error);
+    if (stale || live !== undefined) onRefusedRef.current(live);
     const failure = submitFailure(error);
     if (failure) {
       setStep({
@@ -204,35 +222,48 @@ export default function PasskeyCancelPayment({
     // request the live version (above), so the sentence says that the payment cannot be cancelled here now, not only
     // what takes its place. After a failed read the switch may be on: the reload names the live version then.
     const deadEnd = code === 'PaymentSpedUp' && live === undefined && speedUpReadAsOff();
-    // Else the device's refusals before the signature (deviceRefusalText), else the general text.
-    setStep({
-      status: 'error',
-      message: deadEnd ? CANCEL_SPED_UP_HERE : (deviceRefusalText(code, sale) ?? passkeyErrorMessage(error)),
-    });
+    // Else the refusals before the signature (refusalBeforeSignature), else the general text.
+    const refusal = refusalBeforeSignature(error, code, sale);
+    setStep({ status: 'error', message: deadEnd ? CANCEL_SPED_UP_HERE : (refusal ?? passkeyErrorMessage(error)) });
   }
 
   useEffect(() => {
     let alive = true;
-    sendRef.current
-      .cancelPayment(txid, async (prepared) => {
-        // The device's own limit of the replacement's fee (checkCancelFee); a refusal here throws out of confirm, so
-        // the SDK releases the prepared cancellation and nothing is shown or signed. The payment's fee is shown only
-        // when the SDK proved it from the signed payment (`replaced`).
-        checkCancelFee(prepared, await sendRef.current.fees());
-        return new Promise<boolean>((resolve) => {
-          if (!alive) return resolve(false);
-          decision.current = resolve;
-          setStep({ status: 'review', prepared, paidFee: prepared.replaced?.fee });
+    // `ended`: the confirmed cancellation that could no longer be sent; its new one is shown for a new confirmation.
+    const prepare = (ended?: EndedCancel): void => {
+      let shown: PreparedBitcoinCancel | undefined;
+      setStep({ status: 'preparing' });
+      sendRef.current
+        .cancelPayment(txid, async (prepared) => {
+          // The device's own limit of the replacement's fee (checkCancelFee); a refusal here throws out of confirm, so
+          // the SDK releases the prepared cancellation and nothing is shown or signed. The payment's fee is shown only
+          // when the SDK proved it from the signed payment (`replaced`).
+          checkCancelFee(prepared, await sendRef.current.fees());
+          return new Promise<boolean>((resolve) => {
+            if (!alive) return resolve(false);
+            shown = prepared;
+            decision.current = resolve;
+            setStep({ status: 'review', prepared, paidFee: prepared.replaced?.fee, ended });
+          });
+        })
+        .then(() => {
+          if (alive) onSentRef.current();
+        })
+        .catch((error: unknown) => {
+          // Keep payment or leaving the page declined it; the SDK released it.
+          if (!alive || (error as { code?: string } | null)?.code === 'send-cancelled') return;
+          // The confirmed cancellation can no longer be sent and nothing was sent: it is prepared again, once. When the
+          // new one ends the same way, the failure is shown.
+          if (shown !== undefined && ended === undefined && sendEnded(error)) {
+            return prepare({ prepared: shown, note: endedNote(error) });
+          }
+          failed(error);
         });
-      })
-      .then(() => {
-        if (alive) onSentRef.current();
-      })
-      .catch((error: unknown) => {
-        // Keep payment or leaving the page declined it; the SDK released it.
-        if (!alive || (error as { code?: string } | null)?.code === 'send-cancelled') return;
-        failed(error);
-      });
+    };
+    prepareRef.current = (ended) => {
+      if (alive) prepare(ended);
+    };
+    prepare();
     return () => {
       alive = false;
       // Leaving the page while the review is shown declines it: the SDK releases the prepared cancellation.
@@ -269,7 +300,9 @@ export default function PasskeyCancelPayment({
       await retryKeptPayment(sendRef.current, failure);
       onSentRef.current();
     } catch (error) {
-      failed(error);
+      // wallet-api's final answer that the cancellation was never sent and no longer can be: it is prepared again.
+      if (prepareEnded(error)) prepareRef.current({ prepared: failure.prepared, note: endedNote(error) });
+      else failed(error);
     }
   }
 
@@ -308,6 +341,22 @@ export default function PasskeyCancelPayment({
       )}
       {prepared && (
         <>
+          {step.status === 'review' && step.ended && (
+            <p role="status" className="pt-3 text-dfxGray-800" data-testid="passkey-cancel-prepared-again">
+              {[
+                t(CANCEL_PREPARED_AGAIN),
+                ...(step.ended.note ? [t(step.ended.note)] : []),
+                ...(prepared.prepare.fee === step.ended.prepared.prepare.fee
+                  ? []
+                  : [
+                      t(FEE_CHANGED_NOTE, {
+                        from: formatBtc(step.ended.prepared.prepare.fee),
+                        to: formatBtc(prepared.prepare.fee),
+                      }),
+                    ]),
+              ].join(' ')}
+            </p>
+          )}
           <p className="py-3 text-dfxGray-800">
             {t(sale ? SALE_CANCEL_REVIEW_BODY : glass ? CANCEL_PAGE_BODY : CANCEL_REVIEW_BODY)}
           </p>

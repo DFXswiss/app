@@ -4,6 +4,7 @@
 // keeps its options.
 const mockEnd = jest.fn();
 const mockSubmit = jest.fn();
+const mockPay = jest.fn();
 const mockCancel = jest.fn();
 const mockKeep = jest.fn();
 const mockConfig = jest.fn();
@@ -23,7 +24,13 @@ jest.mock('@dfx.swiss/wallet', () => ({
     return { transactionConfirmation: (...args: unknown[]) => mockPasskeyConfirm(...args) };
   },
   BitcoinSend: function BitcoinSend(options: unknown) {
-    return { options, end: mockEnd, cancel: mockCancel, submit: (...args: unknown[]) => mockSubmit(...args) };
+    return {
+      options,
+      end: mockEnd,
+      cancel: mockCancel,
+      send: (...args: unknown[]) => mockPay(...args),
+      submit: (...args: unknown[]) => mockSubmit(...args),
+    };
   },
   PasswordWallet: function PasswordWallet() {
     return {};
@@ -227,6 +234,40 @@ describe('the send of a device account', () => {
     expect(ended.aborted).toBe(false);
     expect(mockEnd).not.toHaveBeenCalled();
   });
+
+  // The view offers the confirmation again with the same signed payment and releases it itself when it is given up.
+  it('keeps a signed payment prepared whose second confirmation failed', async () => {
+    const open = session();
+    setOpenPasskey(open);
+    const { sender, release } = build(open);
+    const failed = Object.assign(new Error('confirmation-failed'), {
+      code: 'confirmation-failed',
+      prepared: PREPARED,
+      signed: SIGNED,
+    });
+    mockPay.mockRejectedValueOnce(failed);
+    await expect(sender.send({} as never, async () => true)).rejects.toBe(failed);
+    expect(mockCancel).not.toHaveBeenCalled();
+    release();
+  });
+
+  // Refused before the signature: nothing is signed and the view ended it, as for every other send.
+  it.each(['PaymentUnresolved', 'AccountSyncPending'])(
+    'releases the reviewed payment that wallet-api refused before the signature (%s)',
+    async (code) => {
+      const open = session();
+      setOpenPasskey(open);
+      const { sender, release } = build(open);
+      const refused = Object.assign(new Error(code), { statusCode: 409, code, prepareId: 'other-payment' });
+      mockPay.mockImplementationOnce(async (_what: unknown, confirm: (prepared: unknown) => Promise<boolean>) => {
+        await confirm(PREPARED);
+        throw refused;
+      });
+      await expect(sender.send({} as never, async () => true)).rejects.toBe(refused);
+      expect(mockCancel.mock.calls).toEqual([['prep-1']]);
+      release();
+    },
+  );
 
   // Money: once the submit has started nobody may know its answer, so the payment is kept before it starts.
   it('keeps the signed payment before its submit, with its confirmation', async () => {

@@ -25,12 +25,12 @@ import { isWalletFeatureEnabled } from './passkey-wallet-features';
 // sends a heartbeat every 15 s) count as a dead stream. Only while the stream is down does the wallet load every 60 s:
 // a safety net that no page depends on (the reconnect delivers what was missed), and news it finds before an event did
 // is logged as a defect of the event path (noteNews).
-// 401 (the session ended) and 403 (wallet-api has the feature off) end the stream for this session. Without wallet-api's
-// feature liveUpdates there is no stream and no poll. A config that cannot be read says nothing of that feature: it
-// counts as a failed stream and is asked again with the same delays. With the switch on, the wallet also loads when the
-// window gets the focus and when the tab becomes visible. While the browser is offline nothing of this runs (the offline
-// view sends nothing): the `offline` event closes the stream and stops the poll, no retry or load starts, and the
-// `online` event opens the stream again with its first delay and loads once.
+// 401 (the session ended) and 403 (wallet-api has the feature off) end the stream for this session. Where wallet-api's
+// config says that it does not offer liveUpdates there is no stream and no poll; a config that cannot be read opens the
+// stream all the same and is read again. With the switch on, the wallet also loads when the window gets the
+// focus and when the tab becomes visible. While the browser is offline nothing of this runs (the offline view sends
+// nothing): the `offline` event closes the stream and stops the poll, no retry or load starts, and the `online` event
+// opens the stream again with its first delay and loads once.
 
 export const LIVE_DEBOUNCE_MS = 250;
 export const LIVE_HEARTBEAT_TIMEOUT_MS = 45_000;
@@ -204,15 +204,28 @@ type Timer = ReturnType<typeof setTimeout>;
 
 /**
  * Starts the live updates of the session `token`: with `stream` true the event stream of wallet-api, always the refresh
- * on focus and visibility. `stream` may ask wallet-api whether it offers the stream: it is asked before the first stream,
- * and again after a failure, until it answers. Returns the stop, which ends everything it started.
+ * on focus and visibility. Returns the stop, which ends everything it started.
  */
-export function startLiveUpdates(token: string, stream: boolean | (() => Promise<boolean>)): () => void {
+export function startLiveUpdates(token: string, stream: boolean): () => void {
+  return createLiveUpdates(token, stream).stop;
+}
+
+interface LiveUpdates {
+  stop: () => void;
+  /**
+   * Opens the stream of live updates that started without it; a load that is pending stays pending. Does nothing while
+   * the stream is on, and after wallet-api refused it for this session (401, 403).
+   */
+  openStream: () => void;
+  /** Ends the stream and its safety poll: wallet-api does not offer it. A load that is pending stays pending. */
+  closeStream: () => void;
+}
+
+function createLiveUpdates(token: string, stream: boolean): LiveUpdates {
   let stopped = false;
   // No stream: wallet-api does not offer it, or refused it for this session (401, 403).
-  let streamOff = stream === false;
-  // The question to wallet-api, until it has answered.
-  let askOffer = typeof stream === 'function' ? stream : undefined;
+  let streamOff = !stream;
+  let refused = false;
   let connection: AbortController | undefined;
   let failures = 0;
   let refreshTimer: Timer | undefined;
@@ -243,7 +256,7 @@ export function startLiveUpdates(token: string, stream: boolean | (() => Promise
     pollTimer = undefined;
   }
 
-  // The safety net, only while the stream is down.
+  // The safety poll, only while the stream is down.
   function startPoll(): void {
     if (pollTimer !== undefined) return;
     pollTimer = setInterval(() => load(true), LIVE_FALLBACK_POLL_MS);
@@ -280,6 +293,7 @@ export function startLiveUpdates(token: string, stream: boolean | (() => Promise
     clearTimeout(heartbeatTimer);
     if (error instanceof WalletStreamRefused && (error.status === 401 || error.status === 403)) {
       streamOff = true;
+      refused = true;
       stopPoll();
       return;
     }
@@ -294,47 +308,28 @@ export function startLiveUpdates(token: string, stream: boolean | (() => Promise
     else scheduleRetry();
   }
 
-  // Waits for wallet-api's answer whether it offers the stream; one it does not offer ends like one it refuses. An answer
-  // that never comes ends with the signal, as a dead stream does.
-  function offered(ask: () => Promise<boolean>, signal: AbortSignal): Promise<void> {
-    return new Promise((resolve, reject) => {
-      signal.addEventListener('abort', () => reject(new Error('No answer whether the stream is offered')));
-      ask().then((on) => {
-        // The next connection asks for itself.
-        if (signal.aborted) return;
-        askOffer = undefined;
-        if (on) resolve();
-        else reject(new WalletStreamRefused(403, undefined));
-      }, reject);
-    });
-  }
-
   function connect(): void {
     if (streamOff || connection !== undefined || retryTimer !== undefined || !visible() || !online()) return;
     const current = new AbortController();
     connection = current;
     let openedAt: number | undefined;
-    const open = () => {
-      armHeartbeat(current);
-      return openWalletEventStream(token, {
-        signal: current.signal,
-        onOpen: () => {
-          if (connection !== current) return;
-          openedAt = Date.now();
-          stopPoll();
-          setStreamOpen(true);
-        },
-        onActivity: () => armHeartbeat(current),
-        onEvent: ({ event, data }) => {
-          if (connection !== current || (event !== 'ready' && event !== 'changed')) return;
-          const kinds = event === 'changed' ? changedKinds(data) : undefined;
-          if (kinds === undefined || kinds.includes(SPARK_KIND)) publishSparkEvent();
-          if (kinds === undefined || kinds.some((kind) => kind !== SPARK_KIND)) refresh();
-        },
-      });
-    };
     armHeartbeat(current);
-    (askOffer === undefined ? open() : offered(askOffer, current.signal).then(open)).then(
+    openWalletEventStream(token, {
+      signal: current.signal,
+      onOpen: () => {
+        if (connection !== current) return;
+        openedAt = Date.now();
+        stopPoll();
+        setStreamOpen(true);
+      },
+      onActivity: () => armHeartbeat(current),
+      onEvent: ({ event, data }) => {
+        if (connection !== current || (event !== 'ready' && event !== 'changed')) return;
+        const kinds = event === 'changed' ? changedKinds(data) : undefined;
+        if (kinds === undefined || kinds.includes(SPARK_KIND)) publishSparkEvent();
+        if (kinds === undefined || kinds.some((kind) => kind !== SPARK_KIND)) refresh();
+      },
+    }).then(
       () => ended(current, openedAt, undefined),
       (error: unknown) => ended(current, openedAt, error),
     );
@@ -370,28 +365,127 @@ export function startLiveUpdates(token: string, stream: boolean | (() => Promise
   window.addEventListener('online', onOnline);
   connect();
 
+  return {
+    stop: () => {
+      stopped = true;
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('focus', refresh);
+      window.removeEventListener('offline', onOffline);
+      window.removeEventListener('online', onOnline);
+      disconnect();
+      stopPoll();
+      clearTimeout(refreshTimer);
+      refreshTimer = undefined;
+    },
+    openStream: () => {
+      if (stopped || refused || !streamOff) return;
+      streamOff = false;
+      failures = 0;
+      connect();
+    },
+    closeStream: () => {
+      if (stopped || streamOff) return;
+      streamOff = true;
+      disconnect();
+      stopPoll();
+    },
+  };
+}
+
+// wallet-api's config as the caller reads it; undefined where the client has no such call.
+type LoadConfig = () => Promise<object> | undefined;
+
+/**
+ * Reads wallet-api's config until it answers and hands the answer over once. A read that failed calls `onFailure` and is
+ * repeated like a stream that failed (liveRetryDelay), only while the tab is visible and the browser online; the tab that
+ * shows again and the `online` event read at once, with the first delay after it. A config refused with 401 or 403 (the
+ * session ended) and a client without the call are no such failure and are not read again. Returns the stop.
+ */
+function readConfig(load: LoadConfig, onConfig: (config: object) => void, onFailure: () => void): () => void {
+  // The config answered, or will not, or nobody waits for it any more: nothing reads it again.
+  let settled = false;
+  let reading = false;
+  let failures = 0;
+  let retryTimer: Timer | undefined;
+
+  const idle = () => document.visibilityState === 'hidden' || navigator.onLine === false;
+
+  function read(): void {
+    if (settled || reading || retryTimer !== undefined) return;
+    reading = true;
+    Promise.resolve()
+      .then(load)
+      .then(
+        (config) => {
+          reading = false;
+          if (settled) return;
+          settled = true;
+          if (config !== undefined) onConfig(config);
+        },
+        (error: unknown) => {
+          reading = false;
+          const status = (error as { statusCode?: unknown } | undefined)?.statusCode;
+          if (status === 401 || status === 403) settled = true;
+          if (settled) return;
+          onFailure();
+          // A hidden tab and a browser without network send nothing: their events below read again.
+          if (idle()) return;
+          retryTimer = setTimeout(() => {
+            retryTimer = undefined;
+            read();
+          }, liveRetryDelay(failures));
+          failures += 1;
+        },
+      );
+  }
+
+  // The tab shows again or the network is back. A tab that hides and a browser that goes offline drop the pending read.
+  function wake(): void {
+    clearTimeout(retryTimer);
+    retryTimer = undefined;
+    if (idle()) return;
+    failures = 0;
+    read();
+  }
+
+  document.addEventListener('visibilitychange', wake);
+  window.addEventListener('online', wake);
+  window.addEventListener('offline', wake);
+  read();
   return () => {
-    stopped = true;
-    document.removeEventListener('visibilitychange', onVisibility);
-    window.removeEventListener('focus', refresh);
-    window.removeEventListener('offline', onOffline);
-    window.removeEventListener('online', onOnline);
-    disconnect();
-    stopPoll();
-    clearTimeout(refreshTimer);
-    refreshTimer = undefined;
+    settled = true;
+    document.removeEventListener('visibilitychange', wake);
+    window.removeEventListener('online', wake);
+    window.removeEventListener('offline', wake);
+    clearTimeout(retryTimer);
   };
 }
 
 // The running live updates by session token, with the number of screens that hold them: the open wallet and a page that
-// follows a payment share one stream (wallet-api keeps five per account).
+// follows a payment share one stream (wallet-api keeps five per account) and one read of the config.
 const running = new Map<string, { users: number; stop: () => void }>();
 
-function holdLiveUpdates(token: string, loadConfig: () => Promise<object>): () => void {
+function holdLiveUpdates(token: string, loadConfig: LoadConfig): () => void {
   let entry = running.get(token);
   if (entry === undefined) {
-    // A failed read of the config never leaves a page without events: it is asked again until wallet-api answers.
-    entry = { users: 0, stop: startLiveUpdates(token, async () => liveUpdatesOffered(await loadConfig())) };
+    // Started before the config is asked for: a return to the page while the config has not answered yet is not lost. Its
+    // answer never replaces these live updates (a load they have pending is not dropped); it only opens or closes the
+    // stream in them. After a config that failed the stream itself is asked at once: it is opened again until wallet-api
+    // answers, and a wallet-api with the feature off refuses it with 403. So a failed read of the config never leaves a
+    // page without events; the config is read on, and its answer decides.
+    const live = createLiveUpdates(token, false);
+    const stopConfig = readConfig(
+      loadConfig,
+      (config) => (liveUpdatesOffered(config) ? live.openStream() : live.closeStream()),
+      live.openStream,
+    );
+    entry = {
+      users: 0,
+      stop: () => {
+        stopConfig();
+        live.stop();
+      },
+    };
     running.set(token, entry);
   }
   const own = entry;
@@ -406,8 +500,10 @@ function holdLiveUpdates(token: string, loadConfig: () => Promise<object>): () =
 
 /**
  * Runs the live updates while the wallet session `token` is open (unlocked) and the switch walletLiveUpdates is on. The
- * stream runs unless wallet-api's config says that it does not offer it; a config that cannot be read is asked again until
- * it answers. Several screens of one session share it.
+ * refresh on focus, visibility and network runs from the start, before the config answers; the stream runs when
+ * wallet-api's config offers it, and from the moment a read of the config failed, unless a later answer of the config says
+ * that wallet-api does not offer it (readConfig reads it again until it answers). The `ready` of the stream loads once, so
+ * that what happened meanwhile is not missed. Several screens of one session share all of it.
  */
 export function usePasskeyLiveUpdates(token: string | undefined): void {
   const walletApi = useWalletApi(token);
@@ -416,6 +512,9 @@ export function usePasskeyLiveUpdates(token: string | undefined): void {
 
   useEffect(() => {
     if (token === undefined || !FeatureFlags.walletLiveUpdates) return undefined;
-    return holdLiveUpdates(token, () => walletApiRef.current.getConfig());
+    return holdLiveUpdates(token, () => {
+      const api = walletApiRef.current as Partial<typeof walletApi> | undefined;
+      return api?.getConfig?.();
+    });
   }, [token]);
 }

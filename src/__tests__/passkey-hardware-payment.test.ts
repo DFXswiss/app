@@ -158,13 +158,14 @@ describe('a payment of a device account', () => {
   // The error of the passkey gate, and wallet-api's own answer that the gate of an e-mail session hands on.
   it.each([
     ['the passkey', () => coded('PrepareExpired')],
+    ['the passkey (wallet-api removed it)', () => coded('PrepareNotFound')],
     ['the password', () => coded('PrepareExpired', { statusCode: 410 })],
-  ])('ends without another question when the payment expired before %s confirmed it again', async (_name, make) => {
-    const expired = make();
+  ])('ends without another question when the payment ended before %s confirmed it again', async (_name, make) => {
+    const ended = make();
     sender.send.mockRejectedValueOnce(declined(coded('x')));
-    sender.confirmAndSubmit.mockRejectedValueOnce(declined(expired));
+    sender.confirmAndSubmit.mockRejectedValueOnce(declined(ended));
     again.mockResolvedValue(true);
-    expect(await failure(sendFromDevice(device(), WALLET, INPUT, confirm, again, false))).toBe(expired);
+    expect(await failure(sendFromDevice(device(), WALLET, INPUT, confirm, again, false))).toBe(ended);
     expect(again).toHaveBeenCalledTimes(1);
     expect(sender.confirmAndSubmit).toHaveBeenCalledTimes(1);
     expect(sender.cancel).not.toHaveBeenCalled();

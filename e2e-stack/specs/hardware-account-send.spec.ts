@@ -24,7 +24,6 @@ import {
   mine,
   OFFLINE,
   pause,
-  PAYMENT_EXPIRED,
   PAYMENT_PENDING,
   PROOF_REQUIRED,
   SEND_SESSIONS,
@@ -368,13 +367,14 @@ test.describe('Payments of a BitBox02 as a device account', () => {
       const closed = page.getByRole('alert').filter({ hasText: PROOF_REQUIRED });
       if (!(await closed.isVisible())) {
         if (session !== 'email' && (await desk.confirmationOn())) {
-          // A passkey confirmation begins at wallet-api, which knows the payment is over. The password of an e-mail
-          // wallet confirms on the device, and this page would ask the BitBox02 it no longer holds.
+          // A passkey confirmation begins at wallet-api, which knows the payment is over: the page prepares it again and
+          // reads the list for that. The password of an e-mail wallet confirms on the device, and this page would ask the
+          // BitBox02 it no longer holds.
           await review.getByRole('button', { name: 'Confirm and send' }).click();
-          await expect(page.getByText(PAYMENT_EXPIRED)).toBeVisible({ timeout: 60_000 });
+        } else {
+          await desk.back();
+          await desk.continuePayment();
         }
-        await desk.back();
-        await desk.continuePayment();
       }
       await expect(closed).toBeVisible({ timeout: 60_000 });
       await desk.expectWatchOnly();

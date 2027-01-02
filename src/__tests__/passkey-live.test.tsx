@@ -815,129 +815,30 @@ describe('usePasskeyLiveUpdates', () => {
   });
 
   it.each([
-    ['a config that fails', { getConfig: () => Promise.reject(new Error('down')) }],
-    ['a client without the call', {}],
-  ])('opens no stream after %s, but loads on focus', async (_case, api) => {
+    ['a config that fails, with the stream', { getConfig: () => Promise.reject(new Error('down')) }, 1],
+    ['a client without the call, without a stream', {}, 0],
+  ])('loads on focus after %s', async (_case, api, streams) => {
     mockUseWalletApi.mockReturnValue(api);
     const view = render(<Probe token="t" />);
     await act(flush);
-    expect(calls).toHaveLength(0);
+    expect(calls).toHaveLength(streams);
     window.dispatchEvent(new Event('focus'));
     await advance(LIVE_DEBOUNCE_MS);
     expect(refreshes).toHaveBeenCalledTimes(1);
     view.unmount();
   });
 
-  const OFFERED = { networks: {}, families: {}, features: { liveUpdates: true } };
-  const config = (answer: () => Promise<unknown>) => {
-    const getConfig = jest.fn(answer);
-    mockUseWalletApi.mockReturnValue({ getConfig });
-    return getConfig;
-  };
-
-  // A failed read says nothing of what wallet-api offers.
-  it('asks a config that failed again until it answers, and then opens the stream without the visitor', async () => {
-    const getConfig = config(() => Promise.reject(new Error('down')));
+  // A failed read of the config never leaves the page without events: the stream itself says whether it is offered.
+  it('asks for the stream after a config that fails, again until wallet-api answers, and ends it on a 403', async () => {
+    mockUseWalletApi.mockReturnValue({ getConfig: () => Promise.reject(new Error('down')) });
     const view = render(<Probe token="t" />);
     await act(flush);
-    await advance(499);
-    expect(getConfig).toHaveBeenCalledTimes(1);
-    await advance(1);
-    expect(getConfig).toHaveBeenCalledTimes(2);
-    expect(calls).toHaveLength(0);
-
-    getConfig.mockResolvedValue(OFFERED);
-    await advance(1000);
-    expect(getConfig).toHaveBeenCalledTimes(3);
-    expect(calls).toHaveLength(1);
-    lastCall().handlers.onOpen();
-    lastCall().handlers.onEvent({ event: 'ready', data: '{}' });
-    await advance(LIVE_DEBOUNCE_MS);
-    expect(refreshes).toHaveBeenCalledTimes(1);
-
-    // The stream is offered: a stream that ends is opened again without the question.
-    await act(async () => {
-      lastCall().resolve();
-      await flush();
-    });
-    await advance(LIVE_BACKOFF_MAX_MS);
-    expect(calls).toHaveLength(2);
-    expect(getConfig).toHaveBeenCalledTimes(3);
-    view.unmount();
-  });
-
-  it('loads every 60 s while the config cannot be read, and asks it again at once when the tab shows or is online', async () => {
-    const getConfig = config(() => Promise.reject(new Error('down')));
-    const view = render(<Probe token="t" />);
-    await act(flush);
-    for (let waited = 0; waited < LIVE_FALLBACK_POLL_MS + LIVE_DEBOUNCE_MS; waited += 250) await advance(250);
-    expect(refreshes).toHaveBeenCalledTimes(1);
-    expect(liveVersionPolled()).toBe(true);
-
-    for (const back of [() => setVisibility('hidden'), () => setOnline(false)]) {
-      const asked = getConfig.mock.calls.length;
-      back();
-      await advance(LIVE_FALLBACK_POLL_MS * 2);
-      expect(getConfig).toHaveBeenCalledTimes(asked);
-      if (!onLine) setOnline(true);
-      else setVisibility('visible');
-      expect(getConfig).toHaveBeenCalledTimes(asked + 1);
-      await act(flush);
-    }
-    view.unmount();
-  });
-
-  it('counts a config that never answers as a dead stream, and drops its late answer', async () => {
-    let late: (config: unknown) => void = () => undefined;
-    const getConfig = config(() => new Promise((resolve) => (late = resolve)));
-    const view = render(<Probe token="t" />);
-    await act(flush);
-    const first = late;
-    await advance(LIVE_HEARTBEAT_TIMEOUT_MS);
-    await advance(500);
-    expect(getConfig).toHaveBeenCalledTimes(2);
-    await act(async () => {
-      first(OFFERED);
-      await flush();
-    });
-    expect(calls).toHaveLength(0);
-    await act(async () => {
-      late(OFFERED);
-      await flush();
-    });
-    expect(calls).toHaveLength(1);
-    view.unmount();
-  });
-
-  it('asks a config that does not offer the stream once, and loads nothing by a timer', async () => {
-    const getConfig = config(() => Promise.resolve({ networks: {}, families: {}, features: { liveUpdates: false } }));
-    const view = render(<Probe token="t" />);
-    await act(flush);
-    await advance(LIVE_FALLBACK_POLL_MS * 2);
-    setVisibility('hidden');
-    setVisibility('visible');
-    await advance(LIVE_DEBOUNCE_MS);
-    expect(getConfig).toHaveBeenCalledTimes(1);
-    expect(calls).toHaveLength(0);
-    expect(refreshes).toHaveBeenCalledTimes(1);
-    view.unmount();
-  });
-
-  // A failed read of the config never leaves the page without events: the answer after it opens the stream, which is
-  // opened again until wallet-api answers it, and a refusal ends it.
-  it('opens the stream after a config that failed once, again until wallet-api answers, and ends it on a 403', async () => {
-    const getConfig = config(() => Promise.resolve(OFFERED));
-    getConfig.mockRejectedValueOnce(new Error('down'));
-    const view = render(<Probe token="t" />);
-    await act(flush);
-    expect(calls).toHaveLength(0);
-    await advance(500);
     expect(calls).toHaveLength(1);
     await act(async () => {
       lastCall().reject(new TypeError('Failed to fetch'));
       await flush();
     });
-    await advance(1000);
+    await advance(500);
     expect(calls).toHaveLength(2);
     await act(async () => {
       lastCall().reject(new WalletStreamRefused(403, 'WalletFeatureDisabled'));
@@ -947,6 +848,289 @@ describe('usePasskeyLiveUpdates', () => {
     expect(calls).toHaveLength(2);
     expect(refreshes).not.toHaveBeenCalled();
     view.unmount();
+  });
+
+  // The config is read on next to that stream, and its answer decides: where wallet-api does not offer the stream,
+  // neither the stream nor its safety poll stays.
+  it.each([
+    ['open', false],
+    ['down', true],
+  ])('ends a stream that is %s when the config answers later that it is not offered', async (_case, down) => {
+    const getConfig = jest
+      .fn()
+      .mockRejectedValueOnce(new Error('down'))
+      .mockResolvedValue({ ...offered, features: {} });
+    mockUseWalletApi.mockReturnValue({ getConfig });
+    const view = render(<Probe token="t" />);
+    await act(flush);
+    expect(calls).toHaveLength(1);
+    if (down) {
+      await act(async () => {
+        lastCall().reject(new TypeError('Failed to fetch'));
+        await flush();
+      });
+    }
+    await advance(500);
+    await act(flush);
+    expect(getConfig).toHaveBeenCalledTimes(2);
+    const streams = calls.length;
+    if (!down) expect(lastCall().handlers.signal.aborted).toBe(true);
+    await advance(LIVE_FALLBACK_POLL_MS * 2);
+    setVisibility('hidden');
+    setVisibility('visible');
+    await advance(LIVE_DEBOUNCE_MS);
+    expect(calls).toHaveLength(streams);
+    // The return alone loaded.
+    expect(refreshes).toHaveBeenCalledTimes(1);
+    expect(getConfig).toHaveBeenCalledTimes(2);
+    view.unmount();
+  });
+
+  const offered = {
+    networks: {
+      Bitcoin: true,
+      BitcoinMutinynet: true,
+      BitcoinTestnet4: true,
+      BitcoinRegtest: true,
+      Spark: true,
+      Lightning: true,
+      Ethereum: true,
+      Waystone: true,
+    },
+    families: {},
+    features: { liveUpdates: true },
+  };
+
+  // A config that fails must not leave the wallet without its events: what happens meanwhile would stay unseen in a tab
+  // that keeps the focus. The stream opens with the first failure, and the config that answers later keeps that one.
+  it('reads a config that failed again, keeps the one stream once it answers and loads once with its ready', async () => {
+    const getConfig = jest
+      .fn()
+      .mockRejectedValueOnce(new Error('down'))
+      .mockRejectedValueOnce(new Error('down'))
+      .mockResolvedValue(offered);
+    mockUseWalletApi.mockReturnValue({ getConfig });
+    const view = render(<Probe token="session-token" />);
+    await act(flush);
+    expect(getConfig).toHaveBeenCalledTimes(1);
+    expect(calls).toHaveLength(1);
+
+    // Half of 1 s with the jitter at 0, then half of 2 s.
+    await advance(499);
+    expect(getConfig).toHaveBeenCalledTimes(1);
+    await advance(1);
+    expect(getConfig).toHaveBeenCalledTimes(2);
+    expect(calls).toHaveLength(1);
+    await advance(999);
+    expect(getConfig).toHaveBeenCalledTimes(2);
+    await advance(1);
+    expect(getConfig).toHaveBeenCalledTimes(3);
+    expect(calls).toHaveLength(1);
+    expect(lastCall().token).toBe('session-token');
+    expect(lastCall().handlers.signal.aborted).toBe(false);
+    expect(refreshes).not.toHaveBeenCalled();
+
+    lastCall().handlers.onOpen();
+    lastCall().handlers.onEvent({ event: 'ready', data: '{}' });
+    await advance(LIVE_DEBOUNCE_MS);
+    expect(refreshes).toHaveBeenCalledTimes(1);
+
+    // One set of live updates: the focus loads once, not twice.
+    window.dispatchEvent(new Event('focus'));
+    await advance(LIVE_DEBOUNCE_MS);
+    expect(refreshes).toHaveBeenCalledTimes(2);
+
+    // The config answered: nothing reads it again.
+    lastCall().handlers.onActivity();
+    await advance(LIVE_BACKOFF_MAX_MS);
+    expect(getConfig).toHaveBeenCalledTimes(3);
+    expect(calls).toHaveLength(1);
+    view.unmount();
+  });
+
+  it('reads a failing config with a growing delay up to 30 s, and no more once the wallet closes', async () => {
+    const getConfig = jest.fn().mockRejectedValue(new Error('down'));
+    mockUseWalletApi.mockReturnValue({ getConfig });
+    const view = render(<Probe token="t" />);
+    await act(flush);
+    // wallet-api refuses the stream: no later failure of the config opens it again in this session.
+    expect(calls).toHaveLength(1);
+    await act(async () => {
+      lastCall().reject(new WalletStreamRefused(403, 'WalletFeatureDisabled'));
+      await flush();
+    });
+    const delays: number[] = [];
+    for (let round = 0; round < 7; round++) {
+      const before = Date.now();
+      const count = getConfig.mock.calls.length;
+      // At most twice the longest delay: a config that is never read again fails the test instead of holding it.
+      for (let waited = 0; waited < LIVE_BACKOFF_MAX_MS * 2 && getConfig.mock.calls.length === count; waited += 100) {
+        await advance(100);
+      }
+      delays.push(Date.now() - before);
+    }
+    expect(delays).toEqual([500, 1000, 2000, 4000, 8000, LIVE_BACKOFF_MAX_MS / 2, LIVE_BACKOFF_MAX_MS / 2]);
+    expect(calls).toHaveLength(1);
+    // A retry of the connection is no load of the screens.
+    expect(refreshes).not.toHaveBeenCalled();
+
+    view.unmount();
+    await advance(LIVE_BACKOFF_MAX_MS * 2);
+    expect(getConfig).toHaveBeenCalledTimes(8);
+  });
+
+  it('reads a failing config neither in a hidden tab nor offline, and at once when the tab shows or the network is back', async () => {
+    const getConfig = jest.fn().mockRejectedValue(new Error('down'));
+    mockUseWalletApi.mockReturnValue({ getConfig });
+    const view = render(<Probe token="t" />);
+    await act(flush);
+    expect(getConfig).toHaveBeenCalledTimes(1);
+
+    setVisibility('hidden');
+    await advance(LIVE_BACKOFF_MAX_MS * 2);
+    expect(getConfig).toHaveBeenCalledTimes(1);
+    expect(calls).toHaveLength(1);
+    setVisibility('visible');
+    await act(flush);
+    expect(getConfig).toHaveBeenCalledTimes(2);
+    expect(calls).toHaveLength(2);
+
+    setOnline(false);
+    await advance(LIVE_BACKOFF_MAX_MS * 2);
+    expect(getConfig).toHaveBeenCalledTimes(2);
+    expect(calls).toHaveLength(2);
+    getConfig.mockResolvedValue(offered);
+    setOnline(true);
+    await act(flush);
+    expect(getConfig).toHaveBeenCalledTimes(3);
+    // The return opened the stream; the answer of the config opens no second one.
+    expect(calls).toHaveLength(3);
+    view.unmount();
+  });
+
+  // A tab that shows again after a failed read loads once and reads the config at once; its answer must not drop that
+  // load, whether it offers the stream, which goes on, or not, which ends it.
+  it.each([
+    ['does not offer the stream', { ...offered, features: {} }, true],
+    ['offers the stream', offered, false],
+  ])(
+    'keeps the load of a tab that shows again when the config read at that moment %s',
+    async (_case, config, ended) => {
+      const getConfig = jest.fn().mockRejectedValueOnce(new Error('down')).mockResolvedValue(config);
+      mockUseWalletApi.mockReturnValue({ getConfig });
+      const view = render(<Probe token="t" />);
+      await act(flush);
+      setVisibility('hidden');
+      await advance(LIVE_BACKOFF_MAX_MS);
+      expect(getConfig).toHaveBeenCalledTimes(1);
+
+      // The return schedules the load and reads the config, which answers before the load runs.
+      setVisibility('visible');
+      await act(flush);
+      expect(getConfig).toHaveBeenCalledTimes(2);
+      expect(calls).toHaveLength(2);
+      expect(lastCall().handlers.signal.aborted).toBe(ended);
+      expect(refreshes).not.toHaveBeenCalled();
+      await advance(LIVE_DEBOUNCE_MS);
+      expect(refreshes).toHaveBeenCalledTimes(1);
+
+      // Still one set of live updates: the next focus loads once.
+      window.dispatchEvent(new Event('focus'));
+      await advance(LIVE_DEBOUNCE_MS);
+      expect(refreshes).toHaveBeenCalledTimes(2);
+      await advance(LIVE_BACKOFF_MAX_MS);
+      expect(getConfig).toHaveBeenCalledTimes(2);
+      view.unmount();
+    },
+  );
+
+  // The refresh on focus, visibility and network holds before the config has answered: a return in that time loads.
+  it.each([
+    ['does not offer the stream', { ...offered, features: {} }, 0],
+    ['offers the stream', offered, 1],
+  ])('loads on a return before the first config answer, which then %s', async (_case, config, streams) => {
+    let answer: (config: unknown) => void = () => undefined;
+    const getConfig = jest.fn(() => new Promise((resolve) => (answer = resolve)));
+    mockUseWalletApi.mockReturnValue({ getConfig });
+    const view = render(<Probe token="t" />);
+    await act(flush);
+    expect(getConfig).toHaveBeenCalledTimes(1);
+
+    window.dispatchEvent(new Event('focus'));
+    await advance(LIVE_DEBOUNCE_MS);
+    expect(refreshes).toHaveBeenCalledTimes(1);
+    setOnline(false);
+    setOnline(true);
+    await advance(LIVE_DEBOUNCE_MS);
+    expect(refreshes).toHaveBeenCalledTimes(2);
+
+    // A return right before the answer: its load is still pending when the answer comes, and it runs.
+    setVisibility('hidden');
+    setVisibility('visible');
+    await act(async () => {
+      answer(config);
+      await flush();
+    });
+    expect(calls).toHaveLength(streams);
+    expect(refreshes).toHaveBeenCalledTimes(2);
+    await advance(LIVE_DEBOUNCE_MS);
+    expect(refreshes).toHaveBeenCalledTimes(3);
+    // One config read, one set of live updates.
+    expect(getConfig).toHaveBeenCalledTimes(1);
+    window.dispatchEvent(new Event('focus'));
+    await advance(LIVE_DEBOUNCE_MS);
+    expect(refreshes).toHaveBeenCalledTimes(4);
+    view.unmount();
+  });
+
+  it.each([401, 403])('does not read a config again that was refused with %s', async (statusCode) => {
+    const getConfig = jest.fn().mockRejectedValue(Object.assign(new Error('refused'), { statusCode }));
+    mockUseWalletApi.mockReturnValue({ getConfig });
+    const view = render(<Probe token="t" />);
+    await act(flush);
+    await advance(LIVE_BACKOFF_MAX_MS * 2);
+    setVisibility('hidden');
+    setVisibility('visible');
+    await advance(LIVE_BACKOFF_MAX_MS * 2);
+    expect(getConfig).toHaveBeenCalledTimes(1);
+    expect(calls).toHaveLength(0);
+    view.unmount();
+  });
+
+  // A page without a client, and a client without the call: nothing to ask, so nothing fails and nothing is tried again.
+  it('asks a client without the config call once, and still loads on a return', async () => {
+    const call = jest.fn(() => undefined);
+    mockUseWalletApi.mockReturnValue(Object.defineProperty({}, 'getConfig', { get: call }));
+    const view = render(<Probe token="t" />);
+    await act(flush);
+    await advance(LIVE_BACKOFF_MAX_MS * 2);
+    expect(call).toHaveBeenCalledTimes(1);
+    expect(calls).toHaveLength(0);
+    const before = refreshes.mock.calls.length;
+    window.dispatchEvent(new Event('focus'));
+    await advance(LIVE_DEBOUNCE_MS);
+    expect(refreshes).toHaveBeenCalledTimes(before + 1);
+    view.unmount();
+  });
+
+  it('reads a failing config once for all screens of a session, and on after one of them closes', async () => {
+    const getConfig = jest.fn().mockRejectedValueOnce(new Error('down')).mockResolvedValue(offered);
+    mockUseWalletApi.mockReturnValue({ getConfig });
+    const wallet = render(<Probe token="shared" />);
+    const payment = render(<Probe token="shared" />);
+    await act(flush);
+    expect(getConfig).toHaveBeenCalledTimes(1);
+    wallet.unmount();
+    await advance(500);
+    expect(getConfig).toHaveBeenCalledTimes(2);
+    expect(calls).toHaveLength(1);
+    // One return to the page is one load, however many screens hold the live updates.
+    const again = render(<Probe token="shared" />);
+    window.dispatchEvent(new Event('focus'));
+    await advance(LIVE_DEBOUNCE_MS);
+    expect(refreshes).toHaveBeenCalledTimes(1);
+    again.unmount();
+    payment.unmount();
   });
 
   it('shares one stream between the screens of a session and ends it with the last one', async () => {

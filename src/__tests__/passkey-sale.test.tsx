@@ -330,8 +330,18 @@ describe('the transaction page of a sale', () => {
     await settle();
     fireEvent.click(screen.getByRole('button', { name: SALE_CANCEL }));
     await settle();
+    if (text === SALE_CANCEL_EXPIRED) await confirmPreparedAgain();
     expect(screen.getByRole('alert')).toHaveTextContent(text);
   });
+
+  // A cancellation that can no longer be sent is prepared again once and confirmed anew; here it ends the same way.
+  async function confirmPreparedAgain(): Promise<void> {
+    await settle();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByTestId('passkey-cancel-prepared-again')).toHaveTextContent('Nothing was sent.');
+    fireEvent.click(screen.getByRole('button', { name: SALE_CANCEL }));
+    await settle();
+  }
 
   // wallet-api ended the prepared cancellation meanwhile and says so at the begin of the passkey confirmation.
   it('answers an expired cancellation of a sale at the passkey gate in the words of a sale', async () => {
@@ -356,6 +366,7 @@ describe('the transaction page of a sale', () => {
     await settle();
     fireEvent.click(screen.getByRole('button', { name: SALE_CANCEL }));
     await settle();
+    await confirmPreparedAgain();
     expect(screen.getByRole('alert')).toHaveTextContent(SALE_CANCEL_EXPIRED);
   });
 
@@ -377,6 +388,7 @@ describe('the transaction page of a sale', () => {
     await settle();
     fireEvent.click(screen.getByRole('button', { name: SALE_CANCEL }));
     await settle();
+    if (text === SALE_CANCEL_EXPIRED) await confirmPreparedAgain();
     expect(screen.getByRole('alert')).toHaveTextContent(text);
     expect(SALE_CANCEL_CHANGED).toBe(
       'This cancellation no longer matches what you confirmed. Nothing was sent. Cancel sale prepares a new one.',

@@ -94,7 +94,7 @@ jest.mock('../hardware/device-transport', () => ({
 
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { deserialize, serialize } from 'node:v8';
-import { PASSKEY_ERROR_EXPIRED } from '../components/home/wallet/passkey-error-text';
+import { PASSKEY_ERROR_PREPARE_ENDED } from '../components/home/wallet/passkey-error-text';
 import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
 import {
   HARDWARE_NOT_AVAILABLE,
@@ -1177,22 +1177,28 @@ inBothDesigns('a fee estimate that changes without an event', () => {
   });
 });
 
-inBothDesigns('a signed payment that expires before it is confirmed again', () => {
-  it('shows that it has expired and does not ask for another confirmation', async () => {
+inBothDesigns('a signed payment that wallet-api ends before it is confirmed again', () => {
+  it('is prepared again for a new confirmation and says so when that one ends too', async () => {
+    const ended = () => Object.assign(new Error(PASSKEY_ERROR_PREPARE_ENDED), { code: 'PrepareExpired' });
     page();
     await openAccount();
     await press('Send');
     mockSubmit.mockRejectedValueOnce(failed('confirmation-failed', { cause: new Error('declined') }));
     await pay();
-    mockConfirmAndSubmit.mockRejectedValueOnce(
-      failed('confirmation-failed', {
-        cause: Object.assign(new Error(PASSKEY_ERROR_EXPIRED), { code: 'PrepareExpired' }),
-      }),
-    );
+    mockConfirmAndSubmit.mockRejectedValueOnce(failed('confirmation-failed', { cause: ended() }));
     await press(CONFIRM_AGAIN);
-    expect(screen.getByText(PASSKEY_ERROR_EXPIRED)).toBeInTheDocument();
+    expect(screen.getByTestId('passkey-send-prepared-again')).toBeInTheDocument();
+    expect(screen.queryByText(PASSKEY_ERROR_PREPARE_ENDED)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: CONFIRM_AGAIN })).not.toBeInTheDocument();
+    expect(mockPrepare).toHaveBeenCalledTimes(2);
+    expect(mockSubmit).toHaveBeenCalledTimes(1);
+
+    mockSubmit.mockRejectedValueOnce(ended());
+    await press('Confirm and send');
+    expect(screen.getByText(PASSKEY_ERROR_PREPARE_ENDED)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: CONFIRM_AGAIN })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    expect(mockPrepare).toHaveBeenCalledTimes(2);
     expect(mockConfirmAndSubmit).toHaveBeenCalledTimes(1);
   });
 });

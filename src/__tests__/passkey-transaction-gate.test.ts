@@ -3,9 +3,14 @@ import {
   PASSKEY_ERROR_CONFIRMATION_FAILED,
   PASSKEY_ERROR_CONFIRMATION_NO_PASSKEY,
   PASSKEY_ERROR_CONFIRMATION_REQUIRED,
-  PASSKEY_ERROR_EXPIRED,
   passkeyErrorText,
 } from '../components/home/wallet/passkey-error-text';
+import {
+  ENDED_SUPERSEDED_NOTE,
+  endedNote,
+  prepareEnded,
+  sendFailureText,
+} from '../components/home/wallet/passkey-submit';
 import {
   PASSKEY_CONFIRMATION_CANCELLED,
   PASSKEY_CONFIRMATION_FAILED,
@@ -88,8 +93,7 @@ describe('confirmTransactionWithPasskey', () => {
     ['another passkey', { code: 'credential-mismatch' }, PASSKEY_CONFIRMATION_FAILED, false],
     ['a challenge of another payment', { code: 'confirmation-mismatch' }, PASSKEY_CONFIRMATION_FAILED, false],
     ['no passkey of the session', { code: 'credential-required' }, PASSKEY_CONFIRMATION_NO_PASSKEY, false],
-    ['a payment that is over', { statusCode: 410, code: 'PrepareExpired' }, PASSKEY_ERROR_EXPIRED, false],
-    ['a refused begin', { statusCode: 404, code: 'PrepareNotFound' }, PASSKEY_CONFIRMATION_FAILED, false],
+    ['a refused begin', { statusCode: 429, code: 'PrepareRateLimited' }, PASSKEY_CONFIRMATION_FAILED, false],
     // wallet-api switched the feature off after the gate read it as on: fail closed, read it again next time.
     ['the feature switched off (package)', { code: 'confirmation-unavailable' }, PASSKEY_CONFIRMATION_FAILED, true],
     ['the feature switched off (wallet-api)', featureOff, PASSKEY_CONFIRMATION_FAILED, true],
@@ -102,15 +106,104 @@ describe('confirmTransactionWithPasskey', () => {
     expect(auth.forgetFeature).toHaveBeenCalledTimes(forgets ? 1 : 0);
   });
 
-  // Cancel payment and the speed-up choose their own sentence by it.
-  it('keeps the code of a payment that is over', async () => {
+  // The page prepares the payment again by this code (prepareEnded), so the gate hands it on.
+  it.each([
+    [410, 'PrepareExpired'],
+    [404, 'PrepareNotFound'],
+  ])('hands on that the prepared payment can no longer be sent (%s %s)', async (statusCode, code) => {
     const auth = gateAuth(
       true,
-      jest.fn(async () => Promise.reject({ statusCode: 410, code: 'PrepareExpired' })),
+      jest.fn(async () => Promise.reject({ statusCode, code })),
     );
-    const error = await confirmTransactionWithPasskey(auth, payment).catch((caught: unknown) => caught);
-    expect(error).toMatchObject({ code: 'PrepareExpired', message: PASSKEY_ERROR_EXPIRED });
-    expect(passkeyErrorText(error)).toBe(PASSKEY_ERROR_EXPIRED);
+    const failure = await confirmTransactionWithPasskey(auth, payment).catch((error: unknown) => error);
+    expect(failure).toMatchObject({ code });
+    expect(prepareEnded(failure)).toBe(true);
+    expect(failure).not.toHaveProperty('reason');
+    expect(auth.forgetFeature).not.toHaveBeenCalled();
+  });
+
+  it("hands on wallet-api's reason for it, which the page names", async () => {
+    const auth = gateAuth(
+      true,
+      jest.fn(async () => Promise.reject({ statusCode: 410, code: 'PrepareExpired', reason: 'superseded' })),
+    );
+    const failure = await confirmTransactionWithPasskey(auth, payment).catch((error: unknown) => error);
+    expect(endedNote(failure)).toBe(ENDED_SUPERSEDED_NOTE);
+  });
+
+  it("hands on wallet-api's refusal while another payment is still being sent, and prepares nothing for it", async () => {
+    const unresolved = Object.assign(new Error('PaymentUnresolved'), { statusCode: 409, code: 'PaymentUnresolved' });
+    const auth = gateAuth(
+      true,
+      jest.fn(async () => Promise.reject(unresolved)),
+    );
+    const failure = await confirmTransactionWithPasskey(auth, payment).catch((error: unknown) => error);
+    expect(failure).toBe(unresolved);
+    expect(prepareEnded(failure)).toBe(false);
+    expect(passkeyErrorText(failure)).toBe(
+      'Another payment from your account is still being sent. Please wait until it is sent or has failed.',
+    );
+  });
+
+  it.each([
+    [
+      'OpenCryptoPayUnresolved',
+      'You already paid this request or its payment is still being processed. It is not paid a second time; please wait for the result.',
+    ],
+    ['OpenCryptoPayNotRecoverable', 'The coins of this payment cannot be taken back now.'],
+  ])("hands on wallet-api's refusal of a payment request that is not decided: %s", async (code, userMessage) => {
+    const refusal = Object.assign(new Error(code), { statusCode: 409, code, userMessage, retryable: false });
+    const auth = gateAuth(
+      true,
+      jest.fn(async () => Promise.reject(refusal)),
+    );
+    const failure = await confirmTransactionWithPasskey(auth, payment).catch((error: unknown) => error);
+    expect(failure).toBe(refusal);
+    expect(prepareEnded(failure)).toBe(false);
+    expect(sendFailureText(failure)).toBe(userMessage);
+  });
+
+  // An address of the payment is not synced yet or cannot be followed, the chain data is not current, the spend lock is
+  // held, or the payment was submitted already (wallet-api#430).
+  it.each<[number, string, boolean, string]>([
+    [503, 'ChainSyncStale', true, 'The Bitcoin network data is not up to date. Please try again in a few seconds.'],
+    [
+      409,
+      'PrepareAlreadySubmitted',
+      false,
+      'This payment was already submitted. Please check its status before you pay again.',
+    ],
+    [409, 'AccountSyncPending', true, 'Your wallet is still being synchronised. Please try again in a few seconds.'],
+    [409, 'TooManyAddresses', false, 'This wallet has asked for too many addresses. Please try again in a few days.'],
+    [503, 'SpendLockBusy', true, 'The service is busy. Please try again in a few seconds.'],
+  ])(
+    "hands on wallet-api's refusal of the begin that is no failure of the passkey: %s %s",
+    async (statusCode, code, retryable, userMessage) => {
+      const refusal = Object.assign(new Error(code), { statusCode, code, userMessage, retryable });
+      const auth = gateAuth(
+        true,
+        jest.fn(async () => Promise.reject(refusal)),
+      );
+      const failure = await confirmTransactionWithPasskey(auth, payment).catch((error: unknown) => error);
+      expect(failure).toBe(refusal);
+      expect(prepareEnded(failure)).toBe(false);
+      expect(sendFailureText(failure)).toBe(userMessage);
+      // Also without wallet-api's sentence no text blames the passkey.
+      expect(passkeyErrorText({ statusCode, code })).not.toMatch(/passkey/i);
+      expect(auth.forgetFeature).not.toHaveBeenCalled();
+    },
+  );
+
+  it('never says that nothing was sent, nor prepares again, for a payment that was submitted already', async () => {
+    const auth = gateAuth(
+      true,
+      jest.fn(async () => Promise.reject({ statusCode: 409, code: 'PrepareAlreadySubmitted' })),
+    );
+    const failure = await confirmTransactionWithPasskey(auth, payment).catch((error: unknown) => error);
+    expect(prepareEnded(failure)).toBe(false);
+    expect(passkeyErrorText(failure)).toBe(
+      'This payment was already submitted. Please check its status before you pay again.',
+    );
   });
 
   it('shows the gate’s texts as they are, and wallet-api’s refusals of a submit without a valid confirmation', () => {
@@ -120,7 +213,6 @@ describe('confirmTransactionWithPasskey', () => {
     expect(passkeyErrorText(new Error(PASSKEY_CONFIRMATION_NO_PASSKEY))).toBe(PASSKEY_CONFIRMATION_NO_PASSKEY);
     expect(passkeyErrorText(new Error(PASSKEY_CONFIRMATION_CANCELLED))).toBe(PASSKEY_CONFIRMATION_CANCELLED);
     expect(passkeyErrorText(new Error(PASSKEY_CONFIRMATION_FAILED))).toBe(PASSKEY_CONFIRMATION_FAILED);
-    expect(passkeyErrorText(new Error(PASSKEY_ERROR_EXPIRED))).toBe(PASSKEY_ERROR_EXPIRED);
     expect(passkeyErrorText({ statusCode: 403, code: 'TransactionConfirmationRequired' })).toBe(
       PASSKEY_ERROR_CONFIRMATION_REQUIRED,
     );

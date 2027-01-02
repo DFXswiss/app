@@ -114,11 +114,11 @@ The IDs are those `docs/own-key-wallets.md` refers to.
     view, also ends one that still waits for its device.
   - When the confirmation has expired before the submit, or wallet-api refuses it, the send asks for it once more. A
     second confirmation that is declined or fails releases nothing: the page shows its sentence with "Confirm again" and
-    "Cancel", and Cancel releases the payment. A payment that has expired by then ends with the sentence for that,
-    because no confirmation can send it any more. A lock or a lost connection in that state drops the signed payment and
+    "Cancel", and Cancel releases the payment. A payment that wallet-api has ended by then cannot be confirmed any more:
+    the page prepares it again, once, and shows it for a new confirmation. A lock or a lost connection in that state drops the signed payment and
     leaves the prepared one to the next prepare of the account. So does a list or config that no longer lets the account
     send, also while the page is online: the page releases nothing then, and the coins of the payment stay reserved until
-    the next prepare of the account or the end of the payment's lifetime.
+    the next prepare of the account.
   - The fee estimates, the price of a bitcoin and the display currency of the account have no event at wallet-api. The
     send reads them when it opens, again with every event of the open session (`ready` after a reconnect included) and on
     focus, as the wallet's own Send does, and the fees and the currency again before every prepare; the review shows
@@ -242,7 +242,7 @@ instead of the steps and the button (`UNSUPPORTED_TEXT`).
 
 ## Dependencies
 
-- `@dfx.swiss/wallet` `2.0.0-beta.37`, `@dfx.swiss/react` `2.0.0-beta.63` and `@dfx.swiss/core` `2.0.0-beta.63`, which
+- `@dfx.swiss/wallet` `2.0.0-beta.48`, `@dfx.swiss/react` `2.0.0-beta.63` and `@dfx.swiss/core` `2.0.0-beta.63`, which
   keep the calls of DFXswiss/packages#439 (first in wallet `2.0.0-beta.25`): the signers of
   `@dfx.swiss/wallet/hardware` (`connect`, `showAddress`, `signPsbt`, `disconnect`, and `signKeyProof` of the BitBox02),
   the send of a device account in `BitcoinSend`, the receive address (`walletReceiveAddress`, `hardwareCanShowAddress`)

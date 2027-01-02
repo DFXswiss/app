@@ -68,14 +68,14 @@ wallet-api; it is **bound** once its keys have proven it (4.4).
   answer 422 `DerivationUnknown`. The request names its `addresses` and its `changeAddress` itself, and a new prepare
   releases the account's earlier unsubmitted prepared payments of the same addresses.
 - An address belongs to the account whose submitted payment with verified signatures spent from it. An address
-  without an owner may be prepared from by every account that asked for it, which reserves its coins for ten minutes
-  each time, and a descriptor registered with `POST descriptor` takes the addresses of its key that have no owner
+  without an owner may be prepared from by every account that asked for it, which reserves its coins while that
+  prepared payment is live, and a descriptor registered with `POST descriptor` takes the addresses of its key that have no owner
   ("`POST prepare`").
 - The routes `descriptor`, `account`, `prepare`, `combine` and `submit` below `/v1/wallet/ultra/:blockchain/` (feature
   `ultra`, `docs/ultra-multisig.md`) serve `wsh(sortedmulti(2,K1,K2,K3))` with three BIP-48 keys, up to five per account
   and blockchain. The account view answers 404 `DescriptorNotRegistered` for an account without a key set. It lists the
   addresses without their index and names no receive address. A prepare spends confirmed outputs only. A prepared
-  payment takes the first unused change address without reserving it, lives ten minutes, and is freed before that only
+  payment takes the first unused change address without reserving it and is freed by a newer prepare or
   by `POST /v1/wallet/bitcoin/:blockchain/prepare/:prepareId/cancel`; the account view does not list it. A key set is
   bound to the first account that registers it, without a proof by a key, and no route removes a registration.
 - The confirmation of a payment with the passkey or the password (feature `transactionPasskeyConfirmation`,
@@ -108,11 +108,11 @@ wallet-api; it is **bound** once its keys have proven it (4.4).
 
 - `@dfx.swiss/core` has the five Ultra calls, the wallet list calls and the client types of a device account (PKG-6).
 - `BitBox02Signer` of `@dfx.swiss/wallet/hardware`, on `@bitboxswiss/bitbox-api` 0.4.0, reads the BIP-84 account key,
-  shows and signs P2WPKH only and signs the proof of 4.4 (PKG-3, in the pinned `2.0.0-beta.37`). Its `disconnect` closes
+  shows and signs P2WPKH only and signs the proof of 4.4 (PKG-3, in the pinned `2.0.0-beta.48`). Its `disconnect` closes
   the device also while a request waits there (section 8.2, proof 11). `BitcoinSend` sends from a device account (PKG-8):
   it sends the caller's addresses and change address and checks the prepared payment against them.
   `walletReceiveAddress` and `hardwareCanShowAddress` answer PKG-9 for an `xpub` wallet.
-- `@dfx.swiss/wallet` in the pinned 2.0.0-beta.37 derives a BIP-48 key of the open wallet
+- `@dfx.swiss/wallet` in the pinned 2.0.0-beta.48 derives a BIP-48 key of the open wallet
   (`KeyRing.bitcoinMultisigAccount()`, `m/48'/0'/0'/2'`, on the test networks `m/48'/1'/0'/2'`) and signs the multisig
   inputs of a PSBT with it (`signMultisigPsbt()`). The app does not use either yet. `@dfx.swiss/bip322-multisig` reads
   `wsh(sortedmulti(…))` descriptors of mainnet keys for its own purpose, the signed message of a multisig address.
@@ -445,8 +445,8 @@ HW-4 (send), HW-5 (the device of the account) and HW-6 (remove).
   `spendable` of the view (API-1) as its upper bound, "send all" asks wallet-api to send all it can, and a wallet that
   holds coins while `spendable` is 0 reads "Your coins cannot be sent yet: they are unconfirmed or held by a payment
   that is not final."
-- **MS-12 Confirm.** "Check the payment" shows the recipient, the amount, the fee and its rate, the change, the time
-  until which the payment can be signed, and "0 of 2 signatures". The confirmation of the payment runs before the
+- **MS-12 Confirm.** "Check the payment" shows the recipient, the amount, the fee and its rate, the change
+  and "0 of 2 signatures", and no time until which the payment can be signed (MS-16). The confirmation of the payment runs before the
   first key signs: with the passkey for an account with a passkey, also one with a password wallet, and with the
   password for an e-mail account.
 - **MS-13 Sign.** In B the wallet key signs first, without a prompt of its own; then one BitBox02 signs. "Sign with two
@@ -464,14 +464,14 @@ HW-4 (send), HW-5 (the device of the account) and HW-6 (remove).
   view shows the wallet's sentence for it and offers the confirmation again, and "Cancel" ends the send and releases the
   prepared payment. A lock or a browser that goes offline in that state ends the send (MS-18, 4.9) and is no failed
   confirmation.
-- **MS-16 Lifetime.** A prepared multisig payment can be signed for 60 minutes. After that the signing view shows the
-  sentence the wallet has for an expired payment today (`prepare-expired`, `PrepareExpired`). After it, and after a
-  reload, which drops the signatures held in the tab, the page starts a new payment. A prepared payment that wallet-api
+- **MS-16 No time limit.** A prepared multisig payment can be signed however long its review has been open; the view
+  counts nothing down and reads no clock of the device. When wallet-api answers that it can no longer be sent
+  (`PrepareExpired`, `PrepareNotFound`), nothing was sent: the page prepares the same payment again, once, and shows it
+  for a new confirmation. After a reload, which drops the signatures held in the tab, the page starts a new payment. A prepared payment that wallet-api
   still lists for the wallet is shown with "Discard", which cancels it
   (`POST /v1/wallet/bitcoin/:blockchain/prepare/:prepareId/cancel`); the page prepares no second one beside it. The idle
   lock of the wallet stays as it is: a request that waits at a BitBox02 is no activity on the page, so a wallet left
-  without input locks before the 60 minutes end and the send ends as MS-18 says; the signing view says so beside the
-  time.
+  without input locks and the send ends as MS-18 says; the signing view says so.
 - **MS-17 Remove.** "Remove from this account" deletes the registration at wallet-api, which refuses it while a
   payment of the wallet is prepared or queued. The coins stay where they are; adding the wallet again finds them.
 - **MS-18 Lock.** A lock of the wallet (idle, another tab, a sign-out) between the confirmation and the last signature
@@ -488,7 +488,7 @@ HW-4 (send), HW-5 (the device of the account) and HW-6 (remove).
 ### 4.9 Errors and the view without internet
 
 Every refusal of wallet-api is read by its code and shown as the wallet shows refusals today
-(`passkey-error-text.ts`), and so are `sign-check-refused`, `prepare-expired` and `prepare-changed` of the package.
+(`passkey-error-text.ts`), and so are `sign-check-refused` and `prepare-changed` of the package.
 The device errors are those of `DEVICE_ERROR_TEXT` in `src/hardware/device-transport.ts`.
 The sentences of these flows; `/wallet/hardware` has those that concern configuration A:
 
@@ -532,7 +532,7 @@ the table, and so do the own-key steps of `/wallet/ultra` while the switch `wall
 the offline view of the desk takes the place of `/wallet/ultra` as of every page of the desk and shows an own-key wallet
 in that sum and those rows only. A send that runs when the browser goes offline ends as at a lock (PKG-8 for A, MS-18
 for B and C): no further key signs, whatever a device answers later is dropped, and the signatures of the tab are gone.
-A release that cannot reach wallet-api is left to the lifetime of the prepared payment; back online, the next prepare of
+A release that cannot reach wallet-api leaves the prepared payment as it is; back online, the next prepare of
 a device account releases it (API-6), and a multisig payment is offered with "Discard" (MS-16). A payment of a device
 account whose submit has started when the browser goes offline keeps its view until its outcome was seen, as a payment of
 the desk does, also when the account is removed meanwhile (HW-4 of `docs/hardware-wallets.md`).
@@ -548,10 +548,10 @@ of the account view is within it, and that of `submit` of the Ultra routes with 
 field and a new route change nothing for an app that does not know them. These items change what an existing route does:
 API-1 (the account view of an account without a key set), API-3 (a key set without a proof no longer prepares, and the
 refusal of KEY-6), API-4 (the fields `watchOnly`, `readOnlyReason` and `spendableScriptTypes` of a bound `xpub` wallet),
-API-7 (which change address a payment takes), API-8 (60 minutes in place of ten), API-9 (a lower bound of inputs),
-API-12 (a refusal of the delete) and API-14 (`prepare` of an account without the proof). No app in use is affected: no
-app registers a key set or prepares a payment of one, and the app sends from an `xpub` wallet only where the wallet
-carries `device` (API-13).
+API-7 (which change address a payment takes), API-8 (no time limit in place of ten minutes), API-9 (a lower bound of
+inputs), API-12 (a refusal of the delete) and API-14 (`prepare` of an account without the proof). No app in use is
+affected: no app registers a key set or prepares a payment of one, and the app sends from an `xpub` wallet only where
+the wallet carries `device` (API-13).
 
 - **API-1 Account view of Ultra wallets.** `POST /v1/wallet/ultra/:blockchain/account` without `id` answers 200 also for
   an account without a key set, with `wallets: []`, and 404 `DescriptorNotRegistered` only for an `id` the account does
@@ -591,9 +591,8 @@ carries `device` (API-13).
 - **API-7 Change address.** The change of a payment of an Ultra wallet and of a device account is the first address of
   chain 1 without a transaction that no prepared payment that can still be submitted and no payment that is queued or
   broadcast uses.
-- **API-8 Lifetime and listing.** A prepared payment of an Ultra wallet can be submitted for 60 minutes; the time is a
-  setting of the deployment with that default. The view of an Ultra wallet lists its prepared payments that can still
-  be submitted as `prepared`, `[{ preparedId, expiresAt, destination, amount, fee }]`.
+- **API-8 Listing.** A prepared payment of an Ultra wallet has no time limit. The view of an Ultra wallet lists its
+  prepared payments that can still be submitted as `prepared`, `[{ preparedId, destination, amount, fee }]`.
 - **API-9 Inputs.** A prepared payment of an Ultra wallet has at most as many inputs as wallet-api verifies within
   the maximum response time of `combine`: the bound is the highest number of inputs whose signatures `combine` verifies
   within that time at a volume like production's (6.6), a constant beside `MAX_INPUTS`. More answers `TooManyInputs`
@@ -658,7 +657,7 @@ a device account, PKG-8, PKG-9 for an `xpub` wallet and PKG-10.
   confirmation, the signers in turn, `combine` after each one as MS-13 says, and `submit`. It takes only verified
   signatures from a signer's answer, runs `beforeSign` before every signer as `BitcoinSend` does before its one, and
   releases the prepared payment when a step fails before the first signature. It re-checks the prepared payment before
-  every signer as `BitcoinSend` does (`prepare-changed`, `prepare-expired`). Until the submit starts, the wallet client
+  every signer as `BitcoinSend` does (`prepare-changed`). Until the submit starts, the wallet client
   can end it, which it does at the end of the session and when the browser goes offline (4.9): the send then ends at
   once with `sign-check-refused`, without waiting for a signer, releases the prepared payment where no signature is in
   yet, and drops whatever a signer answers or throws later (MS-18). Ended while the second gate is open, it ends with
@@ -750,11 +749,11 @@ a device account, PKG-8, PKG-9 for an `xpub` wallet and PKG-10.
 
 ### 6.2 Unit tests
 
-| Repository          | What is proven                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| DFXswiss/packages   | PKG-1 against known-answer vectors of descriptors, checksums and addresses for every network, the same vectors wallet-api's parser passes; PKG-2 against known-answer vectors of the derivation and of signatures, and its refusal for a key set without the wallet key; PKG-3 against a stand-in of `@bitboxswiss/bitbox-api` for every call and every error, the refusal on the device and a call that never answers after an unplug and after a disconnect included; a message that has not the form of POP-2; every refusal of PKG-4 and PKG-8, the change index outside the listed addresses included; every step and failure of PKG-5 and of the send of PKG-8, an expired and a changed prepared payment before a signer, the expired confirmation with and without `expiresAt` and a lock while a signer holds the request included; PKG-9 for a key set and for every script type of an `xpub` wallet, with and without an origin, with a differing address, an index at or below a used one the answer lists, and `receive` null with each value of `receiveMissing`; a second gate that is declined or fails, with the signed payment kept; an end that the wallet client orders, at a lock and offline, also while the second gate is open; whether a hardware signer can show the address of an `xpub` wallet; `TransactionConfirmationRequired` at the submit of a multisig payment |
-| DFXswiss/wallet-api | API-1 to API-15 against a real database: the account view of an account without a key set; the receive index for unused, used, mempool and out-of-order addresses, for an address another wallet of the account holds and after a payment that was replaced, and `receive` null with each of its three causes, a bound device account with a sync error included; the proof with a valid, wrong, expired and reused challenge and the sixth open one; the store of a key set that another account holds, with and without a proof; the move with one and with two proofs; the ownership against an account that asked for the addresses, registered without a proof or submitted a payment from them before; the change rule with live prepared and queued payments; the lifetime of a prepared payment and of a passkey and a password confirmation; both removals with their refusal and what they delete; both positions of every feature; a prepare with `importId` that releases the earlier prepared payment; `scanning` of an `xpub` wallet that was used before; `spendable` of an Ultra wallet with confirmed coins, unconfirmed coins, a coin that a payment in the mempool spends and a reserved coin; `receive` named after the first scan while the gap grows after a payment; `spendable` 0 for a key set that is not bound                                                         |
-| DFXswiss/app        | every state of the views of 4.6 to 4.8, an unbound key set, a key set another account holds and a lock during a send included; SWI-2 with the switch on, off, absent and not loaded, with each signal present and missing and with the 404 of the account view; every sentence of 4.9; the Receive view with the address the package returns, with its refusal and without an address for each value of `receiveMissing`; RCV-4 with an event, without the stream and without live updates, no read by itself while `scanning`, with a rising and a falling index; the view without internet in both positions of `walletOfflineView`; a send that runs when the browser goes offline; a multisig wallet that holds coins with `spendable` 0; the notice of RCV-6 for an account of each kind; the marks of a refused submit of an e-mail session (APP-4); an unknown and a missing value of `receiveMissing`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| Repository          | What is proven                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| DFXswiss/packages   | PKG-1 against known-answer vectors of descriptors, checksums and addresses for every network, the same vectors wallet-api's parser passes; PKG-2 against known-answer vectors of the derivation and of signatures, and its refusal for a key set without the wallet key; PKG-3 against a stand-in of `@bitboxswiss/bitbox-api` for every call and every error, the refusal on the device and a call that never answers after an unplug and after a disconnect included; a message that has not the form of POP-2; every refusal of PKG-4 and PKG-8, the change index outside the listed addresses included; every step and failure of PKG-5 and of the send of PKG-8, a changed prepared payment before a signer, the expired confirmation with and without `expiresAt` and a lock while a signer holds the request included; PKG-9 for a key set and for every script type of an `xpub` wallet, with and without an origin, with a differing address, an index at or below a used one the answer lists, and `receive` null with each value of `receiveMissing`; a second gate that is declined or fails, with the signed payment kept; an end that the wallet client orders, at a lock and offline, also while the second gate is open; whether a hardware signer can show the address of an `xpub` wallet; `TransactionConfirmationRequired` at the submit of a multisig payment |
+| DFXswiss/wallet-api | API-1 to API-15 against a real database: the account view of an account without a key set; the receive index for unused, used, mempool and out-of-order addresses, for an address another wallet of the account holds and after a payment that was replaced, and `receive` null with each of its three causes, a bound device account with a sync error included; the proof with a valid, wrong, expired and reused challenge and the sixth open one; the store of a key set that another account holds, with and without a proof; the move with one and with two proofs; the ownership against an account that asked for the addresses, registered without a proof or submitted a payment from them before; the change rule with live prepared and queued payments; a prepared payment submitted after a long wait; the lifetime of a passkey and a password confirmation; both removals with their refusal and what they delete; both positions of every feature; a prepare with `importId` that releases the earlier prepared payment; `scanning` of an `xpub` wallet that was used before; `spendable` of an Ultra wallet with confirmed coins, unconfirmed coins, a coin that a payment in the mempool spends and a reserved coin; `receive` named after the first scan while the gap grows after a payment; `spendable` 0 for a key set that is not bound                    |
+| DFXswiss/app        | every state of the views of 4.6 to 4.8, an unbound key set, a key set another account holds and a lock during a send included; SWI-2 with the switch on, off, absent and not loaded, with each signal present and missing and with the 404 of the account view; every sentence of 4.9; the Receive view with the address the package returns, with its refusal and without an address for each value of `receiveMissing`; RCV-4 with an event, without the stream and without live updates, no read by itself while `scanning`, with a rising and a falling index; the view without internet in both positions of `walletOfflineView`; a send that runs when the browser goes offline; a multisig wallet that holds coins with `spendable` 0; the notice of RCV-6 for an account of each kind; the marks of a refused submit of an e-mail session (APP-4); an unknown and a missing value of `receiveMissing`                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 
 The address vectors are made with Bitcoin Core (`deriveaddresses`) and say so.
 
@@ -769,9 +768,9 @@ The address vectors are made with Bitcoin Core (`deriveaddresses`) and say so.
   `wallet-api-locdev`, `frontend-locstg` with `wallet-api-locstg`) and on the loc pair, each in the position that stack
   has (6.1).
 - **Time.** `wallet-api-locdev`, the stack of the device cases, has two lifetimes that are settings of the deployment set
-  lower: the confirmation of a payment (API-15) to one minute and a proof challenge (POP-2) to two. Step 7 sets a
-  prepared multisig payment (API-8) to three. PW-MS-025 and PW-MS-051 wait out the confirmation, PW-MS-043 the challenge
-  and PW-MS-016 the prepared payment.
+  lower: the confirmation of a payment (API-15) to one minute and a proof challenge (POP-2) to two. PW-MS-025 and
+  PW-MS-051 wait out the confirmation and PW-MS-043 the challenge. A prepared payment has no lifetime (API-8): PW-MS-016
+  leaves one open and then sends it.
 - **Stream.** For PW-MS-040, as for PW-HW-021, the case cuts the event stream of the page in the browser and nothing else,
   which stands for a connection that drops the stream: the poll of RCV-4 is then the one thing that loads the wallet
   again by itself.
@@ -808,7 +807,7 @@ The catalogue reserves the area MS and the ID PW-OFF-015 for them. It holds the 
 | PW-MS-013  | B, C          | sign twice with the same BitBox02                                                                                                                            | the sentence of MS-14; one signature counted                                                                                                                                                                       |
 | PW-MS-014  | B, C          | sign, and check an address, with a BitBox02 that is not in the set                                                                                           | the sentence of MS-6; nothing signed or shown                                                                                                                                                                      |
 | PW-MS-015  | B, C          | reload after the first signature                                                                                                                             | the prepared payment is offered with Discard; a new payment signs and is mined                                                                                                                                     |
-| PW-MS-016  | B, C          | let a prepared payment expire                                                                                                                                | the sentence of `prepare-expired`; the coins are free again                                                                                                                                                        |
+| PW-MS-016  | B, C          | leave a prepared payment open for more than an hour, then sign and submit it                                                                                 | the payment is sent                                                                                                                                                                                                |
 | PW-MS-017  | B, C          | two payments one after the other                                                                                                                             | the second uses another change address than the first                                                                                                                                                              |
 | PW-MS-018  | B, C          | send while a payment of the account is queued                                                                                                                | the notice of the queued payment; nothing prepared                                                                                                                                                                 |
 | PW-MS-019  | B, C          | the confirmation of a payment: cancel it, confirm it                                                                                                         | nothing signed; submitted with the confirmation; without a prompt where the stack has it off                                                                                                                       |
@@ -1007,7 +1006,7 @@ its switch lines, on a person's order. The rows that 6.4 marks "Missing" stay op
    with two; a proof gives the ownership of the addresses (4.4).
 4. The receive address is the first after the highest used index, named by wallet-api, derived again by
    `@dfx.swiss/wallet` and checked on the BitBox02 on request (4.5).
-5. Signatures of a payment live in the tab until it is submitted; a prepared multisig payment lives 60 minutes, and a
+5. Signatures of a payment live in the tab until it is submitted; a prepared multisig payment has no time limit, and a
    confirmation that expired meanwhile is asked once more before the submit (MS-15, MS-16).
 6. Every BitBox02 of a set registers the account before a setup ends, under a name made from the checksum (MS-3). In B
    the third key is checked against the recovery words outside the app.

@@ -74,7 +74,6 @@ export const OFFLINE = 'Your own-key wallets are not available offline.';
 export const FOREIGN_DEVICE = 'This BitBox02 does not belong to this account.';
 export const DEVICE_FAILED = 'The device did not answer. Unlock it, open the Bitcoin app and try again.';
 export const SIGN_CHECK_REFUSED = 'This payment can no longer be signed. Nothing was sent. Please start it again.';
-export const PAYMENT_EXPIRED = 'This payment has expired. Nothing was sent. Please start it again.';
 export const PROOF_REQUIRED = 'This wallet is not confirmed for this account. Confirm it with its key to send.';
 export const PAYMENT_PENDING = 'A payment of this wallet is not final yet. Please try again later.';
 export const ADDRESS_MOVED = 'The previous address was used. This is your new address.';
