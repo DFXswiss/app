@@ -121,7 +121,11 @@ test('only the lint job of a deploy workflow restores the saved packages, with t
       assert.equal(text.includes('actions/cache'), isLint, `${file} ${name}`);
       if (!isLint) continue;
       assert.equal(keyOf(text), saved, `${file} ${name}`);
-      assert.match(text, /\n {8}if: steps\.packages\.outputs\.cache-hit != 'true'\n {8}run: npm ci /, `${file} ${name}`);
+      assert.match(
+        text,
+        /\n {8}if: steps\.packages\.outputs\.cache-hit != 'true'\n {8}run: npm ci /,
+        `${file} ${name}`,
+      );
     }
   }
 });
