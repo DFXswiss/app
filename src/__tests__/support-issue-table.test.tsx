@@ -166,6 +166,27 @@ describe('IssueTable', () => {
     expect(originsOf('Four origins').closest('td')).toBe(screen.getByText('Four origins').closest('td'));
   });
 
+  it('shows the star of a VIP customer before the name and the origins below it', () => {
+    render(
+      <IssueTable
+        issues={[issue({ name: 'VIP with origin', isVipCustomer: true, customerOrigins: ['Orchid'] })]}
+        showDepartment={false}
+        showCustomerOrigins
+        onRowClick={jest.fn()}
+      />,
+    );
+
+    const [star, origins, ...others] = within(rowOf('VIP with origin')).getAllByRole('img');
+    expect(others).toHaveLength(0);
+    expect(star).toHaveAccessibleName('VIP customer');
+    expect(origins).toHaveAccessibleName('Origin: Orchid');
+    // The star stands on the line of the name, the origins on the next one.
+    const nameLine = screen.getByText('VIP with origin');
+    expect(nameLine.firstElementChild).toBe(star);
+    expect(nameLine.textContent).toBe('VIP with origin');
+    expect(nameLine.nextElementSibling).toBe(origins);
+  });
+
   it('shows the name alone without origins and while not asked to show them', () => {
     const issues = [
       issue({ id: 1, name: 'Without field' }),
