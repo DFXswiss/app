@@ -4260,17 +4260,40 @@ export function onOpenCases(kind: 'password' | 'PRF'): void {
         expect([marker(), active()]).toEqual([null, null]);
       });
 
-      it('with the switch off, a sign-in of another tab during the write keeps its marker and its time', async () => {
+      it.each([false, true])(
+        'a sign-in of another tab during the write keeps its marker and its time (switch on: %s)',
+        async (switchOn) => {
+          onOpen.passkeyOnOpen.mockReturnValue(switchOn);
+          const session = signedIn('before');
+          const write = holdEntryOf(session);
+          const kept = keepOpenPasskey(session);
+          await settle(write.reached);
+          expect(write.reached()).toBe(true);
+          const other = otherTabSignsIn(Date.now() + 1_900_000);
+          write.release();
+          await kept;
+          expect([marker(), active()]).toEqual(other);
+          // With the switch on that tab writes over no entry it did not read, so this one is gone.
+          expect(stored()?.token).toBe(switchOn ? undefined : session.token);
+        },
+      );
+
+      // A third tab signed in and was locked: the marker is gone, and the time that stands there is that tab's. An entry
+      // with that time would pass for a later sign-in than it is.
+      it('with the switch off, a sign-in whose marker went during the write gets its own time with it', async () => {
         onOpen.passkeyOnOpen.mockReturnValue(false);
         const session = signedIn('before');
         const write = holdEntryOf(session);
         const kept = keepOpenPasskey(session);
+        const time = active();
         await settle(write.reached);
         expect(write.reached()).toBe(true);
-        const other = otherTabSignsIn(Date.now() + 1_900_000);
+        otherTabSignsIn(Date.now() + 1_900_000);
+        window.localStorage.removeItem(RELOAD_MARKER);
         write.release();
         await kept;
-        expect([marker(), active()]).toEqual(other);
+        expect(time).not.toBeNull();
+        expect([marker(), active()]).toEqual([String(stored()?.expiresAt), time]);
       });
 
       // Switch on: the lock comes after the secret was asked for and before the write, so the earlier entry is still
@@ -4304,12 +4327,13 @@ export function onOpenCases(kind: 'password' | 'PRF'): void {
 
       // The Web Locks of a browser, as far as the entry needs them: one holder of a name at a time, in the order asked.
       describe('with Web Locks', () => {
-        type Locks = { request: <T>(name: string, task: () => Promise<T>) => Promise<T> };
+        type Options = { signal?: AbortSignal };
+        type Locks = { request: <T>(name: string, options: Options, task: () => Promise<T>) => Promise<T> };
         let locks: Locks;
         beforeEach(() => {
           const last = new Map<string, Promise<unknown>>();
           locks = {
-            request: (name, task) => {
+            request: (name, _options, task) => {
               const run = (last.get(name) ?? Promise.resolve()).then(task);
               last.set(
                 name,
@@ -4334,7 +4358,7 @@ export function onOpenCases(kind: 'password' | 'PRF'): void {
             otherTabSignsIn(end);
             mockStore.get.mockImplementationOnce(async () => {
               const read = stored();
-              written = locks.request(RELOAD_ENTRY_LOCK, async () => plant('other-tab', end));
+              written = locks.request(RELOAD_ENTRY_LOCK, {}, async () => plant('other-tab', end));
               // Without the lock the write would land now.
               await settle();
               return read;
@@ -4354,7 +4378,7 @@ export function onOpenCases(kind: 'password' | 'PRF'): void {
           async (switchOn) => {
             onOpen.passkeyOnOpen.mockReturnValue(switchOn);
             const removal = hold();
-            const removed = locks.request(RELOAD_ENTRY_LOCK, removal.wait);
+            const removed = locks.request(RELOAD_ENTRY_LOCK, {}, removal.wait);
             await settle(removal.reached);
             const session = signedIn('after');
             const kept = keepOpenPasskey(session);
@@ -4367,10 +4391,50 @@ export function onOpenCases(kind: 'password' | 'PRF'): void {
           },
         );
 
+        it('with the switch off, a lock ends its session and removes its entry also when the browser refuses the Web Lock', async () => {
+          onOpen.passkeyOnOpen.mockReturnValue(false);
+          locks.request = () => Promise.reject(new Error('refused'));
+          const session = signedIn('locked');
+          await keepOpenPasskey(session);
+          expect(stored()?.token).toBe(session.token);
+          await forgetOpenPasskey(session.token);
+          expect(stored()).toBeUndefined();
+          expect(mockLogout.mock.calls).toEqual([[session.token]]);
+        });
+
+        // The other tab never gives the lock back: only the end of the wait ends the request.
+        it('with the switch off, a lock ends its session at once and removes its entry while another tab never gives the Web Lock back', async () => {
+          onOpen.passkeyOnOpen.mockReturnValue(false);
+          plant('locked');
+          let isAborted = false;
+          locks.request = (_name, { signal }) =>
+            new Promise((_resolve, reject) =>
+              signal?.addEventListener('abort', () => {
+                isAborted = true;
+                reject(new Error('aborted'));
+              }),
+            );
+          const locked = forgetOpenPasskey('locked');
+          await settle(() => mockLogout.mock.calls.length > 0);
+          expect(mockLogout.mock.calls).toEqual([['locked']]);
+          expect(isAborted).toBe(false);
+          await locked;
+          expect(isAborted).toBe(true);
+          expect(stored()).toBeUndefined();
+        });
+
+        it('a write that fails under the Web Lock is not tried again without it', async () => {
+          onOpen.passkeyOnOpen.mockReturnValue(false);
+          mockStore.set.mockRejectedValue(new Error('full'));
+          await keepOpenPasskey(signedIn('before'));
+          expect(mockStore.set).toHaveBeenCalledTimes(1);
+          expect(stored()).toBeUndefined();
+        });
+
         // Another tab holds the lock: `reached` once this page waits for it as well.
         function otherTabHolds(): { waits: () => boolean; release: () => void; done: Promise<void> } {
           const held = hold();
-          const done = locks.request(RELOAD_ENTRY_LOCK, held.wait);
+          const done = locks.request(RELOAD_ENTRY_LOCK, {}, held.wait);
           const request = jest.spyOn(locks, 'request');
           return { waits: () => request.mock.calls.length > 0, release: held.release, done };
         }
@@ -4543,7 +4607,7 @@ export function onOpenCases(kind: 'password' | 'PRF'): void {
           let written: Promise<unknown> | undefined;
           mockStore.get.mockImplementationOnce(async () => {
             const read = stored();
-            written = locks.request(RELOAD_ENTRY_LOCK, async () => plant('other-tab', end));
+            written = locks.request(RELOAD_ENTRY_LOCK, {}, async () => plant('other-tab', end));
             // Without the lock the write would land now.
             await settle();
             return read;

@@ -561,15 +561,35 @@ async function anotherEntryStored(token: string): Promise<boolean> {
   return stored !== undefined && stored !== token;
 }
 
-// The Web Lock every tab of this browser holds for the short time it writes its entry, or compares the stored entry and
-// then removes it: the store cannot do the latter in one step. Without Web Locks the task runs at once.
+// The Web Lock every tab of this browser holds for the short time it writes its entry and, while the switch
+// walletPasskeyOnOpen is off, compares the stored entry and then removes it: the store cannot do the latter in one step.
 export const RELOAD_ENTRY_LOCK = 'dfx-wallet-reload-entry';
 
-type LockRequest = <T>(name: string, task: () => Promise<T>) => Promise<T>;
+// How long a tab waits for that lock. Whoever holds it needs a few steps of the store only.
+export const RELOAD_LOCK_WAIT_MS = 2_000;
 
-function withEntryLock<T>(task: () => Promise<T>): Promise<T> {
+type LockRequest = <T>(name: string, options: { signal: AbortSignal }, task: () => Promise<T>) => Promise<T>;
+
+// Runs `task` under that lock. Without Web Locks, when the browser refuses the lock, or when another tab does not give it
+// back in time, the task runs without it: the queue of this page never waits for another tab for good.
+async function withEntryLock<T>(task: () => Promise<T>): Promise<T> {
   const locks = (navigator as { locks?: { request: LockRequest } }).locks;
-  return locks ? locks.request(RELOAD_ENTRY_LOCK, task) : task();
+  if (!locks) return task();
+  let isStarted = false;
+  const wait = new AbortController();
+  const timer = setTimeout(() => wait.abort(), RELOAD_LOCK_WAIT_MS);
+  try {
+    return await locks.request(RELOAD_ENTRY_LOCK, { signal: wait.signal }, () => {
+      isStarted = true;
+      clearTimeout(timer);
+      return task();
+    });
+  } catch (error) {
+    if (isStarted) throw error;
+    return await task();
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 // Switch walletPasskeyOnOpen off: whether another tab signed in after this page did at `signedInAt`, while this page keeps
@@ -638,12 +658,15 @@ async function keepTask(session: OpenPasskey, onOpen: boolean, signedInAt: numbe
         if (written?.token === session.token) await store.delete(RELOAD_NAMESPACE, RELOAD_ENTRY);
         return false;
       }
-      if (!onOpen) {
-        // Another tab signed in during the write: its marker stays, and it writes over this entry next.
-        if (laterSignIn(signedInAt)) return false;
-        // Another tab was locked meanwhile and took the time of this sign-in with it (forget): this entry gets it back.
-        if ((readActive() ?? 0) < signedInAt) writeActive(signedInAt);
+      // Another tab signed in during the write: its marker stays, and it writes its entry next. Switch on: it writes over no
+      // entry it did not read (Invariant A), so this one goes.
+      if (onOpen ? anotherTabKeeps() : laterSignIn(signedInAt)) {
+        if (onOpen) await store.delete(RELOAD_NAMESPACE, RELOAD_ENTRY);
+        return false;
       }
+      // The marker of this sign-in went with the lock of another tab meanwhile (forget), so the time that stands there is
+      // not its own either: this entry gets its time with its marker.
+      if (readMarker() !== keptEnd) writeActive(signedInAt);
       keptEnd = record.expiresAt;
       setMarker(record.expiresAt);
       removeAt(record.expiresAt, session.token);
@@ -745,6 +768,11 @@ function forget(token: string | undefined, held: boolean): Promise<void> {
   return enqueue(async () => {
     const device = await loadDevice();
     const { store } = device;
+    // The session this removal names, or this page's own, ends whatever the store or the lock below does. The sign-out on
+    // wallet-api is sent, not awaited: the HTTP client has no timeout, and a wallet-api that hangs must not hold the
+    // queue, which the next restore and the next keep wait for. wallet-api then refuses an entry of it that is still stored.
+    const ended = token ?? ownToken;
+    if (ended !== undefined) endSession(device, ended);
     // Under the lock of the entry: another tab writes its own before the read or after the removal, and a tab that
     // compares an entry with the marker (dropUnlessNamed) never sees the marker given back below halfway.
     const removed = await withEntryLock(async () => {
@@ -776,10 +804,8 @@ function forget(token: string | undefined, held: boolean): Promise<void> {
       // The session of an entry that stays goes on.
       return isOther ? undefined : storedToken;
     });
-    // The sign-out on wallet-api is sent, not awaited: the HTTP client has no timeout, and a wallet-api that hangs must
-    // not hold the queue, which the next restore and the next keep wait for. The entry is gone already.
-    const ended = new Set([token ?? removed, ownToken].filter((t): t is string => t !== undefined));
-    for (const each of ended) endSession(device, each);
+    // Without a token the session of the removed entry ends as well.
+    if (token === undefined && removed !== undefined && removed !== ended) endSession(device, removed);
   });
 }
 
