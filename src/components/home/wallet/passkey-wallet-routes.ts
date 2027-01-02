@@ -14,6 +14,7 @@ export type WalletPage =
   | 'send-choice'
   | 'sell'
   | 'contacts'
+  | 'swap'
   | 'ultra'
   | 'wallets'
   | 'words'
@@ -45,6 +46,9 @@ export const WALLET_PATHS: Record<WalletPage, string> = {
   // `features.contactEvents` and leads to the wallet home while wallet-api does not offer it. The path never names a
   // contact.
   contacts: `${WALLET_ROOT}/contacts`,
+  // The swap through DFX. Whether the page exists says wallet-api alone (feature `dfxSwap` of its config and the pairs
+  // it names, passkey-swap.ts): without a pair the desk leads to /wallet.
+  swap: `${WALLET_ROOT}/swap`,
   // DFX Ultra, behind the switch `ultra` (src/config/features/): App.tsx answers 404 for it when the switch is off.
   ultra: `${WALLET_ROOT}/ultra`,
   // The entries of the settings that are pages of their own in the glass design (switch `walletGlassDesign`, App.tsx
@@ -81,6 +85,7 @@ export const WALLET_PARENT: Record<WalletSubpage, WalletPage> = {
   'send-choice': 'home',
   sell: 'send',
   contacts: 'home',
+  swap: 'home',
   ultra: 'home',
   wallets: 'home',
   words: 'home',
@@ -104,6 +109,7 @@ export const WALLET_TITLES: Record<WalletSubpage, string> = {
   'send-choice': 'Send',
   sell: 'Sell',
   contacts: 'Contacts',
+  swap: 'Swap',
   ultra: 'DFX Ultra',
   wallets: 'Wallets',
   words: 'Recovery words',

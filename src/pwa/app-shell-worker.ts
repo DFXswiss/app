@@ -45,7 +45,10 @@ export const STATIC_CACHE = 'dfx-app-static';
 export const SHELL_DOCUMENTS = ['/', '/wallet'];
 
 // Files of public/ that the build copies without a hash, so they are not in the build's precache manifest.
+// /boot-recovery.js is the script both documents load ahead of the main script (public/index.html); without a kept
+// copy a start without a network would request it in vain.
 export const SHELL_FILES = [
+  '/boot-recovery.js',
   '/manifest.json',
   '/wallet-manifest.json',
   '/favicon.ico',

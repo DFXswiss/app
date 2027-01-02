@@ -232,9 +232,13 @@ async function chooseTicket(page: Page): Promise<void> {
 /**
  * The page a visit of the wallet page `name` starts on, with its `text` and `keeps` as in page-visits.json.
  * `home`: the visit ends on the wallet home (the home itself, or a page the wallet leads away from while wallet-api
- * does not offer it), so it starts on another page.
+ * does not offer it), so it starts on another page. Without a pair to swap (wallet-api's feature `dfxSwap`)
+ * /wallet/swap leads to /wallet, so it starts elsewhere too.
  */
-export function walletOrigin(name: string, home = name === '/wallet'): [path: string, text: string, keeps?: string] {
+export function walletOrigin(
+  name: string,
+  home = ['/wallet', '/wallet/swap'].includes(name),
+): [path: string, text: string, keeps?: string] {
   return home ? ['/wallet/receive', glassOn() ? 'Copy' : 'Bank purchase'] : ['/wallet', 'Your assets'];
 }
 

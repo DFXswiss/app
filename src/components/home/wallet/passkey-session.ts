@@ -117,6 +117,8 @@ export function setOpenPasskey(next: OpenPasskey | undefined): void {
   // until that send releases it, so a new login cannot paint or replace the payment.
   const dropOutcome = Boolean(deskSend?.kind === 'desk' && !deskSend.operation && !sameSession(next, deskSend.session));
   if (dropOutcome) deskSend = undefined;
+  // What the tab knows of the swap payments of a session ends with it as well: a later session asks wallet-api again.
+  if (knownSwaps && !sameSession(next, knownSwaps.session)) knownSwaps = undefined;
   // The outcome a sale put aside belongs to its session as well.
   if (behindSale && !sameSession(next, behindSale.session)) behindSale = undefined;
   // So do the rows of the payments it submitted.
@@ -257,6 +259,52 @@ export function keptSellPayment(session: OpenPasskey | undefined): unknown {
 
 export function dropKeptSellPayment(session: OpenPasskey | undefined): void {
   if (session && keptSell && sameSession(keptSell.session, session)) keptSell = undefined;
+}
+
+// The same for a payment of a swap through DFX (/wallet/swap); wallet-swap-bitcoin.ts owns its shape.
+let keptSwap: { session: OpenPasskey; kept: unknown } | undefined;
+
+export function keepSwapPayment(session: OpenPasskey, kept: unknown): void {
+  keptSwap = { session, kept };
+}
+
+export function keptSwapPayment(session: OpenPasskey | undefined): unknown {
+  return session && keptSwap && sameSession(keptSwap.session, session) ? keptSwap.kept : undefined;
+}
+
+export function dropKeptSwapPayment(session: OpenPasskey | undefined): void {
+  if (session && keptSwap && sameSession(keptSwap.session, session)) keptSwap = undefined;
+}
+
+// What this tab knows of the swap payments of the open session that are on their way, in tab memory only and until the
+// session ends (setOpenPasskey): the payments it saw go out itself (`sent`, by their txid), and whether wallet-api's
+// list of the account was read for payments the tab does not know (`read`). A tab that was loaded again knows nothing,
+// so it reads wallet-api's list, which names every payment of a swap (wallet-swap-bitcoin.ts): nothing about a payment
+// is stored on the device.
+let knownSwaps: { session: OpenPasskey; sent: Set<string>; read: boolean } | undefined;
+
+function knownSwapsOf(session: OpenPasskey): { sent: Set<string>; read: boolean } {
+  if (!knownSwaps || !sameSession(knownSwaps.session, session)) {
+    knownSwaps = { session, sent: new Set(), read: false };
+  }
+  return knownSwaps;
+}
+
+// Notes only for the open session: a late answer of a session that ended leaves nothing behind.
+export function noteSwapPaymentSent(session: OpenPasskey | undefined, txid: string): void {
+  if (session && sameSession(current, session)) knownSwapsOf(session).sent.add(txid);
+}
+
+export function swapPaymentSent(session: OpenPasskey | undefined, txid: string): boolean {
+  return Boolean(session && knownSwaps && sameSession(knownSwaps.session, session) && knownSwaps.sent.has(txid));
+}
+
+export function noteSwapPaymentsRead(session: OpenPasskey | undefined): void {
+  if (session && sameSession(current, session)) knownSwapsOf(session).read = true;
+}
+
+export function swapPaymentsRead(session: OpenPasskey | undefined): boolean {
+  return Boolean(session && knownSwaps && sameSession(knownSwaps.session, session) && knownSwaps.read);
 }
 
 // wallet-api's last known rows of the payments the open session submitted, by transaction ID: the one a submit read

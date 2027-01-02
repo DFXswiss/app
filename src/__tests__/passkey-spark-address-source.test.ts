@@ -8,9 +8,15 @@ import { join } from 'path';
 // that starts to do so must take the ring of the session (never a ring of its own on another network) and say so here.
 // The identity public key of the ring is no Spark address: passkey-lightning-address.tsx (DFXswiss/app#2118) reads it to
 // check the registered Lightning address against the device's own derivation, and that stays allowed.
+// The one named exception is the DFX login of a swap into the Lightning balance (passkey-dfx-account.ts,
+// dfxSparkAddress): the DFX login text is signed for the mainnet form of the ring's Spark identity on every environment
+// (LoginAutoSigner), so the app names that form to the DFX API. It takes the ring of the open session, and the address
+// is only the name of the sign-in: the wallet neither shows it nor receives on it.
 const WALLET_DIR = join(__dirname, '..', 'components', 'home', 'wallet');
 const DERIVES_SPARK_ADDRESS =
   /\bsparkIdentity\s*\(\s*\)\s*\.\s*address\b|\{[^}]*\baddress\b[^}]*\}\s*=\s*[\w.]*\bsparkIdentity\s*\(|\bencodeSparkAddress\b|\bseedPublicData\b|\bforSparkNetwork\b/;
+const DFX_LOGIN_FILE = 'passkey-dfx-account.ts';
+const DFX_LOGIN_ADDRESS = 'return encodeSparkAddress(keys.sparkIdentity().publicKey);';
 
 function walletFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -29,7 +35,16 @@ describe('the Spark address the wallet shows', () => {
     const files = walletFiles(WALLET_DIR);
     expect(files.length).toBeGreaterThan(50);
     const offenders = files.filter((file) => deriving(readFileSync(file, 'utf8')));
-    expect(offenders.map((file) => file.slice(WALLET_DIR.length + 1))).toEqual([]);
+    expect(offenders.map((file) => file.slice(WALLET_DIR.length + 1))).toEqual([DFX_LOGIN_FILE]);
+  });
+
+  it('is encoded only once, for the DFX login of a swap into the Lightning balance', () => {
+    const login = readFileSync(join(WALLET_DIR, DFX_LOGIN_FILE), 'utf8');
+    expect(login).toContain(DFX_LOGIN_ADDRESS);
+    expect(deriving(login.replace(DFX_LOGIN_ADDRESS, '').replace(/^import .*$/gm, ''))).toBe(false);
+    // No other wallet file takes the address from there.
+    const users = walletFiles(WALLET_DIR).filter((file) => /\bdfxSparkAddress\b/.test(readFileSync(file, 'utf8')));
+    expect(users.map((file) => file.slice(WALLET_DIR.length + 1))).toEqual([DFX_LOGIN_FILE]);
   });
 
   it('recognises each way of deriving one', () => {

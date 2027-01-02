@@ -90,6 +90,25 @@ test('readsSecret finds every form of reading secrets and ignores comments', () 
   assert.equal(readsSecret('    # the deploy secrets live in the environment\n    runs-on: ubuntu-latest'), false);
 });
 
+// The jobs of a workflow that wait for others, as `needs: [a, b]` on one line. Without these a red check would leave the
+// deploy green, and the smoke test would judge the deployment before.
+const NEEDS = {
+  'dev.yml': { deploy: '[lint, build]' },
+  'stg.yml': { deploy: '[lint, build]', verify: '[deploy]' },
+  'prd.yml': { deploy: '[verify, build-app, build-widget]' },
+};
+
+for (const [file, want] of Object.entries(NEEDS)) {
+  test(`${file}: the deploy waits for every check and build, and a smoke test job for the deploy`, () => {
+    const { jobs: all } = jobs(read(`.github/workflows/${file}`));
+    const needs = Object.entries(all).flatMap(([name, text]) =>
+      [...text.matchAll(/^ {4}needs:(.*)$/gm)].map(([, value]) => [name, value.trim()]),
+    );
+    assert.deepEqual(Object.fromEntries(needs), want);
+    assert.equal(needs.length, Object.keys(want).length, `${file} names the needs of a job once`);
+  });
+}
+
 for (const [file, { branch, environment }] of Object.entries(deploys)) {
   test(`${file}: every job that reads a secret runs only on ${branch} in the environment ${environment}`, () => {
     const { head, jobs: all } = jobs(read(`.github/workflows/${file}`));

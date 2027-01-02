@@ -169,7 +169,8 @@ and refuses an answer without the header.
 - **The countries, signed in.** Signed in, the countries are used only in forms that lead to a write: a new bank
   account, the KYC steps, a refund. So the signed-in test checks that the request carries the session, its status and
   its list, and not what a page does with it; that is checked without a session, with the same code of the app.
-- **A browser's own preflight.** No page test sees one, and the preflight tests send theirs from the test process
+- **A browser's own preflight on dev, stg and prd.** No page test sees one there, and the preflight tests send theirs
+  from the test process. Only the test stack lets the browser's own one out, for four reads
   ([The preflight of a list](#the-preflight-of-a-list)).
 - **`GET /v1/statistic` and `GET /v1/coin`.** Neither the app nor a DFX package it uses calls them
   (`@dfx.swiss/react`, `@dfx.swiss/core`, `@dfx.swiss/react-components`, `@dfx.swiss/wallet`).
@@ -218,6 +219,19 @@ faults fail it. This is the one check that is a request the test sends itself, a
 one cannot be seen; it is no coverage of a GET, which `master-data` and `test-customer` check in the app. Not proven: a
 difference between this request and a browser's own that no header shows.
 
+**The browser's own preflight, in the test stack only.** `master-data-browser-preflight.spec.ts` opens the pages of the
+languages, the countries, the currencies and the info banner in a browser context without any route, so Chromium's
+preflight leaves the browser and reaches the API of the stack, which is another origin than the app there. Each case
+demands the data on the page with the checks of `master-data`, and reads the browser's network log over the DevTools
+protocol, which reports and intercepts nothing: the preflight of the app's GET left the browser from the origin of the
+app, was answered over a connection to the API with the four demands above, and the GET was answered 200 after it. A
+control case opens the same page behind a route and demands that its preflight never left the browser and that the
+check fails on it. `browser-preflight.unit.spec.ts` (light checks) proves on recorded logs that each demand fails on
+its own. It is ci only, because on dev, stg and prd every browser context is behind the request guard, which is a route
+and refuses a DevTools protocol session. Without a route nothing answers a host outside the stack for these pages; such
+a request cannot leave, because the browser's container is on the stack's internal network alone. Not covered this
+way: the assets, every signed-in read, and the API of a running system.
+
 | Preflight of                                | Covered | Why                                                                                 |
 | ------------------------------------------- | ------- | ----------------------------------------------------------------------------------- |
 | `GET /v1/language`                          | yes     | the app asks at every start                                                         |
@@ -247,13 +261,14 @@ change that is correct. Every other demand of these checks (status, content, dis
 and after, so nothing is loosened. Once front-api answers, one step makes the check demand the header, and from then on
 an answer without it is red:
 
-| Check                                            | The one step                                                                   | Then demanded |
-| ------------------------------------------------ | ------------------------------------------------------------------------------ | ------------- |
-| preflight of a list (`shared/preflight.spec.ts`) | `frontApi: true` in the path's line of `PREFLIGHTS` (`fixtures/preflight.ts`)  | `local`       |
-| info banner (`master-data`)                      | `INFO_BANNER_FROM_FRONT_API = true` (`fixtures/master-data.ts`)                | `hit` or `db` |
-| signed-in `GET /v1/fiat` (`test-customer`)       | `'/v1/fiat': true` in `SIGNED_IN_FROM_FRONT_API` (`fixtures/test-customer.ts`) | `hit` or `db` |
-| signed-in `GET /v1/country` (`test-customer`)    | `'/v1/country': true` in `SIGNED_IN_FROM_FRONT_API`                            | `hit` or `db` |
-| signed-in `GET /v1/language` (`test-customer`)   | `'/v1/language': true` in `SIGNED_IN_FROM_FRONT_API`                           | `hit` or `db` |
+| Check                                            | The one step                                                                             | Then demanded |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------------- | ------------- |
+| preflight of a list (`shared/preflight.spec.ts`) | `frontApi: true` in the path's line of `PREFLIGHTS` (`fixtures/preflight.ts`)            | `local`       |
+| a browser's own preflight, test stack only       | `frontApi: true` in the read's line of `READS` (`master-data-browser-preflight.spec.ts`) | `local`       |
+| info banner (`master-data`)                      | `INFO_BANNER_FROM_FRONT_API = true` (`fixtures/master-data.ts`)                          | `hit` or `db` |
+| signed-in `GET /v1/fiat` (`test-customer`)       | `'/v1/fiat': true` in `SIGNED_IN_FROM_FRONT_API` (`fixtures/test-customer.ts`)           | `hit` or `db` |
+| signed-in `GET /v1/country` (`test-customer`)    | `'/v1/country': true` in `SIGNED_IN_FROM_FRONT_API`                                      | `hit` or `db` |
+| signed-in `GET /v1/language` (`test-customer`)   | `'/v1/language': true` in `SIGNED_IN_FROM_FRONT_API`                                     | `hit` or `db` |
 
 Until that step each preflight test records who answered as the annotation `answered-by` of the test. The step is taken
 in the change that follows the move, after the environment shows the header; `local` is the value front-api gives an
@@ -657,7 +672,16 @@ test waits for its requests still running before its log is written, except thos
 of them is logged where it ends, in the test then running, else in the next test or after the last test, and only the
 close of that page at the end of the run waits for them ([`e2e-stack/README.md`, "The run's
 wallet"](../e2e-stack/README.md#the-runs-wallet-runwallet)). A failed test keeps its screenshot; no trace is recorded
-(with its recording on, a page on dev stopped answering after a navigation). A blocked error report of the app (POST
+(with its recording on, a page on dev stopped answering after a navigation). A failed test also keeps where its page
+went: every navigation of the main frame with its time, seen by Playwright and reported by the page itself (history
+push, replace and popstate), the address the page reads at the end beside the one Playwright holds, its headings
+and a picture of each page, as a file beside the screenshot and as `navigation` and `failure-evidence` lines of the log.
+These lines stay, so they hold no text that can be data: a heading is written only when it is a fixed text of the app's
+translation files without a placeholder, and every other heading is only counted; an address keeps the origin of the
+run, the fixed segments of the app's routes, the parameter names the app knows and no value but a language and a route;
+an error is one of a few fixed reasons; a stack frame names only a script file of the app's build that the app delivered to the page in this run, with line and
+column, never a function; and no title, body, header, cookie or storage is read. The picture shows the page as it is
+([`e2e-stack/README.md`, "Where a test runs: ci, dev, stg, prd"](../e2e-stack/README.md#where-a-test-runs-ci-dev-stg-prd)). A blocked error report of the app (POST
 /v1/log/clientError) stays blocked, and its line names what the app reported: type, message, route and build, redacted,
 never the account or the stack. A run with nothing switched on says so and ends with exit code 3, no pass.
 

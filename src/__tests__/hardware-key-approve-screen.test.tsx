@@ -19,12 +19,15 @@ const mockLogout = jest.fn(() => Promise.resolve());
 const mockNavigate = jest.fn();
 const mockSetToken = jest.fn();
 const mockLayoutOptions = jest.fn();
+const mockGetUser = jest.fn();
+const mockClaims = (token: string) => JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString());
 let mockIsInitialized = true;
 
 jest.mock('@dfx.swiss/react', () => ({
   useAuthContext: () => {
     const auth = jest.requireActual('react').useContext(mockAuthContext) as FakeAuth;
     return {
+      session: auth.token ? mockClaims(auth.token) : undefined,
       getAuthToken: () => auth.live.current,
       setAuthToken: (token?: string) => {
         // a token the mock answers has overtaken the one set here: the page renders only that one
@@ -36,6 +39,9 @@ jest.mock('@dfx.swiss/react', () => ({
     isLoggedIn: (jest.requireActual('react').useContext(mockAuthContext) as FakeAuth).isLoggedIn,
     logout: mockLogout,
   }),
+  // read by the real SessionUserProvider only, in the tests of the signed-in account
+  useUserContext: () => ({}),
+  useUser: () => ({ getUser: mockGetUser }),
 }));
 
 jest.mock('@dfx.swiss/react-components', () => ({
@@ -133,6 +139,7 @@ jest.mock('src/util/hardware-key-webauthn', () => ({
   getHardwareKeyAssertion: (options: unknown, signal: AbortSignal) => mockWebAuthn.get(options, signal),
 }));
 
+import { SessionUserProvider } from 'src/contexts/session-user.context';
 import { approveErrorStep, loadErrorStep, useHardwareKeyApprove } from 'src/hooks/hardware-key-approve.hook';
 import { HardwareKeyErrorCode } from 'src/hooks/hardware-key.hook';
 import HardwareKeyApproveScreen from 'src/screens/hardware-key-approve.screen';
@@ -708,6 +715,67 @@ describe('the signal of the API', () => {
   });
 });
 
+describe('the signed-in account beside the choice', () => {
+  const ACCOUNT = { id: 41, mail: 'first@example.com' };
+  const OTHER = { id: 42, mail: 'second@example.com' };
+  const sessionOf = ({ id }: { id: number }) => jwt({ role: 'Compliance', account: id, hardwareKey: PIV_KEY });
+  const userOf = ({ id, mail }: { id: number; mail?: string }) => ({ accountId: id, mail });
+  const shown = async () =>
+    Array.from((await screen.findByTestId('hardware-key-approve-account')).children).map((line) => line.textContent);
+  const SIGNED_IN = 'You are signed in with this account:';
+
+  // with the real provider of the session's user
+  const renderWithUser = () =>
+    render(
+      <Auth initial={sessionOf(ACCOUNT)} isLoggedIn>
+        <SessionUserProvider>
+          <HardwareKeyApproveScreen />
+        </SessionUserProvider>
+      </Auth>,
+    );
+
+  it('names the account by its e-mail address and number', async () => {
+    mockGetUser.mockResolvedValue(userOf(ACCOUNT));
+    renderWithUser();
+
+    expect(await screen.findByText(ACCOUNT.mail)).toBeVisible();
+    expect(await shown()).toEqual([SIGNED_IN, ACCOUNT.mail, 'DFX account 41']);
+  });
+
+  it.each([
+    ['has no e-mail address', () => mockGetUser.mockResolvedValue(userOf({ id: ACCOUNT.id }))],
+    ['could not be loaded', () => mockGetUser.mockRejectedValue(apiError(500))],
+  ])('names it by its number when the user %s', async (_, arrange) => {
+    arrange();
+    renderWithUser();
+
+    expect(await heading(TITLES.choose)).toBeInTheDocument();
+    expect(await shown()).toEqual([SIGNED_IN, 'DFX account 41']);
+  });
+
+  it('changes with the session, and shows nothing of the account before', async () => {
+    const [late, next] = [deferred<unknown>(), deferred<unknown>()];
+    mockGetUser.mockReturnValueOnce(late.promise).mockReturnValueOnce(next.promise);
+    renderWithUser();
+    expect(await shown()).toEqual([SIGNED_IN, 'DFX account 41']);
+
+    replaceSession(sessionOf(OTHER));
+    expect(await shown()).toEqual([SIGNED_IN, 'DFX account 42']);
+    // the answer for the session before arrives after the change
+    await act(async () => late.resolve(userOf(ACCOUNT)));
+    expect(await shown()).toEqual([SIGNED_IN, 'DFX account 42']);
+
+    await act(async () => next.resolve(userOf(OTHER)));
+    expect(await shown()).toEqual([SIGNED_IN, OTHER.mail, 'DFX account 42']);
+
+    // an address shown already goes with its session as well
+    mockGetUser.mockReturnValueOnce(deferred<unknown>().promise);
+    replaceSession(sessionOf(ACCOUNT));
+    expect(screen.queryByText(OTHER.mail)).not.toBeInTheDocument();
+    expect(await shown()).toEqual([SIGNED_IN, 'DFX account 41']);
+  });
+});
+
 describe('the keys that wait', () => {
   it('says so when nothing waits, and looks again only on the click', async () => {
     mockApproval.getSelfApprovals.mockResolvedValueOnce([]);
@@ -1020,6 +1088,25 @@ describe('the list while the page is open', () => {
     await click('Approve this YubiKey');
 
     expect(await heading(TITLES.done)).toBeInTheDocument();
+  });
+
+  it('fetches a newer registration with "Check again" on a list that shows an older one', async () => {
+    mockApproval.getSelfApprovals.mockResolvedValueOnce([SECOND]).mockResolvedValueOnce([FIRST, SECOND]);
+    mockApproval.verifySelfApproval.mockResolvedValue(approvedKey(FIRST.id));
+    renderPage();
+    await choose(SECOND.comparisonCode);
+    expect(buttons()).toEqual(['Approve this YubiKey', 'Check again']);
+
+    // the connection sends nothing in this test
+    await click('Check again');
+    await waitFor(() => expect(codes()).toHaveLength(2));
+    screen.getAllByRole('radio').forEach((radio) => expect(radio).not.toBeChecked());
+    expect(mockApproval.getSelfApprovals).toHaveBeenCalledTimes(2);
+
+    await choose(FIRST.comparisonCode);
+    await click('Approve this YubiKey');
+    expect(await heading(TITLES.done)).toBeInTheDocument();
+    expect(mockApproval.createSelfApprovalChallenge).toHaveBeenCalledWith(FIRST.id);
   });
 
   it('opens one new connection for each "Check again", in place of the one before', async () => {

@@ -209,8 +209,8 @@
       }
     }
 
-    /* A neutral notice inside the white card stands out from it, like the red one. */
-    & [data-testid='passkey-login-notice'] {
+    /* A neutral notice inside the white card stands out from it, like the red one. On the gray sheet it stays white. */
+    & [data-testid='passkey-login-notice']:not([role='dialog'] *) {
       border-radius: 16px;
       background: var(--glass-ground);
     }
@@ -230,6 +230,18 @@
     :is(.dfx-wallet-amount-card, .dfx-wallet-rate-card)
     :is(.bg-dfxGray-300, .bg-dfxGray-400):not([role='tablist']) {
     background-color: var(--glass-ground);
+  }
+
+  /* A long value of the payment details, like an IBAN, fills its line and still stands apart from its label. Not more: a
+     remittance info needs all but 7px of its line on a phone. */
+  .dfx-wallet-glass .dfx-wallet-content .border-x.text-sm .flex-none + .flex.justify-end {
+    padding-inline-start: 6px;
+  }
+
+  /* The transaction hash after a sale or a swap goes below its label where both do not fit: in one line they would reach
+     over the margins of a phone. */
+  .dfx-wallet-glass .dfx-wallet-content .flex.justify-center:has(> p + span.font-bold) {
+    flex-wrap: wrap;
   }
 
   .dfx-wallet-glass :is(.bg-dfxGray-300, .passkey-action-choice) button > span.grid.h-10.w-10,
@@ -1264,6 +1276,8 @@
     font-weight: 600;
     line-height: 1.25;
     filter: var(--dock-lift, drop-shadow(0 0 0.5px rgb(0 0 0 / 35%)) drop-shadow(0 2px 4px rgb(0 0 0 / 10%)));
+    /* A layer of its own: drawn with the page, the half-pixel shadow leaves a dark line at the left end in some paints. */
+    will-change: filter;
     border-radius: 26px;
 
     &:last-child {

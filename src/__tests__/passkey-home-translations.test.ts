@@ -923,11 +923,12 @@ it('translates each addedHomeKeys entry in German, French and Italian', () => {
   }
 });
 
-it('names the two wallet actions as the owner asked and drops the desk Swap label', () => {
+// Swap is the entry of the wallet's own page /wallet/swap, which shows only while wallet-api names a pair.
+it('names the wallet actions as the owner asked', () => {
   const expected = {
-    de: { Receive: 'Empfangen', Send: 'Senden' },
-    fr: { Receive: 'Recevoir', Send: 'Envoyer' },
-    it: { Receive: 'Ricevi', Send: 'Invia' },
+    de: { Receive: 'Empfangen', Send: 'Senden', Swap: 'Tauschen' },
+    fr: { Receive: 'Recevoir', Send: 'Envoyer', Swap: 'Échanger' },
+    it: { Receive: 'Ricevi', Send: 'Invia', Swap: 'Scambia' },
   };
   for (const [language, messages] of [
     ['de', de['screens/home']],
@@ -935,8 +936,7 @@ it('names the two wallet actions as the owner asked and drops the desk Swap labe
     ['it', italian['screens/home']],
   ] as const) {
     const home = messages as Record<string, string>;
-    expect({ Receive: home.Receive, Send: home.Send }).toEqual(expected[language]);
-    expect(home.Swap).toBeUndefined();
+    expect({ Receive: home.Receive, Send: home.Send, Swap: home.Swap }).toEqual(expected[language]);
   }
 });
 
