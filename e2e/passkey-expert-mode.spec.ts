@@ -605,7 +605,7 @@ for (const size of Object.keys(SIZES) as Size[]) {
     // The submission ends without a clear answer: the payment is open, never "nothing was sent", and is not sent again.
     test('Send on Waystone: a payment that may have been sent stays open and is not repeated', async ({ page }) => {
       const routes = await openDevTestnet(page, size, { submit: 'unknown' });
-      await expect(assetRow(page, 'waystone')).toHaveAttribute('data-state', 'ready');
+      await expectNetwork(page, 'waystone', 'ready');
       await chooseDeskAction(page, 'Send');
       const send = page.getByTestId('waystone-send-inline');
       await send.getByRole('button', { name: 'Enter', exact: true }).click();
@@ -645,16 +645,31 @@ for (const size of Object.keys(SIZES) as Size[]) {
     }
 
     // A wallet-api that does not offer the app's rules generation yet: Waystone is unavailable without an error, and the
-    // page only read the account. The look is that of every unavailable row, so it needs no picture of its own.
+    // page only read the account. The look is that of every unavailable network, so it needs no picture of its own.
     test('Waystone is unavailable, not an error, while wallet-api names no rules generation', async ({ page }) => {
       const routes = await openDevTestnet(page, size, { generation: undefined });
-      const row = assetRow(page, 'waystone');
-      await expect(row).toHaveAttribute('data-state', 'unavailable');
-      await expect(row.getByRole('alert')).toHaveCount(0);
-      await expect(row.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+      await expectNetwork(page, 'waystone', 'unavailable');
+      const notice = networkNotice(page, 'waystone');
+      await expect(notice.getByRole('alert')).toHaveCount(0);
+      await expect(notice.getByRole('button', { name: 'Try again' })).toHaveCount(0);
       expect(routes.requests.length).toBeGreaterThan(0);
       expect(routes.requests.every((request) => request === 'GET account')).toBe(true);
       expect(routes.own()).toBeUndefined();
+    });
+
+    // A balance that wallet-api names as one that may be old is marked on the home page and on the amount step of Send. The
+    // look is that of every notice of a network, so it needs no picture of its own.
+    test('Waystone with a balance that is not current: the home page and Send say so', async ({ page }) => {
+      await openDevTestnet(page, size, { stale: true });
+      await expectNetwork(page, 'waystone', 'ready');
+      const notCurrent = /^Not current: last synchronized .+\.$/;
+      await expect(networkNotice(page, 'waystone').getByRole('status')).toHaveText(notCurrent);
+      await chooseDeskAction(page, 'Send');
+      const send = page.getByTestId('waystone-send-inline');
+      await send.getByRole('button', { name: 'Enter', exact: true }).click();
+      await send.getByRole('textbox', { name: 'Waystone address' }).fill(WAYSTONE_DESTINATION);
+      await send.getByRole('button', { name: 'Continue', exact: true }).click();
+      await expect(send.getByTestId('waystone-balance-not-current')).toHaveText(notCurrent);
     });
 
     for (const account of ['hold', 'error'] as const) {

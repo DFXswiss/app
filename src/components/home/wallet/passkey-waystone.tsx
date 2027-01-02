@@ -7,6 +7,7 @@ import {
   WAYSTONE_FEATURE,
   WAYSTONE_MIN_SATS,
   waystoneBalance,
+  waystoneBalanceSync,
   waystoneEarlierPayment,
   waystoneEnvironmentAllowed,
   waystoneExplorerLink,
@@ -28,6 +29,7 @@ import {
 import { TXID_COPIED, useCopyFeedback } from './passkey-copy';
 import { PASSKEY_ERROR_OUTCOME_UNKNOWN, passkeyErrorMessage } from './passkey-error-text';
 import { getLiveVersion, useLiveStreamRuns, useLiveVersion } from './passkey-live';
+import { BALANCE_NOT_CURRENT, formatSyncedAt } from './passkey-portfolio';
 import type { OpenPasskey } from './passkey-session';
 import { PAYMENT_MAY_HAVE_BEEN_SENT } from './passkey-submit';
 import {
@@ -262,6 +264,7 @@ function ErrorLine({ notice, t, id }: { notice: NonNullable<Notice>; t: Translat
 function SendSheet({
   wallet,
   balanceSats,
+  notCurrent,
   registerReview,
   gateText,
   onClose,
@@ -273,6 +276,8 @@ function SendSheet({
 }: {
   wallet: WaystoneWallet;
   balanceSats: number;
+  // Why the balance may be an old one, translated; absent for a current one.
+  notCurrent?: string;
   registerReview: (handler: ReviewHandler | undefined) => void;
   // The text of the last failed confirmation (passkey or password), read once the package refused the payment.
   gateText: () => string | undefined;
@@ -469,6 +474,11 @@ function SendSheet({
           <p className={`mt-1 ${small} text-dfxGray-800`}>
             {t('Confirmed balance: {{sats}} sats', { sats: String(balanceSats) })}
           </p>
+          {notCurrent && (
+            <p role="status" data-testid="waystone-balance-not-current" className={`${small} text-dfxGray-800`}>
+              {notCurrent}
+            </p>
+          )}
           <button
             type="button"
             className={`${SEND_PRIMARY} mt-4`}
@@ -687,7 +697,15 @@ export function waystoneDeposit(state: WaystoneState): WaystoneDeposit {
  */
 export type WaystoneNetwork =
   | { status: 'loading' }
-  | { status: 'ready'; address: string; confirmedSats: number; unconfirmedSats: number; history: PasskeyTx[] }
+  | {
+      status: 'ready';
+      address: string;
+      confirmedSats: number;
+      unconfirmedSats: number;
+      // Why the balance may be an old one, translated; absent for a current one.
+      notCurrent?: string;
+      history: PasskeyTx[];
+    }
   | { status: 'unavailable'; text?: string }
   | { status: 'error'; text: string; retryAfter?: number; retry: () => void };
 
@@ -828,6 +846,21 @@ function waystoneNotReady(state: WaystoneState): WaystoneNotReady {
   return { status: 'loading' };
 }
 
+// What the wallet says beside a Waystone balance that may be old, as it says it of every balance (passkey-asset-details.tsx):
+// wallet-api names it so, or it grew old in the open wallet and no newer answer came (`aged`).
+function balanceNotCurrent(
+  state: WaystoneState,
+  account: WaystoneAccount,
+  t: Translate,
+  locale?: string,
+): string | undefined {
+  const { stale, syncedAt } = waystoneBalanceSync(account);
+  if (!stale && !state.aged) return undefined;
+  return syncedAt
+    ? t('Not current: last synchronized {{time}}.', { time: formatSyncedAt(syncedAt, locale) })
+    : t(BALANCE_NOT_CURRENT);
+}
+
 export function waystoneNetwork(state: WaystoneState, t: Translate, locale?: string): WaystoneNetwork {
   const ready = readyWaystone(state);
   if (!ready) return waystoneNotReady(state);
@@ -836,6 +869,7 @@ export function waystoneNetwork(state: WaystoneState, t: Translate, locale?: str
     status: 'ready',
     address: ready.address.address,
     ...waystoneBalance(ready.account),
+    notCurrent: balanceNotCurrent(state, ready.account, t, locale),
     history: waystoneHistory(ready.account, ready.address, t, locale),
   };
 }
@@ -918,7 +952,7 @@ export function WaystoneSendView({
   onDone: () => void;
   unavailable: (network: Exclude<WaystoneNetwork, { status: 'ready' }>) => JSX.Element;
 }): JSX.Element {
-  const { translate } = useSettingsContext();
+  const { translate, locale } = useSettingsContext();
   const t: Translate = (key, params) => translate('screens/home', key, params);
   const ready = readyWaystone(state);
   // The wallet whose steps were shown: once they are on the page they stay while Waystone is ready, also when a read
@@ -927,7 +961,7 @@ export function WaystoneSendView({
   const shownFor = useRef<WaystoneWallet | undefined>(undefined);
   if (ready && (shownFor.current === ready.wallet || !state.nodeDown)) {
     shownFor.current = ready.wallet;
-    return sendSheetOf(state, ready, onDone, t);
+    return sendSheetOf(state, ready, onDone, t, locale);
   }
   // Before the steps start, a send needs the network: while it does not answer the page says so as for every other
   // refusal (a ready wallet comes here only with its network down).
@@ -942,6 +976,8 @@ export interface WaystoneState {
   address: WaystoneAddress | undefined;
   notice: Notice;
   nodeDown: boolean;
+  // The balance of `account` grew old in the open wallet, and no newer answer came.
+  aged: boolean;
   read: (target: WaystoneWallet) => Promise<unknown>;
   retry: () => void;
   stop: (target: WaystoneWallet, code: WaystoneErrorCode | undefined) => void;
@@ -969,6 +1005,10 @@ export function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phas
   const [address, setAddress] = useState<WaystoneAddress>();
   const [notice, setNotice] = useState<Notice>();
   const [nodeDown, setNodeDown] = useState(false);
+  const [aged, setAged] = useState(false);
+  // When the balance of the last account answer grows old (Date.now()); undefined while only wallet-api's events change
+  // its age, or for a balance it already names old.
+  const agedAt = useRef<number | undefined>(undefined);
   const [visible, setVisible] = useState(document.visibilityState !== 'hidden');
   // Raised once wallet-api's config was read again after a confirmation the package and the gate disagreed on: the
   // wallet opens anew with it, in place (`reopenQuietly`: the state shown so far stays until the new wallet answers).
@@ -1047,6 +1087,7 @@ export function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phas
     if (live.current !== target) return undefined;
     if (result.kind === 'error' && legacy && result.code === 'waystone-live-address-mismatch') return 'legacy';
     if (result.kind === 'error') {
+      if (agedAt.current !== undefined && agedAt.current <= Date.now()) setAged(true);
       refused(target, result);
       return undefined;
     }
@@ -1057,6 +1098,9 @@ export function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phas
     }
     pollNotBefore.current = 0;
     setAccount(result.value);
+    const { currentForMs } = waystoneBalanceSync(result.value);
+    agedAt.current = currentForMs === undefined ? undefined : Date.now() + Math.max(currentForMs, WAYSTONE_POLL_MS);
+    setAged(false);
     if (!keepNotice) {
       setNodeDown(result.value.node.status !== 'ok');
       setNotice(undefined);
@@ -1175,6 +1219,8 @@ export function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phas
       pollNotBefore.current = 0;
       setPhase({ step: 'loading' });
       setAccount(undefined);
+      agedAt.current = undefined;
+      setAged(false);
       setAddress(undefined);
       setNotice(undefined);
       setNodeDown(false);
@@ -1202,6 +1248,24 @@ export function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phas
     followedVersion.current = liveVersion;
     if (live.current) follow(live.current);
   }, [liveVersion]);
+
+  // wallet-api sends an event for every change its sync service makes, but none for a balance that only grows old because
+  // the service stopped: once the shown balance is old, the account is read once. An answer brings the balance with its
+  // new age; a refusal, or wallet-api's wait that admits no read, leaves the balance shown as not current. Never sooner
+  // than WAYSTONE_POLL_MS after the last answer, whatever the clock of the device says, so these reads stay within the
+  // budget. A hidden page reads nothing; visible again, it reads at once where the balance grew old meanwhile.
+  useEffect(() => {
+    if (!wallet || !visible || phase.step !== 'ready' || agedAt.current === undefined) return;
+    const timer = setTimeout(
+      () => {
+        const blocked = document.visibilityState === 'hidden' || pollNotBefore.current > Date.now();
+        if (blocked || readyWallet.current !== wallet) setAged(true);
+        else void read(wallet);
+      },
+      Math.max(agedAt.current - Date.now(), 0),
+    );
+    return () => clearTimeout(timer);
+  }, [wallet, phase.step, visible, account]);
 
   // The timer is the fallback, never the way of a change while an event stream runs (it has its own safety poll while it
   // is down): it runs for a session without a stream, and after a refusal to repeat what was refused.
@@ -1273,6 +1337,7 @@ export function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phas
     address,
     notice,
     nodeDown,
+    aged,
     read,
     retry,
     stop,
@@ -1314,11 +1379,13 @@ function sendSheetOf(
   ready: { wallet: WaystoneWallet; account: WaystoneAccount },
   onClose: () => void,
   t: Translate,
+  locale: string,
 ): JSX.Element {
   return (
     <SendSheet
       wallet={ready.wallet}
       balanceSats={waystoneBalance(ready.account).confirmedSats}
+      notCurrent={balanceNotCurrent(state, ready.account, t, locale)}
       registerReview={state.registerReview}
       gateText={state.gateText}
       onClose={onClose}

@@ -187,6 +187,8 @@ export interface WaystoneFixture {
   node: 'ok' | 'unavailable';
   // How the account read answers: as above, a 500 (the server does not answer), or no answer at all.
   account: 'ok' | 'error' | 'hold';
+  // Whether the balance may be an old one (`balanceStale`): its last sync is then the one of 2026-12-18, 11:30 UTC.
+  stale: boolean;
   // How the registration answers: as wallet-api does, 409 WaystoneStableAddressLocked, 400 WaystoneKeyTypeRetired
   // (wallet-api refuses the key of the wallet), or no answer at all.
   address: 'ok' | 'locked' | 'key-refused' | 'hold';
@@ -220,6 +222,7 @@ export async function installWaystoneRoutes(page: Page, patch: Partial<WaystoneF
     grant: 'confirmed',
     node: 'ok',
     account: 'ok',
+    stale: false,
     address: 'ok',
     prepare: 'ok',
     submit: 'ok',
@@ -293,6 +296,8 @@ export async function installWaystoneRoutes(page: Page, patch: Partial<WaystoneF
       keyType: TRIPLE_KEY_NAME,
       balanceSats: utxos.reduce((sum, coin) => sum + coin.amountSats, 0),
       utxos,
+      balanceStale: fixture.stale,
+      balanceSyncedAt: fixture.stale ? '2026-12-18T11:30:00.000Z' : new Date().toISOString(),
       faucet: { remaining: 0, nextAt: null, requests: [] },
       payments: confirmed
         ? [
@@ -382,6 +387,8 @@ export async function installWaystoneRoutes(page: Page, patch: Partial<WaystoneF
           address: null,
           keyType: null,
           balanceSats: 0,
+          balanceStale: false,
+          balanceSyncedAt: null,
           utxos: [],
           payments: [],
           incoming: [],

@@ -84,8 +84,12 @@ export type WaystoneAddress = WaystoneTripleAddress;
  */
 export type WaystoneWelcomeGrant = NonNullable<WaystoneTripleAddress['welcomeGrant']>;
 
-/** wallet-api's account answer, amounts in sats, with the grant where there is one. */
-export type WaystoneAccount = WaystoneLiveAccount;
+/**
+ * wallet-api's account answer, amounts in sats, with the grant where there is one. The package hands the answer on
+ * unchanged, but the types of its pinned version do not name the two fields on the age of the balance yet
+ * (DFXswiss/wallet-api#475); an older wallet-api answers without them.
+ */
+export type WaystoneAccount = WaystoneLiveAccount & { balanceStale?: boolean; balanceSyncedAt?: string | null };
 
 /** What the user confirms: computed by the package from the transaction it checked, not wallet-api's word. */
 export type WaystoneConfirmable = WaystoneTriplePayment;
@@ -531,6 +535,29 @@ export function waystoneBalance(account: WaystoneAccount): { confirmedSats: numb
     else unconfirmedSats += utxo.amountSats;
   }
   return { confirmedSats, unconfirmedSats };
+}
+
+/** The age at which wallet-api no longer calls a balance current (`balanceStale`, GET .../live/account). */
+export const WAYSTONE_BALANCE_MAX_AGE_MS = 60_000;
+
+/**
+ * Whether wallet-api names the balance of the account answer as one that may be old (`balanceStale`), and when its sync
+ * service last read the chain for it (`balanceSyncedAt`, only a readable time). `currentForMs`: how much longer a balance
+ * it calls current stays so by its age, of which wallet-api sends no event. An answer without the fields, of a wallet-api
+ * that does not say how old its balance is, is no old one.
+ */
+export function waystoneBalanceSync(account: WaystoneAccount): {
+  stale: boolean;
+  syncedAt?: string;
+  currentForMs?: number;
+} {
+  const stale = account.balanceStale === true;
+  const synced = account.balanceSyncedAt ? Date.parse(account.balanceSyncedAt) : NaN;
+  if (!account.balanceSyncedAt || !Number.isFinite(synced)) return { stale };
+  const syncedAt = account.balanceSyncedAt;
+  if (account.balanceStale !== false) return { stale, syncedAt };
+  const left = synced + WAYSTONE_BALANCE_MAX_AGE_MS - Date.now();
+  return { stale, syncedAt, currentForMs: Math.min(Math.max(left, 0), WAYSTONE_BALANCE_MAX_AGE_MS) };
 }
 
 /** The explorer of the official public test network of waystone.info, the only one the wallet links. */

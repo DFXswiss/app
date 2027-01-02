@@ -225,13 +225,14 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
   // wallet's triple Waystone wallet of @dfx.swiss/wallet (WaystoneTripleWallet, the wallet's only Waystone identity)
   // with only the four wallet-api calls of the session the wallet passes (address, account, prepare, submit; no faucet),
   // keeps it off LOC and off every host that is not the build's own and never falls back to another key. No offline demo. It calls no service itself
-  // (checked below); `waystoneGrantRetired` and `waystoneEarlierPayment` only read the account answer the wallet already
-  // has.
+  // (checked below); `waystoneGrantRetired`, `waystoneEarlierPayment` and `waystoneBalanceSync` only read the account
+  // answer the wallet already has.
   'util/waystone-wallet': new Set([
     'WAYSTONE_FEATURE',
     'waystoneEnvironmentAllowed',
     'openWaystoneWallet',
     'waystoneBalance',
+    'waystoneBalanceSync',
     'waystoneEarlierPayment',
     'waystoneExplorerLink',
     'waystoneGrantRetired',

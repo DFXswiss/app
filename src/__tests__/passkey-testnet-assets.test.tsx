@@ -303,6 +303,17 @@ describe('a test network that does not answer', () => {
     expect(links.map((item) => item.getAttribute('data-network'))).toEqual(['mutinynet', 'waystone']);
   });
 
+  it('says that the balance of a ready network is not current, without an amount, and keeps its coins and history', async () => {
+    mockWaystoneNetwork.mockReturnValue({ ...waystone(10000), notCurrent: 'The balance is not current.' });
+    await show({ rows: [testBitcoin(part('BitcoinMutinynet', '125000'))] });
+    expect(screen.getAllByTestId('passkey-testnet-network-notice')).toHaveLength(1);
+    expect(notice('waystone')).toHaveAttribute('data-state', 'ready');
+    expect(within(notice('waystone')).getByRole('status')).toHaveTextContent(/^The balance is not current\.$/);
+    expect(within(notice('waystone')).queryByRole('button')).toBeNull();
+    expect(screen.getByTestId('passkey-testnet-incomplete')).toBeInTheDocument();
+    expect(screen.getAllByTestId('passkey-history-link')).toHaveLength(2);
+  });
+
   it('says nothing beside the list while a network loads', async () => {
     mockWaystoneNetwork.mockReturnValue({ status: 'loading' });
     await show({ rows: [ON_BOTH], mutinynet: jest.fn(() => new Promise<never>(() => undefined)) });

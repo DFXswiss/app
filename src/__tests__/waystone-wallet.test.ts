@@ -27,7 +27,9 @@ jest.mock('../config/feature-flags', () => ({
 import { type KeyRing } from '@dfx.swiss/wallet';
 import {
   openWaystoneWallet,
+  WAYSTONE_BALANCE_MAX_AGE_MS,
   waystoneBalance,
+  waystoneBalanceSync,
   waystoneEnvironmentAllowed,
   waystoneEarlierPayment,
   waystoneExplorerLink,
@@ -851,6 +853,30 @@ describe("reading wallet-api's answers", () => {
     });
     expect(waystoneBalance(answer)).toEqual({ confirmedSats: 10_000, unconfirmedSats: 2_500 });
     expect(waystoneBalance(account({ utxos: [] }))).toEqual({ confirmedSats: 0, unconfirmedSats: 0 });
+  });
+
+  it('takes a balance for an old one only where wallet-api says so, with the time of its last sync', () => {
+    const at = new Date(Date.now() - 20_000).toISOString();
+    expect(waystoneBalanceSync(account({ balanceStale: true, balanceSyncedAt: at }))).toEqual({
+      stale: true,
+      syncedAt: at,
+    });
+    expect(waystoneBalanceSync(account({ balanceStale: true, balanceSyncedAt: null }))).toEqual({ stale: true });
+    expect(waystoneBalanceSync(account({ balanceStale: true, balanceSyncedAt: 'soon' }))).toEqual({ stale: true });
+    // A wallet-api that does not name the age of its balance yet, and an account without an address.
+    expect(waystoneBalanceSync(account())).toEqual({ stale: false });
+    expect(waystoneBalanceSync(account({ balanceSyncedAt: at }))).toEqual({ stale: false, syncedAt: at });
+    expect(waystoneBalanceSync(account({ balanceStale: false, balanceSyncedAt: null }))).toEqual({ stale: false });
+  });
+
+  it('says how much longer a current balance stays so by its age, whatever the clock of the device says', () => {
+    jest.useFakeTimers().setSystemTime(new Date('2027-01-02T12:00:00.000Z'));
+    const left = (syncedAt: string) =>
+      waystoneBalanceSync(account({ balanceStale: false, balanceSyncedAt: syncedAt })).currentForMs;
+    expect(left('2027-01-02T11:59:40.000Z')).toBe(40_000);
+    expect(left('2027-01-02T11:00:00.000Z')).toBe(0);
+    expect(left('2027-01-02T13:00:00.000Z')).toBe(WAYSTONE_BALANCE_MAX_AGE_MS);
+    jest.useRealTimers();
   });
 
   it('reads the incoming outputs only in their known shape, and none from a wallet-api without them', () => {

@@ -23,7 +23,8 @@ import { WaystoneNetworkSource, type WaystoneNetwork } from './passkey-waystone'
 // test network feeds the rest: Bitcoin Testnet (Mutinynet), read on BitcoinMutinynet with the sibling key ring of the
 // session's seed (wallet-client.ts mutinynetAccount), and Waystone, the official public test network of waystone.info
 // (passkey-waystone.tsx, the wallet and protocol of #2314). An adapter gives its rows of the common history, the wallet's
-// address in the details of an asset, and a notice without an amount while its network is not available or failed, so
+// address in the details of an asset, and a notice without an amount while its network is not available or failed, or its
+// balance is not current, so
 // one network failing never touches the other one. Its balance is never shown or added here: a network that holds coins
 // no holding names yet makes the list say that it is not complete. Receive and Send are the wallet's own buttons above,
 // as on Mainnet; the one generic warning of Testnet shows once. Only the test networks wallet-api offers count
@@ -52,7 +53,7 @@ interface TestNetwork {
   holdsCoins?: boolean;
   // ready: the wallet's address there, for the details of an asset.
   address?: string;
-  // unavailable or error: why.
+  // unavailable or error: why. ready: that the network's balance may be an old one.
   detail?: string;
   // error: Try again.
   onRetry?: () => void;
@@ -89,6 +90,7 @@ function waystoneNetwork(waystone: WaystoneNetwork, t: Translate): TestNetwork {
     state: 'ready',
     holdsCoins: waystone.confirmedSats > 0 || waystone.unconfirmedSats > 0,
     address: waystone.address,
+    detail: waystone.notCurrent,
   };
 }
 
@@ -147,7 +149,7 @@ function TestnetAssetList({
   );
 }
 
-// The notice of a test network that is not available or failed, beside the list as PasskeySparkNotice: no amount.
+// The notice of a test network that is not available or failed, or whose balance may be an old one, beside the list as PasskeySparkNotice: no amount.
 function NetworkNotice({ item }: { item: TestNetwork }): JSX.Element {
   const { translate } = useSettingsContext();
   const t: Translate = (key, params) => translate('screens/home', key, params);

@@ -117,6 +117,7 @@ import {
 import { waystoneEnvironmentAllowed, waystoneIncoming } from '../util/waystone-wallet';
 import { LIVE_DEBOUNCE_MS, startLiveUpdates } from '../components/home/wallet/passkey-live';
 import { WalletStreamRefused, type WalletStreamEvent } from '../util/wallet-event-stream';
+import { BALANCE_NOT_CURRENT, formatSyncedAt } from '../components/home/wallet/passkey-portfolio';
 import type { PasskeyTx } from '../components/home/wallet/passkey-wallet-history';
 import PasskeyWalletPage, { SendPageStepContext } from '../components/home/wallet/passkey-wallet-page';
 import type { OpenPasskey } from '../components/home/wallet/passkey-session';
@@ -319,6 +320,7 @@ function HarnessView({ open, busy }: { open: OpenPasskey; busy: boolean }): JSX.
             {network.unconfirmedSats > 0 && (
               <span data-testid="waystone-balance-unconfirmed">{String(network.unconfirmedSats)}</span>
             )}
+            {network.notCurrent && <span data-testid="waystone-not-current">{network.notCurrent}</span>}
             <ul aria-label="History">
               {network.history.map((tx, index) => {
                 // The kind of row of the common history: a payment, what reached the address, or the welcome grant
@@ -2166,6 +2168,174 @@ describe('the events of wallet-api', () => {
     await act(async () => refuseStream(new WalletStreamRefused(403, 'WalletFeatureDisabled')));
     await flush();
     await advance(WAYSTONE_POLL_MS);
+    expect(reads()).toBe(start + 1);
+  });
+
+  // wallet-api names the age of its balance (balanceStale, balanceSyncedAt) and sends no event for one that only grows old.
+  describe('a balance that may be an old one', () => {
+    const MAX_AGE_MS = 60_000;
+    const iso = (ageMs = 0) => new Date(Date.now() - ageMs).toISOString();
+    const current = (ageMs = 0) => ok(account({ balanceStale: false, balanceSyncedAt: iso(ageMs) }));
+    const sentence = (syncedAt: string) => `Not current: last synchronized ${formatSyncedAt(syncedAt)}.`;
+    const mark = () => screen.queryByTestId('waystone-not-current');
+    const sendMark = () => screen.queryByTestId('waystone-balance-not-current');
+
+    // The ready section whose newest answer is `answer`, which an event brought.
+    async function shown(answer: () => WaystoneResult<WaystoneAccount>): Promise<number> {
+      const start = await readyWithStream();
+      wallet.account.mockResolvedValue(answer());
+      await changed();
+      expect(reads()).toBe(start + 1);
+      return start + 1;
+    }
+
+    // The amount step of Send, which names the balance.
+    function openAmount(): void {
+      fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+      const field = within(sendView()).getByLabelText('Waystone address');
+      (field as HTMLInputElement).value = DEST;
+      fireEvent.keyDown(field, { key: 'Enter' });
+      expect(sendView()).toHaveTextContent('Confirmed balance: 10000 sats');
+    }
+
+    it('is marked with the time of its last sync, on the home page and on Send, until an event brings a current one', async () => {
+      let syncedAt = '';
+      const start = await shown(() => {
+        syncedAt = iso(300_000);
+        return ok(account({ balanceStale: true, balanceSyncedAt: syncedAt }));
+      });
+      expect(mark()).toHaveTextContent(sentence(syncedAt));
+      openAmount();
+      expect(sendMark()).toHaveTextContent(sentence(syncedAt));
+      // wallet-api names every change of it by an event: nothing is read by a timer.
+      await advance(10 * MAX_AGE_MS);
+      expect(reads()).toBe(start);
+      wallet.account.mockResolvedValue(current());
+      await changed();
+      expect(mark()).toBeNull();
+      expect(sendMark()).toBeNull();
+    });
+
+    it('is marked without a time where wallet-api never synchronized it', async () => {
+      await shown(() => ok(account({ balanceStale: true, balanceSyncedAt: null })));
+      expect(mark()).toHaveTextContent(BALANCE_NOT_CURRENT);
+    });
+
+    it('is not marked where wallet-api does not name its age, and is not read again for it', async () => {
+      const start = await shown(() => ok(account()));
+      await advance(10 * MAX_AGE_MS);
+      expect(mark()).toBeNull();
+      expect(reads()).toBe(start);
+    });
+
+    it('is read once when it grows old, and a newer answer keeps it current without a mark in between', async () => {
+      const start = await shown(() => current(20_000));
+      await advance(39_000);
+      expect(reads()).toBe(start);
+      wallet.account.mockResolvedValue(ok(account({ balanceStale: true, balanceSyncedAt: iso(59_000) })));
+      wallet.account.mockResolvedValueOnce(current());
+      await advance(1_000);
+      expect(reads()).toBe(start + 1);
+      expect(mark()).toBeNull();
+      await advance(MAX_AGE_MS);
+      expect(reads()).toBe(start + 2);
+      expect(mark()).not.toBeNull();
+      await advance(10 * MAX_AGE_MS);
+      expect(reads()).toBe(start + 2);
+    });
+
+    it('is marked on the open Send steps when its read is refused, until the next answer', async () => {
+      const start = await shown(() => current());
+      openAmount();
+      wallet.account.mockResolvedValueOnce(refused('waystone-request-failed'));
+      await advance(MAX_AGE_MS);
+      expect(reads()).toBe(start + 1);
+      expect(sendMark()).not.toBeNull();
+      expect(section()).toHaveAttribute('data-status', 'error');
+      wallet.account.mockResolvedValue(current());
+      await advance(WAYSTONE_POLL_MS);
+      expect(sendMark()).toBeNull();
+      expect(mark()).toBeNull();
+    });
+
+    it("is marked without a read while wallet-api's wait admits none; an earlier refusal does not mark it", async () => {
+      const start = await shown(() => current());
+      openAmount();
+      wallet.account.mockResolvedValueOnce(refused('waystone-request-failed', 600));
+      await changed();
+      expect(reads()).toBe(start + 1);
+      expect(sendMark()).toBeNull();
+      await advance(MAX_AGE_MS);
+      expect(reads()).toBe(start + 1);
+      expect(sendMark()).not.toBeNull();
+    });
+
+    it('is not read more often than the poll where the clock of the device is ahead', async () => {
+      const start = await shown(() => current(600_000));
+      await advance(WAYSTONE_POLL_MS - 1_000);
+      expect(reads()).toBe(start);
+      await advance(1_000);
+      expect(reads()).toBe(start + 1);
+      expect(mark()).toBeNull();
+    });
+
+    it('is not read on a hidden page, and is read at once when the page is visible again', async () => {
+      const start = await shown(() => current());
+      const hide = (hidden: boolean) => {
+        visibility = hidden ? 'hidden' : 'visible';
+        act(() => {
+          document.dispatchEvent(new Event('visibilitychange'));
+        });
+      };
+      hide(true);
+      await advance(5 * MAX_AGE_MS);
+      expect(reads()).toBe(start);
+      wallet.account.mockResolvedValue(current());
+      hide(false);
+      await advance(0);
+      expect(reads()).toBe(start + 1);
+      // The stream of the visible page opens again and asks for a refresh of its own; that ends before the next step.
+      await advance(LIVE_DEBOUNCE_MS);
+      const visibleReads = reads();
+      // Hidden, but the event has not reached the wallet yet: marked, and nothing is read.
+      visibility = 'hidden';
+      await advance(MAX_AGE_MS);
+      expect(reads()).toBe(visibleReads);
+      expect(mark()).not.toBeNull();
+    });
+  });
+
+  it('needs no further read for an event that comes before the last read of the start', async () => {
+    let register!: (value: Awaited<ReturnType<WaystoneWallet['address']>>) => void;
+    wallet.address.mockReturnValueOnce(
+      new Promise((resolve) => {
+        register = resolve;
+      }),
+    );
+    const start = await readyWithStream();
+    await changed();
+    expect(reads()).toBe(start);
+    await act(async () =>
+      register(ok({ address: OWN, scriptPubKey: '5220', keyType: 'secp256k1+secp521r1+shrincs', welcomeGrant: null })),
+    );
+    await flush();
+    expect(screen.getByTestId('waystone-balance')).toBeInTheDocument();
+    expect(reads()).toBe(start + 1);
+  });
+
+  it('reads nothing for an event that came during the read that stops Waystone', async () => {
+    const start = await readyWithStream();
+    let finish!: (value: WaystoneResult<WaystoneAccount>) => void;
+    wallet.account.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    await changed();
+    await changed();
+    await act(async () => finish(refused('waystone-generation-unavailable')));
+    await flush();
+    expect(screen.queryByTestId('waystone')).not.toBeInTheDocument();
     expect(reads()).toBe(start + 1);
   });
 
