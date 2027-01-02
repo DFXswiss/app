@@ -11,6 +11,7 @@ import {
   type JSX,
   type ReactNode,
 } from 'react';
+import { FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { useBlockchain } from '../../../hooks/blockchain.hook';
 import { SELL_ADDRESS_CHECK_WARNING, useSellAddressCheck } from '../../../hooks/sell-address-check.hook';
@@ -28,7 +29,7 @@ import { AddBankAccount } from '../../payment/add-bank-account';
 import { walletFeeRows } from '../../exchange-rate';
 import { quoteErrorAction, useQuoteErrorText, type QuoteErrorAction } from '../../quote-error-hint';
 import { GlassDesignContext } from '../wallet/passkey-glass/context';
-import { liveReadRefused, liveRetryDelay, useLiveVersion } from '../wallet/passkey-live';
+import { liveReadRefused, liveRetryDelay, liveVersionPolled, noteNews, useLiveVersion } from '../wallet/passkey-live';
 import { useOnline } from '../wallet/passkey-offline';
 import { saleCancellationTitle, saleOutgoingTitle } from '../wallet/passkey-outgoing';
 import {
@@ -1201,12 +1202,16 @@ function SellDone({
   const glass = useContext(GlassDesignContext) !== null;
   const order = payment.confirmedPaymentInfo as Sell;
   const evm = isEvmAsset(order.asset);
-  // A Bitcoin payment is followed by its row at wallet-api (useSubmittedPayment). An EVM payment is followed here: its
-  // state is asked for at once, with every live update of the wallet (wallet-api announces each change of an EVM
-  // transaction as `chain`) and when the browser is online again, never on a timer of its own. A read that fails is
-  // repeated until wallet-api answers it, because its event does not come again (liveRetryDelay), unless wallet-api
-  // refuses it for good (liveReadRefused). Without an answer, and with one that does not name the payment, the page
-  // keeps what it shows: its general title at first, else the last state it was told.
+  // A Bitcoin payment is followed by its row at wallet-api (useSubmittedPayment). An EVM payment is followed here, by
+  // the same rules: its state is asked for at once, with every live update of the wallet and when the browser is online
+  // again (the live updates of an open wallet announce that return, so it is one read), never on a timer of its own.
+  // wallet-api announces an EVM transaction as `chain` when it enters or leaves a block and when its result or fee is
+  // known; an event for a payment the network refused is not proven, so that state may come with a later read only. A
+  // read that fails is repeated until wallet-api answers it, because its event does not come again (liveRetryDelay),
+  // unless wallet-api refuses it for good (liveReadRefused) or the 60 s safety load alone asked for it: that one
+  // announced nothing, and a changed state it finds is logged as a lost event (noteNews). Without an answer, and with
+  // one that does not name the payment, the page keeps what it shows: its general title at first, else the last state
+  // it was told.
   const sent = evm ? undefined : payment.sentPayment;
   const [status, setStatus] = useState<keyof typeof SALE_OUTGOING_TITLES>();
   const s = (text: string, values?: Record<string, string | number>) => translate('screens/sell', text, values);
@@ -1220,16 +1225,36 @@ function SellDone({
   const reads = useRef(0);
   const shownRead = useRef(0);
   const evmTxId = evm ? payment.sellTxId : undefined;
+  // The last state an answer named, the live version and what the last run of the read effect saw, and whether a read
+  // other than the safety load's was due and has not succeeded yet.
+  const news = useRef<string | undefined>(undefined);
+  const versionSeen = useRef(version);
+  const last = useRef({ evmTxId, online });
+  const undelivered = useRef(false);
 
   useEffect(
     () => () => {
       following.current += 1;
+      news.current = undefined;
     },
     [evmTxId],
   );
 
   useEffect(() => {
+    // Only a new version of the safety load makes this its read, not an older one still named when the browser is
+    // online again, and not while a read an event asked for is still to be repeated.
+    const announced = versionSeen.current !== version;
+    const polled = announced && liveVersionPolled() && !undelivered.current;
+    const returned = online && !last.current.online && last.current.evmTxId === evmTxId;
+    versionSeen.current = version;
+    last.current = { evmTxId, online };
     if (!evmTxId || !online) return undefined;
+    if (!polled) undelivered.current = true;
+    // The network is back: the live updates of the open wallet raise the version for it within their debounce, and
+    // that is the one read of this return. Without them it is read here.
+    if (returned && !announced && getOpenPasskey()?.token !== undefined && FeatureFlags.walletLiveUpdates) {
+      return undefined;
+    }
     let stopped = false;
     let retry: ReturnType<typeof setTimeout> | undefined;
     const followed = following.current;
@@ -1241,10 +1266,24 @@ function SellDone({
         (answer) => {
           if (followed !== following.current || started < shownRead.current) return;
           shownRead.current = started;
-          if (answer !== undefined) setStatus(answer);
+          // The newest read alone says that nothing is owed: an older answer may be from before the last event.
+          if (started === reads.current) undelivered.current = false;
+          if (answer === undefined) {
+            // An answer all the same: a state the safety load finds after it was announced by no event.
+            news.current ??= '';
+            return;
+          }
+          noteNews(news, answer, polled);
+          setStatus(answer);
         },
         (error: unknown) => {
-          if (stopped || liveReadRefused(error)) return;
+          // The safety load announced nothing: its next load or the stream's return reads again.
+          if (stopped || polled) return;
+          // A refusal that no repetition changes ends the delivery of what was announced: nothing is owed any more.
+          if (liveReadRefused(error)) {
+            undelivered.current = false;
+            return;
+          }
           retry = setTimeout(() => read(failures + 1), liveRetryDelay(failures));
         },
       );
