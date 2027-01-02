@@ -609,6 +609,7 @@ test('of the contexts only the one of the wallet stands around a page', () => {
     files({
       [page]: `import '../contexts/${context}';`,
       [`src/contexts/${context}.tsx`]: "import '../components/old';",
+      [listed]: '',
     });
   assert.deepEqual(reachedFrom([page], new Set([listed]), at('wallet.context')), { files: [page], left: [] });
   assert.deepEqual(reachedFrom([page], new Set([listed]), at('other.context')).left, [
