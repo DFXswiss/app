@@ -270,7 +270,7 @@ function renderScreen(path: string) {
     ],
     { initialEntries: [path] },
   );
-  return render(<RouterProvider router={router} />);
+  return { ...render(<RouterProvider router={router} />), router };
 }
 
 function lastLayoutOptions() {
@@ -969,78 +969,6 @@ describe('TransactionAssign via TransactionScreen', () => {
   });
 });
 
-// An error ends the status page and its interval, so one failed answer that can pass (a network error or a 5xx) must
-// not end the page of a transaction link. Its interval is the repeat: no second one runs beside it, and until it has
-// asked again the page shows that it loads, never the state it read before.
-describe('TransactionStatus after a failed answer that can pass', () => {
-  const unavailable = { statusCode: 503, message: 'Service Unavailable' };
-  const tick = () =>
-    act(async () => {
-      jest.advanceTimersByTime(10000);
-    });
-
-  it('shows no error after a failed first answer and the transaction after the next tick of its interval', async () => {
-    jest.useFakeTimers();
-    mockGetTransactionByUid.mockRejectedValueOnce(unavailable).mockResolvedValue(makeTx({ state: 'Unassigned' }));
-    renderScreen(GUEST_STATUS_PATH);
-
-    // nothing asks beside the interval, and the page loads until its tick
-    await act(async () => {
-      jest.advanceTimersByTime(9000);
-    });
-    expect(mockGetTransactionByUid).toHaveBeenCalledTimes(1);
-    expect(screen.getByTestId('loading-spinner')).toBeInTheDocument();
-    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
-
-    await act(async () => {
-      jest.advanceTimersByTime(1000);
-    });
-    expect(await screen.findByRole('button', { name: 'Assign transaction' })).toBeInTheDocument();
-    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
-  });
-
-  it('shows that it loads instead of the state read before, until a failed tick is answered by the next one', async () => {
-    jest.useFakeTimers();
-    mockGetTransactionByUid.mockResolvedValue(makeTx({ state: 'Unassigned' }));
-    renderScreen(GUEST_STATUS_PATH);
-    expect(await screen.findByRole('button', { name: 'Assign transaction' })).toBeInTheDocument();
-    await act(async () => undefined);
-
-    mockGetTransactionByUid.mockRejectedValueOnce(unavailable);
-    await tick();
-    expect(screen.getByTestId('loading-spinner')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Assign transaction' })).not.toBeInTheDocument();
-    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
-
-    await tick();
-    expect(await screen.findByRole('button', { name: 'Assign transaction' })).toBeInTheDocument();
-    expect(screen.queryByTestId('loading-spinner')).not.toBeInTheDocument();
-  });
-
-  it('ends with the error after as many failed ticks in a row as the rule repeats a read', async () => {
-    jest.useFakeTimers();
-    mockGetTransactionByUid.mockRejectedValue(unavailable);
-    renderScreen('/tx/T123');
-
-    for (let repeat = 0; repeat < 5; repeat++) {
-      await act(async () => undefined);
-      expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
-      await tick();
-    }
-
-    expect(screen.getByTestId('error-hint')).toHaveTextContent('Service Unavailable');
-    expect(mockGetTransactionByUid).toHaveBeenCalledTimes(6);
-  });
-
-  it('ends at once after a refusal', async () => {
-    mockGetTransactionByUid.mockRejectedValue({ statusCode: 403, message: 'Forbidden' });
-    renderScreen('/tx/T123');
-
-    expect(await screen.findByTestId('error-hint')).toHaveTextContent('Forbidden');
-    expect(mockGetTransactionByUid).toHaveBeenCalledTimes(1);
-  });
-});
-
 // One failed answer that can pass (a network error or a 5xx) must not leave the page of the link without its targets.
 describe('TransactionAssign after a failed answer that can pass', () => {
   it('asks for the targets again and shows no error', async () => {
@@ -1054,5 +982,63 @@ describe('TransactionAssign after a failed answer that can pass', () => {
     await waitFor(() => expect(mockGetTargets).toHaveBeenCalledTimes(2), { timeout: 3000 });
     expect(mockGetTargets).toHaveBeenLastCalledWith('T123', ACTION_SECRET);
     expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+  });
+});
+
+// The assign page belongs to the transaction and the secret of its address: what it asked for another one changes
+// nothing on the page shown now.
+describe('TransactionAssign bound to its transaction', () => {
+  const OTHER_ASSIGN_PATH = `/tx/T456/${ACTION_SECRET}/assign`;
+  const targetOf = (id: number, bankUsage: string) => ({
+    id,
+    bankUsage,
+    address: '0xabc',
+    asset: { name: 'BTC', blockchain: 'Bitcoin' },
+  });
+
+  it('keeps the targets of the transaction shown now when those of the one shown before answer late', async () => {
+    let answerFirst: (targets: unknown[]) => void = () => undefined;
+    mockGetTargets.mockImplementation((uid: string) =>
+      uid === 'T123' ? new Promise((resolve) => (answerFirst = resolve)) : Promise.resolve([targetOf(8, 'OF-T456')]),
+    );
+    mockSetTarget.mockResolvedValue(undefined);
+    const { router } = renderScreen(GUEST_ASSIGN_PATH);
+    await waitFor(() => expect(mockGetTargets).toHaveBeenCalledWith('T123', ACTION_SECRET));
+
+    await act(async () => {
+      await router.navigate(OTHER_ASSIGN_PATH);
+    });
+    expect(await screen.findByTestId('target-options')).toHaveTextContent('OF-T456');
+
+    await act(async () => answerFirst([targetOf(7, 'OF-T123')]));
+    expect(screen.getByTestId('target-options')).toHaveTextContent('OF-T456');
+    expect(screen.getByTestId('target-options')).not.toHaveTextContent('OF-T123');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Assign transaction' }));
+    await waitFor(() => expect(mockSetTarget).toHaveBeenCalledWith('T456', ACTION_SECRET, 8));
+    expect(mockSetTarget).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks no more for the targets of the transaction shown before and shows none of its failures', async () => {
+    mockGetTargets.mockImplementation((uid: string) =>
+      uid === 'T123'
+        ? Promise.reject({ statusCode: 503, message: 'Service Unavailable' })
+        : Promise.resolve([targetOf(8, 'OF-T456')]),
+    );
+    const { router } = renderScreen(GUEST_ASSIGN_PATH);
+    await waitFor(() => expect(mockGetTargets).toHaveBeenCalledWith('T123', ACTION_SECRET));
+
+    await act(async () => {
+      await router.navigate(OTHER_ASSIGN_PATH);
+    });
+    expect(await screen.findByTestId('target-options')).toHaveTextContent('OF-T456');
+
+    // longer than the first wait of a repeated read
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+    });
+    expect(mockGetTargets.mock.calls.filter(([uid]) => uid === 'T123')).toHaveLength(1);
+    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+    expect(screen.getByTestId('target-options')).toHaveTextContent('OF-T456');
   });
 });

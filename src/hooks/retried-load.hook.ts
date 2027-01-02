@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { isRefusal, retriedRead } from '../util/retried-read.util';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { isRefusal, retriedRead, whileCurrent } from '../util/retried-read.util';
 
 // A load of the app start from the DFX API (countries, languages, the info banner) that failed is tried again by
 // itself, so an offline start recovers without a manual reload: at once when the browser reports that it is online
@@ -37,10 +37,21 @@ export function useBrowserOnline(): boolean {
   return useSyncExternalStore(subscribeOnline, isOnline, isOnline);
 }
 
-// retriedRead (retried-read.util.ts) for a component: a read that failed for a moment is asked again a bounded number
-// of times, never after a refusal, and no more once the component is gone.
-export function useRetriedRead(): <T>(read: () => Promise<T>) => Promise<T> {
+// The requests of a component, bound to it and to `input` (what the page was opened for: an id, a code, the session).
+// `read` is retriedRead (retried-read.util.ts): a read that failed for a moment is asked again a bounded number of
+// times, never after a refusal. `once` takes any other request, which is sent once. Once the component is gone or
+// shows another input, what was asked before is dropped: nothing is asked again for it, and neither its answer nor its
+// failure reaches the caller.
+export interface BoundRequests {
+  read: <T>(read: () => Promise<T>) => Promise<T>;
+  once: <T>(request: Promise<T>) => Promise<T>;
+}
+
+export function useBoundRequests(input = ''): BoundRequests {
   const mounted = useRef(true);
+  // the input of the last render
+  const shown = useRef(input);
+  shown.current = input;
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -48,7 +59,21 @@ export function useRetriedRead(): <T>(read: () => Promise<T>) => Promise<T> {
     };
   }, []);
 
-  return useCallback(<T>(read: () => Promise<T>) => retriedRead(read, { isCurrent: () => mounted.current }), []);
+  return useMemo(() => {
+    const boundTo = (asked: string) => () => mounted.current && shown.current === asked;
+    return {
+      read: <T>(read: () => Promise<T>) => {
+        const isCurrent = boundTo(shown.current);
+        return whileCurrent(retriedRead(read, { isCurrent }), isCurrent);
+      },
+      once: <T>(request: Promise<T>) => whileCurrent(request, boundTo(shown.current)),
+    };
+  }, []);
+}
+
+// The `read` of useBoundRequests alone.
+export function useRetriedRead(input?: string): <T>(read: () => Promise<T>) => Promise<T> {
+  return useBoundRequests(input).read;
 }
 
 // Runs `load` once `start` is true (it stays started when `start` turns false again) and repeats it after a failure as

@@ -594,8 +594,8 @@ describe('LinkScreen flow', () => {
   });
 });
 
-// The GET of the KYC state is no pure read (for a mail that belongs to another account the API asks for a merge and
-// sends a mail with it), so the page never sends it again by itself, whatever the failure.
+// The page asks for the KYC state once and shows the failure: it never sends that request again by itself, whatever
+// the failure.
 describe('LinkScreen after a failed answer', () => {
   it('asks for the KYC state exactly once and shows the failure', async () => {
     mockGetKycInfo.mockRejectedValueOnce({ statusCode: 503, message: 'Service Unavailable' });

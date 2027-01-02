@@ -120,7 +120,7 @@ export function SettingsContextProvider(props: PropsWithChildren): JSX.Element {
   // The package loads the languages once at the start and never again after a failure, and it does not tell a failure.
   // While the package has none, this page loads them itself and repeats that until it succeeds: at once while the
   // browser is offline, and online once the package's own load is overdue (LANGUAGES_OVERDUE_MS), since one failed
-  // answer of it (a 503 while the API restarts) would otherwise leave the loading circle for good. An online start
+  // answer of it (a network error or a 5xx) would otherwise leave the loading circle for good. An online start
   // whose package load answers in time sends no request of its own.
   const online = useBrowserOnline();
   const [languagesOverdue, setLanguagesOverdue] = useState(false);

@@ -249,8 +249,8 @@ describe('offline start of the app', () => {
     expect(mockGetLanguages).not.toHaveBeenCalled();
   });
 
-  // The live check on dev of 2027-01-02: the API restarted while the page was reloaded and answered the package's one
-  // request for the languages with 503. The browser stayed online, so nothing asked again and the loading circle stayed.
+  // The package asks for the languages once. When that one request fails while the browser stays online, the page loads
+  // them itself, so the loading circle does not stay.
   describe('an online start whose package got no languages', () => {
     beforeEach(() => jest.useFakeTimers());
     afterEach(() => jest.useRealTimers());
@@ -266,7 +266,7 @@ describe('offline start of the app', () => {
       online = true;
       mockGetCountries.mockResolvedValue([]);
       mockGetInfoBanner.mockResolvedValue(undefined);
-      // the page's own first try still meets the restarting API, the next one is answered
+      // the page's own first try fails as well, the next one is answered
       mockGetLanguages.mockRejectedValueOnce({ statusCode: 503 }).mockResolvedValue([de, en, sq]);
 
       await start();

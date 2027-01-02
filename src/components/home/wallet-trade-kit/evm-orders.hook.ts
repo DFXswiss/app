@@ -125,7 +125,7 @@ export function useEvmTrade(evm: WalletTradeEvm | undefined): EvmTrade {
     if (!addsByAccount.current && !lasts())
       throw Object.assign(new Error('The DFX session is about to end.'), { statusCode: 401 });
 
-    // A read: one failed answer (a network error, a 5xx while the API restarts) is asked again a bounded number of times
+    // A read: one failed answer (a network error or a 5xx) is asked again a bounded number of times
     // while the page, the wallet and the session are the same, never after a refusal (retried-read.util.ts).
     const signInfo = await retriedRead(
       () =>

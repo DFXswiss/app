@@ -173,8 +173,8 @@ export default function AccountScreen(): JSX.Element {
   }, [selectedAddress, user?.activeAddress, !isUserLoading, pendingProof]);
 
   // The loads of this page are reads whose failure is not shown: the page would stay without the part for good. One failed
-  // answer of any of them (a network error, a 5xx while the API restarts) is asked again a bounded number of times, never
-  // after a refusal and no more once the page is left (retried-read.util.ts).
+  // answer of any of them (a network error or a 5xx) is asked again a bounded number of times, never after a refusal
+  // and no more once the page is left, when neither an answer nor a failure reaches it (retried-read.util.ts).
   async function loadPdfBlockchains(): Promise<void> {
     return retriedRead(() => call<Blockchain[]>({ url: 'balance/pdf/blockchains', method: 'GET' }))
       .then(setPdfBlockchains)

@@ -730,7 +730,7 @@ describe('TransactionList loadTransactions errors', () => {
     });
   });
 
-  // One failed answer while the API restarts (503) or the network drops must not leave the page without its list.
+  // One failed answer (a network error or a 5xx) must not leave the page without its list.
   describe('after a failed answer that can pass', () => {
     beforeEach(() => jest.useFakeTimers());
     afterEach(() => jest.useRealTimers());
@@ -789,6 +789,8 @@ describe('TransactionList loadTransactions errors', () => {
       left.unmount();
       await pass(600_000);
       expect(mockGetDetailTransactions).toHaveBeenCalledTimes(1);
+      // and the failure of a list that is gone reaches no page
+      expect(left.setError).not.toHaveBeenCalled();
     });
   });
 

@@ -169,7 +169,7 @@ export function SessionUserProvider({ children }: PropsWithChildren): JSX.Elemen
     }, delay);
   }
 
-  // `first`: the first load of a session. One failed answer of it (a network error, a 5xx while the API restarts) would
+  // `first`: the first load of a session. One failed answer of it (a network error or a 5xx) would
   // leave the session without a user for good, since nothing loads again by itself. So its read is asked again a bounded
   // number of times, never after a refusal (retried-read.util.ts), while no later load has answered, the session is the
   // same and the provider is there; the load is not settled meanwhile, so a reader waits as while loading.

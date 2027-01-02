@@ -1,12 +1,11 @@
-// A read of the DFX API that failed for a moment is asked again by itself, so one failed answer does not leave a page
-// stuck or incomplete: while the API restarts it answers 503 for some seconds, and a network error can hit any single
-// request. The rules of every repeat in the app:
+// A read of the DFX API that failed for a moment is asked again by itself, so one failed answer (a network error or a
+// 5xx) does not leave a page stuck or incomplete. The rules of every repeat in the app:
 // - only a read: a request without a body that changes nothing (a GET). A request that changes something is never sent
 //   again by itself, so it never goes through retriedRead;
 // - only after a failure that can pass: a network error (the SDK reports it as status 0) or a 5xx answer. Every other
 //   answer is final at once, in particular 401 and 403: a refused request is never repeated;
 // - bounded: at most one try per delay below after the first one, then the failure is the caller's, as before.
-// The waits add up to 30 seconds, which covers a restart of the API.
+// The waits add up to 30 seconds.
 export const READ_RETRY_DELAYS_MS: readonly number[] = [1_000, 2_000, 4_000, 8_000, 15_000];
 
 function statusOf(value: unknown): number | undefined {
@@ -34,6 +33,17 @@ export interface RetriedReadOptions {
   // false once the answer is no longer wanted (the page was left, a newer request replaced this one): nothing is asked
   // again, and the read ends with its last failure
   isCurrent?: () => boolean;
+}
+
+// What was asked for a page, an input or a session that is gone reaches nobody: this promise stays open.
+const DROPPED = new Promise<never>(() => undefined);
+
+// `asked` for as long as `isCurrent` says so: afterwards neither its answer nor its failure reaches the caller.
+export function whileCurrent<T>(asked: Promise<T>, isCurrent: () => boolean): Promise<T> {
+  return asked.then(
+    (answer) => (isCurrent() ? answer : DROPPED),
+    (error) => (isCurrent() ? Promise.reject(error) : DROPPED),
+  );
 }
 
 function wait(ms: number): Promise<void> {

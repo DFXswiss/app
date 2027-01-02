@@ -423,6 +423,12 @@ jest.mock('../hooks/navigation.hook', () => ({
   useNavigation: () => ({ navigate: mockNavigate }),
 }));
 
+// the identity of the session as the app hands it out, undefined while logged out
+let mockSession: string | undefined;
+jest.mock('../contexts/session-user.context', () => ({
+  useSessionUser: () => ({ session: mockSession }),
+}));
+
 jest.mock('src/components/cointracking', () => () => <div data-testid="cointracking" />);
 
 jest.mock('src/components/payment/add-bank-account', () => ({
@@ -579,6 +585,7 @@ beforeEach(() => {
   ];
   mockAllowedCountries = [COUNTRY_CH, COUNTRY_DE];
   mockIsLoggedIn = true;
+  mockSession = undefined;
   mockWidth = 800;
   mockGetTransactionByUid.mockReset();
   mockGetTransactionRefund.mockReset();
@@ -1675,8 +1682,8 @@ describe('TransactionRefund country autofill', () => {
   });
 });
 
-// One failed answer that can pass (a network error or a 5xx, as while the API restarts) must not leave the refund page
-// with an error for good: the read is asked again.
+// One failed answer that can pass (a network error or a 5xx) must not leave the refund page with an error for good:
+// the read is asked again.
 describe('TransactionRefund after a failed answer that can pass', () => {
   const unavailable = { statusCode: 503, message: 'Service Unavailable' };
 
@@ -1695,8 +1702,7 @@ describe('TransactionRefund after a failed answer that can pass', () => {
     expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
   });
 
-  // The API prepares the refund with this request (it keeps the offer and may bind the owner of the credit), so it is
-  // no pure read and keeps its one attempt.
+  // The page asks for the refund itself once and shows its failure.
   it('asks for the refund itself once and shows its failure', async () => {
     mockGetGuestRefund.mockReset();
     mockGetGuestRefund.mockRejectedValue(unavailable);
@@ -1718,5 +1724,156 @@ describe('TransactionRefund after a failed answer that can pass', () => {
       await new Promise((resolve) => setTimeout(resolve, 1500));
     });
     expect(mockGetTransactionByUid).toHaveBeenCalledTimes(1);
+  });
+});
+
+// The refund page belongs to the transaction and the secret of its address and to the session: its data, its form and
+// every answer it waits for are bound to them, and it sends a refund only for the transaction its address names.
+describe('TransactionRefund bound to its transaction, secret and session', () => {
+  const FIRST_PATH = '/tx/T123/refund';
+  const OTHER_PATH = '/tx/T456/refund';
+  const firstTx = () => makeTx({ id: 42, uid: 'T123', type: 'Buy', inputPaymentMethod: 'Card', state: 'Failed' });
+  const otherTx = () => makeTx({ id: 43, uid: 'T456', type: 'Buy', inputPaymentMethod: 'Card', state: 'Failed' });
+  // the read of T123 is in the hands of the test, the one of T456 answers at once
+  let answerFirst: (tx: ReturnType<typeof makeTx>) => void;
+  let failFirst: (error: unknown) => void;
+
+  const readsOf = (uid: string) => mockGetTransactionByUid.mock.calls.filter(([asked]) => asked === uid);
+  const longerThanTheFirstWait = () =>
+    act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+    });
+
+  beforeEach(() => {
+    mockGetTransactionByUid.mockImplementation((uid: string) =>
+      uid === 'T123'
+        ? new Promise((resolve, reject) => {
+            answerFirst = resolve;
+            failFirst = reject;
+          })
+        : Promise.resolve(otherTx()),
+    );
+    // each refund names the number of the transaction it was asked for
+    mockGetTransactionRefund.mockImplementation((txId: number) => Promise.resolve(makeRefund({ refundAmount: txId })));
+  });
+
+  async function openFirstThenOther() {
+    const view = renderRefund(FIRST_PATH);
+    await waitFor(() => expect(readsOf('T123')).toHaveLength(1));
+    await act(async () => {
+      await view.router.navigate(OTHER_PATH);
+    });
+    await waitForRefundFormLoaded();
+    expect(screen.getByTestId('row-Refund amount')).toHaveTextContent('43 EUR');
+    return view;
+  }
+
+  async function expectRefundOfOtherOnly() {
+    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+    expect(screen.getByTestId('row-Refund amount')).toHaveTextContent('43 EUR');
+    expect(mockGetTransactionRefund).not.toHaveBeenCalledWith(42);
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm refund' }));
+    });
+    await waitFor(() => expect(mockSetTransactionRefundTarget).toHaveBeenCalledTimes(1));
+    expect(mockSetTransactionRefundTarget).toHaveBeenCalledWith(43, {
+      refundTarget: undefined,
+      creditorData: undefined,
+    });
+    expect(mockNavigate).toHaveBeenCalledWith('/tx/T456');
+  }
+
+  it('keeps the transaction shown now when the one shown before answers late, and sends the refund of the one shown', async () => {
+    await openFirstThenOther();
+
+    await act(async () => answerFirst(firstTx()));
+
+    await expectRefundOfOtherOnly();
+  });
+
+  it('shows no failure of the transaction shown before', async () => {
+    await openFirstThenOther();
+
+    await act(async () => failFirst({ statusCode: 400, message: 'of T123' }));
+
+    await expectRefundOfOtherOnly();
+  });
+
+  it('asks no more for the transaction shown before once its read failed', async () => {
+    const view = renderRefund(FIRST_PATH);
+    await waitFor(() => expect(readsOf('T123')).toHaveLength(1));
+    await act(async () => failFirst({ statusCode: 503, message: 'Service Unavailable' }));
+    await act(async () => {
+      await view.router.navigate(OTHER_PATH);
+    });
+    await waitForRefundFormLoaded();
+
+    await longerThanTheFirstWait();
+    expect(readsOf('T123')).toHaveLength(1);
+    await expectRefundOfOtherOnly();
+  });
+
+  it('starts anew for another session and drops the answer for the session before', async () => {
+    mockSession = 'first session';
+    const view = renderRefund(FIRST_PATH);
+    await waitFor(() => expect(readsOf('T123')).toHaveLength(1));
+    const answerForFirstSession = answerFirst;
+
+    mockSession = 'other session';
+    await act(async () => {
+      await view.router.navigate(FIRST_PATH, { replace: true });
+    });
+    await waitFor(() => expect(readsOf('T123')).toHaveLength(2));
+    await act(async () => answerFirst({ ...firstTx(), id: 44 }));
+    await waitForRefundFormLoaded();
+    expect(screen.getByTestId('row-Refund amount')).toHaveTextContent('44 EUR');
+
+    await act(async () => answerForFirstSession(firstTx()));
+    expect(screen.getByTestId('row-Refund amount')).toHaveTextContent('44 EUR');
+    expect(mockGetTransactionRefund).not.toHaveBeenCalledWith(42);
+  });
+
+  it('shows no answer of a refund that was sent for the transaction shown before', async () => {
+    let failRefund: (error: unknown) => void = () => undefined;
+    mockGetTransactionByUid.mockImplementation((uid: string) =>
+      Promise.resolve(uid === 'T123' ? firstTx() : otherTx()),
+    );
+    mockSetTransactionRefundTarget.mockImplementation(
+      (txId: number) => new Promise((resolve, reject) => (txId === 42 ? (failRefund = reject) : resolve(undefined))),
+    );
+    const view = renderRefund(FIRST_PATH);
+    await waitForRefundFormLoaded();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm refund' }));
+    });
+    await waitFor(() => expect(mockSetTransactionRefundTarget).toHaveBeenCalledWith(42, expect.anything()));
+
+    await act(async () => {
+      await view.router.navigate(OTHER_PATH);
+    });
+    await waitForRefundFormLoaded();
+    await act(async () => failRefund({ statusCode: 400, message: 'of T123' }));
+
+    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+    expect(screen.getByTestId('row-Refund amount')).toHaveTextContent('43 EUR');
+    expect(screen.getByRole('button', { name: 'Confirm refund' })).toBeEnabled();
+  });
+
+  it('sends no refund when the transaction it loaded is not the one of its address', async () => {
+    mockGetTransactionByUid.mockImplementation(() => Promise.resolve(otherTx()));
+    renderRefund(FIRST_PATH);
+    await waitForRefundFormLoaded();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm refund' }));
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+
+    expect(mockSetTransactionRefundTarget).not.toHaveBeenCalled();
+    expect(mockSetGuestRefund).not.toHaveBeenCalled();
+    expect(mockNavigate).not.toHaveBeenCalledWith('/tx/T123');
   });
 });

@@ -561,8 +561,8 @@ describe('the EVM address with a DFX API that adds it to a named account', () =>
   });
 });
 
-// One failed answer for the login text (a 503 while the API restarts, a network error) must not end the order: it is a
-// read and is asked again. The requests that change something (POST auth, PUT buy/paymentInfos) are sent once.
+// One failed answer for the login text (a network error or a 5xx) must not end the order: it is a read and is asked
+// again. The requests that change something (POST auth, PUT buy/paymentInfos) are sent once.
 describe('a failed answer for the login text', () => {
   const SIGN = `auth/signMessage?address=${ADDRESS}`;
 

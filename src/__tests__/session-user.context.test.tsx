@@ -709,8 +709,8 @@ describe('SessionUserProvider', () => {
       expect(settled()).toBe('true');
     });
 
-    // One failed answer for the first load (a 503 while the API restarts, a network error) must not leave the session
-    // without a user for good: nothing else loads it again.
+    // One failed answer for the first load (a network error or a 5xx) must not leave the session without a user for
+    // good: nothing else loads it again.
     describe('after a failed answer that can pass', () => {
       beforeEach(() => jest.useFakeTimers());
       afterEach(() => jest.useRealTimers());

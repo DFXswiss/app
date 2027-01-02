@@ -277,8 +277,8 @@ describe('PaymentLinkProvider', () => {
       await waitFor(() => expect(context.current().error).toBe('Unknown Error'));
     });
 
-    // One failed answer while the API restarts (503) or the network drops must not leave the page with an error, or
-    // without the ways to pay, for good.
+    // One failed answer (a network error or a 5xx) must not leave the page with an error, or without the ways to pay,
+    // for good.
     describe('after a failed answer that can pass', () => {
       const unavailable: ApiError = { statusCode: 503, message: 'Service Unavailable' };
 
@@ -634,8 +634,8 @@ describe('PaymentLinkProvider', () => {
       await waitFor(() => expect(context.current().error).toBe(message));
     });
 
-    // The pay request is no pure read: the API writes a new quote with every call (and the first call of an invoice
-    // link creates the payment). So the page never sends it again by itself after a failed answer.
+    // The page asks for the pay request once and shows the failure: it does not send that request again by itself
+    // after a failed answer.
     it.each([503, 0])(
       'asks for the pay request exactly once after a failed answer with the status %s',
       async (statusCode) => {

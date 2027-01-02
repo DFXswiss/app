@@ -1,9 +1,16 @@
-// retriedRead: a read that failed for a moment (a network error, a 5xx while the API restarts) is asked again a bounded
-// number of times; a refusal (401, 403) and every other answer are final at once.
+// retriedRead: a read that failed for a moment (a network error or a 5xx) is asked again a bounded number of times; a
+// refusal (401, 403) and every other answer are final at once. useBoundRequests: what a component asked reaches it only
+// while it is there and shows the input it asked for.
 
 import { renderHook } from '@testing-library/react';
-import { useRetriedRead } from '../hooks/retried-load.hook';
-import { isRefusal, isTransientFailure, READ_RETRY_DELAYS_MS, retriedRead } from '../util/retried-read.util';
+import { useBoundRequests, useRetriedRead } from '../hooks/retried-load.hook';
+import {
+  isRefusal,
+  isTransientFailure,
+  READ_RETRY_DELAYS_MS,
+  retriedRead,
+  whileCurrent,
+} from '../util/retried-read.util';
 
 beforeEach(() => jest.useFakeTimers());
 afterEach(() => jest.useRealTimers());
@@ -162,26 +169,144 @@ describe('retriedRead', () => {
   });
 });
 
+describe('whileCurrent', () => {
+  it('hands on the answer and the failure while it is current', async () => {
+    const failure = { statusCode: 400 };
+    await expect(whileCurrent(Promise.resolve('answer'), () => true)).resolves.toBe('answer');
+    await expect(whileCurrent(Promise.reject(failure), () => true)).rejects.toBe(failure);
+  });
+
+  it('hands on neither once it is no longer current', async () => {
+    const settled = jest.fn();
+    whileCurrent(Promise.resolve('answer'), () => false).then(settled, settled);
+    whileCurrent(Promise.reject({ statusCode: 503 }), () => false).then(settled, settled);
+
+    await pass(600_000);
+    expect(settled).not.toHaveBeenCalled();
+  });
+});
+
 describe('useRetriedRead', () => {
-  it('asks again while the component is there and no more once it is gone', async () => {
-    const failure = { statusCode: 503 };
-    const read = jest.fn().mockRejectedValue(failure);
+  it('asks again while the component is there; once it is gone it asks no more and its failure reaches nobody', async () => {
+    const read = jest.fn().mockRejectedValue({ statusCode: 503 });
+    const settled = jest.fn();
     const { result, unmount } = renderHook(() => useRetriedRead());
 
-    const failed = expect(result.current(read)).rejects.toBe(failure);
+    result.current(read).then(settled, settled);
     await pass(1_000);
     expect(read).toHaveBeenCalledTimes(2);
 
     unmount();
     await pass(600_000);
-    await failed;
     expect(read).toHaveBeenCalledTimes(2);
+    expect(settled).not.toHaveBeenCalled();
+  });
+
+  it('gives up with the last failure while the component is there', async () => {
+    const failure = { statusCode: 503 };
+    const read = jest.fn().mockRejectedValue(failure);
+    const { result } = renderHook(() => useRetriedRead());
+
+    const failed = expect(result.current(read)).rejects.toBe(failure);
+    for (const delay of READ_RETRY_DELAYS_MS) await pass(delay);
+    await failed;
+    expect(read).toHaveBeenCalledTimes(READ_RETRY_DELAYS_MS.length + 1);
   });
 
   it('keeps one function over the renders', () => {
     const { result, rerender } = renderHook(() => useRetriedRead());
     const first = result.current;
     rerender();
+    expect(result.current).toBe(first);
+  });
+});
+
+describe('useBoundRequests', () => {
+  // a request whose answer the test gives later
+  function asked<T>(): { request: Promise<T>; answer: (value: T) => void; fail: (error: unknown) => void } {
+    let answer: (value: T) => void = () => undefined;
+    let fail: (error: unknown) => void = () => undefined;
+    const request = new Promise<T>((resolve, reject) => {
+      answer = resolve;
+      fail = reject;
+    });
+    return { request, answer, fail };
+  }
+
+  const bound = (input: string) =>
+    renderHook((props: { input: string }) => useBoundRequests(props.input), { initialProps: { input } });
+
+  it('drops the late answer of a read that was asked for another input', async () => {
+    const first = asked<string>();
+    const settled = jest.fn();
+    const { result, rerender } = bound('A');
+    result.current.read(() => first.request).then(settled, settled);
+
+    rerender({ input: 'B' });
+    const second = result.current.read(() => Promise.resolve('of B'));
+    first.answer('of A');
+    await pass(600_000);
+
+    await expect(second).resolves.toBe('of B');
+    expect(settled).not.toHaveBeenCalled();
+  });
+
+  it('asks no more for another input, and its failure reaches nobody', async () => {
+    const read = jest.fn().mockRejectedValue({ statusCode: 503 });
+    const settled = jest.fn();
+    const { result, rerender } = bound('A');
+    result.current.read(read).then(settled, settled);
+    await pass(0);
+
+    rerender({ input: 'B' });
+    await pass(600_000);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(settled).not.toHaveBeenCalled();
+  });
+
+  it('asks again and hands on the answer while the input stays', async () => {
+    const read = jest.fn().mockRejectedValueOnce({ statusCode: 503 }).mockResolvedValue('answer');
+    const { result, rerender } = bound('A');
+
+    const answered = result.current.read(read);
+    rerender({ input: 'A' });
+    await pass(1_000);
+
+    await expect(answered).resolves.toBe('answer');
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it('hands on a request that is sent once while the input stays', async () => {
+    const failure = { statusCode: 503 };
+    const { result } = bound('A');
+
+    await expect(result.current.once(Promise.resolve('answer'))).resolves.toBe('answer');
+    await expect(result.current.once(Promise.reject(failure))).rejects.toBe(failure);
+  });
+
+  it('drops a request that is sent once for another input and for a component that is gone', async () => {
+    const first = asked<string>();
+    const second = asked<string>();
+    const settled = jest.fn();
+    const { result, rerender, unmount } = bound('A');
+
+    result.current.once(first.request).then(settled, settled);
+    rerender({ input: 'B' });
+    first.answer('of A');
+    await pass(0);
+
+    result.current.once(second.request).then(settled, settled);
+    unmount();
+    second.fail({ statusCode: 400 });
+    await pass(600_000);
+
+    expect(settled).not.toHaveBeenCalled();
+  });
+
+  it('keeps its functions over the renders', () => {
+    const { result, rerender } = bound('A');
+    const first = result.current;
+    rerender({ input: 'B' });
     expect(result.current).toBe(first);
   });
 });

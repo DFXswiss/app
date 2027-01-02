@@ -228,7 +228,7 @@ export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
     if (lightningAddress) return;
 
     // A read whose failure shows nowhere: without the standards the page offers no way to pay. One failed answer (a
-    // network error, a 5xx while the API restarts) is asked again a bounded number of times, never after a refusal and
+    // network error or a 5xx) is asked again a bounded number of times, never after a refusal and
     // no more once the page is left (retried-read.util.ts).
     let isCurrent = true;
     retriedRead(() => getPaymentStandards(), { isCurrent: () => isCurrent })

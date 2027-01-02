@@ -104,7 +104,7 @@ export function useSignInChallenge(): SignInChallengeInterface {
   const { call } = useApi();
   const { addressStatus, authenticate: sdkAuthenticate } = useAuth();
 
-  // A read, so one failed answer (a network error or a 5xx while the API restarts) does not end the sign-in: it is asked
+  // A read, so one failed answer (a network error or a 5xx) does not end the sign-in: it is asked
   // again a bounded number of times, never after a refusal (retried-read.util.ts). Each try gets a config of its own,
   // since the SDK writes the session's token into the one it is given.
   const getSignInfo = useCallback(

@@ -1373,9 +1373,8 @@ describe('KycScreen overview actions and load protection', () => {
   });
 });
 
-// The GET of the KYC state is no pure read: for an account whose mail belongs to another account the API asks for a
-// merge, sends a mail and marks the contact step failed with it. So the app never sends it again by itself, whatever
-// the failure. A step is started once as well, since that changes something.
+// The app asks for the KYC state once and shows the failure: it never sends that request again by itself, whatever
+// the failure. A step is started once as well.
 describe('KycScreen after a failed answer', () => {
   it.each([503, 0])('asks for the KYC state exactly once after the status %s and shows the failure', async (status) => {
     mockGetKycInfo.mockRejectedValueOnce({ statusCode: status, message: 'Service Unavailable' });

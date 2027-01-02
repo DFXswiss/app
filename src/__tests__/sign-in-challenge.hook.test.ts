@@ -68,8 +68,8 @@ describe('useSignInChallenge', () => {
     ]);
   });
 
-  // One failed answer while the DFX API restarts (503) or the network drops must not end the sign-in: the wallet would
-  // stay without its DFX account (the live check on dev of 2027-01-02).
+  // One failed answer (a network error or a 5xx) must not end the sign-in: the wallet would stay without its DFX
+  // account.
   describe('after a failed answer for the sign message', () => {
     beforeEach(() => jest.useFakeTimers());
     afterEach(() => jest.useRealTimers());
@@ -82,7 +82,7 @@ describe('useSignInChallenge', () => {
     }
 
     it.each([
-      ['a 503 of the restarting API', { statusCode: 503, message: 'Service Unavailable' }],
+      ['a 503', { statusCode: 503, message: 'Service Unavailable' }],
       ['a network error', { statusCode: 0, message: 'Network error: Failed to fetch' }],
     ])('asks again by itself after %s and takes the answer', async (_name, failure) => {
       const info = { message: 'sign this', challenge: CHALLENGE };

@@ -628,7 +628,7 @@ describe('transactions', () => {
   });
 });
 
-// The page does not show a failed load of its parts, so one failed answer (a 503 while the API restarts) left it without
+// The page does not show a failed load of its parts, so one failed answer (a network error or a 5xx) left it without
 // the part for good. Each of these reads is asked again by itself.
 describe('a failed answer that can pass', () => {
   const unavailable = { statusCode: 503, message: 'Service Unavailable' };
