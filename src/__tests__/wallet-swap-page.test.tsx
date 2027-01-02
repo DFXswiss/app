@@ -145,9 +145,11 @@ describe('WalletSwapPage', () => {
     expect(client.kept()).toBeUndefined();
     const session: OpenPasskey = { token: 'swap-page', bitcoinNetwork: 'regtest' };
     const kept = { pair: TO_LIGHTNING, order: ORDER, text: 'x', failure: new Error('x') };
+    // A payment is kept for the open wallet only.
     keepSwapPayment(session, kept);
-    expect(client.kept()).toBeUndefined();
     setOpenPasskey(session);
+    expect(client.kept()).toBeUndefined();
+    keepSwapPayment(session, kept);
     expect(client.kept()).toBe(kept);
     mockResubmit.mockResolvedValue({ kind: 'sent', paymentId: 'txid' });
     await expect(client.resubmit(kept)).resolves.toEqual({ kind: 'sent', paymentId: 'txid' });
