@@ -1031,8 +1031,9 @@ wallet-api die EVM-Adresse nicht anbietet. Bietet wallet-api sie an, ist **Recei
 angebotene Netz von Mainnet einzeln, danach **EVM**. Ohne Expertenmodus nennt diese Wahl in beiden Designs **Spark** und
 **Lightning** nur, wo die Wallet dort etwas zeigen kann: **Lightning** mit der Funktion `lightningAddress` von
 wallet-api, ohne `walletGlassDesign` auch ohne sie, solange das Netz `Spark` aus ist, denn dann steht die
-Lightning-Rechnung auf dieser Seite. Mit dem Schalter `walletExpertMode` (auf DEV an) ist **Receive** für jedes Konto die Wahl der Netze (Abschnitt Expertenmodus), und dieselbe Ansicht steht dort
-unter der Wahl **Spark**. Das Gerät leitet nie eine Spark-Adresse aus dem Schlüsselbund ab. Diese Ansicht bietet
+Lightning-Rechnung auf dieser Seite. Mit dem Schalter `walletExpertMode` (Wert je
+Umgebung in `src/config/features/`) ist **Receive** für jedes Konto die Wahl der Netze, solange wallet-api ein Netz von
+Testnet anbietet (Abschnitt Expertenmodus), und dieselbe Ansicht steht dort unter der Wahl **Spark**. Das Gerät leitet nie eine Spark-Adresse aus dem Schlüsselbund ab. Diese Ansicht bietet
 **Lightning invoice** und **Spark address**:
 
 - **Lightning invoice**: Betrag in Sats und Beschreibung sind freiwillig. **Create invoice** bleibt deaktiviert,
@@ -1359,7 +1360,7 @@ nennt. Eine neue Zahlung beginnt erst mit **Continue**, nicht von selbst. Hat di
 Wallet neu aufgebaut, hält diese die Antwort der Zielprüfung nicht mehr: **To** bleibt leer, **Continue** ist gesperrt, und
 du scannst den Code neu. Hast du den Code nicht gescannt, sondern auf der Seite mit dem Adressfeld eingegeben, beginnt diese
 Seite von vorn, sobald sich die angebotenen Netze ändern: Dann gibst du den Code neu ein. Auch die Scan-Seite beginnt dann
-von vorn, und du scannst den Code neu: immer mit `walletExpertMode` und immer, wenn ein Link mit einem Netz sie geöffnet hat
+von vorn, und du scannst den Code neu: mit `walletExpertMode` immer, solange wallet-api ein Netz von Testnet anbietet, und immer, wenn ein Link mit einem Netz sie geöffnet hat
 (`/wallet/send?network=bitcoin`); sonst, wenn wallet-api im Mainnet weniger als zwei Netze und keine EVM-Adresse anbietet,
 auch wenn erst die Änderung dazu führt oder es beendet. Bleibt danach nur das Testnet, lässt
 sich kein Lightning-Code bezahlen.
@@ -2501,7 +2502,8 @@ DFX-Sitzung dieser Wallet, zeigt sie auch das **KYC level** oder **Not verified 
 fragt nichts zusätzlich ab. Darunter stehen die Einträge in diesen Gruppen:
 
 - **Display**: Währung, Sprache und **Glass effect**, in einer Zeile, die du aufklappst.
-- **Advanced**: die Zeile **Expert mode** (Schalter `walletExpertMode`). Darunter steht, was gilt: **Off**,
+- **Advanced**: die Zeile **Expert mode** (Schalter `walletExpertMode`, und nur solange wallet-api ein Netz von
+  Testnet anbietet; Abschnitt Expertenmodus). Darunter steht, was gilt: **Off**,
   **On · Mainnet** oder **On · Testnet**. Aufgeklappt zeigt sie die Wahl **Additional features** und, solange sie auf
   **On** steht, **Network**.
 - **Wallet and support**: **Manage wallets** (**Add addresses and keys**) und **Contact support**.
@@ -2774,7 +2776,12 @@ die nichts hält, macht der Offline-Ansicht Platz.
 ## Expertenmodus: Mainnet und Testnet
 
 Mit dem Schalter `walletExpertMode` (Wert je Umgebung in `src/config/features/`) zeigt **Settings** unter **Advanced**
-die Zeile **Expert mode** (deutsch **Expertenmodus**), die sich aufklappen lässt. Unter ihrem Titel steht, was gilt:
+die Zeile **Expert mode** (deutsch **Expertenmodus**), die sich aufklappen lässt, solange wallet-api ein Netz von
+Testnet anbietet (`BitcoinMutinynet` oder `Waystone` in `networks` von `GET /v1/wallet/config`, unten «Welche Netze
+angeboten werden»). Bietet wallet-api keines an oder nennt es `networks` nicht, fehlt die Zeile: der Expertenmodus
+hätte dort nichts zu wählen. Ein Konto, das den Expertenmodus schon gespeichert hat, behält die Zeile, damit es ihn
+ausschalten kann (`expertModeOffered` in `passkey-network-mode.ts`); sie nennt dann **On · Mainnet** und hat keine Wahl
+**Network**. Unter ihrem Titel steht, was gilt:
 **Off**, **On · Mainnet** oder **On · Testnet**; solange der Modus geladen wird oder nicht geladen werden konnte, steht
 das dort. Aufgeklappt zeigt sie zuerst **Additional features** mit **Off** und **On** (**For experienced users**).
 Nur solange der Expertenmodus an ist, folgen seine Funktionen, jede als eigener Block mit Name, Wahl und einer kurzen
@@ -2795,7 +2802,9 @@ bietet nur im anderen Modus Netze an (unten, «Welche Netze angeboten werden»).
   den Grund. Bei `NetworkModeRequiresExpertMode` zeigt die Wallet an, dass der Expertenmodus ausgeschaltet wurde.
   Bei 429 `WalletSettingsRateLimited` bittet sie um eine Minute Geduld. Bei anderen Lesefehlern liest **Try again**
   nur den Modus erneut und behält die gewählte Währung bei. In allen Fällen bleibt Mainnet die Vorgabe, soweit
-  dort Netze verfügbar sind. Während die Wallet den Modus lädt, zeigt sie noch keine Daten eines Netzes;
+  dort Netze verfügbar sind. Während die Wallet den Modus lädt, zeigt sie noch keine Daten eines Netzes, ausser
+  wallet-api bietet nur in einem Modus Netze an: Dann ändert die Antwort nichts, und die Wallet zeigt diesen Modus
+  gleich (`offeredMode`);
   bleibt die Antwort 5 Sekunden aus, gilt das Lesen als gescheitert, und sie zeigt Mainnet
   (`MODE_READ_TIMEOUT_MS` in `passkey-network-mode.ts`).
 - **Netze je Modus:** Mainnet kann **Bitcoin Onchain**, **Spark** und **Lightning** (die Lightning-Adresse der Wallet)
@@ -2829,7 +2838,7 @@ bietet nur im anderen Modus Netze an (unten, «Welche Netze angeboten werden»).
   keinen Zugang, und eine wallet-api ohne `networks` bietet kein Netz an. Bitcoin Onchain gilt mit dem Eintrag der Kette,
   auf der die Sitzung läuft (`Bitcoin`, auf einer Regtest-Sitzung `BitcoinRegtest`), Spark und Lightning je mit ihrem
   eigenen Eintrag, die EVM-Adresse mit `Ethereum` (Receive nennt dazu jedes EVM-Netz, dessen Eintrag `true` ist), Waystone mit `Waystone` (zusätzlich zu `waystoneRegtest` und dem
-  DEV-Host). `families` und `features` behalten ihre Bedeutung: ein Netz braucht seinen Eintrag zusätzlich. Ein Netz,
+  eigenen Host des Builds von DEV, STG oder PRD). `families` und `features` behalten ihre Bedeutung: ein Netz braucht seinen Eintrag zusätzlich. Ein Netz,
   das nicht angeboten wird, hat keine Wahl, keine Zeile, kein Guthaben, keinen Verlauf, kein Linkziel und keine Anfrage
   (kein Konto von Bitcoin beim Start und bei jedem Neuladen, kein Mutinynet-Konto, kein Waystone-Konto, keine
   Transaktionsseite). Bleibt einem Modus genau ein Netz, zeigt Receive keine Wahl, sondern gleich dessen gewöhnliche
@@ -2838,7 +2847,7 @@ bietet nur im anderen Modus Netze an (unten, «Welche Netze angeboten werden»).
   Kontos bleibt dabei unverändert, und bieten beide Modi Netze an, gilt er. Ein Link (`?network=`, die
   Bitcoin-Adressseiten) auf ein Netz, das nicht angeboten wird, sagt, dass es nicht verfügbar ist, und öffnet nie ein
   anderes Netz an seiner Stelle. Der Schalter `walletExpertMode` entscheidet nur, ob das Konto in den Einstellungen
-  einen Modus wählen kann: auch ohne ihn zeigt die Wallet ein einziges angebotenes Netz sofort und ohne Wahl (etwa nur
+  einen Modus wählen kann, und das auch mit ihm nur, solange wallet-api ein Netz von Testnet anbietet: auch ohne ihn zeigt die Wallet ein einziges angebotenes Netz sofort und ohne Wahl (etwa nur
   Waystone, nur Lightning ohne Spark), und Receive und Send sind die Netzseiten, sobald wallet-api dem gezeigten Modus
   höchstens ein Netz lässt oder Testnet zeigt; Receive ist es mit `walletGlassDesign` oder mit der EVM-Adresse auch bei
   mehreren Netzen. Wird Bitcoin Onchain nicht (mehr) angeboten, auch bei einem Neuladen
@@ -2888,11 +2897,16 @@ bietet nur im anderen Modus Netze an (unten, «Welche Netze angeboten werden»).
   nicht verfügbar ist, und bezahlt nichts); auf Testnet zeigt Waystone seine Schritte auf der Seite selbst, mit
   derselben Prüfung und demselben Ergebnis wie Bitcoin. Ein Link zu einem Netz, das wallet-api im Modus nicht anbietet,
   sagt, dass es nicht verfügbar ist; ein Link zu einem angebotenen Netz öffnet dasselbe Feld.
+- **Ein altes Guthaben von Waystone:** wallet-api nennt in der Kontoantwort `balanceStale` und `balanceSyncedAt`
+  (DFXswiss/wallet-api#475). Jede Änderung durch den Sync-Dienst meldet es als Ereignis, nur das Altern nicht: Ist das
+  gezeigte Guthaben 60 Sekunden alt, liest die Wallet das Konto einmal neu, und ohne neuere Antwort gilt es als nicht
+  aktuell. Eine wallet-api ohne diese Felder sagt nichts über das Alter, und die Wallet zeigt dann keinen Hinweis.
 - **Kein Mischen der Modi:** Die Startseite zeigt auf Testnet dieselbe Anlagenliste und denselben Verlauf wie Mainnet,
   mit einer Zeile je Testmünze, wie wallet-api sie in `holdings` summiert (heute **Test Bitcoin**; die Netze und ihre
   Adressen stehen nur in der aufgeklappten Zeile), darunter je angebotenem Testnetz, Bitcoin Testnet (Mutinynet) und
   Waystone, einen Hinweis ohne Betrag, solange es nicht verfügbar ist oder sein Lesen fehlschlug (dann mit **Try
-  again**), und einen Hinweis auf Testnet; keine Summe, kein Diagramm, keine Anlagen von Mainnet, keine Bankguthaben und
+  again**) oder das Guthaben von Waystone nicht aktuell ist (**Not current: last synchronized …**, ohne bekannten
+  Zeitpunkt **The balance is not current.**; derselbe Satz steht beim Senden unter dem Guthaben), und einen Hinweis auf Testnet; keine Summe, kein Diagramm, keine Anlagen von Mainnet, keine Bankguthaben und
   keinen Mainnet-Verlauf; offline
   zeigt sie auf Testnet nicht die gespeicherte Mainnet-Ansicht. Receive und Send entstehen für jeden Modus und jede
   Sitzung neu, eine späte Antwort nach einem Wechsel wird verworfen, und während eine Zahlung gesendet wird, lässt sich
@@ -2901,7 +2915,8 @@ bietet nur im anderen Modus Netze an (unten, «Welche Netze angeboten werden»).
   Transaktion von Mainnet nur auf Mainnet; auf Testnet führt sie zur Startseite, und ein direkter Link liest den Modus
   zuerst. Die Startseite zeigt Receive und Send für jedes Netz, mit `walletGlassDesign` auch Scan.
 
-Ist der Schalter aus, gibt es keine Wahl in den Einstellungen. Bietet wallet-api auf Mainnet mehrere Netze an, zeigt
+Ist der Schalter aus oder bietet wallet-api kein Netz von Testnet an, gibt es keine Wahl in den Einstellungen, und die
+Wallet wartet für ihre Seiten nicht auf die Einstellungen des Kontos. Bietet wallet-api auf Mainnet mehrere Netze an, zeigt
 die Empfangsseite ohne `walletGlassDesign` und ohne EVM-Adresse die verfügbaren Familien, sonst die Wahl der Netze. Bietet wallet-api nur Testnet an, öffnet die Wallet Testnet.
 Auf Receive entscheidet die Anzahl der dort aktiven Netze über die Anzeige: bei mehreren gibt es eine Auswahl, bei
 einem öffnet sich dieses Netz direkt, bei keinem erscheint ein Hinweis auf die fehlende Verfügbarkeit. Send zeigt keine
