@@ -5231,6 +5231,12 @@
       "description": "After Sign out of an e-mail account: the login step with its address and the reason"
     },
     {
+      "id": "email-signed-out-390",
+      "source": "src/components/home/wallet/passkey-email.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-signed-out-390",
+      "description": "The same login step after Sign out on a phone, 390 px wide"
+    },
+    {
       "id": "email-create",
       "source": "src/components/home/wallet/passkey-email.tsx",
       "baseline": "passkey-email.spec.ts-passkey-email-create",

@@ -219,6 +219,8 @@ test.describe('Fiat balance orders', () => {
   test('pays out to the own bank account', async ({ page }) => {
     const unexpected = await open(page, 'payout', 'CHF');
     await page.getByLabel('Bank account').selectOption('501');
+    // The field cuts the account's text off at this width; the IBAN stands whole below it.
+    await expect(page.getByTestId('fiat-payout-account')).toContainText(BANK_ACCOUNTS[0].iban);
     await page.getByLabel('Amount in CHF').fill('80.50');
     await expect(page.getByRole('button', { name: 'Pay out', exact: true })).toBeEnabled();
     await shot(page, 'fiat-balance-payout.png');

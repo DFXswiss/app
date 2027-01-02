@@ -922,6 +922,7 @@ function PayoutPanel({ currency }: PanelProps): JSX.Element {
   const orderKey = useOrderKey();
   const parsed = parseFiatAmount(amount, locale);
   const accounts = (bankAccounts ?? []).filter((account) => account.active);
+  const chosen = accounts.find((account) => String(account.id) === accountId);
 
   if (order.result) return <OrderDone order={order.result} />;
   if (isLoading) return <StyledLoadingSpinner size={SpinnerSize.LG} />;
@@ -949,6 +950,12 @@ function PayoutPanel({ currency }: PanelProps): JSX.Element {
           value={accountId}
           onChange={setAccountId}
         />
+      )}
+      {/* A narrow field cuts its text off, so the chosen IBAN stands whole below it. */}
+      {chosen && (
+        <div className="rounded-md bg-dfxGray-300/50 px-4 py-2" data-testid="fiat-payout-account">
+          <Row label={translate(SCREEN, 'IBAN')} value={chosen.iban} />
+        </div>
       )}
       <AmountField
         label={translate(SCREEN, 'Amount in {{currency}}', { currency })}
