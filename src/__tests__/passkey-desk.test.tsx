@@ -11805,7 +11805,10 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
   // spark family on, Spark is wallet-api's Lightning receive (invoice and Spark address of wallet-api's receive answer,
   // passkey-spark-receive.tsx), never an address the device derives from its key ring.
   it("shows wallet-api's Lightning receive under Spark while the spark family is on, and derives no Spark address", async () => {
-    mockGetConfig.mockResolvedValue({ networks: NETWORKS_ALL, families: { bitcoin: true, evm: false, spark: true } });
+    mockGetConfig.mockResolvedValue({
+      networks: { ...NETWORKS_ALL, Waystone: true },
+      families: { bitcoin: true, evm: false, spark: true },
+    });
     mockGetWalletSettings.mockResolvedValue(MAINNET);
     const keys = ring();
     const sparkIdentity = jest.fn(() => ({ address: 'spark1identityaddress000000' }));
@@ -11824,7 +11827,10 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
   });
 
   it('shows Spark as unavailable while wallet-api has the spark family off', async () => {
-    mockGetConfig.mockResolvedValue({ networks: NETWORKS_ALL, families: { bitcoin: true, evm: false, spark: false } });
+    mockGetConfig.mockResolvedValue({
+      networks: { ...NETWORKS_ALL, Waystone: true },
+      families: { bitcoin: true, evm: false, spark: false },
+    });
     await home(MAINNET);
     await browse('/wallet/receive');
     await click('Spark', screen.getByRole('group', { name: 'Network' }));
@@ -12708,7 +12714,7 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
     });
 
     it('Mainnet without Bitcoin Onchain: no account read, total or send panel; Spark and Lightning stay', async () => {
-      offer('Spark', 'Lightning');
+      offer('Spark', 'Lightning', 'Waystone');
       mockGetPortfolio.mockImplementation(async (currency: string) => ({
         ...(await portfolioWith()(currency)),
         total: 0,
@@ -13030,9 +13036,9 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
     });
 
     it.each([
-      ['the EVM family is off', false, ['Bitcoin', 'Lightning', 'Ethereum', 'Base']],
-      ['wallet-api does not name the EVM family', undefined, ['Bitcoin', 'Lightning', 'Ethereum', 'Base']],
-      ['Ethereum is off, where the address is not registered', true, ['Bitcoin', 'Lightning', 'Base']],
+      ['the EVM family is off', false, ['Bitcoin', 'Lightning', 'Ethereum', 'Base', 'Waystone']],
+      ['wallet-api does not name the EVM family', undefined, ['Bitcoin', 'Lightning', 'Ethereum', 'Base', 'Waystone']],
+      ['Ethereum is off, where the address is not registered', true, ['Bitcoin', 'Lightning', 'Base', 'Waystone']],
     ])('shows nothing of EVM on Receive where %s', async (_name, evm, ids) => {
       await evmOffer(evm, ...ids);
       await home(MAINNET);
@@ -13042,13 +13048,13 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
     });
 
     it('takes the EVM address off an open Receive page once wallet-api switches the family off', async () => {
-      await evmOffer(true, 'Bitcoin', 'Lightning', 'Ethereum', 'Base');
+      await evmOffer(true, 'Bitcoin', 'Lightning', 'Ethereum', 'Base', 'Waystone');
       await home(MAINNET);
       await click('Receive');
       await click('EVM');
       await click('Ethereum');
       expect(screen.getByTestId('passkey-evm-warning')).toBeInTheDocument();
-      await evmOffer(false, 'Bitcoin', 'Lightning', 'Ethereum', 'Base');
+      await evmOffer(false, 'Bitcoin', 'Lightning', 'Ethereum', 'Base', 'Waystone');
       await act(async () => publishLiveVersion());
       await waitFor(() => expect(networkButtons()).toEqual(['Bitcoin Onchain', 'Lightning']));
       expect(screen.queryByTestId('passkey-evm-warning')).toBeNull();
@@ -13285,7 +13291,7 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
     // wallet-api shows only payments to an address it has stored (passkey-evm-registration.ts).
     describe('the registration of the EVM address', () => {
       it('registers it when wallet-api switches EVM on after the sign-in, and shows it only then', async () => {
-        await evmOffer(false, ...EVM_IDS);
+        await evmOffer(false, ...EVM_IDS, 'Waystone');
         // The sign-in found EVM off: the package registered Bitcoin alone.
         mockClient.syncAddresses.mockResolvedValue([STORED[0]]);
         await home(MAINNET);
@@ -13295,7 +13301,7 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
 
         const second = deferred<unknown>();
         mockClient.syncAddresses.mockReturnValueOnce(second.promise);
-        await evmOffer(true, ...EVM_IDS);
+        await evmOffer(true, ...EVM_IDS, 'Waystone');
         await act(async () => publishLiveVersion());
         await waitFor(() => expect(networkButtons()).toContain('EVM'));
         await click('EVM');
@@ -13636,7 +13642,7 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       });
 
       it('Expert mode, both: the choice of Spark and Lightning; the Spark page has both methods, the Lightning page no invoice', async () => {
-        offer('Spark', 'Lightning');
+        offer('Spark', 'Lightning', 'Waystone');
         mockClient.lightningAddress.mockResolvedValue({ status: 'registered', address: 'satoshi@dfx.swiss' });
         await home(MAINNET);
         await browse('/wallet/receive?network=spark');
@@ -14393,7 +14399,7 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
     });
 
     it('offers no Bank purchase on Receive while Bitcoin Onchain is not offered, so no DFX sign-in starts', async () => {
-      offer('Spark', 'Lightning');
+      offer('Spark', 'Lightning', 'Waystone');
       mockClient.lightningAddress.mockResolvedValue({ status: 'registered', address: 'satoshi@dfx.swiss' });
       await home(MAINNET);
       await browse('/wallet/receive?network=lightning');
@@ -14403,7 +14409,7 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
     });
 
     it('offers Bank purchase on Receive where Bitcoin Onchain is offered on Mainnet', async () => {
-      offer('Bitcoin', 'Spark', 'Lightning');
+      offer('Bitcoin', 'Spark', 'Lightning', 'Waystone');
       mockClient.lightningAddress.mockResolvedValue({ status: 'registered', address: 'satoshi@dfx.swiss' });
       await home(MAINNET);
       await browse('/wallet/receive?network=lightning');
