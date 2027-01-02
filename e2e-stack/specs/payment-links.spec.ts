@@ -2370,8 +2370,9 @@ test.describe('Payment links / routes / invoice', () => {
     await expect.poll(() => releases.length, { timeout: 15000 }).toBe(1);
     // the API has opened the invoice, so the second check finds it
     await waitForRow(
-      `SELECT p.id FROM payment_link_payment p JOIN payment_link l ON l.id = p."linkId" WHERE l."externalId" = $1`,
-      [invoice],
+      `SELECT p.id FROM payment_link_payment p JOIN payment_link l ON l.id = p."linkId"
+       WHERE l."routeId" = $1 AND l.id <> $2`,
+      [pl.routeId, pl.paymentLinkId],
     );
 
     await changeRecipient(other);
