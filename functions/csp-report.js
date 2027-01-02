@@ -142,6 +142,7 @@ const PUBLIC_SEGMENTS = new Set([
   'account-merge',
   'address',
   'all',
+  'asset',
   'assets',
   'assign',
   'bank-tx',

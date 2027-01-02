@@ -156,6 +156,7 @@ jest.mock('../components/home/wallet/passkey-host', () => ({
 }));
 
 import { credentialBytes } from '../components/home/wallet/passkey-bytes';
+import { knownWalletCurrency } from '../components/home/wallet/passkey-price';
 import { getOpenPasskey, setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 import {
   forgetTransactionConfirmationState,
@@ -170,6 +171,7 @@ import {
   reloadDevice,
   requestSparkRefresh,
   walletContactRequest,
+  walletDataRoutes,
 } from '../components/home/wallet/wallet-client';
 import { Api } from '../config/api';
 import { FeatureFlags } from '../config/feature-flags';
@@ -222,6 +224,31 @@ describe('createWalletClient', () => {
       FeatureFlags.walletDataCentral = true;
     });
 
+    it.each([
+      ['prices', 'reloadPrices', 'priceReload'],
+      ['balances', 'reloadBalances', 'balanceReload'],
+    ] as const)(
+      'asks wallet-api for a reload of the %s and follows it below wallet/',
+      async (what, order, progress) => {
+        apiConfig.url = 'https://api.example.test/';
+        const asked = { requestedAt: '2027-01-01T06:00:00.000Z', doneAt: null };
+        const done = { ...asked, doneAt: '2027-01-01T06:00:01.000Z' };
+        mockHttpRequest.mockResolvedValueOnce(asked).mockResolvedValueOnce(done);
+        const routes = walletDataRoutes();
+
+        await expect(routes[order]('wallet-token')).resolves.toEqual(asked);
+        await expect(routes[progress]('wallet-token')).resolves.toEqual(done);
+
+        expect(mockHttpRequest.mock.calls.map(([config]) => config)).toEqual([
+          { url: `wallet/${what}/reload`, method: 'POST', token: 'wallet-token' },
+          { url: `wallet/${what}/reload`, method: 'GET', token: 'wallet-token' },
+        ]);
+        expect(mockHttpCreated.mock.calls.map(([options]) => options)).toEqual([
+          { apiUrl: `https://api.example.test/${Api.version}` },
+        ]);
+      },
+    );
+
     it('reads the settings as answered and renames a wallet below wallet/, and saves the currency with WalletApi', async () => {
       apiConfig.url = 'https://api.example.test/';
       // The read keeps an answer as it came: one without expertMode (a wallet-api before DFXswiss/wallet-api#232) stays
@@ -251,6 +278,36 @@ describe('createWalletClient', () => {
       for (const [options] of mockHttpCreated.mock.calls) {
         expect(options).toEqual({ apiUrl: `https://api.example.test/${Api.version}` });
       }
+    });
+
+    // A page of the same session reads its values in the known currency without waiting for the settings.
+    it('notes the currency of a settings answer for the open session alone', async () => {
+      const client = createWalletClient();
+      try {
+        // The session was closed, or another one opened, before the answer came.
+        mockHttpRequest.mockResolvedValueOnce({ currency: 'EUR' });
+        await client.walletSettings(session);
+        expect(knownWalletCurrency('wallet-token')).toBeUndefined();
+
+        setOpenPasskey(session);
+        mockHttpRequest.mockResolvedValueOnce({ currency: 'EUR' });
+        await client.walletSettings(session);
+        expect(knownWalletCurrency('wallet-token')).toBe('EUR');
+        mockSaveSettings.mockResolvedValueOnce({ currency: 'USD', expertMode: false, networkMode: 'mainnet' });
+        await client.saveWalletSettings(session, 'USD');
+        expect(knownWalletCurrency('wallet-token')).toBe('USD');
+
+        // An answer without a currency the app knows, and a failed one, change nothing.
+        mockHttpRequest.mockResolvedValueOnce({ currency: 'GBP' }).mockResolvedValueOnce(undefined);
+        await client.walletSettings(session);
+        await client.walletSettings(session);
+        mockHttpRequest.mockRejectedValueOnce(new Error('offline'));
+        await expect(client.walletSettings(session)).rejects.toThrow('offline');
+        expect(knownWalletCurrency('wallet-token')).toBe('USD');
+      } finally {
+        setOpenPasskey(undefined);
+      }
+      expect(knownWalletCurrency('wallet-token')).toBeUndefined();
     });
 
     // Switch walletExpertMode: a save names exactly the one field that changed, never the whole settings, so the currency

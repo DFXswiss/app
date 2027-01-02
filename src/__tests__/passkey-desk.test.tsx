@@ -388,7 +388,7 @@ import {
 import * as walletActionsModule from '../components/home/wallet/passkey-wallet-actions';
 import { HISTORY_TRUNCATED } from '../components/home/wallet/passkey-wallet-history';
 import { lastUnshownErrorCode, resetUnshownErrorCode } from '../components/home/wallet/passkey-error-text';
-import { dropWalletDisplay } from '../components/home/wallet/passkey-offline';
+import { dropWalletDisplay, getWalletDisplay } from '../components/home/wallet/passkey-offline';
 import * as featureFlagsModule from '../config/feature-flags';
 import { resetModeState } from '../components/home/wallet/passkey-network-mode';
 import { retryKeptPayment, walletAnswerText } from '../components/home/wallet/passkey-submit';
@@ -2078,8 +2078,10 @@ describe('PasskeyDesk', () => {
     expect(screen.getByText('+0.00015 BTC')).toBeInTheDocument();
 
     await click('Show wallet');
-    expect(screen.getByText('0.00015 BTC')).toBeInTheDocument();
-    expect(screen.getAllByText('Bitcoin Regtest').length).toBeGreaterThan(0);
+    // Without the asset list no amount of the Bitcoin account stands in for it.
+    expect(screen.getByTestId('passkey-assets-error')).toHaveTextContent('Assets not available');
+    expect(screen.queryByText('0.00015 BTC')).not.toBeInTheDocument();
+    expect(screen.getAllByText('Bitcoin Regtest')).toHaveLength(1);
     expect(screen.getByTitle('bcrt1qreceiveaddress2')).toBeInTheDocument();
     expect(screen.queryByText('Ethereum & EVM')).not.toBeInTheDocument();
     expect(screen.queryByText('Lightning (Spark)')).not.toBeInTheDocument();
@@ -2761,7 +2763,7 @@ describe('PasskeyDesk', () => {
       cancellation: null,
     };
     // wallet-api's chain view lists only the replacement (paid to this wallet, its fee the only cost); the evicted
-    // payment is in no block and no mempool. Its balance is the chain's, already without the payment.
+    // payment is in no block and no mempool.
     mockGetAccount.mockImplementation(async (_blockchain: string, body: { receiveAddresses?: string[] }) => ({
       ...(await account(2)(body)),
       history: [
@@ -2777,10 +2779,6 @@ describe('PasskeyDesk', () => {
     expect(screen.queryByText('Sent Bitcoin')).not.toBeInTheDocument();
     expect(screen.queryByTestId('passkey-outgoing')).not.toBeInTheDocument();
     expect(screen.queryByText('Cancelled')).not.toBeInTheDocument();
-
-    // The balance is wallet-api's: the app subtracts no payment of its own.
-    await click('Show wallet');
-    expect(screen.getByText('0.00015 BTC')).toBeInTheDocument();
   });
 
   it('opens a pending payment of the merged history on its Bitcoin page, and every other entry on its own', async () => {
@@ -4686,7 +4684,7 @@ describe('PasskeyDesk', () => {
       'data-kind',
       'balance',
     );
-    expect(screen.getAllByText('CHF 12.00')).toHaveLength(2);
+    expect(screen.getAllByText('CHF 12.00')).toHaveLength(1);
 
     await click('Settings');
     await click('USD', screen.getByRole('dialog', { name: 'Settings' }));
@@ -4696,7 +4694,7 @@ describe('PasskeyDesk', () => {
       'BitcoinRegtest',
       expect.objectContaining({ currency: 'usd', period: '1w' }),
     );
-    expect(screen.getByText('USD 13.50')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Balance over 1W: from $ 9.00 to $ 13.50.' })).toBeInTheDocument();
   });
 
   it('shows no test-value hint on mainnet and starts with a stored USD choice', async () => {
@@ -4844,7 +4842,7 @@ describe('PasskeyDesk', () => {
     await renderDesk();
     await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
     await click('Show wallet');
-    expect(screen.getAllByText('CHF 12.00')).toHaveLength(2);
+    expect(screen.getAllByText('CHF 12.00')).toHaveLength(1);
     expect(cachedChf('1w')?.total).toBe(12);
 
     // A month request is still open when the reload starts a new source.
@@ -4859,7 +4857,7 @@ describe('PasskeyDesk', () => {
     expect(screen.getByText('Data reloaded.')).toBeInTheDocument();
     await waitFor(() => expect(mockGetBalanceHistory).toHaveBeenCalledTimes(3));
 
-    // Neither the total nor the fiat row shows the value from before the reload.
+    // Neither the total nor the chart shows the value from before the reload.
     expect(totalButton()).toHaveTextContent('Not available yet');
     expect(screen.queryAllByText('CHF 12.00')).toHaveLength(0);
     expect(cachedChf('1w')).toBeUndefined();
@@ -4879,7 +4877,7 @@ describe('PasskeyDesk', () => {
     ]);
     await act(async () => finishReload(fresh));
     expect(totalButton()).toHaveTextContent('16.00 CHF');
-    expect(screen.getAllByText('CHF 16.00')).toHaveLength(2);
+    expect(screen.getAllByText('CHF 16.00')).toHaveLength(1);
     expect(cachedChf('1m')?.total).toBe(16);
   });
 
@@ -4980,12 +4978,12 @@ describe('PasskeyDesk', () => {
     expect(props.families).toEqual(['bitcoin']);
   });
 
-  it('drops the total and fiat row as soon as a reload or a send starts, while discovery still runs', async () => {
+  it('drops the total and the chart as soon as a reload or a send starts, while discovery still runs', async () => {
     open();
     await renderDesk();
     await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
     await click('Show wallet');
-    expect(screen.getAllByText('CHF 12.00')).toHaveLength(2);
+    expect(screen.getAllByText('CHF 12.00')).toHaveLength(1);
 
     // «Reload data»: the config request is still open, so discovery has not even started.
     let finishReload: (value: unknown) => void = () => undefined;
@@ -5013,7 +5011,7 @@ describe('PasskeyDesk', () => {
     );
     await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
     expect(screen.getByText('Data reloaded.')).toBeInTheDocument();
-    expect(screen.getAllByText('CHF 12.00')).toHaveLength(2);
+    expect(screen.getAllByText('CHF 12.00')).toHaveLength(1);
 
     // After a send: the same while the reload's config request is open.
     let finishSend: (value: unknown) => void = () => undefined;
@@ -5038,7 +5036,7 @@ describe('PasskeyDesk', () => {
       }),
     );
     await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
-    expect(screen.getAllByText('CHF 12.00')).toHaveLength(2);
+    expect(screen.getAllByText('CHF 12.00')).toHaveLength(1);
   });
 
   it('shows the chart as not available and no older total when a reload or the reload after a send fails', async () => {
@@ -5046,7 +5044,7 @@ describe('PasskeyDesk', () => {
     await renderDesk();
     await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
     await click('Show wallet');
-    expect(screen.getAllByText('CHF 12.00')).toHaveLength(2);
+    expect(screen.getAllByText('CHF 12.00')).toHaveLength(1);
 
     mockGetConfig.mockRejectedValueOnce(new Error('config offline'));
     await click('Settings');
@@ -5126,6 +5124,8 @@ describe('PasskeyDesk', () => {
     expect(screen.queryByTestId('passkey-chart-skeleton')).not.toBeInTheDocument();
     await click('Show wallet');
     expect(screen.getByTestId('passkey-chart-skeleton')).toBeInTheDocument();
+    // Before the config answers, wallet-api's asset list may still come: nothing says that it is missing.
+    expect(screen.queryByTestId('passkey-assets-error')).not.toBeInTheDocument();
     loading.unmount();
 
     mockGetConfig.mockResolvedValue({
@@ -8663,7 +8663,7 @@ describe('PasskeyDesk', () => {
             resolve(
               account(2)(body).then((answer) => ({
                 ...answer,
-                balance: { confirmed: 99000, unconfirmed: 0, total: 99000 },
+                history: [{ txid: 'late', confirmed: true, time: 1764288000, netAmount: 99000, direction: 'incoming' }],
               })),
             );
         }),
@@ -8678,9 +8678,8 @@ describe('PasskeyDesk', () => {
     await waitFor(() => expect(getOpenPasskey()).toMatchObject({ token: 'last', receiveIndex: 2 }));
     await act(async () => late.finish?.());
     await act(async () => undefined);
-    await click('Show wallet');
-    expect(screen.getByText('0.00015 BTC')).toBeInTheDocument();
-    expect(screen.queryByText('0.00099 BTC')).not.toBeInTheDocument();
+    expect(screen.getByText('+0.00015 BTC')).toBeInTheDocument();
+    expect(screen.queryByText('+0.00099 BTC')).not.toBeInTheDocument();
     expect(getOpenPasskey()?.token).toBe('last');
   });
 
@@ -10072,11 +10071,14 @@ describe('PasskeyDesk with the portfolio', () => {
   });
 
   // wallet-api lists every test network under one test asset (test:BTC). While it offers another one beside the chain
-  // of the session, the account of that chain is one chain of the asset: without the asset list the home shows no amount
-  // of it, with Lightning off too. Where wallet-api offers the session's chain alone, the account is the whole asset and
-  // its row stays. One case per test network that exists today beside Regtest, the chain of these sessions.
+  // of the session, the account of that chain is one chain of the asset: without the portfolio the home shows no total of
+  // it, with Lightning off too. Where wallet-api offers the session's chain alone, the account is the whole asset and its
+  // total stays. An amount of the account shows in neither case: only wallet-api's holdings name one. One case per test
+  // network that exists today beside Regtest, the chain of these sessions.
   describe('without the asset list while another chain shares the test asset', () => {
     const OTHER_TEST_NETWORKS = ['BitcoinTestnet4', 'BitcoinMutinynet', 'Waystone'] as const;
+    // The display copy of the case with walletOfflineView stays in its module's memory otherwise.
+    afterEach(() => dropWalletDisplay());
     const chains = (other: string | undefined, features: Record<string, boolean>) => ({
       networks: { BitcoinRegtest: true, ...(other && { [other]: true }) },
       families: { bitcoin: true, evm: false, spark: false },
@@ -10127,15 +10129,54 @@ describe('PasskeyDesk with the portfolio', () => {
       },
     );
 
-    it('keeps the amount of the Regtest account where wallet-api offers no other chain of the test asset', async () => {
+    // wallet-api switches another chain on while the wallet is open: the account was the whole asset and is a part of it
+    // from that answer on, so the total and the chart on the screen go, and so does the kept copy's total.
+    it.each([
+      ['Lightning off', false],
+      ['Lightning on as well', true],
+    ])('takes the total of the Regtest account away once wallet-api offers Testnet4, %s', async (_case, spark) => {
+      FeatureFlags.walletOfflineView = true;
       mockGetConfig.mockResolvedValue(chains(undefined, { portfolioHistory: false }));
       mockGetBalanceHistory.mockImplementation(balanceHistory);
-      open();
+      open(undefined, { accountId: 'account-1' });
       await renderDesk();
-      await waitFor(() => expect(mockGetBalanceHistory).toHaveBeenCalled());
+      await waitFor(() => expect(totalButton()).toHaveTextContent('CHF'));
       const details = await walletDetails();
-      expect(within(details).queryByTestId('passkey-assets-error')).not.toBeInTheDocument();
-      expect(details).toHaveTextContent('BTC');
+      expect(screen.getByRole('group', { name: 'Period' })).toBeInTheDocument();
+      await waitFor(() => expect(getWalletDisplay()?.display.total).toBe(12));
+
+      const config = chains('BitcoinTestnet4', { portfolioHistory: false });
+      mockGetConfig.mockResolvedValue({
+        ...config,
+        networks: { ...config.networks, Spark: spark },
+        families: { ...config.families, spark },
+      });
+      await act(async () => publishLiveVersion());
+      await waitFor(() => expect(totalButton()).toHaveTextContent('Not available yet'));
+      expect(within(details).getByTestId('passkey-assets-error')).toHaveTextContent('Assets not available');
+      expect(details).not.toHaveTextContent('BTC');
+      expect(details).not.toHaveTextContent('CHF');
+      expect(screen.queryByRole('group', { name: 'Period' })).not.toBeInTheDocument();
+      await waitFor(() => expect(getWalletDisplay()?.display.total).toBeUndefined());
+      expect(getWalletDisplay()?.display.holdingsMissing).toBe(true);
+    });
+
+    it('keeps the total and the chart, and shows no amount of the account, where no other chain shares the asset', async () => {
+      FeatureFlags.walletOfflineView = true;
+      mockGetConfig.mockResolvedValue(chains(undefined, { portfolioHistory: false }));
+      mockGetBalanceHistory.mockImplementation(balanceHistory);
+      open(undefined, { accountId: 'account-1' });
+      await renderDesk();
+      await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
+      const details = await walletDetails();
+      expect(screen.getByTestId('passkey-chart')).toBeInTheDocument();
+      expect(within(details).getByTestId('passkey-assets-error')).toHaveTextContent('Assets not available');
+      expect(details).not.toHaveTextContent('BTC');
+      expect(details).not.toHaveTextContent('CHF');
+      expect(within(details).getByTitle('bcrt1qreceiveaddress2')).toBeInTheDocument();
+      await waitFor(() => expect(getWalletDisplay()?.display.total).toBe(12));
+      expect(getWalletDisplay()?.display.holdingsMissing).toBe(true);
+      expect(getWalletDisplay()?.display).not.toHaveProperty('bitcoin');
     });
   });
 
@@ -10675,7 +10716,9 @@ describe('PasskeyDesk with the portfolio', () => {
     expect(totalButton()).toHaveTextContent(/12.*\.00.*CHF/);
     await click('Show wallet');
     expect(screen.getByTestId('passkey-chart')).toBeInTheDocument();
-    expect(screen.getByText('0.00015 BTC')).toBeInTheDocument();
+    expect(screen.getByTestId('passkey-assets-error')).toHaveTextContent('Assets not available');
+    expect(screen.queryByText('0.00015 BTC')).not.toBeInTheDocument();
+    const balanceReads = mockGetBalanceHistory.mock.calls.length;
 
     mockGetPortfolio.mockImplementation((currency: string) => Promise.resolve(portfolioAnswer(currency)));
     mockGetPortfolioHistory.mockImplementation((currency: string, period: string) =>
@@ -10685,14 +10728,15 @@ describe('PasskeyDesk with the portfolio', () => {
     await click('Reload data');
     expect(mockGetPortfolio).toHaveBeenCalledTimes(2);
     expect(chart()).toBeInTheDocument();
-    // The registry is still off: the asset list stays away, and the account's own row keeps the holding visible
-    // with its own value from the balance history (CHF 12.00 for 0.00015 BTC), while the card shows the portfolio's
-    // total of the whole account.
+    // The registry is still off: the asset list stays away, and the home says so instead of an amount of the Bitcoin
+    // account, whose value is not read any more. The card shows the portfolio's total of the whole account.
     expect(screen.queryByRole('region', { name: 'Your assets' })).not.toBeInTheDocument();
-    const bitcoinRow = screen.getByText('0.00015 BTC').parentElement as HTMLElement;
-    await waitFor(() => expect(bitcoinRow).toHaveTextContent('CHF 12.00'));
-    expect(bitcoinRow).not.toHaveTextContent('1,200');
-    expect(totalButton()).toHaveTextContent(/1,200.*\.00.*CHF/);
+    await waitFor(() => expect(totalButton()).toHaveTextContent(/1,200.*\.00.*CHF/));
+    const details = document.getElementById('passkey-wallet-details') as HTMLElement;
+    expect(within(details).getByTestId('passkey-assets-error')).toHaveTextContent('Assets not available');
+    expect(details).not.toHaveTextContent('BTC');
+    expect(details).not.toHaveTextContent('CHF');
+    expect(mockGetBalanceHistory.mock.calls.length).toBe(balanceReads);
   });
 
   it('shows the balance chart in a handbook build that switches the portfolio off, never in production', async () => {

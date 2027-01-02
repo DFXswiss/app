@@ -1,4 +1,5 @@
 import { chooseContact, chosenContact, forgetChosenContact } from '../components/home/wallet/passkey-contact-choice';
+import { knownWalletCurrency, noteWalletCurrency } from '../components/home/wallet/passkey-price';
 import {
   clearDeskSendProgress,
   deskOutcomeBehindSale,
@@ -119,6 +120,18 @@ describe('the contact chosen for a payment', () => {
     setOpenPasskey({ ...session, token: 'next-token' });
     expect(chosenContact('token')).toBeUndefined();
   });
+});
+
+// So does the display currency known for a session (passkey-price.ts).
+it('forgets the known display currency with the session, and keeps it while the same session changes', () => {
+  setOpenPasskey(session);
+  noteWalletCurrency('token', 'EUR');
+  setOpenPasskey({ ...session, receiveIndex: 4 });
+  expect(knownWalletCurrency('token')).toBe('EUR');
+  setOpenPasskey({ ...session, token: 'next-token' });
+  setOpenPasskey(session);
+  expect(knownWalletCurrency('token')).toBeUndefined();
+  setOpenPasskey(undefined);
 });
 
 it('compares sessions by wallet token and credential', () => {

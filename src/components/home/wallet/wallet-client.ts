@@ -73,7 +73,7 @@ import {
   type LightningAddressSource,
   type LightningAddressState,
 } from './passkey-lightning-address';
-import { forgetWalletCurrency } from './passkey-price';
+import { forgetWalletCurrency, isWalletCurrency, noteWalletCurrency } from './passkey-price';
 import { isOnline } from './passkey-offline';
 import {
   getOpenPasskey,
@@ -269,6 +269,25 @@ export interface WalletDataSettings {
   networkMode?: string;
 }
 
+// Notes the display currency of a settings answer for the pages of the session, while that session is still open, and
+// hands the answer on as it is.
+async function notingCurrency<T>(session: OpenPasskey, asked: Promise<T>): Promise<T> {
+  const settings = await asked;
+  const answer: unknown = settings;
+  const currency = (answer as { currency?: unknown } | undefined)?.currency;
+  if (isWalletCurrency(currency) && getOpenPasskey()?.token === session.token) {
+    noteWalletCurrency(session.token, currency);
+  }
+  return settings;
+}
+
+// The newest reload of the prices or of the balances an account asked wallet-api for; both times are ISO 8601, null while
+// there is none.
+export interface ReloadProgress {
+  requestedAt: string | null;
+  doneAt: string | null;
+}
+
 // One request of a wallet-api route of the switch walletDataCentral, with the wallet session token.
 type WalletDataRequest = { url: string; method: 'GET' | 'POST'; data?: unknown };
 
@@ -285,10 +304,25 @@ type WalletDataRequest = { url: string; method: 'GET' | 'POST'; data?: unknown }
 // CurrencyInvalid, ExpertModeInvalid, NetworkModeInvalid, NetworkModeRequiresExpertMode, SettingsEmpty.
 //   POST wallet/wallets/:id/name { name: string | null } -> the wallet   400 WalletNameInvalid, 404 WalletNotFound,
 //        409 WalletNameNotSupported, 403 WalletFeatureDisabled
+//
+// The reload of the prices (DFXswiss/wallet-api#476,docs/asset-prices.md "Reload"), for which the pinned package has no
+// method either, goes the same way until it has one:
+//   POST wallet/prices/reload (no body) -> 202 { requestedAt, doneAt: null }: asks wallet-api for a fresh comparison of
+//        the prices with their source   401, 429 PriceReloadRateLimited, 404 from a wallet-api without the route
+//   GET  wallet/prices/reload -> { requestedAt, doneAt }: the newest reload of the account; `doneAt` is null while it runs
+// The reload of the balances of the account (DFXswiss/wallet-api#480, README "Reload of the balances") has the same form:
+//   POST wallet/balances/reload (no body) -> 202 { requestedAt, doneAt: null }: asks wallet-api for a fresh comparison of
+//        the balances with their source   401, 429 BalanceReloadRateLimited, 404 from a wallet-api without the route
+//   GET  wallet/balances/reload -> { requestedAt, doneAt }. `doneAt` does not say that every balance is fresh: a source
+//        that cannot be asked, as Spark without a session of the device, is left out. The position says what is current.
 export function walletDataRoutes() {
   const http = walletHttp();
   const call = <T>(token: string, request: WalletDataRequest): Promise<T> => http.request<T>({ ...request, token });
   return {
+    reloadPrices: (token: string) => call<ReloadProgress>(token, { url: 'wallet/prices/reload', method: 'POST' }),
+    priceReload: (token: string) => call<ReloadProgress>(token, { url: 'wallet/prices/reload', method: 'GET' }),
+    reloadBalances: (token: string) => call<ReloadProgress>(token, { url: 'wallet/balances/reload', method: 'POST' }),
+    balanceReload: (token: string) => call<ReloadProgress>(token, { url: 'wallet/balances/reload', method: 'GET' }),
     settings: (token: string) => call<WalletDataSettings>(token, { url: 'wallet/settings', method: 'GET' }),
     rename: (token: string, id: string, name: string | null) =>
       call<unknown>(token, { url: `wallet/wallets/${encodeURIComponent(id)}/name`, method: 'POST', data: { name } }),
@@ -1376,9 +1410,9 @@ export function createWalletClient() {
     // Signs out: wallet-api ends this session, so its token is refused from then on.
     logout: (session: OpenPasskey) => api.logout(session.token),
     // Switch walletDataCentral: the account's display currency and the names of watch-only wallets on wallet-api.
-    walletSettings: (session: OpenPasskey) => walletDataRoutes().settings(session.token),
+    walletSettings: (session: OpenPasskey) => notingCurrency(session, walletDataRoutes().settings(session.token)),
     saveWalletSettings: (session: OpenPasskey, currency: string) =>
-      api.saveWalletSettings({ currency: currency as WalletDisplayCurrency }, session.token),
+      notingCurrency(session, api.saveWalletSettings({ currency: currency as WalletDisplayCurrency }, session.token)),
     // Switch walletExpertMode: saves one field of the account's mode, Expert mode or the network mode, and nothing else.
     saveWalletMode: (session: OpenPasskey, patch: { expertMode: boolean } | { networkMode: WalletNetworkMode }) =>
       api.saveWalletSettings(patch, session.token),

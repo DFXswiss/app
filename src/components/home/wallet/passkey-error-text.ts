@@ -752,7 +752,8 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   EvmNetworkUnknown: null,
   AddressNotRegistered: null,
   AssetUnsupported: null,
-  // The price, chart and position of one asset: no asset with this key is listed, or it has no price source.
+  // The price, chart and position of one asset: no asset with this key is listed, or it has no price source. The page of
+  // an asset (passkey-asset-details.tsx) reads AssetNotFound itself and shows its own sentence.
   AssetNotFound: null,
   AssetWithoutPrice: null,
   // A `swap` of a prepare that wallet-api refuses, as SaleInvalid for a `sale`.
