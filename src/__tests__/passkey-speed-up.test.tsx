@@ -9217,6 +9217,32 @@ describe('the review follows the switch and the connection after every await', (
     },
   );
 
+  // In order: Speed up is clicked and the opening read waits; two live reads start; the newer one answers, then the
+  // opening read, then the older live read, which is older than the answer the page showed before.
+  it('keeps the review open when a read older than an answer the page showed withdraws the offer', async () => {
+    await renderPage();
+    const offering = account([outRow()], [payment()]);
+    const withdrawn = account([outRow()], [payment({ speedUp: { possible: false, reason: 'PaymentSpentOnward' } })]);
+    const answers: ((value: unknown) => void)[] = [];
+    mockReceiveAccount.mockImplementation(() => new Promise((resolve) => answers.push(resolve)));
+    await openReview();
+    for (let round = 0; round < 2; round += 1) {
+      await act(async () => publishLiveVersion());
+      await settle();
+    }
+    expect(answers).toHaveLength(3);
+    for (const [read, answer] of [
+      [2, offering],
+      [0, offering],
+      [1, withdrawn],
+    ] as const) {
+      await act(async () => answers[read](answer));
+      await settle();
+    }
+    expect(screen.getByRole('button', { name: SPEED_UP_CONFIRM })).toBeEnabled();
+    expect(screen.queryByTestId('passkey-speed-up-reason')).not.toBeInTheDocument();
+  });
+
   // The review ends by itself once the page says its opening answer does not offer the speed-up, also while the
   // page's `offered` still reads true (an older answer in the same render): it never stays «preparing».
   it('ends by itself when its opening answer does not offer the speed-up, whatever `offered` still says', async () => {

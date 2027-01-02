@@ -479,6 +479,77 @@ describe('PasskeyBusinessHistory', () => {
     expect(screen.getByText('Bitcoin history')).toBeInTheDocument();
   });
 
+  describe('while events follow each other faster than a load answers', () => {
+    const page = (kind: BusinessEntry['kind']) => ({ entries: [entry(kind, { kind })], nextCursor: null });
+    // The list whose loads all wait for the case to answer them; `events` of them come while the first one is out.
+    async function showSlow(events: number) {
+      const loads: ReturnType<typeof deferred<ReturnType<typeof page>>>[] = [];
+      mockUseWalletApi.mockReturnValue(
+        client({
+          getHistory: jest.fn(() => {
+            loads.push(deferred());
+            return loads[loads.length - 1].promise;
+          }),
+        }),
+      );
+      const view = await show();
+      for (let round = 0; round < events; round += 1) await act(async () => publishLiveVersion());
+      expect(loads).toHaveLength(events + 1);
+      return { loads, view };
+    }
+
+    it('shows each answer as it comes, the first one too, and never an older one over a newer one', async () => {
+      const { loads } = await showSlow(3);
+      await act(async () => loads[0].resolve(page('buy')));
+      expect(screen.getByText('Bought')).toBeInTheDocument();
+      await act(async () => loads[2].resolve(page('sell')));
+      expect(screen.getByText('Sold')).toBeInTheDocument();
+      await act(async () => loads[1].resolve(page('deposit')));
+      expect(screen.getByText('Sold')).toBeInTheDocument();
+      expect(screen.queryByText('Bank deposit')).not.toBeInTheDocument();
+      await act(async () => loads[3].reject(new Error('down')));
+      expect(screen.getByText('Sold')).toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('says nothing of the failure of a load a newer one replaced', async () => {
+      const { loads } = await showSlow(1);
+      await act(async () => loads[0].reject(new Error('down')));
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(screen.getByRole('status')).toHaveTextContent('Loading transactions…');
+    });
+
+    it('brings no older list back once wallet-api says that it has the history off', async () => {
+      const { loads } = await showSlow(1);
+      await act(async () => loads[1].reject({ statusCode: 403, code: 'WalletFeatureDisabled' }));
+      await act(async () => loads[0].resolve(page('buy')));
+      expect(screen.getByText('Bitcoin history')).toBeInTheDocument();
+    });
+
+    it('takes no answer from before a reload', async () => {
+      const { loads, view } = await showSlow(1);
+      view.rerender(
+        <MemoryRouter>
+          <PasskeyBusinessHistory onOpen={onOpen} fallback={fallback} reload={1} />
+        </MemoryRouter>,
+      );
+      await act(async () => loads[1].resolve(page('buy')));
+      expect(screen.queryByText('Bought')).not.toBeInTheDocument();
+      await act(async () => loads[2].resolve(page('sell')));
+      expect(screen.getByText('Sold')).toBeInTheDocument();
+    });
+
+    it('takes no answer of the session before when an event comes with the new one', async () => {
+      const { loads } = await showSlow(1);
+      await act(async () => {
+        setOpenPasskey({ token: 'second-token', bitcoinNetwork: 'mainnet' });
+        publishLiveVersion();
+      });
+      await act(async () => loads[1].resolve(page('buy')));
+      expect(screen.queryByText('Bought')).not.toBeInTheDocument();
+    });
+  });
+
   it('shows a failed load again when the load of a live event after a failure fails too', async () => {
     const api = client({ getHistory: jest.fn().mockRejectedValue(new Error('down')) });
     mockUseWalletApi.mockReturnValue(api);
