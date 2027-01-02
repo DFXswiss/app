@@ -1519,7 +1519,10 @@ describe('WalletSellFlow for an EVM asset', () => {
 
     it('that ended unsent lets the same sale be paid again', async () => {
       const value = evmQuote();
-      const pay = payment({ pay: jest.fn().mockResolvedValue('kept'), settleKept: jest.fn().mockReturnValue('failed') });
+      const pay = payment({
+        pay: jest.fn().mockResolvedValue('kept'),
+        settleKept: jest.fn().mockReturnValue('failed'),
+      });
       const view = show(value, pay);
       fireEvent.click(primary());
       await act(async () => fireEvent.click(screen.getByTestId('wallet-sell-confirm')));

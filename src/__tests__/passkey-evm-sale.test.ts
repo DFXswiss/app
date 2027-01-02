@@ -74,7 +74,9 @@ const caught = (promise: Promise<unknown>) =>
 
 // A sale whose submit got no answer, as the page keeps it.
 async function keptSale(): Promise<unknown> {
-  mockSend.send.mockImplementationOnce(prepares(undefined, () => Promise.reject(failure('submit-unknown', { signed }))));
+  mockSend.send.mockImplementationOnce(
+    prepares(undefined, () => Promise.reject(failure('submit-unknown', { signed }))),
+  );
   return caught(sale().send(ETH_SALE));
 }
 
@@ -297,7 +299,10 @@ describe('send', () => {
   it('pays only from the wallet the sale began with, also when it changes during the prepare', async () => {
     const begun = sale();
     setOpenPasskey({ ...session, token: 'another session', accountId: 'another account' });
-    await expect(begun.send(ETH_SALE)).rejects.toMatchObject({ message: PASSKEY_LOCKED, shown: { text: PASSKEY_LOCKED } });
+    await expect(begun.send(ETH_SALE)).rejects.toMatchObject({
+      message: PASSKEY_LOCKED,
+      shown: { text: PASSKEY_LOCKED },
+    });
     expect(mockSend.send).not.toHaveBeenCalled();
 
     setOpenPasskey(session);
@@ -337,7 +342,10 @@ describe('send', () => {
   });
 
   it.each([
-    ['refused at the submit', () => Promise.reject(failure('submit-refused', { signed, refusal: { retryable: true } }))],
+    [
+      'refused at the submit',
+      () => Promise.reject(failure('submit-refused', { signed, refusal: { retryable: true } })),
+    ],
     ['rejected by the network', async () => evmPayment({ state: 'rejected' })],
   ])('ends a payment that is %s: nothing was sent, and it is never submitted again', async (_case, end) => {
     mockSend.send.mockImplementation(prepares(undefined, end));
