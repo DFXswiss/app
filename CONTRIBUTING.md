@@ -330,8 +330,8 @@ repository:
 - Enforced by the test "keeps the feature switches of Staging and Production identical" in
   `src/__tests__/feature-flags.test.ts`. It compares the whole key set and every value of the two files, names no
   switch (a new switch is compared without a change of the test) and fails with every differing switch and both values.
-  It runs in the job `Build and test` of the light checks (`.github/workflows/pr.yml`): it is listed in
-  `scripts/checks/jest-fs-tests.txt`, so every reduced run of that job runs it. The
+  It runs in the unit tests of the light checks (`.github/workflows/pr.yml`): it is listed in
+  `scripts/checks/jest-fs-tests.txt`, so every reduced run runs it. The
   deploy workflows of Develop and Staging run no Jest ([Default CI budget](#default-ci-budget)); the whole suite runs
   in the deploy by hand (see
   [When the PRD workflow cannot run](#when-the-prd-workflow-cannot-run)); `prd.yml` is disabled (see [Production
@@ -708,7 +708,8 @@ build with the switch off has it.
   another site asks for the passkey as well. It has no route, menu entry or backend request of its own (the session it ends is ended with
   `POST /v1/wallet/logout`, as every lock does; a sign-out wallet-api did not take is held in the page's memory and
   sent again once the browser is online or a session opens on the page). `src/__tests__/passkey-opening.test.ts`,
-  `src/__tests__/passkey-reload.test.ts`, `src/__tests__/passkey-guard.test.ts` and
+  `src/__tests__/passkey-reload-cases.ts` (run by `passkey-reload-password.test.ts`, `passkey-reload-prf.test.ts` and
+  `passkey-reload-idle.test.ts` beside it), `src/__tests__/passkey-guard.test.ts` and
   `src/__tests__/connect-passkey.test.tsx` test both positions, and `e2e-stack/specs/passkey-open.spec.ts` runs every
   way of opening with it on (the back/forward cache cases in `e2e-stack/specs/passkey-open-bfcache.spec.ts`), also while wallet-api cannot be reached, and a reopened tab and Back from
   another site with it off (as the switch set of the run has it, or by `window.__dfxWalletPasskeyOnOpenOff`). `e2e-stack/specs/passkey-reload.spec.ts`,
@@ -1633,13 +1634,17 @@ this repository parses the JSON of a review.
 
 The budget is in the A38 method,
 [Start and budget of the checks](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#start-and-budget-of-the-checks).
-How each automatic event of this repository stays within the budget (how to count: [docs/ci-runner-budget.md](docs/ci-runner-budget.md)):
+What each automatic event of this repository runs to keep its sum small. A push to `develop` exceeds the budget, and so
+does a pull request that needs the whole Jest suite, together with Code Quality; the sums and how to count them are in
+[docs/ci-runner-budget.md](docs/ci-runner-budget.md):
 
 - **A pull request into `develop`** gets the light checks of PR CI from the Hub after Review 1, or without one when it
   is of a measuring run or no task leads it ([CI start rule](#ci-start-rule)):
-  `Lint and Markdown format` (eslint and the checks that take seconds) and `Build and test` (the type check of the app build,
-  `scripts/checks/type-check.sh`, and Jest in its scope, the whole suite where the scope asks for it). It builds
-  nothing: both builds take longer than the budget leaves beside a whole Jest suite, and they run on `develop`, before
+  `Lint and Markdown format` (eslint and the checks that take seconds) and `Build and test`, the summary of four jobs
+  that run side by side: `Type check and route ownership` (the type check of the app build,
+  `scripts/checks/type-check.sh`, and the route ownership gate) and `Unit tests, part 1 of 3` to `part 3 of 3` (Jest in
+  its scope, the whole suite where the scope asks for it, dealt out by `scripts/checks/jest-part.mjs`). It passes only
+  when all four passed. It builds nothing: both builds take longer than the budget leaves beside a whole Jest suite, and they run on `develop`, before
   any release pull request. The release gate tests and the PRD deploy test are heavy test runs; a change of their code
   renews their row ([Heavy tests and response times](#heavy-tests-and-response-times)). GitHub counts no check run of a
   dispatch for a pull request, so PR CI also sets two commit statuses on the head, first `pending`, at the end the
@@ -1651,8 +1656,10 @@ How each automatic event of this repository stays within the budget (how to coun
   `auto-release-pr.yaml`, and the release pull request whose head it moved runs `Release source branch`. The results are
   the check runs of the push, `Lint and Markdown format` and `Build and test`. Jest runs in the scope of what changed
   since the newest earlier commit of `develop` whose `Build and test` passed (`scripts/checks/last-tested.sh`), so the
-  changes of a cancelled or red run stay in the scope. The app build of `dev.yml` checks the types of the same commit.
-  A push that needs the whole Jest suite can pass the budget; what each part takes says
+  changes of a cancelled or red run stay in the scope. In the deploy workflow `Deploy to DEV` starts
+  only when `Lint` (eslint) and `Build` (both builds; the app build checks the types as well) passed. A red check of
+  PR CI, another workflow, does not itself stop that deploy.
+  Every such push exceeds the budget, also without a Jest test; what each part takes says
   [docs/ci-runner-budget.md](docs/ci-runner-budget.md#a-push-to-develop-with-an-open-release-pr).
 - **The result of the head of `develop`.** A newer push cancels the PR CI run of the older one, whose checks stay
   `cancelled`; the newer run judges a head that contains the older commit, so only the current head needs a result.
@@ -1671,8 +1678,8 @@ How each automatic event of this repository stays within the budget (how to coun
 
 - **A push to `staging`** runs its deploy workflow (`stg.yml`) and `auto-release-pr.yaml`, and the release pull request
   whose head it moved runs `Release source branch`. PR CI does not run on it: its tree is that of the head of `develop`
-  it was merged from. The deploy workflows lint and build in one job `Lint and build` (one install without scripts) and
-  deploy only when it passed.
+  it was merged from. The checks and the deployment are jobs of their own: the job `Deploy to STG` starts only when
+  `Lint` (eslint) and `Build` (both builds) passed, and `Verify STG`, the smoke test of the deployed site, follows it.
 - **A release pull request** runs no PR CI of its own: it shows the checks of the push runs of its head. `Release source branch`
   fails it when the merge GitHub would make has another tree than the head.
 - **A push to `main`** tests and builds nothing again: its `Build and test` passes only with evidence
@@ -1772,25 +1779,27 @@ other.
 | `release-source-branch.yml` (`Release source branch`) | control   | only the release pull requests                                                                                                                                                              |
 | `release-gate-main.yml` (`release gate`)              | control   | only the release pull request into `main`, when it opens or gets a commit; sets the commit statuses `release gate` and `release gate / <item>` (no checkout, seconds)                       |
 | `auto-release-pr.yaml`                                | control   | never; `push` of `develop` and `staging`                                                                                                                                                    |
-| `dev.yml`, `stg.yml`                                  | deploy    | never; `push` of their branch (one job `Lint and build`, then the deploy); their checks are the checks of the release pull request of that head                                             |
+| `dev.yml`, `stg.yml`                                  | deploy    | never; `push` of their branch (`Lint` and `Build`, then deploy; on `staging` also `Verify STG` after it); their checks are the checks of the release pull request of that head              |
 | `prd.yml`, `handbook-deploy.yaml`                     | deploy    | never; disabled on GitHub, start on no push (see [Production rollout](#production-rollout))                                                                                                 |
 
 The former `ci-on-ready.yaml` (a notice on ready for review) is removed: it took a runner on a pull request and had
 nothing left to say.
 
-[docs/ci-workflows.md](docs/ci-workflows.md) lists every workflow file, what starts it automatically on `main`,
-`staging` and `develop`, and its measured mean runtime; the lint step `Check the CI workflow table` fails when a workflow file and the table differ.
+[docs/ci-workflows.md](docs/ci-workflows.md) lists every workflow with the mean time of a run on a pull request, `develop`,
+`staging` and `main`, and the total of each; a time in round brackets is a deployment and does not count. The lint step `Check the CI workflow table` fails when a workflow file and the table differ.
 
 **Light checks** (`.github/workflows/pr.yml`, PR CI; each normally under 5 minutes, without service container,
 database, browser or Docker):
 
-| Job                        | What it runs                                                                                                                                                                                                                                                                                                                                                         |
-| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Lint and Markdown format` | ESLint, translation catalogs, visual baseline setup, the shell of container jobs, deploy environments, handbook metadata, Markdown format, route ownership, handbook deep links, the CI start rule, the CI budget scripts, the Jest test scope, the CI workflow table, the touched test runs, the load times of the touched pages, the two lists of the release gate |
-| `Build and test`           | the required check: the type check and Jest in its scope (the whole suite, where the scope asks for it, up to 222 s), one install (up to 87 s); on a push to `main` with release evidence nothing                                                                                                                                                                    |
+| Job                                        | What it runs                                                                                                                                                                                                                                                                                                                                        |
+| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Lint and Markdown format`                 | ESLint, translation catalogs, visual baseline setup, the shell of container jobs, deploy environments, handbook metadata, Markdown format, handbook deep links, the CI start rule, the CI budget scripts, the Jest test scope, the CI workflow table, the touched test runs, the load times of the touched pages, the two lists of the release gate |
+| `Type check and route ownership`           | the type check and the route ownership gate; it saves the installed packages for the other jobs and later runs; on a push to `main` with release evidence only the route ownership gate                                                                                                                                                             |
+| `Unit tests, part 1 of 3` to `part 3 of 3` | Jest in its scope (the whole suite, where the scope asks for it), each part its share of the test files; on a push to `main` with release evidence nothing                                                                                                                                                                                          |
+| `Build and test`                           | the required check: the summary of the four jobs above, green only when all four passed                                                                                                                                                                                                                                                             |
 
 On a dispatch into `develop` two more jobs, `Announce the light checks` and `Report the light checks`, set the commit
-statuses of the two, and the second one also `heavy test rows` (see [Default CI budget](#default-ci-budget)). They check out nothing and run nothing of the pull
+statuses of `Lint and Markdown format` and `Build and test`, and the second one also `heavy test rows` (see [Default CI budget](#default-ci-budget)). They check out nothing and run nothing of the pull
 request, and no other job of PR CI may write statuses.
 
 They run on a dispatch for the tip of its branch and on every push to `develop` and `main`; a push of `staging` is
@@ -1859,8 +1868,9 @@ repository runs on a comment of the review process: the Hub of agent.dfx.swiss r
 
 The runs that are no pull-request runs go on:
 
-- on a push to `develop` or `staging`: the deploy of that branch (`dev.yml`, `stg.yml`: one job `Lint and build`
-  with a 9-minute limit, then a deploy with a 3-minute limit) and `auto-release-pr.yaml` (under 30 seconds); on a push
+- on a push to `develop` or `staging`: the deploy of that branch (`dev.yml`, `stg.yml`: a job `Build`
+  with an 8-minute limit and beside it `Lint` with 3 minutes, then a deploy with a 3-minute limit; on `staging` also
+  `Verify STG` after the deploy, 2 minutes) and `auto-release-pr.yaml` (under 30 seconds); on a push
   to `develop` also the light checks of PR CI; on a push to `main`: PR CI for that commit, which tests and builds nothing again and passes only with evidence
   ([Default CI budget](#default-ci-budget)); `prd.yml`, the deploy of `main`, and `handbook-deploy.yaml`, the
   handbook deploy of `develop`, are disabled on GitHub and start on no push (see [Production rollout](#production-rollout));
@@ -1901,8 +1911,8 @@ person started by hand.
   pinned exactly, so an early `exit 0` on `GITHUB_ACTIONS` or `RUNNER_OS`, a conditional `exit 1` or a case-insensitive
   comparison fails; its behaviour is proven by running it with bash for `Develop`, `Staging`, a fork and the exact
   release pull requests, and the same for the first step of `Release source branch`), or a light
-  job runs on anything but exactly `ubuntu-latest`, or a light job of a workflow without a summary job (PR CI has none: its two jobs `lint` and `build`
-  are both required checks) has `needs`, or when the light
+  job runs on anything but exactly `ubuntu-latest`, or a light job that is no summary job has `needs`, or the summary job `Build and test` of PR CI needs anything but
+  exactly the jobs `types` and `tests-1` to `tests-3`, or when the light
   workflow or a light job has `defaults` (a `shell: 'true {0}'` there would neutralise that step), or the workflow `env`
   is not exactly `NODE_VERSION: '24.x'`, or a light job has an `env` of its own (an inherited `BASH_ENV`, `ENV`,
   `SHELLOPTS`, `BASHOPTS`, `BASH_FUNC_*` or `PATH` would change what bash runs), or has a later step
@@ -1917,7 +1927,8 @@ person started by hand.
   `success()` (`success() && …`, also `success() && (…)`). Everything else is refused, for example `always() == 1`,
   `failure() == '1'`, `success() == 0`, `!success()`, `success() || true`, `always() && github.ref == '…'` and
   `cancelled()`. A cleanup step that needs a status function would be allowed only as an exactly pinned exception, and
-  there is none. PR CI has no summary job: `Build and test` is a job of its own with exactly the light gate;
+  there is none. The summary job `Build and test` has exactly the condition `!cancelled() && (light gate)`, so it also
+  runs, and fails, when one of its four jobs failed;
 - an automatically started job starts a workflow (`gh workflow run`, the dispatch API or `gh run rerun`), runs a heavy
   test run, a browser, a service container or a job container, or builds the app or the widget without being a deploy
   job. The test judges the commands of a step together with those of the package scripts and shell scripts it calls, up to
@@ -1987,7 +1998,7 @@ person started by hand.
   ownership gate `--project=coverage-gate --no-deps` alone), or builds the app or the widget; a job of any workflow,
   a deploy included, installs packages with npm without `--no-audit` (npm asks for a dependency audit otherwise, which
   is a heavy test run); a light job uses any action but exactly
-  `actions/checkout@v7` and `actions/setup-node@v7` (local actions and `docker://` images included: an action's `pre:`
+  `actions/checkout@v7`, `actions/setup-node@v7`, `actions/cache/restore@v6` and `actions/cache/save@v6` (local actions and `docker://` images included: an action's `pre:`
   hook runs before the fail-closed first step and could write `BASH_ENV` or `PATH` through `$GITHUB_ENV` or
   `$GITHUB_PATH`, or start a container); another workflow outside the control list has `schedule` or
   `workflow_run`; a condition reacts to a label other than `ci`; a deploy or serialized control workflow changes its
@@ -3599,7 +3610,7 @@ This is this repository's row of the
 - **Stage 1, feature pull request into `develop`.** After the Review 1 record of the head, or without one for the
   exceptions of the [CI start rule](#ci-start-rule), the light checks of PR CI
   run (`Lint and Markdown format`, and `Build and test`: the type check and Jest; see
-  [Default CI budget](#default-ci-budget)). `Build and test` runs every Jest test the change touches, selected fail-closed by the step "Determine test scope" of `pr.yml`: Jest
+  [Default CI budget](#default-ci-budget)). Its three parts together run every Jest test the change touches, selected fail-closed by the step "Determine test scope" of `pr.yml` (`scripts/checks/jest-scope.sh`): Jest
   `--findRelatedTests` on the changed files under `src/` and `functions/`, together with every test of
   `scripts/checks/jest-fs-tests.txt` (the tests that read files through fs, for example source files below `src/`,
   which Jest's module graph does not see; a missing, empty or unsafe list fails the job, and a change of the list runs
@@ -3802,12 +3813,14 @@ starts finishes in under 10 minutes: each of its jobs has `timeout-minutes` of
 9 or less, and jobs that run one after another share those 9 minutes
 (`scripts/checks/ci-start-rule.test.mjs` sums `timeout-minutes` along every chain of `needs` of a workflow a pull
 request or a comment starts). PR CI
-is two jobs, `Lint and Markdown format` and `Build and test` (9 each), each with one
-install; both are required checks, so there is no summary job. Two jobs of seconds (2 each) set their commit statuses on
+has two required checks: `Lint and Markdown format` (9) and the summary job `Build and test` (2), which waits for the
+type check (6) and the three parts of the unit tests (7 each) beside each other. The lint, type and test jobs take the
+installed packages from GitHub's cache and install them when it has no matching entry, for example after a change of a
+package file. Two jobs of seconds (2 each) set their commit statuses on
 a dispatch into `develop`. No heavy
 test run is a check of the CI (see [Tests on demand](#tests-on-demand)). The deploy workflows of
-DEV and STG lint and build in one job `Lint and build` (9), then the deploy job publishes both builds (3; on STG it
-also runs the smoke test, which waits at most 75 seconds). `prd.yml` keeps lint and test, the app build and the widget
+DEV and STG build in one job `Build` (8) and run `Lint` beside it (3), then the deploy job publishes both builds (3). STG
+also runs, after the deploy, the smoke test `Verify STG` (2), which waits at most 75 seconds. `prd.yml` keeps lint and test, the app build and the widget
 build side by side (6 each), then its deploy (3). `prd.yml` is disabled on GitHub and starts on no
 push (see [Production rollout](#production-rollout)). The limits are guards, not targets: measured on GitHub-hosted runners (job pages of 25 PR CI and 10
 DEV CI/CD runs of 2026-12-18/19), `npm ci` took up to 87 s, the whole Jest suite up to 222 s, `build:dev` up to 129 s
@@ -4433,7 +4446,8 @@ shows with the address the tab knows; the password step of an e-mail session a r
 leaves when it goes into the back/forward cache, leaves to the e-mail step without an address (`rememberEmailAccount` of
 the session's `email`). Its tests:
 
-- `src/__tests__/passkey-reload.test.ts`, "switch walletPasskeyOnOpen": an opening removes the entry of an e-mail session
+- `src/__tests__/passkey-reload-cases.ts`, "switch walletPasskeyOnOpen" (run by `passkey-reload-password.test.ts` and
+  `passkey-reload-prf.test.ts`): an opening removes the entry of an e-mail session
   and ends its session without a token check, and the restore of an opening returns no session for it; the reload of
   the tab that held it returns it locked with `email` set, as for every other reload.
 - `src/__tests__/connect-passkey-email.test.tsx`, "the passkey on every opening": after an opening of an e-mail account
@@ -5063,7 +5077,7 @@ makes, and the gate compares that recording against the route list, so a claim
 pointing at a file that never visits the route does not satisfy it. Adding a route
 therefore means adding a claim in `e2e-stack/specs/registry/` and a test that
 navigates there. The ownership half — one claim per route, and every claim
-naming an existing suite — needs no stack, so the lint job runs it with the light
+naming an existing suite — needs no stack, so the job `Type check and route ownership` runs it with the light
 checks (step `Check route ownership`; see [CI start rule](#ci-start-rule)); a route added without its claim fails
 there (#1686, #1699, #1717, #1719). The same step loads every spec file of the harness that
 `e2e-stack/test-environments.json` sets `"ci": true` (`playwright test --list`, no stack and no browser; that file names
