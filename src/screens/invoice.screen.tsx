@@ -144,6 +144,13 @@ function InvoicePage({ isPayer }: { isPayer: boolean }): JSX.Element {
     setIsLoadingRecipient(false);
     resetField('invoiceId');
     resetField('amount');
+    // The currency can be another one after the new lookup, so a check from before it counts no more. The payer keeps
+    // it: a second check would open the invoice again.
+    if (!isPayer) {
+      paymentRequest.current++;
+      setCheckedKey(undefined);
+      setIsLoadingPayment(false);
+    }
   }, [lookupRecipient]);
 
   useEffect(() => {
