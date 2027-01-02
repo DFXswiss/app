@@ -42,10 +42,21 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: 'npm'
+
+      # The installed packages the job types of PR CI saved on develop (pr.yml), with the same key. Only this job takes
+      # them: `build` makes what is deployed, so it installs its own.
+      - name: Restore the installed packages
+        id: packages
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            node_modules
+            e2e-stack/node_modules
+          key: packages-${{ runner.os }}-${{ runner.arch }}-node-${{ env.NODE_VERSION }}-${{ hashFiles('package.json', 'package-lock.json', '.npmrc', 'e2e-stack/package.json', 'e2e-stack/package-lock.json') }}
 
       # No install scripts: eslint uses no native module.
       - name: Install packages
+        if: steps.packages.outputs.cache-hit != 'true'
         run: npm ci --ignore-scripts --no-audit --no-fund
 
       - name: Run linter

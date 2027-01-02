@@ -109,6 +109,23 @@ for (const [file, want] of Object.entries(NEEDS)) {
   });
 }
 
+// The packages PR CI saves (pr.yml, job types) serve the check alone: what is built and deployed comes from an installation
+// of its own. The key is that of pr.yml, or the job would never find them.
+test('only the lint job of a deploy workflow restores the saved packages, with the key of PR CI', () => {
+  const keyOf = (text) => /^ +key: (packages-.*)$/m.exec(text)?.[1];
+  const saved = keyOf(jobs(read('.github/workflows/pr.yml')).jobs.types);
+  assert.ok(saved);
+  for (const file of Object.keys(deploys)) {
+    for (const [name, text] of Object.entries(jobs(read(`.github/workflows/${file}`)).jobs)) {
+      const isLint = name === 'lint';
+      assert.equal(text.includes('actions/cache'), isLint, `${file} ${name}`);
+      if (!isLint) continue;
+      assert.equal(keyOf(text), saved, `${file} ${name}`);
+      assert.match(text, /\n {8}if: steps\.packages\.outputs\.cache-hit != 'true'\n {8}run: npm ci /, `${file} ${name}`);
+    }
+  }
+});
+
 for (const [file, { branch, environment }] of Object.entries(deploys)) {
   test(`${file}: every job that reads a secret runs only on ${branch} in the environment ${environment}`, () => {
     const { head, jobs: all } = jobs(read(`.github/workflows/${file}`));
