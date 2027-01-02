@@ -18,10 +18,12 @@ jest.mock('../components/home/wallet/passkey-reload', () => ({
 
 import { chooseContact, chosenContact } from '../components/home/wallet/passkey-contact-choice';
 import {
+  getEndedPayment,
   getWalletLockReason,
   lockOfflineView,
   lockOpenPasskey,
   markWalletClosed,
+  setEndedPayment,
   setWalletLockReason,
   subscribeWalletLockReason,
   walletClosedInTab,
@@ -87,6 +89,30 @@ describe('lockOpenPasskey', () => {
     setWalletLockReason(undefined);
     setWalletLockReason('idle');
     expect(walletClosedInTab()).toBe(true);
+  });
+
+  // How a payment ended that the lock stopped: said beside the reason of that lock, never beside a later one.
+  it('keeps the sentence of the payment a lock ended until the next login or the next lock', () => {
+    const heard = jest.fn();
+    const unsubscribe = subscribeWalletLockReason(heard);
+    setOpenPasskey({ token: 'token', bitcoinNetwork: 'regtest' });
+    lockOpenPasskey('idle');
+    setEndedPayment('It ended.');
+    expect(getEndedPayment()).toBe('It ended.');
+    expect(heard).toHaveBeenCalledTimes(2);
+    setEndedPayment('It ended.');
+    expect(heard).toHaveBeenCalledTimes(2);
+    // The logout that follows without an open wallet keeps both sentences.
+    lockOpenPasskey();
+    expect(getEndedPayment()).toBe('It ended.');
+
+    setWalletLockReason(undefined);
+    expect(getEndedPayment()).toBeUndefined();
+    setEndedPayment('It ended.');
+    setOpenPasskey({ token: 'token', bitcoinNetwork: 'regtest' });
+    lockOpenPasskey('signed-out');
+    expect(getEndedPayment()).toBeUndefined();
+    unsubscribe();
   });
 
   it('wipes the key ring, closes the session, drops the cached chart and portfolio and what a reload would open', () => {

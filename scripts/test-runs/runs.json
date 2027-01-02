@@ -945,6 +945,11 @@
       ]
     },
     {
+      "name": "visual/passkey own keys",
+      "topics": ["wallet connections"],
+      "files": ["passkey-own-keys.spec.ts"]
+    },
+    {
       "name": "visual/passkey wallet states",
       "topics": ["passkey desk", "passkey speed-up"],
       "files": ["passkey-evm-receive.spec.ts", "passkey-wallet-states.spec.ts"]

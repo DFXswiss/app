@@ -21,7 +21,7 @@
     font-family: var(--passkey-font);
   }
 
-  .passkey-camera-surface {
+  :is(.passkey-camera-surface, .passkey-camera-panel) {
     --passkey-camera-background:
       radial-gradient(120% 70% at 30% 35%, rgba(90, 129, 187, 0.35), transparent 60%),
       radial-gradient(90% 60% at 80% 80%, rgba(18, 67, 112, 0.55), transparent 65%),

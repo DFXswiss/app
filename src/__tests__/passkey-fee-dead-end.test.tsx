@@ -31,12 +31,14 @@ import PasskeyWalletPage from '../components/home/wallet/passkey-wallet-page';
 import {
   CHANGE_AMOUNT,
   FEE_FALLBACK_NOTE,
+  highestAmountOf,
   isLowerFeeRefusal,
   lowerFeeChoice,
   PasskeySendPanel,
   PREPARE_FAILED_CHOICE_HINT,
   PREPARE_FAILED_RATE_HINT,
   refusalRemedy,
+  SEND_HIGHEST,
   type SendFees,
   type SendInput,
   type SendPayment,
@@ -90,12 +92,12 @@ async function renderSend(send: SendPayment, fees: SendFees = FEES, onBack = jes
   await act(async () => undefined);
 }
 
-function enterAmount(amount: string): void {
+function enterAmount(amount: string, label = 'Amount (sats)'): void {
   fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
   const dialog = screen.getByRole('dialog', { name: 'Enter address' });
   fireEvent.change(within(dialog).getByLabelText('Bitcoin address'), { target: { value: ADDR } });
   fireEvent.click(within(dialog).getByRole('button', { name: 'Continue' }));
-  fireEvent.change(screen.getByLabelText('Amount (sats)'), { target: { value: amount } });
+  fireEvent.change(screen.getByLabelText(label), { target: { value: amount } });
 }
 
 async function continueTo(testId: string): Promise<void> {
@@ -139,6 +141,15 @@ describe('the helpers', () => {
     expect(isLowerFeeRefusal(refusal('FeeExceedsAmount', 'x'))).toBe(true);
     expect(isLowerFeeRefusal(refusal('InsufficientFunds', 'x'))).toBe(true);
     expect(isLowerFeeRefusal(refusal('AmountBelowDust', 'x'))).toBe(false);
+  });
+
+  it('reads the highest amount one payment can send only from the refusal that names it', () => {
+    const many = (max?: unknown) => Object.assign(refusal('TooManyInputs', 'x'), { max });
+    expect(highestAmountOf(many(250_000))).toBe('250000');
+    for (const max of [undefined, null, '250000', 0, -1, 1.5]) expect(highestAmountOf(many(max))).toBeUndefined();
+    expect(highestAmountOf(Object.assign(refusal('AmountBelowDust', 'x'), { max: 330 }))).toBeUndefined();
+    expect(highestAmountOf(undefined)).toBeUndefined();
+    expect(highestAmountOf(null)).toBeUndefined();
   });
 
   it('falls back to the next lower option with a lower rate only', () => {
@@ -475,5 +486,41 @@ describe('a refused prepare keeps every way on (16:05 and 15:54 UTC)', () => {
     expect(screen.queryByRole('group', { name: 'Network fee' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: CHANGE_AMOUNT })).not.toBeInTheDocument();
     expect(screen.getByTestId('passkey-send-review-error')).not.toHaveTextContent(PREPARE_FAILED_CHOICE_HINT);
+  });
+});
+
+describe('an amount that needs more coins than one payment takes', () => {
+  // wallet-api names the highest amount with its refusal (TooManyInputs, `max`).
+  function limited(max?: number) {
+    return jest.fn<ReturnType<SendPayment>, Parameters<SendPayment>>(async (input, confirm) => {
+      if (input.amount === 'max' || Number(input.amount) > 20_000) {
+        throw Object.assign(refusal('TooManyInputs', 'Too many coins.'), { max });
+      }
+      await confirm({ destination: ADDR, amount: Number(input.amount), fee: 141, feeRate: 1, change: 0 });
+      return new Promise(() => undefined);
+    });
+  }
+
+  it.each([
+    [false, '20000 sats'],
+    [true, '0.0002 BTC'],
+  ])('offers that amount on the same screen and prepares it (amounts in BTC: %s)', async (btc, shown) => {
+    FeatureFlags.walletBtcAmount = btc;
+    const send = limited(20_000);
+    await renderSend(send);
+    enterAmount(btc ? '0.0005' : '50000', btc ? 'Amount (BTC)' : undefined);
+    await continueTo('passkey-send-review-error');
+    fireEvent.click(screen.getByRole('button', { name: SEND_HIGHEST.replace('{{amount}}', shown) }));
+    await screen.findByRole('button', { name: 'Confirm and send' });
+    expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ amount: '20000' }), expect.any(Function));
+    expect(screen.queryByTestId('passkey-send-highest')).not.toBeInTheDocument();
+  });
+
+  it('offers none when wallet-api names none', async () => {
+    await renderSend(limited());
+    enterAmount('50000');
+    await continueTo('passkey-send-review-error');
+    expect(screen.queryByTestId('passkey-send-highest')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: CHANGE_AMOUNT })).toBeEnabled();
   });
 });
