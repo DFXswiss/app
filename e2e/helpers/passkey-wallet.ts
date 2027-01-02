@@ -515,10 +515,15 @@ export function cancelledPayment(own: string, broken = false): bitcoin.Transacti
 // payment, the account's balance on the wallet's first receive address (with its previous transaction), paid back to
 // that address, and, when given, the signed payment it replaces (`originalTransaction`). A fixture: no wallet-api
 // decided it and no node will see it.
-export function preparedCancel(txid: string, own: string, originalTransaction?: string): Record<string, unknown> {
+export function preparedCancel(
+  txid: string,
+  own: string,
+  originalTransaction?: string,
+  price = { fee: CANCEL_FEE, feeRate: CANCEL_FEE_RATE },
+): Record<string, unknown> {
   const funding = fundingTransaction(own);
   const inputTxid = funding.getId();
-  const refund = DESK_BALANCE_SATS - CANCEL_FEE;
+  const refund = DESK_BALANCE_SATS - price.fee;
   const psbt = new bitcoin.Psbt({ network: REGTEST });
   psbt.addInput({
     hash: inputTxid,
@@ -537,8 +542,7 @@ export function preparedCancel(txid: string, own: string, originalTransaction?: 
     txid: bitcoin.Transaction.fromBuffer(psbt.data.globalMap.unsignedTx.toBuffer()).getId(),
     refundAddress: own,
     refund,
-    fee: CANCEL_FEE,
-    feeRate: CANCEL_FEE_RATE,
+    ...price,
     vsize: 110,
     originalFee: SEND_FEE,
     ...(originalTransaction === undefined ? {} : { originalTransaction }),
@@ -547,6 +551,18 @@ export function preparedCancel(txid: string, own: string, originalTransaction?: 
     inputs: [{ txid: inputTxid, vout: 0, value: DESK_BALANCE_SATS, address: own }],
     outputs: [{ address: own, value: refund, kind: 'destination' }],
   };
+}
+
+// An OpenCryptoPay payment whose bitcoin can be taken back: the signed payment of the wallet and wallet-api's recovery
+// of it. @dfx.swiss/wallet signs a recovery only with the signed payment in the answer, the one of the payment's txid,
+// and at most the fee of the asked rate: the fast rate of DESK_FEES (3 sat/vB, preselected) for 110 vB. The coins lie on
+// the wallet's current receive address, index 1 after the one used address of DESK_RECEIVED, and go back to it.
+export function recoverableOcpPayment(): { txid: string; prepare: () => Record<string, unknown> } {
+  const { publicKey } = deskWalletAccount().deriveChild(0).deriveChild(1);
+  const own = bitcoin.payments.p2wpkh({ pubkey: publicKey as Uint8Array, network: REGTEST }).address as string;
+  const payment = cancelledPayment(own);
+  const txid = payment.getId();
+  return { txid, prepare: () => preparedCancel(txid, own, payment.toHex(), { fee: 330, feeRate: 3 }) };
 }
 
 // Speed up (wallet-api's switch bitcoinSpeedUp, which the app follows): fixtures the SDK of DFXswiss/packages#350

@@ -15,8 +15,8 @@ import {
   openDesk,
   openHistory,
   openSettingsGroup,
-  preparedCancel,
   preparedPayment,
+  recoverableOcpPayment,
   registerThroughGuidance,
   scrollToHistoryEnd,
   waitForFolds,
@@ -6911,11 +6911,11 @@ test.describe('Passkey OpenCryptoPay states', () => {
   });
 
   test('shows the review of taking the bitcoin back', async ({ page }) => {
-    const txid = 'ab'.repeat(32);
+    const { txid, prepare } = recoverableOcpPayment();
     const payment = onChain('submitted', { txid, outcomeUnknown: true, recoverableAt: '2026-12-01T10:00:00.000Z' });
     const view = await openOcp(page, payment);
     await page.route('**/v1/wallet/open-crypto-pay/payments/*/recover/prepare', (route) => {
-      const prepared = preparedCancel(txid, String(route.request().postDataJSON().changeAddress));
+      const prepared = prepare();
       return fulfillJson(route, { ...prepared, paymentId: OCP_ID, amount: prepared.refund }, 201);
     });
     await view.getByRole('button', { name: 'Take the bitcoin back', exact: true }).click();
@@ -6928,12 +6928,12 @@ test.describe('Passkey OpenCryptoPay states', () => {
 
   // wallet-api refuses a step of the recovery: its preparation, or the signed transaction for now.
   async function refuseRecovery(page: Page, step: 'prepare' | 'submit', refusal: Record<string, unknown>) {
-    const txid = 'ab'.repeat(32);
+    const { txid, prepare } = recoverableOcpPayment();
     const payment = onChain('submitted', { txid, outcomeUnknown: true, recoverableAt: '2026-12-01T10:00:00.000Z' });
     const view = await openOcp(page, payment);
     await page.route('**/v1/wallet/open-crypto-pay/payments/*/recover/prepare', (route) => {
       if (step === 'prepare') return fulfillJson(route, refusal, Number(refusal.statusCode));
-      const prepared = preparedCancel(txid, String(route.request().postDataJSON().changeAddress));
+      const prepared = prepare();
       return fulfillJson(route, { ...prepared, paymentId: OCP_ID, amount: prepared.refund }, 201);
     });
     await page.route('**/v1/wallet/open-crypto-pay/payments/*/recover/submit', (route) =>
