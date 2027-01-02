@@ -4369,6 +4369,27 @@ export function onOpenCases(kind: 'password' | 'PRF'): void {
           },
         );
 
+        // No other sign-in came, so no marker stands: the session that was locked is never written, not even for a moment.
+        it.each([false, true])(
+          'a sign-in locked while it waits for another tab writes nothing (switch on: %s)',
+          async (switchOn) => {
+            onOpen.passkeyOnOpen.mockReturnValue(switchOn);
+            const other = otherTabHolds();
+            const session = signedIn('before');
+            const kept = keepOpenPasskey(session);
+            await settle(other.waits);
+            expect(other.waits()).toBe(true);
+            const locked = forgetOpenPasskey(session.token);
+            other.release();
+            await kept;
+            await locked;
+            expect(mockStore.set).not.toHaveBeenCalled();
+            expect(stored()).toBeUndefined();
+            expect([marker(), active()]).toEqual([null, null]);
+            expect(mockLogout.mock.calls).toEqual([[session.token]]);
+          },
+        );
+
         it.each([false, true])(
           'a sign-in that waits while another tab signs in and writes leaves the entry of that tab (switch on: %s)',
           async (switchOn) => {
