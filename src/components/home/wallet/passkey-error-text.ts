@@ -365,6 +365,8 @@ export const PASSKEY_ERROR_PROOF_INVALID =
 export const PASSKEY_ERROR_PROOF_REQUIRED =
   'This wallet is not confirmed for this account. Confirm it with its key to send.';
 export const PASSKEY_ERROR_WALLET_NOT_LOADED = 'This wallet could not be loaded. Please try again.';
+export const PASSKEY_ERROR_NO_PAYMENT_RECORD =
+  'This browser cannot keep a payment safely. Open your wallet in another browser to send.';
 // The sentences of the 2-of-3 multisig wallets of own keys (/wallet/ultra, docs/multisig-wallets.md).
 export const PASSKEY_ERROR_NOT_IN_WALLET = 'This BitBox02 is not part of this wallet.';
 export const PASSKEY_ERROR_DEVICE_REPEATED =
@@ -1097,6 +1099,9 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   'account-mismatch': PASSKEY_ERROR_FOREIGN_DEVICE,
   'receive-address-mismatch': PASSKEY_ERROR_WALLET_NOT_LOADED,
   'receive-address-used': PASSKEY_ERROR_WALLET_NOT_LOADED,
+  // The app's own code (passkey-hardware-kept.ts): a payment of a device account needs its record in IndexedDB, which
+  // this browser does not have. Nothing was prepared.
+  'payment-record-unavailable': PASSKEY_ERROR_NO_PAYMENT_RECORD,
   // Added in @dfx.swiss/wallet 2.0.0-beta.28 (DFXswiss/packages#440), the 2-of-3 multisig wallets of own keys: what the
   // package reads of a descriptor or of the keys of a setup, a signer that is no key of the wallet or has signed already,
   // and a combine answer that counts other signatures than this device verified (nothing is submitted then).

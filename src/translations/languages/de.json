@@ -1559,6 +1559,7 @@
     "This request could not be checked. Nothing was signed.": "Diese Anfrage konnte nicht geprüft werden. Es wurde nichts signiert.",
     "This confirmation could not be checked or is no longer valid. Please confirm again.": "Diese Bestätigung konnte nicht geprüft werden oder ist nicht mehr gültig. Bitte bestätige erneut.",
     "This wallet is not confirmed for this account. Confirm it with its key to send.": "Diese Wallet ist für dieses Konto nicht bestätigt. Bestätige sie mit ihrem Schlüssel, um zu senden.",
+    "This browser cannot keep a payment safely. Open your wallet in another browser to send.": "Dieser Browser kann eine Zahlung nicht sicher aufbewahren. Öffne Deine Wallet zum Senden in einem anderen Browser.",
     "Check on BitBox02": "Auf der BitBox02 prüfen",
     "Only the check on the device of this account proves this address.": "Nur die Prüfung auf dem Gerät dieses Kontos beweist diese Adresse.",
     "This address cannot be checked on a device here.": "Diese Adresse kann hier nicht auf einem Gerät geprüft werden.",

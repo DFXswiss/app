@@ -84,8 +84,9 @@ The IDs are those `docs/own-key-wallets.md` refers to.
     item 4); one that cannot be written is not submitted. Back from "The payment may have been sent." leads to the
     overview, never to the form, and Send opens on that payment again, also after a lock, in another session, in another
     tab and after a reload or a closed tab. "Try again" submits the same signed transaction, without the device. While
-    the device cannot read the record, Send shows no form. Another browser does not know the record; there wallet-api
-    holds the coins of a payment it received.
+    the device cannot read the record, Send shows no form. The record needs IndexedDB: without it Send shows "This
+    browser cannot keep a payment safely. Open your wallet in another browser to send." and prepares
+    nothing. Another browser does not know the record; there wallet-api holds the coins of a payment it received.
   - The record goes only with the end of the payment: the account shows it, or what replaced it, in a block; wallet-api
     answers a submit that it is in a block, or that it never took the payment; or the account is removed. That
     wallet-api took the payment or that the network has it is no end. The form comes back as soon as the network has the

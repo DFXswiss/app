@@ -93,8 +93,12 @@ jest.mock('../hardware/device-transport', () => ({
 }));
 
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { IDBDatabase, IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { deserialize, serialize } from 'node:v8';
-import { PASSKEY_ERROR_PREPARE_ENDED } from '../components/home/wallet/passkey-error-text';
+import {
+  PASSKEY_ERROR_NO_PAYMENT_RECORD,
+  PASSKEY_ERROR_PREPARE_ENDED,
+} from '../components/home/wallet/passkey-error-text';
 import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
 import {
   HARDWARE_NOT_AVAILABLE,
@@ -117,6 +121,11 @@ import { DEVICE_ERROR_TEXT, DeviceTransportError } from '../hardware/device-tran
 
 // The package's store copies what it keeps; jsdom has no structuredClone.
 globalThis.structuredClone ??= (value) => deserialize(serialize(value));
+// Nor has it IndexedDB, which Send needs. `fake-indexeddb` runs its steps with setImmediate; as microtasks they are done
+// when `act` ends.
+const setImmediate = (step: () => void) => void Promise.resolve().then(step);
+const browser = globalThis as unknown as { indexedDB?: unknown };
+Object.assign(browser, { indexedDB: new IDBFactory(), IDBKeyRange, setImmediate });
 
 const TO = 'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu';
 const TXID = 'a'.repeat(64);
@@ -949,11 +958,34 @@ inBothDesigns('a payment whose submit runs when its view is lost', () => {
     page();
     await openAccount();
     await press('Send');
-    const set = jest.spyOn(passwordDeviceStore(), 'set').mockRejectedValue(new Error('no space'));
-    await pay();
+    await enterAddress();
+    await review();
+    const transaction = jest.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(() => {
+      throw new Error('no space');
+    });
+    await press('Confirm and send');
+    expect(transaction).toHaveBeenCalled();
+    transaction.mockRestore();
     expect(screen.getByText('The payment was not sent. Please start it again.')).toBeInTheDocument();
     expect(mockSubmit).not.toHaveBeenCalled();
-    set.mockRestore();
+  });
+
+  it('is not even prepared in a browser without IndexedDB: Send shows a sentence and no form', async () => {
+    mockDeviceSigns = true;
+    page();
+    await openAccount();
+    const { indexedDB } = browser;
+    delete browser.indexedDB;
+    try {
+      await press('Send');
+      expect(screen.getByRole('alert')).toHaveTextContent(PASSKEY_ERROR_NO_PAYMENT_RECORD);
+      expect(form()).toBeNull();
+      expect(mockPrepare).not.toHaveBeenCalled();
+      expect(mockSignPsbt).not.toHaveBeenCalled();
+      expect(mockSubmit).not.toHaveBeenCalled();
+    } finally {
+      browser.indexedDB = indexedDB;
+    }
   });
 
   it('shows no form while the device cannot say whether one is open', async () => {

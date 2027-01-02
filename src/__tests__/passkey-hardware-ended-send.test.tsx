@@ -50,10 +50,16 @@ jest.mock('../hardware/device-transport', () => ({
 }));
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import PasskeyHardwarePage from '../components/home/wallet/passkey-hardware-page';
 import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 import type { DeviceSend } from '../components/home/wallet/wallet-client';
 import { FeatureFlags } from '../config/feature-flags';
+
+// Send needs IndexedDB, which jsdom does not have. `fake-indexeddb` runs its steps with setImmediate; as microtasks they
+// are done when `act` ends.
+const setImmediate = (step: () => void) => void Promise.resolve().then(step);
+Object.assign(globalThis, { indexedDB: new IDBFactory(), IDBKeyRange, setImmediate });
 
 const SENTENCE = 'This payment can no longer be signed. Nothing was sent. Please start it again.';
 const XPUB =

@@ -59,6 +59,7 @@ jest.mock('../hardware/device-transport', () => ({
 }));
 
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
 import PasskeyHardwarePage, { DEVICE_WAITING, REMOVE_PENDING } from '../components/home/wallet/passkey-hardware-page';
 import {
@@ -83,6 +84,11 @@ import { takeSettingsAsk } from '../components/home/wallet/passkey-settings-retu
 import { DEVICE_ERROR_TEXT, DeviceTransportError } from '../hardware/device-transport';
 import type { DeviceSigner } from '../hardware/hardware-signer';
 import type { PlatformNavigator } from '../hardware/platform-support';
+
+// Send needs IndexedDB, which jsdom does not have. `fake-indexeddb` runs its steps with setImmediate; as microtasks they
+// are done when `act` ends.
+const setImmediate = (step: () => void) => void Promise.resolve().then(step);
+Object.assign(globalThis, { indexedDB: new IDBFactory(), IDBKeyRange, setImmediate });
 
 const CHROME: PlatformNavigator = {
   userAgent:

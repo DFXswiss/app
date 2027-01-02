@@ -49,17 +49,14 @@ function keep(tab: Tab, prepareId: string, landed: (kept: KeptPayment) => boolea
 const idOf = (kept: KeptPayment) => kept.prepared.prepare.prepareId;
 const keptIds = async (tab: Tab) => (await tab.keptPayments('w1')).map(idOf);
 
-describe.each([
-  ['two tabs of a browser', true],
-  ['a browser without IndexedDB', false],
-])('the kept payments of an account in %s', (_name, database) => {
+describe('the kept payments of an account in two tabs of a browser', () => {
   let first: Tab;
   let second: Tab;
 
   beforeEach(() => {
-    if (database) Object.assign(browser, { indexedDB: new IDBFactory(), IDBKeyRange });
+    Object.assign(browser, { indexedDB: new IDBFactory(), IDBKeyRange });
     first = openTab();
-    second = database ? openTab() : first;
+    second = openTab();
   });
 
   afterEach(() => {
@@ -126,6 +123,19 @@ describe.each([
     await keep(first, Y, () => true);
     await second.forgetPayments('w1');
     expect(await keptIds(first)).toEqual([]);
+  });
+});
+
+describe('a browser without IndexedDB', () => {
+  it('reads no payments and keeps none, so that none is sent', async () => {
+    const tab = openTab();
+    await expect(tab.keptPayments('w1')).rejects.toMatchObject({ code: 'payment-record-unavailable' });
+    await expect(keep(tab, X)).rejects.toMatchObject({ code: 'PaymentNotSubmitted' });
+    await expect(tab.keptPayments('w1')).rejects.toMatchObject({ code: 'payment-record-unavailable' });
+  });
+
+  it('has nothing to remove with the account', async () => {
+    await expect(openTab().forgetPayments('w1')).resolves.toBeUndefined();
   });
 });
 

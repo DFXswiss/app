@@ -15,8 +15,9 @@ import {
 // wallet-api says that it never took it, and with the account; not because it was sent or the network refused it, as
 // both can still turn. While one of them is not known to be on the network, Send of that account shows this payment and
 // no form, also after Back, a lock, a closed tab or a reload, and only this same transaction can be submitted again. A
-// second payment prepared meanwhile could spend other coins and pay the recipient twice. CONTRIBUTING.md, "The device
-// never stores wallet data", item 4, names the record.
+// second payment prepared meanwhile could spend other coins and pay the recipient twice. A payment needs the record in
+// IndexedDB: a browser without it can send none. CONTRIBUTING.md, "The device never stores wallet data", item 4, names
+// the record.
 
 export type SignedTransaction = Parameters<DeviceSend['sender']['submit']>[1];
 type Confirmation = KeptSubmitFailure<unknown, unknown>['confirmation'];
@@ -52,7 +53,15 @@ function inOrder<T>(step: () => Promise<T>): Promise<T> {
   return next;
 }
 
+// The package's store would keep its data in this tab's memory then, which no reload and no other tab can read.
+function needDatabase(): void {
+  if (typeof indexedDB !== 'undefined') return;
+  const code = 'payment-record-unavailable';
+  throw Object.assign(new Error(code), { code });
+}
+
 async function read(walletId: string): Promise<KeptPayment[]> {
+  needDatabase();
   return (await passwordDeviceStore().get<KeptPayment[]>(NAMESPACE, walletId)) ?? [];
 }
 
@@ -73,16 +82,7 @@ function openDatabase(): Promise<IDBDatabase> {
 // package's store has no such step, its `get` and `set` are a transaction each. When `change` throws, nothing is
 // written and the error is passed on.
 async function update(walletId: string, change: Change): Promise<void> {
-  // The package keeps its data in this tab's memory then.
-  if (typeof indexedDB === 'undefined') {
-    const before = await read(walletId);
-    const after = change(before);
-    if (after === before) return;
-    await (after.length > 0
-      ? passwordDeviceStore().set(NAMESPACE, walletId, after)
-      : passwordDeviceStore().delete(NAMESPACE, walletId));
-    return;
-  }
+  needDatabase();
   const database = await openDatabase();
   try {
     await new Promise<void>((resolve, reject) => {
@@ -118,7 +118,7 @@ export function submittedPayment({ prepared, signed }: KeptPayment): SubmittedPa
 
 const isPayment = (prepareId: string) => (kept: KeptPayment) => kept.prepared.prepare.prepareId === prepareId;
 
-/** The kept payments of this wallet, oldest first. Rejects when the device cannot tell: then none may start. */
+/** The kept payments of this wallet, oldest first. Rejects when the device cannot tell, also without IndexedDB: then none may start. */
 export function keptPayments(walletId: string): Promise<KeptPayment[]> {
   return inOrder(() => read(walletId));
 }
