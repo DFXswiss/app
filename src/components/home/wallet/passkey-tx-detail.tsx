@@ -1205,6 +1205,7 @@ export default function PasskeyTxDetail({
         onSent={refreshView}
         onBack={closeReopened}
         onDone={closeReopened}
+        backAtTop={glass !== null}
       />
     );
     // In the glass design the payment has the bar it has on the Send page, in the column of this page.
