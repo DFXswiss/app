@@ -232,6 +232,7 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
     'waystoneEnvironmentAllowed',
     'openWaystoneWallet',
     'whenWaystoneRoom',
+    'waystoneNow',
     'waystoneBalance',
     'waystoneEarlierPayment',
     'waystoneNodeUp',

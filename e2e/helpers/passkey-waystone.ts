@@ -218,8 +218,9 @@ export interface WaystoneFixture {
   grant: WaystoneGrantFixture;
   // The node of wallet-api's account answer.
   node: 'ok' | 'unavailable';
-  // How the account read answers: as above, a 500 (the server does not answer), or no answer at all.
-  account: 'ok' | 'error' | 'hold';
+  // How the account read answers: as above, a 500 (the server does not answer), 429 WaystoneRateLimited (the calls of
+  // the account's hour are used), or no answer at all.
+  account: 'ok' | 'error' | 'limited' | 'hold';
   // How the registration answers: as wallet-api does, 409 WaystoneStableAddressLocked, 400 WaystoneKeyTypeRetired
   // (wallet-api refuses the key of the wallet), or no answer at all.
   address: 'ok' | 'locked' | 'key-refused' | 'hold';
@@ -407,6 +408,13 @@ export async function installWaystoneRoutes(page: Page, patch: Partial<WaystoneF
       if (fixture.account === 'hold') return never;
       if (fixture.account === 'error') {
         return fulfillJson(route, { statusCode: 500, message: 'Internal server error' }, 500);
+      }
+      if (fixture.account === 'limited') {
+        return fulfillJson(
+          route,
+          { statusCode: 429, code: 'WaystoneRateLimited', message: 'WaystoneRateLimited', retryAfter: 1_800 },
+          429,
+        );
       }
       // Before a registration wallet-api names no address (the device registers its stable one first).
       if (!own) {

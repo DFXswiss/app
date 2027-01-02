@@ -147,7 +147,7 @@ test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
 const ORIGIN = `https://${HOSTED.dev.appHost}`;
 const REQUEST_FAILED = 'The DFX server did not answer. Please try again in a moment.';
-const NODE_UNAVAILABLE = 'The Waystone network cannot be reached right now. Nothing was sent.';
+const NODE_UNAVAILABLE = 'The Waystone network cannot be reached right now.';
 const GRANT_PENDING = '10000 sats are being prepared for this wallet.';
 /** The one key type of the wallet's Waystone identity, as wallet-api names it. */
 const TRIPLE_KEY_TYPE = 'secp256k1+secp521r1+shrincs';

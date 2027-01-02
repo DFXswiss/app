@@ -668,6 +668,25 @@ for (const size of Object.keys(SIZES) as Size[]) {
       expect(routes.own()).toBeUndefined();
     });
 
+    // The calls of the hour are used: the home keeps the balance and the history it has, and says that they are late.
+    test('Testnet keeps the state of Waystone while its updates are delayed', async ({ page }) => {
+      const routes = await openDevTestnet(page, size);
+      await expectNetwork(page, 'waystone', 'ready');
+      const rows = page.locator('[data-testid="passkey-history-link"][data-network="waystone"]');
+      await expect(rows).not.toHaveCount(0);
+      const before = await rows.count();
+      routes.fixture.account = 'limited';
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      const notice = networkNotice(page, 'waystone');
+      await expect(notice).toHaveAttribute('data-state', 'ready');
+      await expect(notice).toContainText('Waystone was read too often in the last hour, so its updates are delayed.');
+      await expect(notice.getByRole('button', { name: 'Try again' })).toBeVisible();
+      await expectNetwork(page, 'waystone', 'ready');
+      await expect(rows).toHaveCount(before);
+      await notice.scrollIntoViewIfNeeded();
+      await shot(page, `passkey-expert-${size}-testnet-home-waystone-delayed.png`);
+    });
+
     for (const account of ['hold', 'error'] as const) {
       test(`Send on Waystone while its account ${account === 'hold' ? 'loads' : 'cannot be read'}`, async ({
         page,

@@ -6035,6 +6035,12 @@
       "description": "/wallet/send on Testnet: Waystone without a network choice, not available on the local host, with the Testnet notice; no Mainnet send panel (phone)"
     },
     {
+      "id": "expert-desk-testnet-home-waystone-delayed",
+      "source": "src/components/home/wallet/passkey-testnet-assets.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-testnet-home-waystone-delayed",
+      "description": "/wallet on Testnet on the DEV host after wallet-api refused a further read of Waystone (429): the balance and the history stay, and the notice says that updates are delayed, with Try again"
+    },
+    {
       "id": "expert-desk-testnet-home-waystone",
       "source": "src/components/home/wallet/passkey-testnet-assets.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-testnet-home-waystone",
@@ -6057,6 +6063,12 @@
       "source": "src/components/home/wallet/passkey-waystone.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-send-waystone",
       "description": "/wallet/send on Testnet, Waystone: its recipient step on the page itself, no sheet over it"
+    },
+    {
+      "id": "expert-phone-testnet-home-waystone-delayed",
+      "source": "src/components/home/wallet/passkey-testnet-assets.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-testnet-home-waystone-delayed",
+      "description": "/wallet on Testnet on the DEV host after wallet-api refused a further read of Waystone (429): the balance and the history stay, and the notice says that updates are delayed, with Try again (phone)"
     },
     {
       "id": "expert-phone-testnet-home-waystone",

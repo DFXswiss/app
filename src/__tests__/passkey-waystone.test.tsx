@@ -96,6 +96,7 @@ import { SEND_RECIPIENT_TEXTS } from '../components/home/wallet/passkey-transfer
 import {
   GRANT_RETIRED_TEXT,
   GRANT_STATUS_TEXT,
+  NOTHING_WAS_SENT,
   PAYMENT_EARLIER_REJECTED_TEXT,
   PAYMENT_EARLIER_TEXT,
   WAYSTONE_ERROR_TEXT,
@@ -106,6 +107,8 @@ import {
   WAYSTONE_RETRY_AFTER_MAX_MS,
   WAYSTONE_REVIEW_CANCELLED,
   WAYSTONE_CONFIRMATION_STATE_CHANGED,
+  WAYSTONE_STOPPING_CODES,
+  WAYSTONE_UNSENT_CODES,
   WaystoneNetworkSource,
   WaystoneSendPanel,
   WaystoneSendView,
@@ -115,11 +118,17 @@ import {
   waystoneHistory,
   waystoneNetwork,
 } from '../components/home/wallet/passkey-waystone';
-import { WAYSTONE_CALL_BUDGET, waystoneEnvironmentAllowed, waystoneIncoming } from '../util/waystone-wallet';
+import {
+  WAYSTONE_CALL_BUDGET,
+  WAYSTONE_ERROR_CODES,
+  waystoneEnvironmentAllowed,
+  waystoneIncoming,
+} from '../util/waystone-wallet';
 import {
   LIVE_DEBOUNCE_MS,
   LIVE_FALLBACK_POLL_MS,
   LOST_LIVE_EVENT,
+  publishLiveVersion,
   startLiveUpdates,
 } from '../components/home/wallet/passkey-live';
 import { WalletStreamRefused, type WalletStreamEvent } from '../util/wallet-event-stream';
@@ -278,22 +287,24 @@ function HarnessView({ open, busy }: { open: OpenPasskey; busy: boolean }): JSX.
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   }, [view]);
-  if (state.phase.step === 'hidden') return null;
   const deposit = waystoneDeposit(state);
+  const steps = view === 'send' && (
+    <WaystoneSendView
+      state={state}
+      onDone={() => setView('home')}
+      unavailable={(shown) => (
+        <p data-testid="waystone-send-state" data-status={shown.status}>
+          {'text' in shown ? shown.text : ''}
+        </p>
+      )}
+    />
+  );
+  // As in the wallet, a hidden Waystone takes away the asset row, and the Send page decides on its steps itself.
+  if (state.phase.step === 'hidden') return <>{steps}</>;
   // The asset row's view and, on the Send page, the payment's steps of the same state.
   return (
     <>
-      {view === 'send' && (
-        <WaystoneSendView
-          state={state}
-          onDone={() => setView('home')}
-          unavailable={(shown) => (
-            <p data-testid="waystone-send-state" data-status={shown.status}>
-              {'text' in shown ? shown.text : ''}
-            </p>
-          )}
-        />
-      )}
+      {steps}
       <section aria-label="Waystone" data-testid="waystone" data-status={network.status}>
         {network.status === 'loading' && (
           <p role="status" data-testid="waystone-loading">
@@ -1099,6 +1110,7 @@ describe('Send', () => {
     ['waystone-prepare-stale', 'amount'],
     ['waystone-node-unavailable', 'amount'],
     ['waystone-live-no-address', 'amount'],
+    ['waystone-rate-limited', 'amount'],
     ['failed', 'amount'],
   ] as const)('shows the refusal %s and goes back to the %s', async (code, step) => {
     wallet.send.mockResolvedValue(refused(code));
@@ -1106,7 +1118,125 @@ describe('Send', () => {
     amount(sheet, '2000');
     await flush();
     expect(within(sheet).getByTestId('waystone-send')).toHaveAttribute('data-stage', step);
-    expect(within(sheet).getByRole('alert')).toHaveTextContent(WAYSTONE_ERROR_TEXT[code]);
+    const alert = within(sheet).getByRole('alert');
+    expect(alert).toHaveTextContent(WAYSTONE_ERROR_TEXT[code]);
+    // The refusals a read can get too say it here alone.
+    if (WAYSTONE_UNSENT_CODES.has(code)) expect(alert).toHaveTextContent(NOTHING_WAS_SENT);
+  });
+
+  const STOPPING = [...WAYSTONE_STOPPING_CODES];
+  const UNKNOWN = refused('waystone-live-submit-unknown');
+  const SENT = ok({ paymentId: 'p9', txid: TX_C, status: 'queued', confirmedTxid: TX_C });
+  const READ_REFUSALS: WaystoneErrorCode[] = [
+    ...STOPPING,
+    'waystone-node-unavailable',
+    'waystone-rate-limited',
+    'failed',
+  ];
+  const RESULTS = [
+    ['whose outcome is open', UNKNOWN, 'unknown', 'The payment may have been sent.'],
+    ['that was sent', SENT, 'done', 'Payment sent'],
+  ] as const;
+  const AFTER_PAYMENT = RESULTS.flatMap((row) => READ_REFUSALS.map((code) => [...row, code] as const));
+
+  it.each(AFTER_PAYMENT)(
+    'keeps the result of a payment %s until Done when the read after it is refused: %#',
+    async (_case, answer, stage, heading, code) => {
+      wallet.send = jest.fn(async () => {
+        await confirm(PAYMENT);
+        return answer;
+      });
+      const sheet = await toAmount();
+      amount(sheet, '2000');
+      await flush();
+      wallet.account.mockResolvedValue(refused(code));
+      fireEvent.click(within(sheet).getByTestId('waystone-confirm'));
+      await flush();
+      // The same steps are still there, whatever became of Waystone.
+      expect(sheet).toBeInTheDocument();
+      expect(within(sheet).getByTestId('waystone-send')).toHaveAttribute('data-stage', stage);
+      expect(within(sheet).getByRole('heading', { name: heading })).toBeInTheDocument();
+      expect(within(sheet).getByTestId('waystone-sent-txid')).toHaveAttribute('title', TX_C);
+      expect(document.body).not.toHaveTextContent(/nothing was sent/i);
+      expect(wallet.dispose).toHaveBeenCalledTimes(WAYSTONE_STOPPING_CODES.has(code) ? 1 : 0);
+      fireEvent.click(within(sheet).getByRole('button', { name: 'Done' }));
+      expect(sheet).not.toBeInTheDocument();
+      expect(wallet.send).toHaveBeenCalledTimes(1);
+      expect(document.body).not.toHaveTextContent(/nothing was sent/i);
+    },
+  );
+
+  it('keeps a confirmation that runs when a read stops Waystone, and shows what became of the payment', async () => {
+    let finish!: (value: unknown) => void;
+    wallet.send = jest.fn(async () => {
+      await confirm(PAYMENT);
+      return new Promise((resolve) => {
+        finish = resolve;
+      });
+    });
+    const sheet = await toAmount();
+    amount(sheet, '2000');
+    await flush();
+    fireEvent.click(within(sheet).getByTestId('waystone-confirm'));
+    await flush();
+    wallet.account.mockResolvedValue(refused('waystone-feature-disabled'));
+    fireEvent(window, new Event('focus'));
+    act(() => publishLiveVersion());
+    await flush();
+    expect(wallet.dispose).toHaveBeenCalledTimes(1);
+    expect(within(sheet).getByTestId('waystone-send')).toHaveAttribute('data-stage', 'confirming');
+    await act(async () => finish(UNKNOWN));
+    await flush();
+    expect(within(sheet).getByTestId('waystone-send')).toHaveAttribute('data-stage', 'unknown');
+    expect(document.body).not.toHaveTextContent(/nothing was sent/i);
+  });
+
+  it('gives way to the state of Waystone when a payment that was confirmed is refused before it was submitted', async () => {
+    wallet.send = jest.fn(async () => {
+      await confirm(PAYMENT);
+      return refused('waystone-feature-disabled');
+    });
+    const sheet = await toAmount();
+    amount(sheet, '2000');
+    await flush();
+    fireEvent.click(within(sheet).getByTestId('waystone-confirm'));
+    await flush();
+    expect(sheet).not.toBeInTheDocument();
+    expect(screen.getByTestId('waystone-stopped')).toHaveTextContent('Waystone is switched off.');
+  });
+
+  it('shows no result of a payment to another session', async () => {
+    wallet.send = jest.fn(async () => {
+      await confirm(PAYMENT);
+      return SENT;
+    });
+    const sheet = await toAmount();
+    amount(sheet, '2000');
+    await flush();
+    fireEvent.click(within(sheet).getByTestId('waystone-confirm'));
+    await flush();
+    wallet = makeWallet();
+    wallet.account.mockReturnValue(new Promise(() => undefined));
+    reopenWith({ ...SESSION, token: 'token-2' });
+    await flush();
+    expect(sheet).not.toBeInTheDocument();
+  });
+
+  it('says that nothing was sent only in texts a payment alone can get', () => {
+    const ofPayments: readonly WaystoneErrorCode[] = [
+      'waystone-live-utxo-locked',
+      'waystone-live-prepare-expired',
+      'waystone-live-submit-refused',
+      'waystone-triple-confirmation-refused',
+      'waystone-triple-confirmation-rejected',
+      'waystone-prepare-stale',
+    ];
+    const saying = WAYSTONE_ERROR_CODES.filter((code) => /nothing was sent/i.test(WAYSTONE_ERROR_TEXT[code]));
+    expect([...saying, 'waystone-prepare-stale'].sort()).toEqual([...ofPayments].sort());
+    expect(WAYSTONE_ERROR_TEXT['waystone-prepare-stale']).toMatch(/nothing was sent/i);
+    for (const code of [...STOPPING, ...WAYSTONE_UNSENT_CODES, 'waystone-live-submit-unknown'] as const) {
+      expect(WAYSTONE_ERROR_TEXT[code]).not.toMatch(/nothing was sent/i);
+    }
   });
 
   it('shows a payment whose outcome is open as one that may have been sent, with no way to send it again', async () => {

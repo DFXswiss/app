@@ -548,10 +548,12 @@ describe("wallet-api's rules generation", () => {
   it("keeps wallet-api's own refusal of a call", async () => {
     callingPackage();
     const api = apiWith();
-    api.waystoneLiveAccount.mockRejectedValue(Object.assign(new Error('x'), { code: 'SomethingElse', retryAfter: 5 }));
+    const answer = { statusCode: 409, code: 'SomethingElse', retryAfter: 5 };
+    api.waystoneLiveAccount.mockRejectedValue(Object.assign(new Error('x'), answer));
     await expect(openWallet(jest.fn(), api).account()).resolves.toEqual({
       kind: 'error',
       code: 'waystone-request-failed',
+      statusCode: 409,
       retryAfter: 5,
     });
   });
