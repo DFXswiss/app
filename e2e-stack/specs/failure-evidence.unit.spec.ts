@@ -22,8 +22,12 @@ import { EventEmitter } from 'events';
 import { expect, test } from '@playwright/test';
 import {
   APP_PARAMS,
+  BUILD_SCRIPT,
+  ERROR_CODES,
   EVIDENCE_REMOVED,
   evidenceRecords,
+  evidenceStatus,
+  evidenceTest,
   evidenceUrl,
   FIRST_NAVIGATIONS,
   fitEvidence,
@@ -34,12 +38,16 @@ import {
   known,
   MAX_NAVIGATIONS,
   NavigationRecorder,
+  notKeptNote,
   OTHER_ERROR,
   OTHER_ORIGIN,
+  OTHER_SCRIPT,
   pageEvidence,
   routeWords,
   scriptAddress,
   stackFrames,
+  TEST_STATUSES,
+  UNKNOWN_TITLE,
   UNREADABLE_ADDRESS,
   watchNavigations,
   type EvidencePage,
@@ -77,7 +85,9 @@ const KNOWS: Known = {
     '/wallet/tx/:txid',
     '/compliance/*',
   ]),
-  origins: new Set([APP]),
+  origins: new Set([APP, 'https://api.example']),
+  app: APP,
+  languages: new Set(['en', 'de', 'fr']),
   texts: new FixedTexts([
     {
       'general/actions': { Continue: 'Weiter', 'Hello {{name}}': 'Hallo {{name}}' },
@@ -181,7 +191,7 @@ test.describe('an address in the evidence', () => {
     expect(evidenceUrl(`http://app.example/buy`, KNOWS)).toBe(`${OTHER_ORIGIN}/buy`);
     expect(evidenceUrl(`${APP}:8443/buy`, KNOWS)).toBe(`${OTHER_ORIGIN}/buy`);
     // Without anything known, nothing of an address is written but its shape.
-    expect(evidenceUrl(`${APP}/buy?lang=de&route=/buy`)).toBe(`${OTHER_ORIGIN}/${R}?lang=de&route=${R}`);
+    expect(evidenceUrl(`${APP}/buy?lang=de&route=/buy`)).toBe(`${OTHER_ORIGIN}/${R}?lang=${R}&route=${R}`);
   });
 
   test('keeps of the query the names the app knows and the value of lang and route only', () => {
@@ -196,10 +206,12 @@ test.describe('an address in the evidence', () => {
         expect(evidenceUrl(`${APP}/account?${name}=${value}`, KNOWS), name).toBe(`${APP}/account?${name}=${R}`);
       }
     }
-    // A value of lang or route that is no language code or no path of fixed segments is removed too.
-    for (const value of [SECRET, 'deu', 'd1', '', 'Erika%20Mustermann']) {
+    // A value of lang that is no language the app has is removed, also one of two letters: its form says nothing.
+    expect(evidenceUrl(`${APP}/buy?lang=FR`, KNOWS)).toBe(`${APP}/buy?lang=fr`);
+    for (const value of [SECRET, 'deu', 'd1', '', 'Erika%20Mustermann', 'zz', 'Xq', 'it']) {
       expect(evidenceUrl(`${APP}/buy?lang=${value}`, KNOWS), value).toBe(`${APP}/buy?lang=${R}`);
     }
+    // A value of route that is no path of fixed segments is removed too.
     for (const value of [SECRET, 'buy', `/tx/${SECRET}`, '/buy/', 'https://elsewhere.example/buy', '/buy?x=1', '']) {
       const address = `${APP}/buy?route=${encodeURIComponent(value)}`;
       expect(evidenceUrl(address, KNOWS), value).toBe(`${APP}/buy?route=${R}`);
@@ -244,16 +256,36 @@ test.describe('an address in the evidence', () => {
     }
   });
 
-  test('the address of a script keeps its origin of the run and its file path, without a query', () => {
-    const origins = KNOWS.origins;
-    const script = `${APP}/assets/index-abc.js`;
-    expect(scriptAddress(script, origins)).toBe(script);
-    expect(scriptAddress(`${script}?token=${SECRET}#${SECRET}`, origins)).toBe(script);
-    expect(scriptAddress(`https://cdn.elsewhere.example/lib.mjs`, origins)).toBe(`${OTHER_ORIGIN}/lib.mjs`);
-    for (const none of [`${APP}/tx/${SECRET}`, `${APP}/a%20b/x.js`, `${APP}/`, `blob:${APP}/${SECRET}`, SECRET]) {
-      expect(scriptAddress(none, origins), none).not.toContain(SECRET);
-      expect(scriptAddress(none, origins), none).toContain(R);
+  test("the address of a script is written only for a script file of the app's build on the app's origin", () => {
+    // The files the build makes: the entry, the runtime and a chunk by its number, each with its eight hex digits.
+    for (const file of ['main.0a1b2c3d.js', 'runtime-main.deadbeef.js', '417.0a1b2c3d.chunk.js', '7.ffffffff.js']) {
+      const script = `${APP}/static/js/${file}`;
+      expect(BUILD_SCRIPT.test(`/static/js/${file}`), file).toBe(true);
+      expect(scriptAddress(script, APP), file).toBe(script);
+      expect(scriptAddress(`${script}?token=${SECRET}#${SECRET}`, APP), file).toBe(script);
+      // The same file on another origin, also the API's, or with no app of the run known, is no file of the build.
+      expect(scriptAddress(`https://api.example/static/js/${file}`, APP), file).toBe(OTHER_SCRIPT);
+      expect(scriptAddress(`https://${SECRET}.example/static/js/${file}`, APP), file).toBe(OTHER_SCRIPT);
+      expect(scriptAddress(script), file).toBe(OTHER_SCRIPT);
     }
+    // A data text in the form of a file name, a folder or a script is no file of the build: nothing of it is written.
+    const planted = [
+      `${APP}/assets/erika-mustermann.js`,
+      `${APP}/static/js/erika-mustermann.js`,
+      `${APP}/static/js/erika.0a1b2c3d.chunk.js`,
+      `${APP}/static/js/main.${SECRET}.js`,
+      `${APP}/static/js/main.0a1b2c3d.js/${SECRET}`,
+      `${APP}/static/js/Erika.Mustermann.1980-01-01.js`,
+      `${APP}/erika/mustermann/ch9300762011623852957/main.0a1b2c3d.js`,
+      `${APP}/static/js/4170000.0a1b2c3d.chunk.js`,
+      `${APP}/static/js/417.0A1B2C3D.chunk.js`,
+      `${APP}/tx/${SECRET}`,
+      `${APP}/`,
+      `blob:${APP}/${SECRET}`,
+      `file:///home/erika/main.0a1b2c3d.js`,
+      SECRET,
+    ];
+    for (const address of planted) expect(scriptAddress(address, APP), address).toBe(OTHER_SCRIPT);
   });
 });
 
@@ -280,6 +312,14 @@ test.describe('the fixed texts of the app', () => {
   test("the repository's own route list and translation files are read, and only the run's origins are known", () => {
     const knows = known([`${APP}/some/path`, 'https://api.example/v1', 'no address']);
     expect([...knows.origins].sort()).toEqual(['https://api.example', APP]);
+    // The app's origin is the first address of the run; with no address there is none.
+    expect(knows.app).toBe(APP);
+    expect(known([]).app).toBeNull();
+    expect(known(['no address', APP]).app).toBeNull();
+    // The languages: English, whose texts are the keys, and each translation file.
+    expect([...knows.languages].sort()).toEqual(['de', 'en', 'fr', 'it']);
+    expect(evidenceUrl(`${APP}/buy?lang=it&feature=Agent`, knows)).toBe(`${APP}/buy?lang=it&feature=${R}`);
+    expect(evidenceUrl(`${APP}/buy?lang=zz`, knows)).toBe(`${APP}/buy?lang=${R}`);
     // src/App.tsx: fixed segments, never the name of a value.
     for (const word of ['buy', 'connect', 'login', 'key-pair', 'wallet', 'tx', 'assign']) {
       expect(knows.words.has(word), word).toBe(true);
@@ -403,7 +443,7 @@ test.describe('the recording in memory', () => {
         idx: 3,
         length: 4,
         threw: null,
-        stack: `Error\n    at History.pushState (<anonymous>:20:17)\n    at push (${APP}/assets/index-abc.js?v=${SECRET}:1:2345)\n    at ${APP}/assets/buy-def.js:9:87`,
+        stack: `Error\n    at History.pushState (<anonymous>:20:17)\n    at push (${APP}/static/js/main.0a1b2c3d.js?v=${SECRET}:1:2345)\n    at ${APP}/static/js/417.deadbeef.chunk.js:9:87`,
       },
       NOW,
     );
@@ -416,7 +456,7 @@ test.describe('the recording in memory', () => {
         idx: 3,
         history_length: 4,
         threw: null,
-        stack: [`push ${APP}/assets/index-abc.js:1:2345`, `(anonymous) ${APP}/assets/buy-def.js:9:87`],
+        stack: [`${APP}/static/js/main.0a1b2c3d.js:1:2345`, `${APP}/static/js/417.deadbeef.chunk.js:9:87`],
       },
     ]);
     expect(JSON.stringify(recorder.reduced(KNOWS))).not.toContain(SECRET);
@@ -454,30 +494,49 @@ test.describe('the recording in memory', () => {
     ]);
   });
 
-  test('keeps the frames of a stack without the recorder, each with a reduced script address', () => {
+  test('keeps the frames of a stack without the recorder: a script file of the build, its line and its column', () => {
+    const main = `${APP}/static/js/main.0a1b2c3d.js`;
+    const chunk = `${APP}/static/js/417.deadbeef.chunk.js`;
     const stack = [
       'Error',
       '    at History.pushState (<anonymous>:20:17)',
-      `    at Object.push (${APP}/assets/index-abc.js:1:100)`,
-      `    at completeNavigation (${APP}/assets/index-abc.js?token=${SECRET}:1:200)`,
+      `    at Object.push (${main}:1:100)`,
+      `    at completeNavigation (${main}?token=${SECRET}:1:200)`,
       '    at eval (eval at evaluate (:234:30), <anonymous>:3:13)',
-      `    at async ${APP}/assets/buy-def.js:9:87`,
-      `    at Erika's "handler" (${APP}/user/${SECRET}:3:4)`,
+      `    at async ${chunk}:9:87`,
+      `    at handler (${APP}/user/${SECRET}.js:3:4)`,
       ...Array.from({ length: 10 }, (_value, index) => `    at f${index} (https://cdn.example/x.js:${index}:1)`),
     ].join('\n');
-    const frames = stackFrames(stack, KNOWS.origins);
+    const frames = stackFrames(stack, APP);
     // The caller of the history call is the first frame kept; a line without a script address is left out.
     expect(frames).toEqual([
-      `Object.push ${APP}/assets/index-abc.js:1:100`,
-      `completeNavigation ${APP}/assets/index-abc.js:1:200`,
-      `async ${APP}/assets/buy-def.js:9:87`,
-      `(anonymous) ${APP}/${R}:3:4`,
-      `f0 ${OTHER_ORIGIN}/x.js:0:1`,
-      `f1 ${OTHER_ORIGIN}/x.js:1:1`,
+      `${main}:1:100`,
+      `${main}:1:200`,
+      `${chunk}:9:87`,
+      `${OTHER_SCRIPT}:3:4`,
+      `${OTHER_SCRIPT}:0:1`,
+      `${OTHER_SCRIPT}:1:1`,
     ]);
     expect(stackFrames('Error\n    at History.pushState (<anonymous>:20:17)')).toEqual([]);
     expect(stackFrames('')).toBeNull();
     expect(stackFrames(undefined)).toBeNull();
+  });
+
+  test('the name of a function in a stack frame is never written, whatever it is', () => {
+    const main = `${APP}/static/js/main.0a1b2c3d.js`;
+    // A script names its functions as it likes: a name in the form of an identifier can be a data text all the same.
+    const names = ['Erika Mustermann', 'erika.mustermann', 'Object.CH9300762011623852957', SECRET.replace(/-/g, '_')];
+    const stack = ['Error', '    at History.pushState (<anonymous>:20:17)']
+      .concat(names.map((name, index) => `    at ${name} (${main}:${index + 1}:7)`))
+      .join('\n');
+    const frames = stackFrames(stack, APP);
+    expect(frames).toEqual(names.map((_name, index) => `${main}:${index + 1}:7`));
+    for (const word of ['Erika', 'erika', 'Mustermann', 'mustermann', 'CH93', 'planted', 'Object']) {
+      expect(JSON.stringify(frames), word).not.toContain(word);
+    }
+    // Line and column are digits only; a frame whose line or column is anything else is no frame.
+    const strange = `Error\n  at wrapper (x:1:1)\n  at f (${main}:1e3:7)\n  at f (${main}:12:${SECRET})\n  at f (${main}:12:34)`;
+    expect(stackFrames(strange, APP)).toEqual([`${main}:12:34`]);
   });
 
   test('records what Playwright reports for the main frame only', () => {
@@ -647,6 +706,59 @@ test.describe('the evidence of a page', () => {
   });
 });
 
+test.describe('the name and the status of the test, and the note on stderr', () => {
+  const FILE = 'shared/key-pair-new-customer.spec.ts';
+  const SOURCE = [
+    "test.describe('key pair', () => {",
+    "  test('a fresh key pair signs the challenge and opens a new account', async () => {});",
+    '  for (const customer of customers) test(`signs in ${customer.name}`, async () => {});',
+    '});',
+  ].join('\n');
+  const TITLE = 'a fresh key pair signs the challenge and opens a new account';
+
+  test('the name keeps the spec file and each title that stands in that file as it is written', () => {
+    expect(evidenceTest([FILE, 'key pair', TITLE], FILE, SOURCE)).toBe(`${FILE} > key pair > ${TITLE}`);
+    expect(evidenceTest(['', FILE, '', TITLE], FILE, SOURCE)).toBe(`${FILE} > ${TITLE}`);
+  });
+
+  test('a title made at run time, with a data text in it, is never written', () => {
+    const made = `signs in Erika Mustermann ${SECRET}`;
+    expect(evidenceTest([FILE, 'key pair', made], FILE, SOURCE)).toBe(`${FILE} > key pair > ${UNKNOWN_TITLE}`);
+    // Without the file to compare with, or with another file than the runner read, nothing of the name is written.
+    expect(evidenceTest([FILE, 'key pair', TITLE], FILE, null)).toBe(
+      `${UNKNOWN_TITLE} > ${UNKNOWN_TITLE} > ${UNKNOWN_TITLE}`,
+    );
+    expect(evidenceTest([`erika-${SECRET}.spec.ts`, TITLE], FILE, SOURCE)).toBe(`${UNKNOWN_TITLE} > ${TITLE}`);
+    expect(evidenceTest([`erika-${SECRET}.spec.ts`, made], null, SOURCE)).toBe(`${UNKNOWN_TITLE} > ${UNKNOWN_TITLE}`);
+    expect(evidenceTest([], null, null)).toBe('');
+  });
+
+  test("the status is one of the runner's, and nothing else", () => {
+    for (const status of TEST_STATUSES) expect(evidenceStatus(status)).toBe(status);
+    expect([...TEST_STATUSES].sort()).toEqual(['failed', 'interrupted', 'passed', 'skipped', 'timedOut']);
+    for (const none of [`Erika ${SECRET}`, 'Failed', '', undefined, null, 7, { status: 'failed' }]) {
+      expect(evidenceStatus(none)).toBe('unknown');
+    }
+  });
+
+  test('the note on stderr names a known code of a file system error and nothing of the error or the test', () => {
+    for (const code of ERROR_CODES) {
+      const error = Object.assign(new Error(`${code}: no room for Erika ${SECRET}`), { code });
+      expect(notKeptNote(error)).toBe(`failure-evidence: not kept (${code})\n`);
+    }
+    const strange = [
+      Object.assign(new Error(`Erika ${SECRET}`), { code: `EERIKA` }),
+      Object.assign(new Error('x'), { code: `E${SECRET}` }),
+      Object.assign(new Error('x'), { code: 7 }),
+      new Error(`Erika Mustermann ${SECRET}`),
+      `Erika ${SECRET}`,
+      null,
+      undefined,
+    ];
+    for (const error of strange) expect(notKeptNote(error)).toBe('failure-evidence: not kept (an error)\n');
+  });
+});
+
 test.describe('the evidence file and the log lines', () => {
   const entry = (index: number) => ({
     source: 'pushState' as const,
@@ -655,7 +767,7 @@ test.describe('the evidence file and the log lines', () => {
     idx: index,
     history_length: index + 1,
     threw: null,
-    stack: [`push ${APP}/assets/index-abc.js:1:${index}`],
+    stack: [`${APP}/static/js/main.0a1b2c3d.js:1:${index}`],
   });
   const evidence = (navigations: number): FailureEvidence => ({
     test: 'key-pair-new-customer.spec.ts > a fresh key pair signs the challenge and opens a new account',

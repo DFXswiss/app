@@ -15,16 +15,22 @@
  *
  * - An address (evidenceUrl): the origin only when it is the app's or the API's of the run, else OTHER_ORIGIN; of the
  *   path each segment that is a fixed segment of a route of src/App.tsx, every other segment (an id, a secret, a name)
- *   REMOVED; of the query the name of a parameter the app knows (APP_PARAMS) and the value only of `lang` (two
- *   letters) and of `route` (a path of fixed route segments), every other name and value REMOVED; never a user name, a
- *   password or a fragment. An address of another scheme keeps a known scheme only.
+ *   REMOVED; of the query the name of a parameter the app knows (APP_PARAMS) and the value only of `lang` (a language
+ *   the app has) and of `route` (a path of fixed route segments), every other name and value REMOVED; never a user
+ *   name, a password or a fragment. An address of another scheme keeps a known scheme only.
  * - A heading: only a text of the app's translation files without a placeholder (FixedTexts: the English texts, which
  *   are the keys, and their translations); every other visible heading is counted (`headings_unknown`), never written.
- * - A stack frame of a history call: the function's name out of the script and the script's address as origin and
- *   file path (scriptAddress), without its query.
+ * - A stack frame of a history call: the script's address only when it is a script file of the app's build on the
+ *   app's own origin of the run (BUILD_SCRIPT), else OTHER_SCRIPT, with line and column as numbers; never the name of
+ *   the function, which nothing here can compare with anything known.
  * - An error: one of the fixed reasons of this file, never the text of the error. The name of an error a history call
  *   threw: one of ERROR_NAMES, else OTHER_ERROR.
+ * - The name of the test: the path of its spec file and each title that stands in that file as it is written, else
+ *   UNKNOWN_TITLE (evidenceTest); its status: one of Playwright's (evidenceStatus).
  * - Never a document title, a request or response body, a header, a cookie or the page's storage.
+ *
+ * So every field is a number, a time, a value of a fixed list of this file, a text compared with what the repository
+ * or the run knows, or a marker; no field is kept because of its form alone.
  *
  * The screenshot is a picture of the page and shows what the page shows, as Playwright's own does
  * (e2e-stack/README.md, "Screenshots"); it is a file of the run's output folder, never a line of the log.
@@ -115,6 +121,22 @@ export const ERROR_NAMES: readonly string[] = [
   'SecurityError',
   'TypeError',
 ];
+/** Stands for the address of a script that is no script file of the app's build on the app's origin of the run. */
+export const OTHER_SCRIPT = '[other script]';
+/**
+ * The script files of the app's build (react-scripts: `static/js/[name].[contenthash:8].js` for an entry and
+ * `static/js/[name].[contenthash:8].chunk.js` for a chunk; scripts/build.sh makes the runtime a file of its own): the
+ * entry `main`, the runtime `runtime-main` and a chunk by its number, each with the eight hex digits of its content
+ * (specs/fixtures/pages-host.ts and specs/pwa-main-app.spec.ts name the same files). A chunk with a name of its own and
+ * a file of another build (the widget's `v<version>-chunks`) are OTHER_SCRIPT.
+ */
+export const BUILD_SCRIPT = /^\/static\/js\/(?:main|runtime-main|\d{1,6})\.[0-9a-f]{8}(?:\.chunk)?\.js$/;
+/** Stands for a title of a test that does not stand in its spec file as it is written (a title made at run time). */
+export const UNKNOWN_TITLE = '[title]';
+/** The states Playwright gives a test. */
+export const TEST_STATUSES: readonly string[] = ['passed', 'failed', 'timedOut', 'skipped', 'interrupted'];
+/** The codes of a file system error the note on stderr names; any other error is `an error`. */
+export const ERROR_CODES: readonly string[] = ['EACCES', 'EDQUOT', 'EIO', 'EMFILE', 'ENOENT', 'ENOSPC', 'EPERM', 'EROFS'];
 const SEGMENTS_LIMIT = 12;
 const PARAMS_LIMIT = 20;
 
@@ -200,11 +222,21 @@ export interface Known {
   words: ReadonlySet<string>;
   /** The origins of the run: the app's and the API's. */
   origins: ReadonlySet<string>;
+  /** The origin of the app of the run, whose build files a stack frame may name; null when the run names none. */
+  app: string | null;
+  /** The languages the app has: English, whose texts are the keys, and each language with a translation file. */
+  languages: ReadonlySet<string>;
   texts: FixedTexts;
 }
 
-/** Knows nothing: every origin, path segment and heading is unknown. */
-export const NOTHING_KNOWN: Known = { words: new Set(), origins: new Set(), texts: new FixedTexts() };
+/** Knows nothing: every origin, path segment, language, script and heading is unknown. */
+export const NOTHING_KNOWN: Known = {
+  words: new Set(),
+  origins: new Set(),
+  app: null,
+  languages: new Set(),
+  texts: new FixedTexts(),
+};
 
 /** The folder of the app's translation files: the copy of the tests image, or this checkout. */
 function translationsDir(): string | undefined {
@@ -216,17 +248,27 @@ function translationsDir(): string | undefined {
   return candidates.find((candidate) => fs.existsSync(candidate));
 }
 
-let knownOfTheRepository: Pick<Known, 'words' | 'texts'> | undefined;
+let knownOfTheRepository: Pick<Known, 'words' | 'texts' | 'languages'> | undefined;
+
+function originOfAddress(address: string | undefined): string | null {
+  try {
+    return address === undefined ? null : new URL(address).origin;
+  } catch {
+    return null;
+  }
+}
 
 /**
- * What the repository knows, read once and only when a test failed: the fixed route segments of src/App.tsx and the
- * fixed texts of src/translations/languages. A part that cannot be read knows nothing, so nothing of the page is
- * written for it; it never fails the test.
+ * What the repository knows, read once and only when a test failed: the fixed route segments of src/App.tsx, and the
+ * fixed texts and the languages of src/translations/languages (a language is a file `<two letters>.json` there, and
+ * English, whose texts are the keys). A part that cannot be read knows nothing, so nothing of the page is written for
+ * it; it never fails the test. `runAddresses` are the addresses of the run, the app's first and then the API's.
  */
 export function known(runAddresses: readonly string[]): Known {
   if (!knownOfTheRepository) {
     let words = new Set<string>();
     let texts = new FixedTexts();
+    const languages = new Set<string>();
     try {
       words = routeWords(extractAppRoutes(resolveAppSourcePath()));
     } catch {
@@ -234,22 +276,21 @@ export function known(runAddresses: readonly string[]): Known {
     }
     try {
       const dir = translationsDir();
-      const files = dir ? fs.readdirSync(dir).filter((file) => file.endsWith('.json')) : [];
+      const files = dir ? fs.readdirSync(dir).filter((file) => /^[a-z]{2}\.json$/.test(file)) : [];
       texts = new FixedTexts(files.map((file) => JSON.parse(fs.readFileSync(path.join(dir as string, file), 'utf8'))));
+      if (files.length > 0) languages.add('en');
+      for (const file of files) languages.add(file.slice(0, 2));
     } catch {
-      // No translation files: every heading is unknown.
+      // No translation files: every heading and every language is unknown.
     }
-    knownOfTheRepository = { words, texts };
+    knownOfTheRepository = { words, texts, languages };
   }
   const origins = new Set<string>();
   for (const address of runAddresses) {
-    try {
-      origins.add(new URL(address).origin);
-    } catch {
-      // No address of the run.
-    }
+    const origin = originOfAddress(address);
+    if (origin !== null) origins.add(origin);
   }
-  return { ...knownOfTheRepository, origins };
+  return { ...knownOfTheRepository, origins, app: originOfAddress(runAddresses[0]) };
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -279,10 +320,11 @@ function fixedPath(value: string, words: ReadonlySet<string>): string | null {
 
 /**
  * An address as the evidence may hold it (the head of this file): the origin of the run or OTHER_ORIGIN, the fixed
- * route segments of its path, the parameter names the app knows, the value of `lang` and `route` only, and REMOVED for
- * everything else; no user name, password or fragment.
+ * route segments of its path, the parameter names the app knows, the value of `lang` and `route` only when it is a
+ * language the app has or a path of fixed route segments, and REMOVED for everything else; no user name, password or
+ * fragment.
  */
-export function evidenceUrl(raw: unknown, knows: Pick<Known, 'words' | 'origins'> = NOTHING_KNOWN): string {
+export function evidenceUrl(raw: unknown, knows: Known = NOTHING_KNOWN): string {
   if (typeof raw !== 'string' || raw === '') return UNREADABLE_ADDRESS;
   if (raw === 'about:blank') return raw;
   let url: URL;
@@ -312,7 +354,7 @@ export function evidenceUrl(raw: unknown, knows: Pick<Known, 'words' | 'origins'
     const value = safeDecode(part.slice(at + 1));
     if (!APP_PARAMS.includes(name)) return `${EVIDENCE_REMOVED}=${EVIDENCE_REMOVED}`;
     let kept: string | null = null;
-    if (name === 'lang' && /^[A-Za-z]{2}$/.test(value)) kept = value;
+    if (name === 'lang') kept = knows.languages.has(value.toLowerCase()) ? value.toLowerCase() : null;
     if (name === 'route') kept = fixedPath(value, knows.words);
     return `${name}=${kept ?? EVIDENCE_REMOVED}`;
   });
@@ -321,25 +363,19 @@ export function evidenceUrl(raw: unknown, knows: Pick<Known, 'words' | 'origins'
 }
 
 /**
- * The address of a script in a stack frame: the origin of the run or OTHER_ORIGIN and the path of the file, which is a
- * file of the build (`/assets/index-abc.js`) when each segment is a plain file name and the last one a script; without
- * its query and fragment. Every other address is REMOVED.
+ * The address of a script in a stack frame: written only when it is a script file of the app's build (BUILD_SCRIPT) on
+ * the app's own origin of the run, as origin and path, without its query and fragment. Every other address (another
+ * origin, another path, a path that only looks like a file) is OTHER_SCRIPT: nothing of it is written.
  */
-export function scriptAddress(raw: string, origins: ReadonlySet<string> = NOTHING_KNOWN.origins): string {
+export function scriptAddress(raw: string, app: string | null = null): string {
   let url: URL;
   try {
     url = new URL(raw);
   } catch {
-    return EVIDENCE_REMOVED;
+    return OTHER_SCRIPT;
   }
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') return EVIDENCE_REMOVED;
-  const segments = url.pathname.split('/').slice(1);
-  const plain =
-    segments.length > 0 &&
-    segments.length <= SEGMENTS_LIMIT &&
-    segments.every((segment) => /^[A-Za-z0-9_.-]{1,80}$/.test(segment)) &&
-    /\.(m?js|tsx?)$/.test(segments[segments.length - 1]);
-  return `${originOf(url, origins)}/${plain ? segments.join('/') : EVIDENCE_REMOVED}`;
+  const ofTheBuild = app !== null && url.origin === app && BUILD_SCRIPT.test(url.pathname);
+  return ofTheBuild ? `${url.origin}${url.pathname}` : OTHER_SCRIPT;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -494,7 +530,7 @@ export interface NavigationEntry {
   history_length: number | null;
   /** The name of the error a history call threw (ERROR_NAMES or OTHER_ERROR); null for a call that went through. */
   threw: string | null;
-  /** The frames that made a history call, nearest first: function and script address with line and column. */
+  /** The frames that made a history call, nearest first: script address (scriptAddress) with line and column. */
   stack: string[] | null;
 }
 
@@ -504,19 +540,20 @@ function wholeNumber(value: unknown): number | null {
 
 /**
  * The frames of a stack text as the evidence may hold them: without the recorder's own frame, each as
- * `<function> <script address>:<line>:<column>`, the function's name as the script names it and the address reduced
- * (scriptAddress), at most STACK_FRAMES. A line that names no script address is left out.
+ * `<script address>:<line>:<column>`, the address a script file of the app's build or OTHER_SCRIPT (scriptAddress),
+ * line and column digits only, at most STACK_FRAMES. The name of the function is never written: a script names its
+ * functions as it likes, and nothing here can compare such a name with anything known; file, line and column find the
+ * code. A line that names no script address is left out.
  */
-export function stackFrames(raw: unknown, origins: ReadonlySet<string> = NOTHING_KNOWN.origins): string[] | null {
+export function stackFrames(raw: unknown, app: string | null = null): string[] | null {
   if (typeof raw !== 'string' || raw === '') return null;
   const frames: string[] = [];
   // The first line is the error's own, the second the recorder's wrapper around the history call, whatever the page
   // calls the script it came with: both go by position, so the caller of the history call is never taken for it.
   for (const line of raw.split('\n').slice(2)) {
-    const found = /^\s*at (?:(.*?) \(?)?((?:https?|file|blob|data):[^\s()]*?):(\d+):(\d+)\)?\s*$/.exec(line);
+    const found = /^\s*at (?:(.*?) \(?)?((?:https?|file|blob|data):[^\s()]*?):(\d{1,9}):(\d{1,9})\)?\s*$/.exec(line);
     if (!found) continue;
-    const name = /^[\w$.<> ]{1,60}$/.test(found[1] ?? '') ? found[1] : '(anonymous)';
-    frames.push(`${name} ${scriptAddress(found[2], origins)}:${found[3]}:${found[4]}`);
+    frames.push(`${scriptAddress(found[2], app)}:${found[3]}:${found[4]}`);
   }
   return frames.slice(0, STACK_FRAMES);
 }
@@ -566,7 +603,7 @@ export class NavigationRecorder {
   }
 
   /** The navigations as the evidence may hold them (the head of this file). */
-  reduced(knows: Pick<Known, 'words' | 'origins'> = NOTHING_KNOWN): NavigationEntry[] {
+  reduced(knows: Known = NOTHING_KNOWN): NavigationEntry[] {
     return this.recorded.map((entry) => ({
       source: entry.source,
       time: new Date(entry.at).toISOString(),
@@ -574,7 +611,7 @@ export class NavigationRecorder {
       idx: entry.idx,
       history_length: entry.history_length,
       threw: entry.threw === null ? null : ERROR_NAMES.includes(entry.threw) ? entry.threw : OTHER_ERROR,
-      stack: stackFrames(entry.stack, knows.origins),
+      stack: stackFrames(entry.stack, knows.app),
     }));
   }
 }
@@ -712,10 +749,44 @@ export async function pageEvidence(
 }
 
 export interface FailureEvidence {
+  /** The spec file and the titles of the test (evidenceTest). */
   test: string;
+  /** One of TEST_STATUSES, else `unknown` (evidenceStatus). */
   status: string;
   time: string;
   pages: PageEvidence[];
+}
+
+/**
+ * The name of a test as the evidence may hold it: the path of its spec file, which is `file` (the file the runner
+ * read), and each of its titles that stands in the text of that file as it is written, joined by ` > `. A title made
+ * at run time (out of a value) stands nowhere in the file and is UNKNOWN_TITLE, and so is every title when the file
+ * cannot be read (`source` null). `titles` is the runner's title path, the file's path first.
+ */
+export function evidenceTest(titles: readonly string[], file: string | null, source: string | null): string {
+  const written = (title: string): boolean => title !== '' && source !== null && source.includes(title);
+  const parts = titles
+    .filter((title) => title !== '')
+    .map((title, index) => {
+      if (index === 0) return source !== null && title === file ? title : UNKNOWN_TITLE;
+      return written(title) ? title : UNKNOWN_TITLE;
+    });
+  return parts.join(' > ');
+}
+
+/** The status of a test as the evidence may hold it: one of Playwright's, else `unknown`. */
+export function evidenceStatus(status: unknown): string {
+  return typeof status === 'string' && TEST_STATUSES.includes(status) ? status : 'unknown';
+}
+
+/**
+ * The line stderr gets when the evidence could not be kept: a fixed text and, for a file system error, its code out of
+ * ERROR_CODES. Never the text of the error or the name of the test: both can name what the page showed.
+ */
+export function notKeptNote(error: unknown): string {
+  const code = (error as { code?: unknown } | null)?.code;
+  const why = typeof code === 'string' && ERROR_CODES.includes(code) ? code : 'an error';
+  return `failure-evidence: not kept (${why})\n`;
 }
 
 /**

@@ -73,12 +73,15 @@ import { isolateFromExternalHosts } from './external-hosts';
 import {
   EVIDENCE_FILE,
   evidenceRecords,
+  evidenceStatus,
+  evidenceTest,
   fitEvidence,
   HISTORY_BINDING,
   historyRecorderSource,
   known,
   MAX_PAGES,
   NavigationRecorder,
+  notKeptNote,
   pageEvidence,
   watchNavigations,
   type PageEvidence,
@@ -859,9 +862,21 @@ async function keepFailureEvidence(testInfo: TestInfo, log: TestLog | undefined,
       added.push(evidence);
     }
     if (added.length === 0) return;
+    // The name of the test: its spec file, when the runner's title path names the file it read, and each title that
+    // stands in that file as it is written; a title made at run time leaves a marker (evidenceTest).
+    const titles = testInfo.titlePath.filter(Boolean);
+    const namesTheFile = [testInfo.project.testDir, testInfo.config.rootDir].some(
+      (dir) => titles.length > 0 && path.resolve(dir, titles[0]) === testInfo.file,
+    );
+    let source: string | null = null;
+    try {
+      source = fs.readFileSync(testInfo.file, 'utf8');
+    } catch {
+      // No spec file to compare with: no title is written.
+    }
     const header = {
-      test: redactText(testInfo.titlePath.filter(Boolean).join(' > ')),
-      status: String(testInfo.status),
+      test: evidenceTest(titles, namesTheFile ? titles[0] : null, source),
+      status: evidenceStatus(testInfo.status),
       time: new Date().toISOString(),
     };
     const file = testInfo.outputPath(EVIDENCE_FILE);
@@ -869,10 +884,8 @@ async function keepFailureEvidence(testInfo: TestInfo, log: TestLog | undefined,
     fs.writeFileSync(file, fitEvidence({ ...header, pages: evidenceOfThisTest }));
     for (const record of evidenceRecords({ ...header, pages: added })) log?.add(record);
   } catch (error) {
-    // The error's own text is not written: it can name what the page showed. Its code says enough (ENOSPC, EACCES).
-    const code = (error as NodeJS.ErrnoException | null)?.code;
-    const why = typeof code === 'string' && /^E[A-Z]{2,15}$/.test(code) ? code : 'an error';
-    process.stderr.write(`failure-evidence: not kept for "${redactText(testInfo.title)}" (${why})\n`);
+    // Neither the error's own text nor the name of the test is written: both can name what the page showed.
+    process.stderr.write(notKeptNote(error));
   }
 }
 

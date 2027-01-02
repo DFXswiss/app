@@ -505,6 +505,8 @@ test.describe('Run mode in the browser (local stand-in)', () => {
     const text = fs.readFileSync(evidenceFiles[0], 'utf8');
     const evidence = JSON.parse(text) as FailureEvidence;
     expect(evidence.status).toBe('failed');
+    // The name of the test: its spec file and its title, both as the file has them.
+    expect(evidence.test).toMatch(/^[\w/.-]*failure-evidence\.check\.ts > /);
     expect(evidence.test.split(' > ').pop()).toBe(FAILED);
     expect(evidence.pages).toHaveLength(1);
     const [page] = evidence.pages;

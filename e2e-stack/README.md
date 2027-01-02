@@ -1115,7 +1115,7 @@ E2E_RUN_ENVIRONMENT=stg npx playwright test -c playwright.environments.config.ts
   - An address: the origin only when it is the app's or the API's of the run, else `[other origin]`; of the path each
     segment that is a fixed segment of a route of `src/App.tsx` (`/tx/[removed]/assign`), every other segment (an id,
     a secret, a name) `[removed]`; of the query the name of a parameter the app knows (`APP_PARAMS`, after
-    `urlParamsToRemove` of `src/contexts/app-handling.context.tsx`) and the value only of `lang` (two letters) and of
+    `urlParamsToRemove` of `src/contexts/app-handling.context.tsx`) and the value only of `lang` (a language the app has: English or one with a translation file) and of
     `route` (a path of fixed route segments), so `feature=[removed]` and `session=[removed]`; a name the app does not
     know and a parameter without `=` leave `[removed]`; never a user name, a password or a fragment. An address of
     another scheme keeps a known scheme only (`data:[removed]`).
@@ -1123,12 +1123,13 @@ E2E_RUN_ENVIRONMENT=stg npx playwright test -c playwright.environments.config.ts
     English texts, which are the keys, and their translations; compared without regard to case and spacing, and
     written as the file has it). A heading that is a name, an amount, a file name or a text with a placeholder
     (`{{name}}`) is counted in `headings_unknown` and never written, not even in part.
-  - A stack frame: the function's name out of the script and the script's address as origin and file path
-    (`/assets/index-abc.js`), without its query.
+  - A stack frame: the script's address only when it is a script file of the app's build on the app's own origin of the run (`/static/js/main.<hash>.js`, `/static/js/runtime-main.<hash>.js`, `/static/js/<n>.<hash>.chunk.js`, the hash eight hex digits), without its query, else `[other script]`; its line and column as numbers; never the name of the function, which nothing can compare with anything known.
+  - The name of the test (`test`): the path of its spec file and each title that stands in that file as it is written; a title made at run time leaves `[title]`. Its `status`: one of the runner's five.
   - An error (`state_error`, `screenshot_error`): one of the fixed reasons `the page is closed`,
     `no answer within <n> ms`, `the page or the browser went away` and `failed`, never the text of the error. The name of an error a
     history call threw (`threw`): one of a fixed list (`SecurityError`, `DataCloneError`, …), else `other error`.
   - Never the document's title, a request or response body, a header, a cookie or the page's storage.
+  - So every field is a number, a time, a value of a fixed list, a text compared with what the repository or the run knows, or a marker; none is kept because of its form alone. The note stderr gets when the evidence cannot be written is a fixed text with a known code of a file system error (`ENOSPC`), never the text of the error or the name of the test.
 
   The tests image carries the route list and the translation files for this (`/work/app-source`,
   `images/playwright/Dockerfile`); where one of them cannot be read, nothing of its kind is written. The screenshot is
@@ -1139,6 +1140,7 @@ E2E_RUN_ENVIRONMENT=stg npx playwright test -c playwright.environments.config.ts
   spec opens itself with `browser.newContext` outside the fixtures `context` and `runWallet` is not in it. Proven by
   `specs/failure-evidence.unit.spec.ts` (the rules, without a browser) and `specs/environment-run.spec.ts` (a failing
   and a passing stand-in test in a real browser).
+
 - When no file is `true` for the environment, the run says so and ends with exit code 3, no test run and no pass.
 
 ### The run's wallet (`runWallet`)
