@@ -27,6 +27,10 @@ import {
 // transaction page say so in the same words, and the first offers no new payment. Desktop and phone; wallet-api's
 // answers are fixtures and prove no real payment. The same state of an imported wallet is in passkey-imports.spec.ts,
 // that of a sale in wallet-sell-flow.spec.ts.
+// Two more outcomes of a send are here as well. The page after the send follows wallet-api's row of the payment, so a
+// row that is confirmed shows as a sent payment with the status Confirmed and without a warning (desktop and phone).
+// And a payment without an answer to its submit is kept on Send: beside it the page leads on to a Lightning payment and
+// refuses a second Bitcoin destination (phone).
 test.describe.configure({ mode: 'parallel' });
 
 installPasskeySpecHooks();
