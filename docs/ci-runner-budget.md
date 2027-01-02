@@ -35,6 +35,10 @@ ownership tests, which took 138 s one after another, save more than that. The li
 method asks for them on every push of the integration branch in the same section as the budget. To keep the sum small,
 Jest runs in its scope.
 
+After a change of a package file there are no saved packages yet, so every job but the summary installs them. The saved
+downloads of an earlier run roughly halve that installation (13 s instead of 23 s in a test VM, tr-76414dfff7d3). On a
+GitHub runner this is an estimated 35 s more per job, and such a run ends after about three minutes.
+
 For [commit 239daaf](https://github.com/DFXswiss/app/commit/239daaf59621058155ffff9401c1ae386289cc00), the merge of
 #2298, and the then open [release PR #2289](https://github.com/DFXswiss/app/pull/2289) on 2026-12-19, the three runs
 used **05:37** (337 s) of runner time in four jobs, 263 s under budget. This is one measurement of one push. It does

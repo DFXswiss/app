@@ -153,6 +153,16 @@ jobs:
             e2e-stack/node_modules
           key: packages-${{ runner.os }}-${{ runner.arch }}-node-${{ env.NODE_VERSION }}-${{ hashFiles('package.json', 'package-lock.json', '.npmrc', 'e2e-stack/package.json', 'e2e-stack/package-lock.json') }}
 
+      # After a change of a package file: the downloads the job types saved last, so only the changed packages are fetched
+      # anew. npm compares each of them with the checksum in the lock file.
+      - name: Restore the downloaded packages
+        if: steps.packages.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.npm
+          key: downloads-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json', 'e2e-stack/package-lock.json') }}
+          restore-keys: downloads-${{ runner.os }}-${{ runner.arch }}-
+
       # No install scripts: lint and the checks below use no native module.
       - name: Install packages
         if: steps.packages.outputs.cache-hit != 'true'
@@ -429,6 +439,15 @@ jobs:
             e2e-stack/node_modules
           key: packages-${{ runner.os }}-${{ runner.arch }}-node-${{ env.NODE_VERSION }}-${{ hashFiles('package.json', 'package-lock.json', '.npmrc', 'e2e-stack/package.json', 'e2e-stack/package-lock.json') }}
 
+      # After a change of a package file: the downloads of an earlier run, saved again with the new ones.
+      - name: Restore or save the downloaded packages
+        if: steps.packages.outputs.cache-hit != 'true'
+        uses: actions/cache@v6
+        with:
+          path: ~/.npm
+          key: downloads-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json', 'e2e-stack/package-lock.json') }}
+          restore-keys: downloads-${{ runner.os }}-${{ runner.arch }}-
+
       - name: Install packages
         if: steps.packages.outputs.cache-hit != 'true'
         run: npm ci --no-audit --no-fund
@@ -557,6 +576,15 @@ jobs:
             e2e-stack/node_modules
           key: packages-${{ runner.os }}-${{ runner.arch }}-node-${{ env.NODE_VERSION }}-${{ hashFiles('package.json', 'package-lock.json', '.npmrc', 'e2e-stack/package.json', 'e2e-stack/package-lock.json') }}
 
+      # After a change of a package file: the downloads the job types saved last (see the job lint).
+      - name: Restore the downloaded packages
+        if: steps.mode.outputs.evidence == 'false' && steps.packages.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.npm
+          key: downloads-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json', 'e2e-stack/package-lock.json') }}
+          restore-keys: downloads-${{ runner.os }}-${{ runner.arch }}-
+
       - name: Install packages
         if: steps.mode.outputs.evidence == 'false' && steps.packages.outputs.cache-hit != 'true'
         run: npm ci --no-audit --no-fund
@@ -675,6 +703,15 @@ jobs:
             e2e-stack/node_modules
           key: packages-${{ runner.os }}-${{ runner.arch }}-node-${{ env.NODE_VERSION }}-${{ hashFiles('package.json', 'package-lock.json', '.npmrc', 'e2e-stack/package.json', 'e2e-stack/package-lock.json') }}
 
+      # After a change of a package file: the downloads the job types saved last (see the job lint).
+      - name: Restore the downloaded packages
+        if: steps.mode.outputs.evidence == 'false' && steps.packages.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.npm
+          key: downloads-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json', 'e2e-stack/package-lock.json') }}
+          restore-keys: downloads-${{ runner.os }}-${{ runner.arch }}-
+
       - name: Install packages
         if: steps.mode.outputs.evidence == 'false' && steps.packages.outputs.cache-hit != 'true'
         run: npm ci --no-audit --no-fund
@@ -792,6 +829,15 @@ jobs:
             node_modules
             e2e-stack/node_modules
           key: packages-${{ runner.os }}-${{ runner.arch }}-node-${{ env.NODE_VERSION }}-${{ hashFiles('package.json', 'package-lock.json', '.npmrc', 'e2e-stack/package.json', 'e2e-stack/package-lock.json') }}
+
+      # After a change of a package file: the downloads the job types saved last (see the job lint).
+      - name: Restore the downloaded packages
+        if: steps.mode.outputs.evidence == 'false' && steps.packages.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.npm
+          key: downloads-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json', 'e2e-stack/package-lock.json') }}
+          restore-keys: downloads-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Install packages
         if: steps.mode.outputs.evidence == 'false' && steps.packages.outputs.cache-hit != 'true'
