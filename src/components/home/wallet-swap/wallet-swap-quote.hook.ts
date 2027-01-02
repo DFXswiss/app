@@ -3,6 +3,7 @@ import useDebounce from '../../../hooks/debounce.hook';
 import { noteLiveChange, useLiveVersion } from '../wallet/passkey-live';
 import { readUntilAnswered } from '../wallet/passkey-read-again';
 import { isOrderExpired, orderExpiresAt } from './wallet-swap-deposit';
+import { swapOf } from './wallet-swap-pairs';
 import { judgeSwapOrder, swapRequestFailure, type SwapQuoteState } from './wallet-swap-quote';
 import { swapAmount } from './wallet-swap-texts';
 import type { SwapBalance, SwapClient, SwapOrder, SwapPair, SwapRequest } from './wallet-swap-types';
@@ -82,7 +83,9 @@ export function useWalletSwapQuote(
 
   const asked: SwapRequest | undefined =
     !pair || paused || amount === undefined || overBalance ? undefined : { ...pair, amount };
-  const request = asked && JSON.stringify([asked.source.id, asked.target.id, asked.amount]);
+  // The whole swap names the request (swapOf), not only its two assets: when wallet-api maps an asset to another one
+  // of DFX or names another sign-in for the pair, the order shown was made for something else and is asked for anew.
+  const request = asked && JSON.stringify([swapOf(asked), asked.amount]);
   const settled = useDebounce(request, SWAP_QUOTE_DEBOUNCE_MS);
 
   useEffect(() => {

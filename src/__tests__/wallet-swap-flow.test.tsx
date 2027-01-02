@@ -535,6 +535,33 @@ describe('the review and the payment', () => {
     expect(client.pay).not.toHaveBeenCalled();
   });
 
+  // The pair keeps its two assets, and wallet-api names another asset of DFX for one of them or another sign-in: the
+  // order on the review was made for something else.
+  it.each<[string, SwapPair]>([
+    ['another DFX asset of the source', { ...TO_LIGHTNING, source: { ...BITCOIN, dfxAssetId: 901 } }],
+    ['another DFX asset of the target', { ...TO_LIGHTNING, target: { ...LIGHTNING, dfxAssetId: 902 } }],
+    ['another sign-in', { ...TO_LIGHTNING, login: 'bitcoin' }],
+  ])('takes the review away when its pair is offered with %s, and pays nothing for it', async (_, changed) => {
+    const view = await show();
+    await review();
+    expect(confirm()).toBeEnabled();
+    expect(client.order).toHaveBeenCalledTimes(1);
+
+    view.rerender(page([changed], onVerify));
+    await act(async () => undefined);
+    expect(screen.queryByTestId('wallet-swap-confirm')).not.toBeInTheDocument();
+    // The form asks for an order of the pair as it is offered now, and only that one is reviewed.
+    expect(primary()).toBeDisabled();
+    await wait(SWAP_QUOTE_DEBOUNCE_MS);
+    expect(client.order).toHaveBeenCalledTimes(2);
+    expect(client.order).toHaveBeenLastCalledWith({ ...changed, amount: 0.01 });
+    await press(primary());
+    await press(confirm());
+    expect(client.pay).toHaveBeenCalledTimes(1);
+    expect(client.pay.mock.calls[0][0]).toEqual(changed);
+    expect(client.pay.mock.calls[0][1]).toMatchObject({ id: orderId });
+  });
+
   it('keeps the result of a payment that ran while the wallet stopped offering its pair', async () => {
     let finish: (result: SwapPayResult) => void = () => undefined;
     client.pay.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));

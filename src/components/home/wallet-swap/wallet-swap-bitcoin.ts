@@ -28,7 +28,7 @@ import {
   paymentSwap,
   SwapOrderExpiredError,
 } from './wallet-swap-deposit';
-import { heldSwapPayment, releaseSwapPayment } from './wallet-swap-guard';
+import { heldSwapPayment, releaseSwapPayment, watchSwapSession } from './wallet-swap-guard';
 import type { KeptSwap, SwapOrder, SwapPair, SwapPaymentStatus, SwapPayResult } from './wallet-swap-types';
 
 // The payment of a swap from the wallet's Bitcoin, on the payment way of the wallet's sale (passkey-payment.ts):
@@ -89,11 +89,33 @@ const NO_TXID = '';
 // The payment went out and this tab knows it: it is kept no longer, and the tab remembers its txid for the session, so
 // that wallet-api's list of the swap payments on their way (restoreBitcoinSwap) does not hand it back as one the tab
 // does not know.
-function sentAs(session: OpenPasskey | undefined, paymentId: string): SwapPayResult {
-  releaseSwapPayment(session);
-  noteSwapPaymentSent(session, paymentId);
+// A payment whose session is not the open one any more (`stillOpen`, watchSwapSession) leaves nothing in the session
+// that is open by then, also not in one opened again with the same token and passkey: that one asks wallet-api's list.
+function sentAs(
+  session: OpenPasskey | undefined,
+  paymentId: string,
+  stillOpen: () => boolean = () => true,
+): SwapPayResult {
+  if (stillOpen()) {
+    releaseOwnPayment(session, paymentId);
+    noteSwapPaymentSent(session, paymentId);
+  }
   return { kind: 'sent', paymentId };
 }
+
+// Ends what the session keeps for a payment that ended. A payment found again in wallet-api's list meanwhile (the page
+// asked while this one ran) is another payment unless it is followed under the txid of this one: it stays kept, and
+// the page shows it when it opens next.
+function releaseOwnPayment(session: OpenPasskey | undefined, paymentId?: string): void {
+  const held = heldSwapPayment(session);
+  if (held && held.follow !== undefined && held.follow !== paymentId) return;
+  releaseSwapPayment(session);
+}
+
+const heldResult = (held: KeptSwap): SwapPayResult =>
+  held.follow === undefined
+    ? { kind: 'kept', kept: held }
+    : { kind: 'followed', kept: { ...held, follow: held.follow } };
 
 // A signed payment whose submit failed.
 // - wallet-api allows it again, or its outcome is not known: it is kept and only submitted again.
@@ -107,14 +129,15 @@ function submitFailed(
   session: OpenPasskey | undefined,
   swap: Pick<KeptSwap, 'pair' | 'order'> & Partial<Pick<KeptSwap, 'lost' | 'failure'>>,
   error: unknown,
+  stillOpen: () => boolean,
 ): SwapPayResult {
   const { text, retry } = paymentFailure(error);
   const lost = swap.lost === true || submitFailureCode(error) === 'submit-unknown';
   const { pair, order } = swap;
-  if (!session || !sameSession(getOpenPasskey(), session)) {
-    // No open wallet keeps anything, and neither does a wallet whose session ended while the payment was submitted:
-    // its next session finds the payment in wallet-api's list. After a lost answer the outcome is unknown, which the
-    // page says as such.
+  if (!session || !stillOpen()) {
+    // No open wallet keeps anything, and neither does a wallet whose session ended while the payment was submitted,
+    // also when a session with the same token and passkey is open again by now (watchSwapSession): its next session
+    // finds the payment in wallet-api's list. After a lost answer the outcome is unknown, which the page says as such.
     if (lost) throw error;
     return { kind: 'failed', text };
   }
@@ -128,13 +151,13 @@ function submitFailed(
   // would get the same final answer for ever and hold the page, and the result page can be left.
   const follow = keptTxid(error) ?? keptTxid(swap.failure) ?? NO_TXID;
   if (code === PAID_AS_FASTER_VERSION) {
-    return sentAs(session, follow);
+    return sentAs(session, follow, stillOpen);
   }
   // The network did not accept the last attempt (NOT_FINAL): the payment can still be confirmed, so it is followed
   // whatever was lost before, and never ended as unsent.
   const open = code !== undefined && NOT_FINAL.includes(code);
   if (!open && (!lost || (code !== undefined && ENDED_UNPAID.includes(code)))) {
-    releaseSwapPayment(session);
+    releaseOwnPayment(session);
     return { kind: 'failed', text };
   }
   const kept = { pair, order, text, failure: swap.failure ?? error, lost: true, follow };
@@ -150,6 +173,8 @@ export async function payBitcoinSwap(pair: SwapPair, order: SwapOrder): Promise<
   if (!deposit || !swap) return MISMATCH;
   if (isOrderExpired(order, Date.now())) return { kind: 'expired' };
   const session = getOpenPasskey();
+  // The payment belongs to the session that is open now: every later step asks whether it still is (watchSwapSession).
+  const stillOpen = watchSwapSession(session);
   // One signed payment at a time: while the open wallet keeps one (to submit it again, or to follow it), nothing new
   // is prepared or signed, whoever asks. The page shows the kept one instead. A payment on its way that this tab does
   // not know counts as well (the tab was loaded again, or the submit of a tab before it reached wallet-api only after
@@ -168,24 +193,40 @@ export async function payBitcoinSwap(pair: SwapPair, order: SwapOrder): Promise<
     } catch {
       return { kind: 'failed', text: PASSKEY_ERROR_NOT_SENT };
     }
-    if (!read) return { kind: 'failed', text: PASSKEY_ERROR_NOT_SENT };
+    if (!read || !stillOpen()) return { kind: 'failed', text: PASSKEY_ERROR_NOT_SENT };
     if (!read.kept && read.other) return { kind: 'failed', text: PASSKEY_PAYMENT_IN_FLIGHT };
     held = read.kept;
   }
-  if (held) {
-    return held.follow === undefined
-      ? { kind: 'kept', kept: held }
-      : { kind: 'followed', kept: { ...held, follow: held.follow } };
-  }
+  if (held) return heldResult(held);
   // The device's own refusal, kept beside the error of the payment, which may reach this page wrapped by the package.
   let refusal: SwapPayResult | undefined;
+  // The fees, the prepare and the confirmation take time, in which the wallet can be locked, signed out or opened
+  // again, and in which the page can find a payment on its way in wallet-api's list (restoreBitcoinSwap) and keep it.
+  // So the same two questions are asked again after the fees (before anything is prepared), before the confirmation
+  // and directly before the signature: nothing is prepared or signed for a session that is not the open one any more,
+  // also not with the keys of the session that is open by then, and nothing beside a payment the session keeps by
+  // then, which the page shows instead.
+  const goOn = (): boolean => {
+    if (!stillOpen()) {
+      refusal = { kind: 'failed', text: PASSKEY_ERROR_NOT_SENT };
+      return false;
+    }
+    const found = heldSwapPayment(session);
+    if (found) refusal = heldResult(found);
+    return !found;
+  };
   try {
     const paymentId = await sendPasskeyPayment(
       deposit.destination,
       order.amount,
-      (blockchain) => createWalletApi().bitcoinFees(blockchain, session?.token),
+      async (blockchain) => {
+        const fees = await createWalletApi().bitcoinFees(blockchain, session?.token);
+        if (!goOn()) throw new Error(PASSKEY_ERROR_NOT_SENT);
+        return fees;
+      },
       undefined,
       (read) => {
+        if (!goOn()) throw new Error(PASSKEY_ERROR_NOT_SENT);
         try {
           checkBeforeSigning(order, {
             method: 'bitcoin',
@@ -203,6 +244,7 @@ export async function payBitcoinSwap(pair: SwapPair, order: SwapOrder): Promise<
       // meanwhile is not signed, and the package releases the prepared payment. From here on the payment may reach
       // wallet-api whatever becomes of this tab; a tab loaded again finds it in wallet-api's list (restoreBitcoinSwap).
       () => {
+        if (!goOn()) return false;
         if (isOrderExpired(order, Date.now())) {
           refusal = { kind: 'expired' };
           return false;
@@ -210,11 +252,12 @@ export async function payBitcoinSwap(pair: SwapPair, order: SwapOrder): Promise<
         return true;
       },
     );
-    return sentAs(session, paymentId);
+    return sentAs(session, paymentId, stillOpen);
   } catch (error) {
-    if (submitFailureCode(error)) return submitFailed(session, { pair, order }, error);
+    if (submitFailureCode(error)) return submitFailed(session, { pair, order }, error, stillOpen);
     // Every other failure happened before the signature went to wallet-api: nothing was sent (BitcoinSend's contract).
-    releaseSwapPayment(session);
+    // This payment kept nothing (it started only because nothing was kept), so nothing is released: a payment the
+    // page found in wallet-api's list meanwhile stays kept.
     if (refusal) return refusal;
     if (declined(error)) return { kind: 'cancelled' };
     return { kind: 'failed', text: paymentCause(error) ?? PASSKEY_ERROR_NOT_SENT };
@@ -226,12 +269,13 @@ export async function payBitcoinSwap(pair: SwapPair, order: SwapOrder): Promise<
 export async function resubmitBitcoinSwap(kept: KeptSwap): Promise<SwapPayResult> {
   if (kept.follow !== undefined) return { kind: 'followed', kept: { ...kept, follow: kept.follow } };
   const session = getOpenPasskey();
+  const stillOpen = watchSwapSession(session);
   try {
     const paymentId = await resubmitSellPayment(kept.failure);
-    return sentAs(session, paymentId);
+    return sentAs(session, paymentId, stillOpen);
   } catch (error) {
     if (!submitFailureCode(error)) return { kind: 'kept', kept };
-    return submitFailed(session, kept, error);
+    return submitFailed(session, kept, error, stillOpen);
   }
 }
 
