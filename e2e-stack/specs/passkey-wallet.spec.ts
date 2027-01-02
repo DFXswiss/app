@@ -90,12 +90,7 @@ import type { BrowserContext, Page, Request, Route } from '@playwright/test';
 import { apiGet, apiPut } from './fixtures/api-client';
 import { loginAs } from './fixtures/auth';
 import { runSwitchSet } from './fixtures/feature-switches';
-import {
-  followAccountChoice,
-  followSwitch,
-  followWebWalletProof,
-  followWebWalletType,
-} from './fixtures/follow-switch';
+import { followAccountChoice, followSwitch, followWebWalletProof, followWebWalletType } from './fixtures/follow-switch';
 import { historyForm, historyRowUrl, paymentPageUrl } from './fixtures/history-form';
 import { allowHostedNames, pageApiFetch } from './fixtures/hosted-wallet';
 import { queryRows } from './fixtures/db';
