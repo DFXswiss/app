@@ -64,6 +64,7 @@ import {
   PasskeyNetworkSend,
   pageStart,
   TESTNET_NOTICE,
+  WAYSTONE_DRAFTS_NOTICE,
   type NetworkSources,
 } from '../components/home/wallet/passkey-network-receive';
 import type { OpenPasskey } from '../components/home/wallet/passkey-session';
@@ -315,6 +316,16 @@ describe('PasskeyNetworkReceive', () => {
     await renderReceive('mainnet');
     await choose('Lightning');
     expect(screen.queryByTestId('passkey-testnet-notice')).toBeNull();
+  });
+
+  it('says that the Waystone rules are drafts and not active Bitcoin consensus, where Waystone is offered', async () => {
+    const { unmount } = await renderReceive('testnet');
+    expect(screen.getByTestId('passkey-testnet-notice').textContent).toBe(
+      `${TESTNET_NOTICE} ${WAYSTONE_DRAFTS_NOTICE}`,
+    );
+    unmount();
+    await renderReceive('testnet', {}, { networks: ['mutinynet'] });
+    expect(screen.getByTestId('passkey-testnet-notice').textContent).toBe(TESTNET_NOTICE);
   });
 
   it('opens a network named by the link at once', async () => {
@@ -756,6 +767,9 @@ describe('PasskeyNetworkSend', () => {
     expect(screen.queryByRole('group', { name: 'Network' })).toBeNull();
     expect(screen.queryByTestId('bitcoin-send-panel')).toBeNull();
     expect(screen.getAllByTestId('passkey-testnet-notice')).toHaveLength(1);
+    expect(screen.getByTestId('passkey-testnet-notice').textContent).toBe(
+      `${TESTNET_NOTICE} ${WAYSTONE_DRAFTS_NOTICE}`,
+    );
     expect(screen.getByTestId('passkey-deposit-network')).toHaveTextContent('Waystone');
     // No sheet over the page: the steps are the page's own.
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -1182,6 +1196,14 @@ describe('PasskeyMainnetOnly', () => {
     await act(async () => answer({ currency: 'CHF' }));
     expect(screen.getByText('A transaction of Mainnet')).toBeInTheDocument();
     expect(onTestnet).not.toHaveBeenCalled();
+  });
+
+  it('opens a Mainnet transaction without waiting for the stored mode where wallet-api offers no Testnet', async () => {
+    mockGetConfig.mockResolvedValue({ families: { evm: false }, networks: { Bitcoin: true, Lightning: true } });
+    const leave = renderPage(jest.fn(() => new Promise<never>(() => undefined)));
+    expect(await screen.findByText('A transaction of Mainnet')).toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-mode-loading')).toBeNull();
+    expect(leave).not.toHaveBeenCalled();
   });
 
   it('leaves for the wallet home on Testnet, without reading again where the mode is known', async () => {

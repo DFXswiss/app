@@ -11,11 +11,13 @@ import {
   MODE_NETWORKS,
   MODE_SAVE_FAILED,
   ensureModeRead,
+  expertModeOffered,
   expertModeOn,
   hostedTestChain,
   knownNetwork,
   MODE_OFF_ELSEWHERE,
   MODE_RATE_LIMITED,
+  MODE_READ_TIMEOUT_MS,
   modeReading,
   modeEpoch,
   modeLoaded,
@@ -159,10 +161,16 @@ describe('offeredMode', () => {
     expect(offeredMode('testnet', offers(['mainnet']))).toBe('mainnet');
   });
 
-  it("keeps the account's mode where no mode offers any, and waits while the mode is read", () => {
+  it('waits for the account only where its answer decides: a sole mode with a network shows at once', () => {
+    expect(offeredMode(undefined, offers(['mainnet']))).toBe('mainnet');
+    expect(offeredMode(undefined, offers(['testnet']))).toBe('testnet');
+    expect(offeredMode(undefined, offers(['mainnet', 'testnet']))).toBeUndefined();
+    expect(offeredMode(undefined, offers([]))).toBeUndefined();
+  });
+
+  it("keeps the account's mode where no mode offers any", () => {
     expect(offeredMode('mainnet', offers([]))).toBe('mainnet');
     expect(offeredMode('testnet', offers([]))).toBe('testnet');
-    expect(offeredMode(undefined, offers(['testnet']))).toBeUndefined();
   });
 });
 
@@ -296,6 +304,37 @@ describe('hostedTestChain', () => {
   });
 });
 
+describe('expertModeOffered', () => {
+  const testnetOffered = (policy: ReturnType<typeof only> | undefined) =>
+    networksOf('testnet', policy, 'mainnet').length > 0;
+
+  it('follows the networks of Testnet wallet-api offers, for every state of the account', () => {
+    modeLoading('a');
+    modeLoaded('a', { expertMode: false, networkMode: 'mainnet' });
+    // wallet-api offers Waystone or Mutinynet.
+    expect(expertModeOffered(getModeState(), testnetOffered(only('Bitcoin', 'Waystone')))).toBe(true);
+    expect(expertModeOffered(getModeState(), testnetOffered(only('Bitcoin', 'BitcoinMutinynet')))).toBe(true);
+    expect(expertModeOffered(undefined, testnetOffered(only('Waystone')))).toBe(true);
+    // wallet-api offers none: its switch is off, it names no networks (an older version), or no config answered yet.
+    expect(expertModeOffered(getModeState(), testnetOffered(only('Bitcoin', 'Spark', 'Lightning')))).toBe(false);
+    expect(expertModeOffered(getModeState(), testnetOffered(policyOf({})))).toBe(false);
+    expect(expertModeOffered(getModeState(), testnetOffered(undefined))).toBe(false);
+    expect(expertModeOffered(undefined, false)).toBe(false);
+  });
+
+  it('stays for an account that stored Expert mode, and never shows with the switch off', () => {
+    modeLoading('a');
+    expect(expertModeOffered(getModeState(), false)).toBe(false);
+    modeLoaded('a', { expertMode: true, networkMode: 'testnet' });
+    expect(expertModeOffered(getModeState(), false)).toBe(true);
+    modeLoading('a');
+    modeReadFailed('a', disabled());
+    expect(expertModeOffered(getModeState(), false)).toBe(false);
+    FeatureFlags.walletExpertMode = false;
+    expect(expertModeOffered(getModeState(), true)).toBe(false);
+  });
+});
+
 describe('shownMode', () => {
   it('is always Mainnet while the switch is off, without reading anything', () => {
     FeatureFlags.walletExpertMode = false;
@@ -338,6 +377,33 @@ describe('shownMode', () => {
     modeLoading('a');
     modeReadFailed('a', null);
     expect(getModeState()).toEqual({ token: 'a', status: 'failed' });
+  });
+});
+
+describe('a read of the mode that gets no answer', () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  it('counts as failed after its time, so the wallet shows Mainnet, and a later answer still counts', () => {
+    modeLoading('a');
+    jest.advanceTimersByTime(MODE_READ_TIMEOUT_MS - 1);
+    expect(shownMode(getModeState(), 'a')).toBeUndefined();
+    jest.advanceTimersByTime(1);
+    expect(getModeState()).toEqual({ token: 'a', status: 'failed' });
+    expect(shownMode(getModeState(), 'a')).toBe('mainnet');
+    modeLoaded('a', { expertMode: true, networkMode: 'testnet' });
+    expect(shownMode(getModeState(), 'a')).toBe('testnet');
+  });
+
+  it('gives every session its own time and leaves an answered one alone', () => {
+    modeLoading('a');
+    jest.advanceTimersByTime(MODE_READ_TIMEOUT_MS - 1);
+    modeLoading('b');
+    jest.advanceTimersByTime(1);
+    expect(getModeState()).toEqual({ token: 'b', status: 'loading' });
+    modeLoaded('b', { expertMode: true, networkMode: 'testnet' });
+    jest.advanceTimersByTime(MODE_READ_TIMEOUT_MS);
+    expect(shownMode(getModeState(), 'b')).toBe('testnet');
   });
 });
 
@@ -388,8 +454,9 @@ describe('the mode of a session', () => {
     const loading = modeEpoch();
     expect(loading).toBeGreaterThan(start);
     modeLoaded('a', { currency: 'CHF', expertMode: false, networkMode: 'mainnet' });
+    // The first answer of a session changes no shown mode: a reply that started before it still counts.
     const mainnet = modeEpoch();
-    expect(mainnet).toBeGreaterThan(loading);
+    expect(mainnet).toBe(loading);
     // The same mode again (Expert mode on with Mainnet shows Mainnet as before): no new epoch.
     modeLoaded('a', { expertMode: true, networkMode: 'mainnet' });
     expect(modeEpoch()).toBe(mainnet);

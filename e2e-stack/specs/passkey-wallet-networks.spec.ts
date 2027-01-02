@@ -7,8 +7,9 @@
  * Default case: wallet-api's `loc` profile, where Spark, Lightning, Ethereum and Waystone are not offered and the session's
  * Bitcoin chain (regtest) is, so Mainnet has exactly one network. A build of the test switch set reads the runtime
  * switch-off of the page fixture (fixtures/expert-mode.ts, switchExpertModeOff), so its settings offer no Expert mode; a
- * build of another set offers it exactly while its switch walletExpertMode is on. The account stays on Mainnet in either
- * case. What it proves:
+ * build of another set offers it only while its switch walletExpertMode is on and wallet-api offers a network of Testnet
+ * (`networks` of the config answer: BitcoinMutinynet or Waystone), which the `loc` profile does not. The account stays
+ * on Mainnet in either case. What it proves:
  * Receive and Send open that one network at once, without a choice. A build of the test switch set serves the regtest
  * chain. A build of another set treats regtest as a hosted build does (CONTRIBUTING.md, "The switch set of a run"): both
  * pages then name Bitcoin Onchain, say that it is not available and offer no other network. A link to a network
@@ -67,6 +68,7 @@ import {
   whileWalletApiDevWaystone,
   withWaystoneNetworkUp,
 } from './fixtures/wallet-api';
+import { generationMissing, recordLive } from './fixtures/waystone-live';
 
 /** The registry identifiers `networks` names (DFXswiss/wallet-api#233), every one of them in every answer. */
 const NETWORK_IDS = [
@@ -147,11 +149,17 @@ test.describe('Passkey wallet: the networks wallet-api offers, one on Mainnet', 
     expect(networks.Spark, 'wallet-api does not offer Spark').toBe(false);
     expect(networks.Lightning, 'wallet-api does not offer Lightning').toBe(false);
 
-    // The settings offer Expert mode only where the build has it on (see the header).
+    // The settings offer Expert mode only where the build has it on and wallet-api offers a network of Testnet, read from
+    // the config answer the app itself loaded (see the header).
+    const testnetOffered = networks.BitcoinMutinynet || networks.Waystone;
+    test.info().annotations.push({
+      type: 'wallet-api network',
+      description: `Testnet=${testnetOffered ? 'offered' : 'not offered'}`,
+    });
     await page.getByRole('button', { name: 'Settings' }).click();
     const settings = page.getByRole('dialog', { name: 'Settings' });
     await expect(settings).toBeVisible();
-    await expect(settings.getByTestId('passkey-settings-expert')).toHaveCount(expertMode ? 1 : 0);
+    await expect(settings.getByTestId('passkey-settings-expert')).toHaveCount(expertMode && testnetOffered ? 1 : 0);
     await page.keyboard.press('Escape');
     await expect(settings).toHaveCount(0);
 
@@ -237,6 +245,7 @@ if (profile === 'none' || profile === 'waystone') {
         const path = new URL(request.url()).pathname;
         if (path.startsWith('/v1/wallet/waystone/')) waystone.push(path);
       });
+      const live = recordLive(page);
       const noPicker = async () => {
         await expect(page.getByRole('group', { name: 'Network' })).toHaveCount(0);
         await expect(page.getByTestId('passkey-network-hint')).toHaveCount(0);
@@ -263,9 +272,16 @@ if (profile === 'none' || profile === 'waystone') {
             }
             expect(waystone).toEqual([]);
           } else {
-            await expectTestnetNetwork(page, 'waystone', 'ready', { timeout: 120_000 });
             const account = await walletAccountOfCredential(await device.onlyCredentialId(), 'dev');
             expect(account).toBeDefined();
+            // A wallet-api without the app's rules generation: Waystone is unavailable, and nothing registers.
+            if (await generationMissing(page, live)) {
+              await noPicker();
+              expect(await waystoneAddresses(account!.wallet_account_id)).toEqual([]);
+              expect(requests).toEqual([]);
+              return;
+            }
+            await expectTestnetNetwork(page, 'waystone', 'ready', { timeout: 120_000 });
             const addresses = await waystoneAddresses(account!.wallet_account_id);
             expect(addresses).toHaveLength(1);
             expect(addresses[0].address).toMatch(/^bcrt1z/);

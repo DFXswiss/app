@@ -29,7 +29,7 @@ import { GlassDesignContext } from './passkey-glass/context';
 import { lockWallet } from './passkey-guard';
 import { liveReadRefused, liveRetryDelay, useAssetVersion, useLiveInterrupted, usePushedVersion } from './passkey-live';
 import { OFFLINE_HINT, useOnline } from './passkey-offline';
-import { formatAssetBalance, formatSyncedAt, readRegistryCache } from './passkey-portfolio';
+import { BALANCE_NOT_CURRENT, formatAssetBalance, formatSyncedAt, readRegistryCache } from './passkey-portfolio';
 import { SYNCING } from './passkey-portfolio-chart';
 import {
   fiatKey,
@@ -57,7 +57,6 @@ export const POSITION_UNAVAILABLE = 'Your position is not available at the momen
 export const UPDATE_MISSING = 'The latest update has not arrived.';
 export const LIVE_INTERRUPTED = 'Live updates are interrupted. New data may be missing.';
 export const CHART_NOT_CURRENT = 'The chart is not current.';
-export const BALANCE_NOT_CURRENT = 'The balance is not current.';
 
 // How long a read in the background may take before the shown answer is marked: a slower one must not pass as current.
 export const OUTDATED_AFTER_MS = 1_000;

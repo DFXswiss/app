@@ -2435,6 +2435,8 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   only `Waystone` true, `Bitcoin` and `Lightning` true, or `Bitcoin` and `Spark` true), and runs it as
   `wallet-api-dev-waystone` behind the real front-api, wallet-link-dev and DEV's database, with the hosted DEV build
   of the app; nothing of the config is stubbed, and the case reads `networks` from the answer the app loads. The
+  Waystone profile follows the rules generation of the given wallet-api, recorded on the case: without
+  `rulesVersion: 3` it proves that the one row is unavailable and nothing is registered, not the registration. The
   Lightning and Spark profiles use the one Spark session on the Spark simulator of `wallet-sync-dev` ("Spark in DEV" of
   `e2e-stack/README.md`): the receive of the offered network only, the refusal of a scanned destination of the other
   network with nothing prepared (wallet-api's destination check refuses it first; the app's own gate of the same rule
@@ -2805,7 +2807,8 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   the config answer the app loads: a choice for several networks of a mode, the deposit view at once for one. It follows the switch
   `walletExpertMode` of the switch set of the run: while that is off, Receive offers the families of the same networks
   where there is a choice (several of them, or the Ethereum address), the settings offer no mode, and the case ends on
-  Mainnet. Its loc counterpart
+  Mainnet. The settings offer no mode either while wallet-api offers no network of Testnet (`BitcoinMutinynet` or
+  `Waystone` in `networks`), whatever the switch says, and the case ends on Mainnet then too. Its loc counterpart
   `e2e-stack/specs/passkey-wallet-networks.spec.ts` checks one network on Mainnet: a build of the test switch set serves
   the regtest chain, a build of another set names Bitcoin Onchain on Receive and Send and says that it is not available.
   Its isolated cases are described under "Isolated wallet-api network profiles".
@@ -2838,20 +2841,23 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
 - **Waystone registration in the harness: wallet-api in DEV in the shared mode, without a node.**
   `e2e-stack/specs/passkey-waystone-registration.spec.ts` opens a new wallet (a PRF passkey, a password account and an
   e-mail and password account, each not kept unlocked) on `https://dev-app.dfx.swiss` (the
-  DEV build, the only host where the app opens Waystone) against `wallet-api-dev-waystone`, the wallet-api image with
+  DEV build on its own host, as the app opens Waystone only there) against `wallet-api-dev-waystone`, the wallet-api image with
   `ENVIRONMENT=loc`, `WALLET_LOC_PROFILE=dev` and `WAYSTONE_REGTEST_MODE=shared` on `wallet-db-dev`, reached through the upstream `waystone` of
   `wallet-link-dev`. Waystone is a network of Testnet in Expert mode (DFXswiss/app#2315): each case turns on Settings ->
-  Expert mode -> Testnet (switch `walletExpertMode` on, wallet-api's settings of DFXswiss/wallet-api#232) and reads
+  Expert mode -> Testnet (switch `walletExpertMode` on, a network of Testnet offered by wallet-api, wallet-api's settings of DFXswiss/wallet-api#232) and reads
   Waystone through the shared screens only: its state on the Testnet home and its notice (alert, Try again; no row and no balance), the common history (the
   welcome grant's row with its state) and the deposit view of the one Receive flow. It proves the first opening's
   registration of the stable Waystone address after a refusal: the refusal with Try again in Waystone's notice, the wallet
   repeating the registration by itself until wallet-api stores it, then Waystone ready and the grant's state, exactly one stable address and one welcome grant row in
   wallet-api's database, the same address in Receive, and the same address and single grant after a reload. A second
-  case proves the hard cut of the DFX test network v2 (DFXswiss/wallet-api#231, DFXswiss/packages#392): an account
-  whose stable address is still the earlier single-key one, with its grant paid there, opens the wallet; it
-  registers the triple address, wallet-api archives the earlier one in `waystone_retired_address` (funded) and keeps
-  the account's one grant, and the screen names no coin on Waystone, nothing received, the grant only as one of an
-  earlier address and the triple address in Receive, also after a reload. Each case runs for a PRF passkey, a password
+  case proves the change of the rules generation (the published BIP drafts on the DFX test network v3): an account
+  whose stable address is still the triple address of generation 2, with its grant paid there, opens the wallet; it
+  registers the current address, wallet-api archives the earlier one in `waystone_retired_address` (funded) and gives
+  the account the grant once on the new generation, and the screen names no coin on Waystone, nothing received, the new
+  grant as pending and the current address in Receive, also after a reload. Both cases follow the generation of the
+  run's wallet-api, recorded on the case: where its account answer carries no `rulesVersion: 3`, they prove instead that
+  Waystone is unavailable without an alert or Try again, that the page only read the account, and that
+  wallet-api's rows are unchanged; such a run proves no registration. Each case runs for a PRF passkey, a password
   account (a passkey without PRF) and an e-mail and password account; the last two do not keep the wallet unlocked, so
   each reload goes through the unlock step with the password before the triple identity exists, and nothing of Waystone
   shows before it. The wallet is created on wallet-api-dev, which
@@ -2859,29 +2865,32 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   case first checks that Waystone's notice shows the network as unreachable and that wallet-api was only read and holds no
   address, grant or archived address for the account. Its starting state is the earlier address row and its paid
   grant row, written after that check and before the visitor opens the wallet again on wallet-api-dev-waystone; it
-  needs the wallet-api of #231 in the harness. A green run of that case does not prove that the earlier address is the wallet's real earlier single-key
-  address (the row has a random address in the shape of one, no key of the visitor's seed), that wallet-api#231 marks
+  needs a wallet-api with `waystone_retired_address` in the harness. A green run of that case does not prove that the earlier address is the wallet's real earlier
+  address (the row has a random address in the shape of one, no key of the visitor's seed), that wallet-api marks
   an earlier address as funded from coins the sync service recorded (`funded` comes here only from the planted
   `confirmed` grant row, no `waystone_incoming` or `waystone_utxo` row), or any payout or spend on a chain. These cases are declared
   only where the build allows Waystone: in a build of the test switch set. They follow
   wallet-api's `waystoneWelcomeGrant` (off: the same registration, no new grant and none in the history; the earlier
-  grant of the hard cut stays in the database), its feature `waystoneRegtest` and its network `Waystone`, and, to choose
+  grant stays in the database), its feature `waystoneRegtest` and its network `Waystone`, and, to choose
   Testnet, the app switch `walletExpertMode` and wallet-api's `walletSettings` (one off: the case proves that Waystone is
   out of reach; where wallet-api offers nothing on Mainnet the wallet shows Testnet by itself, and the registration needs
   neither `walletExpertMode` nor `walletSettings`) and the app
   switch `walletReload` (off: nothing is restored, and the visitor signs in again, the e-mail account with its address
   and password). Any other run
-  declares one case per kind of wallet instead: the settings offer Expert mode exactly while its switch is on (Testnet
+  declares one case per kind of wallet instead: the settings offer Expert mode exactly while its switch is on and
+  wallet-api offers a network of Testnet in `networks` of its config answer (Testnet
   then names Waystone as unavailable where wallet-api offers it), a link to Waystone says that it is not available (where the wallet shows Testnet by itself, its notice on the home and its Receive page say so), the page asks no live Waystone
   route, and wallet-api holds no address, grant or archived address. What is
   replaced: there is no Waystone node, submission queue or grant reserve, and no sync service runs in the shared
   mode. The case writes the one row of `waystone_node_state` as `ok`, checked now, as the visitor's starting condition
   (a network that is up), again every 15 s while the case runs because wallet-api admits a registration only while that
   row is younger than 60 s, and puts the earlier row back afterwards; in production the sync service writes it from the
-  node every few seconds. The refusal is wallet-api's database refusing the insert, a `CHECK (false) NOT VALID` constraint on
+  node every few seconds. Where wallet-api has rules generations, the row also names generation 3 (`rules_version`,
+  `rules_checked_at`), because wallet-api counts no other check. The refusal is wallet-api's database refusing the insert, a `CHECK (false) NOT VALID` constraint on
   `waystone_live_address` that the case adds and drops, so wallet-api answers 500. The address and the grant row are
   wallet-api's own writes. A green run does not prove any node, sync, mining, submission or payout of the grant (in the
-  first case it stays `pending`, in the hard-cut case it is a planted `confirmed` row; the opt-in acceptance `waystone-dev.acceptance.ts` pays and confirms it on the deployed DEV),
+  first case it stays `pending`, in the second the earlier one is a planted `confirmed` row and the new one stays
+  `pending`; the opt-in acceptance `waystone-dev.acceptance.ts` pays and confirms it on the deployed DEV),
   payments, which real failure would refuse a registration in production, or the silent reopen after a confirmation
   setting that changed, which needs wallet-api's `transactionPasskeyConfirmation` to change during a session; the unit
   tests of `passkey-waystone.tsx` cover that path.

@@ -69,6 +69,9 @@ interface PasskeySettingsSheetProps {
 export interface ExpertSettings {
   // The mode of the open session, undefined before its read started.
   state: ModeState | undefined;
+  // Whether wallet-api offers a network of Testnet (offersMode). Without one Expert mode has nothing to choose: an
+  // account that stored it can only turn it off, and the wallet is on Mainnet.
+  testnetOffered: boolean;
   onExpertMode: (on: boolean) => void;
   onNetworkMode: (mode: NetworkMode) => void;
   // Reads the mode again after a failed read.
@@ -340,7 +343,7 @@ function DisplayGroup({
 }
 
 // Expert mode in the Display group, with the same choice buttons as the currency and the language: Off and On, and while
-// it is on, Mainnet and Testnet. A choice shows as made only once wallet-api stored it; until then, while the mode is
+// it is on and wallet-api offers a network of Testnet, Mainnet and Testnet. A choice shows as made only once wallet-api stored it; until then, while the mode is
 // read and where it cannot be stored, the buttons wait and a line says why. There is no Expert mode of this tab alone.
 // The glass design (`fold`) has a group of its own for it (Advanced): a row that names what applies and unfolds the
 // choice, and while Expert mode is on one block per function below it. A further function is one more SettingsBlock.
@@ -361,7 +364,7 @@ function ExpertModeChoice({
   onLabel: string;
   fold?: SettingsGroupProps['toggle'];
 }): JSX.Element {
-  const { state } = expert;
+  const { state, testnetOffered } = expert;
   const ready = state?.status === 'ready' ? state : undefined;
   const on = ready?.settings.expertMode === true;
   const disabled = busy || ready === undefined || ready.saving !== undefined;
@@ -407,7 +410,7 @@ function ExpertModeChoice({
       )}
     </>
   );
-  const networkMode = ready?.settings.networkMode ?? 'mainnet';
+  const networkMode = (testnetOffered && ready?.settings.networkMode) || 'mainnet';
   const offOn = (describedBy: string | undefined) => (
     <div role="group" aria-labelledby="passkey-settings-expert-mode" aria-describedby={describedBy} className={choices}>
       {[false, true].map((value) => (
@@ -465,7 +468,7 @@ function ExpertModeChoice({
             </SettingsBlock>
             {reasons}
             {/* Off, the functions are hidden: out of sight and of the tab order. */}
-            <GlassReveal id="passkey-settings-expert-functions" open={on}>
+            <GlassReveal id="passkey-settings-expert-functions" open={on && testnetOffered}>
               <SettingsBlock
                 id="passkey-settings-network-mode"
                 label={t('Network')}
@@ -486,7 +489,7 @@ function ExpertModeChoice({
       </p>
       {offOn(unavailable ? 'passkey-settings-expert-unavailable' : undefined)}
       {reasons}
-      {on && (
+      {on && testnetOffered && (
         <>
           <p id="passkey-settings-network-mode" className="px-4 pb-2 pt-1 text-base font-medium">
             {t('Network')}

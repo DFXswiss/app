@@ -7,6 +7,8 @@ import {
   WAYSTONE_FEATURE,
   WAYSTONE_MIN_SATS,
   waystoneBalance,
+  waystoneBalanceSync,
+  waystoneEarlierPayment,
   waystoneEnvironmentAllowed,
   waystoneExplorerLink,
   waystoneGrantRetired,
@@ -25,8 +27,11 @@ import {
   type WaystoneWelcomeGrant,
 } from '../../../util/waystone-wallet';
 import { TXID_COPIED, useCopyFeedback } from './passkey-copy';
-import { passkeyErrorMessage } from './passkey-error-text';
+import { PASSKEY_ERROR_OUTCOME_UNKNOWN, passkeyErrorMessage } from './passkey-error-text';
+import { getLiveVersion, useLiveStreamRuns, useLiveVersion } from './passkey-live';
+import { BALANCE_NOT_CURRENT, formatSyncedAt } from './passkey-portfolio';
 import type { OpenPasskey } from './passkey-session';
+import { PAYMENT_MAY_HAVE_BEEN_SENT } from './passkey-submit';
 import {
   CopyStatus,
   GroupedAddress,
@@ -48,18 +53,20 @@ import { useSendPageStep } from './passkey-wallet-page';
 import { createWalletClient } from './wallet-client';
 
 // Waystone, the official public test network of waystone.info, as one network of Testnet in Expert mode (switch
-// walletExpertMode, DFXswiss/app#2315): the protocol of #2314 - the wallet's own stable triple address (secp256k1 +
-// P-521 + SHRINCS, the only identity since the hard cut of 2026-12-20), registered each time a view of Testnet with
+// walletExpertMode, DFXswiss/app#2315): the protocol of #2314 - the wallet's own stable address (secp256k1 +
+// secp521r1 + SHRINCS, key type 0x43 of the published BIP drafts, the only identity), registered each time a view of Testnet with
 // Waystone opens in an unlocked session (the home page, its deposit view, its Send steps;
 // wallet-api pays the welcome grant of a new account once, as a real payment on the chain; never again), its confirmed
 // balance on the Send steps, from the coins wallet-api reports, the review of a payment the package checked with its fee, the wallet's standard
 // payment confirmation, and the explorer links of waystone.info - behind the wallet's shared screens only: its
 // notice on the home page and the rows of the common history (WaystoneNetworkSource, passkey-testnet-assets.tsx), the deposit view of the one
 // Receive flow (WaystoneDepositSource) and the review and result of the one Send page (WaystoneSendPanel). There is no
-// Waystone section, sheet or chooser of its own. util/waystone-wallet.ts opens the wallet only on DEV (switch
-// waystoneRegtest); everywhere else every adapter answers unavailable and reads nothing. Only an account answer in the
-// shared mode makes it ready; any other mode is unavailable. There is no faucet, no key choice and nothing a user
-// claims.
+// Waystone section, sheet or chooser of its own. util/waystone-wallet.ts opens the wallet on the hosts of DEV,
+// STG and PRD while wallet-api offers Waystone (switch waystoneRegtest); everywhere else every adapter answers
+// unavailable and reads nothing. Only an account answer in the
+// shared mode makes it ready; any other mode is unavailable, and so is a wallet-api that does not offer this app's rules
+// generation (`waystone-generation-unavailable`), in both cases without an error. There is no faucet, no key choice and
+// nothing a user claims.
 
 type Translate = (key: string, params?: Record<string, string>) => string;
 
@@ -69,8 +76,9 @@ type Translate = (key: string, params?: Record<string, string>) => string;
 export const WAYSTONE_HISTORY_NETWORK = 'Bitcoin (Waystone)';
 
 /**
- * How long Waystone waits after one read of the account ends before it reads again, while the page is visible.
- * wallet-api admits 600 account reads per wallet account in a sliding hour (WAYSTONE_LIVE_READS_PER_HOUR,
+ * How long Waystone waits after one read of the account ends before its timer reads again, while the page is visible. The
+ * timer is only the fallback: wallet-api's events bring every change (passkey-live.ts), and it runs only for a session
+ * without an event stream and to repeat a refused read or start. wallet-api admits 600 account reads per wallet account in a sliding hour (WAYSTONE_LIVE_READS_PER_HOUR,
  * DFXswiss/wallet-api src/waystone/waystone-regtest.limiter.ts) and refuses more with 429 (a refused read does not
  * count): 15 s are at most 240 reads an hour, which leaves room for a second window of the same wallet and the reads of
  * a payment. That 429 names its wait as `retryAfter` in its body (and as `Retry-After`), which the adapter passes on, so
@@ -125,10 +133,13 @@ export const WAYSTONE_ERROR_TEXT: Record<WaystoneErrorCode, string> = {
   'waystone-live-utxo-locked':
     'Coins of this wallet are held by a payment that is prepared (for up to 10 minutes) or waiting for its block. Nothing was sent. Please try again later.',
   'waystone-live-prepare-expired': 'The prepared payment expired. Nothing was sent. Please check it again.',
-  'waystone-live-prepare-used': 'This payment was already sent once. Nothing was sent again.',
   'waystone-live-submit-refused': 'The DFX server refused the signed payment. Nothing was sent.',
+  // Shown on a screen of its own (`unknown` of SendSheet), under the payment that may have been sent.
+  'waystone-live-submit-unknown': PASSKEY_ERROR_OUTCOME_UNKNOWN,
   'waystone-live-prepare-mismatch': 'The prepared payment did not match your input, so nothing was signed.',
   'waystone-request-failed': 'The DFX server did not answer. Please try again in a moment.',
+  // Never shown: Waystone is hidden for it, without a sentence (`stop` of useWaystone).
+  'waystone-generation-unavailable': 'Waystone is not available in this environment.',
   'waystone-triple-unavailable': 'Waystone is not available in this environment.',
   'waystone-triple-key-type': 'Waystone failed. Nothing was sent.',
   'waystone-triple-locked': 'The wallet is locked. Open it again to use Waystone.',
@@ -137,8 +148,6 @@ export const WAYSTONE_ERROR_TEXT: Record<WaystoneErrorCode, string> = {
   'waystone-triple-confirmation-refused': WAYSTONE_REVIEW_CANCELLED,
   'waystone-triple-confirmation-rejected':
     'The DFX server did not accept the confirmation of this payment. Nothing was sent. Please send it again.',
-  'waystone-triple-txid-mismatch':
-    'The DFX server answered another transaction than the one you confirmed. Check the payments before you send again.',
   'waystone-stable-address-locked':
     'The DFX server keeps another stable Waystone address for this wallet and does not replace it. Waystone stopped.',
   'waystone-prepare-stale':
@@ -152,6 +161,8 @@ export const WAYSTONE_STOPPING_CODES: ReadonlySet<WaystoneErrorCode> = new Set<W
   'waystone-feature-disabled',
   'waystone-regtest-unavailable',
   'waystone-live-address-mismatch',
+  // wallet-api does not offer this app's rules generation: not available, and no error (`stop` of useWaystone).
+  'waystone-generation-unavailable',
   'waystone-triple-unavailable',
   'waystone-triple-locked',
   'waystone-triple-aborted',
@@ -169,6 +180,9 @@ const PAYMENT_STATUS_TEXT: Record<WaystonePayment['status'], string> = {
   rejected: 'Rejected',
 };
 
+/** A payment of an earlier rules generation: its chain has ended, so it has no state, block or link any more. */
+export const PAYMENT_EARLIER_TEXT = 'On an earlier test network';
+
 // The welcome grant of a new wallet (DFXswiss/wallet-api#224): its state only, never a credit. Its coins count once the
 // account lists them as coins.
 export const GRANT_STATUS_TEXT: Record<WaystoneWelcomeGrant['status'], string> = {
@@ -179,7 +193,7 @@ export const GRANT_STATUS_TEXT: Record<WaystoneWelcomeGrant['status'], string> =
 };
 
 /**
- * A grant wallet-api names as retired (DFXswiss/wallet-api#231, hard cut): its address is not the wallet's current one.
+ * A grant wallet-api names as retired: its address is not the wallet's current one.
  * The history says only that the account's one grant belongs to an earlier address and that no new one is available.
  */
 export const GRANT_RETIRED_TEXT =
@@ -218,7 +232,9 @@ type SendStage =
   | { step: 'checking'; destination: string }
   | { step: 'review'; review: PendingReview }
   | { step: 'confirming'; payment: WaystoneConfirmable }
-  | { step: 'done'; sent: WaystoneSent; payment?: WaystoneConfirmable };
+  | { step: 'done'; sent: WaystoneSent; payment?: WaystoneConfirmable }
+  // The signed payment went out, but wallet-api's answer does not say whether it is queued: an open payment, no refusal.
+  | { step: 'unknown'; payment?: WaystoneConfirmable };
 
 /** The hand-over of the open Send steps: only the steps on the page answer the package's review. */
 type ReviewHandler = (payment: WaystoneConfirmable) => Promise<void>;
@@ -248,6 +264,7 @@ function ErrorLine({ notice, t, id }: { notice: NonNullable<Notice>; t: Translat
 function SendSheet({
   wallet,
   balanceSats,
+  notCurrent,
   registerReview,
   gateText,
   onClose,
@@ -259,6 +276,8 @@ function SendSheet({
 }: {
   wallet: WaystoneWallet;
   balanceSats: number;
+  // Why the balance may be an old one, translated; absent for a current one.
+  notCurrent?: string;
   registerReview: (handler: ReviewHandler | undefined) => void;
   // The text of the last failed confirmation (passkey or password), read once the package refused the payment.
   gateText: () => string | undefined;
@@ -333,7 +352,7 @@ function SendSheet({
         setStage({ step: 'recipient' });
       });
     } else if (stage.step === 'review') setStepBack(stage.review.cancel);
-    else if (stage.step === 'done') setStepBack(onClose);
+    else if (stage.step === 'done' || stage.step === 'unknown') setStepBack(onClose);
     else setStepBack(undefined);
   }, [stage, setStepBack, onClose]);
   useEffect(() => {
@@ -356,7 +375,7 @@ function SendSheet({
     if (stage.step === 'review') {
       (sendPageStep ? document.getElementById('passkey-wallet-page-title') : reviewHeading.current)?.focus();
     }
-    if (stage.step === 'done') doneHeading.current?.focus();
+    if (stage.step === 'done' || stage.step === 'unknown') doneHeading.current?.focus();
   }, [stage.step]);
 
   async function send(destination: string): Promise<void> {
@@ -387,7 +406,13 @@ function SendSheet({
     if (!alive.current) return;
     if (result.kind === 'error') {
       const { code } = result;
-      if (code === 'waystone-triple-txid-mismatch') onSent();
+      // The payment may be on its way: its own screen offers no repeat, and the account read now (and every read after
+      // it) shows it in the history once wallet-api lists it.
+      if (code === 'waystone-live-submit-unknown') {
+        setStage({ step: 'unknown', payment: confirmed.current });
+        onSent();
+        return;
+      }
       setStage(code === 'waystone-live-destination-invalid' ? { step: 'recipient' } : { step: 'amount', destination });
       if (code === 'waystone-live-amount-invalid') setInvalidAmount(true);
       const text =
@@ -449,6 +474,11 @@ function SendSheet({
           <p className={`mt-1 ${small} text-dfxGray-800`}>
             {t('Confirmed balance: {{sats}} sats', { sats: String(balanceSats) })}
           </p>
+          {notCurrent && (
+            <p role="status" data-testid="waystone-balance-not-current" className={`${small} text-dfxGray-800`}>
+              {notCurrent}
+            </p>
+          )}
           <button
             type="button"
             className={`${SEND_PRIMARY} mt-4`}
@@ -536,40 +566,74 @@ function SendSheet({
       </SendReviewFrame>,
     );
   }
-  if (stage.step === 'done') {
-    const { sent, payment } = stage;
-    return frame(
-      <SendDoneFrame
-        headingRef={doneHeading}
-        headingId={sendPageStep?.barHidden ? 'passkey-wallet-page-title' : undefined}
-        title={t('Payment sent')}
-        amount={payment ? sats(payment.amountSats) : null}
-        lines={[
-          ...(payment
-            ? [
-                {
-                  label: t('To'),
-                  value: <SendDoneAddress testId="waystone-sent-to" address={payment.destination} />,
-                },
-              ]
-            : []),
-          { label: t('Status'), value: <span>{t('Waiting for confirmation')}</span> },
+  // The lines of a payment that went out: its recipient, state and transaction.
+  const outLines = (payment: WaystoneConfirmable | undefined, status: string, txid: string | undefined) => [
+    ...(payment
+      ? [{ label: t('To'), value: <SendDoneAddress testId="waystone-sent-to" address={payment.destination} /> }]
+      : []),
+    { label: t('Status'), value: <span>{t(status)}</span> },
+    ...(txid !== undefined
+      ? [
           {
             label: t('Transaction'),
             value: (
               <SendTxid
                 testId="waystone-sent-txid"
-                txid={sent.confirmedTxid}
+                txid={txid}
                 copied={feedback?.ok === true}
-                onCopy={() => void copy(sent.confirmedTxid, TXID_COPIED)}
+                onCopy={() => void copy(txid, TXID_COPIED)}
               />
             ),
           },
-        ]}
-        after={<CopyStatus feedback={feedback} text={t} testId="waystone-sent-copy-status" />}
+        ]
+      : []),
+  ];
+  const copyStatus = <CopyStatus feedback={feedback} text={t} testId="waystone-sent-copy-status" />;
+  const outHeadingId = sendPageStep?.barHidden ? 'passkey-wallet-page-title' : undefined;
+  if (stage.step === 'done') {
+    const { sent, payment } = stage;
+    return frame(
+      <SendDoneFrame
+        headingRef={doneHeading}
+        headingId={outHeadingId}
+        title={t('Payment sent')}
+        amount={payment ? sats(payment.amountSats) : null}
+        lines={outLines(payment, 'Waiting for confirmation', sent.confirmedTxid)}
+        after={copyStatus}
         doneLabel={t('Done')}
         onDone={onClose}
       />,
+    );
+  }
+  // An open outcome: the review's frame, without the check mark of a sent payment and without a way to send it again.
+  if (stage.step === 'unknown') {
+    const { payment } = stage;
+    return frame(
+      <SendReviewFrame
+        heading={
+          <h2
+            ref={doneHeading}
+            id={outHeadingId}
+            tabIndex={-1}
+            className="text-[20px] font-bold leading-[1.3] text-dfxBlue-800 focus:outline-none"
+          >
+            {t(PAYMENT_MAY_HAVE_BEEN_SENT)}
+          </h2>
+        }
+        actions={
+          <button type="button" className={SEND_PRIMARY} onClick={onClose}>
+            {t('Done')}
+          </button>
+        }
+        back={null}
+      >
+        <p role="alert" data-testid="waystone-send-unknown" className={`${small} text-dfxBlue-800`}>
+          {t(WAYSTONE_ERROR_TEXT['waystone-live-submit-unknown'])}
+        </p>
+        {payment && <SendAmount value={sats(payment.amountSats)} />}
+        <SendLines lines={outLines(payment, 'Not confirmed yet', payment?.txid)} />
+        {copyStatus}
+      </SendReviewFrame>,
     );
   }
   return frame(steps);
@@ -633,15 +697,24 @@ export function waystoneDeposit(state: WaystoneState): WaystoneDeposit {
  */
 export type WaystoneNetwork =
   | { status: 'loading' }
-  | { status: 'ready'; address: string; confirmedSats: number; unconfirmedSats: number; history: PasskeyTx[] }
+  | {
+      status: 'ready';
+      address: string;
+      confirmedSats: number;
+      unconfirmedSats: number;
+      // Why the balance may be an old one, translated; absent for a current one.
+      notCurrent?: string;
+      history: PasskeyTx[];
+    }
   | { status: 'unavailable'; text?: string }
   | { status: 'error'; text: string; retryAfter?: number; retry: () => void };
 
 // The common history's rows of Waystone: what reached the address (wallet-api's `incoming`: received, change, the
 // welcome grant) and the payments the wallet sent, each with its transaction on the explorer of waystone.info. A welcome
 // grant that is not an incoming output yet shows with its state's sentence (pending, queued or failed). A grant wallet-api
-// names retired (DFXswiss/wallet-api#231) is no receipt of this address. Its row shows the title and a sentence saying
-// the account's one grant belongs to an earlier address, without the grant's status, amount or link.
+// names retired is no receipt of this address. Its row shows the title and a sentence saying the account's one grant
+// belongs to an earlier address, without the grant's status, amount or link. A payment of an earlier rules generation
+// (waystoneEarlierPayment) stays listed with its day and a sentence, without block, pending state or link.
 export function waystoneHistory(
   account: WaystoneAccount,
   address: WaystoneAddress | undefined,
@@ -697,13 +770,15 @@ export function waystoneHistory(
   }
   for (const payment of account.payments) {
     const created = Date.parse(payment.createdAt);
+    // Its chain has ended: the day instead of that chain's block, never pending, and no link (the explorer has none).
+    const earlier = waystoneEarlierPayment(payment);
     rows.push({
       txid: payment.txid,
       type: 'send',
       title: t('Sent'),
       // A payment in a block names its block, as what reached the address does; else the day it was sent.
       date:
-        payment.status === 'confirmed' && payment.height !== null
+        !earlier && payment.status === 'confirmed' && payment.height !== null
           ? t('Block {{height}}', { height: String(payment.height) })
           : Number.isFinite(created)
             ? new Date(created).toLocaleDateString(locale)
@@ -711,18 +786,20 @@ export function waystoneHistory(
       amount: '',
       direction: 'out',
       fiatValue: '',
-      pending: payment.status === 'queued',
+      pending: !earlier && payment.status === 'queued',
       pendingLabel: PAYMENT_STATUS_TEXT.queued,
       // A status the wallet does not know is named as wallet-api names it.
       statusLabel:
         payment.status === 'rejected'
           ? PAYMENT_STATUS_TEXT.rejected
-          : payment.status in PAYMENT_STATUS_TEXT
-            ? undefined
-            : payment.status,
+          : earlier
+            ? PAYMENT_EARLIER_TEXT
+            : payment.status in PAYMENT_STATUS_TEXT
+              ? undefined
+              : payment.status,
       network,
       networkKey: 'waystone',
-      href: waystoneExplorerLink(account, 'tx', payment.txid),
+      href: earlier ? undefined : waystoneExplorerLink(account, 'tx', payment.txid),
       kind: 'payment',
       status: payment.status,
     });
@@ -769,6 +846,21 @@ function waystoneNotReady(state: WaystoneState): WaystoneNotReady {
   return { status: 'loading' };
 }
 
+// What the wallet says beside a Waystone balance that may be old, as it says it of every balance (passkey-asset-details.tsx):
+// wallet-api names it so, or it grew old in the open wallet and no newer answer came (`aged`).
+function balanceNotCurrent(
+  state: WaystoneState,
+  account: WaystoneAccount,
+  t: Translate,
+  locale?: string,
+): string | undefined {
+  const { stale, syncedAt } = waystoneBalanceSync(account);
+  if (!stale && !state.aged) return undefined;
+  return syncedAt
+    ? t('Not current: last synchronized {{time}}.', { time: formatSyncedAt(syncedAt, locale) })
+    : t(BALANCE_NOT_CURRENT);
+}
+
 export function waystoneNetwork(state: WaystoneState, t: Translate, locale?: string): WaystoneNetwork {
   const ready = readyWaystone(state);
   if (!ready) return waystoneNotReady(state);
@@ -777,11 +869,12 @@ export function waystoneNetwork(state: WaystoneState, t: Translate, locale?: str
     status: 'ready',
     address: ready.address.address,
     ...waystoneBalance(ready.account),
+    notCurrent: balanceNotCurrent(state, ready.account, t, locale),
     history: waystoneHistory(ready.account, ready.address, t, locale),
   };
 }
 
-/** The Waystone network of the open session for the Testnet asset list and history; unavailable outside DEV. */
+/** The Waystone network of the open session for the Testnet asset list and history; unavailable on a page that is not its build's own host. */
 export function WaystoneNetworkSource({
   open,
   walletApi,
@@ -859,7 +952,7 @@ export function WaystoneSendView({
   onDone: () => void;
   unavailable: (network: Exclude<WaystoneNetwork, { status: 'ready' }>) => JSX.Element;
 }): JSX.Element {
-  const { translate } = useSettingsContext();
+  const { translate, locale } = useSettingsContext();
   const t: Translate = (key, params) => translate('screens/home', key, params);
   const ready = readyWaystone(state);
   // The wallet whose steps were shown: once they are on the page they stay while Waystone is ready, also when a read
@@ -868,7 +961,7 @@ export function WaystoneSendView({
   const shownFor = useRef<WaystoneWallet | undefined>(undefined);
   if (ready && (shownFor.current === ready.wallet || !state.nodeDown)) {
     shownFor.current = ready.wallet;
-    return sendSheetOf(state, ready, onDone, t);
+    return sendSheetOf(state, ready, onDone, t, locale);
   }
   // Before the steps start, a send needs the network: while it does not answer the page says so as for every other
   // refusal (a ready wallet comes here only with its network down).
@@ -883,6 +976,8 @@ export interface WaystoneState {
   address: WaystoneAddress | undefined;
   notice: Notice;
   nodeDown: boolean;
+  // The balance of `account` grew old in the open wallet, and no newer answer came.
+  aged: boolean;
   read: (target: WaystoneWallet) => Promise<unknown>;
   retry: () => void;
   stop: (target: WaystoneWallet, code: WaystoneErrorCode | undefined) => void;
@@ -893,7 +988,8 @@ export interface WaystoneState {
 }
 
 // The Waystone wallet of the open session: opened while the switch is on, the account read first, the stable address
-// registered, the account read again every WAYSTONE_POLL_MS while the page is visible, and the payment confirmation.
+// registered, the account read again on every event of wallet-api (the live version, passkey-live.ts), and the payment
+// confirmation. Only a session without an event stream reads every WAYSTONE_POLL_MS while the page is visible.
 // Another session, a lock, the switch going off or leaving the page ends its use. A first start that ended in a refusal
 // Waystone does not stop at (the server or the network did not answer) is run again by the poll's timer, as the start
 // of a quietly reopened wallet is.
@@ -909,6 +1005,10 @@ export function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phas
   const [address, setAddress] = useState<WaystoneAddress>();
   const [notice, setNotice] = useState<Notice>();
   const [nodeDown, setNodeDown] = useState(false);
+  const [aged, setAged] = useState(false);
+  // When the balance of the last account answer grows old (Date.now()); undefined while only wallet-api's events change
+  // its age, or for a balance it already names old.
+  const agedAt = useRef<number | undefined>(undefined);
   const [visible, setVisible] = useState(document.visibilityState !== 'hidden');
   // Raised once wallet-api's config was read again after a confirmation the package and the gate disagreed on: the
   // wallet opens anew with it, in place (`reopenQuietly`: the state shown so far stays until the new wallet answers).
@@ -923,6 +1023,12 @@ export function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phas
   // The wallet of the current session; an answer for another one is dropped.
   const live = useRef<WaystoneWallet | undefined>(undefined);
   const reading = useRef<WaystoneWallet | undefined>(undefined);
+  // The wallet an event came for while a read ran: that read may have missed the change, so one more follows it.
+  const readAgain = useRef<WaystoneWallet | undefined>(undefined);
+  const liveVersion = useLiveVersion();
+  const streamRuns = useLiveStreamRuns();
+  // The live version this hook has followed: the first render is no event.
+  const followedVersion = useRef(getLiveVersion());
   // Not before this time (Date.now()) does the poll read again: wallet-api's `retryAfter` of the last refusal.
   const pollNotBefore = useRef(0);
   // How often the poll has repeated the start of the current wallet since its start last ended ready
@@ -942,7 +1048,7 @@ export function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phas
     if (live.current !== target) return;
     live.current = undefined;
     target.dispose();
-    setPhase(code ? { step: 'stopped', code } : { step: 'hidden' });
+    setPhase(code && code !== 'waystone-generation-unavailable' ? { step: 'stopped', code } : { step: 'hidden' });
   }
 
   function refused(target: WaystoneWallet, result: { code: WaystoneErrorCode; retryAfter?: number }): void {
@@ -959,8 +1065,8 @@ export function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phas
   }
 
   // `legacy`: the first read of an open, where an answer that names another address than the wallet's (the package
-  // refuses it as `waystone-live-address-mismatch`, as a wallet-api before the hard cut answers an account that still
-  // holds an earlier disposable address) is no refusal but the cue to register the triple address first.
+  // refuses it as `waystone-live-address-mismatch`, for an account that still holds an earlier address) is no refusal but
+  // the cue to register the current address first. The adapter has checked wallet-api's rules generation before that.
   // `keepNotice`: a read inside a start the poll repeats leaves the shown refusal, the node-down view and their Try again
   // in place; the start sets both from the account once it ended ready, or a new refusal replaces them.
   async function read(
@@ -970,15 +1076,18 @@ export function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phas
   ): Promise<WaystoneAccount | 'legacy' | undefined> {
     if (reading.current === target) return undefined;
     reading.current = target;
+    if (readAgain.current === target) readAgain.current = undefined;
     let result: Awaited<ReturnType<WaystoneWallet['account']>>;
     try {
       result = await target.account();
     } finally {
       if (reading.current === target) reading.current = undefined;
+      followUp(target);
     }
     if (live.current !== target) return undefined;
     if (result.kind === 'error' && legacy && result.code === 'waystone-live-address-mismatch') return 'legacy';
     if (result.kind === 'error') {
+      if (agedAt.current !== undefined && agedAt.current <= Date.now()) setAged(true);
       refused(target, result);
       return undefined;
     }
@@ -989,23 +1098,46 @@ export function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phas
     }
     pollNotBefore.current = 0;
     setAccount(result.value);
+    const { currentForMs } = waystoneBalanceSync(result.value);
+    agedAt.current = currentForMs === undefined ? undefined : Date.now() + Math.max(currentForMs, WAYSTONE_POLL_MS);
+    setAged(false);
     if (!keepNotice) {
-      setNodeDown(result.value.node.status === 'unavailable');
+      setNodeDown(result.value.node.status !== 'ok');
       setNotice(undefined);
     }
     return result.value;
+  }
+
+  // An event of wallet-api: the account of a ready wallet is read again. One that comes while a read or the start runs is
+  // followed by one more read after it. While wallet-api's `retryAfter` holds, the timer reads instead (below), and a
+  // wallet whose start has not ended ready is read by its start.
+  function follow(target: WaystoneWallet): void {
+    if (live.current !== target) return;
+    if (reading.current === target || starting.current === target) {
+      readAgain.current = target;
+      return;
+    }
+    if (readyWallet.current !== target || pollNotBefore.current > Date.now()) return;
+    void read(target);
+  }
+
+  // Runs the read asked for meanwhile, after the answer of the read or start that has just ended is taken in.
+  function followUp(target: WaystoneWallet): void {
+    if (readAgain.current !== target || starting.current === target) return;
+    readAgain.current = undefined;
+    void Promise.resolve().then(() => follow(target));
   }
 
   // The account first, then the wallet's stable address: its registration (on every open of the unlocked wallet, after a
   // sign-in, a new wallet or a reload alike) is what lets wallet-api pay the welcome grant of a new wallet. The account
   // is read again after it, and only an answer in the shared mode makes Waystone ready.
   //
-  // An account that still holds an earlier address (a disposable one of the old page /wallet/waystone, or the earlier
-  // single-key stable one). Under the hard cut wallet-api answers it with `address: null`, a balance of 0, no coins and
-  // no incoming outputs until the triple address is registered (DFXswiss/wallet-api#231), and the package passes that
-  // answer on; the start then registers the triple address as for a new wallet, and wallet-api replaces the earlier
-  // address with it once. Its coins stay behind, it pays no second welcome grant (an earlier grant comes back as
-  // `retired`), and the app offers nothing of the earlier key. A wallet-api that names the earlier address instead is
+  // An account that holds an address of an earlier generation: wallet-api answers it with `address: null`, a balance of
+  // 0, no coins and no incoming outputs until the current address is registered, and the package passes that answer on;
+  // the start then registers the current address as for a new wallet, and wallet-api replaces the earlier one with it
+  // once. Its coins stay on the old chain, whether the account gets the welcome grant of the new generation is
+  // wallet-api's decision (a grant it names `retired` is shown as one of an earlier address), and the app offers nothing
+  // of the earlier key. A wallet-api that names the earlier address instead is
   // refused by the package as another address, which the first read takes as the same cue (`legacy`). A stable address
   // wallet-api does not replace is locked (409 WaystoneStableAddressLocked), which stops Waystone and replaces nothing.
   //
@@ -1027,13 +1159,14 @@ export function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phas
       setAddress(registered.value);
       const account = await read(target, false, fromPoll);
       if (!account || account === 'legacy' || live.current !== target) return;
-      setNodeDown(account.node.status === 'unavailable');
+      setNodeDown(account.node.status !== 'ok');
       setNotice(undefined);
       readyWallet.current = target;
       startRepeats.current = 0;
       setPhase({ step: 'ready' });
     } finally {
       if (starting.current === target) starting.current = undefined;
+      followUp(target);
     }
   }
 
@@ -1086,6 +1219,8 @@ export function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phas
       pollNotBefore.current = 0;
       setPhase({ step: 'loading' });
       setAccount(undefined);
+      agedAt.current = undefined;
+      setAged(false);
       setAddress(undefined);
       setNotice(undefined);
       setNodeDown(false);
@@ -1106,6 +1241,34 @@ export function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phas
     return () => document.removeEventListener('visibilitychange', onVisibility);
   }, []);
 
+  // wallet-api sends an event when the account changes (an address, payment, grant or output, or the state of the node),
+  // and every refresh of the open wallet raises the live version: the account is read again at once.
+  useEffect(() => {
+    if (followedVersion.current === liveVersion) return;
+    followedVersion.current = liveVersion;
+    if (live.current) follow(live.current);
+  }, [liveVersion]);
+
+  // wallet-api sends an event for every change its sync service makes, but none for a balance that only grows old because
+  // the service stopped: once the shown balance is old, the account is read once. An answer brings the balance with its
+  // new age; a refusal, or wallet-api's wait that admits no read, leaves the balance shown as not current. Never sooner
+  // than WAYSTONE_POLL_MS after the last answer, whatever the clock of the device says, so these reads stay within the
+  // budget. A hidden page reads nothing; visible again, it reads at once where the balance grew old meanwhile.
+  useEffect(() => {
+    if (!wallet || !visible || phase.step !== 'ready' || agedAt.current === undefined) return;
+    const timer = setTimeout(
+      () => {
+        const blocked = document.visibilityState === 'hidden' || pollNotBefore.current > Date.now();
+        if (blocked || readyWallet.current !== wallet) setAged(true);
+        else void read(wallet);
+      },
+      Math.max(agedAt.current - Date.now(), 0),
+    );
+    return () => clearTimeout(timer);
+  }, [wallet, phase.step, visible, account]);
+
+  // The timer is the fallback, never the way of a change while an event stream runs (it has its own safety poll while it
+  // is down): it runs for a session without a stream, and after a refusal to repeat what was refused.
   // The account is read again WAYSTONE_POLL_MS after the last read ended, while the page is visible and the address is
   // registered, so two reads never overlap; after a refusal with `retryAfter` not before wallet-api admits the next one.
   // The wait of wallet-api is read when the timer fires, not when it was set: a read in between (the one after a payment,
@@ -1120,8 +1283,9 @@ export function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phas
   // (WAYSTONE_START_REPEAT_MS) until a start ends ready or another wallet opens; the reads of a ready wallet keep
   // WAYSTONE_POLL_MS.
   const startRefused = phase.step === 'loading' && notice !== undefined;
+  const timerNeeded = phase.step === 'ready' && (!streamRuns || notice !== undefined);
   useEffect(() => {
-    if (!wallet || !visible || (phase.step !== 'ready' && !startRefused)) return;
+    if (!wallet || !visible || (!timerNeeded && !startRefused)) return;
     let ended = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const interval = () =>
@@ -1153,7 +1317,7 @@ export function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phas
       ended = true;
       clearTimeout(timer);
     };
-  }, [wallet, phase.step, visible, startRefused]);
+  }, [wallet, phase.step, visible, startRefused, timerNeeded]);
 
   // Try again shows only with a refusal or the network down, which only an opened wallet answers: the wallet is set
   // together with the phase that leaves `hidden` and stays set until the effect ends. Until this wallet's start ended
@@ -1173,6 +1337,7 @@ export function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phas
     address,
     notice,
     nodeDown,
+    aged,
     read,
     retry,
     stop,
@@ -1214,11 +1379,13 @@ function sendSheetOf(
   ready: { wallet: WaystoneWallet; account: WaystoneAccount },
   onClose: () => void,
   t: Translate,
+  locale: string,
 ): JSX.Element {
   return (
     <SendSheet
       wallet={ready.wallet}
       balanceSats={waystoneBalance(ready.account).confirmedSats}
+      notCurrent={balanceNotCurrent(state, ready.account, t, locale)}
       registerReview={state.registerReview}
       gateText={state.gateText}
       onClose={onClose}

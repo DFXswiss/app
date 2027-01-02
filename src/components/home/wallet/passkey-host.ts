@@ -103,6 +103,14 @@ export function walletEnvForHost(
   return 'prd';
 }
 
+// The environment whose own host this page is on: dev-app, stg-app or app.dfx.swiss, exactly as the installed wallet
+// package names it (`RP_IDS`). Unlike walletEnvForHost it has no fallback: an unknown host is no production host, and a
+// local page is never the environment of the API it talks to.
+export function hostedWalletEnv(hostname: string): WalletEnv | undefined {
+  const env = walletEnvForHost(hostname, '');
+  return env !== 'loc' && RP_IDS[env] === hostname ? env : undefined;
+}
+
 export function passkeyOsTooOld(os: string | undefined): { key: string; version?: string } {
   const trimmed = (os ?? '').trim();
   if (trimmed === '') return { key: 'This operating system cannot sign in with a passkey.' };

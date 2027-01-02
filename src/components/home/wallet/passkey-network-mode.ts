@@ -112,13 +112,18 @@ export function knownNetwork(value: unknown): WalletNetwork | undefined {
 
 // The mode the wallet shows: the account's mode where it offers a network; where only the other mode offers any, that
 // one, so the one network wallet-api offers shows also for an account without Expert mode or with the other mode
-// stored; where no mode offers any, the account's mode (its pages say that no network is available). Undefined while the
-// account's mode is read.
+// stored; where no mode offers any, the account's mode (its pages say that no network is available). While the
+// account's mode is read, the only mode that offers a network: no answer of the account changes it, so the wallet waits
+// for none. Undefined while the account decides, where both modes offer one or none does.
 export function offeredMode(
   chosen: NetworkMode | undefined,
   offers: (mode: NetworkMode) => boolean,
 ): NetworkMode | undefined {
-  if (chosen === undefined || offers(chosen)) return chosen;
+  if (chosen === undefined) {
+    const offered = NETWORK_MODES.filter(offers);
+    return offered.length === 1 ? offered[0] : undefined;
+  }
+  if (offers(chosen)) return chosen;
   return NETWORK_MODES.find((mode) => mode !== chosen && offers(mode)) ?? chosen;
 }
 
@@ -200,17 +205,19 @@ export const MODE_READ_FAILED = 'Your network setting could not be loaded.';
 export const MODE_LOADING = 'Loading your network setting …';
 
 let state: ModeState | undefined;
-// Raised by every change of the mode a session shows (another session, a read, a save): a reply that started under an
-// older value finds it changed and is dropped (modeEpoch).
+// Raised by every change of the mode a session shows (another session, a save, a read that names another mode): a reply
+// that started under an older value finds it changed and is dropped (modeEpoch). The first answer of a session changes no
+// shown mode: until it the wallet waits, or shows the only mode that offers a network (offeredMode), which it leaves.
 let epoch = 0;
 // Counts the saves; only the answer of the newest one counts.
 let saves = 0;
 const listeners = new Set<() => void>();
 
 function publish(next: ModeState | undefined): void {
-  const before = state && shownModeOf(state);
+  const before = state;
   state = next;
-  if (before !== (next && shownModeOf(next))) epoch += 1;
+  const first = before?.status === 'loading' && before.token === next?.token;
+  if (!first && (before && shownModeOf(before)) !== (next && shownModeOf(next))) epoch += 1;
   listeners.forEach((listener) => listener());
 }
 
@@ -257,9 +264,29 @@ export function shownMode(current: ModeState | undefined, token: string | undefi
   return modeOfState(current);
 }
 
+// Whether the settings offer Expert mode to the session: only while wallet-api offers a network of Testnet
+// (`testnetOffered`, from `networks` of its config answer), which is all Expert mode chooses. A wallet-api that offers
+// none, whatever the reason (its switch is off, an older version, no config answer yet), gets settings without Expert
+// mode, as a build with the switch off has them, and no note about it. An account that already stored Expert mode keeps
+// the entry, so it can turn it off; Testnet is no choice of it then (ExpertSettings of passkey-settings-sheet.tsx).
+export function expertModeOffered(current: ModeState | undefined, testnetOffered: boolean): boolean {
+  if (!expertModeOn()) return false;
+  return testnetOffered || (current?.status === 'ready' && current.settings.expertMode);
+}
+
+// How long a wallet waits for its mode. A read that stays without an answer counts as failed after it, so it shows
+// Mainnet, as after a refused read, and never holds back the wallet of an account that uses no Testnet. An answer that
+// still comes later counts, as that of Try again does.
+export const MODE_READ_TIMEOUT_MS = 5_000;
+let readTimer: ReturnType<typeof setTimeout> | undefined;
+
 // A new session starts to read its mode: what another session showed is gone at once.
 export function modeLoading(token: string): void {
+  clearTimeout(readTimer);
   publish({ token, status: 'loading' });
+  readTimer = setTimeout(() => {
+    if (state?.status === 'loading') publish({ token, status: 'failed' });
+  }, MODE_READ_TIMEOUT_MS);
 }
 
 // A page of the session reads its mode again (the desk on every opening): the mode shown for this session stays until
@@ -350,6 +377,7 @@ export async function saveMode(
 
 // Tests start from nothing.
 export function resetModeState(): void {
+  clearTimeout(readTimer);
   state = undefined;
   saves = 0;
   epoch += 1;

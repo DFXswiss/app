@@ -251,6 +251,7 @@ import PasskeyImportsSheet, {
 import type { LightningAddressState } from './passkey-lightning-address';
 import { createWalletClient, forgetSparkPayments, type MutinynetAccount, type WalletClient } from './wallet-client';
 import {
+  expertModeOffered,
   expertModeOn,
   hostedTestChain,
   MODE_LOADING,
@@ -1651,7 +1652,8 @@ export default function PasskeyDesk({
   // currency of the account before, and a choice or a save answer of that account no longer counts. Off, nothing is
   // asked.
   // Switch walletExpertMode: the same read also answers the account's Expert mode and network mode
-  // (passkey-network-mode.ts); until it answers the wallet shows neither mode. Try again of the settings (a new
+  // (passkey-network-mode.ts); until it answers the wallet shows neither mode, unless wallet-api's config answer leaves
+  // only one (deskMode). Try again of the settings (a new
   // settingsRead for the same session) reads only the mode again: the currency stays as shown, a choice made meanwhile
   // included.
   useEffect(() => {
@@ -1956,9 +1958,9 @@ export default function PasskeyDesk({
   }
 
   // The mode the wallet shows for `session`, undefined while the account's mode is read: the account's mode (switch
-  // walletExpertMode; Mainnet without it), or, once wallet-api named its networks, the other mode where only that one
-  // offers any (offeredMode), also with the switch off, which only decides whether the account can choose a mode in the
-  // settings. The account's stored mode itself never changes by it.
+  // walletExpertMode; Mainnet without it), or, once wallet-api named its networks, the only mode that offers any
+  // (offeredMode), without waiting for the account's mode and also with the switch off, which only decides whether the
+  // account can choose a mode in the settings. The account's stored mode itself never changes by it.
   function deskMode(session: OpenPasskey, evm = evmOffered === true): NetworkMode | undefined {
     const chosen = shownMode(modeState, session.token);
     if (networkPolicy === undefined) return chosen;
@@ -2169,14 +2171,17 @@ export default function PasskeyDesk({
   // The mode the wallet shows (deskMode).
   const mode = deskMode(open);
   const mainnetShown = mode === 'mainnet';
-  // Receive and Send as the pages of the networks wallet-api offers (networkPage): always in Expert mode; without it
+  // Whether wallet-api offers a network of Testnet: only then the settings offer Expert mode to choose it.
+  const testnetOffered = offersMode('testnet', networkPolicy, network, false);
+  // Receive and Send as the pages of the networks wallet-api offers (networkPage): with the switch walletExpertMode where
+  // wallet-api offers a network of Testnet, and until its config answer says whether it does; without that
   // wherever wallet-api's networks decide the page - Testnet, or a Mainnet with one network or none and no EVM address
   // (one opens at once, none says so). A Mainnet with several networks keeps the receive panel of the families and the
   // Bitcoin send panel; one that also offers the EVM address keeps that send panel and receives on the network page
   // (receivePages).
   const mainnetOptions = modeNetworks('mainnet').length + (shownFamilies.includes('evm') ? 1 : 0);
   const networkPages =
-    expertModeOn() ||
+    (expertModeOn() && (networkPolicy === undefined || testnetOffered)) ||
     (networkPolicy !== undefined && (mode === 'testnet' || (mainnetOptions < 2 && !shownFamilies.includes('evm'))));
   const openSheet = (next: typeof sheet) => {
     if (sheetRef.current === undefined) sheetOrigin.current = document.activeElement as HTMLElement | null;
@@ -3805,9 +3810,10 @@ export default function PasskeyDesk({
           emailAccount={open.email !== undefined}
           kycLevel={ownDfx ? kycLevel : undefined}
           expert={
-            expertModeOn()
+            expertModeOffered(modeStateOf(modeState, open.token), testnetOffered)
               ? {
                   state: modeStateOf(modeState, open.token),
+                  testnetOffered,
                   onExpertMode: (on) => chooseMode(open, { expertMode: on }),
                   onNetworkMode: (next) => chooseMode(open, { networkMode: next }),
                   onRetry: () => setSettingsRead((count) => count + 1),

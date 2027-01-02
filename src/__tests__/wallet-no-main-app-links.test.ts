@@ -179,11 +179,12 @@ export function findExits(name: string, text: string): string[] {
 }
 
 // The links of the common history of Waystone (passkey-waystone.tsx), exactly and in their order. The welcome grant's
-// link is left out while the grant failed (commit b14a0c4: a failed grant has no transaction to show); every other
-// form of these links is a way the check does not know.
+// link is left out while the grant failed (commit b14a0c4: a failed grant has no transaction to show), a payment's where
+// it belongs to an earlier rules generation (its chain has ended, the explorer does not know it); every other form of
+// these links is a way the check does not know.
 const WAYSTONE_HREFS = [
   "failed ? undefined : waystoneExplorerLink(account, 'tx', grant.txid)",
-  "waystoneExplorerLink(account, 'tx', payment.txid)",
+  "earlier ? undefined : waystoneExplorerLink(account, 'tx', payment.txid)",
   "waystoneExplorerLink(account, 'tx', row.txid)",
 ];
 
@@ -407,7 +408,7 @@ const EXTRA_HREFS: [string, string][] = [
 describe('the links of the Waystone history are exactly the approved ones', () => {
   const original = readFileSync(join(WALLET_DIR, 'passkey-waystone.tsx'), 'utf8');
   const GRANT = "failed ? undefined : waystoneExplorerLink(account, 'tx', grant.txid)";
-  const PAYMENT = "waystoneExplorerLink(account, 'tx', payment.txid)";
+  const PAYMENT = "earlier ? undefined : waystoneExplorerLink(account, 'tx', payment.txid)";
   const ROW = "href: waystoneExplorerLink(account, 'tx', row.txid),";
 
   it('keeps the list on the unchanged copy', () => {

@@ -47,7 +47,6 @@ import type {
 } from '@dfx.swiss/react';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import PasskeyAssetDetails, {
-  BALANCE_NOT_CURRENT,
   CHART_NOT_CURRENT,
   COMPARE_BALANCE_FAILED,
   COMPARE_FAILED,
@@ -72,7 +71,11 @@ import {
   startLiveUpdates,
 } from '../components/home/wallet/passkey-live';
 import { OFFLINE_HINT } from '../components/home/wallet/passkey-offline';
-import { clearPortfolioCache, writeRegistryCache } from '../components/home/wallet/passkey-portfolio';
+import {
+  BALANCE_NOT_CURRENT,
+  clearPortfolioCache,
+  writeRegistryCache,
+} from '../components/home/wallet/passkey-portfolio';
 import { noteWalletCurrency, WALLET_CURRENCY_KEY } from '../components/home/wallet/passkey-price';
 import { getOpenPasskey, setOpenPasskey } from '../components/home/wallet/passkey-session';
 import { FeatureFlags } from '../config/feature-flags';

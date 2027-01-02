@@ -295,6 +295,18 @@ async function installImportRoutes(page: Page, options: ImportRouteOptions = {})
       preparedTxid = String(prepared.txid);
       return fulfillJson(route, prepared);
     }
+    if (
+      method === 'POST' &&
+      state.prepare === 'expired' &&
+      /\/bitcoin\/BitcoinRegtest\/prepare\/[^/]+\/check$/.test(path)
+    ) {
+      const ended = {
+        ...refusal(410, 'PrepareExpired'),
+        userMessage: 'This payment has expired.',
+        retryable: false,
+      };
+      return fulfillJson(route, ended, 410);
+    }
     // The passkey confirmation of the import's payment: the desk routes bind their challenge to the desk's own prepared
     // payment, so the import answers it here, bound to the payment it prepared.
     const confirmBegin = /\/bitcoin\/BitcoinRegtest\/prepare\/([^/]+)\/confirm\/begin$/.exec(path);

@@ -188,8 +188,11 @@ export function formatAssetBalance(balance: string, asset: Pick<WalletRegistryAs
   return `${new BigNumber(balance).shiftedBy(-asset.decimals).toFixed()} ${asset.symbol}`;
 }
 
+// Beside a balance that may be an old one, where no time of its last sync is known.
+export const BALANCE_NOT_CURRENT = 'The balance is not current.';
+
 // "8 Dec 2026, 09:30": when the sync service last found the portfolio current.
-export function formatSyncedAt(iso: string, locale: string): string {
+export function formatSyncedAt(iso: string, locale?: string): string {
   return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(iso));
 }
 

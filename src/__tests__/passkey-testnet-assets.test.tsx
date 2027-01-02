@@ -133,6 +133,9 @@ describe('the asset list of Testnet', () => {
     expect(screen.queryByTestId('passkey-testnet-incomplete')).toBeNull();
     expect(screen.queryByTestId('passkey-testnet-network-notice')).toBeNull();
     expect(screen.getByTestId('passkey-testnet-notice')).toHaveTextContent(TESTNET_NOTICE);
+    expect(screen.getByTestId('passkey-testnet-notice')).toHaveTextContent(
+      'The rules of Waystone are drafts and not active Bitcoin consensus.',
+    );
     // Test coins have no value: no amount of money on the page.
     expect(screen.queryByText(/CHF|EUR|USD/)).toBeNull();
     expect(screen.queryByTestId('waystone')).toBeNull();
@@ -298,6 +301,17 @@ describe('a test network that does not answer', () => {
     // The pending Mutinynet row first, then Waystone's.
     const links = screen.getAllByTestId('passkey-history-link');
     expect(links.map((item) => item.getAttribute('data-network'))).toEqual(['mutinynet', 'waystone']);
+  });
+
+  it('says that the balance of a ready network is not current, without an amount, and keeps its coins and history', async () => {
+    mockWaystoneNetwork.mockReturnValue({ ...waystone(10000), notCurrent: 'The balance is not current.' });
+    await show({ rows: [testBitcoin(part('BitcoinMutinynet', '125000'))] });
+    expect(screen.getAllByTestId('passkey-testnet-network-notice')).toHaveLength(1);
+    expect(notice('waystone')).toHaveAttribute('data-state', 'ready');
+    expect(within(notice('waystone')).getByRole('status')).toHaveTextContent(/^The balance is not current\.$/);
+    expect(within(notice('waystone')).queryByRole('button')).toBeNull();
+    expect(screen.getByTestId('passkey-testnet-incomplete')).toBeInTheDocument();
+    expect(screen.getAllByTestId('passkey-history-link')).toHaveLength(2);
   });
 
   it('says nothing beside the list while a network loads', async () => {

@@ -36,6 +36,7 @@ import {
   useAssetVersion,
   useLiveInterrupted,
   useLiveStreamOpen,
+  useLiveStreamRuns,
   useLiveVersion,
   usePasskeyLiveUpdates,
   usePushedVersion,
@@ -869,6 +870,40 @@ describe('startLiveUpdates with the stream', () => {
     await advance(LIVE_BACKOFF_MAX_MS + LIVE_FALLBACK_POLL_MS);
     expect(calls).toHaveLength(1);
     expect(refreshes).not.toHaveBeenCalled();
+  });
+});
+
+describe('useLiveStreamRuns', () => {
+  const start = (stream: boolean) =>
+    act(() => {
+      stop = startLiveUpdates('token', stream);
+    });
+
+  it('is true from the start of the stream, also while it is opened again, and false after the stop', async () => {
+    const { result } = renderHook(() => useLiveStreamRuns());
+    expect(result.current).toBe(false);
+    start(true);
+    expect(result.current).toBe(true);
+    await act(async () => {
+      lastCall().reject(new Error('network'));
+      await flush();
+    });
+    expect(result.current).toBe(true);
+    act(() => stop?.());
+    expect(result.current).toBe(false);
+  });
+
+  it('is false without a stream and once wallet-api refuses it', async () => {
+    const { result } = renderHook(() => useLiveStreamRuns());
+    start(false);
+    expect(result.current).toBe(false);
+    act(() => stop?.());
+    start(true);
+    await act(async () => {
+      lastCall().reject(new WalletStreamRefused(403, 'WalletFeatureDisabled'));
+      await flush();
+    });
+    expect(result.current).toBe(false);
   });
 });
 
