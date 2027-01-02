@@ -735,8 +735,10 @@ describe('TransactionList loadTransactions errors', () => {
     beforeEach(() => jest.useFakeTimers());
     afterEach(() => jest.useRealTimers());
 
+    // Lets the answers so far arrive, then the time pass, then the answers of what the time started.
     async function pass(ms: number): Promise<void> {
       await act(async () => {
+        for (let i = 0; i < 10; i++) await Promise.resolve();
         jest.advanceTimersByTime(ms);
         for (let i = 0; i < 10; i++) await Promise.resolve();
       });
