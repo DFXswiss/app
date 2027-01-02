@@ -575,6 +575,20 @@ describe('linkSparkSession', () => {
       expect(link.paymentsAfter(pay('p4') as never)).toEqual([]);
       expect(link.paymentsAfter(pay('other') as never)).toBeUndefined();
     });
+
+    it('remembers the end of a list of exactly one page, until a page brings none of it', async () => {
+      const { server, link } = api(many(2));
+      const newest = () => settled(link.session.payments({ offset: 0, limit: 2 }), 1);
+      await newest();
+      expect(link.paymentsAfter(pay('p2') as never)).toBeUndefined();
+      await settled(link.session.payments({ offset: 2, limit: 2 }), 1);
+      await newest();
+      expect(link.paymentsAfter(pay('p2') as never)).toEqual([]);
+      // The list grew by more than a page: the page behind the known ones is full and does not reach its old end.
+      server.list = [pay('a'), pay('b'), pay('c'), pay('d'), ...many(2)];
+      await settled(link.session.payments({ offset: 2, limit: 2 }), 1);
+      expect(link.paymentsAfter(pay('d') as never)).toBeUndefined();
+    });
   });
 });
 
@@ -771,8 +785,9 @@ describe('useKeptShowMore', () => {
     expect(shown).toEqual([...shown].sort((a, b) => a - b));
 
     // The events pause: the package gets the page too.
-    for (let second = 0; second < 5; second += 1) await advance(1_000);
-    expect(list.payments()).toMatchObject({ loadingMore: false, errorCode: undefined });
+    for (let second = 0; second < 6; second += 1) await advance(1_000);
+    expect(list.payments().loadingMore).toBe(false);
+    expect(list.payments().errorCode).toBeUndefined();
     expect(list.payments().items.map(({ id }) => id)).toEqual(ids);
   });
 

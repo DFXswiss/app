@@ -156,8 +156,10 @@ export function linkSparkSession(session: SparkWalletSession, eventDriven: () =>
     const unread = ({ id }: WalletSparkPayment): boolean => !read.has(id);
     const full = page.length >= limit;
     const after = full ? known.slice(offset).filter(unread) : [];
+    // Nothing follows the oldest payment of a list known to its end, also where this page brought that payment itself.
+    const holdsOldest = known.slice(-1).some(({ id }) => read.has(id));
     known = [...known.slice(0, offset).filter(unread), ...page, ...after];
-    ended = full ? ended && after.length > 0 : true;
+    ended = full ? ended && (after.length > 0 || holdsOldest) : true;
     if (offset === 0) newest += 1;
   }
 
