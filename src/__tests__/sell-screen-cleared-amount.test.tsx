@@ -495,6 +495,8 @@ import SellScreen, {
 import { setOpenPasskey, type OpenPasskey } from 'src/components/home/wallet/passkey-session';
 import { PASSKEY_ERROR_FUNDS } from 'src/components/home/wallet/passkey-error-text';
 import { retryKeptPayment } from 'src/components/home/wallet/passkey-submit';
+import { SALE_CHANGES } from 'src/__fixtures__/sale-changes';
+import { SALE_PREPARE_ENDED, SALE_QUOTE_CHANGED, SELL_OFFER_INVALID } from 'src/util/sell-failure';
 import { WALLET_CHOICE_REQUIRED, WalletChoiceRequiredError } from 'src/hooks/wallets/injected-provider';
 
 afterEach(() => {
@@ -2689,6 +2691,233 @@ describe('SellScreen', () => {
       expect(mockCloseServices).not.toHaveBeenCalled();
     });
 
+    it('shows a changed offer for a new confirmation before the wallet pays anything', async () => {
+      mockCanSendTransaction.mockReturnValue(true);
+      mockSendTransaction.mockResolvedValue('wallet-txid');
+      renderWallet();
+      await flushQuote();
+      const lower = (req: any) =>
+        Promise.resolve({ ...quoteFor(req), id: 11, estimatedAmount: 240, asset: btc, depositAddress: DEPOSIT });
+      mockReceiveFor.mockImplementation(lower);
+      const confirm = () =>
+        act(async () => {
+          screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+          for (let i = 0; i < 20; i += 1) await Promise.resolve();
+        });
+      await confirm();
+      expect(screen.getByTestId('sell-quote-changed')).toHaveTextContent(SALE_QUOTE_CHANGED);
+      expect(mockSendTransaction).not.toHaveBeenCalled();
+
+      await confirm();
+      expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+      expect(mockSendTransaction).toHaveBeenCalledWith(expect.objectContaining({ id: 11, estimatedAmount: 240 }));
+    });
+
+    describe('when the confirmed offer no longer holds', () => {
+      const confirm = () =>
+        act(async () => {
+          screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+          for (let i = 0; i < 20; i += 1) await Promise.resolve();
+        });
+      const answer = (req: any, change: Record<string, unknown>) => ({
+        ...quoteFor(req),
+        asset: btc,
+        depositAddress: DEPOSIT,
+        ...change,
+      });
+
+      beforeEach(async () => {
+        mockCanSendTransaction.mockReturnValue(true);
+        mockSendTransaction.mockResolvedValue('wallet-txid');
+        renderWallet();
+        await flushQuote();
+        mockReceiveFor.mockClear();
+      });
+
+      // The same changed answer to every request: at the first click, and again after the form showed it.
+      it.each(SALE_CHANGES)('sends no offer with %s (%s) the form does not show', async (name, kind, change) => {
+        const changed = (req: any) => {
+          const same = answer(req, {});
+          return { ...same, ...change(same) };
+        };
+        mockReceiveFor.mockImplementation((req: any) => Promise.resolve(changed(req)));
+        await confirm();
+        await flushQuote();
+        expect(mockSendTransaction).not.toHaveBeenCalled();
+        if (kind === 'refused') {
+          expect(screen.getByTestId('error-hint')).toHaveTextContent(SELL_OFFER_INVALID);
+          expect(screen.queryByTestId('sell-quote-changed')).not.toBeInTheDocument();
+          expect(screen.queryByRole('button', { name: 'Complete transaction in your wallet' })).not.toBeInTheDocument();
+          return;
+        }
+        expect(screen.getByTestId('sell-quote-changed')).toHaveTextContent(SALE_QUOTE_CHANGED);
+        const newest = changed({ amount: 0.001 });
+        // The form shows the quote's own amounts; what else differs is not taken over from it.
+        expect(screen.getByTestId('input-amount')).toHaveValue(String(newest.amount));
+        expect(screen.getByTestId('input-targetAmount')).toHaveValue(String(newest.estimatedAmount));
+
+        await confirm();
+        await flushQuote();
+        if (kind === 'changed' || name === 'another deposit address') {
+          const { amount, estimatedAmount, depositAddress } = newest;
+          expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+          expect(mockSendTransaction).toHaveBeenCalledWith(
+            expect.objectContaining({ amount, estimatedAmount, depositAddress }),
+          );
+          // Asked every time by the customer's own entry.
+          for (const [request] of mockReceiveFor.mock.calls) expect(request.amount).toBe(0.001);
+        } else {
+          expect(mockSendTransaction).not.toHaveBeenCalled();
+        }
+      });
+
+      it('shows exactly the offer it was compared with, without asking for a third one', async () => {
+        // Every answer pays out less than the one before: only the compared one may show.
+        let payout = 241;
+        mockReceiveFor.mockImplementation((req: any) => {
+          payout -= 1;
+          return Promise.resolve(answer(req, { estimatedAmount: payout }));
+        });
+        await confirm();
+        await flushQuote();
+        expect(mockReceiveFor).toHaveBeenCalledTimes(1);
+        expect(screen.getByTestId('sell-quote-changed')).toHaveTextContent(SALE_QUOTE_CHANGED);
+        expect(screen.getByTestId('input-targetAmount')).toHaveValue('240');
+        expect(mockSendTransaction).not.toHaveBeenCalled();
+      });
+
+      it('names what stands before the sale when that offer says it', async () => {
+        mockReceiveFor.mockImplementation((req: any) =>
+          Promise.resolve(answer(req, { isValid: false, error: 'KycRequired' })),
+        );
+        await confirm();
+        expect(mockReceiveFor).toHaveBeenCalledTimes(1);
+        expect(screen.getByTestId('quote-error')).toHaveTextContent('KycRequired');
+        expect(screen.queryByRole('button', { name: 'Complete transaction in your wallet' })).not.toBeInTheDocument();
+      });
+
+      it('asks again for an offer of another asset than the one chosen', async () => {
+        mockReceiveFor.mockImplementationOnce((req: any) => Promise.resolve(answer(req, { asset: eth })));
+        mockReceiveFor.mockImplementation((req: any) => Promise.resolve(answer(req, { estimatedAmount: 239 })));
+        await confirm();
+        await flushQuote();
+        expect(mockReceiveFor.mock.calls.length).toBeGreaterThan(1);
+        expect(screen.getByTestId('input-targetAmount')).toHaveValue('239');
+        expect(mockSendTransaction).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ['in another currency', { currency: eur, estimatedAmount: 300 }],
+        ['to another account', { beneficiary: { iban: bankAccountAlt.iban } }],
+      ])('asks again for an offer that pays out %s than the one chosen', async (_case, change) => {
+        mockReceiveFor.mockImplementationOnce((req: any) => Promise.resolve(answer(req, change)));
+        mockReceiveFor.mockImplementation((req: any) => Promise.resolve(answer(req, { estimatedAmount: 239 })));
+        await confirm();
+        await flushQuote();
+        expect(mockReceiveFor.mock.calls.length).toBeGreaterThan(1);
+        expect(screen.getByTestId('input-targetAmount')).toHaveValue('239');
+        expect(mockSendTransaction).not.toHaveBeenCalled();
+      });
+
+      it('keeps an amount entered while that offer was asked for', async () => {
+        let resolve: (value: unknown) => void = () => undefined;
+        mockReceiveFor.mockImplementationOnce(() => new Promise((done) => (resolve = done)));
+        mockReceiveFor.mockImplementation((req: any) => Promise.resolve(answer(req, { estimatedAmount: 500 })));
+        await confirm();
+        await act(async () => {
+          fireEvent.change(screen.getByTestId('input-amount'), { target: { value: '0.002' } });
+        });
+        await act(async () => {
+          resolve(answer({ amount: 0.001 }, { estimatedAmount: 240 }));
+          for (let i = 0; i < 20; i += 1) await Promise.resolve();
+        });
+        await flushQuote();
+        expect(screen.getByTestId('input-amount')).toHaveValue('0.002');
+        expect(screen.getByTestId('input-targetAmount')).toHaveValue('500');
+        expect(mockReceiveFor).toHaveBeenLastCalledWith(expect.objectContaining({ amount: 0.002 }));
+        expect(mockSendTransaction).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        [{ statusCode: 500, message: 'Price service down' }, 'Price service down', 'Retry'],
+        [{ statusCode: 401, message: 'Unauthorized' }, 'Your login has expired. Please sign in again.', 'Login'],
+      ])('shows the error of the offer request itself: %p', async (error, text, button) => {
+        mockReceiveFor.mockRejectedValue(error);
+        await confirm();
+        expect(screen.getByText(text)).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: button })).toBeInTheDocument();
+        expect(screen.queryByText(WALLET_SELL_FAILED)).not.toBeInTheDocument();
+        expect(mockSendTransaction).not.toHaveBeenCalled();
+      });
+    });
+
+    // The DFX API answers the amount to sell rounded down to five significant digits and the payout to the cent, so the
+    // answered amount asked again would pay out less at the same price.
+    describe('with the rounding of the DFX API', () => {
+      const pricedAt = (price: number) => (req: any) => {
+        const amount = req.amount ?? req.targetAmount / price;
+        const step = 10 ** (Math.floor(Math.log10(amount)) - 4);
+        return Promise.resolve({
+          ...quoteFor(req),
+          amount: Number((Math.floor(amount / step) * step).toPrecision(5)),
+          estimatedAmount: req.targetAmount ?? Math.round(amount * price * 100) / 100,
+          asset: btc,
+          depositAddress: DEPOSIT,
+        });
+      };
+      const confirm = () =>
+        act(async () => {
+          screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+          for (let i = 0; i < 20; i += 1) await Promise.resolve();
+        });
+
+      beforeEach(() => {
+        mockCanSendTransaction.mockReturnValue(true);
+        mockSendTransaction.mockResolvedValue('wallet-txid');
+        mockReceiveFor.mockImplementation(pricedAt(63521.37));
+      });
+
+      it.each([
+        ['the payout', { amountOut: '1000' }, { targetAmount: 1000 }],
+        ['the amount to sell', { amountIn: '0.0123456789' }, { amount: 0.0123456789 }],
+      ])('pays a sale entered by %s on the first click while the price is the same', async (_side, params, asked) => {
+        mockUseAppParams.mockReturnValue(baseAppParams({ assetIn: 'BTC', hideTargetSelection: false, ...params }));
+        renderWallet();
+        await flushQuote();
+        const shownAmounts = ['input-amount', 'input-targetAmount'].map(
+          (field) => (screen.getByTestId(field) as HTMLInputElement).value,
+        );
+        await confirm();
+        expect(mockReceiveFor).toHaveBeenLastCalledWith(expect.objectContaining({ ...asked, exactPrice: true }));
+        expect(screen.queryByTestId('sell-quote-changed')).not.toBeInTheDocument();
+        expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+        // The form showed the amounts the DFX API answered, also on the side the customer entered.
+        const [sent] = mockSendTransaction.mock.calls[0];
+        expect(shownAmounts).toEqual([String(sent.amount), String(sent.estimatedAmount)]);
+      });
+
+      // A lower price sells more for the entered payout, a higher one less: neither amount is the confirmed one.
+      it.each([
+        ['lower', [63000, 62500], 0.016],
+        ['higher', [64000, 65000], 0.015384],
+      ])('asks once for each %s price and pays as soon as the price stays', async (_case, prices, amount) => {
+        mockUseAppParams.mockReturnValue(
+          baseAppParams({ assetIn: 'BTC', amountOut: '1000', hideTargetSelection: false }),
+        );
+        renderWallet();
+        await flushQuote();
+        for (const price of prices) {
+          mockReceiveFor.mockImplementation(pricedAt(price));
+          await confirm();
+          expect(screen.getByTestId('sell-quote-changed')).toHaveTextContent(SALE_QUOTE_CHANGED);
+          expect(mockSendTransaction).not.toHaveBeenCalled();
+        }
+        await confirm();
+        expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+        expect(mockSendTransaction).toHaveBeenCalledWith(expect.objectContaining({ amount, estimatedAmount: 1000 }));
+      });
+    });
+
     it.each([
       ['rejected', '2026-12-30T10:00:00.000Z'],
       ['rejected', null],
@@ -2881,6 +3110,31 @@ describe('SellScreen', () => {
       expect(mockResubmitTransaction).not.toHaveBeenCalled();
     });
 
+    // DFXswiss/wallet-api#430: a faster version of the payment is in a block, or the network had taken the payment and now
+    // refuses it, so that it may still be confirmed: the order is not offered a second time.
+    it.each([
+      ['PaymentSpedUp', undefined],
+      ['BroadcastRejected', 'refusedAfterSent'],
+    ])('offers no second payment of an order that is or may be paid already (%s)', async (code, reason) => {
+      const text = `wallet-api says ${code}`;
+      mockCanSendTransaction.mockReturnValue(true);
+      mockSendTransaction.mockRejectedValue({
+        code: 'submit-refused',
+        prepared: {},
+        signed: {},
+        refusal: { code, reason, userMessage: text, retryable: false },
+      });
+      renderWallet();
+      await flushQuote();
+      await act(async () => {
+        screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+        await Promise.resolve();
+      });
+      expect(screen.getByTestId('wallet-sell-error')).toHaveTextContent(text);
+      expect(screen.queryByRole('button', { name: 'Complete transaction in your wallet' })).not.toBeInTheDocument();
+      expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+    });
+
     it('shows the wallet sentence and the kept order without an IBAN the formatter cannot read', async () => {
       mockFormatIban.mockReturnValue(undefined);
       mockCanSendTransaction.mockReturnValue(true);
@@ -2970,14 +3224,11 @@ describe('SellScreen', () => {
 
       it.each([
         [409, 'PaymentNotSubmitted', 'This payment was not sent. Nothing left your wallet.'],
-        [
-          410,
-          'PrepareExpired',
-          'This payment expired before it was sent. Nothing left your wallet. Please start a new payment.',
-        ],
-        [404, 'PrepareNotFound', 'This payment is not known. Nothing left your wallet. Please start a new payment.'],
+        // The prepared payment is over, the order is not: the next confirmation prepares it again.
+        [410, 'PrepareExpired', SALE_PREPARE_ENDED],
+        [404, 'PrepareNotFound', SALE_PREPARE_ENDED],
       ])(
-        'drops the sale and shows wallet-api sentence when the outcome answers %s %s',
+        'drops the kept payment and says that nothing was sent when the outcome answers %s %s',
         async (statusCode, code, text) => {
           const sender = runRetry(async () =>
             Promise.reject(Object.assign(new Error(code), { statusCode, code, userMessage: text, retryable: false })),
@@ -3364,9 +3615,9 @@ describe('SellScreen', () => {
       // The device's refusals before the signature (@dfx.swiss/wallet 2.0.0-beta.10, DFXswiss/packages#405): nothing
       // was signed, and the sale names each in its own words.
       [
-        'the text of the expired prepare the device refused',
-        Object.assign(new Error('internal detail'), { code: 'prepare-expired' }),
-        'This payment has expired. Nothing was sent. Please start it again.',
+        'the text of a prepared payment that can no longer be sent',
+        Object.assign(new Error('internal detail'), { code: 'PrepareExpired' }),
+        SALE_PREPARE_ENDED,
       ],
       [
         'the text of the changed prepare the device refused',

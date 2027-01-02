@@ -105,10 +105,15 @@ function dfxUser(address: string, kycLevel: number): Record<string, unknown> {
   };
 }
 
-// A sell quote of `amount` BTC paid out in `currency`, its deposit the fixture wallet's payment destination.
-export function sellQuote(amount: number, currency: 'CHF' | 'EUR', overrides: Record<string, unknown> = {}) {
+// A sell quote of `amount` BTC paid out in `currency`, its deposit the fixture wallet's payment destination. Rate, fees
+// and payout all follow `price`, so a quote at another price is consistent in itself.
+export function sellQuote(
+  amount: number,
+  currency: 'CHF' | 'EUR',
+  overrides: Record<string, unknown> = {},
+  price = currency === 'CHF' ? 86420.5 : 92150,
+) {
   const fiat = currency === 'CHF' ? CHF : EUR;
-  const price = currency === 'CHF' ? 86420.5 : 92150;
   const gross = amount * price;
   const dfx = Number((gross * 0.0099).toFixed(2));
   const total = Number((dfx + 0.61).toFixed(2));
@@ -230,6 +235,14 @@ export async function installSellRoutes(
   return unexpected;
 }
 
+// An in-app navigation, as the wallet's tiles make it: the wallet stays unlocked.
+export async function navigateInApp(page: Page, path: string): Promise<void> {
+  await page.evaluate((to) => {
+    window.history.pushState({}, '', to);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  }, path);
+}
+
 export interface WalletSellOptions {
   kycLevel?: number;
   desk?: DeskRouteOptions;
@@ -239,12 +252,11 @@ export interface WalletSellOptions {
 }
 
 /**
- * Opens the fixture wallet, then /wallet/sell by an in-app navigation, as the wallet's tile makes it: the wallet stays
- * unlocked and signs in to DFX against the routes above. `desk` names how wallet-api answers the payment, `sentRow` the
- * fields of its row in the account answer after the submit; `appForm` opens the app's sell form in the page
- * (switchSellFlowOff).
+ * Opens the fixture wallet, then /wallet/sell by an in-app navigation, and waits for no form: the wallet signs in to DFX
+ * against the routes above. `desk` names how wallet-api answers the payment, `sentRow` the fields of its row in the
+ * account answer after the submit; `appForm` opens the app's sell form in the page (switchSellFlowOff).
  */
-export async function openWalletSell(
+export async function enterWalletSell(
   page: Page,
   scenario: SellScenario,
   options: WalletSellOptions = {},
@@ -254,10 +266,17 @@ export async function openWalletSell(
   await registerThroughGuidance(page);
   await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
   const unexpected = await installSellRoutes(page, scenario, options);
-  await page.evaluate(() => {
-    window.history.pushState({}, '', '/wallet/sell');
-    window.dispatchEvent(new PopStateEvent('popstate'));
-  });
+  await navigateInApp(page, '/wallet/sell');
+  return unexpected;
+}
+
+/** enterWalletSell, until the page shows what `scenario` names, or the app's sell form (`appForm`). */
+export async function openWalletSell(
+  page: Page,
+  scenario: SellScenario,
+  options: WalletSellOptions = {},
+): Promise<string[]> {
+  const unexpected = await enterWalletSell(page, scenario, options);
   if (options.appForm) {
     const amount = page.getByRole('region', { name: 'Sell' }).getByRole('spinbutton').first();
     await expect(amount).toBeVisible({ timeout: 30_000 });
