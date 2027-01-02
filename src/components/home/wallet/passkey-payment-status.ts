@@ -1,5 +1,6 @@
 import type { WalletBitcoinOutgoing } from '@dfx.swiss/core';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { FeatureFlags } from '../../../config/feature-flags';
 import {
   liveReadRefused,
   liveRetryDelay,
@@ -30,7 +31,8 @@ export type LoadPayment = (txid: string) => Promise<WalletBitcoinOutgoing | unde
 /**
  * wallet-api's row of the submitted payment `txid` (undefined: no payment to follow). It starts as the row the session
  * knows already, from the submit (checkedSubmit) or an earlier read. It is read at once, with every live update, and when
- * the browser is online again; while it is offline nothing is read. The live updates run while the page shows the
+ * the browser is online again (the live updates announce that return, so it is one read); while it is offline nothing is
+ * read. The live updates run while the page shows the
  * payment, whatever its status: a reorganisation of the chain can take a payment that is `confirmed` or `replaced` out of
  * its block, and wallet-api then names it `broadcast` again. An answer without the payment, or none, keeps the last known
  * row.
@@ -45,6 +47,8 @@ export function useSubmittedPayment(
   const [seen, setSeen] = useState<WalletBitcoinOutgoing>();
   const news = useRef<string | undefined>(undefined);
   const versionSeen = useRef(version);
+  // What the last run of the read effect saw.
+  const last = useRef({ txid, online });
   // A read other than the safety poll's was due and has not succeeded yet.
   const undelivered = useRef(false);
   // The payment that is followed (it changes when the page follows another one or is left), the reads started, and the
@@ -78,10 +82,16 @@ export function useSubmittedPayment(
   useEffect(() => {
     // Only a new version of the safety poll makes this its read, not an older one still named when the browser is online
     // again, and not while a read an event asked for is still to be repeated.
-    const polled = versionSeen.current !== version && liveVersionPolled() && !undelivered.current;
+    const announced = versionSeen.current !== version;
+    const polled = announced && liveVersionPolled() && !undelivered.current;
+    const returned = online && !last.current.online && last.current.txid === txid;
     versionSeen.current = version;
+    last.current = { txid, online };
     if (txid === undefined || !online) return undefined;
     if (!polled) undelivered.current = true;
+    // The network is back: the live updates of the open session raise the version for it within their debounce, and that
+    // is the one read of this return. Without them it is read here.
+    if (returned && !announced && token !== undefined && FeatureFlags.walletLiveUpdates) return undefined;
     // A newer read (the next event) ends the repetitions of this one, but not its answer: with events that follow each
     // other faster than a read answers, every answer would be dropped until the events stop. So an answer is shown
     // unless a read that started later was shown already, and it is dropped once the payment is no longer followed.
