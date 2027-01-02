@@ -444,7 +444,10 @@ describe('openWaystoneWallet', () => {
       )
       // an open outcome stays one, whatever the cause names
       .mockRejectedValueOnce(
-        Object.assign(new Error('x'), { code: 'waystone-live-submit-unknown', cause: { code: 'WaystonePrepareStale' } }),
+        Object.assign(new Error('x'), {
+          code: 'waystone-live-submit-unknown',
+          cause: { code: 'WaystonePrepareStale' },
+        }),
       );
     packageWith({ send: send409 });
     const hardCut = openWallet(confirm);

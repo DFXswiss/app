@@ -2394,7 +2394,8 @@ einem Testnetz, bietet sie kein EVM-Asset an, denn die angebotenen EVM-Netze sin
   innerhalb von 5 Sekunden keine, läuft die Anmeldung ohne sie. Ohne die Meldung der DFX API fragt die Wallet nicht.
   Den Text signiert `signAddressProof` von `@dfx.swiss/wallet`, das nur genau diesen Text annimmt
   (`passkey-address-proof.ts`). Das gilt für jede Anmeldung mit der Bitcoin-Adresse: die erste, die gewöhnliche, die, die
-  die Adresse einem Konto hinzufügt, und die, die eine Sitzung ersetzt oder die eigene erneuert. Einen Anmeldetext mit dem Titel dieses Textes oder dem des Spark-Nachweises signiert die Wallet nicht.
+  die Adresse einem Konto hinzufügt, und die, die eine Sitzung ersetzt oder die eigene erneuert. Einen Anmeldetext mit
+  dem Titel dieses Textes oder dem des Spark-Nachweises signiert die Wallet nicht.
 - **Die EVM-Adresse gehört schon zu einem anderen DFX-Konto:** Die DFX API lehnt mit 409 ab und führt nichts zusammen. Die
   Seite zeigt **The EVM address of this wallet already belongs to another DFX account. Nothing was changed. Choose
   Bitcoin, or contact DFX support.** Bitcoin lässt sich weiter handeln. Die Wallet meldet sich nie von selbst am

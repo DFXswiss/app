@@ -420,7 +420,17 @@ export async function whileWalletApiDevWaystone<T>(run: () => Promise<T>): Promi
 /** The block height the starting condition of the Waystone network names (any height; nothing reads blocks here). */
 const WAYSTONE_NETWORK_HEIGHT = 200;
 
-type WaystoneNodeStateRow = { status: string; height: number | null; reason: string | null; checked_at: Date };
+/** The version of the Waystone rules the pinned @dfx.swiss/wallet follows; it takes no answer that names another one. */
+const WAYSTONE_RULES_VERSION = 3;
+
+type WaystoneNodeStateRow = {
+  status: string;
+  height: number | null;
+  reason: string | null;
+  checked_at: Date;
+  rules_version?: number | null;
+  rules_checked_at?: Date | null;
+};
 
 /** How often withWaystoneNetworkUp writes the row again: well within wallet-api's 60 s (NODE_STATE_MAX_AGE_SECONDS). */
 const WAYSTONE_NETWORK_REFRESH_MS = 15_000;
@@ -433,11 +443,20 @@ const WAYSTONE_NETWORK_REFRESH_MS = 15_000;
  * of wallet-api src/waystone/live/live.service.ts), so the row is written before `run` and again every
  * WAYSTONE_NETWORK_REFRESH_MS while it runs, whatever the visitor's steps take. It is the visitor's starting condition,
  * never an outcome: the address, the grant and everything else the registration writes come from wallet-api. The timer
- * ends and the row as it was before (or its absence) is put back in a `finally`.
+ * ends and the row as it was before (or its absence) is put back in a `finally`. Where wallet-api keeps the version of the
+ * Waystone rules its node follows beside it, the row names the one the wallet needs (WAYSTONE_RULES_VERSION).
  */
 export async function withWaystoneNetworkUp<T>(run: () => Promise<T>): Promise<T> {
+  const ruleColumns = await walletDb(
+    `SELECT "column_name" FROM information_schema.columns
+      WHERE "table_name" = 'waystone_node_state' AND "column_name" IN ('rules_version', 'rules_checked_at')`,
+    [],
+    'dev',
+  );
+  const keepsRules = ruleColumns.length === 2;
   const [before] = await walletDb<WaystoneNodeStateRow>(
-    `SELECT "status", "height", "reason", "checked_at" FROM "waystone_node_state" WHERE "id" = 1`,
+    `SELECT "status", "height", "reason", "checked_at"${keepsRules ? ', "rules_version", "rules_checked_at"' : ''}
+       FROM "waystone_node_state" WHERE "id" = 1`,
     [],
     'dev',
   );
@@ -447,6 +466,12 @@ export async function withWaystoneNetworkUp<T>(run: () => Promise<T>): Promise<T
        VALUES (1, 'ok', $1, NULL, now())
        ON CONFLICT ("id") DO UPDATE SET "status" = 'ok', "height" = $1, "reason" = NULL, "checked_at" = now()`,
       [WAYSTONE_NETWORK_HEIGHT],
+      'dev',
+    );
+    if (!keepsRules) return;
+    await walletDb(
+      `UPDATE "waystone_node_state" SET "rules_version" = $1, "rules_checked_at" = now() WHERE "id" = 1`,
+      [WAYSTONE_RULES_VERSION],
       'dev',
     );
   };
@@ -483,6 +508,13 @@ export async function withWaystoneNetworkUp<T>(run: () => Promise<T>): Promise<T
         [before.status, before.height, before.reason, before.checked_at],
         'dev',
       );
+      if (keepsRules) {
+        await walletDb(
+          `UPDATE "waystone_node_state" SET "rules_version" = $1, "rules_checked_at" = $2 WHERE "id" = 1`,
+          [before.rules_version, before.rules_checked_at],
+          'dev',
+        );
+      }
     } else {
       await walletDb(`DELETE FROM "waystone_node_state" WHERE "id" = 1`, [], 'dev');
     }
