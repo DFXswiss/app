@@ -24,6 +24,13 @@
  *   this address to the page in this run as a script file of the build (an ok answer with a script's content type,
  *   BUILD_SCRIPT, at most MAX_SCRIPTS per page), else OTHER_SCRIPT, with line and column as numbers; never the name of
  *   the function, which nothing here can compare with anything known.
+ * - A stack frame of a page that no longer answers (PageProbe.stacks): the script's address by the same rule, and
+ *   OTHER_SCRIPT also for a script that names its own address (`sourceURL`), with line and column; never the name of the
+ *   function, a scope, a variable or a value.
+ * - A request without an end, or one that failed (PageProbe): its method out of a fixed list, its address as every
+ *   address, and of each event of the browser its name, the time, the status and the browser's own name of a network
+ *   error; never a header, a body, a cookie or what started it.
+ * - An answer of the guard the browser refused (RefusedFulfils): the time and one of FULFIL_REFUSALS.
  * - An error: one of the fixed reasons of this file, never the text of the error. The name of an error a history call
  *   threw: one of ERROR_NAMES, else OTHER_ERROR.
  * - The name of the test: the path of its spec file and each title that stands in that file as it is written, else
@@ -38,8 +45,15 @@
  *
  * A listed module (ALLOWED_LOCAL_MODULES of test-environments.ts): it listens to a page it is given (its navigations,
  * and of its answers the address, the status and the content type, never a body or another header), reads its address
- * and headings and takes a picture of it, and reads the route list and the translation files of the repository. It
- * sends no request, routes nothing and writes no file but that picture.
+ * and headings and takes a picture of it, and reads the route list and the translation files of the repository. Through
+ * a DevTools session the guard hands it, it listens to the browser's events about the page's requests and scripts, and
+ * for a page that no longer answers it asks the page's main thread for the constant `1` (keeping only whether an answer
+ * came) and stops the page's script to read its stack and lets it go on. It sends no
+ * request, routes nothing and writes no file but that picture.
+ *
+ * A passing test pays for the DevTools session of each page (the debugger and the network events enabled, their
+ * events kept in memory within fixed limits): a page whose script no longer returns can be stopped only when its
+ * debugger was enabled before.
  */
 
 import * as fs from 'fs';
@@ -113,7 +127,15 @@ export const APP_PARAMS: readonly string[] = [
   'zip',
 ];
 /** The schemes an address of another kind keeps; any other scheme is REMOVED too. */
-const KNOWN_SCHEMES: readonly string[] = ['about:', 'blob:', 'chrome-error:', 'chrome:', 'data:', 'file:', 'javascript:'];
+const KNOWN_SCHEMES: readonly string[] = [
+  'about:',
+  'blob:',
+  'chrome-error:',
+  'chrome:',
+  'data:',
+  'file:',
+  'javascript:',
+];
 /** The names of the errors a history call throws; the name comes from the page, so only these are written. */
 export const ERROR_NAMES: readonly string[] = [
   'DataCloneError',
@@ -151,7 +173,16 @@ export const UNKNOWN_TITLE = '[title]';
 /** The states Playwright gives a test. */
 export const TEST_STATUSES: readonly string[] = ['passed', 'failed', 'timedOut', 'skipped', 'interrupted'];
 /** The codes of a file system error the note on stderr names; any other error is `an error`. */
-export const ERROR_CODES: readonly string[] = ['EACCES', 'EDQUOT', 'EIO', 'EMFILE', 'ENOENT', 'ENOSPC', 'EPERM', 'EROFS'];
+export const ERROR_CODES: readonly string[] = [
+  'EACCES',
+  'EDQUOT',
+  'EIO',
+  'EMFILE',
+  'ENOENT',
+  'ENOSPC',
+  'EPERM',
+  'EROFS',
+];
 const SEGMENTS_LIMIT = 12;
 const PARAMS_LIMIT = 20;
 
@@ -634,7 +665,15 @@ export class NavigationRecorder {
 
   /** A navigation of the main frame as Playwright reports it, also one inside the document. */
   navigated(url: string, now = Date.now()): void {
-    this.add({ source: 'framenavigated', at: now, href: url, idx: null, history_length: null, threw: null, stack: null });
+    this.add({
+      source: 'framenavigated',
+      at: now,
+      href: url,
+      idx: null,
+      history_length: null,
+      threw: null,
+      stack: null,
+    });
   }
 
   /**
@@ -697,8 +736,443 @@ export function watchNavigations(page: WatchedPage, recorder = new NavigationRec
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
+// A page that no longer answers, a request without an end, and an answer the browser refused
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** The parts of a DevTools session the probe uses (a Playwright CDPSession; a stand-in in the unit test). */
+export interface ProbeSession {
+  send(method: string, params?: Record<string, unknown>): Promise<unknown>;
+  on(event: string, listener: (payload: unknown) => void): unknown;
+}
+
+/** How many times the script of a silent page is stopped and its stack read, and how long each stop may take. */
+export const STACK_SAMPLES = 3;
+export const PAUSE_LIMIT_MS = 1_000;
+const STACK_GAP_MS = 150;
+/** At most this many frames of a stack are written, nearest first. */
+export const SILENT_STACK_FRAMES = 30;
+/** Over how long the processor time of the renderer processes is measured, and how long each reading may take. */
+export const CPU_SAMPLE_MS = 1_000;
+const CPU_CALL_LIMIT_MS = 2_000;
+const CPU_PROCESSES = 8;
+/** At most this many requests without an end are followed per page, and this many written. */
+export const MAX_OPEN_REQUESTS = 500;
+export const REQUESTS_WRITTEN = 20;
+const REQUEST_EVENTS = 12;
+/** The last requests of a page that failed, with the browser's reason: at most this many are kept. */
+export const FAILED_REQUESTS = 20;
+/** The methods of a request the evidence names; any other is OTHER_METHOD. */
+const METHODS: readonly string[] = ['DELETE', 'GET', 'HEAD', 'OPTIONS', 'PATCH', 'POST', 'PUT'];
+export const OTHER_METHOD = 'OTHER';
+/** The browser's own name of a network error (`net::ERR_ABORTED`): a name of its fixed list, never a text of a page. */
+const NET_ERROR = /^net::ERR_[A-Z0-9_]{1,60}$/;
+
+/** One event of the browser about a request, as the evidence may hold it. */
+export interface RequestEvent {
+  /** The name of the event of the DevTools protocol, without its domain (`requestWillBeSent`, `responseReceived`). */
+  event: string;
+  /** When the test process got it. */
+  time: string;
+  /** The status the event names; null where it names none. */
+  status: number | null;
+  /** The browser's name of the error of a failed request (NET_ERROR), else OTHER_ERROR; null for every other event. */
+  error: string | null;
+}
+
+/** A request of a page with the events the browser reported about it. */
+export interface RequestEvents {
+  method: string;
+  /** The address of the request (evidenceUrl). */
+  url: string;
+  events: RequestEvent[];
+}
+
+interface FollowedRequest {
+  method: unknown;
+  url: unknown;
+  events: RequestEvent[];
+  /** The request of a navigation: it loads a document of the page or of a frame in it. */
+  document: boolean;
+  started: number;
+}
+
+/**
+ * A navigation whose document has not come: its address (evidenceUrl) and for how long it has been waited for. It can be
+ * the document of a frame inside the page, which does not keep the page from answering; the address tells.
+ */
+export interface DocumentWaiting {
+  url: string;
+  waiting_ms: number;
+}
+
+/** How long the main thread of a silent page may take for the direct question (PageProbe.mainThread). */
+export const THREAD_LIMIT_MS = 2_000;
+
+/**
+ * The answer of a page's main thread to the direct question: `answered` (the thread runs scripts), `no answer` (within
+ * THREAD_LIMIT_MS: the thread does not return, or the page waits for a document and the browser holds the question
+ * back), `failed` (the browser refused the question) or `not asked` (no DevTools session of the page).
+ */
+export type MainThread = 'answered' | 'no answer' | 'failed' | 'not asked';
+
+/**
+ * What a page that no longer answers is doing. How to read it: a `document_waiting` with next to no processor time and
+ * no stack is a page that waits for its next document (its script runs on, only the questions do not reach it); stacks
+ * with processor time near `cpu_sample_ms` are a script that does not return, and name where.
+ */
+export interface SilentPage {
+  /** Asked first, before anything stops the script (MainThread). */
+  main_thread: MainThread;
+  thread_limit_ms: number;
+  /** The navigation whose document has not come (PageProbe.documentWaiting); null when there is none. */
+  document_waiting: DocumentWaiting | null;
+  /**
+   * The stack of the page's script, read STACK_SAMPLES times by stopping it (nearest frame first, each
+   * `<script address>:<line>:<column>`); null for a stop that got no answer: then no script was running. A stack means
+   * the page's script runs, and names where.
+   */
+  stacks: Array<string[] | null>;
+  /**
+   * The processor time of each renderer process of the browser over `cpu_sample_ms`, in ms, the busiest first; null
+   * when the browser gave none. About `cpu_sample_ms` means a process that computes without a pause, about 0 one that
+   * waits.
+   */
+  renderer_cpu_ms: number[] | null;
+  cpu_sample_ms: number;
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function record(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === 'object' ? (value as Record<string, unknown>) : {};
+}
+
+/**
+ * Follows one page through a DevTools session of its own, in memory, for the evidence of a failed test:
+ *
+ * - the requests that have no end yet, each with the events the browser reported about it (name, time, status), and the
+ *   last requests that failed, with the browser's name of the error. Of an event nothing else is kept: no header, no
+ *   body, no cookie, no initiator; the address stays in memory as it was and is written only reduced (evidenceUrl);
+ * - the page's script, which it can stop to read its stack (`stacks`). The debugger is enabled with the page, because a
+ *   page whose script no longer returns answers a stop only when the debugger was enabled before: enabled while the
+ *   script loops, neither the enabling nor the stop gets an answer. Of a frame only the script's address, line and
+ *   column are read; never the function's name, a scope, a variable or a value.
+ *
+ * A stop nobody asked for here (a `debugger` statement of a page) is resumed at once, so the probe never holds a page,
+ * unless the guard itself stops the page (keepPauses). It never throws.
+ */
+export class PageProbe {
+  private session: ProbeSession | undefined;
+  private readonly scriptsById = new Map<string, string>();
+  private readonly open = new Map<string, FollowedRequest>();
+  private readonly failed: FollowedRequest[] = [];
+  private waiting: ((frames: unknown) => void) | undefined;
+  private keeps = false;
+  /** Requests that were not followed because MAX_OPEN_REQUESTS were open. */
+  notFollowed = 0;
+
+  /** Listens to `session` and enables its debugger and its network events. True when both were enabled. */
+  async start(session: ProbeSession): Promise<boolean> {
+    try {
+      session.on('Debugger.scriptParsed', (payload) => this.scriptParsed(record(payload)));
+      session.on('Debugger.paused', (payload) => this.paused(session, record(payload)));
+      session.on('Network.requestWillBeSent', (payload) => this.sent(record(payload)));
+      session.on('Network.requestServedFromCache', (payload) => this.event('requestServedFromCache', record(payload)));
+      session.on('Network.responseReceived', (payload) => this.event('responseReceived', record(payload)));
+      session.on('Network.responseReceivedExtraInfo', (payload) =>
+        this.event('responseReceivedExtraInfo', record(payload)),
+      );
+      session.on('Network.loadingFinished', (payload) => this.ended(record(payload), null));
+      session.on('Network.loadingFailed', (payload) => this.ended(record(payload), record(payload).errorText ?? ''));
+      await session.send('Debugger.enable');
+      await session.send('Network.enable');
+      this.session = session;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** From now on a stop of the page stays: the guard stops the page itself (the run's wallet before it closes). */
+  keepPauses(): void {
+    this.keeps = true;
+  }
+
+  private scriptParsed(payload: Record<string, unknown>): void {
+    const { scriptId, url, hasSourceURL } = payload;
+    if (typeof scriptId !== 'string' || this.scriptsById.size >= MAX_SCRIPTS) return;
+    // A script that names its own address (a `sourceURL` comment) is not known to be the file at that address.
+    if (hasSourceURL === true) return;
+    const script = buildScript(url);
+    if (script !== null) this.scriptsById.set(scriptId, script);
+  }
+
+  private paused(session: ProbeSession, payload: Record<string, unknown>): void {
+    const waiting = this.waiting;
+    this.waiting = undefined;
+    if (waiting) waiting(payload.callFrames);
+    else if (!this.keeps) void session.send('Debugger.resume').catch(() => undefined);
+  }
+
+  private at(name: string, status: unknown, error: string | null = null): RequestEvent {
+    return { event: name, time: new Date().toISOString(), status: wholeNumber(status), error };
+  }
+
+  private sent(payload: Record<string, unknown>): void {
+    const id = payload.requestId;
+    if (typeof id !== 'string') return;
+    const request = record(payload.request);
+    let followed = this.open.get(id);
+    if (!followed) {
+      if (this.open.size >= MAX_OPEN_REQUESTS) {
+        this.notFollowed += 1;
+        return;
+      }
+      // The request of a navigation carries the identifier of the document it loads.
+      const document = payload.type === 'Document' && payload.loaderId === id;
+      followed = { method: request.method, url: request.url, events: [], document, started: Date.now() };
+      this.open.set(id, followed);
+    } else if (followed.events.length < REQUEST_EVENTS) {
+      // The same request again is its redirect: the answer that sent it on, then the new address.
+      followed.events.push(this.at('redirect', record(payload.redirectResponse).status));
+      followed.method = request.method;
+      followed.url = request.url;
+    }
+    if (followed.events.length < REQUEST_EVENTS) followed.events.push(this.at('requestWillBeSent', null));
+  }
+
+  private event(name: string, payload: Record<string, unknown>): void {
+    const followed = typeof payload.requestId === 'string' ? this.open.get(payload.requestId) : undefined;
+    if (!followed || followed.events.length >= REQUEST_EVENTS) return;
+    followed.events.push(this.at(name, payload.statusCode ?? record(payload.response).status));
+  }
+
+  private ended(payload: Record<string, unknown>, errorText: unknown): void {
+    const id = payload.requestId;
+    const followed = typeof id === 'string' ? this.open.get(id) : undefined;
+    if (!followed || typeof id !== 'string') return;
+    this.open.delete(id);
+    if (errorText === null) return;
+    const error = typeof errorText === 'string' && NET_ERROR.test(errorText) ? errorText : OTHER_ERROR;
+    followed.events.push(this.at('loadingFailed', null, error));
+    this.failed.push(followed);
+    if (this.failed.length > FAILED_REQUESTS) this.failed.shift();
+  }
+
+  private reduced(requests: readonly FollowedRequest[], knows: Known): RequestEvents[] {
+    return requests.map((request) => ({
+      method: typeof request.method === 'string' && METHODS.includes(request.method) ? request.method : OTHER_METHOD,
+      url: evidenceUrl(request.url, knows),
+      events: request.events,
+    }));
+  }
+
+  /** The requests without an end, the oldest first, at most REQUESTS_WRITTEN, and how many there are. */
+  withoutEnd(knows: Known = NOTHING_KNOWN): { requests: RequestEvents[]; count: number } {
+    const open = [...this.open.values()];
+    return { requests: this.reduced(open.slice(0, REQUESTS_WRITTEN), knows), count: open.length + this.notFollowed };
+  }
+
+  /**
+   * The newest navigation whose document has not come, or null. While a page waits for its next document the browser
+   * passes no DevTools command on to it, although the page's script runs on (tools/page-freeze/pending-navigation.mjs:
+   * the page keeps its pace, and neither Playwright's evaluate nor `Runtime.evaluate` gets an answer). So this, not a
+   * question to the page, tells a page that waits for a document from one whose script does not return.
+   */
+  documentWaiting(knows: Known = NOTHING_KNOWN): DocumentWaiting | null {
+    const waiting = [...this.open.values()].filter((request) => request.document).pop();
+    return waiting ? { url: evidenceUrl(waiting.url, knows), waiting_ms: Date.now() - waiting.started } : null;
+  }
+
+  /** The last requests that failed, the oldest first. */
+  failedRequests(knows: Known = NOTHING_KNOWN): RequestEvents[] {
+    return this.reduced(this.failed, knows);
+  }
+
+  private frames(raw: unknown, app: string | null, delivered: ReadonlySet<string>): string[] {
+    const frames: string[] = [];
+    for (const entry of Array.isArray(raw) ? raw.slice(0, SILENT_STACK_FRAMES) : []) {
+      const frame = record(entry);
+      const location = record(frame.location);
+      const script = typeof location.scriptId === 'string' ? this.scriptsById.get(location.scriptId) : undefined;
+      const address = script === undefined ? OTHER_SCRIPT : scriptAddress(script, app, delivered);
+      const line = (wholeNumber(location.lineNumber) ?? 0) + 1;
+      const column = (wholeNumber(location.columnNumber) ?? 0) + 1;
+      // The name of the function is never written: a script can compute it or set it at run time, also in a delivered
+      // file, and nothing here can tell such a name from one that stands in the file. Line and column find the code.
+      frames.push(`${address}:${line}:${column}`);
+    }
+    return frames;
+  }
+
+  /**
+   * Whether the page's main thread runs a script when asked directly: the value `1`, evaluated through the DevTools
+   * session itself within `limitMs`, so nothing of Playwright stands between the question and the page. An answer
+   * means the thread returns and only Playwright's read did not get through. No answer has two causes, which
+   * documentWaiting and the processor time tell apart: the thread does not return, or the page waits for a document.
+   * Nothing of the answer is kept but that it came.
+   */
+  async mainThread(limitMs = THREAD_LIMIT_MS): Promise<MainThread> {
+    const session = this.session;
+    if (!session) return 'not asked';
+    try {
+      await within(session.send('Runtime.evaluate', { expression: '1', returnByValue: true }), limitMs);
+      return 'answered';
+    } catch (error) {
+      return error instanceof OverLimit ? 'no answer' : 'failed';
+    }
+  }
+
+  /**
+   * Stops the page's script `samples` times, each within `limitMs`, and reads its stack; the script goes on after each
+   * stop. Null for a stop that got no answer (no script was running), and for every one when the probe has no session.
+   */
+  async stacks(
+    app: string | null = null,
+    delivered: ReadonlySet<string> = NO_SCRIPTS,
+    samples = STACK_SAMPLES,
+    limitMs = PAUSE_LIMIT_MS,
+  ): Promise<Array<string[] | null>> {
+    const stacks: Array<string[] | null> = [];
+    for (let sample = 0; sample < samples; sample += 1) {
+      const session = this.session;
+      if (!session) {
+        stacks.push(null);
+        continue;
+      }
+      if (sample > 0) await sleep(STACK_GAP_MS);
+      try {
+        const stopped = new Promise<unknown>((resolve) => (this.waiting = resolve));
+        void session.send('Debugger.pause').catch(() => undefined);
+        const frames = await within(stopped, limitMs);
+        stacks.push(this.frames(frames, app, delivered));
+        void session.send('Debugger.resume').catch(() => undefined);
+      } catch {
+        // No stop within the limit. One that comes later finds nobody waiting and is resumed at once (paused).
+        this.waiting = undefined;
+        stacks.push(null);
+      }
+    }
+    return stacks;
+  }
+}
+
+/**
+ * The processor time of each renderer process of a browser over `sampleMs`, in ms, the busiest first (at most
+ * CPU_PROCESSES): two readings of the browser's own list of its processes (SystemInfo.getProcessInfo, a DevTools
+ * session of the browser, which answers also while a page does not). Null when a reading failed or got no answer.
+ */
+export async function rendererCpu(
+  browser: ProbeSession | undefined,
+  sampleMs = CPU_SAMPLE_MS,
+): Promise<number[] | null> {
+  if (!browser) return null;
+  const read = async (): Promise<Map<number, number>> => {
+    const answer = record(await within(browser.send('SystemInfo.getProcessInfo'), CPU_CALL_LIMIT_MS));
+    const seconds = new Map<number, number>();
+    for (const entry of Array.isArray(answer.processInfo) ? answer.processInfo : []) {
+      const { type, id, cpuTime } = record(entry);
+      if (type === 'renderer' && typeof id === 'number' && typeof cpuTime === 'number') seconds.set(id, cpuTime);
+    }
+    return seconds;
+  };
+  try {
+    const before = await read();
+    await sleep(sampleMs);
+    const after = await read();
+    const used: number[] = [];
+    for (const [id, seconds] of after) {
+      const was = before.get(id);
+      if (was !== undefined) used.push(Math.max(0, Math.round((seconds - was) * 1000)));
+    }
+    return used.sort((a, b) => b - a).slice(0, CPU_PROCESSES);
+  } catch {
+    return null;
+  }
+}
+
+/** The reasons of a refused answer the evidence names. */
+export const FULFIL_REFUSALS: readonly string[] = ['invalid header', 'unknown request', 'other'];
+/** At most this many refused answers are kept per process, the newest. */
+export const MAX_REFUSALS = 50;
+
+/**
+ * Why the browser refused an answer of the guard (Fetch.fulfillRequest), as one of FULFIL_REFUSALS; null for an error
+ * that is no refusal (the page, the context or the browser went away while the answer was on its way). The text of the
+ * error is never written.
+ */
+export function fulfilRefusal(message: unknown): string | null {
+  const text = String(message);
+  if (/closed|crashed|detached|destroyed/i.test(text)) return null;
+  if (/invalid header/i.test(text)) return FULFIL_REFUSALS[0];
+  if (/invalid interceptionid/i.test(text)) return FULFIL_REFUSALS[1];
+  return FULFIL_REFUSALS[2];
+}
+
+/** A refused answer: when, and why (FULFIL_REFUSALS). */
+export interface RefusedFulfil {
+  time: string;
+  reason: string;
+}
+
+/** The answers of the guard the browser refused, kept in memory: the newest MAX_REFUSALS of the process. */
+export class RefusedFulfils {
+  private readonly kept: Array<{ at: number; reason: string }> = [];
+  /** False until watchFulfils could wrap the sending of a session: then nothing is known about refusals. */
+  watched = false;
+
+  add(message: unknown, now = Date.now()): void {
+    const reason = fulfilRefusal(message);
+    if (reason === null) return;
+    this.kept.push({ at: now, reason });
+    if (this.kept.length > MAX_REFUSALS) this.kept.shift();
+  }
+
+  /** The refusals from `from` (ms) on, the oldest first. */
+  since(from: number): RefusedFulfil[] {
+    return this.kept
+      .filter((entry) => entry.at >= from)
+      .map((entry) => ({ time: new Date(entry.at).toISOString(), reason: entry.reason }));
+  }
+}
+
+/**
+ * Makes a refused answer visible: Playwright sends the guard's answer to the browser (Fetch.fulfillRequest) and drops
+ * the browser's refusal, so `route.fulfill` resolves although the page never gets the answer and the request never
+ * ends. `sessions` is the prototype of the class that sends Playwright's DevTools commands; its `send` is wrapped once,
+ * passes every command, result and error on unchanged, and hands the error of a refused answer to `refused`. True when
+ * it is wrapped.
+ */
+export function watchFulfils(sessions: unknown, refused: RefusedFulfils): boolean {
+  const owner = sessions as { send?: unknown; __fulfilsWatched?: boolean } | null;
+  if (owner === null || typeof owner !== 'object' || typeof owner.send !== 'function') return false;
+  if (!owner.__fulfilsWatched) {
+    const send = owner.send as (this: unknown, ...args: unknown[]) => unknown;
+    owner.send = function (this: unknown, ...args: unknown[]): unknown {
+      const result = send.apply(this, args);
+      if (args[0] === 'Fetch.fulfillRequest' && result instanceof Promise) {
+        result.catch((error: unknown) => refused.add(error instanceof Error ? error.message : error));
+      }
+      return result;
+    };
+    owner.__fulfilsWatched = true;
+  }
+  refused.watched = true;
+  return true;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
 // At the end of a failed test
 // ---------------------------------------------------------------------------------------------------------------------
+
+/** What the guard follows of a page and of its browser for the evidence; each part may be missing. */
+export interface Probes {
+  page?: PageProbe;
+  /** Opens a DevTools session of the page's browser (for rendererCpu). */
+  browser?: () => Promise<ProbeSession>;
+}
 
 export interface PageEvidence {
   /** The number of the page among the pages of the test, from 1. */
@@ -721,6 +1195,14 @@ export interface PageEvidence {
   screenshot_error: string | null;
   navigations: NavigationEntry[];
   navigations_dropped: number;
+  /** Only for a page that gave no answer within the limit: what it is doing (SilentPage). */
+  silent?: SilentPage;
+  /** Only when there is one: the requests of the page without an end, with the browser's events about each. */
+  requests_without_end?: RequestEvents[];
+  /** How many requests have no end, when more than are written. */
+  requests_without_end_count?: number;
+  /** Only when there is one: the last requests of the page that failed, with the browser's name of the error. */
+  requests_failed?: RequestEvents[];
 }
 
 /** The parts of a page the evidence reads at the end (a Playwright page; a stand-in in the unit test). */
@@ -767,7 +1249,11 @@ export async function pageEvidence(
   index: number,
   screenshotPath: string,
   knows: Known = NOTHING_KNOWN,
-  limits: { stateMs: number; screenshotMs: number } = { stateMs: STATE_LIMIT_MS, screenshotMs: SCREENSHOT_LIMIT_MS },
+  limits: { stateMs: number; screenshotMs: number; cpuMs?: number; pauseMs?: number; threadMs?: number } = {
+    stateMs: STATE_LIMIT_MS,
+    screenshotMs: SCREENSHOT_LIMIT_MS,
+  },
+  probes: Probes = {},
 ): Promise<PageEvidence> {
   const evidence: PageEvidence = {
     page: index,
@@ -790,11 +1276,20 @@ export async function pageEvidence(
   } catch (error) {
     evidence.frame_url = UNREADABLE_ADDRESS;
   }
+  // What the browser reported about the page's requests, also of a page that is closed: kept in memory until now.
+  if (probes.page) {
+    const { requests, count } = probes.page.withoutEnd(knows);
+    if (requests.length > 0) evidence.requests_without_end = requests;
+    if (count > requests.length) evidence.requests_without_end_count = count;
+    const failed = probes.page.failedRequests(knows);
+    if (failed.length > 0) evidence.requests_failed = failed;
+  }
   if (closed) {
     evidence.state_error = PAGE_CLOSED;
     evidence.screenshot_error = PAGE_CLOSED;
     return evidence;
   }
+  let silent = false;
   try {
     const raw = (await within(page.evaluate(readPageState), limits.stateMs)) as RawPageState | null;
     const shown: unknown[] = raw && Array.isArray(raw.headings) ? raw.headings : [];
@@ -806,6 +1301,34 @@ export async function pageEvidence(
     evidence.history_length = wholeNumber(raw?.length);
   } catch (error) {
     evidence.state_error = reasonOf(error, limits.stateMs);
+    silent = error instanceof OverLimit;
+  }
+  if (silent) {
+    // The page no longer answers. First the direct question to its main thread, which tells a page that waits from a
+    // thread that does not return; then the processor time, while the page does what it does; then its script is
+    // stopped for its stack, which would show a computing page as idle.
+    const threadMs = limits.threadMs ?? THREAD_LIMIT_MS;
+    const main_thread: MainThread = probes.page ? await probes.page.mainThread(threadMs) : 'not asked';
+    const document_waiting = probes.page ? probes.page.documentWaiting(knows) : null;
+    const cpuMs = limits.cpuMs ?? CPU_SAMPLE_MS;
+    let browser: ProbeSession | undefined;
+    try {
+      browser = probes.browser ? await within(probes.browser(), CPU_CALL_LIMIT_MS) : undefined;
+    } catch {
+      browser = undefined;
+    }
+    const renderer_cpu_ms = await rendererCpu(browser, cpuMs);
+    const stacks = probes.page
+      ? await probes.page.stacks(knows.app, recorder?.scripts, STACK_SAMPLES, limits.pauseMs ?? PAUSE_LIMIT_MS)
+      : [];
+    evidence.silent = {
+      main_thread,
+      thread_limit_ms: threadMs,
+      document_waiting,
+      stacks,
+      renderer_cpu_ms,
+      cpu_sample_ms: cpuMs,
+    };
   }
   try {
     await within(page.screenshot({ path: screenshotPath, timeout: limits.screenshotMs }), limits.screenshotMs + 500);
@@ -823,6 +1346,10 @@ export interface FailureEvidence {
   status: string;
   time: string;
   pages: PageEvidence[];
+  /** Only when there is one: the answers of the guard the browser refused while the test ran (RefusedFulfils). */
+  fulfils_refused?: RefusedFulfil[];
+  /** Only when refused answers could not be watched (watchFulfils): then their absence says nothing. */
+  fulfils_unwatched?: true;
 }
 
 /**
@@ -887,5 +1414,6 @@ export function evidenceRecords(evidence: FailureEvidence): Array<{ type: string
     const { navigations, ...rest } = page;
     records.push({ type: 'failure-evidence', ...rest, navigations: navigations.length, time: evidence.time });
   }
+  for (const refused of evidence.fulfils_refused ?? []) records.push({ type: 'fulfil-refused', ...refused });
   return records;
 }

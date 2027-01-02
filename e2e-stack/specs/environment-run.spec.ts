@@ -56,9 +56,11 @@
  * Owns no route. What the test plants: nothing.
  */
 
+import { spawn } from 'child_process';
 import * as fs from 'fs';
 import * as http from 'http';
 import type { AddressInfo } from 'net';
+import * as os from 'os';
 import * as path from 'path';
 import { expect, test } from '@playwright/test';
 import {
@@ -601,6 +603,137 @@ test.describe('Run mode in the browser (local stand-in)', () => {
       const dataTexts = ['evidence-planted-value', 'Erika', 'Mustermann', 'statement-2027', 'Statement of'];
       for (const data of [...dataTexts, 'Hidden heading']) expect(kept, data).not.toContain(data);
     }
+  });
+
+  test('a failed test whose page no longer answers keeps the stack of its script, the processor time and the read without an end', async () => {
+    test.setTimeout(180_000);
+    const result = await runStandIn({
+      standIn,
+      specs: { 'silent-page.check.ts': true },
+      allowed: [
+        ...standInReads(standIn.host),
+        { method: 'GET', host: standIn.host, path: '/static/js/*', why: 'the script files of the stand-in build' },
+      ],
+    });
+    expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(1);
+    const evidenceFiles = pathsBelow(result.outputDir).filter((file) => path.basename(file) === EVIDENCE_FILE);
+    expect(evidenceFiles, `evidence files in ${result.outputDir}`).toHaveLength(1);
+    const evidence = JSON.parse(fs.readFileSync(evidenceFiles[0], 'utf8')) as FailureEvidence;
+    expect(evidence.pages).toHaveLength(1);
+    const [page] = evidence.pages;
+    // The page gave no answer, so nothing could be read in it.
+    expect(page).toMatchObject({ state_error: 'no answer within 3000 ms', in_page_url: null, headings: null });
+    // Each stop of its script found it in the function that never returns: the script file of the build the run
+    // delivered and the function's line there, never its name.
+    const spinning = new RegExp(`^${standIn.url.replace(/\./g, '\\.')}/static/js/main\\.0a1b2c3d\\.js:2:\\d+$`);
+    // Asked directly, its main thread did not return either: the page does not merely wait for a document.
+    expect(page.silent).toMatchObject({ main_thread: 'no answer', thread_limit_ms: 2000, document_waiting: null });
+    expect(page.silent?.stacks).toHaveLength(3);
+    for (const stack of page.silent?.stacks ?? []) expect(stack?.[0], JSON.stringify(stack)).toMatch(spinning);
+    // Its renderer computes: most of the measured second is processor time.
+    expect(page.silent?.cpu_sample_ms).toBe(1000);
+    expect(page.silent?.renderer_cpu_ms?.[0], JSON.stringify(page.silent)).toBeGreaterThan(300);
+    // The read the page started and never took the answer of: the browser reported its start and no end.
+    const read = `${standIn.url}/[removed]/[removed]?feature=[removed]`;
+    const open = (page.requests_without_end ?? []).filter((request) => request.url === read);
+    expect(open, JSON.stringify(page.requests_without_end)).toHaveLength(1);
+    expect(open[0].method).toBe('GET');
+    expect(open[0].events[0].event).toBe('requestWillBeSent');
+    expect(open[0].events.map((event) => event.event)).not.toContain('loadingFinished');
+    // The guard answered every request and the browser refused none; the refusals were watched.
+    expect(evidence.fulfils_refused).toBeUndefined();
+    expect(evidence.fulfils_unwatched).toBeUndefined();
+    // The log carries the same on the page's line.
+    const line = result.lines.find((entry) => entry.type === 'failure-evidence');
+    expect(line?.silent).toEqual(page.silent);
+  });
+
+  test('the watch of tools/page-freeze stops only the renderer of the silent page and writes no name and no value', async () => {
+    test.setTimeout(180_000);
+    test.skip(process.platform !== 'linux', 'the watch reads /proc');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'page-freeze-'));
+    const planted = 'planted-secret-value';
+    // A native debugger of this test: it notes how it was called and prints frames with arguments and values.
+    const calls = path.join(dir, 'gdb-calls.txt');
+    const output = [
+      'Thread 2 (Thread 0x7f01 (LWP 12) "Compositor"):',
+      `#0  0x00007f02 in v8::internal::(anonymous namespace)::Invoke (isolate=0x1, text="${planted}") at a.cc:1`,
+      `#1  0x00007f03 in ?? () from /tmp/${planted}.so`,
+    ].join('\n');
+    fs.writeFileSync(path.join(dir, 'gdb'), `#!/bin/sh\necho "$@" >> '${calls}'\ncat <<'EOF'\n${output}\nEOF\n`, {
+      mode: 0o755,
+    });
+    // A process that looks like the renderer of another browser.
+    const other = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)', '--', '--type=renderer'], {
+      stdio: 'ignore',
+    });
+    try {
+      const result = await runStandIn({
+        standIn,
+        specs: { 'silent-page.check.ts': true },
+        allowed: [
+          ...standInReads(standIn.host),
+          { method: 'GET', host: standIn.host, path: '/static/js/*', why: 'the script files of the stand-in build' },
+        ],
+        env: {
+          PATH: `${dir}:${process.env.PATH ?? ''}`,
+          NODE_OPTIONS: `--require ${path.join(__dirname, '../tools/page-freeze/preload.cjs')}`,
+          HANG_DIR: path.join(dir, 'hang'),
+          HANG_CHECK_MS: '200',
+          HANG_AFTER_MS: '1000',
+          HANG_MAX_PROOFS: '1',
+        },
+      });
+      expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(1);
+      const files = pathsBelow(path.join(dir, 'hang')).filter((file) => path.basename(file).startsWith('hang-'));
+      expect(files, result.stderr).toHaveLength(1);
+      const text = fs.readFileSync(files[0], 'utf8');
+      const proof = JSON.parse(text);
+      // Only processes of the page's own browser were measured, and the one that was stopped is the page's renderer.
+      const measured = proof.cpu_first_second.map((row: { pid: number }) => row.pid);
+      expect(measured).not.toContain(other.pid);
+      expect(measured, text).toContain(proof.page_renderer);
+      expect(measured[0], 'the looping page is the busiest of its browser').toBe(proof.page_renderer);
+      expect(proof.native.pid, text).toBe(proof.page_renderer);
+      const called = fs.readFileSync(calls, 'utf8').trim().split('\n');
+      expect(called).toHaveLength(1);
+      expect(called[0]).toContain(`-p ${proof.page_renderer} `);
+      // Of its output the symbols of the browser's own program, without arguments.
+      expect(proof.native.stack).toEqual(['Thread 2 (LWP 12)', '#0 v8::internal::{anonymous}::Invoke', '#1 ??']);
+      // Addresses and frames by the rules of the evidence: the place in the delivered script, no name.
+      expect(proof.url).toBe(`${standIn.url}/[removed]/[removed]?feature=[removed]`);
+      const places = (proof.javascript.stacks as Array<string[] | null>).filter((stack) => stack !== null);
+      expect(places.length, text).toBeGreaterThan(0);
+      for (const stack of places) expect(stack?.[0]).toMatch(/\/static\/js\/main\.0a1b2c3d\.js:2:\d+$/);
+      for (const word of [planted, 'spinForEver', '/v1/read']) expect(text).not.toContain(word);
+    } finally {
+      other.kill('SIGKILL');
+    }
+  });
+
+  test('a failed test whose page waits for its next document keeps that it waits, and is told from a script that never returns', async () => {
+    test.setTimeout(180_000);
+    const result = await runStandIn({ standIn, specs: { 'waiting-page.check.ts': true } });
+    expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(1);
+    const evidenceFiles = pathsBelow(result.outputDir).filter((file) => path.basename(file) === EVIDENCE_FILE);
+    expect(evidenceFiles, `evidence files in ${result.outputDir}`).toHaveLength(1);
+    const evidence = JSON.parse(fs.readFileSync(evidenceFiles[0], 'utf8')) as FailureEvidence;
+    expect(evidence.pages).toHaveLength(1);
+    const [page] = evidence.pages;
+    // The page gave no answer to Playwright's read, and none when its main thread was asked directly.
+    expect(page).toMatchObject({ state_error: 'no answer within 3000 ms', in_page_url: null, headings: null });
+    expect(page.silent?.main_thread, JSON.stringify(page.silent)).toBe('no answer');
+    // What tells it from a script that never returns: the document it waits for, no stack at any stop, and a
+    // renderer that computes next to nothing.
+    const document = `${standIn.url}/[removed]/[removed]`;
+    expect(page.silent?.document_waiting?.url, JSON.stringify(page.silent)).toBe(document);
+    expect(page.silent?.document_waiting?.waiting_ms).toBeGreaterThan(400);
+    expect(page.silent?.stacks).toEqual([null, null, null]);
+    expect(page.silent?.renderer_cpu_ms?.[0] ?? 0, JSON.stringify(page.silent)).toBeLessThan(300);
+    // The same request is among those without an end: the browser reported its start and nothing since.
+    const open = (page.requests_without_end ?? []).filter((request) => request.url === document);
+    expect(open, JSON.stringify(page.requests_without_end)).toHaveLength(1);
+    expect(open[0].events.map((event) => event.event)).toEqual(['requestWillBeSent']);
   });
 
   test('a spec reaches only the listed members of its fixtures: _innerFetch is refused and its write never leaves', async () => {

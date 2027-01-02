@@ -83,8 +83,12 @@ import {
   NavigationRecorder,
   notKeptNote,
   pageEvidence,
+  PageProbe,
+  RefusedFulfils,
+  watchFulfils,
   watchNavigations,
   type PageEvidence,
+  type ProbeSession,
 } from './failure-evidence';
 import { runSwitchSet, switchSet } from './feature-switches';
 import { GUARD_FINAL_URL_HEADER } from './guard-final-url';
@@ -836,6 +840,35 @@ const devToolsOf = new WeakMap<BrowserContext, (page: Page) => Promise<CDPSessio
 
 /** The navigations of each page of a guarded context, kept in memory while its test runs (failure-evidence.ts). */
 const navigationsOf = new WeakMap<Page, NavigationRecorder>();
+/**
+ * What the browser reports about each page of a guarded context, through a DevTools session of the guard's own
+ * (PageProbe of failure-evidence.ts): its requests without an end, and the stack of a page that no longer answers.
+ */
+const probesOf = new WeakMap<Page, PageProbe>();
+/** Opens a DevTools session of a guarded browser, kept before `newBrowserCDPSession` is locked (rendererCpu). */
+const browserDevToolsOf = new WeakMap<Browser, () => Promise<CDPSession>>();
+/** The answers of the guard the browser refused (Fetch.fulfillRequest), which Playwright drops: kept for the evidence. */
+const refusedFulfils = new RefusedFulfils();
+
+/**
+ * Watches the answers the browser refuses, once per worker. Playwright sends its DevTools commands from this same
+ * process; the package exports nothing of that side, so the class of its sessions is taken from the browser at hand:
+ * the object behind `browser` in this process (the connection's `toImpl`) holds the browser's own session, and every
+ * session of a page is of the same class. Where one of these parts is missing (a browser of another process, another
+ * Playwright), nothing is watched and the evidence says so (fulfils_unwatched).
+ */
+function watchRefusedFulfils(browser: Browser): void {
+  if (refusedFulfils.watched) return;
+  try {
+    const client = browser as unknown as { _connection?: { toImpl?: (object: unknown) => unknown } };
+    const behind = client._connection?.toImpl?.(browser) as { _session?: object } | undefined;
+    const session = behind?._session;
+    watchFulfils(session ? Object.getPrototypeOf(session) : undefined, refusedFulfils);
+  } catch {
+    // Not watched.
+  }
+}
+
 /** The evidence this test kept so far, and the pages it is of: a page is read once per test. */
 let evidenceOfThisTest: PageEvidence[] = [];
 let evidencePagesOfThisTest = new WeakSet<Page>();
@@ -861,7 +894,12 @@ async function keepFailureEvidence(testInfo: TestInfo, log: TestLog | undefined,
       evidencePagesOfThisTest.add(page);
       const index = evidenceOfThisTest.length + 1;
       const picture = testInfo.outputPath(`failure-evidence-page-${index}.png`);
-      const evidence = await pageEvidence(page, navigationsOf.get(page), index, picture, knows);
+      const browser = page.context().browser();
+      const openBrowser = browser ? browserDevToolsOf.get(browser) : undefined;
+      const evidence = await pageEvidence(page, navigationsOf.get(page), index, picture, knows, undefined, {
+        page: probesOf.get(page),
+        browser: openBrowser ? async () => (await openBrowser()) as unknown as ProbeSession : undefined,
+      });
       evidenceOfThisTest.push(evidence);
       added.push(evidence);
     }
@@ -883,10 +921,16 @@ async function keepFailureEvidence(testInfo: TestInfo, log: TestLog | undefined,
       status: evidenceStatus(testInfo.status),
       time: new Date().toISOString(),
     };
+    // The answers the browser refused while this test ran; where nobody could watch them, that is said instead.
+    const refused = refusedFulfils.since(Date.now() - testInfo.duration);
+    const fulfils = {
+      ...(refused.length > 0 ? { fulfils_refused: refused } : {}),
+      ...(refusedFulfils.watched ? {} : { fulfils_unwatched: true as const }),
+    };
     const file = testInfo.outputPath(EVIDENCE_FILE);
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, fitEvidence({ ...header, pages: evidenceOfThisTest }));
-    for (const record of evidenceRecords({ ...header, pages: added })) log?.add(record);
+    fs.writeFileSync(file, fitEvidence({ ...header, pages: evidenceOfThisTest, ...fulfils }));
+    for (const record of evidenceRecords({ ...header, pages: added, ...fulfils })) log?.add(record);
   } catch (error) {
     // Neither the error's own text nor the name of the test is written: both can name what the page showed.
     process.stderr.write(notKeptNote(error));
@@ -1075,8 +1119,16 @@ async function guardContext(
   await context.addInitScript(historyRecorderSource());
 
   // Console errors and warnings, and uncaught page errors, of every page of the context.
+  const openDevTools = context.newCDPSession.bind(context);
   const watch = (page: Page): void => {
     navigationsOf.set(page, watchNavigations(page));
+    // The probe of the page, from its start: a page that stops answering later takes no new session and enables no
+    // debugger any more. A page that is gone before the session opens is followed by nobody, which is no error.
+    const probe = new PageProbe();
+    probesOf.set(page, probe);
+    void openDevTools(page)
+      .then((session) => probe.start(session as unknown as ProbeSession))
+      .catch(() => undefined);
     lock(page, ROUTING, run, 'page');
     Object.defineProperty(page, 'request', {
       value: guardApi(page.request, run, logOf, 'request', contextBaseURL(context)),
@@ -1211,6 +1263,8 @@ function guardBrowser(browser: Browser, run: EnvironmentRun): Browser {
       return context;
     },
   });
+  browserDevToolsOf.set(browser, browser.newBrowserCDPSession.bind(browser));
+  watchRefusedFulfils(browser);
   lock(browser, ['newPage', 'newBrowserCDPSession'], run, 'browser');
   return browser;
 }
@@ -2152,6 +2206,8 @@ async function quietRunWalletPage(wallet: RunWalletState): Promise<void> {
     withLimit(work, QUIET_CALL_MS, `${what} took longer than ${QUIET_CALL_MS} ms`).catch(() => undefined);
   const session = await within(open(wallet.page), 'opening DevTools of the wallet page');
   if (!session) return;
+  // The page's probe resumes a stop it did not ask for; this one is the guard's own and stays.
+  probesOf.get(wallet.page)?.keepPauses();
   const enabled = await within(
     session.send('Debugger.enable').then(() => true),
     'Debugger.enable',

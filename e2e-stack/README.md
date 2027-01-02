@@ -940,7 +940,8 @@ Loading the config refuses a file of `specs/shared/` or one that is `true` for d
   `guard-final-url.ts` (the name of the header with which the guard marks an answer after any redirect),
   `run-wallet.ts` (the pure rules of the run's wallet: budget, marker decision, texts of a refused call),
   `failure-evidence.ts` (what a failed test keeps about its page: it listens, reads the address and the headings and
-  takes a picture, reads the route list and the translation files of the repository, and sends nothing),
+  takes a picture, reads the route list and the translation files of the repository, follows the page's requests and
+  scripts through a DevTools session the guard hands it, and sends nothing),
   `run-wallet-desk.ts` (which desk the glass design owes the run's new wallet, and the ways from it), `master-data.ts`
   (the checks of the languages, countries, currencies and assets, which `specs/master-data-proof.spec.ts` proves to
   fail on a 503, an empty list and a request for the assets without its query), `test-customer.ts` (the sign-in of the
@@ -1112,7 +1113,7 @@ E2E_RUN_ENVIRONMENT=stg npx playwright test -c playwright.environments.config.ts
   after a navigation). A blocked error report of the app (`POST /v1/log/clientError`) names in its line what the app
   reported (type, message, route and build, redacted; never the account or the stack).
 - A failed test also keeps where its page went (`specs/fixtures/failure-evidence.ts`; a passed test keeps nothing and
-  pays only for a list in memory). Per page of the test, at most 4: every navigation of the main frame with its time,
+  pays for lists in memory and for one DevTools session per page, see below). Per page of the test, at most 4: every navigation of the main frame with its time,
   as Playwright reports it (`framenavigated`, also inside one document) and as the page itself reports it (an init
   script around `history.pushState` and `history.replaceState` and a `popstate` listener, each with `location.href`
   right after it, the router's position `history.state.idx`, the length of the history and, for a call, up to 6 frames
@@ -1136,7 +1137,38 @@ E2E_RUN_ENVIRONMENT=stg npx playwright test -c playwright.environments.config.ts
     English texts, which are the keys, and their translations; compared without regard to case and spacing, and
     written as the file has it). A heading that is a name, an amount, a file name or a text with a placeholder
     (`{{name}}`) is counted in `headings_unknown` and never written, not even in part.
-  - A stack frame: the script's address only when the app's own origin of the run delivered exactly this address to the page in this run as a script file of the build: an answer with an ok status and a JavaScript content type for `/static/js/main.<hash>.js`, `/static/js/runtime-main.<hash>.js` or `/static/js/<n>.<hash>.chunk.js` (the hash eight hex digits), without a query. Every other address is `[other script]`: a file nobody delivered, one answered with a page in place of a missing file, a chunk with a name of its own, and any address beyond the 300 a page keeps. Its line and column are numbers; the name of the function is never written, since nothing can compare it with anything known. A live run blocks service workers and routes every request through the guard, which switches the browser's cache off, so every script of the app reaches its page with an answer the recorder sees.
+  - A stack frame: the script's address only when the app's own origin of the run delivered exactly this address to the page in this run as a script file of the build: an answer with an ok status and a JavaScript content type for `/static/js/main.<hash>.js`, `/static/js/runtime-main.<hash>.js` or `/static/js/<n>.<hash>.chunk.js` (the hash eight hex digits), without a query. Every other address is `[other script]`: a file nobody delivered, one answered with a page in place of a missing file, a chunk with a name of its own, and any address beyond the 300 a page keeps. Its line and column are numbers; the name of the function is never written for a history call, since nothing can compare it with anything known. A live run blocks service workers and routes every request through the guard, which switches the browser's cache off, so every script of the app reaches its page with an answer the recorder sees.
+  - A page that no longer answers (`silent`, only when reading the page got no answer within its 3 s): first whether
+    its main thread answers when asked directly (`main_thread`: the constant `1`, evaluated through the DevTools
+    session within 2 s; of the answer nothing else is kept), and the navigation whose document has not come
+    (`document_waiting`: its address by the rule above and for how long; it can be a document of a frame inside the
+    page, which does not keep the page from answering). While a page waits for its next document
+    the browser passes no DevTools command on to it, although its script runs on
+    (`tools/page-freeze/pending-navigation.mjs` measures it), so `no answer` alone does not say that a script is
+    stuck: a `document_waiting` with next to no processor time and no stack is a page that waits; stacks with
+    processor time near the sample are a script that does not return. Then the stack of
+    the page's script, read three times by stopping it in DevTools' debugger and letting it go on (`stacks`, each frame
+    as `<script address>:<line>:<column>` by the rule above, `[other script]` also for a script that names its own
+    address with a `sourceURL` comment; never the name of the function, which a script can compute or set at run time,
+    nor a scope, a variable or a value), and the processor time of each renderer process of the browser over one second, the busiest first
+    (`renderer_cpu_ms`). A stack means the page's script is running and names where; no stack (`null`) with processor
+    time means the browser itself computes; no stack and no processor time means the page waits. The guard enables the
+    debugger with every page for this, because a page whose script no longer returns takes neither a new DevTools
+    session nor the enabling of its debugger; a stop the guard did not ask for (a `debugger` statement) is resumed at
+    once.
+  - A request without an end (`requests_without_end`, at most 20 per page, with `requests_without_end_count` when
+    there are more) and the last 20 requests that failed (`requests_failed`): the method out of a fixed list, the
+    address by the rule above, and of each event the browser reported about the request (`requestWillBeSent`,
+    `redirect`, `requestServedFromCache`, `responseReceivedExtraInfo`, `responseReceived`, `loadingFailed`) its name,
+    the time, the status and, for a failure, the browser's own name of the error (`net::ERR_ABORTED`, else
+    `other error`). An event the list lacks did not happen: a request with an answer of the guard and without
+    `responseReceived` never reached its page. Never a header, a body, a cookie or what started the request.
+  - An answer of the guard the browser refused (`fulfils_refused` of the file and a `fulfil-refused` line of the log,
+    each with the time and one of `invalid header`, `unknown request`, `other`): Playwright drops such a refusal, so
+    the guard's answer counts as given although the request never ends. The guard reads it where Playwright sends its
+    DevTools commands, which is the same process: the session class of the browser at hand, which the package does
+    not export. Where another Playwright has no such part, the evidence says `fulfils_unwatched` instead, and
+    `specs/environment-run.spec.ts` fails.
   - The name of the test (`test`): the path of its spec file and each title that stands in that file as it is written; a title made at run time leaves `[title]`. Its `status`: one of the runner's five.
   - An error (`state_error`, `screenshot_error`): one of the fixed reasons `the page is closed`,
     `no answer within <n> ms`, `the page or the browser went away` and `failed`, never the text of the error. The name of an error a
@@ -1152,7 +1184,7 @@ E2E_RUN_ENVIRONMENT=stg npx playwright test -c playwright.environments.config.ts
   its reason in `state_error` or `screenshot_error`, and the evidence itself never fails a test. A page of a context a
   spec opens itself with `browser.newContext` outside the fixtures `context` and `runWallet` is not in it. Proven by
   `specs/failure-evidence.unit.spec.ts` (the rules, without a browser) and `specs/environment-run.spec.ts` (a failing
-  and a passing stand-in test in a real browser).
+  and a passing stand-in test in a real browser, and a failing one whose page runs a function that never returns).
 
 - When no file is `true` for the environment, the run says so and ends with exit code 3, no test run and no pass.
 
