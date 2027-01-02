@@ -11,6 +11,9 @@ export function FilterBar({
   children,
   onSearch,
   onReset,
+  searchesOnEnter = true,
+  searchLabel,
+  resetLabel,
   loading = false,
   set = 0,
   results,
@@ -18,9 +21,14 @@ export function FilterBar({
   children: ReactNode;
   onSearch?: () => void;
   onReset: () => void;
+  // False where the Enter key in a field must not send the filters: only the button does then.
+  searchesOnEnter?: boolean;
+  // The names of the two buttons, where a page keeps its own.
+  searchLabel?: ReactNode;
+  resetLabel?: ReactNode;
   loading?: boolean;
   set?: number;
-  // The number of results, as a text: "1,234 results".
+  // The number of results, as a text: "1,234 results". An empty text keeps the region that announces the next one.
   results?: ReactNode;
 }): JSX.Element {
   const text = useDesignText();
@@ -32,7 +40,7 @@ export function FilterBar({
       className="ds-filters"
       onSubmit={(event) => {
         event.preventDefault();
-        if (!loading) onSearch?.();
+        if (!loading && searchesOnEnter) onSearch?.();
       }}
     >
       <button
@@ -48,19 +56,24 @@ export function FilterBar({
       <div id={id} className="ds-filters-fields" data-open={open}>
         {children}
         {onSearch && (
-          <Button small type="submit" loading={loading}>
-            {text('Search')}
+          <Button
+            small
+            type={searchesOnEnter ? 'submit' : 'button'}
+            loading={loading}
+            onClick={searchesOnEnter ? undefined : onSearch}
+          >
+            {searchLabel ?? text('Search')}
           </Button>
         )}
         <Button kind="text" onClick={onReset}>
-          {text('Reset filters')}
+          {resetLabel ?? text('Reset filters')}
         </Button>
-        {results && (
-          <p role="status" className="ds-filters-results">
-            {results}
-          </p>
-        )}
       </div>
+      {results !== undefined && (
+        <p role="status" className="ds-filters-results">
+          {results}
+        </p>
+      )}
     </form>
   );
 }

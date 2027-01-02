@@ -46,8 +46,9 @@ export const SHARED = 'src/components/design/';
 export const BLOCKS = 'src/components/home/wallet/passkey-glass/blocks.tsx';
 const BLOCK_MODULES = ['react', 'react-router-dom'];
 const WALLET_FOLDER = 'src/components/home/wallet';
-// The router holds every page; what a page takes from it is no part of the page.
-const ROUTER = 'src/App.tsx';
+// What stands around every page: the router, and the context of the wallet with the question of a sign-in link and the
+// lock of the passkey wallet. What a page takes from them is no part of the page.
+const AROUND = new Set(['src/App.tsx', 'src/contexts/wallet.context.tsx']);
 // The one overlay of the app, which has the old look and so stands in the list. Only the shared sheet may open it, because
 // design.css sets every value of that look again there; e2e/design-components.spec.ts compares it within the shell look.
 const OVERLAY = { from: `${SHARED}sheet.tsx`, file: 'src/components/modal.tsx' };
@@ -495,7 +496,7 @@ export function reachedFrom(screens, open, { read, exists }) {
   const waiting = [...screens];
   while (waiting.length) {
     const from = waiting.pop();
-    if (reached.has(from) || from === ROUTER) continue;
+    if (reached.has(from) || AROUND.has(from)) continue;
     reached.add(from);
     for (const { file, late } of importsOf(from, read(from), exists)) {
       if (!open.has(file)) waiting.push(file);

@@ -893,6 +893,7 @@
         "compliance-review-kyc-status.spec.ts",
         "compliance-stop-resume-dialog.spec.ts",
         "compliance-tag-list.spec.ts",
+        "compliance-transaction-list.spec.ts",
         "compliance-user-files.spec.ts"
       ]
     },

@@ -27,8 +27,9 @@ interface DataTableProps<Row> {
   columns: Column<Row>[];
   rows: Row[];
   rowKey: (row: Row) => string;
-  // The page a row opens: a link in its first cell, and a press elsewhere in the row does the same.
-  linkOf?: (row: Row) => string;
+  // The page a row opens: a link in its first cell, and a press elsewhere in the row does the same. A row without an
+  // address opens nothing.
+  linkOf?: (row: Row) => string | undefined;
   // At most two icon buttons at the right end.
   actions?: (row: Row) => ReactNode;
   selection?: { keys: string[]; nameOf: (row: Row) => string; onChange: (keys: string[]) => void };
@@ -36,6 +37,8 @@ interface DataTableProps<Row> {
   onSort?: (sort: Sort) => void;
   // Without rows it is the first load; with rows they stay.
   loading?: boolean;
+  // What the line of the first load says, where a page keeps its own text.
+  loadingText?: ReactNode;
   // A notice with "Try again", between head and rows.
   error?: ReactNode;
   empty: ReactNode;
@@ -59,6 +62,7 @@ export function DataTable<Row>({
   sort,
   onSort,
   loading = false,
+  loadingText,
   error,
   empty,
   ref,
@@ -99,13 +103,13 @@ export function DataTable<Row>({
     );
   }
 
-  function cell(row: Row, { key, cell: content, numeric, wrap }: Column<Row>, first: boolean) {
+  function cell(row: Row, { key, cell: content, numeric, wrap }: Column<Row>, link?: string) {
     const value = content(row);
     const shown = value === undefined || value === null || value === '' ? '–' : value;
     return (
       <td key={key} className={numeric ? 'ds-table-number' : undefined}>
-        {first && linkOf ? (
-          <Link to={linkOf(row)} className="ds-table-link">
+        {link ? (
+          <Link to={link} className="ds-table-link">
             {shown}
           </Link>
         ) : wrap ? (
@@ -147,12 +151,13 @@ export function DataTable<Row>({
           {rows.map((row) => {
             const key = rowKey(row);
             const selected = selection?.keys.includes(key);
+            const link = linkOf?.(row);
             return (
               <tr
                 key={key}
-                className={linkOf ? 'ds-table-row ds-table-row-opens' : 'ds-table-row'}
+                className={link ? 'ds-table-row ds-table-row-opens' : 'ds-table-row'}
                 data-selected={selected || undefined}
-                onClick={linkOf ? openRow : undefined}
+                onClick={link ? openRow : undefined}
               >
                 {selection && (
                   <td>
@@ -171,12 +176,12 @@ export function DataTable<Row>({
                     </label>
                   </td>
                 )}
-                {columns.map((column, index) => cell(row, column, index === 0))}
+                {columns.map((column, index) => cell(row, column, index === 0 ? link : undefined))}
                 {actions && <td className="ds-table-actions">{actions(row)}</td>}
               </tr>
             );
           })}
-          {!rows.length && loading && wide(<LoadingLine />)}
+          {!rows.length && loading && wide(<LoadingLine>{loadingText}</LoadingLine>)}
           {!rows.length && !loading && !error && wide(empty)}
         </tbody>
       </table>

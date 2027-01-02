@@ -1122,6 +1122,16 @@ describe('table', () => {
     expect(screen.getByRole('columnheader', { name: 'Actions' })).toBeInTheDocument();
   });
 
+  it('opens nothing from a row without an address', () => {
+    render(inRouter(<DataTable {...shared} rows={ROWS} linkOf={({ id }) => (id === 1 ? '/entry/1' : undefined)} />));
+    expect(screen.getAllByRole('link')).toHaveLength(1);
+    expect(screen.getByRole('link', { name: '1' }).closest('tr')).toHaveClass('ds-table-row-opens');
+    const closed = screen.getByText('2').closest('tr') as HTMLElement;
+    expect(closed).not.toHaveClass('ds-table-row-opens');
+    fireEvent.click(closed);
+    expect(address()).toBe('/start');
+  });
+
   it('selects rows', () => {
     const change = jest.fn();
     const selection = { keys: ['2'], nameOf: ({ id }: Entry) => `Select ${id}`, onChange: change };
@@ -1139,6 +1149,8 @@ describe('table', () => {
     expect(table).toHaveAttribute('aria-busy', 'true');
     expect(screen.getByRole('status').closest('td')).toHaveAttribute('colspan', '3');
     expect(screen.queryByText('Nothing found.')).not.toBeInTheDocument();
+    rerender(<DataTable {...shared} loading loadingText="Loading entries…" rows={[]} />);
+    expect(screen.getByRole('status')).toHaveTextContent('Loading entries…');
     rerender(<DataTable {...shared} rows={[]} />);
     expect(screen.getByText('Nothing found.')).toBeInTheDocument();
     rerender(<DataTable {...shared} loading rows={ROWS} />);
@@ -1172,6 +1184,37 @@ describe('filters, tabs and pagination', () => {
     expect(fields).toHaveAttribute('data-open', 'true');
     rerender(bar({ loading: true }));
     fireEvent.submit(screen.getByRole('search'));
+    expect(search).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the search to its button where the Enter key must not start one, and takes the texts of the page', () => {
+    const search = jest.fn();
+    const bar = (more = {}) => (
+      <FilterBar
+        onSearch={search}
+        onReset={jest.fn()}
+        searchesOnEnter={false}
+        searchLabel="Find"
+        resetLabel="Clear"
+        results=""
+        {...more}
+      >
+        <TextField label="Name" />
+      </FilterBar>
+    );
+    const { rerender } = render(bar());
+    fireEvent.submit(screen.getByRole('search'));
+    expect(search).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Find' })).toHaveAttribute('type', 'button');
+    press('Find');
+    expect(search).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Clear' })).toBeInTheDocument();
+    // The region is there before the first number, so a screen reader announces it.
+    const region = screen.getByRole('status');
+    expect(region).toBeEmptyDOMElement();
+    rerender(bar({ results: '3 results', loading: true }));
+    expect(region).toHaveTextContent('3 results');
+    press('Find');
     expect(search).toHaveBeenCalledTimes(1);
   });
 

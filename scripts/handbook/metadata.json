@@ -147,6 +147,10 @@
     "title": "Compliance: Tag-Liste",
     "description": "Versteckte Kundenliste über /compliance?tag=…: Trefferliste mit Kunden des Tags, Leerzustand und unbekannter Tag."
   },
+  "compliance-transaction-list": {
+    "title": "Compliance: Transaktionsliste",
+    "description": "Transaktionsliste der Compliance (/compliance/transactions) mit Datumsfiltern, Filter auf Einträge mit KYC-File, Anzahl der Einträge und CSV-Export: geladene Liste auf Telefon, Desktop und breitem Bildschirm, hell und dunkel, erstes Laden, Leerzustand, Fehler mit und ohne geladene Zeilen, laufende Suche, lange Texte, viele Zeilen, Tastaturfokus, die vier Sprachen und die Ansicht ohne Rahmen der App."
+  },
   "compliance-bank-tx-return": {
     "title": "Compliance: Bank-Tx-Rückzahlung freigeben",
     "description": "Rückzahlungsformular mit Banner für manuelle Freigabe und klarer Meldung wenn die Rückzahlung bereits freigegeben/ausgezahlt ist."

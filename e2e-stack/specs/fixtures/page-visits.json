@@ -157,7 +157,8 @@
   },
   "/compliance/transactions": {
     "as": "Compliance",
-    "text": "Created von"
+    "text": "Created von",
+    "keeps": "0 entries"
   },
   "/compliance/user/{id}": {
     "as": "Compliance",

@@ -1,10 +1,12 @@
 /*
  * The look of the shared components (DESIGN.md, "Components"), built only from the tokens of
- * src/styles/design-tokens.css. Every class starts with `ds-`, and no rule reaches an element of another look.
+ * src/styles/design-tokens.css. Every class starts with `ds-`, and no rule reaches an element of another look, except
+ * that the area the app scrolls takes the ground of the page in it.
  *
- * It stands in the components layer, so the utilities win over it. Two parts must win over them, and `!important` in an
+ * It stands in the components layer, so the utilities win over it. Three parts must win over them, and `!important` in an
  * earlier layer beats the later ones: the focus ring, because the shell look (src/wallet-design.css) draws one of its own
- * around every control of a page, and the sheet, because src/components/modal.tsx gives its dialog the old look.
+ * around every control of a page, the ground, which that look gives the area the app scrolls, and the sheet, because
+ * src/components/modal.tsx gives its dialog the old look.
  */
 @layer components {
   /* Read by screen readers, not seen. */
@@ -46,6 +48,12 @@
     color: var(--ds-color-ink);
     font: var(--ds-weight-body) var(--ds-text-body) / var(--ds-leading-body) var(--ds-font-body);
     text-align: start;
+  }
+
+  /* The ground reaches every edge of the app, also where the page is narrower or shorter: the box of the layout that
+     scrolls the page takes it. */
+  [data-dfx-wallet] > :has(.ds-page) {
+    background: var(--ds-color-ground) !important;
   }
 
   .ds-page-wide {
@@ -1288,11 +1296,15 @@
     font: inherit;
   }
 
+  /* A short name takes its own width, a long one 160px, and both use what the table has left. */
   .ds-table-wrap {
     display: -webkit-box;
-    min-inline-size: 160px;
+    inline-size: max-content;
+    min-inline-size: 100%;
+    max-inline-size: 160px;
     max-block-size: calc(2em * var(--ds-leading-detail));
     overflow: hidden;
+    overflow-wrap: anywhere;
     white-space: normal;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
@@ -1378,27 +1390,46 @@
   }
 
   .ds-filters-results {
-    margin-inline-start: auto;
+    padding: 0 var(--ds-space-gutter);
     color: var(--ds-color-secondary);
     font: var(--ds-weight-detail) var(--ds-text-detail) / var(--ds-leading-detail) var(--ds-font-detail);
     line-height: var(--ds-space-size-touch);
   }
 
   @media (min-width: 640px) {
+    .ds-filters {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      gap: var(--ds-space-group);
+      padding: var(--ds-space-gutter);
+    }
+
     .ds-filters-fold {
       display: none;
     }
 
+    /* The fields, the buttons and the number of results share their lines. */
+    .ds-filters-fields,
     .ds-filters-fields[data-open='false'] {
-      display: flex;
+      display: contents;
     }
 
     .ds-filters-fields .ds-field {
       inline-size: 200px;
     }
 
+    .ds-filters-fields .ds-field:has([type='date']) {
+      inline-size: 160px;
+    }
+
+    .ds-filters-results {
+      margin-inline-start: auto;
+      padding: 0;
+    }
+
     /* Beside the fields, below the line of their labels. */
-    .ds-filters-fields > :is(.ds-button, .ds-filters-results) {
+    :is(.ds-filters-fields > :is(.ds-button, :has(> .ds-check-area)), .ds-filters-results) {
       margin-block-start: calc(var(--ds-text-label) * var(--ds-leading-label) + var(--ds-space-tight));
     }
   }
