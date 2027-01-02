@@ -37,7 +37,6 @@ import { kycDataFacts } from '../util/customer-kyc-capability.util';
 import { APP_PARAM_URL_NAMES } from '../util/app-param-names';
 import { LOGIN_PARAMS } from '../util/login-params';
 import { loginRedirectParams } from '../util/login-redirect';
-import { retriedRead } from '../util/retried-read.util';
 import { relativeUrl } from '../util/utils';
 
 type ContactDataWithReturn = KycContactData & { redirectUri?: string };
@@ -105,7 +104,7 @@ export default function LinkScreen(): JSX.Element {
       }
     }
 
-    retriedRead(() => getKycInfo(kycCode), { isCurrent: () => !cancelled })
+    getKycInfo(kycCode)
       .then((info) => {
         if (cancelled) return;
         return handleInitial(info);

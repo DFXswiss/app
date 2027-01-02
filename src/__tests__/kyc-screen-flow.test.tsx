@@ -1373,15 +1373,18 @@ describe('KycScreen overview actions and load protection', () => {
   });
 });
 
-// One failed answer for the KYC state while the API restarts (503) or the network drops must not leave the page with
-// an error instead of the KYC: the read is asked again. A step is started once, since that changes something.
-describe('KycScreen after a failed answer that can pass', () => {
-  it.each([503, 0])('asks for the KYC state again after the status %s and shows no error', async (status) => {
+// The GET of the KYC state is no pure read: for an account whose mail belongs to another account the API asks for a
+// merge, sends a mail and marks the contact step failed with it. So the app never sends it again by itself, whatever
+// the failure. A step is started once as well, since that changes something.
+describe('KycScreen after a failed answer', () => {
+  it.each([503, 0])('asks for the KYC state exactly once after the status %s and shows the failure', async (status) => {
     mockGetKycInfo.mockRejectedValueOnce({ statusCode: status, message: 'Service Unavailable' });
     renderPath('/kyc?code=CODE');
-    await waitFor(() => expect(mockGetKycInfo.mock.calls.length).toBeGreaterThanOrEqual(2), { timeout: 10000 });
-    expect(mockGetKycInfo).toHaveBeenNthCalledWith(2, 'CODE');
-    expect(screen.queryByText('Service Unavailable')).not.toBeInTheDocument();
+    expect(await screen.findByText('Service Unavailable', undefined, { timeout: 10000 })).toBeInTheDocument();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+    });
+    expect(mockGetKycInfo).toHaveBeenCalledTimes(1);
   });
 
   it.each([401, 403])('does not ask again after the answer %s', async (statusCode) => {

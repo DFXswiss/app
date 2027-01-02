@@ -106,7 +106,6 @@ import {
 } from '../hooks/kyc-prefill.hook';
 import { useLayoutOptions } from '../hooks/layout-config.hook';
 import { useNavigation } from '../hooks/navigation.hook';
-import { retriedRead } from '../util/retried-read.util';
 import { createKeyedSerial } from '../util/single-flight';
 import { delay, toBase64, url } from '../util/utils';
 import {
@@ -546,9 +545,6 @@ function KycContent({ kycCode, canStartStep, isOwnKyc }: KycContentProps): JSX.E
   useEffect(() => {
     // a result for a step that is no longer shown is dropped
     let isCurrent = true;
-    // The KYC state is a read: one failed answer of it (a network error, a 5xx while the API restarts) is asked again a
-    // bounded number of times before the page shows the error, never after a refusal and no more for a step or page
-    // left meanwhile (retried-read.util.ts). Starting a step changes something and is sent once.
     const request =
       stepName && canStartStep
         ? callKyc(() =>
@@ -569,7 +565,7 @@ function KycContent({ kycCode, canStartStep, isOwnKyc }: KycContentProps): JSX.E
               if (isCurrent) clearParams(['step']);
             });
           })
-        : callKyc(() => retriedRead(() => getKycInfo(kycCode), { isCurrent: () => isCurrent })).then(async (info) => {
+        : callKyc(() => getKycInfo(kycCode)).then(async (info) => {
             if (!isCurrent) return;
             setError(undefined);
             await handleInitial(info);

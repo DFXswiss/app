@@ -594,22 +594,19 @@ describe('LinkScreen flow', () => {
   });
 });
 
-// One failed answer that can pass (a network error or a 5xx) must not leave the page of the mail link with an error.
-describe('LinkScreen after a failed answer that can pass', () => {
-  it('asks for the KYC state again and goes on, without an error', async () => {
+// The GET of the KYC state is no pure read (for a mail that belongs to another account the API asks for a merge and
+// sends a mail with it), so the page never sends it again by itself, whatever the failure.
+describe('LinkScreen after a failed answer', () => {
+  it('asks for the KYC state exactly once and shows the failure', async () => {
     mockGetKycInfo.mockRejectedValueOnce({ statusCode: 503, message: 'Service Unavailable' });
 
     render(<LinkScreen />);
 
-    // while it waits to ask again the page loads
-    await act(async () => undefined);
+    expect(await screen.findByTestId('error-hint')).toHaveTextContent('Service Unavailable');
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+    });
     expect(mockGetKycInfo).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole('progressbar')).toBeInTheDocument();
-    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
-
-    await waitFor(() => expect(mockGetKycInfo).toHaveBeenCalledTimes(2), { timeout: 3000 });
-    await waitFor(() => expect(mockContinueKyc).toHaveBeenCalledTimes(1));
-    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
-    expect(mockHandleMergedError).not.toHaveBeenCalled();
+    expect(mockContinueKyc).not.toHaveBeenCalled();
   });
 });
