@@ -1643,6 +1643,10 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   `GET /v1/paymentLink/recipient` with a CHF merchant, a `404` or a `503`, `GET /v1/paymentLink/payment` with a quote or
   a `409`, and every other `**/v1/**` and `**/v2/**` call so the page renders without a live DFX API. A green run proves
   how the page looks for these answers; it does not prove that the API gives them.
+- **The late-answer case of the merchant's invoice page holds a real answer of the API.**
+  `e2e-stack/specs/payment-links.spec.ts` sends the `GET /v1/paymentLink/payment` of the first invoice to the real API
+  (`route.fetch()`) and delivers that same answer only after the one of the second invoice. A green run proves that the
+  page keeps the link of the invoice shown; it does not prove that the API ever answers in this order.
 - **The payment-link stack spec answers the place API itself for the SPAR merchant.**
   `e2e-stack/specs/payment-links.spec.ts` fulfils that same SPAR-Switzerland place URL with one
   synthetic SPAR shop, and answers every other place URL with HTTP 500, while the rest of that
@@ -4439,7 +4443,8 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   `src/__tests__/hardware-key-approve-screen.test.tsx` does so for the page that approves a YubiKey registered on the
   dashboard, with a stubbed signal `keySelfApproval`, stubbed approval routes, helper, browser prompt and open connection
   of the list; a green run proves which screen each answer, refusal code and new list leads to and that nothing of a
-  session stays or arrives late once the test's auth state holds another token. The other tab of its cases is a token
+  session stays or arrives late once the test's auth state holds another token. The signed-in account beside the list
+  comes from the real `SessionUserProvider` over a stubbed `getUser`. The other tab of its cases is a token
   written to or removed from `localStorage` by the test: they prove that the page's own sign-in and "Sign in again" leave
   that change as it is, not how a real second tab behaves. They do not prove that the API offers the routes, that
   a helper signs the namespace of the approval or that the approved key opens the dashboard.

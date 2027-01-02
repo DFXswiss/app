@@ -671,7 +671,16 @@ test waits for its requests still running before its log is written, except thos
 of them is logged where it ends, in the test then running, else in the next test or after the last test, and only the
 close of that page at the end of the run waits for them ([`e2e-stack/README.md`, "The run's
 wallet"](../e2e-stack/README.md#the-runs-wallet-runwallet)). A failed test keeps its screenshot; no trace is recorded
-(with its recording on, a page on dev stopped answering after a navigation). A blocked error report of the app (POST
+(with its recording on, a page on dev stopped answering after a navigation). A failed test also keeps where its page
+went: every navigation of the main frame with its time, seen by Playwright and reported by the page itself (history
+push, replace and popstate), the address the page reads at the end beside the one Playwright holds, its headings
+and a picture of each page, as a file beside the screenshot and as `navigation` and `failure-evidence` lines of the log.
+These lines stay, so they hold no text that can be data: a heading is written only when it is a fixed text of the app's
+translation files without a placeholder, and every other heading is only counted; an address keeps the origin of the
+run, the fixed segments of the app's routes, the parameter names the app knows and no value but a language and a route;
+an error is one of a few fixed reasons; a stack frame names only a script file of the app's build that the app delivered to the page in this run, with line and
+column, never a function; and no title, body, header, cookie or storage is read. The picture shows the page as it is
+([`e2e-stack/README.md`, "Where a test runs: ci, dev, stg, prd"](../e2e-stack/README.md#where-a-test-runs-ci-dev-stg-prd)). A blocked error report of the app (POST
 /v1/log/clientError) stays blocked, and its line names what the app reported: type, message, route and build, redacted,
 never the account or the stack. A run with nothing switched on says so and ends with exit code 3, no pass.
 
