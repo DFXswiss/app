@@ -216,8 +216,9 @@ function Recipient({
   );
 }
 
-// The code stays black on white in dark mode, or a phone could not read it: src/styles/dark-mode.css gives every code its
-// white ground. An element with data-dfx-theme='light' would turn the whole page light.
+// A phone reads the code only black on white: src/styles/dark-mode.css gives every code its white ground in dark mode.
+// An element with data-dfx-theme='light' would turn the whole page light. The padding of the code is not smaller than
+// its radius, which would otherwise cut off the corners.
 function QrCode({ value, txId, isCollection }: { value?: string; txId: number; isCollection: boolean }): JSX.Element {
   const { translate } = useSettingsContext();
   const { openInvoice, isLoading, errorMessage } = useBuyInvoice(txId, isCollection);
@@ -238,12 +239,12 @@ function QrCode({ value, txId, isCollection }: { value?: string; txId: number; i
             <div className="w-full max-w-60 p-ds-close">
               {stringIsSVG(value) ? (
                 <img
-                  className="w-full rounded-ds-field p-ds-close"
+                  className="w-full rounded-ds-field p-ds-group"
                   src={`data:image/svg+xml;utf8,${encodeURIComponent(value)}`}
                   alt="Swiss QR Bill"
                 />
               ) : (
-                <QRCode className="h-auto w-full rounded-ds-field p-ds-close" value={value} />
+                <QRCode className="h-auto w-full rounded-ds-field p-ds-group" value={value} />
               )}
             </div>
             <p className="text-ds-label">{value.includes('<svg') ? translate('screens/buy', 'QR-bill') : 'GiroCode'}</p>
