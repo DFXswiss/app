@@ -1,4 +1,5 @@
 import { useContext, type JSX } from 'react';
+import { BLOCK_ICONS, LineIcon } from './blocks';
 import { GlassDesignContext } from './context';
 
 // The sign of a copy button. Without the glass design it is the character "⧉", whose shape depends on the font that
@@ -6,18 +7,5 @@ import { GlassDesignContext } from './context';
 export function CopyGlyph(): JSX.Element {
   const glass = useContext(GlassDesignContext);
   if (!glass) return <>⧉</>;
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 24 24"
-      className="passkey-copy-icon h-5 w-5"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.75"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d="M9 9h10v10H9zM5 15V5h10" />
-    </svg>
-  );
+  return <LineIcon path={BLOCK_ICONS.copy} className="passkey-copy-icon h-5 w-5" />;
 }

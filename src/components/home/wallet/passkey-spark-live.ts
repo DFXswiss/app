@@ -454,7 +454,8 @@ function answeredPage(link: SparkLink | undefined, items: WalletSparkPayment[]):
  * clock overtake it each time before its own deadline. Then the list says that it failed, until the user asks again. A
  * page that did answer did not fail, however long the reads go on without a gap: `link` keeps it, the list shows it with
  * the next end of a read, and it is asked for until the package has it too. An answer `link` cannot show yet, because a
- * new payment moved the list and no newest page named it so far, starts that time anew, unless it answers a request of an earlier click.
+ * new payment moved the list and no newest page named it so far, starts that time anew, unless it answers a request of
+ * an earlier click.
  */
 export function useKeptShowMore(wallet: SparkWalletInterface, link: SparkLink | undefined): SparkWalletInterface {
   const [asked, setAsked] = useState(false);

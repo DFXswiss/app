@@ -101,6 +101,7 @@ function swapOrder(request: SwapRequest, overrides: Partial<SwapOrder> = {}): Sw
   orderId += 1;
   return {
     id: orderId,
+    uid: `Q${orderId}`,
     sourceAsset: { id: request.source.dfxAssetId },
     targetAsset: { id: request.target.dfxAssetId },
     amount: request.amount,
@@ -494,6 +495,58 @@ describe('the review and the payment', () => {
     await press(confirm());
     expect(client.pay).toHaveBeenCalledTimes(3);
     expect(screen.getByTestId('wallet-swap-done')).toBeInTheDocument();
+  });
+
+  // The order of events: the person cancels the confirmation, so the review stays; then wallet-api switches the swap
+  // or its asset list off and the wallet names the pair no longer. The wallet page keeps the swap page mounted.
+  it('takes an unpaid review away when the wallet stops offering its pair, and pays nothing for it', async () => {
+    client.pay.mockResolvedValueOnce({ kind: 'cancelled' });
+    const view = await show();
+    await review();
+    await press(confirm());
+    expect(client.pay).toHaveBeenCalledTimes(1);
+    expect(confirm()).toBeEnabled();
+
+    view.rerender(page([], onVerify));
+    await act(async () => undefined);
+    expect(screen.queryByTestId('wallet-swap-confirm')).not.toBeInTheDocument();
+    expect(screen.getByTestId('wallet-swap-unavailable')).toBeInTheDocument();
+    expect(client.pay).toHaveBeenCalledTimes(1);
+
+    // The pair is offered again: the page asks for an amount, and the order of before is not reviewed again.
+    view.rerender(page([TO_LIGHTNING], onVerify));
+    await act(async () => undefined);
+    expect(screen.queryByTestId('wallet-swap-confirm')).not.toBeInTheDocument();
+    expect(primary()).toBeInTheDocument();
+  });
+
+  it('takes the review away as well when another pair is left, and keeps the same pair named anew', async () => {
+    const view = await show([TO_LIGHTNING, TO_USDT]);
+    await review();
+    // The same pair as new objects (the wallet read its config again) is the pair of the review.
+    view.rerender(page([{ ...TO_LIGHTNING, source: { ...BITCOIN }, target: { ...LIGHTNING } }, TO_USDT], onVerify));
+    await act(async () => undefined);
+    expect(confirm()).toBeEnabled();
+
+    view.rerender(page([TO_USDT], onVerify));
+    await act(async () => undefined);
+    expect(screen.queryByTestId('wallet-swap-confirm')).not.toBeInTheDocument();
+    expect(screen.getByTestId('wallet-swap-target-network')).toHaveTextContent('Ethereum');
+    expect(client.pay).not.toHaveBeenCalled();
+  });
+
+  it('keeps the result of a payment that ran while the wallet stopped offering its pair', async () => {
+    let finish: (result: SwapPayResult) => void = () => undefined;
+    client.pay.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+    const view = await show();
+    await review();
+    await press(confirm());
+    view.rerender(page([], onVerify));
+    await act(async () => undefined);
+    // The payment runs: its review stays until it answers.
+    expect(confirm()).toBeDisabled();
+    await act(async () => finish({ kind: 'sent', paymentId: 'payment-1' }));
+    expect(screen.getByTestId('wallet-swap-done-title')).toHaveTextContent('Sent to DFX');
   });
 
   it('never pays an offer that ran out on the review', async () => {
