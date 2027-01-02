@@ -768,10 +768,12 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   // The price, chart and position of one asset: it has no price source. The page of an asset (passkey-asset-details.tsx)
   // reads AssetNotFound, which stands above, itself and shows its own sentence.
   AssetWithoutPrice: null,
+  // Listed by @dfx.swiss/core 2.0.0-beta.77: too many comparisons with the Spark network in a short time.
+  SparkRefreshRateLimited: PASSKEY_ERROR_RATE_LIMITED,
 };
 
 // Every `WalletError.code` of @dfx.swiss/wallet (DFXswiss/packages, packages/wallet/src/util/errors.ts and its
-// subclasses): the installed 2.0.0-beta.48 (a test scans its build), the earlier 0.2.x and the branches develop and main
+// subclasses): the installed 2.0.0-beta.77 (a test scans its build), the earlier 0.2.x and the branches develop and main
 // of the packages repository. Then the names of the DOMExceptions a WebAuthn ceremony rejects with: every passkeyMessage() call
 // site that can reject with a DOMException runs a passkey ceremony (the address copy, whose refused clipboard is a
 // NotAllowedError too, shows its own text).
@@ -1125,6 +1127,13 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   'evm-unknown-action': null,
   'evm-unreadable-input': null,
   'evm-wrong-signing-hash': null,
+  // Added between @dfx.swiss/wallet 2.0.0-beta.48 and 2.0.0-beta.77. The proof of an own address: a text that is none, and
+  // one another signer refuses because it is one. The DFX sign-in goes on without the proof and shows neither
+  // (passkey-login-proof.ts). Then two codes of the Waystone classes, which the Waystone network words itself.
+  'invalid-address-proof': null,
+  'proof-text-refused': null,
+  'waystone-live-submit-unknown': null,
+  'waystone-node-unavailable': null,
 };
 
 // A wrapper whose cause names the reason better: `submit-refused` carries wallet-api's refusal (for example

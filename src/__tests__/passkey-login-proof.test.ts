@@ -5,14 +5,14 @@ jest.mock('../components/home/wallet/wallet-client', () => ({
   requestLoginProof: (...args: unknown[]) => mockRequestLoginProof(...args),
 }));
 
-// The signer @dfx.swiss/wallet does not export yet; the text and its check are the real ones.
+// The text and its check are the real ones; only the signer is replaced, and the last tests run the one of the package.
 const mockSign = jest.fn();
-let mockHasSigner = true;
 jest.mock('../components/home/wallet/passkey-address-proof', () => ({
   ...jest.requireActual('../components/home/wallet/passkey-address-proof'),
-  addressProofSigner: () => (mockHasSigner ? mockSign : undefined),
+  signAddressProofText: (...args: unknown[]) => mockSign(...args),
 }));
 
+import { KeyRing } from '@dfx.swiss/wallet';
 import { addressProofText, isWalletProofText } from '../components/home/wallet/passkey-address-proof';
 import { LOGIN_PROOF_TIMEOUT_MS, loginProof } from '../components/home/wallet/passkey-login-proof';
 import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
@@ -50,13 +50,8 @@ describe('addressProofText', () => {
   });
 });
 
-it('the pinned @dfx.swiss/wallet has no signer for the text', () => {
-  expect(jest.requireActual('../components/home/wallet/passkey-address-proof').addressProofSigner()).toBeUndefined();
-});
-
 describe('loginProof', () => {
   beforeEach(() => {
-    mockHasSigner = true;
     mockRequestChallenge.mockReset().mockResolvedValue({ challenge: CHALLENGE, message: TEXT });
     mockSign.mockReset().mockReturnValue('c2lnbmF0dXJl');
     mockRequestLoginProof.mockReset().mockResolvedValue({ signature: '0x1aF9' });
@@ -83,8 +78,19 @@ describe('loginProof', () => {
     expect(mockRequestChallenge.mock.calls[0][2].aborted).toBe(false);
   });
 
+  // wallet-api compares the address of the second request with the one of the first.
+  it.each(['bc1q-login', 'BC1Q-LOGIN', '0xAbCdEf0123456789aBcDeF0123456789AbCdEf01'])(
+    'names the address byte for byte in both requests: %s',
+    async (address) => {
+      mockRequestChallenge.mockResolvedValue({ challenge: CHALLENGE, message: TEXT.replace('bc1q-login', address) });
+
+      await expect(loginProof(address)).resolves.toBe('0x1aF9');
+      expect(mockRequestChallenge.mock.calls[0][1]).toBe(address);
+      expect(mockRequestLoginProof.mock.calls[0][1].address).toBe(address);
+    },
+  );
+
   it.each([
-    ['a signer', () => (mockHasSigner = false)],
     ['an open wallet session', () => setOpenPasskey(undefined)],
     ['the account of the session', () => setOpenPasskey({ ...SESSION, accountId: undefined })],
   ])('is none without %s, and nothing is asked', async (_name, arrange) => {
@@ -200,5 +206,53 @@ describe('loginProof', () => {
     answer({ challenge: CHALLENGE, message: TEXT });
     await settle();
     expect(mockSign).not.toHaveBeenCalled();
+  });
+
+  // The signer of the installed @dfx.swiss/wallet, on the key ring of a public test seed.
+  describe('with the signer of the package', () => {
+    const MNEMONIC = `${'abandon '.repeat(11)}about`;
+    const ring = () => KeyRing.fromMnemonic(MNEMONIC, { bitcoinNetwork: 'mainnet' });
+    const LOGIN_ADDRESS = 'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu'; // m/84'/0'/0'/0/0 of that seed
+
+    beforeEach(() => {
+      const { signAddressProofText } = jest.requireActual('../components/home/wallet/passkey-address-proof');
+      mockSign.mockImplementation(signAddressProofText);
+      mockRequestChallenge.mockImplementation(async (_token: string, address: string) => ({
+        challenge: CHALLENGE,
+        message: TEXT.replace('bc1q-login', address),
+      }));
+    });
+
+    it('signs the text of the login address and sends the signature', async () => {
+      const keys = ring();
+      expect(keys.bitcoinAddress(0, 0).address).toBe(LOGIN_ADDRESS);
+      setOpenPasskey({ ...SESSION, keys });
+
+      await expect(loginProof(LOGIN_ADDRESS)).resolves.toBe('0x1aF9');
+      const signature = Buffer.from(mockRequestLoginProof.mock.calls[0][1].signature, 'base64');
+      expect(signature).toHaveLength(65);
+      // BIP-137, P2WPKH
+      expect(signature[0]).toBeGreaterThanOrEqual(39);
+      expect(signature[0]).toBeLessThanOrEqual(42);
+    });
+
+    it.each([
+      ['an address of another wallet', 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq', ring],
+      [
+        'a locked key ring',
+        LOGIN_ADDRESS,
+        () => {
+          const keys = ring();
+          keys.wipe();
+          return keys;
+        },
+      ],
+    ])('is none for %s, and nothing is sent', async (_name, address, keys) => {
+      setOpenPasskey({ ...SESSION, keys: keys() });
+
+      await expect(loginProof(address)).resolves.toBeUndefined();
+      expect(mockSign).toHaveBeenCalledTimes(1);
+      expect(mockRequestLoginProof).not.toHaveBeenCalled();
+    });
   });
 });

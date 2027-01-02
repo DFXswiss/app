@@ -408,15 +408,14 @@ it does, those entries stay here, and DFXswiss/app#2601 names them as gaps.
   "/login/passkey adds a new wallet to the signed-in mail account where the DFX API allows it" of the same spec sends the
   request. Entered by DFXswiss/app#2701.
 - **`POST /v1/wallet/dfx-proof/challenge` and `POST /v1/wallet/dfx-proof` (wallet-api's confirmation of the address,
-  asked for one after the other before `POST /v1/auth` of the passkey wallet's DFX sign-in that names the web wallet and
-  replaces or renews a session, only while the DFX API signals `webWalletProof` in `GET /v1/auth/signMessage`).** Maximum
-  500 ms each. The app sends neither until `@dfx.swiss/wallet` has a signer for the text between them
-  (`passkey-address-proof.ts`). The sign-in waits for both together at most 5 s and then goes on without them; that bound
-  ends the wait and is no maximum. Their place in the chain is fixed: the signal comes with the first answer, the second
+  asked for one after the other before `POST /v1/auth` of the passkey wallet's DFX sign-in that names the web wallet, only
+  while the DFX API signals `webWalletProof` in `GET /v1/auth/signMessage`).** Maximum 500 ms each. The
+  sign-in waits for both together at most 5 s and then goes on without them; that bound ends the wait and is no maximum.
+  Their place in the chain is fixed: the signal comes with the first answer, the second
   request carries the signature of the first one's challenge, and the sign-in carries the confirmation. Reason: no stack
   of this app has timed them. wallet-api alone took 16.6 ms and 9.3 ms, one request each on its test database
   (DFXswiss/wallet-api#513), which is no proof for production's volume. Run that delivers the figure: a full-stack run
-  with the signer and the signal, at a volume like production's, that records the times of single calls; the case
+  with the signal, at a volume like production's, that records the times of single calls; the case
   "/wallet/sell offers the wallet account's IBAN when a DFX session of another account was open before" in
   `e2e-stack/specs/passkey-wallet.spec.ts` sends the requests then. Entered by DFXswiss/app#2881.
 

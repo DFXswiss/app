@@ -69,10 +69,7 @@ export interface SignInChallengeInterface {
     inviteKey?: string,
     withoutSession?: boolean,
     addTo?: AddToAccount,
-    /**
-     * wallet-api's confirmation of the address (passkey-login-proof.ts), only for an API that takes it. Only a request
-     * built here carries it (`inviteKey`, or `withoutSession` without `addTo`): the SDK's sign-in has no parameter for it.
-     */
+    /** wallet-api's confirmation of the address (passkey-login-proof.ts), only for an API that takes it. */
     walletSignature?: string,
   ) => Promise<string>;
 }
@@ -164,6 +161,7 @@ export function useSignInChallenge(): SignInChallengeInterface {
             challenge,
             addTo?.accountId,
             addTo?.token,
+            ...((walletSignature ? [walletSignature] : []) as [string?]),
           );
         return addTo ? addToAccount(signIn, addTo) : signIn().then(({ accessToken }) => accessToken);
       }

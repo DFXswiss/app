@@ -1,8 +1,7 @@
-import type { KeyRing } from '@dfx.swiss/wallet';
+import { ADDRESS_PROOF_TITLE, signAddressProof, type KeyRing } from '@dfx.swiss/wallet';
 
-// First lines of the texts a key of the wallet signs for wallet-api alone: the one below, and the one of the Spark
-// identity, which the Spark session of @dfx.swiss/wallet signs itself.
-const ADDRESS_PROOF_TITLE = 'DFX wallet: prove address';
+// The first lines of the texts a key of the wallet signs for wallet-api alone: ADDRESS_PROOF_TITLE, and the one of the
+// Spark identity, which the Spark session of @dfx.swiss/wallet signs itself.
 const SPARK_IDENTITY_TITLE = 'DFX wallet: prove Spark identity';
 
 /**
@@ -26,14 +25,10 @@ export function isWalletProofText(text: string): boolean {
 
 /**
  * Signs `text`, the wallet's own addressProofText, with the key of `address` from the ring, which never leaves the
- * package: for the Bitcoin login address BIP-137 P2WPKH in base64. It throws for an address that is not the ring's.
+ * package: for the Bitcoin login address BIP-137 P2WPKH in base64. It throws for any other text, for an address that is
+ * not the ring's and for a locked ring. The package checks only the form of the account line, so the caller compares the
+ * whole text first (passkey-login-proof.ts).
  */
-export type AddressProofSigner = (keys: KeyRing, address: string, text: string) => string | Promise<string>;
-
-/**
- * The signer of @dfx.swiss/wallet. The pinned version exports none for this text, so there is none yet, and the wallet
- * asks wallet-api for no confirmation. A version with one is wired in here.
- */
-export function addressProofSigner(): AddressProofSigner | undefined {
-  return undefined;
+export function signAddressProofText(keys: KeyRing, address: string, text: string): string {
+  return signAddressProof(keys, address, text);
 }

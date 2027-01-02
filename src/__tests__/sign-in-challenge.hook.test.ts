@@ -190,7 +190,7 @@ describe('useSignInChallenge', () => {
     });
   });
 
-  // The requests the app builds itself carry it; the SDK's sign-in has no parameter for it and stays as it is.
+  // The requests the app builds itself and those of the SDK's sign-in carry it alike.
   describe("with wallet-api's confirmation of the address", () => {
     const confirmed = (withoutSession: boolean, addTo?: AddToAccount, inviteKey?: string) =>
       hook().authenticate(
@@ -235,10 +235,28 @@ describe('useSignInChallenge', () => {
       ]);
     });
 
-    it('leaves the sign-in of the SDK as it is', async () => {
-      mockCall.mockResolvedValue({ accessToken: 'session' });
+    it('sends it with the session, and again without the session after a 409', async () => {
+      mockCall.mockRejectedValueOnce({ statusCode: 409 }).mockResolvedValueOnce({ accessToken: 'session' });
       await expect(confirmed(false)).resolves.toBe('session');
-      expect(requests()).toEqual([{ url: 'auth', method: 'POST', data: body }]);
+      const request = { url: 'auth', method: 'POST', data: { ...body, walletSignature } };
+      expect(requests()).toEqual([request, { ...request, token: false }]);
+    });
+
+    it('sends it with the account the address is added to', async () => {
+      const accessToken = `x.${Buffer.from(JSON.stringify({ account: 7 })).toString('base64url')}.x`;
+      mockCall.mockResolvedValue({ accessToken });
+      const addTo = { accountId: 7, token: 'shown-session', isCurrent: () => true };
+
+      await expect(confirmed(false, addTo)).resolves.toBe(accessToken);
+      expect(requests()).toEqual([
+        {
+          url: 'auth',
+          method: 'POST',
+          data: { ...body, walletSignature, accountId: 7 },
+          token: 'shown-session',
+          skipAuthHandling: true,
+        },
+      ]);
     });
   });
 

@@ -2021,7 +2021,7 @@ eine Zahlung schon angenommen hatte und sie jetzt ablehnt, denn sie kann trotzde
 network had accepted this payment and now refuses it. It may still be confirmed. Please check your history and your
 balance before you pay again.**
 
-Vor der Signatur fragt die Wallet wallet-api, ob die Zahlung noch gesendet werden kann (`@dfx.swiss/wallet`
+Vor der Signatur fragt die Wallet wallet-api, ob die Zahlung noch gesendet werden kann (`@dfx.swiss/wallet` seit
 2.0.0-beta.48, DFXswiss/packages#451). Sie fragt dich ein zweites Mal nach der Bestätigung, wenn wallet-api die erste
 nicht mehr annimmt, etwa weil sie während der Signatur abgelaufen ist. Lehnst du die zweite ab, wird nichts gesendet, die
 vorbereitete Zahlung wird aufgegeben, und es steht derselbe Satz wie nach einer abgelehnten ersten Bestätigung.
@@ -2102,7 +2102,9 @@ und Waystone ist bereit; in jedem anderen Modus, ohne Modus, gesperrt und ohne I
 
 - **Schlüssel:** Die Adresse kommt aus dem Schlüsselbund der entsperrten Wallet (`WaystoneTripleWallet` von
   `@dfx.swiss/wallet`, DFXswiss/packages#392): drei Schlüssel, secp256k1, P-521 und SHRINCS (zustandslos), in einem
-  einzigen P2MR-Blatt (Schlüsselversion 0xa7), und jede Zahlung trägt alle drei Signaturen (DFX-Testnetz v2). Das
+  einzigen P2MR-Blatt (Schlüsseltyp 0x43), und jede Zahlung trägt alle drei Signaturen. Die Form folgt Version 3 der
+  Regeln von https://waystone.info/standard/; nennt wallet-api in seinen Antworten eine andere Version oder keine
+  (`rulesVersion`), ist Waystone für die Wallet nicht erreichbar, und sie registriert und sendet nichts. Das
   Paket erzeugt die Schlüssel beim Öffnen, was einen Moment dauern kann; solange lädt Waystone, und wer
   die Sitzung vorher verlässt oder sperrt, bricht die Erzeugung ab, ohne dass eine Adresse oder ein Guthaben einer
   anderen Sitzung erscheint. Die Adresse bleibt nach Navigation, Neuladen und Wiederherstellung gleich. Die App sieht
@@ -2163,12 +2165,14 @@ und Waystone ist bereit; in jedem anderen Modus, ohne Modus, gesperrt und ohne I
   neu; sobald wallet-api sie geliefert hat, öffnet sie Waystone für dieselbe Sitzung an Ort und Stelle damit neu, und
   die offenen Schritte bleiben mit dem Hinweis stehen. Einmal angezeigt, bleiben die Schritte (Prüfung, laufende
   Bestätigung, Ergebnis) stehen, auch wenn ein Lesen dazwischen das Netz als nicht erreichbar meldet. Scheitert das Lesen, bleibt alles, wie es ist, und die nächste
-  Zahlung fragt erneut. Die Zahlung wird nicht von selbst wiederholt, der Nutzer sendet sie erneut.
+  Zahlung fragt erneut. Die Zahlung wird nicht von selbst wiederholt, der Nutzer sendet sie erneut. Antwortet wallet-api
+  auf die signierte Zahlung weder mit ihrer Annahme noch mit einer klaren Ablehnung, steht dort **The payment may have
+  been sent. Check the payments before you send again.**, und die Wallet liest das Konto neu.
 - **Abnahme:** `e2e-stack/specs/waystone-dev.acceptance.ts` prüft das alles mit zwei echten Wallets auf DEV, nur
   auf ausdrücklichen Aufruf (siehe `e2e-stack/README.md`, „The Waystone acceptance on DEV“). Sie liest jede
   Startgutschrift und jede Zahlung zusätzlich aus der API des öffentlichen Explorers und prüft dort, dass jeder Input in
   beide Richtungen und bei zwei Inputs genau den Dreifach-Witness trägt (Signatur 5973 Bytes mit SIGHASH_ALL, Skript mit
-  Schlüsselversion 0xa7, Kontrollblock `c3`, von der Adresse festgelegt), dass die Gebühr auf der Kette der geprüften
+  Schlüsseltyp 0x43, Kontrollblock `c2`, von der Adresse festgelegt), dass die Gebühr auf der Kette der geprüften
   Gebühr entspricht und dass jede Adresse genau eine Startgutschrift hat, auch nach dem Neuladen.
 - **Kein Faucet:** Test-Coins gibt es nur vom Betreiber des Netzes; sie haben keinen Wert.
 
@@ -2388,11 +2392,9 @@ einem Testnetz, bietet sie kein EVM-Asset an, denn die angebotenen EVM-Netze sin
   der Antwort, signiert ihn auf dem Gerät mit dem Schlüssel der Adresse und schickt die Signatur an
   `POST /v1/wallet/dfx-proof`. Weicht der Text ab, signiert sie nicht. Die Bestätigung wird nicht gespeichert. Kommt
   innerhalb von 5 Sekunden keine, läuft die Anmeldung ohne sie. Ohne die Meldung der DFX API fragt die Wallet nicht.
-  **Stand:** `@dfx.swiss/wallet` hat in der eingebundenen Version keine Funktion, die diesen Text signiert
-  (`passkey-address-proof.ts`). Bis dahin fragt die Wallet wallet-api nicht und meldet sich ohne Bestätigung an. Danach
-  gilt es für die Anmeldung, die eine Sitzung ersetzt oder die eigene erneuert, denn diese Anfrage baut die App selbst.
-  Die übrigen Anmeldungen laufen über `authenticate` von `@dfx.swiss/react`, das kein Feld dafür hat.
-  Einen Anmeldetext mit dem Titel dieses Textes oder dem des Spark-Nachweises signiert die Wallet nicht.
+  Den Text signiert `signAddressProof` von `@dfx.swiss/wallet`, das nur genau diesen Text annimmt
+  (`passkey-address-proof.ts`). Das gilt für jede Anmeldung mit der Bitcoin-Adresse: die erste, die gewöhnliche, die, die
+  die Adresse einem Konto hinzufügt, und die, die eine Sitzung ersetzt oder die eigene erneuert. Einen Anmeldetext mit dem Titel dieses Textes oder dem des Spark-Nachweises signiert die Wallet nicht.
 - **Die EVM-Adresse gehört schon zu einem anderen DFX-Konto:** Die DFX API lehnt mit 409 ab und führt nichts zusammen. Die
   Seite zeigt **The EVM address of this wallet already belongs to another DFX account. Nothing was changed. Choose
   Bitcoin, or contact DFX support.** Bitcoin lässt sich weiter handeln. Die Wallet meldet sich nie von selbst am

@@ -188,6 +188,9 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
     'walletReceiveAddress',
     'KeyRingMultisigSigner',
     'signMultisigKeyProof',
+    // The first line of the text that proves an own address to wallet-api, a constant; the signer of that text is
+    // allowed in one file only (FILE_EXCEPTIONS).
+    'ADDRESS_PROOF_TITLE',
   ]),
   'contexts/settings.context': new Set(['useSettingsContext']), // translation and locale
   // The app's scroll container (a wallet page opens at the top); a DOM ref, no request and no DFX API data.
@@ -384,6 +387,11 @@ const FILE_EXCEPTIONS: Record<string, Record<string, Set<string>>> = {
   // activity and visibility events, and a Web Lock of this origin) and call no service.
   'passkey-guard.ts': {
     '@dfx.swiss/wallet': new Set(['IdleLock', 'TabLock']),
+  },
+  // The proof of an own address to wallet-api before the DFX sign-in (passkey-login-proof.ts): the package signs exactly
+  // that one text with the open key ring on this device and refuses every other; no connection, no storage.
+  'passkey-address-proof.ts': {
+    '@dfx.swiss/wallet': new Set(['signAddressProof']),
   },
   // The binding of a payment to what was scanned: the package reads the scanned text on this device and compares
   // wallet-api's destination answer with it. Pure: it reads and compares only, and calls no service.

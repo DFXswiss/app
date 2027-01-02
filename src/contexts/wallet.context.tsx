@@ -453,14 +453,11 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
       // so it signs that message and sends no challenge either.
       const challenge = wallet === WalletType.PASSKEY || signsStaticMessage(address) ? undefined : info.challenge;
       const webWallet = wallet === WalletType.PASSKEY ? webWalletType(info) : undefined;
-      // A sign-in that names the web wallet and its type carries wallet-api's confirmation that the address belongs to
-      // the open wallet account, while the DFX API says that it takes it. Only the app's own request can carry it, the one
-      // `withoutSession`; the SDK's sign-in has no field for it, so nothing is asked for there. It is asked for before the
-      // signature, which the passkey wallet makes on this device at once: a wallet locked during the wait signs nothing.
-      // While @dfx.swiss/wallet has no signer for it (passkey-address-proof.ts), there is none and nothing is asked for.
+      // Every sign-in that names the web wallet and its type carries wallet-api's confirmation that the address belongs
+      // to the open wallet account, while the DFX API says that it takes it. It is asked for before the signature, which
+      // the passkey wallet makes on this device at once: a wallet locked during the wait signs nothing.
       const namesWebWallet = webWallet && signInWallet(signInParams(replacesSession), webWallet) === WEB_WALLET_NAME;
-      const carriesSignature = namesWebWallet && withoutSession && !addTo;
-      const walletSignature = carriesSignature && takesWalletProof(info) ? await loginProof(address) : undefined;
+      const walletSignature = namesWebWallet && takesWalletProof(info) ? await loginProof(address) : undefined;
       const signature = await step(WalletLoginPhase.SIGNING, () => onSignMessage(address, challenge ?? info.message));
       await step(WalletLoginPhase.AUTH, () =>
         createSession(
@@ -581,6 +578,7 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
         authWallet,
         sent.recommendationCode,
         browserLanguage,
+        ...((sentSignature ? [sentSignature] : []) as [string?]),
       );
     } else {
       session = await authenticateWithChallenge(

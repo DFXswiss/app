@@ -8,9 +8,10 @@ import {
   p2mrScriptPubKey,
   serializeRawTx,
   waystoneTripleOutput,
-  WAYSTONE_TRIPLE_FLAG,
   WAYSTONE_TRIPLE_HASH_TYPE,
   WAYSTONE_TRIPLE_KEY_TYPE,
+  WAYSTONE_TRIPLE_KEY_TYPE_BYTE,
+  WAYSTONE_TRIPLE_PUBLIC_KEY_BYTES,
   type RawTx,
 } from '@dfx.swiss/waystone';
 import { BITCOIN_ONLY, fulfillJson, type WalletConfigFixture } from './passkey-wallet';
@@ -27,7 +28,8 @@ import { BITCOIN_ONLY, fulfillJson, type WalletConfigFixture } from './passkey-w
 // The Waystone routes of wallet-api (DFXswiss/wallet-api#224, #231) are answered from the address the device registers:
 // the device derives its triple identity (secp256k1 + P-521 + SHRINCS, DFXswiss/packages#392) from the desk's fixed
 // seed (WaystoneTripleWallet of @dfx.swiss/wallet), so the address is the same in every run, and these fixtures build
-// every answer from its 146-byte public key with @dfx.swiss/waystone, the package the wallet checks with. A prepared
+// every answer from its 147-byte public key with @dfx.swiss/waystone, the package the wallet checks with. Every answer
+// names the version of the Waystone rules the wallet follows; without it the wallet has no Waystone there. A prepared
 // payment is a real unsigned transaction of the device's own coins, so the package's check passes, it signs on the
 // device with all three keys (the SHRINCS signature in the page's WASM) and checks every witness; the submit answers
 // its txid. wallet-api's
@@ -107,6 +109,9 @@ const RECEIVED_TXID = '0e3e2357e806b6cdb1f70b54c3a3a17b6714ee1f0e68bebb44a74b1ef
 const PAYMENT_TXID = '9b0fc92260312ce44e74ef369f5c66bbb85848f2eddd5a7a1cde251e54ccfdd5';
 const QUEUED_TXID = '999e1c837c76a1b7fbb7e57baf87b309960f5ffefbf2a9b95dd890602272f644';
 
+/** The version of the Waystone rules in every answer (`WAYSTONE_RULES_VERSION` of @dfx.swiss/wallet). */
+const RULES_VERSION = 3;
+
 /** The stable address of the device, as the fixtures computed it from its registration. */
 interface OwnOutput {
   address: string;
@@ -116,18 +121,16 @@ interface OwnOutput {
 }
 
 /**
- * The device's P2MR output of its triple key, from the 146 bytes it registers (x-only secp256k1 32, x-only P-521 66,
- * SHRINCS 48, without the flag): the address, its scriptPubKey and the single leaf with its control block `c3`. Any
- * other key (also the earlier single P-521 key) is refused, as wallet-api refuses it.
+ * The device's P2MR output of its triple key, from the 147 bytes it registers (key type 0x43, x-only secp256k1 32,
+ * secp521r1 66, SHRINCS 48): the address, its scriptPubKey and the single leaf with its control block `c2`. Any other
+ * key (also the earlier single P-521 key) is refused, as wallet-api refuses it.
  */
 function ownOutput(publicKey: string): OwnOutput {
   const key = hexToBytes(publicKey);
-  if (key.length !== 146) throw new Error(`the device registered a key of ${key.length} bytes, not the triple key`);
-  const output = waystoneTripleOutput({
-    secp256k1: key.slice(0, 32),
-    secp521r1: key.slice(32, 98),
-    shrincs: key.slice(98, 146),
-  });
+  if (key.length !== WAYSTONE_TRIPLE_PUBLIC_KEY_BYTES) {
+    throw new Error(`the device registered a key of ${key.length} bytes, not the triple key`);
+  }
+  const output = waystoneTripleOutput(key);
   return {
     address: output.address,
     scriptPubKey: bytesToHex(output.scriptPubKey),
@@ -271,6 +274,7 @@ export async function installWaystoneRoutes(page: Page, patch: Partial<WaystoneF
     const confirmed = fixture.grant === 'confirmed';
     const utxos = coins();
     return {
+      rulesVersion: RULES_VERSION,
       address,
       keyType: WAYSTONE_TRIPLE_KEY_TYPE,
       balanceSats: utxos.reduce((sum, coin) => sum + coin.amountSats, 0),
@@ -336,6 +340,7 @@ export async function installWaystoneRoutes(page: Page, patch: Partial<WaystoneF
       own = ownOutput(String(body.publicKey));
       if (own.address !== body.address) throw new Error('the device registered another address than its key gives');
       return fulfillJson(route, {
+        rulesVersion: RULES_VERSION,
         address: own.address,
         scriptPubKey: own.scriptPubKey,
         keyType: WAYSTONE_TRIPLE_KEY_TYPE,
@@ -403,6 +408,7 @@ export async function installWaystoneRoutes(page: Page, patch: Partial<WaystoneF
       };
       prepared = { prepareId: 'waystone-prepare-1', txid: txidOf(tx) };
       return fulfillJson(route, {
+        rulesVersion: RULES_VERSION,
         prepareId: prepared.prepareId,
         unsignedTx: bytesToHex(serializeRawTx(tx, false)),
         prevouts: spent.map((coin) => ({ amountSats: coin.amountSats, scriptPubKey: own?.scriptPubKey })),
@@ -412,7 +418,7 @@ export async function installWaystoneRoutes(page: Page, patch: Partial<WaystoneF
           controlBlock: own?.controlBlock,
         })),
         hashType: WAYSTONE_TRIPLE_HASH_TYPE,
-        keyVersion: WAYSTONE_TRIPLE_FLAG,
+        keyVersion: WAYSTONE_TRIPLE_KEY_TYPE_BYTE,
         feeSats,
         changeSats,
         expiresAt: '2026-12-18T12:10:00.000Z',
@@ -429,7 +435,12 @@ export async function installWaystoneRoutes(page: Page, patch: Partial<WaystoneF
         );
       }
       if (fixture.submit === 'hold') await submitHeld;
-      return fulfillJson(route, { paymentId: 'payment-3', txid: prepared.txid, status: 'queued' });
+      return fulfillJson(route, {
+        rulesVersion: RULES_VERSION,
+        paymentId: 'payment-3',
+        txid: prepared.txid,
+        status: 'queued',
+      });
     }
 
     return fulfillJson(route, { statusCode: 404, code: 'NotFound', message: 'Not mocked' }, 404);

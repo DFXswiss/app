@@ -44,6 +44,7 @@ jest.mock('@dfx.swiss/wallet', () => {
     }
   }
   return {
+    ADDRESS_PROOF_TITLE: 'DFX wallet: prove address',
     LoginAutoSigner,
     LoginMessageMismatchError,
     // The mainnet form of the Spark identity, whatever network the ring is on (no network is named).
