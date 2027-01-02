@@ -209,8 +209,8 @@
       }
     }
 
-    /* A neutral notice inside the white card stands out from it, like the red one. */
-    & [data-testid='passkey-login-notice'] {
+    /* A neutral notice inside the white card stands out from it, like the red one. On the gray sheet it stays white. */
+    & [data-testid='passkey-login-notice']:not([role='dialog'] *) {
       border-radius: 16px;
       background: var(--glass-ground);
     }

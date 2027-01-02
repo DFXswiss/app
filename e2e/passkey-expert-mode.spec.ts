@@ -123,6 +123,16 @@ async function shot(page: Page, name: string): Promise<void> {
   await expect(page).toHaveScreenshot(name, { fullPage: false });
 }
 
+/**
+ * Opens the settings over a Mainnet home that no longer moves. The gate reaches no Lightning network: the first attempt
+ * fails, and from then on the home says so above its history. The notice moves the heading "Lightning payments" down,
+ * whose first letter otherwise shows beside the lower left corner of the settings on the desktop.
+ */
+async function openSettingsOverSettledHome(page: Page): Promise<void> {
+  await expect(page.getByText('Lightning is not reachable right now. Trying again…', { exact: true })).toBeAttached();
+  await openSettingsAtRest(page);
+}
+
 /** Unfolds the row Expert mode of the settings and returns its choice, Off and On. */
 async function unfoldExpertMode(sheet: Locator): Promise<Locator> {
   await sheet.getByRole('button', { name: 'Expert mode' }).click();
@@ -275,7 +285,7 @@ for (const size of Object.keys(SIZES) as Size[]) {
     }) => {
       await openExpert(page, size, MAINNET);
       await expect(page.getByText('Received Bitcoin', { exact: true })).toBeAttached();
-      await openSettingsAtRest(page);
+      await openSettingsOverSettledHome(page);
       const sheet = page.getByRole('dialog', { name: 'Settings' });
       const row = sheet.getByRole('button', { name: 'Expert mode' });
       await expect(row).toHaveAttribute('aria-expanded', 'false');
@@ -728,7 +738,7 @@ for (const size of Object.keys(SIZES) as Size[]) {
     test('Expert mode in the settings where wallet-api cannot store it', async ({ page }) => {
       // A wallet-api before DFXswiss/wallet-api#232 answers the settings without expertMode.
       await openExpert(page, size, { currency: 'CHF' });
-      await openSettingsAtRest(page);
+      await openSettingsOverSettledHome(page);
       const sheet = page.getByRole('dialog', { name: 'Settings' });
       const features = await unfoldExpertMode(sheet);
       const reason = sheet.getByTestId('passkey-settings-expert-unavailable');
@@ -751,7 +761,7 @@ for (const size of Object.keys(SIZES) as Size[]) {
       await shot(page, `passkey-expert-${size}-mode-loading.png`);
       await expect.poll(() => release()).toBe(true);
       await expect(page.getByTestId('passkey-mode-loading')).toHaveCount(0);
-      await openSettingsAtRest(page);
+      await openSettingsOverSettledHome(page);
       const sheet = page.getByRole('dialog', { name: 'Settings' });
       const expert = sheet.getByTestId('passkey-settings-expert');
       // The closed row already says it.
@@ -778,7 +788,7 @@ for (const size of Object.keys(SIZES) as Size[]) {
             : route.fallback(),
         );
       });
-      await openSettingsAtRest(page);
+      await openSettingsOverSettledHome(page);
       const sheet = page.getByRole('dialog', { name: 'Settings' });
       const expert = sheet.getByTestId('passkey-settings-expert');
       const features = await unfoldExpertMode(sheet);
