@@ -308,9 +308,11 @@ import {
   walletEnvForHost,
 } from '../components/home/wallet/passkey-host';
 import {
+  getEndedPayment,
   getWalletLockReason,
   lockOfflineView,
   markWalletClosed,
+  setEndedPayment,
   setWalletLockReason,
 } from '../components/home/wallet/passkey-lock';
 import { getOpenPasskey, setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
@@ -993,6 +995,17 @@ describe('ConnectPasskey', () => {
       view.unmount();
       await act(async () => answer('busy'));
       expect(mockLogin).not.toHaveBeenCalled();
+    });
+
+    it('says how the payment ended that the lock stopped, until the next login', async () => {
+      setWalletLockReason('idle');
+      setEndedPayment('It ended.');
+      mockLogin.mockResolvedValue(session());
+      await renderReady();
+      expect(screen.getByText('It ended.')).toBeInTheDocument();
+      await click('Unlock');
+      expect(getEndedPayment()).toBeUndefined();
+      expect(screen.getByTestId('desk')).toBeInTheDocument();
     });
 
     it.each([

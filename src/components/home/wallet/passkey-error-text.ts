@@ -356,8 +356,60 @@ export const PASSKEY_ERROR_PASSKEY_NOT_STARTED = 'The passkey was not asked. Not
 export const PASSKEY_ERROR_PASSKEY_RESTART =
   'Your account asks for your passkey to confirm this payment. Nothing was sent. Please start the payment again.';
 
+// The sentences of the BitBox02 device account (/wallet/hardware). The device's own are DEVICE_ERROR_TEXT of
+// src/hardware/device-transport.ts, which only the hardware wallet files import: the page writes the sentence into the
+// error, and a test pins both lists.
+export const PASSKEY_ERROR_FOREIGN_DEVICE = 'This BitBox02 does not belong to this account.';
+export const PASSKEY_ERROR_PROOF_INVALID =
+  'This confirmation could not be checked or is no longer valid. Please confirm again.';
+export const PASSKEY_ERROR_PROOF_REQUIRED =
+  'This wallet is not confirmed for this account. Confirm it with its key to send.';
+export const PASSKEY_ERROR_WALLET_NOT_LOADED = 'This wallet could not be loaded. Please try again.';
+// The sentences of the 2-of-3 multisig wallets of own keys (/wallet/ultra, docs/multisig-wallets.md).
+export const PASSKEY_ERROR_NOT_IN_WALLET = 'This BitBox02 is not part of this wallet.';
+export const PASSKEY_ERROR_DEVICE_REPEATED =
+  'This BitBox02 is already part of the wallet. Unplug it and connect another one.';
+export const PASSKEY_ERROR_DEVICE_SIGNED = 'This BitBox02 has already signed. Unplug it and connect another one.';
+export const PASSKEY_ERROR_KEYS_OF_ONE_DEVICE = 'Two keys of this wallet belong to the same device.';
+export const PASSKEY_ERROR_MULTISIG_ONLY = 'Only a 2-of-3 native segwit multisig can be added: wsh(sortedmulti(2, …)).';
+export const PASSKEY_ERROR_KEY_ORIGIN =
+  'Each key of the wallet needs its origin, for example [fingerprint/48h/0h/0h/2h].';
+export const PASSKEY_ERROR_KEY_ORIGIN_TEST =
+  'Each key of the wallet needs its origin, for example [fingerprint/48h/1h/0h/2h].';
+export const PASSKEY_ERROR_SECOND_PROOF =
+  'Another wallet account uses this wallet. Confirm with a second key to move it.';
+export const PASSKEY_ERROR_MULTISIG_LIMIT =
+  'This account already has the most multisig wallets. Remove one to add another.';
+export const PASSKEY_ERROR_PAYMENT_NOT_ENTERED = 'This payment does not match what you entered. Nothing was signed.';
+export const PASSKEY_ERROR_PAYMENT_PREPARED =
+  'Another payment of this wallet is prepared. Discard it before you start a new one.';
+export const PASSKEY_ERROR_PAYMENT_OPEN =
+  'An earlier payment of this wallet was not accepted by the Bitcoin network and can still be confirmed. No new payment can be started until it is confirmed or replaced.';
+// Those the pages throw themselves; the others come from the codes below.
+export const PASSKEY_MULTISIG_ERROR_TEXTS: readonly string[] = [
+  PASSKEY_ERROR_DEVICE_REPEATED,
+  PASSKEY_ERROR_PAYMENT_NOT_ENTERED,
+  PASSKEY_ERROR_PAYMENT_PREPARED,
+  PASSKEY_ERROR_PAYMENT_OPEN,
+];
+export const PASSKEY_DEVICE_ERROR_TEXTS: readonly string[] = [
+  'No device was selected. Connect your device and try again.',
+  'You declined on the BitBox02. Nothing was signed or stored.',
+  'Another app is using the device. Close Ledger Live, BitBoxApp or Trezor Suite and try again.',
+  'The BitBox02 still shows an earlier request. End it on the device or unplug it, then connect again.',
+  'The pairing was not confirmed on the device. Try again and confirm the code.',
+  'Update the firmware of your BitBox02 in the BitBoxApp.',
+  'This request could not be checked. Nothing was signed.',
+  'The device connection could not be started. Reload the page and try again.',
+  'The device shows another address. Do not use this address.',
+  'The device did not answer. Unlock it, open the Bitcoin app and try again.',
+];
+
 // Texts the wallet modules throw as `new Error(text)` themselves. Only these messages reach the screen as they are.
 export const PASSKEY_APP_ERROR_TEXTS: readonly string[] = [
+  ...PASSKEY_DEVICE_ERROR_TEXTS,
+  ...PASSKEY_MULTISIG_ERROR_TEXTS,
+  PASSKEY_ERROR_FOREIGN_DEVICE,
   PASSKEY_ERROR_SEED_MISMATCH,
   PASSKEY_ERROR_PAYMENT_MISMATCH,
   PASSKEY_ERROR_LOGIN_MISMATCH,
@@ -378,7 +430,7 @@ export const PASSKEY_APP_ERROR_TEXTS: readonly string[] = [
   // passkey-bitcoin.ts: the receive address before wallet-api named its index, and an index or address this device
   // does not accept.
   'The receive address is not known yet. Please try again in a few seconds.',
-  'This wallet could not be loaded. Please try again.',
+  PASSKEY_ERROR_WALLET_NOT_LOADED,
 ];
 
 // Every code wallet-api answers (`{ statusCode, code, message }`, DFXswiss/wallet-api README and
@@ -415,7 +467,7 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   NetworkModeRequiresExpertMode: null,
   SettingsEmpty: null,
   DescriptorInvalid: null,
-  DescriptorNotRegistered: null,
+  DescriptorNotRegistered: PASSKEY_ERROR_WALLET_NOT_LOADED,
   // The addresses of a request do not come from one registered descriptor of the account (422): the app has to fix
   // the request, waiting does not help.
   DerivationUnknown: null,
@@ -487,7 +539,7 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   // Too many submits in a short time (429); BitcoinSend retries it and then reports submit-unknown.
   SubmitRateLimited: PASSKEY_ERROR_RATE_LIMITED,
   TooManyAddresses: PASSKEY_ERROR_TOO_MANY_ADDRESSES,
-  TooManyDescriptors: null,
+  TooManyDescriptors: PASSKEY_ERROR_MULTISIG_LIMIT,
   TooManyInputs: PASSKEY_ERROR_TOO_MANY_INPUTS,
   TooManyUnconfirmedAncestors: PASSKEY_ERROR_UNCONFIRMED_CHAIN,
   TransactionInvalid: null,
@@ -544,6 +596,7 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   DfxLinkNotConfigured: PASSKEY_ERROR_UNAVAILABLE,
   DfxHistoryRateLimited: PASSKEY_ERROR_RATE_LIMITED,
   PortfolioRateLimited: PASSKEY_ERROR_RATE_LIMITED,
+  RateLimited: PASSKEY_ERROR_RATE_LIMITED,
   ReceiptRateLimited: PASSKEY_ERROR_RATE_LIMITED,
   SignatureRateLimited: PASSKEY_ERROR_RATE_LIMITED,
   WalletSeedRateLimited: PASSKEY_ERROR_RATE_LIMITED,
@@ -573,6 +626,14 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   TxidInvalid: null,
   WalletNotFound: null,
   WalletPaymentPending: null,
+  // The device account of a BitBox02 (/wallet/hardware): the proof that binds it, and a payment from its coins.
+  WalletNotDeviceAccount: null,
+  ProofInvalid: PASSKEY_ERROR_PROOF_INVALID,
+  ProofRateLimited: PASSKEY_ERROR_RATE_LIMITED,
+  ProofRequired: PASSKEY_ERROR_PROOF_REQUIRED,
+  // Listed by @dfx.swiss/core 2.0.0-beta.18 (DFXswiss/packages#440): the key sets of /wallet/ultra.
+  KeyFingerprintRepeated: PASSKEY_ERROR_KEYS_OF_ONE_DEVICE,
+  SecondProofRequired: PASSKEY_ERROR_SECOND_PROOF,
   WalletSeedExists: null,
   // Listed by @dfx.swiss/core of DFXswiss/packages#325: wallet-api's refusals of a descriptor wallet.
   DescriptorChecksumInvalid: PASSKEY_ERROR_DESCRIPTOR_CHECKSUM,
@@ -697,14 +758,8 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   AssetWithoutPrice: null,
   // A `swap` of a prepare that wallet-api refuses, as SaleInvalid for a `sale`.
   SwapInvalid: null,
-  // The key proofs of a wallet of own keys (docs/own-key-wallets.md), which the app does not offer yet. Their own texts
-  // come with it; until then the general sentence shows and the code goes to the diagnostic, but too many open challenges
-  // pass by waiting.
-  ProofRequired: null,
-  SecondProofRequired: null,
-  KeyFingerprintRepeated: null,
-  ProofInvalid: null,
-  ProofRateLimited: PASSKEY_ERROR_RATE_LIMITED,
+  // The key proofs of a wallet of own keys (ProofRequired, SecondProofRequired, KeyFingerprintRepeated, ProofInvalid,
+  // ProofRateLimited) have their own texts above, with the wallets of own keys.
 };
 
 // Every `WalletError.code` of @dfx.swiss/wallet (DFXswiss/packages, packages/wallet/src/util/errors.ts and its
@@ -867,15 +922,18 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   'mnemonic-empty': PASSKEY_ERROR_SEED_EMPTY,
   'mnemonic-unknown-word': PASSKEY_ERROR_SEED_INVALID,
   'mnemonic-word-count': PASSKEY_ERROR_SEED_WORD_COUNT,
-  // Added in @dfx.swiss/wallet 1.0.0-beta.10. Hardware wallets, watch-only accounts and external signers are not
-  // offered by the passkey wallet; the options codes are mistakes of the caller.
+  // Added in @dfx.swiss/wallet 1.0.0-beta.10. The hardware wallet page reads every `hardware-*` code through
+  // DEVICE_ERROR_TEXT (PASSKEY_DEVICE_ERROR_TEXTS), so none has a text here; the options codes are mistakes of the caller.
   'async-signer': null,
   'hardware-account-mismatch': null,
   'hardware-address-mismatch': null,
   'hardware-cancelled': null,
   'hardware-device-error': null,
+  'hardware-firmware-outdated': null,
   'hardware-invalid-answer': null,
+  'hardware-invalid-message': null,
   'hardware-not-connected': null,
+  'hardware-not-selected': null,
   'hardware-sdk-unavailable': null,
   'hardware-unsupported-output': null,
   'invalid-device-unlock-days': null,
@@ -933,21 +991,9 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   // (DEFERRING_CODES, and the gate's own texts in passkeyErrorText).
   'spark-send-cancelled': PASSKEY_ERROR_CANCELLED,
   'confirmation-failed': PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED,
-  // The same versions, for functions the app does not offer yet: the device account and its receive address, the 2-of-3
-  // wallet of own keys, and the EVM signer. The hardware page words the codes of a device itself (device-transport.ts).
-  'hardware-firmware-outdated': null,
-  'hardware-invalid-message': null,
-  'hardware-not-selected': null,
-  'account-mismatch': null,
-  'receive-address-mismatch': null,
-  'receive-address-used': null,
-  'combine-mismatch': null,
-  'multisig-already-signed': null,
-  'multisig-key-origin-missing': null,
-  'multisig-key-repeated': null,
-  'multisig-not-supported': null,
-  'multisig-signer-unknown': null,
-  'multisig-wallet-key-missing': null,
+  // The same versions, for a function the app does not offer yet: the EVM signer. The codes of the device account, of
+  // its receive address and of the 2-of-3 wallet of own keys have their texts below; the hardware page words the codes
+  // of a device itself (device-transport.ts).
   'evm-access-list': null,
   'evm-call-data-length': null,
   'evm-contract-creation': null,
@@ -1045,6 +1091,22 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   'prepare-expired': PASSKEY_ERROR_PREPARE_ENDED,
   'prepare-changed': PASSKEY_ERROR_SWAP_CHANGED,
   'sign-check-refused': PASSKEY_ERROR_SIGN_CHECK_REFUSED,
+  // Added in @dfx.swiss/wallet 2.0.0-beta.25 (DFXswiss/packages#439), the device account. The connected BitBox02 is not
+  // the account of the wallet; the receive address wallet-api names is not the one this device derives, or is used
+  // already. The failed second confirmation of a signed payment (`confirmation-failed`) has its text above.
+  'account-mismatch': PASSKEY_ERROR_FOREIGN_DEVICE,
+  'receive-address-mismatch': PASSKEY_ERROR_WALLET_NOT_LOADED,
+  'receive-address-used': PASSKEY_ERROR_WALLET_NOT_LOADED,
+  // Added in @dfx.swiss/wallet 2.0.0-beta.28 (DFXswiss/packages#440), the 2-of-3 multisig wallets of own keys: what the
+  // package reads of a descriptor or of the keys of a setup, a signer that is no key of the wallet or has signed already,
+  // and a combine answer that counts other signatures than this device verified (nothing is submitted then).
+  'multisig-not-supported': PASSKEY_ERROR_MULTISIG_ONLY,
+  'multisig-key-origin-missing': PASSKEY_ERROR_KEY_ORIGIN,
+  'multisig-key-repeated': PASSKEY_ERROR_KEYS_OF_ONE_DEVICE,
+  'multisig-wallet-key-missing': null,
+  'multisig-signer-unknown': PASSKEY_ERROR_NOT_IN_WALLET,
+  'multisig-already-signed': PASSKEY_ERROR_DEVICE_SIGNED,
+  'combine-mismatch': PASSKEY_ERROR_NOT_SENT,
   // Added between @dfx.swiss/wallet 2.0.0-beta.37 and 2.0.0-beta.48, for EVM payments, which the app does not offer yet:
   // the general sentence shows and the code goes to the diagnostic.
   'evm-estimate-timeout': null,

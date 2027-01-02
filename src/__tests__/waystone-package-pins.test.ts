@@ -19,8 +19,12 @@ import { join } from 'path';
 // their `gitHead`): the payment of an OpenCryptoPay link. The versions
 // between these and the ones below also brought the DFX swap a payment names, the cancel of a Lightning send before the
 // yes (`cancelSend` of `useSparkWallet`, DFXswiss/packages#441), the long poll of its status (#434), the direct check
-// of a scanned payment during the confirmation (#435), the signers of own keys (device account, 2-of-3) on
-// @bitboxswiss/bitbox-api (DFXswiss/packages#439) and the EVM signer, which the app does not offer yet.
+// of a scanned payment during the confirmation (#435), the signers of own keys on @bitboxswiss/bitbox-api, and the EVM
+// signer, which the app does not offer yet. The signers of own keys are the device account of /wallet/hardware
+// (DFXswiss/packages#439: the BitBox02 signer, the send of an xpub wallet, the receive address the device derives
+// itself, `walletDeviceChallenge` and `bindWalletDevice`) and the 2-of-3 wallets of own keys under /wallet/ultra
+// (DFXswiss/packages#440: the descriptor, the BitBox02 and the open wallet as signers, the send in the wallet,
+// `ultraDescriptorChallenge` and `ultraDeleteDescriptor`), which the app uses.
 // Core 2.0.0-beta.43 (`gitHead` a60d0915) brought the ids of the six EVM networks (`WALLET_EVM_NETWORK_IDS`,
 // DFXswiss/packages#454), which Receive names. React has the calls of the asset page (`getAssetPrice`,
 // `getAssetPriceHistory`, `getAssetPosition`, DFXswiss/packages#445) since 2.0.0-beta.23 (`gitHead` e6e34b2a).
