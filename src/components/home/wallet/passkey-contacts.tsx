@@ -92,9 +92,11 @@ interface ContactFormProps {
   // The newest list the place of the form knows: the contact a refusal names is always one of it.
   contacts?: Contact[];
   // A reading of the place, as one of its own (passkey-contacts-reading.ts): the list it or a reading begun after it
-  // answered meanwhile, nothing when none has answered yet, and the failure of the reading that failed. The form asks
-  // wallet-api for no list of its own, so the order of the place's readings holds for what the form shows too.
-  onRead: () => Promise<Contact[] | undefined>;
+  // answered meanwhile, nothing when none has answered yet, and the failure of the reading that failed. The form reads
+  // no list of its own for what it shows, so the order of the place's readings holds for it too (createContact alone
+  // reads one, to tell whether a repeated save arrived, and answers it like the save itself).
+  // `token`: the session of the step that asks; a place in another session by then reads nothing and answers nothing.
+  onRead: (token: string) => Promise<Contact[] | undefined>;
   returnFocus?: HTMLElement | null;
   // The contact as wallet-api stored it; `sent` is false when nothing was changed, so it is only what the page knew.
   onSaved: (contact: Contact, sent: boolean) => void;
@@ -159,6 +161,10 @@ export function PasskeyContactForm({
   const listAt = useRef<(Contact[] | undefined)[]>([contacts]);
   // The list a reading of the place answered to the attempt that runs.
   const answered = useRef<Contact[]>();
+  // The session of now: a step that began in another one ends without a trace, so nothing of one account is read,
+  // shown or saved into the place of another.
+  const session = useRef(token);
+  session.current = token;
   // The address the refusal is about, as it was sent.
   const refused = useRef<string>();
   const mounted = useRef(true);
@@ -216,6 +222,10 @@ export function PasskeyContactForm({
     answered.current = undefined;
     const next = await action();
     if (!mounted.current) return;
+    if (session.current !== token) {
+      setBusy(false);
+      return;
+    }
     listAt.current = [list.current, answered.current];
     refused.current = next?.index === undefined ? undefined : typed[next.index]?.text.trim();
     setRefusal(next);
@@ -226,7 +236,7 @@ export function PasskeyContactForm({
   // The list of the place, read now as one of its readings. Without an answer the list the place knows stands in, and
   // the reading stays owed there, so the list that follows says the rest.
   async function readList(): Promise<Contact[]> {
-    const now = await onRead();
+    const now = await onRead(token);
     if (now) answered.current = now;
     return now ?? list.current ?? [];
   }
@@ -254,6 +264,7 @@ export function PasskeyContactForm({
             )
           : await createContact(token, entry, retry.current);
       } catch (caught) {
+        if (session.current !== token) return undefined;
         if (contactAnswerLost(caught)) {
           retry.current = true;
           setUnsure(changed);
@@ -266,7 +277,7 @@ export function PasskeyContactForm({
           contacts: await readList().catch(() => list.current ?? []),
         }));
       }
-      if (mounted.current) onSaved(saved, true);
+      if (mounted.current && session.current === token) onSaved(saved, true);
       return undefined;
     });
 
@@ -274,7 +285,7 @@ export function PasskeyContactForm({
     attempt(async () => {
       try {
         const owner = (await readList()).find((item) => item.id === ownerId);
-        if (!mounted.current) return undefined;
+        if (!mounted.current || session.current !== token) return undefined;
         if (!owner) return { text: CONTACT_GONE };
         if (mounted.current) onOpen(owner);
         return undefined;
@@ -469,6 +480,9 @@ export default function PasskeyContacts({ token, onChoose }: PasskeyContactsProp
   // The readings that answered so far with the list of the last one, and the failure of the last reading that failed.
   const answers = useRef<{ count: number; contacts?: Contact[] }>({ count: 0 });
   const failure = useRef<{ error: unknown }>();
+  // The session of now, for a step that ends after it changed.
+  const session = useRef(token);
+  session.current = token;
   // The address whose reading runs, and whether the user asked for the list again.
   const [waiting, setWaiting] = useState<string>();
   const [again, setAgain] = useState(false);
@@ -522,22 +536,27 @@ export default function PasskeyContacts({ token, onChoose }: PasskeyContactsProp
 
   // A reading for the form (onRead): the list this reading or one begun after it answered meanwhile. A reading that
   // begins ends every older one, so a list that arrives while this one runs is never an older one.
-  async function readForForm(): Promise<Contact[] | undefined> {
+  // `asked`: the session the form asks for. A step of the form that began in another session than the one of now reads
+  // nothing and gets no list: the list of one account never reaches the page or the form of another.
+  async function readForForm(asked: string): Promise<Contact[] | undefined> {
+    if (asked !== session.current) return undefined;
     const { count } = answers.current;
     failure.current = undefined;
-    await read(token, true);
+    await read(asked, true);
+    if (asked !== session.current) return undefined;
     if (answers.current.count !== count) return answers.current.contacts;
     const failed = failure.current as { error: unknown } | undefined;
     if (failed) throw failed.error;
     return undefined;
   }
 
-  function load(): void {
+  // `due`: what the page shows stands on this reading, so it is owed until one answers (read of useContactReading).
+  function load(due = false): void {
     setError(undefined);
-    void read(token);
+    void read(token, due);
   }
 
-  useEffect(load, []);
+  useEffect(() => load(), []);
 
   function show(next: View): void {
     setError(undefined);
@@ -559,10 +578,10 @@ export default function PasskeyContacts({ token, onChoose }: PasskeyContactsProp
 
   // Reads the list again. While the known one is in doubt it is not shown meanwhile, nor when the reading fails: the page
   // says that it loads, or why it could not, as when it opens.
-  function reread(): void {
+  function reread(due = false): void {
     if (stale.current) setBook(undefined);
     stale.current = false;
-    load();
+    load(due);
   }
 
   // Back to the list without a change.
@@ -573,11 +592,13 @@ export default function PasskeyContacts({ token, onChoose }: PasskeyContactsProp
 
   // Back to the list after a change, which the list shows already: it is read again, as wallet-api answers it now, and
   // stays as it is when that fails. The result comes after the list, so the live region is there before its text, and not
-  // at all once a newer change has begun, whose own result counts.
+  // at all once a newer change has begun, whose own result counts. The answer of the change may be older than a list
+  // that was shown already (another device deleted the contact meanwhile), so this reading is owed: a failure that
+  // passes is repeated until a list answers.
   function changed(text: string): void {
     show({ name: 'list' });
     result.current = text;
-    reread();
+    reread(true);
   }
 
   async function remove(contact: Contact): Promise<void> {
@@ -643,7 +664,7 @@ export default function PasskeyContacts({ token, onChoose }: PasskeyContactsProp
         onStale={() => {
           stale.current = true;
         }}
-        onConflict={load}
+        onConflict={() => load()}
         onRead={readForForm}
         // The contact is one of a reading of this page, so the readings that follow go on as they are.
         onOpen={(owner) => show({ name: 'form', contact: owner })}

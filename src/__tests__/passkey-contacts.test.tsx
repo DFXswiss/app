@@ -35,6 +35,7 @@ import {
 import PasskeySaveSparkContact from '../components/home/wallet/passkey-contact-spark';
 import PasskeyContacts from '../components/home/wallet/passkey-contacts';
 import type { Contact } from '../components/home/wallet/passkey-contacts-api';
+import { CONTACT_RETRY_MS } from '../components/home/wallet/passkey-contacts-reading';
 import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
 import { LIVE_DEBOUNCE_MS, publishLiveVersion, startLiveUpdates } from '../components/home/wallet/passkey-live';
 import { SheetPageContext } from '../components/home/wallet/passkey-sheet';
@@ -876,6 +877,33 @@ describe.each([
     expect(heading()).toHaveTextContent('Add contact');
     expect(screen.getByRole('alert')).toHaveTextContent('This contact no longer exists.');
     expect(screen.getByLabelText('Name')).toHaveValue('Someone');
+  });
+
+  it('reads the list until it answers after a save whose answer is older than a list shown already', async () => {
+    jest.useFakeTimers();
+    try {
+      contacts = [BEN];
+      await open();
+      await press('Add contact');
+      type('Name', 'Someone');
+      type('Address', 'bc1qnew');
+      const late = deferred<unknown>();
+      change.mockReturnValueOnce(late.promise);
+      await press('Save');
+      // Another device deleted the new contact meanwhile, and the reading after the save fails in a passing way.
+      read = () => Promise.reject(refusal('ContactsRateLimited', { statusCode: 429 }));
+      await act(async () => late.resolve({ id: 'c9', name: 'Someone', addresses: [address('bc1qnew')] }));
+      await act(async () => undefined);
+      const known = readings();
+      read = () => Promise.resolve({ contacts, limits });
+      await act(async () => void jest.advanceTimersByTime(CONTACT_RETRY_MS[0]));
+      await act(async () => undefined);
+      expect(readings()).toBe(known + 1);
+      expect(screen.queryByRole('button', { name: 'Edit Someone' })).toBeNull();
+      expect(button('Edit Ben')).toBeVisible();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   // The reading of the list that follows every change.
@@ -1765,6 +1793,8 @@ describe.each([
       // While it is saved the sheet stays.
       fireEvent.keyDown(document, { key: 'Escape' });
       expect(screen.getByRole('dialog')).toBeVisible();
+      // The list that is read after the save has the contact.
+      contacts = [...contacts, { id: 'c9', name: 'Emil', version: V, addresses: [address('bc1qnew')] }];
       await act(async () => answer.resolve({ id: 'c9', name: 'Emil', addresses: [address('bc1qnew')] }));
       expect(screen.queryByRole('dialog')).toBeNull();
       expect(screen.queryByRole('button', { name: 'Save as contact' })).toBeNull();
@@ -1799,7 +1829,8 @@ describe.each([
       expect(screen.queryByRole('dialog')).toBeNull();
       expect(screen.queryByText('Contact saved.')).toBeNull();
       expect(button('Save as contact')).toHaveFocus();
-      expect(readings()).toBe(1);
+      // The list is read after every save: it says whether the address is saved.
+      expect(readings()).toBe(2);
 
       await press('Save as contact');
       expect(within(screen.getByRole('dialog')).getByLabelText('Address')).toHaveValue('bc1qnew');
@@ -1807,6 +1838,10 @@ describe.each([
       type('Address', 'bc1qother');
       await press('Add another address');
       type('Address 2', 'bc1qnew');
+      contacts = [
+        ...contacts,
+        { id: 'new', name: 'Emil', version: V, addresses: [address('bc1qother'), address('bc1qnew')] },
+      ];
       await press('Save');
       expect(screen.getByRole('status')).toHaveTextContent('Contact saved.');
       expect(screen.queryByRole('button', { name: 'Save as contact' })).toBeNull();
@@ -1999,17 +2034,58 @@ describe.each([
         const before = deferred<unknown>();
         read = () => before.promise;
         await event();
+        // The list that is read after the save has the contact.
+        answers(ANNA, BEN);
         await press('Save');
         expect(screen.getByRole('status')).toHaveTextContent('Contact saved.');
         await act(async () => before.resolve({ contacts: [BEN], limits }));
         expect(screen.getByRole('status')).toHaveTextContent('Contact saved.');
-        answers(ANNA, BEN);
         await event();
         expect(screen.getByRole('status')).toHaveTextContent('Contact saved.');
         answers(BEN);
         await event();
         expect(screen.queryByText('Contact saved.')).toBeNull();
         expect(offered()).toBeVisible();
+      });
+
+      it('offers the address again when the list read after the save lacks the contact', async () => {
+        answers();
+        offer(BTC);
+        await settle();
+        await press('Save as contact');
+        type('Name', 'Someone');
+        // Another device deleted the contact before the answer of the save arrived: the list of now is without it.
+        const known = readings();
+        await press('Save');
+        expect(readings()).toBe(known + 1);
+        expect(screen.queryByText('Contact saved.')).toBeNull();
+        expect(offered()).toBeVisible();
+      });
+
+      it('reads nothing for the session before when a save ends after the session changed', async () => {
+        answers();
+        const view = offer(BTC);
+        await settle();
+        await press('Save as contact');
+        type('Name', 'Someone');
+        const late = deferred<unknown>();
+        change.mockReturnValueOnce(late.promise);
+        await press('Save');
+        // The requests of the other session never answer here.
+        mockRequest.mockImplementation(() => new Promise(() => undefined));
+        view.rerender(
+          design(
+            glass,
+            <PasskeyContactSaving token="other-token">
+              <PasskeySaveContact address={BTC} />
+            </PasskeyContactSaving>,
+          ),
+        );
+        await settle();
+        const known = mockRequest.mock.calls.length;
+        await act(async () => late.reject(refusal('ContactAddressDuplicate')));
+        await settle();
+        expect(mockRequest.mock.calls.slice(known)).toEqual([]);
       });
 
       it('leaves the sheet of a new contact as it was typed', async () => {
@@ -2199,9 +2275,9 @@ describe.each([
       await press('Save as contact');
       expect(screen.getByLabelText('Name')).toHaveValue('');
       type('Name', 'Emil');
+      contacts = [{ id: 'new', name: 'Emil', addresses: [address('bc1qnew')] }];
       await press('Save');
       expect(screen.getByRole('status')).toHaveTextContent('Contact saved.');
-      contacts = [{ id: 'new', name: 'Emil', addresses: [address('bc1qnew')] }];
       await show();
       nothing();
       await show(TOKEN);

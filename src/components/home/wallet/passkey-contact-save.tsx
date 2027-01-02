@@ -52,6 +52,14 @@ export function PasskeyContactSaving({ token, children }: { token?: string; chil
   const [book, setBook] = useState<ContactBook>();
   const [asked, setAsked] = useState<Sheet | 'gone'>();
   const [saved, setSaved] = useState<string>();
+  // The same for a reading that began before the page showed it, and the session of now for one that ends after it.
+  const kept = useRef<string>();
+  const session = useRef(token);
+  session.current = token;
+  function keep(address: string | undefined): void {
+    kept.current = address;
+    setSaved(address);
+  }
   // A save of the open sheet failed in a way that leaves the list in doubt: it is read again when the sheet closes.
   const stale = useRef(false);
   // The list is in doubt until it is read: a reading that fails takes it away, as nothing is offered without it.
@@ -68,7 +76,7 @@ export function PasskeyContactSaving({ token, children }: { token?: string; chil
       answers.current = { count: answers.current.count + 1, contacts: answer.contacts };
       setBook(answer);
       // Only a list requested after the save says that the address is saved no more.
-      if (saved !== undefined && !contactOf(answer.contacts, saved)) setSaved(undefined);
+      if (kept.current !== undefined && !contactOf(answer.contacts, kept.current)) keep(undefined);
       // The open contact goes on as it is now, and its sheet ends when it is gone, as on the page of the contacts.
       setAsked((sheet) => {
         if (typeof sheet !== 'object' || !sheet.contact) return sheet;
@@ -85,10 +93,14 @@ export function PasskeyContactSaving({ token, children }: { token?: string; chil
 
   // A reading for the sheet (onRead of the form): the list this reading or one begun after it answered meanwhile. A
   // reading that begins ends every older one, so a list that arrives while this one runs is never an older one.
-  async function readForForm(session: string): Promise<Contact[] | undefined> {
+  // `asked`: the session the form asks for. A step of the form that began in another session than the one of now reads
+  // nothing and gets no list: the list of one account never reaches the place or the form of another.
+  async function readForForm(asked: string): Promise<Contact[] | undefined> {
+    if (asked !== session.current) return undefined;
     const { count } = answers.current;
     failure.current = undefined;
-    await read(session, true);
+    await read(asked, true);
+    if (asked !== session.current) return undefined;
     if (answers.current.count !== count) return answers.current.contacts;
     const failed = failure.current as { error: unknown } | undefined;
     if (failed) throw failed.error;
@@ -96,7 +108,7 @@ export function PasskeyContactSaving({ token, children }: { token?: string; chil
   }
 
   // The result ends with the contact book and the session, and does not come back with them.
-  useEffect(() => () => setSaved(undefined), [token]);
+  useEffect(() => () => keep(undefined), [token]);
 
   // The sheet belongs to the offer and ends with it.
   function watch(offer: string): () => void {
@@ -149,14 +161,20 @@ export function PasskeyContactSaving({ token, children }: { token?: string; chil
           contacts={book?.contacts}
           onSaved={(contact) => {
             // The user may have saved another address than the paid one, which stays offered then.
-            if (contactOf([contact], sheet.address)) setSaved(sheet.address);
-            end();
+            if (contactOf([contact], sheet.address)) keep(sheet.address);
+            setAsked(undefined);
+            // The answer of the save may be older than a list that is shown already (another device deleted the
+            // contact meanwhile): the list is read now, owed until it answers, and says whether the address is saved.
+            // It is also the reading a save that left the list in doubt asks for (end).
+            doubt.current = stale.current;
+            stale.current = false;
+            void read(token, true);
           }}
           onStale={() => {
             stale.current = true;
           }}
           onConflict={() => void read(token)}
-          onRead={() => readForForm(token)}
+          onRead={readForForm}
           // The contact is one of a reading of this place, so the readings that follow go on as they are.
           onOpen={(contact) => setAsked({ ...sheet, contact })}
           onClose={end}
