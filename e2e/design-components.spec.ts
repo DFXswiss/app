@@ -77,12 +77,12 @@ for (const theme of ['light', 'dark'] as const) {
     await page.keyboard.press('Escape');
 
     await page.getByRole('button', { name: 'Delete the address', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'Close' })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Close', exact: true })).toBeFocused();
     await expect(page).toHaveScreenshot(`sheet-${theme}.png`);
     await page.keyboard.press('Escape');
 
     await page.getByRole('button', { name: 'Delete the address, while it runs' }).click();
-    await expect(page.getByRole('button', { name: 'Close' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Close', exact: true })).toBeDisabled();
     await expect(page).toHaveScreenshot(`sheet-busy-${theme}.png`);
   });
 }
@@ -97,7 +97,7 @@ test('on a phone', async ({ page }) => {
     await expect(page.getByTestId(`design-${part}`)).toHaveScreenshot(`${part}-phone.png`);
   }
   await page.getByRole('button', { name: 'Delete the address', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Close' })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Close', exact: true })).toBeFocused();
   await expect(page).toHaveScreenshot('sheet-phone.png');
 });
 

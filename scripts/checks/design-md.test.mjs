@@ -66,6 +66,13 @@ test('fails on a pair below its minimum, in the mode where it is', (t) => {
   assert.doesNotMatch(output, /\(light\)|contrast\)/);
 });
 
+test('fails on a fill that cannot be told from its ground', (t) => {
+  const { code, output } = run(t, changed("    hover: '#e3e3e9'", "    hover: '#f2f2f7'"));
+  assert.equal(code, 1);
+  assert.match(output, /^contrast of ground on hover \(light\) is 1\.00, below 1\.1$/m);
+  assert.doesNotMatch(output, /dark/);
+});
+
 test('computes the contrast of WCAG', () => {
   assert.equal(contrast('#000000', '#ffffff').toFixed(2), '21.00');
   assert.equal(contrast('#ffffff', '#000000').toFixed(2), '21.00');

@@ -11,7 +11,7 @@ interface HarnessProps {
   isOpen: boolean;
   onClose?: () => void;
   closable?: boolean;
-  variant?: 'fullscreen' | 'dialog';
+  variant?: 'fullscreen' | 'dialog' | 'sheet';
   attachRoot?: boolean;
   attachModalRoot?: boolean;
   className?: string;
@@ -142,15 +142,7 @@ describe('Modal', () => {
 
   it('renders a custom dialog, ignores surface clicks and closes from its backdrop', () => {
     const onClose = jest.fn();
-    render(
-      <Harness
-        isOpen
-        onClose={onClose}
-        variant="dialog"
-        className="custom-backdrop"
-        maxWidthClass="max-w-sm"
-      />,
-    );
+    render(<Harness isOpen onClose={onClose} variant="dialog" className="custom-backdrop" maxWidthClass="max-w-sm" />);
 
     const inside = screen.getByRole('button', { name: 'Inside' });
     const backdrop = inside.closest('.dfx-wallet-modal-backdrop');
@@ -310,6 +302,64 @@ describe('Modal', () => {
     view.rerender(<Tree second />);
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(outerClose).not.toHaveBeenCalled();
+  });
+
+  it('gives the sheet of DESIGN.md its own look, with the close control first, and closes it beside its surface', () => {
+    const onClose = jest.fn();
+    render(<Harness isOpen onClose={onClose} variant="sheet" label="Delete it?" title={<h2>Delete it?</h2>} />);
+    const surface = screen.getByRole('dialog', { name: 'Delete it?' });
+    const layer = screen.getByTestId('modal-backdrop');
+    expect(surface).toHaveAttribute('aria-modal', 'true');
+    expect(surface).toHaveAttribute('class', 'ds-sheet-surface');
+    expect(layer).toHaveAttribute('class', 'ds-sheet');
+    // No class of the other variants, which the shell look and the dark mode match.
+    expect(layer.innerHTML).not.toMatch(/dfx-|dfxBlue|bg-white/);
+    expect(surface.firstElementChild?.firstElementChild).toBe(screen.getByRole('button', { name: 'Close' }));
+    fireEvent.mouseDown(layer);
+    fireEvent.click(layer);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('moves the focus only for the sheet: into it, around in it, and back', () => {
+    const opener = document.body.appendChild(document.createElement('button'));
+    for (const variant of ['dialog', 'fullscreen'] as const) {
+      opener.focus();
+      const { unmount } = render(<Harness isOpen variant={variant} />);
+      expect(opener).toHaveFocus();
+      expect(fireEvent.keyDown(opener, { key: 'Tab' })).toBe(true);
+      unmount();
+    }
+
+    const { unmount } = render(<Harness isOpen variant="sheet" />);
+    const close = screen.getByRole('button', { name: 'Close' });
+    expect(close).toHaveFocus();
+    expect(fireEvent.keyDown(close, { key: 'Tab', shiftKey: true })).toBe(false);
+    expect(screen.getByRole('button', { name: 'Inside' })).toHaveFocus();
+    unmount();
+    expect(opener).toHaveFocus();
+    opener.remove();
+  });
+
+  it('leaves the focus to an overlay that lies over the sheet', () => {
+    const rootRef: MutableRefObject<HTMLDivElement | null> = { current: null };
+    const empty: MutableRefObject<HTMLDivElement | null> = { current: null };
+    function Tree({ second }: { second: boolean }): JSX.Element {
+      return (
+        <>
+          <div ref={rootRef} />
+          <LayoutContextProvider modalRootRef={empty} scrollRef={empty} rootRef={rootRef}>
+            <Modal isOpen onClose={jest.fn()} variant="sheet" label="Sheet" />
+            <Modal isOpen={second} onClose={jest.fn()} variant="dialog" label="Above" />
+          </LayoutContextProvider>
+        </>
+      );
+    }
+    const view = render(<Tree second={false} />);
+    view.rerender(<Tree second />);
+    const above = screen.getAllByRole('button', { name: 'Close' })[1];
+    above.focus();
+    expect(fireEvent.keyDown(above, { key: 'Tab' })).toBe(true);
+    expect(above).toHaveFocus();
   });
 
   it('keeps an open fullscreen modal at zero without an embedded modal root', () => {

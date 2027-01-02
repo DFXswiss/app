@@ -93,8 +93,8 @@
   --ds-color-secondary: #566278;
   --ds-color-ground: #f2f2f7;
   --ds-color-surface: #ffffff;
-  --ds-color-hover: #f2f2f7;
-  --ds-color-pressed: #e3e3e9;
+  --ds-color-hover: #e3e3e9;
+  --ds-color-pressed: #dedee4;
   --ds-color-selected: #e8f0fe;
   --ds-color-control: #e3e3e9;
   --ds-color-control-pressed: #d4d4da;
@@ -106,7 +106,7 @@
   --ds-color-veil: rgba(0, 0, 0, 0.18);
   --ds-color-danger-ink: #92334e;
   --ds-color-danger-tint: #f4e5e9;
-  --ds-color-warning-ink: #8a5a00;
+  --ds-color-warning-ink: #855700;
   --ds-color-warning-tint: #fcf6e1;
   --ds-color-success-ink: #1c6b40;
   --ds-color-success-tint: #e9f7ef;

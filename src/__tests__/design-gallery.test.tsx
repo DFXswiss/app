@@ -52,8 +52,8 @@ describe('the styles of the components', () => {
     expect(css.startsWith('@layer components {')).toBe(true);
     const classes = Array.from(css.matchAll(/\.(-?[a-z][\w-]*)/gi), ([, found]) => found);
     const foreign = classes.filter((found) => !found.startsWith('ds-'));
-    // The dark class of html and the header of src/components/modal.tsx, which the sheet dresses.
-    expect([...new Set(foreign)].sort()).toEqual(name === 'design.css' ? ['dark', 'dfx-modal-header'] : []);
+    // The dark class of html.
+    expect([...new Set(foreign)]).toEqual(name === 'design.css' ? ['dark'] : []);
     const values = Array.from(css.matchAll(/var\((--[\w-]+)/g), ([, found]) => found);
     expect(values.filter((found) => !found.startsWith('--ds-'))).toEqual([]);
   });

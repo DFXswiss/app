@@ -1,7 +1,7 @@
 /*
  * DESIGN.md is valid: the linter of the DESIGN.md format (@google/design.md) finds no error and no warning, and every
- * pair of `contrast-pairs` reaches its WCAG minimum in each of the four modes (light and dark, each also with more
- * contrast).
+ * pair of `contrast-pairs` reaches the minimum of its kind in each of the four modes (light and dark, each also with
+ * more contrast).
  *
  *   node scripts/checks/design-md.mjs   (npm run design:lint)
  *
@@ -14,8 +14,9 @@ import { join } from 'node:path';
 import { lint } from '@google/design.md/linter';
 import { REPO_ROOT, SOURCE, colorModes, readTokens, runEntry } from '../design/generate.mjs';
 
-// WCAG AA: text (1.4.3), and marks that are no text (1.4.11).
-const MINIMUM = { text: 4.5, mark: 3 };
+// WCAG AA: text (1.4.3), and marks that are no text (1.4.11). A fill says nothing alone, so WCAG asks nothing of it; but
+// one that equals its ground is not there, and the lightest step of the design, a card on its ground, is 1.12.
+const MINIMUM = { text: 4.5, mark: 3, fill: 1.1 };
 
 const HEX = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/;
 

@@ -265,10 +265,6 @@
     box-shadow: var(--ds-shadow-raised);
   }
 
-  .ds-icon-button-raised:active {
-    background: var(--ds-color-pressed);
-  }
-
   .ds-button:not(.ds-button-text):disabled {
     background: var(--ds-color-disabled);
     color: var(--ds-color-secondary);
@@ -277,6 +273,10 @@
   :is(.ds-button-text, .ds-icon-button):disabled {
     background: none;
     color: var(--ds-color-secondary);
+  }
+
+  .ds-icon-button-raised:disabled {
+    background: var(--ds-color-disabled);
   }
 
   .ds-button:disabled > span {
@@ -300,9 +300,14 @@
       background: var(--ds-color-control);
     }
 
-    .ds-icon-button-raised:enabled:hover:not(:active) {
-      background: var(--ds-color-hover);
+    /* In a row that is filled itself while it is pointed at. */
+    .ds-table-row-opens .ds-icon-button:enabled:hover {
+      background: var(--ds-color-control-pressed);
     }
+  }
+
+  :is(.ds-icon-button-raised, .ds-table-row-opens .ds-icon-button):enabled:active {
+    background: var(--ds-color-control-pressed);
   }
 
   /* Text field and select */
@@ -1033,73 +1038,62 @@
   }
 
   .ds-badge-neutral.ds-badge-on-ground,
-  :is(:is(a, button).ds-row, .ds-table-row-opens):active .ds-badge-neutral,
   .ds-table-row[data-selected] .ds-badge-neutral {
     background: var(--ds-color-control);
     color: var(--ds-color-ink);
   }
 
-  @media (hover: hover) {
-    :is(:is(a, button).ds-row, .ds-table-row-opens):hover .ds-badge-neutral {
-      background: var(--ds-color-control);
-      color: var(--ds-color-ink);
-    }
-  }
-
-  /* Dialog and sheet: what src/components/modal.tsx paints with utilities takes the tokens. */
+  /* Dialog and sheet: the look of the variant `sheet` of src/components/modal.tsx, which names these classes. */
 
   .ds-sheet {
-    background: var(--ds-color-veil) !important;
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    background: var(--ds-color-veil);
+    overflow-y: auto;
     animation: ds-appear var(--ds-duration-surface-enter) var(--ds-ease-surface-enter);
+  }
 
-    & > div {
-      align-items: flex-end !important;
-      padding: var(--ds-space-page-top-wide) var(--ds-space-close) var(--ds-space-close) !important;
-    }
+  .ds-sheet-place {
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    box-sizing: border-box;
+    min-block-size: 100%;
+    padding: var(--ds-space-page-top-wide) var(--ds-space-close) var(--ds-space-close);
+  }
 
-    & .ds-sheet-surface {
-      max-inline-size: var(--ds-space-column-page);
-      max-block-size: calc(100dvh - var(--ds-space-page-top-wide) - var(--ds-space-close));
-      border-radius: var(--ds-radius-sheet) !important;
-      background: var(--ds-color-ground) !important;
-      box-shadow: var(--ds-shadow-sheet) !important;
-      color: var(--ds-color-ink) !important;
-      animation: ds-rise var(--ds-duration-surface-enter) var(--ds-ease-surface-enter);
-    }
+  .ds-sheet-surface {
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    inline-size: 100%;
+    max-inline-size: var(--ds-space-column-page);
+    max-block-size: calc(100dvh - var(--ds-space-page-top-wide) - var(--ds-space-close));
+    border-radius: var(--ds-radius-sheet);
+    background: var(--ds-color-ground);
+    box-shadow: var(--ds-shadow-sheet);
+    color: var(--ds-color-ink);
+    animation: ds-rise var(--ds-duration-surface-enter) var(--ds-ease-surface-enter);
+  }
 
-    & .dfx-modal-header {
-      gap: var(--ds-space-group) !important;
-    }
+  .ds-sheet-header {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: var(--ds-space-group);
+    padding: var(--ds-space-close) var(--ds-space-gutter) var(--ds-space-close) var(--ds-space-close);
+  }
 
-    & .dfx-modal-header button {
-      inline-size: var(--ds-space-size-touch) !important;
-      block-size: var(--ds-space-size-touch) !important;
-      border-radius: var(--ds-radius-pill) !important;
-      background: var(--ds-color-surface) !important;
-      box-shadow: var(--ds-shadow-raised);
-      color: var(--ds-color-ink) !important;
-      opacity: 1 !important;
-    }
+  .ds-sheet-heading {
+    flex: 1;
+    min-inline-size: 0;
+    text-align: start;
+  }
 
-    & .dfx-modal-header button:active {
-      background: var(--ds-color-pressed) !important;
-    }
-
-    & .dfx-modal-header button:disabled {
-      background: var(--ds-color-disabled) !important;
-      color: var(--ds-color-secondary) !important;
-    }
-
-    @media (hover: hover) {
-      & .dfx-modal-header button:enabled:hover:not(:active) {
-        background: var(--ds-color-hover) !important;
-      }
-    }
-
-    @media (min-width: 640px) {
-      & > div {
-        align-items: center !important;
-      }
+  @media (min-width: 640px) {
+    .ds-sheet-place {
+      align-items: center;
     }
   }
 
@@ -1386,8 +1380,7 @@
 
   :is(.ds-button, .ds-icon-button, .ds-input, .ds-switch, .ds-check, .ds-table-region):focus-visible,
   :is(.ds-row, .ds-option, .ds-menu-list, .ds-fold-line, .ds-tab, .ds-table-sort, .ds-table-link):focus-visible,
-  .ds-segment:is(:focus-visible, :has(> input:focus-visible)),
-  .ds-sheet .dfx-modal-header button:focus-visible {
+  .ds-segment:is(:focus-visible, :has(> input:focus-visible)) {
     outline: 2px solid var(--ds-color-ink) !important;
     outline-offset: 2px !important;
   }
@@ -1415,8 +1408,7 @@
   @media (prefers-contrast: more) {
     :is(.ds-button, .ds-icon-button, .ds-input, .ds-switch, .ds-check, .ds-table-region):focus-visible,
     :is(.ds-row, .ds-option, .ds-menu-list, .ds-fold-line, .ds-tab, .ds-table-sort, .ds-table-link):focus-visible,
-    .ds-segment:is(:focus-visible, :has(> input:focus-visible)),
-    .ds-sheet .dfx-modal-header button:focus-visible {
+    .ds-segment:is(:focus-visible, :has(> input:focus-visible)) {
       outline-width: 3px !important;
     }
   }
@@ -1435,8 +1427,7 @@
       .ds-notice,
       .ds-badge
     ),
-    .ds-sheet .ds-sheet-surface,
-    .ds-sheet .dfx-modal-header button,
+    .ds-sheet-surface,
     .ds-segmented::before,
     .ds-segmented::after {
       border: 1px solid var(--ds-color-edge);

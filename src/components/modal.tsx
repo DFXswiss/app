@@ -1,4 +1,4 @@
-import { MouseEvent, PropsWithChildren, ReactNode, useEffect, useRef, useState } from 'react';
+import { MouseEvent, PropsWithChildren, ReactNode, RefObject, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { MdOutlineClose } from 'react-icons/md';
 import { useLayoutContext } from 'src/contexts/layout.context';
@@ -21,13 +21,51 @@ interface ModalBaseProps extends PropsWithChildren {
   title?: ReactNode;
 }
 
-// A dialog is announced as one and needs its accessible name. A full-screen overlay lies below the app header, which
-// names the page; with a label it is announced as a dialog of that name, without one as part of the page.
 // The open Modals, in the order they opened.
 const openModals: object[] = [];
 
+// A dialog is announced as one and needs its accessible name. A full-screen overlay lies below the app header, which
+// names the page; with a label it is announced as a dialog of that name, without one as part of the page.
+// `sheet` is the dialog of DESIGN.md, from the bottom on a phone: only the shared Sheet (src/components/design/sheet.tsx)
+// opens it, and the styles come with it. It also keeps the focus, which the other two leave to the browser.
 type ModalProps = ModalBaseProps &
-  ({ variant: 'dialog'; label: string } | { variant?: 'fullscreen'; label?: string });
+  ({ variant: 'dialog' | 'sheet'; label: string } | { variant?: 'fullscreen'; label?: string });
+
+// Every element the Tab key stops at.
+const stopsOf = (surface: HTMLElement) =>
+  Array.from(surface.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, [tabindex]')).filter(
+    (element) => element.tabIndex >= 0 && !element.matches(':disabled'),
+  );
+
+// Puts the focus on the close button when the surface opens, unless a field of it takes the cursor itself, keeps it
+// inside while the surface is the topmost one, and returns it where it was.
+function KeepFocus({ surfaceRef, layer }: { surfaceRef: RefObject<HTMLDivElement | null>; layer: object }): null {
+  // Read before the surface is in the page, where a field of it may take the focus at once.
+  const [before] = useState(() => document.activeElement as HTMLElement);
+
+  useEffect(() => {
+    const surface = surfaceRef.current as HTMLElement;
+    if (!surface.contains(document.activeElement)) stopsOf(surface)[0]?.focus();
+
+    const keepInside = (event: KeyboardEvent) => {
+      if (event.key !== 'Tab' || openModals[openModals.length - 1] !== layer) return;
+      const stops = stopsOf(surface);
+      const first = stops[0];
+      const last = stops[stops.length - 1];
+      const [from, to] = event.shiftKey ? [first, last] : [last, first];
+      if (surface.contains(document.activeElement) && document.activeElement !== from) return;
+      event.preventDefault();
+      to?.focus();
+    };
+    document.addEventListener('keydown', keepInside);
+    return () => {
+      document.removeEventListener('keydown', keepInside);
+      if (before.isConnected) before.focus();
+    };
+  }, [before, surfaceRef, layer]);
+
+  return null;
+}
 
 export function Modal({
   isOpen,
@@ -48,6 +86,9 @@ export function Modal({
   const observerRef = useRef<ResizeObserver>();
   const centringRef = useRef<HTMLDivElement>(null);
   const pressBesideRef = useRef(false);
+  const surfaceRef = useRef<HTMLDivElement>(null);
+  const [layer] = useState(() => ({}));
+  const isSheet = variant === 'sheet';
 
   useEffect(() => {
     setMounted(true);
@@ -61,20 +102,19 @@ export function Modal({
   // below keeps its state.
   useEffect(() => {
     if (!isOpen) return;
-    const entry = {};
-    openModals.push(entry);
+    openModals.push(layer);
 
     const handleEscape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || openModals[openModals.length - 1] !== entry) return;
+      if (event.key !== 'Escape' || openModals[openModals.length - 1] !== layer) return;
       if (closeRef.current.closable) closeRef.current.onClose();
     };
 
     document.addEventListener('keydown', handleEscape);
     return () => {
       document.removeEventListener('keydown', handleEscape);
-      openModals.splice(openModals.indexOf(entry), 1);
+      openModals.splice(openModals.indexOf(layer), 1);
     };
-  }, [isOpen]);
+  }, [isOpen, layer]);
 
   useEffect(() => {
     if (!isOpen || variant !== 'fullscreen' || !modalRootRef?.current) return;
@@ -102,22 +142,26 @@ export function Modal({
   // The header row: the close control at its start (top left, CONTRIBUTING.md, "Navigation: the way back"), then an
   // optional title, above the content so nothing covers it.
   const closeControl = (
-    <div className="dfx-modal-header flex items-center gap-2">
+    <div className={isSheet ? 'ds-sheet-header' : 'dfx-modal-header flex items-center gap-2'}>
       <button
         type="button"
         data-testid="modal-close"
         aria-label={settings?.translate('general/actions', 'Close') ?? 'Close'}
-        className="grid h-10 w-10 shrink-0 place-items-center rounded-md text-dfxBlue-800 hover:bg-dfxGray-300 disabled:opacity-40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800"
+        className={
+          isSheet
+            ? 'ds-icon-button ds-icon-button-raised'
+            : 'grid h-10 w-10 shrink-0 place-items-center rounded-md text-dfxBlue-800 hover:bg-dfxGray-300 disabled:opacity-40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800'
+        }
         disabled={!closable}
         onClick={onClose}
       >
-        <MdOutlineClose className="text-2xl" aria-hidden="true" />
+        <MdOutlineClose className={isSheet ? 'ds-icon' : 'text-2xl'} aria-hidden="true" />
       </button>
-      <div className="min-w-0 flex-1 text-left">{title}</div>
+      <div className={isSheet ? 'ds-sheet-heading' : 'min-w-0 flex-1 text-left'}>{title}</div>
     </div>
   );
 
-  if (variant === 'dialog') {
+  if (variant !== 'fullscreen') {
     // Beside the surface lies the backdrop or the centring layer that fills it. Only a click that also began there
     // closes: a text selection that starts in a field and ends beside the card sends its click to the common ancestor,
     // the centring layer, and must not discard the input.
@@ -134,21 +178,32 @@ export function Modal({
 
     return createPortal(
       <div
-        className={`dfx-wallet-modal-backdrop fixed inset-0 z-50 bg-black/40 overflow-y-auto ${className}`}
+        className={
+          isSheet ? 'ds-sheet' : `dfx-wallet-modal-backdrop fixed inset-0 z-50 bg-black/40 overflow-y-auto ${className}`
+        }
         data-testid="modal-backdrop"
         onMouseDown={notePress}
         onClick={closeOnBackdrop}
       >
-        <div ref={centringRef} className="flex min-h-full items-center justify-center p-4">
+        <div
+          ref={centringRef}
+          className={isSheet ? 'ds-sheet-place' : 'flex min-h-full items-center justify-center p-4'}
+        >
           <div
+            ref={surfaceRef}
             role="dialog"
             aria-modal="true"
             aria-label={label}
             data-testid="modal-surface"
-            className={`dfx-wallet-modal-surface dfx-modal-dialog-surface relative w-full ${maxWidthClass} flex flex-col rounded-lg bg-white text-dfxBlue-800 shadow-xl`}
+            className={
+              isSheet
+                ? 'ds-sheet-surface'
+                : `dfx-wallet-modal-surface dfx-modal-dialog-surface relative w-full ${maxWidthClass} flex flex-col rounded-lg bg-white text-dfxBlue-800 shadow-xl`
+            }
           >
-            <div className="py-2 pl-2 pr-4">{closeControl}</div>
+            {isSheet ? closeControl : <div className="py-2 pl-2 pr-4">{closeControl}</div>}
             {children}
+            {isSheet && <KeepFocus surfaceRef={surfaceRef} layer={layer} />}
           </div>
         </div>
       </div>,
