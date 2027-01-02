@@ -891,9 +891,13 @@ alle drei enthalten wieder die Adresse allein. Unter **Spark** und **Lightning**
 
 Trifft eine On-Chain-Zahlung ein, während die Seite offen ist, steht an der Stelle des Codes **Payment on its way**, nach
 der Bestätigung **Payment received**, mit Betrag, Netz und Status. Die Notiz steht nur dabei, wenn die Zahlung genau den
-verlangten Betrag hat. Für Spark und Lightning zeigt die Seite das nicht. Hatte wallet-api den Verlauf beim Öffnen der
-Seite gekürzt, gilt nur eine noch unbestätigte Zahlung als neu, damit keine ältere als neue erscheint. Erhöht jemand die
-Gebühr einer Zahlung, die du schon kennst, gilt sie bei gleichem Betrag weiter als dieselbe.
+verlangten Betrag hat und als einzige neue Zahlung in der Antwort kam, in der wallet-api eine neue Empfangsadresse nennt:
+Dann ging sie an die Adresse der Anfrage. Eine Zahlung an eine frühere Adresse zeigt keine Notiz. Sind alle
+Empfangsadressen benutzt, kommen mehrere Zahlungen zusammen, wartet eine eigene Zahlung noch auf ihre Bestätigung oder
+bekommt sie diese gerade, fehlt die Notiz. Eine Zahlung über Spark oder Lightning zeigt diese Seite nicht an. Hatte
+wallet-api den Verlauf beim Öffnen der Seite gekürzt, gilt nur eine noch unbestätigte Zahlung als neu, damit keine ältere
+als neue erscheint. Erhöht jemand die Gebühr einer Zahlung, die du schon kennst, gilt sie bei gleichem Betrag weiter als
+dieselbe.
 
 ![Empfangen: die aufgeklappte Zeile Set an amount mit Betrag, Währung und Notiz](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-receive-amount-chromium-linux.png)
 
@@ -1161,7 +1165,7 @@ Vor der ersten Antwort steht **Loading the Lightning payments…**, ohne Zahlung
 das erste Lesen fehl, steht **The Lightning payments could not be updated.** mit **Try again**; schlägt **Show more**
 fehl, steht dasselbe über den zuletzt gelesenen Einträgen. Ein späteres Lesen im Hintergrund, das fehlschlägt, meldet
 nichts: Die Einträge bleiben, und die Wallet liest von selbst erneut. Kann wallet-api ältere Zahlungen haben, lädt **Show more** die nächste Seite (**Loading…**, solange sie
-lädt). Läuft die Spark-Sitzung nicht und wurde noch nichts gelesen, fehlt der Abschnitt; **Lightning
+lädt oder auf ein laufendes Lesen wartet; ein Ereignis in dieser Zeit verwirft den Klick nicht). Läuft die Spark-Sitzung nicht und wurde noch nichts gelesen, fehlt der Abschnitt; **Lightning
 (Spark)** nennt dann den Grund, ausser beim Start und während einer Pause. Die Bilder heissen `passkey-spark-history-*`.
 
 Die Bilder dieser Zustände (`passkey-spark-home-*`, `passkey-spark-notice-*`, `passkey-spark-receive-*` unter «DFX Web
@@ -1897,8 +1901,84 @@ Vorbereitung wie bei **Check the payment**, bei einem Testwert mit **Test value 
 Während die eigene Anfrage dieses Tabs für eine bestätigte Zahlung läuft, bleiben auf der Startseite **Settings**,
 **Receive** und **Send** gesperrt, ebenso die Zeilen der Auswahlseiten (ohne `walletGlassDesign` die Kacheln **Bank
 purchase** und **To bank**); ein Verkauf an
-die Bank wird in dieser Zeit mit dem Satz abgelehnt, den wallet-api dafür verwendet. Danach entscheidet wallet-api. Ein Swap wird mit der
-DFX Web Wallet nicht bezahlt.
+die Bank wird in dieser Zeit mit dem Satz abgelehnt, den wallet-api dafür verwendet. Danach entscheidet wallet-api. Einen Tausch der
+App-Seite `/swap` bezahlt die DFX Web Wallet nicht; ihren eigenen hat sie auf der Seite **Swap**.
+
+### Tauschen (`/wallet/swap`)
+
+Die Seite **Swap** tauscht ein Asset der Wallet über DFX in ein anderes. Es gibt sie nur, solange wallet-api das Merkmal
+`dfxSwap` in `GET /v1/wallet/config` meldet und `GET /v1/wallet/swap/assets` mindestens ein Paar nennt, das diese Wallet
+bezahlen und empfangen kann. Dazu muss auch das Merkmal `assetList` an sein: Ohne das Verzeichnis der Assets
+(`GET /v1/wallet/assets`) hat kein Asset eines Paares einen Namen, also gibt es dann keinen Tausch. Sonst zeigt die
+Startseite keinen Eintrag, und der Link `/wallet/swap` führt auf die Startseite, ohne Anmeldung bei DFX. Ist eines der
+beiden Merkmale aus, fragt die App auch die Paare nicht ab. Die App hat keinen eigenen Schalter dafür.
+
+Getauscht wird von Bitcoin in das Lightning-Guthaben. Ein Tausch, den die Wallet aus dem Lightning-Guthaben bezahlen
+müsste, wird noch nicht angeboten: wallet-api meldet den Stand einer solchen Zahlung nicht mit einem Live-Ereignis. DFX
+zahlt an die Adresse aus, mit der sich die Wallet für den Auftrag angemeldet hat. Für einen
+Tausch in das Lightning-Guthaben meldet die Wallet deshalb zusätzlich ihre Spark-Adresse bei DFX an, über dieselbe
+Anmeldung und im selben DFX-Konto, mit dessen Verifizierung und Limits. Du musst dafür nichts tun. Diese Anmeldung dient
+nur solchen Aufträgen, bleibt im Arbeitsspeicher und ersetzt die Sitzung von Kauf und Verkauf nicht. Gehört die
+Spark-Adresse schon zu einem anderen DFX-Konto, sagt die Seite das und legt keinen Auftrag an.
+
+1. **Betrag:** Du wählst, was du tauschst und was du bekommst, und gibst den Betrag ein. Die Wallet meldet sich mit ihrer
+   eigenen Adresse bei DFX an und legt mit `PUT /v1/swap/paymentInfos` einen Auftrag über genau diesen Betrag an. Aus
+   der Antwort kommen der Kurs, alle Gebühren und die Grenzen. Fehlt eine Angabe zu deiner Person, führt der Knopf auf
+   **Verify identity** (`/wallet/kyc`) und von dort zurück. Läuft das Angebot ab, holt **New offer** ein neues.
+2. **Check the swap:** was du sendest, was du ungefähr bekommst, der Kurs und jede Gebühr.
+3. **Bezahlen:** wallet-api bereitet die Zahlung an DFX vor und schickt sie ab. Das Gerät prüft, dass Empfänger und
+   Betrag genau dem Auftrag entsprechen, und nach deiner Bestätigung, unmittelbar vor der Signatur, noch einmal, dass
+   der Auftrag noch gilt; sonst wird nichts signiert. Mit einer Passwort-Wallet bestätigst du mit dem Passwort statt mit
+   dem Passkey.
+4. **Ergebnis:** **Sent to DFX**. DFX zahlt an die eigene Adresse der Wallet aus. Den weiteren Verlauf, auch eine
+   Rückzahlung, zeigt der eine Eintrag im Verlauf der Wallet (wallet-api), nie eine Abfrage bei DFX. Die Seite liest den
+   Stand der Zahlung bei wallet-api: **The payment to DFX did not go out** steht dort nur, wenn die Zahlung ausdrücklich
+   storniert wurde. Eine Zahlung, die mit **Speed up** durch ihre schnellere Fassung bestätigt
+   wurde, gilt als gesendet, auch wenn wallet-api die schnellere Fassung nicht nennt: Eine ersetzte Zahlung ohne
+   abgeschlossene Stornierung wurde durch ihre schnellere Fassung ersetzt. Nennt wallet-api eine Zahlung ersetzt,
+   während ihre Stornierung noch auf ihren Block wartet, oder nennt es sie abgelehnt (`rejected`) oder fehlgeschlagen
+   (`failed`), steht dort **The payment may have been sent** mit dem Verweis auf den Verlauf: Das Netzwerk hat den
+   letzten Sendeversuch nicht angenommen, was nie beweist, dass kein Knoten die Transaktion hat. Sie kann noch
+   bestätigt werden, und die Seite bietet dafür keine zweite Zahlung an, wie überall in der Wallet (**Payment sent,
+   outcome open**). Bekommt die Seite auf das Lesen nach einem Ereignis keine Antwort, wiederholt sie genau dieses
+   Lesen, bis wallet-api antwortet (nach 1 Sekunde, dann verdoppelt bis 30 Sekunden); Neuigkeiten kommen weiterhin
+   nur mit den Ereignissen. Dasselbe gilt für das Lesen des Bitcoin-Guthabens und der Paare: Ein Lesen ohne Antwort
+   wird wiederholt, bis wallet-api antwortet oder ein neues Ereignis es ablöst; lehnt wallet-api die Paare ab (403),
+   wird nicht wiederholt. Findet der Sicherheitsabgleich der offenen Wallet eine Änderung, die kein Ereignis gemeldet
+   hat (Stand der Zahlung, Guthaben oder Paare), schreibt die Seite das als Fehler des Ereignispfads in die Konsole,
+   ohne Daten der Wallet.
+
+Ein Auftrag wird nur angeboten, wenn die Antwort von DFX alles nennt, was die Seite zeigt: die Grenzen, den Betrag, den
+du bekommst, den Kurs und die Gebühren (Satz, DFX-Gebühr, Netzwerkgebühr und Summe als Zahlen). Fehlt etwas davon, steht
+**This offer is not available. Please try again.**, und nichts vom Auftrag wird angezeigt.
+
+Eine signierte Zahlung, deren Absenden keine Antwort bekam, bleibt auf der Seite und wird mit **Try again** noch einmal
+abgeschickt, nie neu erstellt. Solange sie dort wartet, liest die Seite ihren Stand bei wallet-api sofort und nach jedem
+Ereignis der offenen Wallet: Ist sie gesendet oder bestätigt, zeigt die Seite das Ergebnis ohne Klick; ist sie
+storniert, endet sie mit dem Satz, dass nichts gesendet wurde; nennt wallet-api sie abgelehnt oder fehlgeschlagen,
+zeigt die Seite das Ergebnis mit offenem Ausgang. Nimmt wallet-api sie beim
+erneuten Absenden nicht mehr an, ohne zu sagen, dass sie nie hinausging, folgt die Seite genau dieser Zahlung unter
+ihrer eigenen Transaktion, bis die Kette sie bestätigt oder wallet-api ihr Ende meldet. Nennt das Konto die Zahlung
+dabei nicht, fragt die Seite wallet-api nach dem gespeicherten Ausgang genau dieser Vorbereitung. Bis dahin bietet die
+Seite keine zweite Zahlung an und verweist auf den Verlauf. Antwortet wallet-api mit `BroadcastRejected` oder
+`BroadcastFailed`, hatte es die Zahlung angenommen: Die Wallet liest ihre Zeile im Konto und folgt ihr als gesendeter
+Zahlung, deren Ausgang offen bleibt, bis die Kette sie doch bestätigt; ohne diese Zeile bleibt die signierte Zahlung
+für **Try again** erhalten. Antwortet es mit `PaymentSpedUp`, ist sie durch ihre schnellere Fassung bezahlt und gilt
+als gesendet.
+
+Diese Sperre überlebt das Neuladen des Tabs, ohne dass das Gerät etwas über die Zahlung speichert: Die festgehaltene
+Zahlung liegt nur im Arbeitsspeicher des Tabs. Nach einem Neuladen fragt die Seite beim Öffnen, und noch einmal bevor
+sie eine Zahlung vorbereitet, die Kontoantwort von wallet-api ab. Diese nennt jede Zahlung, die die Wallet für einen
+Tausch gesendet hat (`swap` an der Zeile: Auftrag, Ziel und geschätzter Betrag). Ist eine solche Zahlung unterwegs
+(in der Warteschlange, gesendet, oder ersetzt mit einer Stornierung, die noch auf ihren Block wartet), legt die Seite
+keinen zweiten Auftrag an: Sie zeigt das Ergebnis dieser Zahlung und folgt ihr über ihre Zeile im Konto und den
+gespeicherten Ausgang ihrer Vorbereitung, bis sie bestätigt ist oder wallet-api ihr Ende meldet. Antwortet wallet-api
+auf diese Abfrage nicht, wird sie wiederholt, und bis zur Antwort wird keine Zahlung vorbereitet. Eine Zahlung, die
+wallet-api nie erhalten hat, steht in keiner Zeile: Es wurde nichts gesendet, und das Formular ist frei. Eine Zahlung,
+die derselbe Tab selbst als gesendet gezeigt hat, sperrt das Formular nicht; nach einem Neuladen weiss der Tab das
+nicht mehr, und die Seite folgt ihr, bis sie in einem Block ist. Eine Zahlung, die wallet-api abgelehnt oder
+fehlgeschlagen nennt, sperrt das Formular nach einem Neuladen nicht: Ihre Zeile bleibt so, solange die Kette sie nicht
+doch bestätigt, und der Verlauf zeigt sie mit offenem Ausgang und der Bitte, nicht noch einmal zu zahlen.
 
 ### Prüfung vor der Signatur
 

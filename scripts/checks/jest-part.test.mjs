@@ -1,9 +1,15 @@
 // scripts/checks/jest-part.mjs: the parts of the unit tests are disjoint and together the whole scope, and a part that
 // cannot know its tests fails.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
+import SlowestFirst from '../jest/slowest-first.js';
+import { SLOW, weightOf } from '../jest/test-weight.js';
 import { dealOut, parsePart, runPart } from './jest-part.mjs';
 
 const SUITE = Array.from({ length: 40 }, (_, k) => `/app/src/t${k}.test.ts`);
@@ -105,6 +111,88 @@ test('a red test, a signal and every doubt about the list fail the part', () => 
   assert.throws(() => go('1/3', changed, fakeJest({ related: ['/app/src/x1.test.ts'] })), /outside the suite/);
   assert.throws(() => go('1/3', { MODE: 'changed' }, fakeJest()), /without a changed file/);
   assert.throws(() => go('1/3', { MODE: 'other' }, fakeJest()), /Unknown scope mode/);
+});
+
+test('a file that waits for real time has its own weight, and Jest starts the heaviest first', () => {
+  const root = fileURLToPath(new URL('../../', import.meta.url));
+  const [password, prf] = Object.keys(SLOW).map((file) => root + file);
+  const other = `${root}src/__tests__/passkey-reload-idle.test.ts`;
+  assert.equal(weightOf(other), fs.statSync(other).size);
+  const heaviest = fs
+    .readdirSync(`${root}src/__tests__`)
+    .filter((name) => /\.test\.tsx?$/.test(name))
+    .map((name) => fs.statSync(`${root}src/__tests__/${name}`).size);
+  for (const file of [password, prf]) {
+    assert.ok(fs.existsSync(file), file);
+    assert.ok(weightOf(file) > Math.max(...heaviest), file);
+  }
+  for (const order of [
+    [other, prf, password],
+    [password, prf, other],
+  ]) {
+    const sorted = new SlowestFirst().sort(order.map((path) => ({ path })));
+    assert.deepEqual(
+      sorted.map(({ path }) => path),
+      [password, prf, other],
+    );
+  }
+  // Files of the same weight are told apart by their name, in either order.
+  for (const order of [
+    [password, prf],
+    [prf, password],
+  ]) {
+    const sorted = new SlowestFirst().sort(order.map((path) => ({ path })));
+    assert.deepEqual(
+      sorted.map(({ path }) => path),
+      [password, prf],
+    );
+  }
+  // Among all files of that folder the parts deal the two out to different runners.
+  const files = fs
+    .readdirSync(`${root}src/__tests__`)
+    .filter((name) => /\.test\.tsx?$/.test(name))
+    .map((name) => `${root}src/__tests__/${name}`)
+    .map((file) => ({ file, size: weightOf(file) }));
+  const partOf = (file) => dealOut(files, 3).findIndex((part) => part.includes(file));
+  assert.notEqual(partOf(password), partOf(prf));
+});
+
+// The command line as PR CI calls it, with a stand-in for npm that lists the files of a folder of its own, records its
+// arguments and ends with RUN_EXIT. The environment is handed on, so the coverage of this run counts the child as well.
+test('the command line starts Jest through npm and ends with its exit code', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jest-part-'));
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  const files = ['a.test.ts', 'b.test.ts'].map((name) => path.join(dir, name));
+  for (const file of files) fs.writeFileSync(file, 'x');
+  fs.writeFileSync(path.join(dir, 'list.json'), JSON.stringify(files));
+  const npm = [
+    '#!/bin/sh',
+    `echo "$*" >> '${dir}/calls'`,
+    `case "$*" in *--listTests*) echo 'a line before'; cat '${dir}/list.json'; echo; exit 0 ;; esac`,
+    'exit "$RUN_EXIT"',
+  ];
+  fs.writeFileSync(path.join(dir, 'npm'), `${npm.join('\n')}\n`, { mode: 0o755 });
+  const call = (part, env) => {
+    fs.rmSync(path.join(dir, 'calls'), { force: true });
+    const result = spawnSync(process.execPath, [fileURLToPath(new URL('./jest-part.mjs', import.meta.url)), part], {
+      encoding: 'utf8',
+      env: { ...process.env, PATH: `${dir}${path.delimiter}${process.env.PATH}`, FILES: '', ...env },
+    });
+    const calls = fs.existsSync(path.join(dir, 'calls')) ? fs.readFileSync(path.join(dir, 'calls'), 'utf8') : '';
+    return { status: result.status, stdout: result.stdout, calls: calls.split('\n').filter(Boolean) };
+  };
+  for (const code of [0, 1, 7]) {
+    const { status, calls } = call('1/1', { MODE: 'full', RUN_EXIT: String(code) });
+    assert.equal(status, code);
+    assert.deepEqual(calls, [
+      'test --silent -- --listTests --json',
+      `test --silent -- --maxWorkers=100% --testSequencer=./scripts/jest/slowest-first.js --runTestsByPath ${files.join(' ')}`,
+    ]);
+  }
+  const wrong = call('4/3', { MODE: 'full', RUN_EXIT: '0' });
+  assert.equal(wrong.status, 1);
+  assert.match(wrong.stdout, /^::error::The part must be /);
+  assert.deepEqual(wrong.calls, []);
 });
 
 test('PR CI runs every part, and Build and test needs each of them and the type check', () => {
