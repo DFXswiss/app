@@ -855,6 +855,16 @@ describe('a payment that comes in while Receive is open', () => {
     expect(screen.queryByTestId('passkey-send-done')).toBeNull();
   });
 
+  it('takes no older payment for a known one when the payments that left the history still waited for their block', async () => {
+    const cut = { complete: true, historyComplete: false };
+    const older: IncomingRow = { ...fresh, txid: 'older', confirmed: true };
+    const { again } = await show('bitcoin', { history: [fresh, sent], ...cut });
+    // A payment that waits can be withdrawn, so its absence does not tell that the list moved on.
+    await again('bitcoin', { history: [old, older], ...cut });
+    await again('bitcoin', { history: [{ ...fresh, txid: 'fresh raised' }, old], ...cut });
+    expect(screen.queryByTestId('passkey-send-done')).toBeNull();
+  });
+
   it('takes no older payment for the one on screen when the known one is missing in a history that is not cut', async () => {
     const older: IncomingRow = { ...fresh, txid: 'older', confirmed: true };
     const { again } = await show('bitcoin', { history: [sent, old], historyComplete: false });
