@@ -270,7 +270,7 @@ function renderScreen(path: string) {
     ],
     { initialEntries: [path] },
   );
-  return render(<RouterProvider router={router} />);
+  return { ...render(<RouterProvider router={router} />), router };
 }
 
 function lastLayoutOptions() {
@@ -966,5 +966,79 @@ describe('TransactionAssign via TransactionScreen', () => {
     });
     expect(mockSetTarget).toHaveBeenCalledWith('T123', ACTION_SECRET, 7);
     expect(mockNavigate).not.toHaveBeenCalledWith('/tx/T123');
+  });
+});
+
+// One failed answer that can pass (a network error or a 5xx) must not leave the page of the link without its targets.
+describe('TransactionAssign after a failed answer that can pass', () => {
+  it('asks for the targets again and shows no error', async () => {
+    mockGetTargets
+      .mockRejectedValueOnce({ statusCode: 503, message: 'Service Unavailable' })
+      .mockResolvedValue([
+        { id: 7, bankUsage: 'ABCD-EFGH', address: '0xabc', asset: { name: 'BTC', blockchain: 'Bitcoin' } },
+      ]);
+    renderScreen(GUEST_ASSIGN_PATH);
+
+    await waitFor(() => expect(mockGetTargets).toHaveBeenCalledTimes(2), { timeout: 3000 });
+    expect(mockGetTargets).toHaveBeenLastCalledWith('T123', ACTION_SECRET);
+    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+  });
+});
+
+// The assign page belongs to the transaction and the secret of its address: what it asked for another one changes
+// nothing on the page shown now.
+describe('TransactionAssign bound to its transaction', () => {
+  const OTHER_ASSIGN_PATH = `/tx/T456/${ACTION_SECRET}/assign`;
+  const targetOf = (id: number, bankUsage: string) => ({
+    id,
+    bankUsage,
+    address: '0xabc',
+    asset: { name: 'BTC', blockchain: 'Bitcoin' },
+  });
+
+  it('keeps the targets of the transaction shown now when those of the one shown before answer late', async () => {
+    let answerFirst: (targets: unknown[]) => void = () => undefined;
+    mockGetTargets.mockImplementation((uid: string) =>
+      uid === 'T123' ? new Promise((resolve) => (answerFirst = resolve)) : Promise.resolve([targetOf(8, 'OF-T456')]),
+    );
+    mockSetTarget.mockResolvedValue(undefined);
+    const { router } = renderScreen(GUEST_ASSIGN_PATH);
+    await waitFor(() => expect(mockGetTargets).toHaveBeenCalledWith('T123', ACTION_SECRET));
+
+    await act(async () => {
+      await router.navigate(OTHER_ASSIGN_PATH);
+    });
+    expect(await screen.findByTestId('target-options')).toHaveTextContent('OF-T456');
+
+    await act(async () => answerFirst([targetOf(7, 'OF-T123')]));
+    expect(screen.getByTestId('target-options')).toHaveTextContent('OF-T456');
+    expect(screen.getByTestId('target-options')).not.toHaveTextContent('OF-T123');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Assign transaction' }));
+    await waitFor(() => expect(mockSetTarget).toHaveBeenCalledWith('T456', ACTION_SECRET, 8));
+    expect(mockSetTarget).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks no more for the targets of the transaction shown before and shows none of its failures', async () => {
+    mockGetTargets.mockImplementation((uid: string) =>
+      uid === 'T123'
+        ? Promise.reject({ statusCode: 503, message: 'Service Unavailable' })
+        : Promise.resolve([targetOf(8, 'OF-T456')]),
+    );
+    const { router } = renderScreen(GUEST_ASSIGN_PATH);
+    await waitFor(() => expect(mockGetTargets).toHaveBeenCalledWith('T123', ACTION_SECRET));
+
+    await act(async () => {
+      await router.navigate(OTHER_ASSIGN_PATH);
+    });
+    expect(await screen.findByTestId('target-options')).toHaveTextContent('OF-T456');
+
+    // longer than the first wait of a repeated read
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+    });
+    expect(mockGetTargets.mock.calls.filter(([uid]) => uid === 'T123')).toHaveLength(1);
+    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+    expect(screen.getByTestId('target-options')).toHaveTextContent('OF-T456');
   });
 });

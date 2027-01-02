@@ -69,6 +69,9 @@ const mockReplacesStored = jest.fn();
 import { LoginMessageMismatchError } from '@dfx.swiss/wallet';
 import { renderHook } from '@testing-library/react';
 import { AddToAccountRefused, type AddToAccountRefusal } from '../util/login-address.util';
+import { isSignInLeft } from '../util/wallet-login/left-sign-in';
+import { WalletLoginError, WalletLoginErrorKind } from '../util/wallet-login/wallet-login-error';
+import { WalletLoginPhase } from '../util/wallet-login/wallet-login-phase';
 import { forgetFailedAdd } from '../components/home/wallet/passkey-account-question';
 import {
   DFX_LOGIN_INDEX,
@@ -420,6 +423,44 @@ describe('usePasskeyDfxAccount', () => {
     expect(signature).toBe('bip137-signature');
   });
 
+  it('marks the sign-ins that still run as left when the page goes, and none that ended before', async () => {
+    const signs: object[] = [];
+    let end: () => void = () => undefined;
+    mockLogin
+      .mockImplementationOnce(async (_wallet: string, _address: string, _chain: string, sign: object) => {
+        signs.push(sign);
+      })
+      .mockImplementationOnce((_wallet: string, _address: string, _chain: string, sign: object) => {
+        signs.push(sign);
+        return new Promise<void>((resolve) => (end = resolve));
+      });
+    const { result, unmount } = renderHook(() => usePasskeyDfxAccount());
+
+    await result.current.connect(keys, false);
+    const running = result.current.connect(keys, false);
+    expect(signs).toHaveLength(2);
+    unmount();
+
+    expect(isSignInLeft(signs[0])).toBe(false);
+    expect(isSignInLeft(signs[1])).toBe(true);
+    end();
+    await running.catch(() => undefined);
+  });
+
+  // The sign-in of a page that is gone returns without a session and without an error (wallet.context.tsx, login).
+  it('ends the sign-in as not confirmed when the page goes while it is on its way', async () => {
+    let end: () => void = () => undefined;
+    mockLogin.mockImplementationOnce(() => new Promise<void>((resolve) => (end = resolve)));
+    const { result, unmount } = renderHook(() => usePasskeyDfxAccount());
+
+    const running = result.current.connect(keys, true).catch((error: unknown) => error);
+    expect(mockLogin).toHaveBeenCalledTimes(1);
+    unmount();
+    end();
+
+    expect(await running).toBeInstanceOf(DfxReplaceNotConfirmed);
+  });
+
   it('signs for the login address even when the callback names another address', async () => {
     mockSign.mockResolvedValue('bip137-signature');
     mockLogin.mockImplementation(
@@ -505,6 +546,15 @@ describe('usePasskeyDfxAccount', () => {
     expect(mockLogin).toHaveBeenCalledTimes(1);
     expect(mockLogin.mock.calls[0][6]).toBe(true);
     expect(mockLogin.mock.calls[0][8]).toBe(true);
+  });
+
+  // Another sign-in began or the device stores another session by now: nothing was signed in and nothing replaced.
+  it('stops like an unconfirmed replacement when the sign-in ended without signing in', async () => {
+    mockLogin.mockRejectedValue(new WalletLoginError(WalletLoginErrorKind.CANCELLED, WalletLoginPhase.AUTH));
+    const { result } = renderHook(() => usePasskeyDfxAccount());
+
+    await expect(result.current.connect(keys, true)).rejects.toBeInstanceOf(DfxReplaceNotConfirmed);
+    expect(mockLogin).toHaveBeenCalledTimes(1);
   });
 
   describe('after DFX refused a session of the wallet as ended', () => {
@@ -786,6 +836,44 @@ describe('usePasskeyDfxAccount', () => {
       expect(page.current.failedAdd(keys)?.notice).toMatch(text);
       page.current.forgetFailedAdd(keys);
       expect(result.current.failedAdd(keys)).toBeUndefined();
+    });
+
+    it('says that the login changed when the sign-in ended without signing in', async () => {
+      mailSession();
+      mockLogin.mockRejectedValue(new WalletLoginError(WalletLoginErrorKind.CANCELLED, WalletLoginPhase.AUTH));
+      const { result } = renderHook(() => usePasskeyDfxAccount());
+      const account = result.current.accountToAddTo(keys);
+      if (!account) throw new Error('no account offered');
+
+      const refused = await result.current.addToAccount(keys, account).catch((error: unknown) => error);
+
+      expect(refused).toBeInstanceOf(DfxAddRefused);
+      expect((refused as DfxAddRefused).notice).toMatch(/login changed or ended/);
+      expect(mockLogin).toHaveBeenCalledTimes(1);
+      expect(result.current.failedAdd(keys)?.notice).toMatch(/login changed or ended/);
+      // the session only changed here: the account may be offered again
+      expect(result.current.accountToAddTo(keys)).toBeDefined();
+      result.current.forgetFailedAdd(keys);
+    });
+
+    // The sign-in of a page that is gone returns without a session and without an error (wallet.context.tsx, login).
+    it('says that the login changed when the page goes while the sign-in is on its way', async () => {
+      mailSession();
+      let end: () => void = () => undefined;
+      mockLogin.mockImplementationOnce(() => new Promise<void>((resolve) => (end = resolve)));
+      const { result, unmount } = renderHook(() => usePasskeyDfxAccount());
+      const account = result.current.accountToAddTo(keys);
+      if (!account) throw new Error('no account offered');
+
+      const running = result.current.addToAccount(keys, account).catch((error: unknown) => error);
+      unmount();
+      end();
+      const refused = await running;
+
+      expect(refused).toBeInstanceOf(DfxAddRefused);
+      expect((refused as DfxAddRefused).notice).toMatch(/login changed or ended/);
+      expect(result.current.failedAdd(keys)?.notice).toMatch(/login changed or ended/);
+      result.current.forgetFailedAdd(keys);
     });
 
     it.each(['connect', 'addToAccount'] as const)('forgets a refusal once %s signed in', async (signIn) => {

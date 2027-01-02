@@ -986,6 +986,10 @@ test.describe('Cross-cutting', () => {
 
   test.describe('API error handling', () => {
     test('500 on transaction list shows a comprehensible error, not a blank page', async ({ page }) => {
+      // The list is a read the app asks again after a 5xx, with waits of 30 seconds in all
+      // (src/util/retried-read.util.ts): the error shows after them. The waits pass in real time, since the page
+      // runs against the real stack and a moved clock would also pass the timers of everything else on it.
+      test.setTimeout(120_000);
       const { pageErrors } = attachPageErrorCollectors(page);
       const user = await createUser({
         tag: 'cc-err-500',
@@ -1013,7 +1017,7 @@ test.describe('Cross-cutting', () => {
 
       await expect(page.locator('body')).not.toBeEmpty();
       // ErrorHint shows the generic red line and the ApiException message under it.
-      await expect(page.locator('.text-dfxRed-100').first()).toBeVisible({ timeout: 15000 });
+      await expect(page.locator('.text-dfxRed-100').first()).toBeVisible({ timeout: 60_000 });
       await expect(page.getByText('E2E injected 500', { exact: true })).toBeVisible({ timeout: 15000 });
       expect(pageErrors, `uncaught pageerror on 500: ${pageErrors.join('; ')}`).toEqual([]);
     });

@@ -14,6 +14,7 @@ import type { AuthWalletType } from '@dfx.swiss/react/dist/definitions/auth';
 import { renderHook } from '@testing-library/react';
 import { signsStaticMessage, useSignInChallenge } from '../hooks/sign-in-challenge.hook';
 import type { AddToAccount } from '../util/login-address.util';
+import { SIGN_MESSAGE_RETRY_DELAYS_MS } from '../util/retried-read.util';
 
 const CHALLENGE = 'sign this_Valid_until:_2026-12-04T10:05:00.000Z_Nonce:_abc';
 const METAMASK = 'MetaMask' as AuthWalletType;
@@ -65,6 +66,110 @@ describe('useSignInChallenge', () => {
       [{ url: 'auth/signMessage?address=bc1q', method: 'GET', token: false, skipAuthHandling: true }],
       [{ url: 'auth/addressStatus', method: 'POST', data: { address: 'bc1q', signature: 'sig' }, token: false }],
     ]);
+  });
+
+  // One failed answer (a network error or a 5xx) must not end the sign-in: the wallet would stay without its DFX
+  // account.
+  describe('after a failed answer for the sign message', () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+
+    // Lets the waits of the repeats pass, one after the other.
+    async function pass(ms: number): Promise<void> {
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+      jest.advanceTimersByTime(ms);
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+    }
+
+    it.each([
+      ['a 503', { statusCode: 503, message: 'Service Unavailable' }],
+      ['a network error', { statusCode: 0, message: 'Network error: Failed to fetch' }],
+    ])('asks again by itself after %s and takes the answer', async (_name, failure) => {
+      const info = { message: 'sign this', challenge: CHALLENGE };
+      mockCall.mockRejectedValueOnce(failure).mockResolvedValue(info);
+
+      const asked = hook().getSignInfo('bc1q');
+      await pass(999);
+      expect(mockCall).toHaveBeenCalledTimes(1);
+      await pass(1);
+
+      await expect(asked).resolves.toEqual(info);
+      expect(mockCall).toHaveBeenCalledTimes(2);
+      expect(mockCall.mock.calls[1]).toEqual([{ url: 'auth/signMessage?address=bc1q', method: 'GET' }]);
+    });
+
+    it.each([401, 403, 400, 404, 409])('never asks again after the answer %s', async (statusCode) => {
+      const refused = { statusCode };
+      mockCall.mockRejectedValue(refused);
+
+      const asked = hook().getSignInfo('bc1q', true);
+      const failed = expect(asked).rejects.toBe(refused);
+      await pass(60_000);
+
+      await failed;
+      expect(mockCall).toHaveBeenCalledTimes(1);
+    });
+
+    it('asks again after 1, 2 and 4 seconds, then passes the last failure on: 7 seconds in all', async () => {
+      const failure = { statusCode: 503 };
+      mockCall.mockRejectedValue(failure);
+      expect(SIGN_MESSAGE_RETRY_DELAYS_MS).toEqual([1_000, 2_000, 4_000]);
+
+      const asked = hook().getSignInfo('bc1q');
+      const failed = expect(asked).rejects.toBe(failure);
+      await pass(1_000);
+      expect(mockCall).toHaveBeenCalledTimes(2);
+      await pass(2_000);
+      expect(mockCall).toHaveBeenCalledTimes(3);
+      await pass(3_999);
+      expect(mockCall).toHaveBeenCalledTimes(3);
+      await pass(1);
+      await failed;
+      expect(mockCall).toHaveBeenCalledTimes(4);
+
+      await pass(600_000);
+      expect(mockCall).toHaveBeenCalledTimes(4);
+    });
+
+    it('stops asking as soon as the sign-in of its caller is no longer the current one', async () => {
+      const failure = { statusCode: 503 };
+      mockCall.mockRejectedValue(failure);
+      let isCurrent = true;
+
+      const asked = hook().getSignInfo('bc1q', undefined, () => isCurrent);
+      const failed = expect(asked).rejects.toBe(failure);
+      await pass(1000);
+      expect(mockCall).toHaveBeenCalledTimes(2);
+
+      isCurrent = false;
+      await pass(600_000);
+
+      await failed;
+      expect(mockCall).toHaveBeenCalledTimes(2);
+    });
+
+    it('gets a sign-in that is still the current one through one failed answer', async () => {
+      const info = { message: 'sign this', challenge: CHALLENGE };
+      mockCall.mockRejectedValueOnce({ statusCode: 503 }).mockResolvedValue(info);
+
+      const asked = hook().getSignInfo('bc1q', undefined, () => true);
+      await pass(1000);
+
+      await expect(asked).resolves.toEqual(info);
+      expect(mockCall).toHaveBeenCalledTimes(2);
+    });
+
+    it('never sends the sign-in itself again after a 503: it changes something', async () => {
+      const failure = { statusCode: 503 };
+      mockCall.mockRejectedValue(failure);
+
+      const sent = signIn('Partner');
+      const failed = expect(sent).rejects.toBe(failure);
+      await pass(600_000);
+
+      await failed;
+      expect(mockCall).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('gives no status for an answer that says neither yes nor no', async () => {

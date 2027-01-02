@@ -12,7 +12,7 @@ import {
 } from '@dfx.swiss/react';
 import browserLang from 'browser-lang';
 import i18n from 'i18next';
-import { createContext, PropsWithChildren, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, PropsWithChildren, useContext, useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FeatureFlags } from '../config/feature-flags';
 import { useAppParams } from '../hooks/app-params.hook';
@@ -51,6 +51,10 @@ interface LanguageChoice {
 // Deutsch, Français, Italiano, whatever order the API answers.
 const appLanguages = ['EN', 'DE', 'FR', 'IT'];
 const stickerLanguages = ['DE', 'EN', 'FR', 'IT', 'SQ'];
+
+// How long the page waits, online, for the languages of the package before it loads them itself. The package's request
+// has the default maximum response time of 500 ms, so after this wait its load has failed or is far over its maximum.
+export const LANGUAGES_OVERDUE_MS = 3_000;
 
 interface SettingsInterface {
   availableLanguages: Language[];
@@ -111,13 +115,24 @@ export function SettingsContextProvider(props: PropsWithChildren): JSX.Element {
   const [infoBanner, setInfoBanner] = useState<InfoBanner>();
   const [choice, setChoice] = useState<LanguageChoice>();
   // the language last given to i18next; a catalog can arrive after the catalog of a newer change
-  const i18nLanguage = useRef<string>();
+  const i18nLanguage = useRef<string | undefined>(undefined);
 
-  // The package loads the languages once at the start and never again after a failure. While the browser is offline
-  // and the package has none, this page loads them itself and repeats that until it succeeds (back online at the
-  // latest). An online start sends no request of its own.
+  // The package loads the languages once at the start and never again after a failure, and it does not tell a failure.
+  // While the package has none, this page loads them itself and repeats that until it succeeds: at once while the
+  // browser is offline, and online once the package's own load is overdue (LANGUAGES_OVERDUE_MS), since one failed
+  // answer of it (a network error or a 5xx) would otherwise leave the loading circle for good. An online start
+  // whose package load answers in time sends no request of its own. As the package tells neither a failure nor its
+  // kind nor that its load still runs, the page's own load starts in each of these cases: also once after an answer
+  // that refused the package's load, and next to a load of the package that is slower than the wait. A refusal of
+  // the page's own load ends its repeats (retried-load.hook.ts).
   const online = useBrowserOnline();
-  const retriedLanguages = useRetriedLoad(getLanguages, !contextLanguages && !online);
+  const [languagesOverdue, setLanguagesOverdue] = useState(false);
+  useEffect(() => {
+    if (contextLanguages) return;
+    const timer = setTimeout(() => setLanguagesOverdue(true), LANGUAGES_OVERDUE_MS);
+    return () => clearTimeout(timer);
+  }, [!contextLanguages]);
+  const retriedLanguages = useRetriedLoad(getLanguages, !contextLanguages && (!online || languagesOverdue));
   const languages = useMemo(
     () => contextLanguages ?? retriedLanguages.value?.filter((l) => l.enable),
     [contextLanguages, retriedLanguages.value],

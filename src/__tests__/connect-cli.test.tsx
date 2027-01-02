@@ -8,6 +8,10 @@ const mockSwitchBlockchain = jest.fn();
 const mockLogout = jest.fn();
 const mockSetSession = jest.fn();
 const mockGetSignMessage = jest.fn();
+// the check each request for the sign info came with, in the order of the requests
+const mockSignInfoChecks: ((() => boolean) | undefined)[] = [];
+// how each request for the sign info treats the session, in the order of the requests
+const mockSignInfoSessions: { withoutSession?: boolean; leavesSession?: boolean }[] = [];
 const mockCopy = jest.fn();
 const mockSetParams = jest.fn();
 const mockOnSwitch = jest.fn();
@@ -198,10 +202,13 @@ jest.mock('../hooks/clipboard.hook', () => ({ useClipboard: () => ({ copy: mockC
 jest.mock('../hooks/sign-in-challenge.hook', () => ({
   signsStaticMessage: jest.requireActual('../hooks/sign-in-challenge.hook').signsStaticMessage,
   useSignInChallenge: () => ({
-    getSignInfo: (address: string) =>
-      mockGetSignMessage(address).then((info: string | object) =>
+    getSignInfo: (address: string, withoutSession?: boolean, isCurrent?: () => boolean, leavesSession?: boolean) => {
+      mockSignInfoChecks.push(isCurrent);
+      mockSignInfoSessions.push({ withoutSession, leavesSession });
+      return mockGetSignMessage(address).then((info: string | object) =>
         typeof info === 'string' ? { message: info } : info,
-      ),
+      );
+    },
   }),
 }));
 jest.mock('../util/lnurl', () => ({ Lnurl: { addressToLnurl: (address: string) => `encoded:${address}` } }));
@@ -721,6 +728,49 @@ describe('ConnectCli sign-in challenge', () => {
     await waitFor(() => expect(mockLogin).toHaveBeenCalledTimes(1));
     expect(mockLogin.mock.calls[0][1]).toBe(otherAddress);
     expect(mockLogin.mock.calls[0][5]).toEqual(challengeInfo('challenge-other'));
+  });
+
+  it('tells the request for an earlier address that it is no longer the current one', async () => {
+    const first = deferred<object>();
+    mockGetSignMessage.mockReturnValueOnce(first.promise).mockResolvedValueOnce(challengeInfo('challenge-other'));
+    mockSignInfoChecks.length = 0;
+    await ready({ isConnect: true });
+    await change('Address', btcAddress);
+    expect(mockSignInfoChecks[0]?.()).toBe(true);
+
+    await change('Address', `1${'B'.repeat(25)}`);
+    await screen.findByText('challenge-other');
+
+    expect(mockSignInfoChecks[0]?.()).toBe(false);
+    expect(mockSignInfoChecks[1]?.()).toBe(true);
+  });
+
+  it('asks for the sign info with the open session and leaves the stored session as it is', async () => {
+    mockGetSignMessage.mockResolvedValue(challengeInfo('challenge-one'));
+    mockSignInfoSessions.length = 0;
+    await ready({ isConnect: true });
+    await change('Address', btcAddress);
+    await screen.findByText('challenge-one');
+
+    expect(mockSignInfoSessions).not.toHaveLength(0);
+    for (const session of mockSignInfoSessions) {
+      expect(session).toEqual({ withoutSession: undefined, leavesSession: true });
+    }
+  });
+
+  it('tells the request that it is no longer the current one when the screen closes', async () => {
+    mockGetSignMessage.mockReturnValueOnce(deferred<object>().promise);
+    mockSignInfoChecks.length = 0;
+    let view: ReturnType<typeof renderCli> | undefined;
+    await act(async () => {
+      view = renderCli({ isConnect: true });
+    });
+    await change('Address', btcAddress);
+    expect(mockSignInfoChecks[0]?.()).toBe(true);
+
+    view?.unmount();
+
+    expect(mockSignInfoChecks[0]?.()).toBe(false);
   });
 
   it('ignores the late rejection of a superseded request', async () => {

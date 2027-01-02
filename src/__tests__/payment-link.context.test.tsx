@@ -106,6 +106,7 @@ jest.mock('src/util/utils', () => ({
 import type { ApiError } from '@dfx.swiss/react';
 import { act, render, waitFor } from '@testing-library/react';
 import { PaymentLinkProvider, usePaymentLinkContext } from 'src/contexts/payment-link.context';
+import { READ_RETRY_DELAYS_MS } from 'src/util/retried-read.util';
 
 type ContextValue = ReturnType<typeof usePaymentLinkContext>;
 type Route = [string, unknown];
@@ -267,12 +268,103 @@ describe('PaymentLinkProvider', () => {
 
     it('shows a generic error when the API error has an empty message', async () => {
       // the SDK falls back to the HTTP status text, which is empty over HTTP/2
-      const failure: ApiError = { statusCode: 500, message: '' };
+      // a status that is final at once: a 5xx is asked again before the error shows (below)
+      const failure: ApiError = { statusCode: 400, message: '' };
       mockGetPaymentMerchantInfo.mockRejectedValue(failure);
 
       const context = renderProvider();
 
       await waitFor(() => expect(context.current().error).toBe('Unknown Error'));
+    });
+
+    // One failed answer (a network error or a 5xx) must not leave the page with an error, or without the ways to pay,
+    // for good.
+    describe('after a failed answer that can pass', () => {
+      const unavailable: ApiError = { statusCode: 503, message: 'Service Unavailable' };
+
+      beforeEach(() => jest.useFakeTimers());
+
+      // Lets the answers so far arrive, then the time pass, then the answers of what the time started.
+      async function pass(ms: number): Promise<void> {
+        await act(async () => {
+          for (let i = 0; i < 10; i++) await Promise.resolve();
+          jest.advanceTimersByTime(ms);
+          for (let i = 0; i < 10; i++) await Promise.resolve();
+        });
+      }
+
+      it('asks for the merchant info again by itself and shows it, without an error in between', async () => {
+        mockGetPaymentMerchantInfo.mockRejectedValueOnce(unavailable).mockResolvedValue(merchantInfo);
+
+        const context = renderProvider();
+        await pass(999);
+        expect(mockGetPaymentMerchantInfo).toHaveBeenCalledTimes(1);
+        expect(context.current().error).toBeUndefined();
+
+        await pass(1);
+        expect(mockGetPaymentMerchantInfo).toHaveBeenCalledTimes(2);
+        expect(context.current().merchantInfo).toEqual(merchantInfo);
+        expect(context.current().error).toBeUndefined();
+
+        await pass(600_000);
+        expect(mockGetPaymentMerchantInfo).toHaveBeenCalledTimes(2);
+      });
+
+      it('asks for the payment standards again by itself, once', async () => {
+        mockGetPaymentMerchantInfo.mockResolvedValue(merchantInfo);
+        mockGetPaymentStandards.mockReset();
+        mockGetPaymentStandards.mockRejectedValueOnce(unavailable).mockResolvedValue([]);
+        const logged = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+
+        renderProvider();
+        await pass(999);
+        expect(mockGetPaymentStandards).toHaveBeenCalledTimes(1);
+
+        await pass(1);
+        expect(mockGetPaymentStandards).toHaveBeenCalledTimes(2);
+
+        await pass(600_000);
+        expect(mockGetPaymentStandards).toHaveBeenCalledTimes(2);
+        expect(logged).not.toHaveBeenCalled();
+        logged.mockRestore();
+      });
+
+      it.each([401, 403])('shows the error at once and never asks again after the answer %s', async (statusCode) => {
+        const refused: ApiError = { statusCode, message: 'refused' };
+        mockGetPaymentMerchantInfo.mockRejectedValue(refused);
+        mockGetPaymentStandards.mockReset();
+        mockGetPaymentStandards.mockRejectedValue(refused);
+        const logged = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+
+        const context = renderProvider();
+        await pass(0);
+        expect(context.current().error).toBe('refused');
+
+        await pass(600_000);
+        expect(mockGetPaymentMerchantInfo).toHaveBeenCalledTimes(1);
+        expect(mockGetPaymentStandards).toHaveBeenCalledTimes(1);
+        logged.mockRestore();
+      });
+
+      it('shows the error after a bounded number of tries, and asks no more once the page is left', async () => {
+        mockGetPaymentMerchantInfo.mockRejectedValue(unavailable);
+
+        const context = renderProvider();
+        for (const delay of READ_RETRY_DELAYS_MS) {
+          expect(context.current().error).toBeUndefined();
+          await pass(delay);
+        }
+        expect(context.current().error).toBe('Service Unavailable');
+        expect(mockGetPaymentMerchantInfo).toHaveBeenCalledTimes(READ_RETRY_DELAYS_MS.length + 1);
+        context.unmount();
+
+        mockGetPaymentMerchantInfo.mockClear();
+        const left = renderProvider();
+        await pass(0);
+        left.unmount();
+        await pass(600_000);
+        expect(mockGetPaymentMerchantInfo).toHaveBeenCalledTimes(1);
+      });
     });
 
     describe('when the merchant route in the URL changes', () => {
@@ -459,6 +551,19 @@ describe('PaymentLinkProvider', () => {
       expect(context.current().paymentStandards).toBe(standards);
     });
 
+    it('does not read the standards that arrive after the page was left', async () => {
+      const late = { map: jest.fn(() => []) };
+      let answer: (standards: unknown) => void = () => undefined;
+      mockGetPaymentStandards.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+      const { unmount } = renderProvider();
+      await waitFor(() => expect(mockGetPaymentStandards).toHaveBeenCalled());
+
+      unmount();
+      await act(async () => answer(late));
+
+      expect(late.map).not.toHaveBeenCalled();
+    });
+
     it('offers no standards for a request without a quote', async () => {
       mockGetPaymentStandards.mockResolvedValue([ocpStandard]);
 
@@ -541,6 +646,24 @@ describe('PaymentLinkProvider', () => {
 
       await waitFor(() => expect(context.current().error).toBe(message));
     });
+
+    // The page asks for the pay request once and shows the failure: it does not send that request again by itself
+    // after a failed answer.
+    it.each([503, 0])(
+      'asks for the pay request exactly once after a failed answer with the status %s',
+      async (statusCode) => {
+        mockStoreGet.mockReturnValue(STORED_URL);
+        mockFetchJson.mockRejectedValue({ statusCode, message: 'Service Unavailable' });
+
+        const context = renderProvider();
+
+        await waitFor(() => expect(context.current().error).toBe('Service Unavailable'));
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 1500));
+        });
+        expect(mockFetchJson).toHaveBeenCalledTimes(1);
+      },
+    );
   });
 
   describe('waiting for the payment', () => {

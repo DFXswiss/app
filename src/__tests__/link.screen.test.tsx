@@ -593,3 +593,20 @@ describe('LinkScreen flow', () => {
     expect(mockHandleMergedError).not.toHaveBeenCalled();
   });
 });
+
+// The page asks for the KYC state once and shows the failure: it never sends that request again by itself, whatever
+// the failure.
+describe('LinkScreen after a failed answer', () => {
+  it('asks for the KYC state exactly once and shows the failure', async () => {
+    mockGetKycInfo.mockRejectedValueOnce({ statusCode: 503, message: 'Service Unavailable' });
+
+    render(<LinkScreen />);
+
+    expect(await screen.findByTestId('error-hint')).toHaveTextContent('Service Unavailable');
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+    });
+    expect(mockGetKycInfo).toHaveBeenCalledTimes(1);
+    expect(mockContinueKyc).not.toHaveBeenCalled();
+  });
+});

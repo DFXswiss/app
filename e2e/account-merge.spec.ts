@@ -1,3 +1,5 @@
+import { READ_RETRY_DELAYS_MS } from '../src/util/retried-read.util';
+import { readRepeats } from './helpers/read-repeats';
 import { expect, Page, Route, test } from './visual/fixtures';
 
 const OTP = 'synthetic-merge-otp';
@@ -231,9 +233,12 @@ test.describe('Account Merge - UI Flow', () => {
 
   test('shows the error when the preview cannot be loaded', async ({ page }) => {
     await installRoutes(page, { preview: apiError(500, 'Internal server error') });
+    // the preview fails every time: the page's clock passes the waits of the repeated read
+    const passRepeats = await readRepeats(page, '/v1/auth/merge', READ_RETRY_DELAYS_MS);
 
     await openMergeLink(page);
 
+    await passRepeats(page.getByText('Internal server error', { exact: true }));
     await expect(page.getByText('Internal server error', { exact: true })).toBeVisible({ timeout: 15000 });
     await expectNoButtons(page);
     await expectScreenshot(page, 'account-merge-load-failed.png');

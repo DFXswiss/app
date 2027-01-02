@@ -69,7 +69,10 @@ jest.mock('../hooks/sign-in-challenge.hook', () => ({
   signsStaticMessage: () => false,
   useSignInChallenge: () => ({
     getSignInfo: () => Promise.resolve({ message: 'sign this' }),
-    authenticate: (...args: unknown[]) => mockAuthenticateWithChallenge(...args),
+    // The app's own call sends every sign-in. One without a challenge and an invite key sends the plain sign-in: the
+    // tests name that one mockAuthenticate, with its nine arguments.
+    authenticate: (...args: unknown[]) =>
+      args.slice(9, 13).some(Boolean) ? mockAuthenticateWithChallenge(...args) : mockAuthenticate(...args.slice(0, 9)),
   }),
 }));
 
@@ -95,8 +98,8 @@ import { AppHandlingContextProvider } from '../contexts/app-handling.context';
 import { WalletContextProvider, WalletType } from '../contexts/wallet.context';
 import { FeatureFlags } from '../config/feature-flags';
 
-// These cases pin which sign-in call the earlier path takes. With walletLoginResilience the guarded login always takes
-// the app's own call, which writes no late session, with the same values (wallet-context.test.tsx, connect-base.test.tsx).
+// These cases pin what the sign-in of the earlier path sends: the plain sign-in or the one with an invite key. With
+// walletLoginResilience the guarded login sends the same values (wallet-context.test.tsx, connect-base.test.tsx).
 const resilience = FeatureFlags.walletLoginResilience;
 beforeAll(() => {
   FeatureFlags.walletLoginResilience = false;

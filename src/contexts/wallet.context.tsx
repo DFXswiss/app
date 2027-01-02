@@ -11,6 +11,8 @@ import { UrlLoginGate } from '../components/url-login-gate';
 import { useStore } from '../hooks/store.hook';
 import { WalletType as MetaMaskWalletType, useMetaMask } from '../hooks/wallets/metamask.hook';
 import { useInjectedWalletRestore } from '../hooks/wallets/injected-wallet-restore.hook';
+import { isSignInLeft } from '../util/wallet-login/left-sign-in';
+import { WalletLoginError, WalletLoginErrorKind } from '../util/wallet-login/wallet-login-error';
 import { WalletLoginPhase } from '../util/wallet-login/wallet-login-phase';
 import { walletParam } from '../util/app-param-names';
 import { markInviteDelivered } from '../util/invite-delivery';
@@ -291,6 +293,8 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
   // not after a logout, so a later change of the parameters cannot end the restored session.
   const rejectedLinkCredentials = useRef<{ address?: string; signature?: string; session?: string }>({});
   const wasLoggedIn = useRef(false);
+  // the number of the newest sign-in: an earlier one is no longer the current one
+  const signInSeq = useRef(0);
   const restoreSession = useRef(restoreReplacedSession);
   restoreSession.current = restoreReplacedSession;
 
@@ -435,12 +439,30 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
     withoutSession?: boolean,
     addTo?: AddToAccount,
   ): Promise<void> {
-    const previousSession = wallet === WalletType.PASSKEY ? storageGet('localStorage', SESSION_KEY) : undefined;
     const step = <T,>(phase: WalletLoginPhase, task: () => Promise<T>): Promise<T> =>
       steps ? steps.run(phase, task) : task();
+    // A sign-in is the current one until another sign-in begins, its steps end, its page is gone, or the device no
+    // longer stores what it stored when the sign-in began: another session, or none after a logout or a session that
+    // ended. One that is no longer current asks nothing again, asks the wallet for nothing, and leaves the session as
+    // it is now: it neither ends it, nor replaces it, nor puts an earlier one back. A screen that logs out right before
+    // it signs in has done so by the time the sign-in begins, so that logout does not end it.
+    // The requests of the sign-in (the read of the sign message and the sign-in itself) leave the stored session as it
+    // is, whatever their answer (`leavesSession`, sign-in-challenge.hook.ts): a session that is gone or another one was
+    // changed elsewhere, in this tab or another, and stays so. Such a request is not sent again with a session that was
+    // renewed meanwhile, as that sign-in is no longer the current one.
+    const seq = ++signInSeq.current;
+    const stored = () => storageGet('localStorage', SESSION_KEY) || undefined;
+    const sessionAtStart = stored();
+    const isNewest = () => seq === signInSeq.current && (!steps || steps.isCurrent()) && !isSignInLeft(onSignMessage);
+    const isCurrent = () => isNewest() && stored() === sessionAtStart;
+    const ended = (phase: WalletLoginPhase) => new WalletLoginError(WalletLoginErrorKind.CANCELLED, phase);
+    // false once this sign-in got its session but did not take it, because it was no longer the current one
+    let isTaken = true;
     try {
       // A signature made before the login (the command line) comes with the sign info it was made for.
-      const info = signInfo ?? (await step(WalletLoginPhase.CHALLENGE, () => getSignInfo(address)));
+      const info =
+        signInfo ?? (await step(WalletLoginPhase.CHALLENGE, () => getSignInfo(address, undefined, isCurrent, true)));
+      if (!isCurrent()) throw ended(WalletLoginPhase.CHALLENGE);
       // An API that issues a single-use challenge verifies the signature over it, so the challenge is signed and sent
       // back unchanged; without one, the static message is signed. The passkey wallet's LoginAutoSigner
       // (@dfx.swiss/wallet) signs only the static login text, so it keeps that text until the wallet package accepts
@@ -448,6 +470,7 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
       // so it signs that message and sends no challenge either.
       const challenge = wallet === WalletType.PASSKEY || signsStaticMessage(address) ? undefined : info.challenge;
       const signature = await step(WalletLoginPhase.SIGNING, () => onSignMessage(address, challenge ?? info.message));
+      if (!isCurrent()) throw ended(WalletLoginPhase.SIGNING);
       const webWallet = wallet === WalletType.PASSKEY ? webWalletType(info) : undefined;
       await step(WalletLoginPhase.AUTH, () =>
         createSession(
@@ -457,35 +480,36 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
           wallet,
           challenge,
           replacesSession,
-          steps,
           withoutSession,
           addTo,
           webWallet,
+          () => (isTaken = isCurrent()),
         ),
       );
     } catch (e) {
-      // An attempt that already ended (a cancel, a retry, a deadline) leaves the session as it is now: a logout here
-      // could end the session of the attempt that replaced it.
-      if (steps && !steps.isCurrent()) throw e;
+      // A sign-in that is no longer the current one (a cancel, a retry, a deadline, a newer sign-in or session, a
+      // logout, a page that is gone) leaves the session as it is now: a logout here could end the session that replaced
+      // it.
+      if (!isCurrent()) throw e;
 
       // A failed sign-in of the passkey wallet (the Bank purchase or To bank tile, or the wallet's own /wallet/buy or
       // /wallet/sell page) keeps the session that existed: a logout here would lock the open wallet, and
-      // the page shows "DFX could not be reached" instead.
-      // The SDK drops the current token itself when /auth answers 401 for it; restoring it in the same tick
-      // keeps the session (React applies both updates together), so the wallet does not lock either.
-      // A sign-in with `addTo` never drops the session, and it may have failed because the customer changed it: nothing
-      // is restored over the newer state.
+      // the page shows "DFX could not be reached" instead. Its requests left the stored session as it is, so there is
+      // nothing to put back.
       if (wallet !== WalletType.PASSKEY) {
         api.logout();
         setWallet();
-      } else if (previousSession && !addTo) {
-        updateSession(previousSession);
       }
 
       throw e;
     }
 
-    if (steps && !steps.isCurrent()) return;
+    if (!isTaken || !isNewest()) {
+      // Whoever ended the steps or closed the page knows that no sign-in happened. A sign-in that another sign-in or
+      // another session ended tells its caller so: it signed nothing in.
+      if ((steps && !steps.isCurrent()) || isSignInLeft(onSignMessage)) return;
+      throw ended(WalletLoginPhase.AUTH);
+    }
 
     setWallet(wallet);
     setActiveBlockchain(blockchain);
@@ -507,10 +531,11 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
     wallet?: WalletType,
     challenge?: string,
     replacesSession?: boolean,
-    steps?: LoginSteps,
     withoutSession?: boolean,
     addTo?: AddToAccount,
     webWallet?: AuthWalletType,
+    // whether the sign-in may still write its session; the sign-in of a link comes without it and always writes it
+    mayTake?: () => boolean,
   ): Promise<string> {
     let authWallet = webWallet ?? (wallet && WalletTypeMap[wallet]);
 
@@ -549,40 +574,31 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
 
     // The API adds a special code sent with the login to the account, also to an existing one: the special code of
     // a link waits for the customer's confirmation after the login instead (special-code-confirmation.tsx, SEC-082).
-    // A guarded login (`steps`) takes the app's own call, which writes no session itself, so the session of an attempt
-    // that ended before the API answered is never written. A sign-in `withoutSession` takes it too: the SDK's sign-in
-    // always sends the current session. One with `addTo` takes it as well: the SDK's sign-in cannot name the account.
-    let session: string;
-    if (!challenge && !sentInviteKey && !steps && !withoutSession && !addTo) {
-      session = await api.authenticate(
-        address,
-        signature,
-        key,
-        undefined,
-        sentWallet,
-        sent.refcode,
-        authWallet,
-        sent.recommendationCode,
-        browserLanguage,
-      );
-    } else {
-      session = await authenticateWithChallenge(
-        address,
-        signature,
-        key,
-        undefined,
-        sentWallet,
-        sent.refcode,
-        authWallet,
-        sent.recommendationCode,
-        browserLanguage,
-        challenge,
-        sentInviteKey,
-        withoutSession,
-        ...((addTo ? [addTo] : []) as [AddToAccount?]),
-      );
-      if (!steps || steps.isCurrent()) updateSession(session);
-    }
+    // Every sign-in takes the app's own call, which writes no session itself: the session is written here, and only
+    // while the sign-in is still the current one, so the session of a sign-in that ended before the answer came is
+    // never written. Without a challenge, an invite key, `withoutSession` and `addTo` that call sends the request of
+    // the SDK's own sign-in: the same address, body and session, and its repeat after a 409.
+    // The wait for the key of an invite above can take a moment: a sign-in that is no longer the current one by now
+    // sends nothing.
+    if (mayTake && !mayTake()) throw new WalletLoginError(WalletLoginErrorKind.CANCELLED, WalletLoginPhase.AUTH);
+    const session = await authenticateWithChallenge(
+      address,
+      signature,
+      key,
+      undefined,
+      sentWallet,
+      sent.refcode,
+      authWallet,
+      sent.recommendationCode,
+      browserLanguage,
+      challenge,
+      sentInviteKey,
+      withoutSession,
+      // a sign-in of `login` (it comes with `mayTake`) leaves the stored session as it is, whatever the answer, and
+      // sends its repeat after a 409 only while it is still the current one; the sign-in of a link names no account
+      ...((mayTake ? [addTo, true, mayTake] : []) as [AddToAccount?, boolean?, (() => boolean)?]),
+    );
+    if (!mayTake || mayTake()) updateSession(session);
     // The first sign-in with the key has redeemed the invite on the DFX API: the device deletes the key.
     if (sentInviteKey) inviteRedeemed(sentInviteKey);
     // Without the DFX API keeping it: the passkey wallet's own account has signed in with the invitation, and the API

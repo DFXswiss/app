@@ -44,6 +44,7 @@ import {
   sessionIdentity,
   useSessionUser,
 } from 'src/contexts/session-user.context';
+import { READ_RETRY_DELAYS_MS } from 'src/util/retried-read.util';
 
 const partnerSession: MockSession = { address: '0xa', user: 1, account: 1, role: 'Partner' };
 const userSession: MockSession = { address: '0xb', user: 2, account: 1, role: 'User' };
@@ -919,6 +920,94 @@ describe('SessionUserProvider', () => {
       render(settledTree());
       await fail(0);
       expect(settled()).toBe('true');
+    });
+
+    // One failed answer for the first load (a network error or a 5xx) must not leave the session without a user for
+    // good: nothing else loads it again.
+    describe('after a failed answer that can pass', () => {
+      beforeEach(() => jest.useFakeTimers());
+      afterEach(() => jest.useRealTimers());
+
+      async function failWith(index: number, statusCode: number): Promise<void> {
+        await act(async () => mockFetches[index].reject({ statusCode, message: 'failed' }));
+      }
+
+      async function pass(ms: number): Promise<void> {
+        await act(async () => {
+          jest.advanceTimersByTime(ms);
+          for (let i = 0; i < 10; i++) await Promise.resolve();
+        });
+      }
+
+      function bothTree(): JSX.Element {
+        return (
+          <SessionUserProvider>
+            <Probe />
+            <SettledProbe />
+          </SessionUserProvider>
+        );
+      }
+
+      it.each([503, 0])('loads the first user again by itself after the status %s', async (status) => {
+        render(bothTree());
+        await failWith(0, status);
+        // not settled: the reader waits as while loading and refuses nothing
+        expect(settled()).toBe('false');
+        expect(mockGetUser).toHaveBeenCalledTimes(1);
+
+        await pass(READ_RETRY_DELAYS_MS[0]);
+        expect(mockGetUser).toHaveBeenCalledTimes(2);
+        await answer(1, partnerUser);
+        expect(settled()).toBe('true');
+        expect(shown()).toBe('partner user');
+
+        await pass(600_000);
+        expect(mockGetUser).toHaveBeenCalledTimes(2);
+      });
+
+      it.each([401, 403, 404])('settles at once and never asks again after the answer %s', async (status) => {
+        render(bothTree());
+        await failWith(0, status);
+        expect(settled()).toBe('true');
+        expect(shown()).toBe('none');
+
+        await pass(600_000);
+        expect(mockGetUser).toHaveBeenCalledTimes(1);
+      });
+
+      it('settles without a user after a bounded number of tries', async () => {
+        render(bothTree());
+        await failWith(0, 503);
+        for (let i = 0; i < READ_RETRY_DELAYS_MS.length; i++) {
+          expect(settled()).toBe('false');
+          await pass(READ_RETRY_DELAYS_MS[i]);
+          await failWith(i + 1, 503);
+        }
+        expect(settled()).toBe('true');
+        expect(shown()).toBe('none');
+
+        await pass(600_000);
+        expect(mockGetUser).toHaveBeenCalledTimes(READ_RETRY_DELAYS_MS.length + 1);
+      });
+
+      it('asks no more for a session left behind or a provider that is gone', async () => {
+        const view = render(bothTree());
+        await failWith(0, 503);
+        mockSession = userSession;
+        view.rerender(bothTree());
+        expect(mockGetUser).toHaveBeenCalledTimes(2);
+        await pass(600_000);
+        // only the load of the new session asked
+        expect(mockGetUser).toHaveBeenCalledTimes(2);
+
+        await failWith(1, 503);
+        view.unmount();
+        await act(async () => {
+          jest.advanceTimersByTime(600_000);
+          for (let i = 0; i < 10; i++) await Promise.resolve();
+        });
+        expect(mockGetUser).toHaveBeenCalledTimes(2);
+      });
     });
 
     it('is not settled by the failure of a load that ran across a switch', async () => {

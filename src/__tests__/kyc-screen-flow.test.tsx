@@ -1373,6 +1373,40 @@ describe('KycScreen overview actions and load protection', () => {
   });
 });
 
+// The app asks for the KYC state once and shows the failure: it never sends that request again by itself, whatever
+// the failure. A step is started once as well.
+describe('KycScreen after a failed answer', () => {
+  it.each([503, 0])('asks for the KYC state exactly once after the status %s and shows the failure', async (status) => {
+    mockGetKycInfo.mockRejectedValueOnce({ statusCode: status, message: 'Service Unavailable' });
+    renderPath('/kyc?code=CODE');
+    expect(await screen.findByText('Service Unavailable', undefined, { timeout: 10000 })).toBeInTheDocument();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+    });
+    expect(mockGetKycInfo).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([401, 403])('does not ask again after the answer %s', async (statusCode) => {
+    mockGetKycInfo.mockRejectedValueOnce({ statusCode, message: 'refused' });
+    renderPath('/kyc?code=CODE');
+    await waitFor(() => expect(mockGetKycInfo).toHaveBeenCalledTimes(1), { timeout: 10000 });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+    });
+    expect(mockGetKycInfo).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts a step once, also when the answer is a 503', async () => {
+    mockStartStep.mockRejectedValueOnce({ statusCode: 503, message: 'Service Unavailable' });
+    renderPath('/kyc?code=CODE&step=PersonalData');
+    expect(await screen.findByText('Service Unavailable', undefined, { timeout: 10000 })).toBeInTheDocument();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+    });
+    expect(mockStartStep).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('KycScreen API error routing', () => {
   it('switches codes and logs out on a code handoff', async () => {
     mockGetKycInfo.mockRejectedValueOnce({ statusCode: 401, switchToCode: 'OTHER', message: 'switch' });

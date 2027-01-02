@@ -31,6 +31,7 @@ import { useSettingsContext } from 'src/contexts/settings.context';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { useSessionStore } from 'src/hooks/session-store.hook';
 import { SUPPORT_FILE_ACCEPT, SUPPORT_MESSAGE_MAX_LENGTH, supportAttachments } from 'src/hooks/support-ticket.hook';
+import { retriedRead } from 'src/util/retried-read.util';
 import { blankedAddress, formatBytes, formatSwissTime } from 'src/util/utils';
 import { useLayoutOptions } from '../hooks/layout-config.hook';
 import { TxInfo } from './transaction.screen';
@@ -49,20 +50,26 @@ export default function ChatScreen(): JSX.Element {
   });
 
   useEffect(() => {
+    let isCurrent = true;
+
     if (issueUidParam) {
       setSessionUid(issueUidParam);
       supportIssueUidStore.set(issueUidParam);
       navigate('/support/chat', { replace: true });
     } else if (sessionUid) {
       setSync(true);
-      loadSupportIssue(sessionUid).catch(() => {
-        navigate('/support/issue', { replace: true });
+      // a read: asked again after a failed answer that can pass (retried-read.util.ts), while this chat is shown
+      retriedRead(() => loadSupportIssue(sessionUid), { isCurrent: () => isCurrent }).catch(() => {
+        if (isCurrent) navigate('/support/issue', { replace: true });
       });
     } else {
       navigate('/support/issue', { replace: true });
     }
 
-    return () => setSync(false);
+    return () => {
+      isCurrent = false;
+      setSync(false);
+    };
   }, [issueUidParam, sessionUid]);
 
   useEffect(() => {
@@ -490,8 +497,8 @@ function ChatBubbleFileEmbed({ messageId, fileName, file }: ChatBubbleFileEmbedP
   const description = isLoadingFile
     ? translate('screens/support', 'Downloading...')
     : !isLoaded
-    ? translate('general/actions', 'Download')
-    : `${translate('screens/support', fileType)} · ${formatBytes(file.size)}`;
+      ? translate('general/actions', 'Download')
+      : `${translate('screens/support', fileType)} · ${formatBytes(file.size)}`;
 
   return (
     <>

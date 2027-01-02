@@ -49,8 +49,15 @@ jest.mock('@dfx.swiss/react', () => ({
   }),
 }));
 
+// the identity of the session as the app hands it out
+let mockSessionIdentity: string | undefined;
+
 jest.mock('src/contexts/session-user.context', () => ({
-  useSessionUser: () => ({ user: mockSessionUser?.user, isSettled: mockSessionUser !== undefined }),
+  useSessionUser: () => ({
+    user: mockSessionUser?.user,
+    isSettled: mockSessionUser !== undefined,
+    session: mockSessionIdentity,
+  }),
 }));
 
 jest.mock('@dfx.swiss/react-components', () => {
@@ -235,6 +242,7 @@ jest.mock('src/hooks/navigation.hook', () => ({ useNavigation: () => ({ navigate
 import { KycStepName } from '@dfx.swiss/react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import AccountScreen from '../screens/account.screen';
+import { READ_RETRY_DELAYS_MS } from '../util/retried-read.util';
 
 const VOLUMES = {
   buy: { total: 1, annual: 2 },
@@ -298,6 +306,7 @@ beforeEach(() => {
   mockUserState = { user: makeUser(), isUserLoading: false, userAddresses: [] };
   mockSessionAccount = 1;
   mockSessionUser = undefined;
+  mockSessionIdentity = undefined;
   mockLastLayoutOptions = undefined;
   mockGetRef.mockResolvedValue(undefined);
   mockGetProfile.mockResolvedValue(undefined);
@@ -623,6 +632,177 @@ describe('transactions', () => {
     await renderLoaded();
     await settle();
 
+    expect(screen.queryByText('Latest transactions')).toBeNull();
+  });
+});
+
+// The page does not show a failed load of its parts, so one failed answer (a network error or a 5xx) left it without
+// the part for good. Each of these reads is asked again by itself.
+describe('a failed answer that can pass', () => {
+  const unavailable = { statusCode: 503, message: 'Service Unavailable' };
+
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  // Lets the answers so far arrive, then the time pass, then the answers of what the time started.
+  async function pass(ms: number): Promise<void> {
+    await act(async () => {
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+      jest.advanceTimersByTime(ms);
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+    });
+  }
+
+  const blockchainReads = () => mockCall.mock.calls.filter(([request]) => request.url === 'balance/pdf/blockchains');
+
+  it.each([
+    ['the referral', mockGetRef],
+    ['the profile', mockGetProfile],
+    ['the transactions', mockGetDetailTransactions],
+    ['the unassigned transactions', mockGetUnassignedTransactions],
+  ])('asks for %s again by itself after a 503, once', async (_name, read) => {
+    read.mockRejectedValueOnce(unavailable);
+    render(<AccountScreen />);
+    await pass(999);
+    expect(read).toHaveBeenCalledTimes(1);
+
+    await pass(1);
+    expect(read).toHaveBeenCalledTimes(2);
+
+    await pass(600_000);
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows the latest transactions that came with the second answer', async () => {
+    mockGetDetailTransactions
+      .mockRejectedValueOnce(unavailable)
+      .mockResolvedValue([{ id: 1, uid: 'T1', date: '2026-01-02T00:00:00.000Z', inputAmount: 1, outputAmount: 2 }]);
+    render(<AccountScreen />);
+    await pass(999);
+    expect(screen.queryByText('Latest transactions')).toBeNull();
+
+    await pass(1);
+    expect(screen.getByText('Latest transactions')).toBeInTheDocument();
+  });
+
+  it('asks for the blockchains of the PDF report again by itself after a 503, once', async () => {
+    let failures = 1;
+    mockCall.mockImplementation(({ url }: { url: string }) => {
+      if (url !== 'balance/pdf/blockchains') return Promise.resolve({ pdfData: 'JVBE' });
+      return failures-- > 0 ? Promise.reject(unavailable) : Promise.resolve([]);
+    });
+    render(<AccountScreen />);
+    await pass(999);
+    expect(blockchainReads()).toHaveLength(1);
+
+    await pass(1);
+    expect(blockchainReads()).toHaveLength(2);
+
+    await pass(600_000);
+    expect(blockchainReads()).toHaveLength(2);
+  });
+
+  it.each([401, 403])('never asks again after the answer %s', async (statusCode) => {
+    const refused = { statusCode, message: 'refused' };
+    mockGetRef.mockRejectedValue(refused);
+    mockGetProfile.mockRejectedValue(refused);
+    mockGetDetailTransactions.mockRejectedValue(refused);
+    mockGetUnassignedTransactions.mockRejectedValue(refused);
+    mockCall.mockRejectedValue(refused);
+    render(<AccountScreen />);
+    await pass(600_000);
+
+    for (const read of [mockGetRef, mockGetProfile, mockGetDetailTransactions, mockGetUnassignedTransactions]) {
+      expect(read).toHaveBeenCalledTimes(1);
+    }
+    expect(blockchainReads()).toHaveLength(1);
+  });
+
+  it('gives up after a bounded number of tries and asks no more once the page is left', async () => {
+    mockGetProfile.mockRejectedValue(unavailable);
+    const view = render(<AccountScreen />);
+    for (const delay of READ_RETRY_DELAYS_MS) await pass(delay);
+    await pass(600_000);
+    expect(mockGetProfile).toHaveBeenCalledTimes(READ_RETRY_DELAYS_MS.length + 1);
+    view.unmount();
+
+    mockGetRef.mockClear();
+    mockGetRef.mockRejectedValue(unavailable);
+    const left = render(<AccountScreen />);
+    await pass(0);
+    left.unmount();
+    await pass(600_000);
+    expect(mockGetRef).toHaveBeenCalledTimes(1);
+  });
+});
+
+// The reads of the page are bound to the session: what was asked for the session before reaches no page of the next.
+describe('a switch of the session while a read waits', () => {
+  it('drops the late answers of the session before and shows the data of the session shown now', async () => {
+    let answerProfile: (profile: unknown) => void = () => undefined;
+    let answerTransactions: (list: unknown[]) => void = () => undefined;
+    mockGetProfile.mockReturnValueOnce(new Promise((resolve) => (answerProfile = resolve)));
+    mockGetDetailTransactions.mockReturnValueOnce(new Promise((resolve) => (answerTransactions = resolve)));
+    mockSessionIdentity = 'first session';
+    const view = render(<AccountScreen />);
+    await waitFor(() => expect(mockGetProfile).toHaveBeenCalledTimes(1));
+    expect(mockGetDetailTransactions).toHaveBeenCalledTimes(1);
+
+    mockGetProfile.mockResolvedValue({ mail: 'second@example.test' });
+    mockGetDetailTransactions.mockResolvedValue([
+      { id: 2, uid: 'T2', date: '2026-01-02T00:00:00.000Z', inputAsset: 'SECOND', inputAmount: 1, outputAmount: 2 },
+    ]);
+    mockSessionIdentity = 'second session';
+    view.rerender(<AccountScreen />);
+    expect(await screen.findByText('second@example.test')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /SECOND/ })).toBeInTheDocument();
+
+    await act(async () => {
+      answerProfile({ mail: 'first@example.test' });
+      answerTransactions([
+        { id: 1, uid: 'T1', date: '2026-01-03T00:00:00.000Z', inputAsset: 'FIRST', inputAmount: 1, outputAmount: 2 },
+      ]);
+    });
+    expect(screen.getByText('second@example.test')).toBeInTheDocument();
+    expect(screen.queryByText('first@example.test')).toBeNull();
+    expect(screen.getByRole('button', { name: /SECOND/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /FIRST/ })).toBeNull();
+  });
+
+  it('shows nothing of the session before when every read for the session shown now fails', async () => {
+    mockUserState = { user: makeUser(), isUserLoading: false, userAddresses: [ADDRESS_A] };
+    mockGetRef.mockResolvedValue({
+      code: 'REF',
+      commission: 0.25,
+      volume: 12,
+      credit: 1,
+      paidCredit: 2,
+      userCount: 3,
+      activeUserCount: 4,
+    });
+    mockGetProfile.mockResolvedValue({ mail: 'first@example.test' });
+    mockGetDetailTransactions.mockResolvedValue([
+      { id: 1, uid: 'T1', date: '2026-01-03T00:00:00.000Z', inputAsset: 'FIRST', inputAmount: 1, outputAmount: 2 },
+    ]);
+    mockSessionIdentity = 'first session';
+    const view = await renderLoaded();
+    expect(screen.getByText('first@example.test')).toBeInTheDocument();
+    expect(screen.getByText('25.00%')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /FIRST/ })).toBeInTheDocument();
+
+    const refused = { statusCode: 400, message: 'refused' };
+    mockGetRef.mockRejectedValue(refused);
+    mockGetProfile.mockRejectedValue(refused);
+    mockGetDetailTransactions.mockRejectedValue(refused);
+    mockGetUnassignedTransactions.mockRejectedValue(refused);
+    mockSessionIdentity = 'second session';
+    view.rerender(<AccountScreen />);
+    await waitFor(() => expect(mockGetProfile).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByTestId('spinner')).toBeNull());
+
+    expect(screen.queryByText('first@example.test')).toBeNull();
+    expect(screen.queryByText('25.00%')).toBeNull();
+    expect(screen.queryByRole('button', { name: /FIRST/ })).toBeNull();
     expect(screen.queryByText('Latest transactions')).toBeNull();
   });
 });

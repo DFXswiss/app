@@ -1,9 +1,11 @@
 import { Blockchain, useApi, useAuthContext, useSessionContext } from '@dfx.swiss/react';
 import { encodeSparkAddress, LoginAutoSigner, LoginMessageMismatchError, type KeyRing } from '@dfx.swiss/wallet';
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { WalletType, useWalletContext } from '../../../contexts/wallet.context';
 import { useLoginAddress, type OpenAccount } from '../../../hooks/login-address.hook';
 import { AddToAccountRefused, type AddToAccountRefusal } from '../../../util/login-address.util';
+import { leaveSignIn } from '../../../util/wallet-login/left-sign-in';
+import { WalletLoginError, WalletLoginErrorKind } from '../../../util/wallet-login/wallet-login-error';
 import {
   ADD_SESSION_CHANGED,
   failedAdd,
@@ -147,6 +149,14 @@ export interface PasskeyDfxAccount {
   invitationPending: boolean;
 }
 
+// The sign function a sign-in is given (wallet.context.tsx, login).
+type SignIn = (address: string, message: string) => Promise<string>;
+
+// A sign-in that ended without signing in, because it was no longer the current one (wallet.context.tsx, login).
+function isEndedSignIn(error: unknown): boolean {
+  return error instanceof WalletLoginError && error.kind === WalletLoginErrorKind.CANCELLED;
+}
+
 export function dfxLoginAddress(keys: KeyRing): string {
   return keys.bitcoinAddress(0, DFX_LOGIN_INDEX).address;
 }
@@ -241,6 +251,25 @@ export function usePasskeyDfxAccount(invitation = false): PasskeyDfxAccount {
   const sparkLogin = useRef<SparkLogin | undefined>(undefined);
   const invitationDue = (): boolean => invitation && !invitationCarried.current;
 
+  // The sign-ins of this page that still run, each by the sign function it was given. When the page goes they are
+  // marked as left (left-sign-in.ts): such a sign-in asks nothing again, signs nothing and changes no session.
+  const signIns = useRef(new Set<SignIn>());
+  useEffect(
+    () => () => {
+      signIns.current.forEach((signIn) => leaveSignIn(signIn));
+      signIns.current.clear();
+    },
+    [],
+  );
+  function signInOfPage(sign: (message: string) => Promise<string>): SignIn {
+    // the login text of this address, whatever address the callback names
+    const signIn: SignIn = (_address, message) => sign(message);
+    signIns.current.add(signIn);
+    return signIn;
+  }
+  // Whether the page went while this sign-in ran: it is no longer among the sign-ins of the page that still run.
+  const isLeftByPage = (signIn: SignIn): boolean => !signIns.current.has(signIn);
+
   const renewalDue = (): boolean => endedSession !== undefined && getAuthToken() === endedSession;
 
   function isOwnSession(keys: KeyRing, endedToo = false): boolean {
@@ -271,21 +300,31 @@ export function usePasskeyDfxAccount(invitation = false): PasskeyDfxAccount {
     // The customer did not say yes to replacing that session: nothing is signed, sent or consumed, it stays live, and
     // the caller stops (fails closed) instead of going on as after a sign-in.
     if (replaces && !replaceConfirmed) throw new DfxReplaceNotConfirmed();
-    const sign = loginSigner(keys, address);
-    await login(
-      WalletType.PASSKEY,
-      address,
-      Blockchain.BITCOIN,
-      // the login text of this address, whatever address the callback names
-      (_address, message) => sign(message),
-      undefined,
-      undefined,
-      replaces,
-      undefined,
-      // A sign-in that replaces a session or renews the wallet's own goes without the session the SDK holds: with it, the
-      // DFX API adds a new address to that session's account (another person's, or the merged one).
-      replaces || renew,
-    );
+    const sign = signInOfPage(loginSigner(keys, address));
+    try {
+      await login(
+        WalletType.PASSKEY,
+        address,
+        Blockchain.BITCOIN,
+        sign,
+        undefined,
+        undefined,
+        replaces,
+        undefined,
+        // A sign-in that replaces a session or renews the wallet's own goes without the session the SDK holds: with it,
+        // the DFX API adds a new address to that session's account (another person's, or the merged one).
+        replaces || renew,
+      );
+      // The page went while the sign-in was on its way: the sign-in returns without a session, and ends here like one
+      // that is no longer the current one.
+      if (isLeftByPage(sign)) throw new DfxReplaceNotConfirmed();
+    } catch (error) {
+      // Another sign-in began or the device stores another session by now: this one signed nothing in and replaced
+      // nothing, as when the customer did not confirm the replacement.
+      throw isEndedSignIn(error) ? new DfxReplaceNotConfirmed() : error;
+    } finally {
+      signIns.current.delete(sign);
+    }
     if (due) invitationCarried.current = true;
     forgetFailedAdd(address);
   }
@@ -307,13 +346,13 @@ export function usePasskeyDfxAccount(invitation = false): PasskeyDfxAccount {
 
   async function addToAccount(keys: KeyRing, account: DfxOpenAccount): Promise<void> {
     const address = dfxLoginAddress(keys);
-    const sign = loginSigner(keys, address);
+    const sign = signInOfPage(loginSigner(keys, address));
     try {
       await login(
         WalletType.PASSKEY,
         address,
         Blockchain.BITCOIN,
-        (_address, message) => sign(message),
+        sign,
         undefined,
         undefined,
         // SEC-275: another login is signed in, so this sign-in carries only what this page load's own link brought
@@ -322,13 +361,19 @@ export function usePasskeyDfxAccount(invitation = false): PasskeyDfxAccount {
         false,
         account,
       );
+      // The page went while the sign-in was on its way: it returns without a session, so nothing was added.
+      if (isLeftByPage(sign)) throw new AddToAccountRefused('session-changed', false);
       forgetFailedAdd(address);
-    } catch (error) {
+    } catch (caught) {
+      // Another sign-in began or the device stores another session by now: the session is no longer the one shown.
+      const error = isEndedSignIn(caught) ? new AddToAccountRefused('session-changed', false) : caught;
       const notice = error instanceof AddToAccountRefused ? ADD_REFUSED[error.reason] : undefined;
       rememberFailedAdd(address, { notice });
       if (!(error instanceof AddToAccountRefused)) throw error;
       if (error.byApi) loginAddress.refuse(account);
       throw new DfxAddRefused(ADD_REFUSED[error.reason]);
+    } finally {
+      signIns.current.delete(sign);
     }
   }
 

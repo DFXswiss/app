@@ -42,6 +42,7 @@ import { Modal } from 'src/components/modal';
 import { addressLabel } from 'src/config/labels';
 import { Urls } from 'src/config/urls';
 import { useLayoutContext } from 'src/contexts/layout.context';
+import { useSessionUser } from 'src/contexts/session-user.context';
 import { useWindowContext } from 'src/contexts/window.context';
 import { useAnchor } from 'src/hooks/anchor.hook';
 import { useCustomerUser } from 'src/hooks/customer-user.hook';
@@ -50,6 +51,7 @@ import { useKycHelper } from 'src/hooks/kyc-helper.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { usePendingHardwareKeySession } from 'src/hooks/pending-hardware-key-session.hook';
+import { useRetriedRead } from 'src/hooks/retried-load.hook';
 import { customerKycCapabilities } from 'src/util/customer-kyc-capability.util';
 import { displayWalletAddress } from 'src/util/lnurl';
 import { downloadPdfFromString, formatSwissDateTimeWithSeconds, sortAddressesByBlockchain, url } from 'src/util/utils';
@@ -99,6 +101,10 @@ export default function AccountScreen(): JSX.Element {
   const { startStep } = useKycHelper();
   const { rootRef } = useLayoutContext();
   const { call } = useApi();
+  // The reads of the page are bound to the session: they are asked again for another session, and what was asked for
+  // the session before is dropped.
+  const { session } = useSessionUser();
+  const retriedRead = useRetriedRead(session);
   const [transactions, setTransactions] = useState<Partial<DetailTransaction>[]>();
   const [referral, setReferral] = useState<Referral | undefined>();
   const [profile, setProfile] = useState<UserProfile | undefined>();
@@ -109,6 +115,16 @@ export default function AccountScreen(): JSX.Element {
   const [isDataLoading, setIsDataLoading] = useState(true);
   const [pdfBlockchains, setPdfBlockchains] = useState<Blockchain[]>([]);
   const [confirmEditStep, setConfirmEditStep] = useState<KycStepName>();
+
+  // Another session starts without what was loaded for the session before: the page shows the transactions, the
+  // referral and the profile of the session shown now or none.
+  const [shownSession, setShownSession] = useState(session);
+  if (shownSession !== session) {
+    setShownSession(session);
+    setTransactions(undefined);
+    setReferral(undefined);
+    setProfile(undefined);
+  }
 
   const recommendationsRef = useRef<HTMLHeadingElement>(null);
   useAnchor('recommendation', recommendationsRef, !isUserLoading && !isDataLoading);
@@ -149,15 +165,15 @@ export default function AccountScreen(): JSX.Element {
         setValue('address', user.activeAddress);
       }
     }
-  }, [user?.activeAddress, isUserLoading, isLoggedIn]);
+  }, [user?.activeAddress, isUserLoading, isLoggedIn, session]);
 
   useEffect(() => {
     if (isLoggedIn) loadTransactions();
-  }, [isLoggedIn]);
+  }, [isLoggedIn, session]);
 
   useEffect(() => {
     loadPdfBlockchains();
-  }, []);
+  }, [session]);
 
   useEffect(() => {
     const nextAddress = selectedAddress?.address;
@@ -170,8 +186,11 @@ export default function AccountScreen(): JSX.Element {
     }
   }, [selectedAddress, user?.activeAddress, !isUserLoading, pendingProof]);
 
+  // The loads of this page are reads whose failure is not shown: the page would stay without the part for good. One failed
+  // answer of any of them (a network error or a 5xx) is asked again a bounded number of times, never after a refusal
+  // and no more once the page is left, when neither an answer nor a failure reaches it (retried-read.util.ts).
   async function loadPdfBlockchains(): Promise<void> {
-    return call<Blockchain[]>({ url: 'balance/pdf/blockchains', method: 'GET' })
+    return retriedRead(() => call<Blockchain[]>({ url: 'balance/pdf/blockchains', method: 'GET' }))
       .then(setPdfBlockchains)
       .catch(() => {
         // ignore errors
@@ -189,7 +208,7 @@ export default function AccountScreen(): JSX.Element {
   }
 
   async function loadReferral(): Promise<void> {
-    return getRef()
+    return retriedRead(() => getRef())
       .then(setReferral)
       .catch(() => {
         // ignore errors
@@ -197,7 +216,7 @@ export default function AccountScreen(): JSX.Element {
   }
 
   async function loadProfile(): Promise<void> {
-    return getProfile()
+    return retriedRead(() => getProfile())
       .then(setProfile)
       .catch(() => {
         // ignore errors
@@ -205,7 +224,7 @@ export default function AccountScreen(): JSX.Element {
   }
 
   async function loadTransactions(): Promise<void> {
-    return Promise.all([getDetailTransactions(), getUnassignedTransactions()])
+    return Promise.all([retriedRead(() => getDetailTransactions()), retriedRead(() => getUnassignedTransactions())])
       .then((txs) => {
         const sorted = txs
           .flat()

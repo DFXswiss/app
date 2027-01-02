@@ -15,7 +15,7 @@ import {
   StyledLoadingSpinner,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ErrorHint } from 'src/components/error-hint';
 import { useSettingsContext } from 'src/contexts/settings.context';
@@ -23,6 +23,7 @@ import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { AccountErrorCode } from 'src/util/account-error-code';
 import { LOGIN_PARAMS } from 'src/util/login-params';
+import { retriedRead } from 'src/util/retried-read.util';
 
 // A state the page ends in: no buttons, nothing left to do on this link.
 type FinalState =
@@ -117,7 +118,7 @@ export default function AccountMergeScreen(): JSX.Element {
       return;
     }
 
-    getMergePreview(otp)
+    retriedRead(() => getMergePreview(otp), { isCurrent: () => !isStale })
       .then((preview) => {
         if (!isStale) setView(previewView(preview, otp));
       })

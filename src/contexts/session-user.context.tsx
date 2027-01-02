@@ -1,5 +1,6 @@
 import { useAuthContext, User, useSessionContext, useUser, useUserContext } from '@dfx.swiss/react';
-import { createContext, PropsWithChildren, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, PropsWithChildren, useContext, useEffect, useRef, useState, type JSX } from 'react';
+import { retriedRead } from '../util/retried-read.util';
 
 // The API computes a user's capabilities from the role of the session that loads it. The SDK's user
 // context loads the user again only when the login state flips: a switch of the session while logged
@@ -144,6 +145,8 @@ export function SessionUserProvider({ children }: PropsWithChildren): JSX.Elemen
   const failures = useRef(0);
   const waits = useRef({ dispute: false, reason: false });
   const retryTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // whether the provider has gone: a first load asks no more then
+  const isGone = useRef(false);
   const [askAgain, setAskAgain] = useState(0);
   // The reason asked for last and the first load whose answer confirms it; the confirmed one belongs to the session it
   // was confirmed in and is dropped with every change of the session.
@@ -208,7 +211,11 @@ export function SessionUserProvider({ children }: PropsWithChildren): JSX.Elemen
     return handedUser.current !== undefined && grants(handedUser.current) !== grants(user);
   }
 
-  function load(key: string, reason?: string): number {
+  // `first`: the first load of a session. One failed answer of it (a network error or a 5xx) would
+  // leave the session without a user for good, since nothing loads again by itself. So its read is asked again a bounded
+  // number of times, never after a refusal (retried-read.util.ts), while no later load has answered, the session is the
+  // same and the provider is there; the load is not settled meanwhile, so a reader waits as while loading.
+  function load(key: string, reason?: string, first = false): number {
     const number = ++lastLoad.current;
     const isNewest = sdkUserNow.current !== undefined;
     followsSdk.current = followsSdk.current || isNewest || reason !== undefined;
@@ -216,7 +223,10 @@ export function SessionUserProvider({ children }: PropsWithChildren): JSX.Elemen
     const account = session?.account;
 
     setRunningLoad(number);
-    getUser()
+    (first
+      ? retriedRead(() => getUser(), { isCurrent: () => !isGone.current && number > outdatedLoad.current })
+      : getUser()
+    )
       .then((user) => {
         if (!user) throw new Error('Empty user answer');
         if (user.accountId !== account) throw new Error('User answer for a different account');
@@ -311,7 +321,7 @@ export function SessionUserProvider({ children }: PropsWithChildren): JSX.Elemen
       setIsDisputed(false);
       setAnswer(undefined);
       if (key !== undefined) {
-        const number = load(key, asked);
+        const number = load(key, asked, true);
         if (asked !== undefined) pendingReason.current = { reason: asked, load: number };
       }
     } else if (key !== undefined && sdkUser !== undefined && sdkUser.accountId === session?.account) {
@@ -322,14 +332,16 @@ export function SessionUserProvider({ children }: PropsWithChildren): JSX.Elemen
   }, [key, sdkUser]);
 
   // A try waits no longer when the browser comes back online or the page becomes visible again. When the provider goes,
-  // no try stays planned and no load still running counts.
+  // no try stays planned, no load still running counts and a first load asks no more.
   useEffect(() => {
+    isGone.current = false;
     const onReturn = () => {
       if (document.visibilityState !== 'hidden' && (waits.current.dispute || waits.current.reason)) retryNow.current();
     };
     window.addEventListener('online', onReturn);
     document.addEventListener('visibilitychange', onReturn);
     return () => {
+      isGone.current = true;
       window.removeEventListener('online', onReturn);
       document.removeEventListener('visibilitychange', onReturn);
       stopRetry();

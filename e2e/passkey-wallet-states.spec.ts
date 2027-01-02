@@ -639,12 +639,15 @@ test.describe('Passkey invitation states', () => {
     await installDeskRoutes(page);
     let release: (() => Promise<void>) | undefined;
     await page.route('**/v1/auth/signMessage*', (route) => {
-      release = () =>
+      const fail = () =>
         route.fulfill({
           status: 503,
           contentType: 'application/json',
           body: JSON.stringify({ statusCode: 503, message: 'Service Unavailable' }),
         });
+      // the first read waits for the shot of the home; the app asks a failed read again, and those fail at once
+      if (release) return fail();
+      release = fail;
     });
     await page.goto('/wallet?feature=Passkey&lang=en');
     await waitForPlatform(page);

@@ -56,6 +56,7 @@ import { useLayoutContext } from 'src/contexts/layout.context';
 import { useWindowContext } from 'src/contexts/window.context';
 import { ErrorHint } from '../components/error-hint';
 import { PaymentFailureReasons, PaymentMethodLabels, toPaymentStateLabel } from '../config/labels';
+import { useSessionUser } from '../contexts/session-user.context';
 import { useSettingsContext } from '../contexts/settings.context';
 import { useBlockchain } from '../hooks/blockchain.hook';
 import { useCountryField } from '../hooks/country-field.hook';
@@ -63,6 +64,7 @@ import { useUserGuard } from '../hooks/guard.hook';
 import { useLayoutOptions } from '../hooks/layout-config.hook';
 import { useNavigation } from '../hooks/navigation.hook';
 import { useReportDisplayedError } from '../hooks/report-displayed-error.hook';
+import { useBoundRequests } from '../hooks/retried-load.hook';
 import { useTransactionGuest } from '../hooks/transaction-guest.hook';
 import {
   BankAccountRejectionCode,
@@ -82,10 +84,19 @@ export enum ExportType {
   CHAIN_REPORT = 'ChainReport',
 }
 
+// What a refund or an assign page belongs to: the transaction and the secret of its address and, for a refund, the
+// session. Its data, its form and every answer it waits for are bound to it: as the key of the page, another
+// transaction, secret or session gets a page of its own, and as the input of its requests (useBoundRequests), what the
+// page before asked is dropped.
+function pageKey(id: string, secret?: string, session?: string): string {
+  return JSON.stringify([id, secret ?? null, session ?? null]);
+}
+
 export default function TransactionScreen(): JSX.Element {
   const { id, secret } = useParams();
   const { user } = useUserContext();
   const { isLoggedIn } = useSessionContext();
+  const { session } = useSessionUser();
   const { pathname } = useLocation();
   const { navigate } = useNavigation();
   const { translate } = useSettingsContext();
@@ -172,9 +183,20 @@ export default function TransactionScreen(): JSX.Element {
       {error ? (
         <ErrorHint message={error} />
       ) : refundRoute ? (
-        <TransactionRefund id={refundRoute.id} secret={refundRoute.secret} setError={setError} />
+        <TransactionRefund
+          key={pageKey(refundRoute.id, refundRoute.secret, session)}
+          id={refundRoute.id}
+          secret={refundRoute.secret}
+          session={session}
+          setError={setError}
+        />
       ) : assignRoute ? (
-        <TransactionAssign id={assignRoute.id} secret={assignRoute.secret} setError={setError} />
+        <TransactionAssign
+          key={pageKey(assignRoute.id, assignRoute.secret)}
+          id={assignRoute.id}
+          secret={assignRoute.secret}
+          setError={setError}
+        />
       ) : isTransaction ? (
         <TransactionStatus setError={setError} />
       ) : showCoinTracking ? (
@@ -334,10 +356,11 @@ interface FormData {
 interface TransactionRefundProps {
   id: string;
   secret?: string;
+  session?: string;
   setError: (error: string) => void;
 }
 
-function TransactionRefund({ id, secret, setError }: TransactionRefundProps): JSX.Element {
+export function TransactionRefund({ id, secret, session, setError }: TransactionRefundProps): JSX.Element {
   const { state } = useLocation();
   const { navigate } = useNavigation();
   const { translate, translateError, allowedCountries } = useSettingsContext();
@@ -347,10 +370,17 @@ function TransactionRefund({ id, secret, setError }: TransactionRefundProps): JS
   const { getTransactionByUid, getTransactionRefund, setTransactionRefundTarget } = useTransaction();
   const { getRefund, setRefund } = useTransactionGuest();
   const refetchTimeout = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // Every request of this page is bound to its transaction, secret and session: an answer or a failure that arrives
+  // once the page is gone or shows another of them changes nothing, and nothing is asked again for it.
+  const { read, once } = useBoundRequests(pageKey(id, secret, session));
 
   const [isLoading, setIsLoading] = useState(false);
-  const [refundDetails, setRefundDetails] = useState<RefundDetails>();
-  const [transaction, setTransaction] = useState<Transaction>();
+  // What the page loaded, each with the id it was asked for: the page sends a refund only when that id is the one of
+  // its address.
+  const [refund, setRefundLoaded] = useState<{ askedFor: string; details: RefundDetails }>();
+  const [loaded, setLoaded] = useState<{ askedFor: string; transaction: Transaction }>();
+  const refundDetails = refund?.details;
+  const transaction = loaded?.transaction;
   const [localError, setLocalError] = useState<string>();
   const [rejectionMessage, setRejectionMessage] = useState<string>();
 
@@ -365,8 +395,8 @@ function TransactionRefund({ id, secret, setError }: TransactionRefundProps): JS
 
   useEffect(() => {
     if (!transaction) {
-      getTransactionByUid(id)
-        .then(setTransaction)
+      read(() => getTransactionByUid(id))
+        .then((answer) => setLoaded({ askedFor: id, transaction: answer }))
         .catch((error: ApiError) => setError(error.message ?? 'Unknown error'));
     }
   }, [id, transaction]);
@@ -382,9 +412,9 @@ function TransactionRefund({ id, secret, setError }: TransactionRefundProps): JS
 
       if (!loadRefund) return;
 
-      loadRefund
+      once(loadRefund)
         .then((response) => {
-          setRefundDetails(response);
+          setRefundLoaded({ askedFor: refundId, details: response });
           if (response.expiryDate) {
             const timeout = new Date(response.expiryDate).getTime() - Date.now();
             if (refetchTimeout.current) clearTimeout(refetchTimeout.current);
@@ -422,6 +452,14 @@ function TransactionRefund({ id, secret, setError }: TransactionRefundProps): JS
   });
 
   async function onSubmit(data: FormData) {
+    // The page sends a refund only with data that was asked for the id of its address; otherwise it shows an error.
+    if (loaded?.askedFor !== id || refund?.askedFor !== id) {
+      setError(
+        translate('screens/error', 'Please reload this page. If this problem persists, please contact our support.'),
+      );
+      return;
+    }
+
     setIsLoading(true);
     setLocalError(undefined);
 
@@ -447,9 +485,9 @@ function TransactionRefund({ id, secret, setError }: TransactionRefundProps): JS
       };
 
       if (secret) {
-        await setRefund(id, secret, payload);
+        await once(setRefund(id, secret, payload));
       } else if (isLoggedIn && typeof transaction?.id === 'number') {
-        await setTransactionRefundTarget(transaction.id, payload);
+        await once(setTransactionRefundTarget(transaction.id, payload));
       } else {
         // Guest money APIs require a valid action secret; do not fall through without one.
         return;
@@ -652,6 +690,8 @@ function TransactionAssign({ id, secret, setError }: TransactionAssignProps): JS
   const { toString } = useBlockchain();
   const { width } = useWindowContext();
   const { getTargets, setTarget } = useTransactionGuest();
+  // bound to the transaction and the secret of the address, like the requests of the refund page
+  const { read, once } = useBoundRequests(pageKey(id, secret));
 
   const [targets, setTargets] = useState<TransactionTarget[]>();
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -668,7 +708,7 @@ function TransactionAssign({ id, secret, setError }: TransactionAssignProps): JS
   });
 
   useEffect(() => {
-    getTargets(id, secret)
+    read(() => getTargets(id, secret))
       .then((list) => {
         setTargets(list);
         if (list.length === 1) setValue('target', list[0]);
@@ -679,7 +719,7 @@ function TransactionAssign({ id, secret, setError }: TransactionAssignProps): JS
   async function onSubmit({ target }: { target: TransactionTarget }) {
     setIsSubmitting(true);
     try {
-      await setTarget(id, secret, target.id);
+      await once(setTarget(id, secret, target.id));
       navigate(`/tx/${id}`);
     } catch (error) {
       setError((error as ApiError).message ?? 'Unknown error');
@@ -729,6 +769,10 @@ export function TransactionList({ isSupport, setError, onSelectTransaction }: Tr
   const { translate } = useSettingsContext();
   const { getDetailTransactions, getUnassignedTransactions, getTransactionTargets, setTransactionTarget } =
     useTransaction();
+  // The reads of the list are bound to the session: the list is asked again for another session, and what was asked
+  // for the session before is dropped.
+  const { session } = useSessionUser();
+  const { read: retriedRead, once } = useBoundRequests(session);
   const { isLoggedIn } = useSessionContext();
   const { user } = useUserContext();
   const { id } = useParams();
@@ -753,6 +797,16 @@ export function TransactionList({ isSupport, setError, onSelectTransaction }: Tr
   // Keyed by tx.uid (invoice) or String(tx.id) (receipt) so the hint only shows on the row that failed.
   const [documentError, setDocumentError] = useState<{ key: string; message: string }>();
 
+  // Another session starts without the targets and the open assignment of the session before: the targets are asked
+  // again for it.
+  const [shownSession, setShownSession] = useState(session);
+  if (shownSession !== session) {
+    setShownSession(session);
+    setTransactionTargets(undefined);
+    setEditTransaction(undefined);
+    setIsTargetsLoading(false);
+  }
+
   useEffect(() => {
     if (id) setTimeout(() => txRefs.current[id]?.scrollIntoView());
   }, [id, transactions]);
@@ -762,12 +816,15 @@ export function TransactionList({ isSupport, setError, onSelectTransaction }: Tr
       loadTransactions().then(() => {
         if (id && pathname.includes('/assign')) assignTransaction(+id);
       });
-  }, [isLoggedIn]);
+  }, [isLoggedIn, session]);
 
   function loadTransactions(): Promise<void> {
     setTransactions(undefined);
 
-    return Promise.all([getDetailTransactions(), getUnassignedTransactions()])
+    // Both are reads: one failed answer of either (a network error or a 5xx) is asked again a bounded number of times
+    // before the list gives up with the error (retried-read.util.ts). Once the list is gone, neither an answer nor a
+    // failure of them reaches the page shown instead.
+    return Promise.all([retriedRead(() => getDetailTransactions()), retriedRead(() => getUnassignedTransactions())])
       .then((tx) => {
         const list = tx.flat().sort((a, b) => (new Date(b.date) > new Date(a.date) ? 1 : -1)) as DetailTransaction[];
         const map = list.reduce(
@@ -796,13 +853,22 @@ export function TransactionList({ isSupport, setError, onSelectTransaction }: Tr
     target: Validations.Required,
   });
 
+  // the form of an assignment keeps no target that was chosen for the session before
+  const formSession = useRef(session);
+  useEffect(() => {
+    if (formSession.current === session) return;
+    formSession.current = session;
+    reset();
+  }, [session]);
+
   async function assignTransaction(txId: number) {
     let targets = transactionTargets;
 
     if (!targets) {
       setIsTargetsLoading(true);
       try {
-        targets = await getTransactionTargets();
+        // asked once, and bound to the session like the reads of the list
+        targets = await once(getTransactionTargets());
         setTransactionTargets(targets);
       } catch (error) {
         setError((error as ApiError).message ?? 'Unknown error');

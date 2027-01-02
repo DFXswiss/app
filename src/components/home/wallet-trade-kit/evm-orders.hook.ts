@@ -18,6 +18,7 @@ import {
 import { jwtDecode } from 'jwt-decode';
 import { useEffect, useMemo, useRef } from 'react';
 import { useSessionUser } from '../../../contexts/session-user.context';
+import { retriedRead, SIGN_MESSAGE_RETRY_DELAYS_MS } from '../../../util/retried-read.util';
 import { webWalletType } from '../../../util/wallet-type-capability.util';
 import type { WalletEvmPayments, WalletTradeEvm } from '../wallet/passkey-desk';
 import { saleRequest } from '../wallet/passkey-sale';
@@ -124,11 +125,17 @@ export function useEvmTrade(evm: WalletTradeEvm | undefined): EvmTrade {
     if (!addsByAccount.current && !lasts())
       throw Object.assign(new Error('The DFX session is about to end.'), { statusCode: 401 });
 
-    const signInfo = await call<{ message: string }>({
-      url: `${AuthUrl.signMessage}?address=${encodeURIComponent(address)}`,
-      method: 'GET',
-      token: false,
-    });
+    // A read: one failed answer (a network error or a 5xx) is asked again after 1, 2 and 4 seconds
+    // while the page, the wallet and the session are the same, never after a refusal (retried-read.util.ts).
+    const signInfo = await retriedRead(
+      () =>
+        call<{ message: string }>({
+          url: `${AuthUrl.signMessage}?address=${encodeURIComponent(address)}`,
+          method: 'GET',
+          token: false,
+        }),
+      { isCurrent: () => unchanged(session, side), delays: SIGN_MESSAGE_RETRY_DELAYS_MS },
+    );
     if (!unchanged(session, side)) throw new EvmLoginError('failed');
     let signature: string;
     try {

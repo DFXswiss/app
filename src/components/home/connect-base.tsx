@@ -13,6 +13,7 @@ import { BitcoinAddressType } from '../../config/key-path';
 import { useSettingsContext } from '../../contexts/settings.context';
 import { WalletBlockchains, WalletType, supportsBlockchain, useWalletContext } from '../../contexts/wallet.context';
 import { AbortError } from '../../util/abort-error';
+import { leaveSignIn } from '../../util/wallet-login/left-sign-in';
 import { WalletLoginAttempt } from '../../util/wallet-login/wallet-login-attempt';
 import { WalletLoginError, WalletLoginErrorKind } from '../../util/wallet-login/wallet-login-error';
 import { WalletLoginPhase, walletLoginDeadlines } from '../../util/wallet-login/wallet-login-phase';
@@ -39,6 +40,8 @@ export const ADDRESS_CHOICE_WALLETS: readonly WalletType[] = [
   WalletType.BITBOX_BTC,
   WalletType.BITBOX_ETH,
 ];
+
+type SignFunction = (address: string, message: string) => Promise<string>;
 
 interface Props extends ConnectProps {
   isSupported: () => boolean | Promise<boolean>;
@@ -103,6 +106,8 @@ export function ConnectBase({
   const replacedSession = useRef(false);
   // walletLoginResilience: the attempt on screen; a new connect, a cancel or the closing screen ends it
   const attemptRef = useRef<WalletLoginAttempt | undefined>(undefined);
+  // the sign function of the sign-in this connect step began last: the closing screen leaves that sign-in
+  const signRef = useRef<SignFunction | undefined>(undefined);
 
   const deadlines = useMemo(() => {
     const configured = walletLoginDeadlines(process.env.REACT_APP_WALLET_LOGIN_DEADLINES);
@@ -118,6 +123,7 @@ export function ConnectBase({
     return () => {
       isMounted.current = false;
       attemptRef.current?.cancel();
+      if (signRef.current) leaveSignIn(signRef.current);
     };
   }, []);
 
@@ -184,7 +190,14 @@ export function ConnectBase({
         if (!isMounted.current || (attempt && attemptRef.current !== attempt)) return;
 
         const typed = caught instanceof WalletLoginError ? caught : undefined;
-        if (typed?.kind === WalletLoginErrorKind.CANCELLED) return;
+        if (typed?.kind === WalletLoginErrorKind.CANCELLED) {
+          // The sign-in ended while this screen and its attempt are still the current ones (another sign-in began, or
+          // the device stores another session): the screen stops waiting and shows its content again, without an error.
+          attempt?.end();
+          setIsConnecting(false);
+          setShowSignHint(false);
+          return;
+        }
         const text = typed && boundedErrorText(typed);
         const e = text || !typed ? caught : (stepError ?? caught);
         attempt?.end();
@@ -235,14 +248,17 @@ export function ConnectBase({
       return setSession(account.session, wallet, account.blockchain);
     }
 
+    const sign: SignFunction = (a, m) =>
+      account.signature
+        ? Promise.resolve(account.signature)
+        : onSignMessage(a, account.blockchain, m, account.accountIndex, account.index, account.type);
+    signRef.current = sign;
+
     return login(
       wallet,
       account.address,
       account.blockchain,
-      (a, m) =>
-        account.signature
-          ? Promise.resolve(account.signature)
-          : onSignMessage(a, account.blockchain, m, account.accountIndex, account.index, account.type),
+      sign,
       account.key,
       account.signInfo,
       replacesSession,

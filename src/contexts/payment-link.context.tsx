@@ -37,6 +37,7 @@ import { lightningAddressOfLink } from 'src/util/lightning-address-link';
 import { Lnurl } from 'src/util/lnurl';
 import { InvalidPaymentLink, isDfxPaymentUrl } from 'src/util/payment-link-origin';
 import { mapWalletErrorMessage } from 'src/util/pending-wallet-request';
+import { retriedRead } from 'src/util/retried-read.util';
 import { hasUserRejectedCode } from 'src/util/user-rejection';
 import { fetchJson, url } from 'src/util/utils';
 import { useAppParams } from '../hooks/app-params.hook';
@@ -226,12 +227,21 @@ export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
     // the address page offers no payment standard
     if (lightningAddress) return;
 
-    getPaymentStandards()
+    // A read whose failure shows nowhere: without the standards the page offers no way to pay. One failed answer (a
+    // network error or a 5xx) is asked again a bounded number of times, never after a refusal and
+    // no more once the page is left (retried-read.util.ts).
+    let isCurrent = true;
+    retriedRead(() => getPaymentStandards(), { isCurrent: () => isCurrent })
       .then((standards) => {
+        if (!isCurrent) return;
         const standardsMap = Object.fromEntries(standards.map((standard) => [standard.id, standard]));
         setApiPaymentStandards(standardsMap);
       })
       .catch((error) => console.error('Failed to load payment standards:', error));
+
+    return () => {
+      isCurrent = false;
+    };
   }, []);
 
   useEffect(() => {
@@ -330,7 +340,8 @@ export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
     setMerchantInfo(undefined);
     setError(undefined);
 
-    getPaymentMerchantInfo(merchantUrlParam)
+    // a read: one failed answer that can pass is asked again before the page shows the error (retried-read.util.ts)
+    retriedRead(() => getPaymentMerchantInfo(merchantUrlParam), { isCurrent: () => isCurrent })
       .then((info) => isCurrent && setMerchantInfo(info))
       .catch((e: ApiError) => isCurrent && setError(e.message || 'Unknown Error'));
 
