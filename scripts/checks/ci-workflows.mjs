@@ -288,7 +288,8 @@ export function checkTimes(file, doc, entry, deployJobs = []) {
     if (values.length === 0 || !values.every(isMinutes)) {
       errors.push(`${file} ${column}: a time is a number of minutes over 0 with one decimal`);
     }
-    if (!(Number.isInteger(time.n) && time.n > 0) && !(time.n === null && time.unknown)) {
+    const isExplained = typeof time.unknown === 'string' && time.unknown.trim() !== '';
+    if (!(Number.isInteger(time.n) && time.n > 0) && !(time.n === null && isExplained)) {
       errors.push(`${file} ${column}: a time needs its number of runs n, or n: null and what is unknown about it`);
     }
     if (time.deploy !== undefined && deployJobs.length === 0) {
