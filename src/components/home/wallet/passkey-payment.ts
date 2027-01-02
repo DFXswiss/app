@@ -131,11 +131,11 @@ export async function sendPasskeyPayment(
     let fee: string | undefined;
     try {
       const txid = await send(async (read) => {
-        fee = read.fee;
+        fee = String(read.fee);
         if (!ended) return true;
         // The fee before is compared only for the same amount: another amount has another fee anyway.
         return review.confirm({
-          fee: read.fee,
+          fee,
           before: ended.amount === amount ? ended.fee : undefined,
           note: ended.note,
         });

@@ -891,23 +891,26 @@ describe('a confirmed payment whose prepared transaction can no longer be sent',
   it.each([
     ['before the signature', endedBeforeSigning()],
     ['at the submit', refusedSubmit('BroadcastRejected', 'feeTooLow')],
-  ])('prepares nothing while its status cannot be read, when it ended %s: Try again reads first', async (_name, error) => {
-    client.create.mockResolvedValue(ready);
-    client.read.mockRejectedValueOnce(new Error('offline'));
-    sendsThen(error);
-    await show();
-    await press('Confirm and send');
-    expect(client.read).toHaveBeenCalledTimes(1);
-    expect(client.send).toHaveBeenCalledTimes(1);
-    expect(screen.getByTestId('passkey-ocp-error')).toBeInTheDocument();
-    expect(screen.queryByTestId('passkey-ocp-review')).not.toBeInTheDocument();
+  ])(
+    'prepares nothing while its status cannot be read, when it ended %s: Try again reads first',
+    async (_name, error) => {
+      client.create.mockResolvedValue(ready);
+      client.read.mockRejectedValueOnce(new Error('offline'));
+      sendsThen(error);
+      await show();
+      await press('Confirm and send');
+      expect(client.read).toHaveBeenCalledTimes(1);
+      expect(client.send).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('passkey-ocp-error')).toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-ocp-review')).not.toBeInTheDocument();
 
-    client.read.mockResolvedValue(ready);
-    await press('Try again');
-    expect(client.read).toHaveBeenCalledTimes(2);
-    expect(client.send).toHaveBeenCalledTimes(2);
-    expect(screen.getByTestId('passkey-ocp-review')).toHaveTextContent('400 sats');
-  });
+      client.read.mockResolvedValue(ready);
+      await press('Try again');
+      expect(client.read).toHaveBeenCalledTimes(2);
+      expect(client.send).toHaveBeenCalledTimes(2);
+      expect(screen.getByTestId('passkey-ocp-review')).toHaveTextContent('400 sats');
+    },
+  );
 
   it('prepares nothing again after the end of the offer itself', async () => {
     client.create.mockResolvedValue(ready);

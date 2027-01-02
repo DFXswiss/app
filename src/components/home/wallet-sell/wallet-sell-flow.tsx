@@ -1086,9 +1086,7 @@ function SellReview({
             {row(
               'network',
               s('Network fee of your wallet'),
-              reviewedFee === undefined
-                ? s('Set when sending')
-                : `${reviewedFee} ${translate('screens/home', 'sats')}`,
+              reviewedFee === undefined ? s('Set when sending') : `${reviewedFee} ${translate('screens/home', 'sats')}`,
               s('paid by your wallet'),
             )}
           </dl>

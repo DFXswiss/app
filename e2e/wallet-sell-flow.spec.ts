@@ -19,7 +19,7 @@ import {
   type SellScenario,
   type WalletSellOptions,
 } from './helpers/wallet-sell-fixtures';
-import { fulfillJson } from './helpers/passkey-wallet';
+import { fulfillJson, SEND_DESTINATION } from './helpers/passkey-wallet';
 
 /**
  * The DFX Web Wallet's own sale on /wallet/sell (switch walletSellFlow): the amount, the review and the confirmation.
@@ -92,6 +92,9 @@ async function quoted(page: Page): Promise<void> {
   await expect(page.getByTestId('wallet-sell-received')).toHaveText(/[1-9]/, { timeout: 30_000 });
   await expect(page.getByTestId('wallet-sell-primary')).toBeEnabled();
 }
+
+// A payment that was prepared again; the fixture wallet prepares every payment with the same fee.
+const PREPARED_AGAIN = /^This payment had to be prepared again\. .*Network fee: 282 sats$/;
 
 const amountField = (page: Page) => page.getByRole('textbox', { name: 'You sell' });
 
@@ -510,11 +513,18 @@ test.describe('wallet sell flow: every step fits the screen without scrolling', 
     await fits(page, 'offer changed');
   });
 
-  // wallet-api answers that the confirmed payment can no longer be sent (410 PrepareExpired): the sale stays on the
-  // review, and the next confirmation prepares its payment again.
+  // wallet-api answers that the confirmed payment can no longer be sent (410 PrepareExpired): it is prepared again, and
+  // the review shows its network fee for a new confirmation. When that one ends as well, the sale stays on the review.
   test('step 2 when the payment of the sale can no longer be sent', async ({ page }) => {
     await openForm(page, 'ok', { desk: { submit: 'expired' } });
     await openReview(page);
+    await page.getByTestId('wallet-sell-confirm').click();
+    await expect(page.getByTestId('wallet-sell-send-error')).toHaveText(PREPARED_AGAIN, { timeout: 60_000 });
+    await expect(page.getByTestId('wallet-sell-network')).toContainText('282 sats');
+    await expect(page.getByTestId('wallet-sell-confirm')).toBeEnabled();
+    await shot(page, 'wallet-sell-prepared-again-390.png');
+    await fits(page, 'payment prepared again');
+
     await page.getByTestId('wallet-sell-confirm').click();
     await expect(page.getByTestId('wallet-sell-send-error')).toHaveText(
       'The payment for this sale had to be stopped. Nothing was sent. Check the sale and confirm it again.',
@@ -646,6 +656,80 @@ test.describe('the offer of a sale changed on the other sale pages', () => {
     await expect(page).toHaveScreenshot('wallet-sell-quote-changed-fiat-balance-390.png', { fullPage: true });
     expect(prepared).toEqual([]);
     expect(unexpected).toEqual([]);
+  });
+});
+
+// A payment that could no longer be sent and was prepared again, on the same three pages: each shows its network fee and
+// waits for a new confirmation. And /sell/info loaded again while the outcome of its payment is unknown.
+test.describe('the payment of a sale on the other sale pages', () => {
+  test.use({ viewport: { width: 390, height: 844 }, contextOptions: { reducedMotion: 'reduce' } });
+
+  const LINK = `&asset-in=BTC&asset-out=CHF&amount-in=${SELL_PAYABLE}&bank-account=${SELL_ACCOUNTS[0].iban}`;
+
+  // /sell/info counts down the 15 minutes of an offer, so its offer is of now; the sale has not arrived.
+  async function openSellInfo(page: Page, submit: 'expired' | 'other-txid'): Promise<void> {
+    await openWalletSell(page, 'ok', { desk: { submit, search: LINK } });
+    await page.route(/\/v1\/sell\/paymentInfos/, (route) =>
+      fulfillJson(route, sellQuote(Number(SELL_PAYABLE), 'CHF', { timestamp: new Date().toISOString() })),
+    );
+    await page.route(/\/v1\/transaction\//, (route) =>
+      fulfillJson(route, { statusCode: 404, message: 'Transaction not found' }, 404),
+    );
+    await navigateInApp(page, '/sell/info');
+    await expect(page.getByText(/is fixed for/)).toBeVisible({ timeout: 30_000 });
+    await page.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+  }
+
+  test('prepared again in the sell form of the app', async ({ page }) => {
+    await openWalletSell(page, 'ok', { desk: { submit: 'expired' }, appForm: true });
+    const sell = page.getByRole('region', { name: 'Sell' });
+    await sell.getByRole('spinbutton').first().fill(SELL_PAYABLE);
+    const confirm = sell.getByRole('button', { name: 'Complete transaction in your wallet' });
+    await confirm.click({ timeout: 30_000 });
+    const notice = sell.getByText(PREPARED_AGAIN);
+    await expect(notice).toBeVisible({ timeout: 60_000 });
+    await expect(confirm).toBeEnabled();
+    await notice.scrollIntoViewIfNeeded();
+    await shot(page, 'wallet-sell-prepared-again-app-form-390.png');
+  });
+
+  test('prepared again on /sell/info', async ({ page }) => {
+    await openSellInfo(page, 'expired');
+    await expect(page.getByTestId('sell-info-payment-error')).toHaveText(PREPARED_AGAIN, { timeout: 60_000 });
+    await expect(page.getByRole('button', { name: 'Complete transaction in your wallet' })).toBeEnabled();
+    await page.mouse.move(0, 0);
+    // The line with the running countdown differs in every run.
+    await expect(page).toHaveScreenshot('wallet-sell-prepared-again-sell-info-390.png', {
+      fullPage: true,
+      mask: [page.getByText(/is fixed for/)],
+    });
+  });
+
+  test('prepared again in the sale into a fiat balance', async ({ page }) => {
+    await openWalletSell(page, 'ok', { desk: { submit: 'expired' } });
+    await navigateInApp(page, '/wallet/fiat-balance?action=sell&currency=CHF');
+    await page.getByLabel('Asset', { exact: true }).selectOption(String(BTC_REGTEST.id));
+    await page.getByLabel('Amount of the asset').fill(SELL_PAYABLE);
+    await page.getByRole('button', { name: 'Continue', exact: true }).click();
+    const pay = page.getByRole('button', { name: 'Pay from wallet' });
+    await pay.click();
+    await expect(page.getByTestId('fiat-sell-prepared-again')).toHaveText(PREPARED_AGAIN, { timeout: 60_000 });
+    await expect(pay).toBeEnabled();
+    await page.mouse.move(0, 0);
+    await expect(page).toHaveScreenshot('wallet-sell-prepared-again-fiat-balance-390.png', { fullPage: true });
+  });
+
+  test('/sell/info loaded again while the outcome of its payment is unknown', async ({ page }) => {
+    await openSellInfo(page, 'other-txid');
+    await expect(page.getByTestId('sell-info-payment-error')).toBeVisible({ timeout: 60_000 });
+    await page.goto(`/sell/info?lang=en${LINK}`);
+    const open = page.getByTestId('sell-info-open-payment');
+    await expect(open).toContainText('0.0005 BTC', { timeout: 30_000 });
+    await expect(page.getByRole('button', { name: 'Check again' })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Complete transaction in your wallet' })).toHaveCount(0);
+    await expect(page.getByText(SEND_DESTINATION)).toHaveCount(0);
+    await page.mouse.move(0, 0);
+    await expect(page).toHaveScreenshot('wallet-sell-open-payment-sell-info-390.png', { fullPage: true });
   });
 });
 
