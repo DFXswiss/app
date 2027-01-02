@@ -523,7 +523,7 @@ build with the switch off has it.
   through the app, its YubiKey for this browser ("Add your YubiKey", owner decision 2026-12-12).
 - `/hardware-key/approve` (staff approve the YubiKey they registered on the dashboard with the YubiKey that already
   counts) has no switch and no role list of its own: the page, its hook and its menu entry read no role, and whether the
-  approval is offered follows `GET /v1/auth/hardwareKey/status` alone. The approval
+  approval is offered follows `GET /v1/auth/hardwareKey/status` and never a role. The approval
   is offered only while the answer has `keySelfApproval: true`; absent, `false` or malformed means not offered: the page
   says so and calls no approval route, and the menu entry ("Approve your YubiKey for the dashboard") is not shown. The
   menu asks for the status when it opens, and only with a session the API marked with a hardware key (claim
@@ -546,8 +546,9 @@ build with the switch off has it.
   (`src/util/hardware-key-approval-stream.ts`), which sends the list of the waiting keys at once and again with every
   change: a key registered while the page is open appears without a reload. The page opens it after its own read of the
   list, opens it again by itself when it ends or breaks (never after a 401, 403 or 404), and closes it when it goes away
-  or gets another token. An API that answers 404 there has no such connection and so does not offer the approval: the
-  page says "not offered", without a button. A change of the list never touches the chosen key or a running confirmation; a chosen key that
+  or gets another token. An API that answers 404 there has no such connection and so does not offer the approval: while
+  the page shows the list or a chosen key it says "not offered" instead, without a button. Like a new list, this never
+  disturbs a running confirmation or its result; a confirmation that ends without a result leads there. A change of the list never touches the chosen key or a running confirmation; a chosen key that
   waits no more ends the choice, at once while nothing runs, else when the confirmation ends without a result, and the
   page says so. While the connection is broken the page works from its read, and only the empty list has "Check again";
   nothing polls. The sitemap
