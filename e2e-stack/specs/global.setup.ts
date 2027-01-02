@@ -8,8 +8,9 @@ import { test as setup } from '@playwright/test';
 import { ethers } from 'ethers';
 import { Client } from 'pg';
 import type { ClientConfig } from 'pg';
-import { loginAs, signatureLogin, testWallet } from './fixtures/auth';
-import { HARDWARE_KEY_STAFF_WALLETS } from './fixtures/test-data';
+import { decodeJwtPayload, loginAs, signatureLogin, testWallet } from './fixtures/auth';
+import type { TestWallet } from './fixtures/auth';
+import { HARDWARE_KEY_STAFF_WALLETS, ROLE_WALLET_INDEX } from './fixtures/test-data';
 import { queryOne, withDb } from './fixtures/db';
 import { runSwitchSet } from './fixtures/feature-switches';
 import { checkSwitchSetOfTheBuilds } from './fixtures/switch-set-of-builds';
@@ -110,20 +111,20 @@ async function seedDepositAddresses(): Promise<void> {
  * Elevated endpoints (Admin/Compliance/Support/RealUnit/Debug) require both a non-empty
  * user_data.verifiedName (set by loginAs) AND the account's user_data.id in the in-memory
  * HasStaffKycClearance set. That set is populated by ProcessService.resyncStaffKycClearance
- * every ~30s from the staffKycClearance setting row. We write that setting ourselves (instead
- * of waiting for the once-a-minute StaffKycClearanceService.syncStaffKycClearance cron) and
- * poll GET /v1/userData until the Admin JWT no longer gets STAFF_KYC_REQUIRED.
+ * every ~30s from the staffKycClearance setting row, in each API process for itself. We write that
+ * setting ourselves (instead of waiting for the once-a-minute
+ * StaffKycClearanceService.syncStaffKycClearance cron) and then wait until every seeded account
+ * of a gated role is cleared in every API process the specs use (waitForStaffKycClearance). One
+ * cleared account does not speak for the others: the cron can run in the middle of this seeding and
+ * store a list of only the accounts that exist by then.
  */
 async function seedStaffKycClearance(): Promise<void> {
   const roles = ['User', 'Admin', 'SuperAdmin', 'Compliance', 'Support', 'Marketing', 'RealUnit', 'Debug'] as const;
   const userDataIds = new Set<number>();
-  let adminJwt: string | undefined;
+  const accounts: ClearanceAccount[] = [];
 
   for (const role of roles) {
-    const { jwt, userId } = await loginAs(role);
-    if (role === 'Admin') {
-      adminJwt = jwt;
-    }
+    const { userId, wallet } = await loginAs(role);
     const row = await queryOne<{ userDataId: number }>(
       `SELECT "userDataId" AS "userDataId" FROM "user" WHERE id = $1`,
       [userId],
@@ -132,10 +133,13 @@ async function seedStaffKycClearance(): Promise<void> {
       throw new Error(`seedStaffKycClearance: no userDataId for role ${role} (user id ${userId}) after loginAs`);
     }
     userDataIds.add(row.userDataId);
-  }
-
-  if (!adminJwt) {
-    throw new Error('seedStaffKycClearance: Admin JWT missing after loginAs loop');
+    if (KYC_GATED_ROLES.has(role)) {
+      accounts.push({
+        name: `wallet ${ROLE_WALLET_INDEX[role]} (${role}, user_data ${row.userDataId})`,
+        userDataId: row.userDataId,
+        token: await clearanceProbeToken(wallet, role),
+      });
+    }
   }
 
   // hardware-key.spec.ts gives each case its own staff wallet (the keys of an account outlive a case - an account adds
@@ -160,6 +164,13 @@ async function seedStaffKycClearance(): Promise<void> {
       throw new Error(`seedStaffKycClearance: no userDataId for hardware-key wallet ${index} after its login`);
     }
     userDataIds.add(row.userDataId);
+    if (KYC_GATED_ROLES.has(role)) {
+      accounts.push({
+        name: `wallet ${index} (${role}, user_data ${row.userDataId})`,
+        userDataId: row.userDataId,
+        token: await clearanceProbeToken(wallet, role),
+      });
+    }
   }
 
   const clearanceValue = JSON.stringify([...userDataIds]);
@@ -171,35 +182,113 @@ async function seedStaffKycClearance(): Promise<void> {
     );
   });
 
-  // resyncStaffKycClearance runs every 30s with up to ~15s jitter → poll up to 90s.
-  const pollIntervalMs = 2500;
-  const timeoutMs = 90000;
-  const deadline = Date.now() + timeoutMs;
-  const base = apiBase();
+  await waitForStaffKycClearance(accounts);
+}
 
-  while (Date.now() < deadline) {
-    const res = await fetch(`${base}/v1/userData`, {
-      headers: { Authorization: `Bearer ${adminJwt}` },
+interface ClearanceAccount {
+  /** Wallet index, role and user_data id, for the message of a wait that ran out. */
+  name: string;
+  userDataId: number;
+  /** A Debug token of the account (clearanceProbeToken). */
+  token: string;
+}
+
+/**
+ * The seeded roles whose accounts the API's clearance job keeps in the list (ClearanceRelevantRoles of
+ * api/src/subdomains/generic/user/models/user/staff-kyc-clearance.service.ts). User and Marketing reach no gated
+ * endpoint and drop out of the list with the next run of the job, so nothing waits for them.
+ */
+const KYC_GATED_ROLES: ReadonlySet<string> = new Set([
+  'Admin',
+  'SuperAdmin',
+  'Compliance',
+  'Support',
+  'RealUnit',
+  'Debug',
+]);
+
+/**
+ * A token with which the clearance of an account can be asked. The clearance belongs to the account, not to its role,
+ * and Debug is the one gated role whose token needs no YubiKey proof. So the account holds Debug for one login and
+ * then gets its own role back, and its key state stays untouched: each case of hardware-key.spec.ts starts from it.
+ */
+async function clearanceProbeToken(wallet: TestWallet, role: string): Promise<string> {
+  const setRole = (value: string): Promise<void> =>
+    withDb(async (client) => {
+      await client.query('UPDATE "user" SET role = $1 WHERE address = $2', [value, wallet.address]);
     });
-    const body = await res.text();
-    if (!(res.status === 403 && body.includes('STAFF_KYC_REQUIRED'))) {
-      if (!res.ok) {
-        throw new Error(`seedStaffKycClearance: GET /v1/userData returned unexpected ${res.status}: ${body}`);
-      }
-      return;
-    }
-    await new Promise((r) => setTimeout(r, pollIntervalMs));
-  }
 
+  await setRole('Debug');
+  const token = await signatureLogin(wallet);
+  await setRole(role);
+
+  const tokenRole = decodeJwtPayload(token).role;
+  if (tokenRole !== 'Debug') {
+    throw new Error(`clearanceProbeToken: the token of ${wallet.address} has the role "${tokenRole}", not "Debug"`);
+  }
+  return token;
+}
+
+/**
+ * The API processes whose gated endpoints the specs call; each holds a clearance list of its own. compose.tests.yml
+ * names the three further ones of hardware-key.spec.ts; scripts/page-stack.sh starts the api process alone.
+ */
+function clearanceProcesses(): [name: string, base: string][] {
+  const further: [string, string | undefined][] = [
+    ['api-webauthn', process.env.E2E_WEBAUTHN_API_URL],
+    ['api-switch-off', process.env.E2E_SWITCH_OFF_API_URL],
+    ['api-approval', process.env.E2E_APPROVAL_API_URL],
+  ];
+  return [['api', apiBase()], ...further.filter((entry): entry is [string, string] => !!entry[1])];
+}
+
+// The list can be stale until the clearance job ran again (every 60 s, up to 30 s jitter) and each process loaded it
+// (every 30 s, up to 15 s jitter): 135 s and some room.
+const CLEARANCE_TIMEOUT_MS = 150_000;
+const CLEARANCE_POLL_INTERVAL_MS = 2_500;
+
+/**
+ * Waits until every account is cleared in every API process: GET /v1/support/:id/scorechain (entry roles Compliance
+ * and Debug, reads only) answers 200 instead of 403 STAFF_KYC_REQUIRED. Any other answer fails at once. A wait that
+ * runs out names every account that is still not cleared, and the process.
+ */
+async function waitForStaffKycClearance(accounts: ClearanceAccount[]): Promise<void> {
+  const deadline = Date.now() + CLEARANCE_TIMEOUT_MS;
+
+  const uncleared = await Promise.all(
+    clearanceProcesses().map(async ([apiProcess, base]) => {
+      let waiting = accounts;
+      for (;;) {
+        const refused: ClearanceAccount[] = [];
+        for (const account of waiting) {
+          if (!(await isCleared(account, apiProcess, base))) refused.push(account);
+        }
+        waiting = refused;
+        if (!waiting.length || Date.now() >= deadline) return waiting.map(({ name }) => `${name} at ${apiProcess}`);
+        await new Promise((r) => setTimeout(r, CLEARANCE_POLL_INTERVAL_MS));
+      }
+    }),
+  ).then((lists) => lists.flat());
+
+  if (uncleared.length) {
+    throw new Error(
+      `waitForStaffKycClearance: after ${CLEARANCE_TIMEOUT_MS / 1000} s the API still answers STAFF_KYC_REQUIRED for ` +
+        `${uncleared.join(', ')}. The setting staffKycClearance was written by global.setup and is rebuilt every minute ` +
+        'by StaffKycClearanceService.syncStaffKycClearance; ProcessService.resyncStaffKycClearance should load it into ' +
+        'each API process every ~30 s. One of the two did not run, or the account lost its staff role or verified name.',
+    );
+  }
+}
+
+async function isCleared(account: ClearanceAccount, apiProcess: string, base: string): Promise<boolean> {
+  const res = await fetch(`${base}/v1/support/${account.userDataId}/scorechain`, {
+    headers: { Authorization: `Bearer ${account.token}` },
+  });
+  const body = await res.text();
+  if (res.ok) return true;
+  if (res.status === 403 && body.includes('STAFF_KYC_REQUIRED')) return false;
   throw new Error(
-    'seedStaffKycClearance timed out after 90s waiting for GET /v1/userData to stop returning ' +
-      'STAFF_KYC_REQUIRED. global.setup wrote the staffKycClearance setting directly (to avoid ' +
-      'waiting for the once-a-minute StaffKycClearanceService.syncStaffKycClearance cron); ' +
-      'ProcessService.resyncStaffKycClearance (api/src/shared/services/process.service.ts) should ' +
-      'copy that setting into the in-memory Set used by HasStaffKycClearance ' +
-      '(api/src/shared/auth/staff-kyc-clearance.ts) every ~30s. If this timeout is hit, resync ' +
-      "stopped running or the setting write did not take — every later loginAs('Support') etc. " +
-      'would otherwise fail confusingly at /staff-kyc-required instead of here.',
+    `waitForStaffKycClearance: GET /v1/support/:id/scorechain at ${apiProcess} answered ${res.status} for ${account.name}: ${body}`,
   );
 }
 
@@ -352,6 +441,8 @@ setup('seed deposit addresses for e2e stack', async () => {
 
 setup('seed staff KYC clearance for e2e roles', async () => {
   setup.skip(process.env.E2E_NO_STAFF === '1', 'scripts/response-times/measure.js: the page needs no staff account');
+  // The logins and the whole wait, so that the wait ends with its own message and not with Playwright's.
+  setup.setTimeout(CLEARANCE_TIMEOUT_MS + 90_000);
   await seedStaffKycClearance();
 });
 

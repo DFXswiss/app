@@ -52,8 +52,13 @@ clearance: a non-empty `user_data.verifiedName` plus the account's `user_data.id
 in-memory `staffKycClearance` set. `loginAs` sets `verifiedName` on every call.
 `global.setup.ts` seeds the `staffKycClearance` setting for the eight roles User, Admin, SuperAdmin,
 Compliance, Support, Marketing, RealUnit and Debug once per test run (a VipPartner does not need it on the
-routes of the onboarding-fee dashboard; an Admin or SuperAdmin does) and polls until the API's ~30s `resyncStaffKycClearance` picks it up — so elevated
-roles reach gated endpoints/screens instead of being redirected to `/staff-kyc-required`.
+routes of the onboarding-fee dashboard; an Admin or SuperAdmin does) and for the staff wallets of
+`hardware-key.spec.ts` (`HARDWARE_KEY_STAFF_WALLETS`). It then waits until every one of these accounts with a gated role
+(all but User and Marketing) is cleared in each API process the specs use (`api`, `api-webauthn`, `api-switch-off`,
+`api-approval`): every process loads the setting for itself with its ~30s `resyncStaffKycClearance`, and the API's
+once-a-minute job can store a partial list while the seeding runs. The wait is bounded (150 s) and fails with the
+accounts that stayed uncleared and the process — so elevated roles reach gated endpoints/screens instead of being
+redirected to `/staff-kyc-required`.
 
 **ChargebackBase fee seed**
 
