@@ -64,6 +64,8 @@ import { PASSKEY_ERROR_SESSION } from '../components/home/wallet/passkey-error-t
 import { PRICES_NOT_CURRENT } from '../components/home/wallet/passkey-fiat-value';
 import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
 import {
+  LIVE_BACKOFF_MAX_MS,
+  LIVE_BACKOFF_MIN_MS,
   LIVE_DEBOUNCE_MS,
   publishAssetChange,
   publishLiveVersion,
@@ -923,6 +925,43 @@ describe('the page of an open wallet', () => {
     },
   );
 
+  // The event that asked for the read comes only once: without a repetition the part would stay marked until the next
+  // event of its kind, which may be far away.
+  it.each(failing)(
+    'reads the %s again by itself after its read in the background failed, marked until the answer',
+    async (_part, call, mark) => {
+      jest.useFakeTimers();
+      try {
+        const api = client();
+        await show();
+        const before = api[call].mock.calls.length;
+        api[call].mockRejectedValueOnce(BROKEN).mockRejectedValueOnce(BROKEN);
+        act(() => publishLiveVersion());
+        await settle();
+        expect(marks()).toEqual([mark]);
+        expect(api[call]).toHaveBeenCalledTimes(before + 1);
+        // The first repetition comes within 1 s and fails as well: the mark stays.
+        await act(async () => {
+          jest.advanceTimersByTime(LIVE_BACKOFF_MIN_MS);
+        });
+        expect(api[call]).toHaveBeenCalledTimes(before + 2);
+        expect(marks()).toEqual([mark]);
+        // The second one, within 2 s more, is answered: the mark goes, and nothing asks again.
+        await act(async () => {
+          jest.advanceTimersByTime(LIVE_BACKOFF_MIN_MS * 2);
+        });
+        expect(api[call]).toHaveBeenCalledTimes(before + 3);
+        expect(marks()).toEqual([]);
+        await act(async () => {
+          jest.advanceTimersByTime(LIVE_BACKOFF_MAX_MS * 2);
+        });
+        expect(api[call]).toHaveBeenCalledTimes(before + 3);
+      } finally {
+        jest.useRealTimers();
+      }
+    },
+  );
+
   it.each(failing)('reads the marked %s again with Try again, and shows that it loads', async (_part, call) => {
     const api = client();
     await show();
@@ -1487,6 +1526,42 @@ describe('the comparison of the prices with their source', () => {
     client();
     await show();
     expect(comparison()).toHaveTextContent(COMPARING);
+  });
+
+  // The event of the end comes only once: a read of the progress that fails then must not leave the line standing.
+  it('reads the progress again by itself when its read after the event of the end fails', async () => {
+    jest.useFakeTimers();
+    try {
+      mockReloadPrices.mockResolvedValue(running);
+      mockPriceReload.mockResolvedValue(running);
+      client();
+      await show();
+      expect(comparison()).toHaveTextContent(COMPARING);
+      expect(mockPriceReload).toHaveBeenCalledTimes(1);
+      mockPriceReload.mockReset().mockRejectedValueOnce(BROKEN).mockRejectedValueOnce(BROKEN).mockResolvedValue(done);
+      act(() => publishLiveVersion());
+      await settle();
+      expect(mockPriceReload).toHaveBeenCalledTimes(1);
+      expect(comparison()).toHaveTextContent(COMPARING);
+      // The first repetition comes within 1 s and fails as well: the line stays.
+      await act(async () => {
+        jest.advanceTimersByTime(LIVE_BACKOFF_MIN_MS);
+      });
+      expect(mockPriceReload).toHaveBeenCalledTimes(2);
+      expect(comparison()).toHaveTextContent(COMPARING);
+      // The second one, within 2 s more, is answered with the end: the line goes, and nothing reads again.
+      await act(async () => {
+        jest.advanceTimersByTime(LIVE_BACKOFF_MIN_MS * 2);
+      });
+      expect(mockPriceReload).toHaveBeenCalledTimes(3);
+      expect(comparison()).not.toBeInTheDocument();
+      await act(async () => {
+        jest.advanceTimersByTime(LIVE_BACKOFF_MAX_MS * 2);
+      });
+      expect(mockPriceReload).toHaveBeenCalledTimes(3);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('asks nothing offline, and compares once the connection is back', async () => {

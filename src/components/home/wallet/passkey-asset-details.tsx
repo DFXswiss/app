@@ -27,7 +27,7 @@ import { PASSKEY_ERROR_SESSION } from './passkey-error-text';
 import { PRICES_NOT_CURRENT } from './passkey-fiat-value';
 import { GlassDesignContext } from './passkey-glass/context';
 import { lockWallet } from './passkey-guard';
-import { useAssetVersion, useLiveInterrupted, usePushedVersion } from './passkey-live';
+import { liveReadRefused, liveRetryDelay, useAssetVersion, useLiveInterrupted, usePushedVersion } from './passkey-live';
 import { OFFLINE_HINT, useOnline } from './passkey-offline';
 import { formatAssetBalance, formatSyncedAt, readRegistryCache } from './passkey-portfolio';
 import { SYNCING } from './passkey-portfolio-chart';
@@ -64,7 +64,8 @@ export const OUTDATED_AFTER_MS = 1_000;
 
 // One read of wallet-api. `key` names what is asked for: with another key the answer before is gone and the read loads
 // again, as after `retry`. `refresh` reads the same again in the background: the shown answer stays until the new one is
-// in. A read that fails or takes longer than OUTDATED_AFTER_MS marks it as outdated, until a read succeeds. Without
+// in. A read that fails or takes longer than OUTDATED_AFTER_MS marks it as outdated, until a read succeeds; the failed
+// one is repeated by itself until it is answered (liveRetryDelay), because its event does not come again. Without
 // `read` (offline, or its input is not known yet) nothing is asked: it shows what it has, else it loads, and it reads once
 // `read` is there.
 function useAssetRead<T>(
@@ -77,31 +78,46 @@ function useAssetRead<T>(
   const [answer, setAnswer] = useState<{ asked: string; read: AssetRead<T> }>();
   const readRef = useRef(read);
   readRef.current = read;
+  const shownRef = useRef(answer);
+  shownRef.current = answer;
   const ready = read !== undefined;
 
   useEffect(() => {
-    const asking = readRef.current?.();
-    if (!asking) return;
     let cancelled = false;
+    let failures = 0;
+    let slow: ReturnType<typeof setTimeout> | undefined;
+    let again: ReturnType<typeof setTimeout> | undefined;
     // The shown answer of the same question, marked; undefined without one.
     const marked = (shown?: { asked: string; read: AssetRead<T> }) =>
       shown?.asked === asked && shown.read.status === 'ready'
         ? { asked, read: { ...shown.read, outdated: true } }
         : undefined;
-    const slow = setTimeout(() => setAnswer((shown) => marked(shown) ?? shown), OUTDATED_AFTER_MS);
-    asking
-      .then((data) => {
-        if (!cancelled) setAnswer({ asked, read: { status: 'ready', data, outdated: false } });
-      })
-      .catch((error: unknown) => {
-        if (cancelled) return;
-        const failure = assetReadFailure(error);
-        setAnswer((shown) => (failure === 'error' && marked(shown)) || { asked, read: { status: 'failed', failure } });
-      })
-      .finally(() => clearTimeout(slow));
+    const ask = () => {
+      const asking = readRef.current?.();
+      if (!asking) return;
+      slow = setTimeout(() => setAnswer((shown) => marked(shown) ?? shown), OUTDATED_AFTER_MS);
+      asking
+        .then((data) => {
+          if (!cancelled) setAnswer({ asked, read: { status: 'ready', data, outdated: false } });
+        })
+        .catch((error: unknown) => {
+          if (cancelled) return;
+          const failure = assetReadFailure(error);
+          const kept = failure === 'error' && marked(shownRef.current) !== undefined;
+          setAnswer((shown) => (kept && marked(shown)) || { asked, read: { status: 'failed', failure } });
+          // The event that asked for this read comes only once: a shown answer stays marked, and the read is repeated
+          // until wallet-api answers it, unless it refuses the read for good.
+          if (!kept || liveReadRefused(error)) return;
+          again = setTimeout(ask, liveRetryDelay(failures));
+          failures += 1;
+        })
+        .finally(() => clearTimeout(slow));
+    };
+    ask();
     return () => {
       cancelled = true;
       clearTimeout(slow);
+      clearTimeout(again);
     };
   }, [asked, ready, refresh]);
 
@@ -145,8 +161,9 @@ const ASKING: Comparison = { status: 'asking' };
 // asked for has a "Try again" in its own line, which asks for that one alone. The page says that each runs
 // until wallet-api says that it ended. No timer asks: the live kinds `priceReload` and `balanceReload` of the account
 // raise `refresh` with the request and with its end, and only then, and once when the request is answered, the page
-// reads the progress. `ended` counts the ends the page has seen, for a part that must be read again after it: the read
-// that came with the event may have started before the end. A wallet-api without the route (404), or with it switched
+// reads the progress; only a read of it that failed is repeated by itself until it is answered (liveRetryDelay).
+// `ended` counts the ends the page has seen, for a part that must be read again after it: the read that came with the
+// event may have started before the end. A wallet-api without the route (404), or with it switched
 // off (403), compares nothing and the page shows what is stored, as before; an ended session is found by the reads.
 // Whoever used up the budget of the account (429) follows the reload that is there. Offline nothing is asked.
 function useComparison(
@@ -184,20 +201,29 @@ function useComparison(
   useEffect(() => {
     if (requestedAt === undefined || !online) return;
     let cancelled = false;
-    COMPARED[what]
-      .progress(token)
-      .then(
-        // A later request, of another device, ends later: its end is the one that counts.
-        (progress) => progress.doneAt !== null && (progress.requestedAt ?? '') >= requestedAt,
-        () => false,
-      )
-      .then((done) => {
-        if (!done || cancelled) return;
-        setComparison(NO_COMPARISON);
-        setEnded((n) => n + 1);
-      });
+    let failures = 0;
+    let again: ReturnType<typeof setTimeout> | undefined;
+    const read = () => {
+      COMPARED[what].progress(token).then(
+        (progress) => {
+          // A later request, of another device, ends later: its end is the one that counts.
+          if (cancelled || progress.doneAt === null || (progress.requestedAt ?? '') < requestedAt) return;
+          setComparison(NO_COMPARISON);
+          setEnded((n) => n + 1);
+        },
+        (error: unknown) => {
+          // The event of the end comes only once: a read that failed is repeated until wallet-api answers it, unless
+          // it refuses the read for good.
+          if (cancelled || liveReadRefused(error)) return;
+          again = setTimeout(read, liveRetryDelay(failures));
+          failures += 1;
+        },
+      );
+    };
+    read();
     return () => {
       cancelled = true;
+      clearTimeout(again);
     };
   }, [what, token, online, refresh, requestedAt]);
 
