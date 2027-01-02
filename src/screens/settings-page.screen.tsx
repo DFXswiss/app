@@ -9,7 +9,7 @@ import { FeatureFlags } from 'src/config/feature-flags';
 import { PhoneCallTimeLabels } from 'src/config/labels';
 import { useAppHandlingContext } from 'src/contexts/app-handling.context';
 import { useSettingsContext } from 'src/contexts/settings.context';
-import { useWalletDesign } from 'src/contexts/wallet-design.context';
+import { useAppDesign } from 'src/contexts/wallet-design.context';
 import { useAnchor } from 'src/hooks/anchor.hook';
 import { useUserGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
@@ -28,9 +28,9 @@ const byId = <T extends { id: number }>(list: T[], id: string): T => list.find((
  * page of somebody else frames it, so a framed page never gets this one, which offers it.
  */
 export default function SettingsPageScreen(): JSX.Element {
-  const isStandalone = useWalletDesign();
+  const hasAppDesign = useAppDesign();
   const { isEmbedded } = useAppHandlingContext();
-  return isStandalone && !isEmbedded ? <SettingsPage /> : <EmbeddedSettings />;
+  return hasAppDesign && !isEmbedded ? <SettingsPage /> : <EmbeddedSettings />;
 }
 
 function SettingsPage(): JSX.Element {

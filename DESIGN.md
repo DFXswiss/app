@@ -437,7 +437,8 @@ decision as `usesWalletDesign`; no page or component makes one of its own.
 
 - A screen that is shown in several of them keeps its present look in all but the first. `/buy` is one: the widget and
   iframes show it, and so does `/wallet/buy`, where `usesWalletDesign` is true as well. So the condition is
-  `usesWalletDesign` **and** not the wallet area.
+  `usesWalletDesign` **and** not the wallet area. A page asks for it with `useAppDesign()`
+  (`src/contexts/wallet-design.context.tsx`).
 - **The glass design** (`src/wallet-glass.css`, `.dfx-wallet-glass`) is the source of this file. It stays in the wallet.
   Where the wallet and the app share a component, as the rows and the unfolding row, a block of `blocks.tsx` holds the
   elements and the behaviour, and each side hands it its own class names (`look`). So neither look depends on the other.

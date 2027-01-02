@@ -172,7 +172,7 @@ export function Layout({ children }: PropsWithChildren): JSX.Element {
             {usesWalletDesign && title && !hasPageHeading && <h1 className="dfx-wallet-page-heading">{title}</h1>}
             {usesWalletDesign && isTradeStart && <TradeNavigation currentPath={currentPath} title={title} />}
             {pathname.startsWith('/support') && <InfoBannerComponent />}
-            <WalletDesignProvider enabled={usesWalletDesign}>
+            <WalletDesignProvider enabled={usesWalletDesign} inWalletArea={isWalletArea(pathname)}>
               <GlassDesignContext.Provider value={usesGlassDesign ? scanOrigin : null}>
                 <GlassChoiceContext.Provider value={glass}>{children}</GlassChoiceContext.Provider>
               </GlassDesignContext.Provider>
