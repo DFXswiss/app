@@ -101,13 +101,18 @@ describe('a payment of a 2-of-3 wallet', () => {
     expect(sender.cancel).toHaveBeenCalledWith('prep-1');
   });
 
-  it('ends with the reason of a payment that expired at wallet-api, without another question', async () => {
-    const expired = coded('PrepareExpired');
-    sender.send.mockRejectedValue(coded('confirmation-failed', { prepared: PREPARED, signed: SIGNED, cause: expired }));
-    await expect(sendFromKeySet(send, SET, INPUT, confirm, signers, again)).rejects.toBe(expired);
-    expect(again).not.toHaveBeenCalled();
-    expect(sender.cancel).not.toHaveBeenCalled();
-  });
+  it.each(['PrepareExpired', 'PrepareNotFound'])(
+    'ends with %s of wallet-api, without another question',
+    async (code) => {
+      const expired = coded(code);
+      sender.send.mockRejectedValue(
+        coded('confirmation-failed', { prepared: PREPARED, signed: SIGNED, cause: expired }),
+      );
+      await expect(sendFromKeySet(send, SET, INPUT, confirm, signers, again)).rejects.toBe(expired);
+      expect(again).not.toHaveBeenCalled();
+      expect(sender.cancel).not.toHaveBeenCalled();
+    },
+  );
 
   // The signed payment is kept in this tab only: a lock drops it at once, also while the page asks.
   it.each([

@@ -66,6 +66,7 @@ import PasskeyHardwareMultisigSend, {
 import { getLiveVersion, LOST_LIVE_EVENT, publishLiveVersion } from '../components/home/wallet/passkey-live';
 import { getEndedPayment, setEndedPayment } from '../components/home/wallet/passkey-lock';
 import { getOpenPasskey, setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
+import { prepareEnded } from '../components/home/wallet/passkey-submit';
 import { paymentErrorText } from '../components/home/wallet/passkey-transfer';
 import { SendPageStepContext, type SendPageStep } from '../components/home/wallet/passkey-wallet-page';
 import { FeatureFlags } from '../config/feature-flags';
@@ -352,7 +353,7 @@ describe('a payment signed by two BitBox02', () => {
     expect(outer.report).toHaveBeenLastCalledWith('Send', { inset: true });
   });
 
-  it('shows fee rate, change, time and signatures with the review, and no other signer to choose', async () => {
+  it('shows fee rate, change and signatures with the review, and no other signer to choose', async () => {
     await open(THREE_DEVICES);
     await pay('open');
     const details = screen.getByTestId('multisig-send-details');
@@ -557,87 +558,107 @@ describe('the confirmation of a payment that both keys signed', () => {
   });
 });
 
-describe('a signed payment whose time is over', () => {
-  const unconfirmed = () =>
-    coded('confirmation-failed', { prepared: lastSend().prepared, signed: SIGNED, cause: coded('x') });
-  let refuse!: () => void;
-
-  beforeEach(() => {
-    jest.useFakeTimers();
-    lifetime = 1000;
-    submit = () => new Promise((_, reject) => (refuse = () => reject(unconfirmed())));
-  });
-
-  it.each([
-    ['while its confirmation is asked again', true],
-    ['before its confirmation failed', false],
-  ])('is over %s: no confirmation can send it any more', async (_name, asked) => {
-    await open(THREE_DEVICES);
-    const { done } = await pay();
-    await plug(0);
-    await plug(1);
-    if (asked) await act(async () => refuse());
-    expect(screen.queryByTestId('multisig-send-again') !== null).toBe(asked);
-    await act(async () => {
-      jest.advanceTimersByTime(1000);
-    });
-    if (!asked) await act(async () => refuse());
-    expect(((await done()) as Failure).code).toBe('prepare-expired');
-    expect(screen.queryByTestId('multisig-send-again')).not.toBeInTheDocument();
-  });
-});
-
-describe('a payment whose time ends while a step before its submit still waits', () => {
-  const pass = (ms: number) =>
+// CONTRIBUTING.md: a prepared Bitcoin payment has no time limit. Only an answer of wallet-api ends it.
+describe('the time of a prepared payment', () => {
+  const wait = () =>
     act(async () => {
-      jest.advanceTimersByTime(ms);
+      jest.advanceTimersByTime(24 * 60 * 60 * 1000);
     });
-  let go!: () => void;
-  const held = () => new Promise<void>((resolve) => (go = resolve));
-
-  beforeEach(() => {
-    jest.useFakeTimers();
-    lifetime = 1000;
-  });
 
   it.each([
-    ['the confirmation with the passkey', () => (gate = held), 0],
-    ['what puts the two signatures together', () => (combine = held), 2],
-  ])('is over at that moment while it waits for %s, and never submitted after it', async (_name, hold, signers) => {
-    hold();
-    const sent = jest.fn(async () => SENT);
-    submit = sent;
+    ['is over already', -1000],
+    ['ends meanwhile', 1000],
+  ])('changes nothing where its `expiresAt` %s: it is confirmed, signed and sent', async (_name, until) => {
+    jest.useFakeTimers();
+    lifetime = until;
     await open(THREE_DEVICES);
-    const { done } = await pay();
-    for (let position = 0; position < signers; position++) await plug(position);
-    await pass(1000);
-    expect(((await done()) as Failure).code).toBe('prepare-expired');
-    expect(onHeld).toHaveBeenLastCalledWith(false);
-    await act(async () => go());
-    expect(mockOpen).toHaveBeenCalledTimes(signers);
-    expect(sent).not.toHaveBeenCalled();
-  });
-
-  it('is over at that moment while its second confirmation runs', async () => {
-    submit = () => lastSend().during(held);
-    await open(THREE_DEVICES);
-    const { done } = await pay();
+    const { decide, done } = await pay('open');
+    expect(screen.getByTestId('multisig-send-details')).not.toHaveTextContent('until');
+    expect(waitingTimers()).toBe(0);
+    await wait();
+    await decide(true);
+    await wait();
     await plug(0);
+    await wait();
+    expect(signatures()).toHaveTextContent('1 of 2 signatures');
+    expect(waitingTimers()).toBe(0);
     await plug(1);
-    await pass(1000);
-    expect(((await done()) as Failure).code).toBe('prepare-expired');
-  });
-
-  it('keeps the outcome of a submit that had started', async () => {
-    let sent!: (result: unknown) => void;
-    submit = () => new Promise((resolve) => (sent = resolve));
-    await open(THREE_DEVICES);
-    const { done } = await pay();
-    await plug(0);
-    await plug(1);
-    await pass(1000);
-    await act(async () => sent(SENT));
     expect(await done()).toBe(SENT);
+    expect(sends).toHaveLength(1);
+  });
+
+  // The panel prepares such a payment again, once, and shows it for a new confirmation (passkey-transfer.tsx).
+  it.each<[string, () => void, number]>([
+    [
+      'before the first key signs',
+      () => (gate = async () => Promise.reject(coded('prepare-expired', { cause: coded('PrepareExpired') }))),
+      0,
+    ],
+    [
+      'at the submit',
+      () =>
+        (submit = async () =>
+          Promise.reject(
+            coded('submit-refused', {
+              prepared: lastSend().prepared,
+              signed: SIGNED,
+              refusal: { code: 'PrepareNotFound' },
+            }),
+          )),
+      2,
+    ],
+    [
+      'at its second confirmation',
+      () =>
+        (submit = async () =>
+          Promise.reject(
+            coded('confirmation-failed', {
+              prepared: lastSend().prepared,
+              signed: SIGNED,
+              cause: coded('PrepareExpired'),
+            }),
+          )),
+      2,
+    ],
+  ])(
+    'is over when wallet-api says so %s: nothing was sent, and it can be prepared again',
+    async (_name, end, count) => {
+      end();
+      await open(THREE_DEVICES);
+      const first = await pay();
+      for (let position = 0; position < count; position++) await plug(position);
+      expect(prepareEnded(await first.done())).toBe(true);
+      expect(screen.queryByTestId('multisig-send-again')).not.toBeInTheDocument();
+      expect(onHeld).toHaveBeenLastCalledWith(false);
+      expect(onEnded).not.toHaveBeenCalled();
+      expect(mockPanel.sentStatus).toBeUndefined();
+
+      gate = async () => undefined;
+      submit = async () => SENT;
+      const second = await pay();
+      expect(second.confirm).toHaveBeenCalledTimes(1);
+      expect(signatures()).toHaveTextContent('0 of 2 signatures');
+      await plug(0);
+      await plug(1);
+      expect(await second.done()).toBe(SENT);
+      expect(sends).toHaveLength(2);
+    },
+  );
+
+  it('is no reason to prepare one again that may have been sent', async () => {
+    submit = async () =>
+      Promise.reject(
+        coded('submit-unknown', {
+          prepared: lastSend().prepared,
+          signed: SIGNED,
+          refusal: { code: 'PrepareExpired' },
+        }),
+      );
+    await open(THREE_DEVICES);
+    const { done } = await pay();
+    await plug(0);
+    await plug(1);
+    expect(prepareEnded(await done())).toBe(false);
     expect(onHeld).toHaveBeenLastCalledWith(true);
   });
 });
@@ -759,107 +780,6 @@ describe('a payment that ends before both keys signed', () => {
     await act(async () => pageBack());
     await act(async () => sent(SENT));
     expect(await done()).toBe(SENT);
-  });
-
-  it('is over with its time while its review is open, and a late yes signs nothing', async () => {
-    jest.useFakeTimers();
-    lifetime = 1000;
-    await open(WITH_WALLET);
-    const { decide, done } = await pay('open');
-    await act(async () => {
-      jest.advanceTimersByTime(999);
-    });
-    expect(screen.getByTestId('multisig-send-details')).toHaveTextContent('Can be signed until');
-    await act(async () => {
-      jest.advanceTimersByTime(1);
-    });
-    const failure = (await done()) as Failure;
-    expect(failure.code).toBe('prepare-expired');
-    expect(paymentErrorText(failure)).toBe('This payment has expired. Nothing was sent. Please start it again.');
-    expect(screen.queryByTestId('multisig-send-details')).not.toBeInTheDocument();
-    await decide(true);
-    expect(mockWalletSigner).not.toHaveBeenCalled();
-    expect(onHeld).not.toHaveBeenCalledWith(true);
-    // The account is read before the payment and once after its end.
-    expect(load).toHaveBeenCalledTimes(2);
-    expect(waitingTimers()).toBe(0);
-  });
-
-  it('is over with its time, while it waits for a device', async () => {
-    jest.useFakeTimers();
-    lifetime = 1000;
-    await open(THREE_DEVICES);
-    const { done } = await pay();
-    await plug(0);
-    act(() => {
-      jest.advanceTimersByTime(1000);
-    });
-    expect(((await done()) as Failure).code).toBe('prepare-expired');
-  });
-
-  it('is not over at once where its time is longer than a timer can wait', async () => {
-    jest.useFakeTimers();
-    lifetime = 60 * 24 * 60 * 60 * 1000;
-    await open(THREE_DEVICES);
-    await pay();
-    await act(async () => {
-      jest.advanceTimersByTime(1000);
-    });
-    await plug(0);
-    expect(screen.getByTestId('multisig-send-signing')).toHaveTextContent('1 of 2 signatures');
-  });
-
-  it('is over with its time, while a device shows it, and takes no signer after it', async () => {
-    jest.useFakeTimers();
-    lifetime = 1000;
-    await open(THREE_DEVICES);
-    const { done } = await pay();
-    const device = bitbox(0);
-    let sign!: (error: unknown) => void;
-    device.signPsbt.mockReturnValueOnce(new Promise((_, reject) => (sign = reject)));
-    mockOpen.mockResolvedValueOnce(device);
-    await click(CONNECT);
-    await act(async () => {
-      jest.advanceTimersByTime(1000);
-    });
-    expect(mockClose).toHaveBeenCalledWith(device);
-    await act(async () => sign(coded('hardware-device-error')));
-    expect(((await done()) as Failure).code).toBe('prepare-expired');
-  });
-
-  it('is over with its time while the second device shows it, and asks for no other signer', async () => {
-    jest.useFakeTimers();
-    lifetime = 1000;
-    await open(THREE_DEVICES);
-    const { done } = await pay();
-    await plug(0);
-    const second = bitbox(1);
-    second.signPsbt.mockReturnValueOnce(new Promise(() => undefined));
-    mockOpen.mockResolvedValueOnce(second);
-    await click(CONNECT);
-    await act(async () => {
-      jest.advanceTimersByTime(1000);
-    });
-    expect(mockClose).toHaveBeenCalledWith(second);
-    expect(((await done()) as Failure).code).toBe('prepare-expired');
-  });
-
-  it('takes no signer after its time when the first one signed at the last moment', async () => {
-    jest.useFakeTimers();
-    lifetime = 1000;
-    await open(THREE_DEVICES);
-    const { done } = await pay();
-    const device = bitbox(0);
-    let sign!: (psbt: string) => void;
-    device.signPsbt.mockReturnValueOnce(new Promise((resolve) => (sign = resolve)));
-    mockOpen.mockResolvedValueOnce(device);
-    await click(CONNECT);
-    // The device answered in the same moment: the send takes the signature and asks for the next signer.
-    await act(async () => {
-      sign('psbt');
-      jest.advanceTimersByTime(1000);
-    });
-    expect(((await done()) as Failure).code).toBe('prepare-expired');
   });
 
   it('has nothing signed when the visitor declines it in the review', async () => {
@@ -1295,29 +1215,6 @@ describe('Try again of a payment whose submit failed', () => {
       expect(await outcome).toBe(failure);
       expect(lastSend().sender.confirmAndSubmit).not.toHaveBeenCalled();
       expect(lastSend().sender.submit).not.toHaveBeenCalled();
-    });
-
-    it('is not confirmed again after its time, and a confirmation that still runs ends with it', async () => {
-      jest.useFakeTimers();
-      lifetime = 1000;
-      const late = await retry();
-      await act(async () => {
-        jest.advanceTimersByTime(1000);
-      });
-      await late.read();
-      expect(await late.outcome).toBe(late.failure);
-      expect(lastSend().sender.confirmAndSubmit).not.toHaveBeenCalled();
-      late.view.unmount();
-
-      const running = await retry();
-      lastSend().sender.confirmAndSubmit.mockReturnValueOnce(never());
-      await running.read();
-      expect(lastSend().sender.confirmAndSubmit).toHaveBeenCalledTimes(1);
-      expect(lastSend().end).not.toHaveBeenCalled();
-      await act(async () => {
-        jest.advanceTimersByTime(1000);
-      });
-      expect(lastSend().end).toHaveBeenCalledTimes(1);
     });
   });
 

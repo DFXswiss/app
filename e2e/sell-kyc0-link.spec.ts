@@ -76,7 +76,8 @@ const KYC0_GET_RESPONSES: Record<string, unknown> = {
     currency: KYC0_EUR,
     language: { id: 2, name: 'English', symbol: 'EN' },
     kyc: { level: 0, status: 'NA' },
-    capabilities: { screeningNoticeRequired: true },
+    // the API's answer at level 0: the screening notice and the link to an already verified account
+    capabilities: { screeningNoticeRequired: true, canLinkVerifiedAccount: true },
     disabledAddresses: [],
   },
 };

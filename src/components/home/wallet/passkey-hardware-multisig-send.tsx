@@ -6,7 +6,6 @@ import { FeatureFlags } from '../../../config/feature-flags';
 import { useLayoutContext } from '../../../contexts/layout.context';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { bitcoinBlockchain } from './passkey-bitcoin';
-import { formatTime } from './passkey-business';
 import { PASSKEY_ERROR_PAYMENT_OPEN, PASSKEY_ERROR_PAYMENT_PREPARED } from './passkey-error-text';
 import { WALLET_IDLE_MINUTES } from './passkey-guard';
 import { liveVersionPolled, noteNews, useLiveVersion } from './passkey-live';
@@ -14,7 +13,7 @@ import { setEndedPayment } from './passkey-lock';
 import { outgoingTitle } from './passkey-outgoing';
 import { isWalletCurrency, readWalletCurrency, type WalletCurrency } from './passkey-price';
 import { getOpenPasskey, type OpenPasskey } from './passkey-session';
-import { submitFailureCode } from './passkey-submit';
+import { prepareEnded, submitFailureCode } from './passkey-submit';
 import {
   DangerNotice,
   PasskeySendPanel,
@@ -28,7 +27,7 @@ import { useWalletFeature } from './passkey-wallet-features';
 import { SendPageStepContext, useSendPageStep } from './passkey-wallet-page';
 import { createWalletClient } from './wallet-client';
 import type { MultisigDeviceKey } from '../../../hardware/multisig-transport';
-import { atEnd, coded, errorCode, isOver, type KeySet, secondSignerText } from './passkey-hardware-multisig-api';
+import { coded, errorCode, type KeySet, secondSignerText } from './passkey-hardware-multisig-api';
 import { type MultisigDevice, useMultisigRun, useViewDevice } from './passkey-hardware-multisig-device';
 import {
   AlertLine,
@@ -84,10 +83,9 @@ interface MultisigSendProps {
   onDone: () => void;
 }
 
-// Where the payment stands: until when its keys can sign, how many have, and why the last signer gave no signature.
+// Where the payment stands: how many keys have signed, and why the last signer gave no signature.
 interface Signing {
   preparedId: string;
-  expiresAt: string;
   feeRate: SendReview['feeRate'];
   change: SendReview['change'];
   signatures: number;
@@ -104,12 +102,13 @@ interface Waiter {
   // The asked key has signed.
   onSigned: () => void;
   resolve: (signer: Signer) => void;
-  reject: (error: unknown) => void;
 }
 
 // The send of a 2-of-3 wallet of own keys: the send panel of the wallet, with the payment prepared from the confirmed
 // coins of the key set and signed by two of its keys in turn: the key of the open wallet, where it is one of them, and
-// BitBox02 that are connected one after the other. A lock ends the payment at once, also while a device still shows it.
+// BitBox02 that are connected one after the other. A lock ends the payment at once, also while a device still shows it. A
+// prepared payment has no time limit, and no clock of this device is read for it: only wallet-api's answer that it can no
+// longer be sent ends it (prepareEnded), and the panel then prepares it again, once, for a new confirmation.
 export default function PasskeyHardwareMultisigSend({
   session,
   wallet,
@@ -124,7 +123,7 @@ export default function PasskeyHardwareMultisigSend({
   onEnded,
   onDone,
 }: MultisigSendProps): JSX.Element {
-  const { translate, locale } = useSettingsContext();
+  const { translate } = useSettingsContext();
   const t = (key: string, params?: Record<string, string>) => translate('screens/home', key, params);
   const scrollRef = useLayoutContext()?.scrollRef;
   const walletApi = useWalletApi(session.token);
@@ -275,23 +274,19 @@ export default function PasskeyHardwareMultisigSend({
     }
     running.current = send;
     let askWallet = false;
-    let expired = false;
     let ended: string | undefined;
-    let refuseAgain: ((error: unknown) => void) | undefined;
-    let stopExpiry: (() => void) | undefined;
     const update = (next: Partial<Signing>) => {
       if (current()) setSigning((now) => now && { ...now, ...next });
     };
 
     const signers: KeySetSigners = ({ signatures, signedBy, failure }) => {
-      if (expired) throw coded('prepare-expired');
       update({ signatures, failure: failure === undefined ? undefined : secondSignerText(failure, network) });
       if (askWallet) {
         askWallet = false;
         return new KeyRingMultisigSigner(session.keys as KeyRing);
       }
-      return new Promise((resolve, reject) => {
-        waiter.current = { signedBy, onSigned: () => update({ signatures: signatures + 1 }), resolve, reject };
+      return new Promise((resolve) => {
+        waiter.current = { signedBy, onSigned: () => update({ signatures: signatures + 1 }), resolve };
         update({ waiting: true });
       });
     };
@@ -302,25 +297,13 @@ export default function PasskeyHardwareMultisigSend({
         fresh,
         input,
         async (prepared) => {
-          const { preparedId, expiresAt } = prepared.prepare;
+          const { preparedId } = prepared.prepare;
           mine.current.add(preparedId);
           if (!current()) return false;
           const review = keySetReview(prepared);
           const { feeRate, change } = review;
-          setSigning({ preparedId, expiresAt, feeRate, change, signatures: 0, confirmed: false, waiting: false });
-          // No key can sign after this time: the review, the wait for a BitBox02 and a request on one end with it, and so
-          // does every other step before the submit (a confirmation with the passkey, the two signatures put together).
-          const over = new Promise<false>((resolve) => {
-            stopExpiry = atEnd(expiresAt, () => {
-              expired = true;
-              resolve(false);
-              waiter.current?.reject(coded('prepare-expired'));
-              refuseAgain?.(coded('prepare-expired'));
-              send.end();
-              void device.close();
-            });
-          });
-          const yes = await Promise.race([confirm(review), over]);
+          setSigning({ preparedId, feeRate, change, signatures: 0, confirmed: false, waiting: false });
+          const yes = await confirm(review);
           askWallet = walletSigns.current;
           if (yes && current()) {
             busySend.current = true;
@@ -331,10 +314,7 @@ export default function PasskeyHardwareMultisigSend({
         },
         signers,
         (cause) =>
-          new Promise<boolean>((resolve, reject) => {
-            // After its expiry no confirmation can send it any more.
-            if (expired) return reject(coded('prepare-expired'));
-            refuseAgain = reject;
+          new Promise<boolean>((resolve) => {
             const answer = (yes: boolean) => {
               setAgain(undefined);
               resolve(yes);
@@ -345,26 +325,25 @@ export default function PasskeyHardwareMultisigSend({
       if (current()) setOutcome({ txid: result.txid, failed: false });
       return result;
     } catch (error) {
-      const failure = expired && submitFailureCode(error) === undefined ? coded('prepare-expired') : error;
-      // A payment that may have been sent is not released by the next one; without a submit there is no outcome to keep.
-      if (submitFailureCode(error)) {
+      // A payment that may have been sent is not released by the next one; without a submit, or where wallet-api answered it
+      // that the payment can no longer be sent, there is no outcome to keep.
+      if (submitFailureCode(error) && !prepareEnded(error)) {
         const { preparedId, txid } = (error as KeySetSubmitFailure).prepared.prepare;
         mine.current.delete(preparedId);
         if (current()) setOutcome({ txid, failed: true });
       } else if (current()) {
         // The page closes this view with the wallet and says how the payment ended, once the device is closed.
-        if (withdrawn.current && getOpenPasskey()) ended = expired ? paymentErrorText(failure) : KEY_SET_WITHDRAWN;
+        if (withdrawn.current && getOpenPasskey()) ended = KEY_SET_WITHDRAWN;
         else onHeld(false);
       }
-      if (send.closed && errorCode(failure) === 'sign-check-refused') {
+      if (send.closed && errorCode(error) === 'sign-check-refused') {
         // After a lock the page is gone with the session: the login says how the payment ended. Without internet the page
         // says it, once the device is closed.
-        if (getOpenPasskey()) ended = paymentErrorText(failure);
-        else setEndedPayment(paymentErrorText(failure));
+        if (getOpenPasskey()) ended = paymentErrorText(error);
+        else setEndedPayment(paymentErrorText(error));
       }
-      throw failure;
+      throw error;
     } finally {
-      stopExpiry?.();
       if (current()) {
         setPaying(false);
         forget();
@@ -377,27 +356,23 @@ export default function PasskeyHardwareMultisigSend({
   };
 
   // The same payment once more, as long as this view runs it, its session is open and the browser online. A new
-  // confirmation also needs what the first one needed: a wallet that may send, and time left to sign.
+  // confirmation also needs what the first one needed: a wallet that may send.
   async function resubmit(failure: unknown): Promise<SendResult> {
     const send = running.current as KeySetSend;
-    const { prepared } = failure as KeySetSubmitFailure;
-    const { expiresAt } = prepared.prepare;
     const own = turn.current;
     const current = () => turn.current === own;
     busySend.current = true;
-    const stopExpiry = atEnd(expiresAt, () => send.end());
     try {
       const result = await resubmitKeySet(
         send,
         wallet.id,
         failure as KeySetSubmitFailure,
         load,
-        (step) => current() && send.open && (step === 'repeat' || (!withdrawn.current && !isOver(expiresAt))),
+        (step) => current() && send.open && (step === 'repeat' || !withdrawn.current),
       );
       if (current()) setOutcome({ txid: result.txid, failed: false });
       return result;
     } finally {
-      stopExpiry();
       if (current()) {
         busySend.current = false;
         void load().catch(() => undefined);
@@ -460,7 +435,6 @@ export default function PasskeyHardwareMultisigSend({
   );
   const pageStep = useMemo(() => outer && { ...outer, ...steps }, [outer, steps]);
 
-  const time = signing && formatTime(signing.expiresAt, locale);
   const count = t('{{count}} of 2 signatures', { count: String(signing?.signatures ?? 0) });
 
   // Above the payment: the key that signs next, or the confirmation that is asked again. The panel holds its own buttons
@@ -512,7 +486,6 @@ export default function PasskeyHardwareMultisigSend({
         lines={[
           { label: t('Fee rate'), value: t('{{rate}} sat/vB', { rate: String(signing.feeRate) }) },
           { label: t('Change'), value: `${signing.change} ${t('sats')}` },
-          { label: t('Can be signed until'), value: time },
           { label: t('Signatures'), value: count, testId: 'multisig-send-signatures' },
         ]}
       />

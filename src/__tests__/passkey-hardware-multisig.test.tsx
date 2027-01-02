@@ -230,7 +230,6 @@ describe('a wallet of own keys', () => {
       const { keys } = open(prepared());
       expect(screen.getByText(PREPARED_PAYMENT)).toBeInTheDocument();
       expect(screen.getByText('bc1qto')).toBeInTheDocument();
-      expect(screen.getByText(/^Prepared until 30 Dec 2099/)).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Send' })).not.toBeInTheDocument();
       await click('Discard');
       expect(mockClient.ultraDiscard).toHaveBeenCalledWith(expect.objectContaining({ token: 'token' }), 'prep-1');
@@ -264,14 +263,12 @@ describe('a wallet of own keys', () => {
     });
   });
 
-  // CONTRIBUTING.md, hard rule on events, point 1: wallet-api names the end of a prepared payment, so the overview knows
-  // the moment. It reads the account then, repeats that read while it fails (useOwnKeys), and never asks after an answer.
-  describe('a prepared payment whose time ends while the overview is open', () => {
-    const MINUTE = 60_000;
-    const held = (preparedId: string, minutes: number) => ({
+  // CONTRIBUTING.md: a prepared Bitcoin payment has no time limit, so no timer waits for its end and no clock hides it.
+  describe('a prepared payment while the overview is open', () => {
+    const DAY = 24 * 60 * 60_000;
+    const held = (minutes: number) => ({
       ...PAYMENT,
-      preparedId,
-      expiresAt: new Date(Date.now() + minutes * MINUTE).toISOString(),
+      expiresAt: new Date(Date.now() + minutes * 60_000).toISOString(),
     });
     const holding = (...prepared: KeySet['prepared'] & object) => listed(THREE_DEVICES, { prepared, spendable: 0 });
     const free = () => accountView([listed(THREE_DEVICES)]);
@@ -307,89 +304,46 @@ describe('a wallet of own keys', () => {
       jest.useFakeTimers();
     });
 
-    it('is shown until that moment, then gone, and Send is offered as the one new answer says', async () => {
-      await openAccount(holding(held('prep-1', 60)));
-      mockClient.ultraAccount.mockResolvedValue(free());
-      await pass(60 * MINUTE - 1);
+    it.each([
+      ['is over already', -1],
+      ['ends meanwhile', 60],
+    ])('is shown until an answer takes it away, also where its `expiresAt` %s', async (_name, minutes) => {
+      await openAccount(holding(held(minutes)));
+      await pass(DAY);
       expect(shown()).toEqual(['prep-1']);
       expect(screen.getByText(PREPARED_PAYMENT)).toBeInTheDocument();
       expect(send()).not.toBeInTheDocument();
       expect(reads()).toBe(1);
-
-      await pass(1);
-      expect(shown()).toEqual([]);
-      expect(screen.queryByText(PREPARED_PAYMENT)).not.toBeInTheDocument();
-      expect(screen.queryByText(/^Prepared until/)).not.toBeInTheDocument();
-      expect(send()).toBeInTheDocument();
-      expect(reads()).toBe(2);
-      await pass(24 * 60 * MINUTE);
-      expect(reads()).toBe(2);
       expect(waitingTimers()).toBe(0);
-    });
-
-    it('holds nothing any more before the answer is there, and offers no Send without it', async () => {
-      await openAccount(holding(held('prep-1', 60)));
-      let answer!: (account: unknown) => void;
-      mockClient.ultraAccount.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
-      await pass(60 * MINUTE);
-      expect(shown()).toEqual([]);
-      expect(send()).not.toBeInTheDocument();
-      await act(async () => answer(free()));
-      expect(send()).toBeInTheDocument();
-    });
-
-    it('is followed by the next one: each is read for at its own moment', async () => {
-      const [first, second] = [held('prep-1', 30), held('prep-2', 60)];
-      await openAccount(holding(second, first));
-      mockClient.ultraAccount.mockResolvedValueOnce(accountView([holding(second)])).mockResolvedValue(free());
-      await pass(30 * MINUTE);
-      expect(shown()).toEqual(['prep-2']);
-      expect(send()).not.toBeInTheDocument();
-      expect(reads()).toBe(2);
-      await pass(30 * MINUTE - 1);
-      expect(shown()).toEqual(['prep-2']);
-      expect(reads()).toBe(2);
-      await pass(1);
-      expect(shown()).toEqual([]);
-      expect(send()).toBeInTheDocument();
-      expect(reads()).toBe(3);
-    });
-
-    it('is read for once also when the answer still lists it', async () => {
-      const wallet = holding(held('prep-1', 60));
-      await openAccount(wallet);
-      mockClient.ultraAccount.mockResolvedValue(accountView([wallet]));
-      await pass(60 * MINUTE);
-      await pass(24 * 60 * MINUTE);
-      expect(shown()).toEqual([]);
-      expect(reads()).toBe(2);
-    });
-
-    it('says that the data is older when that read fails, and repeats it until one answers', async () => {
-      await openAccount(holding(held('prep-1', 60)));
-      mockClient.ultraAccount.mockRejectedValue(new Error('network'));
-      await pass(60 * MINUTE);
-      expect(screen.getByRole('alert')).toHaveTextContent(OLDER);
-      expect(shown()).toEqual([]);
-      expect(send()).not.toBeInTheDocument();
-      expect(reads()).toBe(2);
-      // Each wait is longer than the one before, up to half a minute, and ends in one read.
-      for (const [index, delay] of [1000, 2000, 4000, 8000, 16_000, 30_000, 30_000].entries()) {
-        await pass(delay - 1);
-        expect(reads()).toBe(index + 2);
-        await pass(1);
-        expect(reads()).toBe(index + 3);
-      }
-      expect(screen.getByRole('alert')).toHaveTextContent(OLDER);
-      expect(send()).not.toBeInTheDocument();
 
       mockClient.ultraAccount.mockResolvedValue(free());
-      await pass(30_000);
-      expect(reads()).toBe(10);
-      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      await act(async () => void (await load()));
+      expect(shown()).toEqual([]);
       expect(send()).toBeInTheDocument();
-      await pass(24 * 60 * MINUTE);
-      expect(reads()).toBe(10);
+    });
+
+    // wallet-api sends no event for a release: the read after Discard is repeated while it fails (useOwnKeys).
+    it('is read for after Discard until wallet-api answers, and the data is marked as older until then', async () => {
+      await openAccount(holding(held(60)));
+      mockClient.ultraAccount.mockRejectedValue(new Error('network'));
+      await click('Discard');
+      expect(screen.getByRole('alert')).toHaveTextContent(OLDER);
+      expect(send()).not.toBeInTheDocument();
+      // The read of Discard itself and the first one of the repetition.
+      expect(reads()).toBe(3);
+      for (const [index, delay] of [1000, 2000, 4000, 8000, 16_000, 30_000, 30_000].entries()) {
+        await pass(delay - 1);
+        expect(reads()).toBe(index + 3);
+        await pass(1);
+        expect(reads()).toBe(index + 4);
+      }
+      mockClient.ultraAccount.mockResolvedValue(free());
+      await pass(30_000);
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(shown()).toEqual([]);
+      expect(send()).toBeInTheDocument();
+      await pass(DAY);
+      expect(reads()).toBe(11);
       expect(waitingTimers()).toBe(0);
     });
 
@@ -397,37 +351,29 @@ describe('a wallet of own keys', () => {
       ['the page was left', (view) => view.unmount()],
       ['the session ended', () => setOpenPasskey(undefined)],
       ['the internet was lost', (view) => view.rerender(<Account session={openSession()} online={false} />)],
-    ])('is read for no more once %s while that read is repeated', async (_name, end) => {
-      const view = await openAccount(holding(held('prep-1', 60)));
+      ['another read has answered', () => load().then(() => undefined)],
+    ])('is read for no more once %s', async (_name, end) => {
+      const view = await openAccount(holding(held(60)));
       mockClient.ultraAccount.mockRejectedValue(new Error('network'));
-      await pass(60 * MINUTE);
+      await click('Discard');
       await pass(1000);
-      expect(reads()).toBe(3);
+      const before = reads();
+      mockClient.ultraAccount.mockResolvedValue(free());
       await act(async () => end(view));
-      await pass(24 * 60 * MINUTE);
-      expect(reads()).toBe(3);
-      expect(waitingTimers()).toBe(0);
-    });
-
-    it('is read for no more once another read has answered', async () => {
-      await openAccount(holding(held('prep-1', 60)));
-      mockClient.ultraAccount.mockRejectedValueOnce(new Error('network')).mockResolvedValue(free());
-      await pass(60 * MINUTE);
-      await act(async () => void (await load()));
-      expect(send()).toBeInTheDocument();
-      expect(reads()).toBe(3);
-      await pass(24 * 60 * MINUTE);
-      expect(reads()).toBe(3);
+      const after = reads();
+      expect(after - before).toBeLessThanOrEqual(1);
+      await pass(DAY);
+      expect(reads()).toBe(after);
       expect(waitingTimers()).toBe(0);
     });
 
     it('is read for again also when another view of the wallet was opened after the failure', async () => {
-      await openAccount(holding(held('prep-1', 60)));
-      mockClient.ultraAccount.mockRejectedValueOnce(new Error('network')).mockResolvedValue(free());
-      await pass(60 * MINUTE);
+      await openAccount(holding(held(60)));
+      mockClient.ultraAccount.mockRejectedValue(new Error('network'));
+      await click('Discard');
       await click('Wallet sheet');
+      mockClient.ultraAccount.mockResolvedValue(free());
       await pass(1000);
-      expect(reads()).toBe(3);
       await click('Back');
       expect(send()).toBeInTheDocument();
     });
@@ -435,65 +381,13 @@ describe('a wallet of own keys', () => {
     it.each([
       ['its 404', coded('NotFound', { statusCode: 404 })],
       ['its feature switched off', coded('WalletFeatureDisabled')],
-    ])('is read for once when wallet-api answers with %s', async (_name, refusal) => {
-      await openAccount(holding(held('prep-1', 60)));
+    ])('is read for once after Discard when wallet-api answers with %s', async (_name, refusal) => {
+      await openAccount(holding(held(60)));
       mockClient.ultraAccount.mockRejectedValue(refusal);
-      await pass(60 * MINUTE);
+      await click('Discard');
       expect(screen.queryByTestId('multisig-wallet')).not.toBeInTheDocument();
-      await pass(24 * 60 * MINUTE);
+      await pass(DAY);
       expect(reads()).toBe(2);
-      expect(waitingTimers()).toBe(0);
-    });
-
-    it('is not shown when its time was over before the overview opened, and the account is read once', async () => {
-      const wallet = holding(held('prep-1', -1));
-      const session = openSession();
-      mockClient.ultraAccount
-        .mockReset()
-        .mockResolvedValueOnce(accountView([wallet]))
-        .mockResolvedValue(free());
-      setOpenPasskey(session);
-      render(<Account session={session} />);
-      await act(async () => undefined);
-      expect(shown()).toEqual([]);
-      expect(send()).toBeInTheDocument();
-      expect(reads()).toBe(2);
-      expect(waitingTimers()).toBe(0);
-    });
-
-    it.each<[string, (view: Awaited<ReturnType<typeof openAccount>>) => void | Promise<void>]>([
-      // The wallet sheet reads nothing by itself; Receive reads the account once when it opens (RCV-4).
-      ['another view of the wallet was opened', () => click('Wallet sheet')],
-      ['the page was left', (view) => view.unmount()],
-      [
-        'the wallet was locked',
-        (view) => {
-          setOpenPasskey(undefined);
-          view.unmount();
-        },
-      ],
-      ['the wallet was locked and its page still stood', () => setOpenPasskey(undefined)],
-    ])('reads nothing once %s before that moment', async (_name, leave) => {
-      const view = await openAccount(holding(held('prep-1', 60)));
-      await pass(MINUTE);
-      await act(async () => leave(view));
-      await pass(24 * 60 * MINUTE);
-      expect(reads()).toBe(1);
-      expect(waitingTimers()).toBe(0);
-    });
-
-    it('reads nothing for the session before the open one', async () => {
-      const view = await openAccount(holding(held('prep-1', 60)));
-      const next = { ...openSession(), token: 'next' };
-      mockClient.ultraAccount.mockResolvedValue(free());
-      setOpenPasskey(next);
-      view.rerender(<Account session={next} />);
-      await act(async () => undefined);
-      expect(reads()).toBe(2);
-      expect(shown()).toEqual([]);
-      await pass(24 * 60 * MINUTE);
-      expect(reads()).toBe(2);
-      expect(mockClient.ultraAccount).toHaveBeenLastCalledWith(next);
       expect(waitingTimers()).toBe(0);
     });
   });

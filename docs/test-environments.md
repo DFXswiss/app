@@ -250,7 +250,7 @@ loads and console errors of the page since Send.
 
 ## The DFX Web Wallet on dev
 
-Owner order of 2026-12-28: "ich will volle testabdeckung der dev-app.dfx.swiss/wallet funktionen" - every function
+Owner order of 2026-12-28: every function
 of the DFX Web Wallet at `/wallet` on dev is checked by the live check, one tile per function, in the area Wallet of
 `e2e-stack/live-topics.json`. The files are `shared/wallet-*.spec.ts`, `true` for ci and dev, `false` for stg and prd.
 
@@ -358,9 +358,8 @@ with its reason and what an owner decision would allow.
 
 ## The company sign-in on dev
 
-The task owner ordered on 2026-12-27 (task 01a2b292) that the check on dev that a company wallet sees the
-WalletPartner dashboard at `/partner-dashboard` be written as a spec the live check runs; it also proves that another
-wallet does not see it. `shared/wallet-partner-dashboard.spec.ts` does it.
+Owner order of 2026-12-27: the live check on dev proves that a company wallet sees the
+WalletPartner dashboard at `/partner-dashboard`, and that another wallet does not see it. `shared/wallet-partner-dashboard.spec.ts` does it.
 
 - It breaks criterion 3 on purpose, on dev only: a company sign-in is part of the ordered check, and every company
   sign-in stores one row of table `ip_log` (`IpCountryGuard` on `POST /v1/auth/signIn` calls `IpLogService.create`,

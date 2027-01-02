@@ -48,17 +48,17 @@ compares a key set with the node anew, so a control could only read the stored s
 first load failed shows its sentence with "Try again", which repeats that failed read, as the other pages of the wallet
 do; the next live update loads it too. No view asks for news by a timer:
 the end of a first scan reaches Receive as an event of wallet-api (RCV-4). Two timers stand in these views. One waits for
-the end of a lifetime wallet-api named, of a prepared payment (MS-9, MS-16) or of a proof request (MS-6). The other
-repeats a read of the account view that failed, after a live update or after the end of a prepared payment, and stops
-with the first answer. Without internet they show "Your own-key wallets are not available offline."; while the switch `walletOfflineView` is on, the offline view of
+the end of the lifetime wallet-api named of a proof request (MS-6). The other repeats a read of the account view that
+failed, after a live update or after "Discard", and stops with the first answer. A prepared payment has no time limit, so
+no timer waits for it (MS-16). Without internet they show "Your own-key wallets are not available offline."; while the switch `walletOfflineView` is on, the offline view of
 the desk takes the place of the page.
 
 What follows the live updates, and how (CONTRIBUTING.md, "Hard rule: events, not polling"):
 
 - The account view is read again on each live version. A read of a change that fails is repeated by itself after 1 s,
   2 s, 4 s and so on up to 30 s, until one answers, the session ends, the internet is lost or the page closes; the news
-  of a change never waits for the next change. The read after the end of a prepared payment (MS-16) follows the same
-  rule. An answer that wallet-api has no such wallets is not repeated. Of answers that overtake each other the newest account stays, also when
+  of a change never waits for the next change. The read after "Discard" of a
+  prepared payment (MS-16) follows the same rule. An answer that wallet-api has no such wallets is not repeated. Of answers that overtake each other the newest account stays, also when
   a read asked after it failed.
 - The send reads the display currency, wallet-api's fees, the prices of one bitcoin and the value of the typed amount
   again on each live version while its form shows. A payment that is prepared is left alone: under its review nothing of
@@ -129,8 +129,8 @@ the next answer: after another event of the account, or when the page is shown a
   amount one payment can send. A wallet that holds coins while `spendable` is 0 reads "Your coins cannot be sent yet:
   they are unconfirmed or held by a payment that is not final." Send is offered only for a bound key set, without a
   payment that is still prepared, and in a browser that reaches a BitBox02.
-- **MS-12 Confirm.** "Check the payment" shows the recipient, the amount, the fee and its rate, the change, the time
-  until which the payment can be signed and "0 of 2 signatures". The confirmation with the passkey or the password runs
+- **MS-12 Confirm.** "Check the payment" shows the recipient, the amount, the fee and its rate, the change and
+  "0 of 2 signatures", and no time limit. The confirmation with the passkey or the password runs
   before the first key signs.
 - **MS-13 Sign.** In B the wallet key signs first, without a prompt of its own, then one BitBox02; "Sign with two
   BitBox02 instead" leaves the wallet key out of this payment; the next one starts with the wallet key again. In C two BitBox02 sign one after the other. wallet-api counts the
@@ -143,22 +143,22 @@ the next answer: after another event of the account, or when the page is shown a
   and Cancel releases the payment. From the start of the submit until its outcome was seen the payment keeps its view, also without internet, as the desk
   keeps its send page. "Try again" after a failed submit first reads the account; each further step starts only while
   this view still runs the payment, its session is open and the browser is online, and a new confirmation also needs a
-  key set that may send and a payment that has not expired. Where one of these is missing nothing starts, and the
+  key set that may send. Where one of these is missing nothing starts, and the
   outcome of a payment that may have been submitted stays unknown. A payment the account lists as refused by the
   network (`rejected`) or as not sent (`failed`) has not ended: wallet-api turns both back when a block or another node
   shows the transaction. While the account lists such a payment of the key set, Send shows it with its transaction and no
   form, and no other payment is prepared, whatever the page has drawn: the fresh account answer decides before the
   prepare. A payment listed as replaced is over and holds nothing.
-- **MS-16 Lifetime.** A prepared payment can be signed as long as wallet-api keeps it (60 minutes by default). At that
-  moment the review, the confirmation, the signing and "Confirm again" end with the sentence for an expired payment, also
-  while an answer of wallet-api to one of them is still to come; no submit starts after it. A payment wallet-api
-  still lists for the key set, after a reload for example, is shown with "Discard", and no second one is prepared beside
-  it. When its time ends the overview shows it no longer and reads the account; Send is offered as that answer says. A
-  read that fails is repeated by itself after 1 s, 2 s, 4 s and so on up to 30 s, until one answers, the session ends,
-  the internet is lost or the page closes, also when another view of the wallet was opened meanwhile; until then the data
-  shown is marked as older. After an answer the account is not read again for this payment. On a device whose clock is ahead a
-  payment can end early on the page; what its coins do is wallet-api's answer. The idle lock stays as it is, and the
-  signing view says so beside the time.
+- **MS-16 No time limit.** A prepared payment has no time limit (CONTRIBUTING.md): no view counts one down, ends the
+  review, the confirmation or the signing after a time, or reads the clock of the device or the `expiresAt` of wallet-api.
+  Only an answer ends it: where wallet-api says that the payment can no longer be sent (`PrepareExpired`,
+  `PrepareNotFound`), nothing was sent, and the page prepares the same payment again, once, and shows it for a new
+  confirmation; both keys sign that one anew. A payment whose outcome is unknown is never prepared again this way. A
+  payment wallet-api still lists for the key set, after a reload for example, is shown with "Discard" until an answer
+  lists it no longer, and no second one is prepared beside it. After "Discard" the account is read; a read that fails is
+  sent again at once and then after 1 s, 2 s, 4 s and so on up to 30 s, until one answers, the session ends, the internet
+  is lost or the page closes, also when another view of the wallet was opened meanwhile; until then the data shown is
+  marked as older. The idle lock stays as it is, and the signing view says so.
 - **MS-17 Remove.** "Remove from this account" deletes the registration at wallet-api, which refuses it while a payment
   of the wallet is prepared or queued. The coins stay where they are; adding the wallet again finds them.
 - **MS-18 Lock, sign-out, lost connection.** Each ends the send at once, also while a BitBox02 holds the request; what
@@ -210,15 +210,16 @@ Every refusal of wallet-api is read by its code (`passkey-error-text.ts`); the d
 | The key set may no longer send before the submit                                    | This multisig wallet can no longer send from this account. Nothing was sent.                                                                                                                                                                                   |
 | A BitBox02 may ask to add the wallet (MS-3), outside a setup                        | If the BitBox02 asks to add this wallet, compare the three keys it shows with the wallet sheet you kept and with the keys the other BitBox02 show. Never compare with this page, also not with an address it shows. If a key differs, decline on the BitBox02. |
 
-The page keeps the code of a refusal as the wallet client gives it. A payment whose time is over on this device ends with
-the sentence of an expired payment without asking wallet-api; the confirmation is not offered again after that.
+The page keeps the code of a refusal as the wallet client gives it. A payment wallet-api can no
+longer send is prepared again once (MS-16); where that one ends the same way, the page shows the sentence of an ended
+payment.
 
 ## What the views without internet keep
 
 The display cache of the offline view (CONTRIBUTING.md, "The device never stores wallet data", item 5) has no entry of
 its own for these wallets, no key set, address, wallet sheet or prepared payment. It keeps what the desk shows, and the
 desk's total, holdings and history count the coins and payments of a key set as those of every wallet of the account. A
-release that cannot reach wallet-api is left to the lifetime of the prepared payment, which is offered with "Discard".
+release that cannot reach wallet-api leaves the prepared payment there; it is offered with "Discard".
 
 ## What the devices do and what wallet-api does
 
@@ -258,7 +259,7 @@ Every send runs through `multisigSend` of `wallet-client.ts` with the payment co
 
 ## Dependencies
 
-- `@dfx.swiss/wallet` `2.0.0-beta.37`, `@dfx.swiss/react` `2.0.0-beta.54` and `@dfx.swiss/core` `2.0.0-beta.54`, the
+- `@dfx.swiss/wallet` `2.0.0-beta.48`, `@dfx.swiss/react` `2.0.0-beta.63` and `@dfx.swiss/core` `2.0.0-beta.63`, the
   pins of the app; the parts below came with DFXswiss/packages#440 (wallet `2.0.0-beta.26`, core `2.0.0-beta.16`): the multisig signer of the BitBox02, the send of a key set (`MultisigSend`), its descriptor
   (`MultisigWallet`), the wallet key, the receive address (`walletReceiveAddress`) and the Ultra calls of `WalletApi`.
 - wallet-api: the feature `ultra`, the Ultra account view with `ownKeys` and the routes below

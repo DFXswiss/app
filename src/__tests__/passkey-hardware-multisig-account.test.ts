@@ -198,7 +198,7 @@ describe('a read of the own-key wallets that fails after an event', () => {
   });
 });
 
-// The page knows the moment of some changes by itself, such as the end of a prepared payment.
+// Some changes the page makes itself and wallet-api reports no event for, such as the release of a prepared payment.
 describe('a read a view asks for until it is answered', () => {
   const PAID = { ...SET, spendable: 1 };
   const ask = (view: Awaited<ReturnType<typeof open>>) => act(async () => view.result.current.loadUntilAnswered());

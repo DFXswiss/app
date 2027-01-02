@@ -4,7 +4,7 @@ import { PASSKEY_ERROR_PAYMENT_NOT_ENTERED } from './passkey-error-text';
 import { OUTGOING_TITLES } from './passkey-outgoing';
 import { sendAmount } from './passkey-payment';
 import type { OpenPasskey } from './passkey-session';
-import { PAYMENT_NOT_FINAL_STATUS, sentNotFinal, submitFailureCode } from './passkey-submit';
+import { PAYMENT_NOT_FINAL_STATUS, prepareEnded, sentNotFinal, submitFailureCode } from './passkey-submit';
 import type { SendInput, SendResult, SendReview } from './passkey-transfer';
 import { createWalletClient, type MultisigPayment, type WalletMultisigSend } from './wallet-client';
 import { DEVICE_ERROR_TEXT, deviceError } from '../../../hardware/device-transport';
@@ -51,8 +51,9 @@ function requestedRate({ feeRate }: SendInput) {
 
 /**
  * A payment that is signed when its confirmation fails. A confirmation that is declined or fails releases nothing:
- * `confirmAgain` decides whether it is asked again, else the payment is released. A payment that has expired at wallet-api
- * is over: no confirmation can send it any more, so none is asked and the send ends with that reason.
+ * `confirmAgain` decides whether it is asked again, else the payment is released. A payment wallet-api answers it can no
+ * longer be sent (prepareEnded) is over: no confirmation can send it any more, so none is asked and the send ends with
+ * that reason, which the send panel answers with the same payment prepared again.
  */
 async function confirmUntilSent(
   send: KeySetSend,
@@ -66,9 +67,9 @@ async function confirmUntilSent(
     } catch (failure) {
       if (errorCode(failure) !== 'confirmation-failed') throw failure;
       const { prepared, signed, cause } = failure as KeySetSubmitFailure & { cause: unknown };
-      if (errorCode(cause) === 'PrepareExpired') throw cause;
+      if (prepareEnded(failure)) throw cause;
       if (!(await whileOpen(send, confirmAgain(cause)))) {
-        // Released at once where wallet-api answers, else with the lifetime of the prepared payment.
+        // Released where wallet-api answers, else the overview offers it with Discard.
         await send.sender.cancel(prepared.prepare.preparedId).catch(() => undefined);
         throw coded('send-cancelled');
       }

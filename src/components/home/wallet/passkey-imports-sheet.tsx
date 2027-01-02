@@ -21,7 +21,7 @@ import {
 } from './passkey-password';
 import {
   PASSKEY_APP_ERROR_TEXTS,
-  PASSKEY_ERROR_EXPIRED,
+  PASSKEY_ERROR_PREPARE_ENDED,
   PASSKEY_ERROR_SIGN_CHECK_REFUSED,
   PASSKEY_ERROR_SWAP_CHANGED,
 } from './passkey-error-text';
@@ -40,13 +40,19 @@ import {
 import { outgoingPaymentOf } from './passkey-spendable';
 import {
   checkedSubmit,
-  keptPaymentTxid,
+  endedNote,
+  FEE_CHANGED_NOTE,
   IMPORT_NOT_FINAL_HINT,
+  keptPaymentTxid,
   PAYMENT_MAY_HAVE_BEEN_SENT,
   PAYMENT_NOT_FINAL,
   PAYMENT_REFUSED,
   PAYMENT_RESUBMIT_HINT,
+  paymentAlreadyOut,
   paymentFailure,
+  paymentSettled,
+  PREPARED_AGAIN,
+  prepareEnded,
   retryKeptPayment,
   sentNotFinal,
   submitFailureCode,
@@ -96,10 +102,12 @@ const MESSAGES: Record<string, string> = {
   AccountSyncPending: 'The balance is being updated. Please try again in a moment.',
   'prepare-mismatch': PAYMENT_MISMATCH,
   'txid-mismatch': PAYMENT_MISMATCH,
-  // The device's re-check between the confirmation and the signature (@dfx.swiss/wallet 2.0.0-beta.10,
-  // DFXswiss/packages#405): the prepare expired or changed, or the app's check before the signature refused
-  // (wallet-client.ts openSessionCheck). Nothing was signed, and the package released the prepared payment.
-  'prepare-expired': PASSKEY_ERROR_EXPIRED,
+  // A refusal between the confirmation and the signature: the prepared payment can no longer be sent (also after it was
+  // prepared again once, `send`), it changed (@dfx.swiss/wallet 2.0.0-beta.10, DFXswiss/packages#405), or the app's check
+  // before the signature refused (wallet-client.ts openSessionCheck). Nothing was signed, and the package released it.
+  PrepareExpired: PASSKEY_ERROR_PREPARE_ENDED,
+  PrepareNotFound: PASSKEY_ERROR_PREPARE_ENDED,
+  'prepare-expired': PASSKEY_ERROR_PREPARE_ENDED,
   'prepare-changed': PASSKEY_ERROR_SWAP_CHANGED,
   'sign-check-refused': PASSKEY_ERROR_SIGN_CHECK_REFUSED,
 };
@@ -680,6 +688,9 @@ interface Review {
   fee: number;
 }
 
+// A confirmed payment that could no longer be sent, and what ended it (endedNote).
+type EndedReview = Review & { note?: string };
+
 // What the confirmation shows: the payment as the SDK decoded and checked it from the PSBT on this device (the
 // outputs that are not own change, and the fee), never wallet-api's own figures.
 function reviewOf(prepared: PreparedBitcoinSend): Review {
@@ -770,7 +781,8 @@ function ImportDetail(props: {
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [destination, setDestination] = useState('');
   const [amount, setAmount] = useState('');
-  const [review, setReview] = useState<Review & { resolve: (ok: boolean) => void }>();
+  // `ended`: the confirmed payment that could no longer be sent, while the one prepared again for it shows.
+  const [review, setReview] = useState<Review & { resolve: (ok: boolean) => void; ended?: EndedReview }>();
   const [payment, setPayment] = useState<StoredPayment | undefined>(() => paymentsOf(imports).get(props.id));
   const [busy, setBusy] = useState(false);
   const [openFailed, setOpenFailed] = useState(false);
@@ -913,62 +925,89 @@ function ImportDetail(props: {
   // wallet-api names an import's payment in the account answer of that import.
   const loadPayment: LoadPayment = async (txid) => outgoingPaymentOf(await imports.account(props.id), txid);
 
+  // A confirmed payment that can no longer be sent (prepareEnded: nothing was sent) is prepared again once, with the
+  // same destination and amount, and its new review is confirmed anew.
   const send = () =>
     act(async () => {
-      const wallet = opened as OpenedImportedWallet;
-      const sender = createWalletClient().importSend(session, wallet);
-      let shown: Review | undefined;
-      // Set once the user confirmed: from then on the payment is being sent, and it holds every lock off until it ends,
-      // as a payment of the passkey wallet does (passkey-guard.ts).
-      const confirmed: { settle?: () => void; release?: () => void } = {};
-      try {
-        const addresses = await imports.spendableAddresses(wallet);
-        // No BIP-84 coins: nothing this app can send from (wallet-api takes 1 to 50 spending addresses).
-        if (addresses.length === 0) throw Object.assign(new Error('No spendable coins'), { code: 'InsufficientFunds' });
-        const attempt = sender.send(
-          {
-            addresses,
-            changeAddress: await imports.nextAddress(wallet, 1),
-            destination: destination.trim(),
-            amount: btcToSats(amount) as number,
-            feeRate: 'normal',
-            // As the passkey wallet: the shown balance counts unconfirmed outputs, so they are spendable too.
-            includeUnconfirmed: true,
-          },
-          (prepared) =>
-            new Promise<boolean>((resolve) => {
-              // A review that arrives after the screen closed is answered with no at once: nothing is signed.
-              if (closed.current) return resolve(false);
-              shown = reviewOf(prepared);
-              const answer = (ok: boolean) => {
-                reviewRef.current = undefined;
-                setReview(undefined);
-                // From the confirmation on, the payment is being sent: no button of the review is left.
-                if (ok) {
-                  confirmed.release = holdWalletLock();
-                  confirmed.settle = sending(shown as Review);
-                }
-                resolve(ok);
-              };
-              reviewRef.current = answer;
-              setReview({ ...shown, resolve: answer });
-            }),
-        );
-        const result = await checkedSubmit(attempt, loadPayment);
-        finish({ txid: result.txid }, sender, shown as Review);
-      } catch (caught) {
-        if (!confirmed.settle) throw caught;
-        finish({ error: caught }, sender, shown as Review);
-      } finally {
-        confirmed.settle?.();
-        // A lock asked for meanwhile applies now, after the outcome is recorded.
-        confirmed.release?.();
-      }
+      const typed = { destination: destination.trim(), amount: btcToSats(amount) as number };
+      const ended = await attempt(typed);
+      if (ended && !closed.current) await attempt(typed, ended);
     });
 
-  // Try again after a failure that kept the signed payment: submit() of that payment, never a new send().
+  // One prepare with its review, signature and submit. Answers the confirmed review when the payment has to be prepared
+  // again; `ended` is that review on the second attempt, whose failure is final.
+  const attempt = async (
+    typed: { destination: string; amount: number },
+    ended?: EndedReview,
+  ): Promise<EndedReview | undefined> => {
+    const wallet = opened as OpenedImportedWallet;
+    const sender = createWalletClient().importSend(session, wallet);
+    let shown: Review | undefined;
+    // Set once the user confirmed: from then on the payment is being sent, and it holds every lock off until it ends,
+    // as a payment of the passkey wallet does (passkey-guard.ts).
+    const confirmed: { settle?: () => void; release?: () => void } = {};
+    try {
+      const addresses = await imports.spendableAddresses(wallet);
+      // No BIP-84 coins: nothing this app can send from (wallet-api takes 1 to 50 spending addresses).
+      if (addresses.length === 0) throw Object.assign(new Error('No spendable coins'), { code: 'InsufficientFunds' });
+      const submitted = sender.send(
+        {
+          addresses,
+          changeAddress: await imports.nextAddress(wallet, 1),
+          ...typed,
+          feeRate: 'normal',
+          // As the passkey wallet: the shown balance counts unconfirmed outputs, so they are spendable too.
+          includeUnconfirmed: true,
+        },
+        (prepared) =>
+          new Promise<boolean>((resolve) => {
+            // A review that arrives after the screen closed is answered with no at once: nothing is signed.
+            if (closed.current) return resolve(false);
+            shown = reviewOf(prepared);
+            const answer = (ok: boolean) => {
+              reviewRef.current = undefined;
+              setReview(undefined);
+              // From the confirmation on, the payment is being sent: no button of the review is left.
+              if (ok) {
+                confirmed.release = holdWalletLock();
+                confirmed.settle = sending(shown as Review);
+              }
+              resolve(ok);
+            };
+            reviewRef.current = answer;
+            setReview({ ...shown, resolve: answer, ended });
+          }),
+      );
+      // A refusal by the network is checked against the payment's row: it can still be confirmed.
+      const result = await checkedSubmit(submitted, loadPayment);
+      finish({ txid: result.txid }, sender, shown as Review);
+    } catch (caught) {
+      if (!confirmed.settle) throw caught;
+      if (!ended && !closed.current && prepareEnded(caught)) {
+        record(undefined);
+        return { ...(shown as Review), note: endedNote(caught) };
+      }
+      // The payment prepared again ended as well: one sentence, wherever the answer came. No payment is kept, as nothing
+      // of it can be submitted again.
+      if (ended && prepareEnded(caught)) {
+        record(undefined);
+        throw Object.assign(new Error('The prepared payment ended'), { code: 'prepare-expired' });
+      }
+      finish({ error: caught }, sender, shown as Review);
+    } finally {
+      confirmed.settle?.();
+      // A lock asked for meanwhile applies now, after the outcome is recorded.
+      confirmed.release?.();
+    }
+    return undefined;
+  };
+
+  // Try again after a failure that kept the signed payment: submit() of that payment, never a new send(). Only when
+  // wallet-api then says that the prepared payment ended without being sent (prepareEnded) is it prepared again once, with
+  // the destination and amount of its review, and its new review is confirmed anew.
   const resubmit = (kept: KeptPayment) =>
     act(async () => {
+      let ended: EndedReview | undefined;
       // Like a send, a resubmit runs to its end before a lock ends the session (passkey-guard.ts).
       const release = holdWalletLock();
       const settle = sending(kept.review);
@@ -978,16 +1017,23 @@ function ImportDetail(props: {
         const result = await checkedSubmit(retryKeptPayment(kept.sender, kept.failure), loadPayment);
         finish({ txid: result.txid }, kept.sender, kept.review);
       } catch (caught) {
-        // A submit failure, also the final refusal of an outcome that says nothing was sent (retryKeptPayment): its
-        // text, and Try again only where it can succeed.
-        if (submitFailureCode(caught)) return finish({ error: caught }, kept.sender, kept.review);
-        // Any other failure leaves the signed payment kept as it was.
-        record({ kind: 'kept', payment: kept });
-        throw caught;
+        if (prepareEnded(caught) && !closed.current) {
+          record(undefined);
+          ended = { ...kept.review, note: endedNote(caught) };
+        } else if (submitFailureCode(caught)) {
+          // A submit failure, also the final refusal of an outcome that says nothing was sent (retryKeptPayment): its
+          // text, and Try again only where it can succeed.
+          finish({ error: caught }, kept.sender, kept.review);
+        } else {
+          // Any other failure leaves the signed payment kept as it was.
+          record({ kind: 'kept', payment: kept });
+          throw caught;
+        }
       } finally {
         settle();
         release();
       }
+      if (ended) await attempt({ destination: ended.destination, amount: ended.amount }, ended);
     });
 
   // The network can refuse a payment after its submit: it is then shown as sent with an open outcome and without a new
@@ -1088,15 +1134,27 @@ function ImportDetail(props: {
         <div className="mt-2 rounded-[16px] bg-dfxGray-300 p-4 text-sm">
           {kept && (
             <div role="alert" className="mb-3 text-dfxRedBlue-400">
-              <p className="font-semibold">
-                {t(kept.failure.code === 'submit-unknown' ? PAYMENT_MAY_HAVE_BEEN_SENT : PAYMENT_REFUSED)}
-              </p>
+              {/* A payment that is or may be out, or was cancelled in a block, was not just refused: its sentence stands
+                  alone. */}
+              {!paymentSettled(kept.failure) && (
+                <p className="font-semibold">
+                  {t(kept.failure.code === 'submit-unknown' ? PAYMENT_MAY_HAVE_BEEN_SENT : PAYMENT_REFUSED)}
+                </p>
+              )}
               {/* The text of the one rule of every payment page (paymentFailure): wallet-api's reason when it sent one
                   that holds (for example another payment still being sent; never its "Nothing was sent" after a lost
                   answer, when the payment may have been queued), translated; never the raw text of the node. */}
               {keptReason(kept.failure) && <p>{t(keptReason(kept.failure) as string)}</p>}
               {kept.failure.code === 'submit-unknown' && <p>{t(PAYMENT_RESUBMIT_HINT)}</p>}
             </div>
+          )}
+          {review?.ended && (
+            <p role="status" className="mb-3">
+              {t(PREPARED_AGAIN)}
+              {review.ended.note && ` ${t(review.ended.note)}`}
+              {review.fee !== review.ended.fee &&
+                ` ${t(FEE_CHANGED_NOTE, { from: sats(review.ended.fee), to: sats(review.fee) })}`}
+            </p>
           )}
           <p className="break-all">
             {t('To')}: <b>{shownReview.destination}</b>
@@ -1122,12 +1180,26 @@ function ImportDetail(props: {
             </p>
           ) : (
             <div className="mt-3 grid grid-cols-2 gap-2">
-              {/* A refused payment was not broadcast and may be dropped; one with an unknown outcome may not. */}
-              {kept?.failure.code === 'submit-refused' && (
-                <button className={button} disabled={busy} onClick={() => record(undefined)}>
-                  {t('Cancel')}
-                </button>
-              )}
+              {/* A refused payment was not broadcast and may be dropped; one with an unknown outcome may not. One that is
+                  or may be out (paymentAlreadyOut) is only closed, and the form does not offer it a second time. */}
+              {kept?.failure.code === 'submit-refused' &&
+                (paymentAlreadyOut(kept.failure) ? (
+                  <button
+                    className={button}
+                    disabled={busy}
+                    onClick={() => {
+                      record(undefined);
+                      setDestination('');
+                      setAmount('');
+                    }}
+                  >
+                    {t('Close')}
+                  </button>
+                ) : (
+                  <button className={button} disabled={busy} onClick={() => record(undefined)}>
+                    {t('Cancel')}
+                  </button>
+                ))}
               {/* Submitting again only where the SDK allows it: an unknown outcome or a refusal wallet-api calls retryable. */}
               {canResubmit((kept as KeptPayment).failure) && (
                 <button

@@ -62,7 +62,7 @@ export interface OwnKeys {
   /** Reads the account view now; its answer holds no wallet of `changed` either. */
   load(): Promise<WalletUltraAccount>;
   /**
-   * Reads the account view now for a change whose moment the page knows by itself. A read that fails is repeated as the
+   * Reads the account view now for a change the page made or knows by itself. A read that fails is repeated as the
    * one of a live update is ({@link ownKeysRetryDelay}), also when the view that asked is closed; `failed` says so.
    */
   loadUntilAnswered(): void;
@@ -118,7 +118,7 @@ function noAnswers(token: string): Answers {
  * 404, or its feature switched off) is not asked again by itself while the page is open, and takes back what an answer
  * before it offered. A read of a change that failed for another reason is repeated by itself ({@link ownKeysRetryDelay})
  * until one answers, the session ends, the internet is lost or the page closes: the news of that change never waits for
- * the next one. The same holds for a change whose moment the page knows by itself (`loadUntilAnswered`).
+ * the next one. The same holds for a change the page made itself (`loadUntilAnswered`).
  * Of answers that overtake each other the newest account stays, also when a read asked after it failed.
  * A change that the safety poll finds while the stream is down is logged as a defect of the event path, also the one that
  * takes the shown account away (wallet-api's 404 or its feature switched off).

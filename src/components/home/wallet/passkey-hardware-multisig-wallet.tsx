@@ -3,7 +3,6 @@ import type { MultisigWallet } from '@dfx.swiss/wallet';
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { formatBtc } from './passkey-bitcoin';
-import { formatTime } from './passkey-business';
 import type { OwnKeys } from './passkey-hardware-multisig-account';
 import { discardPrepared } from './passkey-hardware-multisig-payment';
 import PasskeyHardwareMultisigProof from './passkey-hardware-multisig-proof';
@@ -14,9 +13,7 @@ import { createWalletClient } from './wallet-client';
 import { deviceError } from '../../../hardware/device-transport';
 import type { MultisigDeviceKey } from '../../../hardware/multisig-transport';
 import {
-  atEnd,
   errorCode,
-  isOver,
   type KeySet,
   multisigErrorText,
   namedReceive,
@@ -65,62 +62,34 @@ interface KeySetProps {
 function PreparedPayment({
   session,
   payment,
-  load,
+  keys,
 }: {
   session: OpenPasskey;
   payment: WalletUltraPreparedPayment;
-  load: OwnKeys['load'];
+  keys: OwnKeys;
 }): JSX.Element {
-  const { translate, locale } = useSettingsContext();
-  const t = (key: string, params?: Record<string, string>) => translate('screens/home', key, params);
+  const { translate } = useSettingsContext();
+  const t = (key: string) => translate('screens/home', key);
   const { busy, alert, run } = useMultisigRun(session.bitcoinNetwork);
 
   const discard = () =>
     run(async () => {
       await discardPrepared(session, payment.preparedId);
-      // The list is read again also when this view was left meanwhile.
-      await load().catch(() => undefined);
+      // The list is read again also when this view was left meanwhile. wallet-api sends no event for the release, so a read
+      // that fails is repeated until one answers (useOwnKeys).
+      await keys.load().catch(() => keys.loadUntilAnswered());
     });
 
   return (
     <li className={PART_CARD} data-prepared={payment.preparedId}>
       <span className="block text-base font-bold tabular-nums">{formatBtc(payment.amount)}</span>
       <span className="block break-all font-mono text-xs leading-[1.5]">{payment.destination}</span>
-      <span className="block text-sm leading-[1.43] text-dfxGray-800">
-        {t('Prepared until {{time}}', { time: formatTime(payment.expiresAt, locale) ?? '' })}
-      </span>
       <button type="button" className={`${HARDWARE_SECONDARY} mt-3`} disabled={busy} onClick={() => void discard()}>
         {t('Discard')}
       </button>
       <AlertLine text={alert} />
     </li>
   );
-}
-
-// The prepared payments that still hold coins. wallet-api names the end of each and sends no event for it, so the view
-// follows it by itself: at that moment the payment is shown no longer, and the account is read for what its coins do now.
-// A read that fails is repeated until one answers (useOwnKeys); after an answer, whatever it says, this payment is not
-// read for again.
-function useHeldPayments(
-  { prepared = [] }: KeySet,
-  loadUntilAnswered: OwnKeys['loadUntilAnswered'],
-): WalletUltraPreparedPayment[] {
-  const [, setPassed] = useState(0);
-  const asked = useRef(new Set<string>());
-  const held = prepared.filter(({ expiresAt }) => !isOver(expiresAt));
-  // The next end; a time that cannot be read is none.
-  const ends = held.map(({ expiresAt }) => Date.parse(expiresAt)).filter((end) => end > 0);
-  const next = ends.length > 0 ? new Date(Math.min(...ends)).toISOString() : undefined;
-  const over = prepared.filter((payment) => !held.includes(payment)).map(({ preparedId }) => preparedId);
-
-  useEffect(() => (next === undefined ? undefined : atEnd(next, () => setPassed((count) => count + 1))), [next]);
-  useEffect(() => {
-    if (over.every((id) => asked.current.has(id))) return;
-    over.forEach((id) => asked.current.add(id));
-    loadUntilAnswered();
-  }, [over.join()]);
-
-  return held;
 }
 
 function Overview({
@@ -136,8 +105,8 @@ function Overview({
 }: KeySetProps): JSX.Element {
   const { translate, locale } = useSettingsContext();
   const t = (key: string, params?: Record<string, string>) => translate('screens/home', key, params);
-  const { spendable = 0, bound } = wallet;
-  const prepared = useHeldPayments(wallet, keys.loadUntilAnswered);
+  // The prepared payments are those of the newest answer: one has no time limit, so only an answer takes it away.
+  const { spendable = 0, bound, prepared = [] } = wallet;
   const blocked = wallet.balance.total > 0 && spendable === 0;
   const history = accountHistory(wallet, t, locale);
 
@@ -164,7 +133,7 @@ function Overview({
           <p className={HARDWARE_TEXT}>{t(PREPARED_PAYMENT)}</p>
           <ul className="mt-2 grid gap-2">
             {prepared.map((payment) => (
-              <PreparedPayment key={payment.preparedId} session={session} payment={payment} load={keys.load} />
+              <PreparedPayment key={payment.preparedId} session={session} payment={payment} keys={keys} />
             ))}
           </ul>
         </section>

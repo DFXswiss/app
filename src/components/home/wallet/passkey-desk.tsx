@@ -48,6 +48,7 @@ import {
   formatSyncedTime,
   isOnline,
   showWalletDisplay,
+  shownDisplay,
   unreachableError,
   useOnline,
   useWalletDisplay,
@@ -101,7 +102,7 @@ import { renderBehind } from './passkey-glass/shown-choice';
 import { isWalletFeatureEnabled } from './passkey-wallet-features';
 import { passkeyExitGuideUrl } from './passkey-help-links';
 import { PASSKEY_NOW_ONLY_ONE, passkeyLastCredential, passkeyMessage, walletEnvForHost } from './passkey-host';
-import { PAYMENT_NOT_FINAL, sentNotFinal, walletAnswerText } from './passkey-submit';
+import { PAYMENT_NOT_FINAL, prepareEnded, sendFailureText, sentNotFinal, walletAnswerText } from './passkey-submit';
 import { PASSKEY_LOCKED, PASSKEY_PAYMENT_IN_FLIGHT, passkeyResubmit, passkeySend } from './passkey-payment';
 import {
   FEATURE_DISABLED,
@@ -115,6 +116,7 @@ import {
   readPortfolioCache,
   writeHistoryCache,
   writePortfolioCache,
+  testHoldingRows,
 } from './passkey-portfolio';
 import PasskeyPortfolioChart from './passkey-portfolio-chart';
 import PasskeyPullIndicator from './passkey-pull-indicator';
@@ -158,7 +160,6 @@ import { PasskeyPasswordSheet, passkeyPasswordError } from './passkey-password';
 import PasskeySettingsSheet from './passkey-settings-sheet';
 import { spendableSats } from './passkey-spendable';
 import {
-  PasskeySparkBalance,
   PasskeySparkIncoming,
   PasskeySparkNotice,
   PasskeySparkScope,
@@ -259,6 +260,7 @@ import {
   NO_NETWORK,
   offeredMode,
   offersMode,
+  sharesTestAsset,
   saveMode,
   shownMode,
   useModeState,
@@ -590,8 +592,8 @@ function canUseKeys(open: OpenPasskey): open is OpenPasskey & { keys: KeyRing } 
 }
 
 // The networks a family serves on this session: Bitcoin on the chain the session runs on, the EVM address with Ethereum
-// (it is the same on every EVM network, but @dfx.swiss/wallet registers it at wallet-api only while Ethereum is on; the
-// Receive page then names every EVM network that is on, evmNetworksOf), and the Spark family (one wallet-api session and
+// (it is the same on every EVM network; the app offers it only while Ethereum is on, and the Receive page then names
+// every EVM network that is on, evmNetworksOf), and the Spark family (one wallet-api session and
 // balance) both Spark and Lightning.
 export function familyNetworks(family: ReceiveFamily, bitcoinNetwork: PasskeyBitcoinNetwork): WalletNetworkId[] {
   if (family === 'bitcoin') return [bitcoinBlockchain(bitcoinNetwork)];
@@ -1769,10 +1771,14 @@ export default function PasskeyDesk({
   // drops the cache, so total and fiat row wait for the fresh answer instead of showing the value from
   // before. An answer for a key that is no longer shown is only cached, and only while its source is
   // the current one and its session is still open. While the portfolio is on, it is read only for the account's own
-  // wallet row, and only while wallet-api has the registry off (403), because only then that row shows.
+  // wallet row, and only while wallet-api has the registry off (403), because only then that row shows. While Lightning
+  // is on, or the session's test chain shares its asset with another chain wallet-api offers, neither that row nor the
+  // card shows the account's value (accountPartial), so it is not read at all.
   // The whole wallet renders again for each of these answers and those of the portfolio below: they render in the
   // background (renderBehind), so the selection that was just tapped keeps its frames.
-  const balanceChartRead = !portfolioOn || registry?.disabled === true;
+  const balanceChartRead =
+    (!portfolioOn || registry?.disabled === true) &&
+    (!(open && partOfAsset(open.bitcoinNetwork)) || balance !== undefined);
   useEffect(() => {
     if (!chartSource || !balanceChartRead) return;
     // Every account load sets a new source; one of the same session and wallet (a live event, the poll while wallet-api
@@ -1902,6 +1908,13 @@ export default function PasskeyDesk({
     return offeredMode(chosen, (shown) => offersMode(shown, networkPolicy, session.bitcoinNetwork, evm));
   }
 
+  // Whether the Bitcoin account of a session on `bitcoinNetwork` is only a part of its asset: Lightning (Spark) is a
+  // second network of the asset Bitcoin, and wallet-api lists every test network under one test asset. Only wallet-api's
+  // `holdings` answer an asset over its networks, so the account's amount then shows and is stored nowhere on the home.
+  function partOfAsset(bitcoinNetwork: PasskeyBitcoinNetwork): boolean {
+    return sparkOn(walletConfig) || sharesTestAsset(networkPolicy, bitcoinNetwork);
+  }
+
   // What the home page shows of wallet-api's answers, as the display copy of the offline view: the total and the rows of
   // the shown currency, and the rows of the shown history list. The chart is left out. Only what the desk itself shows:
   // wallet-api's portfolio (which answers only the holdings of its effective networks, one per asset, with their total),
@@ -1915,19 +1928,22 @@ export default function PasskeyDesk({
         : undefined;
     const listShown = portfolioOn && !registry?.disabled;
     const bitcoinShown = families?.includes('bitcoin') === true;
+    // The Bitcoin account alone is not the whole asset while Lightning is on or another chain shares its test asset
+    // (accountPartial below).
+    const partial = partOfAsset(session.bitcoinNetwork);
     return {
       v: DISPLAY_VERSION,
       accountId: session.accountId as string,
       syncedAt: at,
       currency: currentSymbol,
       network: session.bitcoinNetwork,
-      total: (portfolioOn ? portfolioData?.total : chartData?.total) ?? undefined,
-      testValue: portfolioOn ? portfolioData?.testValue : chartData?.testValue,
+      total: (portfolioOn ? portfolioData?.total : partial ? undefined : chartData?.total) ?? undefined,
+      testValue: portfolioOn ? portfolioData?.testValue : partial ? undefined : chartData?.testValue,
       holdings: listShown && holdings && registry?.data ? displayHoldings(holdings) : undefined,
       // The list then says that the assets are not available, offline as well.
-      ...(listShown && portfolioData && !holdings && { holdingsMissing: true }),
+      ...((listShown ? portfolioData && !holdings : partial && account) && { holdingsMissing: true }),
       bitcoin:
-        !listShown && bitcoinShown && account
+        !listShown && !partial && bitcoinShown && account
           ? { sats: String(account.balance.total), fiat: chartData?.total }
           : undefined,
       history: bitcoinNetworkOffered(session) ? deskHistory(session) : undefined,
@@ -2299,7 +2315,9 @@ export default function PasskeyDesk({
           status: 'failed',
           input,
           review: held.review,
-          error: paymentErrorText(caught),
+          error: sendFailureText(caught),
+          // The panel that confirmed it prepares the payment again (PasskeySendPanel).
+          ...(prepareEnded(caught) ? { ended: true } : {}),
           ...keptFailure(caught),
         });
         // wallet-api may hold the payment although the answer was lost: its account answer says so at once.
@@ -2335,6 +2353,7 @@ export default function PasskeyDesk({
         input,
         review,
         error: paymentErrorText(caught),
+        ...(prepareEnded(caught) ? { ended: true } : {}),
         ...keptFailure(caught, failure),
       });
       // As after the first attempt: wallet-api may hold the resubmitted payment although the answer was lost.
@@ -2474,18 +2493,30 @@ export default function PasskeyDesk({
   const shownPortfolioHistory =
     portfolioHistory?.key === historyKey(currentSymbol, period) ? portfolioHistory : undefined;
   const portfolioTotal = shownPortfolio?.data?.total ?? undefined;
+  // The Bitcoin account holds only what is on chain. While Lightning (Spark) is on, the asset Bitcoin has a second
+  // network, and only wallet-api's `holdings` answers the asset over both (owner's rule: a balance is listed by asset,
+  // never by blockchain; the app adds nothing itself). Without the asset list the account's row then shows no amount,
+  // and without the portfolio the card shows neither its total nor its chart: each would look like the whole balance.
+  // The amounts stay in Receive, Send and the transactions. The same holds for a test chain whose test asset another
+  // network wallet-api offers shares (every test network carries test:BTC): its account is one chain of that asset.
+  const accountPartial = partOfAsset(network);
   // The card shows the portfolio's total while the portfolio is on; the account's own row keeps its own value.
-  let total = portfolioOn ? portfolioTotal : accountTotal;
+  let total = portfolioOn ? portfolioTotal : accountPartial ? undefined : accountTotal;
   if (balance) total = balance[fiatKey(currentSymbol)];
-  const chartShown = families === undefined || (families.includes('bitcoin') && canUseKeys(open));
-  const accountAssets: ShownAsset[] | undefined = account && [
-    {
-      name: 'Bitcoin',
-      amount: formatBtc(account.balance.total),
-      network: t(bitcoinLabel(network)),
-      ...fiatField(currentSymbol, accountTotal),
-    },
-  ];
+  const chartShown =
+    families === undefined ||
+    (families.includes('bitcoin') && canUseKeys(open) && (!accountPartial || Boolean(balance)));
+  const accountAssets: ShownAsset[] | undefined =
+    account && !accountPartial
+      ? [
+          {
+            name: 'Bitcoin',
+            amount: formatBtc(account.balance.total),
+            network: t(bitcoinLabel(network)),
+            ...fiatField(currentSymbol, accountTotal),
+          },
+        ]
+      : undefined;
   const shownAssets = assets ?? accountAssets;
   // The asset list replaces the account's own rows; while wallet-api has no registry (403) they stay.
   const assetListShown = portfolioOn && !registry?.disabled;
@@ -2511,11 +2542,14 @@ export default function PasskeyDesk({
   // holding read earlier stays in the list when its network goes off). There is no address section beside the list.
   const assetAddresses: AssetAddresses | undefined = sessionKeys && {
     // Spark has no derived address: the row offers none (Receive shows wallet-api's invoice or Spark address).
-    offers: (assetNetwork, family) =>
+    keyOf: (assetNetwork, family) =>
+      family !== undefined &&
       (shownFamilies as string[]).includes(family) &&
       derivedFamily(family as ReceiveFamily) &&
       addressUsable(family) &&
-      (family === 'evm' ? evmNetworks.some((id) => id === assetNetwork) : assetNetwork === bitcoinBlockchain(network)),
+      (family === 'evm' ? evmNetworks.some((id) => id === assetNetwork) : assetNetwork === bitcoinBlockchain(network))
+        ? family
+        : undefined,
     read: (family) => readAddress(sessionKeys, family as DerivedReceiveFamily),
     note: (family) => (family === 'bitcoin' ? reuseHint('passkey-address-reuse') : evmTestNote),
     onCopy: (address) => void copyAddress(address),
@@ -2798,10 +2832,11 @@ export default function PasskeyDesk({
   // is held on an offered network, so the card shows no value of wallet-api's portfolio or of the account.
   const balanceShown = bitcoinHome && !mainnetNoNetwork;
   // The asset list: one row per asset over all its networks, as wallet-api answers them. It includes the Lightning
-  // balance, so Lightning has no balance of its own beside it.
+  // balance; Lightning has no balance of its own on the home page, with the list or without it (PasskeySparkNotice).
   const assetOverview = bitcoinHome && assetListShown;
   // The rows need wallet-api's holdings; without them in its answer the list says that it is not available.
   const holdingsMissing = shownPortfolio?.data !== undefined && shownPortfolio.data.holdings === undefined;
+  const assetsFailed = shownPortfolio?.failed === true || registry?.failed === true || holdingsMissing;
   // The history (the wallet's Bitcoin rows and the business rows of its Bitcoin) needs the session chain's network
   // offered by a config answer of this session (`networks`); the Bitcoin family off alone keeps it, as before.
   const bitcoinValues = bitcoinHome && bitcoinNetworkOffered(open);
@@ -3482,6 +3517,12 @@ export default function PasskeyDesk({
           walletApi={walletApi}
           online={online}
           networks={modeNetworks('testnet')}
+          rows={
+            assetListShown && shownPortfolio?.data && registry?.data
+              ? testHoldingRows(shownPortfolio.data, registry.data)
+              : undefined
+          }
+          failed={!assetListShown || assetsFailed}
           mutinynet={networkSources.mutinynet}
           onCopyAddress={(address) => void copyAddress(address)}
         />
@@ -3511,7 +3552,7 @@ export default function PasskeyDesk({
                   ? holdingRows(shownPortfolio.data, registry.data)
                   : undefined
               }
-              failed={shownPortfolio?.failed || registry?.failed || holdingsMissing}
+              failed={assetsFailed}
               currency={currentSymbol}
               addresses={assetAddresses}
             />
@@ -3529,27 +3570,30 @@ export default function PasskeyDesk({
             />
           )}
           {/* Lightning (wallet-api's spark family, with the network Spark or Lightning) belongs to Mainnet. */}
-          {/* The welcome view and a home with the asset list have no Lightning row, but a payment that arrives shows there
-              at once too. */}
-          {!welcome && !assetOverview ? (
-            <PasskeySparkBalance currency={currentSymbol} />
-          ) : (
-            <>
-              {!welcome && <PasskeySparkNotice />}
-              <PasskeySparkIncoming />
-            </>
-          )}
+          {/* No home has a Lightning row with a balance of its own (balances go by asset), but a payment that arrives
+              shows on each at once, also on the welcome view. Without the asset list the notice also says that a
+              comparison with the Spark network runs. */}
+          {!welcome && <PasskeySparkNotice comparing={!assetOverview} />}
+          <PasskeySparkIncoming />
           <PasskeySparkOpenHint
             onShow={() => {
               askSparkOpenSends(true);
               navigate(WALLET_PATHS.send);
             }}
           />
-          {/* Waystone is only a network of Testnet (passkey-testnet-assets.tsx): Mainnet shows nothing of it. */}
+          {/* Waystone is only a network of Testnet (passkey-testnet-assets.tsx): Mainnet reads nothing of it. */}
           {!welcome && bitcoinHome && expanded && !assetListShown && (
             <section id="passkey-wallet-details" className="mt-6">
               <h2 className="mb-2 text-[20px] font-bold leading-[1.3]">{t('Your wallet')}</h2>
               <div className="overflow-hidden rounded-[16px] bg-dfxGray-300">
+                {!shownAssets && accountPartial && (
+                  <p
+                    data-testid="passkey-assets-error"
+                    className="border-b border-dfxGray-400 px-4 py-4 text-dfxGray-800"
+                  >
+                    {t('Assets not available')}
+                  </p>
+                )}
                 {shownAssets?.map((asset, index) => {
                   const fiat = asset[fiatKey(currentSymbol)];
                   return (
@@ -3805,12 +3849,14 @@ export interface PasskeyOfflineDeskProps {
 // time of that sync, the total, the asset rows and the history as wallet-api answered them then. Nothing here changes
 // or sends anything: Receive, Send and Settings only point to the notice, which offers Try again and Sign out.
 export function PasskeyOfflineDesk({
-  display,
+  display: copy,
   busy,
   onHome,
   onRetry,
   onSignOut,
 }: PasskeyOfflineDeskProps): JSX.Element {
+  // Without the amounts of an earlier app's copy that may be those of one network.
+  const display = shownDisplay(copy);
   const { translate, locale } = useSettingsContext();
   const t = (key: string) => translate('screens/home', key);
   const [expanded, setExpanded] = useState(false);
@@ -3870,7 +3916,8 @@ export function PasskeyOfflineDesk({
         </div>
       </div>
       <PasskeyWalletActions onAction={showNotice} />
-      {/* Without holdings the list says that it is not available: wallet-api named none (`holdingsMissing`), or the copy
+      {/* Without holdings the list says that it is not available: wallet-api named none (`holdingsMissing`, also where only
+          the Bitcoin account without its Lightning balance was known), or the copy
           is of an earlier app and has only rows per network (`assets`), which never show. */}
       {(display.holdings ?? display.holdingsMissing ?? display.assets) && (
         <PasskeyAssetList

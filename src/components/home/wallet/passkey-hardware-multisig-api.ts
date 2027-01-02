@@ -47,7 +47,8 @@ export function isOver(end: string): boolean {
 
 /**
  * Runs `then` once, at the end of a lifetime wallet-api named, and answers what stops the wait. A time that cannot be read
- * has no end. This is the one timer of these views: it waits for a moment the view knows, and asks nobody for news.
+ * has no end. It waits for a moment the view knows, and asks nobody for news. Only a proof request has such a lifetime: a
+ * prepared payment has no time limit, so no view reads a clock for it (CONTRIBUTING.md).
  */
 export function atEnd(end: string, then: () => void): () => void {
   let timer: ReturnType<typeof setTimeout>;
