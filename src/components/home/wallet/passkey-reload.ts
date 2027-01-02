@@ -617,71 +617,55 @@ async function keepTask(session: OpenPasskey, onOpen: boolean, signedInAt: numbe
   const noLongerReplaces = () => {
     if (replacing?.token === session.token) replacing = undefined;
   };
-  let isReplaced = false;
-  if (onOpen) {
-    // Invariant A: the store is read again, then the marker. An entry this sign-in did not read first (another tab kept
-    // it meanwhile, or the first read failed), or a marker in the future that this page did not set, means another tab
-    // keeps an entry now: the store is left alone, and this session keeps no entry (Invariant C, keepOpenPasskey).
-    const current = await readEntry(store);
+  // The look at the stored entry, its write or its removal, and the marker in one step for every other tab.
+  return withEntryLock(async () => {
+    const current = onOpen ? await readEntry(store) : undefined;
+    // A sign-out while another tab held the lock or the store was read: nothing is written over the entry that is there.
     if (keptToken !== session.token) return false;
-    if (
-      (current?.token !== undefined && current.token !== replaced && current.token !== session.token) ||
-      anotherTabKeeps()
-    ) {
+    // Invariant A (switch on): the store is read again, then the marker. An entry this sign-in did not read first (another
+    // tab kept it meanwhile, or the first read failed), or a marker in the future that this page did not set, means
+    // another tab keeps an entry now: the store is left alone, and this session keeps no entry (Invariant C,
+    // keepOpenPasskey). Switch off: a later sign-in of another tab keeps the entry, and an older entry goes.
+    const isUnread = current?.token !== undefined && current.token !== replaced && current.token !== session.token;
+    if (isUnread || (onOpen ? anotherTabKeeps() : laterSignIn(signedInAt))) {
       noLongerReplaces();
+      if (!onOpen) await dropUnlessNamed(store);
       return false;
     }
-    isReplaced = replaced !== undefined && replaced !== session.token && current?.token === replaced;
-  }
-  // Invariant B: the entry overwritten or removed below ends later, unless a tab keeps it again by then.
-  const replaces = () => {
     noLongerReplaces();
-    if (isReplaced) endLater(replaced as string);
-  };
-  if (record) {
-    // The entry and its marker in one step for the removal of another tab (dropEntry).
-    return withEntryLock(async () => {
-      // A sign-out, or a sign-in in another tab, came while the secret was fetched or another tab held the lock: nothing is
-      // written over the entry that is there now. Switch off: an entry older than the sign-in of the other tab goes.
-      if (keptToken !== session.token) return false;
-      if (onOpen ? anotherTabKeeps() : laterSignIn(signedInAt)) {
-        noLongerReplaces();
-        if (!onOpen) await dropUnlessNamed(store);
-        return false;
-      }
-      replaces();
-      await store.set(RELOAD_NAMESPACE, RELOAD_ENTRY, record);
-      // A sign-out during the write: what was just written goes again, and no marker or timer is set for it.
-      if (keptToken !== session.token) {
-        // Invariant A: only this session's own entry, read again; a store that cannot be read holds what was just written.
+    // Invariant B: the entry overwritten or removed below ends later, unless a tab keeps it again by then.
+    if (replaced !== undefined && replaced !== session.token && current?.token === replaced) endLater(replaced);
+    if (!record) {
+      await store.delete(RELOAD_NAMESPACE, RELOAD_ENTRY);
+      // A sign-in during the removal, here or in another tab, wrote its marker and its time already: they stay, its own
+      // keep writes the entry. A lock of this session meanwhile cleared its marker at once, so one in the future is not
+      // its own. A marker an earlier entry got back goes with that entry.
+      const isNoSignIn = keptToken === session.token && !laterSignIn(signedInAt);
+      if (isNoSignIn || !((readMarker() ?? 0) > Date.now())) clearMarker('with');
+      return false;
+    }
+    await store.set(RELOAD_NAMESPACE, RELOAD_ENTRY, record);
+    // A sign-out during the write: what was just written goes again, and no marker or timer is set for it. Another tab
+    // signed in during the write: its marker stays, and it writes its entry next. Switch on: it writes over no entry it
+    // did not read (Invariant A), so this one goes.
+    const isSignedOut = keptToken !== session.token;
+    if (isSignedOut || (onOpen ? anotherTabKeeps() : laterSignIn(signedInAt))) {
+      if (isSignedOut || onOpen) {
+        // Invariant A: only this session's own entry, read again (a tab that got no lock in time may have written over
+        // it); a store that cannot be read holds what was just written.
         const written = await readEntry(store).catch(() => record);
         if (written?.token === session.token) await store.delete(RELOAD_NAMESPACE, RELOAD_ENTRY);
-        return false;
       }
-      // Another tab signed in during the write: its marker stays, and it writes its entry next. Switch on: it writes over no
-      // entry it did not read (Invariant A), so this one goes.
-      if (onOpen ? anotherTabKeeps() : laterSignIn(signedInAt)) {
-        if (onOpen) await store.delete(RELOAD_NAMESPACE, RELOAD_ENTRY);
-        return false;
-      }
-      // The marker of this sign-in went with the lock of another tab meanwhile (forget), so the time that stands there is
-      // not its own either: this entry gets its time with its marker.
-      if (readMarker() !== keptEnd) writeActive(signedInAt);
-      keptEnd = record.expiresAt;
-      setMarker(record.expiresAt);
-      removeAt(record.expiresAt, session.token);
-      return true;
-    });
-  }
-  replaces();
-  if (laterSignIn(signedInAt)) await withEntryLock(() => dropUnlessNamed(store));
-  else await store.delete(RELOAD_NAMESPACE, RELOAD_ENTRY);
-  // A sign-in during the removal, here or in another tab, wrote its marker and its time already: they stay, its own keep
-  // writes the entry. A lock of this session meanwhile cleared its marker at once, so one in the future is not its own. A
-  // marker an earlier entry got back goes with that entry.
-  const isNoSignIn = keptToken === session.token && !laterSignIn(signedInAt);
-  if (isNoSignIn || !((readMarker() ?? 0) > Date.now())) clearMarker('with');
-  return false;
+      return false;
+    }
+    // The marker of this sign-in went with the lock of another tab meanwhile (forget), so the time that stands there is
+    // not its own either: this entry gets its time with its marker.
+    if (readMarker() !== keptEnd) writeActive(signedInAt);
+    keptEnd = record.expiresAt;
+    setMarker(record.expiresAt);
+    removeAt(record.expiresAt, session.token);
+    return true;
+  });
 }
 
 // Whether the marker is that of a session this page keeps now. A sign-in writes its marker and its time of activity at
@@ -1268,6 +1252,10 @@ export async function restoreOpenPasskey(): Promise<OpenPasskey | undefined> {
     }
   }
   const started = removals;
+  const held = keptToken;
+  // A lock came meanwhile, or this page signed in anew (a restore left by an unmount goes on): the restore opens nothing
+  // and leaves the session this page holds now.
+  const isSuperseded = () => removals !== started || keptToken !== held;
   const marker = readMarker();
   let client: ReloadClient;
   let value: unknown;
@@ -1334,7 +1322,7 @@ export async function restoreOpenPasskey(): Promise<OpenPasskey | undefined> {
     else restoreUnreachable = unreachableError(error);
     return undefined;
   }
-  if (removals !== started) return undefined;
+  if (isSuperseded()) return undefined;
   // A restore is no activity (a browser restores tabs by itself): the entry keeps the time of the user's last activity.
   if (value.password) {
     holdSession(session.token);
@@ -1357,7 +1345,7 @@ export async function restoreOpenPasskey(): Promise<OpenPasskey | undefined> {
     else restoreUnreachable = unreachableError(error);
     return undefined;
   }
-  if (removals !== started) return undefined;
+  if (isSuperseded()) return undefined;
   let keys: KeyRing;
   try {
     keys = client.keysFromWords(await unseal(value.seed as SealedWords, inner));
@@ -1367,7 +1355,7 @@ export async function restoreOpenPasskey(): Promise<OpenPasskey | undefined> {
     await forgetRestored(session.token);
     return undefined;
   }
-  if (removals !== started) {
+  if (isSuperseded()) {
     keys.wipe();
     return undefined;
   }

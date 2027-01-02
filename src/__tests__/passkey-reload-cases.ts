@@ -4278,6 +4278,63 @@ export function onOpenCases(kind: 'password' | 'PRF'): void {
         },
       );
 
+      // That tab got no lock in time and wrote its entry without it, before this page goes on.
+      it('with the switch on, a sign-in of another tab during the write keeps the entry it wrote over this one', async () => {
+        onOpen.passkeyOnOpen.mockReturnValue(true);
+        const session = signedIn('before');
+        const write = hold();
+        const end = Date.now() + 1_900_000;
+        mockStore.set.mockImplementationOnce(async () => {
+          await write.wait();
+          plant('other-tab', end);
+        });
+        const kept = keepOpenPasskey(session);
+        await settle(write.reached);
+        expect(write.reached()).toBe(true);
+        write.release();
+        await kept;
+        expect(stored()).toMatchObject({ token: 'other-tab', expiresAt: end });
+        expect(marker()).toBe(String(end));
+        expect(active()).not.toBeNull();
+      });
+
+      // A restore left by an unmount goes on, and wallet-api accepts its entry only after this page signed in anew.
+      it.each<[string, boolean]>([
+        ['its token', false],
+        ['its token', true],
+        ...(kind === 'PRF'
+          ? ([
+              ['its reload secret', false],
+              ['its reload secret', true],
+            ] as [string, boolean][])
+          : []),
+      ])(
+        'a restore that waits for %s opens nothing once this page signed in anew, so a lock still removes the new entry (switch on: %s)',
+        async (waitsFor, switchOn) => {
+          onOpen.passkeyOnOpen.mockReturnValue(switchOn);
+          onOpen.reloadedEntry.mockReturnValue(plant('before'));
+          const session = signedIn('after');
+          if (waitsFor === 'its token') {
+            mockCredentials.mockImplementationOnce(async () => {
+              await keepOpenPasskey(session);
+              return [];
+            });
+          } else {
+            mockReloadSecret.mockImplementationOnce(async () => {
+              await keepOpenPasskey(session);
+              return { secret: SECRET };
+            });
+          }
+          expect(await restoreOpenPasskey()).toBeUndefined();
+          expect(stored()?.token).toBe(session.token);
+          expect(marker()).toBe(String(stored()?.expiresAt));
+          await forgetOpenPasskey();
+          expect(stored()).toBeUndefined();
+          expect(marker()).toBeNull();
+          expect(mockLogout.mock.calls).toEqual([[session.token]]);
+        },
+      );
+
       // A third tab signed in and was locked: the marker is gone, and the time that stands there is that tab's. An entry
       // with that time would pass for a later sign-in than it is.
       it('with the switch off, a sign-in whose marker went during the write gets its own time with it', async () => {
@@ -4529,6 +4586,28 @@ export function onOpenCases(kind: 'password' | 'PRF'): void {
           await endsOnlyLater([session.token]);
           await settle(() => mockLogout.mock.calls.length > 1);
           expect(mockLogout.mock.calls).toEqual([[session.token], ['earlier']]);
+        });
+
+        // The other tab wrote its entry after this page read the store, and removes it again for the sign-in of this page.
+        it('with the switch on, a sign-in writes its entry after another tab removed the one it had just written', async () => {
+          onOpen.passkeyOnOpen.mockReturnValue(true);
+          plant('earlier');
+          const other = otherTabHolds();
+          mockStore.get.mockImplementationOnce(async () => {
+            const read = stored();
+            mockStoreData.set(ENTRY, { ...read, token: 'written-meanwhile' });
+            return read;
+          });
+          const session = signedIn('after');
+          const kept = keepOpenPasskey(session);
+          await settle(other.waits);
+          expect(other.waits()).toBe(true);
+          expect(stored()?.token).toBe('written-meanwhile');
+          mockStoreData.delete(ENTRY);
+          other.release();
+          await kept;
+          expect(stored()?.token).toBe(session.token);
+          expect(marker()).toBe(String(stored()?.expiresAt));
         });
 
         it.each([
