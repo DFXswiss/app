@@ -2323,9 +2323,11 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   `https://dev.api.dfx.swiss`; for the DEV build `tls-edge` writes the deployed name into those answers
   (`e2e-stack/images/tls-edge/nginx.conf`), so a green run does not prove which name the deployed DFX API writes. It does
   not prove the offer with merchant, amount,
-  time left and methods, nor a payment by either method: case 1 asserts the offer and cases 2 and 3 pay only once the
-  services offer a method, and until then cases 2 and 3 are skipped with that reason. The DFX API's `loc` environment
-  offers a payment link neither Bitcoin (no fee for it on `loc`) nor Lightning (no payout over Lightning and no stand-in
+  time left and methods, nor a payment by either method, nor the payment opened again from its transaction (case 4) or
+  its bitcoin taken back (case 5): case 1 asserts the offer and cases 2 to 5 pay only once the services offer a method,
+  and until then cases 2 to 5 are skipped with that reason. Case 5 then makes the regtest node refuse the transaction and
+  moves the time of its hand-over back by SQL, so it does not prove the hour wallet-api waits. The DFX API's `loc`
+  environment offers a payment link neither Bitcoin (no fee for it on `loc`) nor Lightning (no payout over Lightning and no stand-in
   for the wallet that issues the invoice), and wallet-api serves the Bitcoin method on mainnet only, not on
   BitcoinRegtest; the head of the spec names the files. Once case 2 runs, it proves the payment as far as the Spark
   simulator, which settles an invoice inside its own ledger: that the DFX API sees the invoice paid and completes the
@@ -2904,13 +2906,13 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   the update and sends wallet-api no account key; and one to `bitbox02-a` that is left by a page load while the relay
   holds a request of the connect, after which the page opened again connects the same device and sends its account key.
   `e2e-stack/specs/bitbox02-simulator.spec.ts` shows on a page of the harness
-  (`e2e-stack/specs/fixtures/bitbox02-page.ts`) what the device and the maker's library do where the app has no code
-  yet, as `docs/own-key-wallets.md`, section 8.2, asks.
-  - _Library._ `/wallet/hardware` uses `@bitboxswiss/bitbox-api` 0.4.0, and the page of the harness runs the proofs on
-    the same version, bundled in the test process. The BitBox02 sign-in of the main app uses `bitbox-api` 0.13.0. One case, "limit of bitbox-api
-    0.13.0", loads the older library there: it shows that a page cannot close the connection while a request waits, and
-    turns red once that library can. It proves nothing of proof 11. Every proof but proof 6 has passed; the results,
-    apart for the two libraries, are in `docs/own-key-wallets.md`, section 8.2.
+  (`e2e-stack/specs/fixtures/bitbox02-page.ts`) what the device and the maker's library do by themselves, without the
+  app's code, as `docs/own-key-wallets.md`, section 8.2, asks.
+  - _Library._ The app's page uses `@bitboxswiss/bitbox-api` 0.4.0, and the page of the harness runs the proofs on the
+    same version, bundled in the test process. One case, "limit of bitbox-api 0.13.0", loads its predecessor there, which
+    only the BitBox02 sign-in of the main app still uses: it shows that a page cannot close the connection while a
+    request waits, and turns red once that library can. It proves nothing of proof 11. Every proof but proof 6 has
+    passed; the results, apart for the two libraries, are in `docs/own-key-wallets.md`, section 8.2.
   - _Simulators._ A simulator is the device's firmware with a TCP socket in place of USB, published by the maker for
     linux/amd64; `e2e-stack/compose.yml` pins each by address and SHA-256. Four instances (`bitbox02-a` to `-d`) run
     9.29.0, the lowest firmware the wallet supports and the newest one with a published simulator, and `bitbox02-old`
@@ -2923,7 +2925,8 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   - _Connection._ `e2e-stack/specs/fixtures/bitbox02-hid.ts` replaces `navigator.hid`, and
     `e2e-stack/specs/fixtures/bitbox02-relay.ts` passes its 64-byte reports between the page and one instance. The test
     plugs an instance in and out, and the relay holds a request back on its order, which stands for a device that waits
-    for its user. On the app's page, the maker's library, the signer and the page above them are the product.
+    for its user. On the app's page, `@bitboxswiss/bitbox-api`, the signer and the page above them are the
+    product.
   - _Display._ The simulator writes each screen to its output, and the tests read it there
     (`e2e-stack/specs/fixtures/bitbox02-screens.ts`, `bitbox02-simulators.ts`); a screen the reader does not know fails
     the case.

@@ -24,9 +24,10 @@ function property(route, name) {
 
 const pathOf = (segments) => `/${segments.join('/')}`.replace(/:(\w+)/g, '{$1}');
 
-// Collects the path of every page with its element, in `layouts` that of every route with a path of its own which wraps
-// its children in an element, and in `redirects` that of every route which only sends its visitor on.
-function pagesOf(list, parent, layouts, redirects) {
+// Collects the path of every page with its element, in `others.layouts` that of every route with a path of its own which
+// wraps its children in an element, in `others.redirects` that of every route which only sends its visitor on, and in
+// `others.empty` that of every route with neither an element nor children nor a loader.
+function pagesOf(list, parent, others) {
   if (!ts.isArrayLiteralExpression(list)) throw new Error(`not a list of routes: ${list.getText()}`);
 
   return list.elements.flatMap((route) => {
@@ -39,11 +40,11 @@ function pagesOf(list, parent, layouts, redirects) {
     const children = property(route, 'children');
     const element = property(route, 'element');
     if (children) {
-      if (element && own) layouts.push(pathOf(segments));
-      return pagesOf(children, segments, layouts, redirects);
+      if (element && own) others.layouts.push(pathOf(segments));
+      return pagesOf(children, segments, others);
     }
     if (element) return [[pathOf(segments), element]];
-    if (property(route, 'loader')) redirects.push(pathOf(segments));
+    (property(route, 'loader') ? others.redirects : others.empty).push(pathOf(segments));
     return [];
   });
 }
@@ -53,24 +54,28 @@ const parse = (text) => ts.createSourceFile('App.tsx', text, ts.ScriptTarget.Lat
 const declarationsOf = (source) =>
   source.statements.filter(ts.isVariableStatement).flatMap((statement) => [...statement.declarationList.declarations]);
 
-// Every page with the elements its routes show.
-function elementsOf(source) {
+// Every page with the elements its routes show, every path that only redirects, and every path that does nothing.
+function routesOf(source) {
   const routes = declarationsOf(source).find((declaration) => declaration.name.getText() === 'Routes');
   if (!routes) throw new Error('src/App.tsx declares no Routes');
 
-  const layouts = [];
-  const redirects = [];
+  const others = { layouts: [], redirects: [], empty: [] };
+  const { layouts, redirects, empty } = others;
   const pages = new Map();
-  for (const [page, element] of pagesOf(routes.initializer, [], layouts, redirects)) {
+  for (const [page, element] of pagesOf(routes.initializer, [], others)) {
     pages.set(page, [...(pages.get(page) ?? []), element]);
   }
   // Opened at its own path, a layout shows its element; without an index route or a route beside it that page has no row.
   const missing = layouts.find((layout) => !pages.has(layout) && !redirects.includes(layout));
   if (missing) throw new Error(`cannot tell whether ${missing} is a page: no route gives its own path`);
-  return pages;
+  return { pages, redirects, empty };
 }
 
-const pagesOfSource = (text) => [...elementsOf(parse(text)).keys()];
+const pagesOfSource = (text) => [...routesOf(parse(text)).pages.keys()];
+
+const redirectsOfSource = (text) => routesOf(parse(text)).redirects;
+
+const emptyRoutesOfSource = (text) => routesOf(parse(text)).empty;
 
 function visit(node, take) {
   take(node);
@@ -123,7 +128,7 @@ function screensOfSource(text) {
   }
 
   const screens = new Map();
-  for (const [page, elements] of elementsOf(source)) {
+  for (const [page, elements] of routesOf(source).pages) {
     const own = new Set();
     for (const element of elements) {
       visit(element, (node) => {
@@ -141,4 +146,11 @@ function listEndpoints(root) {
   return pagesOfSource(fs.readFileSync(path.join(root, 'src/App.tsx'), 'utf8'));
 }
 
-module.exports = { importsOfSource, listEndpoints, pagesOfSource, screensOfSource };
+module.exports = {
+  emptyRoutesOfSource,
+  importsOfSource,
+  listEndpoints,
+  pagesOfSource,
+  redirectsOfSource,
+  screensOfSource,
+};
