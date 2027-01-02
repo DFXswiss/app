@@ -1,6 +1,0 @@
-c0a7606c,2027-01-01T08:53:10Z,573.235,8,pass,,e2e/lightning
-c0a7606c,2027-01-01T08:34:00Z,1181.855,8,pass,,e2e/stack setup
-c0a7606c,2027-01-01T08:20:33Z,8.517,8,pass,,jest/passkey lightning
-c0a7606c,2027-01-01T08:21:13Z,8.810,8,pass,,jest/passkey send
-c0a7606c,2027-01-01T08:21:48Z,8.927,8,pass,,jest/passkey wallet
-c0a7606c,2027-01-01T08:23:35Z,503.062,8,fail,2027-01-07T00:00:00Z,visual/passkey wallet states

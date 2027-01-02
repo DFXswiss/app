@@ -141,7 +141,7 @@ services:
   # turns the switch on with it, and refuses any other value at its start (backend src/config/service-switches.ts).
   # specs/hardware-key.spec.ts sends the page's API requests of its switch-off cases here (fixtures/hardware-key-switch-off.ts):
   # a staff screen without the gate, and the proof the staff sign-in and the admin page ask for with a role token.
-  # SERVICES_URL stays as in env/api.env (no WebAuthn origin; the switch-off cases use the helper path); the PIV test
+  # SERVICES_URL stays as in env/api.env (WebAuthn from the staff dashboard only; the switch-off cases use the helper path); the PIV test
   # chain root lets a registration through the stand-in helper pass. CRON_ROLE=api and SQL_SYNCHRONIZE=false as for
   # api-webauthn. Started by up.sh after the api service is healthy and seeded.
   api-switch-off:

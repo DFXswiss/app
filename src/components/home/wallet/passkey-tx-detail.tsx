@@ -555,6 +555,7 @@ export default function PasskeyTxDetail({
     offeredSince?: boolean;
   }>();
   const heading = useRef<HTMLHeadingElement>(null);
+  const reopenedHeading = useRef<HTMLHeadingElement>(null);
   const cancelButton = useRef<HTMLButtonElement>(null);
   const speedUpButton = useRef<HTMLButtonElement>(null);
   // Set when the review closed: focus returns to Cancel payment, or to the heading when it is not offered any more.
@@ -1116,6 +1117,10 @@ export default function PasskeyTxDetail({
     openCryptoPayOn && payment && !isCancellationRow(payment) && !settled && OPEN_STATUSES.includes(payment.status)
       ? payment.openCryptoPayId
       : undefined;
+  // The button that opened it is gone: the focus goes to the title the glass design gives this view.
+  useEffect(() => {
+    if (reopened) reopenedHeading.current?.focus();
+  }, [reopened]);
   const closeReopened = () => {
     setReopened(undefined);
     setRefocus(true);
@@ -1169,17 +1174,57 @@ export default function PasskeyTxDetail({
   // On the page of a payment that waits (glass design) they stand between its first facts and the rest.
   const middle = glass && shown?.waiting === true;
 
+  const glassBack = (onClick: () => void): JSX.Element => (
+    <button
+      type="button"
+      data-glass="back"
+      aria-label={t('Back')}
+      className="grid h-11 w-11 place-items-center focus-visible:outline focus-visible:outline-2"
+      onClick={onClick}
+    >
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 24 24"
+        className="h-[18px] w-[18px]"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <path d="M15 6l-6 6 6 6" />
+      </svg>
+    </button>
+  );
+
   if (reopened) {
-    return (
-      <main className="mx-auto w-full max-w-[560px] px-4 pb-10 pt-4 text-left text-dfxBlue-800">
-        <PasskeyOpenCryptoPay
-          reopened={reopened}
-          client={openCryptoPayClient}
-          onSent={refreshView}
-          onBack={closeReopened}
-          onDone={closeReopened}
-        />
+    const paying = (
+      <PasskeyOpenCryptoPay
+        reopened={reopened}
+        client={openCryptoPayClient}
+        onSent={refreshView}
+        onBack={closeReopened}
+        onDone={closeReopened}
+        backAtTop={glass !== null}
+      />
+    );
+    // In the glass design the payment has the bar it has on the Send page, in the column of this page.
+    return glass ? (
+      <main className="passkey-tx-main mx-auto w-full max-w-[560px] pb-10 text-left text-dfxBlue-800">
+        <div className="mb-2 flex items-center">
+          {glassBack(closeReopened)}
+          <h1
+            ref={reopenedHeading}
+            tabIndex={-1}
+            className="min-w-0 text-[20px] font-bold leading-[1.3] focus:outline-none"
+          >
+            {t('Send')}
+          </h1>
+        </div>
+        {paying}
       </main>
+    ) : (
+      <main className="mx-auto w-full max-w-[560px] px-4 pb-10 pt-4 text-left text-dfxBlue-800">{paying}</main>
     );
   }
 
@@ -1197,26 +1242,7 @@ export default function PasskeyTxDetail({
     <main className={`mx-auto w-full max-w-[560px] pb-10 text-left text-dfxBlue-800${glass ? ' passkey-tx-main' : ''}`}>
       <div className="flex items-center gap-2 pt-2">
         {glass ? (
-          <button
-            type="button"
-            data-glass="back"
-            aria-label={t('Back')}
-            className="grid h-11 w-11 place-items-center focus-visible:outline focus-visible:outline-2"
-            onClick={onBack}
-          >
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 24 24"
-              className="h-[18px] w-[18px]"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M15 6l-6 6 6 6" />
-            </svg>
-          </button>
+          glassBack(onBack)
         ) : (
           <button type="button" className={`${button} -ml-2 flex items-center gap-1`} onClick={onBack}>
             <span aria-hidden="true">←</span>
