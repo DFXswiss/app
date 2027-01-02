@@ -16,6 +16,7 @@ const mockLayoutOptions = jest.fn();
 let mockSession: { blockchains: string[]; address?: string } | undefined;
 let mockLoggedIn: boolean;
 let mockInitialized: boolean;
+let mockActiveWallet: string | undefined;
 let mockBankAccounts: { bankAccounts?: unknown[]; isLoading: boolean; error?: string };
 
 jest.mock('@dfx.swiss/react', () => ({
@@ -53,7 +54,20 @@ jest.mock('../components/error-hint', () => ({
 }));
 
 // The page's own session guard runs as it is; only the contexts it reads are replaced.
-jest.mock('../contexts/wallet.context', () => ({ useWalletContext: () => ({ isInitialized: mockInitialized }) }));
+jest.mock('../contexts/wallet.context', () => ({
+  WalletType: { PASSKEY: 'Passkey' },
+  useWalletContext: () => ({ isInitialized: mockInitialized, activeWallet: mockActiveWallet }),
+}));
+
+// The payment the page follows after its submit (passkey-payment-status.ts, with its own test).
+let mockFollowed: { txid?: string };
+let mockRow: Record<string, unknown> | undefined;
+jest.mock('../components/home/wallet/passkey-payment-status', () => ({
+  useSubmittedPayment: (txid: string | undefined) => {
+    mockFollowed = { txid };
+    return txid && mockRow;
+  },
+}));
 
 // The app's locales are en-US, de-DE, fr-FR and it-IT (settings.context.tsx). Texts of the passkey desk's namespace
 // (screens/home) are marked, so a test sees where a text is translated.
@@ -115,6 +129,7 @@ import FiatBalanceScreen, {
   walletPaymentText,
   walletSellPaymentKept,
 } from '../screens/fiat-balance.screen';
+import { SALE_CHANGES } from '../__fixtures__/sale-changes';
 
 const ASSETS = [
   { id: 1, name: 'BTC', blockchain: 'Bitcoin', chainId: undefined, decimals: 8 },
@@ -199,6 +214,7 @@ beforeEach(() => {
   mockSession = { blockchains: ['Bitcoin'], address: 'bcrt1qcustomer' };
   mockLoggedIn = true;
   mockInitialized = true;
+  mockActiveWallet = 'Passkey';
   mockBankAccounts = {
     isLoading: false,
     bankAccounts: [
@@ -327,6 +343,15 @@ describe('parsers', () => {
     expect(walletPaymentText(Object.assign(new Error('x'), { code: 'InsufficientFunds' }), translate)).toBe(
       'screens/fiat-balance:Your wallet does not hold enough for this payment and its network fee.',
     );
+    // wallet-api's sentence of a refusal before the signature, never its code (the message of its ApiException).
+    const pending = {
+      code: 'AccountSyncPending',
+      userMessage: 'Your wallet is still being synchronised.',
+      retryable: true,
+    };
+    expect(walletPaymentText(Object.assign(new Error('AccountSyncPending'), pending), translate)).toBe(
+      'screens/home:Your wallet is still being synchronised.',
+    );
     expect(walletPaymentText(new Error(' '), translate)).toBe(
       'screens/fiat-balance:Something went wrong. Please try again.',
     );
@@ -339,7 +364,6 @@ describe('parsers', () => {
   // the sale's passkey payment (sendPasskeyPayment, BitcoinSend of wallet-client.ts) can end with these codes after the
   // customer confirmed. The page shows the wallet's text of the code, translated, never the package's English sentence.
   it.each([
-    ['prepare-expired', 'This payment has expired. Nothing was sent. Please start it again.'],
     [
       'prepare-changed',
       'The payment no longer matches what you confirmed. Nothing was sent. Please start the payment again.',
@@ -351,6 +375,20 @@ describe('parsers', () => {
     const refused = Object.assign(new Error('The prepared transaction expired before its signature'), { code });
     expect(walletPaymentText(refused, translate)).toBe(`screens/home:${text}`);
   });
+
+  it.each(['prepare-expired', 'PrepareExpired', 'PrepareNotFound'])(
+    'says that nothing was sent and asks for a new confirmation when the prepared payment ended (%s)',
+    (code) => {
+      const translate = (ns: string, key: string) => `${ns}:${key}`;
+      const ended = Object.assign(new Error('gone'), { code });
+      expect(walletPaymentText(ended, translate)).toBe(
+        'screens/sell:The payment for this sale had to be stopped. Nothing was sent. Check the sale and confirm it again.',
+      );
+      expect(walletPaymentText(Object.assign(ended, { reason: 'inputsSpent' }), translate)).toBe(
+        'screens/sell:The payment for this sale had to be stopped. Nothing was sent. Check the sale and confirm it again. screens/home:Another payment already used the Bitcoin chosen for it.',
+      );
+    },
+  );
 
   it('leaves a pending wallet request as the key, so ErrorHint shows its hint and reports the key', () => {
     const german = (ns: string, key: string) =>
@@ -374,6 +412,8 @@ describe('parsers', () => {
     expect(transfer).toEqual({ asset: ASSETS[0], amount: 0.001, depositAddress: 'bcrt1qdeposit' });
     const foreign = { ...SELL, asset: { id: 99, name: 'X', blockchain: 'Y' } };
     expect(plainTransfer(foreign as never, ASSETS as never)).toBeUndefined();
+    const elsewhere = { ...SELL, asset: { ...SELL.asset, blockchain: 'Lightning' } };
+    expect(plainTransfer(elsewhere as never, ASSETS as never)).toBeUndefined();
     // The API may leave the deposit address out (optional in SellPaymentInfoDto): nothing to transfer to.
     const { depositAddress: _address, ...withoutAddress } = SELL;
     expect(plainTransfer(withoutAddress as never, ASSETS as never)).toBeUndefined();
@@ -696,6 +736,126 @@ describe('FiatBalanceScreen', () => {
       );
     });
 
+    async function quotedSale(): Promise<void> {
+      mockSell.mockResolvedValue(SELL);
+      mockSendTransaction.mockResolvedValue('txid');
+      renderAt('?action=sell&currency=CHF');
+      fireEvent.change(screen.getByLabelText('Asset'), { target: { value: '1' } });
+      type('Amount of the asset', '0.001');
+      await press('Continue');
+      mockSell.mockClear();
+    }
+
+    it('asks for the quote again at the confirmation and shows a lower one before anything is sent', async () => {
+      await quotedSale();
+      mockSell.mockResolvedValue({ ...SELL, id: 10, estimatedAmount: 79.5 });
+      await press('Pay from wallet');
+      expect(mockSell).toHaveBeenCalledTimes(1);
+      expect(mockSell).toHaveBeenCalledWith({ assetId: 1, currency: 'CHF', amount: 0.001 });
+      expect(mockSendTransaction).not.toHaveBeenCalled();
+      expect(screen.getByTestId('fiat-sell-details')).toHaveTextContent(fiat(79.5, 'CHF'));
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'The offer for this sale changed. Nothing was sent. Check it and confirm again.',
+      );
+
+      await press('Pay from wallet');
+      expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole('status')).toHaveTextContent('Your payment was sent.');
+    });
+
+    // The same changed answer to every request: at the first click, and again after the page showed it.
+    it.each(SALE_CHANGES)('sends no sale with %s (%s) the page does not show', async (name, kind, change) => {
+      await quotedSale();
+      const newest = { ...SELL, id: 10, ...change(SELL) };
+      mockSell.mockResolvedValue(newest);
+      await press('Pay from wallet');
+      expect(mockSendTransaction).not.toHaveBeenCalled();
+      if (kind === 'refused') {
+        expect(screen.getByTestId('error-hint')).toHaveTextContent('This sale cannot be placed.');
+        expect(screen.queryByRole('button', { name: 'Pay from wallet' })).not.toBeInTheDocument();
+        return;
+      }
+      expect(screen.getByRole('status')).toHaveTextContent('The offer for this sale changed. Nothing was sent.');
+      if (kind === 'other') {
+        // Back at the entry: the new quote is not on the page.
+        expect(screen.queryByTestId('fiat-sell-details')).not.toBeInTheDocument();
+        await press('Continue');
+        expect(screen.queryByRole('status')).not.toBeInTheDocument();
+      }
+      const details = screen.getByTestId('fiat-sell-details');
+      expect(details).toHaveTextContent(
+        `${formatAssetAmount(newest.amount, mockLocale)} BTC (${newest.asset.blockchain})`,
+      );
+      expect(details).toHaveTextContent(fiat(newest.estimatedAmount, newest.currency.name as 'CHF'));
+      expect(details).toHaveTextContent(newest.depositAddress);
+
+      const button = screen.queryByRole('button', { name: 'Pay from wallet' });
+      if (button) await press('Pay from wallet');
+      if (kind === 'changed' || name === 'another deposit address') {
+        expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+        const { amount, depositAddress } = newest;
+        expect(mockSendTransaction).toHaveBeenCalledWith({ asset: ASSETS[0], amount, depositAddress });
+      } else {
+        // An asset or network this session cannot send, a payout account the page does not show, or another balance.
+        expect(mockSendTransaction).not.toHaveBeenCalled();
+      }
+    });
+
+    it('goes back to the entry for a kept sale whose payment was refused and whose offer is another one', async () => {
+      setOpenPasskey(WALLET);
+      const first = await failAfterSigning(submitError('submit-unknown'));
+      first.unmount();
+      renderAt('?action=sell&currency=CHF');
+      mockResubmitSellPayment.mockRejectedValueOnce(refusedSubmit('This payment cannot be sent.', false));
+      await press('[home] Try again');
+      mockSendTransaction.mockClear();
+      mockSell.mockResolvedValue({ ...SELL, id: 10, beneficiary: { iban: 'DE02' } });
+      await press('Pay from wallet');
+      expect(mockSendTransaction).not.toHaveBeenCalled();
+      expect(screen.getByRole('button', { name: 'Continue' })).toBeInTheDocument();
+      expect(screen.queryByTestId('fiat-sell-details')).not.toBeInTheDocument();
+    });
+
+    it('asks again by the amount as entered, not by the rounded one of the quote', async () => {
+      mockSell.mockResolvedValue({ ...SELL, amount: 0.0012345 });
+      mockSendTransaction.mockResolvedValue('txid');
+      renderAt('?action=sell&currency=CHF');
+      fireEvent.change(screen.getByLabelText('Asset'), { target: { value: '1' } });
+      type('Amount of the asset', '0.00123456');
+      await press('Continue');
+      await press('Pay from wallet');
+      expect(mockSell).toHaveBeenCalledTimes(2);
+      for (const [request] of mockSell.mock.calls) {
+        expect(request).toEqual({ assetId: 1, currency: 'CHF', amount: 0.00123456 });
+      }
+      expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+    });
+
+    // The API's own answer to the quote, as the form shows it, never a failure of the wallet's payment.
+    it.each([
+      [new Error('Price service down'), 'Price service down'],
+      [apiError('LIMIT_EXCEEDED'), 'The amount is above your limit.'],
+    ])('sends nothing when the DFX API gives no quote at the confirmation: %s', async (error, text) => {
+      await quotedSale();
+      mockSell.mockRejectedValueOnce(error);
+      await press('Pay from wallet');
+      expect(mockSendTransaction).not.toHaveBeenCalled();
+      expect(screen.getByTestId('error-hint').textContent).toBe(text);
+      expect(screen.getByTestId('fiat-sell-details')).toBeInTheDocument();
+
+      // The next click asks again and pays.
+      await press('Pay from wallet');
+      expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+    });
+
+    it('asks for no new quote for another wallet', async () => {
+      mockActiveWallet = 'MetaMask';
+      await quotedSale();
+      await press('Pay from wallet');
+      expect(mockSell).not.toHaveBeenCalled();
+      expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+    });
+
     it('keeps the sale when the payment fails', async () => {
       mockSell.mockResolvedValue(SELL);
       mockSendTransaction.mockRejectedValue(new Error('Open your DFX Web Wallet first.'));
@@ -715,6 +875,92 @@ describe('FiatBalanceScreen', () => {
       expect(mockSendTransaction).toHaveBeenCalledTimes(2);
       expect(mockResubmitSellPayment).not.toHaveBeenCalled();
       expect(screen.getByRole('status')).toHaveTextContent('Your payment was sent.');
+    });
+
+    async function payFromWallet(): Promise<void> {
+      mockSell.mockResolvedValue(SELL);
+      mockSendTransaction.mockResolvedValue('txid');
+      renderAt('?action=sell&currency=CHF');
+      fireEvent.change(screen.getByLabelText('Asset'), { target: { value: '1' } });
+      type('Amount of the asset', '0.001');
+      await press('Continue');
+      await press('Pay from wallet');
+      expect(screen.getByRole('status')).toHaveTextContent('Your payment was sent.');
+    }
+
+    it('follows the payment of a sale after its submit', async () => {
+      await payFromWallet();
+      expect(mockFollowed.txid).toBe('txid');
+    });
+
+    it.each([
+      ['rejected', '2026-12-30T10:00:00.000Z'],
+      ['rejected', null],
+      ['failed', null],
+    ])('brings no sale back for a %s payment (broadcast at %s): the outcome is open', async (status, broadcastAt) => {
+      mockSell.mockResolvedValue(SELL);
+      mockSendTransaction.mockResolvedValue('txid');
+      mockRow = { txid: 'txid', status, broadcastAt };
+      try {
+        renderAt('?action=sell&currency=CHF');
+        fireEvent.change(screen.getByLabelText('Asset'), { target: { value: '1' } });
+        type('Amount of the asset', '0.001');
+        await press('Continue');
+        await press('Pay from wallet');
+        const open = screen.getByTestId('fiat-sell-not-final');
+        expect(open).toHaveTextContent('[home] Sale sent, outcome open');
+        expect(open).toHaveTextContent('please do not pay again');
+        expect(screen.queryByText(/Your payment was sent/)).not.toBeInTheDocument();
+        expect(screen.queryByText(/Nothing left your wallet/)).not.toBeInTheDocument();
+        expect(screen.queryByTestId('fiat-sell-details')).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Pay from wallet' })).not.toBeInTheDocument();
+      } finally {
+        mockRow = undefined;
+      }
+    });
+
+    // A cancellation pays the coins back to the wallet: DFX receives nothing and credits nothing.
+    it.each([
+      ['broadcast', 'pending', '[home] Sale is being cancelled…'],
+      ['rejected', 'pending', '[home] Sale is being cancelled…'],
+      ['replaced', 'cancelled', '[home] Sale cancelled'],
+      ['rejected', 'cancelled', '[home] Sale cancelled'],
+    ])('promises no credit for a %s payment whose cancellation is %s', async (status, state, title) => {
+      mockSell.mockResolvedValue(SELL);
+      mockSendTransaction.mockResolvedValue('txid');
+      mockRow = { txid: 'txid', status, broadcastAt: null, cancellation: { txid: 'c', state } };
+      try {
+        renderAt('?action=sell&currency=CHF');
+        fireEvent.change(screen.getByLabelText('Asset'), { target: { value: '1' } });
+        type('Amount of the asset', '0.001');
+        await press('Continue');
+        await press('Pay from wallet');
+        expect(screen.getByTestId('fiat-sell-cancelled')).toHaveTextContent(title);
+        expect(screen.queryByText(/Your payment was sent/)).not.toBeInTheDocument();
+        expect(screen.queryByText(/credited/)).not.toBeInTheDocument();
+        expect(screen.queryByTestId('fiat-sell-not-final')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('fiat-sell-details')).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Pay from wallet' })).not.toBeInTheDocument();
+      } finally {
+        mockRow = undefined;
+      }
+    });
+
+    // A cancellation the network refused, or a sale confirmed before it, leaves the sale as it was.
+    it.each(['failed', 'confirmedFirst'])('keeps the promise of a sale whose cancellation is %s', async (state) => {
+      mockRow = { txid: 'txid', status: 'broadcast', broadcastAt: null, cancellation: { txid: 'c', state } };
+      try {
+        await payFromWallet();
+        expect(screen.queryByTestId('fiat-sell-cancelled')).not.toBeInTheDocument();
+      } finally {
+        mockRow = undefined;
+      }
+    });
+
+    it('follows no payment of another wallet', async () => {
+      mockActiveWallet = 'MetaMask';
+      await payFromWallet();
+      expect(mockFollowed.txid).toBeUndefined();
     });
 
     async function failAfterSigning(failure: unknown): Promise<ReturnType<typeof renderAt>> {
@@ -749,6 +995,27 @@ describe('FiatBalanceScreen', () => {
       expect(screen.getByRole('status')).toHaveTextContent('Your payment was sent.');
     });
 
+    it('follows the prepared transaction of a kept payment at once and shows it as sent when wallet-api names it', async () => {
+      const failure = Object.assign(submitError('submit-unknown'), { prepared: { prepare: { txid: 'txid-9' } } });
+      await failAfterSigning(failure);
+      expect(mockFollowed.txid).toBe('txid-9');
+      expect(screen.getByTestId('error-hint')).toHaveTextContent('[home] The payment may have been sent.');
+
+      // wallet-api names the transaction (the hook of the page is a double here and answers on the next render, which
+      // a Try again without an answer brings): the sale is paid, although Try again got no answer.
+      mockRow = { txid: 'txid-9', status: 'confirmed', broadcastAt: '2026-12-30T10:00:00.000Z' };
+      try {
+        mockResubmitSellPayment.mockRejectedValueOnce(new Error('Open your DFX Web Wallet first.'));
+        await press('[home] Try again');
+        expect(screen.getByRole('status')).toHaveTextContent('Your payment was sent.');
+        expect(screen.queryByRole('button', { name: '[home] Try again' })).not.toBeInTheDocument();
+        expect(mockFollowed.txid).toBe('txid-9');
+        expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+      } finally {
+        mockRow = undefined;
+      }
+    });
+
     it('never asks for a transfer by hand while a payment that may have been sent is kept', async () => {
       await failAfterSigning(submitError('submit-unknown'));
 
@@ -759,6 +1026,7 @@ describe('FiatBalanceScreen', () => {
 
       expect(screen.getByText(KEPT_PAYMENT_WAITS)).toBeInTheDocument();
       expect(screen.queryByText('Send exactly this amount to the deposit address.')).not.toBeInTheDocument();
+      expect(screen.getByTestId('fiat-sell-details')).not.toHaveTextContent('bcrt1qdeposit');
       expect(screen.queryByRole('button', { name: '[home] Try again' })).not.toBeInTheDocument();
       expect(mockSendTransaction).toHaveBeenCalledTimes(1);
     });
@@ -789,6 +1057,48 @@ describe('FiatBalanceScreen', () => {
       expect(screen.getByTestId('error-hint')).toHaveTextContent('[home] The payment was refused.');
       expect(screen.queryByRole('button', { name: '[home] Try again' })).not.toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Pay from wallet' })).toBeInTheDocument();
+      expect(keptSellPayment(WALLET)).toBeUndefined();
+    });
+
+    // DFXswiss/wallet-api#430: the payment of the sale is out already, so neither a second payment nor a transfer by hand.
+    it.each([
+      [
+        'at the submit',
+        'Another version of this payment takes its place.',
+        (userMessage: string) =>
+          Object.assign(submitError('submit-refused'), {
+            refusal: { code: 'PaymentSpedUp', userMessage, retryable: false },
+          }),
+      ],
+      [
+        'taken by the network, which refuses it now',
+        'The Bitcoin network had accepted this payment and now refuses it.',
+        (userMessage: string) =>
+          Object.assign(submitError('submit-refused'), {
+            refusal: { code: 'BroadcastRejected', reason: 'refusedAfterSent', userMessage, retryable: false },
+          }),
+      ],
+      [
+        'at the prepare',
+        'This payment is already on its way, so it is not sent a second time.',
+        (userMessage: string) =>
+          Object.assign(new Error('PaymentUnresolved'), {
+            statusCode: 409,
+            code: 'PaymentUnresolved',
+            reason: 'alreadySent',
+            userMessage,
+            retryable: false,
+          }),
+      ],
+    ])('offers no second payment of a sale that is paid already (%s)', async (_when, sentence, failure) => {
+      setOpenPasskey(WALLET);
+      await failAfterSigning(failure(sentence));
+      expect(screen.getByTestId('error-hint')).toHaveTextContent(`[home] ${sentence}`);
+      expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole('button', { name: 'Pay from wallet' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: '[home] Try again' })).not.toBeInTheDocument();
+      expect(screen.queryByText('Send exactly this amount to the deposit address.')).not.toBeInTheDocument();
+      expect(screen.getByTestId('fiat-sell-details')).not.toHaveTextContent('bcrt1qdeposit');
       expect(keptSellPayment(WALLET)).toBeUndefined();
     });
 

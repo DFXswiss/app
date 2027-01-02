@@ -152,16 +152,18 @@ export function walletNetworks(...on: WalletNetworkFixtureId[]): Record<WalletNe
 
 // The launch configuration: Bitcoin on-chain only. The app renders what GET /v1/wallet/config enables. wallet-api's
 // transactionPasskeyConfirmation is on, so every payment state passes the passkey gate (its only switch is wallet-api's).
+// Testnet4, Mutinynet and Waystone are off: they carry Regtest's test asset too, and while wallet-api offers one of them
+// beside Regtest, the home shows no amount of the Regtest account alone (sharesTestAsset in passkey-network-mode.ts).
 export const BITCOIN_ONLY: WalletConfigFixture = {
   networks: {
     Bitcoin: true,
-    BitcoinMutinynet: true,
-    BitcoinTestnet4: true,
+    BitcoinMutinynet: false,
+    BitcoinTestnet4: false,
     BitcoinRegtest: true,
     Spark: true,
     Lightning: true,
     Ethereum: true,
-    Waystone: true,
+    Waystone: false,
   },
   families: { bitcoin: true, evm: false, spark: false },
   features: { transactionPasskeyConfirmation: true },
@@ -736,13 +738,9 @@ export interface DeskRouteOptions {
   prepareError?: Record<string, unknown>;
   // Answer prepare with a payment the SDK accepts (see preparedPayment).
   prepare?: boolean;
-  // With `prepare`: the prepared payment's `expiresAt` has passed. The review shows it as always, and after "Confirm and
-  // send" @dfx.swiss/wallet (2.0.0-beta.10, DFXswiss/packages#405) refuses to sign it (`prepare-expired`), as when the
-  // review or the passkey took longer than the prepare lives or the device clock runs ahead of wallet-api.
-  prepareExpired?: boolean;
   // How submit answers: the txid of the signed payment, the same marked as already submitted, a refusal,
   // or no answer at all (the payment stays at "Sending…"); for a cancellation also another txid (the outcome stays
-  // unknown), a refusal wallet-api calls retryable, and the refusal of an expired prepared cancellation; and wallet-api's
+  // unknown), a refusal wallet-api calls retryable, and the refusal of a prepare that can no longer be sent; and wallet-api's
   // refusals of the passkey confirmation: a confirmation it refused, and a submit without one while its feature is on.
   submit?:
     | 'ok'
@@ -806,6 +804,9 @@ export interface DeskRouteOptions {
   // The origin the page is opened on (default the dev server, `localhost`). A passkey challenge names the page host as
   // its RP ID, as wallet-api does for its relying party (helpers/passkey-waystone.ts opens the DEV host this way).
   origin?: string;
+  // Parameters added to the address the wallet is opened with (`&name=value`), which the app keeps for this visit, as
+  // those of a partner's link (wallet-sell-flow.spec.ts opens /sell/info with them later).
+  search?: string;
   // The account's settings of GET and POST /v1/wallet/settings with Expert mode and the network mode (switch
   // walletExpertMode, DFXswiss/wallet-api#232): a POST changes only the fields it names and answers the settings after
   // it. Without it the route is not answered, as before (passkey-expert-mode.spec.ts names it).
@@ -1152,7 +1153,6 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
     if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/prepare') && options.prepare) {
       const prepared: Record<string, unknown> = {
         ...preparedPayment(request.postData()),
-        ...(options.prepareExpired ? { expiresAt: '2020-01-01T00:00:00.000Z' } : {}),
       };
       preparedTxid = String(prepared.txid);
       const fiat = { ...SEND_PREPARE_FIAT, stale: options.fiatStale === true };
@@ -1200,7 +1200,7 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
       }
       if (options.submit === 'expired') {
         const body = { statusCode: 410, code: 'PrepareExpired', message: 'PrepareExpired' };
-        return fulfillJson(route, { ...body, userMessage: 'This payment has expired.', retryable: false }, 410);
+        return fulfillJson(route, { ...body, userMessage: 'Please prepare it again.', retryable: false }, 410);
       }
       return fulfillJson(route, {
         txid: preparedTxid,
@@ -1331,7 +1331,7 @@ export async function openDesk(
   // /wallet opened directly opens the passkey prompt by itself, which the in-page authenticator refuses before the first
   // click: the wallet rests on the choice, whose Log in with existing wallet the cases press themselves. The prompt that
   // opens by itself is the subject of passkey-login.spec.ts ("/wallet opened directly").
-  await page.goto(`${options.origin ?? ''}/wallet?feature=Passkey&lang=en`);
+  await page.goto(`${options.origin ?? ''}/wallet?feature=Passkey&lang=en${options.search ?? ''}`);
   await waitForPlatform(page);
 }
 
@@ -1348,6 +1348,43 @@ export async function registerThroughGuidance(page: Page): Promise<void> {
 // The first line of the Spark identity proof (SPARK_IDENTITY_PROOF_TITLE of @dfx.swiss/wallet, which Playwright's Node
 // cannot import); a device that finds another title refuses the challenge, so a change of the package shows here.
 const SPARK_IDENTITY_PROOF_TITLE = 'DFX wallet: prove Spark identity';
+
+// The Spark session of the handbook (window.__dfxHandbookSpark, passkey-spark.tsx): running, with a balance, as the
+// package's hook takes it; no device session runs. Spark's receive on the network page is then the Spark
+// address of wallet-api's receive answer.
+export async function installSparkSession(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    (window as unknown as { __dfxHandbookSpark?: unknown }).__dfxHandbookSpark = {
+      sessionState: { status: 'running', attempt: 0 },
+      on: () => () => undefined,
+      state: () =>
+        Promise.resolve({
+          session: null,
+          wallet: { status: 'idle', errorCode: null, balanceSats: 21000, syncedAt: '2026-12-01T10:00:00.000Z' },
+        }),
+      payments: () => Promise.resolve({ payments: [] }),
+      sends: () => Promise.resolve({ sends: [] }),
+      receive: (request: { method: string }) =>
+        Promise.resolve({
+          id: '5d0c7a52-7a0f-4a0e-9c53-2f1d8e3b6a11',
+          method: request.method,
+          amountSats: null,
+          amountFiat: null,
+          rate: null,
+          description: null,
+          status: 'ready',
+          paymentRequest: `sparkrt1pgss${'9qxpqysgqumsaedlu'.repeat(3)}xk7sz8`,
+          errorCode: null,
+          invoiceExpiresAt: null,
+          paid: null,
+          paidAt: null,
+          paymentId: null,
+          createdAt: '2026-12-01T10:00:00.000Z',
+          updatedAt: '2026-12-01T10:00:01.000Z',
+        }),
+    };
+  });
+}
 
 /**
  * wallet-api's challenge of the Spark identity proof (`POST /v1/wallet/spark/identity-challenge`), which the device

@@ -104,8 +104,13 @@ function visualUser(kycLevel: number): Record<string, unknown> {
     currency: CHF,
     language: LANGUAGES[0],
     kyc: { level: kycLevel, status: kycLevel === 0 ? 'NA' : 'Completed', hash: '' },
-    // the API's answer for an account below the identification level
-    capabilities: { screeningNoticeRequired: kycLevel < 30 },
+    // the API's answer for the level: the screening notice below the identification level, the limit request from
+    // level 50 and the link to an already verified account exactly at level 0
+    capabilities: {
+      screeningNoticeRequired: kycLevel < 30,
+      requestLimitIncrease: kycLevel >= 50 ? { available: true } : { available: false, missingPrerequisite: 'Kyc' },
+      canLinkVerifiedAccount: kycLevel === 0,
+    },
     tradingLimit: { limit: 50000, period: 'Month' },
     disabledAddresses: [],
   };

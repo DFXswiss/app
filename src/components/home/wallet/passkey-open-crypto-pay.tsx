@@ -6,7 +6,9 @@ import { PASSKEY_ERROR_OPEN_CRYPTO_PAY_EXPIRED, PASSKEY_ERROR_OPEN_CRYPTO_PAY_ME
 import {
   forgetOpenCryptoPay,
   keepOpenCryptoPay,
+  keepOpenCryptoPayOut,
   keptOpenCryptoPay,
+  openCryptoPayOut,
   type OpenCryptoPayClient,
   type OpenCryptoPayStep,
 } from './passkey-open-crypto-pay-send';
@@ -29,7 +31,18 @@ import {
 } from './passkey-spark-merchant';
 import { SparkPaymentHeadline, SparkPaymentRows, SparkPaymentTitle, SparkProgress } from './passkey-spark-payment';
 import { PRIMARY, QUIET } from './passkey-spark-receive';
-import { paymentFailure, submitFailureCode } from './passkey-submit';
+import {
+  AMOUNT_CHANGED_NOTE,
+  endedNote,
+  FEE_CHANGED_NOTE,
+  paymentAlreadyOut,
+  paymentFailure,
+  PREPARED_AGAIN,
+  prepareEnded,
+  sendEnded,
+  sendFailureText,
+  submitFailureCode,
+} from './passkey-submit';
 import { DangerNotice, paymentErrorText, SEND_ON_CHAIN, SEND_ON_CHAIN_HINT, type SendReview } from './passkey-transfer';
 
 // OpenCryptoPay (wallet-api feature `openCryptoPay`): one payment link, every way to pay it that the link offers and
@@ -114,19 +127,29 @@ export interface OpenCryptoPayLookup {
   onRenew: () => void;
 }
 
+// The review the user confirmed before its prepared payment could no longer be sent, and what ended it (endedNote).
+type EndedReview = { review: SendReview; note?: string };
+
 type View =
   | { step: 'working'; text: string; nothingSent: boolean }
   | { step: 'slow' }
   // Nothing of the step that failed was handed in.
   | { step: 'error'; text: string; other: boolean }
+  // The transaction is or may be out although wallet-api refused it (paymentAlreadyOut): only its sentence, and nothing
+  // that could pay a second time.
+  | { step: 'out'; text: string }
   // What the status of the payment says.
   | { step: 'payment' }
-  | { step: 'review'; of: OpenCryptoPayStep; review: SendReview }
-  // A signed transaction whose submit failed and may be handed in again, only as it is.
-  | { step: 'unsent'; of: OpenCryptoPayStep; failure: unknown; text: string };
+  // `ended`: this payment was prepared again in the place of a confirmed one.
+  | { step: 'review'; of: OpenCryptoPayStep; review: SendReview; ended?: EndedReview }
+  // A signed transaction whose submit failed and may be handed in again, only as it is. `review` is what it pays,
+  // absent when it was prepared again already.
+  | { step: 'unsent'; of: OpenCryptoPayStep; failure: unknown; text: string; review?: SendReview };
 
 const WAITING: readonly string[] = ['resolving', 'selecting'];
 const PAID: readonly string[] = ['accepted', 'confirmed'];
+// The states that say by themselves how a payment stands whose transaction is or may be out.
+const OUT_KNOWN: readonly string[] = ['submitted', ...PAID, 'rejected', 'recovered'];
 // The ends after which the same code may be paid anew.
 const PAYABLE_AGAIN: readonly string[] = ['failed', 'expired', 'rejected', 'recovered'];
 
@@ -232,6 +255,11 @@ export default function PasskeyOpenCryptoPay({
       }
       if (own !== generation.current) return;
       setPayment(next);
+      const out = openCryptoPayOut(next.id);
+      if (out !== undefined && !OUT_KNOWN.includes(next.status)) {
+        setView({ step: 'out', text: out });
+        return;
+      }
       if (input !== undefined && PAYABLE_AGAIN.includes(next.status)) forgetOpenCryptoPay(input);
       // A payment opened again is only shown: a new one starts from its link.
       if (input !== undefined && next.status === 'ready' && next.bitcoin) await pay(next, 'pay');
@@ -241,8 +269,16 @@ export default function PasskeyOpenCryptoPay({
     }
   }
 
-  // A payment on Bitcoin, or its recovery: `work` ends once the signed transaction was handed in.
-  async function settle(of: WalletOpenCryptoPayPayment, step: OpenCryptoPayStep, work: () => Promise<void>) {
+  // A payment on Bitcoin, or its recovery: `work` ends once the signed transaction was handed in. `confirmed` is the
+  // review the user confirmed (none once the payment was prepared again), and `mayPrepareAgain` tells the failures after
+  // which the same payment is prepared again for a new confirmation.
+  async function settle(
+    of: WalletOpenCryptoPayPayment,
+    step: OpenCryptoPayStep,
+    work: () => Promise<void>,
+    confirmed: () => SendReview | undefined,
+    mayPrepareAgain: (error: unknown) => boolean,
+  ) {
     const own = ++generation.current;
     try {
       await work();
@@ -252,24 +288,40 @@ export default function PasskeyOpenCryptoPay({
       setPayment({ ...of, status: 'submitted' });
       setView({ step: 'payment' });
     } catch (caught) {
-      const failure = paymentFailure(caught);
+      const text = sendFailureText(caught);
       const signed = submitFailureCode(caught) !== undefined;
+      // A recovery spends the coins of its payment, so a second one cannot pay twice; a second payment can.
+      const out = step === 'pay' && paymentAlreadyOut(caught);
+      // Kept also when the view is gone: the same link then shows this payment, and pays no second one.
+      if (out && input !== undefined) keepOpenCryptoPayOut(input, of.id, text);
       // The answer may be lost although wallet-api has the transaction: the account answer says so at once.
       if (signed) onSent();
       if (own !== generation.current) return;
-      if (!signed || !failure.retry) {
-        setView({ step: 'error', text: failure.text, other: step === 'pay' });
+      const review = confirmed();
+      const again = review !== undefined && mayPrepareAgain(caught);
+      const resubmit = signed && paymentFailure(caught).retry;
+      if (!out && !again && !resubmit) {
+        setView({ step: 'error', text, other: step === 'pay' });
         return;
       }
-      // The status of the payment is the truth about it: only while wallet-api still waits for the transaction it is
-      // handed in again.
+      // The status of the payment is the truth about it: only while wallet-api still waits for a transaction it is
+      // handed in or prepared again.
       const current = step === 'pay' ? await client.read(of.id, 0).catch(() => undefined) : undefined;
       if (own !== generation.current) return;
-      if (current && current.status !== 'ready') {
+      if (out) {
+        if (current && OUT_KNOWN.includes(current.status)) {
+          setPayment(current);
+          setView({ step: 'payment' });
+        } else {
+          setView({ step: 'out', text });
+        }
+      } else if (current && current.status !== 'ready') {
         setPayment(current);
         setView({ step: 'payment' });
+      } else if (again) {
+        await pay(current ?? of, step, { review, note: endedNote(caught) });
       } else {
-        setView({ step: 'unsent', of: step, failure: caught, text: failure.text });
+        setView({ step: 'unsent', of: step, failure: caught, text, review });
       }
     }
   }
@@ -277,9 +329,12 @@ export default function PasskeyOpenCryptoPay({
   const sending = (step: OpenCryptoPayStep): void =>
     setView({ step: 'working', text: step === 'recover' ? OCP_RECOVERING : OCP_SENDING, nothingSent: false });
 
-  function pay(of: WalletOpenCryptoPayPayment, step: OpenCryptoPayStep): Promise<void> {
+  // `ended`: a confirmed payment that could no longer be sent, so that nothing was sent (sendEnded). The same payment is
+  // prepared again once and its new review is confirmed anew; when that one ends the same way, the failure is shown.
+  function pay(of: WalletOpenCryptoPayPayment, step: OpenCryptoPayStep, ended?: EndedReview): Promise<void> {
     setView({ step: 'working', text: 'Preparing the payment…', nothingSent: !maybeSent() });
-    return settle(of, step, () => {
+    let confirmed: SendReview | undefined;
+    const work = () => {
       const own = generation.current;
       return client.send(
         of,
@@ -292,15 +347,17 @@ export default function PasskeyOpenCryptoPay({
             }
             decideRef.current = (yes) => {
               if (yes) {
+                confirmed = review;
                 if (input !== undefined) keepOpenCryptoPay(input, of.id);
                 sending(step);
               }
               resolve(yes);
             };
-            setView({ step: 'review', of: step, review });
+            setView({ step: 'review', of: step, review, ended });
           }),
       );
-    });
+    };
+    return settle(of, step, work, () => (ended ? undefined : confirmed), sendEnded);
   }
 
   function reload(): void {
@@ -446,8 +503,18 @@ export default function PasskeyOpenCryptoPay({
     );
   }
 
+  if (view.step === 'out') {
+    return (
+      <Step testId="passkey-ocp-out" onBack={leave}>
+        {head}
+        <DangerNotice title={t(view.text)} />
+        {back}
+      </Step>
+    );
+  }
+
   if (view.step === 'unsent') {
-    const { of, failure } = view;
+    const { of, failure, review } = view;
     return (
       <Step testId="passkey-ocp-unsent" onBack={leave}>
         {head}
@@ -457,7 +524,14 @@ export default function PasskeyOpenCryptoPay({
           className={PRIMARY}
           onClick={() => {
             sending(of);
-            void settle(payment, of, () => client.resubmit(payment, of, failure));
+            // Never again for a refusal of the node here: it may have had the transaction before (sendEnded).
+            void settle(
+              payment,
+              of,
+              () => client.resubmit(payment, of, failure),
+              () => review,
+              prepareEnded,
+            );
           }}
         >
           {t('Try again')}
@@ -486,12 +560,21 @@ export default function PasskeyOpenCryptoPay({
   const changed = payment.amountChanged ? <Note text={t(OCP_AMOUNT_CHANGED)} testId="passkey-ocp-changed" /> : null;
 
   if (view.step === 'review') {
-    const { of, review } = view;
+    const { of, review, ended } = view;
     const recovery = of === 'recover';
     const over = expired && !recovery;
     const total = new BigNumber(review.amount).plus(review.fee).toFixed();
+    const moved = (note: string, from: number | string, to: number | string): string[] =>
+      String(from) === String(to) ? [] : [t(note, { from: sats(from), to: sats(to) })];
+    const again = ended && [
+      t(PREPARED_AGAIN),
+      ...(ended.note === undefined ? [] : [t(ended.note)]),
+      ...moved(AMOUNT_CHANGED_NOTE, ended.review.amount, review.amount),
+      ...moved(FEE_CHANGED_NOTE, ended.review.fee, review.fee),
+    ];
     return (
       <Step testId="passkey-ocp-review" onBack={leave}>
+        {again ? <Note text={again.join(' ')} testId="passkey-ocp-prepared-again" /> : null}
         {recovery ? <Note text={t(OCP_RECOVER_REVIEW)} /> : changed}
         {recovery ? null : head}
         <SparkPaymentRows
