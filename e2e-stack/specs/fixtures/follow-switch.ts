@@ -23,10 +23,15 @@ export function followSwitch(name: string): boolean {
 
 /**
  * The same for a feature of wallet-api, recorded as `wallet-api:<name>`. `features` is what the wallet-api of the case
- * answers in GET /v1/wallet/config, never a copy; a feature it does not name is an error.
+ * answers in GET /v1/wallet/config, never a copy; a feature it does not name is an error, except with `absentIsOff`: for
+ * a constant that an older wallet-api does not name yet, and that the app then takes as off.
  */
-export function followWalletApiFeature(features: Readonly<Record<string, unknown>>, name: string): boolean {
-  const value = features[name];
+export function followWalletApiFeature(
+  features: Readonly<Record<string, unknown>>,
+  name: string,
+  { absentIsOff = false }: { absentIsOff?: boolean } = {},
+): boolean {
+  const value = features[name] ?? (absentIsOff ? false : undefined);
   if (typeof value !== 'boolean') throw new Error(`wallet-api names no feature ${name} in GET /v1/wallet/config`);
   return record(`wallet-api:${name}`, value);
 }
@@ -72,4 +77,48 @@ export async function followInviteSwitches(): Promise<{
   const invitation = read('invitation');
   const pendingInvite = read('pendingInvite');
   return { invitation, pending: invitation && pendingInvite, pendingInvite };
+}
+
+/**
+ * The wallet type the sign-in of the passkey wallet sends: `WebWallet` while the DFX API names it in `walletTypes` of
+ * GET /v1/auth/signMessage, else none, read as the app reads it (src/util/wallet-type-capability.util.ts: an API
+ * without the field names none). Recorded as `api:webWalletType=on|off`.
+ */
+export async function followWebWalletType(address: string): Promise<'WebWallet' | undefined> {
+  const base = (process.env.E2E_API_URL ?? 'http://api:3000').replace(/\/$/, '');
+  const response = await fetch(`${base}/v1/auth/signMessage?address=${encodeURIComponent(address)}`);
+  if (response.status !== 200) throw new Error(`GET /v1/auth/signMessage of the DFX API: HTTP ${response.status}`);
+  const { walletTypes } = (await response.json()) as { walletTypes?: unknown };
+  const named = Array.isArray(walletTypes) && walletTypes.includes('WebWallet');
+  return record('api:webWalletType', named) ? 'WebWallet' : undefined;
+}
+
+/**
+ * Whether the DFX API takes support tickets of the type SecurityIssue: `capabilities.canCreateSecurityIssue` of its
+ * GET /v2/user, read as the app reads it (src/util/customer-kyc-capability.util.ts: only a literal true counts, a DFX API
+ * without the field is off). Recorded as `api:canCreateSecurityIssue=on|off`.
+ */
+export async function followSecurityIssue(token: string): Promise<boolean> {
+  const base = (process.env.E2E_API_URL ?? 'http://api:3000').replace(/\/$/, '');
+  const response = await fetch(`${base}/v2/user`, { headers: { Authorization: `Bearer ${token}` } });
+  if (response.status !== 200) throw new Error(`GET /v2/user of the DFX API: HTTP ${response.status}`);
+  const { capabilities } = (await response.json()) as { capabilities?: Record<string, unknown> };
+  return record('api:canCreateSecurityIssue', capabilities?.canCreateSecurityIssue === true);
+}
+
+/**
+ * Whether the DFX API lets the account of this session take a further login address: `capabilities.canAddLoginAddress` of
+ * its GET /v2/user, read as the app reads it (src/util/login-address.util.ts: only a literal true counts, a DFX API
+ * without the field is off). Recorded as `api:canAddLoginAddress=on|off`. `question` is what the wallet then asks before
+ * the first DFX sign-in of a wallet DFX does not know over that session, `own` its button for an account of the wallet's
+ * own.
+ */
+export async function followAccountChoice(token: string): Promise<{ offered: boolean; question: string; own: string }> {
+  const base = (process.env.E2E_API_URL ?? 'http://api:3000').replace(/\/$/, '');
+  const response = await fetch(`${base}/v2/user`, { headers: { Authorization: `Bearer ${token}` } });
+  if (response.status !== 200) throw new Error(`GET /v2/user of the DFX API: HTTP ${response.status}`);
+  const { capabilities } = (await response.json()) as { capabilities?: Record<string, unknown> };
+  return record('api:canAddLoginAddress', capabilities?.canAddLoginAddress === true)
+    ? { offered: true, question: 'Which DFX account should this wallet use?', own: 'Open a separate account' }
+    : { offered: false, question: 'Switch your DFX login?', own: 'Continue' };
 }

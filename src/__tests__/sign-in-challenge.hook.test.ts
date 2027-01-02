@@ -1,15 +1,19 @@
-// The two sign-in calls of SEC-084 until the SDK release of DFXswiss/packages#294: the sign info with the single-use
-// challenge, and the sign-in that sends the signed challenge back unchanged.
+// The sign-in calls of the app: the sign info with the single-use challenge, the status of an address, and the sign-in that
+// sends the signed challenge back unchanged. Those the SDK covers run the published `useAuth` of @dfx.swiss/react; only the
+// request function below it is replaced (sign-in-challenge-requests.test.ts checks what leaves the device).
 
 const mockCall = jest.fn();
 
+jest.mock('@dfx.swiss/react/dist/hooks/api.hook', () => ({ useApi: () => ({ call: mockCall }) }));
 jest.mock('@dfx.swiss/react', () => ({
   useApi: () => ({ call: mockCall }),
+  useAuth: jest.requireActual('@dfx.swiss/react/dist/hooks/auth.hook').useAuth,
 }));
 
 import type { AuthWalletType } from '@dfx.swiss/react/dist/definitions/auth';
 import { renderHook } from '@testing-library/react';
 import { signsStaticMessage, useSignInChallenge } from '../hooks/sign-in-challenge.hook';
+import type { AddToAccount } from '../util/login-address.util';
 
 const CHALLENGE = 'sign this_Valid_until:_2026-12-04T10:05:00.000Z_Nonce:_abc';
 const METAMASK = 'MetaMask' as AuthWalletType;
@@ -50,6 +54,22 @@ describe('useSignInChallenge', () => {
     mockCall.mockResolvedValue({ message: 'sign this' });
 
     await expect(hook().getSignInfo('0xaddress')).resolves.toEqual({ message: 'sign this' });
+  });
+
+  it('reads the sign message and the status of an address without the current session', async () => {
+    mockCall.mockResolvedValueOnce({ message: 'sign this' }).mockResolvedValueOnce({ known: false });
+
+    await expect(hook().getSignInfo('bc1q', true)).resolves.toEqual({ message: 'sign this' });
+    await expect(hook().addressKnown('bc1q', 'sig')).resolves.toBe(false);
+    expect(mockCall.mock.calls).toEqual([
+      [{ url: 'auth/signMessage?address=bc1q', method: 'GET', token: false, skipAuthHandling: true }],
+      [{ url: 'auth/addressStatus', method: 'POST', data: { address: 'bc1q', signature: 'sig' }, token: false }],
+    ]);
+  });
+
+  it('gives no status for an answer that says neither yes nor no', async () => {
+    mockCall.mockResolvedValue({});
+    await expect(hook().addressKnown('bc1q', 'sig')).rejects.toThrow('did not say');
   });
 
   it('signs in with the challenge and a wallet name and resolves to the access token', async () => {
@@ -110,6 +130,63 @@ describe('useSignInChallenge', () => {
         inviteKey: key,
         wallet: 'Partner',
       },
+    });
+  });
+
+  // The SDK's sign-in cannot carry the key, so this request is the app's own and has to behave like the SDK's.
+  describe('with the key of a pending invite', () => {
+    const invited = (wallet?: string, addTo?: AddToAccount) =>
+      hook().authenticate(
+        'bc1qlogin',
+        'sig',
+        undefined,
+        undefined,
+        wallet,
+        undefined,
+        undefined,
+        undefined,
+        'EN',
+        undefined,
+        'invite-key',
+        false,
+        addTo,
+      );
+
+    it('sends a numeric wallet as the wallet id', async () => {
+      mockCall.mockResolvedValue({ accessToken: 'session' });
+      await invited('42');
+      expect(mockCall.mock.calls[0][0].data).toMatchObject({ walletId: 42, inviteKey: 'invite-key' });
+      expect(mockCall.mock.calls[0][0].data).not.toHaveProperty('wallet');
+    });
+
+    it('signs in again without the current session after a 409 and passes every other error on', async () => {
+      mockCall.mockRejectedValueOnce({ statusCode: 409 }).mockResolvedValueOnce({ accessToken: 'other-account' });
+      await expect(invited()).resolves.toBe('other-account');
+      expect(mockCall.mock.calls[1][0]).toEqual({ ...mockCall.mock.calls[0][0], token: false });
+
+      const refused = { statusCode: 400 };
+      mockCall.mockReset().mockRejectedValueOnce(refused);
+      await expect(invited()).rejects.toBe(refused);
+      expect(mockCall).toHaveBeenCalledTimes(1);
+    });
+
+    it('adds to the account shown with its session and the key, in one request', async () => {
+      const accessToken = `x.${Buffer.from(JSON.stringify({ account: 7 })).toString('base64url')}.x`;
+      mockCall.mockResolvedValue({ accessToken });
+      const addTo = { accountId: 7, token: 'shown-session', isCurrent: () => true };
+
+      await expect(invited(undefined, addTo)).resolves.toBe(accessToken);
+      expect(mockCall.mock.calls).toEqual([
+        [
+          {
+            url: 'auth',
+            method: 'POST',
+            data: expect.objectContaining({ address: 'bc1qlogin', accountId: 7, inviteKey: 'invite-key' }),
+            token: 'shown-session',
+            skipAuthHandling: true,
+          },
+        ],
+      ]);
     });
   });
 
@@ -182,6 +259,97 @@ describe('useSignInChallenge', () => {
       method: 'POST',
       data: expect.objectContaining({ address: 'bc1qlogin', signature: 'sig' }),
       token: false,
+    });
+  });
+
+  // The passkey wallet joins the account the customer was shown, or nothing happens.
+  describe('with the account to add the address to', () => {
+    const session = (account: number) => `x.${Buffer.from(JSON.stringify({ account })).toString('base64url')}.x`;
+    const isCurrent = jest.fn();
+    const add = () =>
+      hook().authenticate(
+        'bc1qlogin',
+        'sig',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        'EN',
+        undefined,
+        undefined,
+        false,
+        { accountId: 7, token: 'shown-session', isCurrent },
+      );
+
+    beforeEach(() => isCurrent.mockReset().mockReturnValue(true));
+
+    it('sends the account and the session shown, and leaves the session alone on a refusal', async () => {
+      mockCall.mockResolvedValue({ accessToken: session(7) });
+
+      await expect(add()).resolves.toBe(session(7));
+      expect(mockCall.mock.calls).toEqual([
+        [
+          {
+            url: 'auth',
+            method: 'POST',
+            data: expect.objectContaining({ address: 'bc1qlogin', signature: 'sig', accountId: 7 }),
+            token: 'shown-session',
+            skipAuthHandling: true,
+          },
+        ],
+      ]);
+    });
+
+    it('sends nothing once another session is open or the customer signed out', async () => {
+      isCurrent.mockReturnValue(false);
+
+      await expect(add()).rejects.toMatchObject({ reason: 'session-changed', byApi: false });
+      expect(mockCall).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [401, 'SESSION_ACCOUNT_MISMATCH', 'session-changed'],
+      [401, 'ACCOUNT_MERGED', 'account-merged'],
+      [403, undefined, 'not-allowed'],
+      [403, 'TFA_REQUIRED', 'not-allowed'],
+      // never repeated without the session: that would open a separate account
+      [409, 'ADDRESS_LINKED_TO_OTHER_ACCOUNT', 'address-linked'],
+    ])('ends with the refusal %s %s after one request', async (statusCode, code, reason) => {
+      mockCall.mockRejectedValue({ statusCode, code });
+
+      await expect(add()).rejects.toMatchObject({ reason, byApi: true });
+      expect(mockCall).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      [400, 'INVALID_SIGNATURE'],
+      [409, 'ACCOUNT_UPDATE_IN_PROGRESS'],
+      [409, undefined],
+      [429, undefined],
+      [503, undefined],
+      // none of them says anything about the address
+    ])('passes the failure %s %s on after one request', async (statusCode, code) => {
+      const failure = { statusCode, code };
+      mockCall.mockRejectedValue(failure);
+
+      await expect(add()).rejects.toBe(failure);
+      expect(mockCall).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['another account', session(8)],
+      ['no account', 'session'],
+    ])('does not take over a session of %s', async (_name, accessToken) => {
+      mockCall.mockResolvedValue({ accessToken });
+      await expect(add()).rejects.toMatchObject({ reason: 'session-changed', byApi: true });
+    });
+
+    it('keeps a session that changed while the API answered', async () => {
+      isCurrent.mockReturnValueOnce(true).mockReturnValue(false);
+      mockCall.mockResolvedValue({ accessToken: session(7) });
+      await expect(add()).rejects.toMatchObject({ reason: 'session-changed', byApi: false });
     });
   });
 

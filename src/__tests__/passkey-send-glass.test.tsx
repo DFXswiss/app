@@ -10,6 +10,11 @@ jest.mock('../contexts/settings.context', () => ({
   }),
 }));
 jest.mock('../components/payment/qr-code', () => ({ QrBasic: () => null }));
+// The payment the page follows after its submit (passkey-payment-status.ts, with its own test).
+let mockRow: Record<string, unknown> | undefined;
+jest.mock('../components/home/wallet/passkey-payment-status', () => ({
+  useSubmittedPayment: (txid: string | undefined) => txid && mockRow,
+}));
 jest.mock('@dfx.swiss/wallet', () => ({
   RP_IDS: { prd: 'app.dfx.swiss', dev: 'dev.app.dfx.swiss', stg: 'stg.app.dfx.swiss', loc: 'localhost' },
   bitcoinOutputScript: jest.requireActual('@dfx.swiss/wallet').bitcoinOutputScript,
@@ -60,6 +65,7 @@ beforeAll(preloadSendGlass);
 beforeEach(() => {
   Object.assign(FeatureFlags, { walletBtcAmount: true, walletFiatAmount: true, walletFiatValues: true });
   mockCopy.mockReset().mockResolvedValue(undefined);
+  mockRow = undefined;
 });
 afterAll(() => {
   Object.assign(FeatureFlags, flags);
@@ -230,6 +236,9 @@ describe('the form', () => {
     await press('Paste');
     expect(addressNote()).toHaveTextContent(CLIPBOARD_EMPTY);
     expect(address()).toHaveFocus();
+    // Leaving the empty field takes the note not away.
+    await act(async () => void fireEvent.blur(address()));
+    expect(addressNote()).toHaveTextContent(CLIPBOARD_EMPTY);
     readText.mockRejectedValue(new Error('refused'));
     await press('Paste');
     expect(addressNote()).toHaveTextContent(CLIPBOARD_REFUSED);
@@ -426,6 +435,52 @@ describe('the form', () => {
     expect(screen.getByTestId('passkey-send-fallback')).toHaveTextContent(SEND_FALLBACK_TITLE);
     await press('Change');
     expect(screen.queryByTestId('passkey-send-fallback')).toBeNull();
+  });
+
+  it.each<[string, () => Promise<unknown>, string]>([
+    ['amount', () => type(amount(), '0.00015'), '0.00015'],
+    ['unit', () => press('CHF'), ''],
+    ['choice of everything', () => press('Send everything'), '0.0015'],
+  ])('keeps the %s changed while the code is checked', async (_name, change, shown) => {
+    let answer: (destination: unknown) => void = () => undefined;
+    await open({
+      fiat: chf(),
+      checkDestination: () => new Promise((resolve) => (answer = resolve as typeof answer)),
+    });
+    await enter(`bitcoin:${ADDR}?amount=0.0001`);
+    await change();
+    await act(async () => answer({ kind: 'bitcoinAddress', family: 'bitcoin', normalized: ADDR, amountSats: 10000 }));
+    expect(screen.getByTestId('passkey-send-recipient')).toBeInTheDocument();
+    expect(amount()).toHaveValue(shown);
+    expect(screen.queryByText(AMOUNT_FROM_CODE)).toBeNull();
+  });
+
+  it('takes an amount typed again at its price, not the sats of the last switch', async () => {
+    const { send } = await open({ fiat: chf() });
+    await enter(ADDR);
+    // 15001 sats show as CHF 12.00, which are 15000 sats once the visitor types them.
+    await type(amount(), '0.00015001');
+    await press('CHF');
+    expect(amount()).toHaveValue('12.00');
+    await type(amount(), '');
+    await type(amount(), '12.00');
+    await press('Continue to review');
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ amount: '15000' }), expect.any(Function));
+  });
+
+  it('leads into the Lightning view only while no payment is prepared', async () => {
+    const show = jest.fn();
+    const hint = () => screen.getByRole('button', { name: 'Show' });
+    await open({
+      send: jest.fn(() => new Promise<never>(() => undefined)),
+      lightning: () => null,
+      lightningOpen: () => <button onClick={show}>Show</button>,
+    });
+    await enter(ADDR);
+    await type(amount(), '0.00015');
+    expect(hint()).toBeEnabled();
+    await press('Continue to review');
+    expect(hint()).toBeDisabled();
   });
 
   it('leads a Lightning code into its view, and back to the form', async () => {
@@ -629,6 +684,134 @@ describe('review and result', () => {
     expect(screen.getByText('This payment was already submitted.')).toBeInTheDocument();
     expect(screen.getByTestId('passkey-send-txid')).toHaveAttribute('aria-label', TXID);
     expect(screen.getByText('Waiting for confirmation')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['the network had taken', '2026-12-30T10:00:00.000Z'],
+    ['without a known answer of the network', null],
+  ])('shows a payment %s and refused later with an open outcome, and offers no new one', async (_name, broadcastAt) => {
+    const { again } = await toReview({ send: pays(REVIEW, { alreadySubmitted: true }) });
+    mockRow = { txid: TXID, status: broadcastAt ? 'broadcast' : 'queued', broadcastAt };
+    await press('Confirm and send');
+    const done = screen.getByTestId('passkey-send-done');
+    expect(within(done).getByRole('heading', { name: 'Payment sent' })).toBeInTheDocument();
+    expect(done.querySelector('.wtk-done-check')).toBeInTheDocument();
+
+    mockRow = { ...mockRow, status: 'rejected' };
+    await again({});
+    expect(within(done).getByRole('heading', { name: 'Payment sent, outcome open' })).toBeInTheDocument();
+    expect(within(done).getByRole('alert')).toHaveTextContent(/It can still be confirmed, so please do not pay again/);
+    expect(within(done).getByText('Outcome open')).toBeInTheDocument();
+    expect(within(done).queryByText('Refused by the Bitcoin network')).not.toBeInTheDocument();
+    expect(done.querySelector('.wtk-done-check')).toBeNull();
+    expect(done).not.toHaveTextContent(/already submitted|Waiting for confirmation|Nothing left your wallet/);
+    const names = within(done)
+      .getAllByRole('button')
+      .map((button) => button.getAttribute('aria-label') ?? button.textContent);
+    expect(names).toEqual(['Copy address', 'Copy transaction ID', 'Done']);
+  });
+
+  it.each([
+    ['confirmed', undefined, 'Confirmed'],
+    ['replaced', { state: 'cancelled' }, 'Cancelled'],
+    // Replaced by its faster version; wallet-api names no `currentTxid` while its bitcoinSpeedUp is off.
+    ['replaced', undefined, 'Confirmed'],
+    ['replaced', { state: 'confirmedFirst' }, 'Confirmed'],
+    // Review 2 at b82aa665: the cancellation decides while wallet-api still names the payment `broadcast`, and over a
+    // refusal by the network.
+    ['broadcast', { state: 'cancelled' }, 'Cancelled'],
+    ['broadcast', { state: 'pending' }, 'Cancelling…'],
+    ['rejected', { state: 'cancelled' }, 'Cancelled'],
+    ['rejected', { state: 'pending' }, 'Cancelling…'],
+  ])(
+    'names a followed payment that is %s (cancellation %j), no longer as waiting',
+    async (status, cancellation, shown) => {
+      const { again } = await toReview();
+      mockRow = { txid: TXID, status: 'broadcast', broadcastAt: '2026-12-30T10:00:00.000Z' };
+      await press('Confirm and send');
+      const done = screen.getByTestId('passkey-send-done');
+      expect(within(done).getByText('Waiting for confirmation')).toBeInTheDocument();
+
+      mockRow = { ...mockRow, status, cancellation };
+      await again({});
+      // Review 2 at 292cb89e: heading, check mark and status name the same state. A cancellation is the heading itself,
+      // without the check mark; a payment whose faster version is in a block stays «Payment sent».
+      const cancelled = shown !== 'Confirmed';
+      expect(within(done).getAllByText(shown)).toHaveLength(cancelled ? 2 : 1);
+      expect(within(done).getByRole('heading')).toHaveTextContent(cancelled ? shown : 'Payment sent');
+      expect(within(done).queryAllByText('Payment sent')).toHaveLength(cancelled ? 0 : 1);
+      expect(done.querySelectorAll('.wtk-done-check')).toHaveLength(cancelled ? 0 : 1);
+      expect(within(done).queryByText(shown === 'Cancelled' ? 'Confirmed' : 'Cancelled')).not.toBeInTheDocument();
+      expect(done).not.toHaveTextContent('Waiting for confirmation');
+      expect(done).not.toHaveTextContent('Outcome open');
+      expect(within(done).queryByRole('alert')).not.toBeInTheDocument();
+    },
+  );
+
+  // The page's own Back leaves it: no step of this page takes it to the filled form.
+  it('keeps no way back to the form while the payment may have been sent', async () => {
+    const setBack = jest.fn();
+    const failure = Object.assign(new Error('no answer'), { code: 'submit-unknown', prepared: {}, signed: {} });
+    render(
+      <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+        <SendPageStepContext.Provider value={{ report: jest.fn(), setBack, setBusy: jest.fn() } as never}>
+          <PasskeySendPanel
+            form
+            loadFees={async () => undefined as never}
+            send={pays()}
+            resubmit={jest.fn()}
+            onDone={jest.fn()}
+            network="regtest"
+            progress={{
+              status: 'failed',
+              input: { destination: ADDR, amount: '15000', feeRate: 'normal' },
+              review: REVIEW,
+              error: 'The payment may have been sent.',
+              failure,
+            }}
+          />
+        </SendPageStepContext.Provider>
+      </GlassDesignContext.Provider>,
+    );
+    await act(async () => undefined);
+    expect(setBack).toHaveBeenLastCalledWith(undefined);
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled();
+    expect(screen.queryByTestId('passkey-send-form')).toBeNull();
+  });
+
+  it('opens the camera with its own fields for a Lightning payment beside the kept one, never the form', async () => {
+    const setBack = jest.fn();
+    const failure = Object.assign(new Error('no answer'), { code: 'submit-unknown', prepared: {}, signed: {} });
+    render(
+      <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+        <SendPageStepContext.Provider value={{ report: jest.fn(), setBack, setBusy: jest.fn() } as never}>
+          <PasskeySendPanel
+            form
+            loadFees={async () => undefined as never}
+            send={pays()}
+            resubmit={jest.fn()}
+            onDone={jest.fn()}
+            network="regtest"
+            checkDestination={jest.fn()}
+            lightning={() => null}
+            progress={{
+              status: 'failed',
+              input: { destination: ADDR, amount: '15000', feeRate: 'normal' },
+              review: REVIEW,
+              error: 'The payment may have been sent.',
+              failure,
+            }}
+          />
+        </SendPageStepContext.Provider>
+      </GlassDesignContext.Provider>,
+    );
+    await act(async () => undefined);
+    await press('Pay with Lightning');
+    expect(screen.getByRole('button', { name: 'Paste' })).toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-send-form')).toBeNull();
+    await act(async () => (setBack.mock.calls.at(-1)?.[0] as () => void)());
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled();
+    expect(screen.queryByTestId('passkey-send-form')).toBeNull();
   });
 
   it('marks the value of the fee while its price is not current', async () => {

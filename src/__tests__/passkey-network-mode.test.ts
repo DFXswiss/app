@@ -1,4 +1,9 @@
-import { WALLET_NETWORK_IDS, walletNetworkAvailability, type WalletConfig } from '@dfx.swiss/core';
+import {
+  WALLET_EVM_NETWORK_IDS,
+  WALLET_NETWORK_IDS,
+  walletNetworkAvailability,
+  type WalletConfig,
+} from '@dfx.swiss/core';
 import { act, renderHook } from '@testing-library/react';
 import {
   DEFAULT_MODE,
@@ -6,6 +11,7 @@ import {
   MODE_NETWORKS,
   MODE_SAVE_FAILED,
   ensureModeRead,
+  expertModeOffered,
   expertModeOn,
   hostedTestChain,
   knownNetwork,
@@ -26,9 +32,11 @@ import {
   resetModeState,
   saveMode,
   savedModeSettings,
+  sharesTestAsset,
   shownMode,
   soleNetwork,
   subscribeModeState,
+  testAssetNetworks,
   useModeState,
 } from '../components/home/wallet/passkey-network-mode';
 import { FeatureFlags } from '../config/feature-flags';
@@ -173,6 +181,45 @@ describe('offersMode', () => {
   });
 });
 
+describe('sharesTestAsset', () => {
+  // The test networks of wallet-api's registry today; each carries test:BTC. The function derives them from the
+  // registry's network table, so this list is only what the cases below run over.
+  const TEST_NETWORKS = ['BitcoinMutinynet', 'BitcoinTestnet4', 'BitcoinRegtest', 'Waystone'] as const;
+  const CHAINS = { regtest: 'BitcoinRegtest', testnet4: 'BitcoinTestnet4', mutinynet: 'BitcoinMutinynet' } as const;
+
+  it('takes the networks of the test asset from the registry table: all but those of Mainnet and the EVM networks', () => {
+    expect([...testAssetNetworks()].sort()).toEqual([...TEST_NETWORKS].sort());
+    const others = WALLET_NETWORK_IDS.filter((id) => !testAssetNetworks().includes(id));
+    expect(others.sort()).toEqual(['Bitcoin', 'Spark', 'Lightning', ...WALLET_EVM_NETWORK_IDS].sort());
+  });
+
+  describe.each(TEST_NETWORKS)('while wallet-api offers %s', (offered) => {
+    it.each(Object.entries(CHAINS))(
+      'a %s session shares its test asset with it, unless it is its own chain',
+      (session, own) => {
+        const network = session as keyof typeof CHAINS;
+        expect(sharesTestAsset(only(own, offered), network)).toBe(offered !== own);
+        // The other network counts also where wallet-api does not offer the session's own chain.
+        expect(sharesTestAsset(only(offered), network)).toBe(offered !== own);
+      },
+    );
+
+    it('a mainnet session has its asset alone', () => {
+      expect(sharesTestAsset(only('Bitcoin', offered), 'mainnet')).toBe(false);
+    });
+  });
+
+  it('a test chain stands for its asset alone where wallet-api offers only networks of Mainnet and EVM beside it', () => {
+    expect(sharesTestAsset(only('BitcoinRegtest'), 'regtest')).toBe(false);
+    expect(
+      sharesTestAsset(only('BitcoinRegtest', 'Bitcoin', 'Spark', 'Lightning', ...WALLET_EVM_NETWORK_IDS), 'regtest'),
+    ).toBe(false);
+    expect(sharesTestAsset(ALL, 'regtest')).toBe(true);
+    expect(sharesTestAsset(ALL, 'mainnet')).toBe(false);
+    expect(sharesTestAsset(undefined, 'regtest')).toBe(false);
+  });
+});
+
 describe('modeSettingsOf and savedModeSettings', () => {
   it.each([
     ['an older answer without the fields', { currency: 'CHF' }, DEFAULT_MODE],
@@ -247,6 +294,37 @@ describe('hostedTestChain', () => {
     expect(hostedTestChain('regtest')).toBe(false);
     FeatureFlags.walletExpertMode = false;
     expect(hostedTestChain('regtest', 'dev')).toBe(false);
+  });
+});
+
+describe('expertModeOffered', () => {
+  const testnetOffered = (policy: ReturnType<typeof only> | undefined) =>
+    networksOf('testnet', policy, 'mainnet').length > 0;
+
+  it('follows the networks of Testnet wallet-api offers, for every state of the account', () => {
+    modeLoading('a');
+    modeLoaded('a', { expertMode: false, networkMode: 'mainnet' });
+    // wallet-api offers Waystone or Mutinynet.
+    expect(expertModeOffered(getModeState(), testnetOffered(only('Bitcoin', 'Waystone')))).toBe(true);
+    expect(expertModeOffered(getModeState(), testnetOffered(only('Bitcoin', 'BitcoinMutinynet')))).toBe(true);
+    expect(expertModeOffered(undefined, testnetOffered(only('Waystone')))).toBe(true);
+    // wallet-api offers none: its switch is off, it names no networks (an older version), or no config answered yet.
+    expect(expertModeOffered(getModeState(), testnetOffered(only('Bitcoin', 'Spark', 'Lightning')))).toBe(false);
+    expect(expertModeOffered(getModeState(), testnetOffered(policyOf({})))).toBe(false);
+    expect(expertModeOffered(getModeState(), testnetOffered(undefined))).toBe(false);
+    expect(expertModeOffered(undefined, false)).toBe(false);
+  });
+
+  it('stays for an account that stored Expert mode, and never shows with the switch off', () => {
+    modeLoading('a');
+    expect(expertModeOffered(getModeState(), false)).toBe(false);
+    modeLoaded('a', { expertMode: true, networkMode: 'testnet' });
+    expect(expertModeOffered(getModeState(), false)).toBe(true);
+    modeLoading('a');
+    modeReadFailed('a', disabled());
+    expect(expertModeOffered(getModeState(), false)).toBe(false);
+    FeatureFlags.walletExpertMode = false;
+    expect(expertModeOffered(getModeState(), true)).toBe(false);
   });
 });
 

@@ -4,8 +4,9 @@ The full-stack tests under `e2e-stack/` can run in four places. This document sa
 what is planned. The technical reference is `e2e-stack/README.md`, section "Where a test runs: ci, dev, stg, prd".
 
 **Exists:** `e2e-stack/test-environments.json`, the list of allowed requests `e2e-stack/allowed-requests.json`, the
-run mode `e2e-stack/playwright.environments.config.ts` with its request guard and log, the three first tests and the
-shared tests of the DFX Web Wallet below.
+run mode `e2e-stack/playwright.environments.config.ts` with its request guard and log, the three first tests, the
+shared tests of the DFX Web Wallet below, the reading tests of [prd](#tests-on-prd), and those of the signed-in
+[test customer](#the-dedicated-test-customer) on dev and prd, which run once its key is set.
 Which spec file runs where is only in `e2e-stack/test-environments.json`.
 
 ## Purpose
@@ -39,12 +40,174 @@ reviewed line in `test-environments.json`, ordered by the owner.
 Only when every answer is yes:
 
 1. It only reads.
-2. It needs no customer data and no database.
+2. It needs no customer data and no database. The dedicated test customer's own data is allowed.
 3. It triggers nothing: no mail, no payment, no compliance check, no stored change on the server.
 4. It is fast and stable.
 
-One "no" keeps it off. Registration, KYC, buys and sells stay in the test stack. The exceptions are the passkey
-wallet with the functions of the DFX Web Wallet, the key pair login and the company sign-in on dev, below.
+One "no" keeps it off. Registration, KYC, buys and sells stay in the test stack. The exceptions are, on dev only, the
+passkey wallet with the functions of the DFX Web Wallet, the key pair login and the company sign-in, and, on dev and prd,
+the sign-in of [the dedicated test customer](#the-dedicated-test-customer), all below. What holds on prd on top:
+[Tests on prd](#tests-on-prd).
+
+## What counts as live coverage of an endpoint
+
+An endpoint may move from the DFX API to front-api only when a live test checks its use around the clock on dev and
+prd. A live test counts as coverage of an endpoint when it checks all of this:
+
+1. **A real flow of the app.** The test opens a page as a person does, and the request it checks is the one the app
+   itself sends there, to the API of the environment and answered by it directly. A request the test sends itself, a
+   mock, a rerouted request, an answer of another origin and one behind a redirect do not count.
+2. **The status** of that answer.
+3. **The content:** a filled list or object with the fields the app uses, and at least one entry that must be there. An
+   HTTP 503 or an empty list of this endpoint alone turns the test red.
+4. **What the app does with it:** the page shows the answer, or behaves by it. A test that checks the answer alone is no
+   full coverage. Where no page shows a list to a visitor without a session, the signed-in [test
+   customer](#the-dedicated-test-customer) checks the display, and the endpoint counts only where both tests hold.
+5. **After the endpoint moved, the header** `x-front-api`: `hit` from front-api's cache, `db` from its database. An
+   answer without it came from the DFX API. Before the move the test must not demand it.
+
+An opened page or a redirect alone is no coverage: the app starts and leads to the login also while one of these
+answers is missing.
+
+The checks of such a test are functions of a module in `e2e-stack/specs/fixtures/`, and a ci-only spec proves on the
+same functions that a 503 and an answer without content fail them: `master-data-proof.spec.ts` for
+`shared/master-data.spec.ts` (`fixtures/master-data.ts`) and `test-customer-proof.spec.ts` for
+`shared/test-customer.spec.ts` (`fixtures/test-customer.ts`). For a list that is never empty an empty one must fail too,
+and the display of the currencies and the assets is proven to fail on its own. For the assets both checks also demand
+that the app's request carries `includePrivate=true`, and a request without it must fail. That an answer of another
+origin or behind a redirect fails both checks is proven against the local stand-in (`environment-run.spec.ts`). Only the
+ci-only spec may change an answer or a request.
+
+### Endpoints and their live tests
+
+"Answer checked" is points 1, 2, 3 and 5, "display checked" is point 4. `master-data` and `test-customer` are
+`shared/master-data.spec.ts`, without a session, and `shared/test-customer.spec.ts`, signed in.
+
+| Endpoint                                            | Answered by, without a session           | Answer checked, dev and prd              | Display checked                                                                                            | Full coverage on dev | Full coverage on prd |
+| --------------------------------------------------- | ---------------------------------------- | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------- | -------------------- | -------------------- |
+| `GET /v1/language`                                  | front-api                                | yes, with header (`master-data`)         | yes, dev and prd: a link with `lang=de` opens the login in German (`master-data`)                          | yes                  | yes                  |
+| `GET /v1/country`                                   | front-api                                | yes, with header (`master-data`)         | yes, dev and prd: the ticket form takes a Swiss IBAN and refuses one of an unknown country (`master-data`) | yes                  | yes                  |
+| `GET /v1/fiat`                                      | front-api                                | yes, with header (`master-data`)         | signed in only, once the key is set: the currency selection of `/buy` (`test-customer`)                    | once its key is set  | once its key is set  |
+| `GET /v1/asset?includePrivate=true`                 | the DFX API, forwarded: no header        | yes (`master-data`)                      | signed in only, once the key is set: the asset selection of `/buy` (`test-customer`)                       | once its key is set  | once its key is set  |
+| `GET /version`                                      | front-api (`x-front-api: local`)         | yes (`shared/front-api-version.spec.ts`) | the page of front-api itself, no page of the app                                                           | yes                  | yes                  |
+| `GET /v1/asset` without `includePrivate=true`       | front-api                                | no: no page sends it without a session   | no                                                                                                         | no                   | no                   |
+| `GET /v1/setting/infoBanner`                        | the DFX API, forwarded: no header        | no                                       | no                                                                                                         | no                   | no                   |
+| `GET /v1/statistic`, `GET /v1/coin`, `GET /v1/bank` | front-api (`/v1/coin`: 503 `not served`) | no: the app does not call them           | no                                                                                                         | no                   | no                   |
+
+The key is `E2E_TEST_CUSTOMER_KEY_DEV` on dev and `E2E_TEST_CUSTOMER_KEY_PRD` on prd. While it is unset,
+`test-customer` is skipped there, and `GET /v1/fiat` and `GET /v1/asset` have their answers checked and nothing more:
+no full coverage.
+
+What each display check proves:
+
+- **Languages.** Without a session no page lists the languages; the login follows the list, because the app shows a page
+  in a language only when the list offers it. With a 503 or an empty list the German login does not appear. The list as a
+  selection is on `/settings`, where `test-customer` compares it with the answer as well.
+- **Countries.** No page lists the countries without a session, and none that the test customer can open without a write:
+  the selections of countries stand in KYC steps, refunds and the forms of payment links. The ticket form follows the
+  list: it takes an IBAN only from a country that is open for KYC. With a 503 or an empty list it refuses the Swiss IBAN.
+- **Currencies and assets.** `/buy` is opened signed in with `amount-in=0&blockchain=Ethereum`. Its currency selection
+  must show exactly the sellable currencies of the answer the page received, its asset selection exactly the public,
+  buyable assets of that blockchain that are not only announced: the page's own rule (`src/screens/buy.screen.tsx`). A 503,
+  an empty list or a missing entry fails the test.
+- **Which answer is shown.** The signed-in app asks for the currencies and the languages with an `Authorization` header,
+  and for the assets with `includePrivate=true`. front-api forwards all three, so the signed-in checks prove that the app
+  shows the lists of a forwarded answer. The answer front-api gives itself, with its header, is checked without a session
+  only. No test sees both in one page, because no page shows the currencies without a session.
+
+The signed-in reads, all by `shared/test-customer.spec.ts` as [the dedicated test
+customer](#the-dedicated-test-customer). The DFX API answers every one of them today, so the test demands no
+`x-front-api`: front-api forwards each request with an `Authorization` header, and it does not serve `GET /v2/kyc`, which
+carries the header `x-kyc-code` instead. This is the ground for moving such an endpoint later, and only a "yes" is: "in
+part" misses a point of the list above and is no proof for a move. "Yes" holds once the customer's key is set; until then
+the tests are skipped and cover nothing.
+
+| Endpoint                                                   | What the test checks                                                                                                            | dev     | prd     |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ------- | ------- |
+| `GET /v2/user`                                             | the account is the customer's own; `/account` shows its address and volume, `/settings` and `/buy` its currency                 | yes     | yes     |
+| `GET /v1/transaction/detail`, `/v1/transaction/unassigned` | `/tx` lists the answered transactions by month, or says that there are none; the customer has none, so an empty list passes     | in part | in part |
+| `GET /v2/kyc`                                              | `/kyc` and `/account` show the answered level and limit and the button the steps lead to                                        | yes     | yes     |
+| `GET /v1/bankAccount`                                      | `/settings` says that there is no bank account exactly when the answer has none; the customer has none, so an empty list passes | in part | in part |
+| `GET /v2/user/ref`                                         | status and numbers on `/account`; the page shows them only for an account with a referral code                                  | in part | in part |
+| `GET /v2/user/profile`                                     | status and form on `/account`; the profile of an account without personal data is empty, so no content can be demanded          | in part | in part |
+| `GET /v1/balance/pdf/blockchains`                          | status and a filled list of names on `/account`; the page uses it only for the PDF                                              | in part | in part |
+| `GET /v1/buy/personalIban`                                 | status and a list on `/buy`, each entry with its fields; the test customer has none to show                                     | in part | in part |
+| `GET /v1/mailPreference`                                   | status and value on `/settings`, by the switch `optionalMails` ([Tests on prd](#tests-on-prd))                                  | in part | in part |
+| `GET /v1/auth/signMessage`, `POST /v1/auth/signIn`         | the test sends them itself to sign in, so this is no coverage of the app's login                                                | no      | no      |
+
+In the test stack front-api answers languages and countries from its database (`db`) and the currencies from its cache
+(`hit`); on dev, stg and prd it answered all three from its cache on 2026-12-31. The test takes both values everywhere
+and refuses an answer without the header.
+
+### Remaining gaps
+
+- **Currencies and assets while the customer's key is unset.** Without a session no page shows them: Buy, Sell, Swap and
+  the settings lead to the login, and a payment link needs a pending payment. So on dev and on prd their display is
+  checked only once the key of that environment is set; until then only the answer is.
+- **An empty list in place of a filled one.** No transaction, no bank account and no personal IBAN is a correct answer
+  for the test customer, which is to have none. So a list wrongly empty is not noticed there, and these endpoints are
+  covered in part only; a 503 and an answer that is no list are noticed.
+- **Signed-in pages no live test opens.** `/sell`, `/swap`, `/profile`, `/contact`, `/tx/:id` and the buy form with an
+  amount: opening them stores or starts something ([The dedicated test customer](#the-dedicated-test-customer)).
+- **What the signed-in pages send while the customer's key is unset.** Until the first run with a key nobody sees whether
+  a signed-in page sends a read that is missing from the list of prd. The guard would block it and turn the run red, never
+  falsely green; the list then needs that read.
+- **`GET /v1/asset` as front-api answers it.** The app always asks for the full list with `includePrivate=true`
+  (`src/App.tsx`), which front-api forwards. Only the retry of the wallet's purchase form asks without the private
+  assets (`wallet-buy-quote.hook.ts`), after a failure of the first list.
+- **`GET /v1/setting/infoBanner`.** The app loads it at every start, but an empty answer is a valid one: no banner. So
+  no test can demand content while none is set. Of the paths below `/v1/setting`, the app calls only this one.
+- **`GET /v1/statistic` and `GET /v1/coin`.** Neither the app nor a DFX package it uses calls them
+  (`@dfx.swiss/react`, `@dfx.swiss/core`, `@dfx.swiss/react-components`, `@dfx.swiss/wallet`).
+- **`GET /v1/bank`.** `@dfx.swiss/react` has a function for it (`useBank().getBanks`), which the app never calls. The
+  app uses only `PUT /v1/bank/receiveIban` of the same hook, the check of a receiver IBAN in the ticket form.
+
+## Tests on prd
+
+- A shared test that only reads may be `true` for prd, after the four criteria above, a check of each of its requests
+  against the prd list, and of its behaviour with the switches of `src/config/features/prd.json`.
+- prd has one dedicated DFX test customer. Live tests may sign it in and read its own data
+  ([The dedicated test customer](#the-dedicated-test-customer)).
+- That sign-in is the one write on prd, and only the test itself may send it, once per run; a page never sends a write
+  there. Nothing else is stored or triggered there: no buy, sell, swap or payment, no KYC
+  submission, no mail, no support ticket and no other stored change.
+- The prd list names each read by its exact path; only the app's own static files and its pictures have a `/*`.
+- A run stays below 200 s, so that it fits the pace of the live check: on dev that starts a run every 5 minutes, and prd
+  is to follow at the same pace ([Planned, not built](#planned-not-built)). Nothing in this repository ends a longer
+  run: each test has its limit of 60 s, the run as a whole has none.
+
+Every shared file was checked on its own, in both positions of the switch it follows. The run reads the position from
+`src/config/features/prd.json`, so switching stays one line there and changes no test, list or document. These files run
+on prd, and none is skipped there but `test-customer`, while its key is not set:
+
+- **No switch:** `account-signed-out`, `buy-signed-out`, `email-links`, `front-api-version`, `master-data`,
+  `point-of-sale`, `sell-signed-out`, `start-page`, `swap-signed-out`.
+- **`rootLoginRedirect`:** `app-start` (`/`), `bank-transfer` (the staff pages), `buy-payment-result` (a result without a
+  payment), `invoices` and `stickers` (Back), `login` (the way back to `/`), `payment-link-pages` (a link without its
+  details). On, each must lead to the login; off, to `/`, the home screen.
+- **`agentWalletLogin`:** `key-pair-login`. On, the tile opens the page, Back leads to the login, and the form shows
+  exactly when the DFX API offers this login; off, neither tile nor form may exist.
+- **`walletEntryPoints`:** `sell-wallet-partners`. On, the Bitcoin-only partner must show the DFX Wallet and the hardware
+  wallets; off, the hardware wallets alone.
+- **`optionalMails`:** `test-customer`. On, `/settings` reads the mail preference, whose status and value are checked;
+  off, it must not ask for it.
+
+These stay `false` for prd:
+
+| Shared file                | Why                                                                                                                       |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `key-pair-new-customer`    | opens a new DFX account in every run                                                                                      |
+| `wallet-partner-dashboard` | the company sign-in is a `POST` and stores an `ip_log` row; the challenge it needs is kept in the API's memory            |
+| `wallet-signed-out`        | `/wallet` opens the passkey prompt by itself, whose `POST /v1/wallet/authenticate/begin` stores a challenge at wallet-api |
+| `wallet-account`           | registers a wallet and signs it in at DFX, which creates an account                                                       |
+| `wallet-desk`              | registers a wallet                                                                                                        |
+| `wallet-receive`           | registers a wallet                                                                                                        |
+| `wallet-security`          | registers a wallet                                                                                                        |
+| `wallet-send`              | registers a wallet and sends `POST /v1/wallet/destination`                                                                |
+| `wallet-settings`          | registers a wallet and stores its settings and a diagnostic                                                               |
+| `wallet-unlock`            | registers a wallet, ends its session and stores a new one                                                                 |
+| `wallet-z-sell`            | registers a wallet and signs it in at DFX, which creates an account                                                       |
+| `wallet-z-total`           | registers a wallet                                                                                                        |
 
 ## The passkey wallet on dev
 
@@ -64,8 +227,9 @@ loads and console errors of the page since Send.
 - The list of dev in `e2e-stack/allowed-requests.json` may therefore name writes (`WRITING_ENVIRONMENTS` in
   `e2e-stack/specs/fixtures/test-environments.ts`). Each write is an entry of its own whose reason starts with the
   test and says `a write (owner decision of 2026-12-27, dev only)`, or for a write of the wallet functions
-  `a write (owner order of 2026-12-28, dev only)`. The lists of stg and prd take reads only, as before, and loading
-  the lists refuses a write there.
+  `a write (owner order of 2026-12-28, dev only)`. None of these writes may stand on the lists of stg and prd: stg
+  takes reads only, prd besides them only the sign-in of the test customer, and loading the lists refuses every other
+  write there.
 - A write names its exact path, never all of `/v1/wallet/*`: the dev list holds for every spec switched on for dev, so
   it allows only what these tests send. Everything else of wallet-api that writes - submitting, preparing or speeding
   up a transaction, blocking a passkey, storing words, keys or addresses of another wallet - stays blocked before it
@@ -86,7 +250,7 @@ loads and console errors of the page since Send.
 
 ## The DFX Web Wallet on dev
 
-Owner order of 2026-12-28: "ich will volle testabdeckung der dev-app.dfx.swiss/wallet funktionen" - every function
+Owner order of 2026-12-28: every function
 of the DFX Web Wallet at `/wallet` on dev is checked by the live check, one tile per function, in the area Wallet of
 `e2e-stack/live-topics.json`. The files are `shared/wallet-*.spec.ts`, `true` for ci and dev, `false` for stg and prd.
 
@@ -141,7 +305,7 @@ with its reason and what an owner decision would allow.
 | Desk: balance and actions                                                   | `passkey-wallet.spec.ts`, `passkey-portfolio.spec.ts`                                                                                                                     | Wallet / Desk: "New wallet shows its actions and total or the welcome view"                                                                                    |
 | Desk: total of a new wallet                                                 | `passkey-portfolio.spec.ts`                                                                                                                                               | Wallet / Desk: "Total balance of a new wallet is zero" (`wallet-z-total.spec.ts`, after every other file of the run's wallet)                                  |
 | History                                                                     | `passkey-business-history.spec.ts`, `passkey-tx-links.spec.ts`                                                                                                            | Wallet / Desk: "New wallet shows no transactions"                                                                                                              |
-| Cash balances (EUR, CHF)                                                    | `passkey-fiat-balances.spec.ts`, `fiat-balance.spec.ts`                                                                                                                   | Wallet / Desk: "New wallet shows EUR and CHF or the welcome view"                                                                                              |
+| Cash balances (EUR, CHF)                                                    | `passkey-fiat-balances.spec.ts`, `fiat-balance.spec.ts`                                                                                                                   | Wallet / Desk: "New wallet shows EUR and CHF"                                                                                                                  |
 | Receive: Bitcoin address                                                    | `passkey-wallet.spec.ts`                                                                                                                                                  | Wallet / Receive: "Receive shows the wallet's Bitcoin address"                                                                                                 |
 | Receive: buy by bank transfer                                               | `passkey-wallet-buy-paused.spec.ts`                                                                                                                                       | Wallet / Receive: "Receive offers to buy Bitcoin by bank transfer" (the button; the form is a gap)                                                             |
 | Send: address and amount                                                    | `passkey-btc-amount.spec.ts`, `passkey-custom-fee.spec.ts`                                                                                                                | Wallet / Send: "Send refuses an amount above the balance"                                                                                                      |
@@ -191,9 +355,8 @@ with its reason and what an owner decision would allow.
 
 ## The company sign-in on dev
 
-The task owner ordered on 2026-12-27 (task 01a2b292) that the check on dev that a company wallet sees the
-WalletPartner dashboard at `/partner-dashboard` be written as a spec the live check runs; it also proves that another
-wallet does not see it. `shared/wallet-partner-dashboard.spec.ts` does it.
+Owner order of 2026-12-27: the live check on dev proves that a company wallet sees the
+WalletPartner dashboard at `/partner-dashboard`, and that another wallet does not see it. `shared/wallet-partner-dashboard.spec.ts` does it.
 
 - It breaks criterion 3 on purpose, on dev only: a company sign-in is part of the ordered check, and every company
   sign-in stores one row of table `ip_log` (`IpCountryGuard` on `POST /v1/auth/signIn` calls `IpLogService.create`,
@@ -202,9 +365,9 @@ wallet does not see it. `shared/wallet-partner-dashboard.spec.ts` does it.
   the case is skipped. The challenge stores nothing: the API keeps the challenge of `GET /v1/auth/challenge` in its
   memory and drops it at the sign-in (`AuthService.getCompanyChallenge` and `companySignIn` of DFXswiss/backend), and
   the refused challenge of a fresh key stores nothing either. No mail, no KYC and no payment follows.
-- The company sign-in is a write on the list of dev: `POST /v1/auth/signIn`, an entry of its own whose reason says
-  `a write (owner decision of 2026-12-27, dev only)`. The entry matches method and path only, so it would also let a
-  user sign-in through; the spec sends only the company sign-in.
+- The company sign-in is a write on the list of dev: `POST /v1/auth/signIn`, an entry whose reason says
+  `a write (owner decision of 2026-12-27, dev only)` and also names the sign-in of dev's test customer. The entry matches
+  method and path only, so it would let any other sign-in through too; this spec sends only the company sign-in.
 - The run needs a company wallet: one row of table `wallet` with `address` = the EIP-55 address of a key made for this
   check and `isKycClient` false (role ClientCompany, the least that passes the summary route). No seed of the backend
   creates one, and the seed script refuses dev; the admin route `POST /v1/admin/wallet` creates it, by a person with the
@@ -220,7 +383,96 @@ wallet does not see it. `shared/wallet-partner-dashboard.spec.ts` does it.
   `switch`: with `capabilities.canViewPaymentSummary` true it expects the dashboard and a payment summary answered
   with 200; otherwise the screen of an unknown path in its layout and no summary request. The check of the summary
   without a session expects 401 and is skipped with the annotation `switch` where the route answers 404 (the product
-  switch `partnerPaymentSummary` off). The file stays false for stg and prd: the list there takes no write.
+  switch `partnerPaymentSummary` off). The file stays false for stg and prd: no company sign-in is allowed there.
+
+## The dedicated test customer
+
+By the owner's decisions of 2026-12-31 prd has one DFX account made for the live tests. They may sign it in and read its
+own data; what holds on prd besides is under [Tests on prd](#tests-on-prd). dev has such an account of its own.
+`shared/test-customer.spec.ts` uses it to check what a signed-in customer sees: the account, the transactions, the KYC
+status, the settings and the buy form.
+
+**What a run does**
+
+- It signs the customer in once per run and never a second time, in Node
+  (`e2e-stack/specs/fixtures/test-customer.ts`): `GET /v1/auth/signMessage`, then `POST /v1/auth/signIn` with the
+  address and the signature and nothing else. The tests of the file share that session. A failed test ends Playwright's
+  worker and the session with it. Every signed-in test after it, and a retry, then fails with a message that says so, and
+  sends nothing. Before its first request the sign-in leaves a marker with the ID of the run, the test and the time and
+  no secret, so a failed sign-in counts as the one too (`claimSignIn`, proven in
+  `specs/test-environments.unit.spec.ts`).
+- This also holds while two runs overlap. Each run has an ID of its own (`E2E_RUN_ID`, new at every start and inherited
+  by its workers), and its marker is a file named after it in `e2e-stack/environment-results/sign-ins/`, beside the
+  output directory that every start empties. No run reads or removes the marker of another one, except those of runs that
+  started more than a day ago. Such a run is refused a sign-in anyway, so removing its marker gives it none.
+- Each sign-in stores one row of table `ip_log` (`IpCountryGuard`) and the change log row of that insert where the
+  change log triggers are installed. A login event is sent to the fraud screening provider where it is configured: its
+  delivery is attempted once, and a failed delivery can store an error row. No mail, no KYC and no payment follows. From an IP on the DFX API's block list (setting `ipBlacklist`) a sign-in also sets `hasIpRisk` on
+  the account, and it stays set. This is the one write on the list of prd, an entry whose reason says
+  `a write (owner decision of 2026-12-31, prd: this one write only)`.
+- On prd the entry alone lets nothing through. The guard sends this write only for the one request the helper above starts
+  after it took the run's sign-in (`sendClaimedWrite`), with exactly that method and address. The same `POST` from a page,
+  from `fetch` or from any other request is blocked before it leaves and fails the run. Whose sign-in it is the guard
+  cannot tell, because it compares method and address only; that it is the test customer's is kept by the helper and its
+  review.
+- `signIn` never opens an account: an unknown address gets a 404 and the test fails. `POST /v1/auth` and
+  `POST /v1/auth/signUp`, which do open one, are not on the list of prd.
+  `ALLOWED_WRITES` in `e2e-stack/specs/fixtures/test-environments.ts` names the one write, loading the lists refuses every
+  other one, and `specs/test-environments.unit.spec.ts` pins it with examples that must stay blocked.
+- Every test proves that its page sent nothing but reads. The only thing pressed is a selection, to open it, read its
+  entries and close it: the languages on `/settings`, the currencies and the assets on `/buy`. That sends no request. No
+  entry is chosen, because `/settings` saves a choice (`PUT /v2/user`), and nothing is filled in or saved.
+
+**What the pages must show.** Each test compares the page with the answers the page received. It demands no fixed level,
+volume or empty list, only that the account is the customer's own.
+
+**Pages that stay out**, because they write or may write by themselves:
+
+| Page                         | Why                                                                                                                              |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `/sell`                      | `GET /v1/sell/address-check` can start a screening of the address at an outside provider and store it, and repeats while it runs |
+| `/swap`                      | requests payment information for its default amount (`PUT /v1/swap/paymentInfos`)                                                |
+| `/buy` without `amount-in=0` | requests payment information (`PUT /v1/buy/paymentInfos`), which stores a route and an order                                     |
+| `/profile`, `/contact`       | send `PUT /v2/kyc` when they open                                                                                                |
+| `/kyc` with `step=`          | `GET /v2/kyc/<step>` opens that KYC step; without `lang=` the page may save the language (`PUT /v2/user`)                        |
+| `/tx/:id`                    | asks again and again                                                                                                             |
+
+None of these writes is on the list of prd, so a page that sent one would fail the run.
+
+**The key and the session**
+
+- The key reaches the run in `E2E_TEST_CUSTOMER_KEY_PRD` for prd and `E2E_TEST_CUSTOMER_KEY_DEV` for dev: a secp256k1
+  private key, 64 hex digits, with or without `0x`. A run reads only the variable of its own environment. Without it the
+  tests are skipped with a message naming it; everything else runs.
+- The key signs one text only, the DFX API's sign-in message for its own address, compared letter by letter before.
+- That message never changes, so neither does its signature: whoever has the signature can sign in, as with the key.
+  Key, signature and session stay out of every address, message, step and log line. The session goes from Node into the
+  app's storage (`dfx.authenticationToken`), on the app's static file `/robots.txt`, not into a link. A failure screenshot shows the page, so the customer's
+  address and level, never the key or the session.
+- In `ci` the tests are skipped: the stack has no such customer, and a shared test may not make one.
+  `test-customer-proof.spec.ts` runs the same sign-in and checks there with an account of its own.
+
+**How to create the customer**, once per environment, before the first run, by the person who runs the live check:
+
+1. Make a fresh Ethereum key for this purpose alone, a different one for dev and prd. It never holds funds.
+2. Register its address by signing in once with that wallet in the app of the environment (`https://app.dfx.swiss/login`,
+   on dev `https://dev-app.dfx.swiss/login`), opened directly and not through a partner's or a referral link. The app
+   sends `GET /v1/auth/signMessage` and `POST /v1/auth` with address and signature. The same without the app:
+   `POST /v1/auth/signUp` with `{ "address", "signature" }` and nothing else, the signature being the `personal_sign` of
+   the message `GET /v1/auth/signMessage?address=<address>` answers; it answers 409 when the address is registered.
+3. Do nothing else with the account.
+4. Set the key in the variable above where the live check runs.
+
+Creating the account stores a row of `user_data` and one of `user` (the address, its signature, the IP and its country),
+the `ip_log` row, their change log rows as above, and an account event at the fraud screening provider where it is
+configured. It sends no mail.
+
+The account must have one address, the default wallet, and no referral or invitation. It must have no mail and no KYC
+step: with a finished contact step `GET /v2/kyc` also looks for other accounts with the same mail. It must have no
+transaction, no bank account and no funds, and must never be deactivated: a sign-in reactivates a deactivated account,
+which is a stored change. An account merged into another one can no longer sign in. It must never be registered or signed
+in from an IP on the DFX API's block list, so the address the live check runs from must not be on it: that sets
+`hasIpRisk` on the account.
 
 ## The key pair login on dev
 
@@ -277,9 +529,11 @@ position × 1000000 + group position × 1000 + position in the group, by file na
 ## Protection
 
 A run on dev, stg or prd may send only the requests its environment's list in `e2e-stack/allowed-requests.json` names,
-and those lists take reads only (on dev also the writes of the passkey wallet and the functions of the DFX Web Wallet,
-the key pair login and the company sign-in, above). Everything else - from the browser, the test or Node - is blocked
-before it leaves and fails the run, naming it. Before anything is sent, each switched-on spec file is checked: no
+and those lists take reads only, except on dev the writes of the passkey wallet and the functions of the DFX Web Wallet,
+the key pair login and the company sign-in, and on dev and prd the sign-in of the test customer, all above. Everything else - from the browser, the test or Node - is blocked
+before it leaves and fails the run, naming it. The guard also refuses every redirect of a request that carries a
+credential, such as a session or the KYC code. On stg and prd the browser sends reads only, whatever the list names: the
+sign-in on prd passes only as the one request of the test customer's helper. Before anything is sent, each switched-on spec file is checked: no
 database, test data or seeding, and only code the check can follow. Each test starts with a fresh browser and uses the
 environment's own feature switches, except a test of the run's one wallet (fixture `runWallet`): it gets the page of
 that wallet, which the earlier tests of the run used
@@ -322,8 +576,7 @@ takes is only its line of `e2e-stack/test-environments.json`; this list names th
 
 The price quote may not be switched on for dev, stg or prd without an owner decision: the quote request can start a
 background price refresh on the API that stores the price and, rarely, sends a monitoring mail. That fails criterion 3,
-and the lists of stg and prd take reads only (the list of dev names only the writes of the passkey wallet and the
-functions of the DFX Web Wallet, the key pair login and the company sign-in, above).
+and no list names it (which writes the lists may name: [Protection](#protection)).
 Until then it stays outside `shared/`.
 
 ## How to switch a test on
@@ -339,12 +592,13 @@ Until then it stays outside `shared/`.
 
 ## Planned, not built
 
-- A regular run every few minutes for dev and prd only, from a separate machine, not from the servers they check:
-  each by its own checker in its own virtual machine, through the public addresses, like a visitor. So an outage of a
-  checked server is noticed by the check itself.
+The live check already runs on dev, every 5 minutes. What this repository still records as planned:
+
+- The same regular run on prd, at the same pace: by a checker of its own, on a separate machine and not on the servers it
+  checks, through the public addresses, like a visitor. So an outage of a checked server is noticed by the check itself.
 - stg gets no regular run: a run on stg is by hand only.
 - A report of each run to the existing uptime monitoring, which raises the alarm when a report is missing.
 - The logs stored in the existing log system, at first without alarms.
 - A run after each production deployment.
 
-Before any of this, it must be checked whether Cloudflare lets the test browser through to the running systems.
+Before the regular run on prd, it must be checked whether Cloudflare lets the test browser through to it.

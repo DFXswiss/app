@@ -225,8 +225,8 @@ describe('PasskeyBusinessHistory', () => {
     expect(buttons.map((button) => button.textContent)).toEqual([
       expect.stringContaining('Being sent'),
       expect.stringContaining('Cancelling…'),
-      expect.stringContaining('Refused by the Bitcoin network'),
-      expect.stringContaining('Could not be sent'),
+      expect.stringContaining('Payment sent, outcome open'),
+      expect.stringContaining('Payment sent, outcome open'),
       expect.stringContaining('Sent, waiting for confirmation'),
     ]);
     // The list shows five rows first; the swap of the merged list follows them.
@@ -550,7 +550,7 @@ describe('PasskeyBusinessHistory', () => {
       delete (window as unknown as { IntersectionObserver?: unknown }).IntersectionObserver;
     });
 
-    it('keeps the merged page and its cursor when the glass preview is folded and opened again', async () => {
+    it('keeps the merged page and its cursor when the glass history is closed and opened again', async () => {
       const api = client({
         getHistory: jest
           .fn()
@@ -565,18 +565,20 @@ describe('PasskeyBusinessHistory', () => {
           </GlassDesignContext.Provider>
         </MemoryRouter>,
       );
-      const fold = await screen.findByRole('button', { name: 'Show all' });
-      expect(screen.getByText('Swap')).toHaveClass('block', 'text-dfxGray-800');
+      const fold = await screen.findByRole('button', { name: 'History' });
+      expect(await screen.findByText('Swap')).toHaveClass('block', 'text-dfxGray-800');
       expect(screen.getByText('Buy')).toHaveClass('block', 'text-dfxGray-800');
       expect(screen.getAllByTestId('passkey-history-row')).toHaveLength(2);
+      expect(screen.getByText('Swap')).not.toBeVisible();
       fireEvent.click(fold);
+      expect(screen.getByText('Swap')).toBeVisible();
       await act(async () => observe([{ isIntersecting: true }]));
       expect(api.getHistory).toHaveBeenLastCalledWith({ limit: 20, cursor: 'c2' });
       expect(screen.getByText('Bank deposit')).toHaveClass('text-dfxGray-800');
-      fireEvent.click(screen.getByRole('button', { name: 'Show less' }));
-      expect(screen.queryByText('Bank deposit')).toBeNull();
       fireEvent.click(fold);
-      expect(screen.getByText('Bank deposit')).toHaveClass('text-dfxGray-800');
+      expect(screen.getByText('Bank deposit')).not.toBeVisible();
+      fireEvent.click(fold);
+      expect(screen.getByText('Bank deposit')).toBeVisible();
       expect(api.getHistory).toHaveBeenCalledTimes(2);
     });
 

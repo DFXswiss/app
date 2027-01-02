@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page, type Route } from '@playwright/t
 import { DESK_CREDENTIAL_BYTES, deskBase64Url, installDeskAuthenticator } from '../passkey-desk-authenticator';
 import { installPasskeyBrandAssets } from './passkey-brand-assets';
 import { portfolioRoute } from './passkey-portfolio';
-import { openSettingsGroup, receiveScan } from './passkey-wallet';
+import { openSettingsGroup, receiveScan, waitForFolds } from './passkey-wallet';
 
 // The desk runs against wallet-api (front-api /v1/wallet/*). On localhost walletApiBitcoinNetwork()
 // answers regtest, so every Bitcoin address the device derives from DESK_PRF_BYTES starts with bcrt1q.
@@ -200,16 +200,18 @@ export const DESK_CHALLENGE = {
 
 // The launch configuration: Bitcoin on-chain only. The app renders what GET /v1/wallet/config enables.
 // wallet-api's feature portfolioHistory on, as the portfolio routes answer (portfolioRoute).
+// Testnet4, Mutinynet and Waystone are off: they carry Regtest's test asset too, and while wallet-api offers one of them
+// beside Regtest, the home shows no amount of the Regtest account alone (sharesTestAsset in passkey-network-mode.ts).
 const BITCOIN_ONLY = {
   networks: {
     Bitcoin: true,
-    BitcoinMutinynet: true,
-    BitcoinTestnet4: true,
+    BitcoinMutinynet: false,
+    BitcoinTestnet4: false,
     BitcoinRegtest: true,
     Spark: true,
     Lightning: true,
     Ethereum: true,
-    Waystone: true,
+    Waystone: false,
   },
   families: { bitcoin: true, evm: false, spark: false },
   features: { portfolioHistory: true },
@@ -509,19 +511,26 @@ const DFX_LOGIN_TEXT =
   '[loc]_By_signing_this_message,_you_confirm_that_you_are_the_sole_owner_of_the_provided_Blockchain_address._Your_ID:_';
 
 // The DFX sign-in of the passkey's login address with synthetic answers: an unsigned token and a plain customer. It
-// proves no signature check of the real API.
-async function installDfxLogin(page: Page): Promise<void> {
+// proves no signature check of the real API. `openAccount`: the account of a session that is already open; until the
+// sign-in its user is one the DFX API lets take a further login address, and the wallet's address is not known.
+async function installDfxLogin(page: Page, openAccount?: number): Promise<void> {
   let address = '';
+  let account = openAccount ?? 7;
   const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
-  await page.route(/\/v[12]\/(auth(\/signMessage)?|user)(\?|$)/, async (route) => {
+  await page.route(/\/v[12]\/(auth(\/signMessage|\/addressStatus)?|user)(\?|$)/, async (route) => {
     const request = route.request();
     const url = new URL(request.url());
+    if (request.method() === 'POST' && url.pathname === '/v1/auth/addressStatus') {
+      return fulfillJson(route, { known: false }, 201);
+    }
     if (request.method() === 'GET' && url.pathname === '/v1/auth/signMessage') {
       address = url.searchParams.get('address') ?? '';
       return fulfillJson(route, { message: `${DFX_LOGIN_TEXT}${address}`, blockchains: ['BitcoinRegtest'] });
     }
     if (request.method() === 'POST' && url.pathname === '/v1/auth') {
-      const token = { account: 7, user: 17, address, role: 'User', blockchains: ['BitcoinRegtest'], exp: 4102444800 };
+      // as the DFX API: with `accountId` the address joins that account, without it a new one opens
+      account = (request.postDataJSON() as { accountId?: number }).accountId ?? 7;
+      const token = { account, user: 17, address, role: 'User', blockchains: ['BitcoinRegtest'], exp: 4102444800 };
       const accessToken = `${encode({ alg: 'none', typ: 'JWT' })}.${encode(token)}.visual`;
       return fulfillJson(route, { accessToken }, 201);
     }
@@ -529,7 +538,8 @@ async function installDfxLogin(page: Page): Promise<void> {
       const active = { address, wallet: 'DFX', blockchains: ['BitcoinRegtest'], isCustody: false };
       return fulfillJson(route, {
         id: 17,
-        accountId: 7,
+        accountId: account,
+        ...(openAccount && { mail: 'user@example.com' }),
         activeAddress: active,
         addresses: [active],
         currency: { id: 1, name: 'CHF', buyable: true, sellable: true },
@@ -537,7 +547,7 @@ async function installDfxLogin(page: Page): Promise<void> {
         kyc: { level: 30, status: 'Completed', hash: '' },
         tradingLimit: { limit: 50000, period: 'Month' },
         disabledAddresses: [],
-        capabilities: {},
+        capabilities: openAccount ? { canAddLoginAddress: true } : {},
       });
     }
     return route.fallback();
@@ -546,9 +556,13 @@ async function installDfxLogin(page: Page): Promise<void> {
 
 // The two ways into /login/passkey: the Passkey tile of /login, and the address itself. After the passkey the page signs in
 // to DFX; the synthetic answers below let that sign-in end on /buy.
-async function installPasskeyLogin(page: Page, mode: 'unlocked' | 'held' | 'refused'): Promise<void> {
+async function installPasskeyLogin(
+  page: Page,
+  mode: 'unlocked' | 'held' | 'refused',
+  openAccount?: number,
+): Promise<void> {
   await installPromptedDesk(page, mode);
-  await installDfxLogin(page);
+  await installDfxLogin(page, openAccount);
 }
 
 export async function openPasskeyLoginFromTile(page: Page, mode: 'unlocked' | 'held' | 'refused'): Promise<void> {
@@ -558,13 +572,14 @@ export async function openPasskeyLoginFromTile(page: Page, mode: 'unlocked' | 'h
   await page.locator('[data-dfx-tile="login-with-passkey"]').click();
 }
 
-// `dfxFails`: the first DFX sign-in of the page is refused.
+// `dfxFails`: the first DFX sign-in of the page is refused. `openAccount`: see installDfxLogin.
 export async function openPasskeyLoginDirectly(
   page: Page,
   mode: 'unlocked' | 'held' | 'refused',
   dfxFails = false,
+  openAccount?: number,
 ): Promise<void> {
-  await installPasskeyLogin(page, mode);
+  await installPasskeyLogin(page, mode, openAccount);
   if (dfxFails) {
     await page.route(
       '**/v1/auth/signMessage*',
@@ -593,7 +608,8 @@ export async function registerUnlockedDesk(
   await registerThroughGuidance(page);
   await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
   await account;
-  await expect(page.getByText('Received Bitcoin', { exact: true })).toBeVisible();
+  // The entry is there; the glass design keeps it behind the line of the history (openHistory).
+  await expect(page.getByText('Received Bitcoin', { exact: true })).toBeAttached();
 }
 
 export async function openSettings(page: Page): Promise<void> {
@@ -609,8 +625,9 @@ export async function openSettingsAtRest(page: Page): Promise<void> {
 }
 
 export async function openRevoke(page: Page): Promise<void> {
-  await openSettings(page);
+  await openSettingsAtRest(page);
   await page.getByRole('button', { name: 'Danger zone' }).click();
+  await waitForFolds(page);
   await page.getByRole('button', { name: 'Block passkey' }).click();
 }
 
@@ -684,6 +701,11 @@ export async function openFold(panel: Locator, title: string): Promise<void> {
   await expect(fold).toHaveAttribute('aria-expanded', 'false');
   await fold.click();
   await expect(fold).toHaveAttribute('aria-expanded', 'true');
+  // Until the panel has its full height the page is too short to scroll to what it holds.
+  await panel.evaluate(async (node) => {
+    const moving = node.getAnimations({ subtree: true }).filter((animation) => animation instanceof CSSTransition);
+    await Promise.allSettled(moving.map((animation) => animation.finished));
+  });
 }
 
 // Back through the steps of a settings page to the settings it was opened from.
@@ -711,6 +733,11 @@ export const RECEIVE_PAGE = 'Receive';
 // A wallet subpage: its own route, a heading with the page title and a Back button.
 export function walletPage(page: Page, title: string | RegExp): Locator {
   return page.getByRole('region', { name: title });
+}
+
+// The code of Receive itself, without the signs in its middle, which are drawings of their own.
+export function receiveCode(within: Page | Locator): Locator {
+  return within.getByTestId('passkey-receive-qr').locator('svg:not([data-testid="passkey-qr-mark"] svg)');
 }
 
 export async function pageControls(page: Page, title: string): Promise<Locator[]> {
@@ -1005,10 +1032,10 @@ export async function installHandbookSend(page: Page, mode: HandbookSendMode): P
       }
       if (next === 'submit-refused-reason') {
         // A refusal without wallet-api's sentence: the BitcoinSubmitError keeps wallet-api's ApiException as the
-        // cause, here PrepareExpired (410), whose text the notice shows as the reason line (M-14).
+        // cause, here BroadcastRejected (422), whose text the notice shows as the reason line (M-14).
         throw Object.assign(new Error('wallet-api refused the transaction'), {
           code: 'submit-refused',
-          cause: Object.assign(new Error('PrepareExpired'), { statusCode: 410, code: 'PrepareExpired' }),
+          cause: Object.assign(new Error('BroadcastRejected'), { statusCode: 422, code: 'BroadcastRejected' }),
         });
       }
       if (next === 'sending') return new Promise(() => undefined);
@@ -1106,11 +1133,11 @@ export async function expectPrimaryLook(button: Locator, enabled: boolean): Prom
   await expect
     .poll(fill)
     .toContain(enabled ? 'linear-gradient(rgb(30, 110, 247), rgb(11, 87, 207))' : 'rgb(227, 227, 233)');
-  await expect(button).toHaveCSS('color', enabled ? 'rgb(255, 255, 255)' : 'rgb(86, 97, 116)');
+  await expect(button).toHaveCSS('color', enabled ? 'rgb(255, 255, 255)' : 'rgb(86, 98, 120)');
 }
 
-// The buttons under the code of Receive: flat, without glass or shadow, equally wide over the whole row, and each label
-// inside its button.
+// The buttons in the card of the code of Receive: the gray glass with its edge, equally wide over the whole row, and each
+// label inside its button.
 export async function expectReceiveButtons(receive: Locator, names: string[]): Promise<Locator[]> {
   const row = receive.locator('.passkey-receive-buttons');
   await expect(row.getByRole('button')).toHaveText(names);
@@ -1130,7 +1157,8 @@ export async function expectReceiveButtons(receive: Locator, names: string[]): P
         width: box.width,
         height: box.height,
         fits: text.left >= box.left && text.right <= box.right && text.top >= box.top && text.bottom <= box.bottom,
-        flat: style.backgroundImage === 'none' && style.boxShadow === 'none' && style.backdropFilter === 'none',
+        glass: style.backgroundImage.includes('linear-gradient') && style.boxShadow.includes('inset'),
+        fill: style.backgroundColor,
       };
     });
     return { left: bounds.left, right: bounds.right, boxes };
@@ -1139,10 +1167,11 @@ export async function expectReceiveButtons(receive: Locator, names: string[]): P
   expect(boxes[0].left).toBeCloseTo(measured.left, 0);
   expect(boxes[boxes.length - 1].right).toBeCloseTo(measured.right, 0);
   for (const box of boxes) {
-    expect(box.height).toBeCloseTo(52, 0);
+    expect(box.height).toBeCloseTo(44, 0);
     expect(box.width).toBeCloseTo(boxes[0].width, 0);
     expect(box.fits).toBe(true);
-    expect(box.flat).toBe(true);
+    expect(box.glass).toBe(true);
+    expect(box.fill).toBe('rgba(118, 118, 128, 0.12)');
   }
   return buttons;
 }
@@ -1211,14 +1240,8 @@ async function expectFitsViewport(page: Page, panel: Locator, dfx?: Locator): Pr
 
 // The lens keeps a copy of the label until it lands. A screenshot can otherwise capture both copies.
 export async function waitForGlassRest(page: Page): Promise<void> {
-  // The settings slide up from below.
-  await page.evaluate(() =>
-    Promise.all(
-      Array.from(document.querySelectorAll('[role="dialog"]')).flatMap((sheet) =>
-        sheet.getAnimations().map((animation) => animation.finished.catch(() => undefined)),
-      ),
-    ),
-  );
+  // The settings slide up from below, and their rows unfold.
+  await waitForFolds(page);
   await expect(page.locator('[data-glass-lifted], [data-glass-sliding], [data-glass-pressed]')).toHaveCount(0);
 }
 
@@ -1357,7 +1380,7 @@ export async function registerThroughGuidance(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Log in' }).click();
   await expect(page.getByText('Do you already have a DFX Web Wallet?')).toBeVisible();
   await page.getByRole('button', { name: 'Create a new wallet' }).click();
-  await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^Welcome to (DFX|your DFX Web Wallet)$/ })).toBeVisible();
   await page.getByRole('button', { name: 'Create wallet' }).click();
 }
 

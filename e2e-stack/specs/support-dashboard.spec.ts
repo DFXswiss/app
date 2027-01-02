@@ -34,7 +34,9 @@ import {
   createTransaction,
   createUser,
 } from './fixtures/factories';
-import { followSwitch } from './fixtures/follow-switch';
+import { testSwitch } from './fixtures/feature-switches';
+import { followSecurityIssue, followSwitch } from './fixtures/follow-switch';
+import { expectStaffPagesClosed } from './fixtures/staff-pages';
 import { recordCopiedTexts } from './fixtures/wallet-connect';
 
 const STAFF_ROUTES = [
@@ -186,6 +188,32 @@ test.describe('Support dashboard (staff)', () => {
     await cleanupCreatedData();
   });
 
+  // Every page of this file is a staff page: each case is a function of the switch internalPages in the switch set of the
+  // run, recorded on it. The API case holds in both positions.
+  test.beforeEach(() => void followSwitch('internalPages'));
+
+  // Redirect-only coverage (below) proves the FRONTEND guard (useSupportDashboardGuard) reacts
+  // to the role claim it decodes from the JWT itself; it says nothing about the server. This
+  // call proves the server's own RoleGuard(Support) also rejects a plain, logged-in User for the
+  // same area, independently of whatever the frontend does.
+  test('plain User role is denied the underlying support API, not just the frontend route', async () => {
+    const { jwt } = await loginAs('User');
+    let status: number | undefined;
+    await apiGet('support', { jwt, expectOk: false, onStatus: (s) => (status = s) });
+    expect(status, 'GET /v1/support must reject a plain User role').toBe(403);
+  });
+
+  // While the switch is off, these cases prove the pages closed in place of the ones below, which are then not declared,
+  // never skipped.
+  if (!testSwitch('internalPages')) {
+    for (const path of STAFF_ROUTES) {
+      test(`${path} is no page of the app while the switch internalPages is off`, async ({ page }) => {
+        await expectStaffPagesClosed(page, 'Support', [path]);
+      });
+    }
+    return;
+  }
+
   test('plain customer is denied all staff support routes', async ({ page }) => {
     const customer = await createUser({ tag: 'supdash-deny', language: 'EN' });
 
@@ -229,17 +257,6 @@ test.describe('Support dashboard (staff)', () => {
           .toBe('/');
       }
     }
-  });
-
-  // Redirect-only coverage (above) proves the FRONTEND guard (useSupportDashboardGuard) reacts
-  // to the role claim it decodes from the JWT itself; it says nothing about the server. This
-  // call proves the server's own RoleGuard(Support) also rejects a plain, logged-in User for the
-  // same area, independently of whatever the frontend does.
-  test('plain User role is denied the underlying support API, not just the frontend route', async () => {
-    const { jwt } = await loginAs('User');
-    let status: number | undefined;
-    await apiGet('support', { jwt, expectOk: false, onStatus: (s) => (status = s) });
-    expect(status, 'GET /v1/support must reject a plain User role').toBe(403);
   });
 
   test('/support/dashboard overview renders and navigates to all tickets', async ({ page }) => {
@@ -452,6 +469,53 @@ test.describe('Support dashboard (staff)', () => {
       15000,
     );
     expect(msg.message).toBe(issueMessage);
+  });
+
+  // The staff screens offer the ticket type SecurityIssue exactly when the API signals it, as the customer form does.
+  test('staff creates a SecurityIssue and filters by it exactly when the API signals the type', async ({ page }) => {
+    const { jwt } = await loginAs('Support');
+    const isOffered = await followSecurityIssue(jwt);
+    const customer = await createUser({ tag: 'supdash-security', language: 'EN' });
+    const title = `E2E staff security issue ${customer.userDataId}`;
+    const otherTitle = `E2E staff other issue ${customer.userDataId}`;
+    await createSupportIssue(customer.jwt, { type: 'GenericIssue', name: otherTitle });
+    const typeSelect = page.locator('select').filter({ has: page.locator('option[value="GenericIssue"]') });
+    const option = typeSelect.locator('option[value="SecurityIssue"]');
+
+    await openScreen(page, '/support/dashboard/create', jwt);
+    await expect(typeSelect).toBeVisible();
+    await expect(option).toHaveCount(isOffered ? 1 : 0);
+    if (isOffered) {
+      await page
+        .getByPlaceholder('Search by name, email, ID, IBAN...')
+        .fill(required(customer.mail, 'created customer must have a mail address'));
+      await page
+        .getByRole('button')
+        .filter({ hasText: `ID: ${customer.userDataId}` })
+        .first()
+        .click({ timeout: 15000 });
+      await typeSelect.selectOption({ label: 'Security' });
+      await page.getByPlaceholder('Issue title').fill(title);
+      await page.getByPlaceholder('Describe the issue...').fill('Created by staff as a security issue');
+      await page.getByRole('button', { name: 'Create', exact: true }).click();
+      await waitForPath(page, '/support/dashboard', 'create should navigate to dashboard overview', 20000);
+
+      const row = await waitForRow<{ type: string }>(
+        `SELECT type FROM support_issue WHERE name = $1 AND "userDataId" = $2 ORDER BY id DESC LIMIT 1`,
+        [title, customer.userDataId],
+        20000,
+      );
+      expect(row.type).toBe('SecurityIssue');
+    }
+
+    await openScreen(page, '/support/dashboard/all', jwt);
+    await expect(typeSelect).toBeVisible();
+    await expect(option).toHaveCount(isOffered ? 1 : 0);
+    if (isOffered) {
+      await typeSelect.selectOption({ label: 'Security' });
+      await expect(page.getByText(title, { exact: true })).toBeVisible({ timeout: 15000 });
+      await expect(page.getByText(otherTitle, { exact: true })).toHaveCount(0);
+    }
   });
 
   test('/support/dashboard/issue/:id updates state and sends a staff reply', async ({ page }) => {

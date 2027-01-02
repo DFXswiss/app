@@ -46,6 +46,7 @@ import {
   expectDesk,
   glassOn,
   installPrfAuthenticator,
+  openHistory,
   openReceiveAddress,
   openSendAmount,
   registerWallet,
@@ -127,6 +128,7 @@ function paymentRow(
 async function reopenPayment(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Back', exact: true }).click();
   await expectDesk(page);
+  await openHistory(page);
   const row = paymentRow(page).first();
   await expect(row).toBeVisible({ timeout: 30_000 });
   await row.click();
@@ -456,8 +458,8 @@ test.describe('Passkey wallet: cancel a payment with wallet-api', () => {
     const blockHeight = page.getByText('Block height', { exact: true }).locator('xpath=following-sibling::dd');
     await expect(glassOn() ? blockHeight : date).toHaveText('Not yet in a block');
 
-    // A block holds the payment. The visitor stays on the page: no reload, no Back. The page reads wallet-api again by
-    // itself (every 30 seconds while the payment waits) and shows the confirmation with its date and block height.
+    // A block holds the payment. The visitor stays on the page: no reload, no Back. wallet-api's live event makes the
+    // page read the answer again, and it shows the confirmation with its date and block height.
     const height = (await blockCount()) + 1;
     await mineBlocks(1);
     await waitFor(

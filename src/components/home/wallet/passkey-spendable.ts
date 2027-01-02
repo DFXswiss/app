@@ -1,4 +1,4 @@
-import type { WalletBitcoinAccount, WalletBitcoinOutgoingStatus } from '@dfx.swiss/core';
+import type { WalletBitcoinAccount, WalletBitcoinOutgoing } from '@dfx.swiss/core';
 import { bitcoinBlockchain, type PasskeyBitcoinBlockchain } from './passkey-bitcoin';
 import { getOpenPasskey } from './passkey-session';
 import { createWalletClient } from './wallet-client';
@@ -29,17 +29,19 @@ export async function loadPasskeySpendable(): Promise<PasskeySpendable | undefin
   }
 }
 
-// wallet-api's status of a payment the open wallet submitted (`txid`), from the same account answer: its row of
-// `outgoing` or the unresolved payment. Undefined while no wallet is open, when wallet-api gives no answer or names no
-// such payment: a screen then names no status.
-export async function loadPasskeyPaymentStatus(txid: string): Promise<WalletBitcoinOutgoingStatus | undefined> {
+// The row of the payment `txid` in an account answer: one of `outgoing` or the unresolved payment.
+export function outgoingPaymentOf(
+  account: Pick<WalletBitcoinAccount, 'outgoing' | 'unresolvedPayment'>,
+  txid: string,
+): WalletBitcoinOutgoing | undefined {
+  const rows = [...(account.outgoing ?? []), ...(account.unresolvedPayment ? [account.unresolvedPayment] : [])];
+  return rows.find((row) => row.txid === txid);
+}
+
+// wallet-api's row of a payment the open wallet submitted (`txid`), from the same account answer. Undefined while no
+// wallet is open or when wallet-api names no such payment: a screen then names no state. Rejects without an answer.
+export async function loadPasskeyPayment(txid: string): Promise<WalletBitcoinOutgoing | undefined> {
   const session = getOpenPasskey();
   if (!session?.keys) return undefined;
-  try {
-    const account = await createWalletClient().bitcoinSend(session, session.keys).receiveAccount();
-    const rows = [...(account.outgoing ?? []), ...(account.unresolvedPayment ? [account.unresolvedPayment] : [])];
-    return rows.find((row) => row.txid === txid)?.status;
-  } catch {
-    return undefined;
-  }
+  return outgoingPaymentOf(await createWalletClient().bitcoinSend(session, session.keys).receiveAccount(), txid);
 }

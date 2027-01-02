@@ -51,6 +51,7 @@ jest.mock('@dfx.swiss/react/dist/definitions/auth', () => ({
     TRON_LINK: 'TronLink',
     RABBY: 'Rabby',
     WALLET_BROWSER: 'WalletBrowser',
+    WEB_WALLET: 'WebWallet',
   },
 }));
 

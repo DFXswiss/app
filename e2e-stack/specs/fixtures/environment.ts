@@ -10,18 +10,22 @@
  *   checked against the environment's list of e2e-stack/allowed-requests.json before it leaves. A request that is
  *   not on it is aborted (browser) or refused (the others), logged as blocked, and fails the test when the test ends,
  *   also when the test caught the error.
+ * - On stg and prd (`readsOnly`) a write is refused although the list names it, from a page as from the test: the one
+ *   sign-in of the test customer leaves only through sendClaimedWrite below, which fixtures/test-customer.ts alone calls.
  * - Every other way out of the worker process is closed below that, by node-guard.cjs, which the run loads into each
  *   worker before any spec module: TCP and TLS connections (so also a fetch or WebSocket a spec saved before this
  *   file loaded, and a network module it loaded without an import), UDP, child processes, worker threads and native
  *   bindings. Only this file's own HTTP client (through the access it claims once, when it loads) and Playwright's own
  *   code pass. A refused attempt is logged as blocked and fails the test, also when it was made at module level.
  * - The browser's allowed requests go out through the guard's own HTTP client (passOn), not through the browser. The
- *   guard follows a redirect itself: it checks each hop against the list before it sends it, blocks the request when a
- *   hop is not on it, and gives the browser the final answer, so no redirect reaches the browser; after any redirect
- *   that answer names its own address in the header of fixtures/guard-final-url.ts, because the browser sees it under
- *   the first, and a direct answer never carries that header. Each hop is logged with the times the guard measured
- *   (`timing: "guard"`); `fetch` goes through the same client. The request fixtures give only the total time
- *   (`timing: "total-only"`) and follow no redirect. A time nobody measured is null.
+ *   guard follows a redirect itself: it refuses every redirect of a request that carries a credential
+ *   (CREDENTIAL_HEADERS of test-environments.ts), checks each other hop against the list before it sends it, blocks the
+ *   request when a hop is not on it, and gives the browser the final answer, so no redirect reaches the browser; after
+ *   any redirect that answer names its own address in the header of fixtures/guard-final-url.ts, because the browser
+ *   sees it under the first, and a direct answer never carries that header. Each hop is logged with the times the
+ *   guard measured (`timing: "guard"`); `fetch` goes through the same client and follows no redirect. The request
+ *   fixtures give only the total time (`timing: "total-only"`) and follow no redirect either. A time nobody measured is
+ *   null.
  * - A spec reaches only the listed members of the objects it gets here (SURFACE below): `playwright`, `browser`,
  *   `context`, `page`, `request` and every object of a class named in SURFACE that their listed members return
  *   (pages, frames, locators, responses, `page.request`, ...) are handed out behind a shield; an object of another
@@ -90,6 +94,7 @@ import {
   blockedReason,
   CONNECT_ATTEMPT_MS,
   CONNECTIONS_PER_HOST,
+  credentialRedirect,
   ENVIRONMENT_LOG,
   fulfilOrAborted,
   GuardTimeout,
@@ -100,6 +105,7 @@ import {
   keptConnectionClosed,
   redactText,
   redactUrl,
+  refusal,
   REFUSED_AFTER_TESTS,
   requestRecord,
   resolveEnvironmentRun,
@@ -753,17 +759,10 @@ function nextMethod(status: number, method: string): string {
   return method;
 }
 
-/** Headers for the next hop: no cookie and no authorization to another origin, no body headers after a change to GET. */
-function nextHeaders(
-  headers: Record<string, string>,
-  from: string,
-  to: string,
-  keepBody: boolean,
-): Record<string, string> {
+/** Headers for the next hop of a request without a credential: no body headers after a change to GET. */
+function nextHeaders(headers: Record<string, string>, keepBody: boolean): Record<string, string> {
   const next: Record<string, string> = {};
-  const sameOrigin = new URL(from).origin === new URL(to).origin;
   for (const [name, value] of Object.entries(headers)) {
-    if (!sameOrigin && (name === 'cookie' || name === 'authorization')) continue;
     if (!keepBody && (name === 'content-type' || name === 'content-length')) continue;
     next[name] = value;
   }
@@ -859,16 +858,18 @@ async function guardContext(
       log.add(requestRecord({ source: 'browser', method, url, status: 200, size: 0, timing: 'none', outcome, reason }));
       return;
     }
-    if (!allowedEntry(run.allowed, method, url, run.requireHttps)) {
-      const reason = blockedReason(run) + clientErrorReport(request);
+    const refused = refusal(run, method, url);
+    if (refused) {
+      const report = clientErrorReport(request);
+      const reason = refused.reason + report;
       log.add(requestRecord({ source: 'browser', method, url, timing: 'none', outcome: 'blocked', reason }));
-      log.violation(`blocked ${method} ${redactUrl(url)}: ${reason}`);
+      log.violation(`blocked ${refused.text}${report}`);
       await route.abort('blockedbyclient').catch(() => undefined);
       return;
     }
 
-    // The guard sends the request and follows every redirect itself, each hop checked before it is sent; the browser
-    // gets only the final answer.
+    // The guard sends the request and follows the redirects itself, each hop checked before it is sent and none of a
+    // request that carries a credential; the browser gets only the final answer.
     // The headers come from the browser (request.allHeaders); they too get a limit, so a request whose headers never
     // come is logged and ended instead of keeping the browser's request open until the test times out.
     let headers: Record<string, string>;
@@ -896,13 +897,23 @@ async function guardContext(
       const location = passed.headers.location;
       if (passed.status < 300 || passed.status >= 400 || location === undefined) break;
 
+      // Before anything of the target is read: the guard refuses every redirect of a request that carries a credential.
+      const withCredential = credentialRedirect(passed.status, headers);
+      if (withCredential) {
+        log.add(hopRecord(method, url, passed, 'blocked', withCredential));
+        log.violation(`blocked ${method} ${redactUrl(url)}, ${withCredential}`);
+        await route.abort('blockedbyclient').catch(() => undefined);
+        return;
+      }
+
       const next = new URL(location, url).toString();
       const method2 = nextMethod(passed.status, method);
+      const refusedHop = refusal(run, method2, next);
       const stop =
         hop + 1 > MAX_REDIRECTS
           ? `redirect ${hop + 1} of ${firstMethod} ${redactUrl(firstUrl)}: more than ${MAX_REDIRECTS} redirects; the guard did not send it`
-          : !allowedEntry(run.allowed, method2, next, run.requireHttps)
-            ? `redirect ${hop + 1} of ${firstMethod} ${redactUrl(firstUrl)}, from ${redactUrl(url)} to ${method2} ${redactUrl(next)}, which is ${blockedReason(run)}; the guard did not send it`
+          : refusedHop
+            ? `redirect ${hop + 1} of ${firstMethod} ${redactUrl(firstUrl)}, from ${redactUrl(url)} to ${method2} ${redactUrl(next)}, which is ${refusedHop.reason}; the guard did not send it`
             : null;
       if (stop) {
         log.add(hopRecord(method, url, passed, 'blocked', stop));
@@ -912,7 +923,7 @@ async function guardContext(
       }
       log.add(hopRecord(method, url, passed, 'finished', `redirect to ${redactUrl(next)}, followed by the guard`));
       const keepBody = method2 === method;
-      headers = nextHeaders(headers, url, next, keepBody);
+      headers = nextHeaders(headers, keepBody);
       body = keepBody ? body : null;
       method = method2;
       url = next;
@@ -1155,6 +1166,32 @@ function guardPlaywright(playwright: unknown, run: EnvironmentRun): void {
 const API_METHODS = ['fetch', 'get', 'post', 'put', 'patch', 'delete', 'head'];
 const guardedApis = new WeakSet<APIRequestContext>();
 
+/** The write sendClaimedWrite starts right now; it never outlives the synchronous start of that one request. */
+let claimedWrite: { method: string; url: string } | undefined;
+
+/**
+ * Starts the one write a run that only reads may send (EnvironmentRun.readsOnly, stg and prd): `send` is called at once
+ * and may start exactly one request of a request fixture, with this method and this whole address. The list must name it
+ * all the same. Every other request of such a run, a second one of `send` and each request of a page is still refused.
+ * Only fixtures/test-customer.ts calls it, after claimSignIn took the run's one sign-in; a spec file may not import it
+ * (checkEnvironmentSpecs). Where writes are allowed by the list alone (dev, ci) it changes nothing.
+ */
+export function sendClaimedWrite<T>(method: string, url: string, send: () => Promise<T>): Promise<T> {
+  claimedWrite = { method: method.toUpperCase(), url: new URL(url).toString() };
+  try {
+    return send();
+  } finally {
+    claimedWrite = undefined;
+  }
+}
+
+/** Whether this request is the claimed write being started; it can be taken once. */
+function takeClaimedWrite(method: string, url: string): boolean {
+  if (claimedWrite?.method !== method || claimedWrite.url !== url) return false;
+  claimedWrite = undefined;
+  return true;
+}
+
 /**
  * The address Playwright sends a request to: a relative URL resolved against the baseURL of that request context
  * (constructURLBasedOnBaseURL in playwright-core), the URL unchanged where that fails. The guard checks and logs this
@@ -1234,16 +1271,16 @@ function guardApi(
       ): Promise<APIResponse> {
         // Playwright repeats a request with maxRetries on a reset connection; the log would show one request for two.
         const retries = options.maxRetries;
-        const reason =
+        const retried = `maxRetries ${String(retries)} is not allowed in a run on ${run.name}: each attempt would be a request the log does not show`;
+        const refused =
           retries !== undefined && retries !== 0
-            ? `maxRetries ${String(retries)} is not allowed in a run on ${run.name}: each attempt would be a request the log does not show`
-            : !allowedEntry(run.allowed, method, url, run.requireHttps)
-              ? blockedReason(run)
-              : null;
-        if (reason) {
+            ? { reason: retried, text: `${method} ${redactUrl(url)}: ${retried}` }
+            : refusal(run, method, url, takeClaimedWrite(method, url));
+        if (refused) {
+          const { reason, text } = refused;
           log.add(requestRecord({ source, method, url, timing: 'none', outcome: 'blocked', reason }));
-          log.violation(`blocked ${method} ${redactUrl(url)}: ${reason}`);
-          throw new Error(`Blocked ${method} ${redactUrl(url)}: ${reason}`);
+          log.violation(`blocked ${text}`);
+          throw new Error(`Blocked ${text}`);
         }
         const start = Date.now();
         const t0 = performance.now();
@@ -1676,12 +1713,12 @@ function guardFetch(run: EnvironmentRun): typeof fetch {
     method: string,
     url: string,
   ): Promise<Response> {
-    if (!allowedEntry(run.allowed, method, url, run.requireHttps)) {
-      log.add(
-        requestRecord({ source: 'fetch', method, url, timing: 'none', outcome: 'blocked', reason: blockedReason(run) }),
-      );
-      log.violation(`blocked ${method} ${redactUrl(url)}: ${blockedReason(run)}`);
-      throw new Error(`Blocked ${method} ${redactUrl(url)}: ${blockedReason(run)}`);
+    const refused = refusal(run, method, url);
+    if (refused) {
+      const { reason, text } = refused;
+      log.add(requestRecord({ source: 'fetch', method, url, timing: 'none', outcome: 'blocked', reason }));
+      log.violation(`blocked ${text}`);
+      throw new Error(`Blocked ${text}`);
     }
     let passed: Passed;
     try {
@@ -1917,7 +1954,7 @@ async function createRunWallet(browser: Browser, testInfo: TestInfo): Promise<Ru
       // /wallet asks for the passkey by itself; a device without a passkey of this site has none, so the choice shows.
       await expect(page.getByText('Do you already have a DFX Web Wallet?')).toBeVisible({ timeout: 30_000 });
       await page.getByRole('button', { name: 'Create a new wallet' }).click();
-      await page.getByLabel('Wallet name').fill('Live check');
+      await page.getByLabel(/Wallet name|Give your wallet a name/).fill('Live check');
       await page.getByRole('button', { name: 'Create wallet' }).click();
       await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: 45_000 });
     })().catch((error: unknown) => {

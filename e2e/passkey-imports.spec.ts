@@ -6,6 +6,7 @@ import {
   DESK_SESSION,
   SEND_DESTINATION,
   deskConfirmationChallenge,
+  deskOutgoing,
   fulfillJson,
   openDesk,
   openSettingsGroup,
@@ -17,7 +18,7 @@ import {
 // confirmation, a passkey without slot key, a refused import), the add form (first address, a word that is no recovery
 // word, suggestions, the Electrum note, the BIP39 passphrase, an invalid name), the opened import (opening, balance per
 // address type with the read-only note, history, receive address, recovery words, remove confirmation), a payment
-// (review, sending, sent, kept with an unknown outcome or refused) and the block sheet while it checks the imports,
+// (review, sending, sent, sent with an open outcome, kept with an unknown one or refused) and the block sheet while it checks the imports,
 // when the check failed and when it names the imports only this passkey opens. Every state is listed in
 // e2e/visual/passkey-catalog.json. The SDK encrypts the words on the page with the in-page authenticator's second PRF
 // output; the wallet-api answers below store and return that ciphertext as wallet-api does, and answer the account,
@@ -48,6 +49,22 @@ const CHANGE = [
   'bcrt1q2vma00td2g9llw8hwa8ny3r774rtt7ae3q2e44',
   'bcrt1qdz50mh3c5n2nyhazlxcum3ckwd7vppfh3r8tkx',
   'bcrt1qw3xfnyuspj8qnr2envc448mxwam7f7p249rqs0',
+];
+// The same paths of WORDS with PASSPHRASE: another wallet.
+const PASSPHRASE = 'extra words';
+const PASSPHRASE_RECEIVE = [
+  'bcrt1q998546tsc6rc02jd84rhcxhh4eqtm7njze7vv9',
+  'bcrt1qpjswrarqd2ealm88982nhj3c4vnnnn02znwk55',
+  'bcrt1qswdz0357d0rp09x8alta85tphp9ch2t3dsxhgj',
+  'bcrt1quxw0dr6jak28ututlv55dw48z8zaqcn02eajse',
+  'bcrt1q8spdx9gmyd9qx3a9euq9tx0e3vrwk5t3tqmt0p',
+];
+const PASSPHRASE_CHANGE = [
+  'bcrt1q0twe6zg2kz48nu0f2hnjzndfcfds3rhwryn7da',
+  'bcrt1q4ewa82re2f0cnrv6t0yc00v8hknh09j0ywj2hg',
+  'bcrt1qjwljx6w5huvp7e5k75enwlnmr5pns3qku2h0cv',
+  'bcrt1qgfp43we8pl82llegsj5ruc22rp0g4j2vvs57x4',
+  'bcrt1q0yvz6jwz7wwjy87fmayeqk75l4tgrm0sq7tvfa',
 ];
 // Sats per address type of the import: BIP-84 holds coins on its first receive address; Taproot holds coins this app
 // shows but does not send (the read-only note).
@@ -88,10 +105,15 @@ interface ImportRouteState {
   descriptor: 'ok' | 'hold' | 'elsewhere' | 'in-account';
   // The import's account: with coins, without any coins or history, or its addresses still being read.
   account: 'ok' | 'empty' | 'syncing';
-  // `expired`: the prepared payment's `expiresAt` has passed, so the device refuses to sign it after the review
-  // (`prepare-expired` of @dfx.swiss/wallet 2.0.0-beta.10, DFXswiss/packages#405).
-  prepare: 'ok' | 'insufficient' | 'expired';
-  submit: 'ok' | 'hold' | 'unknown' | 'unresolved' | 'refused';
+  // The import's BIP-84 addresses, receive before change; its coins lie on the first one.
+  addresses: string[];
+  prepare: 'ok' | 'insufficient';
+  // `refused`: wallet-api never took the payment. `ended`: wallet-api answers that the prepared payment can no longer be
+  // sent (410 PrepareExpired). `network-refused`: it took the payment and the Bitcoin network refused the last attempt
+  // (with a rejected `sentRow` in the account answer).
+  submit: 'ok' | 'hold' | 'unknown' | 'unresolved' | 'refused' | 'ended' | 'network-refused';
+  // The row of the prepared payment in the import's account answer, once wallet-api has taken it.
+  sentRow?: Record<string, unknown>;
   // The begin of the passkey confirmation of the payment (wallet-api transactionPasskeyConfirmation, on in the desk's
   // config): the challenge bound to the import's prepared payment, or wallet-api's refusal of the begin.
   confirm: 'ok' | 'fail';
@@ -110,7 +132,10 @@ function body(raw: string | null): Record<string, unknown> {
   }
 }
 
-function importAccount(scriptType: unknown, kind: ImportRouteState['account'] = 'ok'): Record<string, unknown> {
+function importAccount(
+  scriptType: unknown,
+  { account: kind, addresses: own }: Pick<ImportRouteState, 'account' | 'addresses'>,
+): Record<string, unknown> {
   const balance = (type: string) => (kind === 'empty' ? 0 : (BALANCES[type] ?? 0));
   const total =
     typeof scriptType === 'string'
@@ -118,8 +143,8 @@ function importAccount(scriptType: unknown, kind: ImportRouteState['account'] = 
       : Object.keys(BALANCES).reduce((sum, type) => sum + balance(type), 0);
   const addresses =
     scriptType === 'wpkh'
-      ? [...RECEIVE, ...CHANGE].map((address) => {
-          const value = address === RECEIVE[0] ? total : 0;
+      ? own.map((address) => {
+          const value = address === own[0] ? total : 0;
           return {
             address,
             confirmed: value,
@@ -201,6 +226,7 @@ async function installImportRoutes(page: Page, options: ImportRouteOptions = {})
     store: 'ok',
     descriptor: 'ok',
     account: 'ok',
+    addresses: [...RECEIVE, ...CHANGE],
     prepare: 'ok',
     submit: 'ok',
     confirm: 'ok',
@@ -259,14 +285,13 @@ async function installImportRoutes(page: Page, options: ImportRouteOptions = {})
       });
     }
     if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/account') && posted.importId) {
-      return fulfillJson(route, importAccount(posted.scriptType, state.account));
+      // A payment the network refused stays in the account answer as rejected.
+      const outgoing = state.sentRow ? [{ ...deskOutgoing(preparedTxid, 'rejected'), ...state.sentRow }] : [];
+      return fulfillJson(route, { ...importAccount(posted.scriptType, state), outgoing });
     }
     if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/prepare')) {
       if (state.prepare === 'insufficient') return fulfillJson(route, refusal(400, 'InsufficientFunds'), 400);
-      const prepared: Record<string, unknown> = {
-        ...importPrepared(request.postData()),
-        ...(state.prepare === 'expired' ? { expiresAt: '2020-01-01T00:00:00.000Z' } : {}),
-      };
+      const prepared: Record<string, unknown> = importPrepared(request.postData());
       preparedTxid = String(prepared.txid);
       return fulfillJson(route, prepared);
     }
@@ -294,13 +319,23 @@ async function installImportRoutes(page: Page, options: ImportRouteOptions = {})
         return fulfillJson(route, unresolved, 409);
       }
       if (state.submit === 'refused') {
+        const expired = {
+          ...refusal(410, 'PrepareExpired'),
+          userMessage: 'This payment has expired. Nothing was sent. Please start it again.',
+          retryable: false,
+        };
+        return fulfillJson(route, expired, 410);
+      }
+      if (state.submit === 'network-refused') {
         const final = {
           ...refusal(422, 'BroadcastRejected'),
-          userMessage: 'The network refused this payment.',
+          userMessage:
+            'The Bitcoin network refused this payment. Nothing left your wallet. Please start a new payment.',
           retryable: false,
         };
         return fulfillJson(route, final, 422);
       }
+      if (state.submit === 'ended') return fulfillJson(route, refusal(410, 'PrepareExpired'), 410);
       return fulfillJson(route, { txid: preparedTxid });
     }
     return route.fallback();
@@ -355,8 +390,12 @@ async function openSavings(page: Page): Promise<void> {
   await addSavings(page);
   await page.getByRole('button', { name: 'Savings' }).click();
   await expect(page.getByText(RECEIVE[1], { exact: true })).toBeVisible();
-  // The receive address shows as soon as the wallet is open; its balances, note and history come together after every
-  // account answer. Until then they are '…' and an empty history, and their arrival moves everything below them.
+  await expectAccountLoaded(page);
+}
+
+// The receive address shows as soon as the wallet is open; its balances, note and history come together after every
+// account answer. Until then they are '…' and an empty history, and their arrival moves everything below them.
+async function expectAccountLoaded(page: Page): Promise<void> {
   await expect(page.getByRole('list', { name: 'Balance' })).not.toContainText('…');
   await expect(page.getByRole('list', { name: 'History' })).toBeVisible();
 }
@@ -541,7 +580,24 @@ test.describe('imported wallets (M-03 part B)', () => {
     await reviewPayment(page);
     await page.getByRole('button', { name: 'Confirm and send' }).click();
     await expect(page.getByText(/^Sent\. Transaction: /)).toBeVisible();
+    // The long sentence beside the checkbox does not squeeze it.
+    const box = await page.getByLabel(/Anyone who sees these words/).boundingBox();
+    expect(box?.width).toBe(box?.height);
     await shot(page, 'passkey-imports-sent.png');
+  });
+
+  // The network refused the last attempt to send the payment. An attempt before it may have reached the network without
+  // an answer (`broadcastAt` null is no proof), so it can still be confirmed: the sheet offers no new payment and says
+  // when the history lists it (an import's history holds no state of a payment).
+  test('shows a sent payment whose outcome is open', async ({ page }) => {
+    const state = await openImports(page);
+    await openSavings(page);
+    await reviewPayment(page);
+    state.sentRow = { status: 'rejected', broadcastAt: null };
+    await page.getByRole('button', { name: 'Confirm and send' }).click();
+    await expect(page.getByTestId('passkey-import-not-final')).toContainText('Payment sent, outcome open');
+    await expect(page.getByRole('button', { name: 'Review payment' })).toHaveCount(0);
+    await shot(page, 'passkey-imports-not-final.png');
   });
 
   // The passkey confirmation of the payment could not start: nothing was signed or sent, and the sheet says so.
@@ -560,22 +616,29 @@ test.describe('imported wallets (M-03 part B)', () => {
     await shotOfRefusal(page, 'passkey-imports-confirmation-failed.png');
   });
 
-  // The device's re-check right before the signature: the prepared payment expired after the review, so nothing was
-  // signed or sent, and the sheet says so without Try again.
-  test('shows a payment the device refused to sign because it expired', async ({ page }) => {
+  // wallet-api answers that the confirmed payment can no longer be sent: nothing was sent, and the sheet prepares it
+  // again once for a new confirmation. When that one ends the same way, the sheet says so without Try again.
+  test('prepares a payment again that can no longer be sent, and says so when that one ends too', async ({ page }) => {
     const state = await openImports(page);
     await openSavings(page);
-    state.prepare = 'expired';
+    state.submit = 'ended';
     await reviewPayment(page);
     await page.getByRole('button', { name: 'Confirm and send' }).click();
-    await expect(page.getByRole('alert')).toHaveText(
-      'This payment has expired. Nothing was sent. Please start it again.',
+    await expect(
+      page.getByText('This payment had to be prepared again. Nothing was sent. Check it and confirm again.'),
+    ).toBeVisible();
+    await shot(page, 'passkey-imports-prepared-again.png');
+    await page.getByRole('button', { name: 'Confirm and send' }).click();
+    await expect(page.getByRole('alert')).toContainText(
+      'This payment can no longer be sent. Nothing was sent. Please start it again.',
     );
     await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
     await shotOfRefusal(page, 'passkey-imports-prepare-expired.png');
   });
 
-  test('keeps a payment whose outcome is unknown, or that was refused, for submitting it again', async ({ page }) => {
+  test('keeps a payment whose outcome is unknown for submitting it again, and leaves it open when refused', async ({
+    page,
+  }) => {
     const state = await openImports(page);
     await openSavings(page);
     await reviewPayment(page);
@@ -588,9 +651,24 @@ test.describe('imported wallets (M-03 part B)', () => {
     await expect(page.getByText('Another payment of this wallet is still being sent.')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Try again' })).toBeEnabled();
     await shot(page, 'passkey-imports-kept-unknown-reason.png');
-    state.submit = 'refused';
+    // The repeated submit meets the network's refusal. The attempt whose answer was lost may have reached the network.
+    state.submit = 'network-refused';
+    state.sentRow = { status: 'rejected', broadcastAt: null };
     await page.getByRole('button', { name: 'Try again' }).click();
+    await expect(page.getByTestId('passkey-import-not-final')).toContainText('please do not pay again');
+    await expect(page.getByText(/Nothing left your wallet/)).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Review payment' })).toHaveCount(0);
+  });
+
+  test('shows a payment wallet-api refused without taking it', async ({ page }) => {
+    const state = await openImports(page);
+    await openSavings(page);
+    await reviewPayment(page);
+    state.submit = 'refused';
+    await page.getByRole('button', { name: 'Confirm and send' }).click();
     await expect(page.getByText('The payment was refused.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
     await shot(page, 'passkey-imports-kept-refused.png');
   });
 
@@ -726,14 +804,17 @@ test.describe('imported wallets (M-03 part B)', () => {
   });
 
   test('shows the recovery words of an import with their BIP39 passphrase', async ({ page }) => {
-    await openImports(page);
+    const state = await openImports(page);
+    state.addresses = [...PASSPHRASE_RECEIVE, ...PASSPHRASE_CHANGE];
     await fillWords(page, WORDS);
     await page.getByLabel('This wallet uses a BIP39 passphrase (advanced)').check();
-    await page.getByRole('textbox', { name: /^BIP39 passphrase/ }).fill('extra words');
+    await page.getByRole('textbox', { name: /^BIP39 passphrase/ }).fill(PASSPHRASE);
     await page.getByLabel('Name').fill('Savings');
     await page.getByRole('button', { name: 'Add', exact: true }).click();
     await page.getByRole('button', { name: 'Savings' }).click();
-    await expect(page.getByRole('heading', { name: 'Savings' })).toBeVisible();
+    await expect(page.getByText(PASSPHRASE_RECEIVE[1], { exact: true })).toBeVisible();
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await expectAccountLoaded(page);
     await page.getByLabel(/Anyone who sees these words/).check();
     await page.getByRole('button', { name: 'Show recovery words' }).click();
     await expect(page.getByText('extra words')).toBeVisible();

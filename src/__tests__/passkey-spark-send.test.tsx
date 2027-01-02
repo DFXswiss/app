@@ -95,6 +95,8 @@ jest.mock('../components/home/wallet/passkey-scanned-destination', () => ({
     'The server named another destination than the code you scanned. Nothing was paid. Please scan the code again.',
   bindScannedDestination: (input: string, destination: { kind: string; normalized: string }) =>
     mockBind(input, destination) ?? mockHonestRead(destination),
+  scannedInvoiceExpiresAt: (paid?: { kind: string }) =>
+    paid?.kind === 'bolt11' ? Date.parse('2026-12-01T11:30:00.000Z') : undefined,
   scannedReceiver: (paid: { invoice?: string; address?: string; url?: string }) =>
     paid.invoice ?? paid.address ?? paid.url,
 }));
@@ -102,6 +104,8 @@ jest.mock('../components/home/wallet/passkey-scanned-destination', () => ({
 import type { WalletDestination } from '@dfx.swiss/core';
 import { SPARK_OPEN_SIGNED, SPARK_OPEN_UNBOUND } from '../components/home/wallet/passkey-spark-open';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { StrictMode, type JSX } from 'react';
+import { LightningBackContext } from '../components/home/wallet/passkey-send-back';
 import type { PasskeySpark } from '../components/home/wallet/passkey-spark';
 import PasskeySparkSend, {
   SPARK_SEND_FAILED,
@@ -179,6 +183,7 @@ const actions = {
   sendDestination: jest.fn(),
   confirmSend: jest.fn(),
   declineSend: jest.fn(),
+  cancelSend: jest.fn(),
   renewSend: jest.fn(),
   retrySend: jest.fn(),
   followSend: jest.fn(),
@@ -298,17 +303,29 @@ function holding(state: PasskeySpark | undefined, destination?: WalletDestinatio
   return state;
 }
 
+// The send page around the view: its header takes the Back the view hands it (passkey-send-back.ts).
+let headerBack: (() => void) | undefined;
+const registerBack = (back: (() => void) | undefined): void => {
+  headerBack = back;
+};
+const inPage = (view: JSX.Element): JSX.Element => (
+  <LightningBackContext.Provider value={registerBack}>{view}</LightningBackContext.Provider>
+);
+const pressHeaderBack = (): void => act(() => headerBack?.());
+
 async function show(state: PasskeySpark | undefined, destination?: WalletDestination, fiat?: SendFiat) {
   mockUsePasskeySpark.mockReturnValue(holding(state, destination));
   const view = render(
-    <PasskeySparkSend
-      destination={destination}
-      currency="CHF"
-      fiat={fiat}
-      networks={networks}
-      onBack={onBack}
-      onDone={onDone}
-    />,
+    inPage(
+      <PasskeySparkSend
+        destination={destination}
+        currency="CHF"
+        fiat={fiat}
+        networks={networks}
+        onBack={onBack}
+        onDone={onDone}
+      />,
+    ),
   );
   await act(async () => undefined);
   return view;
@@ -317,7 +334,9 @@ async function show(state: PasskeySpark | undefined, destination?: WalletDestina
 function rerender(view: ReturnType<typeof render>, state: PasskeySpark, destination?: WalletDestination): void {
   mockUsePasskeySpark.mockReturnValue(holding(state, destination));
   view.rerender(
-    <PasskeySparkSend destination={destination} currency="CHF" networks={networks} onBack={onBack} onDone={onDone} />,
+    inPage(
+      <PasskeySparkSend destination={destination} currency="CHF" networks={networks} onBack={onBack} onDone={onDone} />,
+    ),
   );
 }
 
@@ -414,11 +433,13 @@ describe('PasskeySparkSend without a running Lightning session', () => {
 });
 
 describe('PasskeySparkSend: what is asked before the payment', () => {
-  it('shows an invoice with its amount and expiry, asks for nothing, and reads no price', async () => {
+  it('shows an invoice with its amount and expiry at once and prepares it by itself, without a Continue', async () => {
     await show(spark(), invoice);
 
     expect(actions.resetSend).toHaveBeenCalledTimes(1);
-    expect(row('Payment')).toHaveTextContent('Lightning invoice');
+    // The steady screen of the payment from the first moment on.
+    expect(screen.getByTestId('passkey-spark-send-payment')).toBeInTheDocument();
+    expect(screen.getByTestId('passkey-spark-send-preparing')).toBeInTheDocument();
     // The receiver as the device read it from the scanned text, in full.
     expect(row('To')).toHaveTextContent(INVOICE);
     expect(mockBind).toHaveBeenCalledWith('scanned text', invoice);
@@ -429,8 +450,7 @@ describe('PasskeySparkSend: what is asked before the payment', () => {
     // Nothing to enter: no amount and no upper bound. The fee and the total come with the prepared payment.
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
     expect(screen.queryByText(/Most you pay/)).not.toBeInTheDocument();
-    expect(screen.getByText('The amount in sats and the fee are shown before you confirm.')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(screen.queryByRole('button', { name: 'Continue' })).not.toBeInTheDocument();
 
     // The package pays wallet-api's answer; this page builds no request and names no amount.
     expect(actions.sendDestination).toHaveBeenCalledTimes(1);
@@ -441,22 +461,21 @@ describe('PasskeySparkSend: what is asked before the payment', () => {
   });
 
   it.each([
-    ['an invoice without an amount', { kind: 'bolt11', normalized: INVOICE }, 'Lightning invoice'],
-    ['a Spark address', { kind: 'sparkAddress', normalized: SPARK_ADDRESS }, 'Spark address'],
+    ['an invoice without an amount', { kind: 'bolt11', normalized: INVOICE }],
+    ['a Spark address', { kind: 'sparkAddress', normalized: SPARK_ADDRESS }],
   ])(
     'shows the amount of the code around %s as coming from the code, asks for none and lets the package pay it',
-    async (_name, target, kind) => {
+    async (_name, target) => {
       const fromCode = { ...target, family: 'spark', amountSats: 4200, amountSource: 'uri' } as WalletDestination;
       await show(spark(), fromCode);
 
-      expect(row('Payment')).toHaveTextContent(kind);
+      expect(row('To')).toHaveTextContent(target.normalized);
       expect(row('Amount')).toHaveTextContent('4200 sats');
       expect(screen.getByTestId('passkey-spark-send-amount-from-code')).toHaveTextContent(
         'The amount comes from the scanned or pasted code.',
       );
       expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
       expect(mockGetPrices).not.toHaveBeenCalled();
-      fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
 
       // The amount is the answer's: `sendDestination` sends it with the payment, nothing is entered here.
       expect(actions.sendDestination).toHaveBeenCalledWith({});
@@ -473,7 +492,6 @@ describe('PasskeySparkSend: what is asked before the payment', () => {
     expect(note).toHaveTextContent(SPARK_AMOUNT_OTHER.replace('{{amount}}', '99000'));
     expect(note).toHaveTextContent('The code names another amount (99000 sats). The amount of the invoice is paid.');
     expect(screen.queryByTestId('passkey-spark-send-amount-from-code')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
 
     expect(actions.sendDestination).toHaveBeenCalledWith({});
   });
@@ -605,7 +623,7 @@ describe('PasskeySparkSend: what is asked before the payment', () => {
     await show(spark(), invoice);
     actions.resetSend.mockClear();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    pressHeaderBack();
 
     expect(actions.resetSend).toHaveBeenCalledTimes(1);
     expect(onBack).toHaveBeenCalledTimes(1);
@@ -613,12 +631,221 @@ describe('PasskeySparkSend: what is asked before the payment', () => {
   });
 });
 
+// A destination whose amount is fixed is prepared by itself, exactly once per scan (each check gives a new answer
+// object), and a payment left before the yes is cancelled.
+describe('PasskeySparkSend: preparing a fixed amount by itself', () => {
+  const preparing = (request: Record<string, unknown> = { destination: INVOICE }): Sending =>
+    ({ stage: 'preparing', request }) as unknown as Sending;
+  const failed = { stage: 'failed', request: { destination: INVOICE }, code: 'unknown' } as unknown as Sending;
+
+  it('starts one payment in StrictMode and over renders, and cancels nothing meanwhile', async () => {
+    const state = holding(spark(), invoice);
+    mockUsePasskeySpark.mockReturnValue(state);
+    const page = () => (
+      <StrictMode>
+        <PasskeySparkSend destination={invoice} currency="CHF" networks={networks} onBack={onBack} onDone={onDone} />
+      </StrictMode>
+    );
+    const view = render(page());
+    await act(async () => undefined);
+    expect(actions.sendDestination).toHaveBeenCalledTimes(1);
+
+    mockUsePasskeySpark.mockReturnValue(holding(spark(preparing()), invoice));
+    view.rerender(page());
+    await act(async () => undefined);
+    expect(actions.sendDestination).toHaveBeenCalledTimes(1);
+    expect(actions.cancelSend).not.toHaveBeenCalled();
+    expect(actions.confirmSend).not.toHaveBeenCalled();
+  });
+
+  it('starts nothing again when the view opens a second time for the same scan, and starts a new scan of the code', async () => {
+    const first = await show(spark(), invoice);
+    expect(actions.sendDestination).toHaveBeenCalledTimes(1);
+    first.unmount();
+
+    // The same scan without a payment: it is started only by the user.
+    const second = await show(spark(), invoice);
+    expect(actions.sendDestination).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(actions.sendDestination).toHaveBeenCalledTimes(2);
+    second.unmount();
+
+    await show(spark(), { ...invoice });
+    expect(actions.sendDestination).toHaveBeenCalledTimes(3);
+  });
+
+  it('keeps the payment while the session pauses, and starts none again after it', async () => {
+    const view = await show(spark(), invoice);
+    rerender(view, spark(preparing()), invoice);
+    rerender(view, spark(preparing(), 'paused'), invoice);
+    await act(async () => undefined);
+    expect(screen.getByTestId('passkey-spark-send-off')).toBeInTheDocument();
+    expect(actions.cancelSend).not.toHaveBeenCalled();
+
+    // The preparation failed meanwhile: the failure is shown, neither cleared nor started again.
+    actions.resetSend.mockClear();
+    rerender(view, spark(failed), invoice);
+    await act(async () => undefined);
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    expect(actions.resetSend).not.toHaveBeenCalled();
+    expect(actions.sendDestination).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts a failed preparation again only on Try again', async () => {
+    const view = await show(spark(), invoice);
+    rerender(view, spark(failed), invoice);
+    await act(async () => undefined);
+    rerender(view, spark(failed), invoice);
+    await act(async () => undefined);
+    expect(actions.sendDestination).toHaveBeenCalledTimes(1);
+    expect(actions.retrySend).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(actions.retrySend).toHaveBeenCalledTimes(1);
+  });
+
+  it('prepares nothing while an amount is typed, only on Continue, and shows it as entered while it is prepared', async () => {
+    const view = await show(spark(), openInvoice);
+    for (const value of ['1', '10', '100']) {
+      fireEvent.change(screen.getByLabelText('Amount (sats)'), { target: { value } });
+    }
+    await act(async () => undefined);
+    expect(actions.sendDestination).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(actions.sendDestination).toHaveBeenCalledTimes(1);
+
+    rerender(view, spark(preparing({ destination: INVOICE, amountSats: 100 })), openInvoice);
+    expect(row('Amount')).toHaveTextContent('100 sats');
+    rerender(
+      view,
+      spark(preparing({ destination: INVOICE, amountFiat: { amount: '10.50', currency: 'chf' } })),
+      openInvoice,
+    );
+    expect(row('Amount you entered')).toHaveTextContent('10.50 CHF');
+    // Its sats are wallet-api's to name: not known yet, a grey bar without a figure.
+    expect(within(row('Amount')).getByTestId('passkey-spark-unknown')).toBeInTheDocument();
+    // A stage that names no request shows no amount.
+    rerender(view, spark({ stage: 'checking' } as Sending), openInvoice);
+    expect(within(row('Amount')).getByTestId('passkey-spark-unknown')).toBeInTheDocument();
+    expect(screen.queryByText('Amount you entered', { selector: 'dt' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the notes on the amount and the expiry on the confirm step', async () => {
+    const contradicted = { ...invoice, amountSource: 'invoice', uriAmountSats: 99000 } as WalletDestination;
+    const view = await show(spark(), contradicted);
+    rerender(view, spark(preparing()), contradicted);
+    expect(screen.getByTestId('passkey-spark-send-amount-other')).toBeInTheDocument();
+    rerender(view, spark(confirming({ invoiceExpiresAt: null })), contradicted);
+    const confirm = within(screen.getByTestId('passkey-spark-send-confirm'));
+    expect(confirm.getByTestId('passkey-spark-send-amount-other')).toHaveTextContent('99000 sats');
+    // No expiry is stored with the send: the one the device read in the invoice stands, not the one of the answer.
+    expect(row('Expires')).toHaveTextContent(when('2026-12-01T11:30:00.000Z'));
+    view.unmount();
+
+    const fromCode = { ...invoice, amountSource: 'uri' } as WalletDestination;
+    rerender(await show(spark(), fromCode), spark(confirming()), fromCode);
+    expect(screen.getByTestId('passkey-spark-send-amount-from-code')).toBeInTheDocument();
+  });
+
+  it('cancels the payment when it is left by the header Back while it is prepared', async () => {
+    const view = await show(spark(), invoice);
+    rerender(view, spark(preparing()), invoice);
+    pressHeaderBack();
+    expect(actions.cancelSend).toHaveBeenCalledTimes(1);
+    expect(onBack).toHaveBeenCalledTimes(1);
+  });
+
+  it('cancels the payment it started also when it is left before the first update of the wallet reaches it', async () => {
+    await show(spark(), invoice);
+    expect(actions.sendDestination).toHaveBeenCalledTimes(1);
+    pressHeaderBack();
+    expect(actions.cancelSend).toHaveBeenCalledTimes(1);
+  });
+
+  // Taken up from the unfinished payments, left while it was prepared, and its invoice scanned again: whoever started
+  // it, the view of a scan ends it. The cancel comes first: it also closes a payment that has no offer yet.
+  it('ends a payment of the same code it did not start as well', async () => {
+    const order: string[] = [];
+    actions.cancelSend.mockImplementation(() => order.push('cancelSend'));
+    actions.declineSend.mockImplementation(() => order.push('declineSend'));
+    await show(spark(preparing()), invoice);
+    pressHeaderBack();
+    actions.cancelSend.mockReset();
+    actions.declineSend.mockReset();
+    expect(order).toEqual(['cancelSend', 'declineSend']);
+  });
+
+  it('cancels its own payment also once the Spark wallet holds another answer', async () => {
+    const view = await show(spark(), invoice);
+    const state = spark(preparing({ destination: INVOICE, scanned: 'scanned text' }));
+    (state as unknown as { wallet: { destination: unknown } }).wallet.destination = { status: 'idle' };
+    rerender(view, state, invoice);
+    view.unmount();
+    await act(async () => undefined);
+    expect(actions.cancelSend).toHaveBeenCalledTimes(1);
+  });
+
+  // Whether there is something to end is the package's to decide, by its own state: passkey-spark-send-back.test.tsx
+  // proves with the real store that nothing ends after the yes.
+  it.each([
+    ['has not reached the view yet', () => ({ stage: 'idle' }) as Sending],
+    ['is prepared', () => preparing()],
+    ['waits for its confirmation', () => confirming()],
+  ])('ends the payment when the view goes away otherwise while it %s', async (_name, sending) => {
+    const view = await show(spark(), invoice);
+    rerender(view, spark(sending()), invoice);
+    view.unmount();
+    await act(async () => undefined);
+    expect(actions.cancelSend).toHaveBeenCalledTimes(1);
+    expect(actions.declineSend).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not cancel a payment taken up from the unfinished ones, and nothing without Lightning', async () => {
+    const takenUp = await show(spark(preparing()));
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    pressHeaderBack();
+    takenUp.unmount();
+    (await show(undefined, invoice)).unmount();
+    await act(async () => undefined);
+    expect(actions.cancelSend).not.toHaveBeenCalled();
+  });
+
+  const without = (state: PasskeySpark): PasskeySpark => {
+    (state as unknown as { wallet: { cancelSend?: unknown } }).wallet.cancelSend = undefined;
+    return state;
+  };
+
+  it('starts a fixed amount only on Continue with a package that cannot cancel', async () => {
+    await show(without(spark()), invoice);
+    expect(actions.sendDestination).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(actions.sendDestination).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves by Back and declines the confirm step with a package that cannot cancel', async () => {
+    const view = await show(without(spark(preparing())), invoice);
+    pressHeaderBack();
+    expect(onBack).toHaveBeenCalledTimes(1);
+    actions.declineSend.mockClear();
+    rerender(view, without(spark(confirming())), invoice);
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(actions.declineSend).toHaveBeenCalledTimes(1);
+    expect(onBack).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('PasskeySparkSend: the stages of the payment', () => {
   it.each(['checking', 'preparing'])('says that the payment is being prepared while %s', async (stage) => {
-    await show(spark({ stage, request: { destination: INVOICE } } as Sending), invoice);
+    rerender(await show(spark(), invoice), spark({ stage, request: { destination: INVOICE } } as Sending), invoice);
 
     expect(screen.getByTestId('passkey-spark-send-preparing')).toHaveTextContent('Preparing the payment…');
+    // Receiver, amount and expiry at once, the fee and the total once they are known; the only way back is the page header's.
+    expect(row('To')).toHaveTextContent(INVOICE);
+    expect(row('Amount')).toHaveTextContent('21000 sats');
+    expect(row('Expires')).toHaveTextContent(when('2026-12-01T11:00:00.000Z'));
+    expect(row('Network fee')).toHaveTextContent('Not known yet');
+    expect(row('Total')).toHaveTextContent('Not known yet');
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    expect(actions.sendDestination).toHaveBeenCalledTimes(1);
   });
 
   it('asks to confirm with the passkey while the package verifies, with nothing to press', async () => {
@@ -734,12 +961,23 @@ describe('PasskeySparkSend: the stages of the payment', () => {
     expect(actions.confirmSend).not.toHaveBeenCalled();
   });
 
-  it('declines on Back and returns to the camera', async () => {
-    await show(spark(confirming()), invoice);
+  it('cancels on Back at the confirm step and returns to the camera', async () => {
+    const view = await show(spark(), invoice);
+    rerender(view, spark(confirming()), invoice);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+
+    expect(actions.cancelSend).toHaveBeenCalledTimes(1);
+    expect(onBack).toHaveBeenCalledTimes(1);
+  });
+
+  it('declines on Back at the confirm step of a payment taken up from the unfinished ones', async () => {
+    await show(spark(confirming()));
 
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
 
     expect(actions.declineSend).toHaveBeenCalledTimes(1);
+    expect(actions.cancelSend).not.toHaveBeenCalled();
     expect(onBack).toHaveBeenCalledTimes(1);
   });
 
@@ -797,14 +1035,16 @@ describe('PasskeySparkSend: the stages of the payment', () => {
     load.mockResolvedValue({ value: '4.00', testValue: true });
     mockUsePasskeySpark.mockReturnValue(holding(spark(confirming({ swapSats: 5000 })), invoice));
     view.rerender(
-      <PasskeySparkSend
-        destination={invoice}
-        currency="CHF"
-        fiat={fiat}
-        networks={networks}
-        onBack={onBack}
-        onDone={onDone}
-      />,
+      inPage(
+        <PasskeySparkSend
+          destination={invoice}
+          currency="CHF"
+          fiat={fiat}
+          networks={networks}
+          onBack={onBack}
+          onDone={onDone}
+        />,
+      ),
     );
     expect(
       await screen.findByTestId('passkey-spark-send-swap-fiat-test', undefined, { timeout: 2000 }),
@@ -1105,6 +1345,24 @@ describe('PasskeySparkSend: a failed payment', () => {
     expect(screen.getByRole('alert')).not.toHaveTextContent('something-new');
   });
 
+  // Below the figures of a long payment the failure would stay under the edge of the screen: its last button is brought
+  // into view, and with it the sentence and the buttons above.
+  it('scrolls the end of a failed payment into view', async () => {
+    const shown: string[] = [];
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value(this: HTMLElement) {
+        shown.push(this.textContent ?? '');
+      },
+    });
+    try {
+      await show(spark(failed({ code: 'spark-swap-changed' })), invoice);
+      expect(shown).toEqual(['Back']);
+    } finally {
+      Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+    }
+  });
+
   // The codes of a send that ended without a payment, each with its own sentence.
   it.each([
     ['spark-send-too-large', 'This amount is too large to send in one payment. Enter a smaller amount.'],
@@ -1142,7 +1400,10 @@ describe('PasskeySparkSend: a failed payment', () => {
   it.each(['spark-fee-increased', 'confirmed-payment-changed'])(
     'says that the fee changed and nothing was sent for %s, and prepares a new offer on request',
     async (code) => {
-      await show(
+      const view = await show(spark(), invoice);
+      expect(actions.sendDestination).toHaveBeenCalledTimes(1);
+      rerender(
+        view,
         spark(
           failed({
             code,
@@ -1165,6 +1426,11 @@ describe('PasskeySparkSend: a failed payment', () => {
       expect(actions.send).toHaveBeenCalledTimes(1);
       expect(actions.send).toHaveBeenCalledWith({ destination: INVOICE, amountSats: 21000 });
       expect(actions.retrySend).not.toHaveBeenCalled();
+
+      // This view started it, so leaving the view before the yes cancels it.
+      rerender(view, spark(confirming()), invoice);
+      pressHeaderBack();
+      expect(actions.cancelSend).toHaveBeenCalledTimes(1);
     },
   );
 
@@ -1323,6 +1589,66 @@ describe('PasskeySparkSend: a failed payment', () => {
     expect(actions.followSend).toHaveBeenCalledWith('send-7');
     expect(actions.send).not.toHaveBeenCalled();
     expect(actions.retrySend).not.toHaveBeenCalled();
+  });
+
+  // The request a continued payment runs with is the one the device stored for it: of another scan, or of a lookup.
+  it.each([
+    ['another scanned text', { destination: INVOICE, scanned: 'another scanned text' }],
+    ['a lookup', { lookupId: 'lookup-1', scanned: 'scanned text' }],
+  ])('shows the offer of that send when it is continued with %s, and ends it on Back', async (_name, request) => {
+    const open = sendsView([listed()]);
+    const view = await show(spark(), invoice);
+    expect(actions.sendDestination).toHaveBeenCalledTimes(1);
+    rerender(view, spark(failed({ code: 'SparkInvoiceSendOpen', openSendId: 'send-1' })), invoice);
+    fireEvent.click(screen.getByRole('button', { name: 'Show the payment that is on its way' }));
+    rerender(view, spark(followed('open'), 'running', open), invoice);
+    fireEvent.click(screen.getByRole('button', { name: 'Continue this payment' }));
+    expect(actions.resumeSend).toHaveBeenCalledWith('send-1');
+
+    rerender(view, spark({ ...confirming(), request } as Sending, 'running', open), invoice);
+    expect(screen.getByTestId('passkey-spark-send-confirm')).toBeInTheDocument();
+    expect(screen.queryByText(SPARK_SEND_EARLIER)).not.toBeInTheDocument();
+    expect(actions.declineSend).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(actions.cancelSend).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['another code', 'another scanned text'],
+    ['the same code', 'scanned text'],
+  ])('shows of an earlier send of %s only what it names itself, never what this scan says', async (_name, scanned) => {
+    const scan = { ...invoice, amountSource: 'uri', uriAmountSats: 21000 } as WalletDestination;
+    const request = { destination: INVOICE, amountSats: 500, scanned };
+    const preparing = { stage: 'preparing', request } as Sending;
+    const offer = {
+      ...confirming({ amountSat: 500, feeSat: 3, totalSat: 503, invoiceExpiresAt: null }),
+      request,
+    } as Sending;
+    const expectOwnFactsOnly = (view: ReturnType<typeof render>): void => {
+      rerender(view, spark(preparing), scan);
+      expect(screen.getByTestId('passkey-spark-send-preparing')).toBeInTheDocument();
+      expect(row('Amount')).toHaveTextContent('500 sats');
+      expect(view.container).not.toHaveTextContent('21000');
+      expect(screen.queryByTestId('passkey-spark-send-amount-from-code')).not.toBeInTheDocument();
+      expect(screen.queryByText('Expires')).not.toBeInTheDocument();
+
+      rerender(view, spark(offer), scan);
+      expect(row('Amount')).toHaveTextContent('500 sats');
+      expect(row('Total')).toHaveTextContent('503 sats');
+      expect(view.container).not.toHaveTextContent('21000');
+      expect(screen.queryByTestId('passkey-spark-send-amount-from-code')).not.toBeInTheDocument();
+      expect(screen.queryByText('Expires')).not.toBeInTheDocument();
+    };
+    const view = await show(spark(), scan);
+    rerender(view, spark(failed({ code: 'SparkInvoiceSendOpen', openSendId: 'send-1' })), scan);
+    fireEvent.click(screen.getByRole('button', { name: 'Show the payment that is on its way' }));
+    expectOwnFactsOnly(view);
+
+    // The same once its fee changed and the user asks for a new offer of it.
+    rerender(view, spark({ ...failed({ code: 'spark-fee-increased' }), request } as Sending), scan);
+    fireEvent.click(screen.getByRole('button', { name: SPARK_NEW_OFFER }));
+    expect(actions.send).toHaveBeenCalledWith(request);
+    expectOwnFactsOnly(view);
   });
 });
 
@@ -1706,7 +2032,32 @@ describe('PasskeySparkSend: scan to pay', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Refresh the offer' }));
     expect(actions.renewSend).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
-    expect(actions.declineSend).toHaveBeenCalledTimes(1);
+    expect(onBack).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [
+      'by the header Back while it is prepared',
+      () => ({ stage: 'preparing', request: { lookupId: 'lookup-1', scanned: 'scanned text' } }) as Sending,
+      () => {
+        expect(screen.getByTestId('passkey-spark-send-preparing')).toHaveTextContent('Preparing the payment…');
+        expect(row('To')).toHaveTextContent(String(payLink.normalized));
+        expect(screen.queryByRole('button')).not.toBeInTheDocument();
+        pressHeaderBack();
+      },
+    ],
+    [
+      'by Back on the merchant confirmation',
+      () => lookupConfirming(),
+      () => fireEvent.click(screen.getByRole('button', { name: 'Back' })),
+    ],
+  ])('cancels a send of a lookup left before the yes %s', async (_name, sending, leave) => {
+    const view = await show(withLookups(spark()), payLink);
+    const { onInvoice } = mockLookupView.mock.calls[mockLookupView.mock.calls.length - 1][0];
+    act(() => onInvoice({ id: 'lookup-1', status: 'invoice' }));
+    rerender(view, withLookups(spark(sending())), payLink);
+    leave();
+    expect(actions.cancelSend).toHaveBeenCalledTimes(1);
     expect(onBack).toHaveBeenCalledTimes(1);
   });
 
@@ -1832,7 +2183,11 @@ describe('PasskeySparkSend: scan to pay', () => {
   });
 
   it('prepares the send of a lookup on the screen of the merchant confirmation, with what is not known yet as such', async () => {
-    await show(
+    const view = await show(withLookups(spark()), payLink);
+    const { onInvoice } = mockLookupView.mock.calls[mockLookupView.mock.calls.length - 1][0];
+    act(() => onInvoice({ id: 'lookup-1', status: 'invoice' }));
+    rerender(
+      view,
       withLookups(spark({ stage: 'preparing', request: { lookupId: 'lookup-1', scanned: 'scanned text' } } as Sending)),
       payLink,
     );
@@ -2067,6 +2422,69 @@ describe('PasskeySparkSend: scan to pay', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(PASSKEY_ERROR_LNURL_MISMATCH);
     expect(screen.getByRole('alert')).not.toHaveTextContent('spark-lnurl-mismatch');
   });
+
+  // OpenCryptoPay: wallet-api made the lookup of the payment before this view opened.
+  describe('with a lookup that is already there', () => {
+    const onRenew = jest.fn();
+    const viewOf = (state: PasskeySpark) => {
+      mockUsePasskeySpark.mockReturnValue(holding(withLookups(state), payLink));
+      return (
+        <PasskeySparkSend
+          destination={payLink}
+          currency="CHF"
+          networks={networks}
+          lookup={{ id: 'lookup-1', onRenew }}
+          onBack={onBack}
+          onDone={onDone}
+        />
+      );
+    };
+
+    it('pays its invoice at once with the scanned text, and looks nothing up', async () => {
+      const view = render(viewOf(spark()));
+      await act(async () => undefined);
+      expect(actions.send).toHaveBeenCalledTimes(1);
+      expect(actions.send).toHaveBeenCalledWith({ lookupId: 'lookup-1', scanned: 'scanned text' });
+      expect(screen.getByTestId('passkey-spark-send-starting')).toBeInTheDocument();
+      view.rerender(viewOf(spark()));
+      expect(actions.send).toHaveBeenCalledTimes(1);
+      expect(mockLookupView).not.toHaveBeenCalled();
+    });
+
+    it('names the receiver while its payment is prepared, and ends that payment when the view is left', async () => {
+      const view = render(viewOf(spark()));
+      await act(async () => undefined);
+      const request = { lookupId: 'lookup-1', scanned: 'scanned text' };
+      view.rerender(viewOf(spark({ stage: 'preparing', request } as Sending)));
+      expect(row('To')).toHaveTextContent(String(payLink.normalized));
+      expect(actions.cancelSend).not.toHaveBeenCalled();
+      view.unmount();
+      await act(async () => undefined);
+      expect(actions.cancelSend).toHaveBeenCalledTimes(1);
+    });
+
+    it('asks for a new offer, not for a new lookup, once the invoice ran out at the confirm step', async () => {
+      const view = render(viewOf(spark(lookupConfirming({ expiresAt: '2026-12-01T10:00:00.000Z' }))));
+      await act(async () => undefined);
+      fireEvent.click(screen.getByRole('button', { name: SPARK_LOOKUP_RENEW }));
+      expect(actions.declineSend).toHaveBeenCalledTimes(1);
+      expect(onRenew).not.toHaveBeenCalled();
+      const request = { lookupId: 'lookup-1', scanned: 'scanned text' };
+      view.rerender(viewOf(spark({ stage: 'failed', request, code: 'spark-send-declined' } as unknown as Sending)));
+      expect(onRenew).toHaveBeenCalledTimes(1);
+      expect(mockLookupView).not.toHaveBeenCalled();
+    });
+
+    it('asks for a new offer after the send ended because the invoice ran out', async () => {
+      const request = { lookupId: 'lookup-1', scanned: 'scanned text' };
+      render(viewOf(spark({ stage: 'failed', request, code: 'SparkInvoiceExpired' } as unknown as Sending)));
+      await act(async () => undefined);
+      actions.resetSend.mockClear();
+      fireEvent.click(screen.getByRole('button', { name: SPARK_LOOKUP_RENEW }));
+      expect(actions.resetSend).toHaveBeenCalledTimes(1);
+      expect(onRenew).toHaveBeenCalledTimes(1);
+    });
+  });
 });
 
 // Owner decision D2, reversed flow: a Lightning address or an LNURL-pay of a third-party server (`resolver` `device`)
@@ -2113,6 +2531,15 @@ describe('PasskeySparkSend: scan to pay of a third-party server, fetched by the 
 
   const deviceConfirming = (patch: Record<string, unknown> = {}): Sending =>
     ({ ...confirming({ lnurl: { ...shown, ...patch } }), request: { lnurlInvoice: fetched } }) as Sending;
+
+  // The view with the send of the invoice the device fetched for its own scan.
+  async function showOwn(sending: Sending): Promise<ReturnType<typeof render>> {
+    const view = await show(withDevice(spark()), address);
+    const { onInvoice } = mockDeviceView.mock.calls[mockDeviceView.mock.calls.length - 1][0];
+    act(() => onInvoice(fetched));
+    rerender(view, withDevice(spark(sending)), address);
+    return view;
+  }
 
   beforeEach(() => {
     mockDeviceView.mockClear();
@@ -2170,7 +2597,7 @@ describe('PasskeySparkSend: scan to pay of a third-party server, fetched by the 
   });
 
   it('confirms it on the merchant confirmation and names the receiver until it is paid', async () => {
-    const view = await show(withDevice(spark(deviceConfirming())), address);
+    const view = await showOwn(deviceConfirming());
     expect(screen.getByTestId('passkey-spark-merchant')).toHaveTextContent('Coffee for Alice');
     fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
     expect(actions.confirmSend).toHaveBeenCalledTimes(1);
@@ -2181,7 +2608,7 @@ describe('PasskeySparkSend: scan to pay of a third-party server, fetched by the 
   });
 
   it('names no receiver for the send of another invoice or of a lookup', async () => {
-    const view = await show(withDevice(spark(deviceConfirming())), address);
+    const view = await showOwn(deviceConfirming());
     const other = { ...fetched, bolt11: `lnbcrt1other${'q'.repeat(20)}` };
     rerender(view, withDevice(spark({ ...done('published'), request: { lnurlInvoice: other } } as Sending)), address);
     expect(screen.queryByTestId('passkey-spark-merchant-paid')).not.toBeInTheDocument();
@@ -2192,16 +2619,13 @@ describe('PasskeySparkSend: scan to pay of a third-party server, fetched by the 
   });
 
   it('does not confirm a send of a fetched invoice whose package names nothing the device checked', async () => {
-    await show(
-      withDevice(spark({ ...confirming({ lnurl: null }), request: { lnurlInvoice: fetched } } as Sending)),
-      address,
-    );
+    await showOwn({ ...confirming({ lnurl: null }), request: { lnurlInvoice: fetched } } as Sending);
     expect(screen.getByRole('alert')).toHaveTextContent(PASSKEY_ERROR_LNURL_MISMATCH);
     expect(screen.getByRole('button', { name: 'Confirm and send' })).toBeDisabled();
   });
 
   it('fetches a new invoice for a run-out one of the merchant confirmation', async () => {
-    const view = await show(withDevice(spark(deviceConfirming({ expiresAt: '2026-12-01T10:00:00.000Z' }))), address);
+    const view = await showOwn(deviceConfirming({ expiresAt: '2026-12-01T10:00:00.000Z' }));
     actions.resetSend.mockClear();
     fireEvent.click(screen.getByRole('button', { name: SPARK_LOOKUP_RENEW }));
     expect(actions.declineSend).toHaveBeenCalledTimes(1);
@@ -2225,10 +2649,7 @@ describe('PasskeySparkSend: scan to pay of a third-party server, fetched by the 
   it.each(['SparkInvoiceExpired', 'spark-lnurl-mismatch'])(
     'fetches a new invoice after a send of a fetched invoice ended with %s',
     async (code) => {
-      const view = await show(
-        withDevice(spark({ stage: 'failed', request: { lnurlInvoice: fetched }, code } as unknown as Sending)),
-        address,
-      );
+      const view = await showOwn({ stage: 'failed', request: { lnurlInvoice: fetched }, code } as unknown as Sending);
       actions.resetSend.mockClear();
       fireEvent.click(screen.getByRole('button', { name: SPARK_LOOKUP_RENEW }));
       expect(actions.resetSend).toHaveBeenCalledTimes(1);
@@ -2514,7 +2935,8 @@ describe('PasskeySparkSend: the steady screen of a payment', () => {
   });
 
   it('shows the receiver and the amount of the invoice while it prepares, the rest of the confirm step as grey bars', async () => {
-    await show(spark({ stage: 'preparing', request: { destination: INVOICE } } as Sending), invoice);
+    const view = await show(spark(), invoice);
+    rerender(view, spark({ stage: 'preparing', request: { destination: INVOICE } } as Sending), invoice);
 
     expect(terms()).toEqual(CONFIRM_TERMS);
     expect(row('To')).toHaveTextContent(INVOICE);
@@ -2572,7 +2994,8 @@ describe('PasskeySparkSend: the steady screen of a payment', () => {
   });
 
   it('names the receiver the device read from the scanned code while the request names none yet', async () => {
-    await show(spark({ stage: 'checking' } as Sending), invoice);
+    const view = await show(spark(), invoice);
+    rerender(view, spark({ stage: 'checking' } as Sending), invoice);
     expect(row('To')).toHaveTextContent(INVOICE);
   });
 
@@ -2581,13 +3004,14 @@ describe('PasskeySparkSend: the steady screen of a payment', () => {
     unknown('To');
   });
 
-  it('names no receiver when the scanned code does not bind to the answer, and shows no value in its place', async () => {
+  it('names neither receiver nor amount of a scanned code that does not bind to the answer: no payment of it runs', async () => {
     mockBind.mockImplementation(() => {
       throw new Error('another destination');
     });
     await show(spark({ stage: 'checking' } as Sending), invoice);
     unknown('To');
-    expect(row('Amount')).toHaveTextContent('21000 sats');
+    unknown('Amount');
+    expect(actions.sendDestination).not.toHaveBeenCalled();
   });
 
   it('keeps the confirmed leaf swap in place after the yes', async () => {
@@ -2615,14 +3039,16 @@ describe('PasskeySparkSend: the steady screen of a payment', () => {
       holding(spark({ stage: 'swapping', request, clientRequestId: ID } as Sending), invoice),
     );
     view.rerender(
-      <PasskeySparkSend
-        destination={invoice}
-        currency="CHF"
-        fiat={fiat}
-        networks={networks}
-        onBack={onBack}
-        onDone={onDone}
-      />,
+      inPage(
+        <PasskeySparkSend
+          destination={invoice}
+          currency="CHF"
+          fiat={fiat}
+          networks={networks}
+          onBack={onBack}
+          onDone={onDone}
+        />,
+      ),
     );
     expect(screen.getByTestId('passkey-spark-send-swap-fiat')).toHaveTextContent('4.00');
     later(FIAT_VALUE_DEBOUNCE_MS);
@@ -2644,14 +3070,16 @@ describe('PasskeySparkSend: the steady screen of a payment', () => {
       holding(spark({ stage: 'swapping', request, clientRequestId: ID } as Sending), invoice),
     );
     view.rerender(
-      <PasskeySparkSend
-        destination={invoice}
-        currency="EUR"
-        fiat={{ currency: 'EUR', load }}
-        networks={networks}
-        onBack={onBack}
-        onDone={onDone}
-      />,
+      inPage(
+        <PasskeySparkSend
+          destination={invoice}
+          currency="EUR"
+          fiat={{ currency: 'EUR', load }}
+          networks={networks}
+          onBack={onBack}
+          onDone={onDone}
+        />,
+      ),
     );
     expect(screen.getByTestId('passkey-spark-send-swap-fiat').textContent).toBe(atClick);
   });
@@ -2671,14 +3099,16 @@ describe('PasskeySparkSend: the steady screen of a payment', () => {
       holding(spark({ stage: 'swapping', request, clientRequestId: ID } as Sending), invoice),
     );
     view.rerender(
-      <PasskeySparkSend
-        destination={invoice}
-        currency="CHF"
-        fiat={fiat}
-        networks={networks}
-        onBack={onBack}
-        onDone={onDone}
-      />,
+      inPage(
+        <PasskeySparkSend
+          destination={invoice}
+          currency="CHF"
+          fiat={fiat}
+          networks={networks}
+          onBack={onBack}
+          onDone={onDone}
+        />,
+      ),
     );
     await act(async () => answer({ value: '4.00', testValue: false }));
     later(FIAT_VALUE_DEBOUNCE_MS);

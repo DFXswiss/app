@@ -13,6 +13,7 @@ import {
   Utils,
   Validations,
 } from '@dfx.swiss/react';
+import { FeatureFlags } from 'src/config/feature-flags';
 import { Urls } from 'src/config/urls';
 import {
   AlignContent,
@@ -58,6 +59,7 @@ import { useSettingsContext } from 'src/contexts/settings.context';
 import { useWindowContext } from 'src/contexts/window.context';
 import { NoPaymentLinkPaymentStatus, PaymentLinkWalletPaymentState, WalletInfo } from 'src/dto/payment-link.dto';
 import { useClipboard } from 'src/hooks/clipboard.hook';
+import { useIsHandheld } from 'src/hooks/device.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { usePaymentLinkWallets } from 'src/hooks/payment-link-wallets.hook';
 import { useWeb3 } from 'src/hooks/web3.hook';
@@ -327,6 +329,21 @@ function PaymentLinkPage(): JSX.Element {
     selectedPaymentStandard?.id === PaymentStandardType.PAY_TO_ADDRESS && paymentIdentifier
       ? Evm.decodeUri(paymentIdentifier)
       : undefined;
+
+  // With the switch on, the device decides where the QR code is: large on a desktop, in the payment details on a phone
+  // or tablet, whose payer cannot scan the own screen; displayQr makes it large on every device. It encodes the
+  // OpenCryptoPay link, so a payment in another standard shows none; until the form has a standard, the quote names it.
+  const isHandheld = useIsHandheld();
+  const isQrByDevice = FeatureFlags.paymentPageQrByDevice;
+  const paymentStandardId =
+    selectedPaymentStandard?.id ?? (isQrByDevice && paymentHasQuote(payRequest) ? payRequest.standard : undefined);
+  const isOpenCryptoPay = !paymentStandardId || paymentStandardId === PaymentStandardType.OPEN_CRYPTO_PAY;
+  const showsOpenCryptoPay = isOpenCryptoPay && !isMetaMaskReportHeld && !metaMaskPayment && !metaMaskError;
+  const showsLargeQr =
+    paymentHasQuote(payRequest) &&
+    (isQrByDevice ? showsOpenCryptoPay && (payRequest.displayQr || !isHandheld) : payRequest.displayQr);
+  const showsQrRow = paymentHasQuote(payRequest) && !showsLargeQr && (isOpenCryptoPay || !isQrByDevice);
+  const hasWallets = [recommendedWallets, otherWallets, semiCompatibleWallets].some((wallets) => wallets.length > 0);
 
   useLayoutOptions({ backButton: false, smallMenu: true });
 
@@ -605,7 +622,7 @@ function PaymentLinkPage(): JSX.Element {
                           <p>{new Date(payRequest.quote.expiration).toLocaleString()}</p>
                         </StyledDataTableExpandableRow>
                       )}
-                      {paymentHasQuote(payRequest) && !payRequest.displayQr && (
+                      {showsQrRow && (
                         <StyledDataTableExpandableRow
                           label={translate('screens/payment', 'QR Code')}
                           expansionContent={
@@ -719,13 +736,11 @@ function PaymentLinkPage(): JSX.Element {
                   )}
                 </p>
               ) : metaMaskPayment ? null /* a state the page does not know: no Pay and no text */ : (
-                !metaMaskError &&
-                (!selectedPaymentStandard ||
-                  PaymentStandardType.OPEN_CRYPTO_PAY === (selectedPaymentStandard.id as PaymentStandardType)) && (
+                showsOpenCryptoPay && (
                   <StyledVerticalStack full gap={8} center>
                     {paymentHasQuote(payRequest) ? (
                       <div className="flex flex-col w-full items-center justify-center">
-                        {payRequest.displayQr && (
+                        {showsLargeQr && (
                           <div className="w-48 my-3">
                             <QrBasic
                               data={OpenCryptoPayUtils.getOcpUrlByUniqueId(payRequest.id)}
@@ -733,12 +748,25 @@ function PaymentLinkPage(): JSX.Element {
                             />
                           </div>
                         )}
-                        <p className="text-base pt-3 text-dfxGray-700">
-                          {translate(
-                            'screens/payment',
-                            'Scan the QR-Code with a compatible app to complete the payment.',
-                          )}
-                        </p>
+                        {showsLargeQr || !isQrByDevice ? (
+                          <p className="text-base pt-3 text-dfxGray-700">
+                            {translate(
+                              'screens/payment',
+                              'Scan the QR-Code with a compatible app to complete the payment.',
+                            )}
+                          </p>
+                        ) : (
+                          !walletData && (
+                            <p className="text-base pt-3 text-dfxGray-700">
+                              {translate(
+                                'screens/payment',
+                                hasWallets
+                                  ? 'Choose your wallet to open the payment.'
+                                  : 'The QR code of this payment is in the payment details.',
+                              )}
+                            </p>
+                          )
+                        )}
                       </div>
                     ) : pageInfo.mode === PaymentLinkMode.PUBLIC ? (
                       <p className="text-base pt-3 text-dfxGray-700" />
@@ -746,7 +774,9 @@ function PaymentLinkPage(): JSX.Element {
                       <p className="text-base pt-3 text-dfxGray-700">
                         {translate(
                           'screens/payment',
-                          'Tell the cashier that you want to pay with crypto and then scan the QR-Code with a compatible app to complete the payment.',
+                          isQrByDevice
+                            ? 'Tell the cashier that you want to pay with crypto to start the payment.'
+                            : 'Tell the cashier that you want to pay with crypto and then scan the QR-Code with a compatible app to complete the payment.',
                         )}
                       </p>
                     )}

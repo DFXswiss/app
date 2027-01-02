@@ -1,4 +1,9 @@
-import type { WalletNetworkAvailability, WalletNetworkId } from '@dfx.swiss/core';
+import {
+  WALLET_EVM_NETWORK_IDS,
+  WALLET_NETWORK_IDS,
+  type WalletNetworkAvailability,
+  type WalletNetworkId,
+} from '@dfx.swiss/core';
 import { useSyncExternalStore } from 'react';
 import { FEATURE_ENVIRONMENT, FeatureFlags } from '../../../config/feature-flags';
 import { bitcoinBlockchain, type PasskeyBitcoinNetwork } from './passkey-bitcoin';
@@ -118,7 +123,7 @@ export function offeredMode(
 }
 
 // The desk and transaction links must resolve a stored preference against the same available networks.
-// Ethereum is served by the family panel and does not have its own network page.
+// The EVM address is a choice of its own on Mainnet's Receive page (passkey-evm-receive.tsx) and no network of the list.
 export function offersMode(
   mode: NetworkMode,
   policy: WalletNetworkAvailability | undefined,
@@ -126,6 +131,29 @@ export function offersMode(
   ethereumOffered: boolean,
 ): boolean {
   return (mode === 'mainnet' && ethereumOffered) || networksOf(mode, policy, bitcoinNetwork).length > 0;
+}
+
+// The networks of wallet-api's registry that carry its one test asset of Bitcoin (test:BTC), derived from the registry's
+// network table (WALLET_NETWORK_IDS of @dfx.swiss/core) and never listed here: every network that is neither a network
+// of Mainnet on a mainnet session (MODE_NETWORKS) nor an EVM network. A test network the registry gets later is one of
+// them by itself. Where the asset list is off, the app has no registry answer to read this from, so the table decides.
+export function testAssetNetworks(): WalletNetworkId[] {
+  const mainnet = MODE_NETWORKS.mainnet.map((network) => networkIdOf(network, 'mainnet'));
+  const evm: readonly WalletNetworkId[] = WALLET_EVM_NETWORK_IDS;
+  return WALLET_NETWORK_IDS.filter((id) => !mainnet.includes(id) && !evm.includes(id));
+}
+
+// Whether the session's Bitcoin chain shares its asset with another network wallet-api offers: the account of the
+// session's chain is then only a part of that asset, and no amount of it stands for the asset (a balance is listed by
+// asset, never by blockchain). A mainnet session has its asset with Lightning alone (sparkOn); a network wallet-api
+// does not offer holds nothing it answers.
+export function sharesTestAsset(
+  policy: WalletNetworkAvailability | undefined,
+  bitcoinNetwork: PasskeyBitcoinNetwork,
+): boolean {
+  if (!policy || bitcoinNetwork === 'mainnet') return false;
+  const own = bitcoinBlockchain(bitcoinNetwork);
+  return testAssetNetworks().some((id) => id !== own && policy[id]);
 }
 
 // The state of a network page while no network of its mode is offered.
@@ -227,6 +255,16 @@ export function shownMode(current: ModeState | undefined, token: string | undefi
   if (!expertModeOn()) return 'mainnet';
   if (token === undefined || current?.token !== token) return undefined;
   return modeOfState(current);
+}
+
+// Whether the settings offer Expert mode to the session: only while wallet-api offers a network of Testnet
+// (`testnetOffered`, from `networks` of its config answer), which is all Expert mode chooses. A wallet-api that offers
+// none, whatever the reason (its switch is off, an older version, no config answer yet), gets settings without Expert
+// mode, as a build with the switch off has them, and no note about it. An account that already stored Expert mode keeps
+// the entry, so it can turn it off.
+export function expertModeOffered(current: ModeState | undefined, testnetOffered: boolean): boolean {
+  if (!expertModeOn()) return false;
+  return testnetOffered || (current?.status === 'ready' && current.settings.expertMode);
 }
 
 // A new session starts to read its mode: what another session showed is gone at once.

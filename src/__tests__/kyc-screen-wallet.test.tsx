@@ -12,6 +12,7 @@ const mockStartStep = jest.fn();
 const mockAddTransferClient = jest.fn();
 const mockCancelStep = jest.fn();
 const mockReloadUser = jest.fn();
+const mockRefreshUser = jest.fn();
 const mockLogout = jest.fn();
 const mockIsStepDone = jest.fn();
 const mockDelay = jest.fn();
@@ -70,6 +71,8 @@ const mockParams: { lang?: string } = { lang: 'EN' };
 const mockDevice = { isMobile: false };
 const mockNav = { navigate: mockNavigate, goBack: mockGoBack, clearParams: mockClearParams };
 const COUNTRY = { id: 1, symbol: 'CH', name: 'Switzerland' };
+// requestLimitIncrease of the session account's user, as useKycHelper reads it from the API
+const mockKycHelper = { canRequestLimitIncrease: false };
 const mockSettings = {
   translate: (_namespace: string, text: string, values?: Record<string, string>) =>
     values ? Object.entries(values).reduce((result, [key, value]) => result.replace(`{{${key}}}`, value), text) : text,
@@ -200,6 +203,8 @@ jest.mock('react-icons/fa', () => ({ FaHandshake: () => <span /> }));
 jest.mock('src/contexts/app-handling.context', () => ({ useAppHandlingContext: () => mockApp }));
 jest.mock('src/contexts/layout.context', () => ({ useLayoutContext: () => ({ rootRef: { current: null } }) }));
 jest.mock('../contexts/wallet.context', () => ({ useWalletContext: () => mockWallet }));
+// when the provider loads the user again is its own rule: session-user-refresh.test.tsx
+jest.mock('src/contexts/session-user.context', () => ({ useSessionUser: () => ({ refreshUser: mockRefreshUser }) }));
 jest.mock('src/hooks/app-params.hook', () => ({ useAppParams: () => mockParams }));
 jest.mock('../components/error-hint', () => ({
   ErrorHint: ({ message, onBack }: any) => (
@@ -217,7 +222,6 @@ jest.mock('../components/kyc-status', () => ({
   ),
 }));
 jest.mock('../contexts/settings.context', () => ({ useSettingsContext: () => mockSettings }));
-jest.mock('../hooks/geo-location.hook', () => ({ useGeoLocation: () => ({ countryCode: 'CH' }) }));
 jest.mock('../hooks/guard.hook', () => ({ useUserGuard: (...args: unknown[]) => mockGuard(...args) }));
 jest.mock('../hooks/kyc-helper.hook', () => ({
   useKycHelper: () => ({
@@ -231,6 +235,7 @@ jest.mock('../hooks/kyc-helper.hook', () => ({
     goodsCategoryToString: (value: string) => value,
     storeTypeToString: (value: string) => value,
     merchantCategoryToString: (value: string) => value,
+    canRequestLimitIncrease: mockKycHelper.canRequestLimitIncrease,
   }),
 }));
 jest.mock('../hooks/layout-config.hook', () => ({
@@ -355,6 +360,7 @@ let openSpy: jest.SpyInstance;
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockKycHelper.canRequestLimitIncrease = false;
   sessionStorage.removeItem('dfx.kyc.redirect');
   sessionStorage.removeItem('dfx.kyc.address');
   mockUser.user = undefined;
@@ -582,6 +588,8 @@ describe('KycScreen on the wallet page', () => {
   });
 
   it('stays on a status that is complete already and offers Continue, but no limit request', async () => {
+    // also where the API would allow the request: it is a support issue of the main app
+    mockKycHelper.canRequestLimitIncrease = true;
     await walletOverview(info({ kycLevel: 50, kycSteps: [step('ContactData', { status: 'Completed' })] }));
     expect(mockOnDone).not.toHaveBeenCalled();
     expect(screen.getByTestId('kyc-status')).toHaveAttribute('data-has-limit-increase', 'false');
@@ -589,6 +597,13 @@ describe('KycScreen on the wallet page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     expect(mockOnDone).toHaveBeenCalledTimes(1);
     expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  // The page offers no limit request, so a user that does not allow it is not asked for again.
+  it('asks for no fresh user after the last step', async () => {
+    await walletOverview(info({ kycLevel: 50, kycSteps: [step('ContactData', { status: 'Completed' })] }));
+    expect(mockRefreshUser).not.toHaveBeenCalled();
+    expect(mockReloadUser).not.toHaveBeenCalled();
   });
 
   it('names its inner way back to the wallet page: a step and the mail hint go back to the overview', async () => {

@@ -5,13 +5,13 @@ import { expect, Locator, Page, Route, test } from './visual/fixtures';
 
 /**
  * Visual variants of the KYC step TaxResidence (tax self-certification, crypto AEOI / CARF), which the app shows
- * whenever the API hands it out (the API's switch kycTaxResidence decides; the app has none): the form of an individual with the date of birth asked, a foreign country with its TIN
+ * whenever the API hands it out (the API's switch kycTaxResidence decides; the app has none): the form of an individual with the country of the residence address selected, a foreign country with its TIN
  * and the API's format finding for that row, the classification and a controlling person of a passive entity, the findings of a refused
  * submission, the hint when the step is not available, the criterion of an active entity and of an excluded person,
  * the quote hint TaxResidenceRequired with "Declare tax residence" on buy, sell and swap, the staff review tab
  * Steuerlicher Wohnsitz of an individual (with a row declared "no TIN received") and of a passive entity, and a row of a country
  * whose TIN is optional, declared as not received; then the error hint of a submission the API refuses without findings,
- * the error hint of a form info that cannot be loaded, the messages of the fields, the optional TIN before its tick, and
+ * the error hint of a form info that cannot be loaded, the messages of the fields with the date of birth and the confirmation an API may require, the optional TIN before its tick, and
  * the row TaxResidence of the pending reviews of the compliance overview. Then the staff tab of an active entity (row
  * Kriterium), of an excluded person rejected with a reason, with the error of a save the API refuses, and of a decided
  * step; the form with a second controlling person; the quote hint on /buy/info, in the Safe (deposit, withdrawal and
@@ -24,8 +24,10 @@ import { expect, Locator, Page, Route, test } from './visual/fixtures';
  * a failed step whose stored comment holds a reason code (shown as its label in a row of its own); the form of an
  * organization with its known answers (an active and a passive entity from the onboarding, a renewal from the last
  * self-certification); and the staff tab with an onboarding answer that differs from the submitted classification and
- * with one that agrees. The staff tabs show
- * the whole panel down to Save. The spec answers the API itself and only brings each screen into its state; what a
+ * with one that agrees; the declaration "no tax residence" of an individual and of a controlling person, and as staff
+ * see it; the FAQ below the form, closed and with every answer open; the staff tab of a declaration without a
+ * confirmation (row Eingereicht am); and the error of a country list that cannot be loaded, with Try again. The staff
+ * tabs show the whole panel down to Save. The spec answers the API itself and only brings each screen into its state; what a
  * submission does is the real test's job in e2e-stack/.
  */
 
@@ -92,7 +94,7 @@ const KYC_INFO = {
 
 const FINDINGS = [
   'taxResidences.1.tin does not match the TIN format of Germany (DE): 11 digits (Steuer-IdNr.)',
-  'birthday is required',
+  'entityType is only given for an organization',
 ];
 
 // the answers of the API to a submission that fails without findings, and to a form info it cannot give (other than
@@ -107,6 +109,11 @@ const LOAD_FAILURE = { statusCode: 500, message: 'Internal server error' };
 interface Options {
   accountType?: string;
   birthdayRequired?: boolean;
+  confirmationRequired?: boolean;
+  // the country of the residence address; without it the form info has no such field
+  residenceCountry?: { id: number; symbol: string };
+  // the API takes the declaration "no tax residence"; without it the form info has no such field, as an older API
+  noTaxResidenceAllowed?: boolean;
   // what the API knows already of an organization; without it the form info has no such field
   prefill?: object;
   formStatus?: number;
@@ -114,6 +121,8 @@ interface Options {
   submitError?: { statusCode: number; message: string; error?: string };
   // the country list of the API (default: Germany, Switzerland, Austria and the optional country)
   countries?: object[];
+  // the API cannot give the country list
+  countriesFail?: boolean;
 }
 
 // ten synthetic countries that issue no TIN: nine of them fill the ten rows of the form with Switzerland, each country
@@ -131,10 +140,6 @@ async function fulfillJson(route: Route, body: unknown, status = 200): Promise<v
 }
 
 async function installSyntheticApi(page: Page, options: Options = {}): Promise<void> {
-  await page.route('https://geolocation-db.com/**', (route) =>
-    fulfillJson(route, { IPv4: '192.0.2.1', country_code: 'CH', country_name: 'Switzerland' }),
-  );
-
   await page.route('**/v1/**', async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
@@ -145,6 +150,10 @@ async function installSyntheticApi(page: Page, options: Options = {}): Promise<v
       return;
     }
     if (method === 'GET' && path === '/v1/country') {
+      if (options.countriesFail) {
+        await fulfillJson(route, LOAD_FAILURE, 500);
+        return;
+      }
       await fulfillJson(route, options.countries ?? [COUNTRY_DE, COUNTRY_CH, COUNTRY_AT, COUNTRY_OPTIONAL]);
       return;
     }
@@ -195,6 +204,9 @@ async function installSyntheticApi(page: Page, options: Options = {}): Promise<v
       await fulfillJson(route, {
         accountType: options.accountType ?? 'Personal',
         birthdayRequired: options.birthdayRequired ?? false,
+        confirmationRequired: options.confirmationRequired ?? false,
+        ...(options.residenceCountry ? { residenceCountry: options.residenceCountry } : {}),
+        ...(options.noTaxResidenceAllowed ? { noTaxResidenceAllowed: true } : {}),
         ...(options.prefill ? { prefill: options.prefill } : {}),
       });
       return;
@@ -234,6 +246,11 @@ function buttonAfter(page: Page, label: string, index = 0): Locator {
   return fieldLabel(page, label).nth(index).locator('xpath=following::button[1]');
 }
 
+// The first tax residence has no title, so the open form is told by its first country field.
+async function expectFormOpen(page: Page): Promise<void> {
+  await expect(fieldLabel(page, 'Country of tax residence').first()).toBeVisible({ timeout: 20000 });
+}
+
 // The open list of a dropdown of @dfx.swiss/react-components: an overlay at most 15rem high that scrolls inside itself,
 // so a longer list never shows all its items at once.
 function openList(item: Locator): Locator {
@@ -248,25 +265,26 @@ async function chooseCountry(page: Page, index: number, name: string): Promise<v
 }
 
 test.describe('KYC step TaxResidence', () => {
-  test('form of an individual with the date of birth asked', async ({ page }) => {
-    await openStep(page, { birthdayRequired: true });
+  test('form of an individual with the country of the residence address selected', async ({ page }) => {
+    await openStep(page, { residenceCountry: { id: COUNTRY_CH.id, symbol: COUNTRY_CH.symbol } });
 
-    await expect(page.getByText('Tax residence 1', { exact: true })).toBeVisible({ timeout: 20000 });
-    await expect(page.getByText('Birthday', { exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Next' })).toBeDisabled();
+    await expectFormOpen(page);
+    await expect(inputAfter(page, 'Country of tax residence')).toHaveValue('Switzerland');
+    await expect(page.getByText('Birthday', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('checkbox')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Next' })).toBeEnabled();
     await expect(page).toHaveScreenshot('kyc-tax-residence-01-individual.png', { fullPage: true });
   });
 
   test('foreign country with its TIN and a format finding', async ({ page }) => {
     await openStep(page, { findings: [FINDINGS[0]] }, 1100);
-    await expect(page.getByText('Tax residence 1', { exact: true })).toBeVisible({ timeout: 20000 });
+    await expectFormOpen(page);
 
     await chooseCountry(page, 0, 'Switzerland');
     await page.getByRole('button', { name: 'Add another country of tax residence' }).click();
     await chooseCountry(page, 1, 'Germany');
     await inputAfter(page, 'Tax identification number (TIN)').fill('12345');
     await inputAfter(page, 'Tax identification number (TIN)').blur();
-    await page.getByText(/^I confirm that the information in this self-certification/).click();
     await page.getByRole('button', { name: 'Next' }).click();
 
     // the form checks no format: the API refuses the TIN with its finding, named with the row
@@ -278,7 +296,7 @@ test.describe('KYC step TaxResidence', () => {
 
   test('passive entity with a controlling person', async ({ page }) => {
     await openStep(page, { accountType: 'Organization' }, 1800);
-    await expect(page.getByText('Tax residence 1', { exact: true })).toBeVisible({ timeout: 20000 });
+    await expectFormOpen(page);
 
     await chooseCountry(page, 0, 'Switzerland');
     await buttonAfter(page, 'Classification of the organisation').click();
@@ -293,10 +311,9 @@ test.describe('KYC step TaxResidence', () => {
 
   test('findings of a refused submission', async ({ page }) => {
     await openStep(page);
-    await expect(page.getByText('Tax residence 1', { exact: true })).toBeVisible({ timeout: 20000 });
+    await expectFormOpen(page);
 
     await chooseCountry(page, 0, 'Switzerland');
-    await page.getByText(/^I confirm that the information in this self-certification/).click();
     await page.getByRole('button', { name: 'Next' }).click();
 
     await expect(page.getByText('Please correct the following:')).toBeVisible();
@@ -316,7 +333,7 @@ test.describe('KYC step TaxResidence', () => {
 
   test('criteria of an active entity', async ({ page }) => {
     await openStep(page, { accountType: 'Organization' });
-    await expect(page.getByText('Tax residence 1', { exact: true })).toBeVisible({ timeout: 20000 });
+    await expectFormOpen(page);
 
     await chooseCountry(page, 0, 'Switzerland');
     await buttonAfter(page, 'Classification of the organisation').click();
@@ -329,14 +346,13 @@ test.describe('KYC step TaxResidence', () => {
 
   test('criterion of an excluded person', async ({ page }) => {
     await openStep(page, { accountType: 'Organization' });
-    await expect(page.getByText('Tax residence 1', { exact: true })).toBeVisible({ timeout: 20000 });
+    await expectFormOpen(page);
 
     await chooseCountry(page, 0, 'Switzerland');
     await buttonAfter(page, 'Classification of the organisation').click();
     await page.getByRole('button', { name: /^Excluded person/ }).click();
     await buttonAfter(page, 'Criterion the organisation meets').click();
     await page.getByRole('button', { name: 'Central bank', exact: true }).click();
-    await page.getByText(/^I confirm that the information in this self-certification/).click();
 
     await expect(page.getByRole('button', { name: 'Next' })).toBeEnabled();
     await expect(page).toHaveScreenshot('kyc-tax-residence-07-excluded-person.png', { fullPage: true });
@@ -392,12 +408,10 @@ test.describe('KYC step TaxResidence', () => {
 
   test('optional TIN declared as not received', async ({ page }) => {
     await openStep(page);
-    await expect(page.getByText('Tax residence 1', { exact: true })).toBeVisible({ timeout: 20000 });
+    await expectFormOpen(page);
 
     await chooseCountry(page, 0, 'Example country (TIN optional)');
-    await expect(page.getByText('A declaration without a TIN is reviewed by DFX.')).toBeVisible();
     await page.getByText('I have not received a TIN from this country', { exact: true }).click();
-    await page.getByText(/^I confirm that the information in this self-certification/).click();
 
     await expect(inputAfter(page, 'Tax identification number (TIN)')).toBeDisabled();
     await expect(page.getByRole('button', { name: 'Next' })).toBeEnabled();
@@ -406,10 +420,9 @@ test.describe('KYC step TaxResidence', () => {
 
   test('submission that fails without findings', async ({ page }) => {
     await openStep(page, { submitError: SUBMIT_CONFLICT });
-    await expect(page.getByText('Tax residence 1', { exact: true })).toBeVisible({ timeout: 20000 });
+    await expectFormOpen(page);
 
     await chooseCountry(page, 0, 'Switzerland');
-    await page.getByText(/^I confirm that the information in this self-certification/).click();
     await page.getByRole('button', { name: 'Next' }).click();
 
     // an answer without findings is no list to correct: the form shows the shared error hint with the API's message
@@ -430,9 +443,11 @@ test.describe('KYC step TaxResidence', () => {
     await expect(page).toHaveScreenshot('kyc-tax-residence-15-load-error.png', { fullPage: true });
   });
 
+  // an API that requires the date of birth and the confirmation: the form asks both
   test('messages of the fields', async ({ page }) => {
-    await openStep(page, { birthdayRequired: true }, 1300);
-    await expect(page.getByText('Tax residence 1', { exact: true })).toBeVisible({ timeout: 20000 });
+    await openStep(page, { birthdayRequired: true, confirmationRequired: true }, 1300);
+    await expectFormOpen(page);
+    await expect(page.getByText(/^I confirm that the information in this self-certification/)).toBeVisible();
 
     // a country that requires the TIN, its field touched and left empty
     await chooseCountry(page, 0, 'Germany');
@@ -455,7 +470,7 @@ test.describe('KYC step TaxResidence', () => {
 
   test('optional TIN before the tick', async ({ page }) => {
     await openStep(page);
-    await expect(page.getByText('Tax residence 1', { exact: true })).toBeVisible({ timeout: 20000 });
+    await expectFormOpen(page);
 
     await chooseCountry(page, 0, 'Example country (TIN optional)');
 
@@ -463,7 +478,6 @@ test.describe('KYC step TaxResidence', () => {
     await expect(inputAfter(page, 'Tax identification number (TIN)')).toHaveAttribute('placeholder', '9 digits');
     await expect(page.getByText('Format: 9 digits', { exact: true })).toBeVisible();
     await expect(page.getByText('I have not received a TIN from this country', { exact: true })).toBeVisible();
-    await expect(page.getByText('A declaration without a TIN is reviewed by DFX.')).toBeVisible();
     await expect(page).toHaveScreenshot('kyc-tax-residence-17-optional-before-tick.png', { fullPage: true });
   });
 
@@ -559,7 +573,7 @@ test.describe('KYC step TaxResidence', () => {
   // kyc-tax-residence-02-tin-format)
   test('passive entity with a second controlling person', async ({ page }) => {
     await openStep(page, { accountType: 'Organization' }, 2550);
-    await expect(page.getByText('Tax residence 1', { exact: true })).toBeVisible({ timeout: 20000 });
+    await expectFormOpen(page);
 
     await chooseCountry(page, 0, 'Switzerland');
     await buttonAfter(page, 'Classification of the organisation').click();
@@ -660,7 +674,7 @@ test.describe('KYC step TaxResidence', () => {
   // first items. Each viewport holds the whole open list, and the case checks it.
   test('classifications of an organisation', async ({ page }) => {
     await openStep(page, { accountType: 'Organization' }, 1100);
-    await expect(page.getByText('Tax residence 1', { exact: true })).toBeVisible({ timeout: 20000 });
+    await expectFormOpen(page);
 
     await chooseCountry(page, 0, 'Switzerland');
     await buttonAfter(page, 'Classification of the organisation').click();
@@ -672,7 +686,7 @@ test.describe('KYC step TaxResidence', () => {
 
   test('all criteria of an active entity', async ({ page }) => {
     await openStep(page, { accountType: 'Organization' }, 1300);
-    await expect(page.getByText('Tax residence 1', { exact: true })).toBeVisible({ timeout: 20000 });
+    await expectFormOpen(page);
 
     await chooseCountry(page, 0, 'Switzerland');
     await buttonAfter(page, 'Classification of the organisation').click();
@@ -691,7 +705,7 @@ test.describe('KYC step TaxResidence', () => {
 
   test('criteria of an excluded person', async ({ page }) => {
     await openStep(page, { accountType: 'Organization' }, 1300);
-    await expect(page.getByText('Tax residence 1', { exact: true })).toBeVisible({ timeout: 20000 });
+    await expectFormOpen(page);
 
     await chooseCountry(page, 0, 'Switzerland');
     await buttonAfter(page, 'Classification of the organisation').click();
@@ -706,7 +720,7 @@ test.describe('KYC step TaxResidence', () => {
 
   test('roles of a controlling person', async ({ page }) => {
     await openStep(page, { accountType: 'Organization' }, 1900);
-    await expect(page.getByText('Tax residence 1', { exact: true })).toBeVisible({ timeout: 20000 });
+    await expectFormOpen(page);
 
     await chooseCountry(page, 0, 'Switzerland');
     await buttonAfter(page, 'Classification of the organisation').click();
@@ -723,7 +737,7 @@ test.describe('KYC step TaxResidence', () => {
   // the tenth tax residence: the form offers no further row (MaxTaxResidences)
   test('ten tax residences', async ({ page }) => {
     await openStep(page, { countries: [COUNTRY_CH, ...NO_TIN_COUNTRIES] }, 2100);
-    await expect(page.getByText('Tax residence 1', { exact: true })).toBeVisible({ timeout: 20000 });
+    await expectFormOpen(page);
 
     await chooseCountry(page, 0, 'Switzerland');
     for (const [i, country] of NO_TIN_COUNTRIES.slice(0, 9).entries()) {
@@ -836,7 +850,7 @@ test.describe('KYC step TaxResidence', () => {
   // this screen ends at the viewport, so the case scrolls to Next, as case 16 does, and shows person 20 above it.
   test('twenty controlling persons', async ({ page }) => {
     await openStep(page, { accountType: 'Organization' }, 1200);
-    await expect(page.getByText('Tax residence 1', { exact: true })).toBeVisible({ timeout: 20000 });
+    await expectFormOpen(page);
 
     await chooseCountry(page, 0, 'Switzerland');
     await buttonAfter(page, 'Classification of the organisation').click();
@@ -998,7 +1012,121 @@ test.describe('KYC step TaxResidence', () => {
       });
     });
   }
+
+  // The declaration "no tax residence", which the form offers only where the API says that it takes it: the tick alone
+  // stands in the place of the countries and TINs, for the account and for a controlling person.
+  test('individual without a tax residence', async ({ page }) => {
+    await openStep(page, { noTaxResidenceAllowed: true });
+
+    await expect(fieldLabel(page, 'Country of tax residence')).toBeVisible({ timeout: 20000 });
+    await page.getByText('I have no tax residence', { exact: true }).click();
+
+    await expect(fieldLabel(page, 'Country of tax residence')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Next' })).toBeEnabled();
+    await expect(page).toHaveScreenshot('kyc-tax-residence-49-no-tax-residence.png', { fullPage: true });
+  });
+
+  test('passive entity whose controlling person has no tax residence', async ({ page }) => {
+    await openStep(page, { accountType: 'Organization', noTaxResidenceAllowed: true }, 1800);
+
+    await expect(page.getByText('The organisation has no tax residence', { exact: true })).toBeVisible({
+      timeout: 20000,
+    });
+    await chooseCountry(page, 0, 'Switzerland');
+    await buttonAfter(page, 'Classification of the organisation').click();
+    await page.getByRole('button', { name: /^Passive entity/ }).click();
+    await page.getByText('This person has no tax residence', { exact: true }).click();
+
+    await expect(fieldLabel(page, 'Country of tax residence')).toHaveCount(1);
+    await expect(page.getByRole('button', { name: 'Next' })).toBeInViewport({ ratio: 1 });
+    await expect(page).toHaveScreenshot('kyc-tax-residence-50-person-no-tax-residence.png', { fullPage: true });
+  });
+
+  // The FAQ below the form, which shows only where the country list names the states that receive data: closed as the
+  // form opens, and with every answer open. Synthetic settings of real countries; Germany takes part without receiving.
+  test('FAQ below the form, closed', async ({ page }) => {
+    await openStep(page, { countries: CARF_COUNTRIES, noTaxResidenceAllowed: true }, 1300);
+
+    await expect(page.getByText('FAQ', { exact: true })).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText(/^The automatic transmission of transaction data concerns only/)).toHaveCount(0);
+    await expect(page.getByRole('button', { name: FAQ_QUESTIONS[5] })).toBeInViewport({ ratio: 1 });
+    await expect(page).toHaveScreenshot('kyc-tax-residence-51-faq-closed.png', { fullPage: true });
+  });
+
+  test('FAQ below the form with every answer open', async ({ page }) => {
+    await openStep(page, { countries: CARF_COUNTRIES, noTaxResidenceAllowed: true }, 2500);
+
+    await expect(page.getByText('FAQ', { exact: true })).toBeVisible({ timeout: 20000 });
+    for (const question of FAQ_QUESTIONS) await page.getByRole('button', { name: question }).click();
+
+    await expect(page.getByText(/^The automatic transmission of transaction data concerns only/)).toBeVisible();
+    await expect(page.getByRole('listitem')).toHaveText(['Austria', 'Liechtenstein', 'Norway']);
+    await expect(page.getByText(/^If something changes, for example/)).toBeInViewport({ ratio: 1 });
+    await expect(page).toHaveScreenshot('kyc-tax-residence-52-faq-open.png', { fullPage: true });
+  });
+
+  test('staff review tab of a declaration without a tax residence', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: STAFF_HEIGHT.entity });
+    await installComplianceApi(
+      page,
+      NO_TAX_RESIDENCE_RESULT,
+      'Organization',
+      'EntitySelfCertification;NoTaxResidenceDeclared',
+    );
+    await page.goto(`/compliance/user/${USER_DATA_ID}/kyc?session=${staffJwt()}&tab=taxResidence`);
+
+    await expect(page.getByText('kein steuerlicher Wohnsitz (erklärt)')).toHaveCount(2, { timeout: 20000 });
+    await expectWholeStaffPanel(page);
+    await expect(page).toHaveScreenshot('kyc-tax-residence-53-staff-no-tax-residence.png', { fullPage: true });
+  });
+
+  // a declaration of an API that asks no confirmation: the tab names the time of the submission and says that no
+  // confirmation was asked
+  test('staff review tab of a declaration without a confirmation', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: STAFF_HEIGHT.individual });
+    await installComplianceApi(page, UNCONFIRMED_RESULT, 'Personal', 'TaxResidenceCountryMismatch');
+    await page.goto(`/compliance/user/${USER_DATA_ID}/kyc?session=${staffJwt()}&tab=taxResidence`);
+
+    await expect(page.getByRole('row', { name: /^Eingereicht am 14\.12\.2026, \d{2}:\d{2}:\d{2}$/ })).toBeVisible({
+      timeout: 20000,
+    });
+    await expect(page.getByRole('row', { name: 'Bestätigt nicht abgefragt', exact: true })).toBeVisible();
+    await expectWholeStaffPanel(page);
+    await expect(page).toHaveScreenshot('kyc-tax-residence-54-staff-unconfirmed.png', { fullPage: true });
+  });
+
+  // the form selects the country of the residence address, so it waits for the country list
+  test('country list that cannot be loaded', async ({ page }) => {
+    await openStep(page, {
+      residenceCountry: { id: COUNTRY_CH.id, symbol: COUNTRY_CH.symbol },
+      countriesFail: true,
+    });
+
+    await expect(page.getByText('The countries could not be loaded.', { exact: true })).toBeVisible({ timeout: 20000 });
+    await expect(page.getByRole('button', { name: 'Try again', exact: true })).toBeVisible();
+    await expect(page).toHaveScreenshot('kyc-tax-residence-55-countries-error.png', { fullPage: true });
+  });
 });
+
+// --- FAQ --- //
+
+const FAQ_QUESTIONS = [
+  'Why does DFX ask for my tax residence?',
+  'What is a tax residence?',
+  'What is a TIN and where do I find it?',
+  'What happens with my data?',
+  'Which states receive transaction data?',
+  'What do I have to observe when I give this information?',
+];
+
+const receives = { carfEnable: true, carfReciprocal: true };
+const CARF_COUNTRIES = [
+  { ...COUNTRY_DE, carfEnable: true, carfReciprocal: false },
+  { ...COUNTRY_CH, carfEnable: null, carfReciprocal: null },
+  { ...COUNTRY_AT, ...receives },
+  { ...COUNTRY, ...receives, id: 5, symbol: 'NO', name: 'Norway', foreignName: 'Norge' },
+  { ...COUNTRY, ...receives, id: 6, symbol: 'LI', name: 'Liechtenstein', foreignName: 'Liechtenstein' },
+];
 
 // --- KNOWN ANSWERS --- //
 
@@ -1083,6 +1211,8 @@ async function installTradeApi(page: Page, mode: TradeMode): Promise<void> {
       currency: CHF,
       language: { id: 2, name: 'English', symbol: 'EN' },
       kyc: { level: 50, status: 'Completed', dataComplete: true },
+      // the API's answer at level 50: the limit request is available, the link to a verified account is not
+      capabilities: { requestLimitIncrease: { available: true }, canLinkVerifiedAccount: false },
       tradingLimit: { limit: 50000, period: 'Month' },
       disabledAddresses: [],
     },
@@ -1303,6 +1433,14 @@ const INDIVIDUAL_RESULT = {
   confirmedAt: '2026-12-14T09:30:00.000Z',
 };
 
+// the same declaration to an API that asks no confirmation: it stores the time of the submission alone
+const UNCONFIRMED_RESULT = {
+  ...INDIVIDUAL_RESULT,
+  confirmed: undefined,
+  confirmedAt: undefined,
+  submittedAt: '2026-12-14T09:30:00.000Z',
+};
+
 const PASSIVE_ENTITY_RESULT = {
   accountType: 'Organization',
   residenceCountry: { id: 1, symbol: 'CH' },
@@ -1326,6 +1464,14 @@ const PASSIVE_ENTITY_RESULT = {
   ],
   confirmed: true,
   confirmedAt: '2026-12-14T09:30:00.000Z',
+};
+
+// the declaration "no tax residence" of an organization and of its controlling person
+const NO_TAX_RESIDENCE_RESULT = {
+  ...PASSIVE_ENTITY_RESULT,
+  taxResidences: [],
+  noTaxResidence: true,
+  controllingPersons: [{ ...PASSIVE_ENTITY_RESULT.controllingPersons[0], taxResidences: [], noTaxResidence: true }],
 };
 
 // an active entity (a start-up) and an excluded person (a central bank), each with the criterion it declared

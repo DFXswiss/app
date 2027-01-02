@@ -52,6 +52,8 @@ const mockSendSubmit = jest.fn();
 const mockReceiveAccount = jest.fn();
 const mockSaveSettings = jest.fn();
 const mockConfig = jest.fn();
+// WalletApi.addresses: wallet-api's GET /v1/wallet/addresses.
+const mockStoredAddresses = jest.fn();
 const mockImportsCreated = jest.fn((_deps: unknown, _session: unknown) => undefined);
 const mockSparkCreated = jest.fn((_options: unknown) => undefined);
 const mockForgetSparkSendRecords = jest.fn(async (_store: unknown) => undefined);
@@ -141,6 +143,7 @@ jest.mock('@dfx.swiss/core', () => ({
       walletSeed: mockWalletSeed,
       config: mockConfig,
       saveWalletSettings: mockSaveSettings,
+      addresses: mockStoredAddresses,
     };
     mockWalletApiCreated(http, api);
     return api;
@@ -165,6 +168,7 @@ import {
   createWalletClient,
   forgetSparkPayments,
   reloadDevice,
+  requestSparkRefresh,
 } from '../components/home/wallet/wallet-client';
 import { Api } from '../config/api';
 import { FeatureFlags } from '../config/feature-flags';
@@ -655,6 +659,16 @@ describe('createWalletClient', () => {
     // The account id of the session goes along: the proof of a Spark identity names the account.
     await client.syncAddresses({ ...session, accountId: 'account-1' }, keys);
     expect(mockAuth.syncAddresses).toHaveBeenLastCalledWith('wallet-token', keys, undefined, 'account-1');
+    // A caller may name the families: the confirmation of the EVM address registers this one alone.
+    const evmOnly = { bitcoin: false, spark: false, evm: true };
+    await client.syncAddresses(session, keys, evmOnly);
+    expect(mockAuth.syncAddresses).toHaveBeenLastCalledWith('wallet-token', keys, evmOnly, undefined);
+    // The stored addresses come from wallet-api itself, not from the package's registration.
+    const calls = mockAuth.syncAddresses.mock.calls.length;
+    mockStoredAddresses.mockResolvedValue(['stored']);
+    await expect(client.storedAddresses(session)).resolves.toEqual(['stored']);
+    expect(mockStoredAddresses).toHaveBeenCalledWith('wallet-token');
+    expect(mockAuth.syncAddresses).toHaveBeenCalledTimes(calls);
     await expect(client.revoke(session, { confirmLast: false })).resolves.toBe('revoked');
     expect(mockAuth.revoke).toHaveBeenCalledWith('wallet-token', credentialBytes('AQID'), { confirmLast: false });
     await expect(client.credentials(session)).resolves.toEqual(['one']);
@@ -1798,6 +1812,19 @@ describe('createWalletClient', () => {
     await reloadDevice().activity('kept-token');
     expect(mockHttpRequest).toHaveBeenCalledWith({
       url: 'wallet/session/activity',
+      method: 'POST',
+      token: 'kept-token',
+    });
+    expect(mockAuthCreated).not.toHaveBeenCalled();
+  });
+
+  // The comparison of the Spark wallet with the Spark network: a request of the session without a body.
+  it('asks wallet-api for the comparison with the Spark network with the token of the session', async () => {
+    const answer = { refresh: { id: 'r1', status: 'running' }, joined: false };
+    mockHttpRequest.mockResolvedValueOnce(answer);
+    await expect(requestSparkRefresh('kept-token')).resolves.toBe(answer);
+    expect(mockHttpRequest).toHaveBeenCalledWith({
+      url: 'wallet/spark/refresh',
       method: 'POST',
       token: 'kept-token',
     });

@@ -14,6 +14,7 @@ import { useNavigation } from 'src/hooks/navigation.hook';
 import { SupportIssueListItem, useSupportDashboard } from 'src/hooks/support-dashboard.hook';
 import { staffSessionCapabilities } from 'src/util/staff-action-capability.util';
 import { typeLabel } from 'src/util/support-helpers';
+import { offeredIssueType, supportIssueTypes } from 'src/util/support-issue-type.util';
 import { countOpenIssueGroups, groupOpenIssues } from 'src/util/support-stats';
 
 type PagedTab = 'OnHold' | 'Canceled' | 'Completed';
@@ -63,7 +64,8 @@ export default function SupportDashboardScreen(): JSX.Element {
   const [isLimitLoading, setIsLimitLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<Tab>('open');
 
-  const [typeFilter, setTypeFilter] = useState<string>('');
+  const [chosenTypeFilter, setTypeFilter] = useState<string>('');
+  const typeFilter = offeredIssueType(staffUser, chosenTypeFilter, '');
   const [stateFilter, setStateFilter] = useState<string>('');
   const [departmentFilter, setDepartmentFilter] = useState<string>('');
 
@@ -451,7 +453,7 @@ export default function SupportDashboardScreen(): JSX.Element {
               label="Type"
               value={typeFilter}
               onChange={setTypeFilter}
-              options={Object.values(SupportIssueType).map((t) => ({
+              options={supportIssueTypes(staffUser).map((t) => ({
                 value: t,
                 label: translate('screens/support', typeLabel(t)),
               }))}

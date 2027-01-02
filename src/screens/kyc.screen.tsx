@@ -94,7 +94,7 @@ import { SubmitReason } from '../components/submit-reason';
 import { useSettingsContext } from '../contexts/settings.context';
 import { useWalletContext } from '../contexts/wallet.context';
 import { useCountryField } from '../hooks/country-field.hook';
-import { useGeoLocation } from '../hooks/geo-location.hook';
+import { useFreshUserForKyc } from '../hooks/customer-user.hook';
 import { useUserGuard } from '../hooks/guard.hook';
 import { useKycHelper } from '../hooks/kyc-helper.hook';
 import {
@@ -115,7 +115,7 @@ import {
   normalizeAddressApostrophes,
   normalizeApostrophes,
 } from '../util/validation-rules';
-import { kycDataFacts } from '../util/customer-kyc-capability.util';
+import { kycConnectionCountry, kycDataFacts } from '../util/customer-kyc-capability.util';
 import { IframeMessageType } from './kyc-redirect.screen';
 import TfaScreen from './tfa.screen';
 
@@ -397,21 +397,30 @@ function KycCodeScreen({ kycCode, ownKycCode, isSignedIn }: KycCodeScreenProps):
     );
   }
 
-  return <KycContent key={kycCode} kycCode={kycCode} canStartStep={canStartStep} />;
+  return (
+    <KycContent
+      key={kycCode}
+      kycCode={kycCode}
+      canStartStep={canStartStep}
+      isOwnKyc={isSignedIn && kycCode === ownKycCode}
+    />
+  );
 }
 
 interface KycContentProps {
   kycCode: string;
   canStartStep: boolean;
+  // the KYC shown is the one of the signed-in account (its own KYC code), not a code of another account from a link
+  isOwnKyc: boolean;
 }
 
-function KycContent({ kycCode, canStartStep }: KycContentProps): JSX.Element {
+function KycContent({ kycCode, canStartStep, isOwnKyc }: KycContentProps): JSX.Element {
   const wallet = useKycWallet();
   const { clearParams } = useNavigation();
   const { translate, changeLanguage } = useSettingsContext();
   const { reloadUser } = useUserContext();
   const { getKycInfo, continueKyc, startStep, addTransferClient, cancelStep } = useKyc();
-  const { nameToString } = useKycHelper();
+  const { nameToString, canRequestLimitIncrease } = useKycHelper();
   const { pathname, search } = useLocation();
   const { navigate, goBack } = useNavigation();
   const { logout } = useSessionContext();
@@ -419,6 +428,9 @@ function KycContent({ kycCode, canStartStep }: KycContentProps): JSX.Element {
   const { lang } = useAppParams();
 
   const [info, setInfo] = useState<KycInfo | KycSession>();
+  // the country of the newest session answer; kept apart from info, which a plain info answer without the country
+  // replaces while the form of a step link is open
+  const [connectionCountry, setConnectionCountry] = useState<string>();
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isAutoStarting, setIsAutoStarting] = useState(true);
@@ -444,7 +456,17 @@ function KycContent({ kycCode, canStartStep }: KycContentProps): JSX.Element {
   const urlParams = new URLSearchParams(search);
   const kycStarted = info?.kycSteps.some((s) => s.status !== KycStepStatus.NOT_STARTED);
   const allStepsCompleted = info?.kycSteps.every((s) => isStepDone(s));
-  const canContinue = !allStepsCompleted || (info && info.kycLevel >= KycLevel.Completed);
+  // Open steps continue the KYC. After the last one the API's requestLimitIncrease of the session's account decides
+  // whether the limit request is offered, but only while the KYC shown is that account's own: the capability says
+  // nothing about another account's KYC opened with its code, nor about a visitor without a session. For those the
+  // former rule of the KYC answer's level stays, and the server enforces the limit request after the login.
+  // The user can be older than the KYC answer in either direction (an approval or a downgrade since it was loaded): for
+  // the own completed KYC it is loaded again once per KYC answer, and what it grants counts only once that load has
+  // answered. The wallet's page offers no limit request (onLimitIncrease below), so it needs no fresh user.
+  const isUserFresh = useFreshUserForKyc(info, isOwnKyc && !wallet && allStepsCompleted === true);
+  const offersLimitRequestByLevel = info !== undefined && info.kycLevel >= KycLevel.Completed;
+  const canContinue =
+    !allStepsCompleted || (isOwnKyc ? canRequestLimitIncrease && isUserFresh : offersLimitRequestByLevel);
 
   // params
   const [step, stepSequence] = urlParams.get('step')?.split(':') ?? [];
@@ -609,6 +631,7 @@ function KycContent({ kycCode, canStartStep }: KycContentProps): JSX.Element {
         });
     } else {
       setInfo(info);
+      setConnectionCountry(kycConnectionCountry(info));
 
       if (info.currentStep?.name === KycStepName.CONTACT_DATA && info.currentStep?.status === KycStepStatus.FAILED) {
         info.currentStep.reason === KycStepReason.ACCOUNT_MERGE_REQUESTED
@@ -798,6 +821,7 @@ function KycContent({ kycCode, canStartStep }: KycContentProps): JSX.Element {
             isLoading={isSubmitting}
             step={stepInProgress}
             lang={info.language}
+            connectionCountry={connectionCountry}
             onDone={() => onLoad(true)}
             onBack={() => onLoad(false)}
             onCancel={KycStepCancelable.includes(stepInProgress.name) ? handleCancel : undefined}
@@ -880,6 +904,8 @@ interface EditProps {
   isLoading: boolean;
   step: KycStepSession;
   lang: Language;
+  /** ISO symbol of the country the API saw the connection come from; only preselects a country field */
+  connectionCountry?: string;
   onDone: () => void;
   onBack: () => void;
   onCancel?: () => void;
@@ -1113,15 +1139,22 @@ function ContactData({ code, mode, isLoading, step, onDone, onBack, showLinkHint
   );
 }
 
-function PersonalData({ rootRef, mode, code, isLoading, step, onDone, onBack }: EditProps): JSX.Element {
+function PersonalData({
+  rootRef,
+  mode,
+  code,
+  isLoading,
+  step,
+  connectionCountry,
+  onDone,
+  onBack,
+}: EditProps): JSX.Element {
   const { allowedCountries, allowedOrganizationCountries, translate, translateError } = useSettingsContext();
   const addressCountryField = useCountryField(allowedCountries);
   const organizationCountryField = useCountryField(allowedOrganizationCountries);
   const { setPersonalData } = useKyc();
   const { accountTypeToString } = useKycHelper();
   const prefill = useKycPrefill();
-
-  const { countryCode } = useGeoLocation();
 
   const [isUpdating, setIsUpdating] = useState(false);
   const [error, setError] = useState<string>();
@@ -1140,7 +1173,7 @@ function PersonalData({ rootRef, mode, code, isLoading, step, onDone, onBack }: 
   });
 
   const selectedAccountType = useWatch({ control, name: 'accountType' });
-  const ipCountry = allowedCountries.find((c) => c.symbol === countryCode);
+  const ipCountry = allowedCountries.find((c) => c.symbol === connectionCountry);
 
   // the values of the link for the chosen account type, applied only when the account type changes
   useEffect(() => {
@@ -1153,15 +1186,15 @@ function PersonalData({ rootRef, mode, code, isLoading, step, onDone, onBack }: 
     });
   }, [selectedAccountType]);
 
-  // a late location or country list only fills a country the customer never touched; it never resets what the customer
-  // entered, also not a cleared field or a text that names no country (the country field leaves both null)
+  // a late connection country or country list only fills a country the customer never touched; it never resets what the
+  // customer entered, also not a cleared field or a text that names no country (the country field leaves both null)
   useEffect(() => {
     if (!selectedAccountType) return;
 
     const { address, organizationAddress } = kycPrefillForAccountType(prefill, selectedAccountType, ipCountry);
     fillEmptyCountry('address.country', address.country);
     fillEmptyCountry('organizationAddress.country', organizationAddress.country);
-  }, [countryCode, allowedCountries, allowedOrganizationCountries]);
+  }, [connectionCountry, allowedCountries, allowedOrganizationCountries]);
 
   function fillEmptyCountry(name: 'address.country' | 'organizationAddress.country', country?: Country) {
     if (country && getValues(name) === undefined) setValue(name, country, { shouldValidate: true });
@@ -1489,7 +1522,10 @@ function LegalEntityData({ rootRef, code, isLoading, step, onDone }: EditProps):
   );
 }
 
-function NationalityData({ rootRef, code, isLoading, step, onDone }: EditProps): JSX.Element {
+// the API and the form name the field `nationality`; the type of the SDK names it `country`
+type NationalityFormData = KycNationalityData & { nationality: Country };
+
+function NationalityData({ rootRef, code, isLoading, step, connectionCountry, onDone }: EditProps): JSX.Element {
   const { nationalityCountries, translate, translateError } = useSettingsContext();
   const nationalityField = useCountryField(nationalityCountries);
   const { setNationalityData } = useKyc();
@@ -1500,10 +1536,18 @@ function NationalityData({ rootRef, code, isLoading, step, onDone }: EditProps):
   const {
     control,
     handleSubmit,
+    getValues,
+    setValue,
     formState: { errors, isSubmitted },
-  } = useForm<KycNationalityData>({ mode: 'onTouched' });
+  } = useForm<NationalityFormData>({ mode: 'onTouched' });
 
-  function onSubmit(data: KycNationalityData) {
+  // preselects the country of the connection, only while the customer never touched the field (a cleared field is null)
+  useEffect(() => {
+    const country = nationalityCountries?.find((c) => c.symbol === connectionCountry);
+    if (country && getValues('nationality') === undefined) setValue('nationality', country, { shouldValidate: true });
+  }, [nationalityCountries, connectionCountry]);
+
+  function onSubmit(data: NationalityFormData) {
     if (!step.session) return;
 
     setIsUpdating(true);
@@ -2557,29 +2601,28 @@ export interface KycManualIdentFormData {
   file: File;
 }
 
-function ManualIdent({ rootRef, code, step, onDone }: EditProps): JSX.Element {
+function ManualIdent({ rootRef, code, step, connectionCountry, onDone }: EditProps): JSX.Element {
   const { nationalityCountries, translate, translateError } = useSettingsContext();
   const nationalityField = useCountryField(nationalityCountries);
   const { setManualIdentData } = useKyc();
   const { genderTypeToString, documentTypeToString } = useKycHelper();
-  const { countryCode } = useGeoLocation();
 
   const [isUpdating, setIsUpdating] = useState(false);
   const [error, setError] = useState<string>();
 
-  useEffect(() => {
-    const ipCountry = nationalityCountries?.find((c) => c.symbol === countryCode);
-    if (ipCountry && !isDirty) {
-      setValue('nationality', ipCountry);
-    }
-  }, [nationalityCountries, countryCode]);
-
   const {
     control,
     handleSubmit,
+    getValues,
     setValue,
-    formState: { isDirty, errors, isSubmitted },
+    formState: { errors, isSubmitted },
   } = useForm<KycManualIdentFormData>({ mode: 'onTouched' });
+
+  // as in NationalityData; input in another field does not hold the preselection back
+  useEffect(() => {
+    const country = nationalityCountries?.find((c) => c.symbol === connectionCountry);
+    if (country && getValues('nationality') === undefined) setValue('nationality', country, { shouldValidate: true });
+  }, [nationalityCountries, connectionCountry]);
 
   async function onSubmit(data: KycManualIdentFormData) {
     if (!step.session) return;
@@ -2830,22 +2873,38 @@ interface AddressChangeFormData {
   address: KycAddress;
 }
 
-function AddressChangeData({ rootRef, code, isLoading, step, onDone, onCancel, isCanceling }: EditProps): JSX.Element {
+function AddressChangeData({
+  rootRef,
+  code,
+  isLoading,
+  step,
+  connectionCountry,
+  onDone,
+  onCancel,
+  isCanceling,
+}: EditProps): JSX.Element {
   const { allowedCountries, translate, translateError } = useSettingsContext();
   const countryField = useCountryField(allowedCountries);
   const { setAddressChangeData } = useKyc();
-  const { countryCode } = useGeoLocation();
 
   const [isUpdating, setIsUpdating] = useState(false);
   const [error, setError] = useState<string>();
 
-  const ipCountry = allowedCountries.find((c) => c.symbol === countryCode);
-
   const {
     control,
     handleSubmit,
+    getValues,
+    setValue,
     formState: { errors, isSubmitted },
-  } = useForm<AddressChangeFormData>({ mode: 'onTouched', defaultValues: { address: { country: ipCountry } } });
+  } = useForm<AddressChangeFormData>({ mode: 'onTouched' });
+
+  // as in NationalityData
+  useEffect(() => {
+    const country = allowedCountries.find((c) => c.symbol === connectionCountry);
+    if (country && getValues('address.country') === undefined) {
+      setValue('address.country', country, { shouldValidate: true });
+    }
+  }, [allowedCountries, connectionCountry]);
 
   async function onSubmit(data: AddressChangeFormData) {
     if (!step.session) return;

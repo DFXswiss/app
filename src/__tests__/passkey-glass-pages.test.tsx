@@ -114,8 +114,12 @@ describe('the recovery words on their page', () => {
     confirmAll();
     press('Show words');
     again({ words: WORDS });
+    // The word check names words too: it opens only once they are uncovered.
+    expect(screen.getByRole('button', { name: 'Check my words' })).toBeDisabled();
+    press('Check my words');
     for (const word of WORDS) expect(document.body).not.toHaveTextContent(word);
     press('Tap to show');
+    expect(screen.getByRole('button', { name: 'Check my words' })).toBeEnabled();
     const list = screen.getByTestId('passkey-recovery-words');
     expect(list).toHaveFocus();
     expect(
@@ -250,7 +254,7 @@ describe('the parts of a page', () => {
     expect(copy).toHaveBeenCalledTimes(1);
   });
 
-  it('holds a fold open while something inside waits, and keeps its content out while it is closed', () => {
+  it('holds a fold open while something inside waits, and keeps its content out until it is opened', () => {
     const { rerender } = render(
       <GlassDisclosure title="Fold" sub="Line">
         content
@@ -260,7 +264,7 @@ describe('the parts of a page', () => {
     press('Fold Line');
     expect(screen.getByText('content')).toBeVisible();
     press('Fold Line');
-    expect(screen.queryByText('content')).not.toBeInTheDocument();
+    expect(screen.getByText('content')).not.toBeVisible();
     rerender(
       <GlassDisclosure title="Fold" open>
         content

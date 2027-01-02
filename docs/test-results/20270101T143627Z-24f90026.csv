@@ -1,0 +1,14 @@
+24f90026,2027-01-01T14:00:40Z,890.321,8,pass,,e2e/lightning
+24f90026,2027-01-01T14:15:31Z,692.653,8,pass,,e2e/passkey fiat values
+24f90026,2027-01-01T14:27:05Z,258.912,8,fail,,e2e/passkey networks
+24f90026,2027-01-01T14:31:24Z,131.300,8,pass,,e2e/passkey offline
+24f90026,2027-01-01T13:32:23Z,1730.750,8,pass,,e2e/stack setup
+24f90026,2027-01-01T13:10:38Z,10.119,4,pass,,handbook image
+24f90026,2027-01-01T13:11:05Z,50.491,4,pass,,jest/passkey desk
+24f90026,2027-01-01T13:12:11Z,7.938,4,pass,,jest/passkey lightning
+24f90026,2027-01-01T13:12:35Z,6.543,4,pass,,jest/passkey networks
+24f90026,2027-01-01T13:12:57Z,5.516,4,pass,,jest/passkey values
+24f90026,2027-01-01T13:13:20Z,13.824,4,pass,,jest/passkey wallet
+24f90026,2027-01-01T13:14:41Z,228.748,8,pass,,visual/passkey settings
+24f90026,2027-01-01T13:18:31Z,364.670,8,pass,,visual/passkey wallet
+24f90026,2027-01-01T13:24:36Z,364.423,8,pass,,visual/passkey wallet states

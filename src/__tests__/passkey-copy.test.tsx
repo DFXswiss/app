@@ -15,6 +15,7 @@ jest.mock('@dfx.swiss/react-components', () => ({
     </button>
   ),
 }));
+jest.mock('../components/home/wallet/passkey-payment-status', () => ({ useSubmittedPayment: () => undefined }));
 jest.mock('@dfx.swiss/wallet', () => ({
   RP_IDS: { prd: 'app.dfx.swiss', dev: 'dev.app.dfx.swiss', stg: 'stg.app.dfx.swiss', loc: 'localhost' },
   bitcoinOutputScript: jest.requireActual('@dfx.swiss/wallet').bitcoinOutputScript,
@@ -355,22 +356,21 @@ describe('the receive address', () => {
 
   it('drops the feedback when another address is shown, which is not on the clipboard', async () => {
     Object.defineProperty(navigator, 'share', { configurable: true, value: undefined });
-    render(
+    const next = 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4';
+    const panel = (receiveIndex: number) => (
       <PasskeyReceivePanel
-        families={['bitcoin', 'evm']}
+        families={['bitcoin']}
         bitcoinLabel="Bitcoin"
-        readReceive={(family) => (family === 'evm' ? '0x1111111111111111111111111111111111111111' : ADDR)}
+        receiveIndex={receiveIndex}
+        readReceive={() => (receiveIndex === 0 ? ADDR : next)}
         onReceiveError={jest.fn()}
-      />,
+      />
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Bitcoin' }));
+    const view = render(panel(0));
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Copy' })));
     expect(screen.getByTestId('passkey-receive-copy-status')).toHaveTextContent(ADDRESS_COPIED);
-    fireEvent.click(screen.getByRole('button', { name: 'EVM' }));
-    expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute(
-      'aria-label',
-      '0x1111111111111111111111111111111111111111',
-    );
+    view.rerender(panel(1));
+    expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', next);
     expect(screen.getByTestId('passkey-receive-copy-status')).toBeEmptyDOMElement();
     expect(screen.getByRole('button', { name: 'Copy' })).toBeInTheDocument();
   });

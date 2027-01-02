@@ -12,6 +12,7 @@
   "walletReload": true,
   "walletPasskeyOnOpen": true,
   "realunitCustomerExport": true,
+  "internalPages": true,
   "walletTradePages": true,
   "walletBuyFlow": true,
   "walletSellFlow": true,
@@ -48,5 +49,7 @@
   "walletSupport": true,
   "walletGlassDesign": true,
   "walletKyc": true,
-  "sparPlaceDetails": true
+  "sparPlaceDetails": true,
+  "paymentPageQrByDevice": true,
+  "invoicePayerMode": true
 }

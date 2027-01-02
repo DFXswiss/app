@@ -1,5 +1,6 @@
 import { useId, useState, type JSX, type ReactNode } from 'react';
 import { CopyGlyph } from './copy-glyph';
+import { GlassReveal } from './reveal';
 
 // The parts of the glass wallet's pages: rows with an icon tile, folds and values with a copy control.
 
@@ -65,7 +66,7 @@ export function GlassRow({
   );
 }
 
-// A part of a card that opens below its own line. Its content stays out of the page while it is closed.
+// A part of a card that opens below its own line. Its content stays out of the page until it is opened.
 export function GlassDisclosure({
   title,
   sub,
@@ -85,22 +86,30 @@ export function GlassDisclosure({
     <div className="passkey-disclosure">
       <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setChosen(!open)}>
         <span className="min-w-0 flex-1">
-          <span className="block text-base font-medium">{title}</span>
+          <span className="block text-base font-semibold">{title}</span>
           {sub && <span className="block text-sm text-dfxGray-800">{sub}</span>}
         </span>
-        <GlassIcon path={CHEVRON_DOWN} className={`h-5 w-5 shrink-0${open ? ' rotate-180' : ''}`} />
+        <GlassIcon path={CHEVRON_DOWN} className="passkey-turn h-5 w-5 shrink-0" />
       </button>
-      <div id={id} hidden={!open}>
-        {open && children}
-      </div>
+      <GlassReveal id={id} open={open} late>
+        {children}
+      </GlassReveal>
     </div>
   );
 }
 
 // The copy icon at the right of a value; it has no surface of its own.
-export function CopyIconButton({ name, onCopy }: { name: string; onCopy: () => void }): JSX.Element {
+export function CopyIconButton({
+  name,
+  onCopy,
+  disabled = false,
+}: {
+  name: string;
+  onCopy: () => void;
+  disabled?: boolean;
+}): JSX.Element {
   return (
-    <button type="button" className="passkey-icon-button" aria-label={name} onClick={onCopy}>
+    <button type="button" className="passkey-icon-button" aria-label={name} disabled={disabled} onClick={onCopy}>
       <CopyGlyph />
     </button>
   );

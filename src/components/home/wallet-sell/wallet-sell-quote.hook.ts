@@ -15,7 +15,7 @@ import {
   useSell,
 } from '@dfx.swiss/react';
 import BigNumber from 'bignumber.js';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { AssetBalance } from '../../../contexts/balance.context';
 import { useSessionUser } from '../../../contexts/session-user.context';
@@ -32,6 +32,7 @@ import {
 } from '../../../hooks/sell-shared.hook';
 import { useTxHelper } from '../../../hooks/tx-helper.hook';
 import { defaultBankAccount } from '../../../util/bank-account-choice';
+import { SELL_OFFER_INVALID } from '../../../util/sell-failure';
 import type { WalletEvmAsset } from '../wallet/passkey-desk';
 import { hasCapability } from '../wallet-buy/wallet-buy-capabilities';
 import { EvmLoginError, type EvmTrade } from '../wallet-trade-kit/evm-orders.hook';
@@ -47,8 +48,7 @@ export const SELL_QUOTE_TIMEOUT_MS = 30_000;
 // The message of a quote request without an answer in that time (shown as "DFX could not be reached").
 export const SELL_QUOTE_TIMED_OUT = 'DFX did not answer in time.';
 
-// The sentence of an answer that is no valid offer (INVALID_OFFER of the wallet's bank purchase).
-export const SELL_OFFER_INVALID = 'This offer is not available. Please try again.';
+export { SELL_OFFER_INVALID };
 // The text when DFX quoted another amount than the one entered: the sale would send something else than shown.
 export const SELL_OFFER_MISMATCH = 'The offer does not match the entered amount. Please try again.';
 
@@ -85,8 +85,8 @@ export interface WalletSellQuote {
   setAsset: (uniqueName: string) => void;
   // The wallet holds too little of the network's coin to pay the network fee of this asset's payment.
   feeCoinMissing: boolean;
-  // Whether the wallet can say that of an EVM asset: `pending` until it answered, `unknown` where it could not. An
-  // asset of the wallet's Bitcoin chain pays its fee from itself and is always `known`.
+  // Whether the wallet can say that of an EVM asset: `pending` until it answered for the asset and the amount of now,
+  // `unknown` where it could not. An asset of the wallet's Bitcoin chain pays its fee from itself and is always `known`.
   feeCheck: 'known' | 'pending' | 'unknown';
   // Asks the wallet for the balance and the fee coin again.
   retryFeeCheck: () => void;
@@ -182,9 +182,16 @@ export function useWalletSellQuote(blockchain: Blockchain, paused = false, evm?:
   const [currencyName, setCurrencyName] = useState<string>();
   const [accountId, setAccountId] = useState<number>();
   const [balances, setBalances] = useState<AssetBalance[]>();
-  // The asset the wallet last answered a balance for (or none: `answered` false), and whether its fee coin is missing.
-  const [balanceFor, setBalanceFor] = useState<{ id: number; answered: boolean; feeCoinMissing: boolean }>();
+  // The asset the wallet last answered a balance for (or none: `answered` false), the amount of the field when it was
+  // asked, and whether its fee coin is missing.
+  const [balanceFor, setBalanceFor] = useState<{
+    id: number;
+    amount: number | undefined;
+    answered: boolean;
+    feeCoinMissing: boolean;
+  }>();
   const [balanceToken, setBalanceToken] = useState(0);
+  const balanceAmount = useRef<number | undefined>(undefined);
   const [assetName, setAssetName] = useState<string>();
   const [state, setState] = useState<WalletSellQuoteState>({ kind: 'idle' });
   const [retryToken, setRetryToken] = useState(0);
@@ -208,10 +215,11 @@ export function useWalletSellQuote(blockchain: Blockchain, paused = false, evm?:
   useEffect(() => {
     if (!asset) return;
     let current = true;
+    balanceAmount.current = amountValue;
     const show = (answer: AssetBalance[] | undefined, feeCoinMissing = false) => {
       if (!current) return;
       setBalances(answer);
-      setBalanceFor({ id: asset.id, answered: answer !== undefined, feeCoinMissing });
+      setBalanceFor({ id: asset.id, amount: amountValue, answered: answer !== undefined, feeCoinMissing });
     };
     if (evm && isEvmAsset(asset)) {
       evm.payments?.spendable(paymentAsset(asset) as WalletEvmAsset).then(
@@ -226,9 +234,21 @@ export function useWalletSellQuote(blockchain: Blockchain, paused = false, evm?:
       current = false;
     };
   }, [asset?.id, balanceToken]);
+  // A new amount of an EVM asset asks the wallet again once the typing settled: its coin for the network fee may be gone
+  // since the last answer. The balance stays shown meanwhile. The wallet's answer does not depend on the amount yet
+  // (WalletEvmPayments.spendable takes the asset alone), so this is a fresh check of the coin, not one of this amount.
+  const evmAmount = evmAsset ? amountValue : undefined;
+  const settledEvmAmount = useDebounce(evmAmount, SELL_QUOTE_DEBOUNCE_MS);
+  useEffect(() => {
+    if (evmAmount !== undefined && evmAmount === settledEvmAmount && evmAmount !== balanceAmount.current) {
+      setBalanceToken((token) => token + 1);
+    }
+  }, [evmAmount, settledEvmAmount]);
+
   const balanceLoading = asset === undefined || balanceFor?.id !== asset.id;
-  const feeCoinMissing = !balanceLoading && balanceFor?.feeCoinMissing === true;
-  const feeCheck = !evmAsset ? 'known' : balanceLoading ? 'pending' : balanceFor?.answered ? 'known' : 'unknown';
+  const feePending = balanceLoading || (evmAmount !== undefined && balanceFor?.amount !== evmAmount);
+  const feeCheck = !evmAsset ? 'known' : feePending ? 'pending' : balanceFor?.answered ? 'known' : 'unknown';
+  const feeCoinMissing = !feePending && balanceFor?.feeCoinMissing === true;
   const balance = asset ? sellBalance(balances, asset) : undefined;
   const overBalance = balance !== undefined && amountValue !== undefined && amountValue > balance;
 
@@ -270,9 +290,8 @@ export function useWalletSellQuote(blockchain: Blockchain, paused = false, evm?:
 
     // The quote and its exact price have SELL_QUOTE_TIMEOUT_MS together, as the wallet's bank purchase: without a
     // decided answer by then the page says DFX could not be reached and offers Try again, and a later answer of this
-    // request changes nothing any more.
+    // request changes nothing any more. A decided answer and the end of this request clear the timer.
     const deadline = setTimeout(() => {
-      if (!current) return;
       current = false;
       setState({ kind: 'error', message: SELL_QUOTE_TIMED_OUT, unreachable: true });
     }, SELL_QUOTE_TIMEOUT_MS);
@@ -317,21 +336,26 @@ export function useWalletSellQuote(blockchain: Blockchain, paused = false, evm?:
     };
   }, [request, settled, retryToken]);
 
+  // Drops what the wallet answered and asks it again.
+  const askBalanceAnew = () => {
+    setBalanceFor(undefined);
+    setBalanceToken((token) => token + 1);
+  };
+
   return {
     assetsLoaded,
     assets,
     asset,
-    // An amount belongs to the asset it was typed for.
+    // An amount belongs to the asset it was typed for, and so does the wallet's answer: also a return to an asset asks
+    // anew, never taking the answer of its earlier visit.
     setAsset: (uniqueName) => {
       setAssetName(uniqueName);
       setTyped(undefined);
+      askBalanceAnew();
     },
     feeCoinMissing,
     feeCheck,
-    retryFeeCheck: () => {
-      setBalanceFor(undefined);
-      setBalanceToken((token) => token + 1);
-    },
+    retryFeeCheck: askBalanceAnew,
     amount,
     setAmount: (next) => setTyped(amountInput(amount, next, evmAsset?.decimals)),
     balance,

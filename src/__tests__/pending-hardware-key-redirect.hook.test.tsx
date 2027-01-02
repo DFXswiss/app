@@ -21,6 +21,7 @@ jest.mock('src/contexts/app-handling.context', () => ({
 jest.mock('src/hooks/navigation.hook', () => ({ useNavigation: () => ({ navigate: mockNavigate }) }));
 
 import { renderHook } from '@testing-library/react';
+import { FeatureFlags } from 'src/config/feature-flags';
 import { pendingProofTarget, usePendingHardwareKeyRedirect } from 'src/hooks/pending-hardware-key-redirect.hook';
 import { forgetLoginReturn, LOGIN_RETURN_TTL_MS, rememberLoginReturn } from 'src/util/login-return';
 
@@ -31,7 +32,13 @@ function jwt(claims: Record<string, unknown>): string {
 
 const PENDING = jwt({ role: 'Account', account: 7, hardwareKeyUser: 12 });
 
+const shippedInternalPages = FeatureFlags.internalPages;
+afterAll(() => {
+  FeatureFlags.internalPages = shippedInternalPages;
+});
+
 beforeEach(() => {
+  FeatureFlags.internalPages = true;
   mockToken = PENDING;
   mockIsLoggedIn = true;
   mockIsInitialized = true;
@@ -216,6 +223,17 @@ describe('pendingProofTarget', () => {
   it('is the page that sent the person to sign in on a sign-in page', () => {
     expect(pendingProofTarget('/login/mail', '?x=1', '/kyc')).toBe('/kyc');
     expect(pendingProofTarget('/login/mail', '', undefined)).toBeUndefined();
+  });
+
+  it('is no staff page while the switch internalPages is off', () => {
+    expect(pendingProofTarget('/login', '', '/compliance')).toBe('/compliance');
+    expect(pendingProofTarget('/%63ompliance', '?x=1', undefined)).toBe('/%63ompliance?x=1');
+
+    FeatureFlags.internalPages = false;
+    expect(pendingProofTarget('/login', '', '/compliance')).toBeUndefined();
+    expect(pendingProofTarget('/login', '', '/%63ompliance')).toBeUndefined();
+    expect(pendingProofTarget('/%63ompliance', '?x=1', undefined)).toBeUndefined();
+    expect(pendingProofTarget('/login', '', '/buy')).toBe('/buy');
   });
 
   it('is never a page of the staff sign-in', () => {

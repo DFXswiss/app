@@ -1,6 +1,7 @@
-import { lazy, Suspense, type JSX } from 'react';
+import { lazy, Suspense, type ComponentProps, type JSX } from 'react';
 import { useAppHandlingContext } from '../../contexts/app-handling.context';
 import { useAppParams } from '../../hooks/app-params.hook';
+import { useCustomerUser } from '../../hooks/customer-user.hook';
 import { useLayoutContext } from '../../contexts/layout.context';
 import { WalletType } from '../../contexts/wallet.context';
 import { isInviteDelivered } from '../../util/invite-delivery';
@@ -92,6 +93,13 @@ export function walletKycCode(): void {
   preloadWalletKyc().catch(() => undefined);
 }
 
+// The passkey wallet with the KYC level of the DFX account the app holds at this moment, which its settings only show. It
+// is read here, outside the wallet folder, from the user already loaded for the session: nothing is requested for it.
+function PasskeyWithAccount(props: ComponentProps<typeof ConnectPasskey>): JSX.Element {
+  const { user } = useCustomerUser();
+  return <ConnectPasskey {...props} kycLevel={user?.kyc.level} />;
+}
+
 export function ConnectWrapper(props: ConnectProps): JSX.Element {
   const { isEmbedded, invitePending } = useAppHandlingContext();
   const { scrollRef } = useLayoutContext();
@@ -169,7 +177,7 @@ export function ConnectWrapper(props: ConnectProps): JSX.Element {
         <>
           {/* The code of the wallet's own bank purchase loads with the desk on /wallet/buy, not after its gates. */}
           <WalletBuyPreload />
-          <ConnectPasskey
+          <PasskeyWithAccount
             {...props}
             scrollRef={scrollRef}
             invitation={invitation}

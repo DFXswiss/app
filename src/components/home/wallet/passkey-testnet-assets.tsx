@@ -1,8 +1,9 @@
-import type { JSX } from 'react';
+import { useContext, type JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
-import PasskeyAssetList, { type NetworkAssetItem } from './passkey-asset-list';
-import { formatBtc, historyItems } from './passkey-bitcoin';
-import { NETWORK_LABELS, NO_NETWORK, type WalletNetwork } from './passkey-network-mode';
+import PasskeyAssetList, { type AssetAddresses } from './passkey-asset-list';
+import { historyItems } from './passkey-bitcoin';
+import { GlassDesignContext } from './passkey-glass/context';
+import { NETWORK_LABELS, networkIdOf, NO_NETWORK, type WalletNetwork } from './passkey-network-mode';
 import {
   MUTINYNET_READ_FAILED,
   NETWORK_UNAVAILABLE,
@@ -11,19 +12,26 @@ import {
   type MutinynetRead,
   type MutinynetState,
 } from './passkey-network-receive';
+import type { HoldingRow } from './passkey-portfolio';
 import type { OpenPasskey } from './passkey-session';
 import PasskeyWalletHistory, { type PasskeyTx } from './passkey-wallet-history';
 import { WaystoneNetworkSource, type WaystoneNetwork } from './passkey-waystone';
 
 // Testnet of Expert mode (switch walletExpertMode) on the wallet's one home page: the same asset list and the same
-// history as Mainnet, fed by one adapter per test network instead of the registry: Bitcoin Testnet (Mutinynet), read on
-// BitcoinMutinynet with the sibling key ring of the session's seed (wallet-client.ts mutinynetAccount), and Waystone,
-// the official public test network of waystone.info (passkey-waystone.tsx, the wallet and protocol of #2314). Each row
-// has its own state, so one network failing (DEV syncs no Bitcoin chain: Mutinynet answers 404 EsploraNotConfigured)
-// never touches the other one. Receive and Send are the wallet's own buttons above, as on Mainnet; the one generic
-// warning of Testnet shows once. The list and the history hold the test networks wallet-api offers (`networks` of GET
-// /v1/wallet/config, networksOf): a network it does not offer has no row and no history and is never read; with none
-// the page says that no network is available.
+// history as Mainnet. The list has one row per asset, never one per network (owner's rule: a balance is listed by asset,
+// never by blockchain): the test coins of `holdings` as wallet-api sums and names them (testHoldingRows). One adapter per
+// test network feeds the rest: Bitcoin Testnet (Mutinynet), read on BitcoinMutinynet with the sibling key ring of the
+// session's seed (wallet-client.ts mutinynetAccount), and Waystone, the official public test network of waystone.info
+// (passkey-waystone.tsx, the wallet and protocol of #2314). An adapter gives its rows of the common history, the wallet's
+// address in the details of an asset, and a notice without an amount while its network is not available or failed, so
+// one network failing never touches the other one. Its balance is never shown or added here: a network that holds coins
+// no holding names yet makes the list say that it is not complete. Receive and Send are the wallet's own buttons above,
+// as on Mainnet; the one generic warning of Testnet shows once. Only the test networks wallet-api offers count
+// (`networks` of GET /v1/wallet/config, networksOf): a network it does not offer has no notice and no history and is
+// never read; with none the page says that no network is available.
+
+// Said under the list while a network holds coins that no holding of wallet-api names yet.
+export const TESTNET_INCOMPLETE = 'Some of your test coins are not in this list yet.';
 
 // The block explorer of Mutinynet, the only one the wallet links for it.
 export const MUTINYNET_EXPLORER_URL = 'https://mutinynet.com/';
@@ -36,49 +44,143 @@ export function mutinynetExplorerLink(txid: string | undefined): string | undefi
 
 type Translate = (key: string, params?: Record<string, string>) => string;
 
-// The asset row of Mutinynet from its adapter's state.
-export function mutinynetRow(state: MutinynetState | undefined, t: Translate): NetworkAssetItem {
-  // As a registry row of Mainnet names its asset and network: Bitcoin on Bitcoin Testnet (Mutinynet).
-  const base = { network: 'mutinynet', title: t('Bitcoin'), subtitle: t(NETWORK_LABELS.mutinynet), symbol: 'BTC' };
-  const unavailable = t(NETWORK_UNAVAILABLE, { network: t(NETWORK_LABELS.mutinynet) });
-  if (!state || state.status === 'unavailable') return { ...base, state: 'unavailable', detail: unavailable };
-  if (state.status === 'loading') return { ...base, state: 'loading' };
-  if (state.status === 'error')
-    return { ...base, state: 'error', detail: t(MUTINYNET_READ_FAILED), onRetry: state.retry };
+// What the home page takes from the adapter of one test network. Texts are translated.
+interface TestNetwork {
+  network: WalletNetwork;
+  state: 'loading' | 'ready' | 'unavailable' | 'error';
+  // ready: whether the wallet holds coins there; how many is wallet-api's answer (`holdings`).
+  holdsCoins?: boolean;
+  // ready: the wallet's address there, for the details of an asset.
+  address?: string;
+  // unavailable or error: why.
+  detail?: string;
+  // error: Try again.
+  onRetry?: () => void;
+}
+
+function mutinynetNetwork(state: MutinynetState | undefined, t: Translate): TestNetwork {
+  const network = 'mutinynet';
+  if (!state || state.status === 'unavailable') {
+    return { network, state: 'unavailable', detail: t(NETWORK_UNAVAILABLE, { network: t(NETWORK_LABELS[network]) }) };
+  }
+  if (state.status === 'loading') return { network, state: 'loading' };
+  if (state.status === 'error') {
+    return { network, state: 'error', detail: t(MUTINYNET_READ_FAILED), onRetry: state.retry };
+  }
+  return { network, state: 'ready', holdsCoins: state.account.balanceSats > 0, address: state.account.address };
+}
+
+function waystoneNetwork(waystone: WaystoneNetwork, t: Translate): TestNetwork {
+  const network = 'waystone';
+  if (waystone.status === 'unavailable') {
+    return { network, state: 'unavailable', detail: t(NETWORK_UNAVAILABLE, { network: t(NETWORK_LABELS[network]) }) };
+  }
+  if (waystone.status === 'loading') return { network, state: 'loading' };
+  if (waystone.status === 'error') {
+    // wallet-api's wait, where it named one, as the Waystone wallet of #2314 says it.
+    const wait =
+      waystone.retryAfter !== undefined
+        ? ` ${t('Please try again in {{seconds}} seconds.', { seconds: String(waystone.retryAfter) })}`
+        : '';
+    return { network, state: 'error', detail: `${t(waystone.text)}${wait}`, onRetry: waystone.retry };
+  }
   return {
-    ...base,
+    network,
     state: 'ready',
-    balance: formatBtc(state.account.balanceSats),
-    address: { family: 'bitcoin', label: t(NETWORK_LABELS.mutinynet), address: state.account.address },
+    holdsCoins: waystone.confirmedSats > 0 || waystone.unconfirmedSats > 0,
+    address: waystone.address,
   };
 }
 
-// The asset row of Waystone from its adapter's state.
-export function waystoneRow(network: WaystoneNetwork, t: Translate): NetworkAssetItem {
-  // As every row names its asset and network: the asset held on Waystone is Bitcoin, with the Bitcoin icon; Waystone is
-  // only its network, the caption under the name that tells it apart from Bitcoin on Bitcoin Testnet (Mutinynet).
-  const base = { network: 'waystone', title: t('Bitcoin'), subtitle: t(NETWORK_LABELS.waystone), symbol: 'BTC' };
-  const unavailable = t(NETWORK_UNAVAILABLE, { network: t(NETWORK_LABELS.waystone) });
-  if (network.status === 'unavailable') return { ...base, state: 'unavailable', detail: unavailable };
-  if (network.status === 'loading') return { ...base, state: 'loading' };
-  if (network.status === 'error') {
-    // wallet-api's wait, where it named one, as the Waystone wallet of #2314 says it.
-    const wait =
-      network.retryAfter !== undefined
-        ? ` ${t('Please try again in {{seconds}} seconds.', { seconds: String(network.retryAfter) })}`
-        : '';
-    return { ...base, state: 'error', detail: `${t(network.text)}${wait}`, onRetry: network.retry };
-  }
-  return {
-    ...base,
-    state: 'ready',
-    balance: t('{{sats}} sats', { sats: String(network.confirmedSats) }),
-    address: { family: 'waystone', label: t(NETWORK_LABELS.waystone), address: network.address },
-    detail:
-      network.unconfirmedSats > 0
-        ? t('plus {{sats}} sats not confirmed yet', { sats: String(network.unconfirmedSats) })
-        : undefined,
+// The registry network of a test network, as the parts of a holding name it.
+function testNetworkId(network: WalletNetwork): string {
+  // The session's Bitcoin chain decides only the id of Bitcoin Onchain, which is no test network.
+  return networkIdOf(network, 'mainnet');
+}
+
+// The asset list of Testnet: wallet-api's holdings of test coins. An empty answer says that there are no assets only once
+// every network answered and none holds a coin; while one still loads the list does too, and otherwise it says that the
+// assets are not available.
+function TestnetAssetList({
+  rows,
+  failed,
+  networks,
+  onCopyAddress,
+}: {
+  rows?: HoldingRow[];
+  failed?: boolean;
+  networks: TestNetwork[];
+  onCopyAddress?: (address: string) => void;
+}): JSX.Element {
+  const { translate } = useSettingsContext();
+  const t: Translate = (key, params) => translate('screens/home', key, params);
+  const ready = networks.filter((item) => item.state === 'ready');
+  const listed = new Set(rows?.flatMap((row) => row.networks?.map((network) => network.id) ?? []));
+  const incomplete = ready.some((item) => item.holdsCoins && !listed.has(testNetworkId(item.network)));
+  const settled = rows?.length !== 0 || (ready.length === networks.length && !incomplete);
+  const loading = networks.some((item) => item.state === 'loading');
+  // The address of each network the adapters answered, by the network itself: the test networks share none.
+  const addressOn = (id: string) => ready.find((item) => testNetworkId(item.network) === id);
+  const addresses: AssetAddresses | undefined = onCopyAddress && {
+    keyOf: (id) => addressOn(id) && id,
+    read: (id) => {
+      const { network, address } = addressOn(id) as TestNetwork;
+      return { label: t(NETWORK_LABELS[network]), address: address as string };
+    },
+    onCopy: onCopyAddress,
   };
+  return (
+    <>
+      <PasskeyAssetList
+        rows={settled ? rows : undefined}
+        failed={settled ? failed : !loading}
+        currency="CHF"
+        balancesOnly
+        addresses={addresses}
+      />
+      {rows && rows.length > 0 && incomplete && (
+        <p role="status" data-testid="passkey-testnet-incomplete" className="mt-2 px-4 text-sm text-dfxGray-800">
+          {t(TESTNET_INCOMPLETE)}
+        </p>
+      )}
+    </>
+  );
+}
+
+// The notice of a test network that is not available or failed, beside the list as PasskeySparkNotice: no amount.
+function NetworkNotice({ item }: { item: TestNetwork }): JSX.Element {
+  const { translate } = useSettingsContext();
+  const t: Translate = (key, params) => translate('screens/home', key, params);
+  return (
+    <section
+      aria-label={t(NETWORK_LABELS[item.network])}
+      data-testid="passkey-testnet-network-notice"
+      data-network={item.network}
+      data-state={item.state}
+      className="mt-6"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-[16px] bg-dfxGray-300 px-4 py-3">
+        <div className="min-w-0 flex-[1_1_12rem]">
+          <b className="font-semibold">{t(NETWORK_LABELS[item.network])}</b>
+          <p
+            role={item.state === 'error' ? 'alert' : 'status'}
+            className={`text-sm leading-[1.43] ${item.state === 'error' ? 'text-dfxRedBlue-400' : 'text-dfxBlue-400'}`}
+          >
+            {item.detail}
+          </p>
+        </div>
+        {item.onRetry && (
+          <button
+            type="button"
+            onClick={item.onRetry}
+            className="min-h-11 shrink-0 rounded-[12px] border border-dfxGray-500 bg-white px-3 text-sm font-semibold text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800"
+          >
+            {t('Try again')}
+          </button>
+        )}
+      </div>
+    </section>
+  );
 }
 
 // The rows of Mutinynet in the common history, each with its transaction on mutinynet.com.
@@ -100,6 +202,21 @@ export function testnetHistory(...lists: PasskeyTx[][]): PasskeyTx[] {
   return [...all.filter((tx) => tx.pending), ...all.filter((tx) => !tx.pending)];
 }
 
+export const TESTNET_LABEL = 'Testnet · coins without value';
+
+// The one warning of Testnet on the home page: a short label below the card in the glass design, else the sentence that
+// Receive and Send show in both designs.
+function HomeNotice(): JSX.Element {
+  const { translate } = useSettingsContext();
+  const glass = useContext(GlassDesignContext);
+  if (!glass) return <PasskeyTestnetNotice className="mt-4 px-4" />;
+  return (
+    <p role="note" data-testid="passkey-testnet-notice" className="passkey-testnet-label">
+      {translate('screens/home', TESTNET_LABEL)}
+    </p>
+  );
+}
+
 function MutinynetSource({
   read,
   children,
@@ -115,14 +232,21 @@ export default function PasskeyTestnetAssets({
   walletApi,
   online,
   networks,
+  rows,
+  failed,
   mutinynet,
   onCopyAddress,
 }: {
   open: OpenPasskey;
   walletApi: unknown;
   online: boolean;
-  // The test networks wallet-api offers (networksOf): a network it does not offer has no row, no history and no read.
+  // The test networks wallet-api offers (networksOf): a network it does not offer has no notice, no history and
+  // no read.
   networks: readonly WalletNetwork[];
+  // wallet-api's holdings of test coins (testHoldingRows); undefined while they load, after a failure (`failed`), or where
+  // wallet-api answers none.
+  rows?: HoldingRow[];
+  failed?: boolean;
   // Mutinynet of the unlocked wallet (wallet-client.ts mutinynetAccount); absent: not available (locked, Bitcoin off).
   mutinynet?: MutinynetRead;
   // Copy of an address of an expanded row, as the desk copies every address of its asset list.
@@ -135,39 +259,48 @@ export default function PasskeyTestnetAssets({
   if (networks.length === 0) {
     return (
       <section data-testid="passkey-testnet" className="contents">
-        <PasskeyTestnetNotice className="mt-4 px-4" />
+        <HomeNotice />
         <p role="status" data-testid="passkey-no-network" className="mt-6 px-4 text-center text-base text-dfxGray-800">
           {t(NO_NETWORK)}
         </p>
       </section>
     );
   }
-  const view = (mutinynetState: MutinynetState | undefined, waystone: WaystoneNetwork) => (
-    <section data-testid="passkey-testnet" className="contents">
-      <PasskeyTestnetNotice className="mt-4 px-4" />
-      <PasskeyAssetList
-        currency="CHF"
-        networkRows={networks.map((network) =>
-          network === 'mutinynet' ? mutinynetRow(mutinynetState, t) : waystoneRow(waystone, t),
-        )}
-        onCopyAddress={onCopyAddress}
-      />
-      <PasskeyWalletHistory
-        history={{
-          items: testnetHistory(
-            ...networks.map((network) =>
-              network === 'mutinynet'
-                ? mutinynetHistory(mutinynetState, t, locale)
-                : waystone.status === 'ready'
-                  ? waystone.history
-                  : [],
+  const view = (mutinynetState: MutinynetState | undefined, waystone: WaystoneNetwork) => {
+    const items = networks.map((network) =>
+      network === 'mutinynet' ? mutinynetNetwork(mutinynetState, t) : waystoneNetwork(waystone, t),
+    );
+    return (
+      // data-networks: the state of each network for the tests, which no row of the page names.
+      <section
+        data-testid="passkey-testnet"
+        data-networks={items.map((item) => `${item.network}=${item.state}`).join(' ')}
+        className="contents"
+      >
+        <HomeNotice />
+        <TestnetAssetList rows={rows} failed={failed} networks={items} onCopyAddress={onCopyAddress} />
+        {items
+          .filter((item) => item.detail !== undefined)
+          .map((item) => (
+            <NetworkNotice key={item.network} item={item} />
+          ))}
+        <PasskeyWalletHistory
+          history={{
+            items: testnetHistory(
+              ...networks.map((network) =>
+                network === 'mutinynet'
+                  ? mutinynetHistory(mutinynetState, t, locale)
+                  : waystone.status === 'ready'
+                    ? waystone.history
+                    : [],
+              ),
             ),
-          ),
-          hasMore: false,
-        }}
-      />
-    </section>
-  );
+            hasMore: false,
+          }}
+        />
+      </section>
+    );
+  };
   // Offline, and while the wallet is locked (a password account before its password unlocked the seed), nothing is read:
   // every network shows as unavailable, Receive and Send stay where they are.
   if (!online || !open.keys) return view(undefined, { status: 'unavailable' });

@@ -39,6 +39,15 @@ jest.mock('../components/home/wallet/wallet-client', () => ({
     openImportsWithPassword: (...args: unknown[]) => mockOpenImportsWithPassword(...args),
   }),
 }));
+// The payment the sheet follows after its submit (passkey-payment-status.ts, with its own test).
+let mockFollowed: { txid?: string; load: (txid: string) => Promise<unknown> };
+let mockRow: Record<string, unknown> | undefined;
+jest.mock('../components/home/wallet/passkey-payment-status', () => ({
+  useSubmittedPayment: (txid: string | undefined, load: (txid: string) => Promise<unknown>) => {
+    mockFollowed = { txid, load };
+    return txid && mockRow;
+  },
+}));
 // The package's checks of recovery words and names are tested in DFXswiss/packages; here stand-ins with the same codes.
 jest.mock('@dfx.swiss/wallet', () => ({
   IMPORT_SCRIPT_TYPES: ['wpkh', 'tr', 'sh-wpkh', 'pkh'],
@@ -85,6 +94,7 @@ import PasskeyImportsSheet, {
 import {
   getOpenPasskey,
   setOpenPasskey,
+  submittedPayment,
   wipeImports,
   type OpenPasskey,
 } from '../components/home/wallet/passkey-session';
@@ -586,6 +596,102 @@ describe('imported wallets sheet (M-03 part B)', () => {
     expect(mockHold).toEqual({ held: 0, taken: 1 });
   });
 
+  it('follows a sent payment of an import by the account answer of that import', async () => {
+    mockSend.mockImplementation(async (_params, confirm) => {
+      await confirm(PREPARED);
+      return { txid: 'c'.repeat(64) };
+    });
+    const imports = fakeImports();
+    await openSavings(imports);
+    await reviewPayment();
+    await act(async () => {
+      fireEvent.click(screen.getByText('Confirm and send'));
+    });
+    expect(await screen.findByText(`Sent. Transaction: ${'c'.repeat(64)}`)).toBeTruthy();
+    expect(mockFollowed.txid).toBe('c'.repeat(64));
+
+    // The payment's row comes from the account answer of this import; a failed read rejects, so it is repeated.
+    const row = { txid: 'c'.repeat(64), status: 'queued', broadcastAt: null };
+    (imports.account as jest.Mock).mockResolvedValueOnce({ outgoing: [row] });
+    await expect(mockFollowed.load(row.txid)).resolves.toEqual(row);
+    expect(imports.account).toHaveBeenLastCalledWith('one');
+    (imports.account as jest.Mock).mockRejectedValueOnce(new Error('offline'));
+    await expect(mockFollowed.load(row.txid)).rejects.toThrow('offline');
+  });
+
+  it('shows a refusal of Try again as an open outcome, whatever the row says of the network, and offers no new payment', async () => {
+    const txid = 'c'.repeat(64);
+    const payable = { ...PREPARED, prepare: { ...PREPARED.prepare, txid } };
+    const refused = Object.assign(submitFailure('submit-refused'), {
+      prepared: payable,
+      refusal: { code: 'BroadcastRejected', userMessage: 'Nothing left your wallet.', retryable: false },
+    });
+    mockSend.mockImplementation(async (_params, confirm) => {
+      await confirm(payable);
+      throw submitFailure('submit-unknown');
+    });
+    mockSubmit.mockRejectedValue(refused);
+    try {
+      for (const broadcastAt of [null, '2026-12-30T10:00:00.000Z']) {
+        const imports = fakeImports();
+        setOpenPasskey(session(imports));
+        const view = await openSavings(imports);
+        await reviewPayment();
+        await act(async () => {
+          fireEvent.click(screen.getByText('Confirm and send'));
+        });
+        mockRow = { txid, status: 'rejected', broadcastAt };
+        (imports.account as jest.Mock).mockResolvedValueOnce({ outgoing: [mockRow] });
+        await act(async () => {
+          fireEvent.click(screen.getByText('Try again'));
+        });
+        // The row of this import's own account answer is the one the sheet starts from (useSubmittedPayment).
+        expect(submittedPayment(txid)).toEqual(mockRow);
+        expect(screen.queryByText('Try again')).toBeNull();
+        expect(screen.queryByText(/^Sent\. Transaction/)).toBeNull();
+        const open = screen.getByTestId('passkey-import-not-final');
+        expect(open.textContent).toContain('Payment sent, outcome open');
+        expect(open.textContent).toContain('please do not pay again');
+        // The history of an import holds no state of a payment, so the sheet promises none.
+        expect(open.textContent).toContain('the history of this wallet lists it when you open the wallet again');
+        expect(open.textContent).not.toContain('shows its state');
+        expect(open.textContent).toContain(txid);
+        expect(screen.queryByText(/Nothing left your wallet/)).toBeNull();
+        expect(screen.queryByText('Review payment')).toBeNull();
+        view.unmount();
+      }
+    } finally {
+      mockRow = undefined;
+      setOpenPasskey(undefined);
+    }
+  });
+
+  // The kept payment is followed by the transaction it was prepared as: once wallet-api names it, it was sent.
+  it('shows a kept payment as sent once wallet-api names its prepared transaction, without Try again', async () => {
+    const txid = 'e'.repeat(64);
+    const payable = { ...PREPARED, prepare: { ...PREPARED.prepare, txid } };
+    mockSend.mockImplementation(async (_params, confirm) => {
+      await confirm(payable);
+      throw Object.assign(submitFailure('submit-unknown'), { prepared: payable });
+    });
+    mockRow = { txid, status: 'broadcast', broadcastAt: '2026-12-30T10:00:00.000Z' };
+    try {
+      await openSavings(fakeImports());
+      await reviewPayment();
+      await act(async () => {
+        fireEvent.click(screen.getByText('Confirm and send'));
+      });
+      expect(await screen.findByText(`Sent. Transaction: ${txid}`)).toBeTruthy();
+      expect(mockFollowed.txid).toBe(txid);
+      expect(screen.queryByText('Try again')).toBeNull();
+      expect(screen.queryByText('The payment may have been sent.')).toBeNull();
+      expect(mockSubmit).not.toHaveBeenCalled();
+      expect(mockSend).toHaveBeenCalledTimes(1);
+    } finally {
+      mockRow = undefined;
+    }
+  });
+
   it('cancels at the review without sending, and closes the review after a failure', async () => {
     mockSend.mockImplementation(async (_params, confirm) => {
       const ok = await confirm(PREPARED);
@@ -696,14 +802,9 @@ describe('imported wallets sheet (M-03 part B)', () => {
       retryable: false,
     };
     // The refusal of a confirmation carries its code as well (submitFailure types only the two fields it shows).
-    // wallet-api#176 outcome(): queued, or one of its three answers that nothing was ever queued.
+    // wallet-api#176 outcome(): queued, or its answer that nothing was ever queued (410 and 404 have their own test).
     const notSent: Record<string, [number, string]> = {
       PaymentNotSubmitted: [409, 'This payment was not sent. Nothing left your wallet.'],
-      PrepareExpired: [
-        410,
-        'This payment expired before it was sent. Nothing left your wallet. Please start a new payment.',
-      ],
-      PrepareNotFound: [404, 'This payment is not known. Nothing left your wallet. Please start a new payment.'],
     };
     for (const answer of ['sent', ...Object.keys(notSent)]) {
       mockSend.mockReset();
@@ -742,6 +843,168 @@ describe('imported wallets sheet (M-03 part B)', () => {
     }
   });
 
+  // Try again established that the kept payment was never sent and no longer can be: as on the other pages it is prepared
+  // again once, and sent only after its new review was confirmed.
+  it.each<[string, number, 'outcome' | 'submit', boolean]>([
+    ['PrepareExpired', 410, 'outcome', false],
+    ['PrepareNotFound', 404, 'outcome', true],
+    ['PrepareExpired', 410, 'submit', true],
+    ['PrepareNotFound', 404, 'submit', false],
+  ])(
+    'prepares a kept payment again once when Try again ends in %s (%s, by the %s, screen opened again: %s)',
+    async (code, statusCode, by, reopened) => {
+      const answer = Object.assign(new Error('x'), { statusCode, code, reason: 'superseded', retryable: false });
+      const refused = { code: 'TransactionConfirmationInvalid', userMessage: 'Not valid.', retryable: false };
+      const risen = { ...PREPARED, summary: { ...PREPARED.summary, fee: BigInt(500) } };
+      mockSend
+        .mockImplementationOnce(async (_params, confirm) => {
+          await confirm(PREPARED);
+          throw submitFailure('submit-unknown', by === 'outcome' ? refused : undefined);
+        })
+        .mockImplementationOnce(async (_params, confirm) => {
+          if (!(await confirm(risen))) throw Object.assign(new Error('no'), { code: 'send-cancelled' });
+          return { txid: 'c'.repeat(64) };
+        });
+      if (by === 'outcome') mockOutcome.mockRejectedValueOnce(answer);
+      else mockSubmit.mockRejectedValueOnce(Object.assign(submitFailure('submit-refused'), { cause: answer }));
+      await openSavings(fakeImports());
+      await reviewPayment();
+      await act(async () => {
+        fireEvent.click(screen.getByText('Confirm and send'));
+      });
+      if (reopened) {
+        // The form of the new screen is empty: the kept review names what is paid.
+        fireEvent.click(screen.getByText('Back'));
+        fireEvent.click(await screen.findByText('Savings'));
+      }
+      expect(await screen.findByText('The payment may have been sent.')).toBeTruthy();
+      expect(mockSend).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        fireEvent.click(screen.getByText('Try again'));
+      });
+      expect(await screen.findByText(/This payment had to be prepared again\. Nothing was sent\./)).toHaveTextContent(
+        'A newer payment was prepared in this wallet, for example on another device. The network fee changed from 0.00000200 BTC to 0.00000500 BTC.',
+      );
+      expect(mockSend).toHaveBeenCalledTimes(2);
+      expect(mockSend.mock.calls[1][0]).toEqual(mockSend.mock.calls[0][0]);
+      expect(screen.queryByRole('alert')).toBeNull();
+      // Nothing is being sent until the new review is confirmed.
+      expect(mockHold.held).toBe(0);
+      await act(async () => {
+        fireEvent.click(screen.getByText('Confirm and send'));
+      });
+      expect(await screen.findByText(`Sent. Transaction: ${'c'.repeat(64)}`)).toBeTruthy();
+      expect(mockSend).toHaveBeenCalledTimes(2);
+      expect(mockHold.held).toBe(0);
+    },
+  );
+
+  it('prepares no kept payment a third time, and none for a refusal of the node at Try again', async () => {
+    const answer = Object.assign(new Error('x'), { statusCode: 410, code: 'PrepareExpired', retryable: false });
+    mockSend.mockImplementationOnce(async (_params, confirm) => {
+      await confirm(PREPARED);
+      throw submitFailure('submit-unknown');
+    });
+    mockSend.mockImplementationOnce(async (_params, confirm) => {
+      await confirm(PREPARED);
+      throw answer;
+    });
+    mockSubmit.mockRejectedValueOnce(Object.assign(submitFailure('submit-refused'), { cause: answer }));
+    const view = await openSavings(fakeImports());
+    await reviewPayment();
+    for (const name of ['Confirm and send', 'Try again', 'Confirm and send']) {
+      await act(async () => {
+        fireEvent.click(screen.getByText(name));
+      });
+    }
+    expect(screen.getByRole('alert').textContent).toBe(
+      'This payment can no longer be sent. Nothing was sent. Please start it again.',
+    );
+    expect(mockSend).toHaveBeenCalledTimes(2);
+    view.unmount();
+
+    // The network may have had this payment before and may still confirm it.
+    mockSend.mockReset();
+    mockSend.mockImplementationOnce(async (_params, confirm) => {
+      await confirm(PREPARED);
+      throw submitFailure('submit-unknown');
+    });
+    const rejected = { code: 'BroadcastRejected', reason: 'feeTooLow', userMessage: 'Refused.', retryable: false };
+    mockSubmit.mockRejectedValueOnce(submitFailure('submit-refused', rejected));
+    await openSavings(fakeImports());
+    await reviewPayment();
+    for (const name of ['Confirm and send', 'Try again']) {
+      await act(async () => {
+        fireEvent.click(screen.getByText(name));
+      });
+    }
+    expect(screen.getByText('The payment may have been sent.')).toBeTruthy();
+    expect(screen.queryByText('Refused.')).toBeNull();
+    expect(mockSend).toHaveBeenCalledTimes(1);
+  });
+
+  // A refusal of the node does not prove that no node has the payment, and a payment prepared again could spend other
+  // coins: it is shown as sent by its row, or kept as unknown without one, and never prepared again.
+  it.each([
+    ['BroadcastRejected', 'feeTooLow', 'rejected'],
+    ['BroadcastRejected', 'inputsSpent', 'rejected'],
+    ['BroadcastRejected', 'refusedAfterSent', 'rejected'],
+    ['PaymentSpedUp', undefined, 'replaced'],
+  ])('never prepares a payment again whose submit was refused with %s (%s)', async (code, reason, status) => {
+    const txid = 'c'.repeat(64);
+    const payable = { ...PREPARED, prepare: { ...PREPARED.prepare, txid } };
+    const refusal = { code, reason, userMessage: 'Nothing left your wallet.', retryable: false };
+    mockSend.mockImplementation(async (_params, confirm) => {
+      await confirm(payable);
+      throw Object.assign(submitFailure('submit-refused', refusal as never), { prepared: payable });
+    });
+    try {
+      for (const row of [{ txid, status, broadcastAt: null }, undefined]) {
+        const imports = fakeImports();
+        setOpenPasskey(session(imports));
+        mockSend.mockClear();
+        const view = await openSavings(imports);
+        await reviewPayment();
+        mockRow = row;
+        (imports.account as jest.Mock).mockResolvedValueOnce({ outgoing: row ? [row] : [] });
+        await act(async () => {
+          fireEvent.click(screen.getByText('Confirm and send'));
+        });
+        if (!row) expect(screen.getByText('The payment may have been sent.')).toBeTruthy();
+        else if (status === 'rejected') expect(screen.getByTestId('passkey-import-not-final')).toBeTruthy();
+        else expect(screen.getByText(`Sent. Transaction: ${txid}`)).toBeTruthy();
+        expect(screen.queryByText('Try again') !== null).toBe(!row);
+        expect(screen.queryByText(/had to be prepared again/)).toBeNull();
+        expect(screen.queryByText(/Nothing left your wallet/)).toBeNull();
+        expect(mockSend).toHaveBeenCalledTimes(1);
+        view.unmount();
+      }
+    } finally {
+      mockRow = undefined;
+      setOpenPasskey(undefined);
+    }
+  });
+
+  // DFXswiss/wallet-api#430: the prepare built exactly a transaction that was sent already.
+  it('says that exactly this payment was already sent, and prepares nothing by itself', async () => {
+    const sentence =
+      'This payment is already on its way, so it is not sent a second time. If it is not confirmed yet, you can speed it up or cancel it where the wallet offers this.';
+    mockSend.mockRejectedValueOnce(
+      Object.assign(new Error('PaymentUnresolved'), {
+        statusCode: 409,
+        code: 'PaymentUnresolved',
+        reason: 'alreadySent',
+        userMessage: sentence,
+        retryable: false,
+      }),
+    );
+    await openSavings(fakeImports());
+    await reviewPayment();
+    expect((await screen.findByRole('alert')).textContent).toBe(sentence);
+    expect(screen.queryByText('Try again')).toBeNull();
+    expect(mockSend).toHaveBeenCalledTimes(1);
+  });
+
   // The passkey gate of the payment (wallet-api transactionPasskeyConfirmation) stopped it after the review: nothing was
   // signed, and the sheet shows the gate's own sentence, not the general error.
   it.each([
@@ -769,7 +1032,6 @@ describe('imported wallets sheet (M-03 part B)', () => {
   // wiped) refused. Nothing was signed, the prepare is released: the sheet names that, never the package's own English
   // sentence, and offers no Try again of a payment that no longer exists.
   it.each([
-    ['prepare-expired', 'This payment has expired. Nothing was sent. Please start it again.'],
     [
       'prepare-changed',
       'The payment no longer matches what you confirmed. Nothing was sent. Please start the payment again.',
@@ -791,6 +1053,57 @@ describe('imported wallets sheet (M-03 part B)', () => {
     expect(screen.queryByText('Try again')).toBeNull();
     expect(mockSubmit).not.toHaveBeenCalled();
     view.unmount();
+  });
+
+  it('prepares a payment that can no longer be sent again once and sends it only after a new confirmation', async () => {
+    const risen = { ...PREPARED, summary: { ...PREPARED.summary, fee: BigInt(500) } };
+    const ended = Object.assign(new Error('gone'), { code: 'PrepareExpired', reason: 'superseded' });
+    const run = (prepared: unknown, end?: unknown) =>
+      mockSend.mockImplementationOnce(async (_params, confirm) => {
+        if (!(await confirm(prepared))) throw Object.assign(new Error('no'), { code: 'send-cancelled' });
+        if (end) throw end;
+        return { txid: 'c'.repeat(64) };
+      });
+    const confirm = () =>
+      act(async () => {
+        fireEvent.click(screen.getByText('Confirm and send'));
+      });
+    run(PREPARED, ended);
+    run(risen);
+    const view = await openSavings(fakeImports());
+    await reviewPayment();
+    await confirm();
+    expect(await screen.findByText(/This payment had to be prepared again\. Nothing was sent\./)).toHaveTextContent(
+      'A newer payment was prepared in this wallet, for example on another device. The network fee changed from 0.00000200 BTC to 0.00000500 BTC.',
+    );
+    expect(mockSend).toHaveBeenCalledTimes(2);
+    expect(mockSend.mock.calls[1][0]).toEqual(mockSend.mock.calls[0][0]);
+    await confirm();
+    expect(await screen.findByText(`Sent. Transaction: ${'c'.repeat(64)}`)).toBeTruthy();
+    expect(mockSend).toHaveBeenCalledTimes(2);
+    expect(mockHold.held).toBe(0);
+    view.unmount();
+
+    // The second end in a row shows the message; nothing is prepared a third time.
+    // Also as the refusal of the submit, whatever sentence wallet-api sends with it.
+    const expired = { code: 'PrepareExpired', userMessage: 'This payment has expired.', retryable: false };
+    const refused = submitFailure('submit-refused', expired);
+    for (const end of [ended, refused]) {
+      mockSend.mockClear();
+      run(PREPARED, end);
+      run(PREPARED, end);
+      const again = await openSavings(fakeImports());
+      await reviewPayment();
+      await confirm();
+      await screen.findByText(/This payment had to be prepared again/);
+      await confirm();
+      expect(screen.getByRole('alert').textContent).toBe(
+        'This payment can no longer be sent. Nothing was sent. Please start it again.',
+      );
+      expect(screen.queryByText('Try again')).toBeNull();
+      expect(mockSend).toHaveBeenCalledTimes(2);
+      again.unmount();
+    }
   });
 
   it.each([
@@ -826,6 +1139,32 @@ describe('imported wallets sheet (M-03 part B)', () => {
     expect(screen.queryByText('Try again')).toBeNull();
     fireEvent.click(screen.getByText('Cancel'));
     expect(screen.getByText('Review payment')).toBeTruthy();
+  });
+
+  // DFXswiss/wallet-api#430: the payment was submitted already or cancelled in a block, not refused.
+  it.each([
+    ['PrepareAlreadySubmitted', 'This payment was already submitted.', 'Close'],
+    ['PaymentCancelled', 'This payment was cancelled. The coins are back in your wallet.', 'Cancel'],
+  ])('shows only the sentence of %s, and prepares and submits nothing again', async (code, userMessage, leave) => {
+    mockSend.mockImplementation(async (_params, confirm) => {
+      await confirm(PREPARED);
+      throw submitFailure('submit-refused', { code, userMessage, retryable: false } as never);
+    });
+    await openSavings(fakeImports());
+    mockSend.mockClear();
+    await reviewPayment();
+    await act(async () => {
+      fireEvent.click(screen.getByText('Confirm and send'));
+    });
+    expect(screen.getByRole('alert').textContent).toBe(userMessage);
+    expect(screen.queryByText('Try again')).toBeNull();
+    // A payment that is or may be out is not offered a second time: its form is empty.
+    const kept = screen.getAllByRole('button', { name: leave });
+    fireEvent.click(kept[kept.length - 1]);
+    const out = leave === 'Close';
+    expect(screen.getByLabelText('Recipient address')).toHaveValue(out ? '' : 'bc1qdest');
+    expect(screen.getByLabelText('Amount in BTC')).toHaveValue(out ? '' : '0.000015');
+    expect(mockSend).toHaveBeenCalledTimes(1);
   });
 
   it('shows wallet-api words next to a payment whose outcome is unknown, and offers to submit it again', async () => {
