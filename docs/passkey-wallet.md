@@ -2007,16 +2007,22 @@ App und wallet-api lassen sich deshalb in jeder Reihenfolge ausliefern; einen ei
   Start abgelehnt (neue Wallet oder eine des früheren Netzes), führt ein Ereignis ihn sofort neu aus, auch wenn der Knoten
   eine Wartezeit nannte: Es kann das Ereignis sein, dass er wieder antwortet. Nur die Wartezeit für zu viele Aufrufe hält
   die Wallet ein und startet gleich danach. Jedem Ereignis folgt sofort ein Lesen, zwischen zweien liegen mindestens
-  500 ms: Mit dem Sammeln der Ereignisse (250 ms) hält die Wallet keines länger als 750 ms zurück. Ereignisse, deren Art
-  Waystone nie betrifft (`history`, `fiat`, `portfolio`, `contacts`, `deuroFrankencoin`, `swapAssets`, `spark`), lösen kein
-  Lesen aus. Länger wartet die Wallet nur, wenn wallet-api selbst ablehnt: Es lässt 600 Lesungen und 120 Schreibaufrufe je
+  500 ms: Mit dem Sammeln der Ereignisse (250 ms) hält die Wallet keines länger als 750 ms zurück. Scheitert das Lesen
+  oder der Start, den ein Ereignis oder eine eigene Zahlung ausgelöst hat, wiederholt die Wallet ihn von selbst, ohne
+  weiteres Ereignis und ohne auf den Zeitplan zu warten: sobald die Wartezeit von wallet-api (`retryAfter`) vorbei ist,
+  ohne Wartezeit (kein Netz, 5xx) nach rund 1 s, 2 s, 4 s und so weiter bis höchstens 30 s, wie die Bitcoin-Ansichten.
+  Nach fünf solchen Starts, die die Adresse registriert haben, gelten die Abstände von oben (15 s bis 5 min), damit das
+  Schreibbudget reicht. Eine endgültige Ablehnung (4xx ausser 408 und 429) wiederholt nur noch der Zeitplan. Ereignisse, deren Art
+  Waystone nie betrifft (`history`, `fiat`, `portfolio`, `contacts`, `deuroFrankencoin`, `swapAssets`, `spark`, `evmHead`),
+  lösen kein Lesen aus. Länger wartet die Wallet nur, wenn wallet-api selbst ablehnt: Es lässt 600 Lesungen und 120 Schreibaufrufe je
   Konto in einer gleitenden Stunde zu, über alle Fenster und Geräte zusammen, und meldet auch jede neue Blockhöhe. Eine
   Lesung alle 6 s beantwortet es dauerhaft; kommen sie schneller, lehnt es irgendwann mit 429 ab und nennt die
   Wartezeit, bis die älteste Lesung eine Stunde alt ist (nach 600 Lesungen in kurzer Zeit fast eine Stunde). So lange
   zeigt die Wallet den Hinweis mit **Try again** und liest gleich danach; das ist eine Grenze von wallet-api, keine der
   App. Nach Zeitplan (15 s) liest sie nur, wenn die
   Sitzung keinen Ereignis-Strom hat (`liveUpdates` aus oder abgelehnt) oder um ein abgelehntes Lesen zu wiederholen; ist der
-  Strom unterbrochen, lädt die Wallet wie überall alle 60 s. Findet nur dieses Laden etwas Neues, schreibt sie das als
+  Strom unterbrochen, lädt die Wallet wie überall alle 60 s. Findet nur ein solches Laden nach Zeitplan (15 s oder 60 s)
+  etwas Neues, das kein Ereignis angekündigt hat, schreibt sie das als
   Fehler des Ereignisweges in die Konsole, ohne Daten der Wallet (`noteNews` von `passkey-live.ts`).
   Eine erneute Registrierung derselben Adresse ändert bei wallet-api nichts und löst keine zweite Startgutschrift aus.
 - **Guthaben und Verlauf:** Der Betragsschritt von **Send** nennt das bestätigte Guthaben auf Waystone. Der gemeinsame Verlauf zeigt die Startgutschrift mit ihrem Zustand, die empfangenen Beträge

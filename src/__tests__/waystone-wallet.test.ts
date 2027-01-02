@@ -532,6 +532,19 @@ describe("wallet-api's rules generation", () => {
     });
   });
 
+  it("names wallet-api's status of a refusal whose code does not say whether the call can succeed later", async () => {
+    callingPackage();
+    const api = apiWith();
+    api.waystoneLiveAccount.mockRejectedValue(
+      Object.assign(new Error('x'), { code: 'SomethingElse', statusCode: 403 }),
+    );
+    await expect(openWallet(jest.fn(), api).account()).resolves.toEqual({
+      kind: 'error',
+      code: 'waystone-request-failed',
+      statusCode: 403,
+    });
+  });
+
   it("keeps wallet-api's own refusal of a call", async () => {
     callingPackage();
     const api = apiWith();

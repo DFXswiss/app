@@ -255,7 +255,7 @@ describe('the version Waystone follows', () => {
   }
   const changed = (...kinds: string[]) => ({ event: 'changed', data: JSON.stringify({ kinds }) });
 
-  it.each(['history', 'fiat', 'portfolio', 'deuroFrankencoin', 'swapAssets', 'contacts'])(
+  it.each(['history', 'fiat', 'portfolio', 'deuroFrankencoin', 'swapAssets', 'contacts', 'evmHead'])(
     'is not raised by an event of the kind %s alone',
     async (kind) => {
       expect(await rises((onEvent) => onEvent(changed(kind, 'spark')))).toEqual([1, 0]);

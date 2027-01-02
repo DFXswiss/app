@@ -208,9 +208,11 @@ const SPARK_KIND = 'spark';
 
 // The kinds that never stand for a change of Waystone: wallet-api announces each of those, the state of its node included,
 // as `chain` (DFXswiss/wallet-api#450; all kinds: its src/live-events/live-events.channel.ts). `chain` stands for Bitcoin
-// and EVM too, so some of its events bring Waystone nothing. A kind this list does not name counts as one that may.
+// and EVM too, so some of its events bring Waystone nothing. `evmHead`, a new block of an EVM network, goes to every open
+// stream up to twice a second. A kind this list does not name counts as one that may.
 const KINDS_WITHOUT_WAYSTONE: ReadonlySet<string> = new Set([
   SPARK_KIND,
+  'evmHead',
   'history',
   'fiat',
   'portfolio',

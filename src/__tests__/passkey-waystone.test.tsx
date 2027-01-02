@@ -102,6 +102,7 @@ import {
   WAYSTONE_EVENT_GAP_MS,
   WAYSTONE_HISTORY_NETWORK,
   WAYSTONE_POLL_MS,
+  WAYSTONE_QUICK_START_REPEATS,
   WAYSTONE_RECIPIENT_TEXTS,
   WAYSTONE_RETRY_AFTER_MAX_MS,
   WAYSTONE_REVIEW_CANCELLED,
@@ -2125,9 +2126,17 @@ describe('the events of wallet-api', () => {
     return reads();
   }
 
+  // The shortest waits of liveRetryDelay: 500 ms, 1 s, 2 s ...
+  let jitter: jest.SpyInstance | undefined;
+  function shortestRetries(): void {
+    jitter = jest.spyOn(Math, 'random').mockReturnValue(0);
+  }
+
   afterEach(() => {
     act(() => stop?.());
     stop = undefined;
+    jitter?.mockRestore();
+    jitter = undefined;
   });
 
   it('reads the account at once on an event and shows the new state', async () => {
@@ -2180,6 +2189,187 @@ describe('the events of wallet-api', () => {
     // Answered again: the timer has ended.
     await advance(10 * WAYSTONE_POLL_MS);
     expect(reads()).toBe(start + 2);
+  });
+
+  // One event and no further one: its refused read is repeated by itself (CONTRIBUTING.md, hard rule, points 1 and 3).
+  it("repeats the refused read of a lone event as soon as wallet-api's wait has passed, each time", async () => {
+    const start = await readyWithStream();
+    wallet.account
+      .mockResolvedValueOnce(refused('waystone-request-failed', 2))
+      .mockResolvedValueOnce(refused('waystone-request-failed', 3));
+    await changed();
+    expect(reads()).toBe(start + 1);
+    await advance(2_000 - 1);
+    expect(reads()).toBe(start + 1);
+    await advance(1);
+    expect(reads()).toBe(start + 2);
+    await advance(3_000 - 1);
+    expect(reads()).toBe(start + 2);
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    await advance(1);
+    expect(reads()).toBe(start + 3);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await advance(10 * WAYSTONE_POLL_MS);
+    expect(reads()).toBe(start + 3);
+  });
+
+  it.each([
+    ['no answer', refused('waystone-request-failed')],
+    ['a server error', { ...refused('waystone-request-failed'), statusCode: 503 }],
+    ['a timeout', { ...refused('waystone-request-failed'), statusCode: 408 }],
+    ['a node that is down', refused('waystone-node-unavailable')],
+  ])('repeats the read of a lone event that ended in %s with growing waits', async (_case, refusal) => {
+    shortestRetries();
+    const start = await readyWithStream();
+    wallet.account.mockResolvedValueOnce(refusal).mockResolvedValueOnce(refusal);
+    await changed();
+    expect(reads()).toBe(start + 1);
+    await advance(500 - 1);
+    expect(reads()).toBe(start + 1);
+    await advance(1);
+    expect(reads()).toBe(start + 2);
+    await advance(1_000 - 1);
+    expect(reads()).toBe(start + 2);
+    expect(screen.getByTestId('waystone-retry')).toBeInTheDocument();
+    await advance(1);
+    expect(reads()).toBe(start + 3);
+    expect(screen.queryByTestId('waystone-retry')).not.toBeInTheDocument();
+    await advance(10 * WAYSTONE_POLL_MS);
+    expect(reads()).toBe(start + 3);
+  });
+
+  it('follows a new event at once while the repeat of an earlier one waits', async () => {
+    const start = await readyWithStream();
+    wallet.account.mockResolvedValueOnce(refused('waystone-node-unavailable', 60));
+    await changed();
+    await advance(WAYSTONE_EVENT_GAP_MS);
+    expect(reads()).toBe(start + 1);
+    await changed();
+    expect(reads()).toBe(start + 2);
+    await advance(10 * WAYSTONE_POLL_MS);
+    expect(reads()).toBe(start + 2);
+  });
+
+  it('leaves a read wallet-api refuses for good to the timer, and follows the next event', async () => {
+    shortestRetries();
+    const start = await readyWithStream();
+    wallet.account.mockResolvedValueOnce({ ...refused('waystone-request-failed'), statusCode: 403 });
+    await changed();
+    await advance(WAYSTONE_POLL_MS - 1);
+    expect(reads()).toBe(start + 1);
+    await changed();
+    expect(reads()).toBeGreaterThan(start + 1);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('repeats the read of an event that came while an earlier read was refused for good', async () => {
+    shortestRetries();
+    const start = await readyWithStream();
+    let finish!: (value: WaystoneResult<WaystoneAccount>) => void;
+    wallet.account
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+      )
+      .mockResolvedValueOnce(refused('waystone-request-failed'));
+    await changed();
+    await changed();
+    await advance(WAYSTONE_EVENT_GAP_MS);
+    await act(async () => finish({ ...refused('waystone-request-failed'), statusCode: 403 }));
+    await flush();
+    expect(reads()).toBe(start + 2);
+    await advance(500);
+    expect(reads()).toBe(start + 3);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('repeats nothing on a hidden page, and reads at once when it shows again', async () => {
+    const start = await readyWithStream();
+    wallet.account.mockResolvedValueOnce(refused('waystone-request-failed', 2));
+    await changed();
+    const show = (state: DocumentVisibilityState) => {
+      visibility = state;
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+    };
+    show('hidden');
+    await advance(10 * WAYSTONE_POLL_MS);
+    expect(reads()).toBe(start + 1);
+    show('visible');
+    await advance(LIVE_DEBOUNCE_MS);
+    expect(reads()).toBe(start + 2);
+  });
+
+  it('repeats nothing while the browser is offline, and reads at once when it is online again', async () => {
+    const start = await readyWithStream();
+    wallet.account.mockResolvedValueOnce(refused('waystone-request-failed', 2));
+    await changed();
+    const onLine = jest.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    act(() => {
+      window.dispatchEvent(new Event('offline'));
+    });
+    await advance(5_000);
+    expect(reads()).toBe(start + 1);
+    onLine.mockRestore();
+    act(() => {
+      window.dispatchEvent(new Event('online'));
+    });
+    await advance(LIVE_DEBOUNCE_MS);
+    expect(reads()).toBe(start + 2);
+  });
+
+  it('owes a new session nothing of an event of the earlier one', async () => {
+    shortestRetries();
+    await readyWithStream();
+    wallet.account.mockResolvedValue(refused('waystone-request-failed'));
+    await changed();
+    const left = reads();
+    const later = makeWallet();
+    later.address.mockResolvedValueOnce(refused('waystone-request-failed'));
+    mockOpen.mockReturnValue({ kind: 'open', wallet: later });
+    reopenWith({ ...SESSION, token: 'token-2' });
+    await flush();
+    await advance(WAYSTONE_POLL_MS - 1);
+    expect(reads()).toBe(left);
+    expect(later.address).toHaveBeenCalledTimes(1);
+    await advance(1);
+    expect(later.address).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps an event whose read a quiet reopen cut off, and repeats the refused start of the new wallet for it', async () => {
+    const start = await readyWithStream();
+    mockGate.mockResolvedValue(undefined);
+    wallet.send = jest.fn(async () => {
+      await confirm(PAYMENT);
+      return refused('waystone-triple-confirmation-refused');
+    });
+    const first = wallet;
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    const sheet = sendView();
+    const field = within(sheet).getByLabelText('Waystone address');
+    (field as HTMLInputElement).value = DEST;
+    fireEvent.keyDown(field, { key: 'Enter' });
+    fireEvent.change(within(sheet).getByLabelText('Amount in sats (at least 1000)'), { target: { value: '2000' } });
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Continue' }));
+    await flush();
+    // The read of the event never answers: the reopen drops it.
+    first.account.mockReturnValueOnce(new Promise(() => undefined));
+    await changed();
+    expect(reads()).toBe(start + 1);
+    const again = makeWallet();
+    again.address.mockResolvedValueOnce(refused('waystone-request-failed', 2));
+    mockOpen.mockReturnValue({ kind: 'open', wallet: again });
+    fireEvent.click(within(sheet).getByTestId('waystone-confirm'));
+    await flush();
+    await flush();
+    expect(first.dispose).toHaveBeenCalledTimes(1);
+    expect(again.address).toHaveBeenCalledTimes(1);
+    await advance(2_000 - 1);
+    expect(again.address).toHaveBeenCalledTimes(1);
+    await advance(1);
+    expect(again.address).toHaveBeenCalledTimes(2);
   });
 
   it('reads by the timer once wallet-api refuses the session its stream', async () => {
@@ -2426,6 +2616,48 @@ describe('the events of wallet-api', () => {
       expect(lost()).toEqual([]);
     });
 
+    // 403: wallet-api has no stream for this session any more, and only the fallback timer reads.
+    async function refuseForGood(): Promise<void> {
+      await act(async () => refuseStream(new WalletStreamRefused(403, 'WalletFeatureDisabled')));
+      await flush();
+    }
+
+    it('logs news the fallback timer found once wallet-api refused the stream', async () => {
+      const start = await readyWithStream();
+      await refuseForGood();
+      await advance(WAYSTONE_POLL_MS);
+      expect(reads()).toBe(start + 1);
+      expect(lost()).toEqual([]);
+      wallet.account.mockResolvedValue(NEWS());
+      await advance(WAYSTONE_POLL_MS);
+      expect(screen.getByTestId('waystone-balance')).toHaveTextContent('42000 sats');
+      expect(lost()).toEqual([[LOST_LIVE_EVENT]]);
+      await advance(WAYSTONE_POLL_MS);
+      expect(reads()).toBe(start + 3);
+      expect(lost()).toHaveLength(1);
+    });
+
+    it('logs nothing for the news of an event the refused stream still brought', async () => {
+      await readyWithStream();
+      wallet.account.mockResolvedValueOnce(refused('waystone-request-failed', 20));
+      await changed();
+      await refuseForGood();
+      wallet.account.mockResolvedValue(NEWS());
+      await advance(20_000);
+      expect(screen.getByTestId('waystone-balance')).toHaveTextContent('42000 sats');
+      expect(lost()).toEqual([]);
+    });
+
+    it('logs the news the timer finds after wallet-api refused the read of an event for good', async () => {
+      await readyWithStream();
+      wallet.account.mockResolvedValueOnce({ ...refused('waystone-request-failed'), statusCode: 403 });
+      await changed();
+      wallet.account.mockResolvedValue(NEWS());
+      await advance(WAYSTONE_POLL_MS);
+      expect(screen.getByTestId('waystone-balance')).toHaveTextContent('42000 sats');
+      expect(lost()).toHaveLength(1);
+    });
+
     it('compares nothing with the account of another session', async () => {
       await readyWithStream();
       await breakStream();
@@ -2516,6 +2748,63 @@ describe('the events of wallet-api', () => {
       expect(screen.getByTestId('waystone-balance')).toBeInTheDocument();
     });
 
+    // The start a lone event asked for is refused at one of its three calls.
+    const REFUSED_AT: [string, (refusal: ReturnType<typeof refused>) => void][] = [
+      ['its first read', (refusal) => wallet.account.mockResolvedValueOnce(refusal)],
+      ['the registration', (refusal) => wallet.address.mockResolvedValueOnce(refusal)],
+      [
+        'the read after it',
+        (refusal) => wallet.account.mockResolvedValueOnce(ok(account(before))).mockResolvedValueOnce(refusal),
+      ],
+    ];
+
+    it.each(REFUSED_AT)(
+      "repeats the start of a lone event once wallet-api's wait has passed: %s",
+      async (_at, refuse) => {
+        wallet.address.mockResolvedValueOnce(refused('waystone-request-failed'));
+        await readyWithStream();
+        refuse(refused('waystone-request-failed', 2));
+        await changed();
+        const count = reads();
+        await advance(2_000 - 1);
+        expect(reads()).toBe(count);
+        expect(screen.queryByTestId('waystone-balance')).not.toBeInTheDocument();
+        await advance(1);
+        expect(screen.getByTestId('waystone-balance')).toHaveTextContent('10000 sats');
+        expect(screen.queryByTestId('waystone-retry')).not.toBeInTheDocument();
+      },
+    );
+
+    it.each(REFUSED_AT)('repeats the start of a lone event that got no answer: %s', async (_at, refuse) => {
+      shortestRetries();
+      wallet.address.mockResolvedValueOnce(refused('waystone-request-failed'));
+      await readyWithStream();
+      refuse(refused('waystone-request-failed'));
+      await changed();
+      await advance(500 - 1);
+      expect(screen.queryByTestId('waystone-balance')).not.toBeInTheDocument();
+      await advance(1);
+      expect(screen.getByTestId('waystone-balance')).toHaveTextContent('10000 sats');
+    });
+
+    it("starts again once wallet-api's wait has passed for a lone event that came while the start ran", async () => {
+      let refuse!: () => void;
+      wallet.address.mockReturnValueOnce(
+        new Promise((resolve) => {
+          refuse = () => resolve(refused('waystone-request-failed', 2));
+        }),
+      );
+      await readyWithStream();
+      await changed();
+      await act(async () => refuse());
+      await flush();
+      await advance(2_000 - 1);
+      expect(registrations()).toBe(1);
+      await advance(1);
+      expect(registrations()).toBe(2);
+      expect(screen.getByTestId('waystone-balance')).toBeInTheDocument();
+    });
+
     it("keeps to wallet-api's wait for too many calls, and starts again as soon as it has passed", async () => {
       wallet.address.mockResolvedValueOnce(refused('waystone-request-failed', 40));
       await readyWithStream();
@@ -2529,7 +2818,26 @@ describe('the events of wallet-api', () => {
     });
   });
 
+  it.each([
+    ['without an answer', refused('waystone-request-failed')],
+    ['by a node that names a short wait', refused('waystone-node-unavailable', 1)],
+  ])('keeps the registrations one event repeats for an hour within the live writes: %s', async (_case, refusal) => {
+    shortestRetries();
+    wallet.address.mockResolvedValue(refusal);
+    await readyWithStream();
+    await changed();
+    // In steps: each repeat is set only once the refusal before it was taken in.
+    for (let elapsed = 0; elapsed < 20_000; elapsed += 500) await advance(500);
+    // Quick at first.
+    expect(wallet.address.mock.calls.length).toBeGreaterThanOrEqual(2 + WAYSTONE_QUICK_START_REPEATS);
+    for (let elapsed = 0; elapsed < HOUR_MS; elapsed += 5_000) await advance(5_000);
+    // More than half of the hour's writes stay for payments.
+    expect(wallet.address.mock.calls.length).toBeLessThan(LIVE_WRITES_PER_HOUR / 2);
+  });
+
   it("starts again at once on every event of a refused registration, until wallet-api's writes are used up", async () => {
+    // Without jitter the repeat of the first refusal falls between two events, not into the count of one.
+    shortestRetries();
     const registrations = () => wallet.address.mock.calls.length;
     const wait = 3_000;
     let refusedAt = 0;

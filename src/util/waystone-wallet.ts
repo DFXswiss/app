@@ -141,9 +141,13 @@ export const WAYSTONE_ERROR_CODES: readonly WaystoneErrorCode[] = [
   'waystone-triple-confirmation-rejected',
 ];
 
-/** One call of the Waystone wallet: its answer, or the code of its refusal (with wallet-api's `retryAfter`). */
+/**
+ * One call of the Waystone wallet: its answer, or the code of its refusal (with wallet-api's `retryAfter`). `statusCode` is
+ * wallet-api's HTTP status where the code alone does not say whether the same call can succeed later
+ * (`waystone-request-failed`).
+ */
 export type WaystoneResult<T> =
-  { kind: 'ok'; value: T } | { kind: 'error'; code: WaystoneErrorCode; retryAfter?: number };
+  { kind: 'ok'; value: T } | { kind: 'error'; code: WaystoneErrorCode; retryAfter?: number; statusCode?: number };
 
 /**
  * The Waystone wallet of one unlocked wallet session. No call throws. Its keys are made once, when it opens; every call
@@ -305,11 +309,12 @@ function errorCode(error: unknown): WaystoneErrorCode {
   return (WAYSTONE_ERROR_CODES as readonly unknown[]).includes(code) ? (code as WaystoneErrorCode) : 'failed';
 }
 
-// wallet-api's `retryAfter` (seconds) of a refusal, which the package keeps as the error's `cause`.
-function retryAfterOf(error: unknown): number | undefined {
+// A number of wallet-api's refusal, which the package keeps as the error's `cause`: its `retryAfter` (seconds) or its
+// HTTP status.
+function causeNumber(error: unknown, name: 'retryAfter' | 'statusCode'): number | undefined {
   const cause = typeof error === 'object' && error !== null ? (error as { cause?: unknown }).cause : undefined;
   const value =
-    typeof cause === 'object' && cause !== null ? (cause as { retryAfter?: unknown }).retryAfter : undefined;
+    typeof cause === 'object' && cause !== null ? (cause as Partial<Record<typeof name, unknown>>)[name] : undefined;
   return typeof value === 'number' ? value : undefined;
 }
 
@@ -317,9 +322,15 @@ async function result<T>(run: () => Promise<T>): Promise<WaystoneResult<T>> {
   try {
     return { kind: 'ok', value: await run() };
   } catch (error) {
-    const retryAfter = retryAfterOf(error);
+    const retryAfter = causeNumber(error, 'retryAfter');
     const code = errorCode(error);
-    return retryAfter === undefined ? { kind: 'error', code } : { kind: 'error', code, retryAfter };
+    const statusCode = code === 'waystone-request-failed' ? causeNumber(error, 'statusCode') : undefined;
+    return {
+      kind: 'error',
+      code,
+      ...(retryAfter === undefined ? {} : { retryAfter }),
+      ...(statusCode === undefined ? {} : { statusCode }),
+    };
   }
 }
 
