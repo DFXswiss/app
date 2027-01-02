@@ -7,8 +7,10 @@ import {
   StyledInfoText,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
+import { useSessionUser } from '../contexts/session-user.context';
 import { useSettingsContext } from '../contexts/settings.context';
 import { useWalletDesign } from '../contexts/wallet-design.context';
+import { useCustomerUser } from '../hooks/customer-user.hook';
 import { useKycHelper } from '../hooks/kyc-helper.hook';
 import { useNavigation } from '../hooks/navigation.hook';
 import { useReportDisplayedError } from '../hooks/report-displayed-error.hook';
@@ -191,12 +193,21 @@ export function QuoteErrorHint({
 }): JSX.Element {
   const { translate } = useSettingsContext();
   const { canRequestLimitIncrease } = useKycHelper();
+  const { isSettled } = useCustomerUser();
+  const { session } = useSessionUser();
   const getHint = useQuoteErrorText(type);
   const runAction = useQuoteErrorActions();
   const walletDesign = useWalletDesign();
   const standalonePrimaryColor = walletDesign ? StyledButtonColor.BLUE : undefined;
 
-  const hint = message ?? getHint(error);
+  // An error whose text and action follow the user's capability (the limit request or the KYC process, with the user's
+  // limit) waits while a signed-in session's user is not settled (loading, a running refresh, a dispute): it shows and
+  // reports nothing until the answer is in, so an unsettled user reads neither as denied nor as granted. Without a
+  // session there is no user to wait for, and the hint follows the missing user as before.
+  const waitsForUser =
+    session !== undefined && !isSettled && quoteErrorAction(error, true) !== quoteErrorAction(error, false);
+
+  const hint = waitsForUser ? undefined : (message ?? getHint(error));
   useReportDisplayedError(hint != null ? hint || String(error) : undefined, 'QuoteError');
   const action = quoteErrorAction(error, canRequestLimitIncrease);
 
