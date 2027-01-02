@@ -130,6 +130,7 @@ import {
   openSettingsGroup,
   openWallet,
   recoveryWords,
+  regtestAccountPartial,
   registerPasswordWallet,
   registerWallet,
   reloadUntilShown,
@@ -213,6 +214,7 @@ import {
   waitForAccountSynced,
   waitForChainTip,
   walletAccountOfCredential,
+  walletApiConfig,
   walletApiFeature,
   walletApiGet,
   resetPriceSeries,
@@ -1385,10 +1387,13 @@ test.describe('Passkey wallet with wallet-api', () => {
     // wallet opens, on Reload data and through its live updates (on every wallet-api event, on each `ready` of the
     // stream, every 60 s while the stream is down, when the window gets the focus and when the tab becomes visible
     // again); the case reloads the data until the new state shows, so it does not depend on which of these brings it
-    // first. While portfolioHistory is off, the desk shows the total with the earlier balance chart, no chart of the
-    // portfolio and no asset list, and asks wallet-api for neither the portfolio nor the asset registry; the case then
-    // checks the history and the transaction page and ends before the valuation in another currency and the failing
-    // price source, which only the portfolio shows.
+    // first. While portfolioHistory is off, the desk shows no chart of the portfolio and no asset list, and asks wallet-api
+    // for neither the portfolio nor the asset registry. It says that the assets are not available and names no amount of
+    // the Bitcoin account. It shows that account's total with the earlier balance chart only where the account is the
+    // whole asset, not while wallet-api offers Lightning or another test network (regtestAccountPartial). The case then
+    // checks the history
+    // and the transaction page and ends before the valuation in another currency and the failing price source, which only
+    // the portfolio shows.
     const history = page.getByRole('region', { name: 'History' });
     const received = history
       .getByRole('button')
@@ -1407,11 +1412,24 @@ test.describe('Passkey wallet with wallet-api', () => {
         `SELECT asset_id, state, balance::text AS balance, value_chf FROM portfolio_holding WHERE wallet_account_id = $1`,
         [accountId],
       );
-    // portfolioHistory off: the total and the earlier balance chart, no chart of the portfolio, no asset list, and no
-    // request for the portfolio or the asset registry.
+    // portfolioHistory off: no chart of the portfolio, no asset list, and no request for the portfolio or the asset
+    // registry. The opened card says so and names no amount of the Bitcoin account. That account's total and the earlier
+    // balance chart, which the opened card holds, show only where the account is the whole asset. The caller has waited
+    // for the payment in the history, so the account has loaded.
     const expectNoPortfolio = async () => {
-      await reloadUntilShown(page, page.getByRole('button', { name: /^Total balance / }));
-      await reloadUntilShown(page, page.getByRole('img', { name: /^Balance over / }));
+      const balanceChart = page.getByRole('img', { name: /^Balance over / });
+      const partial = regtestAccountPartial(await walletApiConfig('loc'));
+      if (partial) {
+        await expect(page.getByRole('button', { name: /^Total balance Not available yet$/ })).toBeVisible();
+      } else {
+        await reloadUntilShown(page, page.getByRole('button', { name: /^Total balance \d/ }));
+      }
+      await page.getByRole('button', { name: 'Show wallet' }).click();
+      await expect(page.getByTestId('passkey-assets-error')).toHaveText('Assets not available');
+      await expect(page.locator('#passkey-wallet-details')).not.toContainText('BTC');
+      if (partial) await expect(balanceChart).toHaveCount(0);
+      else await expect(balanceChart).toBeVisible({ timeout: 30_000 });
+      await page.getByRole('button', { name: 'Hide wallet' }).click();
       await expect(page.getByRole('img', { name: /^Total balance over / })).toHaveCount(0);
       await expect(assets).toHaveCount(0);
       expect(
@@ -1702,6 +1720,8 @@ test.describe('Passkey wallet with wallet-api', () => {
 
     const done = page.getByTestId('passkey-send-done');
     await expect(done.getByRole('status')).toHaveText('Payment sent', { timeout: 60_000 });
+    // The browser title names the same outcome as the page.
+    await expect(page).toHaveTitle('Payment sent · DFX Web Wallet');
     await expect(done.getByText(shownAmount, { exact: true })).toBeVisible();
     await done.getByRole('button', { name: 'Copy transaction ID' }).click();
     await expect(done.getByTestId('passkey-send-copy-status')).toHaveText('Transaction ID copied');
@@ -1974,6 +1994,8 @@ test.describe('Passkey wallet with wallet-api', () => {
     await review.getByRole('button', { name: 'Confirm and send' }).click();
     const done = page.getByTestId('passkey-send-done');
     await expect(done.getByText('Payment sent, outcome open', { exact: true })).toBeVisible({ timeout: 90_000 });
+    // The browser title follows the page: it does not call an open outcome a sent payment.
+    await expect(page).toHaveTitle('Payment sent, outcome open · DFX Web Wallet');
     await expect(done.getByRole('alert')).toContainText('please do not pay again');
     await expect(page.getByText(/Nothing left your wallet|BroadcastRejected/)).toHaveCount(0);
     await expect(page.getByTestId('passkey-send-confirmed-error')).toHaveCount(0);

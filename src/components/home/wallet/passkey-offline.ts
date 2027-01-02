@@ -15,7 +15,7 @@ import { getOpenPasskey, subscribeOpenPasskey, type OpenPasskey } from './passke
 // What a display copy holds, and nothing else: the wallet-api account id it belongs to, the time of the sync, the shown
 // currency and network, the total and its test-value mark, the holdings of the asset list as its rows read them (per
 // asset its key, symbol, name, decimals, balance, value and state; nothing about its networks), the mark that wallet-api
-// named no holdings, or the account's own Bitcoin row (balance in sats and its fiat value), and the rows of the history
+// named no holdings (also where its asset list is off: no amount of an account stands in), and the rows of the history
 // list the desk showed, with the mark that wallet-api cut the list: the Bitcoin history (confirmation, time, amount,
 // direction) while that list shows, or the merged history of wallet-api (switch `walletBusinessHistory`) as its rows
 // read on the screen (icon kind, title, ownTitle flag, date, amounts, direction, state labels and on-chain mark) while
@@ -30,8 +30,10 @@ import { getOpenPasskey, subscribeOpenPasskey, type OpenPasskey } from './passke
 // A copy written before `holdings` has the rows of its asset list per network (`assets`). Those are never shown and
 // never summed here: the offline view says that the assets are not available and keeps the rest of the copy, until the
 // next sync replaces it.
-// Version 3 has the Bitcoin row and the total of the Bitcoin account only while Lightning is off, when that account is
-// all of the asset. A version 2 copy does not say whether Lightning was on, so `shownDisplay` shows neither of them.
+// Version 3 has the total of the Bitcoin account only while that account is all of the asset (no Lightning, no other chain
+// of its test asset). A version 2 copy does not say whether it was, so `shownDisplay` shows no such total of it.
+// A copy of either version may still hold the amount of the Bitcoin account (`bitcoin`), which earlier apps kept where
+// the asset list was off. It is never shown either, by the field and not by the version, so the version stays.
 export const DISPLAY_VERSION = 3;
 // The earlier version that is still read, for what it has by asset, its history and its time.
 const EARLIER_VERSION = 2;
@@ -64,13 +66,15 @@ export interface WalletDisplay {
   network: PasskeyBitcoinNetwork;
   total?: number;
   testValue?: boolean;
-  // The asset list (portfolio on), or the account's own Bitcoin row (portfolio off or no registry).
+  // The asset list (portfolio and registry on).
   holdings?: ShownHolding[];
-  // Set where the desk said that the assets are not available, because wallet-api's portfolio named no holdings.
+  // Set where the desk said that the assets are not available: wallet-api's portfolio named no holdings, or its asset
+  // list is off (portfolio off or no registry).
   holdingsMissing?: boolean;
   // Only in a copy of an earlier app: that its asset list was per network is all that is read of it.
   assets?: unknown[];
-  bitcoin?: { sats: string; fiat?: number };
+  // Only in a copy of an earlier app: that it had a row of the Bitcoin account is all that is read of it.
+  bitcoin?: unknown;
   history?: WalletDisplayHistory;
 }
 
@@ -141,14 +145,17 @@ export function isWalletDisplay(value: unknown): value is WalletDisplay {
   );
 }
 
-// What the offline view may show of a copy: all of a current one. Of an earlier one no Bitcoin row, which may be one
-// network of the asset alone (the list says instead that the assets are not available), and the total only beside an
-// asset list or its failure, where it is the portfolio's; any other total may be the Bitcoin account's own.
+// What the offline view may show of a copy: of none the Bitcoin row an earlier app kept (the list says instead that the
+// assets are not available), and of a version 2 copy the total only beside an asset list or its failure, where it is the
+// portfolio's; any other total of that version may be the balance of one network of the asset.
 export function shownDisplay(display: WalletDisplay): WalletDisplay {
-  if (display.v === DISPLAY_VERSION) return display;
   const { bitcoin, total, testValue, ...kept } = display;
-  if (kept.holdings ?? kept.holdingsMissing ?? kept.assets) return { ...kept, total, testValue };
-  return bitcoin === undefined ? kept : { ...kept, holdingsMissing: true };
+  const listed = Boolean(kept.holdings ?? kept.holdingsMissing ?? kept.assets);
+  return {
+    ...kept,
+    ...((listed || display.v === DISPLAY_VERSION) && { total, testValue }),
+    ...(!listed && bitcoin !== undefined && { holdingsMissing: true }),
+  };
 }
 
 // "8 Dec 2026, 09:30" in the app's locale.

@@ -11,18 +11,19 @@ const test = require('node:test');
 const { lightChecks, main } = require('./light-checks');
 const { ROOT } = require('./list');
 
-// Runs the light checks of a repository whose job `lint` has these steps.
-function run(t, steps) {
+// Runs the light checks of a repository whose jobs `lint` and `types` have these steps.
+function run(t, steps, typeSteps = []) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'light-checks-'));
   t.after(() => fs.rmSync(root, { recursive: true }));
   fs.mkdirSync(path.join(root, '.github/workflows'), { recursive: true });
   fs.mkdirSync(path.join(root, 'inner'));
-  fs.writeFileSync(path.join(root, '.github/workflows/pr.yml'), JSON.stringify({ jobs: { lint: { steps } } }));
+  const jobs = { lint: { steps }, types: { steps: typeSteps } };
+  fs.writeFileSync(path.join(root, '.github/workflows/pr.yml'), JSON.stringify({ jobs }));
   const lines = [];
   return { root, code: main({ root, log: (line) => lines.push(line) }), lines };
 }
 
-test('the light checks are the steps of the job lint that every run has', () => {
+test('the light checks are the steps of the jobs lint and types that every run has', () => {
   const names = lightChecks(ROOT).map((step) => step.name);
   assert.equal(names[0], 'Run linter');
   for (const name of ['Check translation catalogs', 'Check route ownership', 'Check the CI start rule']) {
@@ -57,6 +58,7 @@ test('every check runs as GitHub starts it, also after a red one', (t) => {
   assert.ok(!fs.existsSync(path.join(root, 'gone')));
 
   assert.equal(run(t, [{ name: 'Green', run: 'true' }]).code, 0);
+  assert.equal(run(t, [{ name: 'Green', run: 'true' }], [{ name: 'Red', run: 'false' }]).code, 1);
   assert.equal(run(t, []).code, 1);
 });
 

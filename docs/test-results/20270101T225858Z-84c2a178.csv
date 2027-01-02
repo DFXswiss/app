@@ -1,0 +1,11 @@
+84c2a178,2027-01-01T22:32:41Z,1212.481,8,fail,2027-01-10T00:00:00Z,e2e/passkey wallet
+84c2a178,2027-01-01T22:52:55Z,98.310,8,pass,,e2e/passkey wallet functions
+84c2a178,2027-01-01T22:14:08Z,1145.294,8,pass,,e2e/stack setup
+84c2a178,2027-01-01T21:42:39Z,3.900,8,pass,,jest/navigation and layout
+84c2a178,2027-01-01T21:43:10Z,10.451,8,pass,,jest/passkey wallet
+84c2a178,2027-01-01T21:55:59Z,133.227,8,pass,,visual/buy and sell
+84c2a178,2027-01-01T21:43:22Z,329.095,8,pass,,visual/passkey settings
+84c2a178,2027-01-01T21:48:52Z,197.952,8,pass,,visual/passkey sign-in
+84c2a178,2027-01-01T21:58:12Z,458.630,8,pass,,visual/passkey wallet
+84c2a178,2027-01-01T22:05:51Z,378.404,8,pass,,visual/passkey wallet states
+84c2a178,2027-01-01T21:52:10Z,141.662,8,pass,,visual/wallet support

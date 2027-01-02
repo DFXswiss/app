@@ -166,6 +166,7 @@ const sections: PageSection[] = [
       { path: '/admin/hardware-keys', label: 'Hardware keys' },
       { path: '/hardware-key', label: 'Staff sign-in' },
       { path: '/hardware-key/add', label: 'Add a further YubiKey' },
+      { path: '/hardware-key/approve', label: 'Approve your YubiKey for the dashboard' },
     ],
   },
 ];

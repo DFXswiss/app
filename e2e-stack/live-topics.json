@@ -7,7 +7,7 @@
     { "area": "Swap", "groups": ["Signed out"] },
     { "area": "Payments", "groups": ["Payment links", "Point of sale", "Invoices", "Stickers", "Bank transfer"] },
     { "area": "Account", "groups": ["Signed out", "Test customer"] },
-    { "area": "API", "groups": ["Version", "Master data"] },
+    { "area": "API", "groups": ["Version", "Master data", "Preflight"] },
     { "area": "WalletPartner", "groups": ["Dashboard"] },
     {
       "area": "Wallet",

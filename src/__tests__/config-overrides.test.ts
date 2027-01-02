@@ -46,7 +46,7 @@ class MiniCssExtractPlugin {
 }
 
 class ForkTsCheckerWebpackPlugin {
-  options = { async: false, typescript: { mode: 'write-references' } };
+  options = { async: true, typescript: { mode: 'write-references' } };
 }
 
 interface Plugin {
@@ -66,7 +66,7 @@ interface TestConfig {
 function makeConfig(plugins: Plugin[]): TestConfig {
   return {
     resolve: { extensions: ['.tsx'] },
-    plugins,
+    plugins: [new ForkTsCheckerWebpackPlugin(), ...plugins],
     output: { chunkFilename: 'static/js/[name].chunk.js' },
     module: {
       rules: [{ oneOf: [{ type: 'asset/resource', exclude: [] }, { type: 'javascript/auto' }] }, { test: /\.css$/ }],
@@ -221,7 +221,7 @@ describe('config-overrides', () => {
       const result: TestConfig = overrides.webpack(config, 'production');
 
       expect(findPlugin(result, 'InjectManifest')).toBeUndefined();
-      expect(result.plugins).toHaveLength(3);
+      expect(result.plugins).toHaveLength(4);
     });
 
     it('leaves InjectManifest alone outside a production build', () => {
@@ -234,7 +234,7 @@ describe('config-overrides', () => {
 
       expect(findPlugin(result, 'InjectManifest')).toBe(worker);
       expect(worker.config).toEqual({ swSrc: 'src/service-worker.ts' });
-      expect(result.plugins).toHaveLength(2);
+      expect(result.plugins).toHaveLength(3);
       expect(result.ignoreWarnings).toEqual(['kept', ...IGNORED_WARNINGS]);
     });
 
@@ -244,21 +244,28 @@ describe('config-overrides', () => {
 
       const result: TestConfig = overrides.webpack(config, 'development');
 
-      expect(result.plugins).toHaveLength(1);
+      expect(result.plugins).toHaveLength(2);
     });
 
-    it.each([
-      ['app', 'production', false],
-      ['widget', 'production', true],
-      ['app', 'development', false],
-      ['widget', 'development', true],
-    ])('gives the type checker 4 GB in the %s build (%s)', (_, env, isWidget) => {
-      setWidgetEnv(isWidget);
-      const checker = new ForkTsCheckerWebpackPlugin();
+    it.each(['development', 'production'])('gives the type checker of a %s build 4 GB of memory', (env) => {
+      setWidgetEnv(false);
+      const config = makeConfig([new InjectManifest(), new HtmlWebpackPlugin()]);
 
-      overrides.webpack(makeConfig([new InjectManifest(), new HtmlWebpackPlugin(), checker]), env);
+      const result: TestConfig = overrides.webpack(config, env);
 
-      expect(checker.options).toEqual({ async: false, typescript: { mode: 'write-references', memoryLimit: 4096 } });
+      expect((findPlugin(result, 'ForkTsCheckerWebpackPlugin') as ForkTsCheckerWebpackPlugin).options).toEqual({
+        async: true,
+        typescript: { mode: 'write-references', memoryLimit: 4096 },
+      });
+    });
+
+    it('stops a build that has no type checker', () => {
+      setWidgetEnv(false);
+      const config = { ...makeConfig([]), plugins: [] };
+
+      expect(() => overrides.webpack(config, 'development')).toThrow(
+        'ForkTsCheckerWebpackPlugin is missing from the build',
+      );
     });
   });
 
