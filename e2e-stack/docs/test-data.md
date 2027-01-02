@@ -56,8 +56,12 @@ routes of the onboarding-fee dashboard; an Admin or SuperAdmin does) and for the
 `hardware-key.spec.ts` (`HARDWARE_KEY_STAFF_WALLETS`). It then waits until every one of these accounts with a gated role
 (all but User and Marketing) is cleared in each API process the specs use (`api`, `api-webauthn`, `api-switch-off`,
 `api-approval`): every process loads the setting for itself with its ~30s `resyncStaffKycClearance`, and the API's
-once-a-minute job can store a partial list while the seeding runs. The wait is bounded (150 s) and fails with the
-accounts that stayed uncleared and the process — so elevated roles reach gated endpoints/screens instead of being
+once-a-minute job can store a partial list while the seeding runs. The wait asks `GET /v1/support/0/scorechain` with a
+token per account that the setup signs itself with the stack's `JWT_SECRET` (`env/api.env`; the setup holds a copy that
+must stay in sync): 200 means cleared, 403 `STAFF_KYC_REQUIRED` means not yet, any other answer fails at once. The token
+carries the role `Debug`, which needs no hardware key proof, in its claim only. The probe makes no login, changes neither
+the role nor the keys of an account and leaves no row in the database; its tokens expire after 10 minutes. The wait is
+bounded (150 s) and fails with the accounts that stayed uncleared and the process — so elevated roles reach gated endpoints/screens instead of being
 redirected to `/staff-kyc-required`.
 
 **ChargebackBase fee seed**

@@ -4,12 +4,12 @@
  * and the chromium project depends on it. Seeding logic below does not use expect();
  * only the thin `setup(...)` wrapper is required by the project-as-test convention.
  */
+import { createHmac } from 'node:crypto';
 import { test as setup } from '@playwright/test';
 import { ethers } from 'ethers';
 import { Client } from 'pg';
 import type { ClientConfig } from 'pg';
-import { decodeJwtPayload, loginAs, signatureLogin, testWallet } from './fixtures/auth';
-import type { TestWallet } from './fixtures/auth';
+import { loginAs, signatureLogin, testWallet } from './fixtures/auth';
 import { HARDWARE_KEY_STAFF_WALLETS, ROLE_WALLET_INDEX } from './fixtures/test-data';
 import { queryOne, withDb } from './fixtures/db';
 import { runSwitchSet } from './fixtures/feature-switches';
@@ -136,8 +136,7 @@ async function seedStaffKycClearance(): Promise<void> {
     if (KYC_GATED_ROLES.has(role)) {
       accounts.push({
         name: `wallet ${ROLE_WALLET_INDEX[role]} (${role}, user_data ${row.userDataId})`,
-        userDataId: row.userDataId,
-        token: await clearanceProbeToken(wallet, role),
+        token: clearanceProbeToken(wallet.address, userId, row.userDataId),
       });
     }
   }
@@ -156,8 +155,8 @@ async function seedStaffKycClearance(): Promise<void> {
         ['E2E Test Staff', wallet.address],
       );
     });
-    const row = await queryOne<{ userDataId: number }>(
-      `SELECT "userDataId" AS "userDataId" FROM "user" WHERE address = $1`,
+    const row = await queryOne<{ id: number; userDataId: number }>(
+      `SELECT id, "userDataId" AS "userDataId" FROM "user" WHERE address = $1`,
       [wallet.address],
     );
     if (!row?.userDataId) {
@@ -167,8 +166,7 @@ async function seedStaffKycClearance(): Promise<void> {
     if (KYC_GATED_ROLES.has(role)) {
       accounts.push({
         name: `wallet ${index} (${role}, user_data ${row.userDataId})`,
-        userDataId: row.userDataId,
-        token: await clearanceProbeToken(wallet, role),
+        token: clearanceProbeToken(wallet.address, row.id, row.userDataId),
       });
     }
   }
@@ -188,8 +186,7 @@ async function seedStaffKycClearance(): Promise<void> {
 interface ClearanceAccount {
   /** Wallet index, role and user_data id, for the message of a wait that ran out. */
   name: string;
-  userDataId: number;
-  /** A Debug token of the account (clearanceProbeToken). */
+  /** The probe token of the account (clearanceProbeToken). */
   token: string;
 }
 
@@ -208,25 +205,25 @@ const KYC_GATED_ROLES: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * A token with which the clearance of an account can be asked. The clearance belongs to the account, not to its role,
- * and Debug is the one gated role whose token needs no YubiKey proof. So the account holds Debug for one login and
- * then gets its own role back, and its key state stays untouched: each case of hardware-key.spec.ts starts from it.
+ * JWT_SECRET of env/api.env, the throwaway secret with which every API process of the harness signs and checks its
+ * tokens. It MUST stay in sync with that file: with another value each probe answers 401 and the setup fails at once.
  */
-async function clearanceProbeToken(wallet: TestWallet, role: string): Promise<string> {
-  const setRole = (value: string): Promise<void> =>
-    withDb(async (client) => {
-      await client.query('UPDATE "user" SET role = $1 WHERE address = $2', [value, wallet.address]);
-    });
+const STACK_JWT_SECRET = 'e2e-stack-jwt-secret-not-a-real-secret';
 
-  await setRole('Debug');
-  const token = await signatureLogin(wallet);
-  await setRole(role);
-
-  const tokenRole = decodeJwtPayload(token).role;
-  if (tokenRole !== 'Debug') {
-    throw new Error(`clearanceProbeToken: the token of ${wallet.address} has the role "${tokenRole}", not "Debug"`);
-  }
-  return token;
+/**
+ * A token with which the clearance of an account can be asked, signed here instead of by a login. The API judges a
+ * token by its claims alone (api/src/shared/auth/jwt.strategy.ts) and the clearance by the account it names, whatever
+ * its role (role.guard.ts). Debug is the one gated role that needs no YubiKey proof, so it stands in the claim only:
+ * the account keeps its own role and keys, and no login is made whose user POST /v1/auth would answer from its cache
+ * for 10 s (userCache in api/src/subdomains/generic/user/models/auth/auth.service.ts).
+ */
+function clearanceProbeToken(address: string, user: number, account: number): string {
+  const encode = (value: object): string => Buffer.from(JSON.stringify(value)).toString('base64url');
+  const issuedAt = Math.floor(Date.now() / 1000);
+  // Valid for 10 minutes, longer than this setup step may take.
+  const claims = { role: 'Debug', address, user, account, ip: '127.0.0.1', iat: issuedAt, exp: issuedAt + 600 };
+  const content = `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode(claims)}`;
+  return `${content}.${createHmac('sha256', STACK_JWT_SECRET).update(content).digest('base64url')}`;
 }
 
 /**
@@ -248,9 +245,10 @@ const CLEARANCE_TIMEOUT_MS = 150_000;
 const CLEARANCE_POLL_INTERVAL_MS = 2_500;
 
 /**
- * Waits until every account is cleared in every API process: GET /v1/support/:id/scorechain (entry roles Compliance
- * and Debug, reads only) answers 200 instead of 403 STAFF_KYC_REQUIRED. Any other answer fails at once. A wait that
- * runs out names every account that is still not cleared, and the process.
+ * Waits until every account is cleared in every API process: GET /v1/support/0/scorechain (entry roles Compliance and
+ * Debug) answers 200 instead of 403 STAFF_KYC_REQUIRED. It lists the screenings of the account in the path; there is no
+ * account 0, so the list is empty and no row is read or written. Any other answer fails at once. A wait that runs out
+ * names every account that is still not cleared, and the process.
  */
 async function waitForStaffKycClearance(accounts: ClearanceAccount[]): Promise<void> {
   const deadline = Date.now() + CLEARANCE_TIMEOUT_MS;
@@ -281,14 +279,14 @@ async function waitForStaffKycClearance(accounts: ClearanceAccount[]): Promise<v
 }
 
 async function isCleared(account: ClearanceAccount, apiProcess: string, base: string): Promise<boolean> {
-  const res = await fetch(`${base}/v1/support/${account.userDataId}/scorechain`, {
+  const res = await fetch(`${base}/v1/support/0/scorechain`, {
     headers: { Authorization: `Bearer ${account.token}` },
   });
   const body = await res.text();
-  if (res.ok) return true;
+  if (res.status === 200) return true;
   if (res.status === 403 && body.includes('STAFF_KYC_REQUIRED')) return false;
   throw new Error(
-    `waitForStaffKycClearance: GET /v1/support/:id/scorechain at ${apiProcess} answered ${res.status} for ${account.name}: ${body}`,
+    `waitForStaffKycClearance: GET /v1/support/0/scorechain at ${apiProcess} answered ${res.status} for ${account.name}: ${body}`,
   );
 }
 
