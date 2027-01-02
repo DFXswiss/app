@@ -252,6 +252,8 @@ export const STALE_YAML = [
   '',
   '',
 ].join('\n');
+// The line that follows it in the summary job of PR CI.
+const SUMMARY_STEP = '      - name: Require the type check and every part of the unit tests\n';
 // Whether a step is exactly STALE_STEP.
 export const isStaleStep = (step) =>
   step?.name === STALE_STEP.name &&
@@ -270,9 +272,10 @@ export const LIGHT_JOB_ENV = {};
 // The actions a light job may use, exactly with their refs. Any other action could run a `pre:` hook (JS `runs.pre`,
 // container `pre-entrypoint`) before the fail-closed first step and write BASH_ENV or PATH through $GITHUB_ENV or
 // $GITHUB_PATH, or start a container (`runs.using: docker`); local actions and `docker://` images included.
-// GitHub's own cache actions restore in their main step and save in a post step.
+// GitHub's own cache actions restore and save in a step each. actions/cache itself is missing: it saves in a post step,
+// after the code of the repository ran.
 export const LIGHT_ACTIONS = {
-  'pr.yml': ['actions/checkout@v7', 'actions/setup-node@v7', 'actions/cache@v6', 'actions/cache/restore@v6'],
+  'pr.yml': ['actions/checkout@v7', 'actions/setup-node@v7', 'actions/cache/restore@v6', 'actions/cache/save@v6'],
 };
 // The runner of every light job, exactly: another runner (a self-hosted one with its own environment) could change how
 // the fail-closed first step runs. That step's whole `run` text is pinned by STALE_STEP (exact equality after trimming),
@@ -3066,10 +3069,17 @@ export const MUTATIONS = [
     ['c'],
   ],
   [
-    'B06 summary stale step with continue-on-error',
+    'B06 type check stale step with continue-on-error',
     'pr.yml',
     `${STALE_YAML}      # Full history (fetch-depth: 0)`,
     `${STALE_YAML.replace('      - name: Stop unless this run may start\n', '      - name: Stop unless this run may start\n        continue-on-error: true\n')}      # Full history (fetch-depth: 0)`,
+    ['c'],
+  ],
+  [
+    'B06b summary stale step with continue-on-error',
+    'pr.yml',
+    `${STALE_YAML}${SUMMARY_STEP}`,
+    `${STALE_YAML.replace('      - name: Stop unless this run may start\n', '      - name: Stop unless this run may start\n        continue-on-error: true\n')}${SUMMARY_STEP}`,
     ['c'],
   ],
   [
@@ -3398,10 +3408,17 @@ export const MUTATIONS = [
     ['c'],
   ],
   [
-    'Y04 summary first step exits 0',
+    'Y04 type check first step exits 0',
     'pr.yml',
     `${STALE_YAML}      # Full history (fetch-depth: 0)`,
     `${STALE_YAML.replace(/ {10}exit 1\n\n$/, '          exit 0\n\n')}      # Full history (fetch-depth: 0)`,
+    ['c'],
+  ],
+  [
+    'Y04b summary first step exits 0',
+    'pr.yml',
+    `${STALE_YAML}${SUMMARY_STEP}`,
+    `${STALE_YAML.replace(/ {10}exit 1\n\n$/, '          exit 0\n\n')}${SUMMARY_STEP}`,
     ['c'],
   ],
   [
@@ -3412,10 +3429,17 @@ export const MUTATIONS = [
     ['c'],
   ],
   [
-    'Y06 summary job on another runner',
+    'Y06 type check job on another runner',
     'pr.yml',
     '    runs-on: ubuntu-latest\n    permissions',
     '    runs-on: [self-hosted, linux]\n    permissions',
+    ['c'],
+  ],
+  [
+    'Y06b summary job on another runner',
+    'pr.yml',
+    '    runs-on: ubuntu-latest\n    permissions: {}\n',
+    '    runs-on: [self-hosted, linux]\n    permissions: {}\n',
     ['c'],
   ],
   // (q) Padded or block-scalar job conditions, raw before normalize().
@@ -3427,10 +3451,17 @@ export const MUTATIONS = [
     ['q'],
   ],
   [
-    'Q02 summary condition " ${{ ... }}"',
+    'Q02 type check condition " ${{ ... }}"',
     'pr.yml',
     `    if: ${LIGHT_GATE}\n    runs-on: ubuntu-latest\n    permissions`,
     `    if: " \${{ ${LIGHT_GATE} }}"\n    runs-on: ubuntu-latest\n    permissions`,
+    ['q'],
+  ],
+  [
+    'Q02b summary condition " ${{ ... }}"',
+    'pr.yml',
+    `    if: \${{ !cancelled() && (${LIGHT_GATE}) }}\n`,
+    `    if: " \${{ !cancelled() && (${LIGHT_GATE}) }}"\n`,
     ['q'],
   ],
   [
@@ -3559,12 +3590,13 @@ export const MUTATIONS = [
     ['c'],
   ],
   [
-    'F02 summary without the stale step',
+    'F02 type check without the stale step',
     'pr.yml',
     `${STALE_YAML}      # Full history (fetch-depth: 0)`,
     '      # Full history (fetch-depth: 0)',
     ['c'],
   ],
+  ['F02b summary without the stale step', 'pr.yml', `${STALE_YAML}${SUMMARY_STEP}`, SUMMARY_STEP, ['c']],
   [
     'F03 the stale step passes',
     'pr.yml',
@@ -4585,8 +4617,12 @@ test('the status jobs of PR CI name its required checks, check nothing out and r
   }
   for (const [id, job] of checkedJobs('pr.yml', { jobs: statusJobs() }))
     assert.ok(!grantsStatuses(job.permissions), id);
-  // The summary passes only when every job it needs passed.
-  const { run } = build.steps.at(-1);
+  // The summary passes only when every job it needs passed: its step gets the result of each, and no condition and no
+  // continue-on-error lets it be skipped or fail without an effect.
+  assert.equal(build.steps.length, 2);
+  const { name, run, ...rest } = build.steps.at(-1);
+  assert.equal(`      - name: ${name}\n`, SUMMARY_STEP);
+  assert.deepEqual(rest, { env: { RESULTS: "${{ join(needs.*.result, ' ') }}" } });
   const summary = (results) =>
     spawnSync('bash', ['-e', '-c', run], { env: { PATH: process.env.PATH, RESULTS: results.join(' ') } }).status;
   const passed = build.needs.map(() => 'success');
@@ -4602,6 +4638,22 @@ test('the status jobs of PR CI name its required checks, check nothing out and r
   const after = (result) => ({ ...dispatchContext(SHA), needs: { announce: { result } }, __cancelled: true });
   assert.equal(jobRuns(report.if, after('success')), true);
   for (const result of ['skipped', 'failure', 'cancelled']) assert.equal(jobRuns(report.if, after(result)), false);
+});
+
+test('PR CI saves its packages in one job, right after the installation and before code of the repository runs', () => {
+  const jobs = Object.entries(statusJobs());
+  const savers = jobs.filter(([, { steps }]) => steps.some(({ uses }) => /^actions\/cache(\/save)?@/.test(uses)));
+  assert.deepEqual(
+    savers.map(([id]) => id),
+    ['types'],
+  );
+  const { steps } = savers[0][1];
+  const install = steps.findIndex(({ name }) => name === 'Install packages');
+  assert.match(steps[install].run, /^npm ci [^\n]*\ncd e2e-stack\nnpm ci [^\n]*\n$/);
+  assert.deepEqual(
+    steps.flatMap(({ uses }, k) => (String(uses).startsWith('actions/cache/save@') ? [k] : [])),
+    [install + 1, install + 2],
+  );
 });
 
 test('the status jobs of PR CI set pending first and the result last, and nothing on a head that moved', () => {
