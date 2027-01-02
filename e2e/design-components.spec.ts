@@ -208,8 +208,8 @@ test('on a phone', async ({ page }) => {
 test('the main action of a phone stays at the bottom edge, on a short page and on a long one', async ({ page }) => {
   await openGallery(page, 'light', PHONE);
   const frames = page.locator('.ds-gallery-phone');
-  await expect(frames).toHaveCount(2);
-  for (const [index, scrolls] of [false, true].entries()) {
+  await expect(frames).toHaveCount(3);
+  for (const [index, scrolls] of [false, false, true].entries()) {
     // The space below the action, and above it to the last card, at the start of the page and at its end.
     const found = await frames.nth(index).evaluate((frame) => {
       const edge = (selector: string, side: 'top' | 'bottom') => {

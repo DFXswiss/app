@@ -537,7 +537,8 @@ screen. The header starts 12px from the top, or `page-top-wide` (24px) from 640p
 cards and button are the same line.
 
 **Main action.** It is the last element of the page, as wide as the column. On a phone it stays at the bottom edge above
-the safe area, 16px from the edge, also when the page is shorter than the screen. A longer page scrolls behind it and
+the safe area, 16px from the edge, also when the page is shorter than the screen; only a form may stand around the page,
+or it does not reach that edge. A longer page scrolls behind it and
 keeps enough space below its last card that nothing ends up hidden. On desktop it follows the same place in the column. A form inside a sheet has it right below the
 last field.
 

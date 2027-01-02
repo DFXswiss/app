@@ -97,9 +97,16 @@
 
   /*
    * On a phone the main action stays at the bottom edge: of the screen while the page is longer, and of the page, which
-   * then fills its parent, while it is shorter. Its distance belongs to the element before it, as `auto` takes the rest.
+   * then fills its parent, while it is shorter. A form around the whole page hands that height on. The distance above the
+   * action belongs to the element before it, as `auto` takes the rest.
    */
   @media (max-width: 639px) {
+    form:has(> .ds-page) {
+      display: flex;
+      flex-direction: column;
+      flex-grow: 1;
+    }
+
     .ds-page {
       flex-grow: 1;
       padding-block-end: calc(var(--ds-space-gutter) + env(safe-area-inset-bottom, 0px));

@@ -513,6 +513,14 @@ function SheetPart(): JSX.Element {
   );
 }
 
+const pageOf = (cards: number): JSX.Element => (
+  <Page title="Settings" onBack={idle} action={<Button onClick={idle}>Continue to transfer</Button>}>
+    {Array.from({ length: cards }, (_, index) => (
+      <Card key={index}>A card of the page</Card>
+    ))}
+  </Page>
+);
+
 export function DesignGallery(): JSX.Element {
   const root = useRef<HTMLDivElement>(null);
   return (
@@ -549,17 +557,17 @@ export function DesignGallery(): JSX.Element {
               />
             </State>
             {forced(<IconButton raised label="Back" icon={ICONS.back} onClick={idle} />)}
-            {[1, 5].map((cards) => (
-              <State key={cards} name={cards === 1 ? 'Shorter than the screen' : 'Longer than the screen'}>
-                <div className="ds-gallery-phone">
-                  <Page title="Settings" onBack={idle} action={<Button onClick={idle}>Continue to transfer</Button>}>
-                    {Array.from({ length: cards }, (_, index) => (
-                      <Card key={index}>A card of the page</Card>
-                    ))}
-                  </Page>
-                </div>
-              </State>
-            ))}
+            <State name="Shorter than the screen">
+              <div className="ds-gallery-phone">{pageOf(1)}</div>
+            </State>
+            <State name="Shorter, in a form">
+              <div className="ds-gallery-phone">
+                <form>{pageOf(1)}</form>
+              </div>
+            </State>
+            <State name="Longer than the screen">
+              <div className="ds-gallery-phone">{pageOf(5)}</div>
+            </State>
           </Part>
           <Part name="card" title="Card">
             <State name="Amount">

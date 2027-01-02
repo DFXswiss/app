@@ -39,8 +39,8 @@ it('has what the handbook forces: a table row with its icon button, and a fold l
   expect(withPart('tr.ds-table-row-opens .ds-icon-button')).toHaveLength(3);
   expect(withPart('.ds-fold-line')).toHaveLength(3);
   expect(document.querySelector('tr[data-selected] .ds-badge-neutral')).toHaveTextContent('Paused');
-  // A page shorter and one longer than the screen of a phone, each with its main action.
-  expect(document.querySelectorAll('.ds-gallery-phone .ds-page-action')).toHaveLength(2);
+  // A page shorter than the screen of a phone, one in a form and a longer one, each with its main action.
+  expect(document.querySelectorAll('.ds-gallery-phone .ds-page-action')).toHaveLength(3);
 });
 
 it('opens the sheet at rest and while it runs', () => {
