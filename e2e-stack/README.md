@@ -930,7 +930,7 @@ Loading the config refuses a file of `specs/shared/` or one that is `true` for d
   `guard-final-url.ts` (the name of the header with which the guard marks an answer after any redirect),
   `run-wallet.ts` (the pure rules of the run's wallet: budget, marker decision, texts of a refused call),
   `failure-evidence.ts` (what a failed test keeps about its page: it listens, reads the address and the headings and
-  takes a picture, and sends nothing),
+  takes a picture, reads the route list and the translation files of the repository, and sends nothing),
   `run-wallet-desk.ts` (which desk the glass design owes the run's new wallet, and the ways from it), `master-data.ts`
   (the checks of the languages, countries, currencies and assets, which `specs/master-data-proof.spec.ts` proves to
   fail on a 503, an empty list and a request for the assets without its query), `test-customer.ts` (the sign-in of the
@@ -1104,16 +1104,36 @@ E2E_RUN_ENVIRONMENT=stg npx playwright test -c playwright.environments.config.ts
   script around `history.pushState` and `history.replaceState` and a `popstate` listener, each with `location.href`
   right after it, the router's position `history.state.idx`, the length of the history and, for a call, up to 6 frames
   of the stack that made it); the address Playwright holds at the end (`frame_url`) beside the one the page reads
-  itself (`in_page_url`), so a difference between the two shows; the visible headings (`h1` to `h3` and role heading,
-  at most 10 of 120 characters); and a screenshot of each page (`failure-evidence-page-<n>.png`). It is written twice:
+  itself (`in_page_url`), so a difference between the two shows; the visible headings (`h1` to `h3` and role heading)
+  that are fixed texts of the app, at most 10, and the number of the other ones (`headings_unknown`); and a
+  screenshot of each page (`failure-evidence-page-<n>.png`). It is written twice:
   as `failure-evidence.json` in the test's folder under `environment-results/<environment>/` (at most 256 KiB; a
   longer list loses its middle, counted in `navigations_dropped`) and as lines of the log (`navigation`, one per
   navigation, and `failure-evidence`, one per page), because the folder is emptied when the next run starts and the
-  log is what stays. An address is kept as origin, path and the parameters `feature`, `route`, `lang` and `mode` with
-  a short plain value; every other parameter keeps its name only (`session=[removed]`), a parameter without `=`
-  nothing, and user name, password and fragment are dropped; a script address in a stack frame is reduced the same
-  way. A heading is redacted like every text of the log, without mail addresses and IBANs. No request or response
-  body, no header, no cookie and nothing of the page's storage is read. The list holds 300 navigations per page (the
+  log is what stays. Because it stays, the evidence holds no text that can be data: a text of the page is written only
+  when the repository knows it as a fixed text, and everything else leaves a fixed marker or a count.
+  - An address: the origin only when it is the app's or the API's of the run, else `[other origin]`; of the path each
+    segment that is a fixed segment of a route of `src/App.tsx` (`/tx/[removed]/assign`), every other segment (an id,
+    a secret, a name) `[removed]`; of the query the name of a parameter the app knows (`APP_PARAMS`, after
+    `urlParamsToRemove` of `src/contexts/app-handling.context.tsx`) and the value only of `lang` (two letters) and of
+    `route` (a path of fixed route segments), so `feature=[removed]` and `session=[removed]`; a name the app does not
+    know and a parameter without `=` leave `[removed]`; never a user name, a password or a fragment. An address of
+    another scheme keeps a known scheme only (`data:[removed]`).
+  - A heading: only a text of the app's translation files without a placeholder (`src/translations/languages`: the
+    English texts, which are the keys, and their translations; compared without regard to case and spacing, and
+    written as the file has it). A heading that is a name, an amount, a file name or a text with a placeholder
+    (`{{name}}`) is counted in `headings_unknown` and never written, not even in part.
+  - A stack frame: the function's name out of the script and the script's address as origin and file path
+    (`/assets/index-abc.js`), without its query.
+  - An error (`state_error`, `screenshot_error`): one of the fixed reasons `the page is closed`,
+    `no answer within <n> ms`, `the page or the browser went away` and `failed`, never the text of the error. The name of an error a
+    history call threw (`threw`): one of a fixed list (`SecurityError`, `DataCloneError`, …), else `other error`.
+  - Never the document's title, a request or response body, a header, a cookie or the page's storage.
+
+  The tests image carries the route list and the translation files for this (`/work/app-source`,
+  `images/playwright/Dockerfile`); where one of them cannot be read, nothing of its kind is written. The screenshot is
+  a picture of the page and shows what the page shows, data included (**Screenshots** below); it is a file of the
+  run's output folder and never a line of the log. The list holds 300 navigations per page (the
   first 50 and the newest), reading a page that no longer answers ends after 3 s and its picture after 5 s, each with
   its reason in `state_error` or `screenshot_error`, and the evidence itself never fails a test. A page of a context a
   spec opens itself with `browser.newContext` outside the fixtures `context` and `runWallet` is not in it. Proven by

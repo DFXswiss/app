@@ -338,8 +338,8 @@ export const ALLOWED_LOCAL_MODULES = [
   // marker decision and the texts of a refused wallet-api call. Pure functions, no import, no file, no request.
   'specs/fixtures/run-wallet.ts',
   // What a failed test keeps about its page (environment.ts imports it): where the main frame went, the address and the
-  // headings the page shows, and a picture. It listens to a page, reads it and photographs it; no request, no route,
-  // and an address only as origin, path and the parameters known harmless.
+  // headings the page shows, and a picture. It listens to a page, reads it and photographs it, and reads the app's
+  // route list and translation files; no request, no route, and of the page no text but a fixed text of the app.
   'specs/fixtures/failure-evidence.ts',
   // The desk of the run's new wallet in the glass design: reads and clicks on the page a spec hands it, and one public GET
   // of wallet-api with the spec's own request fixture, so the guard checks both.

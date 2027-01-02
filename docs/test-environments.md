@@ -556,10 +556,14 @@ close of that page at the end of the run waits for them ([`e2e-stack/README.md`,
 wallet"](../e2e-stack/README.md#the-runs-wallet-runwallet)). A failed test keeps its screenshot; no trace is recorded
 (with its recording on, a page on dev stopped answering after a navigation). A failed test also keeps where its page
 went: every navigation of the main frame with its time, seen by Playwright and reported by the page itself (history
-push, replace and popstate), the address the page reads at the end beside the one Playwright holds, the visible headings
+push, replace and popstate), the address the page reads at the end beside the one Playwright holds, its headings
 and a picture of each page, as a file beside the screenshot and as `navigation` and `failure-evidence` lines of the log.
-An address in it is origin, path and a short list of harmless parameters; every other parameter keeps its name only and
-the fragment is dropped, and no body, header, cookie or storage is read
+These lines stay, so they hold no text that can be data: a heading is written only when it is a fixed text of the app's
+translation files without a placeholder, and every other heading is only counted; an address keeps the origin of the
+run, the fixed segments of the app's routes, the parameter names the app knows and no value but a language and a route;
+an error is one of a few fixed reasons; and no title, body, header, cookie or storage is read. The picture shows the
+page as it is
+
 ([`e2e-stack/README.md`, "Where a test runs: ci, dev, stg, prd"](../e2e-stack/README.md#where-a-test-runs-ci-dev-stg-prd)). A blocked error report of the app (POST
 /v1/log/clientError) stays blocked, and its line names what the app reported: type, message, route and build, redacted,
 never the account or the stack. A run with nothing switched on says so and ends with exit code 3, no pass.

@@ -4,43 +4,88 @@
  * recording and the reading at the end, so it runs in the project `coverage-gate` with the light checks
  * (playwright.config.ts) as well as in a full run. The same against a real browser: environment-run.spec.ts.
  *
- * Covered: an address keeps origin, path and the harmless parameters only (no value of any other parameter, no bare
- * parameter, no user name, password or fragment, no token in the path); the recorder in the page reports every push,
- * replace and popstate with the address right after it, leaves the page's own call, result and error untouched, stays
- * silent in a frame and survives a missing or failing report function, also as the text the page gets; the recording
- * takes only what it knows from the page, keeps the first and the newest navigations within its limit and counts the
- * rest; the evidence of a page names the address Playwright holds and the one the page reads, also when they differ,
- * its visible headings redacted and cut, and its picture, and says why for a page that is closed or does not answer;
- * the file stays within its limit; and the log lines carry the same.
+ * The rule it pins: the evidence holds no text that can be data. Covered: an address keeps the origin of the run, the
+ * fixed route segments of its path, the parameter names the app knows and the value of `lang` and `route` only (no
+ * other origin, no id, secret or name in the path, no other value, no bare parameter, no user name, password or
+ * fragment); a heading is written only when it is a text of the translation files without a placeholder, and every
+ * other heading (a name, an amount, a file name) is counted; an error is one of the fixed reasons and never its text;
+ * the repository's own route list and translation files are read; the recorder in the page reports every push, replace
+ * and popstate with the address right after it, leaves the page's own call, result and error untouched, stays silent in
+ * a frame and survives a missing or failing report function, also as the text the page gets; the recording takes only
+ * what it knows from the page, keeps the first and the newest navigations within its limit and counts the rest; the
+ * evidence of a page names the address Playwright holds and the one the page reads, also when they differ, and its
+ * picture, and says why for a page that is closed or does not answer; the file stays within its limit; and the log
+ * lines carry the same.
  */
 
 import { EventEmitter } from 'events';
 import { expect, test } from '@playwright/test';
 import {
+  APP_PARAMS,
   EVIDENCE_REMOVED,
   evidenceRecords,
-  evidenceText,
   evidenceUrl,
   FIRST_NAVIGATIONS,
   fitEvidence,
+  FixedTexts,
   HISTORY_BINDING,
   historyRecorderSource,
   installHistoryRecorder,
+  known,
   MAX_NAVIGATIONS,
   NavigationRecorder,
+  OTHER_ERROR,
+  OTHER_ORIGIN,
   pageEvidence,
+  routeWords,
+  scriptAddress,
   stackFrames,
   UNREADABLE_ADDRESS,
   watchNavigations,
   type EvidencePage,
   type FailureEvidence,
   type HistoryWindow,
+  type Known,
   type WatchedPage,
 } from './fixtures/failure-evidence';
 
 const APP = 'https://app.example';
+const R = EVIDENCE_REMOVED;
 /** A value that must never reach the evidence. */
 const SECRET = 'planted-secret-value';
+/** Headings as the app shows them with data: a person, a file, an amount, an account. */
+const DATA_HEADINGS = [
+  'Erika Mustermann',
+  `statement-${SECRET}.pdf`,
+  "CHF 12'500.00",
+  'CH93 0076 2011 6238 5295 7',
+  'Hello Erika',
+  'Hello {{name}}',
+];
+
+/** What the stand-in repository knows: a few routes and a few texts, one of them with a placeholder. */
+const KNOWS: Known = {
+  words: routeWords([
+    '/',
+    '/account',
+    '/buy',
+    '/connect',
+    '/kyc',
+    '/login/key-pair',
+    '/mail-login',
+    '/tx/:id/:secret/assign',
+    '/wallet/tx/:txid',
+    '/compliance/*',
+  ]),
+  origins: new Set([APP]),
+  texts: new FixedTexts([
+    {
+      'general/actions': { Continue: 'Weiter', 'Hello {{name}}': 'Hallo {{name}}' },
+      screens: { home: { 'Connect your wallet': 'Verbinde dein Wallet' }, buy: { Buy: 'Kaufen' } },
+    },
+    { 'general/actions': { Continue: 'Continuer' } },
+  ]),
+};
 
 // ---------------------------------------------------------------------------------------------------------------------
 // A stand-in window with a history, as a single-page app uses it
@@ -114,49 +159,138 @@ function recorded(): { win: StandInWindow; reports: Report[] } {
 }
 
 test.describe('an address in the evidence', () => {
-  test('keeps origin, path and the harmless parameters, and only the name of every other one', () => {
-    expect(evidenceUrl(`${APP}/buy?feature=Agent`)).toBe(`${APP}/buy?feature=Agent`);
-    expect(evidenceUrl(`${APP}/login?lang=en&feature=Agent&route=/buy&mode=wallets`)).toBe(
-      `${APP}/login?lang=en&feature=Agent&route=/buy&mode=wallets`,
+  test('keeps the origin of the run and the fixed route segments of its path, and removes every other segment', () => {
+    expect(evidenceUrl(`${APP}/buy`, KNOWS)).toBe(`${APP}/buy`);
+    expect(evidenceUrl(`${APP}/`, KNOWS)).toBe(`${APP}/`);
+    expect(evidenceUrl(`${APP}/login/key-pair`, KNOWS)).toBe(`${APP}/login/key-pair`);
+    // An id, a secret, a name or a token in the path is a value of the route, never a fixed segment.
+    expect(evidenceUrl(`${APP}/tx/4711/${SECRET}/assign`, KNOWS)).toBe(`${APP}/tx/${R}/${R}/assign`);
+    expect(evidenceUrl(`${APP}/wallet/tx/0xabc${SECRET}`, KNOWS)).toBe(`${APP}/wallet/tx/${R}`);
+    expect(evidenceUrl(`${APP}/compliance/user/Erika%20Mustermann`, KNOWS)).toBe(`${APP}/compliance/${R}/${R}`);
+    const token = 'eyJhbGciOiJIUzI1NiJ9.eyJhIjoxfQ.c2ln';
+    expect(evidenceUrl(`${APP}/mail-login/${token}/done`, KNOWS)).toBe(`${APP}/mail-login/${R}/${R}`);
+    // The name of a value of a route is no segment (`:id`), and a fixed segment is compared as it is written.
+    expect(evidenceUrl(`${APP}/tx/:id/BUY`, KNOWS)).toBe(`${APP}/tx/${R}/${R}`);
+    const long = Array.from({ length: 15 }, () => SECRET).join('/');
+    const removed = Array.from({ length: 12 }, () => R).join('/');
+    expect(evidenceUrl(`${APP}/${long}`, KNOWS)).toBe(`${APP}/${removed}/(3 more)`);
+  });
+
+  test('keeps no other origin: a host can carry a name', () => {
+    expect(evidenceUrl(`https://${SECRET}.elsewhere.example/buy`, KNOWS)).toBe(`${OTHER_ORIGIN}/buy`);
+    expect(evidenceUrl(`http://app.example/buy`, KNOWS)).toBe(`${OTHER_ORIGIN}/buy`);
+    expect(evidenceUrl(`${APP}:8443/buy`, KNOWS)).toBe(`${OTHER_ORIGIN}/buy`);
+    // Without anything known, nothing of an address is written but its shape.
+    expect(evidenceUrl(`${APP}/buy?lang=de&route=/buy`)).toBe(`${OTHER_ORIGIN}/${R}?lang=de&route=${R}`);
+  });
+
+  test('keeps of the query the names the app knows and the value of lang and route only', () => {
+    expect(evidenceUrl(`${APP}/buy?feature=Agent`, KNOWS)).toBe(`${APP}/buy?feature=${R}`);
+    expect(evidenceUrl(`${APP}/buy?lang=de&route=/wallet/tx&feature=Agent`, KNOWS)).toBe(
+      `${APP}/buy?lang=de&route=/wallet/tx&feature=${R}`,
     );
-    expect(evidenceUrl(`${APP}/connect`)).toBe(`${APP}/connect`);
-    for (const name of ['session', 'signature', 'address', 'code', 'invite', 'key', 'otp', 'redirect-uri', 'user']) {
-      const reduced = evidenceUrl(`${APP}/account?feature=Agent&${name}=${SECRET}`);
-      expect(reduced, name).toBe(`${APP}/account?feature=Agent&${name}=${EVIDENCE_REMOVED}`);
+    expect(evidenceUrl(`${APP}/buy?route=%2Fconnect`, KNOWS)).toBe(`${APP}/buy?route=/connect`);
+    // Every name the app knows keeps its name and loses its value, whatever the value is.
+    for (const name of APP_PARAMS.filter((param) => param !== 'lang' && param !== 'route')) {
+      for (const value of [SECRET, 'Erika', 'CH9300762011623852957', 'de', '/buy', '1']) {
+        expect(evidenceUrl(`${APP}/account?${name}=${value}`, KNOWS), name).toBe(`${APP}/account?${name}=${R}`);
+      }
+    }
+    // A value of lang or route that is no language code or no path of fixed segments is removed too.
+    for (const value of [SECRET, 'deu', 'd1', '', 'Erika%20Mustermann']) {
+      expect(evidenceUrl(`${APP}/buy?lang=${value}`, KNOWS), value).toBe(`${APP}/buy?lang=${R}`);
+    }
+    for (const value of [SECRET, 'buy', `/tx/${SECRET}`, '/buy/', 'https://elsewhere.example/buy', '/buy?x=1', '']) {
+      const address = `${APP}/buy?route=${encodeURIComponent(value)}`;
+      expect(evidenceUrl(address, KNOWS), value).toBe(`${APP}/buy?route=${R}`);
     }
   });
 
-  test('drops the value of a harmless parameter that is no short plain word', () => {
-    expect(evidenceUrl(`${APP}/buy?feature=${SECRET}%20with%20spaces`)).toBe(`${APP}/buy?feature=${EVIDENCE_REMOVED}`);
-    expect(evidenceUrl(`${APP}/buy?feature=${'a'.repeat(65)}`)).toBe(`${APP}/buy?feature=${EVIDENCE_REMOVED}`);
-    expect(evidenceUrl(`${APP}/buy?route=https://elsewhere.example/?x=${SECRET}`)).not.toContain(SECRET);
-    expect(evidenceUrl(`${APP}/buy?feature=`)).toBe(`${APP}/buy?feature=${EVIDENCE_REMOVED}`);
-  });
-
-  test('keeps nothing of a bare parameter, a strange name, a user name, a password or a fragment', () => {
-    expect(evidenceUrl(`${APP}/kyc?${SECRET}`)).toBe(`${APP}/kyc?${EVIDENCE_REMOVED}`);
-    expect(evidenceUrl(`${APP}/kyc?${SECRET}%20x=1`)).toBe(`${APP}/kyc?${EVIDENCE_REMOVED}=${EVIDENCE_REMOVED}`);
-    expect(evidenceUrl(`https://user:${SECRET}@app.example/buy#${SECRET}`)).toBe(`${APP}/buy`);
-    expect(evidenceUrl(`${APP}/buy?feature=Agent#session=${SECRET}`)).toBe(`${APP}/buy?feature=Agent`);
+  test('keeps nothing of a name the app does not know, a bare parameter, a user name, a password or a fragment', () => {
+    for (const name of ['token', 'code', 'otp', 'key', 'user', SECRET, 'Erika', 'x1', 'Lang', 'feature%20x']) {
+      expect(evidenceUrl(`${APP}/kyc?${name}=${SECRET}`, KNOWS), name).toBe(`${APP}/kyc?${R}=${R}`);
+    }
+    expect(evidenceUrl(`${APP}/kyc?${SECRET}`, KNOWS)).toBe(`${APP}/kyc?${R}`);
+    expect(evidenceUrl(`${APP}/kyc?lang`, KNOWS)).toBe(`${APP}/kyc?${R}`);
+    expect(evidenceUrl(`https://user:${SECRET}@app.example/buy#${SECRET}`, KNOWS)).toBe(`${APP}/buy`);
+    expect(evidenceUrl(`${APP}/buy?feature=Agent#session=${SECRET}`, KNOWS)).toBe(`${APP}/buy?feature=${R}`);
     const many = Array.from({ length: 25 }, (_value, index) => `p${index}=${SECRET}`).join('&');
-    expect(evidenceUrl(`${APP}/buy?${many}`)).not.toContain(SECRET);
-    expect(evidenceUrl(`${APP}/buy?${many}`)).toContain('(5 more)');
+    expect(evidenceUrl(`${APP}/buy?${many}`, KNOWS)).not.toContain(SECRET);
+    expect(evidenceUrl(`${APP}/buy?${many}`, KNOWS)).toContain('(5 more)');
   });
 
-  test('takes a token out of the path and cuts a long path', () => {
-    const jwt = 'eyJhbGciOiJIUzI1NiJ9.eyJhY2NvdW50IjoxfQ.c2lnbmF0dXJl';
-    expect(evidenceUrl(`${APP}/mail-login/${jwt}/done`)).toBe(`${APP}/mail-login/${EVIDENCE_REMOVED}/done`);
-    expect(evidenceUrl(`${APP}/${'a'.repeat(400)}`)).toBe(`${APP}/${'a'.repeat(299)}(cut)`);
-  });
-
-  test('keeps only the scheme of another kind of address and nothing of a text that is none', () => {
-    expect(evidenceUrl('about:blank')).toBe('about:blank');
-    expect(evidenceUrl(`data:text/html,${SECRET}`)).toBe(`data:${EVIDENCE_REMOVED}`);
-    expect(evidenceUrl(`blob:${APP}/${SECRET}`)).toBe(`blob:${EVIDENCE_REMOVED}`);
-    expect(evidenceUrl(`javascript:void('${SECRET}')`)).toBe(`javascript:${EVIDENCE_REMOVED}`);
+  test('keeps only a known scheme of another kind of address and nothing of a text that is none', () => {
+    expect(evidenceUrl('about:blank', KNOWS)).toBe('about:blank');
+    expect(evidenceUrl(`data:text/html,${SECRET}`, KNOWS)).toBe(`data:${R}`);
+    expect(evidenceUrl(`blob:${APP}/${SECRET}`, KNOWS)).toBe(`blob:${R}`);
+    expect(evidenceUrl(`javascript:void('${SECRET}')`, KNOWS)).toBe(`javascript:${R}`);
+    expect(evidenceUrl(`erika-mustermann:${SECRET}`, KNOWS)).toBe(`${R}:${R}`);
     for (const none of [`not an address ${SECRET}`, '', undefined, null, 7, { href: SECRET }]) {
-      expect(evidenceUrl(none)).toBe(UNREADABLE_ADDRESS);
+      expect(evidenceUrl(none, KNOWS)).toBe(UNREADABLE_ADDRESS);
     }
+  });
+
+  test('no data text of an address is ever written, whatever is known', () => {
+    const addresses = [
+      `${APP}/tx/${SECRET}/${SECRET}/assign?session=${SECRET}&${SECRET}=1&lang=${SECRET}&route=/${SECRET}#${SECRET}`,
+      `https://${SECRET}.example/${SECRET}?${SECRET}`,
+      `https://${SECRET}:${SECRET}@app.example/buy`,
+      `${SECRET}://${SECRET}`,
+      `data:${SECRET}`,
+    ];
+    for (const address of addresses) {
+      expect(evidenceUrl(address, KNOWS), address).not.toContain(SECRET);
+      expect(evidenceUrl(address), address).not.toContain(SECRET);
+    }
+  });
+
+  test('the address of a script keeps its origin of the run and its file path, without a query', () => {
+    const origins = KNOWS.origins;
+    const script = `${APP}/assets/index-abc.js`;
+    expect(scriptAddress(script, origins)).toBe(script);
+    expect(scriptAddress(`${script}?token=${SECRET}#${SECRET}`, origins)).toBe(script);
+    expect(scriptAddress(`https://cdn.elsewhere.example/lib.mjs`, origins)).toBe(`${OTHER_ORIGIN}/lib.mjs`);
+    for (const none of [`${APP}/tx/${SECRET}`, `${APP}/a%20b/x.js`, `${APP}/`, `blob:${APP}/${SECRET}`, SECRET]) {
+      expect(scriptAddress(none, origins), none).not.toContain(SECRET);
+      expect(scriptAddress(none, origins), none).toContain(R);
+    }
+  });
+});
+
+test.describe('the fixed texts of the app', () => {
+  test('a text of the translation files without a placeholder is fixed: the English key and each translation', () => {
+    for (const text of ['Continue', 'Weiter', 'Continuer', 'Connect your wallet', 'Verbinde dein Wallet', 'Buy']) {
+      expect(KNOWS.texts.match(text), text).toBe(text);
+    }
+    // Compared without regard to case and spacing; what is written is the text of the file.
+    expect(KNOWS.texts.match('  CONNECT   your\n wallet ')).toBe('Connect your wallet');
+    expect(KNOWS.texts.size).toBe(7);
+  });
+
+  test('a text with a placeholder, the name of a group and every other text are not fixed', () => {
+    for (const text of [...DATA_HEADINGS, 'Hallo {{name}}', 'general/actions', 'screens', 'home', '', ' ']) {
+      expect(KNOWS.texts.match(text), text).toBeNull();
+    }
+    for (const none of [undefined, null, 7, ['Continue'], { text: 'Continue' }]) {
+      expect(KNOWS.texts.match(none)).toBeNull();
+    }
+    expect(new FixedTexts([null, 'Continue', ['Continue'], 7]).size).toBe(0);
+  });
+
+  test("the repository's own route list and translation files are read, and only the run's origins are known", () => {
+    const knows = known([`${APP}/some/path`, 'https://api.example/v1', 'no address']);
+    expect([...knows.origins].sort()).toEqual(['https://api.example', APP]);
+    // src/App.tsx: fixed segments, never the name of a value.
+    for (const word of ['buy', 'connect', 'login', 'key-pair', 'wallet', 'tx', 'assign']) {
+      expect(knows.words.has(word), word).toBe(true);
+    }
+    expect([...knows.words].filter((word) => word.startsWith(':') || word.includes('*') || word === '')).toEqual([]);
+    // src/translations/languages: the English key and its translation, and no text with a placeholder.
+    expect(knows.texts.match('Continue')).toBe('Continue');
+    expect(knows.texts.match('weiter')).toBe('Weiter');
+    expect(knows.texts.size).toBeGreaterThan(500);
+    for (const text of DATA_HEADINGS) expect(knows.texts.match(text), text).toBeNull();
+    expect(evidenceUrl(`${APP}/wallet/tx/${SECRET}?feature=Agent`, knows)).toBe(`${APP}/wallet/tx/${R}?feature=${R}`);
   });
 });
 
@@ -259,12 +393,12 @@ test.describe('the history recorder in the page', () => {
 test.describe('the recording in memory', () => {
   const NOW = Date.parse('2027-01-01T18:22:33.936Z');
 
-  test("takes a report of the page with the page's own time and a reduced address", () => {
+  test("takes a report of the page with the page's own time, and gives it out reduced", () => {
     const recorder = new NavigationRecorder();
     const taken = recorder.fromPage(
       {
         kind: 'pushState',
-        href: `${APP}/connect?feature=Agent&session=${SECRET}#${SECRET}`,
+        href: `${APP}/tx/${SECRET}?feature=Agent&session=${SECRET}#${SECRET}`,
         at: NOW - 5,
         idx: 3,
         length: 4,
@@ -274,38 +408,47 @@ test.describe('the recording in memory', () => {
       NOW,
     );
     expect(taken).toBe(true);
-    expect(recorder.entries).toEqual([
+    expect(recorder.reduced(KNOWS)).toEqual([
       {
         source: 'pushState',
         time: new Date(NOW - 5).toISOString(),
-        url: `${APP}/connect?feature=Agent&session=${EVIDENCE_REMOVED}`,
+        url: `${APP}/tx/${R}?feature=${R}&session=${R}`,
         idx: 3,
         history_length: 4,
         threw: null,
-        stack: [
-          `push ${APP}/assets/index-abc.js?v=${EVIDENCE_REMOVED}:1:2345`,
-          `(anonymous) ${APP}/assets/buy-def.js:9:87`,
-        ],
+        stack: [`push ${APP}/assets/index-abc.js:1:2345`, `(anonymous) ${APP}/assets/buy-def.js:9:87`],
       },
     ]);
+    expect(JSON.stringify(recorder.reduced(KNOWS))).not.toContain(SECRET);
+    expect(JSON.stringify(recorder.reduced())).not.toContain(SECRET);
   });
 
-  test('trusts nothing the page reports: an unknown kind, a wrong time, wrong numbers, a long error name', () => {
+  test('trusts nothing the page reports: an unknown kind, a wrong time, wrong numbers, an error name of its own', () => {
     const recorder = new NavigationRecorder();
     for (const none of [null, undefined, 'pushState', 7, {}, { kind: 'framenavigated' }, { kind: 'request' }]) {
       expect(recorder.fromPage(none, NOW)).toBe(false);
     }
-    expect(recorder.entries).toEqual([]);
-    const strange = { kind: 'popstate', href: { no: 'text' }, at: 12, idx: 'three', length: -1, threw: 'Type:Error!' };
+    expect(recorder.recorded).toEqual([]);
+    const strange = { kind: 'popstate', href: { no: 'text' }, at: 12, idx: 'three', length: -1, threw: SECRET };
     expect(recorder.fromPage({ ...strange, stack: 9 }, NOW)).toBe(true);
-    expect(recorder.entries).toEqual([
+    expect(recorder.fromPage({ kind: 'pushState', href: `${APP}/buy`, threw: 'SecurityError' }, NOW)).toBe(true);
+    expect(recorder.reduced(KNOWS)).toEqual([
       {
         source: 'popstate',
         time: new Date(NOW).toISOString(),
         url: UNREADABLE_ADDRESS,
         idx: null,
         history_length: null,
-        threw: 'TypeError',
+        threw: OTHER_ERROR,
+        stack: null,
+      },
+      {
+        source: 'pushState',
+        time: new Date(NOW).toISOString(),
+        url: `${APP}/buy`,
+        idx: null,
+        history_length: null,
+        threw: 'SecurityError',
         stack: null,
       },
     ]);
@@ -319,17 +462,18 @@ test.describe('the recording in memory', () => {
       `    at completeNavigation (${APP}/assets/index-abc.js?token=${SECRET}:1:200)`,
       '    at eval (eval at evaluate (:234:30), <anonymous>:3:13)',
       `    at async ${APP}/assets/buy-def.js:9:87`,
-      ...Array.from({ length: 10 }, (_value, index) => `    at f${index} (${APP}/assets/x.js:${index}:1)`),
+      `    at Erika's "handler" (${APP}/user/${SECRET}:3:4)`,
+      ...Array.from({ length: 10 }, (_value, index) => `    at f${index} (https://cdn.example/x.js:${index}:1)`),
     ].join('\n');
-    const frames = stackFrames(stack);
+    const frames = stackFrames(stack, KNOWS.origins);
     // The caller of the history call is the first frame kept; a line without a script address is left out.
     expect(frames).toEqual([
       `Object.push ${APP}/assets/index-abc.js:1:100`,
-      `completeNavigation ${APP}/assets/index-abc.js?token=${EVIDENCE_REMOVED}:1:200`,
+      `completeNavigation ${APP}/assets/index-abc.js:1:200`,
       `async ${APP}/assets/buy-def.js:9:87`,
-      `f0 ${APP}/assets/x.js:0:1`,
-      `f1 ${APP}/assets/x.js:1:1`,
-      `f2 ${APP}/assets/x.js:2:1`,
+      `(anonymous) ${APP}/${R}:3:4`,
+      `f0 ${OTHER_ORIGIN}/x.js:0:1`,
+      `f1 ${OTHER_ORIGIN}/x.js:1:1`,
     ]);
     expect(stackFrames('Error\n    at History.pushState (<anonymous>:20:17)')).toEqual([]);
     expect(stackFrames('')).toBeNull();
@@ -344,23 +488,24 @@ test.describe('the recording in memory', () => {
     const recorder = watchNavigations(watched);
     page.emit('framenavigated', child);
     page.emit('framenavigated', main);
-    expect(recorder.entries.map((entry) => [entry.source, entry.url])).toEqual([
-      ['framenavigated', `${APP}/buy?feature=Agent&code=${EVIDENCE_REMOVED}`],
+    const entries = recorder.reduced(KNOWS);
+    expect(entries.map((entry) => [entry.source, entry.url])).toEqual([
+      ['framenavigated', `${APP}/buy?feature=${R}&${R}=${R}`],
     ]);
-    expect(Number.isNaN(Date.parse(recorder.entries[0].time))).toBe(false);
+    expect(Number.isNaN(Date.parse(entries[0].time))).toBe(false);
   });
 
   test('keeps the first and the newest navigations within its limit and counts what it dropped', () => {
     const recorder = new NavigationRecorder();
     const total = MAX_NAVIGATIONS + 40;
     for (let index = 0; index < total; index += 1) recorder.navigated(`${APP}/page/${index}`, NOW + index);
-    expect(recorder.entries).toHaveLength(MAX_NAVIGATIONS);
+    expect(recorder.recorded).toHaveLength(MAX_NAVIGATIONS);
     expect(recorder.dropped).toBe(40);
-    const paths = recorder.entries.map((entry) => Number(entry.url.split('/').pop()));
+    const order = recorder.recorded.map((entry) => entry.at - NOW);
     const first = Array.from({ length: FIRST_NAVIGATIONS }, (_value, index) => index);
-    expect(paths.slice(0, FIRST_NAVIGATIONS)).toEqual(first);
-    expect(paths[FIRST_NAVIGATIONS]).toBe(FIRST_NAVIGATIONS + 40);
-    expect(paths[paths.length - 1]).toBe(total - 1);
+    expect(order.slice(0, FIRST_NAVIGATIONS)).toEqual(first);
+    expect(order[FIRST_NAVIGATIONS]).toBe(FIRST_NAVIGATIONS + 40);
+    expect(order[order.length - 1]).toBe(total - 1);
   });
 });
 
@@ -398,84 +543,107 @@ test.describe('the evidence of a page', () => {
       url: `${APP}/buy?feature=Agent`,
       state: {
         href: `${APP}/connect?feature=Agent&session=${SECRET}`,
-        headings: ['Connect your wallet', '  Choose a wallet\n to continue  ', ''],
+        headings: ['Connect your wallet', '  CONTINUE  '],
         idx: 3,
         length: 4,
       },
     });
-    const evidence = await pageEvidence(page, recorder, 1, '/tmp/out/failure-evidence-page-1.png');
+    const evidence = await pageEvidence(page, recorder, 1, '/tmp/out/failure-evidence-page-1.png', KNOWS);
     expect(evidence).toEqual({
       page: 1,
-      frame_url: `${APP}/buy?feature=Agent`,
-      in_page_url: `${APP}/connect?feature=Agent&session=${EVIDENCE_REMOVED}`,
-      headings: ['Connect your wallet', 'Choose a wallet to continue'],
+      frame_url: `${APP}/buy?feature=${R}`,
+      in_page_url: `${APP}/connect?feature=${R}&session=${R}`,
+      headings: ['Connect your wallet', 'Continue'],
+      headings_unknown: 0,
       idx: 3,
       history_length: 4,
       state_error: null,
       screenshot: 'failure-evidence-page-1.png',
       screenshot_error: null,
-      navigations: recorder.entries,
+      navigations: recorder.reduced(KNOWS),
       navigations_dropped: 0,
     });
     expect(shots).toEqual(['/tmp/out/failure-evidence-page-1.png']);
   });
 
-  test('redacts and cuts a heading, and keeps at most ten', async () => {
-    const headings = [
-      `Welcome someone@example.com`,
-      `Your IBAN CH93 0076 2011 6238 5295 7`,
-      `token=${SECRET}`,
-      'x'.repeat(300),
-      ...Array.from({ length: 12 }, (_value, index) => `Heading ${index}`),
-    ];
+  test('a heading that is data is counted and never written, not even a part of it', async () => {
+    const headings = ['Buy', ...DATA_HEADINGS, 'Weiter', 'someone@example.com', 'x'.repeat(300)];
     const { page } = standInPage({ state: { href: `${APP}/account`, headings, idx: null, length: 1 } });
-    const evidence = await pageEvidence(page, undefined, 1, '/tmp/out/p.png');
-    expect(evidence.headings).toHaveLength(10);
-    expect(evidence.headings?.slice(0, 4)).toEqual([
-      `Welcome ${EVIDENCE_REMOVED}`,
-      `Your IBAN ${EVIDENCE_REMOVED}`,
-      `token=${EVIDENCE_REMOVED}`,
-      `${'x'.repeat(120)}(cut)`,
-    ]);
-    expect(JSON.stringify(evidence)).not.toContain(SECRET);
-    expect(evidenceText('  a\n  b  ')).toBe('a b');
+    const evidence = await pageEvidence(page, undefined, 1, '/tmp/out/p.png', KNOWS);
+    expect(evidence.headings).toEqual(['Buy', 'Weiter']);
+    expect(evidence.headings_unknown).toBe(DATA_HEADINGS.length + 2);
+    const lines = evidenceRecords({ test: 't', status: 'failed', time: 'now', pages: [evidence] });
+    const written = JSON.stringify(evidence) + JSON.stringify(lines);
+    for (const word of ['Erika', 'Mustermann', SECRET, 'statement', "12'500", 'CH93', '0076', 'Hello', 'someone', 'xxx']) {
+      expect(written, word).not.toContain(word);
+    }
+    // With no translation file known, every heading is unknown.
+    const nothing = await pageEvidence(page, undefined, 1, '/tmp/out/p.png');
+    expect(nothing).toMatchObject({ headings: [], headings_unknown: headings.length });
+    // At most ten fixed headings are written; the unknown ones are all counted.
+    const many = [...Array.from({ length: 14 }, () => 'Buy'), ...Array.from({ length: 30 }, () => 'Erika')];
+    const crowded = standInPage({ state: { href: APP, headings: many } }).page;
+    const full = await pageEvidence(crowded, undefined, 1, '/tmp/out/p.png', KNOWS);
+    expect(full.headings).toHaveLength(10);
+    expect(full.headings_unknown).toBe(30);
   });
 
-  test('says why for a page that is closed, does not answer or cannot be photographed, and keeps the rest', async () => {
+  test('says why by a fixed reason, never by the text of the error, and keeps the rest', async () => {
     const recorder = new NavigationRecorder();
     recorder.navigated(`${APP}/buy`);
-    const closed = await pageEvidence(standInPage({ closed: true }).page, recorder, 2, '/tmp/out/p.png');
+    const closed = await pageEvidence(standInPage({ closed: true }).page, recorder, 2, '/tmp/out/p.png', KNOWS);
     expect(closed).toMatchObject({
       frame_url: '[the page is closed]',
       in_page_url: null,
       headings: null,
+      headings_unknown: null,
       state_error: 'the page is closed',
       screenshot: null,
       screenshot_error: 'the page is closed',
     });
     expect(closed.navigations).toHaveLength(1);
 
+    const limits = { stateMs: 50, screenshotMs: 70 };
+    const late = `page.screenshot: Timeout 70ms exceeded\n  heading "Erika ${SECRET}"`;
     const silent = standInPage({
       evaluate: () => new Promise(() => undefined),
-      screenshot: () => Promise.reject(new Error(`page.screenshot: Timeout exceeded\n  token=${SECRET}`)),
+      screenshot: () => Promise.reject(new Error(late)),
     });
-    const limits = { stateMs: 50, screenshotMs: 50 };
     const started = Date.now();
-    const evidence = await pageEvidence(silent.page, recorder, 1, '/tmp/out/p.png', limits);
+    const evidence = await pageEvidence(silent.page, recorder, 1, '/tmp/out/p.png', KNOWS, limits);
     expect(Date.now() - started).toBeLessThan(2_000);
     expect(evidence).toMatchObject({
-      frame_url: `${APP}/buy?feature=Agent`,
+      frame_url: `${APP}/buy?feature=${R}`,
       in_page_url: null,
       headings: null,
-      state_error: 'reading the page took longer than 50 ms',
+      state_error: 'no answer within 50 ms',
       screenshot: null,
-      screenshot_error: 'page.screenshot: Timeout exceeded',
+      screenshot_error: 'no answer within 70 ms',
     });
     expect(evidence.navigations).toHaveLength(1);
 
+    // An error with a text of the page in it: only one of the fixed reasons is written.
+    const away = 'the page or the browser went away';
+    const reasons: Array<[string, string]> = [
+      [`page.evaluate: Erika Mustermann ${SECRET} is not a function`, 'failed'],
+      [`page.evaluate: Target page, context or browser has been closed (Erika ${SECRET})`, away],
+      [`Execution context was destroyed while showing Erika ${SECRET}`, away],
+    ];
+    for (const [message, reason] of reasons) {
+      const failing = standInPage({
+        evaluate: () => Promise.reject(new Error(message)),
+        screenshot: () => Promise.reject(message),
+      });
+      const kept = await pageEvidence(failing.page, undefined, 1, '/tmp/out/p.png', KNOWS, limits);
+      expect(kept, message).toMatchObject({ state_error: reason, screenshot_error: reason });
+      expect(JSON.stringify(kept)).not.toContain(SECRET);
+      expect(JSON.stringify(kept)).not.toContain('Erika');
+    }
+
     // A state that is no state: nothing of it is taken for an address or a heading.
-    const strange = await pageEvidence(standInPage({ state: null }).page, undefined, 1, '/tmp/out/p.png');
-    expect(strange).toMatchObject({ in_page_url: UNREADABLE_ADDRESS, headings: [], state_error: null });
+    const strange = await pageEvidence(standInPage({ state: null }).page, undefined, 1, '/tmp/out/p.png', KNOWS);
+    expect(strange).toMatchObject({ in_page_url: UNREADABLE_ADDRESS, headings: [], headings_unknown: 0 });
+    expect(strange.state_error).toBeNull();
   });
 });
 
@@ -483,7 +651,7 @@ test.describe('the evidence file and the log lines', () => {
   const entry = (index: number) => ({
     source: 'pushState' as const,
     time: new Date(1_800_000_000_000 + index).toISOString(),
-    url: `${APP}/page/${index}`,
+    url: `${APP}/buy`,
     idx: index,
     history_length: index + 1,
     threw: null,
@@ -496,9 +664,10 @@ test.describe('the evidence file and the log lines', () => {
     pages: [
       {
         page: 1,
-        frame_url: `${APP}/buy?feature=Agent`,
-        in_page_url: `${APP}/buy?feature=Agent`,
+        frame_url: `${APP}/buy?feature=${R}`,
+        in_page_url: `${APP}/buy?feature=${R}`,
         headings: ['Buy'],
+        headings_unknown: 2,
         idx: 3,
         history_length: 4,
         state_error: null,
@@ -540,9 +709,10 @@ test.describe('the evidence file and the log lines', () => {
       {
         type: 'failure-evidence',
         page: 1,
-        frame_url: `${APP}/buy?feature=Agent`,
-        in_page_url: `${APP}/buy?feature=Agent`,
+        frame_url: `${APP}/buy?feature=${R}`,
+        in_page_url: `${APP}/buy?feature=${R}`,
         headings: ['Buy'],
+        headings_unknown: 2,
         idx: 3,
         history_length: 4,
         state_error: null,

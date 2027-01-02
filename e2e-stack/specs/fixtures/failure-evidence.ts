@@ -5,33 +5,117 @@
  * (`history.pushState`, `history.replaceState` and `popstate`, each with the address the page had right after it), the
  * address the page itself reads at the end (`location.href`), the headings it shows, and a screenshot.
  *
- * A passing test pays only for the recording in memory: nothing is read from the page and nothing is written. Only
- * fixtures/environment.ts uses this file; its rules are proven on their own by failure-evidence.unit.spec.ts.
+ * A passing test pays only for the recording in memory: nothing is read from the page, no file of the repository is
+ * read and nothing is written. Only fixtures/environment.ts uses this file; its rules are proven on their own by
+ * failure-evidence.unit.spec.ts.
  *
- * What the evidence may hold. An address is kept as origin, path and the query parameters of EVIDENCE_PARAMS with a
- * short plain value; every other parameter keeps its name only, a parameter without `=` (a bare token) not even that,
- * and user name, password and fragment are dropped (evidenceUrl). So no session, signature, invite or one-time code of
- * an address reaches it. Never a request or response body, a header, a cookie or the page's storage. A heading is a
- * text the page shows: it is redacted like every text of the log, mail addresses and IBANs are taken out, and it is
- * cut. The screenshot shows the page, as Playwright's own does (e2e-stack/README.md, "Screenshots").
+ * What the evidence may hold: no text that can be data. The file and the log lines stay, and a page shows data in
+ * every place a text can stand, so a text of the page is written only when it is a fixed text the repository knows,
+ * and everything else leaves a fixed marker or a count:
+ *
+ * - An address (evidenceUrl): the origin only when it is the app's or the API's of the run, else OTHER_ORIGIN; of the
+ *   path each segment that is a fixed segment of a route of src/App.tsx, every other segment (an id, a secret, a name)
+ *   REMOVED; of the query the name of a parameter the app knows (APP_PARAMS) and the value only of `lang` (two
+ *   letters) and of `route` (a path of fixed route segments), every other name and value REMOVED; never a user name, a
+ *   password or a fragment. An address of another scheme keeps a known scheme only.
+ * - A heading: only a text of the app's translation files without a placeholder (FixedTexts: the English texts, which
+ *   are the keys, and their translations); every other visible heading is counted (`headings_unknown`), never written.
+ * - A stack frame of a history call: the function's name out of the script and the script's address as origin and
+ *   file path (scriptAddress), without its query.
+ * - An error: one of the fixed reasons of this file, never the text of the error. The name of an error a history call
+ *   threw: one of ERROR_NAMES, else OTHER_ERROR.
+ * - Never a document title, a request or response body, a header, a cookie or the page's storage.
+ *
+ * The screenshot is a picture of the page and shows what the page shows, as Playwright's own does
+ * (e2e-stack/README.md, "Screenshots"); it is a file of the run's output folder, never a line of the log.
  *
  * A listed module (ALLOWED_LOCAL_MODULES of test-environments.ts): it listens to a page it is given, reads its address
- * and headings and takes a picture of it. It sends no request, routes nothing and writes no file but that picture.
+ * and headings and takes a picture of it, and reads the route list and the translation files of the repository. It
+ * sends no request, routes nothing and writes no file but that picture.
  */
 
+import * as fs from 'fs';
+import * as path from 'path';
 import type { Page } from '@playwright/test';
-import { redactText } from './test-environments';
+import { extractAppRoutes, resolveAppSourcePath } from './routes';
 
-/** The query parameters whose value stays in the evidence: switches of the app's own links, never a credential. */
-export const EVIDENCE_PARAMS: readonly string[] = ['feature', 'route', 'lang', 'mode'];
-/** A value that stays: a short word or path, so a credential in a listed parameter is dropped all the same. */
-const PLAIN_VALUE = /^[A-Za-z0-9_.\/-]{1,64}$/;
-/** A parameter name that stays: a short identifier. */
-const PLAIN_NAME = /^[A-Za-z][A-Za-z0-9_.\[\]-]{0,39}$/;
-const JWT = /eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)?/g;
 export const EVIDENCE_REMOVED = '[removed]';
 export const UNREADABLE_ADDRESS = '[no address]';
-const PATH_LIMIT = 300;
+/** Stands for the origin of an address that is neither the app's nor the API's of the run. */
+export const OTHER_ORIGIN = '[other origin]';
+/** Stands for the name of an error that is none of ERROR_NAMES. */
+export const OTHER_ERROR = 'other error';
+
+/**
+ * The query parameters the app knows by name (urlParamsToRemove of src/contexts/app-handling.context.tsx, and
+ * `feature`, `route` and `personal-iban`). Only such a name stays in an address; a name the app does not know can be
+ * anything, also a value someone sent without a name of its own.
+ */
+export const APP_PARAMS: readonly string[] = [
+  'account-type',
+  'address',
+  'amount-in',
+  'amount-out',
+  'asset-in',
+  'asset-out',
+  'assets',
+  'auto-start',
+  'balances',
+  'bank-account',
+  'blockchain',
+  'blockchains',
+  'borderless',
+  'city',
+  'country',
+  'external-transaction-id',
+  'feature',
+  'first-name',
+  'flags',
+  'headless',
+  'hide-target-selection',
+  'house-number',
+  'invite',
+  'lang',
+  'last-name',
+  'mail',
+  'mode',
+  'organization-city',
+  'organization-country',
+  'organization-house-number',
+  'organization-name',
+  'organization-street',
+  'organization-zip',
+  'payment-method',
+  'personal-iban',
+  'phone',
+  'pubkey',
+  'recommendation-code',
+  'redirect',
+  'redirect-uri',
+  'refcode',
+  'route',
+  'session',
+  'signature',
+  'special-code',
+  'street',
+  'trezor-connect-src',
+  'type',
+  'wallet',
+  'wallets',
+  'zip',
+];
+/** The schemes an address of another kind keeps; any other scheme is REMOVED too. */
+const KNOWN_SCHEMES: readonly string[] = ['about:', 'blob:', 'chrome-error:', 'chrome:', 'data:', 'file:', 'javascript:'];
+/** The names of the errors a history call throws; the name comes from the page, so only these are written. */
+export const ERROR_NAMES: readonly string[] = [
+  'DataCloneError',
+  'Error',
+  'InvalidStateError',
+  'RangeError',
+  'SecurityError',
+  'TypeError',
+];
+const SEGMENTS_LIMIT = 12;
 const PARAMS_LIMIT = 20;
 
 /** The name of the function the page reports its history changes through (exposed on the context by the guard). */
@@ -46,26 +130,159 @@ export const EVIDENCE_LIMIT_BYTES = 256 * 1024;
 /** The evidence file of a failed test, in the test's output directory, beside its screenshots. */
 export const EVIDENCE_FILE = 'failure-evidence.json';
 const HEADINGS_LIMIT = 10;
-const HEADING_LIMIT = 120;
 const STACK_FRAMES = 6;
 /** How long reading the page's state, and taking its picture, may take: a page that no longer answers holds no end. */
 export const STATE_LIMIT_MS = 3_000;
 export const SCREENSHOT_LIMIT_MS = 5_000;
 
+// ---------------------------------------------------------------------------------------------------------------------
+// What the repository knows: the fixed texts and the fixed route segments of the app
+// ---------------------------------------------------------------------------------------------------------------------
+
+function sameText(raw: string): string {
+  return raw.replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+/**
+ * The fixed texts of the app: every text of its translation files that has no placeholder. The app translates by the
+ * English text (src/translations/index.ts: English shows the keys), so a key with a text as its value is a fixed text
+ * and so is that value; a key with an object as its value is a group of texts and no text. A text with a placeholder
+ * (`{{name}}`) is shown with data in it and is not fixed. A heading is compared without regard to case and spacing (a
+ * style may show it in capitals), and what is written is the text of the file, never the text of the page.
+ */
+export class FixedTexts {
+  private readonly texts = new Map<string, string>();
+
+  constructor(catalogs: readonly unknown[] = []) {
+    for (const catalog of catalogs) this.take(catalog, 0);
+  }
+
+  private add(text: string): void {
+    if (text.includes('{{') || text.includes('}}')) return;
+    const same = sameText(text);
+    if (same !== '' && !this.texts.has(same)) this.texts.set(same, text.replace(/\s+/g, ' ').trim());
+  }
+
+  private take(node: unknown, depth: number): void {
+    if (node === null || typeof node !== 'object' || Array.isArray(node) || depth > 6) return;
+    for (const [key, value] of Object.entries(node)) {
+      if (typeof value === 'string') {
+        this.add(key);
+        this.add(value);
+      } else this.take(value, depth + 1);
+    }
+  }
+
+  get size(): number {
+    return this.texts.size;
+  }
+
+  /** The fixed text `raw` is, as the translation files write it; null for every other text. */
+  match(raw: unknown): string | null {
+    return typeof raw === 'string' ? (this.texts.get(sameText(raw)) ?? null) : null;
+  }
+}
+
+/** The fixed segments of the routes of an App.tsx (`wallet`, `tx`, `assign`), without the segments that take a value. */
+export function routeWords(routes: Iterable<string>): Set<string> {
+  const words = new Set<string>();
+  for (const route of routes) {
+    for (const segment of route.split('/')) {
+      if (segment !== '' && !segment.startsWith(':') && !segment.includes('*')) words.add(segment);
+    }
+  }
+  return words;
+}
+
+/** What an address and a heading are compared with. */
+export interface Known {
+  /** The fixed segments of the app's routes. */
+  words: ReadonlySet<string>;
+  /** The origins of the run: the app's and the API's. */
+  origins: ReadonlySet<string>;
+  texts: FixedTexts;
+}
+
+/** Knows nothing: every origin, path segment and heading is unknown. */
+export const NOTHING_KNOWN: Known = { words: new Set(), origins: new Set(), texts: new FixedTexts() };
+
+/** The folder of the app's translation files: the copy of the tests image, or this checkout. */
+function translationsDir(): string | undefined {
+  const candidates = [
+    '/work/app-source/languages',
+    path.join(__dirname, '../../../src/translations/languages'),
+    path.join(process.cwd(), 'src/translations/languages'),
+  ];
+  return candidates.find((candidate) => fs.existsSync(candidate));
+}
+
+let knownOfTheRepository: Pick<Known, 'words' | 'texts'> | undefined;
+
+/**
+ * What the repository knows, read once and only when a test failed: the fixed route segments of src/App.tsx and the
+ * fixed texts of src/translations/languages. A part that cannot be read knows nothing, so nothing of the page is
+ * written for it; it never fails the test.
+ */
+export function known(runAddresses: readonly string[]): Known {
+  if (!knownOfTheRepository) {
+    let words = new Set<string>();
+    let texts = new FixedTexts();
+    try {
+      words = routeWords(extractAppRoutes(resolveAppSourcePath()));
+    } catch {
+      // No route list: every path segment is unknown.
+    }
+    try {
+      const dir = translationsDir();
+      const files = dir ? fs.readdirSync(dir).filter((file) => file.endsWith('.json')) : [];
+      texts = new FixedTexts(files.map((file) => JSON.parse(fs.readFileSync(path.join(dir as string, file), 'utf8'))));
+    } catch {
+      // No translation files: every heading is unknown.
+    }
+    knownOfTheRepository = { words, texts };
+  }
+  const origins = new Set<string>();
+  for (const address of runAddresses) {
+    try {
+      origins.add(new URL(address).origin);
+    } catch {
+      // No address of the run.
+    }
+  }
+  return { ...knownOfTheRepository, origins };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// An address
+// ---------------------------------------------------------------------------------------------------------------------
+
 function safeDecode(text: string): string {
   try {
     return decodeURIComponent(text.replace(/\+/g, ' '));
   } catch {
-    return text;
+    return '';
   }
 }
 
+function originOf(url: URL, origins: ReadonlySet<string>): string {
+  return origins.has(url.origin) ? url.origin : OTHER_ORIGIN;
+}
+
+/** A path of fixed route segments (`/wallet/tx`), as the value of `route`; null for every other text. */
+function fixedPath(value: string, words: ReadonlySet<string>): string | null {
+  if (!value.startsWith('/')) return null;
+  const segments = value.split('/').slice(1);
+  if (segments.length > SEGMENTS_LIMIT) return null;
+  if (value === '/') return value;
+  return segments.every((segment) => words.has(segment)) ? value : null;
+}
+
 /**
- * An address as the evidence may hold it: origin and path, the parameters of EVIDENCE_PARAMS with a short plain value,
- * every other parameter by name only, a bare parameter not at all; no user name, password or fragment. An address of
- * another scheme keeps its scheme only, a text that is no address nothing.
+ * An address as the evidence may hold it (the head of this file): the origin of the run or OTHER_ORIGIN, the fixed
+ * route segments of its path, the parameter names the app knows, the value of `lang` and `route` only, and REMOVED for
+ * everything else; no user name, password or fragment.
  */
-export function evidenceUrl(raw: unknown): string {
+export function evidenceUrl(raw: unknown, knows: Pick<Known, 'words' | 'origins'> = NOTHING_KNOWN): string {
   if (typeof raw !== 'string' || raw === '') return UNREADABLE_ADDRESS;
   if (raw === 'about:blank') return raw;
   let url: URL;
@@ -74,8 +291,15 @@ export function evidenceUrl(raw: unknown): string {
   } catch {
     return UNREADABLE_ADDRESS;
   }
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') return `${url.protocol}${EVIDENCE_REMOVED}`;
-  const path = url.pathname.replace(JWT, EVIDENCE_REMOVED);
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    return `${KNOWN_SCHEMES.includes(url.protocol) ? url.protocol : `${EVIDENCE_REMOVED}:`}${EVIDENCE_REMOVED}`;
+  }
+  const segments = url.pathname.split('/').filter((segment) => segment !== '');
+  const shown = segments.slice(0, SEGMENTS_LIMIT).map((segment) => {
+    const decoded = safeDecode(segment);
+    return knows.words.has(decoded) ? decoded : EVIDENCE_REMOVED;
+  });
+  if (segments.length > SEGMENTS_LIMIT) shown.push(`(${segments.length - SEGMENTS_LIMIT} more)`);
   const parts = url.search
     .slice(1)
     .split('&')
@@ -86,22 +310,36 @@ export function evidenceUrl(raw: unknown): string {
     if (at === -1) return EVIDENCE_REMOVED;
     const name = safeDecode(part.slice(0, at));
     const value = safeDecode(part.slice(at + 1));
-    if (!PLAIN_NAME.test(name)) return `${EVIDENCE_REMOVED}=${EVIDENCE_REMOVED}`;
-    return `${name}=${EVIDENCE_PARAMS.includes(name) && PLAIN_VALUE.test(value) ? value : EVIDENCE_REMOVED}`;
+    if (!APP_PARAMS.includes(name)) return `${EVIDENCE_REMOVED}=${EVIDENCE_REMOVED}`;
+    let kept: string | null = null;
+    if (name === 'lang' && /^[A-Za-z]{2}$/.test(value)) kept = value;
+    if (name === 'route') kept = fixedPath(value, knows.words);
+    return `${name}=${kept ?? EVIDENCE_REMOVED}`;
   });
   if (parts.length > PARAMS_LIMIT) params.push(`(${parts.length - PARAMS_LIMIT} more)`);
-  const shownPath = path.length > PATH_LIMIT ? `${path.slice(0, PATH_LIMIT)}(cut)` : path;
-  return `${url.origin}${shownPath}${params.length > 0 ? `?${params.join('&')}` : ''}`;
+  return `${originOf(url, knows.origins)}/${shown.join('/')}${params.length > 0 ? `?${params.join('&')}` : ''}`;
 }
 
-/** A text the page shows, as the evidence may hold it: redacted, without mail addresses and IBANs, one line, cut. */
-export function evidenceText(raw: unknown, limit = HEADING_LIMIT): string {
-  const text = redactText(String(raw ?? ''))
-    .replace(/[^\s@"'<>]+@[^\s@"'<>]+\.[A-Za-z]{2,}/g, EVIDENCE_REMOVED)
-    .replace(/\b[A-Z]{2}\d{2}(?:\s?[A-Z0-9]{4}){2,7}(?:\s?[A-Z0-9]{1,3})?\b/g, EVIDENCE_REMOVED)
-    .replace(/\s+/g, ' ')
-    .trim();
-  return text.length > limit ? `${text.slice(0, limit)}(cut)` : text;
+/**
+ * The address of a script in a stack frame: the origin of the run or OTHER_ORIGIN and the path of the file, which is a
+ * file of the build (`/assets/index-abc.js`) when each segment is a plain file name and the last one a script; without
+ * its query and fragment. Every other address is REMOVED.
+ */
+export function scriptAddress(raw: string, origins: ReadonlySet<string> = NOTHING_KNOWN.origins): string {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return EVIDENCE_REMOVED;
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return EVIDENCE_REMOVED;
+  const segments = url.pathname.split('/').slice(1);
+  const plain =
+    segments.length > 0 &&
+    segments.length <= SEGMENTS_LIMIT &&
+    segments.every((segment) => /^[A-Za-z0-9_.-]{1,80}$/.test(segment)) &&
+    /\.(m?js|tsx?)$/.test(segments[segments.length - 1]);
+  return `${originOf(url, origins)}/${plain ? segments.join('/') : EVIDENCE_REMOVED}`;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -191,7 +429,7 @@ export function historyRecorderSource(binding = HISTORY_BINDING): string {
   return `(${installHistoryRecorder.toString()})(window, ${JSON.stringify(binding)});`;
 }
 
-/** What readPageState hands back from the page, unchecked. */
+/** What readPageState hands back from the page, unchecked; it stays in memory and is never written as it is. */
 export interface RawPageState {
   href: string;
   headings: string[];
@@ -206,7 +444,7 @@ export interface RawPageState {
 export function readPageState(): RawPageState {
   const headings: string[] = [];
   const nodes = document.querySelectorAll('h1, h2, h3, [role="heading"]');
-  for (let index = 0; index < nodes.length && headings.length < 20; index += 1) {
+  for (let index = 0; index < nodes.length && headings.length < 50; index += 1) {
     const node = nodes[index] as HTMLElement;
     if (node.getClientRects().length === 0) continue;
     const style = window.getComputedStyle(node);
@@ -232,6 +470,17 @@ export function readPageState(): RawPageState {
 export type NavigationSource = 'framenavigated' | 'pushState' | 'replaceState' | 'popstate';
 const PAGE_SOURCES: readonly string[] = ['pushState', 'replaceState', 'popstate'];
 
+/** A navigation as the recorder holds it while the test runs: in memory only, with the address as it was. */
+export interface RecordedNavigation {
+  source: NavigationSource;
+  at: number;
+  href: unknown;
+  idx: number | null;
+  history_length: number | null;
+  threw: string | null;
+  stack: string | null;
+}
+
 export interface NavigationEntry {
   /** Who saw it: Playwright from outside (`framenavigated`) or the page itself. */
   source: NavigationSource;
@@ -243,7 +492,7 @@ export interface NavigationEntry {
   idx: number | null;
   /** The length of the page's history; null for `framenavigated`. */
   history_length: number | null;
-  /** The name of the error a history call threw; null for a call that went through. */
+  /** The name of the error a history call threw (ERROR_NAMES or OTHER_ERROR); null for a call that went through. */
   threw: string | null;
   /** The frames that made a history call, nearest first: function and script address with line and column. */
   stack: string[] | null;
@@ -255,10 +504,10 @@ function wholeNumber(value: unknown): number | null {
 
 /**
  * The frames of a stack text as the evidence may hold them: without the recorder's own frame, each as
- * `<function> <script address>:<line>:<column>`, the address reduced like every other (evidenceUrl), at most
- * STACK_FRAMES. A line that names no script address is left out.
+ * `<function> <script address>:<line>:<column>`, the function's name as the script names it and the address reduced
+ * (scriptAddress), at most STACK_FRAMES. A line that names no script address is left out.
  */
-export function stackFrames(raw: unknown): string[] | null {
+export function stackFrames(raw: unknown, origins: ReadonlySet<string> = NOTHING_KNOWN.origins): string[] | null {
   if (typeof raw !== 'string' || raw === '') return null;
   const frames: string[] = [];
   // The first line is the error's own, the second the recorder's wrapper around the history call, whatever the page
@@ -266,45 +515,38 @@ export function stackFrames(raw: unknown): string[] | null {
   for (const line of raw.split('\n').slice(2)) {
     const found = /^\s*at (?:(.*?) \(?)?((?:https?|file|blob|data):[^\s()]*?):(\d+):(\d+)\)?\s*$/.exec(line);
     if (!found) continue;
-    const name = (found[1] ?? '').replace(/[^\w$.<> ]/g, '').slice(0, 60);
-    frames.push(`${name === '' ? '(anonymous)' : name} ${evidenceUrl(found[2])}:${found[3]}:${found[4]}`);
+    const name = /^[\w$.<> ]{1,60}$/.test(found[1] ?? '') ? found[1] : '(anonymous)';
+    frames.push(`${name} ${scriptAddress(found[2], origins)}:${found[3]}:${found[4]}`);
   }
   return frames.slice(0, STACK_FRAMES);
 }
 
 /**
  * The navigations of one page's main frame, kept in memory while its test runs: at most MAX_NAVIGATIONS, the first
- * FIRST_NAVIGATIONS and the newest of the rest, with the number it had to drop.
+ * FIRST_NAVIGATIONS and the newest of the rest, with the number it had to drop. It holds each address as it was and
+ * writes nothing; only `reduced` gives what the evidence may hold.
  */
 export class NavigationRecorder {
-  readonly entries: NavigationEntry[] = [];
+  readonly recorded: RecordedNavigation[] = [];
   dropped = 0;
 
-  private add(entry: NavigationEntry): void {
-    this.entries.push(entry);
-    if (this.entries.length > MAX_NAVIGATIONS) {
-      this.entries.splice(FIRST_NAVIGATIONS, 1);
+  private add(entry: RecordedNavigation): void {
+    this.recorded.push(entry);
+    if (this.recorded.length > MAX_NAVIGATIONS) {
+      this.recorded.splice(FIRST_NAVIGATIONS, 1);
       this.dropped += 1;
     }
   }
 
   /** A navigation of the main frame as Playwright reports it, also one inside the document. */
   navigated(url: string, now = Date.now()): void {
-    this.add({
-      source: 'framenavigated',
-      time: new Date(now).toISOString(),
-      url: evidenceUrl(url),
-      idx: null,
-      history_length: null,
-      threw: null,
-      stack: null,
-    });
+    this.add({ source: 'framenavigated', at: now, href: url, idx: null, history_length: null, threw: null, stack: null });
   }
 
   /**
-   * What the page reported through the binding. The page is not trusted: only a known kind is taken, its address is
-   * reduced, its time is the page's own only when it is a time near this process's clock, and every other field is
-   * checked. False for a report that is none.
+   * What the page reported through the binding. The page is not trusted: only a known kind is taken, its time is the
+   * page's own only when it is a time near this process's clock, and every other field is checked here or when it is
+   * reduced. False for a report that is none.
    */
   fromPage(payload: unknown, now = Date.now()): boolean {
     if (payload === null || typeof payload !== 'object') return false;
@@ -313,14 +555,27 @@ export class NavigationRecorder {
     const at = typeof report.at === 'number' && Math.abs(report.at - now) < 24 * 60 * 60 * 1000 ? report.at : now;
     this.add({
       source: report.kind as NavigationSource,
-      time: new Date(at).toISOString(),
-      url: evidenceUrl(report.href),
+      at,
+      href: typeof report.href === 'string' ? report.href.slice(0, 4096) : null,
       idx: wholeNumber(report.idx),
       history_length: wholeNumber(report.length),
-      threw: typeof report.threw === 'string' ? report.threw.replace(/[^\w ]/g, '').slice(0, 64) : null,
-      stack: stackFrames(report.stack),
+      threw: typeof report.threw === 'string' ? report.threw.slice(0, 64) : null,
+      stack: typeof report.stack === 'string' ? report.stack.slice(0, 4096) : null,
     });
     return true;
+  }
+
+  /** The navigations as the evidence may hold them (the head of this file). */
+  reduced(knows: Pick<Known, 'words' | 'origins'> = NOTHING_KNOWN): NavigationEntry[] {
+    return this.recorded.map((entry) => ({
+      source: entry.source,
+      time: new Date(entry.at).toISOString(),
+      url: evidenceUrl(entry.href, knows),
+      idx: entry.idx,
+      history_length: entry.history_length,
+      threw: entry.threw === null ? null : ERROR_NAMES.includes(entry.threw) ? entry.threw : OTHER_ERROR,
+      stack: stackFrames(entry.stack, knows.origins),
+    }));
   }
 }
 
@@ -347,12 +602,14 @@ export interface PageEvidence {
   frame_url: string;
   /** The address the page itself read at the end (`location.href`); null when the page did not answer. */
   in_page_url: string | null;
-  /** The headings the page showed, in its order; null when the page did not answer. */
+  /** The visible headings that are fixed texts of the app, in the page's order; null when the page did not answer. */
   headings: string[] | null;
+  /** How many visible headings were no fixed text (a name, an amount, a file name): counted, never written. */
+  headings_unknown: number | null;
   /** The router's position and the length of the history, read in the page at the end. */
   idx: number | null;
   history_length: number | null;
-  /** Why the page's state could not be read; null when it was. */
+  /** Why the page's state could not be read, one of the fixed reasons of this file; null when it was. */
   state_error: string | null;
   /** The file name of the picture, in the test's output directory; null when none could be taken. */
   screenshot: string | null;
@@ -364,13 +621,17 @@ export interface PageEvidence {
 /** The parts of a page the evidence reads at the end (a Playwright page; a stand-in in the unit test). */
 export type EvidencePage = Pick<Page, 'isClosed' | 'url' | 'evaluate' | 'screenshot'>;
 
-async function within<T>(work: Promise<T>, limitMs: number, what: string): Promise<T> {
+const PAGE_CLOSED = 'the page is closed';
+
+class OverLimit extends Error {}
+
+async function within<T>(work: Promise<T>, limitMs: number): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   try {
     return await Promise.race([
       work,
       new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(() => reject(new Error(`${what} took longer than ${limitMs} ms`)), limitMs);
+        timer = setTimeout(() => reject(new OverLimit()), limitMs);
       }),
     ]);
   } finally {
@@ -378,20 +639,29 @@ async function within<T>(work: Promise<T>, limitMs: number, what: string): Promi
   }
 }
 
-function errorLine(error: unknown): string {
-  return evidenceText(String(error instanceof Error ? error.message : error).split('\n')[0], 200);
+/**
+ * Why something of the page could not be had, as one of three fixed reasons. The text of the error is never written:
+ * an error of the page or of the browser can carry what the page shows.
+ */
+function reasonOf(error: unknown, limitMs: number): string {
+  const text = String(error instanceof Error ? error.message : error);
+  if (error instanceof OverLimit || /timeout/i.test(text)) return `no answer within ${limitMs} ms`;
+  if (/closed|crashed|detached|destroyed/i.test(text)) return 'the page or the browser went away';
+  return 'failed';
 }
 
 /**
  * The evidence of one page of a failed test: the address Playwright holds, the page's own address and headings (read
  * in the page, within STATE_LIMIT_MS), a picture at `screenshotPath` (within SCREENSHOT_LIMIT_MS) and what `recorder`
- * kept. It never throws: what could not be read says why, and the rest stays.
+ * kept, each reduced by what `knows` (the head of this file). It never throws: what could not be read says why, and the
+ * rest stays.
  */
 export async function pageEvidence(
   page: EvidencePage,
   recorder: NavigationRecorder | undefined,
   index: number,
   screenshotPath: string,
+  knows: Known = NOTHING_KNOWN,
   limits: { stateMs: number; screenshotMs: number } = { stateMs: STATE_LIMIT_MS, screenshotMs: SCREENSHOT_LIMIT_MS },
 ): Promise<PageEvidence> {
   const evidence: PageEvidence = {
@@ -399,48 +669,44 @@ export async function pageEvidence(
     frame_url: UNREADABLE_ADDRESS,
     in_page_url: null,
     headings: null,
+    headings_unknown: null,
     idx: null,
     history_length: null,
     state_error: null,
     screenshot: null,
     screenshot_error: null,
-    navigations: recorder ? [...recorder.entries] : [],
+    navigations: recorder ? recorder.reduced(knows) : [],
     navigations_dropped: recorder?.dropped ?? 0,
   };
   let closed = true;
   try {
     closed = page.isClosed();
-    evidence.frame_url = closed ? '[the page is closed]' : evidenceUrl(page.url());
+    evidence.frame_url = closed ? `[${PAGE_CLOSED}]` : evidenceUrl(page.url(), knows);
   } catch (error) {
     evidence.frame_url = UNREADABLE_ADDRESS;
   }
   if (closed) {
-    evidence.state_error = 'the page is closed';
-    evidence.screenshot_error = 'the page is closed';
+    evidence.state_error = PAGE_CLOSED;
+    evidence.screenshot_error = PAGE_CLOSED;
     return evidence;
   }
   try {
-    const raw = (await within(page.evaluate(readPageState), limits.stateMs, 'reading the page')) as RawPageState | null;
+    const raw = (await within(page.evaluate(readPageState), limits.stateMs)) as RawPageState | null;
     const shown: unknown[] = raw && Array.isArray(raw.headings) ? raw.headings : [];
-    evidence.in_page_url = evidenceUrl(raw?.href);
-    evidence.headings = shown
-      .slice(0, HEADINGS_LIMIT)
-      .map((heading) => evidenceText(heading))
-      .filter((heading) => heading !== '');
+    const fixed = shown.map((heading) => knows.texts.match(heading));
+    evidence.in_page_url = evidenceUrl(raw?.href, knows);
+    evidence.headings = fixed.filter((heading): heading is string => heading !== null).slice(0, HEADINGS_LIMIT);
+    evidence.headings_unknown = fixed.filter((heading) => heading === null).length;
     evidence.idx = wholeNumber(raw?.idx);
     evidence.history_length = wholeNumber(raw?.length);
   } catch (error) {
-    evidence.state_error = errorLine(error);
+    evidence.state_error = reasonOf(error, limits.stateMs);
   }
   try {
-    await within(
-      page.screenshot({ path: screenshotPath, timeout: limits.screenshotMs }),
-      limits.screenshotMs + 500,
-      'the screenshot',
-    );
-    evidence.screenshot = screenshotPath.split(/[\\/]/).pop() ?? null;
+    await within(page.screenshot({ path: screenshotPath, timeout: limits.screenshotMs }), limits.screenshotMs + 500);
+    evidence.screenshot = path.basename(screenshotPath);
   } catch (error) {
-    evidence.screenshot_error = errorLine(error);
+    evidence.screenshot_error = reasonOf(error, limits.screenshotMs);
   }
   return evidence;
 }

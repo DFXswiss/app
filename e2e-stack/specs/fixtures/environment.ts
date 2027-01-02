@@ -76,6 +76,7 @@ import {
   fitEvidence,
   HISTORY_BINDING,
   historyRecorderSource,
+  known,
   MAX_PAGES,
   NavigationRecorder,
   pageEvidence,
@@ -844,12 +845,16 @@ async function keepFailureEvidence(testInfo: TestInfo, log: TestLog | undefined,
   if (!failed) return;
   try {
     const added: PageEvidence[] = [];
+    // What the repository knows (the app's fixed texts and route segments) and the run's own origins: only what is one
+    // of them is written, everything else of the page leaves a marker or a count (failure-evidence.ts).
+    const run = CURRENT.run;
+    const knows = known(run ? [run.appUrl, run.apiUrl] : []);
     for (const page of pages) {
       if (evidencePagesOfThisTest.has(page) || evidenceOfThisTest.length >= MAX_PAGES) continue;
       evidencePagesOfThisTest.add(page);
       const index = evidenceOfThisTest.length + 1;
       const picture = testInfo.outputPath(`failure-evidence-page-${index}.png`);
-      const evidence = await pageEvidence(page, navigationsOf.get(page), index, picture);
+      const evidence = await pageEvidence(page, navigationsOf.get(page), index, picture, knows);
       evidenceOfThisTest.push(evidence);
       added.push(evidence);
     }
@@ -864,7 +869,10 @@ async function keepFailureEvidence(testInfo: TestInfo, log: TestLog | undefined,
     fs.writeFileSync(file, fitEvidence({ ...header, pages: evidenceOfThisTest }));
     for (const record of evidenceRecords({ ...header, pages: added })) log?.add(record);
   } catch (error) {
-    process.stderr.write(`failure-evidence: not kept for "${testInfo.title}": ${redactText(String(error))}\n`);
+    // The error's own text is not written: it can name what the page showed. Its code says enough (ENOSPC, EACCES).
+    const code = (error as NodeJS.ErrnoException | null)?.code;
+    const why = typeof code === 'string' && /^E[A-Z]{2,15}$/.test(code) ? code : 'an error';
+    process.stderr.write(`failure-evidence: not kept for "${redactText(testInfo.title)}" (${why})\n`);
   }
 }
 

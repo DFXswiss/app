@@ -36,8 +36,9 @@
  * and how many bytes had arrived, and the browser reports the abort as net::ERR_FAILED.
  * And in a child run of specs/environment-checks/failure-evidence.check.ts: a failed test keeps the navigations of its
  * page's main frame (as Playwright reports them and as the page reports its own history calls and popstate), the address
- * the page reads itself, its visible headings and a picture, in its log and in its evidence file, with no value of a
- * query parameter outside the harmless ones; a passed test keeps nothing (fixtures/failure-evidence.ts).
+ * the page reads itself, its headings and a picture, in its log and in its evidence file, with no text that can be
+ * data: a heading only when it is a fixed text of the app, of an address only the fixed route segments and the known
+ * parameter names, never a title; a passed test keeps nothing (fixtures/failure-evidence.ts).
  * And in a child run of specs/environment-checks/challenge-redirect.check.ts: a company challenge the guard received
  * through any redirect, also a round trip A -> B -> A back to the address asked, carries the final address in the
  * guard's header, and the test wallet gives it no signature, while the same challenge answered directly is signed, also
@@ -507,15 +508,20 @@ test.describe('Run mode in the browser (local stand-in)', () => {
     expect(evidence.test.split(' > ').pop()).toBe(FAILED);
     expect(evidence.pages).toHaveLength(1);
     const [page] = evidence.pages;
-    // The address the page ended on: the page's own reading and Playwright's agree.
-    const first = `${standIn.url}/v1/read?token=[removed]&feature=Agent`;
-    const ended = `${standIn.url}/v1/read?feature=Agent&mode=end`;
+    // The address the page ended on: the page's own reading and Playwright's agree. An address keeps the origin of the
+    // run, the fixed route segments of the app and the parameter names the app knows, and no value but a language
+    // and a route: the path of the read, the name `token` and every value of `feature` are gone.
+    const first = `${standIn.url}/[removed]/[removed]?[removed]=[removed]&feature=[removed]`;
+    const ended = `${standIn.url}/connect?feature=[removed]&first-name=[removed]&[removed]=[removed]`;
     expect(page).toMatchObject({
       page: 1,
       frame_url: ended,
       in_page_url: ended,
       idx: 0,
-      headings: ['Stand-in heading'],
+      // The heading that is a fixed text of the app's translation files is written; the two that are data (a name, a
+      // file name) are counted, and the hidden one is none.
+      headings: ['Continue'],
+      headings_unknown: 2,
       state_error: null,
       screenshot: 'failure-evidence-page-1.png',
       screenshot_error: null,
@@ -524,10 +530,10 @@ test.describe('Run mode in the browser (local stand-in)', () => {
     expect(fs.statSync(path.join(path.dirname(evidenceFiles[0]), 'failure-evidence-page-1.png')).size).toBeGreaterThan(
       0,
     );
-    // What the page reported itself, in its order: each call with the address it left the page on; the token of the
-    // first address, the session of the pushed one and its fragment are gone.
-    const pushed = `${standIn.url}/v1/read?feature=Agent&session=[removed]`;
-    const replaced = `${standIn.url}/v1/read?feature=Agent&route=buy`;
+    // What the page reported itself, in its order: each call with the address it left the page on; the value of the
+    // route in the pushed path, its session and its fragment are gone, and the fixed segments around it stay.
+    const pushed = `${standIn.url}/tx/[removed]/assign?feature=[removed]&session=[removed]`;
+    const replaced = `${standIn.url}/buy?feature=[removed]&route=/wallet/receive&lang=de`;
     expect(
       page.navigations
         .filter((entry) => entry.source !== 'framenavigated')
@@ -558,16 +564,19 @@ test.describe('Run mode in the browser (local stand-in)', () => {
         page: 1,
         frame_url: ended,
         in_page_url: ended,
-        headings: ['Stand-in heading'],
+        headings: ['Continue'],
+        headings_unknown: 2,
         screenshot: 'failure-evidence-page-1.png',
         navigations: page.navigations.length,
       }),
     ]);
 
-    // Neither the planted value of the addresses nor the hidden heading reached the log or the evidence file.
-    for (const kept of [text, result.stdout]) {
-      expect(kept).not.toContain('evidence-planted-value');
-      expect(kept).not.toContain('Hidden heading');
+    // No data text of the page reached the log or the evidence file: not the planted value of the addresses, of the
+    // heading and of the title, not the name and the file name the page showed as headings, not the title, and not
+    // the hidden heading.
+    for (const kept of [text, result.stdout, result.stderr]) {
+      const dataTexts = ['evidence-planted-value', 'Erika', 'Mustermann', 'statement-2027', 'Statement of'];
+      for (const data of [...dataTexts, 'Hidden heading']) expect(kept, data).not.toContain(data);
     }
   });
 
