@@ -42,6 +42,14 @@ import { evmSigner, type EvmSigner } from './evm-signer';
 import { ANSWERED_BY_FRONT_API, answerTo, APP_LANGUAGES, ASSET_QUERY, expectFromApi } from './master-data';
 import { waitForNetworkQuiet } from './network-quiet';
 import { readMarkerFile, runId, runIdStart } from './run-wallet';
+import {
+  amountUnit,
+  assetSelect,
+  currencyChoice,
+  offeredAssets,
+  offeredCurrencies,
+  spendAmountInput,
+} from './buy-form';
 
 /** How long a page may take to show what an answer says. */
 const SHOWN_MS = 15_000;
@@ -691,24 +699,28 @@ export function openBuyForm(page: Page, customer: TestCustomer): Promise<OpenedP
   return openSignedIn(page, customer, address, ['/v1/fiat', '/v1/asset', '/v2/user', PERSONAL_IBANS]);
 }
 
-/** The block of the buy form below one of its headings. */
-function buySection(page: Page, heading: RegExp): Locator {
-  return page.getByRole('heading', { name: heading }).locator('xpath=..');
+/** Demands that a selection of the buy form, which `read` opens and closes again, offers exactly `offered`, by name. */
+async function expectNamesOffered(read: () => Promise<string[]>, offered: Fields[], selection: string): Promise<void> {
+  await expect
+    .poll(async () => (await read()).sort(), { message: `the entries of ${selection}`, timeout: SHOWN_MS })
+    .toEqual(sortedNames(offered));
 }
 
-/** The currency selection of the buy form offers exactly the sellable currencies of the list (buy.screen.tsx). */
+/** The currency selection of the buy form offers exactly the sellable currencies of the list (buy-page.hook.ts). */
 export async function expectCurrenciesOffered(page: Page, currencies: Fields[]): Promise<void> {
-  await expectOffered(
-    buySection(page, /^You spend$/).locator('button#dropDownButton'),
-    currencies.filter((currency) => currency.sellable === true),
-    'the currency selection',
-  );
+  const selection = 'the currency selection';
+  const offered = currencies.filter((currency) => currency.sellable === true);
+  expectSomethingToOffer(offered);
+  // A single currency is no choice: the amount names it.
+  if (offered.length === 1) return;
+  await expect(currencyChoice(page), selection).toBeVisible({ timeout: SHOWN_MS });
+  await expectNamesOffered(() => offeredCurrencies(page), offered, selection);
 }
 
 /**
  * The asset selection of the buy form offers exactly the assets of the list the page lets a customer buy on the form's
- * blockchain: buyable, not announced only, and public (offeredAssets of buy.screen.tsx). The selection is a search field
- * (StyledSearchDropdown); nothing is typed, so it shows all of them.
+ * blockchain: buyable, not announced only, and public (offeredAssets of buy-page.hook.ts). The selection opens with a
+ * search field; nothing is typed, so it shows all of them.
  */
 export async function expectAssetsOffered(page: Page, assets: Fields[]): Promise<void> {
   const selection = 'the asset selection';
@@ -720,13 +732,8 @@ export async function expectAssetsOffered(page: Page, assets: Fields[]): Promise
       asset.category === 'Public',
   );
   expectSomethingToOffer(offered);
-  const section = buySection(page, /^You get/);
-  const field = section.locator('input[name="asset"]');
-  // The app disables the field while it has no assets, or a single one.
-  await expect(field, selection).toBeEnabled({ timeout: SHOWN_MS });
-  await field.click();
-  // The one button with that ID is the address selection of the same block.
-  await expectEntriesShown(section.locator('button:not(#dropDownButton)'), offered, selection);
+  await expect(assetSelect(page), selection).toBeVisible({ timeout: SHOWN_MS });
+  await expectNamesOffered(() => offeredAssets(page), offered, selection);
 }
 
 /**
@@ -742,12 +749,11 @@ export async function checkBuyForm(page: Page, customer: TestCustomer): Promise<
   const { currency } = await readCustomer(opened, customer);
   expectPersonalIbans(await opened.read(PERSONAL_IBANS));
 
-  const spend = page.getByText('You spend', { exact: true }).first();
+  const spend = spendAmountInput(page);
   await expect(spend, 'the buy form').toBeVisible({ timeout: SHOWN_MS });
-  await expect(
-    spend.locator('xpath=following::button[1]'),
-    'the currency of the account in the buy form',
-  ).toContainText(currency, { timeout: SHOWN_MS });
+  await expect(amountUnit(spend), 'the currency of the account in the buy form').toHaveText(currency, {
+    timeout: SHOWN_MS,
+  });
   await expectAddressShown(page, customer);
   await expectCurrenciesOffered(page, currencies);
   await expectAssetsOffered(page, assets);

@@ -19,7 +19,8 @@ interface PageProps {
 export function Page({ title, onBack, end, wide = false, action, children }: PageProps): JSX.Element {
   const text = useDesignText();
   return (
-    <div className={wide ? 'ds-page ds-page-wide' : 'ds-page'}>
+    // The attribute tells the shell to fill the whole screen with the ground (src/wallet-design.css).
+    <div className={wide ? 'ds-page ds-page-wide' : 'ds-page'} data-dfx-page="design">
       <header className="ds-page-header">
         {onBack && <IconButton raised label={text('Back')} icon={ICONS.back} onClick={onBack} />}
         <h1 className="ds-page-title">{title}</h1>

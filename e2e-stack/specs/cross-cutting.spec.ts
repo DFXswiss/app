@@ -27,6 +27,7 @@ import {
 import { cleanupCreatedData, createUser } from './fixtures/factories';
 import { testSwitch } from './fixtures/feature-switches';
 import { followSwitch } from './fixtures/follow-switch';
+import { assetSelect, getAmountInput, spendAmountInput } from './fixtures/buy-form';
 
 /** The switch rootLoginRedirect in the switch set of the run, followed and recorded for the running case. */
 function rootLoginRedirect(): boolean {
@@ -961,22 +962,12 @@ test.describe('Cross-cutting', () => {
       await expectParamStripped(page, 'asset-out');
       await expectParamStripped(page, 'assets');
 
-      // Observable effect: get-side asset control shows ETH (or Ethereum-chain asset preselection).
-      // The get-side asset field is a StyledSearchDropdown whose trigger is an <input type="text">,
-      // NOT button#dropDownButton -- that id belongs to the wallet-address StyledDropdown, which is
-      // always present and unrelated to asset-out (see buy.spec.ts readOpenSearchDropdownOptions /
-      // chooseFromSectionSearchDropdown). Asserting on button#dropDownButton could pass even if
-      // asset-out had no effect at all.
-      await expect(page.getByRole('heading', { name: /You get/ })).toBeVisible({ timeout: 20000 });
-      const getSide = page.locator('h2', { hasText: /You get/ }).locator('..');
-      const assetInput = getSide.locator('input[type="text"]').first();
-      await expect(assetInput).toBeVisible({ timeout: 15000 });
-      await expect
-        .poll(async () => (await assetInput.inputValue()).toUpperCase(), {
-          message: 'asset-out=ETH should preselect an ETH-like asset on the buy form',
-          timeout: 20000,
-        })
-        .toMatch(/ETH/);
+      // Observable effect: the asset choice shows ETH (or an Ethereum-chain asset preselection).
+      await expect(getAmountInput(page)).toBeVisible({ timeout: 20000 });
+      await expect(assetSelect(page), 'asset-out=ETH should preselect an ETH-like asset on the buy form').toContainText(
+        /ETH/i,
+        { timeout: 20000 },
+      );
     });
   });
 
@@ -1345,15 +1336,10 @@ test.describe('Cross-cutting', () => {
       await openScreen(page, '/buy', user.jwt);
       await page.waitForLoadState('networkidle');
       await assertNoHorizontalOverflow(page);
-      await expect(
-        page
-          .getByRole('heading', { name: 'You spend' })
-          .or(page.getByText('Buy', { exact: true }).first())
-          .first(),
-      ).toBeVisible({ timeout: 20000 });
+      await expect(page.getByRole('heading', { name: 'Buy', exact: true })).toBeVisible({ timeout: 20000 });
       // The amount input is the primary action of /buy; if the phone viewport drops it, this test
       // has found what it is looking for and must fail rather than skip the check.
-      const amount = page.locator('input[type="number"]').first();
+      const amount = spendAmountInput(page);
       await expect(amount, 'the /buy amount input must be reachable on the phone viewport').toBeVisible();
       await amount.click();
     });

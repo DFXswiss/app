@@ -102,6 +102,8 @@ function quoteRequestSignature(data: QuoteRequestSignatureData): string {
   });
 }
 
+export type BuyPageState = ReturnType<typeof useBuyPage>;
+
 /**
  * The buy page without its look: the form, the offer for it, the personal IBAN and the confirmation of the transfer.
  * Both looks of the page use it (src/screens/buy-page.screen.tsx).

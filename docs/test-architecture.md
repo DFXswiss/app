@@ -742,12 +742,12 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   visual specs answer `GET /v1/mailPreference` with `{ optionalMails: true }` for the same reason.
 - **The standalone trade visual spec supplies its own user, session and quote API.**
   `e2e/standalone-trade-design.spec.ts` uses a fictional authenticated user and session and fulfils
-  the language, fiat, asset, bank-account, Buy personal-IBAN, country, info-banner, wallet-config,
+  the language, fiat, asset, bank-account, country, info-banner, wallet-config,
   user and Sell address-check reads with synthetic fixtures and accepts client-error logging with
   HTTP 204. The user carries the `capabilities` the API derives from its KYC level (`screeningNoticeRequired`,
   `requestLimitIncrease` and `canLinkVerifiedAccount`, the last one true at level 0), so the existing-customer link of
   the KYC-required Sell state follows `canLinkVerifiedAccount`, not the level; a green run does not prove that the API
-  sends that capability. It answers the selected Buy, Sell or Swap `PUT /v1/:mode/paymentInfos` with a synthetic
+  sends that capability. It answers the selected Sell or Swap `PUT /v1/:mode/paymentInfos` with a synthetic
   quote, records those quote requests, fails unmatched API requests closed with HTTP 501 and blocks
   every non-loopback request. A green run proves the standalone trade shell, amount cards, grouped
   fee disclosure, KYC-required disclosure and responsive screenshot states render those fixtures;

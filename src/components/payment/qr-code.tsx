@@ -4,6 +4,7 @@ import ErrorCorrectLevel from 'qr.js/lib/ErrorCorrectLevel';
 import QrEncoder from 'qr.js/lib/QRCode';
 import { useContext, useMemo, type JSX, type ReactNode } from 'react';
 import QRCode from 'react-qr-code';
+import { stringIsSVG } from '../../util/qr-content';
 import { GlassDesignContext } from '../home/wallet/passkey-glass/context';
 
 interface QrCopyProps {
@@ -29,13 +30,6 @@ export function QrCopy({ data }: QrCopyProps): JSX.Element {
       <QrBasic data={data} />
     </div>
   );
-}
-
-function stringIsSVG(value: string): boolean {
-  const parser = new DOMParser();
-  const doc = parser.parseFromString(value, 'image/svg+xml');
-  const svgElement = doc.getElementsByTagName('svg')[0];
-  return svgElement !== undefined && svgElement.nodeName === 'svg';
 }
 
 type MarkLevel = 'H' | 'Q' | 'M';

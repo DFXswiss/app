@@ -3,7 +3,7 @@ import {
   amount,
   assetSelect,
   confirmButton,
-  currencySelect,
+  currencyOption,
   eachShot,
   offer,
   openBuy,
@@ -31,6 +31,7 @@ test.describe.configure({ mode: 'parallel' });
 
 const PHONE_LIGHT: ShotOptions = { devices: ['phone'], themes: ['light'] };
 const FORM: ShotOptions = { height: 'form' };
+const LONG: ShotOptions = { height: 'long' };
 // Opening the page calls exactly these; a display that is rebuilt adds none.
 const CALLS_OF_THE_PAGE = [
   'GET /v1/asset',
@@ -61,12 +62,24 @@ test('an offer with its payment information, and the calls that open it', async 
   expect(api.quotes.map(({ exactPrice }) => exactPrice === true)).toEqual([false, true]);
 });
 
+test('an offer as a screen shows it, the main action at hand', async ({ page }) => {
+  const api = await openOffer(page);
+  await shoot(page, api, 'offer-screen', { height: 'screen' });
+});
+
 for (const lang of ['de', 'fr', 'it'] as const) {
   test(`an offer in ${lang}`, async ({ page }) => {
     const api = await openOffer(page, { lang });
     await shoot(page, api, `offer-${lang}`, PHONE_LIGHT);
   });
 }
+
+test('an offer on a narrow phone', async ({ page }) => {
+  const api = await openOffer(page, { lang: 'de' });
+  await shoot(page, api, 'offer', { devices: ['narrow'], themes: ['light'] });
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow, 'width the page has beyond the phone').toBeLessThanOrEqual(0);
+});
 
 test('the QR code', async ({ page }) => {
   const api = await openOffer(page);
@@ -87,7 +100,9 @@ test('the rate and the fees', async ({ page }) => {
   const api = await openOffer(page);
   await rateDetails(page).click();
   await expect(page.getByText('Total fee', { exact: true })).toBeVisible();
-  await shoot(page, api, 'fees-open');
+  // every fee once, the total last
+  await expect(page.locator('dt')).toHaveText(['DFX fee', 'Platform fee', 'Bank fee', 'Network fee', 'Total fee']);
+  await shoot(page, api, 'fees-open', LONG);
 });
 
 test('an offer whose exact price is not known yet', async ({ page }) => {
@@ -99,7 +114,7 @@ test('an offer whose exact price is not known yet', async ({ page }) => {
 test('an account that is not verified', async ({ page }) => {
   const api = await openOffer(page, { kycLevel: 10 });
   await expect(page.getByText(/^Note: Your account is not verified/)).toBeVisible();
-  await shoot(page, api, 'not-verified');
+  await shoot(page, api, 'not-verified', LONG);
 });
 
 test('an account that is provisionally approved', async ({ page }) => {
@@ -116,11 +131,11 @@ test('an account that is provisionally approved', async ({ page }) => {
 test('a personal IBAN with the collection account as its alternative', async ({ page }) => {
   const api = await openOffer(page, { kycLevel: 50, personalIban: true, quote: personalOffer });
   await expect(page.getByText('Bank Frick', { exact: true })).toBeVisible();
-  await shoot(page, api, 'personal-iban');
+  await shoot(page, api, 'personal-iban', LONG);
 
   await page.getByRole('button', { name: 'Show collection IBAN' }).click();
   await expect(page.getByText('Collection Bank', { exact: true })).toBeVisible();
-  await shoot(page, api, 'collection-iban');
+  await shoot(page, api, 'collection-iban', LONG);
 });
 
 test('the QR code of a collection account without a payment request', async ({ page }) => {
@@ -151,7 +166,7 @@ test('an account whose new personal IBAN needs a verification first', async ({ p
 test('the offer of a personal IBAN', async ({ page }) => {
   const api = await openOffer(page, { personalIbanForChf: false });
   await expect(page.getByRole('button', { name: 'Generate personal IBAN' })).toBeVisible();
-  await shoot(page, api, 'personal-iban-offer');
+  await shoot(page, api, 'personal-iban-offer', LONG);
 });
 
 test('a personal IBAN that the currency does not have', async ({ page }) => {
@@ -162,7 +177,7 @@ test('a personal IBAN that the currency does not have', async ({ page }) => {
 
   await without.click();
   await expect(confirmButton(page)).toBeEnabled();
-  await shoot(page, api, 'personal-iban-not-applicable-continued');
+  await shoot(page, api, 'personal-iban-not-applicable-continued', LONG);
 });
 
 test('a personal IBAN that could not be verified', async ({ page }) => {
@@ -210,11 +225,12 @@ test('without an amount', async ({ page }) => {
   await shoot(page, api, 'without-amount', FORM);
 });
 
-test('the choice of the currency', async ({ page }) => {
+test('another currency', async ({ page }) => {
   const api = await openOffer(page);
-  await currencySelect(page).click();
-  await expect(page.getByText('Euro', { exact: true })).toBeVisible();
-  await shoot(page, api, 'currency-open');
+  await currencyOption(page, 'EUR').check();
+  await expect(page.getByText('Amount in EUR', { exact: true })).toBeVisible();
+  await expect(confirmButton(page)).toBeEnabled();
+  await shoot(page, api, 'currency-eur');
 });
 
 test('the choice of the asset', async ({ page }) => {
@@ -291,7 +307,7 @@ test('an asset that DFX does not sell', async ({ page }) => {
       offer(request, { asset: { name: 'EDLC', blockchain: 'Ethereum', uniqueName: 'Ethereum/EDLC' } }),
   });
   await expect(page.getByRole('button', { name: 'Open website' })).toBeVisible({ timeout: 30_000 });
-  await shoot(page, api, 'private-asset', FORM);
+  await shoot(page, api, 'private-asset');
 });
 
 // --- Errors --- //

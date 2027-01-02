@@ -7,20 +7,22 @@ import {
   freshNonBankSwissIban,
   fulfillJson,
   quoteFixture,
-  type TradeMode,
+  type TradeMode as AnyTradeMode,
 } from './helpers/handbook-api-fixtures';
 import { fulfillInviteSwitchesOff, isInviteConfigRequest } from './helpers/invite-config';
 
 /**
- * Handbook-only visual baselines for the standalone trade design.
+ * Handbook-only visual baselines for the standalone trade design of Sell and Swap. The buy page has the design system
+ * of DESIGN.md and its own spec, buy-page.spec.ts.
  *
  * The frontend is real, while every API answer is a synthetic fixture. These screenshots do not
  * prove authentication, quote calculation, KYC decisions, payment execution or backend writes.
  * The only quote requests permitted here are intercepted PUT requests to the matching
- * /v1/{buy,sell,swap}/paymentInfos endpoint. Client-error logging may answer HTTP 204; every other
+ * /v1/{sell,swap}/paymentInfos endpoint. Client-error logging may answer HTTP 204; every other
  * API write fails closed.
  */
 
+type TradeMode = Exclude<AnyTradeMode, 'buy'>;
 type ViewportName = 'narrow' | 'mobile' | 'desktop';
 
 interface RequestRecord {
@@ -48,11 +50,6 @@ const MODE_CONFIG: Record<
     totalFee: string;
   }
 > = {
-  buy: {
-    heading: 'Kaufen',
-    path: '/buy?blockchain=Ethereum&asset-in=CHF&asset-out=ETH&amount-in=200',
-    totalFee: '6.2 CHF',
-  },
   sell: {
     heading: 'Verkaufen',
     path: '/sell?blockchain=Ethereum&asset-in=ETH&asset-out=CHF&amount-in=0.1',
@@ -146,7 +143,6 @@ async function installOfflineRoutes(
       if (method === 'GET' && path === '/v1/fiat') return fulfillJson(route, [CHF, EUR]);
       if (method === 'GET' && path === '/v1/asset') return fulfillJson(route, [ETH, USDC]);
       if (method === 'GET' && path === '/v1/bankAccount') return fulfillJson(route, [bankAccount]);
-      if (method === 'GET' && path === '/v1/buy/personalIban') return fulfillJson(route, []);
       if (method === 'GET' && path === '/v1/country') return fulfillJson(route, []);
       if (method === 'GET' && path === '/v1/setting/infoBanner') return fulfillJson(route, null);
       if (method === 'GET' && path === '/v1/sell/address-check') {
@@ -282,7 +278,7 @@ async function expectQuotedDisclosure(page: Page, mode: TradeMode): Promise<Loca
   await expect(details).toHaveCount(1);
   await expect(summary.getByText('Wechselkurs', { exact: true })).toBeVisible();
   await expect(rateValue).not.toHaveText('—');
-  await expect(rateValue).toContainText(mode === 'buy' ? 'CHF/ETH' : mode === 'sell' ? 'CHF/ETH' : 'ETH/USDC');
+  await expect(rateValue).toContainText(mode === 'sell' ? 'CHF/ETH' : 'ETH/USDC');
   await expect(summary.getByText('Gesamtgebühr', { exact: true })).toHaveCount(0);
   await expect(details.getByText('Gesamtgebühr', { exact: true })).toHaveCount(1);
   await expect(feeBreakdown.getByText('Gesamtgebühr', { exact: true })).toHaveCount(1);
@@ -345,7 +341,7 @@ async function expectExpandedFeeLines(details: Locator, mode: TradeMode): Promis
 test.describe('standalone trade design handbook baselines', () => {
   test.use({ locale: 'de-DE', timezoneId: 'Europe/Zurich', contextOptions: { reducedMotion: 'reduce' } });
 
-  for (const mode of ['buy', 'sell', 'swap'] as const) {
+  for (const mode of ['sell', 'swap'] as const) {
     for (const viewport of ['narrow', 'mobile', 'desktop'] as const) {
       test(`${mode} ${viewport}: collapsed and expanded fee disclosure`, async ({ page }) => {
         await openQuotedTrade(page, mode, viewport);
@@ -372,9 +368,9 @@ test.describe('standalone trade design handbook baselines', () => {
   }
 
   for (const viewport of ['mobile', 'desktop'] as const) {
-    test(`buy ${viewport}: open currency picker keeps its surface opaque`, async ({ page }) => {
-      await openQuotedTrade(page, 'buy', viewport);
-      const currencyPicker = page.locator('.dfx-wallet-amount-row').first().locator('button#dropDownButton');
+    test(`sell ${viewport}: open currency picker keeps its surface opaque`, async ({ page }) => {
+      await openQuotedTrade(page, 'sell', viewport);
+      const currencyPicker = page.locator('.dfx-wallet-amount-row').nth(1).locator('button#dropDownButton');
       await expect(currencyPicker).toContainText('CHF');
       await expectActionInsideViewport(page, currencyPicker);
       await currencyPicker.click();
@@ -385,7 +381,12 @@ test.describe('standalone trade design handbook baselines', () => {
       const menu = page.locator('.dfx-wallet-amount-card .absolute.overflow-y-auto').filter({ has: euroOption });
       await expect(currencyPicker).toHaveCSS('background-color', 'rgb(255, 255, 255)');
       await expect(menu).toHaveCSS('background-color', 'rgb(255, 255, 255)');
-      await captureTradeFrame(page, `standalone-trade-buy-${viewport}-picker-open.png`, euroOption);
+      await captureTradeFrame(
+        page,
+        `standalone-trade-sell-${viewport}-picker-open.png`,
+        euroOption,
+        sellIbanMask(page, 'sell'),
+      );
     });
 
     test(`sell ${viewport}: KYC error keeps the existing-customer action neutral`, async ({ page }) => {

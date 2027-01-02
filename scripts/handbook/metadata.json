@@ -1,11 +1,11 @@
 {
   "standalone-trade-design": {
     "title": "Eigenständiges Handelsdesign",
-    "description": "Kaufen, Verkaufen und Swap auf 360 px, 390 px (Mobil) und 1366 px (Desktop). Eingeklappt zeigen die Angebotsdetails nur den Wechselkurs; ausgeklappt zeigen sie die Gebührenaufschlüsselung mit der Gesamtgebühr genau einmal als letzte Zeile. Die Angebotsdetails fassen Bank- und Netzwerkgebühren in je einer Zeile zusammen. Währungsauswahl und Bestandskundenhinweis werden auf Mobil und Desktop gezeigt."
+    "description": "Verkaufen und Swap auf 360 px, 390 px (Mobil) und 1366 px (Desktop). Eingeklappt zeigen die Angebotsdetails nur den Wechselkurs; ausgeklappt zeigen sie die Gebührenaufschlüsselung mit der Gesamtgebühr genau einmal als letzte Zeile. Die Angebotsdetails fassen Bank- und Netzwerkgebühren in je einer Zeile zusammen. Währungsauswahl und Bestandskundenhinweis werden auf Mobil und Desktop gezeigt. Kaufen hat eine eigene Seite im Handbuch."
   },
   "buy-page": {
     "title": "Kaufen: die ganze Seite",
-    "description": "Die Kaufseite der eigenständigen App mit den Zahlungsinformationen in jedem Zustand, auf dem Telefon und am Desktop, hell und dunkel: das Angebot mit Text und QR-Code, mit offenen Gebühren und solange der genaue Preis fehlt, die Auswahl von Währung, Asset und Adresse, das Laden, Beträge ausserhalb der Grenzen und was vor dem Kauf nötig ist (Verifizierung, Limit, Video, Empfehlung, Steuerdomizil, E-Mail, Angaben zur Person). Dazu die persönliche IBAN mit dem Sammelkonto und ihren Hinweisen, die Fehler, die Bestätigung der Überweisung und der Abschluss, und das Angebot auf Deutsch, Französisch und Italienisch."
+    "description": "Die Kaufseite der eigenständigen App mit den Zahlungsinformationen in jedem Zustand, auf dem Telefon und am Desktop, hell und dunkel: das Angebot mit Text und QR-Code, mit offenen Gebühren und solange der genaue Preis fehlt, die Auswahl von Währung, Asset und Adresse, das Laden, Beträge ausserhalb der Grenzen und was vor dem Kauf nötig ist (Verifizierung, Limit, Video, Empfehlung, Steuerdomizil, E-Mail, Angaben zur Person). Dazu die persönliche IBAN mit dem Sammelkonto und ihren Hinweisen, die Fehler, die Bestätigung der Überweisung und der Abschluss, und das Angebot auf Deutsch, Französisch und Italienisch sowie auf einem schmalen Telefon (360 px)."
   },
   "buy-embedded": {
     "title": "Kaufen in anderen Seiten und Marken",

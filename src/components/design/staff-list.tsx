@@ -1,4 +1,4 @@
-import { useId, useState, type JSX, type ReactNode } from 'react';
+import { useId, useState, type JSX, type MouseEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Button } from './button';
 import { Icon, ICONS } from './icon';
@@ -71,7 +71,13 @@ export function TabLine({
   tabs,
 }: {
   label: string;
-  tabs: { to: string; label: ReactNode; current: boolean }[];
+  // `onClick` runs first and may take the place of opening the address (`preventDefault`).
+  tabs: {
+    to: string;
+    label: ReactNode;
+    current: boolean;
+    onClick?: (event: MouseEvent<HTMLAnchorElement>) => void;
+  }[];
 }): JSX.Element {
   const segmented = tabs.length <= MAX_SEGMENTS;
   const at = tabs.findIndex((tab) => tab.current);
@@ -87,6 +93,7 @@ export function TabLine({
           to={tab.to}
           className={segmented ? 'ds-segment' : 'ds-tab'}
           aria-current={index === at ? 'page' : undefined}
+          onClick={tab.onClick}
         >
           <span>{tab.label}</span>
         </Link>

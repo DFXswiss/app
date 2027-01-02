@@ -1205,6 +1205,18 @@ describe('filters, tabs and pagination', () => {
     expect(address()).toBe('/files');
   });
 
+  it('lets a page act before a tab opens its address, and instead of it', () => {
+    const onClick = jest.fn((event) => event.preventDefault());
+    const tabs = [
+      { to: '/files', label: 'Files', current: false, onClick },
+      { to: '/notes', label: 'Notes', current: true },
+    ];
+    render(inRouter(<TabLine label="Ticket" tabs={tabs} />));
+    fireEvent.click(screen.getByRole('link', { name: 'Files' }));
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(address()).toBe('/start');
+  });
+
   it('shows up to four tabs as a segmented choice and more as a line', () => {
     const tabs = ['a', 'b', 'c', 'd', 'e'].map((label) => ({ to: `/${label}`, label, current: label === 'b' }));
     const { rerender } = render(inRouter(<TabLine label="Ticket" tabs={tabs.slice(0, 4)} />));

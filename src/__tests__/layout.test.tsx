@@ -835,6 +835,13 @@ describe('Layout', () => {
     expect(screen.getAllByRole('heading', { name: 'Kundengelder', exact: true })).toHaveLength(1);
   });
 
+  it('leaves the links between the trades to a page that brings its own heading', () => {
+    renderLayout({ path: '/buy', config: { title: 'Buy', hasPageHeading: true }, children: <h1>Buy</h1> });
+
+    expect(screen.getAllByRole('heading', { name: 'Buy', exact: true })).toHaveLength(1);
+    expect(screen.queryByRole('navigation', { name: 'Buy, Sell, Swap' })).not.toBeInTheDocument();
+  });
+
   it('does not render trade links without the matching trade title', () => {
     const { unmount } = renderLayout({ path: '/account' });
     expect(screen.queryByRole('navigation', { name: 'Buy, Sell, Swap' })).not.toBeInTheDocument();

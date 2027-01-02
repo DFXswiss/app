@@ -263,21 +263,22 @@ export function amount(root: Root, side: 'spend' | 'get'): Locator {
   return root.getByRole('spinbutton').nth(side === 'spend' ? 0 : 1);
 }
 
-export function currencySelect(page: Page): Locator {
-  return page.locator('.dfx-wallet-amount-row').first().locator('button#dropDownButton');
+/** One of the currencies to pay with. */
+export function currencyOption(page: Page, name: string): Locator {
+  return page.getByRole('radiogroup', { name: 'Currency' }).getByRole('radio', { name });
 }
 
 export function assetSelect(page: Page): Locator {
-  return page.locator('.dfx-wallet-amount-row').last().locator('input').last();
+  return page.getByRole('combobox', { name: 'Asset' });
 }
 
 export function addressSelect(page: Page): Locator {
-  return page.locator('.dfx-wallet-amount-row').last().locator('button#dropDownButton').last();
+  return page.getByRole('combobox', { name: 'Target address' });
 }
 
 /** The line that opens the fees of the offer. */
 export function rateDetails(page: Page): Locator {
-  return page.locator('details.dfx-wallet-rate-details summary');
+  return page.getByRole('button', { name: /^Exchange rate/ });
 }
 
 export function qrCodeTab(root: Root): Locator {
@@ -286,7 +287,7 @@ export function qrCodeTab(root: Root): Locator {
 
 // --- The pictures --- //
 
-const WIDTHS = { phone: 390, desktop: 1280 };
+const WIDTHS = { narrow: 360, phone: 390, desktop: 1280 };
 export type Device = keyof typeof WIDTHS;
 export type Theme = 'light' | 'dark';
 
@@ -294,13 +295,21 @@ export interface ShotOptions {
   devices?: Device[];
   themes?: Theme[];
   /** The page scrolls inside its own container, so a picture is the viewport: each is tall enough for its state. */
-  height?: 'whole' | 'form';
+  height?: Height;
 }
 
-export const HEIGHTS = { whole: { phone: 2300, desktop: 1900 }, form: { phone: 1150, desktop: 1050 } };
+export const HEIGHTS = {
+  whole: { narrow: 2300, phone: 2300, desktop: 1900 },
+  form: { narrow: 1150, phone: 1150, desktop: 1050 },
+  // the longest states: open fees, or a notice and the choice of another account
+  long: { narrow: 2300, phone: 2300, desktop: 2150 },
+  // what a customer sees at once; the rest of the page scrolls
+  screen: { narrow: 780, phone: 844, desktop: 900 },
+};
+type Height = keyof typeof HEIGHTS;
 
-/** Sets the size of a device, tall enough for the whole page or for the page without payment information. */
-export async function setDevice(page: Page, device: Device, height: 'whole' | 'form' = 'whole'): Promise<void> {
+/** Sets the size of a device: tall enough for the whole page or for the page without payment information, or real. */
+export async function setDevice(page: Page, device: Device, height: Height = 'whole'): Promise<void> {
   await page.setViewportSize({ width: WIDTHS[device], height: HEIGHTS[height][device] });
 }
 
@@ -325,7 +334,9 @@ export async function eachShot(
       const hidden = await page
         .locator('.dfx-wallet-scroll')
         .evaluate((element) => element.scrollHeight - element.clientHeight);
-      expect(hidden, `height of ${name} that the picture of a ${device} would cut off`).toBeLessThanOrEqual(0);
+      if (height !== 'screen') {
+        expect(hidden, `height of ${name} that the picture of a ${device} would cut off`).toBeLessThanOrEqual(0);
+      }
       await take(`${name}-${device}-${theme}.png`);
     }
   }

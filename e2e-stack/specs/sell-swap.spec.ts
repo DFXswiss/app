@@ -73,6 +73,7 @@ import {
   TEST_IBAN,
   trackRow,
 } from './fixtures/factories';
+import { spendAmountInput } from './fixtures/buy-form';
 import { startEmbedder } from './fixtures/embedder';
 import { injectWallet, recordAuthAndErrorReports, type WalletAnswer, walletAnswers } from './fixtures/injected-wallet';
 import {
@@ -1148,7 +1149,7 @@ test.describe('Sell + Swap e2e', () => {
         '&feature=trade-tabs&scope=orders&ref=campaign&client=Aktionariat',
       user.jwt,
     );
-    await expect(page.getByRole('heading', { name: 'You spend', exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(spendAmountInput(page)).toBeVisible({ timeout: 15000 });
     expect(await sessionAccount(page)).toBe(user.userDataId);
 
     await page.getByRole('link', { name: 'Sell' }).click();
@@ -1196,7 +1197,7 @@ test.describe('Sell + Swap e2e', () => {
       '/buy?amount=200&amount-in=200&asset=BTC&asset-in=CHF&asset-out=BTC&blockchain=Bitcoin&feature=trade-menu',
       user.jwt,
     );
-    await expect(page.getByRole('heading', { name: 'You spend', exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(spendAmountInput(page)).toBeVisible({ timeout: 15000 });
 
     await page.getByRole('button', { name: 'Open menu' }).click();
     const sellLink = page.locator('#dfx-navigation-menu').getByRole('link', { name: 'Sell', exact: true });
@@ -1237,7 +1238,7 @@ test.describe('Sell + Swap e2e', () => {
           '&feature=trade-tabs&scope=orders&ref=campaign&client=Aktionariat',
         user.jwt,
       );
-      await expect(page.getByRole('heading', { name: 'You spend', exact: true })).toBeVisible({ timeout: 15000 });
+      await expect(spendAmountInput(page)).toBeVisible({ timeout: 15000 });
 
       const sellLink = page.getByRole('link', { name: 'Sell' });
       const sellHref = required(await sellLink.getAttribute('href'), 'Sell href');
@@ -1953,7 +1954,7 @@ test.describe('Sell + Swap e2e', () => {
       const userResponse = await userResponsePromise;
       expect(userResponse.ok(), `GET /v2/user returned ${userResponse.status()}`).toBe(true);
       // /buy sends a visitor without a login to /login; the buy form on /buy shows the page is logged in.
-      await expect(next.getByRole('heading', { name: 'You spend', exact: true })).toBeVisible({ timeout: 15000 });
+      await expect(spendAmountInput(next)).toBeVisible({ timeout: 15000 });
       expect(normPath(new URL(next.url()).pathname)).toBe('/buy');
 
       // A bare `/` follows rootLoginRedirect: signed in it goes to /account, with the switch off it is the home screen.

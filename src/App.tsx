@@ -54,7 +54,7 @@ const StaffKycRequiredScreen = lazyScreen(() => import('./screens/staff-kyc-requ
 const BuyFailureScreen = lazyScreen(() => import('./screens/buy-failure.screen'));
 const BuyInfoScreen = lazyScreen(() => import('./screens/buy-info.screen'));
 const BuySuccessScreen = lazyScreen(() => import('./screens/buy-success.screen'));
-const BuyScreen = lazyScreen(() => import('./screens/buy.screen'));
+const BuyScreen = lazyScreen(() => import('./screens/buy-page.screen'));
 const KycRedirectScreen = lazyScreen(() => import('./screens/kyc-redirect.screen'));
 const KycFileScreen = lazyScreen(() => import('./screens/kyc-file.screen'));
 const DownloadScreen = lazyScreen(() => import('./screens/download.screen'));
