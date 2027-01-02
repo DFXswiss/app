@@ -41,34 +41,44 @@ function translateWithTypes(ts, fileNames, options) {
   // `declare global`, `declare module` or `export as namespace`.
   const isGlobal = (source) =>
     !ts.isExternalModule(source) ||
-    source.typeReferenceDirectives.length + source.referencedFiles.length > 0 ||
+    [source.typeReferenceDirectives, source.libReferenceDirectives, source.referencedFiles].flat().length > 0 ||
     source.statements.some(
       (node) =>
         ts.isNamespaceExportDeclaration(node) ||
         (ts.isModuleDeclaration(node) && (ts.isStringLiteral(node.name) || node.name.text === 'global')),
     );
-  const packages = new Set();
+  const importsOf = (node) => {
+    const isImportCall = ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword;
+    const names = [
+      node.moduleSpecifier, // of `import` and `export … from`
+      ts.isExternalModuleReference(node) && node.expression, // `import … = require('…')`
+      ts.isImportTypeNode(node) && node.argument.literal, // `import('…').Type`
+      isImportCall && node.arguments[0],
+    ];
+    const texts = names.filter((found) => found && ts.isStringLiteralLike(found)).map(({ text }) => text);
+    ts.forEachChild(node, (child) => void texts.push(...importsOf(child)));
+    return texts;
+  };
+  const cache = ts.createModuleResolutionCache(process.cwd(), (name) => name, options);
+  const listed = new Set(fileNames);
+  // A package, or a file the configuration does not list, can declare something for all as well, whichever file of the
+  // API imports it.
+  const others = new Set();
   const isNeeded = (file) => {
-    const text = fs.readFileSync(file, 'utf8');
-    for (const { fileName } of ts.preProcessFile(text).importedFiles) {
-      if (!fileName.startsWith('.')) packages.add(fileName);
+    const source = ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), options.target);
+    for (const name of importsOf(source)) {
+      const found = ts.resolveModuleName(name, file, options, ts.sys, cache).resolvedModule?.resolvedFileName;
+      if (/\.[cm]?tsx?$/.test(found) && !listed.has(found)) others.add(found);
     }
-    const source = ts.createSourceFile(file, text, options.target);
     return isGlobal(source) || fieldsOf(source).length > 0;
   };
   const files = fileNames.filter(isNeeded);
-  // A package can declare something for all as well, whichever file of the API imports it.
-  const declarations = [...packages]
-    .map((name) => ts.resolveModuleName(name, fileNames[0], options, ts.sys).resolvedModule)
-    .filter((module) => module?.isExternalLibraryImport && /\.d\.[cm]?ts$/.test(module.resolvedFileName))
-    .map(({ resolvedFileName }) => resolvedFileName);
   // With `skipLibCheck` TypeScript would pass over the declaration files of the API as well.
-  const program = ts.createProgram([...files, ...declarations], { ...options, skipLibCheck: false });
+  const program = ts.createProgram([...files, ...others], { ...options, skipLibCheck: false });
   const checker = program.getTypeChecker();
 
   const sources = program.getSourceFiles().filter(({ fileName }) => !fileName.includes('/node_modules/'));
   const errors = [
-    ...program.getOptionsDiagnostics(),
     ...sources.flatMap((source) => [
       ...program.getSyntacticDiagnostics(source),
       ...program.getSemanticDiagnostics(source),
@@ -92,14 +102,35 @@ function translateWithTypes(ts, fileNames, options) {
   return codes;
 }
 
+// The files and the options of the build. Apart from `build`, so the memory of its check is free again afterwards.
+function configurationOf(ts, root) {
+  const configuration = ts.getParsedCommandLineOfConfigFile(
+    path.join(root, 'tsconfig.build.json'),
+    {},
+    { ...ts.sys, onUnRecoverableConfigFileDiagnostic: ({ messageText }) => assert(false, messageText) },
+  );
+  // Checked as it stands, with a file of TypeScript itself: some options need one that is switched off below.
+  const checked = ts.createProgram([ts.getDefaultLibFilePath(configuration.options)], configuration.options);
+  const errors = [...configuration.errors, ...checked.getOptionsDiagnostics()];
+  assert(!errors.length, ts.formatDiagnostics(errors, ts.createCompilerHost(configuration.options)));
+  // Only JavaScript is needed.
+  const switchedOff = [
+    'composite',
+    'declaration',
+    'emitDeclarationOnly',
+    'incremental',
+    'inlineSourceMap',
+    'sourceMap',
+  ];
+  const options = { ...configuration.options, noEmitOnError: false };
+  for (const name of switchedOff) options[name] = false;
+  return { fileNames: configuration.fileNames, options };
+}
+
 function build(root) {
   const ts = createRequire(path.join(root, 'package.json'))('typescript');
   const { assets } = JSON.parse(fs.readFileSync(path.join(root, 'nest-cli.json'), 'utf8')).compilerOptions;
-  const { fileNames, options } = ts.getParsedCommandLineOfConfigFile(
-    path.join(root, 'tsconfig.build.json'),
-    { declaration: false, incremental: false, sourceMap: false },
-    { ...ts.sys, onUnRecoverableConfigFileDiagnostic: ({ messageText }) => assert(false, messageText) },
-  );
+  const { fileNames, options } = configurationOf(ts, root);
   const write = (file, text) => {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, text);

@@ -97,6 +97,7 @@ function buildColumns(t, files, options = {}) {
     module: 'commonjs',
     moduleResolution: 'node10',
     target: 'es2023',
+    lib: ['es2023'],
     outDir: './dist',
     emitDecoratorMetadata: true,
     experimentalDecorators: true,
@@ -108,7 +109,7 @@ function buildColumns(t, files, options = {}) {
   const root = directoryWith(t, {
     'package.json': '{}',
     'nest-cli.json': '{"compilerOptions":{"assets":[]}}',
-    'tsconfig.build.json': JSON.stringify({ compilerOptions, exclude: ['dist'] }),
+    'tsconfig.build.json': JSON.stringify({ compilerOptions, exclude: ['dist', 'outside'] }),
     'src/column.ts': `
       export const types: Record<string, unknown> = {};
       (Reflect as any).metadata = (key: string, type: unknown) => (_: object, name: string) => {
@@ -149,7 +150,9 @@ function fieldTypes(root, name) {
   );
   const program = ts.createProgram(fileNames, options);
   let full;
-  program.emit(program.getSourceFile(path.join(root, 'src', `${name}.ts`)), (_, text) => (full = text));
+  program.emit(program.getSourceFile(path.join(root, 'src', `${name}.ts`)), (file, text) => {
+    if (file.endsWith('.js')) full = text;
+  });
   return [fs.readFileSync(path.join(root, 'dist', 'src', `${name}.js`), 'utf8'), full].map(typesIn);
 }
 
@@ -205,10 +208,18 @@ test('a column gets the type of the full type check when its type is imported wi
     'src/globals.ts': `
       export {};
       declare global { interface HasId { id: string } interface Shared { a: string } type Flag = 1 | 2; }`,
-    'src/main.ts': "import 'extension';",
+    'src/main.ts': "import 'extension'; import 'source'; import '../outside/extra';",
+    'src/late.ts': "export const tick = /`/; void import('late');",
+    'node_modules/source/index.ts': 'export {}; declare global { type SourceText = string; }',
+    'node_modules/late/index.d.ts': 'export {}; declare global { type LateText = string; }',
+    'outside/extra.ts': 'export {}; declare global { type OutsideText = string; }',
     'node_modules/extension/index.d.ts': `
       export {};
       declare global { type PackageText = string; interface PackageShared { a: string } }`,
+    // A package only this directory has.
+    'src/sub/main.ts': "import 'nested';",
+    'src/sub/node_modules/nested/index.d.ts': 'export {}; declare global { type NestedText = string; }',
+    'src/library.ts': '/// <reference lib="dom" />\nexport {};',
     'src/reference.ts': '/// <reference types="referenced" />\nexport {};',
     'node_modules/referenced/index.d.ts': 'type Referenced = string;',
     'src/lib.d.ts': 'export as namespace Lib; export type Kind = string;',
@@ -216,6 +227,7 @@ test('a column gets the type of the full type check when its type is imported wi
     'src/registry.ts': `
       export interface Registry {}
       export type PackageKey = keyof PackageShared;
+      export type Title = Document['title'];
       export type RegistryKey = keyof Registry;
       export type SharedKey = keyof Shared;`,
     'src/extension.ts': `
@@ -224,7 +236,7 @@ test('a column gets the type of the full type check when its type is imported wi
     // Columns in a file no entity imports, beside an import the type check is told to pass over.
     'src/ledger.ts': `
       import { Column } from './column';
-      import type { PackageKey, RegistryKey, SharedKey } from './registry';
+      import type { PackageKey, RegistryKey, SharedKey, Title } from './registry';
       import type { Level } from './types';
       import type { Id } from 'virtual:ids';
       // @ts-ignore
@@ -235,6 +247,11 @@ test('a column gets the type of the full type check when its type is imported wi
         @Column() globalText: GlobalText;
         @Column() packageText: PackageText;
         @Column() packageKey: PackageKey;
+        @Column() sourceText: SourceText;
+        @Column() lateText: LateText;
+        @Column() outsideText: OutsideText;
+        @Column() nestedText: NestedText;
+        @Column() title: Title;
         @Column() referenced: Referenced;
         @Column() namespaced: Lib.Kind;
         @Column() registryKey: RegistryKey;
@@ -288,6 +305,11 @@ test('a column gets the type of the full type check when its type is imported wi
     globalText: String,
     packageText: String,
     packageKey: String,
+    sourceText: String,
+    lateText: String,
+    outsideText: String,
+    nestedText: String,
+    title: String,
     referenced: String,
     namespaced: String,
     registryKey: String,
@@ -343,6 +365,26 @@ test('a column whose type cannot be determined stops the build, which names what
     () => buildWith('lost: Lost;', found, 'lost.ts', '', { types: ['absent'], noEmitOnError: true }),
     /Cannot find type definition file for 'absent'/,
   );
+  assert.throws(
+    () => buildWith('lost: Lost;', found, 'lost.ts', '', { emitDecoratorMetadata: 'true' }),
+    /'emitDecoratorMetadata' requires a value of type boolean/,
+  );
+});
+
+test('options that need one the build switches off do not stop it', (t) => {
+  const files = {
+    'src/thing.entity.ts': `
+      import { Column } from './column';
+      import type { Text } from './types';
+      export class Thing { @Column() text: Text; }`,
+  };
+  for (const options of [
+    { declaration: true, declarationMap: true },
+    { sourceMap: true, inlineSources: true },
+    { composite: true, tsBuildInfoFile: './dist/info' },
+  ]) {
+    assert.equal(buildColumns(t, files, options).load('thing.entity.js').text, String);
+  }
 });
 
 test('the type of an imported name is read from what is there at run time', () => {
