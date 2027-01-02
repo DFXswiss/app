@@ -214,6 +214,7 @@ describe('useSubmittedPayment', () => {
     mockLoad.mockResolvedValue(sent(before));
     await setOnline(false);
     await setOnline(true);
+    await advance(LIVE_DEBOUNCE_MS);
     expect(result.current).toEqual(sent(before));
     await act(async () => publishLiveVersion(true));
     await advance(0);
@@ -261,6 +262,7 @@ describe('useSubmittedPayment', () => {
     await setOnline(false);
     mockLoad.mockResolvedValue(row('rejected', SENT_AT));
     await setOnline(true);
+    await advance(LIVE_DEBOUNCE_MS);
     expect(result.current).toEqual(row('rejected', SENT_AT));
     expect(log).not.toHaveBeenCalled();
   });
@@ -377,12 +379,13 @@ describe('useSubmittedPayment', () => {
       expect(mockLoad).toHaveBeenCalledTimes(3);
     });
 
-    it('waits while the browser is offline, and reads at once when it is online again', async () => {
+    it('waits while the browser is offline, and reads once within a second when it is online again', async () => {
       const { result } = await failedRead();
       await setOnline(false);
       await advance(30_000);
       expect(mockLoad).toHaveBeenCalledTimes(2);
       await setOnline(true);
+      await advance(LIVE_DEBOUNCE_MS);
       expect(mockLoad).toHaveBeenCalledTimes(3);
       expect(result.current).toEqual(row('rejected', SENT_AT));
     });
@@ -560,7 +563,7 @@ describe('useSubmittedPayment', () => {
     expect(mockLoad).toHaveBeenCalledTimes(1);
   });
 
-  it('reads nothing offline, and at once with a new stream when it is online again', async () => {
+  it('reads nothing offline, and once with a new stream when it is online again', async () => {
     mockLoad.mockResolvedValue(row('broadcast'));
     follow('txid');
     await advance(0);
@@ -569,8 +572,25 @@ describe('useSubmittedPayment', () => {
     expect(mockLoad).toHaveBeenCalledTimes(1);
     expect(streams).toHaveLength(1);
     await setOnline(true);
-    expect(mockLoad).toHaveBeenCalledTimes(2);
     expect(streams).toHaveLength(2);
+    // The return of the network and the live update it raises are one read, not two.
+    await advance(LIVE_DEBOUNCE_MS);
+    expect(mockLoad).toHaveBeenCalledTimes(2);
+    await advance(1_000);
+    expect(mockLoad).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads the payment it follows since the network was lost once it is back', async () => {
+    mockLoad.mockResolvedValue(row('broadcast'));
+    const { rerender } = follow('txid');
+    await advance(0);
+    await setOnline(false);
+    rerender({ id: 'txid-2' });
+    expect(mockLoad).toHaveBeenCalledTimes(1);
+    await setOnline(true);
+    await advance(LIVE_DEBOUNCE_MS);
+    expect(mockLoad).toHaveBeenCalledTimes(2);
+    expect(mockLoad).toHaveBeenLastCalledWith('txid-2');
   });
 
   it('asks the loader of the page where it has its own', async () => {

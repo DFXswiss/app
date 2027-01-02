@@ -355,7 +355,9 @@ describe('the payment confirmation of an e-mail session', () => {
     const send = createWalletClient().bitcoinSend(emailSession(), keys);
     await expect(send.submit('prepared' as never, 'signed' as never)).rejects.toBe(other);
     expect(other.refusal.userMessage).toBe('Please confirm this payment. Nothing was sent.');
-    expect(passkeyErrorMessage(other)).toBe('This payment has expired. Nothing was sent. Please start it again.');
+    expect(passkeyErrorMessage(other)).toBe(
+      'This payment can no longer be sent. Nothing was sent. Please start it again.',
+    );
   });
 
   it('confirms with the password the prompt answers, for a send and an import', async () => {
@@ -550,8 +552,8 @@ describe('the payment confirmation of an e-mail session', () => {
 });
 
 // The package keeps a payment prepared after a second confirmation that failed (BitcoinConfirmationError of
-// DFXswiss/packages#451) and after 409 PaymentUnresolved before the signature. The wallet client gives it up, as the
-// package does after a failed first confirmation.
+// DFXswiss/packages#451) and after 409 PaymentUnresolved or AccountSyncPending before the signature. The wallet client
+// gives it up, as the package does after a failed first confirmation.
 describe('a payment the package ends and keeps prepared', () => {
   type Pay = (...args: unknown[]) => Promise<unknown>;
   const METHODS = ['send', 'cancelPayment', 'speedUp'];
@@ -597,6 +599,38 @@ describe('a payment the package ends and keeps prepared', () => {
   it('releases nothing when wallet-api refuses the prepare itself for an unresolved payment', async () => {
     const refused = unresolved();
     mockPay.mockRejectedValue(refused);
+    await expect(sendOf().send('params', () => true)).rejects.toBe(refused);
+    expect(mockCancel).not.toHaveBeenCalled();
+  });
+
+  // 409 AccountSyncPending of the check or the begin of the confirmation (DFXswiss/wallet-api#430): the package keeps the
+  // reviewed payment prepared, nothing is signed, and the page ended it.
+  it.each(METHODS)('releases the reviewed payment whose address is not synced yet (%s)', async (method) => {
+    const pending = Object.assign(new Error('AccountSyncPending'), {
+      statusCode: 409,
+      code: 'AccountSyncPending',
+      retryable: true,
+    });
+    mockPay.mockImplementationOnce(async (_what: unknown, confirm: (prepared: unknown) => Promise<boolean>) => {
+      await confirm({ prepare: { prepareId: 'prepare-1' } });
+      throw pending;
+    });
+    await expect(sendOf()[method]('params', () => true)).rejects.toBe(pending);
+    expect(mockCancel.mock.calls).toEqual([['prepare-1']]);
+    // The prepare itself refused for it: there is nothing to release.
+    mockPay.mockRejectedValueOnce(pending);
+    await expect(sendOf()[method]('params', () => true)).rejects.toBe(pending);
+    expect(mockCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a signed payment whose submit was refused for it', async () => {
+    const refused = Object.assign(failure('submit-refused'), {
+      refusal: { statusCode: 409, code: 'AccountSyncPending', retryable: true },
+    });
+    mockPay.mockImplementation(async (_what: unknown, confirm: (prepared: unknown) => Promise<boolean>) => {
+      await confirm({ prepare: { prepareId: 'prepare-1' } });
+      throw refused;
+    });
     await expect(sendOf().send('params', () => true)).rejects.toBe(refused);
     expect(mockCancel).not.toHaveBeenCalled();
   });

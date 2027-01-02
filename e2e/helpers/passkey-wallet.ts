@@ -738,13 +738,9 @@ export interface DeskRouteOptions {
   prepareError?: Record<string, unknown>;
   // Answer prepare with a payment the SDK accepts (see preparedPayment).
   prepare?: boolean;
-  // With `prepare`: wallet-api can no longer send the prepared payment. The review shows it as always, and after "Confirm
-  // and send" wallet-api answers the package's question right before the signature (`POST prepare/:prepareId/check`) with
-  // 410 PrepareExpired, so @dfx.swiss/wallet refuses to sign it (`prepare-expired`).
-  prepareExpired?: boolean;
   // How submit answers: the txid of the signed payment, the same marked as already submitted, a refusal,
   // or no answer at all (the payment stays at "Sending…"); for a cancellation also another txid (the outcome stays
-  // unknown), a refusal wallet-api calls retryable, and the refusal of an expired prepared cancellation; and wallet-api's
+  // unknown), a refusal wallet-api calls retryable, and the refusal of a prepare that can no longer be sent; and wallet-api's
   // refusals of the passkey confirmation: a confirmation it refused, and a submit without one while its feature is on.
   submit?:
     | 'ok'
@@ -808,6 +804,9 @@ export interface DeskRouteOptions {
   // The origin the page is opened on (default the dev server, `localhost`). A passkey challenge names the page host as
   // its RP ID, as wallet-api does for its relying party (helpers/passkey-waystone.ts opens the DEV host this way).
   origin?: string;
+  // Parameters added to the address the wallet is opened with (`&name=value`), which the app keeps for this visit, as
+  // those of a partner's link (wallet-sell-flow.spec.ts opens /sell/info with them later).
+  search?: string;
   // The account's settings of GET and POST /v1/wallet/settings with Expert mode and the network mode (switch
   // walletExpertMode, DFXswiss/wallet-api#232): a POST changes only the fields it names and answers the settings after
   // it. Without it the route is not answered, as before (passkey-expert-mode.spec.ts names it).
@@ -1139,10 +1138,6 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
       }
       return fulfillJson(route, deskConfirmationChallenge(decodeURIComponent(confirmBegin[1]), preparedTxid, session));
     }
-    if (method === 'POST' && options.prepareExpired && /\/BitcoinRegtest\/prepare\/[^/]+\/check$/.test(path)) {
-      const body = { statusCode: 410, code: 'PrepareExpired', message: 'PrepareExpired' };
-      return fulfillJson(route, { ...body, userMessage: 'This payment has expired.', retryable: false }, 410);
-    }
     if (method === 'GET' && path.endsWith('/bitcoin/BitcoinRegtest/fees')) {
       if (options.feesFail) {
         return fulfillJson(route, { statusCode: 502, code: 'OutboundRequestFailed', message: 'No fee estimate' }, 502);
@@ -1156,7 +1151,9 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
       return fulfillJson(route, options.prepareError, Number(options.prepareError.statusCode));
     }
     if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/prepare') && options.prepare) {
-      const prepared: Record<string, unknown> = preparedPayment(request.postData());
+      const prepared: Record<string, unknown> = {
+        ...preparedPayment(request.postData()),
+      };
       preparedTxid = String(prepared.txid);
       const fiat = { ...SEND_PREPARE_FIAT, stale: options.fiatStale === true };
       return fulfillJson(route, options.fiat ? { ...prepared, fiat } : prepared);
@@ -1203,7 +1200,7 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
       }
       if (options.submit === 'expired') {
         const body = { statusCode: 410, code: 'PrepareExpired', message: 'PrepareExpired' };
-        return fulfillJson(route, { ...body, userMessage: 'This payment has expired.', retryable: false }, 410);
+        return fulfillJson(route, { ...body, userMessage: 'Please prepare it again.', retryable: false }, 410);
       }
       return fulfillJson(route, {
         txid: preparedTxid,
@@ -1334,7 +1331,7 @@ export async function openDesk(
   // /wallet opened directly opens the passkey prompt by itself, which the in-page authenticator refuses before the first
   // click: the wallet rests on the choice, whose Log in with existing wallet the cases press themselves. The prompt that
   // opens by itself is the subject of passkey-login.spec.ts ("/wallet opened directly").
-  await page.goto(`${options.origin ?? ''}/wallet?feature=Passkey&lang=en`);
+  await page.goto(`${options.origin ?? ''}/wallet?feature=Passkey&lang=en${options.search ?? ''}`);
   await waitForPlatform(page);
 }
 
