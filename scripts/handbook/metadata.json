@@ -479,6 +479,10 @@
     "title": "Support-Ticket Herkunft",
     "description": "Staff-Thread: Kundennachrichten tragen E-Mail oder In-App. Eine Kundennachricht ohne Herkunft und die Antwort des Supports bleiben ohne Tag."
   },
+  "support-customer-origins": {
+    "title": "Support-Ticket Kundenherkunft",
+    "description": "Support-Dashboard: Unter dem Namen des Tickets steht, über welche Wallets und Vermittler der Kunde zu DFX gekommen ist, höchstens zwei Labels und die Zahl der weiteren; der Tooltip nennt alle. Ein Kunde ohne Herkunft hat kein Label. Hell und dunkel, jeweils mit der Zeile unter dem Mauszeiger. Dazu die Zeile «Origin» in den Kontodaten des Tickets."
+  },
   "subpage": {
     "title": "Unterseiten",
     "description": "Buy-, Sell-, Swap- und Transaktions-Unterseiten."
