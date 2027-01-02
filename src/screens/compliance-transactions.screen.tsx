@@ -6,10 +6,10 @@ import { isWalletArea } from 'src/components/home/wallet/passkey-wallet-routes';
 import { openPageOrAccount } from 'src/config/internal-pages';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { useWalletDesign } from 'src/contexts/wallet-design.context';
+import { formatChf, formatDate, useTransactionList } from 'src/hooks/compliance-transaction-list.hook';
 import { TransactionListEntry } from 'src/hooks/compliance.hook';
 import { useComplianceGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
-import { formatChf, formatDate, useTransactionList } from 'src/hooks/transaction-list.hook';
 import { relativeUrl } from 'src/util/utils';
 
 const OldTransactionListScreen = lazy(() => import('./compliance-transaction-list.screen'));

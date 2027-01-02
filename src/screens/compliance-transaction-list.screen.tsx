@@ -9,10 +9,10 @@ import {
 } from '@dfx.swiss/react-components';
 import { ErrorHint } from 'src/components/error-hint';
 import { useSettingsContext } from 'src/contexts/settings.context';
+import { formatChf, formatDate, useTransactionList } from 'src/hooks/compliance-transaction-list.hook';
 import { useComplianceGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
-import { formatChf, formatDate, useTransactionList } from 'src/hooks/transaction-list.hook';
 
 // The look of /compliance/transactions wherever the app does not use its own design (DESIGN.md, "Where this design
 // applies"). compliance-transactions.screen.tsx loads it there.
