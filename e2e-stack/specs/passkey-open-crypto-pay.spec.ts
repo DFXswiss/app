@@ -363,6 +363,13 @@ test.describe('OpenCryptoPay of the passkey wallet on the regtest chain', () => 
     await expect(page.getByTestId('passkey-ocp-paid')).toContainText(txid, { timeout: 30_000 });
     // It is only shown: nothing is paid a second time.
     await expect(page.getByRole('button', { name: 'Get a new offer', exact: true })).toHaveCount(0);
+
+    // The arrow at the top left, the one way back of the page, leads to the transaction it was opened from.
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    await expect(page.getByTestId('passkey-ocp-paid')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Show the state of this payment', exact: true })).toBeVisible();
+    await expect(page).toHaveURL(paymentPageUrl(await historyForm(ENV), txid));
+    await expect(page.getByText(txid, { exact: true })).toBeVisible();
     expect((await outbox(accountId)).map((row) => row.txid)).toEqual([txid]);
   });
 
