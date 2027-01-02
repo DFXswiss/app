@@ -108,7 +108,7 @@ import { renderBehind } from './passkey-glass/shown-choice';
 import { isWalletFeatureEnabled } from './passkey-wallet-features';
 import { passkeyExitGuideUrl } from './passkey-help-links';
 import { PASSKEY_NOW_ONLY_ONE, passkeyLastCredential, passkeyMessage, walletEnvForHost } from './passkey-host';
-import { PAYMENT_NOT_FINAL, sentNotFinal, walletAnswerText } from './passkey-submit';
+import { PAYMENT_NOT_FINAL, prepareEnded, sendFailureText, sentNotFinal, walletAnswerText } from './passkey-submit';
 import { PASSKEY_LOCKED, PASSKEY_PAYMENT_IN_FLIGHT, passkeyResubmit, passkeySend } from './passkey-payment';
 import {
   FEATURE_DISABLED,
@@ -598,8 +598,8 @@ function canUseKeys(open: OpenPasskey): open is OpenPasskey & { keys: KeyRing } 
 }
 
 // The networks a family serves on this session: Bitcoin on the chain the session runs on, the EVM address with Ethereum
-// (it is the same on every EVM network, but @dfx.swiss/wallet registers it at wallet-api only while Ethereum is on; the
-// Receive page then names every EVM network that is on, evmNetworksOf), and the Spark family (one wallet-api session and
+// (it is the same on every EVM network; the app offers it only while Ethereum is on, and the Receive page then names
+// every EVM network that is on, evmNetworksOf), and the Spark family (one wallet-api session and
 // balance) both Spark and Lightning.
 export function familyNetworks(family: ReceiveFamily, bitcoinNetwork: PasskeyBitcoinNetwork): WalletNetworkId[] {
   if (family === 'bitcoin') return [bitcoinBlockchain(bitcoinNetwork)];
@@ -2333,7 +2333,9 @@ export default function PasskeyDesk({
           status: 'failed',
           input,
           review: held.review,
-          error: paymentErrorText(caught),
+          error: sendFailureText(caught),
+          // The panel that confirmed it prepares the payment again (PasskeySendPanel).
+          ...(prepareEnded(caught) ? { ended: true } : {}),
           ...keptFailure(caught),
         });
         // wallet-api may hold the payment although the answer was lost: its account answer says so at once.
@@ -2369,6 +2371,7 @@ export default function PasskeyDesk({
         input,
         review,
         error: paymentErrorText(caught),
+        ...(prepareEnded(caught) ? { ended: true } : {}),
         ...keptFailure(caught, failure),
       });
       // As after the first attempt: wallet-api may hold the resubmitted payment although the answer was lost.

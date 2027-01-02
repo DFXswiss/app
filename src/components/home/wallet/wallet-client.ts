@@ -363,10 +363,66 @@ const MUTINYNET_UNAVAILABLE: readonly string[] = [
 // its back/forward cache, or the idle lock during a cancellation), signed out, or another session opened. That is what
 // this device knows without a request and without deciding anything of wallet-api's: the check answers `true` only
 // while the session the send was built for is still the open one of this tab and the key ring that signs is not wiped.
-// Whether the prepare itself expired or changed the package checks on its own (`prepare-expired`, `prepare-changed`), and
-// whether wallet-api still takes the payment wallet-api decides at submit.
+// Whether the prepare changed the package checks on its own (`prepare-changed`), and whether the payment can still be sent
+// wallet-api decides, never this device's clock: a prepared payment has no time limit.
 function openSessionCheck(session: OpenPasskey, keys: KeyRing): BeforeSignCheck {
   return () => !keys.wiped && sameSession(getOpenPasskey(), session);
+}
+
+// The prepared payment of a second confirmation that was declined or failed (`confirmation-failed` of
+// DFXswiss/packages#451): wallet-api refused the first confirmation, for example because it ran out during the
+// signature, and the package asked once more. Nothing was sent, and unlike after a declined first confirmation the
+// package keeps the signed payment. Undefined for every other failure, above all for an unknown outcome.
+function unconfirmedPrepareId(error: unknown): string | undefined {
+  const failure = error as { code?: unknown; prepared?: { prepare?: { prepareId?: unknown } } } | null | undefined;
+  const prepareId = failure?.code === 'confirmation-failed' ? failure.prepared?.prepare?.prepareId : undefined;
+  return typeof prepareId === 'string' ? prepareId : undefined;
+}
+
+type PreparedReview = { prepare: { prepareId: string } };
+
+// The package also keeps a payment that wallet-api refused before the signature with a refusal that passes: 409
+// `PaymentUnresolved` (another payment of the account is still being sent) and 409 `AccountSyncPending` (an address of
+// this payment is not synced yet). A submit that failed has a code of its own, so nothing signed is released here.
+// `shown` is the payment the review showed: the `prepareId` of `PaymentUnresolved` names the other payment, which must
+// never be released.
+const KEPT_BEFORE_SIGNATURE: unknown[] = ['PaymentUnresolved', 'AccountSyncPending'];
+
+function keptPrepareId(error: unknown, shown: PreparedReview | undefined): string | undefined {
+  return KEPT_BEFORE_SIGNATURE.includes((error as { code?: unknown } | null | undefined)?.code)
+    ? shown?.prepare.prepareId
+    : undefined;
+}
+
+type ReviewedPayment = (
+  what: unknown,
+  confirm: (prepared: PreparedReview) => unknown,
+  ...options: unknown[]
+) => Promise<unknown>;
+
+// Gives such a payment up, so a declined confirmation ends the same way whether it was the first or the second, and no
+// unsigned payment stays prepared behind a page that ended it: the payment is released on wallet-api, its coins are
+// free, and the person starts over. A release that fails changes nothing for the person: the payment is never submitted,
+// and the next prepare takes its place.
+function giveUpUnsent(send: WalletBitcoinSend): void {
+  const methods = send as unknown as Record<string, ReviewedPayment>;
+  for (const name of ['send', 'cancelPayment', 'speedUp']) {
+    const run = methods[name];
+    methods[name] = async (what, confirm, ...options) => {
+      let shown: PreparedReview | undefined;
+      const review = (prepared: PreparedReview) => {
+        shown = prepared;
+        return confirm(prepared);
+      };
+      try {
+        return await run.call(send, what, review, ...options);
+      } catch (error) {
+        const prepareId = unconfirmedPrepareId(error) ?? keptPrepareId(error, shown);
+        if (prepareId !== undefined) await send.cancel(prepareId).catch(() => undefined);
+        throw error;
+      }
+    };
+  }
 }
 
 export function createWalletClient() {
@@ -505,6 +561,7 @@ export function createWalletClient() {
         throw error;
       }
     }) as WalletBitcoinSend['submit'];
+    giveUpUnsent(send);
     return send;
   }
 
