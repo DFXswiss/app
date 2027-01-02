@@ -10,6 +10,30 @@ import type { WalletBitcoinCancellationState, WalletBitcoinOutgoing, WalletBitco
 
 export type PasskeySale = WalletBitcoinSale;
 
+// What wallet-api answers about the payment of an EVM sale before it is confirmed: it can be paid as it is, the network's
+// coin does not cover the network fee, or an earlier payment of the wallet is still open, so none can start.
+export type EvmSaleCheck = 'payable' | 'feeCoinMissing' | 'open';
+// The state of the payment of an EVM sale. `reverted`: it is in a block, but moved nothing.
+export type EvmSaleStatus = WalletBitcoinOutgoing['status'] | 'reverted';
+
+// A sale's payment of an EVM asset that failed before it was signed (passkey-evm-sale.ts): nothing was sent. `code` and
+// the cause are those of the failure; `shown` is its sentence (screens/home) with the values of its placeholders, absent
+// where the failure has none of its own. It stands here because the sale's payment (sell-shared.hook.ts) reads it
+// without the code of the EVM payments.
+export class EvmSaleFailure extends Error {
+  readonly cause: unknown;
+
+  constructor(
+    cause: unknown,
+    readonly code: string | undefined,
+    readonly shown?: { text: string; values?: Record<string, string> },
+  ) {
+    super(cause instanceof Error ? cause.message : 'The payment of this sale failed before it was signed.');
+    this.name = 'EvmSaleFailure';
+    this.cause = cause;
+  }
+}
+
 // The title of a sale's transaction page, in every state.
 export const SALE_TITLE = 'Sale of Bitcoin';
 // The title of a sale's row of the history, like «Bought» for a buy.

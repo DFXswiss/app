@@ -32,6 +32,7 @@ import { GlassDesignContext } from '../wallet/passkey-glass/context';
 import { liveReadRefused, liveRetryDelay, liveVersionPolled, noteNews, useLiveVersion } from '../wallet/passkey-live';
 import { useOnline } from '../wallet/passkey-offline';
 import { saleCancellationTitle, saleOutgoingTitle } from '../wallet/passkey-outgoing';
+import { useFollowedPayment } from '../wallet/passkey-payment-status';
 import {
   PAYMENT_NOT_FINAL_HINT,
   PAYMENT_RESUBMIT_HINT,
@@ -45,6 +46,7 @@ import {
   SALE_OUTGOING_TITLES,
   SALE_PAYOUT_ACCOUNT,
   SALE_TITLE,
+  type EvmSaleStatus,
 } from '../wallet/passkey-sale';
 import { getOpenPasskey } from '../wallet/passkey-session';
 import { useSendPageStep } from '../wallet/passkey-wallet-page';
@@ -254,6 +256,11 @@ export default function WalletSellFlow({ blockchain, onDone, onBusy, evm }: Wall
     if (result === 'failed') started.current = undefined;
   }
 
+  // The outcome of a kept EVM payment arrived without Try again (SellKept): the same ends as of a resubmit.
+  function settle(kept: KeptSellPayment, outcome: Parameters<SellPayment['settleKept']>[1]): void {
+    if (payment.settleKept(kept, outcome) === 'failed') started.current = undefined;
+  }
+
   // The confirmation names the account the sale was reviewed and paid with, not one chosen since.
   if (done) {
     return (
@@ -267,7 +274,15 @@ export default function WalletSellFlow({ blockchain, onDone, onBusy, evm }: Wall
     );
   }
   if (payment.keptPayment) {
-    return <SellKept kept={payment.keptPayment} payment={payment} onResubmit={(kept) => void resubmit(kept)} />;
+    return (
+      <SellKept
+        kept={payment.keptPayment}
+        payment={payment}
+        evmOutcome={trade.outcome}
+        onResubmit={(kept) => void resubmit(kept)}
+        onSettled={settle}
+      />
+    );
   }
   if (!quote.assetsLoaded) return <Loading />;
   if (!quote.asset) return <Unavailable />;
@@ -446,8 +461,10 @@ function SellForm({
   const noAccount = (quote.accounts as BankAccount[]).length === 0;
 
   let side: ReactNode;
+  // The offer is there, and the wallet still checks the network fee of exactly this payment.
+  const checking = state.kind === 'quote' && state.final && quote.feeCheck === 'pending';
   let primary: { label: string; onClick?: () => void; disabled?: boolean } = {
-    label: s('Continue to review'),
+    label: checking ? s('Checking the network fee…') : s('Continue to review'),
     onClick: ready ? () => onContinue(state.sell) : undefined,
     disabled: !ready,
   };
@@ -531,6 +548,17 @@ function SellForm({
     side = (
       <TradeNotice tone="danger" testId="wallet-sell-fee-unknown">
         <span>{s('This wallet could not check the network fee for this sale. Please try again.')}</span>
+      </TradeNotice>
+    );
+    primary = { label: translate('screens/home', 'Try again'), onClick: quote.retryFeeCheck };
+  } else if (quote.feeCheck === 'open') {
+    side = (
+      <TradeNotice tone="danger" testId="wallet-sell-payment-open">
+        <span>
+          {s(
+            'An earlier payment of this wallet is still open, so this sale cannot start yet. Its state is under Send on Ethereum & EVM.',
+          )}
+        </span>
       </TradeNotice>
     );
     primary = { label: translate('screens/home', 'Try again'), onClick: quote.retryFeeCheck };
@@ -1127,17 +1155,31 @@ function SellReview({
   );
 }
 
-// A signed payment whose submit failed: only that order and Try again, which submits exactly it again.
+// A signed payment whose submit failed: only that order and Try again, which submits exactly it again. One of an EVM asset
+// is followed here by the live events of the wallet (useFollowedPayment; a Bitcoin one by useSellPayment): once its
+// outcome is known, also from Send on Ethereum & EVM, the page shows it without Try again. Not while Try again runs, whose
+// answer settles the payment itself.
 function SellKept({
   kept,
   payment,
+  evmOutcome,
   onResubmit,
+  onSettled,
 }: {
   kept: KeptSellPayment;
   payment: SellPayment;
+  evmOutcome: WalletEvmPayments['outcome'];
   onResubmit: (kept: KeptSellPayment) => void;
+  onSettled: (kept: KeptSellPayment, outcome: Parameters<SellPayment['settleKept']>[1]) => void;
 }): JSX.Element {
   const { translate } = useSettingsContext();
+  useFollowedPayment(
+    isEvmAsset(kept.paymentInfo.asset) && !payment.isProcessing ? String(kept.paymentInfo.id) : undefined,
+    () => evmOutcome(kept.failure),
+    (outcome) => {
+      if (outcome) onSettled(kept, outcome);
+    },
+  );
   return (
     <FitScreen
       testId="sell-kept-payment"
@@ -1214,7 +1256,7 @@ function SellDone({
   // it was told.
   const sent = evm ? undefined : payment.sentPayment;
   // The state wallet-api named, with the payment it named it for: the state of one payment is never shown for another.
-  const [told, setTold] = useState<{ txid: string; status: keyof typeof SALE_OUTGOING_TITLES }>();
+  const [told, setTold] = useState<{ txid: string; status: EvmSaleStatus }>();
   const s = (text: string, values?: Record<string, string | number>) => translate('screens/sell', text, values);
   const version = useLiveVersion();
   const online = useOnline();
@@ -1306,14 +1348,16 @@ function SellDone({
   // decides over that refusal, as on /sell, /sell/info and the fiat balance page (saleCancellationTitle).
   const cancelled = saleCancellationTitle(sent) !== undefined;
   const notFinal = !cancelled && sentNotFinal(sent);
-  // wallet-api's states of an EVM payment that did not go to DFX: refused by the network, not sent, or cancelled.
-  const notSent = status === 'rejected' || status === 'failed' || status === 'replaced';
+  // wallet-api's states of an EVM payment that did not go to DFX: refused by the network, not sent, cancelled, or in a
+  // block without having moved anything. The asset stayed in the wallet in all of them.
+  const reverted = status === 'reverted';
+  const notSent = status === 'rejected' || status === 'failed' || status === 'replaced' || reverted;
   const noPayout = cancelled || notFinal || notSent;
   const state = notFinal
     ? SALE_NOT_FINAL
     : sent
       ? saleOutgoingTitle(sent)
-      : status
+      : status && !reverted
         ? SALE_OUTGOING_TITLES[status]
         : SALE_TITLE;
   // Glass design: a sale just sent says where its coins are. One that is being sped up or cancelled keeps its title.
@@ -1328,7 +1372,9 @@ function SellDone({
       ? s('Sale of {{asset}}', { asset: order.asset.name })
       : evm && status === 'rejected'
         ? s('Sale refused by the {{network}} network', { network })
-        : translate('screens/home', state);
+        : reverted
+          ? s('The {{network}} network did not carry out this sale', { network })
+          : translate('screens/home', state);
   const waiting = evm ? s('Waiting for the {{network}} network', { network }) : s('Waiting for the Bitcoin network');
 
   return (
@@ -1346,6 +1392,11 @@ function SellDone({
           </h2>
           {notFinal ? (
             <p className="wtk-done-text wsf-done-text">{translate('screens/home', PAYMENT_NOT_FINAL_HINT)}</p>
+          ) : null}
+          {notSent ? (
+            <p className="wtk-done-text wsf-done-text" data-testid="wallet-sell-not-sent">
+              {s('The {{asset}} is still in your wallet, and DFX pays nothing out.', { asset: order.asset.name })}
+            </p>
           ) : null}
           {/* Without a certain payout only the payment's state: no check and no promise. */}
           {noPayout ? null : (

@@ -1962,6 +1962,10 @@ nichts angekommen ist, gibt die Wallet die vorbereitete Zahlung zuerst frei; ers
 da. Meldet wallet-api eine Zahlung des Kontos, die sie noch sendet (`unresolved`), auch eine von einem anderen Gerät, ist
 **Continue** gesperrt, und der Stand dieser Zahlung steht über dem Formular.
 
+Dasselbe gilt für die Zahlung eines Verkaufs auf `/wallet/sell`, die über denselben Weg läuft: Bleibt ihre Antwort aus,
+steht sie hier und auf der Verkaufsseite, mit **Try again** an beiden Orten. Wer den Ausgang zuerst erfährt, beendet sie
+für beide. Hat die Verkaufsseite das Ende gezeigt, steht es hier nicht noch einmal.
+
 Unter dem Formular stehen die Zahlungen, die noch in keinem Block sind. **Speed up** ersetzt eine Zahlung durch dieselbe
 mit der schnellen Gebühr, **Cancel payment** durch eine, die nichts bewegt. Beide erscheinen nur, wenn wallet-api sie als
 möglich meldet; sonst steht dort deren Grund. Das Gerät prüft die Zahlung, die ersetzt wird, vor der Signatur. Scheitert
@@ -2512,19 +2516,33 @@ einem Testnetz, bietet sie kein EVM-Asset an, denn die angebotenen EVM-Netze sin
   der EVM-Adresse bei **I have transferred**, steht dort, dass diese Bestätigung nicht ausgeführt wurde, statt eines
   unbekannten Ergebnisses.
 - **Verkauf:** EVM-Assets erscheinen erst, wenn die Wallet sie auch bezahlen kann (`payments` von `WalletTradeEvm` in
-  `passkey-desk.tsx`). Vor dem Signieren vergleicht die Wallet den Auftrag mit dem, was geprüft wurde: Asset, Vertrag,
+  `passkey-desk.tsx`): wenn wallet-api die EVM-Adresse bestätigt hat, und nur die Assets, die `GET /v1/wallet/assets` auf
+  den angebotenen Netzen mit `send` führt. Bezahlt wird mit demselben Ablauf wie auf
+  [/wallet/send/evm](#auf-ethereum-und-den-evm-netzen-senden-walletsendevm) (`passkey-evm-sale.ts`). Vor dem Signieren vergleicht die Wallet den Auftrag mit dem, was geprüft wurde: Asset, Vertrag,
   Netz, Betrag und eine gültige Einzahlungsadresse, die weder die eigene noch die des Token-Vertrags ist
-  (`checkEvmSale` in `wallet-trade-kit/evm-trade.ts`). Passt etwas nicht, wird nichts signiert. Fehlt die Münze des
+  (`checkEvmSale` in `wallet-trade-kit/evm-trade.ts`). Danach vergleicht das Gerät die vorbereitete Transaktion noch
+  einmal mit genau diesem Empfänger, Asset, Netz und Betrag. Passt etwas nicht, wird nichts signiert. Fehlt die Münze des
   Netzes für die Gebühr, steht dort **This sale needs … on … for the network fee, and this wallet does not hold enough
-  of it.** Die Prüfung öffnet sich erst, wenn die Wallet das beantwortet hat; kann sie es nicht, steht dort **This wallet
-  could not check the network fee for this sale. Please try again.** mit **Try again**. Die Wallet wird bei jedem neuen
-  Betrag, sobald die Eingabe ruht, und bei jeder Wahl eines Assets neu gefragt; bis zur Antwort öffnet sich die Prüfung
-  nicht. Ihre Antwort hängt noch nicht vom Betrag ab, denn `spendable` von `WalletEvmPayments` nennt ihn nicht. Die Wahl
-  von Bitcoin fragt ebenso neu nach dem Guthaben, weil die Seite nur die Antwort zum zuletzt gewählten Asset behält; die
+  of it.** Die Gebühr hängt von Asset, Betrag und Empfänger ab, und nur wallet-api kennt sie, sobald sie die Zahlung
+  vorbereitet. Darum lässt die Wallet jedes endgültige Angebot einmal genau so vorbereiten und gibt die Zahlung gleich
+  wieder frei, ohne etwas zu signieren (`check` von `WalletEvmPayments`); so lange steht auf dem Knopf **Checking the
+  network fee…**, und die Prüfung öffnet sich nicht. Auf wallet-api beendet ein neues Vorbereiten ein früheres desselben
+  Kontos, das noch nicht gesendet ist, auch in einem anderen Tab oder auf einem anderen Gerät; dort wird dann nichts
+  gesendet. Kann die Wallet die Gebühr nicht prüfen, steht dort **This wallet
+  could not check the network fee for this sale. Please try again.** mit **Try again**. Ist eine frühere Zahlung noch
+  offen, beginnt kein Verkauf, und die Seite nennt den Ort ihres Standes. Die Wahl
+  von Bitcoin fragt neu nach dem Guthaben, weil die Seite nur die Antwort zum zuletzt gewählten Asset behält; die
   Prüfung wartet dort nicht darauf. Bietet die Seite nur Bitcoin an, gibt es keine Wahl und damit keine zweite Frage.
   Verglichen wird mit dem eingegebenen Betrag, nicht mit dem Betrag, den der Auftrag nennt. Einen Betrag, den eine Zahl
   nicht genau trägt (`999999999.99999999` würde zu `1000000000`), nimmt das Feld nicht an, auch nicht bei Bitcoin. Rundet
   DFX den Betrag ab, bietet die Seite den gerundeten Betrag an (**Use …**).
+- **Nach dem Senden eines Verkaufs:** Bleibt die Antwort aus, zeigt die Seite nur diesen Auftrag mit **Try again**, das
+  dieselbe signierte Zahlung noch einmal sendet, nie eine zweite. Sie folgt dabei den Ereignissen von wallet-api und
+  zeigt den Ausgang auch ohne **Try again**. Der Abschluss folgt ihnen ebenso. Lehnt das Netzwerk die Zahlung später ab,
+  verfällt sie, wird sie storniert oder führt das Netzwerk sie in einem Block nicht aus, nennt der Titel das, und darunter
+  steht **The … is still in your wallet, and DFX pays nothing out.** Wurde die Zahlung beschleunigt, gilt der Verkauf mit
+  der schnelleren Fassung als bestätigt. Die `sale` eines Verkaufs (erwarteter Erlös und Konto) kennt wallet-api bei einer
+  EVM-Zahlung noch nicht; in der Historie steht sie als gewöhnliche Zahlung.
 
 Die Aufnahmen von Kamera, Betrag, Prüfung, Abschluss und Empfangen stehen bei 1280×720 und 390×844, dieselben
 Schritte zusätzlich bei 390×667 und 390×560.

@@ -614,6 +614,28 @@ describe('leaving the page', () => {
     expect(sessionEnded).not.toHaveBeenCalled();
   });
 
+  // The page is still open, but the DFX session or the wallet is another one: the report would end that one.
+  it.each([
+    ['SESSION_ACCOUNT_MISMATCH', 'session', 'session'],
+    ['SESSION_ACCOUNT_MISMATCH', 'session', 'wallet'],
+    ['ACCOUNT_MERGED', 'merged', 'session'],
+    ['ACCOUNT_MERGED', 'merged', 'wallet'],
+  ])('does not report %s (%s) once the %s changed on the open page', async (code, fault, change) => {
+    answers.user = () => ({ accountId: 7, capabilities: { canAddLoginAddress: true } });
+    let release: () => void = () => undefined;
+    answers.auth = () => new Promise<void>((resolve) => (release = resolve)).then(refuse(401, code));
+    const { result, rerender } = renderHook(({ side }) => useEvmTrade(side), { initialProps: { side: evm() } });
+    const outcome = result.current.receiveBuy(1 as never).catch((error: unknown) => error);
+    for (let i = 0; i < 50 && calls('auth').length === 0; i++) await Promise.resolve();
+    expect(calls('auth')).toHaveLength(1);
+    if (change === 'session') mockToken = OTHER;
+    else rerender({ side: evm({ address: DEPOSIT }) });
+    release();
+    await expect(outcome).resolves.toMatchObject({ fault });
+    expect(sessionEnded).not.toHaveBeenCalled();
+    expect(calls('buy/paymentInfos')).toHaveLength(0);
+  });
+
   it('is not what the second mount of a development build reads as', async () => {
     const { result } = renderHook(() => useEvmTrade(evm()), { wrapper: StrictMode });
     await expect(result.current.receiveBuy({} as never)).resolves.toEqual({ id: 1 });
@@ -632,7 +654,35 @@ describe('the payment of an EVM sale', () => {
     estimatedAmount: 300,
     beneficiary: { iban: 'CH9300762011623852957' },
   };
-  const payments = { spendable: jest.fn(), send: jest.fn(), resubmit: jest.fn(), status: jest.fn() };
+  const payments = {
+    assets: [],
+    spendable: jest.fn(),
+    check: jest.fn(),
+    send: jest.fn(),
+    resubmit: jest.fn(),
+    outcome: jest.fn(),
+    status: jest.fn(),
+  };
+
+  it('checks exactly the payment it would send, and asks for the outcome of a kept one', async () => {
+    payments.check.mockResolvedValue('payable');
+    payments.outcome.mockResolvedValue({ txId: '0xhash' });
+    const { result, rerender } = renderHook(({ side }) => useEvmTrade(side), {
+      initialProps: { side: evm({ payments }) as never },
+    });
+    await expect(result.current.check(order as never, ETH as never, 0.1)).resolves.toBe('payable');
+    expect(payments.check).toHaveBeenCalledWith(
+      expect.objectContaining({ network: 'Ethereum', contract: null, to: DEPOSIT, amount: '0.1' }),
+    );
+    await expect(result.current.check(order as never, ETH as never, 0.2)).rejects.toThrow('match');
+    expect(payments.check).toHaveBeenCalledTimes(1);
+    // A sale that was paid is followed also while the wallet reads its configuration again.
+    rerender({ side: undefined as never });
+    expect(result.current.networks).toEqual([]);
+    expect(result.current.payments).toBe(payments);
+    await expect(result.current.outcome('failure')).resolves.toEqual({ txId: '0xhash' });
+    expect(payments.outcome).toHaveBeenCalledWith('failure');
+  });
 
   it('sends exactly the checked order, named as a sale, and submits a kept payment again', async () => {
     payments.send.mockResolvedValue('0xhash');

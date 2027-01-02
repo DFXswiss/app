@@ -300,6 +300,12 @@ The calls of DFXswiss/app#2693 (EVM assets in the purchase and the sale of the D
   full-stack harness, so no run reaches them; the time of `/wallet/buy` in
   [response-times.csv](response-times.csv) is of the Bitcoin offer alone. Run that delivers the figure: the full-stack
   E2E with a volume like production's, once its wallet-api has the family `evm` on. Entered by DFXswiss/app#2693.
+- **The payment of an EVM sale on `/wallet/sell` (DFXswiss/app#2882).** The page reads `GET /v1/wallet/assets` (only
+  without the portfolio, which reads it already) and `GET /v1/wallet/evm/:network/account` of the chosen asset. Every
+  final offer then sends one `POST /v1/wallet/evm/:network/prepare`, reads that payment until its fee is estimated, and
+  releases it; the button names the check meanwhile. The sale itself sends the requests of `/wallet/send/evm` above. The
+  reason they are not measured and the run that will deliver the figures are those of that page; the maximum of every
+  single request is 500 ms.
 
 The calls of an OpenCryptoPay payment in the DFX Web Wallet (DFXswiss/app#2698, wallet-api's feature `openCryptoPay`),
 all under `/v1/wallet/open-crypto-pay/payments`. Every one is sent after an action of the visitor in the view of a

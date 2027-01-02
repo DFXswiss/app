@@ -110,6 +110,7 @@ jest.mock('../hooks/wallets/injected-provider', () => {
   };
 });
 
+import { EvmSaleFailure } from '../components/home/wallet/passkey-sale';
 import {
   defaultSellAmount,
   exceedsSellBalance,
@@ -596,6 +597,61 @@ describe('useSellPayment', () => {
       expect(mockFollowed.txid).toBe('txid');
       expect(mockSend).toHaveBeenCalledWith(ORDER);
       expect(evmPay).toHaveBeenCalledTimes(1);
+    });
+
+    it('names why a payment failed before it was signed, and says so in general where it has no sentence', async () => {
+      const shown = { text: 'The fee is paid in {{coin}}.', values: { coin: 'ETH' } };
+      evmPay.mockRejectedValueOnce(new EvmSaleFailure(new Error('x'), 'InsufficientFundsForFee', shown));
+      const { result, setErrorMessage } = show(route);
+      await act(async () => expect(await result.current.pay(EVM_ORDER, ACCOUNT as never, CHF as never)).toBe('failed'));
+      expect(result.current.walletError).toBe('screens/home:The fee is paid in {{coin}}.');
+      expect(result.current.keptPayment).toBeUndefined();
+
+      evmPay.mockRejectedValueOnce(new EvmSaleFailure('no error', undefined));
+      await act(async () => expect(await result.current.pay(EVM_ORDER, ACCOUNT as never, CHF as never)).toBe('failed'));
+      expect(result.current.walletError).toBeUndefined();
+      expect(setErrorMessage).toHaveBeenLastCalledWith(`screens/sell:${WALLET_SELL_FAILED}`);
+    });
+
+    it('asks to confirm the sale again when its prepared payment ended before the signature', async () => {
+      const ended = new EvmSaleFailure(new Error('x'), 'PrepareExpired', { text: 'other' });
+      evmPay.mockRejectedValueOnce(Object.assign(ended, { ended: true }));
+      const { result } = show(route);
+      await act(async () => expect(await result.current.pay(EVM_ORDER, ACCOUNT as never, CHF as never)).toBe('failed'));
+      expect(result.current.walletError).toBe(`screens/sell:${SALE_PREPARE_ENDED}`);
+    });
+
+    it('ends a kept payment whose outcome became known, as sold or as not sent', async () => {
+      const keep = async () => {
+        evmPay.mockRejectedValueOnce({ code: 'submit-unknown', retry: true });
+        const view = show(route);
+        await act(async () => void (await view.result.current.pay(EVM_ORDER, ACCOUNT as never, CHF as never)));
+        return { ...view, kept: view.result.current.keptPayment as never };
+      };
+      const sold = await keep();
+      act(() => expect(sold.result.current.settleKept(sold.kept, { txId: '0xhash' })).toBe('done'));
+      expect(sold.result.current).toMatchObject({ isTxDone: true, sellTxId: '0xhash', keptPayment: undefined });
+      sold.unmount();
+
+      const unsent = await keep();
+      const failure = { code: 'submit-refused', text: 'Not sent.' };
+      act(() => expect(unsent.result.current.settleKept(unsent.kept, { failure })).toBe('failed'));
+      expect(unsent.result.current).toMatchObject({ isTxDone: false, keptPayment: undefined });
+      expect(unsent.result.current.walletError).toBe('screens/home:Not sent.');
+      unsent.unmount();
+
+      // Try again settles the payment itself.
+      const busy = await keep();
+      let answer: (txId: string) => void = () => undefined;
+      evmResubmit.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+      let again: Promise<unknown> = Promise.resolve();
+      act(() => void (again = busy.result.current.resubmitKept(busy.kept)));
+      expect(busy.result.current.settleKept(busy.kept, { txId: '0xother' })).toBeUndefined();
+      await act(async () => {
+        answer('0xhash');
+        await again;
+      });
+      expect(busy.result.current.sellTxId).toBe('0xhash');
     });
 
     it('sends nothing without the EVM side of the wallet', async () => {

@@ -1,7 +1,6 @@
 import {
   isWalletNetworkEnabled,
   walletNetworkAvailability,
-  type WalletBitcoinOutgoing,
   type WalletEvmNetworkId,
   type WalletNetworkAvailability,
   type WalletNetworkId,
@@ -137,7 +136,7 @@ import { lockWallet } from './passkey-guard';
 import { markWalletClosed } from './passkey-lock';
 import { forgetWalletDisplay, keepWalletDisplay } from './passkey-reload';
 import PasskeyRevokeSheet from './passkey-revoke-sheet';
-import type { PasskeySale } from './passkey-sale';
+import type { EvmSaleCheck, EvmSaleStatus, PasskeySale } from './passkey-sale';
 import {
   clearDeskSendProgress,
   deskOutcomeBehindSale,
@@ -220,6 +219,7 @@ import PasskeyWalletHistory, { PasskeyHistory } from './passkey-wallet-history';
 import { walletSupportEntryOn } from './passkey-support-switch';
 import PasskeyUltra from './passkey-ultra';
 import { endEvmPayments, getEvmProgress, subscribeEvmPayment } from './passkey-evm-payment';
+import { evmSalePayments, useEvmSaleAssets } from './passkey-evm-sale';
 import PasskeyEvmSend from './passkey-evm-send';
 import EvmSendEntry from './passkey-evm-entry';
 import PasskeyWalletPage from './passkey-wallet-page';
@@ -340,15 +340,24 @@ export interface WalletEvmPayment extends WalletEvmAsset {
   sale?: PasskeySale;
 }
 
-// The wallet's EVM payments through wallet-api, which prepares and submits them; the device checks and signs.
+// The wallet's EVM payments through wallet-api, which prepares and submits them; the device checks and signs
+// (passkey-evm-sale.ts).
 export interface WalletEvmPayments {
-  // What the wallet can spend of the asset, and whether the network's coin for the fee is missing. Undefined while the
+  // The assets wallet-api lets the wallet send on the offered networks.
+  assets: readonly WalletEvmAsset[];
+  // The balance of the asset, and whether the wallet holds none of the network's coin for the fee. Undefined while the
   // wallet gives no answer.
   spendable: (asset: WalletEvmAsset) => Promise<{ amount: string; feeCoinMissing: boolean } | undefined>;
+  // Whether the wallet can make exactly this payment now, network fee included. Nothing is signed. Undefined for a check
+  // that a newer one or the payment itself made pointless; fails where wallet-api gives no answer.
+  check: (payment: WalletEvmPayment) => Promise<EvmSaleCheck | undefined>;
   // Both answer the transaction's id. A payment that failed after signing is submitted again as the same payment.
   send: (payment: WalletEvmPayment) => Promise<string>;
   resubmit: (failure: unknown) => Promise<string>;
-  status: (txId: string) => Promise<WalletBitcoinOutgoing['status'] | undefined>;
+  // What became of a payment whose submit got no answer, from its failure: its transaction's id, or the failure it ended
+  // with; undefined while nobody knows. Submits nothing.
+  outcome: (failure: unknown) => Promise<{ txId: string } | { failure: unknown } | undefined>;
+  status: (txId: string) => Promise<EvmSaleStatus | undefined>;
 }
 export type WalletTradeSlot = (page: TradePage, actions: WalletTradeActions) => JSX.Element;
 
@@ -1621,6 +1630,12 @@ export default function PasskeyDesk({
 
   const evmOffered = evmNetworksOn && evmNetworksOn.length > 0;
   const evmRegistration = useEvmRegistration(keys, evmOffered, readEvmOffer);
+  // What the sale can pay of wallet-api's registry, which the desk reads itself only with the portfolio.
+  const evmSaleAssets = useEvmSaleAssets(
+    registry?.data,
+    evmNetworksOn ?? [],
+    page === 'sell' && evmOffered && !portfolioOn ? () => walletApiRef.current.getAssets() : undefined,
+  );
 
   // #2149: after the DFX link of this session, its balances read wallet-api once more while they say the account is not
   // linked (fiatAfterLink), also in a desk the sign-in mounted anew. No poll: one read, whatever it answers.
@@ -2689,15 +2704,15 @@ export default function PasskeyDesk({
   }
 
   // The EVM side of the trade pages (WalletTradeEvm): none while wallet-api does not enable the family. Its networks are
-  // main networks, so a wallet that shows Testnet, or whose Bitcoin is a test network, trades no EVM asset.
+  // main networks, so a wallet that shows Testnet, or whose Bitcoin is a test network, trades no EVM asset. It pays only
+  // from an address whose registration wallet-api confirmed, as on Send, and only what the registry lists.
   function tradeEvm(session: OpenPasskey & { keys: KeyRing }): WalletTradeEvm | undefined {
     if (!shownFamilies.includes('evm') || !mainnetShown || session.bitcoinNetwork !== 'mainnet') return undefined;
-    const networks = familyNetworks('evm', session.bitcoinNetwork).filter((id) =>
-      evmNetworks.some((network) => network === id),
-    );
+    const pays = evmRegistration === 'confirmed' && evmSaleAssets !== undefined;
     return {
       ...evmLogin(session.keys),
-      networks,
+      networks: [...evmNetworks],
+      ...(pays ? { payments: evmSalePayments(session, evmSaleAssets) } : {}),
       sessionEnded: (token) => {
         dfxAccount.sessionEnded(token);
         setEndedOn(currentPage.current);

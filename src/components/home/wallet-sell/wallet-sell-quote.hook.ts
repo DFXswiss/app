@@ -15,7 +15,7 @@ import {
   useSell,
 } from '@dfx.swiss/react';
 import BigNumber from 'bignumber.js';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { AssetBalance } from '../../../contexts/balance.context';
 import { useSessionUser } from '../../../contexts/session-user.context';
@@ -34,9 +34,10 @@ import { useTxHelper } from '../../../hooks/tx-helper.hook';
 import { defaultBankAccount } from '../../../util/bank-account-choice';
 import { SELL_OFFER_INVALID } from '../../../util/sell-failure';
 import type { WalletEvmAsset } from '../wallet/passkey-desk';
+import type { EvmSaleCheck } from '../wallet/passkey-sale';
 import { hasCapability } from '../wallet-buy/wallet-buy-capabilities';
 import { EvmLoginError, type EvmTrade } from '../wallet-trade-kit/evm-orders.hook';
-import { checkEvmSale, isEvmAsset, paymentAsset, type EvmLoginFault } from '../wallet-trade-kit/evm-trade';
+import { checkEvmSale, isEvmAsset, paymentAsset, sendsAsset, type EvmLoginFault } from '../wallet-trade-kit/evm-trade';
 import { amountInput, quotableAmount } from './wallet-sell-texts';
 
 // How long the typing settles before a quote is asked for (as the app's sell form).
@@ -85,10 +86,11 @@ export interface WalletSellQuote {
   setAsset: (uniqueName: string) => void;
   // The wallet holds too little of the network's coin to pay the network fee of this asset's payment.
   feeCoinMissing: boolean;
-  // Whether the wallet can say that of an EVM asset: `pending` until it answered for the asset and the amount of now,
-  // `unknown` where it could not. An asset of the wallet's Bitcoin chain pays its fee from itself and is always `known`.
-  feeCheck: 'known' | 'pending' | 'unknown';
-  // Asks the wallet for the balance and the fee coin again.
+  // Whether the wallet can say that of an EVM asset: `pending` until it answered for the asset and, with a final offer, for
+  // exactly that payment; `unknown` where it could not, `open` while an earlier payment of the wallet has no outcome yet,
+  // so that no new one can start. An asset of the wallet's Bitcoin chain pays its fee from itself and is always `known`.
+  feeCheck: 'known' | 'pending' | 'unknown' | 'open';
+  // Asks the wallet for the balance and the network fee again.
   retryFeeCheck: () => void;
   // The amount as the field shows it; exactly what is quoted, sent and signed.
   amount: string;
@@ -182,28 +184,26 @@ export function useWalletSellQuote(blockchain: Blockchain, paused = false, evm?:
   const [currencyName, setCurrencyName] = useState<string>();
   const [accountId, setAccountId] = useState<number>();
   const [balances, setBalances] = useState<AssetBalance[]>();
-  // The asset the wallet last answered a balance for (or none: `answered` false), the amount of the field when it was
-  // asked, and whether its fee coin is missing.
-  const [balanceFor, setBalanceFor] = useState<{
-    id: number;
-    amount: number | undefined;
-    answered: boolean;
-    feeCoinMissing: boolean;
-  }>();
+  // The asset the wallet last answered a balance for (or none: `answered` false), and whether its fee coin is missing.
+  const [balanceFor, setBalanceFor] = useState<{ id: number; answered: boolean; feeCoinMissing: boolean }>();
   const [balanceToken, setBalanceToken] = useState(0);
-  const balanceAmount = useRef<number | undefined>(undefined);
+  // The offer the wallet last checked its own payment for, and the answer.
+  const [feeFor, setFeeFor] = useState<{ sell: Sell; answer: EvmSaleCheck | 'unknown' }>();
   const [assetName, setAssetName] = useState<string>();
   const [state, setState] = useState<WalletSellQuoteState>({ kind: 'idle' });
   const [retryToken, setRetryToken] = useState(0);
 
   // The assets a sale offers: sellable and public, from the DFX API's list, on the wallet's chain and then on the EVM
-  // networks the wallet can pay on. A token without a valid contract is none the wallet could pay.
+  // networks the wallet can pay on, where only those wallet-api lets the wallet send.
   const evmNetworks = evm?.payments ? evm.networks : undefined;
+  const sent = evm?.payments?.assets;
+  const sentList = JSON.stringify(sent);
   const assets = useMemo(() => {
     const listed = (chains: Blockchain[]) => offeredSellAssets(getAssets, chains, undefined, undefined, isSameAsset);
-    const payable = evmNetworks?.length ? listed(evmNetworks).filter((item) => paymentAsset(item) !== undefined) : [];
+    const payable = sent && evmNetworks?.length ? listed(evmNetworks).filter((item) => sendsAsset(sent, item)) : [];
     return [...listed([blockchain]), ...payable];
-  }, [getAssets, blockchain, evmNetworks, assetMap]);
+    // `sent` is a new list with every render of the wallet; its content decides.
+  }, [getAssets, blockchain, evmNetworks, sentList, assetMap]);
   const assetsLoaded = !assetsLoading && assetMap.size > 0;
   const asset = assets.find((item) => item.uniqueName === assetName) ?? assets[0];
   const evmAsset = evm && isEvmAsset(asset) ? asset : undefined;
@@ -215,11 +215,10 @@ export function useWalletSellQuote(blockchain: Blockchain, paused = false, evm?:
   useEffect(() => {
     if (!asset) return;
     let current = true;
-    balanceAmount.current = amountValue;
     const show = (answer: AssetBalance[] | undefined, feeCoinMissing = false) => {
       if (!current) return;
       setBalances(answer);
-      setBalanceFor({ id: asset.id, amount: amountValue, answered: answer !== undefined, feeCoinMissing });
+      setBalanceFor({ id: asset.id, answered: answer !== undefined, feeCoinMissing });
     };
     if (evm && isEvmAsset(asset)) {
       evm.payments?.spendable(paymentAsset(asset) as WalletEvmAsset).then(
@@ -234,21 +233,41 @@ export function useWalletSellQuote(blockchain: Blockchain, paused = false, evm?:
       current = false;
     };
   }, [asset?.id, balanceToken]);
-  // A new amount of an EVM asset asks the wallet again once the typing settled: its coin for the network fee may be gone
-  // since the last answer. The balance stays shown meanwhile. The wallet's answer does not depend on the amount yet
-  // (WalletEvmPayments.spendable takes the asset alone), so this is a fresh check of the coin, not one of this amount.
-  const evmAmount = evmAsset ? amountValue : undefined;
-  const settledEvmAmount = useDebounce(evmAmount, SELL_QUOTE_DEBOUNCE_MS);
-  useEffect(() => {
-    if (evmAmount !== undefined && evmAmount === settledEvmAmount && evmAmount !== balanceAmount.current) {
-      setBalanceToken((token) => token + 1);
-    }
-  }, [evmAmount, settledEvmAmount]);
-
   const balanceLoading = asset === undefined || balanceFor?.id !== asset.id;
-  const feePending = balanceLoading || (evmAmount !== undefined && balanceFor?.amount !== evmAmount);
-  const feeCheck = !evmAsset ? 'known' : feePending ? 'pending' : balanceFor?.answered ? 'known' : 'unknown';
-  const feeCoinMissing = !feePending && balanceFor?.feeCoinMissing === true;
+  const noFeeCoin = !balanceLoading && balanceFor?.feeCoinMissing === true;
+
+  // The network fee of an EVM payment depends on its asset, amount and recipient, and only wallet-api knows it once it
+  // prepares the payment. So every final offer of an EVM asset is checked once as exactly the payment it asks for
+  // (WalletEvmPayments.check), and no amount that is still being typed is.
+  const offer = evmAsset && state.kind === 'quote' && state.final ? state.sell : undefined;
+  const toCheck = !balanceLoading && balanceFor?.answered && !noFeeCoin ? offer : undefined;
+  useEffect(() => {
+    if (!evm || !toCheck) return undefined;
+    let current = true;
+    evm.check(toCheck, evmAsset, amountValue as number).then(
+      (answer) => {
+        if (current && answer) setFeeFor({ sell: toCheck, answer });
+      },
+      () => {
+        if (current) setFeeFor({ sell: toCheck, answer: 'unknown' });
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [toCheck]);
+  const feeAnswer = offer !== undefined && feeFor?.sell === offer ? feeFor.answer : undefined;
+  const feeCoinMissing = noFeeCoin || feeAnswer === 'feeCoinMissing';
+
+  function checkOfFee(): WalletSellQuote['feeCheck'] {
+    if (!evmAsset) return 'known';
+    if (balanceLoading) return 'pending';
+    if (!balanceFor?.answered) return 'unknown';
+    if (offer === undefined || feeCoinMissing) return 'known';
+    if (feeAnswer === undefined) return 'pending';
+    return feeAnswer === 'unknown' || feeAnswer === 'open' ? feeAnswer : 'known';
+  }
+
   const balance = asset ? sellBalance(balances, asset) : undefined;
   const overBalance = balance !== undefined && amountValue !== undefined && amountValue > balance;
 
@@ -336,9 +355,10 @@ export function useWalletSellQuote(blockchain: Blockchain, paused = false, evm?:
     };
   }, [request, settled, retryToken]);
 
-  // Drops what the wallet answered and asks it again.
+  // Drops what the wallet answered and asks it again, then also for the network fee.
   const askBalanceAnew = () => {
     setBalanceFor(undefined);
+    setFeeFor(undefined);
     setBalanceToken((token) => token + 1);
   };
 
@@ -354,7 +374,7 @@ export function useWalletSellQuote(blockchain: Blockchain, paused = false, evm?:
       askBalanceAnew();
     },
     feeCoinMissing,
-    feeCheck,
+    feeCheck: checkOfFee(),
     retryFeeCheck: askBalanceAnew,
     amount,
     setAmount: (next) => setTyped(amountInput(amount, next, evmAsset?.decimals)),

@@ -5379,6 +5379,18 @@ describe('PasskeyDesk', () => {
     },
   );
 
+  it('offers a trade every EVM network wallet-api offers', async () => {
+    mockGetConfig.mockResolvedValue({
+      networks: { ...NETWORKS_ALL, Ethereum: true, Base: true },
+      families: { bitcoin: true, evm: true, spark: false },
+    });
+    mockOwnSession = true;
+    open(ring(), { bitcoinNetwork: 'mainnet' });
+    await renderDesk({}, '/wallet/sell');
+    const evmSide = () => mockTradeCalls.mock.calls[mockTradeCalls.mock.calls.length - 1][1].evm;
+    await waitFor(() => expect(evmSide()?.networks).toEqual(expect.arrayContaining(['Ethereum', 'Base'])));
+  });
+
   it('marks exactly the session a form reports as ended, and keeps only that page open with it', async () => {
     mockGetConfig.mockResolvedValue({ networks: NETWORKS_ALL, families: { bitcoin: true, evm: true, spark: false } });
     mockOwnSession = true;
@@ -13960,12 +13972,61 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
         if (api) mockUseWalletApi.mockImplementation(api);
       });
 
+      describe('the sale', () => {
+        const eth = { id: 'Ethereum/ETH', asset: 'ETH', network: 'Ethereum', family: 'evm', symbol: 'ETH', name: 'Ether' };
+        const registry = {
+          networks: [{ id: 'Ethereum', name: 'Ethereum' }],
+          assets: [{ ...eth, decimals: 18, type: 'native', contractAddress: null, send: true, receive: true }],
+          updatedAt: '',
+        };
+        const getAssets = jest.fn();
+        const evmSide = () => mockTradeCalls.mock.calls.at(-1)?.[1].evm;
+        let api: ((token?: string) => object) | undefined;
+        beforeEach(() => {
+          api = mockUseWalletApi.getMockImplementation() as typeof api;
+          getAssets.mockReset().mockResolvedValue(registry);
+          mockUseWalletApi.mockImplementation((token?: string) => ({ ...api?.(token), getAssets }));
+          mockOwnSession = true;
+          mockTradeCalls.mockClear();
+          evmConfig(true, 'Ethereum', 'Base');
+        });
+        afterEach(() => {
+          if (api) mockUseWalletApi.mockImplementation(api);
+        });
+
+        it('gets the payments of the wallet for the assets wallet-api lets it send', async () => {
+          await openOn('/wallet/sell', false);
+          await waitFor(() => expect(evmSide()?.payments?.assets).toEqual([{ network: 'Ethereum', contract: null }]));
+          expect(evmSide().networks).toEqual(['Ethereum', 'Base']);
+        });
+
+        it('gets none without the registry or before wallet-api confirmed the EVM address', async () => {
+          getAssets.mockRejectedValue(new Error('down'));
+          const view = await openOn('/wallet/sell', false);
+          await waitFor(() => expect(evmSide()).toBeDefined());
+          expect(evmSide().payments).toBeUndefined();
+          view.unmount();
+          getAssets.mockResolvedValue(registry);
+          mockClient.syncAddresses.mockResolvedValue([STORED[0]]);
+          mockTradeCalls.mockClear();
+          await openOn('/wallet/sell', false);
+          await waitFor(() => expect(evmSide()).toBeDefined());
+          expect(evmSide().payments).toBeUndefined();
+        });
+
+        it('gets no EVM side on Testnet', async () => {
+          evmConfig(true, 'Ethereum', 'Waystone');
+          await openOn('/wallet/sell', false, TESTNET);
+          expect(mockTradeCalls.mock.calls.every(([, actions]) => actions.evm === undefined)).toBe(true);
+        });
+      });
+
       it('holds the way back while a payment is being submitted, and keeps its page while its outcome is open', async () => {
         evmConfig(true, 'Ethereum');
         await openOn('/wallet/send/evm', false);
         let fail: (error: unknown) => void = () => undefined;
         const review = { kind: 'payment' } as never;
-        let paying: Promise<void> = Promise.resolve();
+        let paying: Promise<unknown> = Promise.resolve();
         await act(async () => {
           paying = payEvm(
             async (_send, confirm) => {
