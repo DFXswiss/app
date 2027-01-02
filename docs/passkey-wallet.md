@@ -2095,10 +2095,12 @@ App und wallet-api lassen sich deshalb in jeder Reihenfolge ausliefern; einen ei
   (`waystone-regtest.limiter.ts` von DFXswiss/wallet-api), über alle Fenster und Geräte zusammen, meldet aber auch jede
   neue Blockhöhe. Damit Ereignisse einer Zahlung nichts wegnehmen, teilt die App diese Aufrufe ein
   (`WAYSTONE_CALL_BUDGET` in `src/util/waystone-wallet.ts`, dort mit Herleitung): Ereignisse lesen, solange es in der
-  letzten Stunde weniger als 350 Lesungen waren, und einen abgelehnten Start wiederholt die App von selbst nur bis 500
-  Lesungen und 50 Registrierungen; 90 Lesungen und 60 Schreibaufrufe bleiben damit für 30 Zahlungen frei. Was der Nutzer
-  selbst verlangt, eine Ansicht öffnen oder **Try again**, hält erst die Nähe der Grenze von wallet-api zurück: bis 587
-  Lesungen und 108 Schreibaufrufe, damit danach noch eine Zahlung Platz hat. Eine Lesung alle 10,3 s geht damit dauerhaft; kommen Ereignisse
+  letzten Stunde weniger als 350 Lesungen waren, und einen abgelehnten Start wiederholt die App von selbst nur bis 584
+  Lesungen und 107 Schreibaufrufe, damit danach ein Start des Nutzers und eine Zahlung Platz haben. Von diesen
+  Wiederholungen laufen 50 in der Stunde ohne Pause, weitere höchstens alle 5 min; Starts des Nutzers zählen dabei nicht
+  mit. Was der Nutzer selbst verlangt, eine Ansicht öffnen, **Try again** oder eine Zahlung, hält die App erst dort
+  zurück, wo wallet-api selbst ablehnen würde: bei 600 Lesungen oder 120 Schreibaufrufen, einen Start, sobald einer
+  seiner Aufrufe darüber läge. Eine Lesung alle 10,3 s geht damit dauerhaft; kommen Ereignisse
   schneller und sind die 350 verbraucht, zeigt die Wallet einen Hinweis mit **Try again** und liest in dem Moment, in dem
   die älteste Lesung eine Stunde alt ist. Senden geht währenddessen weiter. Gezählt wird nur im Speicher der Seite, und
   offene Fenster desselben Browsers teilen sich den Stand mit (`BroadcastChannel`). Andere Geräte und ein Neuladen ohne

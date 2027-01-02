@@ -225,42 +225,46 @@ const refuse = (code: string) => Object.assign(new Error(code), { code });
  *
  * - A start makes 3 reads (`readsPerStart`: its first one, the one inside the package's `address()`, its last one) and 1
  *   write, the registration; no write where the page still holds the registration of the same address
- *   (`keptRegistrations`). `starts`: the app repeats starts by itself only while fewer than 50 registrations were made,
- *   150 reads and 50 writes.
- * - A payment makes 3 reads (the package's after the prepare, the adapter's after the confirmation, the page's after the
- *   submit) and 2 writes. 30 an hour are kept free of everything the app does by itself: 90 reads and 60 writes. The app
- *   never holds back a read inside a payment.
- * - `eventReads`: an event is read only while fewer than 350 reads of any kind were made in the last hour, `startReads`:
- *   a start the app repeats only within 500, and `paymentReads`: the page's read after a payment only within 590.
- *   350 + 150 + 90 = 590 reads and 50 + 60 = 110 writes; the 10 left of each are for windows that call in the same moment.
- * - `userReads` and `userWrites`: what the user asks for, a view that opens or Try again, may use all of that but one
- *   payment: 590 - 3 = 587 reads and 110 - 2 = 108 writes of any kind. So the user is held back only where wallet-api's
- *   own limit is near, and the payment the view was opened for still fits.
+ *   (`keptRegistrations`). A payment makes 3 reads (the package's after the prepare, the adapter's after the
+ *   confirmation, the page's after the submit) and 2 writes.
+ * - `reads` and `writes`: what the user asks for, a start (a view that opens, Try again) and the read after a payment, is
+ *   held back only where wallet-api itself would refuse it, a start where it would refuse one of its calls. The app never
+ *   holds back a call inside a payment.
+ * - The reserve is kept free of what the app does by itself only. `eventReads`: an event is read while fewer than 350
+ *   reads of any kind were made in the last hour. `repeatReads` and `repeatWrites`: a start the app repeats keeps to 584
+ *   reads and 107 writes of any kind. One start of the user and one payment still fit after it, 6 reads and 3 writes,
+ *   and 10 of each for windows that call in the same moment.
+ * - `quickRepeats`: of the starts the app repeats 50 an hour run as soon as they are asked for, further ones only
+ *   `repeatEveryMs` after the last, so that a start that is refused again and again leaves more than one payment free: at
+ *   most 350 + 62 * 3 = 536 reads and 62 writes an hour are the app's own. Only these repeats count for it, never a start
+ *   of the user, so no view stays unstarted because others were opened.
  *
  * 350 reads are one every 10.3 s for good. What comes faster is read at once until the 350 are used, then each time the
  * oldest read of the hour is an hour old. Every call is counted when it is sent, also one wallet-api then refuses.
  */
 export const WAYSTONE_CALL_BUDGET = {
   windowMs: 3_600_000,
+  reads: 600,
+  writes: 120,
   eventReads: 350,
-  startReads: 500,
-  userReads: 587,
-  paymentReads: 590,
-  userWrites: 108,
+  repeatReads: 584,
+  repeatWrites: 107,
   readsPerStart: 3,
-  starts: 50,
+  quickRepeats: 50,
+  repeatEveryMs: 300_000,
 } as const;
 
-// `payment`: a prepare or a submit, a live write of wallet-api as the registration is.
+// `payment`: a prepare or a submit, a live write of wallet-api as the registration is. `repeat`: no call of its own, but a
+// start the app repeated by itself, whose calls are counted beside it.
 interface CountedCall {
   id: string;
-  kind: 'read' | 'registration' | 'payment';
+  kind: 'read' | 'registration' | 'payment' | 'repeat';
   at: number;
 }
 
 const READS: readonly CountedCall['kind'][] = ['read'];
-const REGISTRATIONS: readonly CountedCall['kind'][] = ['registration'];
 const WRITES: readonly CountedCall['kind'][] = ['registration', 'payment'];
+const REPEATS: readonly CountedCall['kind'][] = ['repeat'];
 
 // The calls of the last hour by wallet account, of every wallet this page opened and of its other windows. They live in
 // memory only ("The device never stores wallet data", CONTRIBUTING.md), and the open windows tell each other over a
@@ -316,38 +320,47 @@ function keptRegistration(account: string): { request: string; answer: AddressAn
   return kept && Math.abs(Date.now() - kept.at) < WAYSTONE_CALL_BUDGET.windowMs ? kept : undefined;
 }
 
-// How long until `needed` more calls of the kinds keep to `limit` in the sliding hour; 0 when they do now.
-function waitForRoom(account: string, kinds: readonly CountedCall['kind'][], limit: number, needed: number): number {
+// How long until `needed` more calls of the kinds keep to `limit` in the sliding window; 0 when they do now.
+function waitForRoom(
+  account: string,
+  kinds: readonly CountedCall['kind'][],
+  limit: number,
+  needed: number,
+  windowMs: number = WAYSTONE_CALL_BUDGET.windowMs,
+): number {
   const now = Date.now();
   const known = countedCalls.get(account) ?? new Map<string, CountedCall>();
   const times: number[] = [];
   known.forEach((call, id) => {
     // Also a time an hour ahead, after the device's clock was set back.
-    if (Math.abs(now - call.at) >= WAYSTONE_CALL_BUDGET.windowMs) known.delete(id);
-    else if (kinds.includes(call.kind)) times.push(call.at);
+    const age = Math.abs(now - call.at);
+    if (age >= WAYSTONE_CALL_BUDGET.windowMs) known.delete(id);
+    else if (age < windowMs && kinds.includes(call.kind)) times.push(call.at);
   });
   const tooMany = times.length + needed - limit;
   if (tooMany <= 0) return 0;
   times.sort((a, b) => a - b);
-  return times[tooMany - 1] + WAYSTONE_CALL_BUDGET.windowMs - now;
+  return times[tooMany - 1] + windowMs - now;
 }
 
+// How long the app holds back a read; 0 when it may go out now (WAYSTONE_CALL_BUDGET).
 function budgetWait(account: string, readFor: WaystoneReadFor): number {
-  const { eventReads, startReads, userReads, paymentReads, userWrites, readsPerStart, starts } = WAYSTONE_CALL_BUDGET;
-  if (readFor === 'payment') return waitForRoom(account, READS, paymentReads, 1);
+  const { reads, writes, eventReads, repeatReads, repeatWrites, readsPerStart, quickRepeats, repeatEveryMs } =
+    WAYSTONE_CALL_BUDGET;
   if (readFor === 'event') return waitForRoom(account, READS, eventReads, 1);
-  if (readFor === 'user') return waitForRoom(account, READS, userReads, 1);
+  if (readFor === 'user' || readFor === 'payment') return waitForRoom(account, READS, reads, 1);
   const registers = keptRegistration(account) === undefined;
-  const asked = Math.max(
-    waitForRoom(account, READS, userReads, readsPerStart),
-    registers ? waitForRoom(account, WRITES, userWrites, 1) : 0,
+  const roomFor = (readLimit: number, writeLimit: number) =>
+    Math.max(
+      waitForRoom(account, READS, readLimit, readsPerStart),
+      registers ? waitForRoom(account, WRITES, writeLimit, 1) : 0,
+    );
+  if (readFor === 'open') return roomFor(reads, writes);
+  const pause = Math.min(
+    waitForRoom(account, REPEATS, quickRepeats, 1),
+    waitForRoom(account, REPEATS, 1, 1, repeatEveryMs),
   );
-  if (readFor === 'open') return asked;
-  return Math.max(
-    asked,
-    waitForRoom(account, READS, startReads, readsPerStart),
-    registers ? waitForRoom(account, REGISTRATIONS, starts, 1) : 0,
-  );
+  return Math.max(roomFor(repeatReads, repeatWrites), pause);
 }
 
 /**
@@ -627,6 +640,7 @@ export function openWaystoneWallet(options: {
             const cause = { code: READ_BUDGET, retryAfter: Math.ceil(waitMs / 1000), waitMs };
             throw Object.assign(new Error(READ_BUDGET), { cause });
           }
+          if (readFor === 'start') countCall(account, 'repeat');
           return wallet.account();
         }),
       send: (request) => call((wallet) => wallet.send(request)),

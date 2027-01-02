@@ -1069,8 +1069,8 @@ export function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phas
   // What the next read of the ready wallet is for, where it is more than an event (WaystoneReadFor).
   const nextReadFor = useRef<'user' | 'payment' | undefined>(undefined);
   // How many of the next starts are the user's (WaystoneReadFor `open`): the one a view that opens or Try again asked for
-  // and, if it is refused, its first repeat. Later repeats are the app's own and keep to its smaller share
-  // (WAYSTONE_CALL_BUDGET).
+  // and, if it is refused, its first repeat. Later repeats are the app's own: they leave the room of one start of the
+  // user and one payment, and no start of the user holds them back otherwise (WAYSTONE_CALL_BUDGET).
   const userStarts = useRef(0);
   // What the last account answer said (waystoneNews).
   const accountSeen = useRef<string | undefined>(undefined);

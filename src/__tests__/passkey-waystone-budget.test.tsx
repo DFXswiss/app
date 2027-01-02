@@ -233,7 +233,7 @@ async function readyWithStream() {
 
 // Events of every 500 ms until they have used up what they may.
 async function useUpEvents(): Promise<void> {
-  while (reads.length < WAYSTONE_CALL_BUDGET.eventReads) {
+  for (let event = 0; event < 1_000 && reads.length < WAYSTONE_CALL_BUDGET.eventReads; event += 1) {
     await changed();
     await advance(250);
   }
@@ -315,17 +315,18 @@ afterEach(() => {
 });
 
 describe('the numbers', () => {
-  it("leave 30 payments an hour and 10 calls of each kind free within wallet-api's limits", () => {
-    const { windowMs, eventReads, startReads, userReads, paymentReads, userWrites, readsPerStart, starts } =
-      WAYSTONE_CALL_BUDGET;
+  it("give the user wallet-api's limits, and keep a start, a payment and 10 calls free of the app's own work", () => {
+    const { windowMs, reads: userReads, writes: userWrites, eventReads, ...own } = WAYSTONE_CALL_BUDGET;
     expect(windowMs).toBe(HOUR_MS);
-    expect(startReads).toBe(eventReads + starts * readsPerStart);
-    expect(paymentReads).toBe(startReads + 30 * 3);
-    expect(paymentReads).toBe(LIVE_READS_PER_HOUR - 10);
-    expect(starts + 30 * 2).toBe(LIVE_WRITES_PER_HOUR - 10);
-    // What the user asks for leaves the room of one payment.
-    expect(userReads).toBe(paymentReads - 3);
-    expect(userWrites).toBe(LIVE_WRITES_PER_HOUR - 10 - 2);
+    expect(userReads).toBe(LIVE_READS_PER_HOUR);
+    expect(userWrites).toBe(LIVE_WRITES_PER_HOUR);
+    expect(own.repeatReads).toBe(LIVE_READS_PER_HOUR - 10 - own.readsPerStart - 3);
+    expect(own.repeatWrites).toBe(LIVE_WRITES_PER_HOUR - 10 - 1 - 2);
+    // All the app does by itself in an hour stays below it.
+    const repeats = own.quickRepeats + HOUR_MS / own.repeatEveryMs;
+    expect(eventReads + repeats * own.readsPerStart).toBe(536);
+    expect(536).toBeLessThan(own.repeatReads);
+    expect(repeats).toBeLessThan(own.repeatWrites);
   });
 });
 
@@ -458,9 +459,10 @@ describe('the payments', () => {
   });
 
   it.each([
-    ['Try again', 'user', WAYSTONE_CALL_BUDGET.userReads],
-    ['the read after a payment', 'payment', WAYSTONE_CALL_BUDGET.paymentReads],
-  ] as const)('reads %s by itself as soon as its own bound allows it', async (_case, readFor, limit) => {
+    ['Try again', 'user'],
+    ['the read after a payment', 'payment'],
+  ] as const)("holds back %s only at wallet-api's limit, then reads in time", async (_case, readFor) => {
+    const limit = LIVE_READS_PER_HOUR;
     const state = await readyWithStream();
     await advance(60_000);
     const other = openAdapter();
@@ -479,6 +481,7 @@ describe('the payments', () => {
     await advance(1);
     expect(reads).toHaveLength(limit + 1);
     expect(state.current.notice).toBeUndefined();
+    expect(limited).toBe(0);
   });
 });
 
@@ -489,17 +492,23 @@ describe('the starts', () => {
     expect(await readAll(wallet, 'event')).toBe(WAYSTONE_CALL_BUDGET.eventReads);
     let starts = 0;
     while (await startOf(wallet)) starts += 1;
-    expect(starts).toBe(WAYSTONE_CALL_BUDGET.starts);
-    for (let payment = 0; payment < 30; payment += 1) {
-      expect((await wallet.send({ destination: 'bcrt1zdest', amountSats: 2_000 })).kind).toBe('ok');
-      expect((await wallet.account('payment')).kind).toBe('ok');
-    }
-    expect(reads).toHaveLength(WAYSTONE_CALL_BUDGET.paymentReads);
+    expect(starts).toBe(WAYSTONE_CALL_BUDGET.quickRepeats);
+    for (let payment = 0; payment < 30; payment += 1) await payWith(wallet);
+    expect(reads).toHaveLength(590);
     expect(writes).toHaveLength(110);
-    expect(await readAll(wallet, 'payment')).toBe(0);
+    // What is left is the user's, up to wallet-api's own limit.
+    expect(await startOf(wallet)).toBe(false);
+    expect(await readAll(wallet, 'event')).toBe(0);
+    expect(await readAll(wallet, 'payment')).toBe(10);
     expect(await readAll(wallet, 'user')).toBe(0);
     expect(limited).toBe(0);
   });
+
+  // A payment as the Send steps make it, on the adapter alone: 3 reads and 2 writes.
+  async function payWith(wallet: WaystoneWallet): Promise<void> {
+    expect((await wallet.send({ destination: 'bcrt1zdest', amountSats: 2_000 })).kind).toBe('ok');
+    expect((await wallet.account('payment')).kind).toBe('ok');
+  }
 
   // The Send page, opened and left again: every opening is a wallet of its own.
   const send = (open: OpenPasskey) => (
@@ -507,9 +516,57 @@ describe('the starts', () => {
       open={open}
       walletApi={API}
       onDone={() => undefined}
-      unavailable={({ status }) => <p>{status}</p>}
+      unavailable={(network) => <p>{('text' in network && network.text) || network.status}</p>}
     />
   );
+
+  // The payment on the Send page that shows, from the recipient to its end.
+  async function payOnPage(): Promise<void> {
+    fireEvent.click(screen.getByRole('button', { name: 'Recipient' }));
+    fireEvent.change(screen.getByLabelText('Amount in sats (at least 1000)'), { target: { value: '2000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await flush();
+    fireEvent.click(screen.getByTestId('waystone-confirm'));
+    await flush();
+    expect(screen.getByRole('heading', { name: 'Payment sent' })).toBeInTheDocument();
+  }
+
+  it.each([
+    ['after 350 reads of events and 79 starts with the kept registration', 587],
+    ["with the last 6 reads of wallet-api's hour", 594],
+  ])('opens Send and completes a payment %s', async (_case, used) => {
+    const other = openAdapter();
+    expect(await readAll(other, 'event')).toBe(350);
+    for (let start = 0; start < 79; start += 1) expect(await startOf(other, 'open')).toBe(true);
+    while (reads.length < used) expect((await other.account('user')).kind).toBe('ok');
+    expect(reads).toHaveLength(used);
+    render(send(openSession()));
+    await flush();
+    await payOnPage();
+    expect(reads).toHaveLength(used + 6);
+    expect(registrations).toBe(1);
+    expect(limited).toBe(0);
+  });
+
+  it.each([
+    ['all reads', LIVE_READS_PER_HOUR],
+    ['all but 2 reads, one less than a start needs', LIVE_READS_PER_HOUR - 2],
+  ])('holds back the opened Send page after %s, says so, and starts it in time', async (_case, used) => {
+    const other = openAdapter();
+    expect(await startOf(other, 'open')).toBe(true);
+    await advance(60_000);
+    while (reads.length < used) expect((await other.account('user')).kind).toBe('ok');
+    render(send(openSession()));
+    await flush();
+    expect(screen.getByText(WAYSTONE_ERROR_TEXT['waystone-read-budget'])).toBeInTheDocument();
+    expect(reads).toHaveLength(used);
+    await advance(HOUR_MS - 60_000 - 1);
+    expect(reads).toHaveLength(used);
+    await advance(1);
+    expect(reads).toHaveLength(used + 3);
+    expect(screen.getByTestId('waystone-send')).toHaveAttribute('data-stage', 'recipient');
+    expect(limited).toBe(0);
+  });
 
   it.each([
     ['with the registration the page holds', ACCOUNT.address, 1],
@@ -529,13 +586,7 @@ describe('the starts', () => {
       }
       render(send(session));
       await flush();
-      fireEvent.click(screen.getByRole('button', { name: 'Recipient' }));
-      fireEvent.change(screen.getByLabelText('Amount in sats (at least 1000)'), { target: { value: '2000' } });
-      fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-      await flush();
-      fireEvent.click(screen.getByTestId('waystone-confirm'));
-      await flush();
-      expect(screen.getByRole('heading', { name: 'Payment sent' })).toBeInTheDocument();
+      await payOnPage();
       expect(registrations).toBe(registered);
       expect(writes).toHaveLength(registered + 2);
       expect(reads).toHaveLength(WAYSTONE_CALL_BUDGET.eventReads + 61 * 3 + 3);
@@ -544,54 +595,127 @@ describe('the starts', () => {
     },
   );
 
-  it('holds back only the starts the app repeats after 50 of them, never Try again', async () => {
+  it('starts an opened view by itself after the network was away, however much the user opened before', async () => {
     named = null;
     const other = openAdapter();
-    while (await startOf(other));
-    expect(registrations).toBe(WAYSTONE_CALL_BUDGET.starts);
+    await readAll(other, 'event');
+    for (let start = 0; start < 60; start += 1) expect(await startOf(other, 'open')).toBe(true);
     const before = reads.length;
     down = true;
     const state = renderWaystone();
     await flush();
-    // The start of the opened view and its first repeat are the user's.
-    expect(reads).toHaveLength(before + 1);
-    expect(state.current.notice?.text).toBe(WAYSTONE_ERROR_TEXT['waystone-request-failed']);
     await advance(15_000);
+    // The two starts of the user are used up.
     expect(reads).toHaveLength(before + 2);
+    expect(state.current.notice?.text).toBe(WAYSTONE_ERROR_TEXT['waystone-request-failed']);
     down = false;
     await advance(30_000);
-    expect(reads).toHaveLength(before + 2);
-    expect(state.current.notice?.text).toBe(WAYSTONE_ERROR_TEXT['waystone-read-budget']);
-    await act(async () => state.current.retry());
-    await flush();
     expect(state.current.phase).toEqual({ step: 'ready' });
     expect(state.current.notice).toBeUndefined();
-    expect(registrations).toBe(WAYSTONE_CALL_BUDGET.starts + 1);
+    expect(registrations).toBe(61);
     expect(limited).toBe(0);
   });
 
-  it('leaves the room of one payment when the user has used up the writes or the reads', async () => {
+  it('pauses the starts the app repeats for 5 minutes after 50 of them, never Try again', async () => {
+    named = null;
+    const other = openAdapter();
+    while (await startOf(other));
+    expect(registrations).toBe(WAYSTONE_CALL_BUDGET.quickRepeats);
+    down = true;
+    const state = renderWaystone();
+    await flush();
+    await advance(15_000);
+    const before = reads.length;
+    down = false;
+    await advance(30_000);
+    expect(reads).toHaveLength(before);
+    expect(state.current.notice?.text).toBe(WAYSTONE_ERROR_TEXT['waystone-read-budget']);
+    const waiting = renderWaystone();
+    await flush();
+    expect(waiting.current.phase).toEqual({ step: 'ready' });
+    await act(async () => state.current.retry());
+    await flush();
+    expect(state.current.phase).toEqual({ step: 'ready' });
+    // The app's own next one comes 5 minutes after its last.
+    await advance(WAYSTONE_CALL_BUDGET.repeatEveryMs - 45_000 - 1);
+    expect(await startOf(other)).toBe(false);
+    await advance(1);
+    expect(await startOf(other)).toBe(true);
+    expect(await startOf(other)).toBe(false);
+    expect(limited).toBe(0);
+  });
+
+  it('keeps all the app does by itself within its bound in every sliding hour, and a start and a payment fit', async () => {
+    named = null;
+    const wallet = openAdapter();
+    const until = Date.now() + 2.5 * HOUR_MS;
+    while (Date.now() < until) {
+      await wallet.account('event');
+      await startOf(wallet);
+      jest.setSystemTime(Date.now() + 5_000);
+    }
+    expect(mostInAnHour(reads)).toBeGreaterThan(WAYSTONE_CALL_BUDGET.eventReads);
+    expect(mostInAnHour(reads)).toBeLessThanOrEqual(536);
+    expect(mostInAnHour(writes)).toBeLessThanOrEqual(62);
+    expect(await startOf(wallet, 'open')).toBe(true);
+    await payWith(wallet);
+    expect(limited).toBe(0);
+  });
+
+  it.each([
+    ['reads', ACCOUNT.address, 'user'],
+    ['writes', null, 'open'],
+  ] as const)('stops its own repeats while a start and a payment still fit: %s', async (kind, address, by) => {
+    named = address;
+    const wallet = openAdapter();
+    expect(await startOf(wallet, 'open')).toBe(true);
+    const used = () => (kind === 'reads' ? reads.length : writes.length);
+    const bound = kind === 'reads' ? WAYSTONE_CALL_BUDGET.repeatReads : WAYSTONE_CALL_BUDGET.repeatWrites;
+    const cost = kind === 'reads' ? 3 : 1;
+    while (used() < bound - cost) {
+      if (by === 'user') expect((await wallet.account('user')).kind).toBe('ok');
+      else expect(await startOf(wallet, 'open')).toBe(true);
+    }
+    expect(await startOf(wallet)).toBe(true);
+    expect(used()).toBe(bound);
+    expect(await startOf(wallet)).toBe(false);
+    expect(await startOf(wallet, 'open')).toBe(true);
+    await payWith(wallet);
+    expect(used()).toBe((kind === 'reads' ? LIVE_READS_PER_HOUR : LIVE_WRITES_PER_HOUR) - 10);
+    expect(limited).toBe(0);
+  });
+
+  it("lets the user use all of wallet-api's writes and reads, and holds a start back exactly there", async () => {
     named = null;
     const wallet = openAdapter();
     while (await startOf(wallet, 'open'));
-    expect(writes).toHaveLength(WAYSTONE_CALL_BUDGET.userWrites);
+    expect(writes).toHaveLength(LIVE_WRITES_PER_HOUR);
     expect(await startOf(wallet)).toBe(false);
     await readAll(wallet, 'user');
-    expect(reads).toHaveLength(WAYSTONE_CALL_BUDGET.userReads);
-    expect((await wallet.send({ destination: 'bcrt1zdest', amountSats: 2_000 })).kind).toBe('ok');
-    expect((await wallet.account('payment')).kind).toBe('ok');
-    expect(reads).toHaveLength(WAYSTONE_CALL_BUDGET.paymentReads);
-    expect(writes).toHaveLength(LIVE_WRITES_PER_HOUR - 10);
+    expect(reads).toHaveLength(LIVE_READS_PER_HOUR);
+    expect(limited).toBe(0);
+  });
+
+  it('starts with the kept registration also when all writes are used', async () => {
+    const wallet = openAdapter();
+    named = null;
+    expect(await startOf(wallet, 'open')).toBe(true);
+    named = ACCOUNT.address;
+    expect(await startOf(wallet, 'open')).toBe(true);
+    while (writes.length < LIVE_WRITES_PER_HOUR) await payWith(wallet);
+    expect(writes).toHaveLength(LIVE_WRITES_PER_HOUR);
+    expect(await startOf(wallet, 'open')).toBe(true);
+    expect(registrations).toBe(2);
     expect(limited).toBe(0);
   });
 
   it('counts the writes of payments against the starts', async () => {
     named = null;
     const wallet = openAdapter();
-    for (let payment = 0; payment < WAYSTONE_CALL_BUDGET.userWrites / 2; payment += 1) {
+    for (let payment = 0; payment < LIVE_WRITES_PER_HOUR / 2; payment += 1) {
       await wallet.send({ destination: 'bcrt1zdest', amountSats: 2_000 });
     }
-    expect(writes).toHaveLength(WAYSTONE_CALL_BUDGET.userWrites);
+    expect(writes).toHaveLength(LIVE_WRITES_PER_HOUR);
     expect(await startOf(wallet, 'open')).toBe(false);
     expect(await startOf(wallet)).toBe(false);
   });
@@ -630,7 +754,7 @@ describe('the starts', () => {
     // Only the first one is an hour old then: the starts the app repeats would still wait.
     await advance(60_000);
     while (await startOf(other, 'open'));
-    expect(registrations).toBe(WAYSTONE_CALL_BUDGET.userWrites);
+    expect(registrations).toBe(LIVE_WRITES_PER_HOUR);
     await advance(540_000);
     const state = renderWaystone();
     await flush();
@@ -649,9 +773,9 @@ describe('the starts', () => {
       await advance(1_000);
     }
     await advance(first + HOUR_MS - Date.now() - 1);
-    expect(registrations).toBe(WAYSTONE_CALL_BUDGET.userWrites);
+    expect(registrations).toBe(LIVE_WRITES_PER_HOUR);
     await advance(1);
-    expect(registrations).toBe(WAYSTONE_CALL_BUDGET.userWrites + 1);
+    expect(registrations).toBe(LIVE_WRITES_PER_HOUR + 1);
     expect(state.current.phase).toEqual({ step: 'ready' });
   });
 });
