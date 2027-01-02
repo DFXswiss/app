@@ -84,7 +84,8 @@ const OFF = starts('', '', '');
 // decimal and the number of runs, or null where no recorded run gave a time. Where that number is unknown, `n` is null and
 // `unknown` says what is not known about the time. The means were read on 2027-01-02 from the newest successful runs on
 // GitHub, from the start of a run to its end, waiting for a runner included. For dev.yml the reading gave only the whole
-// run: 5.8 also holds its job `deploy`, and the job before it lints and builds, so the whole time counts.
+// run: 5.8 also holds its job `deploy`, and the job before it lints and builds, so the whole time counts. The times of
+// pr.yml are from before its work was split into jobs that run side by side.
 // A new measurement replaces the time here; the document then follows from renderLines().
 const ONE_READING = 'one reading for the whole workflow: its branch is assumed, its number of runs was not given';
 export const WORKFLOWS = {
@@ -92,7 +93,7 @@ export const WORKFLOWS = {
     name: 'PR CI',
     ...starts('push', '', 'push + PR after Review 1'),
     times: { PR: { checks: 6.6, n: 151 }, develop: { checks: 5.9, n: 28 }, main: null },
-    digest: '74fc0898e355e9b3',
+    digest: '46a86baa17c16c2e',
   },
   // GitHub-managed, without a file. Code Quality was observed on pull request refs; it analyses pull requests into the
   // default branch.
@@ -346,7 +347,9 @@ export function overLimits(workflows = WORKFLOWS) {
 const label = (file, { name, note }) =>
   `${isDynamic(file) ? name : `[${name}](../.github/workflows/${file})`}${note ? ` (${note})` : ''}`;
 
-// The lines of the document, the cells of a table line joined by ` | `.
+const tableLine = (cells) => `| ${cells.join(' | ')} |`;
+
+// The lines of the document, each cell of a table line with one space on both sides.
 export function renderLines(workflows = WORKFLOWS) {
   const entries = Object.entries(workflows);
   const rows = entries.filter(([, entry]) => columnsOf(entry).length > 0);
@@ -357,12 +360,13 @@ export function renderLines(workflows = WORKFLOWS) {
     ...rows.map(([file, entry]) => [label(file, entry), ...COLUMNS.map((c) => formatTime(entry.times?.[c]))]),
     ['Total', ...COLUMNS.map((c) => formatTotal(rows.map(([, entry]) => entry.times?.[c])))],
   ]
-    .map((cells) => cells.join(' | '))
+    .map(tableLine)
     .concat(off.length > 0 ? ['', `${OFF_LINE}${off.map(([file]) => `\`${file}\``).join(', ')}.`] : []);
 }
 
 // The lines of a document in the form of renderLines(): a table line without the padding of its cells, every other line
-// as it stands. A line that does not begin and end with a pipe is no table line, so an indented row stays different.
+// as it stands. Padding is spaces only. A line that does not begin and end with a pipe is no table line, so an indented
+// row and a row without its outer pipes stay different.
 export function readLines(md) {
   return md
     .replace(/\n$/, '')
@@ -370,7 +374,7 @@ export function readLines(md) {
     .map((line) => {
       if (!/^\|.*\|$/.test(line)) return line;
       const cells = line.slice(1, -1).split('|');
-      return cells.map((cell) => cell.trim().replace(/^:?-+:?$/, '---')).join(' | ');
+      return tableLine(cells.map((cell) => cell.replace(/^ +| +$/g, '').replace(/^:?-+:?$/, '---')));
     });
 }
 

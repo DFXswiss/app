@@ -156,8 +156,10 @@ test('a correct document passes, also with padded cells', () => {
 });
 
 test('a document that does not show one table fails: indented, with a blank line, without a pipe or the line between', () => {
-  has(check(MD.replace(/^\|/gm, '    |')), 'missing line: Workflow | PR | develop | staging | main');
+  has(check(MD.replace(/^\|/gm, '    |')), 'missing line: | Workflow | PR | develop | staging | main |');
   has(check(MD.replace('| [Gate]', '    | [Gate]')), 'unexpected line:     | [Gate]');
+  has(check(MD.replace(/^\| (.*) \|$/gm, '$1')), 'unexpected line: Workflow | PR | develop | staging | main');
+  has(check(MD.replace('| :-- |', '|\u00a0:-- |')), 'unexpected line: | \u00a0:-- |');
   has(check(MD.replace('| [Gate]', '\n| [Gate]')), 'a line repeats or is out of order');
   has(check(MD.replace('\n\nStarts', '\nStarts')), 'missing line: ');
   has(check(MD.replace('\n\nStarts', '\n\n    Starts')), 'unexpected line:     Starts');
@@ -182,7 +184,7 @@ test('a changed time, bracket, total, name, link, header or order, a missing row
     assert.notDeepEqual(check(MD.replace(from, to)), [], `${from} -> ${to}`);
   }
   has(check(`# CI workflows\n\n${MD}`), 'unexpected line: # CI workflows');
-  has(check(''), 'missing line: Workflow | PR | develop | staging | main');
+  has(check(''), 'missing line: | Workflow | PR | develop | staging | main |');
   const row = '| Q (GitHub-managed) | not measured | – | – | – |\n';
   has(check(MD.replace(row, row + row)), 'a line repeats or is out of order');
 });
