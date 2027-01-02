@@ -219,7 +219,7 @@ function SparkLink({
   const { comparing, incoming, compare } = useSparkLive(link, wallet, refreshOffered, accountId ?? token, () =>
     requestSparkRefresh(token),
   );
-  const shown = useKeptShowMore(useQuietSparkWallet(wallet));
+  const shown = useKeptShowMore(useQuietSparkWallet(wallet), link);
   useEffect(() => {
     if (!compareRef) return undefined;
     compareRef.current = compare;

@@ -1,30 +1,20 @@
 import type { JSX } from 'react';
 import { useSettingsContext } from '../../../../contexts/settings.context';
+import { BLOCK_ICONS, FoldBlock, LineIcon, type FoldProps } from './blocks';
 
-// The last line of a folded card on the glass home page (assets, history): Show all, then Show less.
-export function GlassFold({
-  expanded,
-  controls,
-  onToggle,
-}: {
-  expanded: boolean;
-  controls: string;
-  onToggle: () => void;
-}): JSX.Element {
+// The last line of a folded card on the glass home page (assets, history): Show all, then Show less. The shared line
+// with the texts and the look of the wallet, whose arrow has sharp ends.
+export function GlassFold(line: FoldProps): JSX.Element {
   const { translate } = useSettingsContext();
   return (
-    <button type="button" data-glass="fold" aria-expanded={expanded} aria-controls={controls} onClick={onToggle}>
-      {translate('screens/home', expanded ? 'Show less' : 'Show all')}
-      <svg
-        viewBox="0 0 24 24"
-        className={expanded ? 'h-5 w-5 rotate-180' : 'h-5 w-5'}
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.75"
-        aria-hidden="true"
-      >
-        <path d="M6 9l6 6 6-6" />
-      </svg>
-    </button>
+    <FoldBlock {...line} data-glass="fold">
+      {translate('screens/home', line.expanded ? 'Show less' : 'Show all')}
+      <LineIcon
+        path={BLOCK_ICONS.down}
+        className={line.expanded ? 'h-5 w-5 rotate-180' : 'h-5 w-5'}
+        strokeLinecap={undefined}
+        strokeLinejoin={undefined}
+      />
+    </FoldBlock>
   );
 }
