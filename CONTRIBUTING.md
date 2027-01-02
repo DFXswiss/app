@@ -433,9 +433,10 @@ build with the switch off has it.
 - `hardwareWallets`: while it is off, `/wallet/hardware` answers 404 like an unknown path (`featureRoute` in
   `src/App.tsx`), so neither the screen nor a device SDK loads and no wallet-api request is made, and the wallet
   settings show no entry; `src/__tests__/app-routes.test.tsx` and `src/__tests__/passkey-wallet-dialogs.test.tsx` test
-  both positions. While it is on, wallet-api decides what the page offers: its features `walletManagement` (the page
-  itself) and `hardwareWallets` (the proof and the send of a device account) and the fields of
-  [the list of signals](#no-app-pull-request-waits-for-the-backend); `docs/hardware-wallets.md` describes each state.
+  both positions. With DFXswiss/app#2665, wallet-api decides what the page offers while the switch is on: its features
+  `walletManagement` (the page itself) and `hardwareWallets` (the proof and the send of a device account) and the fields
+  of [the list of signals](#no-app-pull-request-waits-for-the-backend); that change also adds each state to
+  `docs/hardware-wallets.md`.
 - `rootLoginRedirect`: when it is off, the root shows the home screen for every visitor; it has no route, menu entry or
   request of its own. For a visitor who is not signed in, Back on the first page of `/login`, `/login/wallet` or
   `/connect` opens the home screen at `/`; a signed-in visitor on `/connect` goes back to the redirect target or
@@ -1255,10 +1256,11 @@ cover API data with and without the feature.
   or from an imported wallet, a sale to DFX, the replacement that cancels a payment, and the speed-up of wallet-api's
   `bitcoinSpeedUp` (the faster version of a payment and the child that pays for an incoming payment,
   `passkey-speed-up.tsx`, through the same `BitcoinSend` as Cancel payment). These are all the transactions the DFX Web
-  Wallet signs, together with the payment of a device account on `/wallet/hardware`, which a BitBox02 signs
-  (`deviceSend` of `wallet-client.ts`, a `BitcoinSend` with the same gate and the same session check, for a passkey
-  session and for an e-mail session): the DFX Ultra page sends nothing, Spark and EVM only receive, and the DFX login
-  signature (`LoginAutoSigner`, the DFX login text only) moves no value. Named exception: the
+  Wallet signs: the DFX Ultra page and the hardware wallets page send nothing, Spark and EVM only receive,
+  and the DFX login signature (`LoginAutoSigner`, the DFX login text only) moves no value. DFXswiss/app#2665 adds one:
+  the payment of a device account on `/wallet/hardware`, which a BitBox02 signs (`deviceSend` of `wallet-client.ts`, a
+  `BitcoinSend` with the same gate, for a passkey session and for an e-mail session). It has no key ring, so its check
+  before the signature is that the same session is still open and the browser is online. Named exception: the
   experimental Waystone regtest live wallet of `/wallet/waystone` (wallet-api's switch `waystoneRegtest`,
   `WaystoneLiveWallet` of `@dfx.swiss/wallet`) signs only with disposable regtest keys the package makes and keeps in
   the tab's memory, never with a key of the wallet; it moves no value (regtest coins of wallet-api's faucet) and never
@@ -1352,23 +1354,28 @@ cover API data with and without the feature.
     for confirmation." for both, and the speed-up review "The speed-up was not sent. Nothing changed for this
     transaction.". After an earlier attempt of the payment lost its answer, no page shows these
     sentences: the payment may have been queued (`paymentFailure`, `passkey-submit.ts`).
-  - The payment of a device account confirms before the BitBox02 is asked to sign, as above. When that confirmation has
-    expired by the submit, or wallet-api refuses it, the send asks for it a second time, before the submit and with the
-    signature kept in the tab's memory only (from the start of its submit it is kept on the device until the blockchain
-    shows its end: "The device never stores wallet data", item 4). A second confirmation that is declined or fails
-    releases nothing: the page shows its sentence with "Confirm again" and "Cancel", and "Cancel" releases the prepared
-    payment. A lock, a sign-out or an offline browser ends the send at once (`deviceSend` of `wallet-client.ts`): while
-    the BitBox02 holds the request the page does not wait for it, closes its connection and drops whatever it answers
-    later; while the second confirmation is open the signed payment is dropped. The page then shows the sentence of `sign-check-refused` or the
-    offline sentence, and nothing was sent. It keeps that sentence only for the payment the lock or the lost internet
-    ended (`closed` of `deviceSend`), and only until a wallet is open and online again or the next payment starts. A
-    payment given up with Back, and one whose submit had started, leave no such sentence. From the start of its submit
-    until its outcome was seen, a payment keeps its view, also without internet, as the desk keeps its send page; a
-    second one cannot be entered before. A signed payment that wallet-api calls expired (`PrepareExpired`) when it is
-    confirmed again is over: the page says so and offers no "Confirm again".
-  - wallet-api's `PrepareExpired` at the begin of a confirmation is no failed ceremony: the passkey was not asked. The
-    gate keeps the code on its error. A payment shows the sentence of an expired payment; Cancel payment, the
-    cancellation of a sale and the speed-up show their own sentence, because the payment they replace is sent and waits.
+  - The payment of a device account, which comes with DFXswiss/app#2665, confirms before the BitBox02 is asked to sign,
+    as above; this whole item holds for that change. When wallet-api refuses that confirmation at the submit (400
+    `TransactionConfirmationInvalid`, nothing queued), the send asks for a second one and submits the same signed payment
+    with it. While the page waits for "Confirm again" or "Cancel", the signature is in the tab's memory only: the record
+    written before the refused submit is removed, and the next submit writes it again ("The device never stores wallet
+    data", item 4). A second confirmation that is declined or fails releases nothing: the page shows its sentence with
+    "Confirm again" and "Cancel", and "Cancel" or Back releases the prepared payment. A lock, a sign-out or an offline
+    browser ends the send at once (`deviceSend` of `wallet-client.ts`): while the BitBox02 holds the request the page does
+    not wait for it, closes its connection and drops whatever it answers later; while the second confirmation is open the
+    signed payment is dropped. The page then shows the sentence of `sign-check-refused` or the offline sentence, and
+    nothing was sent. It keeps that sentence only for the payment the lock or the lost internet ended (`closed` of
+    `deviceSend`), and at most until a wallet is open and online again or the next payment starts. A payment given up
+    with Back, and one whose submit had started, leave no such sentence. From the start of its submit until its outcome
+    was seen, a payment keeps its view, also without internet, as the desk keeps its send page; a second one cannot be
+    entered before. A signed payment that wallet-api ended (`prepareEnded`) when it is confirmed again is over: the page
+    offers no "Confirm again" for it, prepares the same payment again, once, as above, and only a new confirmation and a
+    new signature of the BitBox02 send that one.
+  - wallet-api's `PrepareExpired` and `PrepareNotFound` at the begin of a confirmation are no failed ceremony: the passkey
+    was not asked. The gate keeps the code on its error, so the page prepares the payment, the cancellation or the
+    speed-up again, once, and shows it for a new confirmation, as above. Only when that one ends the same way does a page
+    say so: a payment shows the sentence of a payment that can no longer be sent; Cancel payment, the cancellation of a
+    sale and the speed-up show their own sentence, because the payment they replace is sent and waits.
   - `src/__tests__/wallet-client.test.ts` and `src/__tests__/passkey-transaction-gate.test.ts` test both positions, the
     absent switch and the config that is not loaded or cannot be loaded, and `src/__tests__/wallet-client-confirm.test.ts`
     the same for an e-mail session and that it never reaches the passkey ceremony; `src/__tests__/passkey-payment.test.ts` and
@@ -1561,12 +1568,13 @@ when the API hands it out; DFXswiss/backend#1234 adds it (companion, for informa
 
 How the API signals availability today:
 
-- wallet-api, fields of an `xpub` wallet of `GET /v1/wallet/wallets`, which `/wallet/hardware` reads
-  (`docs/hardware-wallets.md`): `receive` (with `receiveMissing` beside it) and `used` of each address row for the
-  receive address that follows the payments, and `device` (`{ bound }`) for the proof with the BitBox02 and, with `wpkh`
-  in `spendableScriptTypes`, the send. A missing field means that this wallet-api does not offer the function: without
-  `receive` the page shows the address of index 0 as it did before, without `device` it offers no proof and no send, in
-  both cases without an error and without a request to a route of that function.
+- wallet-api, fields of an `xpub` wallet of `GET /v1/wallet/wallets`, which `/wallet/hardware` reads with
+  DFXswiss/app#2665: `receive` (with `receiveMissing` beside it) and `used` of each address row for the receive address
+  that follows the payments, and `device` (`{ bound }`), beside the feature `hardwareWallets`, for the proof with the
+  BitBox02 and, with `wpkh` in `spendableScriptTypes`, the send. A missing field means that this wallet-api does not
+  offer the function: without `receive` the page shows the address of index 0, as it does without that change, without
+  `device` it offers no proof and no send, in both cases without an error and without a request to a route of that
+  function.
 - wallet-api: `features` of `GET /v1/wallet/config`, read only with `isWalletFeatureEnabled`
   (`src/components/home/wallet/passkey-wallet-feature-switch.ts`, passed on by `passkey-wallet-features.ts`). Only a
   switch the answer names as `true` is on; an absent `features` or switch (an older wallet-api), a config not loaded yet
@@ -2549,21 +2557,27 @@ a function strictly requires, each place with its reason.** This is binding:
      is final, declined or refused, at the sign-out, at "Use another passkey" and when the passkey is blocked
      (`forgetSparkPayments`), an unsigned record of a send wallet-api no longer lists after a day, and every record at
      the latest 7 days after the last activity; not at the idle lock (the same wallet takes it up after the unlock).
-   - The payments of a device account whose submit has started and whose end the blockchain has not shown
-     (`passkey-hardware-kept.ts`; the IndexedDB store `dfx-wallet`, namespace `hardware-kept-payment`, one record per
-     device account under its wallet id with the list of these payments): of each payment what a repeated submit needs
-     (the blockchain, `prepareId`, `expiresAt`, `psbt` and `txid` of the prepared payment, the signed transaction with
-     its txid, and the confirmation it was signed after) and what the screen shows of it (the recipient, the amount, the
-     fee and the unit the user chose, with wallet-api's values). No key, no account key, no token. Required, because only
-     this device holds the signed transaction: while it is not known to be on the network, a second payment could spend
-     other coins and pay the recipient twice, so Send of that account shows this payment and no form, and only this
-     transaction can be submitted again. A refusal of the network is no end: the transaction may have reached another
-     node before, and a block can still hold it.
+   - With DFXswiss/app#2665, the payments of a device account whose submit has started and whose end the blockchain has
+     not shown (`passkey-hardware-kept.ts`; the IndexedDB store `dfx-wallet`, namespace `hardware-kept-payment`, one
+     record per device account under its wallet id with the list of these payments). Of each payment it holds what a
+     repeated submit needs: the blockchain, `prepareId`, `expiresAt`, `psbt` and `txid` of the prepared payment, the
+     signed transaction (`hex`) with its txid, and, where the payment was confirmed, that confirmation (the challenge id
+     with the passkey's answer or, for an e-mail account, the signature of its confirmation key). It also holds what the
+     screen shows: of the entry the recipient, the amount (or that it is the maximum), the chosen fee rate and the unit;
+     of the review the recipient, the amount, the fee, the fee rate, the change amount and, with `walletFiatValues`,
+     wallet-api's fiat values of the amount and the fee. Nothing else: no private key and no session token; of the
+     account's public keys only what the PSBT and the signed transaction carry. Required, because only this device holds
+     the signed transaction: while it is not known to be on the network, a second payment could spend other coins and pay
+     the recipient twice, so Send of that account shows this payment and no form, and only this transaction can be
+     submitted again. A refusal of the network is no end: the transaction may have reached another node before, and a
+     block can still hold it.
      - A payment is written before its submit. One that cannot be written is not submitted, and none is written while
        another payment of the account is neither on the network nor at its end.
      - It goes when the account answer shows it in a block or replaced, when wallet-api answers that it is confirmed or
-       that it never took it, and when the account is removed. It does not go because it was sent or the network refused
-       it, and not with Back, a lock, a sign-out, a closed tab or a reload.
+       that it never took it (also when it refused the confirmation: the next submit writes it again), when the send ends
+       before that submit went out, and when the account is removed in this browser. A removal in another browser leaves
+       the record here. It does not go because it was sent or the network refused it, and, once its submit went out, not
+       with Back, a lock, a sign-out, a closed tab or a reload.
      - Every write and every removal reads the record and changes it in one transaction of the store, so a tab never
        removes or replaces a payment another tab wrote in between.
    - The pairing of this browser with the BitBox02 devices (`localStorage` key `bitbox02Config`, written by the maker's
@@ -2824,13 +2838,12 @@ in `passkey-support-switch.ts`, for the hosted test chain of
 `passkey-network-mode.ts`, and for the Bitcoin Onchain label of a local chain in `passkey-desk.tsx`), and
 `passkey-dfx-account.ts` what the DFX login and its history grant need (`useAuthContext`, `useSessionContext`,
 `WalletType`, `useWalletContext`, `useApi`, and for the account of a new wallet `useLoginAddress` and
-`AddToAccountRefused`), and `passkey-hardware-api.ts` the two checks of a receive address
+`AddToAccountRefused`), and, with DFXswiss/app#2665, `passkey-hardware-api.ts` the two checks of a receive address
 (`walletReceiveAddress`, which derives the address again and compares it, and `hardwareCanShowAddress`: both compute
 only and send nothing). The hardware wallet screens (`passkey-hardware-*`) may also import the named exports of the
 device transport module `src/hardware/` (`openDeviceTransport`, `closeDeviceTransport`, `deviceError`,
-`DeviceTransportError`, `DEVICE_ERROR_TEXT`, `accountKey`, `holdsAccount` and the platform check of
-`platform-support.ts`), and the
-wallet files read a feature switch through `FeatureFlags`. That module is device transport only: its signers open the
+`DeviceTransportError`, `DEVICE_ERROR_TEXT`, `accountKey`, with DFXswiss/app#2665 `holdsAccount`, and the platform
+check of `platform-support.ts`), and the wallet files read a feature switch through `FeatureFlags`. That module is device transport only: its signers open the
 browser's connection to a Ledger, Trezor or BitBox02 and read no wallet data; the same test checks that it loads only
 the hardware signers of `@dfx.swiss/wallet` (`@dfx.swiss/wallet/hardware` and its subpaths `ledger`, `ledger-ble`,
 `trezor`, `bitbox02`, which load their device SDK themselves) and its own files and uses no network global. The Trezor
