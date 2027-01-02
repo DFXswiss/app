@@ -988,30 +988,36 @@ async function dropDisplayUnlessOf(store: KeyValueStore, accountId: unknown): Pr
 
 // Removes the entry without ending a session: it ended already, wallet-api refused it, or it never opened. Switch
 // walletPasskeyOnOpen: only the entry `target` names, under Invariant A (removeQueued); `heldHere`: this tab holds the
-// wallet's Web Lock (a restore).
-function dropEntry(target: RemovalTarget, heldHere = false): Promise<void> {
+// wallet's Web Lock (a restore). Switch off: `end` is the marker of the entry to remove, by default the one that stands
+// there now.
+function dropEntry(target: RemovalTarget, heldHere = false, end = readMarker()): Promise<void> {
   removals += 1;
-  keptToken = undefined;
-  keptEnd = undefined;
+  // A restore left by an unmount can be refused after this page signed in anew: the new session stays this page's own,
+  // so its lock still finds its entry.
+  const isOfOtherSession = keptToken !== undefined && target.token !== undefined && target.token !== keptToken;
+  if (!isOfOtherSession) {
+    keptToken = undefined;
+    keptEnd = undefined;
+  }
   dropWalletDisplay();
   if (passkeyOnOpen()) return removeQueued([target], undefined, { heldHere, endSessions: false });
-  const seen = readMarker();
   return enqueue(async () => {
     const { store } = await loadDevice();
-    const stored = await readEntry(store).catch(() => undefined);
-    // Judged by the target and not by the marker of the request: another tab can have signed in before it, while a
-    // restore waited for wallet-api.
-    const isTarget =
-      target.token !== undefined ? target.token === stored?.token : Object.is(target.end, stored?.expiresAt);
-    if (!isTarget && entryKeptSince(stored?.expiresAt, undefined)) {
-      // Another tab signed in and wrote its entry meanwhile: it stays, and with it only a display copy of its account.
-      await dropDisplayUnlessOf(store, stored?.accountId);
+    // A newer sign-in, here or in another tab, sets its marker before it writes its entry over this one. The store
+    // cannot compare and delete in one step, so while such a marker stands nothing is deleted: a check of the stored
+    // entry could be out of date when the removal runs. An entry that was to go and is not overwritten yet opens
+    // nothing: it ended, or wallet-api refuses it. Only a sign-in of this page after the request writes in this queue,
+    // after this removal, so the entry goes before it.
+    const writesAfterThis = newerSignInWaits() && !isOfOtherSession;
+    if (markerSetSince(end) && !writesAfterThis) {
+      const stored = await readEntry(store).catch(() => undefined);
+      await dropDisplayUnlessOf(store, Object.is(stored?.expiresAt, readMarker()) ? stored?.accountId : undefined);
       return;
     }
+    // Not read before: a sign-in that sets its marker from here on writes its entry after this removal.
     await store.delete(RELOAD_NAMESPACE, RELOAD_ENTRY);
     await deleteDisplay(store);
-    // As in `forget`: a marker that was there at the request goes only when it names the removed entry.
-    clearAfterQueuedRemoval(Object.is(seen, stored?.expiresAt) ? seen : undefined);
+    clearAfterQueuedRemoval(end);
   });
 }
 
@@ -1172,6 +1178,8 @@ export async function restoreOpenPasskey(): Promise<OpenPasskey | undefined> {
         end: typeof read?.expiresAt === 'number' ? read.expiresAt : undefined,
       },
       true,
+      // The end of a malformed entry says nothing about its marker.
+      isRecord(value) ? value.expiresAt : undefined,
     );
     return undefined;
   }
@@ -1204,7 +1212,7 @@ export async function restoreOpenPasskey(): Promise<OpenPasskey | undefined> {
   try {
     passkeys = await answerWithin(client.credentials(session), RESTORE_CHECK_MS);
   } catch (error) {
-    if (refused(error)) await dropEntry({ token: session.token }, true);
+    if (refused(error)) await dropEntry({ token: session.token }, true, value.expiresAt);
     else restoreUnreachable = unreachableError(error);
     return undefined;
   }

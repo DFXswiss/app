@@ -3864,6 +3864,20 @@ export function onOpenCases(kind: 'password' | 'PRF'): void {
         return [String(end), time];
       }
 
+      // The display copy of the account of every planted entry.
+      const DISPLAY = `${DISPLAY_NAMESPACE}/${DISPLAY_ENTRY}`;
+      function plantDisplay(): void {
+        const display: WalletDisplay = {
+          v: DISPLAY_VERSION,
+          accountId: 'account-1',
+          syncedAt: 1_000,
+          currency: 'CHF',
+          network: 'regtest',
+          total: 1,
+        };
+        mockStoreData.set(DISPLAY, display);
+      }
+
       // The marker and the time of `session` stay after the earlier work, and its entry is then kept with both.
       async function keepsBoth(
         session: OpenPasskey,
@@ -4080,6 +4094,7 @@ export function onOpenCases(kind: 'password' | 'PRF'): void {
         async (isWritten) => {
           onOpen.passkeyOnOpen.mockReturnValue(false);
           plant('refused');
+          plantDisplay();
           let other: (string | null)[] = [];
           mockCredentials.mockImplementationOnce(async () => {
             const end = Date.now() + 1_900_000;
@@ -4090,9 +4105,97 @@ export function onOpenCases(kind: 'password' | 'PRF'): void {
           });
           expect(await restoreOpenPasskey()).toBeUndefined();
           expect(other).toHaveLength(2);
-          expect(stored()?.token).toBe(isWritten ? 'other-tab' : undefined);
+          // An entry that is not written yet is written over the refused one.
+          expect(stored()?.token).toBe(isWritten ? 'other-tab' : 'refused');
+          // The display copy of a refused entry goes at once; one of the other tab's account stays with its entry.
+          expect(mockStoreData.has(DISPLAY)).toBe(isWritten);
           expect([marker(), active()]).toEqual(other);
           expect(mockLogout).not.toHaveBeenCalled();
+        },
+      );
+
+      it('with the switch off, a refused restore beside a newer sign-in drops the display copy when the store cannot be read', async () => {
+        onOpen.passkeyOnOpen.mockReturnValue(false);
+        plant('refused');
+        plantDisplay();
+        let other: (string | null)[] = [];
+        mockCredentials.mockImplementationOnce(async () => {
+          other = otherTabSignsIn(Date.now() + 1_900_000);
+          mockStore.get.mockRejectedValueOnce(new Error('blocked'));
+          throw Object.assign(new Error('refused'), { statusCode: 401 });
+        });
+        expect(await restoreOpenPasskey()).toBeUndefined();
+        expect(mockStoreData.has(DISPLAY)).toBe(false);
+        expect([marker(), active()]).toEqual(other);
+      });
+
+      // A lock in another tab clears the marker while the keep removes the entry: the time of activity goes as well.
+      it('with the switch off, a keep without a reload secret clears the time when its marker went meanwhile', async () => {
+        onOpen.passkeyOnOpen.mockReturnValue(false);
+        const before = signedIn('before', 'PRF');
+        refuseSecretOf(before);
+        const removal = holdDelete(ENTRY);
+        const kept = keepOpenPasskey(before);
+        await settle(removal.reached);
+        expect(removal.reached()).toBe(true);
+        window.localStorage.removeItem(RELOAD_MARKER);
+        removal.release();
+        await kept;
+        expect([marker(), active()]).toEqual([null, null]);
+      });
+
+      // The store answers with the refused entry and the write of the other tab lands right after that answer.
+      it('with the switch off, a refused restore leaves the entry another tab writes while the removal runs', async () => {
+        onOpen.passkeyOnOpen.mockReturnValue(false);
+        plant('refused');
+        const end = Date.now() + 1_900_000;
+        mockCredentials.mockImplementationOnce(async () => {
+          otherTabSignsIn(end);
+          mockStore.get.mockImplementationOnce(async () => {
+            const read = stored();
+            plant('other-tab', end);
+            return read;
+          });
+          throw Object.assign(new Error('refused'), { statusCode: 401 });
+        });
+        expect(await restoreOpenPasskey()).toBeUndefined();
+        expect(stored()).toMatchObject({ token: 'other-tab', expiresAt: end });
+        expect(marker()).toBe(String(end));
+        expect(active()).not.toBeNull();
+      });
+
+      // A read before the removal would let the write of another tab land between the two.
+      it('with the switch off, a refused entry without a newer sign-in goes without another read of the store', async () => {
+        onOpen.passkeyOnOpen.mockReturnValue(false);
+        plant('refused');
+        mockCredentials.mockImplementationOnce(async () => {
+          mockStore.get.mockClear();
+          throw Object.assign(new Error('refused'), { statusCode: 401 });
+        });
+        expect(await restoreOpenPasskey()).toBeUndefined();
+        expect(mockStore.get).not.toHaveBeenCalled();
+        expect(stored()).toBeUndefined();
+        expect([marker(), active()]).toEqual([null, null]);
+      });
+
+      // The restore was left by an unmount, and wallet-api refuses its entry only after this page signed in anew.
+      it.each([false, true])(
+        'a refused restore leaves a newer sign-in of this page its own, so a lock still removes its entry (switch on: %s)',
+        async (switchOn) => {
+          onOpen.passkeyOnOpen.mockReturnValue(switchOn);
+          onOpen.reloadedEntry.mockReturnValue(plant('refused'));
+          const session = signedIn('after');
+          mockCredentials.mockImplementationOnce(async () => {
+            await keepOpenPasskey(session);
+            throw Object.assign(new Error('refused'), { statusCode: 401 });
+          });
+          expect(await restoreOpenPasskey()).toBeUndefined();
+          expect(stored()?.token).toBe(session.token);
+          expect(marker()).toBe(String(stored()?.expiresAt));
+          await forgetOpenPasskey();
+          expect(stored()).toBeUndefined();
+          expect(marker()).toBeNull();
+          expect(mockLogout.mock.calls).toEqual([[session.token]]);
         },
       );
 
