@@ -53,7 +53,7 @@ const workflowsDir = new URL('.github/workflows/', root);
 // develop or main (Default CI budget: a push of staging is checked by its deploy workflow, and a release pull request
 // shows the checks of the push run of its head).
 export const LIGHT = {
-  'pr.yml': ['lint', 'build'],
+  'pr.yml': ['lint', 'types', 'tests-1', 'tests-2', 'tests-3', 'build'],
 };
 
 // The jobs of a light workflow that set its commit statuses on the head of a dispatch into develop, because GitHub
@@ -184,7 +184,11 @@ export const SERIALIZED_CONTROL = {
 // skipped (a canceller, `if: false`) never carries one of them.
 export const REQUIRED_CHECK_NAMES = [
   'Lint and Markdown format',
+  'Type check and route ownership',
   'Unit tests',
+  'Unit tests, part 1 of 3',
+  'Unit tests, part 2 of 3',
+  'Unit tests, part 3 of 3',
   'Build app',
   'Build widget',
   'Release gate tests',
@@ -266,7 +270,10 @@ export const LIGHT_JOB_ENV = {};
 // The actions a light job may use, exactly with their refs. Any other action could run a `pre:` hook (JS `runs.pre`,
 // container `pre-entrypoint`) before the fail-closed first step and write BASH_ENV or PATH through $GITHUB_ENV or
 // $GITHUB_PATH, or start a container (`runs.using: docker`); local actions and `docker://` images included.
-export const LIGHT_ACTIONS = { 'pr.yml': ['actions/checkout@v7', 'actions/setup-node@v7'] };
+// GitHub's own cache actions restore in their main step and save in a post step.
+export const LIGHT_ACTIONS = {
+  'pr.yml': ['actions/checkout@v7', 'actions/setup-node@v7', 'actions/cache@v6', 'actions/cache/restore@v6'],
+};
 // The runner of every light job, exactly: another runner (a self-hosted one with its own environment) could change how
 // the fail-closed first step runs. That step's whole `run` text is pinned by STALE_STEP (exact equality after trimming),
 // so an early `exit 0` on GITHUB_ACTIONS or RUNNER_OS, or a conditional `exit 1`, fails the test.
@@ -448,10 +455,10 @@ export function triggers(workflow) {
 // commit cancels ends as cancelled instead of a red check. `always() && (gate)` ran the summary on a cancelled run as
 // well and made it end `failure` (run 48552670124), so it is refused.
 export const SUMMARY_JOBS = {
-  'pr.yml': [],
+  'pr.yml': ['build'],
 };
 // The needs of each summary job, exactly; the part jobs need nothing.
-export const LIGHT_SUMMARY_NEEDS = { 'pr.yml': {} };
+export const LIGHT_SUMMARY_NEEDS = { 'pr.yml': { build: ['types', 'tests-1', 'tests-2', 'tests-3'] } };
 
 // A job condition passes the light gate when it is exactly the gate (an ordinary light job), or exactly
 // `!cancelled() && (gate)` (a summary job of SUMMARY_JOBS).
@@ -3923,8 +3930,12 @@ test('(n) the light checks run side by side, however PR CI starts', () => {
       interpolate(concurrency.group, { ...context, github: { ...context.github, run_id: runId } }),
     );
   for (const context of [dispatchContext(SHA), pushContext('develop'), pushContext('main')]) {
-    assert.deepEqual(groupsOf(context, 5), ['light-5-lint', 'light-5-build']);
-    assert.deepEqual(groupsOf(context, 6), ['light-6-lint', 'light-6-build']);
+    for (const run of [5, 6]) {
+      assert.deepEqual(
+        groupsOf(context, run),
+        LIGHT['pr.yml'].map((id) => `light-${run}-${id}`),
+      );
+    }
   }
 });
 
@@ -4251,13 +4262,22 @@ test('(c) a later light step with a plain if: success() passes; one that can run
   );
 });
 
-test('(c) the light gate on every light job; PR CI has no summary job', () => {
-  // A second job with `!cancelled() && (gate)` is no summary any more (SUMMARY_JOBS lists none), so it lacks the gate.
-  const withBuild = (condition) =>
-    `${lightGood}  build:\n    if: ${condition}\n    runs-on: ubuntu-latest\n    timeout-minutes: 9\n${lightConcurrency('build')}    steps:\n${STALE_YAML}      - run: echo\n`;
-  assert.deepEqual(light(withBuild(LIGHT_GATE)), []);
-  assert.match(light(withBuild(`\${{ !cancelled() && (${LIGHT_GATE}) }}`)).join('\n'), /\(c\) job build lacks/);
-  assert.match(light(withBuild(`\${{ always() && (${LIGHT_GATE}) }}`)).join('\n'), /\(c\) job build lacks/);
+test('(c) the light gate on every light job, and the summary job Build and test with exactly its parts', () => {
+  const needed = LIGHT_SUMMARY_NEEDS['pr.yml'].build;
+  const summaryIf = `\${{ !cancelled() && (${LIGHT_GATE}) }}`;
+  const withJob = (id, condition, needs) =>
+    `${lightGood}  ${id}:\n${needs ? `    needs: [${needs.join(', ')}]\n` : ''}    if: ${condition}\n    runs-on: ubuntu-latest\n    timeout-minutes: 9\n${lightConcurrency(id)}    steps:\n${STALE_YAML}      - run: echo\n`;
+  assert.deepEqual(light(withJob('build', summaryIf, needed)), []);
+  for (const condition of [LIGHT_GATE, `\${{ always() && (${LIGHT_GATE}) }}`]) {
+    assert.match(light(withJob('build', condition, needed)).join('\n'), /\(c\) summary job build must have exactly/);
+  }
+  for (const needs of [undefined, needed.slice(1), [...needed, 'lint']]) {
+    assert.match(light(withJob('build', summaryIf, needs)).join('\n'), /\(c\) summary job build must need exactly/);
+  }
+  // No other job has that condition or needs another one.
+  assert.deepEqual(light(withJob('types', LIGHT_GATE)), []);
+  assert.match(light(withJob('types', summaryIf)).join('\n'), /\(c\) job types lacks/);
+  assert.match(light(withJob('types', LIGHT_GATE, ['lint'])).join('\n'), /\(c\) light part job types has needs/);
   assert.match(
     light(lightGood.replace(`if: ${LIGHT_GATE}`, `if: \${{ !cancelled() && (${LIGHT_GATE}) }}`)).join('\n'),
     /\(c\) job lint lacks/,
@@ -4563,7 +4583,18 @@ test('the status jobs of PR CI name its required checks, check nothing out and r
       [undefined],
     );
   }
-  for (const job of [lint, build]) assert.ok(!grantsStatuses(job.permissions));
+  for (const [id, job] of checkedJobs('pr.yml', { jobs: statusJobs() }))
+    assert.ok(!grantsStatuses(job.permissions), id);
+  // The summary passes only when every job it needs passed.
+  const { run } = build.steps.at(-1);
+  const summary = (results) =>
+    spawnSync('bash', ['-e', '-c', run], { env: { PATH: process.env.PATH, RESULTS: results.join(' ') } }).status;
+  const passed = build.needs.map(() => 'success');
+  assert.equal(summary(passed), 0);
+  assert.equal(summary(passed.slice(1)), 1);
+  for (const other of ['failure', 'cancelled', 'skipped', '']) {
+    for (const k of passed.keys()) assert.equal(summary(passed.with(k, other)), 1, `${build.needs[k]} ${other}`);
+  }
   assert.equal(jobRuns(announce.if, dispatchContext(SHA)), true);
   assert.equal(jobRuns(announce.if, { ...dispatchContext(SHA), inputs: { head: SHA, base: '' } }), false);
   assert.equal(jobRuns(announce.if, pushContext('develop')), false);

@@ -80,7 +80,7 @@ export const WORKFLOWS = {
   'dev.yml': { ...cells(NONE, NONE, 'push'), digest: 'ae4f06c45b679ff6' },
   'handbook-deploy.yaml': { ...OFF, digest: '91fb264ddce55baa' },
   'light-cancel-pr-ci.yml': { ...OFF, digest: 'c3a733b550af8b5e' },
-  'pr.yml': { ...cells('push', NONE, 'push + PR after Review 1'), digest: '74fc0898e355e9b3' },
+  'pr.yml': { ...cells('push', NONE, 'push + PR after Review 1'), digest: '46a86baa17c16c2e' },
   'prd.yml': { ...OFF, digest: '33fd63b22ec94cbd' },
   'release-gate-main.yml': { ...cells('release PR', NONE, NONE), digest: '8b5d80b540a2d5a8' },
   'release-source-branch.yml': { ...RELEASE, digest: '3072d6a8cdfbb813' },
