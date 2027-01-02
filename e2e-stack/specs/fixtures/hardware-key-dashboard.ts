@@ -7,7 +7,7 @@ import { APPROVAL_API_URL } from './hardware-key-approval';
 import { FakeYubiKey, fidoTestAttestation } from './hardware-key-webauthn';
 
 /** The origin of the dashboard as the API of the harness knows it (backend src/config/environments/loc.ts). */
-const DASHBOARD_ORIGIN = 'http://localhost:3002';
+export const DASHBOARD_ORIGIN = 'http://localhost:3002';
 
 async function post<T>(path: string, jwt: string, body?: unknown): Promise<T> {
   const response = await fetch(`${APPROVAL_API_URL}/v1/auth/hardwareKey/webAuthn/${path}`, {

@@ -90,6 +90,7 @@ async function installRoutes(page: Page): Promise<void> {
         withStaffCapabilities(
           {
             id: 1,
+            accountId: 1, // the account of the JWT: the app drops a user answer of any other account
             activeAddress: { address: '0x0000000000000000000000000000000000000001', wallet: 'DFX' },
             addresses: [],
             kyc: { level: 50, status: 'Completed' },
