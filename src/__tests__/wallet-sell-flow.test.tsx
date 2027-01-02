@@ -158,6 +158,7 @@ import {
   LIVE_BACKOFF_MIN_MS,
   LOST_LIVE_EVENT,
   publishLiveVersion,
+  startLiveUpdates,
 } from '../components/home/wallet/passkey-live';
 import { FeatureFlags } from '../config/feature-flags';
 import { EvmLoginError } from '../components/home/wallet-trade-kit/evm-orders.hook';
@@ -1873,6 +1874,83 @@ describe('WalletSellFlow for an EVM asset', () => {
       expect(error).not.toHaveBeenCalledWith(LOST_LIVE_EVENT);
     } finally {
       error.mockRestore();
+      jest.useRealTimers();
+    }
+  });
+
+  it('logs a change the safety load finds after an event read was refused for good', async () => {
+    const error = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      mockTrade.payments.status.mockResolvedValue('broadcast');
+      show(evmQuote(), done());
+      await act(async () => undefined);
+      // The refusal ends what the event owed: the next safety load is a read of its own again.
+      mockTrade.payments.status.mockRejectedValueOnce(Object.assign(new Error('gone'), { statusCode: 404 }));
+      await act(async () => publishLiveVersion());
+      expect(mockTrade.payments.status).toHaveBeenCalledTimes(2);
+      mockTrade.payments.status.mockResolvedValue('confirmed');
+      await act(async () => publishLiveVersion(true));
+      expect(screen.getByTestId('wallet-sell-done-title')).toHaveTextContent('Sale confirmed, DFX is processing it');
+      expect(error).toHaveBeenCalledWith(LOST_LIVE_EVENT);
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  it('logs a state the safety load finds after a first answer that named no payment', async () => {
+    const error = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      mockTrade.payments.status.mockResolvedValue(undefined);
+      show(evmQuote(), done());
+      await act(async () => undefined);
+      expect(screen.getByTestId('wallet-sell-done-title')).toHaveTextContent('Sale of USDC');
+      mockTrade.payments.status.mockResolvedValue('broadcast');
+      await act(async () => publishLiveVersion(true));
+      expect(screen.getByTestId('wallet-sell-done-title')).toHaveTextContent('Sale waits for confirmation');
+      expect(error).toHaveBeenCalledWith(LOST_LIVE_EVENT);
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  // The same return with the live updates of the open wallet running beside the confirmation, as in the wallet.
+  it('reads once on the return of the network while the live updates of the open wallet run', async () => {
+    jest.useFakeTimers();
+    const onLine = Object.getOwnPropertyDescriptor(navigator, 'onLine');
+    const liveUpdates = FeatureFlags.walletLiveUpdates;
+    FeatureFlags.walletLiveUpdates = true;
+    mockOpenPasskey = { token: 'session' };
+    const stop = startLiveUpdates('session', false);
+    try {
+      mockTrade.payments.status.mockResolvedValue('broadcast');
+      show(evmQuote(), done());
+      await act(async () => undefined);
+      expect(mockTrade.payments.status).toHaveBeenCalledTimes(1);
+      Object.defineProperty(navigator, 'onLine', { value: false, configurable: true });
+      await act(async () => {
+        window.dispatchEvent(new Event('offline'));
+      });
+      Object.defineProperty(navigator, 'onLine', { value: true, configurable: true });
+      mockTrade.payments.status.mockResolvedValue('confirmed');
+      await act(async () => {
+        window.dispatchEvent(new Event('online'));
+      });
+      expect(mockTrade.payments.status).toHaveBeenCalledTimes(1);
+      // The live updates announce the return within their debounce, well under one second.
+      await act(async () => {
+        jest.advanceTimersByTime(LIVE_BACKOFF_MIN_MS);
+      });
+      expect(mockTrade.payments.status).toHaveBeenCalledTimes(2);
+      expect(screen.getByTestId('wallet-sell-done-title')).toHaveTextContent('Sale confirmed, DFX is processing it');
+      await act(async () => {
+        jest.advanceTimersByTime(LIVE_BACKOFF_MIN_MS * 10);
+      });
+      expect(mockTrade.payments.status).toHaveBeenCalledTimes(2);
+    } finally {
+      stop();
+      FeatureFlags.walletLiveUpdates = liveUpdates;
+      if (onLine) Object.defineProperty(navigator, 'onLine', onLine);
+      else Reflect.deleteProperty(navigator, 'onLine');
       jest.useRealTimers();
     }
   });
