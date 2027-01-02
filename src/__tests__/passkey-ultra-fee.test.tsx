@@ -539,7 +539,14 @@ describe('fresh fees before every prepare (switch walletUltraFee)', () => {
         .mockResolvedValueOnce(FEES)
         .mockResolvedValueOnce(FEES);
       const tree = (live: number) => (
-        <PasskeySendPanel live={live} estimatesInReview loadFees={loadFees} send={send} onDone={jest.fn()} network="regtest" />
+        <PasskeySendPanel
+          live={live}
+          estimatesInReview
+          loadFees={loadFees}
+          send={send}
+          onDone={jest.fn()}
+          network="regtest"
+        />
       );
       const { rerender } = render(tree(0));
       await act(async () => undefined);
@@ -584,7 +591,14 @@ describe('fresh fees before every prepare (switch walletUltraFee)', () => {
       const { send } = reviewingSend();
       let fees = FEES;
       const tree = (live: number) => (
-        <PasskeySendPanel live={live} estimatesInReview loadFees={async () => fees} send={send} onDone={jest.fn()} network="regtest" />
+        <PasskeySendPanel
+          live={live}
+          estimatesInReview
+          loadFees={async () => fees}
+          send={send}
+          onDone={jest.fn()}
+          network="regtest"
+        />
       );
       const { rerender } = render(tree(0));
       await act(async () => undefined);

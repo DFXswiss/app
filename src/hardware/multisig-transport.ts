@@ -39,6 +39,8 @@ export async function openMultisigTransport(options: OpenDeviceOptions): Promise
   try {
     return (await connectSigner('bitbox02', options.signal, async () => {
       const { BitBox02MultisigSigner } = await import('@dfx.swiss/wallet/hardware/bitbox02');
+      // Given up while the module loaded: no signer is built, and connectSigner ends the connect as cancelled.
+      if (options.signal?.aborted) return undefined;
       return new BitBox02MultisigSigner({
         bitcoinNetwork: options.bitcoinNetwork,
         gate: options.env ? { env: options.env } : undefined,

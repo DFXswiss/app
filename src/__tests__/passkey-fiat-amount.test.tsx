@@ -905,7 +905,14 @@ describe('the send amount in fiat', () => {
       const answers: ((next: typeof FEES) => void)[] = [];
       const loadFees = () => new Promise<typeof FEES>((resolve) => answers.push(resolve));
       const view = (live: number) => (
-        <PasskeySendPanel live={live} estimatesInReview loadFees={loadFees} send={send} onDone={jest.fn()} network="regtest" />
+        <PasskeySendPanel
+          live={live}
+          estimatesInReview
+          loadFees={loadFees}
+          send={send}
+          onDone={jest.fn()}
+          network="regtest"
+        />
       );
       const send = reviewingSend();
       const { rerender } = render(view(0));
