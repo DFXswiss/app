@@ -110,17 +110,18 @@ for (const [file, want] of Object.entries(NEEDS)) {
 }
 
 // The packages PR CI saves (pr.yml, job types) serve the check alone: what is built and deployed comes from an installation
-// of its own. The key is that of pr.yml, or the job would never find them.
-test('only the lint job of a deploy workflow restores the saved packages, with the key of PR CI', () => {
-  const keyOf = (text) => /^ +key: (packages-.*)$/m.exec(text)?.[1];
-  const saved = keyOf(jobs(read('.github/workflows/pr.yml')).jobs.types);
-  assert.ok(saved);
+// of its own. GitHub finds a saved set only with the same key and the same paths, so both are those of pr.yml.
+test('only the lint job of a deploy workflow restores the saved packages, with the key and the paths of PR CI', () => {
+  const setsOf = (text) =>
+    [...text.matchAll(/^ {10}(path: (?:\|\n(?: {12}.*\n)+|.*\n) {10}key: .*)$/gm)].map(([, set]) => set);
+  const saved = [...new Set(setsOf(jobs(read('.github/workflows/pr.yml')).jobs.types))];
+  assert.equal(saved.length, 2, 'the installed and the downloaded packages');
   for (const file of Object.keys(deploys)) {
     for (const [name, text] of Object.entries(jobs(read(`.github/workflows/${file}`)).jobs)) {
       const isLint = name === 'lint';
       assert.equal(text.includes('actions/cache'), isLint, `${file} ${name}`);
       if (!isLint) continue;
-      assert.equal(keyOf(text), saved, `${file} ${name}`);
+      assert.deepEqual(setsOf(text), saved, `${file} ${name}`);
       assert.match(
         text,
         /\n {8}if: steps\.packages\.outputs\.cache-hit != 'true'\n {8}run: npm ci /,
