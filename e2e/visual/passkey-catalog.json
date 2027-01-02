@@ -1019,7 +1019,7 @@
       "id": "desk-registry-off",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-home-registry-off",
-      "description": "Registry off in wallet-api: no asset list, the expanded wallet keeps the account's own rows"
+      "description": "Registry off in wallet-api: no asset list, the expanded wallet says Assets not available and names no amount of the Bitcoin account; the total and the addresses stay"
     },
     {
       "id": "desk-offline-assets",
@@ -1043,7 +1043,7 @@
       "id": "desk-offline-bitcoin",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-offline.spec.ts-passkey-offline-bitcoin",
-      "description": "Offline with the portfolio and Lightning off: the last synced state with the account's Bitcoin row, read-only"
+      "description": "Offline with the portfolio and Lightning off: the last synced state with its total, the asset list says that it is not available, no amount of the Bitcoin account"
     },
     {
       "id": "balance-chart-loading",
