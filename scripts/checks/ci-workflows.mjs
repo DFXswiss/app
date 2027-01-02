@@ -77,7 +77,7 @@ export const DYNAMIC = {
 // The canonical branch cells and the digest (digestOf) of every workflow file.
 export const WORKFLOWS = {
   'auto-release-pr.yaml': { ...cells(NONE, 'push', 'push'), digest: '1752b9f8c6e0f52b' },
-  'dev.yml': { ...cells(NONE, NONE, 'push'), digest: '98af066b5012525d' },
+  'dev.yml': { ...cells(NONE, NONE, 'push'), digest: 'ae4f06c45b679ff6' },
   'handbook-deploy.yaml': { ...OFF, digest: '91fb264ddce55baa' },
   'light-cancel-pr-ci.yml': { ...OFF, digest: 'c3a733b550af8b5e' },
   'pr.yml': { ...cells('push', NONE, 'push + PR after Review 1'), digest: '74fc0898e355e9b3' },

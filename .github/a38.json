@@ -71,6 +71,11 @@
     },
     {
       "workflow": ".github/workflows/dev.yml",
+      "job": "lint",
+      "reason": "ESLint before the DEV deploy, on push to develop. The same command is the local job lint; here it only guards the deploy."
+    },
+    {
+      "workflow": ".github/workflows/dev.yml",
       "job": "build",
       "reason": "Both DEV builds (app and widget) for the deploy, on push to develop. Deploy pipeline, not local author CI."
     },

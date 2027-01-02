@@ -168,7 +168,7 @@ export const cancelTriggers = () => ({
 
 // Deploy: build and publish an environment on a push of its branch; they keep their own serialization.
 export const DEPLOY = {
-  'dev.yml': ['build', 'deploy'],
+  'dev.yml': ['lint', 'build', 'deploy'],
   'stg.yml': ['lint', 'build', 'deploy', 'verify'],
   'prd.yml': ['verify', 'build-app', 'build-widget', 'deploy'],
   'handbook-deploy.yaml': ['build-and-deploy'],

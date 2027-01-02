@@ -17,17 +17,17 @@ Pushing to `develop` starts three workflows, [DEV CI/CD](../.github/workflows/de
 release PR runs no PR CI of its own and shows the checks of the push runs of its head. Auto Release PR checks both
 release pairs and opens missing PRs. An existing PR updates independently of that job.
 
-The measurement below is from before PR CI ran on this push. PR CI adds, counted from the durations in the comments of
-`pr.yml` and not yet measured on a push:
+The measurement below is from before PR CI ran on this push and before eslint got a job of its own in DEV CI/CD. These
+add, counted from the durations in the comments of `pr.yml` and `dev.yml` and not yet measured on a push:
 
-| Job                        | Seconds                                                                                         |
-| -------------------------- | ----------------------------------------------------------------------------------------------- |
-| `Lint and Markdown format` | about 120                                                                                       |
-| `Build and test`           | up to 106 for the checkout and the packages, then Jest: up to 222 for the whole suite           |
-| **Sum with the 337 below** | **about 563 without Jest, which leaves 37 for its scope; up to about 785 with the whole suite** |
+| Job                        | Seconds                                                                               |
+| -------------------------- | ------------------------------------------------------------------------------------- |
+| `Lint and Markdown format` | about 120                                                                             |
+| `Build and test`           | up to 106 for the checkout and the packages, then Jest: up to 222 for the whole suite |
+| `Lint` of DEV CI/CD        | about 53: a checkout of 19 and packages of 34; its eslint is part of the 337 below    |
+| **Sum with the 337 below** | **about 616 without Jest, up to about 838 with the whole suite**                      |
 
-So a push whose Jest scope is more than a few files, and every push that needs the whole suite, passes the budget of
-600 s at these maxima. The light checks on `develop` are kept all the same: the A38 method asks for them on every push of
+So every push passes the budget of 600 s at these maxima. The light checks on `develop` are kept all the same: the A38 method asks for them on every push of
 the integration branch in the same section as the budget. To keep the sum small, Jest runs in its scope and the type
 check is left to the app build of DEV CI/CD on the same commit.
 
@@ -53,8 +53,9 @@ not guarantee that a later push stays within the budget.
 | Release source branch | Release source branch |      23 |
 | **Total**             |                       | **337** |
 
-`Lint and build` installed the packages once, ran eslint and built the app and the widget. Since then the job is called
-`Build` and runs no eslint: PR CI runs it on the same commit. `Deploy to DEV` starts only after the builds succeeded. This push ran no Jest test. All four jobs are first attempts and succeeded.
+`Lint and build` installed the packages once, ran eslint and built the app and the widget. Since then `Lint` and
+`Build` are two jobs side by side. `Deploy to DEV` starts only after both succeeded. This push ran no Jest test. All four
+jobs are first attempts and succeeded.
 
 Only the runs this push and its release PR update started count. The Actions list of the same SHA keeps growing with
 runs of other events, and those do not belong to this total. Examples are the cancellation runs of a branch that
@@ -71,8 +72,8 @@ builds nothing. Two jobs of a few seconds set the commit statuses of the two lig
 `heavy test rows`, one more call and no job of its own.
 
 A push to `develop` runs the light checks again, with Jest in the scope of what changed since the newest earlier commit
-whose `Build and test` passed. A push to `staging` runs no Jest. The deploy workflow of `develop` builds and
-deploys; that of `staging` also runs eslint before the deploy and a smoke test after it, each in a job of its own.
+whose `Build and test` passed. A push to `staging` runs no Jest. The deploy workflow of each runs eslint
+beside the builds and deploys only when both passed; that of `staging` runs a smoke test after the deploy.
 
 A push to `main` runs no Jest and no build. Its `Build and test` passes only when the release gate passed on its tree,
 and otherwise fails.

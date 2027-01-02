@@ -19,17 +19,39 @@ concurrency:
 env:
   NODE_VERSION: '24.x'
 
-# This workflow only builds and deploys; every check of the push runs in PR CI (pr.yml), eslint included, so a red check
-# of develop shows there and does not stop the deploy to DEV. Only a build that fails does.
+# The check and the deployment are jobs of their own, so the time of each can be read from the run: `lint` checks, `build`
+# and `deploy` carry out the deployment.
 #
-# Default CI budget (CONTRIBUTING.md, "Default CI budget"): one job makes both builds, so the packages are installed once
-# (without install scripts, which a browser build does not need), and the deploy job publishes them only when both passed.
-# Beside it the push of develop starts auto-release-pr.yaml, the release pull request's `Release source branch` and the
-# light checks of PR CI (pr.yml), which run eslint and Jest in its scope and leave the type check to the app build here.
-# The release pull request shows the checks of both runs. Measured on GitHub-hosted runners (job pages of 25 PR CI and 10
-# DEV CI/CD runs of 2026-12-18/19): checkout up to 19 s, npm ci without scripts up to 34 s, the app build up to 129 s,
-# the widget build up to 115 s, the DEV deploy job up to 37 s. The limits are guards, not targets.
+# Default CI budget (CONTRIBUTING.md, "Default CI budget"): one job makes both builds, and the deploy job publishes them
+# only when both builds and eslint passed. PR CI (pr.yml) runs eslint on the same commit as well, but it is another
+# workflow, so its result cannot hold this deploy back. Packages are installed without install scripts, which a browser
+# build and eslint do not need. Beside it the push of develop starts auto-release-pr.yaml, the release pull request's
+# `Release source branch` and the light checks of PR CI, whose Jest runs in its scope; the release pull request shows the
+# checks of both runs. Measured on GitHub-hosted runners (job pages of 25 PR CI and 10 DEV CI/CD runs of 2026-12-18/19):
+# checkout up to 19 s, npm ci without scripts up to 34 s, eslint up to 33 s, the app build up to 129 s, the widget build
+# up to 115 s, the DEV deploy job up to 37 s. The limits are guards, not targets.
 jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Use Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      # No install scripts: eslint uses no native module.
+      - name: Install packages
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Run linter
+        run: npm run lint
+
   build:
     name: Build
     runs-on: ubuntu-latest
@@ -76,7 +98,7 @@ jobs:
 
   deploy:
     name: Deploy to DEV
-    needs: [build]
+    needs: [lint, build]
     # Deploy only develop (also on workflow_dispatch); the deploy secrets live in the environment.
     if: github.ref == 'refs/heads/develop'
     environment: development
