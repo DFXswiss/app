@@ -319,7 +319,7 @@
         "wallet-api-planners"
       ]
     },
-    { "name": "jest/passkey lightning", "tests": ["passkey-lightning", "passkey-spark"] },
+    { "name": "jest/passkey lightning", "tests": ["passkey-lightning", "passkey-open-crypto-pay", "passkey-spark"] },
     {
       "name": "jest/passkey networks",
       "tests": [
@@ -339,7 +339,6 @@
         "passkey-bitcoin",
         "passkey-confirm-host",
         "passkey-lnurl",
-        "passkey-open-crypto-pay",
         "passkey-outgoing",
         "passkey-payment",
         "passkey-qr-decoder",
@@ -385,7 +384,9 @@
     {
       "name": "jest/passkey values",
       "tests": [
+        "passkey-asset-details",
         "passkey-asset-list",
+        "passkey-asset-price",
         "passkey-balance",
         "passkey-chart",
         "passkey-fiat",
@@ -582,7 +583,15 @@
       "topics": ["passkey lightning"],
       "files": ["passkey-open-crypto-pay.spec.ts", "pl-lightning-address.spec.ts", "spark-lightning.spec.ts"]
     },
-    { "name": "e2e/master data", "files": ["master-data-proof.spec.ts", "shared/master-data.spec.ts"] },
+    {
+      "name": "e2e/master data",
+      "files": [
+        "master-data-browser-preflight.spec.ts",
+        "master-data-proof.spec.ts",
+        "shared/master-data.spec.ts",
+        "shared/preflight.spec.ts"
+      ]
+    },
     {
       "name": "e2e/navigation",
       "topics": ["navigation and layout", "home"],
@@ -709,6 +718,7 @@
       "name": "e2e/passkey fiat values",
       "topics": ["passkey values"],
       "files": [
+        "passkey-asset-details.spec.ts",
         "passkey-fiat-balances.spec.ts",
         "passkey-fiat-values-bound.spec.ts",
         "passkey-fiat-values-cases.spec.ts",
@@ -939,6 +949,11 @@
         "wallet-glass-look.spec.ts",
         "wallet-sell-flow.spec.ts"
       ]
+    },
+    {
+      "name": "visual/passkey own keys",
+      "topics": ["wallet connections"],
+      "files": ["passkey-own-keys.spec.ts"]
     },
     {
       "name": "visual/passkey wallet states",

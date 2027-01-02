@@ -5,8 +5,8 @@
  *
  * Per endpoint: an HTTP 503 and an answer without content (`{}`) must fail the check, each with the message of the
  * assertion that catches it. The profile has the 503 only: an account without personal data has an empty profile, so
- * `{}` is a correct answer there. The lists of languages, currencies, assets and the PDF's blockchains are never empty,
- * so there an empty list must fail as well. Lists the app uses without showing them (the PDF's blockchains, the personal
+ * `{}` is a correct answer there. The lists of languages, countries, currencies, assets and the PDF's blockchains are
+ * never empty, so there an empty list must fail as well. Lists the app uses without showing them (the PDF's blockchains, the personal
  * IBANs, the unassigned transactions on /account) also get entries it could not use, which must fail. The signed-in page
  * asks for the assets with `includePrivate=true`; a request that lost it must fail the check. A control per page passes the real answers through the same change unaltered
  * and must pass: a failure is the fault's, not the interception's.
@@ -38,6 +38,7 @@ import {
   checkBuyForm,
   checkKyc,
   checkSettings,
+  checkSignedInCountries,
   checkTransactions,
   expectAssetsOffered,
   expectCurrenciesOffered,
@@ -113,6 +114,11 @@ const PAGES: CheckedPage[] = [
       { path: '/v1/bankAccount', withoutContent: 'a list' },
       { path: '/v1/mailPreference', withoutContent: 'the choice', onlyWith: 'optionalMails' },
     ],
+  },
+  {
+    page: '/settings, the countries',
+    check: checkSignedInCountries,
+    endpoints: [{ path: '/v1/country', withoutContent: 'a list', empty: 'number of entries', malformed: EMPTY_ENTRY }],
   },
   {
     page: '/buy',

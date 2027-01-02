@@ -10,12 +10,14 @@
  *   itself is never pressed;
  * - the imported wallets, the further wallets and the hardware wallets are opened and left; nothing is added (adding
  *   one stores recovery words, keys or addresses at wallet-api, and a hardware wallet needs a device);
- * - DFX Ultra is walked through its explanation and the choice of a setup; its activation is not available yet.
+ * - DFX Ultra is walked through its explanation and the choice of a setup; its activation is not available yet, and a
+ *   wallet of own keys is neither set up nor added here.
  * The further wallets need wallet-api's feature walletManagement (its GET /v1/wallet/config; off in the test stack's
  * `loc` wallet-api, where the test checks the sheet's notice instead of a list and is then skipped with that reason;
  * on, a missing 'Manage wallets' in Settings or a refused list fails it); the hardware
  * wallets page shows its devices or, where wallet-api refuses the wallet list, its notice; both are read from what the
- * wallet shows, never assumed. A test whose app switch is off is skipped with the reason.
+ * wallet shows, never assumed. DFX Ultra offers the setups with own keys only where wallet-api's feature ultra is on and
+ * its account view, which the page reads, answers `ownKeys`; elsewhere they must be absent. A test whose app switch is off is skipped with the reason.
  *
  * The voluntary check of the recovery words (Check my words) runs in the page alone and sends nothing; the test answers
  * one position wrong, then every asked position right, with the words held in memory only and never named.
@@ -458,18 +460,26 @@ test.describe('DFX Web Wallet: security and export', () => {
   );
 
   test(
-    'DFX Ultra explains its three keys and offers two setups, and Back returns to the desk',
+    'DFX Ultra explains its three keys and offers its setups, and Back returns to the desk',
     {
       annotation: [
         { type: 'topic-group', description: 'Wallet / Security' },
         { type: 'topic-label', description: 'DFX Ultra explains its setups' },
       ],
     },
-    async ({ runWallet }) => {
+    async ({ runWallet, request }) => {
       test.skip(!featureSwitch('ultra'), 'ultra is off in this environment: no DFX Ultra');
       const { page } = runWallet;
       const settings = await openSettings(page);
       await openGroup(settings, 'Security');
+      // The page asks for the wallets of own keys where wallet-api has the feature (POST /v1/wallet/ultra/<chain>/account).
+      const view = (await walletApiFeature(request, 'ultra'))
+        ? page
+            .waitForResponse((response) => /\/wallet\/ultra\/\w+\/account$/.test(new URL(response.url()).pathname), {
+              timeout: 30_000,
+            })
+            .catch(() => null)
+        : undefined;
       await settings.getByRole('button', { name: 'DFX Ultra' }).click();
       await expect(page).toHaveURL(/\/wallet\/ultra(\?|$)/);
       const ultra = page.getByRole('region', { name: 'DFX Ultra' });
@@ -481,8 +491,16 @@ test.describe('DFX Web Wallet: security and export', () => {
 
       await ultra.getByRole('button', { name: 'Choose your setup' }).click();
       const setups = ultra.getByRole('group', { name: 'Choose your setup' }).getByRole('button');
-      await expect(setups).toHaveCount(2);
       await expect(setups.nth(0)).toContainText('Recommended');
+      const answer = await view;
+      if (answer === null) throw new Error('The page read no wallets of own keys (POST …/account) within 30 s.');
+      // An older wallet-api answers 404 or no `ownKeys`: the page is then the page without them, and shows no error.
+      const ownKeys = answer?.ok() === true && ((await answer.json()) as { ownKeys?: boolean }).ownKeys === true;
+      // Two setups with a key of DFX, and three of own keys: the run's wallet opened with its passkey, so it can be one
+      // of the three keys as well.
+      await expect(setups).toHaveCount(ownKeys ? 5 : 2);
+      await expect(ultra.getByRole('heading', { name: 'Your own keys only' })).toHaveCount(ownKeys ? 1 : 0);
+      await expect(ultra.getByRole('alert')).toHaveCount(0);
       await expect(ultra.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled();
 
       // Back walks to the explanation and from there to the desk.

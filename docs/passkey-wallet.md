@@ -321,10 +321,12 @@ Mit dem Schalter `walletAssetIcons` (Werte je Umgebung in `src/config/features/`
 des Vermögenswerts, etwa das Bitcoin-Symbol. Ohne `walletGlassDesign` steht in der aufgeklappten Bitcoin-Zeile das Bitcoin-Symbol statt des
 Netzwerknamens über der Adresse; andere Zeilen behalten dort den Namen ihrer Adresse, etwa **Ethereum & EVM** für einen
 Token auf Ethereum.
-Ohne Liste der Vermögenswerte (wenn wallet-api sie abgeschaltet hat) öffnest du über **Show wallet** die
-Wallet-Zeilen mit den Adressen. Ist dabei Lightning an, steht dort **Assets not available** statt des Betrags des
-Bitcoin-Kontos, denn er wäre nur ein Teil deiner Bitcoin; auch die Guthabengrafik des Kontos fehlt dann. Dasselbe gilt
-auf einer Testkette, solange wallet-api neben der Kette der Sitzung ein weiteres Testnetz anbietet (Regtest, Testnet4,
+Ohne Liste der Vermögenswerte (wenn wallet-api sie abgeschaltet hat) öffnest du über **Show wallet** die Adressen.
+Darüber steht **Assets not available**, nie der Betrag des Bitcoin-Kontos: Einen Betrag je Vermögenswert nennt die
+Startseite nur aus `holdings`. Auch die Offline-Ansicht sagt dann **Assets not available**. Das Gesamtguthaben kommt aus
+dem Portfolio von wallet-api oder, wenn auch das Portfolio aus ist, aus der Guthaben-Historie des Bitcoin-Kontos. Ist
+dabei Lightning an, fehlen dieses Gesamtguthaben und seine Grafik, denn sie wären nur ein Teil deiner Bitcoin. Dasselbe
+gilt auf einer Testkette, solange wallet-api neben der Kette der Sitzung ein weiteres Testnetz anbietet (Regtest, Testnet4,
 Mutinynet, Waystone): Alle gehören zu einem Test-Vermögenswert, und das Konto einer Kette wäre nur ein Teil davon. In den
 Einstellungen kannst du die Anzeige zwischen CHF, EUR und USD umstellen.
 
@@ -341,6 +343,25 @@ Gesamtguthaben, ohne Namen, denn die App kennt keinen.
 
 In der Grafik kannst du zwischen einem Tag, einer Woche, einem Monat, einem Jahr und dem gesamten Zeitraum
 wechseln.
+
+Jeder Vermögenswert hat eine eigene Seite unter `/wallet/asset/<Schlüssel>`, Bitcoin zum Beispiel unter
+`/wallet/asset/BTC`; der Schlüssel ist der, den wallet-api in der Liste der Vermögenswerte nennt, mit seiner Gross- und
+Kleinschreibung. Von der Startseite führt noch kein Link dorthin. Die Seite zeigt den aktuellen Preis mit seiner Quelle
+(**Market price** oder **Price of the asset contract**) und seiner Zeit, die Preisgrafik über dieselben fünf Zeiträume
+mit der Änderung des Preises (**Price change**) und unter **Your position** deinen Bestand und seinen Wert über alle
+Netzwerke, mit dem Anteil jedes Netzwerks (**Share per network**). Einen Gewinn oder Verlust nennt sie nicht, weil die
+Wallet keine Kaufpreise kennt. Alle Zahlen rechnet wallet-api, auch die Summen, Anteile und Änderungen. Was nicht
+bekannt ist, steht nie als 0 da: Ohne Preis steht **Price not known** mit dem Grund, ohne Wert **Value not known**, und
+solange wallet-api den Bestand eines Vermögenswerts nicht liefert, **Your position is not available at the moment.** Ein
+Preis, der nicht mehr aktuell ist, ein simulierter Preis und eine Testmünze sind als solche bezeichnet. Beim Öffnen
+der Seite lässt sie wallet-api die Preise und das Guthaben mit ihrer Quelle abgleichen und sagt es, solange das läuft;
+**Try again** ordnet den Abgleich der Preise neu an, beim Bestand auch den des Guthabens. Offline fragt
+die Seite nichts an und behält, was sie zeigt. Schlägt eine spätere Aktualisierung von Preis, Grafik oder Bestand fehl
+oder dauert sie länger als eine Sekunde, bleibt der gezeigte Teil stehen und ist als nicht aktuell bezeichnet, mit **Try
+again**; die anderen Teile bleiben ohne diesen Hinweis. Ist die Wallet-Sitzung abgelaufen, zeigt die Seite keine Zahlen
+mehr, nur diesen Satz und **Log in**. Ist der Ereignis-Stream von wallet-api unterbrochen, sagt sie **Live updates are
+interrupted. New data may be missing.** und liest alles neu, sobald er wieder steht. Passkey- und Passwort-Konten sehen
+dieselbe Seite.
 
 ![Wallet-Startseite mit Bitcoin-Bestand und der Schaltfläche Copy address](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-expanded-chromium-linux.png)
 
@@ -1289,10 +1310,16 @@ Anfrage an diese Route.
   On-chain zeigt die Prüfung Betrag, Netzwerkgebühr, Gesamtbetrag und Adresse; **Confirm and send** signiert auf dem
   Gerät, und der Zahlungsanbieter des Händlers sendet die Transaktion ins Netzwerk. Ist das Angebot abgelaufen, holt
   **Get a new offer** ein neues; hat sich der Betrag geändert, steht das da, und du bestätigst neu. Nach dem Bestätigen
-  steht **Your payment is being sent…**, bis wallet-api den Ausgang kennt. Ist er unklar, bietet die Seite keine zweite
-  Zahlung an, sondern ab dem genannten Zeitpunkt **Take the bitcoin back**. Eine On-chain-Zahlung, die noch unterwegs
-  ist, findest du auch nach einem Neuladen im Verlauf: Auf ihrer Transaktionsseite öffnet **Show the state of this
-  payment** dieselbe Ansicht wieder. Bis der Stand einer schon bestätigten Zahlung gelesen ist, steht **Checking the
+  steht **Your payment is being sent…**, bis wallet-api den Ausgang kennt. Kann die Seite den Stand nicht laden, sagt sie
+  das und liest ihn von selbst erneut, bis wallet-api antwortet (nach 1 s, dann in wachsenden Abständen bis 30 s), und
+  sofort mit **Try again** oder beim nächsten Ereignis von wallet-api. Lehnt wallet-api das Lesen endgültig ab, liest die
+  Seite erst mit **Try again** oder dem nächsten Ereignis wieder. Ist der Ausgang unklar, bietet die Seite keine zweite
+  Zahlung an, sondern ab dem genannten Zeitpunkt **Take the bitcoin back**. Dasselbe gilt für eine Zahlung, die der
+  Händler angenommen hat und die das Bitcoin-Netzwerk trotzdem nicht erreicht hat, sobald wallet-api es erlaubt. Bleibt
+  offen, ob das Zurückholen abgeschickt wurde, verweist die Seite auf den Verlauf und bietet weder ein zweites
+  Zurückholen noch eine neue Zahlung an. Ist eine Zahlung fertig und scannst du denselben Code noch einmal, beginnt ein neuer Kauf. Eine On-chain-Zahlung, die
+  noch unterwegs ist, findest du auch nach einem Neuladen im Verlauf: Auf ihrer Transaktionsseite öffnet **Show the
+  state of this payment** dieselbe Ansicht wieder. Bis der Stand einer schon bestätigten Zahlung gelesen ist, steht **Checking the
   state of your payment…** und dass ihr Ausgang noch nicht bekannt ist. Ist die Funktion aus, zeigt die App nichts davon.
 
 Mit `walletGlassDesign`, und ohne ihn, wenn beide Familien bezahlt werden können, nennt die Kameraseite kein Netz:

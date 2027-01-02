@@ -1,0 +1,26 @@
+6c4244c1,2026-12-31T08:29:38Z,333.096,8,pass,,e2e/passkey confirmation
+6c4244c1,2026-12-31T08:35:12Z,278.290,8,pass,,e2e/passkey contacts and invitation
+6c4244c1,2026-12-31T08:39:51Z,508.472,8,pass,,e2e/passkey fees
+6c4244c1,2026-12-31T07:45:11Z,280.028,8,fail,,e2e/passkey networks
+6c4244c1,2026-12-31T07:49:51Z,127.707,8,pass,,e2e/passkey protection
+6c4244c1,2026-12-31T07:52:00Z,78.517,8,pass,,e2e/passkey wallet functions
+6c4244c1,2026-12-31T08:27:17Z,139.480,8,pass,,e2e/sign-in with a wallet
+6c4244c1,2026-12-31T08:04:51Z,1380.600,8,pass,,e2e/stack setup
+6c4244c1,2026-12-31T07:38:38Z,239.212,8,fail,,e2e/wallet connections
+6c4244c1,2026-12-31T07:42:37Z,152.878,8,pass,,e2e/wallet entry points
+6c4244c1,2026-12-31T06:28:28Z,13.370,8,pass,,handbook image
+6c4244c1,2026-12-31T06:14:03Z,48.781,4,pass,,jest/passkey desk
+6c4244c1,2026-12-31T06:15:27Z,29.163,4,pass,,jest/passkey fees
+6c4244c1,2026-12-31T06:16:39Z,11.715,4,pass,,jest/passkey networks
+6c4244c1,2026-12-31T06:17:30Z,14.719,4,pass,,jest/passkey send
+6c4244c1,2026-12-31T06:18:29Z,11.321,4,pass,,jest/passkey settings
+6c4244c1,2026-12-31T06:19:25Z,120.763,4,pass,,jest/passkey sign-in
+6c4244c1,2026-12-31T06:22:02Z,7.405,4,pass,,jest/passkey values
+6c4244c1,2026-12-31T06:22:42Z,16.010,4,pass,,jest/passkey wallet
+6c4244c1,2026-12-31T06:23:33Z,7.118,4,pass,,jest/tooling
+6c4244c1,2026-12-31T06:24:11Z,7.237,4,pass,,jest/wallet client
+6c4244c1,2026-12-31T06:24:58Z,26.099,4,pass,,jest/wallet connections
+6c4244c1,2026-12-31T06:36:54Z,128.825,8,pass,,visual/passkey own keys
+6c4244c1,2026-12-31T06:28:43Z,303.306,8,fail,,visual/passkey settings
+6c4244c1,2026-12-31T06:33:47Z,186.596,8,pass,,visual/passkey sign-in
+6c4244c1,2026-12-31T06:39:04Z,143.115,8,pass,,visual/sign-in

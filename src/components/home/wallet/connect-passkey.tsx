@@ -133,6 +133,7 @@ import {
   WALLET_IDLE_MINUTES,
 } from './passkey-guard';
 import {
+  getEndedPayment,
   getWalletLockReason,
   lockOfflineView,
   lockOpenPasskey,
@@ -143,6 +144,7 @@ import {
 } from './passkey-lock';
 import PasskeyNewEntry, { type NewEntryExisting } from './passkey-new-entry';
 import { isWalletArea, isWalletNewPath, isWalletRootPath, WALLET_ROOT } from './passkey-wallet-routes';
+import PasskeyAssetDetails from './passkey-asset-details';
 import { walletTxPath } from './passkey-bitcoin';
 
 type EmailEntry = 'email-login' | 'email-create';
@@ -363,7 +365,7 @@ export default function ConnectPasskey(
   const { translate } = useSettingsContext();
   const glass = useContext(GlassDesignContext);
   const { navigate } = useNavigation();
-  const { txid } = useParams();
+  const { txid, asset } = useParams();
   const location = useLocation();
   const onWalletPage = isWalletArea(location.pathname);
   // /login/passkey, the passkey sign-in to the DFX account (home.screen.tsx hands down where that login leads): the
@@ -462,6 +464,8 @@ export default function ConnectPasskey(
   // While the wallet is open (unlocked), its screens follow wallet-api's events (switch walletLiveUpdates).
   usePasskeyLiveUpdates(open?.token);
   const lockReason = useSyncExternalStore(subscribeWalletLockReason, getWalletLockReason, getWalletLockReason);
+  // How a payment ended that this lock stopped, for a page that is gone with the session.
+  const endedPayment = useSyncExternalStore(subscribeWalletLockReason, getEndedPayment, getEndedPayment);
   const [report, setReport] = useState<PlatformReport | undefined>();
   const [busy, setBusy] = useState(false);
   // The check of the session the last load kept (startRestore) runs: no ceremony the visitor started.
@@ -1548,6 +1552,9 @@ export default function ConnectPasskey(
             body={translate('screens/home', LOCK_NOTICE[lockReason], { minutes: WALLET_IDLE_MINUTES })}
           />
         ) : null}
+        {notices && endedPayment !== undefined ? (
+          <PasskeyFlowNotice tone="danger" body={translate('screens/home', endedPayment)} />
+        ) : null}
         <h2 className={FLOW_TITLE}>{translate('screens/home', PASSKEY_LOGIN_HEADING)}</h2>
         {notices && notice ? <p className={FLOW_COPY}>{translate('screens/home', notice)}</p> : null}
       </PasskeyFlowFrame>
@@ -1606,6 +1613,31 @@ export default function ConnectPasskey(
             />
           )}
         </PasskeyMainnetOnly>
+      </StyledVerticalStack>
+    );
+  }
+
+  // /wallet/asset/:asset, opened like a transaction page. The asset list shows on Mainnet only, and so does this page:
+  // it is the gate's child, but starts its reads beside those of the gate. Keyed by the session and the asset.
+  if (open && asset) {
+    return (
+      <StyledVerticalStack gap={2} center full>
+        <PasskeyAssetDetails
+          key={`${open.token}:${asset}`}
+          asset={asset}
+          token={open.token}
+          onBack={() => navigate(WALLET_ROOT)}
+          gate={(page) => (
+            <PasskeyMainnetOnly
+              token={open.token}
+              network={open.bitcoinNetwork}
+              read={() => createWalletClient().walletSettings(open)}
+              onLeave={() => navigate(WALLET_ROOT, { replace: true })}
+            >
+              {page}
+            </PasskeyMainnetOnly>
+          )}
+        />
       </StyledVerticalStack>
     );
   }
@@ -1706,6 +1738,7 @@ export default function ConnectPasskey(
             ? { key: LOCK_NOTICE[lockReason], values: { minutes: String(WALLET_IDLE_MINUTES) } }
             : undefined
         }
+        endedPayment={endedPayment}
         initialAddress={lockedEmail?.address ?? emailAddress}
         initialName={emailName}
         rememberDays={PASSWORD_DEVICE_UNLOCK_DAYS}
