@@ -5,8 +5,8 @@ The budget per push or PR update is in the A38 method,
 how this repository stays within it says [Default CI budget](../CONTRIBUTING.md#default-ci-budget).
 Which running time counts toward it says
 [Default CI budget](https://github.com/DFXswiss/agent/blob/develop/CONTRIBUTING.md#default-ci-budget) of
-DFXswiss/agent. The [workflow table](ci-workflows.md) shows which workflows can start. One row can account for
-several runs and each run can have several jobs.
+DFXswiss/agent. The [workflow table](ci-workflows.md) shows which workflows can start and how long a run takes from its
+start to its end. One row can account for several runs and each run can have several jobs.
 
 ## A push to develop with an open release PR
 
@@ -37,7 +37,8 @@ Jest runs in its scope.
 
 After a change of a package file there are no saved packages yet, so every job but the summary installs them. The saved
 downloads of an earlier run roughly halve that installation (13 s instead of 23 s in a test VM, tr-76414dfff7d3). On a
-GitHub runner this is an estimated 35 s more per job, and such a run ends after about three minutes.
+GitHub runner this is an estimated 35 s more per job. The first run with the whole suite and nothing saved took
+between about 4 and 5.5 minutes from its start to its end (run 53288271400).
 
 For [commit 239daaf](https://github.com/DFXswiss/app/commit/239daaf59621058155ffff9401c1ae386289cc00), the merge of
 #2298, and the then open [release PR #2289](https://github.com/DFXswiss/app/pull/2289) on 2026-12-19, the three runs
@@ -88,8 +89,9 @@ and otherwise fails.
 
 ### The other events in seconds
 
-These are estimates, not measured sums. Their basis is the means of the [workflow table](ci-workflows.md) and, for the jobs
-of PR CI, the estimates above.
+These are estimates, not measured sums. Their basis is the mean active times of successful first attempts up to
+2026-12-17 (up to 20 runs per workflow: overlapping successful jobs counted once, no waiting for a runner) and, for the
+jobs of PR CI, the estimates above.
 
 | Event                       | Job                                             | Seconds                                                                      |
 | --------------------------- | ----------------------------------------------- | ---------------------------------------------------------------------------- |
@@ -113,8 +115,9 @@ of PR CI, the estimates above.
 |                             | `Build and test`                                | about 5                                                                      |
 |                             | **Sum**                                         | **about 300**                                                                |
 
-PR CI alone stays within the budget of 600 s with the whole Jest suite, at about 585 s. With Code Quality such a pull
-request exceeds it by about 110 s. Counted with the same measurements it was about 800 s before the parts: the route
+With saved packages PR CI alone stays within the budget of 600 s with the whole Jest suite, at about 585 s; without them it
+takes about 760 s. With Code Quality such a pull request exceeds the budget by about 110 s, or about 285 s without saved
+packages. Counted with the same measurements it was about 800 s before the parts: the route
 ownership tests ran one after another (138 s) and two jobs installed the packages. The two status jobs are 20 s of it.
 They are kept, because GitHub counts no check run of a dispatch.
 
@@ -123,13 +126,14 @@ so none counts here.
 
 ## Reading the workflow table
 
-- A `PR` or `release PR` label in a branch column refers to the **target** branch.
+- The `PR` column holds what a pull request into `develop` starts. What a release pull request starts stands in the
+  column of its **target** branch, beside what a push of that branch starts.
   When ordinary PR CI into `develop` starts is in the A38 method,
   [Start and budget of the checks](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#start-and-budget-of-the-checks);
   here a draft is no exception and the `ci` label is no condition ([CI start rule](../CONTRIBUTING.md#ci-start-rule)). The Hub's
   automatic dispatch counts even though the event is `workflow_dispatch`.
   Include any automatic Code Quality jobs GitHub runs for the change.
-- `PR after Review 1` shows the configured gate, not proof that a run started. The Hub reads
+- The time of PR CI in the `PR` column is no proof that a run started on a given pull request. The Hub reads
   `lifecycle.light_workflows` of `.github/pr-guard.json` ([#2267](https://github.com/DFXswiss/app/pull/2267)) only
   with a controller version that supports the key ([DFXswiss/agent#1683](https://github.com/DFXswiss/agent/pull/1683),
   which #2267 requires to be deployed first). Look for a `workflow_dispatch` run of the listed workflow on that PR's
@@ -151,13 +155,19 @@ so none counts here.
 - The [release gate](../.github/workflows/release-gate-main.yml) judges `staging` → `main`. It runs when that
   PR opens or gets a commit and when a person re-runs it, and is separate from the tests
   of the gate, the heavy test run `tooling/release gate`, which runs outside the CI.
-- A dash in a branch column means no automatic runner work for that branch. PRD and handbook
-  deployment are disabled on GitHub. The cancellation workflow skips its only job and uses no runner.
-- `Ø mm:ss` is the [sample mean](../scripts/checks/ci-workflows.mjs) of active time per successful first attempt
-  (up to 20 samples per workflow, cutoff 2026-12-17 19:39 UTC, before #2298). It counts overlapping successful job
-  intervals once and omits gaps. Adding those means cannot establish budget compliance. Elapsed time includes waits
-  for runners and differs from the runner time. The DEV run of 239daaf took 05:12 from creation to completion and
-  consumed 04:48 of runner time in two jobs one after the other.
+- A dash means no automatic runner work there. The line below the table names the workflows that start nowhere by
+  themselves: PRD and handbook deployment are disabled on GitHub, and the cancellation workflow skips its only job and
+  uses no runner.
+- A cell is the mean time of a run from its start to its end, in minutes, waiting for a runner included
+  ([source of the times](../scripts/checks/ci-workflows.mjs)). `not measured` means that it runs there but no recorded run
+  gave its time. A time in round brackets is that of the jobs that carry out a deployment; it is exempt from the
+  limits and does not count in `Total`.
+- Two limits hold for the times without brackets: at most 3 minutes for a run and at most 10 for the `Total` of a column
+  (DFXswiss/agent#5757 writes both into rule 8 of [A38](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md)). A
+  value over a limit is an open defect; the check of the table prints each one and does not fail for it.
+- `Total` adds the times of a column that stand without brackets. It is no runner time and cannot establish budget
+  compliance: parallel jobs count once in it, waits for runners count as well. The DEV run of 239daaf took 05:12 from
+  creation to completion and consumed 04:48 of runner time in two jobs one after the other.
 
 ## Reproduce the total
 
