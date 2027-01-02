@@ -420,9 +420,13 @@ export default function PasskeyHardwareMultisigSend({
   const onHeldRef = useRef(onHeld);
   onHeldRef.current = onHeld;
   const outer = useSendPageStep();
-  // The step the panel names: the view and each of its steps show from their top.
-  const [panelStep, setPanelStep] = useState<string | null>();
-  useStartAtTop(panelStep);
+  // The view and each of its steps show from their top. The panel reports a step by its heading and its inset: without
+  // the glass design the camera and the amount share the heading and differ in the inset. What this view puts above the
+  // payment once it is confirmed (the key that signs next, the confirmation asked again) is a step of its own: it stands
+  // above the button the visitor pressed.
+  const [panelStep, setPanelStep] = useState<string>();
+  const signingStep = again ? 'again' : signing?.confirmed ? 'signing' : 'open';
+  useStartAtTop(`${panelStep} ${signingStep}`);
   // Both stay the same functions while the page around changes its frame, as those of the page do.
   const steps = useMemo(
     () =>
@@ -431,7 +435,7 @@ export default function PasskeyHardwareMultisigSend({
           outer.setBack(handler && (() => (busySend.current ? giveUpRef.current() : handler()))),
         report: (heading: string | null | undefined, options?: { inset?: boolean }) => {
           if (heading && heading !== 'Check the payment') onHeldRef.current(false);
-          setPanelStep(heading);
+          setPanelStep(`${heading} ${options?.inset === true}`);
           outer.report(heading, options);
         },
       },

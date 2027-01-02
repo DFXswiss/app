@@ -73,7 +73,7 @@ export function useSendPageStep(): SendPageStep | undefined {
 
 // Shows the top of the app's scroll container when the caller opens, and again each time `step` changes: a page keeps one
 // scroll position for all its steps, so a step opened from further down would show with its top cut off.
-export function useStartAtTop(step?: string | null): void {
+export function useStartAtTop(step?: string): void {
   // Undefined outside the app layout (an embedded component).
   const scrollRef = useLayoutContext()?.scrollRef;
   useEffect(() => {
