@@ -550,14 +550,13 @@ export const d = 'The colour #fff of the code';`;
 // The files of a small repository, for what follows imports.
 const files = (texts) => ({ read: (file) => texts[file], exists: (file) => file in texts });
 
-test('follows the imports of a page, and stops at the list, at the router and at the contexts', () => {
+test('follows the imports of a page, and stops at the list and at what stands around every page', () => {
   const at = files({
     'src/screens/a.screen.tsx': `import { B } from '../components/b';
 import c from 'src/components/c';
 import { type D } from './not-there';
 import React from 'react';
 import '../a.css';
-import { useD } from 'src/hooks/d.hook';
 const Late = lazy(() => import(/* webpackChunkName: 'late' */ './late'));
 const Plain = lazy(() => import(\`./plain\`));
 const any = (name) => import(name);
@@ -568,17 +567,16 @@ type Module = typeof import('./gone');`,
     'src/b.css': '',
     'src/in-a-comment.css': '',
     'src/more/c.css': "@import '../b.css';",
-    'src/components/b.tsx': "import '../screens/a.screen'; import { routes } from '../App';",
+    'src/components/b.tsx':
+      "import '../screens/a.screen'; import { routes } from '../App'; import '../contexts/wallet.context';",
     'src/components/c/index.ts': "export * from './listed';",
     'src/components/c/listed.tsx': "import './behind';",
     'src/components/c/behind.tsx': '',
     'src/screens/late.tsx': '',
-    'src/hooks/d.hook.ts':
-      "import { helper } from '../components/c/listed'; import { E } from '../contexts/e.context';",
-    'src/contexts/e.context.tsx': "import '../components/c/listed'; import './not-of-the-page';",
     'src/screens/plain.ts': "const old = <Old>value; import('./late');",
     'src/screens/gone.tsx': '',
     'src/App.tsx': "import './not-of-the-page';",
+    'src/contexts/wallet.context.tsx': "import '../components/c/listed';",
   });
   const page = 'src/screens/a.screen.tsx';
   const listed = 'src/components/c/listed.tsx';
@@ -586,7 +584,6 @@ type Module = typeof import('./gone');`,
     { file: 'src/components/b.tsx', late: false },
     { file: 'src/components/c/index.ts', late: false },
     { file: 'src/a.css', late: false },
-    { file: 'src/hooks/d.hook.ts', late: false },
     { file: 'src/screens/late.tsx', late: true },
     { file: 'src/screens/plain.ts', late: true },
   ]);
@@ -596,7 +593,6 @@ type Module = typeof import('./gone');`,
       'src/b.css',
       'src/components/b.tsx',
       'src/components/c/index.ts',
-      'src/hooks/d.hook.ts',
       'src/more/c.css',
       page,
       'src/screens/late.tsx',
@@ -604,6 +600,20 @@ type Module = typeof import('./gone');`,
     ],
     left: [{ from: 'src/components/c/index.ts', file: listed, late: false }],
   });
+});
+
+test('of the contexts only the one of the wallet stands around a page', () => {
+  const page = 'src/screens/a.screen.tsx';
+  const listed = 'src/components/old.tsx';
+  const at = (context) =>
+    files({
+      [page]: `import '../contexts/${context}';`,
+      [`src/contexts/${context}.tsx`]: "import '../components/old';",
+    });
+  assert.deepEqual(reachedFrom([page], new Set([listed]), at('wallet.context')), { files: [page], left: [] });
+  assert.deepEqual(reachedFrom([page], new Set([listed]), at('other.context')).left, [
+    { from: 'src/contexts/other.context.tsx', file: listed, late: false },
+  ]);
 });
 
 test('only the shared sheet may open the overlay of the app', () => {

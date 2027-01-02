@@ -636,9 +636,18 @@
     "as": "wallet",
     "text": "To your bank account"
   },
+  "/wallet/swap": {
+    "as": "wallet",
+    "lands": "/wallet",
+    "text": "Your assets"
+  },
   "/wallet/tx/{txid}": {
     "as": "wallet",
     "text": "Chain transactions"
+  },
+  "/wallet/asset/{asset}": {
+    "as": "wallet",
+    "text": "Your position"
   },
   "/wallet/support": {
     "as": "wallet",

@@ -26,7 +26,7 @@ import { CustodyOrderListEntry } from 'src/dto/order.dto';
 import { PendingChargebackEntry } from 'src/dto/chargeback.dto';
 import { PendingMergeEntry } from 'src/dto/account-merge.dto';
 import { CreateRecallDto, RecallListEntry } from 'src/dto/recall.dto';
-import { amlDecisionLogResults, buildKycLogMessage, KycLogResult } from 'src/util/compliance-helpers';
+import { amlDecisionLogResults, buildKycLogMessage, KycLogResult } from 'src/util/compliance-text';
 import { downloadFile, downloadPdfFromString, filenameDateFormat } from 'src/util/utils';
 import { DecisionQueue, effectiveCallQueue } from 'src/util/call-queue.util';
 import { requireUserDataId } from 'src/util/user-data-id';

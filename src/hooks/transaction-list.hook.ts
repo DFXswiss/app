@@ -1,7 +1,7 @@
 import { useSessionContext } from '@dfx.swiss/react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { TransactionListEntry, useCompliance } from 'src/hooks/compliance.hook';
-import { todayAsString } from 'src/util/compliance-helpers';
+import { todayAsString } from 'src/util/compliance-text';
 import { COMMA_QUOTED_CSV, downloadCsv, toCsv } from 'src/util/semicolon-csv';
 import { formatSwissDate } from 'src/util/utils';
 

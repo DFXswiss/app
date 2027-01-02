@@ -278,6 +278,12 @@ export const Routes = [
         element: <HomeScreen />,
       },
       {
+        // The swap through DFX. wallet-api alone says whether it exists (feature `dfxSwap`): without a pair the page
+        // leads to /wallet (passkey-desk.tsx).
+        path: 'wallet/swap',
+        element: <HomeScreen />,
+      },
+      {
         // DFX Ultra. With the switch `ultra` off it answers like an unknown path.
         path: 'wallet/ultra',
         loader: () => featureRoute('ultra'),
@@ -324,6 +330,11 @@ export const Routes = [
       {
         // One passkey wallet history entry. HomeScreen keeps the unlock flow on this URL after a reload.
         path: 'wallet/tx/:txid',
+        element: <HomeScreen />,
+      },
+      {
+        // Price, chart and position of one asset of the passkey wallet, on the same screen for the same reason.
+        path: 'wallet/asset/:asset',
         element: <HomeScreen />,
       },
       {

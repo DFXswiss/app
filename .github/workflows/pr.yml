@@ -16,9 +16,9 @@
 # - A push of develop runs the same light checks again, beside its deploy workflow (dev.yml), so a light check that
 #   the merge made red shows on develop and not first on a release pull request. Default CI budget (CONTRIBUTING.md,
 #   "Default CI budget"): Jest there runs in the scope of what changed since the newest commit of develop that passed
-#   (scripts/checks/last-tested.sh), and the type check is that of the app build of dev.yml on the same push. There is
-#   no pull_request trigger and no push of staging: the release pull requests show the checks of the push runs of
-#   their head, and `Release source branch` fails one whose merge has another tree than its head.
+#   (scripts/checks/last-tested.sh). There is no pull_request trigger and no push of staging: the release pull requests
+#   show the checks of the push runs of their head, and `Release source branch` fails one whose merge has another tree
+#   than its head.
 # - What GitHub counts: a push run's check runs count for its commit, those of a dispatch count for no pull request. So
 #   the jobs announce and report set one commit status per check on the head of a dispatch into develop, first pending,
 #   at the end the result: `PR CI / <check> (workflow_dispatch)`. They alone may write statuses, and they check out
@@ -39,9 +39,9 @@
 # Heavy test runs (full-stack E2E, visual regression, the builds, the handbook image, ...) run nowhere in the CI. The
 # job lint only judges whether their result rows meet the criteria (scripts/test-runs/touched.js and check.js).
 #
-# In Build and test, a dispatch with the input base (the Hub's gate passes the base of
+# In the unit tests, a dispatch with the input base (the Hub's gate passes the base of
 # the pull request) runs only Jest `--findRelatedTests` on changed files under `src/**` and
-# `functions/**`. The whole Jest suite (up to 222 s) runs for an empty change list, test/build infrastructure changes, unsafe path
+# `functions/**`. The whole Jest suite runs for an empty change list, test/build infrastructure changes, unsafe path
 # characters, any deleted (or renamed-as-deleted) source file under `src/` or
 # `functions/`, and any changed path that no rule maps (fail closed, A38 test and
 # review protocol, stage 1). Only changes to paths no Jest test reads (Markdown
@@ -50,8 +50,8 @@
 # Lint and the Markdown format check always run in full.
 # A reduced run also runs every test of scripts/checks/jest-fs-tests.txt: the tests that read
 # files through fs, which --findRelatedTests cannot find for a change of a file they read.
-# scripts/checks/jest-scope.test.mjs runs the scope step below on real git
-# histories.
+# scripts/checks/jest-scope.test.mjs runs the scope script (jest-scope.sh) on real
+# git histories.
 
 name: PR CI
 
@@ -141,10 +141,31 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: 'npm'
+
+      # The installed packages, saved by the job types. The key holds the package files, so a change of one of them
+      # installs anew here, as npm ci does without a cache.
+      - name: Restore the installed packages
+        id: packages
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            node_modules
+            e2e-stack/node_modules
+          key: packages-${{ runner.os }}-${{ runner.arch }}-node-${{ env.NODE_VERSION }}-${{ hashFiles('package.json', 'package-lock.json', '.npmrc', 'e2e-stack/package.json', 'e2e-stack/package-lock.json') }}
+
+      # After a change of a package file: the downloads the job types saved last, so only the changed packages are fetched
+      # anew. npm compares each of them with the checksum in the lock file.
+      - name: Restore the downloaded packages
+        if: steps.packages.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.npm
+          key: downloads-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json', 'e2e-stack/package-lock.json') }}
+          restore-keys: downloads-${{ runner.os }}-${{ runner.arch }}-
 
       # No install scripts: lint and the checks below use no native module.
       - name: Install packages
+        if: steps.packages.outputs.cache-hit != 'true'
         run: npm ci --ignore-scripts --no-audit --no-fund
 
       - name: Run linter
@@ -236,19 +257,6 @@ jobs:
       - name: Check Markdown formatting
         run: npm run format:md:check
 
-      # The ownership half of the route-coverage gate (e2e-stack/specs/route-coverage.spec.ts):
-      # every route in src/App.tsx is claimed by exactly one entry in e2e-stack/specs/registry/
-      # and every claim names an existing suite. It needs no stack and no browser, so it runs with
-      # the light checks (CI start rule); a full-stack run outside the CI adds the check that each claimed route was opened.
-      - name: Check route ownership
-        working-directory: e2e-stack
-        env:
-          # Ownership only: with E2E_FULL_RUN=1 the gate would also require a navigation log.
-          E2E_FULL_RUN: ''
-        run: |
-          npm ci --no-audit --no-fund
-          npx playwright test --project=coverage-gate --no-deps --reporter=list
-
       # The unit tests of the handbook deep links; they need no image.
       - name: Handbook deep-link unit tests
         run: node --test scripts/handbook/deep-link.node-test.cjs
@@ -271,18 +279,21 @@ jobs:
       - name: Check the CI budget scopes
         run: node --test scripts/checks/ci-scopes.test.mjs
 
-      # The test scope of Unit tests fails closed (A38 test and review protocol, stage 1): the
-      # scope step of the job test runs on real git histories.
+      # The test scope of the unit tests fails closed (A38 test and review protocol, stage 1): its script runs on real
+      # git histories. Their parts are together the whole scope (jest-part.mjs). The exclude pattern replaces those of Node.js,
+      # which would leave test-weight.js out of the coverage for its name.
       - name: Check the Jest test scope
-        run: node --test scripts/checks/jest-scope.test.mjs
+        run: |
+          node --test scripts/checks/jest-scope.test.mjs
+          node --test --experimental-test-coverage --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-coverage-include='scripts/checks/jest-part.mjs' --test-coverage-include='scripts/jest/test-weight.js' --test-coverage-include='scripts/jest/slowest-first.js' --test-coverage-exclude='scripts/checks/*.test.mjs' scripts/checks/jest-part.test.mjs
 
       # The full-stack harness starts front-api with the switch set its image knows (e2e-stack/scripts/
       # front-api-feature-env.sh); a stand-in docker plays each image, so no container runs here.
       - name: Check the front-api switch set of the full-stack harness
         run: node --test scripts/checks/e2e-stack-front-api-feature-env.test.mjs
 
-      # The CI workflow table (docs/ci-workflows.md) names every workflow file once, when it starts automatically and
-      # its measured mean runtime; a changed trigger or job condition fails until reviewed (scripts/checks/ci-workflows.mjs).
+      # The CI workflow table (docs/ci-workflows.md) names every workflow file once, with the mean time of a run per branch;
+      # a changed trigger or job condition fails until reviewed (scripts/checks/ci-workflows.mjs).
       - name: Check the CI workflow table
         run: node --test --experimental-test-coverage --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-coverage-include='scripts/checks/ci-workflows.mjs' scripts/checks/ci-workflows.test.mjs
 
@@ -342,12 +353,12 @@ jobs:
           node scripts/response-times/check.js "${options[@]}" || code=1
           exit "$code"
 
-  # Build and test, the required check: the type check and Jest in its scope. It builds nothing; the builds are test
-  # runs outside the CI (scripts/test-runs/runs.json) and part of the deploy workflows. Measured on GitHub-hosted
-  # runners (25 successful PR CI runs and 10 DEV CI/CD runs of 2026-12-18/19, job pages of each run): checkout up to
-  # 19 s, npm ci up to 87 s, Jest up to 222 s for the whole suite. The limit is a guard, not a target.
-  build:
-    name: Build and test
+  # Build and test, the required check, is the summary of four jobs that run side by side, so that the run ends within the
+  # limit of docs/ci-workflows.md: the type check with the route ownership, and Jest in its scope in 3 parts (scripts/checks/jest-part.mjs). They
+  # build nothing; the builds are test runs outside the CI (scripts/test-runs/runs.json) and part of the deploy workflows.
+  # The time limits are guards, not targets.
+  types:
+    name: Type check and route ownership
     # CI start rule (CONTRIBUTING.md): the gate of the job lint.
     if: (github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/staging' || github.ref == 'refs/heads/main')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && ((github.base_ref == 'staging' && github.head_ref == 'develop') || (github.base_ref == 'main' && github.head_ref == 'staging'))) || (github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
@@ -355,9 +366,146 @@ jobs:
       contents: read
       statuses: read
       checks: read
-    timeout-minutes: 9
+    timeout-minutes: 6
     concurrency:
-      group: light-${{ github.run_id }}-build
+      group: light-${{ github.run_id }}-types
+      queue: max
+    steps:
+      # CI start rule: this step fails, before any checkout, a dispatch for a head that is no longer the tip of the
+      # branch, and a pull_request run that is no release pull request when compared case-sensitively (GitHub's
+      # expressions compare case-insensitively, so a branch `Develop` into staging passes the job condition). Failing,
+      # not skipping: a skipped required check counts as passed. It costs a runner for seconds, only in those cases.
+      - name: Stop unless this run may start
+        if: github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request'
+        env:
+          EVENT: ${{ github.event_name }}
+          HEAD_INPUT: ${{ inputs.head }}
+          HEAD_REF: ${{ github.head_ref }}
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ "$EVENT" = workflow_dispatch ]; then
+            if [ "$HEAD_INPUT" != "$GITHUB_SHA" ]; then
+              echo "::error::The branch moved after the gate's check (dispatched for ${HEAD_INPUT}, the branch is at ${GITHUB_SHA}); the new head needs its own dispatch."
+              exit 1
+            fi
+            exit 0
+          fi
+          if [ "$HEAD_REPO" = "$REPO" ] && { { [ "$BASE_REF" = staging ] && [ "$HEAD_REF" = develop ]; } || { [ "$BASE_REF" = main ] && [ "$HEAD_REF" = staging ]; }; }; then
+            exit 0
+          fi
+          echo "::error::Not a release pull request (head ${HEAD_REPO}:${HEAD_REF} into ${BASE_REF}, compared case-sensitively); light checks start only after Review 1."
+          exit 1
+
+      # Full history (fetch-depth: 0): release-evidence.sh reads the parents of a push of main.
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      # Whether a push of main carries the evidence that its tree was tested (scripts/checks/light-mode.sh).
+      - name: Decide the mode
+        id: mode
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE: ${{ inputs.base }}
+          REF: ${{ github.ref }}
+          SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: bash scripts/checks/light-mode.sh
+
+      # A push of main without evidence that its tree was tested fails here, before any install: no heavy work in the CI
+      # and no green without evidence.
+      - name: Require the evidence of the release gate
+        if: steps.mode.outputs.evidence == 'missing'
+        run: |
+          echo '::error::No evidence that this commit was tested (no release merge of a staging commit with the same tree whose release gate passed). No run in the CI can make up for it, and the release gate judges no merged pull request: merge the next release pull request into main with a green release gate, whose push carries the evidence.'
+          exit 1
+
+      - name: Use Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      # This job also saves the packages for the other jobs and the later runs: those of a push of develop serve every
+      # branch, those of another branch only itself. Of the deploy workflows only the job `lint` uses them; nothing that is
+      # deployed is built from them. It saves them right after the installation, before the type check and the tests below
+      # run code of the repository, which could change them.
+      - name: Restore the installed packages
+        id: packages
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            node_modules
+            e2e-stack/node_modules
+          key: packages-${{ runner.os }}-${{ runner.arch }}-node-${{ env.NODE_VERSION }}-${{ hashFiles('package.json', 'package-lock.json', '.npmrc', 'e2e-stack/package.json', 'e2e-stack/package-lock.json') }}
+
+      # After a change of a package file: the downloads of an earlier run, saved again with the new ones.
+      - name: Restore the downloaded packages
+        id: downloads
+        if: steps.packages.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.npm
+          key: downloads-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json', 'e2e-stack/package-lock.json') }}
+          restore-keys: downloads-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Install packages
+        if: steps.packages.outputs.cache-hit != 'true'
+        run: |
+          npm ci --no-audit --no-fund
+          cd e2e-stack
+          npm ci --no-audit --no-fund
+
+      - name: Save the installed packages
+        if: steps.packages.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            node_modules
+            e2e-stack/node_modules
+          key: ${{ steps.packages.outputs.cache-primary-key }}
+
+      - name: Save the downloaded packages
+        if: steps.packages.outputs.cache-hit != 'true' && steps.downloads.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.npm
+          key: ${{ steps.downloads.outputs.cache-primary-key }}
+
+      # The light checks build nothing; the type check of the app build, without the build. A push of develop runs it too,
+      # though the app build of dev.yml checks the types of the same commit: that is another workflow, whose result
+      # `Build and test` cannot name, and `Build and test` is what last-tested.sh and the release pull request go by.
+      - name: Check types
+        if: steps.mode.outputs.evidence == 'false'
+        run: bash scripts/checks/type-check.sh
+
+      # The ownership half of the route-coverage gate (e2e-stack/specs/route-coverage.spec.ts):
+      # every route in src/App.tsx is claimed by exactly one entry in e2e-stack/specs/registry/
+      # and every claim names an existing suite. It needs no stack and no browser, so it runs with
+      # the light checks (CI start rule); a full-stack run outside the CI adds the check that each claimed route was opened.
+      - name: Check route ownership
+        working-directory: e2e-stack
+        # Its tests need no stack and no shared state, so they run side by side, unlike the suites of the harness.
+        env:
+          # Ownership only: with E2E_FULL_RUN=1 the gate would also require a navigation log.
+          E2E_FULL_RUN: ''
+        run: npx playwright test --project=coverage-gate --no-deps --reporter=list --fully-parallel --workers=4
+
+  tests-1:
+    name: Unit tests, part 1 of 3
+    # CI start rule (CONTRIBUTING.md): the gate of the job lint.
+    if: (github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/staging' || github.ref == 'refs/heads/main')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && ((github.base_ref == 'staging' && github.head_ref == 'develop') || (github.base_ref == 'main' && github.head_ref == 'staging'))) || (github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      statuses: read
+      checks: read
+    timeout-minutes: 7
+    concurrency:
+      group: light-${{ github.run_id }}-tests-1
       queue: max
     steps:
       # CI start rule: this step fails, before any checkout, a dispatch for a head that is no longer the tip of the
@@ -425,222 +573,360 @@ jobs:
           REPO: ${{ github.repository }}
         run: bash scripts/checks/last-tested.sh
 
-      # Decides, inside the job, whether this run needs the full Jest suite or only the tests
-      # related to the PR's changed files. Never a `paths:` filter: a skipped required
-      # check counts as passing. This step is not a skip.
       - name: Determine test scope
         id: scope
         env:
           EVENT_NAME: ${{ github.event_name }}
           BASE: ${{ github.base_ref || inputs.base }}
           SINCE: ${{ steps.since.outputs.since }}
-        run: |
-          set -euo pipefail
-
-          # Writes both outputs and ends the step - keeps every terminal case below a
-          # one-liner guard clause. Omitting the second argument keeps `files` empty,
-          # which matters for full/none: a leftover file list must not switch Jest into
-          # changed-files mode.
-          finish_scope() {
-            local mode=$1 files=${2-}
-            { echo "mode=$mode"; echo "files=$files"; } >> "$GITHUB_OUTPUT"
-            exit 0
-          }
-
-          # workflow_dispatch with a non-empty base (the gate passes the pull
-          # request's base) maps to pull-request scope.
-          if [ "$EVENT_NAME" = 'workflow_dispatch' ] && [ -n "${BASE:-}" ]; then
-            EVENT_NAME=pull_request
-          fi
-
-          # What the change is compared with: the base branch, or for a push of develop the last tested commit, which
-          # maps to pull-request scope as well.
-          from="origin/${BASE:-}"
-          if [[ "$EVENT_NAME" == 'push' && -n "${SINCE:-}" ]]; then
-            EVENT_NAME=pull_request
-            from=$SINCE
-          fi
-
-          if [[ "$EVENT_NAME" != 'pull_request' ]]; then
-            echo "Full run: event is '$EVENT_NAME', not a pull request."
-            finish_scope full
-          fi
-
-          if [[ "$BASE" == 'main' ]]; then
-            echo 'Full run: pull request targets main (release PR - the backstop for indirect regressions).'
-            finish_scope full
-          fi
-
-          # Safety net: guarantee the base ref exists locally even if the checkout behavior changes.
-          if [[ "$from" == "origin/${BASE:-}" ]]; then
-            git fetch --quiet origin "$BASE"
-          fi
-
-          # Two diffs on purpose. The infra and deleted-source checks must also see
-          # DELETED files; filtering deletions out first would let such a PR dodge the
-          # full run.
-          #
-          # --no-renames on both: git's rename detection reports only the NEW path of a
-          # renamed file, so infrastructure or source renamed away would dodge the checks.
-          # With --no-renames the old path shows up as a deletion in diff_all.
-          diff_all=$(git diff --no-renames --name-only "$from...HEAD")
-
-          # The files list keeps --diff-filter=d: it feeds --findRelatedTests, and deleted
-          # files no longer exist, so handing them to Jest would only error.
-          diff=$(git diff --no-renames --name-only --diff-filter=d "$from...HEAD")
-
-          # This guard must run on the RAW diff, before any filtering: git quotes exotic
-          # path names (core.quotePath), which would distort classification below. Herestring
-          # instead of a pipe: with pipefail, grep -q quitting early could turn a hit into a
-          # SIGPIPE failure and silently defuse the guard. grep exit codes 1 (no match) and
-          # >=2 (failure) must not be conflated.
-          rc=0
-          grep -qv '^[A-Za-z0-9._/-]*$' <<< "$diff_all" || rc=$?
-          if (( rc >= 2 )); then
-            echo "::error::grep failed while validating changed paths (exit $rc)."
-            exit 1
-          fi
-          if (( rc == 0 )); then
-            echo 'Full run: a changed path contains characters outside the safe set A-Za-z0-9._/-.'
-            finish_scope full
-          fi
-
-          # Fail closed (A38 test and review protocol, stage 1): a change list that is empty
-          # cannot be told apart from one that could not be read, so it runs the whole suite.
-          if [[ -z "$diff_all" ]]; then
-            echo 'Full run: the change list against the base is empty.'
-            finish_scope full
-          fi
-
-          # Any hit on test/build infrastructure forces the full run. Root-level / these
-          # paths only: package manifests, craco configs, CRA overrides, this workflow, the
-          # build scripts, the Jest test helper src/setupTests.ts and the shared Jest mocks
-          # under src/__mocks__/.
-          rc=0
-          infra=$(grep -E '^(package\.json|package-lock\.json|craco[^/]*|config-overrides\.js|\.github/workflows/pr\.yml|scripts/build\.sh|scripts/build-widget\.sh|src/setupTests\.ts|src/__mocks__/.*)$' <<< "$diff_all") || rc=$?
-          if (( rc >= 2 )); then
-            echo "::error::grep failed while matching test infrastructure paths (exit $rc)."
-            exit 1
-          fi
-          if (( rc == 0 )); then
-            echo 'Full run: the PR touches test infrastructure:'
-            echo "$infra"
-            finish_scope full
-          fi
-
-          # The files list below drops deletions so they cannot be handed to Jest. A PR
-          # that only deletes under src/ or functions/ would then become mode=none and skip
-          # tests. Renames are delete+add under --no-renames, so they hit this too.
-          rc=0
-          deleted_src=$(git diff --no-renames --name-only --diff-filter=D "$from...HEAD")
-          deleted_source=$(grep -E '^(src/|functions/)' <<< "$deleted_src") || rc=$?
-          if (( rc >= 2 )); then
-            echo "::error::grep failed while matching deleted source files (exit $rc)."
-            exit 1
-          fi
-          if (( rc == 0 )); then
-            echo 'Full run: the PR deletes source files under src/ or functions/ (renames included):'
-            echo "$deleted_source"
-            finish_scope full
-          fi
-
-          # Fail closed: every changed path (deleted ones included) must be mapped by a rule.
-          # Two rules map a path: a file under src/ or functions/ (its related tests, below),
-          # and the paths no Jest test reads (Markdown files at the root, docs/, the
-          # Playwright suites under e2e/ and e2e-stack/; scripts/checks/jest-scope.test.mjs
-          # checks that no file under src/ or functions/ reads them). Any other path - for
-          # example tsconfig.json, public/, scripts/ or a workflow - runs the whole suite. The
-          # empty line of an empty list is no path (that case ended above).
-          rc=0
-          unmapped=$(grep -Ev '^$|^(src/|functions/|docs/|e2e/|e2e-stack/|[^/]+\.md$)' <<< "$diff_all") || rc=$?
-          if (( rc >= 2 )); then
-            echo "::error::grep failed while matching unmapped paths (exit $rc)."
-            exit 1
-          fi
-          if (( rc == 0 )); then
-            echo 'Full run: the PR changes paths that no rule of the test scope maps:'
-            echo "$unmapped"
-            finish_scope full
-          fi
-
-          rc=0
-          files_lines=$(grep -E '^(src/|functions/)' <<< "$diff") || rc=$?
-          if (( rc >= 2 )); then
-            echo "::error::grep failed while extracting changed source files (exit $rc)."
-            exit 1
-          fi
-          files=$(tr '\n' ' ' <<< "$files_lines" | sed 's/ *$//')
-
-          if [[ -z "$files" ]]; then
-            echo 'No run: the PR changes only paths that no Jest test reads.'
-            finish_scope none
-          fi
-
-          # Tests that read files through fs (for example source files below src/) are not in Jest's module
-          # graph, so --findRelatedTests cannot find them: they run with every reduced run, from the list
-          # scripts/checks/jest-fs-tests.txt, which scripts/checks/jest-scope.test.mjs keeps complete. A list
-          # that cannot be read, is empty or names an unsafe path fails the step (fail closed).
-          fs_tests=$({ grep -Ev '^(#|$)' scripts/checks/jest-fs-tests.txt || [ $? -eq 1 ]; } | tr '\n' ' ' | sed 's/ *$//')
-          if [[ -z "$fs_tests" ]]; then
-            echo '::error::scripts/checks/jest-fs-tests.txt lists no test.'
-            exit 1
-          fi
-          for fs_test in $fs_tests; do
-            if ! [[ "$fs_test" =~ ^src/[A-Za-z0-9._/-]+$ ]]; then
-              echo "::error::scripts/checks/jest-fs-tests.txt names '${fs_test}', no safe path under src/."
-              exit 1
-            fi
-          done
-
-          echo 'Reduced run: tests related to the changed files, and the tests that read files through fs:'
-          echo "$files $fs_tests" | tr ' ' '\n'
-          finish_scope changed "$files $fs_tests"
+        run: bash scripts/checks/jest-scope.sh
 
       - name: Use Node.js ${{ env.NODE_VERSION }}
         uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: 'npm'
+
+      # The installed packages, saved by the job types. The key holds the package files, so a change of one of them
+      # installs anew here, as npm ci does without a cache.
+      - name: Restore the installed packages
+        id: packages
+        if: steps.mode.outputs.evidence == 'false'
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            node_modules
+            e2e-stack/node_modules
+          key: packages-${{ runner.os }}-${{ runner.arch }}-node-${{ env.NODE_VERSION }}-${{ hashFiles('package.json', 'package-lock.json', '.npmrc', 'e2e-stack/package.json', 'e2e-stack/package-lock.json') }}
+
+      # After a change of a package file: the downloads the job types saved last (see the job lint).
+      - name: Restore the downloaded packages
+        if: steps.mode.outputs.evidence == 'false' && steps.packages.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.npm
+          key: downloads-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json', 'e2e-stack/package-lock.json') }}
+          restore-keys: downloads-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Install packages
-        if: steps.mode.outputs.evidence == 'false'
+        if: steps.mode.outputs.evidence == 'false' && steps.packages.outputs.cache-hit != 'true'
         run: npm ci --no-audit --no-fund
 
-      # The light checks build nothing; the type check of the app build, without the build. On a push of develop the app
-      # build itself runs (dev.yml) and reports the same errors.
-      - name: Check types
-        if: steps.mode.outputs.evidence == 'false' && github.event_name != 'push'
-        run: bash scripts/checks/type-check.sh
-
-      # One step for every mode: the step always runs so the check cannot be defeated by a
-      # skip. Full suite for empty/infra/unsafe/deleted/unmapped changes;
-      # related tests for develop PRs with changed src/ or functions/ files; none when the PR
-      # changes only paths that no Jest test reads, and on a push of main with evidence.
+      # The step always runs, so the check cannot be defeated by a skip. The whole suite for
+      # empty/infra/unsafe/deleted/unmapped changes; related tests for changed src/ or functions/ files; none when the
+      # change touches only paths that no Jest test reads, and on a push of main with evidence.
       - name: Run tests
         env:
+          CI: 'true'
           MODE: ${{ steps.mode.outputs.evidence != 'false' && 'none' || steps.scope.outputs.mode }}
           FILES: ${{ steps.scope.outputs.files }}
+        run: node scripts/checks/jest-part.mjs 1/3
+
+  tests-2:
+    name: Unit tests, part 2 of 3
+    # CI start rule (CONTRIBUTING.md): the gate of the job lint.
+    if: (github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/staging' || github.ref == 'refs/heads/main')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && ((github.base_ref == 'staging' && github.head_ref == 'develop') || (github.base_ref == 'main' && github.head_ref == 'staging'))) || (github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      statuses: read
+      checks: read
+    timeout-minutes: 7
+    concurrency:
+      group: light-${{ github.run_id }}-tests-2
+      queue: max
+    steps:
+      # CI start rule: this step fails, before any checkout, a dispatch for a head that is no longer the tip of the
+      # branch, and a pull_request run that is no release pull request when compared case-sensitively (GitHub's
+      # expressions compare case-insensitively, so a branch `Develop` into staging passes the job condition). Failing,
+      # not skipping: a skipped required check counts as passed. It costs a runner for seconds, only in those cases.
+      - name: Stop unless this run may start
+        if: github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request'
+        env:
+          EVENT: ${{ github.event_name }}
+          HEAD_INPUT: ${{ inputs.head }}
+          HEAD_REF: ${{ github.head_ref }}
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          REPO: ${{ github.repository }}
         run: |
-          set -euo pipefail
-          case "$MODE" in
-            full)
-              CI=true npm test
-              ;;
-            changed)
-              # Word-splitting of $FILES is intentional — one path per Jest argument.
-              CI=true npm test -- --findRelatedTests $FILES --passWithNoTests
-              ;;
-            none)
-              echo 'Nothing to test: the change touches only paths that no Jest test reads, or main carries release evidence.'
-              ;;
-            *)
-              echo "::error::Unknown scope mode: '$MODE'."
+          if [ "$EVENT" = workflow_dispatch ]; then
+            if [ "$HEAD_INPUT" != "$GITHUB_SHA" ]; then
+              echo "::error::The branch moved after the gate's check (dispatched for ${HEAD_INPUT}, the branch is at ${GITHUB_SHA}); the new head needs its own dispatch."
               exit 1
-              ;;
-          esac
+            fi
+            exit 0
+          fi
+          if [ "$HEAD_REPO" = "$REPO" ] && { { [ "$BASE_REF" = staging ] && [ "$HEAD_REF" = develop ]; } || { [ "$BASE_REF" = main ] && [ "$HEAD_REF" = staging ]; }; }; then
+            exit 0
+          fi
+          echo "::error::Not a release pull request (head ${HEAD_REPO}:${HEAD_REF} into ${BASE_REF}, compared case-sensitively); light checks start only after Review 1."
+          exit 1
+
+      # Full history (fetch-depth: 0): the scope step below diffs against the merge base
+      # with the PR's base branch (`origin/BASE...HEAD`), which a shallow single-commit
+      # checkout cannot resolve.
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      # Whether a push of main carries the evidence that its tree was tested (scripts/checks/light-mode.sh).
+      - name: Decide the mode
+        id: mode
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE: ${{ inputs.base }}
+          REF: ${{ github.ref }}
+          SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: bash scripts/checks/light-mode.sh
+
+      # A push of main without evidence that its tree was tested fails here, before any install: no heavy work in the CI
+      # and no green without evidence.
+      - name: Require the evidence of the release gate
+        if: steps.mode.outputs.evidence == 'missing'
+        run: |
+          echo '::error::No evidence that this commit was tested (no release merge of a staging commit with the same tree whose release gate passed). No run in the CI can make up for it, and the release gate judges no merged pull request: merge the next release pull request into main with a green release gate, whose push carries the evidence.'
+          exit 1
+
+      # A push of develop compares itself with the newest earlier commit of develop that passed, so the changes of a run
+      # that a newer push cancelled are tested by the newer one. Without such a commit the whole suite runs.
+      - name: Find the last tested commit
+        id: since
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: bash scripts/checks/last-tested.sh
+
+      - name: Determine test scope
+        id: scope
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE: ${{ github.base_ref || inputs.base }}
+          SINCE: ${{ steps.since.outputs.since }}
+        run: bash scripts/checks/jest-scope.sh
+
+      - name: Use Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      # The installed packages, saved by the job types. The key holds the package files, so a change of one of them
+      # installs anew here, as npm ci does without a cache.
+      - name: Restore the installed packages
+        id: packages
+        if: steps.mode.outputs.evidence == 'false'
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            node_modules
+            e2e-stack/node_modules
+          key: packages-${{ runner.os }}-${{ runner.arch }}-node-${{ env.NODE_VERSION }}-${{ hashFiles('package.json', 'package-lock.json', '.npmrc', 'e2e-stack/package.json', 'e2e-stack/package-lock.json') }}
+
+      # After a change of a package file: the downloads the job types saved last (see the job lint).
+      - name: Restore the downloaded packages
+        if: steps.mode.outputs.evidence == 'false' && steps.packages.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.npm
+          key: downloads-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json', 'e2e-stack/package-lock.json') }}
+          restore-keys: downloads-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Install packages
+        if: steps.mode.outputs.evidence == 'false' && steps.packages.outputs.cache-hit != 'true'
+        run: npm ci --no-audit --no-fund
+
+      # The step always runs, so the check cannot be defeated by a skip. The whole suite for
+      # empty/infra/unsafe/deleted/unmapped changes; related tests for changed src/ or functions/ files; none when the
+      # change touches only paths that no Jest test reads, and on a push of main with evidence.
+      - name: Run tests
+        env:
+          CI: 'true'
+          MODE: ${{ steps.mode.outputs.evidence != 'false' && 'none' || steps.scope.outputs.mode }}
+          FILES: ${{ steps.scope.outputs.files }}
+        run: node scripts/checks/jest-part.mjs 2/3
+
+  tests-3:
+    name: Unit tests, part 3 of 3
+    # CI start rule (CONTRIBUTING.md): the gate of the job lint.
+    if: (github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/staging' || github.ref == 'refs/heads/main')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && ((github.base_ref == 'staging' && github.head_ref == 'develop') || (github.base_ref == 'main' && github.head_ref == 'staging'))) || (github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      statuses: read
+      checks: read
+    timeout-minutes: 7
+    concurrency:
+      group: light-${{ github.run_id }}-tests-3
+      queue: max
+    steps:
+      # CI start rule: this step fails, before any checkout, a dispatch for a head that is no longer the tip of the
+      # branch, and a pull_request run that is no release pull request when compared case-sensitively (GitHub's
+      # expressions compare case-insensitively, so a branch `Develop` into staging passes the job condition). Failing,
+      # not skipping: a skipped required check counts as passed. It costs a runner for seconds, only in those cases.
+      - name: Stop unless this run may start
+        if: github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request'
+        env:
+          EVENT: ${{ github.event_name }}
+          HEAD_INPUT: ${{ inputs.head }}
+          HEAD_REF: ${{ github.head_ref }}
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ "$EVENT" = workflow_dispatch ]; then
+            if [ "$HEAD_INPUT" != "$GITHUB_SHA" ]; then
+              echo "::error::The branch moved after the gate's check (dispatched for ${HEAD_INPUT}, the branch is at ${GITHUB_SHA}); the new head needs its own dispatch."
+              exit 1
+            fi
+            exit 0
+          fi
+          if [ "$HEAD_REPO" = "$REPO" ] && { { [ "$BASE_REF" = staging ] && [ "$HEAD_REF" = develop ]; } || { [ "$BASE_REF" = main ] && [ "$HEAD_REF" = staging ]; }; }; then
+            exit 0
+          fi
+          echo "::error::Not a release pull request (head ${HEAD_REPO}:${HEAD_REF} into ${BASE_REF}, compared case-sensitively); light checks start only after Review 1."
+          exit 1
+
+      # Full history (fetch-depth: 0): the scope step below diffs against the merge base
+      # with the PR's base branch (`origin/BASE...HEAD`), which a shallow single-commit
+      # checkout cannot resolve.
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      # Whether a push of main carries the evidence that its tree was tested (scripts/checks/light-mode.sh).
+      - name: Decide the mode
+        id: mode
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE: ${{ inputs.base }}
+          REF: ${{ github.ref }}
+          SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: bash scripts/checks/light-mode.sh
+
+      # A push of main without evidence that its tree was tested fails here, before any install: no heavy work in the CI
+      # and no green without evidence.
+      - name: Require the evidence of the release gate
+        if: steps.mode.outputs.evidence == 'missing'
+        run: |
+          echo '::error::No evidence that this commit was tested (no release merge of a staging commit with the same tree whose release gate passed). No run in the CI can make up for it, and the release gate judges no merged pull request: merge the next release pull request into main with a green release gate, whose push carries the evidence.'
+          exit 1
+
+      # A push of develop compares itself with the newest earlier commit of develop that passed, so the changes of a run
+      # that a newer push cancelled are tested by the newer one. Without such a commit the whole suite runs.
+      - name: Find the last tested commit
+        id: since
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: bash scripts/checks/last-tested.sh
+
+      - name: Determine test scope
+        id: scope
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE: ${{ github.base_ref || inputs.base }}
+          SINCE: ${{ steps.since.outputs.since }}
+        run: bash scripts/checks/jest-scope.sh
+
+      - name: Use Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      # The installed packages, saved by the job types. The key holds the package files, so a change of one of them
+      # installs anew here, as npm ci does without a cache.
+      - name: Restore the installed packages
+        id: packages
+        if: steps.mode.outputs.evidence == 'false'
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            node_modules
+            e2e-stack/node_modules
+          key: packages-${{ runner.os }}-${{ runner.arch }}-node-${{ env.NODE_VERSION }}-${{ hashFiles('package.json', 'package-lock.json', '.npmrc', 'e2e-stack/package.json', 'e2e-stack/package-lock.json') }}
+
+      # After a change of a package file: the downloads the job types saved last (see the job lint).
+      - name: Restore the downloaded packages
+        if: steps.mode.outputs.evidence == 'false' && steps.packages.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.npm
+          key: downloads-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json', 'e2e-stack/package-lock.json') }}
+          restore-keys: downloads-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Install packages
+        if: steps.mode.outputs.evidence == 'false' && steps.packages.outputs.cache-hit != 'true'
+        run: npm ci --no-audit --no-fund
+
+      # The step always runs, so the check cannot be defeated by a skip. The whole suite for
+      # empty/infra/unsafe/deleted/unmapped changes; related tests for changed src/ or functions/ files; none when the
+      # change touches only paths that no Jest test reads, and on a push of main with evidence.
+      - name: Run tests
+        env:
+          CI: 'true'
+          MODE: ${{ steps.mode.outputs.evidence != 'false' && 'none' || steps.scope.outputs.mode }}
+          FILES: ${{ steps.scope.outputs.files }}
+        run: node scripts/checks/jest-part.mjs 3/3
+
+  # The required check: green only when the type check and every part of the unit tests passed. It also runs after a red
+  # part, and a skipped, cancelled or unknown result fails it.
+  build:
+    name: Build and test
+    needs: [types, tests-1, tests-2, tests-3]
+    if: ${{ !cancelled() && ((github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/staging' || github.ref == 'refs/heads/main')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && ((github.base_ref == 'staging' && github.head_ref == 'develop') || (github.base_ref == 'main' && github.head_ref == 'staging'))) || (github.event_name == 'workflow_dispatch')) }}
+    runs-on: ubuntu-latest
+    permissions: {}
+    timeout-minutes: 2
+    concurrency:
+      group: light-${{ github.run_id }}-build
+      queue: max
+    steps:
+      # CI start rule: this step fails, before any checkout, a dispatch for a head that is no longer the tip of the
+      # branch, and a pull_request run that is no release pull request when compared case-sensitively (GitHub's
+      # expressions compare case-insensitively, so a branch `Develop` into staging passes the job condition). Failing,
+      # not skipping: a skipped required check counts as passed. It costs a runner for seconds, only in those cases.
+      - name: Stop unless this run may start
+        if: github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request'
+        env:
+          EVENT: ${{ github.event_name }}
+          HEAD_INPUT: ${{ inputs.head }}
+          HEAD_REF: ${{ github.head_ref }}
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ "$EVENT" = workflow_dispatch ]; then
+            if [ "$HEAD_INPUT" != "$GITHUB_SHA" ]; then
+              echo "::error::The branch moved after the gate's check (dispatched for ${HEAD_INPUT}, the branch is at ${GITHUB_SHA}); the new head needs its own dispatch."
+              exit 1
+            fi
+            exit 0
+          fi
+          if [ "$HEAD_REPO" = "$REPO" ] && { { [ "$BASE_REF" = staging ] && [ "$HEAD_REF" = develop ]; } || { [ "$BASE_REF" = main ] && [ "$HEAD_REF" = staging ]; }; }; then
+            exit 0
+          fi
+          echo "::error::Not a release pull request (head ${HEAD_REPO}:${HEAD_REF} into ${BASE_REF}, compared case-sensitively); light checks start only after Review 1."
+          exit 1
+
+      - name: Require the type check and every part of the unit tests
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Type check and unit tests: ${RESULTS}"
+          if [ "$RESULTS" != 'success success success success' ]; then
+            echo '::error::The type check or a part of the unit tests did not pass; see its job.'
+            exit 1
+          fi
 
   # The commit statuses of a dispatch into develop, because GitHub counts no check run of a dispatch: announce sets
-  # them to pending, report to the result of the two jobs above, whatever it is. Both check out nothing and run nothing
+  # them to pending, report to the result of lint and build, whatever it is. Both check out nothing and run nothing
   # of the pull request. A head that is no longer the tip gets none, and a report that could not be sent leaves pending,
   # which is no result: re-run the job. report also sets `heavy test rows`, the verdict of the job lint on the rows of the
   # test runs the pull request touches. It is no light check: the Hub knows it by this name and holds Ready and the merge

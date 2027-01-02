@@ -290,7 +290,8 @@
       "node_modules/(?!(@dfx.swiss|@scure|@noble|@solana|@trezor|bitcoinjs-lib|bitcoinjs-message|tronweb|tweetnacl)/)"
     ],
     "testPathIgnorePatterns": [
-      "/node_modules/"
+      "/node_modules/",
+      "<rootDir>/src/__tests__/passkey-reload-cases.ts"
     ],
     "setupFilesAfterEnv": [
       "<rootDir>/src/setupTests.ts"
