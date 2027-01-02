@@ -232,7 +232,13 @@ test('the main action of a phone stays at the bottom edge, on a short page and o
 });
 
 test('on the narrowest phone', async ({ page }) => {
-  await openGallery(page, 'light', NARROW);
+  // The long amount steps down when its line gets narrow. An error of that opens the overlay, which fails the test.
+  await openGallery(page, 'light', { ...NARROW, width: 600 });
+  const sizeOfLong = () =>
+    page.getByText('1,234,567,890.12', { exact: true }).evaluate((amount) => getComputedStyle(amount).fontSize);
+  expect(await sizeOfLong()).toBe('36px');
+  await page.setViewportSize(NARROW);
+  await expect.poll(sizeOfLong).toBe('20px');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(NARROW.width);
 
   // An amount stands in one line and within it; the long one in the size of a title.

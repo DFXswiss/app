@@ -206,7 +206,8 @@ describe('card', () => {
       fonts(faces);
       const { unmount } = render(<Amount label="Balance" value="12,345.67" unit="CHF" />);
       const amount = screen.getByText('12,345.67');
-      expect(observe).toHaveBeenCalledWith(amount.parentElement);
+      // Not the line, whose height the size of the amount changes: a browser reports that as an uncaught error.
+      expect(observe.mock.calls).toEqual([[screen.getByText('Balance')]]);
       expect(amount).not.toHaveClass('ds-amount-small');
       line = 50;
       measures[0]();

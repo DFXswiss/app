@@ -17,7 +17,8 @@ function useFittingAmount(): RefObject<HTMLSpanElement | null> {
     };
     fit();
     const widths = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(fit);
-    widths?.observe(amount.parentElement as HTMLElement);
+    // The label is as wide as the line. The line itself gets another height here, which the browser reports as an error.
+    widths?.observe(amount.parentElement?.previousElementSibling as Element);
     const fonts = document.fonts as FontFaceSet | undefined;
     fonts?.addEventListener('loadingdone', fit);
     return () => {
