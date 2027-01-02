@@ -98,9 +98,13 @@ function PreparedPayment({
 }
 
 // The prepared payments that still hold coins. wallet-api names the end of each and sends no event for it, so the view
-// follows it by itself: at that moment the payment is shown no longer, and the account is read once for what its coins do
-// now. Each payment that is over is read for once only, whatever the answer says; one that failed is not repeated.
-function useHeldPayments({ prepared = [] }: KeySet, load: OwnKeys['load']): WalletUltraPreparedPayment[] {
+// follows it by itself: at that moment the payment is shown no longer, and the account is read for what its coins do now.
+// A read that fails is repeated until one answers (useOwnKeys); after an answer, whatever it says, this payment is not
+// read for again.
+function useHeldPayments(
+  { prepared = [] }: KeySet,
+  loadUntilAnswered: OwnKeys['loadUntilAnswered'],
+): WalletUltraPreparedPayment[] {
   const [, setPassed] = useState(0);
   const asked = useRef(new Set<string>());
   const held = prepared.filter(({ expiresAt }) => !isOver(expiresAt));
@@ -113,8 +117,7 @@ function useHeldPayments({ prepared = [] }: KeySet, load: OwnKeys['load']): Wall
   useEffect(() => {
     if (over.every((id) => asked.current.has(id))) return;
     over.forEach((id) => asked.current.add(id));
-    // Whether it failed says `keys.failed`.
-    load().catch(() => undefined);
+    loadUntilAnswered();
   }, [over.join()]);
 
   return held;
@@ -134,7 +137,7 @@ function Overview({
   const { translate, locale } = useSettingsContext();
   const t = (key: string, params?: Record<string, string>) => translate('screens/home', key, params);
   const { spendable = 0, bound } = wallet;
-  const prepared = useHeldPayments(wallet, keys.load);
+  const prepared = useHeldPayments(wallet, keys.loadUntilAnswered);
   const blocked = wallet.balance.total > 0 && spendable === 0;
   const history = accountHistory(wallet, t, locale);
 

@@ -20,8 +20,8 @@ registers nothing. Its own-key wallets follow wallet-api:
 | the account view with `ownKeys: true`                                                                       | also the setups under "Your own keys only" (MS-1) and the list of the key sets of the account    |
 
 An account view without `ownKeys`, a 404 and the refusal `WalletFeatureDisabled` are answers: the page does not ask again
-until it is opened anew. Any other failure of a first load says nothing about what wallet-api has; the page asks again
-with the next live update, and a later one keeps the data shown, marked as older.
+until it is opened anew. Any other failure of a first load says nothing about what wallet-api has; the page repeats the
+read by itself and also asks with the next live update, and a later failure keeps the data shown, marked as older.
 
 Every newer answer counts for the views that are open as well:
 
@@ -47,16 +47,18 @@ The own-key views follow the live updates of the open session. They have no manu
 compares a key set with the node anew, so a control could only read the stored state again (APP-2, open). A wallet whose
 first load failed shows its sentence with "Try again", which repeats that failed read, as the other pages of the wallet
 do; the next live update loads it too. No view asks for news by a timer:
-the end of a first scan reaches Receive as an event of wallet-api (RCV-4). The one timer of these views waits for the end
-of a lifetime wallet-api named, of a prepared payment (MS-9, MS-16) or of a proof request (MS-6). Without internet they
-show "Your own-key wallets are not available offline."; while the switch `walletOfflineView` is on, the offline view of
+the end of a first scan reaches Receive as an event of wallet-api (RCV-4). Two timers stand in these views. One waits for
+the end of a lifetime wallet-api named, of a prepared payment (MS-9, MS-16) or of a proof request (MS-6). The other
+repeats a read of the account view that failed, after a live update or after the end of a prepared payment, and stops
+with the first answer. Without internet they show "Your own-key wallets are not available offline."; while the switch `walletOfflineView` is on, the offline view of
 the desk takes the place of the page.
 
 What follows the live updates, and how (CONTRIBUTING.md, "Hard rule: events, not polling"):
 
 - The account view is read again on each live version. A read of a change that fails is repeated by itself after 1 s,
   2 s, 4 s and so on up to 30 s, until one answers, the session ends, the internet is lost or the page closes; the news
-  of a change never waits for the next change. Of answers that overtake each other the newest account stays, also when
+  of a change never waits for the next change. The read after the end of a prepared payment (MS-16) follows the same
+  rule. An answer that wallet-api has no such wallets is not repeated. Of answers that overtake each other the newest account stays, also when
   a read asked after it failed.
 - The send reads the display currency, wallet-api's fees, the prices of one bitcoin and the value of the typed amount
   again on each live version while its form shows. A payment that is prepared is left alone: under its review nothing of
@@ -151,8 +153,10 @@ the next answer: after another event of the account, or when the page is shown a
   moment the review, the confirmation, the signing and "Confirm again" end with the sentence for an expired payment, also
   while an answer of wallet-api to one of them is still to come; no submit starts after it. A payment wallet-api
   still lists for the key set, after a reload for example, is shown with "Discard", and no second one is prepared beside
-  it. When its time ends the overview shows it no longer and reads the account once; Send is offered as that answer says.
-  A read that fails is not repeated by itself, the data shown is marked as older. On a device whose clock is ahead a
+  it. When its time ends the overview shows it no longer and reads the account; Send is offered as that answer says. A
+  read that fails is repeated by itself after 1 s, 2 s, 4 s and so on up to 30 s, until one answers, the session ends,
+  the internet is lost or the page closes, also when another view of the wallet was opened meanwhile; until then the data
+  shown is marked as older. After an answer the account is not read again for this payment. On a device whose clock is ahead a
   payment can end early on the page; what its coins do is wallet-api's answer. The idle lock stays as it is, and the
   signing view says so beside the time.
 - **MS-17 Remove.** "Remove from this account" deletes the registration at wallet-api, which refuses it while a payment

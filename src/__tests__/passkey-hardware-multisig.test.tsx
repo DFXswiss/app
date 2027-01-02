@@ -265,7 +265,7 @@ describe('a wallet of own keys', () => {
   });
 
   // CONTRIBUTING.md, hard rule on events, point 1: wallet-api names the end of a prepared payment, so the overview knows
-  // the moment. It reads the account once then, and never again by itself.
+  // the moment. It reads the account then, repeats that read while it fails (useOwnKeys), and never asks after an answer.
   describe('a prepared payment whose time ends while the overview is open', () => {
     const MINUTE = 60_000;
     const held = (preparedId: string, minutes: number) => ({
@@ -285,10 +285,12 @@ describe('a wallet of own keys', () => {
       });
 
     // The account view as the page of DFX Ultra reads it for the open session; the desk takes the page away with a lock.
-    function Account({ session }: { session: ReturnType<typeof openSession> }) {
-      const keys = useOwnKeys(session, true);
+    let load!: () => Promise<unknown>;
+    function Account({ session, online = true }: { session: ReturnType<typeof openSession>; online?: boolean }) {
+      const keys = useOwnKeys(session, online);
+      load = keys.load;
       const start = { id: 'set-1' };
-      return keys.offered ? <OwnKeysPage {...{ session, start, keys, online: true, onHeld, onLeave }} /> : null;
+      return keys.offered ? <OwnKeysPage {...{ session, start, keys, online, onHeld, onLeave }} /> : null;
     }
 
     async function openAccount(wallet: KeySet) {
@@ -363,15 +365,84 @@ describe('a wallet of own keys', () => {
       expect(reads()).toBe(2);
     });
 
-    it('says that the data is older when that read fails, and does not repeat it', async () => {
+    it('says that the data is older when that read fails, and repeats it until one answers', async () => {
       await openAccount(holding(held('prep-1', 60)));
       mockClient.ultraAccount.mockRejectedValue(new Error('network'));
       await pass(60 * MINUTE);
       expect(screen.getByRole('alert')).toHaveTextContent(OLDER);
       expect(shown()).toEqual([]);
       expect(send()).not.toBeInTheDocument();
+      expect(reads()).toBe(2);
+      // Each wait is longer than the one before, up to half a minute, and ends in one read.
+      for (const [index, delay] of [1000, 2000, 4000, 8000, 16_000, 30_000, 30_000].entries()) {
+        await pass(delay - 1);
+        expect(reads()).toBe(index + 2);
+        await pass(1);
+        expect(reads()).toBe(index + 3);
+      }
+      expect(screen.getByRole('alert')).toHaveTextContent(OLDER);
+      expect(send()).not.toBeInTheDocument();
+
+      mockClient.ultraAccount.mockResolvedValue(free());
+      await pass(30_000);
+      expect(reads()).toBe(10);
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(send()).toBeInTheDocument();
+      await pass(24 * 60 * MINUTE);
+      expect(reads()).toBe(10);
+      expect(waitingTimers()).toBe(0);
+    });
+
+    it.each<[string, (view: Awaited<ReturnType<typeof openAccount>>) => void | Promise<void>]>([
+      ['the page was left', (view) => view.unmount()],
+      ['the session ended', () => setOpenPasskey(undefined)],
+      ['the internet was lost', (view) => view.rerender(<Account session={openSession()} online={false} />)],
+    ])('is read for no more once %s while that read is repeated', async (_name, end) => {
+      const view = await openAccount(holding(held('prep-1', 60)));
+      mockClient.ultraAccount.mockRejectedValue(new Error('network'));
+      await pass(60 * MINUTE);
+      await pass(1000);
+      expect(reads()).toBe(3);
+      await act(async () => end(view));
+      await pass(24 * 60 * MINUTE);
+      expect(reads()).toBe(3);
+      expect(waitingTimers()).toBe(0);
+    });
+
+    it('is read for no more once another read has answered', async () => {
+      await openAccount(holding(held('prep-1', 60)));
+      mockClient.ultraAccount.mockRejectedValueOnce(new Error('network')).mockResolvedValue(free());
+      await pass(60 * MINUTE);
+      await act(async () => void (await load()));
+      expect(send()).toBeInTheDocument();
+      expect(reads()).toBe(3);
+      await pass(24 * 60 * MINUTE);
+      expect(reads()).toBe(3);
+      expect(waitingTimers()).toBe(0);
+    });
+
+    it('is read for again also when another view of the wallet was opened after the failure', async () => {
+      await openAccount(holding(held('prep-1', 60)));
+      mockClient.ultraAccount.mockRejectedValueOnce(new Error('network')).mockResolvedValue(free());
+      await pass(60 * MINUTE);
+      await click('Wallet sheet');
+      await pass(1000);
+      expect(reads()).toBe(3);
+      await click('Back');
+      expect(send()).toBeInTheDocument();
+    });
+
+    it.each([
+      ['its 404', coded('NotFound', { statusCode: 404 })],
+      ['its feature switched off', coded('WalletFeatureDisabled')],
+    ])('is read for once when wallet-api answers with %s', async (_name, refusal) => {
+      await openAccount(holding(held('prep-1', 60)));
+      mockClient.ultraAccount.mockRejectedValue(refusal);
+      await pass(60 * MINUTE);
+      expect(screen.queryByTestId('multisig-wallet')).not.toBeInTheDocument();
       await pass(24 * 60 * MINUTE);
       expect(reads()).toBe(2);
+      expect(waitingTimers()).toBe(0);
     });
 
     it('is not shown when its time was over before the overview opened, and the account is read once', async () => {

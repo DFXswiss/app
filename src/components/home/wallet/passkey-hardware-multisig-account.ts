@@ -61,6 +61,11 @@ export interface OwnKeys {
   failed: boolean;
   /** Reads the account view now; its answer holds no wallet of `changed` either. */
   load(): Promise<WalletUltraAccount>;
+  /**
+   * Reads the account view now for a change whose moment the page knows by itself. A read that fails is repeated as the
+   * one of a live update is ({@link ownKeysRetryDelay}), also when the view that asked is closed; `failed` says so.
+   */
+  loadUntilAnswered(): void;
 }
 
 // What the loads of one session found: the last answer, or that wallet-api has no such answer for this account.
@@ -97,7 +102,7 @@ interface Answers {
   shown: number;
   // The newest read whose account is shown.
   account: number;
-  // That read failed: the account on the screen is of a read before it.
+  // That read failed without an answer: the account on the screen is of a read before it.
   failed: boolean;
   // The account as wallet-api last answered it, to tell a change from the same answer once more (noteNews).
   news: { current: string | undefined };
@@ -113,7 +118,8 @@ function noAnswers(token: string): Answers {
  * 404, or its feature switched off) is not asked again by itself while the page is open, and takes back what an answer
  * before it offered. A read of a change that failed for another reason is repeated by itself ({@link ownKeysRetryDelay})
  * until one answers, the session ends, the internet is lost or the page closes: the news of that change never waits for
- * the next one. Of answers that overtake each other the newest account stays, also when a read asked after it failed.
+ * the next one. The same holds for a change whose moment the page knows by itself (`loadUntilAnswered`).
+ * Of answers that overtake each other the newest account stays, also when a read asked after it failed.
  * A change that the safety poll finds while the stream is down is logged as a defect of the event path, also the one that
  * takes the shown account away (wallet-api's 404 or its feature switched off).
  * Nothing is asked for a session that is no longer the open one.
@@ -125,6 +131,8 @@ export function useOwnKeys(session: OpenPasskey, online: boolean): OwnKeys {
   const answers = useRef<Answers>(noAnswers(token));
   if (answers.current.token !== token) answers.current = noAnswers(token);
   const [view, setView] = useState<View>();
+  // How often a view asked for a read of its own that is repeated until it is answered.
+  const [wanted, setWanted] = useState(0);
 
   async function read(polled: boolean): Promise<WalletUltraAccount> {
     const open = () => sameSession(getOpenPasskey(), session);
@@ -140,8 +148,8 @@ export function useOwnKeys(session: OpenPasskey, online: boolean): OwnKeys {
       // An answer that was asked for later is shown already: this failure says nothing about it.
       if (open() && own > order.shown) {
         order.shown = own;
-        order.failed = true;
-        if (isWithdrawn(error)) {
+        order.failed = !isWithdrawn(error);
+        if (!order.failed) {
           // That wallet-api has no own-key wallets is an answer: no account of a read before it comes back. Where it
           // takes an account off the screen that no event took off, the safety poll found the change.
           noteNews(order.news, WITHDRAWN, polled);
@@ -180,7 +188,8 @@ export function useOwnKeys(session: OpenPasskey, online: boolean): OwnKeys {
 
   const liveSeen = useRef(live);
   useEffect(() => {
-    // Only the version the safety poll raised makes a read of the poll; opening the page or a new session does not.
+    // Only the version the safety poll raised makes a read of the poll; opening the page, a new session or a view that
+    // asks does not.
     const polled = liveSeen.current !== live && liveVersionPolled();
     liveSeen.current = live;
     if (!ultra || !online || absent) return;
@@ -202,7 +211,7 @@ export function useOwnKeys(session: OpenPasskey, online: boolean): OwnKeys {
       stopped = true;
       clearTimeout(timer);
     };
-  }, [token, ultra, online, live]);
+  }, [token, ultra, online, live, wanted]);
 
   return {
     offered: ultra && account?.ownKeys === true,
@@ -210,5 +219,6 @@ export function useOwnKeys(session: OpenPasskey, online: boolean): OwnKeys {
     changed: shown?.changed ?? [],
     failed: shown?.failed === true,
     load,
+    loadUntilAnswered: () => setWanted((count) => count + 1),
   };
 }

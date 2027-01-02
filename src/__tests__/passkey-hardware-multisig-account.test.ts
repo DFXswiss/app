@@ -147,6 +147,19 @@ describe('a read of the own-key wallets that fails after an event', () => {
     expect(mockAccount).toHaveBeenCalledTimes(2);
   });
 
+  it('is not repeated once a read of somebody else was answered that it has no such wallets', async () => {
+    jest.useFakeTimers();
+    const view = await open();
+    mockAccount
+      .mockRejectedValueOnce(coded('x', { statusCode: 503 }))
+      .mockRejectedValue(coded('x', { statusCode: 404 }));
+    await news(view);
+    await act(async () => void (await view.result.current.load().catch(() => undefined)));
+    expect(view.result.current.offered).toBe(false);
+    await wait(10 * 60_000);
+    expect(mockAccount).toHaveBeenCalledTimes(3);
+  });
+
   it('keeps the newest success that arrives after it, and stays failed until a newer read answers', async () => {
     jest.useFakeTimers();
     const view = await open();
@@ -182,6 +195,53 @@ describe('a read of the own-key wallets that fails after an event', () => {
     await act(async () => late(accountView([SET])));
     await older;
     expect(view.result.current).toMatchObject({ wallets: [PAID], failed: false });
+  });
+});
+
+// The page knows the moment of some changes by itself, such as the end of a prepared payment.
+describe('a read a view asks for until it is answered', () => {
+  const PAID = { ...SET, spendable: 1 };
+  const ask = (view: Awaited<ReturnType<typeof open>>) => act(async () => view.result.current.loadUntilAnswered());
+
+  it('is sent at once, repeated with the growing delay, and not after its answer', async () => {
+    jest.useFakeTimers();
+    const view = await open();
+    mockAccount
+      .mockRejectedValueOnce(coded('x', { statusCode: 503 }))
+      .mockRejectedValueOnce(coded('x', { statusCode: 503 }))
+      .mockResolvedValue(accountView([PAID]));
+    await ask(view);
+    expect(mockAccount).toHaveBeenCalledTimes(2);
+    expect(view.result.current).toMatchObject({ wallets: [SET], failed: true });
+    await wait(ownKeysRetryDelay(1));
+    expect(mockAccount).toHaveBeenCalledTimes(3);
+    await wait(ownKeysRetryDelay(2) - 1);
+    expect(mockAccount).toHaveBeenCalledTimes(3);
+    await wait(1);
+    expect(view.result.current).toMatchObject({ wallets: [PAID], failed: false });
+    await wait(10 * 60_000);
+    expect(mockAccount).toHaveBeenCalledTimes(4);
+  });
+
+  it('takes the place of the repetition that waits, so one timer stands', async () => {
+    jest.useFakeTimers();
+    const view = await open();
+    mockAccount.mockRejectedValue(coded('x', { statusCode: 503 }));
+    await news(view);
+    await ask(view);
+    expect(mockAccount).toHaveBeenCalledTimes(3);
+    await wait(ownKeysRetryDelay(1));
+    expect(mockAccount).toHaveBeenCalledTimes(4);
+  });
+
+  it('waits for the internet', async () => {
+    const view = await open();
+    view.rerender({ current: session(), on: false });
+    await ask(view);
+    expect(mockAccount).toHaveBeenCalledTimes(1);
+    view.rerender({ current: session(), on: true });
+    await act(async () => undefined);
+    expect(mockAccount).toHaveBeenCalledTimes(2);
   });
 });
 
