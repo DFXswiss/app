@@ -5,6 +5,7 @@ const mockStatus = jest.fn();
 // wallet-api's list of the payments the wallet sent for a swap; without a script of a case it names none.
 const mockSwapRows = jest.fn();
 jest.mock('../components/home/wallet/passkey-payment', () => ({
+  PASSKEY_PAYMENT_IN_FLIGHT: 'Another payment from your account is still being sent.',
   sendPasskeyPayment: (...args: unknown[]) => mockSendPayment(...args),
   resubmitSellPayment: (failure: unknown) => mockResubmit(failure),
 }));
@@ -57,6 +58,7 @@ const PAIR: SwapPair = {
 const swapOrder = (patch: Partial<SwapOrder> = {}): SwapOrder =>
   ({
     id: 5,
+    uid: 'Q5',
     amount: 0.01,
     estimatedAmount: 0.00994,
     depositAddress: DEPOSIT,
@@ -166,6 +168,21 @@ describe('payBitcoinSwap', () => {
       text: PASSKEY_ERROR_PAYMENT_MISMATCH,
     });
     await expect(payBitcoinSwap(PAIR, swapOrder({ expiryDate: undefined }))).resolves.toEqual({ kind: 'expired' });
+    expect(mockSendPayment).not.toHaveBeenCalled();
+  });
+
+  // The payment names its order to wallet-api, and only by that is it found again after a reload of the tab
+  // (restoreBitcoinSwap). An order without a public id would be paid as a payment like any other.
+  it.each([
+    ['no public id', undefined],
+    ['an empty public id', ''],
+  ])('prepares nothing for an order with %s', async (_, uid) => {
+    paying(DEPOSIT, BigInt(1_000_000));
+    await expect(payBitcoinSwap(PAIR, swapOrder({ uid }))).resolves.toEqual({
+      kind: 'failed',
+      text: PASSKEY_ERROR_PAYMENT_MISMATCH,
+    });
+    expect(mockSwapRows).not.toHaveBeenCalled();
     expect(mockSendPayment).not.toHaveBeenCalled();
   });
 
@@ -793,7 +810,7 @@ describe('a reload of the tab with a payment on its way', () => {
     expect(mockSendPayment).not.toHaveBeenCalled();
   });
 
-  it('does not hand back a payment this tab saw go out, and asks before a payment only once per session', async () => {
+  it('does not hand back a payment this tab saw go out, and asks before every payment', async () => {
     paying(DEPOSIT, BigInt(1_000_000));
     await expect(payBitcoinSwap(PAIR, order)).resolves.toEqual({ kind: 'sent', paymentId: 'txid-1' });
     expect(mockSwapRows).toHaveBeenCalledTimes(1);
@@ -802,11 +819,101 @@ describe('a reload of the tab with a payment on its way', () => {
     await expect(restoreBitcoinSwap([PAIR])).resolves.toBeUndefined();
     expect(mockSwapRows).toHaveBeenCalledTimes(2);
     await expect(payBitcoinSwap(PAIR, swapOrder({ id: 6 }))).resolves.toEqual({ kind: 'sent', paymentId: 'txid-1' });
-    expect(mockSwapRows).toHaveBeenCalledTimes(2);
+    expect(mockSwapRows).toHaveBeenCalledTimes(3);
 
     // The tab loaded again does not know it: the same row is a payment on its way.
     reloadTab();
     await expect(restoreBitcoinSwap([PAIR])).resolves.toMatchObject({ follow: 'txid-1' });
+  });
+
+  // The order of events: a tab signs a payment and is loaded again while its submit is on its way. The page of the new
+  // tab reads wallet-api's list before the submit arrives there, so the list names nothing. Then wallet-api takes the
+  // payment. The next payment reads the list again, directly before it prepares anything, and finds it.
+  it('finds a payment that reached wallet-api only after the page had read its list', async () => {
+    const session = reloadTab();
+    mockSwapRows.mockResolvedValueOnce([]);
+    await expect(restoreBitcoinSwap([PAIR])).resolves.toBeUndefined();
+
+    mockSwapRows.mockResolvedValueOnce([row()]);
+    await expect(payBitcoinSwap(PAIR, swapOrder({ id: 6 }))).resolves.toEqual({ kind: 'followed', kept: restored });
+    expect(mockSwapRows).toHaveBeenCalledTimes(2);
+    expect(mockSendPayment).not.toHaveBeenCalled();
+    expect(heldSwapPayment(session)).toEqual(restored);
+  });
+
+  // With two pairs a payment can be on its way to the target of the other pair. The payment asks with its own pair
+  // alone and cannot show that one as the kept payment; it pays nothing beside it all the same.
+  it('prepares nothing beside a payment on its way to another target', async () => {
+    const session = reloadTab();
+    const other = row({ txid: 'e', swap: { orderUid: 'Q2', targetAssetId: 'USDT', targetAmount: '9' } });
+    mockSwapRows.mockResolvedValue([other]);
+    await expect(payBitcoinSwap(PAIR, order)).resolves.toEqual({
+      kind: 'failed',
+      text: 'Another payment from your account is still being sent.',
+    });
+    expect(mockSendPayment).not.toHaveBeenCalled();
+    expect(heldSwapPayment(session)).toBeUndefined();
+
+    // A payment of the paid pair that is on its way as well is the one the page shows.
+    mockSwapRows.mockResolvedValue([other, row()]);
+    await expect(payBitcoinSwap(PAIR, order)).resolves.toEqual({ kind: 'followed', kept: restored });
+    expect(mockSendPayment).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['confirmed', { status: 'confirmed' }],
+    ['cancelled', { status: 'replaced', cancellation: { state: 'cancelled' } }],
+    ['rejected', { status: 'rejected' }],
+  ])('pays beside a payment to another target that wallet-api lists as %s', async (_, state) => {
+    reloadTab();
+    mockSwapRows.mockResolvedValue([
+      row({ txid: 'e', swap: { orderUid: 'Q2', targetAssetId: 'USDT', targetAmount: '9' }, ...state }),
+    ]);
+    paying(DEPOSIT, BigInt(1_000_000));
+    await expect(payBitcoinSwap(PAIR, order)).resolves.toEqual({ kind: 'sent', paymentId: 'txid-1' });
+  });
+
+  // The order of events: the payment asks wallet-api for the list of the open session; before the answer comes, that
+  // session ends and another one opens. The answer says nothing about the payments of the new session.
+  it('prepares nothing when another session opened while wallet-api was asked', async () => {
+    reloadTab();
+    let answer: (rows: unknown[]) => void = () => undefined;
+    mockSwapRows.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const payment = payBitcoinSwap(PAIR, order);
+    const other = { ...PRF, token: 'other-token', accountId: 'account-2' };
+    setOpenPasskey(other);
+    answer([]);
+    await expect(payment).resolves.toEqual({ kind: 'failed', text: PASSKEY_ERROR_NOT_SENT });
+    expect(mockSendPayment).not.toHaveBeenCalled();
+    expect(heldSwapPayment(other)).toBeUndefined();
+  });
+
+  // The kept signed payment is memory of its session. A session that opens later with the same token and passkey does
+  // not get it back with its Try again: it finds the payment in wallet-api's list and follows it.
+  it('keeps no signed payment beyond its session, also for a session with the same token', async () => {
+    lostAnswer();
+    await expect(payBitcoinSwap(PAIR, order)).resolves.toMatchObject({ kind: 'kept' });
+    expect(heldSwapPayment(PRF)).toBeDefined();
+
+    setOpenPasskey(undefined);
+    const again = { ...PRF };
+    setOpenPasskey(again);
+    expect(heldSwapPayment(again)).toBeUndefined();
+    mockSwapRows.mockResolvedValue([row()]);
+    await expect(restoreBitcoinSwap([PAIR])).resolves.toEqual(restored);
+    expect(mockResubmit).not.toHaveBeenCalled();
+  });
+
+  // The order of events: the submit is on its way when the session ends and another one opens; then it fails.
+  it('keeps nothing for a session that ended while the payment was submitted', async () => {
+    const other = { ...PRF, token: 'other-token', accountId: 'account-2' };
+    signing(async () => {
+      setOpenPasskey(other);
+      throw submitFailure('submit-refused', { code: 'Busy', retryable: true });
+    });
+    await expect(payBitcoinSwap(PAIR, order)).resolves.toEqual({ kind: 'failed', text: 'Busy.' });
+    expect(heldSwapPayment(other)).toBeUndefined();
+    expect(heldSwapPayment(PRF)).toBeUndefined();
   });
 
   it('leaves to the history what ended, what is no swap and what the page cannot show', async () => {

@@ -2,113 +2,157 @@
 
 // Builds the DFX API for page-stack.sh: file by file without the type check, whose memory a test VM of 2 GiB does not
 // have (the API's own CI checks the types), with the assets nest-cli.json names. The output is that of `nest build`.
-// Only the files with database columns are translated together with what they import: a column takes its type from there.
+// Only files with decorated fields are translated with the type check: a database column takes its type from there.
 //   node page-stack-api-build.js <checkout of the API with its packages>
 
 const fs = require('node:fs');
 const path = require('node:path');
 const { createRequire } = require('node:module');
 
-// How a file translated alone names the type of a decorated field from another file: a class, or else Object.
+// How a file translated alone names the type of a decorated parameter from another file: a class, or else Object.
 const IMPORTED_TYPE = /typeof \((_\w+) = typeof ([\w$.]+) !== "undefined" && \2\) === "function" \? \1 : Object/g;
 
-// The type check knows an enum there and names the type of its values, which the database columns need.
-function typeOf(value, isEntity) {
+// The type check knows an enum there and names the type of its values.
+function typeOf(value) {
   if (typeof value === 'function') return value;
-  // Nothing is there at run time for a type alias, so a column would get a guessed type.
-  if (!value && isEntity) throw new Error('page-stack-api-build.js cannot determine the type of a column');
   // An enum of numbers also holds the way back, from each number to its name.
   const names = Object.keys(value || {}).filter((name) => Number.isNaN(Number(name)));
   const kinds = [...new Set(names.map((name) => typeof value[name]))].join();
   return { string: String, number: Number }[kinds] ?? Object;
 }
 
-function withTypes(code, isEntity) {
-  const next = code.replace(IMPORTED_TYPE, `typeOf(typeof $2 !== "undefined" && $2, ${isEntity})`);
+function withTypes(code) {
+  const next = code.replace(IMPORTED_TYPE, `typeOf(typeof $2 !== "undefined" && $2)`);
   return next === code ? code : `${next}\n${typeOf}\n`;
 }
 
-// An entity, or a class whose columns entities embed.
-function hasColumns(file) {
-  return file.endsWith('.entity.ts') || /^\s*@\w*Column\(/m.test(fs.readFileSync(file, 'utf8'));
-}
-
-// Translates files with database columns as the full type check does: TypeScript itself names the type of each field,
-// also of one imported with `import type`, of which nothing is left at run time. The files they import are read, but of
-// the packages, because of the memory, only those they import a type from; an enum or a class of another package is
-// found at run time (typeOf).
-function translatorWithTypes(ts, files, options) {
-  const host = ts.createCompilerHost(options);
-  const importsType = (source, name) =>
+// Translates the files with a decorated field, as every database column is, the way the full type check does: TypeScript
+// reads all they import and names the type of each field itself, also of one imported with `import type`, of which
+// nothing is left at run time. It checks these files and what they use of the API, also its declaration files, because a
+// type it does not find would otherwise pass as `any`. Gives the code of each file with a decorated field, and the files
+// of the API that are imported, but not listed in its configuration.
+function translateWithTypes(ts, fileNames, options) {
+  const fieldsOf = (node) => {
+    const isField = ts.isPropertyDeclaration(node) || ts.isAccessor(node);
+    const fields = isField && ts.getDecorators(node)?.length ? [node] : [];
+    ts.forEachChild(node, (child) => void fields.push(...fieldsOf(child)));
+    return fields;
+  };
+  // Others see what such a file declares without an import: it is no module, names one in `/// <reference>`, or holds
+  // `declare global`, `declare module` or `export as namespace`.
+  const isGlobal = (source) =>
+    !ts.isExternalModule(source) ||
+    [source.typeReferenceDirectives, source.libReferenceDirectives, source.referencedFiles].flat().length > 0 ||
     source.statements.some(
-      ({ importClause: clause, moduleSpecifier }) =>
-        moduleSpecifier?.text === name &&
-        (clause?.isTypeOnly || clause?.namedBindings?.elements?.some(({ isTypeOnly }) => isTypeOnly)),
+      (node) =>
+        ts.isNamespaceExportDeclaration(node) ||
+        (ts.isModuleDeclaration(node) && (ts.isStringLiteral(node.name) || node.name.text === 'global')),
     );
-  host.resolveModuleNameLiterals = (names, from, _redirect, _options, source) =>
-    names.map(({ text }) => {
-      const { resolvedModule } = ts.resolveModuleName(text, from, options, host);
-      const isRead =
-        !resolvedModule?.isExternalLibraryImport ||
-        from.includes('/node_modules/') ||
-        (files.includes(from) && importsType(source, text));
-      return { resolvedModule: isRead ? resolvedModule : undefined };
-    });
-  const program = ts.createProgram(files, options, host);
+  const importsOf = (node) => {
+    const isImportCall = ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword;
+    const names = [
+      node.moduleSpecifier, // of `import` and `export … from`
+      ts.isExternalModuleReference(node) && node.expression, // `import … = require('…')`
+      ts.isImportTypeNode(node) && node.argument.literal, // `import('…').Type`
+      isImportCall && node.arguments[0],
+    ];
+    const literals = names.filter((found) => found && ts.isStringLiteralLike(found));
+    ts.forEachChild(node, (child) => void literals.push(...importsOf(child)));
+    return literals;
+  };
+  const cache = ts.createModuleResolutionCache(process.cwd(), (name) => name, options);
+  const listed = new Set(fileNames);
+  // A package, or a file the configuration does not list, can declare something for all as well, whichever file of the
+  // API imports it.
+  const others = new Set();
+  const isNeeded = (file) => {
+    const impliedNodeFormat = ts.getImpliedNodeFormatForFile(file, undefined, ts.sys, options);
+    const format = { languageVersion: options.target, impliedNodeFormat };
+    const source = ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), format, true);
+    for (const name of importsOf(source)) {
+      // A package can hold other types for `import` than for `require`.
+      const mode = ts.getModeForUsageLocation(source, name, options);
+      const { resolvedModule } = ts.resolveModuleName(name.text, file, options, ts.sys, cache, undefined, mode);
+      const found = resolvedModule?.resolvedFileName;
+      if (/\.[cm]?tsx?$/.test(found) && !listed.has(found)) others.add(found);
+    }
+    return isGlobal(source) || fieldsOf(source).length > 0;
+  };
+  const files = fileNames.filter(isNeeded);
+  // With `skipLibCheck` TypeScript would pass over the declaration files of the API as well.
+  const program = ts.createProgram([...files, ...others], { ...options, skipLibCheck: false });
   const checker = program.getTypeChecker();
 
-  const isTypeImport = (node) =>
-    ts.isIdentifier(node)
-      ? !!checker.getSymbolAtLocation(node)?.declarations?.some(ts.isTypeOnlyImportDeclaration)
-      : !!ts.forEachChild(node, isTypeImport);
-  // `any` is what the checker knows of a type it does not find: one of a package not read, or of a missing file.
-  const check = (node) => {
-    const isField = ts.isPropertyDeclaration(node) || ts.isAccessor(node);
-    if (isField && node.type && ts.getDecorators(node)?.length && isTypeImport(node.type)) {
-      const isKnown = !(checker.getTypeFromTypeNode(node.type).flags & ts.TypeFlags.Any);
-      assert(isKnown, `${node.getSourceFile().fileName}: cannot determine the type of ${node.name.getText()}`);
-    }
-    ts.forEachChild(node, check);
-  };
+  const sources = program.getSourceFiles().filter(({ fileName }) => !fileName.includes('/node_modules/'));
+  const errors = [
+    ...sources.flatMap((source) => [
+      ...program.getSyntacticDiagnostics(source),
+      ...program.getSemanticDiagnostics(source),
+    ]),
+    ...program.getGlobalDiagnostics(),
+  ];
+  assert(!errors.length, ts.formatDiagnostics(errors, ts.createCompilerHost(options)));
 
-  return (file) => {
-    const source = program.getSourceFile(file);
-    check(source);
-    let code;
-    program.emit(source, (_, text) => (code = text));
-    return code;
-  };
+  const codes = new Map();
+  for (const source of sources) {
+    const fields = fieldsOf(source);
+    for (const field of fields) {
+      // So names the checker what a package, whose files are not checked, does not find; `any` on purpose it names `any`.
+      const isKnown = checker.getTypeAtLocation(field).intrinsicName !== 'error';
+      assert(isKnown, `${source.fileName}: cannot determine the type of ${field.name.getText()}`);
+    }
+    if (!fields.length) continue;
+    program.emit(source, (_, text) => codes.set(source.fileName, text));
+    assert(codes.has(source.fileName), `${source.fileName}: TypeScript gives no code`);
+  }
+  return { codes, unlisted: sources.map(({ fileName }) => fileName).filter((name) => !listed.has(name)) };
+}
+
+// The files and the options of the build. Apart from `build`, so the memory of its check is free again afterwards.
+function configurationOf(ts, root) {
+  const configuration = ts.getParsedCommandLineOfConfigFile(
+    path.join(root, 'tsconfig.build.json'),
+    {},
+    { ...ts.sys, onUnRecoverableConfigFileDiagnostic: ({ messageText }) => assert(false, messageText) },
+  );
+  // Checked as it stands, with a file of TypeScript itself: some options need one that is switched off below.
+  const checked = ts.createProgram([ts.getDefaultLibFilePath(configuration.options)], configuration.options);
+  const errors = [...configuration.errors, ...checked.getOptionsDiagnostics()];
+  assert(!errors.length, ts.formatDiagnostics(errors, ts.createCompilerHost(configuration.options)));
+  // Only JavaScript is needed.
+  const switchedOff = [
+    'composite',
+    'declaration',
+    'emitDeclarationOnly',
+    'incremental',
+    'inlineSourceMap',
+    'sourceMap',
+  ];
+  const options = { ...configuration.options, noEmitOnError: false };
+  for (const name of switchedOff) options[name] = false;
+  return { fileNames: configuration.fileNames, options };
 }
 
 function build(root) {
   const ts = createRequire(path.join(root, 'package.json'))('typescript');
   const { assets } = JSON.parse(fs.readFileSync(path.join(root, 'nest-cli.json'), 'utf8')).compilerOptions;
-  const { fileNames, options } = ts.getParsedCommandLineOfConfigFile(
-    path.join(root, 'tsconfig.build.json'),
-    { declaration: false, incremental: false, sourceMap: false, types: [] },
-    { ...ts.sys, onUnRecoverableConfigFileDiagnostic: ({ messageText }) => assert(false, messageText) },
-  );
+  const { fileNames, options } = configurationOf(ts, root);
   const write = (file, text) => {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, text);
   };
 
-  const files = fileNames.filter((name) => /(?<!\.d)\.ts$/.test(name));
-  const entities = new Set(files.filter(hasColumns));
+  const { codes, unlisted } = translateWithTypes(ts, fileNames, options);
+  // JavaScript comes from .ts, .tsx, .mts and .cts, and none from a declaration file.
+  const extension = /(?<!\.d)\.([cm]?)tsx?$/;
+  const files = [...fileNames, ...unlisted].filter((name) => extension.test(name));
   const translateAlone = (file) =>
     ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: options, fileName: file }).outputText;
-  const translate = (names, translator, isEntity) => {
-    for (const file of names) {
-      const target = path.join(root, 'dist', path.relative(root, file)).replace(/\.ts$/, '.js');
-      write(target, withTypes(translator(file), isEntity));
-    }
-  };
-  translate(entities, translatorWithTypes(ts, [...entities], options), true);
-  translate(
-    files.filter((file) => !entities.has(file)),
-    translateAlone,
-    false,
-  );
+  for (const file of files) {
+    assert(!path.relative(root, file).startsWith('..'), `${file} is imported, but outside the API`);
+    const target = path.join(root, 'dist', path.relative(root, file)).replace(extension, '.$1js');
+    write(target, codes.get(file) ?? withTypes(translateAlone(file)));
+  }
   // The type check would also write the JSON files the code imports.
   for (const { include, outDir } of [...assets, { include: '**/*.json', outDir: 'dist/src' }]) {
     for (const name of fs.globSync(include, { cwd: path.join(root, 'src') })) {

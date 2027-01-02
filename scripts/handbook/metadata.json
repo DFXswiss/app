@@ -331,6 +331,10 @@
     "title": "Login: Trezor über Trezor Suite",
     "description": "Wallet-Auswahl → Hardware-Wallet → Trezor öffnet die Verbindungsseite im Ruhezustand: Blockchain-Auswahl, die vier Schritte (Trezor anschliessen, «Continue in Trezor Suite» klicken, den Schritten in Trezor Suite folgen – Desktop-App oder Suite Web in einem Chromium-Browser wie Chrome –, «Sign message» auf dem Trezor bestätigen) und die Schaltfläche «Continue in Trezor Suite». Trezor Connect 10 führt jeden Aufruf in Trezor Suite aus; die Seite erscheint so auch ohne laufende Suite, denn Suite wird erst mit dem Klick geöffnet. Nicht fotografiert: der Hinweis «Trezor Suite not available!», wenn Trezor Connect im Browser gar nicht starten kann, und die Adressliste nach der Verbindung (sie braucht eine Antwort von Trezor Suite). Die Adressliste prüft e2e-stack/specs/trezor-suite.spec.ts, den Hinweis src/__tests__/install-hint.test.tsx."
   },
+  "design-components": {
+    "title": "Gemeinsame Bausteine des Designs",
+    "description": "Jeder gemeinsame Baustein aus DESIGN.md (src/components/design) in allen Zuständen, hell und dunkel: Seitenrahmen mit Kopfzeile, Karte, Buttons, Textfeld, Auswahl, Segmentauswahl als Radiogruppe und als Tabs, Schalter und Kontrollkästchen, Zeilen, Mehr-Menü, aufklappbare Zeile, Hinweis und Plakette, Laden und leere Liste, Filterleiste, Tabs, Tabelle mit Seitenwechsel sowie Dialog. Gezeigt werden Ruhe, Hover, gedrückt, Tastaturfokus, deaktiviert, ladend und Fehler. Dazu kommen die geöffnete Auswahl, auch ohne Treffer und in einer aufgeklappten Zeile, das geöffnete Menü, der Dialog über der Seite, die aufgeklappte Liste und das Ergebnis eines Kopierens, die Ansicht auf einem Telefon (390 px) sowie die Darstellung mit erhöhtem Kontrast und mit den Farben des Systems. Die Seite hat keine Adresse in der App: nur der Test ruft sie in einem Entwicklungs-Build auf, und der produktive Build enthält sie nicht."
+  },
   "embedded-title": {
     "title": "Eingebettete Ansicht",
     "description": "Im Same-Origin-Iframe zeigt die Kopfzeile den Titel «DFX» statt «DFX services»: einmal auf der Startseite mit den Kacheln der Toolbox und einmal auf der angemeldeten Kontoseite mit dem Abschnitt «Activity». Vor dem Einbetten öffnet der Test die App im Hauptdokument auf demselben Origin; für die Kontoseite legt er den synthetischen Token vor der Navigation unter dfx.authenticationToken ab, statt eine session-Query zu verwenden. Der Test prüft zusätzlich, dass das Fehler-Overlay des Entwicklungsservers im Iframe nicht geöffnet ist."
@@ -474,6 +478,10 @@
   "support-message-origin": {
     "title": "Support-Ticket Herkunft",
     "description": "Staff-Thread: Kundennachrichten tragen E-Mail oder In-App. Eine Kundennachricht ohne Herkunft und die Antwort des Supports bleiben ohne Tag."
+  },
+  "support-customer-origins": {
+    "title": "Support-Ticket Kundenherkunft",
+    "description": "Support-Dashboard: Unter dem Namen des Tickets steht, über welche Wallets und Vermittler der Kunde zu DFX gekommen ist, höchstens zwei Labels und die Zahl der weiteren; der Tooltip nennt alle. Ein Kunde ohne Herkunft hat kein Label. Hell und dunkel, jeweils mit der Zeile unter dem Mauszeiger. Dazu die Zeile «Origin» in den Kontodaten des Tickets."
   },
   "subpage": {
     "title": "Unterseiten",

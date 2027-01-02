@@ -1,15 +1,13 @@
 import type { WalletBitcoinOutgoing } from '@dfx.swiss/core';
 import { PASSKEY_ERROR_NOT_SENT, PASSKEY_ERROR_PAYMENT_MISMATCH, passkeyErrorCode } from '../wallet/passkey-error-text';
 import { passkeyDismissed } from '../wallet/passkey-host';
-import { resubmitSellPayment, sendPasskeyPayment } from '../wallet/passkey-payment';
+import { PASSKEY_PAYMENT_IN_FLIGHT, resubmitSellPayment, sendPasskeyPayment } from '../wallet/passkey-payment';
 import {
   getOpenPasskey,
   keepSwapPayment,
   noteSwapPaymentSent,
-  noteSwapPaymentsRead,
   sameSession,
   swapPaymentSent,
-  swapPaymentsRead,
   type OpenPasskey,
 } from '../wallet/passkey-session';
 import { loadPasskeyPayment, readPasskeySwapPayments } from '../wallet/passkey-spendable';
@@ -113,8 +111,10 @@ function submitFailed(
   const { text, retry } = paymentFailure(error);
   const lost = swap.lost === true || submitFailureCode(error) === 'submit-unknown';
   const { pair, order } = swap;
-  if (!session) {
-    // No open wallet keeps anything. After a lost answer the outcome is unknown, which the page says as such.
+  if (!session || !sameSession(getOpenPasskey(), session)) {
+    // No open wallet keeps anything, and neither does a wallet whose session ended while the payment was submitted:
+    // its next session finds the payment in wallet-api's list. After a lost answer the outcome is unknown, which the
+    // page says as such.
     if (lost) throw error;
     return { kind: 'failed', text };
   }
@@ -144,20 +144,33 @@ function submitFailed(
 
 export async function payBitcoinSwap(pair: SwapPair, order: SwapOrder): Promise<SwapPayResult> {
   const deposit = depositOf(order, 'bitcoin');
-  if (!deposit) return MISMATCH;
+  // The payment names its order to wallet-api (paymentSwap), and only by that mark is it found again after a reload of
+  // the tab (restoreBitcoinSwap). An order without a public id cannot be marked, so it is never paid.
+  const swap = paymentSwap(pair, order);
+  if (!deposit || !swap) return MISMATCH;
   if (isOrderExpired(order, Date.now())) return { kind: 'expired' };
   const session = getOpenPasskey();
   // One signed payment at a time: while the open wallet keeps one (to submit it again, or to follow it), nothing new
   // is prepared or signed, whoever asks. The page shows the kept one instead. A payment on its way that this tab does
-  // not know (the tab was loaded again) counts as well: wallet-api's list names it, and it is asked before anything is
-  // prepared unless the page read it already for this session. Without its answer nothing is prepared.
+  // not know counts as well (the tab was loaded again, or the submit of a tab before it reached wallet-api only after
+  // the page had read the list): wallet-api's list names it, and it is read before every payment, directly before
+  // anything is prepared.
+  // - Without its answer nothing is prepared.
+  // - The answer belongs to the session that asked: when another session is open by then, nothing is prepared either,
+  //   as its list was not read.
+  // - A payment on its way to a target this pair does not name cannot be shown as the kept one here, and nothing is
+  //   paid beside it: the payment ends with the sentence of a payment that is still being sent.
   let held = heldSwapPayment(session);
-  if (!held && session && !swapPaymentsRead(session)) {
+  if (!held && session) {
+    let read: SwapPaymentsOnTheirWay | undefined;
     try {
-      held = await restoreBitcoinSwap([pair]);
+      read = await swapPaymentsOnTheirWay(session, [pair]);
     } catch {
       return { kind: 'failed', text: PASSKEY_ERROR_NOT_SENT };
     }
+    if (!read) return { kind: 'failed', text: PASSKEY_ERROR_NOT_SENT };
+    if (!read.kept && read.other) return { kind: 'failed', text: PASSKEY_PAYMENT_IN_FLIGHT };
+    held = read.kept;
   }
   if (held) {
     return held.follow === undefined
@@ -184,7 +197,7 @@ export async function payBitcoinSwap(pair: SwapPair, order: SwapOrder): Promise<
           throw error;
         }
       },
-      paymentSwap(pair, order),
+      swap,
       // The check above runs before the passkey prompt or the password sheet, which the person can leave open for any
       // time. This one runs after it, directly before the signature (BitcoinSend's `beforeSign`): an order that ran out
       // meanwhile is not signed, and the package releases the prepared payment. From here on the payment may reach
@@ -253,30 +266,48 @@ function statusOf(row: WalletBitcoinOutgoing): SwapPaymentStatus {
 // submitted again.
 // - A payment wallet-api never received has no row: nothing was sent, and nothing is kept.
 // - A payment this tab saw go out itself (sentAs) is not handed back: the page said "Sent to DFX" for it already.
-// - A payment whose target no pair of `pairs` names is left to the history: the page could not show it.
+// - A payment whose target no pair of `pairs` names is left to the history: the page could not show it. It is on its
+//   way all the same, so no payment is made beside it (payBitcoinSwap).
 // - A payment wallet-api names `rejected` or `failed` is left to the history as well, which shows it as open and asks
 //   not to pay again: its row stays so for good unless the chain shows it after all, and kept here it would hold the
 //   page in every later session.
-// Answers the payment the session keeps afterwards, also one it kept before. A read wallet-api did not answer rejects,
-// and nothing counts as read.
+// Answers the payment the session keeps afterwards, also one it kept before. A read wallet-api did not answer rejects.
 export async function restoreBitcoinSwap(pairs: readonly SwapPair[]): Promise<KeptSwap | undefined> {
   const session = getOpenPasskey();
   if (!session) return undefined;
-  const held = heldSwapPayment(session);
-  if (held) return held;
+  return heldSwapPayment(session) ?? (await swapPaymentsOnTheirWay(session, pairs))?.kept;
+}
+
+// What wallet-api's list says of the swap payments of `session` that are on their way and that this tab does not know:
+// the first one a pair of `pairs` names, kept for the session from then on (`kept`, also a payment of this tab that
+// was kept while the list was read), and whether one is on its way to a target no pair names (`other`).
+interface SwapPaymentsOnTheirWay {
+  kept?: KeptSwap;
+  other: boolean;
+}
+
+// Undefined when `session` is not the open one any more once wallet-api answered: the answer belongs to the session
+// that asked, and nothing is kept for another one.
+async function swapPaymentsOnTheirWay(
+  session: OpenPasskey,
+  pairs: readonly SwapPair[],
+): Promise<SwapPaymentsOnTheirWay | undefined> {
   const rows = (await readPasskeySwapPayments()) ?? [];
-  // The answer belongs to the session that asked, and a payment of this tab may have been kept meanwhile.
   if (!sameSession(getOpenPasskey(), session)) return undefined;
-  noteSwapPaymentsRead(session);
+  // A payment of this tab may have been kept meanwhile.
   const kept = heldSwapPayment(session);
-  if (kept) return kept;
+  if (kept) return { kept, other: false };
+  let other = false;
   for (const row of rows) {
     const status = statusOf(row);
     if (!row.swap || swapPaymentSent(session, row.txid) || sentNotFinal(row)) continue;
     if (status !== 'sent' && status !== 'unknown') continue;
     const target = row.swap.targetAssetId;
     const pair = pairs.find((candidate) => candidate.payment === 'bitcoin' && assetIdOf(candidate.target) === target);
-    if (!pair) continue;
+    if (!pair) {
+      other = true;
+      continue;
+    }
     const restored: KeptSwap = {
       pair,
       order: restoredOrder(pair, row.amount, row.swap),
@@ -287,9 +318,9 @@ export async function restoreBitcoinSwap(pairs: readonly SwapPair[]): Promise<Ke
       ...(row.prepareId && { prepareId: row.prepareId }),
     };
     keepSwapPayment(session, restored);
-    return restored;
+    return { kept: restored, other };
   }
-  return undefined;
+  return { other };
 }
 
 // What the result page shows of the order of a payment found again: the amount sent (sats of wallet-api's row, in BTC)
