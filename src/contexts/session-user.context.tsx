@@ -159,14 +159,15 @@ export function SessionUserProvider({ children }: PropsWithChildren): JSX.Elemen
 
   // The try of what waits, with the functions of the latest render: the dispute loads again, a reader asks again. Only a
   // session sets what waits, and a change of the session or the provider's end clears it, so loadedKey is that session.
-  const retryNow = useRef<() => void>(() => undefined);
-  retryNow.current = () => {
+  function retry(): void {
     stopRetry();
     const waiting = waits.current;
     waits.current = { dispute: false, reason: false };
     if (waiting.dispute) loadDispute(loadedKey.current as string);
     if (waiting.reason) setAskAgain((count) => count + 1);
-  };
+  }
+  const retryNow = useRef(retry);
+  retryNow.current = retry;
 
   // the next try of what waits, after the wait of the failures in a row so far; it replaces a try already planned
   function planRetry(): void {
