@@ -71,6 +71,16 @@ export function useSendPageStep(): SendPageStep | undefined {
   return useContext(SendPageStepContext);
 }
 
+// Shows the top of the app's scroll container when the caller opens, and again each time `step` changes: a page keeps one
+// scroll position for all its steps, so a step opened from further down would show with its top cut off.
+export function useStartAtTop(step?: string): void {
+  // Undefined outside the app layout (an embedded component).
+  const scrollRef = useLayoutContext()?.scrollRef;
+  useEffect(() => {
+    scrollRef?.current?.scrollTo?.(0, 0);
+  }, [scrollRef, step]);
+}
+
 // One wallet subpage (Receive, Send and the flows behind them). The page names itself in the document
 // title and moves focus to its heading, so a screen reader announces the new page after navigation.
 export default function PasskeyWalletPage({
@@ -86,8 +96,6 @@ export default function PasskeyWalletPage({
 }: PropsWithChildren<PasskeyWalletPageProps>): JSX.Element {
   const glass = useContext(GlassDesignContext);
   const { translate } = useSettingsContext();
-  // The app's scroll container; undefined outside the app layout (an embedded component).
-  const scrollRef = useLayoutContext()?.scrollRef;
   const section = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const [stepHeading, setStepHeading] = useState<string | null | undefined>(undefined);
@@ -151,9 +159,7 @@ export default function PasskeyWalletPage({
 
   // A page opened from a scrolled desk starts at the top, so a fitted page (Receive) fills the screen exactly
   // instead of keeping the desk's scroll offset.
-  useEffect(() => {
-    scrollRef?.current?.scrollTo?.(0, 0);
-  }, [scrollRef]);
+  useStartAtTop();
 
   useEffect(() => {
     const target = titleInContent ? section.current?.querySelector<HTMLHeadingElement>('h1') : heading.current;

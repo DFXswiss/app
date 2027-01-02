@@ -31,6 +31,7 @@ import { KEY_SET_WITHDRAWN } from '../components/home/wallet/passkey-hardware-mu
 import { setOpenPasskey } from '../components/home/wallet/passkey-session';
 import PasskeyUltra from '../components/home/wallet/passkey-ultra';
 import PasskeyWalletPage from '../components/home/wallet/passkey-wallet-page';
+import { LayoutContextProvider } from '../contexts/layout.context';
 import { THREE_DEVICES, WITH_WALLET, accountView, coded, listed, walletRing } from '../test-utils/multisig';
 import { openSession } from '../test-utils/multisig-view';
 import de from '../translations/languages/de.json';
@@ -167,6 +168,30 @@ describe('PasskeyUltra', () => {
 
     click('Back');
     expect(onBack).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows each step from its top, and keeps its place while a setup is chosen', () => {
+    const scroller = document.createElement('div');
+    const scrollTo = jest.fn();
+    scroller.scrollTo = scrollTo;
+    render(
+      <LayoutContextProvider
+        scrollRef={{ current: scroller }}
+        modalRootRef={{ current: null }}
+        rootRef={{ current: null }}
+      >
+        {page()}
+      </LayoutContextProvider>,
+    );
+    scrollTo.mockClear();
+    click('Choose your setup');
+    expect(scrollTo.mock.calls).toEqual([[0, 0]]);
+    fireEvent.click(setups()[1]);
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+    click('Continue');
+    expect(scrollTo).toHaveBeenCalledTimes(2);
+    click('Change setup');
+    expect(scrollTo).toHaveBeenCalledTimes(3);
   });
 
   describe('the wallets of own keys', () => {

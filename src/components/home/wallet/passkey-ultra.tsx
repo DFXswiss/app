@@ -6,7 +6,7 @@ import { KEYS_CHANGED, useOwnKeys } from './passkey-hardware-multisig-account';
 import { AlertLine } from './passkey-hardware-multisig-parts';
 import { useOnline } from './passkey-offline';
 import type { OpenPasskey } from './passkey-session';
-import { useSendPageStep } from './passkey-wallet-page';
+import { useSendPageStep, useStartAtTop } from './passkey-wallet-page';
 
 // DFX Ultra: the separate high-security wallets beside the passkey wallet, each a 2-of-3 multisig. Two setups have a key
 // of DFX (Bitcoin and Ethereum), two are of the user's own keys only (Bitcoin).
@@ -133,6 +133,7 @@ export default function PasskeyUltra({ session, onHeld }: PasskeyUltraProps): JS
     if (opened.current) heading.current?.focus();
     opened.current = true;
   }, [step.name]);
+  useStartAtTop(step.name);
 
   // Back on the page returns to the step before this one.
   useEffect(() => {

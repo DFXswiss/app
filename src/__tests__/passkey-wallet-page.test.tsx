@@ -32,6 +32,12 @@ function StepProbe({ onStepBack }: { onStepBack: () => void }): JSX.Element {
       <button type="button" onClick={() => step?.setBack(undefined)}>
         clear-back
       </button>
+      <button type="button" onClick={() => step?.name('Ticket', <i>Open</i>)}>
+        name
+      </button>
+      <button type="button" onClick={() => step?.name(undefined)}>
+        unname
+      </button>
       <button type="button" onClick={() => step?.setBusy?.(true)}>
         hold
       </button>
@@ -225,6 +231,23 @@ describe('PasskeyWalletPage', () => {
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Send Bitcoin to an address');
     expect(screen.getByRole('region')).not.toHaveClass('sm:mt-[calc(24px_-_var(--dfx-page-padding-top,20px))]');
     expect(document.title).toBe('Send Bitcoin to an address · DFX Web Wallet');
+  });
+
+  it('takes the name a page gives itself, with a note beside it, and the title of the route back', () => {
+    render(
+      <PasskeyWalletPage title="Support ticket" heading="Support" onBack={jest.fn()}>
+        <StepProbe onStepBack={jest.fn()} />
+      </PasskeyWalletPage>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'name' }));
+    expect(screen.getByRole('heading', { level: 1, name: 'Ticket' })).toHaveFocus();
+    expect(screen.getByText('Open')).toBeInTheDocument();
+    expect(document.title).toBe('Ticket · DFX Web Wallet');
+
+    fireEvent.click(screen.getByRole('button', { name: 'unname' }));
+    expect(screen.getByRole('heading', { level: 1, name: 'Support ticket' })).toHaveTextContent('Support');
+    expect(screen.queryByText('Open')).not.toBeInTheDocument();
+    expect(document.title).toBe('Support ticket · DFX Web Wallet');
   });
 
   it('opens at the top of the app scroll container, which a scrolled desk left lower', () => {

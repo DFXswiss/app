@@ -16,7 +16,9 @@ jest.mock('../contexts/settings.context', () => ({
       text.replace(/{{(\w+)}}/g, (_match, name: string) => values[name]),
   }),
 }));
-jest.mock('../contexts/layout.context', () => ({ useLayoutContext: () => undefined }));
+const mockScrollTo = jest.fn();
+const mockScrollRef = { current: { scrollTo: mockScrollTo } };
+jest.mock('../contexts/layout.context', () => ({ useLayoutContext: () => ({ scrollRef: mockScrollRef }) }));
 jest.mock('@dfx.swiss/react', () => ({ useWalletApi: () => mockApi }));
 jest.mock('@dfx.swiss/wallet', () => ({
   ...jest.requireActual('@dfx.swiss/wallet'),
@@ -351,6 +353,41 @@ describe('a payment signed by two BitBox02', () => {
     act(() => step().report('Send', { inset: true }));
     expect(onHeld).toHaveBeenLastCalledWith(false);
     expect(outer.report).toHaveBeenLastCalledWith('Send', { inset: true });
+  });
+
+  it('shows from its top when it opens and at each step the panel names, and keeps its place within one', async () => {
+    await open(THREE_DEVICES);
+    expect(mockScrollTo.mock.calls).toEqual([[0, 0]]);
+    // Without the glass design the camera and the amount share the heading.
+    act(() => step().report('Send', { inset: false }));
+    expect(mockScrollTo).toHaveBeenCalledTimes(2);
+    act(() => step().report('Send', { inset: true }));
+    expect(mockScrollTo).toHaveBeenCalledTimes(3);
+    act(() => step().report('Send', { inset: true }));
+    expect(mockScrollTo).toHaveBeenCalledTimes(3);
+    act(() => step().report('Check the payment', { inset: true }));
+    expect(mockScrollTo).toHaveBeenCalledTimes(4);
+    act(() => step().report(null));
+    expect(mockScrollTo).toHaveBeenCalledTimes(5);
+    expect(mockScrollTo).toHaveBeenLastCalledWith(0, 0);
+  });
+
+  it('shows the signing from its top once the payment is confirmed, and keeps its place between the keys', async () => {
+    submit = async () =>
+      Promise.reject(
+        coded('confirmation-failed', { prepared: lastSend().prepared, signed: SIGNED, cause: coded('x') }),
+      );
+    await open(THREE_DEVICES);
+    const { decide } = await pay('open');
+    mockScrollTo.mockClear();
+    await decide(true);
+    expect(mockScrollTo.mock.calls).toEqual([[0, 0]]);
+    await plug(0);
+    expect(signatures()).toHaveTextContent('1 of 2 signatures');
+    expect(mockScrollTo).toHaveBeenCalledTimes(1);
+    await plug(1);
+    expect(screen.getByTestId('multisig-send-again')).toBeInTheDocument();
+    expect(mockScrollTo).toHaveBeenCalledTimes(2);
   });
 
   it('shows fee rate, change and signatures with the review, and no other signer to choose', async () => {
@@ -1146,6 +1183,44 @@ describe('Try again of a payment whose submit failed', () => {
     await done();
     answer({ outgoing: [{ ...SENT, status: 'queued' } as never] });
     expect(mockPanel.settled).toBeUndefined();
+  });
+
+  it('keeps nothing of a payment whose submit succeeds after the next one started', async () => {
+    let sent!: (result: typeof SENT) => void;
+    submit = () => new Promise((resolve) => (sent = resolve));
+    await open(THREE_DEVICES);
+    const first = await pay();
+    await plug(0);
+    await plug(1);
+    await pay('open');
+    load.mockClear();
+    await act(async () => sent(SENT));
+    expect(await first.done()).toBe(SENT);
+    expect(mockPanel.sentStatus).toBeUndefined();
+    expect(screen.getByTestId('multisig-send-details')).toHaveTextContent('0 of 2 signatures');
+    expect(load).not.toHaveBeenCalled();
+  });
+
+  it('keeps nothing of a payment whose Try again succeeds after the next one started', async () => {
+    submit = async () => Promise.reject(coded('submit-unknown', { prepared: lastSend().prepared, signed: SIGNED }));
+    await open(THREE_DEVICES);
+    const first = await pay();
+    await plug(0);
+    await plug(1);
+    const failure = await first.done();
+    let sent!: (result: typeof SENT) => void;
+    lastSend().sender.submit.mockReturnValueOnce(new Promise((resolve) => (sent = resolve)));
+    let outcome!: Promise<unknown>;
+    act(() => {
+      outcome = (mockPanel.resubmit as (failure: unknown) => Promise<unknown>)(failure);
+    });
+    await pay('open');
+    load.mockClear();
+    await act(async () => sent(SENT));
+    expect(await outcome).toBe(SENT);
+    expect(mockPanel.sentStatus).toBeUndefined();
+    expect(screen.getByTestId('multisig-send-details')).toHaveTextContent('0 of 2 signatures');
+    expect(load).not.toHaveBeenCalled();
   });
 
   it('is not stopped by Back while it is on its way', async () => {

@@ -21,7 +21,9 @@ jest.mock('../contexts/settings.context', () => ({
       text.replace(/{{(\w+)}}/g, (_match, name: string) => values[name]),
   }),
 }));
-jest.mock('../contexts/layout.context', () => ({ useLayoutContext: () => undefined }));
+const mockScrollTo = jest.fn();
+const mockScrollRef = { current: { scrollTo: mockScrollTo } };
+jest.mock('../contexts/layout.context', () => ({ useLayoutContext: () => ({ scrollRef: mockScrollRef }) }));
 jest.mock('../components/home/wallet/passkey-business', () => ({
   ...jest.requireActual('../components/home/wallet/passkey-business'),
   saveFile: (...args: unknown[]) => mockSaveFile(...args),
@@ -221,6 +223,19 @@ describe('a wallet of own keys', () => {
     expect(screen.getByTestId('multisig-wallet')).toBeInTheDocument();
     await click('Back');
     expect(onLeave).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows each view from its top, and keeps its place while the same view gets a new answer', async () => {
+    const { show } = open();
+    for (const view of ['Receive', 'Back', 'Wallet sheet', 'Back', 'Remove from this account', 'Cancel']) {
+      mockScrollTo.mockClear();
+      await click(view);
+      expect(mockScrollTo.mock.calls).toEqual([[0, 0]]);
+    }
+    mockScrollTo.mockClear();
+    show({ keys: ownKeys([listed(THREE_DEVICES, { spendable: 1 })]) });
+    expect(screen.getByTestId('multisig-spendable')).toHaveTextContent('0.00000001');
+    expect(mockScrollTo).not.toHaveBeenCalled();
   });
 
   describe('a prepared payment', () => {
