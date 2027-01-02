@@ -2981,7 +2981,8 @@
     "Your email setting could not be loaded.": "Non è stato possibile caricare la tua impostazione e-mail.",
     "Your email setting could not be saved.": "Non è stato possibile salvare la tua impostazione e-mail.",
     "Deleting your account, an address or a bank account does not work inside another page. Open the settings in their own tab to do it.": "L’eliminazione dell’account, di un indirizzo o di un conto bancario non funziona all’interno di un’altra pagina. Per farlo, aprire le impostazioni in una scheda separata.",
-    "Open settings in their own tab": "Aprire le impostazioni in una scheda separata"
+    "Open settings in their own tab": "Aprire le impostazioni in una scheda separata",
+    "Actions for {{name}}": "Azioni per {{name}}"
   },
   "screens/safe": {
     "My DFX Safe": "Il mio DFX Safe",
@@ -3391,6 +3392,7 @@
     "Not copied": "Non copiato",
     "Previous": "Precedente",
     "Reset filters": "Reimposta i filtri",
+    "Saved": "Salvato",
     "Search": "Cerca",
     "Select": "Selezionare",
     "Show all": "Mostra tutto",

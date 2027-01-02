@@ -2,13 +2,12 @@ import {
   LEGAL_NOTICE,
   SAMPLE_IBAN,
   addBankAccount,
+  answer as choice,
   dangerZone,
   eachShot,
   menuEntry,
   openSettings,
-  option,
   rowMenu,
-  select,
   type AddAnswer,
   type Answer,
   type SettingsApi,
@@ -37,6 +36,8 @@ const PHONE_LIGHT: ShotOptions = { devices: ['phone'], themes: ['light'] };
 const IBAN_PLACEHOLDER = 'XX XXXX XXXX XXXX XXXX X';
 
 async function shoot(page: Page, api: SettingsApi, name: string, options: ShotOptions = {}): Promise<void> {
+  // away from the button just pressed, so no picture depends on how far its hover got
+  await page.mouse.move(0, 0);
   await eachShot(page, name, { height: 'screen', ...options }, (file) => expect(page).toHaveScreenshot(file));
   expect(api.unexpected, 'calls the fixtures do not know').toEqual([]);
 }
@@ -44,7 +45,7 @@ async function shoot(page: Page, api: SettingsApi, name: string, options: ShotOp
 /** Presses the last button of a form or confirmation and waits for the answer it gets. */
 async function press(page: Page, name: string, answer: Answer): Promise<void> {
   const sent = page.waitForRequest((request) => request.method() !== 'GET' && /\/v[12]\//.test(request.url()));
-  await page.getByRole('button', { name, exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name, exact: true }).click();
   await sent;
   if (answer === 'error') await expect(page.getByText('Synthetic error of the API')).toBeVisible();
 }
@@ -55,7 +56,7 @@ const CONFIRMATIONS: { name: string; text: string | RegExp; open: (page: Page) =
     text: LEGAL_NOTICE,
     open: async (page) => {
       await dangerZone(page).click();
-      await page.getByRole('button', { name: 'Delete account', exact: true }).click();
+      await page.getByRole('button', { name: /^Delete account/ }).click();
     },
   },
   {
@@ -81,7 +82,7 @@ for (const { name, text, open } of CONFIRMATIONS) {
     test(`${name}, ${state}`, async ({ page }) => {
       const api = await openSettings(page, { change: answer });
       await open(page);
-      await expect(page.getByText(text).last()).toBeVisible();
+      await expect(page.getByRole('dialog').getByText(text)).toBeVisible();
       await expect(page.getByRole('button', { name: 'Cancel', exact: true })).toBeVisible();
       if (answer !== 'ok') await press(page, 'Delete', answer);
       await shoot(page, api, `${name}-${state}`);
@@ -135,11 +136,12 @@ for (const { answer, state } of ANSWERS) {
   });
 }
 
-test('edit-bank-account, the choice of the currency', async ({ page }) => {
+test('edit-bank-account, another currency', async ({ page }) => {
   const api = await openEdit(page);
-  await select(page, 'Currency').click();
-  await expect(option(page, 'USD')).toBeVisible();
-  await shoot(page, api, 'edit-bank-account-currency-open');
+  const currency = choice(page.getByRole('dialog'), 'USD');
+  await currency.click();
+  await expect(currency).toBeChecked();
+  await shoot(page, api, 'edit-bank-account-currency');
 });
 
 async function openAdd(page: Page, options: SettingsOptions = {}): Promise<SettingsApi> {

@@ -398,7 +398,7 @@ test('reads no code that shows nothing', () => {
 // The files of a small repository, for what follows imports.
 const files = (texts) => ({ read: (file) => texts[file], exists: (file) => file in texts });
 
-test('follows the imports of a page, and stops at the list and at the router', () => {
+test('follows the imports of a page, and stops at the list and at what stands around every page', () => {
   const at = files({
     'src/screens/a.screen.tsx': `import { B } from '../components/b';
 import c from 'src/components/c';
@@ -411,12 +411,14 @@ const Late = lazy(() => import(/* webpackChunkName: 'late' */ './late'));`,
     'src/b.css': '',
     'src/in-a-comment.css': '',
     'src/more/c.css': "@import '../b.css';",
-    'src/components/b.tsx': "import '../screens/a.screen'; import { routes } from '../App';",
+    'src/components/b.tsx':
+      "import '../screens/a.screen'; import { routes } from '../App'; import '../contexts/wallet.context';",
     'src/components/c/index.ts': "export * from './listed';",
     'src/components/c/listed.tsx': "import './behind';",
     'src/components/c/behind.tsx': '',
     'src/screens/late.tsx': '',
     'src/App.tsx': "import './not-of-the-page';",
+    'src/contexts/wallet.context.tsx': "import '../components/c/listed';",
   });
   const page = 'src/screens/a.screen.tsx';
   const listed = 'src/components/c/listed.tsx';

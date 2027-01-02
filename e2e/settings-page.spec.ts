@@ -1,6 +1,6 @@
 import {
-  OPTIONAL_MAILS,
   addBankAccount,
+  answer,
   dangerZone,
   eachShot,
   installSettingsApi,
@@ -8,7 +8,7 @@ import {
   menuEntry,
   openSettings,
   option,
-  row,
+  optionalMails,
   rowMenu,
   select,
   settingsUrl,
@@ -45,6 +45,8 @@ const CALLS_OF_THE_PAGE = [
 ];
 
 async function shoot(page: Page, api: SettingsApi, name: string, options: ShotOptions = {}): Promise<void> {
+  // away from the button just pressed, so no picture depends on how far its hover got
+  await page.mouse.move(0, 0);
   await eachShot(page, name, options, (file) => expect(page).toHaveScreenshot(file));
   expect(api.unexpected, 'calls the fixtures do not know').toEqual([]);
 }
@@ -59,7 +61,7 @@ test('without the Emails section, as in production', async ({ page }) => {
   const changed = await withoutOptionalMails(page);
   const api = await openSettings(page, { optionalMails: false });
   expect(changed(), 'values of optionalMails in the bundle').toBeGreaterThan(0);
-  await expect(page.getByRole('checkbox', { name: OPTIONAL_MAILS })).toHaveCount(0);
+  await expect(optionalMails(page)).toHaveCount(0);
   await shoot(page, api, 'without-emails');
   expect([...api.calls].sort()).toEqual(CALLS_OF_THE_PAGE.filter((call) => call !== 'GET /v1/mailPreference'));
 });
@@ -80,13 +82,13 @@ test('empty lists', async ({ page }) => {
 
 test('bank accounts while they load', async ({ page }) => {
   const api = await openSettings(page, { banks: 'hold' });
-  await expect(row(page, 'Savings')).toBeVisible();
+  await expect(rowMenu(page, 'Savings')).toBeVisible();
   await shoot(page, api, 'banks-loading');
 });
 
 test('bank accounts that could not be loaded', async ({ page }) => {
   const api = await openSettings(page, { banks: 'error' });
-  await expect(row(page, 'Savings')).toBeVisible();
+  await expect(rowMenu(page, 'Savings')).toBeVisible();
   await expect(addBankAccount(page)).toHaveCount(0);
   await shoot(page, api, 'banks-failed');
 });
@@ -101,10 +103,9 @@ test('the choice of the language', async ({ page }) => {
 test('a saved currency', async ({ page }) => {
   await keepSavedMessage(page);
   const api = await openSettings(page);
-  await select(page, 'Currency').click();
-  await option(page, 'EUR').click();
-  await expect(page.getByTestId('settings-saved-currency')).toHaveCSS('opacity', '1');
-  await expect(select(page, 'Currency')).toHaveText('EUR');
+  await answer(page, 'EUR').click();
+  await expect(page.getByTestId('settings-saved-currency')).toHaveText('Saved');
+  await expect(answer(page, 'EUR')).toBeChecked();
   await shoot(page, api, 'currency-saved');
 });
 
@@ -132,20 +133,20 @@ test('the deleted addresses', async ({ page }) => {
 
 test('verification call accepted', async ({ page }) => {
   const api = await openSettings(page, { kyc: { phoneCallAccepted: true, preferredPhoneTimes: ['H9To10'] } });
-  await expect(page.getByText('09:00 - 10:00')).toBeVisible();
+  await expect(select(page, 'Preferred call time')).toHaveText('09:00 - 10:00');
   await shoot(page, api, 'call-accepted');
 });
 
 test('the choice of the call times', async ({ page }) => {
   const api = await openSettings(page, { kyc: { phoneCallAccepted: true, preferredPhoneTimes: ['H9To10'] } });
   await select(page, 'Preferred call time').click();
-  await expect(page.getByText('15:00 - 16:00')).toBeVisible();
+  await expect(option(page, '15:00 - 16:00')).toBeVisible();
   await shoot(page, api, 'call-times-open');
 });
 
 test('verification call refused', async ({ page }) => {
   const api = await openSettings(page, { kyc: { phoneCallAccepted: false } });
-  await expect(page.getByText("No, don't call me")).toBeVisible();
+  await expect(answer(page, "No, don't call me")).toBeChecked();
   await shoot(page, api, 'call-refused');
 });
 
@@ -157,13 +158,13 @@ test('without the verification call', async ({ page }) => {
 
 test('optional e-mails off', async ({ page }) => {
   const api = await openSettings(page, { mails: 'off' });
-  await expect(page.getByRole('checkbox', { name: OPTIONAL_MAILS })).not.toBeChecked();
+  await expect(optionalMails(page)).not.toBeChecked();
   await shoot(page, api, 'emails-off');
 });
 
 test('optional e-mails while they are saved', async ({ page }) => {
   const api = await openSettings(page, { change: 'hold' });
-  await page.getByRole('checkbox', { name: OPTIONAL_MAILS }).click();
+  await optionalMails(page).click();
   await expect(page.getByTestId('optional-mails-saving')).toBeVisible();
   await shoot(page, api, 'emails-saving');
 });
@@ -176,7 +177,7 @@ test('optional e-mails that could not be loaded', async ({ page }) => {
 
 test('optional e-mails that could not be saved', async ({ page }) => {
   const api = await openSettings(page, { change: 'error' });
-  await page.getByRole('checkbox', { name: OPTIONAL_MAILS }).click();
+  await optionalMails(page).click();
   await expect(page.getByRole('alert').filter({ hasText: 'Synthetic error of the API' })).toBeVisible();
   await shoot(page, api, 'emails-save-error');
 });
@@ -192,6 +193,91 @@ test('the special code of a link above the page', async ({ page }) => {
   const api = await installSettingsApi(page);
   await page.goto(settingsUrl({ params: '&special-code=HANDBOOK-CODE' }));
   await expect(page.getByTestId('special-code-confirmation')).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByRole('checkbox', { name: OPTIONAL_MAILS })).toBeVisible();
+  await expect(optionalMails(page)).toBeVisible();
   await shoot(page, api, 'special-code');
+});
+
+// --- With the keyboard alone --- //
+
+/** The control that has the focus, by the beginning of its name. */
+async function expectFocus(page: Page, name: string): Promise<void> {
+  await expect(page.locator(':focus')).toHaveAccessibleName(
+    new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`),
+  );
+}
+
+/** Opens the menu of the address and goes to an entry of it, `steps` below the first one. */
+async function openWithKeys(page: Page, entry: string, steps: number): Promise<void> {
+  await rowMenu(page, 'Savings').focus();
+  await page.keyboard.press('Enter');
+  await expectFocus(page, 'Copy');
+  for (let step = 0; step < steps; step++) await page.keyboard.press('ArrowDown');
+  await expectFocus(page, entry);
+}
+
+test('the Tab key goes through the page in the order it is read', async ({ page }) => {
+  await openSettings(page);
+  await select(page, 'Language').focus();
+  for (const name of [
+    'Language',
+    'CHF',
+    'Add bank account',
+    'Actions for Salary account',
+    'Actions for DE 3000',
+    'Connect your wallet',
+    'Actions for DFX Bitcoin',
+    'Actions for Savings',
+    'Show deleted addresses',
+    'Yes, call me',
+    OPTIONAL_MAILS,
+    'Danger Zone',
+  ]) {
+    await expectFocus(page, name);
+    await page.keyboard.press('Tab');
+  }
+
+  // the line of the danger zone opens it, and its row comes next
+  await dangerZone(page).focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Tab');
+  await expectFocus(page, 'Delete account');
+});
+
+test('the arrow keys choose in a segmented choice and in a select', async ({ page }) => {
+  await openSettings(page);
+  await answer(page, 'CHF').focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(answer(page, 'EUR')).toBeChecked();
+  await expectFocus(page, 'EUR');
+
+  await select(page, 'Language').focus();
+  await page.keyboard.press('Enter');
+  await expect(option(page, /Italian/)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(option(page, /Italian/)).toHaveCount(0);
+  await expectFocus(page, 'Language');
+});
+
+test('Escape closes a menu and gives the focus back to its button', async ({ page }) => {
+  await openSettings(page);
+  await openWithKeys(page, 'Delete', 3);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menu')).toHaveCount(0);
+  await expectFocus(page, 'Actions for Savings');
+});
+
+test('a dialog keeps the focus and gives it back to the button that led to it', async ({ page }) => {
+  await openSettings(page);
+  await openWithKeys(page, 'Delete', 3);
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Delete address?' });
+  await expect(dialog).toBeVisible();
+  await expectFocus(page, 'Close');
+  for (const name of ['Delete', 'Cancel', 'Close']) {
+    await page.keyboard.press('Tab');
+    await expectFocus(page, name);
+  }
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expectFocus(page, 'Actions for Savings');
 });

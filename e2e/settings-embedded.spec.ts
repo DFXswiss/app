@@ -1,16 +1,13 @@
 import {
-  addBankAccount,
   dangerZone,
   eachShot,
   installSettingsApi,
   openSettings,
-  rowMenu,
-  menuEntry,
   settingsUrl,
   type Device,
   type SettingsApi,
 } from './helpers/settings-page';
-import { expect, test, type FrameLocator, type Page } from './visual/fixtures';
+import { expect, test, type FrameLocator, type Locator, type Page } from './visual/fixtures';
 
 /**
  * Handbook baselines: the settings page (/settings) where it does not have the design of the standalone app
@@ -44,6 +41,17 @@ async function openFramed(page: Page, device: Device, dark = false): Promise<{ a
   return { api, app };
 }
 
+/** An entry of the menu of a list row, which its three-dots button opens. */
+async function openRowMenu(app: FrameLocator, title: string): Promise<(name: string) => Locator> {
+  // a tag such as "ACTIVE" may follow the title
+  await app
+    .getByText(new RegExp(`^${title}`))
+    .first()
+    .locator('xpath=following::button[1]')
+    .click();
+  return (name) => app.getByRole('button', { name, exact: true });
+}
+
 async function shootFrame(page: Page, api: SettingsApi, app: FrameLocator, file: string): Promise<void> {
   await app
     .locator('img')
@@ -68,15 +76,15 @@ for (const device of ['phone', 'desktop'] as const) {
 
   test(`in a frame, the menu of an address, ${device}`, async ({ page }) => {
     const { api, app } = await openFramed(page, device);
-    await rowMenu(app, 'Savings').click();
-    await expect(menuEntry(app, 'Rename')).toBeVisible();
-    await expect(menuEntry(app, 'Delete')).toHaveCount(0);
+    const entry = await openRowMenu(app, 'Savings');
+    await expect(entry('Rename')).toBeVisible();
+    await expect(entry('Delete')).toHaveCount(0);
     await shootFrame(page, api, app, `frame-address-menu-${device}.png`);
   });
 
   test(`in a frame, adding a bank account, ${device}`, async ({ page }) => {
     const { api, app } = await openFramed(page, device);
-    await addBankAccount(app).click();
+    await app.getByRole('heading', { name: 'Your Bank Accounts' }).getByRole('button').click();
     await expect(app.getByPlaceholder('XX XXXX XXXX XXXX XXXX X')).toBeVisible();
     await shootFrame(page, api, app, `frame-add-bank-account-${device}.png`);
   });

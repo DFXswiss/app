@@ -35,15 +35,26 @@ export function Page({ title, onBack, end, wide = false, action, children }: Pag
 export function Section({
   title,
   main = false,
+  end,
   children,
 }: {
   title: ReactNode;
   main?: boolean;
+  // At the right of the heading: the round button that adds to the list below it, or a state of the whole section.
+  end?: ReactNode;
   children: ReactNode;
 }): JSX.Element {
+  const heading = <h2 className={main ? 'ds-section-title ds-section-title-main' : 'ds-section-title'}>{title}</h2>;
   return (
     <section className="ds-section">
-      <h2 className={main ? 'ds-section-title ds-section-title-main' : 'ds-section-title'}>{title}</h2>
+      {end ? (
+        <div className="ds-section-head">
+          {heading}
+          {end}
+        </div>
+      ) : (
+        heading
+      )}
       {children}
     </section>
   );

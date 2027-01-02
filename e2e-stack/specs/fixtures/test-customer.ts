@@ -482,9 +482,8 @@ async function expectEntriesShown(entries: Locator, offered: Fields[], selection
 
 /**
  * Opens the selection behind `button` (StyledDropdown of @dfx.swiss/react-components), compares its entries and closes it
- * by the same button, because an open one covers what is below it. Opening and closing only changes the page; choosing an
- * entry could save it (/settings), so none is chosen. With a single entry the app disables the button and shows the entry
- * on it.
+ * by the same button, because an open one covers what is below it. With a single entry the app disables the button and
+ * shows the entry on it.
  */
 async function expectOffered(button: Locator, offered: Fields[], selection: string): Promise<void> {
   expectSomethingToOffer(offered);
@@ -596,7 +595,7 @@ export async function checkKyc(page: Page, customer: TestCustomer): Promise<void
  * list. No value is changed, so nothing is saved.
  */
 export async function checkSettings(page: Page, customer: TestCustomer): Promise<void> {
-  // The page asks for the mail preference only where the switch builds its section in (settings.screen.tsx): on, the
+  // The page asks for the mail preference only where the switch builds its section in (settings-page.screen.tsx): on, the
   // answer is checked; off, the page must not ask.
   const mails = featureSwitch('optionalMails');
   const opened = await openSignedIn(page, customer, '/settings?lang=en', [
@@ -614,18 +613,26 @@ export async function checkSettings(page: Page, customer: TestCustomer): Promise
   }
 
   await expectAddressShown(page, customer);
+  // a few currencies are shown side by side, many in a select
   await expect(
-    page.getByText('Currency', { exact: true }).first().locator('xpath=following::button[1]'),
+    page
+      .getByRole('radiogroup', { name: 'Currency' })
+      .getByRole('radio', { name: currency, exact: true, checked: true })
+      .or(page.getByRole('combobox', { name: 'Currency' }).filter({ hasText: currency })),
     'the currency of the account on the page',
-  ).toContainText(currency, { timeout: SHOWN_MS });
+  ).toHaveCount(1, { timeout: SHOWN_MS });
   const none = page.getByText('No entries yet', { exact: true });
   if (accounts.length === 0) await expect(none, 'no bank account on the page').toBeVisible({ timeout: SHOWN_MS });
   else await expect(none, 'bank accounts on the page').toHaveCount(0, { timeout: SHOWN_MS });
-  await expectOffered(
-    page.getByText('Language', { exact: true }).first().locator('xpath=following::button[1]'),
-    languages.filter((language) => language.enable === true && APP_LANGUAGES.includes(String(language.symbol))),
-    'the language selection',
+  const offered = languages.filter(
+    (language) => language.enable === true && APP_LANGUAGES.includes(String(language.symbol)),
   );
+  expectSomethingToOffer(offered);
+  // opened and closed by the same button, because choosing an entry would save it
+  const selection = page.getByRole('combobox', { name: 'Language' });
+  await selection.click({ timeout: SHOWN_MS });
+  await expectEntriesShown(page.getByRole('option'), offered, 'the language selection');
+  await selection.click();
   await opened.onlyReads(mails ? [] : ['/v1/mailPreference']);
 }
 

@@ -647,6 +647,8 @@ The header is one line: the way back at the far left as a round button (44px, `s
   before, or to the step before within a flow. Without a page before it, as after a direct link or a reload, it leads to
   the nearest parent page. "Navigation: the way back" in `CONTRIBUTING.md` is binding and names the only exceptions;
   `src/__tests__/navigation-rule.test.ts` enforces it.
+- While the standalone app still shows its app bar, the way back of the bar is that one way. The page then shows its
+  title alone (`Page` without `onBack`) and no second arrow.
 - On a sheet, dialog or other overlay the same place holds the close button (cross), before the title.
 - There is no second "Close" at the bottom. A button with an effect of its own may stand there: "Done" that completes an
   action, or "Cancel" and "Back" as the second choice of a decision.
@@ -665,6 +667,8 @@ White block for one subject: `surface`, radius `card`, padding `gutter`. A headi
 - **Hover/pressed:** only when the whole card is one action; then it behaves as a row.
 - **Loading:** the card stays, its content is a text or skeleton. **Error:** a notice takes the place of the content.
 - Don't put a card into a card. Separate parts with a line, or with a `ground` block of radius `inner`.
+- A list that can be added to has one round button with a plus (44px, `raised`) at the right end of its heading line
+  (`Section` with `end`). Its accessible name says what it adds. An empty list has the button of its empty state instead.
 
 ### Buttons
 
@@ -711,8 +715,9 @@ the label. On a white card its fill is `ground` instead. The amount of an amount
 
 ### Select
 
-Looks like a text field with a chevron at the right. Use it for five or more options; for two to four use a segmented
-choice. Long lists (countries, assets) have a search field at the top.
+Looks like a text field with a chevron at the right. Use it for five or more options, and for fewer when an option has a
+second line or is too long to stand beside the others; for two to four short ones use a segmented choice. Long lists
+(countries, assets) have a search field at the top.
 
 - The list is a menu: `surface`, radius `card`, shadow `menu`, 8px padding, 8px below the field and as wide. Options are
   at least 52px high with radius `inner`; the second line is `detail` in `secondary`.
@@ -735,6 +740,8 @@ area is 44px high. The look is one, the markup follows what it does:
 | The view inside one page, without an address: "Text / QR code" | `tablist`, `tab` with `aria-selected` and `aria-controls`, `tabpanel`, arrow keys between the tabs |
 | The page or the address: Buy, Sell, Swap; tabs of a staff page | `nav` with a name, links, `aria-current="page"` on the current one                                 |
 
+- As a setting of a form or page it has its label above, as a text field (`labelled`). Before the first answer no part is
+  selected.
 - **Pressed:** the choice counts at once, and the thumb slides to it with `fold`; nothing waits for the slide.
 - **Hover:** underlined label on an unselected part.
 - **Disabled:** whole choice: `disabled` groove, `secondary` labels.
@@ -935,7 +942,8 @@ values survive an error, a step back and a reload of the session.
 
 - **Saved by itself:** a setting that applies at once says "Saved" beside it for 2 seconds, `detail` in `success-ink`
   with a check, in a `role="status"` region that is there before the text comes. Never in the colour of an error. If
-  saving fails, the value goes back and a field error stays until the next try.
+  saving fails, the value goes back and a field error stays until the next try. `Setting` puts the word at the right of
+  the label line; `Saved` is the word alone, for example beside the heading of a switch.
 - **Danger zone:** what is destructive is the last group, closed, in an unfolding row with a neutral heading. Inside,
   each action is a row with a word on what is lost; it opens the confirmation with the danger button. Embedded in
   another page, these actions are not offered, as today: a link opens the settings in a tab of their own.

@@ -110,26 +110,10 @@ async function openNavMenu(page: Page): Promise<void> {
   await expect(page.getByRole('button', { name: /^(Logout|Login)$/ })).toBeVisible({ timeout: 10000 });
 }
 
-/**
- * Open a settings-style StyledDropdown by field label text and pick an option whose visible
- * label matches `optionName` (language names come from the language table, e.g. "English").
- */
-async function selectSettingsDropdown(
-  page: Page,
-  fieldLabel: RegExp | string,
-  optionName: string | RegExp,
-): Promise<void> {
-  const label =
-    typeof fieldLabel === 'string'
-      ? page.getByText(fieldLabel, { exact: true }).first()
-      : page.getByText(fieldLabel).first();
-  const openBtn = label.locator('xpath=../following-sibling::button[1]');
-  await openBtn.click();
-  const option =
-    typeof optionName === 'string'
-      ? page.getByRole('button', { name: new RegExp(`^${escapeRegExp(optionName)}`) }).first()
-      : page.getByRole('button', { name: optionName }).first();
-  await option.click();
+/** Picks a language in the standalone settings page (its names come from the language table, e.g. "English"). */
+async function selectLanguage(page: Page, name: string): Promise<void> {
+  await page.getByRole('combobox', { name: /^(Language|Sprache|Langue|Lingua)$/ }).click();
+  await page.getByRole('option', { name: new RegExp(`^${escapeRegExp(name)}`) }).click();
 }
 
 function escapeRegExp(s: string): string {
@@ -253,13 +237,11 @@ test.describe('Cross-cutting', () => {
       await expect(page.getByText('Language', { exact: true }).first()).toBeVisible();
 
       // Open language dropdown — only the four app languages (DE/EN/FR/IT).
-      const langLabel = page.getByText('Language', { exact: true }).first();
-      await langLabel.locator('xpath=../following-sibling::button[1]').click();
-      await page.waitForTimeout(400);
+      await page.getByRole('combobox', { name: 'Language' }).click();
 
       for (const expected of [enName, deName, frName, itName]) {
         await expect(
-          page.getByRole('button', { name: new RegExp(`^${escapeRegExp(expected)}`) }).first(),
+          page.getByRole('option', { name: new RegExp(`^${escapeRegExp(expected)}`) }),
           `switcher should offer language name "${expected}"`,
         ).toBeVisible({ timeout: 5000 });
       }
@@ -269,19 +251,15 @@ test.describe('Cross-cutting', () => {
       for (const symbol of ['PT', 'ES', 'SQ'] as const) {
         const row = await queryOne<{ name: string }>(`SELECT name FROM language WHERE symbol = $1 LIMIT 1`, [symbol]);
         if (row?.name) {
-          const count = await page.getByRole('button', { name: new RegExp(`^${escapeRegExp(row.name)}$`) }).count();
+          const count = await page.getByRole('option', { name: new RegExp(`^${escapeRegExp(row.name)}`) }).count();
           expect(count, `FINDING if >0: ${symbol} (${row.name}) should NOT be in the main language switcher`).toBe(0);
         }
       }
 
-      // Dropdown is already open with all four options visible — select German directly,
-      // no need to close and reopen (this custom dropdown does not close on Escape).
+      // The list is already open with all four options visible — select German directly.
       // Finding note: if a string stays English, it is an untranslated key — fail loudly, do not hide.
       const germanSent = languageSent(page);
-      await page
-        .getByRole('button', { name: new RegExp(`^${escapeRegExp(deName)}`) })
-        .first()
-        .click();
+      await page.getByRole('option', { name: new RegExp(`^${escapeRegExp(deName)}`) }).click();
       await expect(page.getByText('Einstellungen', { exact: true }).first()).toBeVisible({ timeout: 15000 });
       await expect(page.getByText('Sprache', { exact: true }).first()).toBeVisible({ timeout: 15000 });
 
@@ -302,7 +280,7 @@ test.describe('Cross-cutting', () => {
 
       // Switch back to English (second selectable language) and confirm UI + DB again.
       const englishSent = languageSent(page);
-      await selectSettingsDropdown(page, /^(Language|Sprache|Langue|Lingua)$/, enName);
+      await selectLanguage(page, enName);
       await expect(page.getByText('Settings', { exact: true }).first()).toBeVisible({ timeout: 15000 });
       await expect(page.getByText('Language', { exact: true }).first()).toBeVisible({ timeout: 15000 });
 
@@ -378,13 +356,10 @@ test.describe('Cross-cutting', () => {
         // The Language field shows the name (item.name) of the API's language list: the account's French, not English.
         const frName =
           (await queryOne<{ name: string }>(`SELECT name FROM language WHERE symbol = 'FR' LIMIT 1`))?.name ?? 'French';
-        const languageField = page
-          .getByText('Langue', { exact: true })
-          .first()
-          .locator('xpath=../following-sibling::button[1]');
-        await expect(languageField.locator('p').first(), 'the Language field shows the account language').toHaveText(
-          frName,
-        );
+        await expect(
+          page.getByRole('combobox', { name: 'Langue' }),
+          'the Language field shows the account language',
+        ).toHaveText(frName);
         const accountLanguage = await queryOne<{ symbol: string }>(
           `SELECT l.symbol FROM user_data ud JOIN language l ON l.id = ud."languageId" WHERE ud.id = $1`,
           [user.userDataId],
@@ -1323,10 +1298,7 @@ test.describe('Cross-cutting', () => {
       await page.waitForLoadState('networkidle');
       await assertNoHorizontalOverflow(page);
       await expect(page.getByText('Language', { exact: true }).first()).toBeVisible();
-      const langBtn = page
-        .getByText('Language', { exact: true })
-        .first()
-        .locator('xpath=../following-sibling::button[1]');
+      const langBtn = page.getByRole('combobox', { name: 'Language' });
       await expect(langBtn).toBeVisible();
       await expect(langBtn).toBeEnabled();
 

@@ -1,8 +1,6 @@
 import {
   BankAccount,
-  Fiat,
   Language,
-  PhoneCallStatus,
   PhoneCallTime,
   useBankAccountContext,
   useFiatContext,
@@ -24,8 +22,7 @@ import {
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
 import copy from 'copy-to-clipboard';
-import { useEffect, useRef, useState } from 'react';
-import { useForm, useWatch } from 'react-hook-form';
+import { useRef, useState } from 'react';
 import { Trans } from 'react-i18next';
 import ActionableList from 'src/components/actionable-list';
 import { ConfirmationOverlay } from 'src/components/overlay/confirmation-overlay';
@@ -38,22 +35,20 @@ import { addressLabel, PhoneCallTimeLabels } from 'src/config/labels';
 import { useAppHandlingContext } from 'src/contexts/app-handling.context';
 import { useLayoutContext } from 'src/contexts/layout.context';
 import { useSettingsContext } from 'src/contexts/settings.context';
-import { useWalletContext } from 'src/contexts/wallet.context';
 import { useWindowContext } from 'src/contexts/window.context';
 import { useAnchor } from 'src/hooks/anchor.hook';
 import { useUserGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
+import {
+  useAsksForCall,
+  useSettingsAddresses,
+  useSettingsDeletions,
+  useSettingsForm,
+} from 'src/hooks/settings-page.hook';
 import { appOrigin } from 'src/util/app-origin';
 import { displayWalletAddress } from 'src/util/lnurl';
-import { blankedAddress, sortAddressesByBlockchain } from 'src/util/utils';
-
-interface FormData {
-  language: Language;
-  currency: Fiat;
-  preferredPhoneTimes: PhoneCallTime[];
-  acceptCall: boolean;
-}
+import { blankedAddress } from 'src/util/utils';
 
 export enum OverlayType {
   NONE,
@@ -108,33 +103,11 @@ function SettingsFrameNote(): JSX.Element {
   );
 }
 
-function useSavedFlash(): [boolean, () => void] {
-  const [visible, setVisible] = useState(false);
-  const timeoutRef = useRef<ReturnType<typeof setTimeout> | undefined>();
-
-  useEffect(() => {
-    return () => {
-      if (timeoutRef.current !== undefined) {
-        clearTimeout(timeoutRef.current);
-      }
-    };
-  }, []);
-
-  function flash(): void {
-    setVisible(true);
-    if (timeoutRef.current !== undefined) {
-      clearTimeout(timeoutRef.current);
-    }
-    timeoutRef.current = setTimeout(() => setVisible(false), 2000);
-  }
-
-  return [visible, flash];
-}
-
+// The look of /settings where it is embedded; the standalone app shows settings-page.screen.tsx, which loads this one.
 export default function SettingsScreen(): JSX.Element {
-  const { translate, language, currency, availableLanguages, changeLanguage, changeCurrency } = useSettingsContext();
+  const { translate, availableLanguages } = useSettingsContext();
   const { currencies } = useFiatContext();
-  const { user, isUserLoading, userAddresses, updateCallSettings } = useUserContext();
+  const { user, isUserLoading } = useUserContext();
   const { width } = useWindowContext();
   const { navigate } = useNavigation();
   const { rootRef } = useLayoutContext();
@@ -154,75 +127,9 @@ export default function SettingsScreen(): JSX.Element {
 
   useUserGuard('/login');
 
-  const {
-    control,
-    setValue,
-    formState: { errors },
-  } = useForm<FormData>();
-  const selectedLanguage = useWatch({ control, name: 'language' });
-  const selectedCurrency = useWatch({ control, name: 'currency' });
-  const [languageSaved, flashLanguage] = useSavedFlash();
-  const [currencySaved, flashCurrency] = useSavedFlash();
-  const selectedPreferredPhoneTimes = useWatch({ control, name: 'preferredPhoneTimes' });
-  const acceptCall = useWatch({ control, name: 'acceptCall' });
-
-  // The language the screen itself shows: the context's, which can change after the first render (the account's
-  // language arrives after the browser's, languageFromAccount). Only a selection other than it is the customer's
-  // choice; the screen's own copy of the context language is never sent to the account.
-  const shownLanguage = useRef<Language>();
-
-  // Declared before the field follows the context below: in a render where both changed, the field still holds the
-  // language shown before, which is no choice.
-  useEffect(() => {
-    if (selectedLanguage && selectedLanguage.id !== shownLanguage.current?.id) {
-      changeLanguage(selectedLanguage);
-      flashLanguage();
-    }
-  }, [selectedLanguage]);
-
-  useEffect(() => {
-    shownLanguage.current = language;
-    if (language && selectedLanguage?.id !== language.id) setValue('language', language);
-  }, [language]);
-
-  useEffect(() => {
-    if (currency && !selectedCurrency) setValue('currency', currency);
-  }, [currency]);
-
-  useEffect(() => {
-    if (user?.kyc.preferredPhoneTimes && !selectedPreferredPhoneTimes) {
-      setValue('preferredPhoneTimes', user.kyc.preferredPhoneTimes);
-    }
-  }, [user?.kyc.preferredPhoneTimes]);
-
-  useEffect(() => {
-    const value = user?.kyc.phoneCallAccepted;
-    if (value != null && acceptCall == null) {
-      setValue('acceptCall', value);
-    }
-  }, [user?.kyc.phoneCallAccepted]);
-
-  useEffect(() => {
-    if (selectedCurrency && selectedCurrency?.id !== currency?.id) {
-      changeCurrency(selectedCurrency);
-      flashCurrency();
-    }
-  }, [selectedCurrency]);
-
-  useEffect(() => {
-    if (
-      selectedPreferredPhoneTimes &&
-      JSON.stringify(selectedPreferredPhoneTimes) !== JSON.stringify(user?.kyc.preferredPhoneTimes)
-    ) {
-      updateCallSettings(selectedPreferredPhoneTimes);
-    }
-  }, [selectedPreferredPhoneTimes]);
-
-  useEffect(() => {
-    if (acceptCall !== undefined && acceptCall !== user?.kyc.phoneCallAccepted) {
-      updateCallSettings(undefined, acceptCall);
-    }
-  }, [acceptCall]);
+  const { control, errors, acceptCall, languageSaved, currencySaved } = useSettingsForm();
+  const addressesList = useSettingsAddresses();
+  const asksForCall = useAsksForCall();
 
   function onCloseOverlay(): void {
     setOverlayType(OverlayType.NONE);
@@ -232,10 +139,6 @@ export default function SettingsScreen(): JSX.Element {
   const title = OverlayHeader[overlayType]
     ? `${translate('general/actions', OverlayHeader[overlayType])}?`
     : translate('screens/settings', 'Settings');
-
-  const activeAddresses = userAddresses.sort(sortAddressesByBlockchain);
-  const disabledAddresses = user?.disabledAddresses.filter((a) => !a.isCustody).sort(sortAddressesByBlockchain);
-  const addressesList = activeAddresses.concat(disabledAddresses ?? []);
 
   useLayoutOptions({ title, onBack: overlayType ? () => onCloseOverlay() : undefined });
 
@@ -403,54 +306,52 @@ export default function SettingsScreen(): JSX.Element {
             />
           )}
 
-          {!isUserLoading &&
-            (!user?.kyc.phoneCallStatus ||
-              ![PhoneCallStatus.COMPLETED, PhoneCallStatus.FAILED].includes(user.kyc.phoneCallStatus)) && (
-              <StyledVerticalStack full gap={2}>
-                <h1
-                  ref={verificationCallRef}
-                  className="text-dfxGray-800 font-semibold text-base flex justify-center items-center"
-                >
-                  {translate('screens/settings', 'Verification Call')}
-                </h1>
+          {asksForCall && (
+            <StyledVerticalStack full gap={2}>
+              <h1
+                ref={verificationCallRef}
+                className="text-dfxGray-800 font-semibold text-base flex justify-center items-center"
+              >
+                {translate('screens/settings', 'Verification Call')}
+              </h1>
 
-                <StyledVerticalStack full gap={4}>
-                  <p className="text-dfxGray-800 text-sm text-center">
-                    {translate('screens/settings', 'Verification may require a phone call. Should we call you?')}
-                  </p>
+              <StyledVerticalStack full gap={4}>
+                <p className="text-dfxGray-800 text-sm text-center">
+                  {translate('screens/settings', 'Verification may require a phone call. Should we call you?')}
+                </p>
 
+                <Form control={control} errors={errors}>
+                  <StyledDropdown<boolean>
+                    rootRef={rootRef}
+                    name="acceptCall"
+                    label={translate('screens/settings', 'Phone verification')}
+                    smallLabel={true}
+                    placeholder={translate('general/actions', 'Select') + '...'}
+                    items={[true, false]}
+                    labelFunc={(item) =>
+                      item
+                        ? translate('screens/settings', 'Yes, call me')
+                        : translate('screens/settings', "No, don't call me")
+                    }
+                  />
+                </Form>
+
+                {acceptCall && (
                   <Form control={control} errors={errors}>
-                    <StyledDropdown<boolean>
+                    <StyledDropdownMultiChoice<PhoneCallTime>
                       rootRef={rootRef}
-                      name="acceptCall"
-                      label={translate('screens/settings', 'Phone verification')}
+                      name="preferredPhoneTimes"
+                      label={translate('screens/settings', 'Preferred call time')}
                       smallLabel={true}
                       placeholder={translate('general/actions', 'Select') + '...'}
-                      items={[true, false]}
-                      labelFunc={(item) =>
-                        item
-                          ? translate('screens/settings', 'Yes, call me')
-                          : translate('screens/settings', "No, don't call me")
-                      }
+                      items={Object.values(PhoneCallTime)}
+                      labelFunc={(item) => translate('screens/settings', PhoneCallTimeLabels[item])}
                     />
                   </Form>
-
-                  {acceptCall && (
-                    <Form control={control} errors={errors}>
-                      <StyledDropdownMultiChoice<PhoneCallTime>
-                        rootRef={rootRef}
-                        name="preferredPhoneTimes"
-                        label={translate('screens/settings', 'Preferred call time')}
-                        smallLabel={true}
-                        placeholder={translate('general/actions', 'Select') + '...'}
-                        items={Object.values(PhoneCallTime)}
-                        labelFunc={(item) => translate('screens/settings', PhoneCallTimeLabels[item])}
-                      />
-                    </Form>
-                  )}
-                </StyledVerticalStack>
+                )}
               </StyledVerticalStack>
-            )}
+            </StyledVerticalStack>
+          )}
 
           {/* off: no section and no request to /v1/mailPreference */}
           {FeatureFlags.optionalMails && <OptionalMailsSetting onLoaded={() => setIsMailsLoaded(true)} />}
@@ -496,12 +397,10 @@ interface SettingsOverlayProps {
 }
 
 export function SettingsOverlay({ type, data, onClose }: SettingsOverlayProps): JSX.Element {
-  const { user } = useUserContext();
   const { width } = useWindowContext();
   const { translate } = useSettingsContext();
-  const { setWallet } = useWalletContext();
-  const { deleteAddress, deleteAccount, renameAddress } = useUserContext();
-  const { updateAccount } = useBankAccountContext();
+  const { renameAddress } = useUserContext();
+  const { deleteAddress, deleteAccount, deleteBankAccount } = useSettingsDeletions();
   const { isEmbedded } = useAppHandlingContext();
 
   if (isEmbedded && FRAME_REFUSED_OVERLAYS.includes(type)) return <SettingsFrameNote />;
@@ -525,11 +424,7 @@ export function SettingsOverlay({ type, data, onClose }: SettingsOverlayProps): 
           destructive
           onCancel={onClose}
           onConfirm={async () => {
-            if (data) {
-              const userAddress = data as UserAddress;
-              await deleteAddress(userAddress.address);
-              userAddress.address === user?.activeAddress?.address && setWallet();
-            }
+            if (data) await deleteAddress(data as UserAddress);
             onClose();
           }}
         />
@@ -547,7 +442,6 @@ export function SettingsOverlay({ type, data, onClose }: SettingsOverlayProps): 
           onCancel={onClose}
           onConfirm={async () => {
             await deleteAccount();
-            setWallet();
             onClose();
           }}
         />
@@ -598,7 +492,7 @@ export function SettingsOverlay({ type, data, onClose }: SettingsOverlayProps): 
           destructive
           onCancel={onClose}
           onConfirm={async () => {
-            await updateAccount(bankAccount.id, { active: false });
+            await deleteBankAccount(bankAccount.id);
             onClose();
           }}
         />

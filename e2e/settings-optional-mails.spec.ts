@@ -120,7 +120,7 @@ test.describe('Settings optional e-mails - Visual Regression Tests', () => {
     await installRoutes(page, { optionalMails: true });
 
     await page.goto(`/settings?session=${encodeURIComponent(token)}&lang=en`);
-    const checkbox = page.getByRole('checkbox', { name: LABEL });
+    const checkbox = page.getByRole('switch', { name: LABEL });
     await checkbox.waitFor({ timeout: 15_000 });
     await page.waitForTimeout(1000);
     await expect(page).toHaveScreenshot('settings-optional-mails-01-on.png', shot);
@@ -157,7 +157,7 @@ test.describe('Settings optional e-mails - Visual Regression Tests', () => {
     await installRoutes(page, { optionalMails: true }, 'error');
 
     await page.goto(`/settings?session=${encodeURIComponent(token)}&lang=en`);
-    const checkbox = page.getByRole('checkbox', { name: LABEL });
+    const checkbox = page.getByRole('switch', { name: LABEL });
     await checkbox.waitFor({ timeout: 15_000 });
 
     await checkbox.click();
@@ -170,7 +170,7 @@ test.describe('Settings optional e-mails - Visual Regression Tests', () => {
     await installRoutes(page, { optionalMails: true }, 'error-without-message');
 
     await page.goto(`/settings?session=${encodeURIComponent(token)}&lang=en`);
-    const checkbox = page.getByRole('checkbox', { name: LABEL });
+    const checkbox = page.getByRole('switch', { name: LABEL });
     await checkbox.waitFor({ timeout: 15_000 });
 
     await checkbox.click();
@@ -185,7 +185,7 @@ test.describe('Settings optional e-mails - Visual Regression Tests', () => {
     await installRoutes(page, { optionalMails: false }, held);
 
     await page.goto(`/settings?session=${encodeURIComponent(token)}&lang=en`);
-    const checkbox = page.getByRole('checkbox', { name: LABEL });
+    const checkbox = page.getByRole('switch', { name: LABEL });
     await checkbox.waitFor({ timeout: 15_000 });
 
     await checkbox.click();

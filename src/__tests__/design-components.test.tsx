@@ -37,6 +37,7 @@ import {
   SegmentedChoice,
   SegmentedTabs,
   Select,
+  Setting,
   Sheet,
   Skeleton,
   SwitchRow,
@@ -118,6 +119,17 @@ describe('page frame', () => {
     );
     expect(screen.getByRole('heading', { level: 2, name: 'Display' })).not.toHaveClass('ds-section-title-main');
     expect(screen.getByRole('heading', { level: 2, name: 'Main' })).toHaveClass('ds-section-title-main');
+  });
+
+  it('has the button that adds to a section beside its heading, not in it', () => {
+    render(
+      <Section title="Accounts" end={<IconButton raised label="Add account" icon={ICONS.add} />}>
+        content
+      </Section>,
+    );
+    const button = screen.getByRole('button', { name: 'Add account' });
+    expect(button.parentElement).toHaveClass('ds-section-head');
+    expect(screen.getByRole('heading', { level: 2, name: 'Accounts' })).not.toContainElement(button);
   });
 
   it('is wide for staff, and has no way back where none is given', () => {
@@ -493,6 +505,13 @@ describe('segmented choice', () => {
     for (const radio of screen.getAllByRole('radio')) expect(radio).toBeDisabled();
   });
 
+  it('shows its label where it stands among fields, and may have no value yet', () => {
+    render(<SegmentedChoice labelled label="Period" options={OPTIONS} onChange={jest.fn()} />);
+    expect(screen.getByText('Period')).toHaveClass('ds-field-label');
+    expect(screen.getByRole('radiogroup', { name: 'Period' })).toBeInTheDocument();
+    expect(screen.queryByRole('radio', { checked: true })).not.toBeInTheDocument();
+  });
+
   it('is a tab list with its panel where it switches views', () => {
     function Views(): JSX.Element {
       const [value, setValue] = useState('Day');
@@ -525,6 +544,24 @@ describe('segmented choice', () => {
     expect(screen.getByRole('tab', { name: 'Day' })).toHaveAttribute('tabindex', '0');
     key(screen.getByRole('tab', { name: 'Day' }), 'ArrowRight');
     expect(change).toHaveBeenCalledWith('Week');
+  });
+});
+
+describe('setting', () => {
+  it('says "Saved" in a region that is there before', () => {
+    const setting = (saved: boolean) => (
+      <Setting saved={saved} data-testid="saved">
+        The field
+      </Setting>
+    );
+    const { rerender } = render(setting(false));
+    const region = screen.getByRole('status');
+    expect(region).toBe(screen.getByTestId('saved'));
+    expect(region).toBeEmptyDOMElement();
+    expect(screen.getByText('The field')).toContainElement(region);
+    rerender(setting(true));
+    expect(region).toHaveTextContent('Saved');
+    expect(pathOf(region)).toBe(ICONS.check);
   });
 });
 

@@ -224,7 +224,8 @@ export async function openSettings(page: Page, options: SettingsOptions = {}): P
   await page.goto(settingsUrl(options));
   await expect(dangerZone(page)).toBeVisible({ timeout: 30_000 });
   if (options.mails !== 'error' && options.optionalMails !== false) {
-    await expect(page.getByRole('checkbox')).toBeVisible();
+    // a switch on the standalone page, a check box where the page is embedded
+    await expect(page.getByRole('switch').or(page.getByRole('checkbox'))).toBeVisible();
   }
   return api;
 }
@@ -258,41 +259,48 @@ export async function keepSavedMessage(page: Page): Promise<void> {
   });
 }
 
-// --- The controls of the page --- //
+// --- The controls of the standalone page --- //
 
-/** The button of a select, found by its label. */
-export function select(root: Page | FrameLocator, label: string): Locator {
-  return root.locator('form').filter({ hasText: label }).getByRole('button').first();
+/** A select, found by its label. */
+export function select(page: Page, label: string): Locator {
+  return page.getByRole('combobox', { name: label });
 }
 
-/** Chooses an option of an open select. */
-export function option(root: Page | FrameLocator, name: string | RegExp): Locator {
-  return root.getByRole('button', { name });
+/** An option of an open select. */
+export function option(page: Page, name: string | RegExp): Locator {
+  return page.getByRole('option', { name });
 }
 
-/** The title of a list row. A tag such as "Active" stands in the same element, behind the title. */
-export function row(root: Page | FrameLocator, title: string): Locator {
-  return root.getByText(new RegExp(`^${title}`)).first();
+/** One of a few answers that stand side by side. */
+export function answer(root: Page | Locator, name: string): Locator {
+  return root.getByRole('radio', { name, exact: true });
+}
+
+/** The switch of the optional e-mails. */
+export function optionalMails(page: Page): Locator {
+  return page.getByRole('switch', { name: OPTIONAL_MAILS });
 }
 
 /** The three-dots button of a list row, found by the title of that row. */
-export function rowMenu(root: Page | FrameLocator, title: string): Locator {
-  return row(root, title).locator('xpath=following::button[1]');
+export function rowMenu(page: Page, title: string): Locator {
+  return page.getByRole('button', { name: `Actions for ${title}` });
 }
 
 /** An entry of the open menu of a row. */
-export function menuEntry(root: Page | FrameLocator, name: string): Locator {
-  return root.getByRole('button', { name, exact: true });
+export function menuEntry(page: Page, name: string): Locator {
+  return page.getByRole('menuitem', { name });
 }
 
-/** The button that adds a bank account. */
-export function addBankAccount(root: Page | FrameLocator): Locator {
-  return root.getByRole('heading', { name: /Bank|bancair|bancari/ }).getByRole('button');
+/** The button that adds a bank account, on the page and again at the end of its form. */
+export function addBankAccount(root: Page | Locator): Locator {
+  return root.getByRole('button', {
+    name: /^(Add bank account|Bankverbindung hinzufügen|Ajouter un compte bancaire|Aggiungi conto bancario)$/,
+  });
 }
 
 /** The line that shows the deleted addresses. */
-export function showDeleted(root: Page | FrameLocator): Locator {
-  return root.getByText('Show deleted addresses', { exact: true });
+export function showDeleted(page: Page): Locator {
+  return page.getByRole('button', { name: 'Show deleted addresses' });
 }
 
 // --- The pictures --- //

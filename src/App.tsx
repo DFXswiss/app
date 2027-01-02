@@ -49,7 +49,7 @@ function lazyScreen(load: ScreenImport) {
 const SellScreen = lazyScreen(() => import('./screens/sell.screen'));
 const SwapScreen = lazyScreen(() => import('./screens/swap.screen'));
 const AccountScreen = lazyScreen(() => import('./screens/account.screen'));
-const SettingsScreen = lazyScreen(() => import('./screens/settings.screen'));
+const SettingsScreen = lazyScreen(() => import('./screens/settings-page.screen'));
 const StaffKycRequiredScreen = lazyScreen(() => import('./screens/staff-kyc-required.screen'));
 const BuyFailureScreen = lazyScreen(() => import('./screens/buy-failure.screen'));
 const BuyInfoScreen = lazyScreen(() => import('./screens/buy-info.screen'));
@@ -928,35 +928,35 @@ function App({ routerFactory, params }: AppProps) {
   return (
     <LanguageGate fallback={<SuspenseFallback />}>
       <WindowContextProvider>
-      <DfxContextProvider api={{}} data={{}} includePrivateAssets={true}>
-        <SessionUserProvider>
-          <BalanceContextProvider>
-            <OrderUIContextProvider>
-              <AppHandlingContextProvider
-                isWidget={params != null}
-                service={params?.service}
-                closeCallback={params?.onClose}
-                params={params}
-                router={router}
-              >
-                <SettingsContextProvider>
-                  <WalletContextProvider router={router}>
-                    <DeletedAddressGate router={router}>
-                      {/* React Router 7 wraps every navigation in startTransition by default, which keeps the
+        <DfxContextProvider api={{}} data={{}} includePrivateAssets={true}>
+          <SessionUserProvider>
+            <BalanceContextProvider>
+              <OrderUIContextProvider>
+                <AppHandlingContextProvider
+                  isWidget={params != null}
+                  service={params?.service}
+                  closeCallback={params?.onClose}
+                  params={params}
+                  router={router}
+                >
+                  <SettingsContextProvider>
+                    <WalletContextProvider router={router}>
+                      <DeletedAddressGate router={router}>
+                        {/* React Router 7 wraps every navigation in startTransition by default, which keeps the
                         previous screen visible while a lazy screen loads instead of showing its spinner;
                         false keeps the behaviour of version 6. */}
-                      <RouterProvider router={router} useTransitions={false} />
-                    </DeletedAddressGate>
-                    {/* The password prompt of an e-mail wallet's payment confirmation, once for every screen that pays
+                        <RouterProvider router={router} useTransitions={false} />
+                      </DeletedAddressGate>
+                      {/* The password prompt of an e-mail wallet's payment confirmation, once for every screen that pays
                       with the open wallet (the wallet and /sell); it shows only while the gate asks. */}
-                    <PasskeyConfirmHost />
-                  </WalletContextProvider>
-                </SettingsContextProvider>
-              </AppHandlingContextProvider>
-            </OrderUIContextProvider>
-          </BalanceContextProvider>
-        </SessionUserProvider>
-      </DfxContextProvider>
+                      <PasskeyConfirmHost />
+                    </WalletContextProvider>
+                  </SettingsContextProvider>
+                </AppHandlingContextProvider>
+              </OrderUIContextProvider>
+            </BalanceContextProvider>
+          </SessionUserProvider>
+        </DfxContextProvider>
       </WindowContextProvider>
     </LanguageGate>
   );

@@ -96,6 +96,18 @@
     font: var(--ds-weight-title) var(--ds-text-title) / var(--ds-leading-title) var(--ds-font-title);
   }
 
+  .ds-section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ds-space-group);
+    margin-block-end: calc(var(--ds-space-close) - var(--ds-space-group));
+
+    & > .ds-section-title {
+      margin: 0;
+    }
+  }
+
   @media (max-width: 639px) {
     .ds-page-action {
       position: sticky;
@@ -952,6 +964,26 @@
     .ds-fold-line:hover:not(:active) {
       background: var(--ds-color-hover);
     }
+  }
+
+  /* A setting that applies at once: "Saved" stands in the line of its label. */
+
+  .ds-setting {
+    position: relative;
+
+    & > .ds-saved {
+      position: absolute;
+      inset-block-start: 0;
+      inset-inline-end: 0;
+    }
+  }
+
+  .ds-saved {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ds-space-tight);
+    color: var(--ds-color-success-ink);
+    font: var(--ds-weight-detail) var(--ds-text-detail) / var(--ds-leading-detail) var(--ds-font-detail);
   }
 
   /* Notice and badge */

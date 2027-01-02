@@ -44,12 +44,13 @@ async function openAddBankAccountAsMailOnlyUser(page: Page, lang: string): Promi
     session,
     { timeout: 15_000 },
   );
-  const addButton = page.getByRole('heading', { name: /Bank/ }).getByRole('button');
-  await expect(addButton).toBeVisible({ timeout: 15_000 });
-  await addButton.click();
+  const addButton = { name: /^(Add bank account|Bankverbindung hinzufügen)$/ };
+  await expect(page.getByRole('button', addButton)).toBeVisible({ timeout: 15_000 });
+  await page.getByRole('button', addButton).click();
 
-  await page.getByPlaceholder('XX XXXX XXXX XXXX XXXX X').fill(TEST_IBAN);
-  await page.locator('form').getByRole('button').last().click();
+  const sheet = page.getByRole('dialog');
+  await sheet.getByPlaceholder('XX XXXX XXXX XXXX XXXX X').fill(TEST_IBAN);
+  await sheet.getByRole('button', addButton).click();
 }
 
 test.describe('Settings add bank account on a mail-only account - Visual Regression Tests', () => {
@@ -64,7 +65,7 @@ test.describe('Settings add bank account on a mail-only account - Visual Regress
     await expect(
       page.getByText('A bank account can only be added once a wallet is linked to this account.'),
     ).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByText('Connect your wallet', { exact: true })).toBeVisible();
+    await expect(page.getByRole('dialog').getByText('Connect your wallet', { exact: true })).toBeVisible();
     await expect(page.getByText('Something went wrong')).toHaveCount(0);
     await page.waitForTimeout(1000);
 
@@ -80,7 +81,7 @@ test.describe('Settings add bank account on a mail-only account - Visual Regress
     await expect(
       page.getByText('Ein Bankkonto kann erst hinzugefügt werden, wenn eine Wallet mit diesem Konto verknüpft ist.'),
     ).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByText('Verbinde Deine Wallet', { exact: true })).toBeVisible();
+    await expect(page.getByRole('dialog').getByText('Verbinde Deine Wallet', { exact: true })).toBeVisible();
     await page.waitForTimeout(1000);
 
     await expect(page).toHaveScreenshot('settings-add-bank-account-kyc-only-02-de.png', {
