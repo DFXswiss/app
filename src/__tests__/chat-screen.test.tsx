@@ -155,6 +155,27 @@ describe('ChatScreen loading', () => {
     await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/support/issue', { replace: true }));
   });
 
+  // The chat of a mail link: one failed answer that can pass (a network error or a 5xx) must not send the customer to
+  // the form of a new issue.
+  it('asks for the stored issue again after a failed answer that can pass, and stays in the chat', async () => {
+    mockLoadSupportIssue.mockRejectedValueOnce({ statusCode: 503, message: 'Service Unavailable' });
+
+    render(<ChatScreen />);
+
+    await waitFor(() => expect(mockLoadSupportIssue).toHaveBeenCalledTimes(2), { timeout: 3000 });
+    expect(mockLoadSupportIssue).toHaveBeenLastCalledWith('issue-uid');
+    expect(mockNavigate).not.toHaveBeenCalledWith('/support/issue', { replace: true });
+  });
+
+  it('asks once after a refusal and goes to the issue form', async () => {
+    mockLoadSupportIssue.mockRejectedValue({ statusCode: 403, message: 'Forbidden' });
+
+    render(<ChatScreen />);
+
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/support/issue', { replace: true }));
+    expect(mockLoadSupportIssue).toHaveBeenCalledTimes(1);
+  });
+
   it('goes to the issue form without an issue', () => {
     mockState.storedUid = undefined;
 
