@@ -863,6 +863,11 @@
       ]
     },
     {
+      "name": "visual/buy page",
+      "topics": ["buy"],
+      "files": ["buy-embedded.spec.ts", "buy-page.spec.ts"]
+    },
+    {
       "name": "visual/compliance",
       "topics": ["compliance"],
       "files": [

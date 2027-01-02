@@ -3,6 +3,14 @@
     "title": "Eigenständiges Handelsdesign",
     "description": "Kaufen, Verkaufen und Swap auf 360 px, 390 px (Mobil) und 1366 px (Desktop). Eingeklappt zeigen die Angebotsdetails nur den Wechselkurs; ausgeklappt zeigen sie die Gebührenaufschlüsselung mit der Gesamtgebühr genau einmal als letzte Zeile. Die Angebotsdetails fassen Bank- und Netzwerkgebühren in je einer Zeile zusammen. Währungsauswahl und Bestandskundenhinweis werden auf Mobil und Desktop gezeigt."
   },
+  "buy-page": {
+    "title": "Kaufen: die ganze Seite",
+    "description": "Die Kaufseite der eigenständigen App mit den Zahlungsinformationen in jedem Zustand, auf dem Telefon und am Desktop, hell und dunkel: das Angebot mit Text und QR-Code, mit offenen Gebühren und solange der genaue Preis fehlt, die Auswahl von Währung, Asset und Adresse, das Laden, Beträge ausserhalb der Grenzen und was vor dem Kauf nötig ist (Verifizierung, Limit, Video, Empfehlung, Steuerdomizil, E-Mail, Angaben zur Person). Dazu die persönliche IBAN mit dem Sammelkonto und ihren Hinweisen, die Fehler, die Bestätigung der Überweisung und der Abschluss, und das Angebot auf Deutsch, Französisch und Italienisch."
+  },
+  "buy-embedded": {
+    "title": "Kaufen in anderen Seiten und Marken",
+    "description": "Die Kaufseite in einem Frame, im Widget, ohne Rand, mit headless, mit einer Rücksprungadresse, für RealUnit und in der Wallet ohne deren eigenen Kauf. Hier gilt das Design der eigenständigen App nicht."
+  },
   "buy-process": {
     "title": "Kaufprozess",
     "description": "Buy-Flow: CHF-Betrag, ETH-Schätzung, Wechselkurs und Zahlungsdetails sowie der E-Mail-Hinweis beim zweiten Wallet. Dazu Collection-/Personal-IBAN-Umschaltung und Bank-Frick-/Yapeal-Provider-Umschaltung für Bestandskunden. Der Mismatch-Hinweis und der Währungsfehler nennen bei angezeigtem USD die Währungen EUR, CHF und USD, sonst nur EUR und CHF. Zusätzlich werden der KYC-Fallback auf die bestehende Yapeal-IBAN und der Fehlerfall eines nicht verfügbaren Personal-IBAN-Providers gezeigt. Die provisorische Freigabe zeigt die Einzahlungsdetails mit einem Hinweis und ohne Bestätigungsbutton. Im eigenständigen Kauf zeigt ein Angebot den Wechselkurs. «Details» öffnet die Aufschlüsselung mit der Gesamtgebühr."

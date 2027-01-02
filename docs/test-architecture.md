@@ -753,6 +753,17 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   fee disclosure, KYC-required disclosure and responsive screenshot states render those fixtures;
   it does not prove real API pricing, payment
   information, authentication, provider access or any payment path.
+- **The buy page visual specs supply their own user, session and buy API.**
+  `e2e/buy-page.spec.ts` and `e2e/buy-embedded.spec.ts` use a synthetic unsigned User JWT and the answers of
+  `e2e/helpers/buy-page.ts`: the language, fiat, asset, country, info-banner, bank-account and Buy personal-IBAN reads,
+  `/v2/user`, `PUT /v1/buy/paymentInfos` with its confirmation, and `PUT /v1/buy/quote`. Each answer is an offer, a
+  refusal or none at all, as the photographed state needs it; every other `/v1/**` and `/v2/**` call gets `501` and fails
+  the spec. The widget is the website whose bundle carries the mark of the widget's entry
+  (`src/util/web-component-mode.ts`), because the gate serves no widget, and `/wallet/buy` has the switch `walletBuyFlow`
+  off at runtime, as in production, with the answers of `e2e/helpers/wallet-buy-fixtures.ts`. A green run proves how the
+  page looks in these states and that it sends no other call. It does not prove a price, a fee, bank details, a decision
+  of the API, that the API takes the confirmation, or that the widget mounts; `e2e-stack/specs/buy.spec.ts` and
+  `e2e-stack/specs/widget.spec.ts` check those against the real API.
 - **The handbook trade, refund, account and settings visuals replace catalogues and answer missing local data.**
   `e2e/buy-bitcoin.spec.ts`, `e2e/buy-ethereum-linked.spec.ts`, `e2e/buy-process.spec.ts`,
   `e2e/sell-bitcoin.spec.ts`, `e2e/sell-ethereum-linked.spec.ts`, `e2e/sell-process.spec.ts`,
