@@ -834,6 +834,50 @@ describe.each([
     expect(screen.queryByRole('button', { name: 'Open Anna' })).toBeNull();
   });
 
+  it('never names a contact of a duplicate that a list already shown no longer has', async () => {
+    await open();
+    await press('Add contact');
+    type('Name', 'Someone');
+    type('Address', BTC);
+    change.mockRejectedValue(refusal('ContactAddressDuplicate', { statusCode: 409 }));
+    const lookup = deferred<unknown>();
+    const now = read;
+    read = () => lookup.promise;
+    await press('Save');
+    // Another device deletes the contact, and its list is shown before the list of the refusal answers.
+    contacts = [BEN];
+    read = now;
+    await act(async () => publishLiveVersion());
+    // No later reading can put it right: the next one would fail.
+    read = () => Promise.reject(refusal('ContactsRateLimited', { statusCode: 429 }));
+    await act(async () => lookup.resolve({ contacts: [ANNA, BEN], limits }));
+    await act(async () => undefined);
+    expect(screen.queryByRole('button', { name: /^Open / })).toBeNull();
+    expect(screen.getByLabelText('Name')).toHaveValue('Someone');
+  });
+
+  it('does not open a contact of a duplicate that was deleted while it was read', async () => {
+    await open();
+    await press('Add contact');
+    type('Name', 'Someone');
+    type('Address', BTC);
+    change.mockRejectedValue(refusal('ContactAddressDuplicate', { statusCode: 409 }));
+    await press('Save');
+    const late = deferred<unknown>();
+    const now = read;
+    read = () => late.promise;
+    await press('Open Anna');
+    // The deletion of another device is shown first, then the older list of Open answers.
+    contacts = [BEN];
+    read = now;
+    await act(async () => publishLiveVersion());
+    await act(async () => late.resolve({ contacts: [ANNA, BEN], limits }));
+    await act(async () => undefined);
+    expect(heading()).toHaveTextContent('Add contact');
+    expect(screen.getByRole('alert')).toHaveTextContent('This contact no longer exists.');
+    expect(screen.getByLabelText('Name')).toHaveValue('Someone');
+  });
+
   // The reading of the list that follows every change.
   describe.each<[string, () => Promise<unknown>]>([
     ['is not answered yet', () => new Promise(() => undefined)],
@@ -1857,6 +1901,26 @@ describe.each([
         await event();
         expect(screen.queryByRole('button', { name: /^Open / })).toBeNull();
         expect(screen.getByLabelText('Name')).toHaveValue('Someone');
+      });
+
+      it('does not open a contact of a duplicate that was deleted while it was read', async () => {
+        answers();
+        offer(BTC);
+        await settle();
+        await press('Save as contact');
+        type('Name', 'Someone');
+        answers(ANNA);
+        change.mockRejectedValueOnce(refusal('ContactAddressDuplicate'));
+        await press('Save');
+        const late = deferred<unknown>();
+        read = () => late.promise;
+        await press('Open Anna');
+        answers();
+        await event();
+        await act(async () => late.resolve({ contacts: [ANNA], limits }));
+        await act(async () => undefined);
+        expect(screen.queryByRole('dialog', { name: 'Edit contact' })).toBeNull();
+        expect(screen.getByRole('alert')).toHaveTextContent('This contact no longer exists.');
       });
 
       it('takes the offer away once the address is saved, and brings it back once it is not', async () => {

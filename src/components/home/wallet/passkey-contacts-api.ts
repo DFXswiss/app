@@ -179,12 +179,15 @@ const ABOUT_AN_ADDRESS = [
 
 // The refusal of an entry, with the address it is about where the answer did not name it: for a duplicate the contact
 // of wallet-api's list that has the address, or the address entered twice; else the only address that is new. With
-// several new addresses the refusal stands without a field. `saved`: the contact as it was before the change.
+// several new addresses the refusal stands without a field. `saved`: the contact as it was before the change. `load`
+// reads the list for it: a place that shows contacts gives its own reading, so the list the refusal stands on is one of
+// the readings of that place, in their order (passkey-contacts-reading.ts).
 export async function entryRefusal(
   token: string,
   error: unknown,
   entry: ContactEntry,
   saved?: Contact,
+  load: (token: string) => Promise<Pick<ContactBook, 'contacts'> | undefined> = loadContacts,
 ): Promise<ContactRefusal> {
   const refusal = contactRefusal(error);
   const code = passkeyErrorCode(error) ?? '';
@@ -193,7 +196,7 @@ export async function entryRefusal(
   if (code === 'ContactAddressDuplicate') {
     const twice = typed.findIndex((address, position) => typed.indexOf(address) < position);
     if (twice >= 0) return { ...refusal, index: twice };
-    const book = await loadContacts(token).catch(() => undefined);
+    const book = await load(token).catch(() => undefined);
     for (const { id, name, addresses } of book?.contacts ?? []) {
       const index = typed.findIndex((address) => addresses.some((item) => item.address.toLowerCase() === address));
       if (id !== saved?.id && index >= 0) return { text: ANOTHER_CONTACT, index, owner: { id, name } };

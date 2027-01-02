@@ -23,7 +23,9 @@ export const CONTACT_RETRY_MS = [2_000, 4_000, 8_000, 16_000, 32_000];
 
 interface ContactReading {
   // Reads the list; only the newest reading answers, and none after the place was left or the session changed.
-  read: (token: string) => Promise<void>;
+  // `owed`: something the place shows stands on this reading (a step of its form), so it is owed like one an occasion
+  // announced: a failure that passes is repeated until a reading answers.
+  read: (token: string, owed?: boolean) => Promise<void>;
   // Every reading requested before counts no longer. Answers whether nothing newer has begun since.
   begin: () => () => boolean;
 }
@@ -81,8 +83,12 @@ export function useContactReading(
     return isNewest;
   }
 
-  async function read(token: string): Promise<void> {
+  async function read(token: string, due = false): Promise<void> {
     const isNewest = start();
+    if (due) {
+      owed.current = true;
+      tries.current = 0;
+    }
     flying.current = true;
     flyingFor.current = token;
     try {

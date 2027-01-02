@@ -57,10 +57,15 @@ export function PasskeyContactSaving({ token, children }: { token?: string; chil
   // The list is in doubt until it is read: a reading that fails takes it away, as nothing is offered without it.
   const doubt = useRef(false);
 
+  // The readings that answered so far with the list of the last one, and the failure of the last reading that failed.
+  const answers = useRef<{ count: number; contacts?: Contact[] }>({ count: 0 });
+  const failure = useRef<{ error: unknown }>();
+
   const { read, begin } = useContactReading(
     watched === undefined ? undefined : token,
     (answer) => {
       doubt.current = false;
+      answers.current = { count: answers.current.count + 1, contacts: answer.contacts };
       setBook(answer);
       // Only a list requested after the save says that the address is saved no more.
       if (saved !== undefined && !contactOf(answer.contacts, saved)) setSaved(undefined);
@@ -72,10 +77,23 @@ export function PasskeyContactSaving({ token, children }: { token?: string; chil
         return contact ? { ...sheet, contact } : 'gone';
       });
     },
-    () => {
+    (caught) => {
+      failure.current = { error: caught };
       if (doubt.current) setBook(undefined);
     },
   );
+
+  // A reading for the sheet (onRead of the form): the list this reading or one begun after it answered meanwhile. A
+  // reading that begins ends every older one, so a list that arrives while this one runs is never an older one.
+  async function readForForm(session: string): Promise<Contact[] | undefined> {
+    const { count } = answers.current;
+    failure.current = undefined;
+    await read(session, true);
+    if (answers.current.count !== count) return answers.current.contacts;
+    const failed = failure.current as { error: unknown } | undefined;
+    if (failed) throw failed.error;
+    return undefined;
+  }
 
   // The result ends with the contact book and the session, and does not come back with them.
   useEffect(() => () => setSaved(undefined), [token]);
@@ -138,12 +156,9 @@ export function PasskeyContactSaving({ token, children }: { token?: string; chil
             stale.current = true;
           }}
           onConflict={() => void read(token)}
-          onOpen={(contact) => {
-            // The form just read this contact: a reading requested before may not know it yet and counts no longer.
-            begin();
-            stale.current = true;
-            setAsked({ ...sheet, contact });
-          }}
+          onRead={() => readForForm(token)}
+          // The contact is one of a reading of this place, so the readings that follow go on as they are.
+          onOpen={(contact) => setAsked({ ...sheet, contact })}
           onClose={end}
         />
       ) : null}
