@@ -626,6 +626,8 @@ test.describe('Run mode in the browser (local stand-in)', () => {
     const spinning = new RegExp(
       `^${standIn.url.replace(/\./g, '\\.')}/static/js/main\\.0a1b2c3d\\.js:2:\\d+ spinForEver$`,
     );
+    // Asked directly, its main thread did not return either: the page does not merely wait for a document.
+    expect(page.silent).toMatchObject({ main_thread: 'no answer', thread_limit_ms: 2000, document_waiting: null });
     expect(page.silent?.stacks).toHaveLength(3);
     for (const stack of page.silent?.stacks ?? []) expect(stack?.[0], JSON.stringify(stack)).toMatch(spinning);
     // Its renderer computes: most of the measured second is processor time.
@@ -644,6 +646,31 @@ test.describe('Run mode in the browser (local stand-in)', () => {
     // The log carries the same on the page's line.
     const line = result.lines.find((entry) => entry.type === 'failure-evidence');
     expect(line?.silent).toEqual(page.silent);
+  });
+
+  test('a failed test whose page waits for its next document keeps that it waits, and is told from a script that never returns', async () => {
+    test.setTimeout(180_000);
+    const result = await runStandIn({ standIn, specs: { 'waiting-page.check.ts': true } });
+    expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(1);
+    const evidenceFiles = pathsBelow(result.outputDir).filter((file) => path.basename(file) === EVIDENCE_FILE);
+    expect(evidenceFiles, `evidence files in ${result.outputDir}`).toHaveLength(1);
+    const evidence = JSON.parse(fs.readFileSync(evidenceFiles[0], 'utf8')) as FailureEvidence;
+    expect(evidence.pages).toHaveLength(1);
+    const [page] = evidence.pages;
+    // The page gave no answer to Playwright's read, and none when its main thread was asked directly.
+    expect(page).toMatchObject({ state_error: 'no answer within 3000 ms', in_page_url: null, headings: null });
+    expect(page.silent?.main_thread, JSON.stringify(page.silent)).toBe('no answer');
+    // What tells it from a script that never returns: the document it waits for, no stack at any stop, and a
+    // renderer that computes next to nothing.
+    const document = `${standIn.url}/[removed]/[removed]`;
+    expect(page.silent?.document_waiting?.url, JSON.stringify(page.silent)).toBe(document);
+    expect(page.silent?.document_waiting?.waiting_ms).toBeGreaterThan(400);
+    expect(page.silent?.stacks).toEqual([null, null, null]);
+    expect(page.silent?.renderer_cpu_ms?.[0] ?? 0, JSON.stringify(page.silent)).toBeLessThan(300);
+    // The same request is among those without an end: the browser reported its start and nothing since.
+    const open = (page.requests_without_end ?? []).filter((request) => request.url === document);
+    expect(open, JSON.stringify(page.requests_without_end)).toHaveLength(1);
+    expect(open[0].events.map((event) => event.event)).toEqual(['requestWillBeSent']);
   });
 
   test('a spec reaches only the listed members of its fixtures: _innerFetch is refused and its write never leaves', async () => {

@@ -16,11 +16,18 @@ const HANG_AFTER_MS = Number(process.env.HANG_AFTER_MS ?? 6000);
 const MAX_PROOFS = Number(process.env.HANG_MAX_PROOFS ?? 3);
 const counts = { pages: 0, checks: 0, answered: 0, hangs: 0 };
 let proofs = 0;
+let probedPages = 0;
 let countsTimer;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const within = (work, ms) =>
-  Promise.race([work.then((value) => ({ value }), (error) => ({ error: String(error && error.message).split('\n')[0] })), sleep(ms).then(() => ({ timeout: ms }))]);
+  Promise.race([
+    work.then(
+      (value) => ({ value }),
+      (error) => ({ error: String(error && error.message).split('\n')[0] }),
+    ),
+    sleep(ms).then(() => ({ timeout: ms })),
+  ]);
 
 function rendererPids() {
   const pids = [];
@@ -63,7 +70,9 @@ function threadsOf(pid) {
 
 /** CPU time of each renderer and its threads over `ms`: ticks are 1/100 s, so 100 ticks in a second is one full core. */
 async function cpuSample(ms) {
-  const before = new Map(rendererPids().map((pid) => [pid, { stat: statOf(`/proc/${pid}/stat`), threads: threadsOf(pid) }]));
+  const before = new Map(
+    rendererPids().map((pid) => [pid, { stat: statOf(`/proc/${pid}/stat`), threads: threadsOf(pid) }]),
+  );
   await sleep(ms);
   const rows = [];
   for (const [pid, was] of before) {
@@ -100,7 +109,12 @@ function nativeOf(pid) {
     const row = { tid: Number(tid), comm: stat.comm, state: stat.state };
     for (const file of ['syscall', 'stack', 'wchan']) {
       try {
-        row[file] = fs.readFileSync(`/proc/${pid}/task/${tid}/${file}`, 'utf8').trim().split('\n').slice(0, 12).join(' | ');
+        row[file] = fs
+          .readFileSync(`/proc/${pid}/task/${tid}/${file}`, 'utf8')
+          .trim()
+          .split('\n')
+          .slice(0, 12)
+          .join(' | ');
       } catch {
         // not readable here
       }
@@ -115,7 +129,8 @@ async function javascriptStacks(openSession, samples) {
   // The session was opened with the page: a renderer whose main thread is busy attaches no new one, while a command of
   // a session it already has interrupts the running script.
   const opened = await within(openSession(), 5000);
-  if (!opened.value) return { error: `no DevTools session: ${opened.error ?? `no answer within ${opened.timeout} ms`}` };
+  if (!opened.value)
+    return { error: `no DevTools session: ${opened.error ?? `no answer within ${opened.timeout} ms`}` };
   const session = opened.value;
   const result = { enable: null, stacks: [] };
   let paused;
@@ -126,7 +141,10 @@ async function javascriptStacks(openSession, samples) {
     const sent = await within(session.send('Debugger.pause'), 5000);
     const got = await within(event, 5000);
     if (!got.value) {
-      result.stacks.push({ pause: sent.value ? 'answered' : (sent.error ?? `no answer within ${sent.timeout} ms`), paused: false });
+      result.stacks.push({
+        pause: sent.value ? 'answered' : (sent.error ?? `no answer within ${sent.timeout} ms`),
+        paused: false,
+      });
       continue;
     }
     result.stacks.push({
@@ -148,7 +166,13 @@ async function javascriptStacks(openSession, samples) {
 async function proofOf(page, openSession, label, silentMs) {
   proofs += 1;
   counts.hangs += 1;
-  const proof = { time: new Date().toISOString(), process: process.pid, label, url: page.url().split('?')[0], silent_ms: silentMs };
+  const proof = {
+    time: new Date().toISOString(),
+    process: process.pid,
+    label,
+    url: page.url().split('?')[0],
+    silent_ms: silentMs,
+  };
   proof.cpu_first_second = await cpuSample(1000);
   proof.javascript = await javascriptStacks(openSession, 5);
   proof.cpu_after_stacks = await cpuSample(1000);
@@ -162,6 +186,82 @@ async function proofOf(page, openSession, label, silentMs) {
   fs.writeFileSync(file, JSON.stringify(proof, null, 1));
 }
 
+/**
+ * With HANG_PROBE=1 (variants.sh): asks every watched page each CHECK_MS two ways, through Playwright (`page.evaluate`,
+ * 3 s) and directly through the DevTools session (`Runtime.evaluate`, 2 s), and once the page is 5 s old stops its
+ * script once (`Debugger.pause`, 2 s) for its stack. One file per page in HANG_DIR (probe-<process>-<n>.json): the path
+ * of the page at each question, both answers, and the stack (function names and positions, no values). A stop on an
+ * idle page comes with the next script that runs, which is usually this watch's own question (`(anonymous)@:1:1`).
+ */
+async function probePage(page, openSession) {
+  const born = Date.now();
+  const rows = [];
+  let stack = null;
+  let paused;
+  const session = await openSession().catch(() => undefined);
+  if (session) {
+    session.on('Debugger.paused', (event) => {
+      if (paused) paused(event);
+      void session.send('Debugger.resume').catch(() => undefined);
+    });
+  }
+  const word = (result) => (result.timeout ? 'no answer' : result.error ? 'failed' : 'answered');
+  const pathOf = () => {
+    try {
+      return new URL(page.url()).pathname;
+    } catch {
+      return '';
+    }
+  };
+  probedPages += 1;
+  const file = path.join(HANG_DIR, `probe-${process.pid}-${probedPages}.json`);
+  // Written after every question: the process of a failed test ends without a last word.
+  const write = (closed) => {
+    try {
+      fs.mkdirSync(HANG_DIR, { recursive: true });
+      fs.writeFileSync(file, JSON.stringify({ lived_ms: Date.now() - born, closed, rows, stack }));
+    } catch {
+      // best effort
+    }
+  };
+  page.once('close', () => write(true));
+  let first = true;
+  while (!page.isClosed()) {
+    await sleep(first ? 400 : CHECK_MS);
+    first = false;
+    if (page.isClosed()) break;
+    const age = Date.now() - born;
+    const row = { age, path: pathOf() };
+    const [playwright, direct] = await Promise.all([
+      within(page.evaluate('1'), 3000),
+      session
+        ? within(session.send('Runtime.evaluate', { expression: '1', returnByValue: true }), 2000)
+        : Promise.resolve({ error: 'no session' }),
+    ]);
+    row.playwright = word(playwright);
+    row.direct = session ? word(direct) : 'no session';
+    rows.push(row);
+    write(page.isClosed());
+    if (age >= 5000 && !stack && session && !page.isClosed()) {
+      const event = new Promise((resolve) => (paused = resolve));
+      void session.send('Debugger.pause').catch(() => undefined);
+      const got = await within(event, 2000);
+      paused = undefined;
+      stack = { age, stopped: Boolean(got.value) };
+      if (got.value) {
+        stack.frames = got.value.callFrames
+          .slice(0, 12)
+          .map(
+            (frame) =>
+              `${frame.functionName || '(anonymous)'}@${String(frame.url).split('?')[0].split('/').pop()}:${frame.location.lineNumber + 1}:${frame.location.columnNumber + 1}`,
+          );
+      }
+      write(page.isClosed());
+    }
+  }
+  write(true);
+}
+
 /** Watches a page until it closes. `openSession` opens a DevTools session of the page. */
 function watchPage(page, open, label) {
   counts.pages += 1;
@@ -173,7 +273,9 @@ function watchPage(page, open, label) {
     .then(() => (process.env.HANG_NO_DEBUGGER ? Promise.reject(new Error('off')) : open()))
     .then((opened) => opened.send('Debugger.enable').then(() => opened))
     .catch(() => undefined);
-  const openSession = () => session.then((value) => value ?? Promise.reject(new Error('it could not be opened with the page')));
+  const openSession = () =>
+    session.then((value) => value ?? Promise.reject(new Error('it could not be opened with the page')));
+  if (process.env.HANG_PROBE && HANG_DIR) void probePage(page, openSession).catch(() => undefined);
   void (async () => {
     while (!page.isClosed()) {
       await sleep(CHECK_MS);

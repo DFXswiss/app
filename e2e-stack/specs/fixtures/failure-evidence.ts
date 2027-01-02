@@ -47,7 +47,8 @@
  * and of its answers the address, the status and the content type, never a body or another header), reads its address
  * and headings and takes a picture of it, and reads the route list and the translation files of the repository. Through
  * a DevTools session the guard hands it, it listens to the browser's events about the page's requests and scripts, and
- * for a page that no longer answers it stops the page's script to read its stack and lets it go on. It sends no
+ * for a page that no longer answers it asks the page's main thread for the constant `1` (keeping only whether an answer
+ * came) and stops the page's script to read its stack and lets it go on. It sends no
  * request, routes nothing and writes no file but that picture.
  *
  * A passing test pays for the DevTools session of each page (the debugger and the network events enabled, their
@@ -792,10 +793,38 @@ interface FollowedRequest {
   method: unknown;
   url: unknown;
   events: RequestEvent[];
+  /** The request of a navigation: it loads a document of the page or of a frame in it. */
+  document: boolean;
+  started: number;
 }
 
-/** What a page that no longer answers is doing. */
+/** A navigation whose document has not come: its address (evidenceUrl) and for how long it has been waited for. */
+export interface DocumentWaiting {
+  url: string;
+  waiting_ms: number;
+}
+
+/** How long the main thread of a silent page may take for the direct question (PageProbe.mainThread). */
+export const THREAD_LIMIT_MS = 2_000;
+
+/**
+ * The answer of a page's main thread to the direct question: `answered` (the thread runs scripts), `no answer` (within
+ * THREAD_LIMIT_MS: the thread does not return, or the page waits for a document and the browser holds the question
+ * back), `failed` (the browser refused the question) or `not asked` (no DevTools session of the page).
+ */
+export type MainThread = 'answered' | 'no answer' | 'failed' | 'not asked';
+
+/**
+ * What a page that no longer answers is doing. How to read it: a `document_waiting` with next to no processor time and
+ * no stack is a page that waits for its next document (its script runs on, only the questions do not reach it); stacks
+ * with processor time near `cpu_sample_ms` are a script that does not return, and name where.
+ */
 export interface SilentPage {
+  /** Asked first, before anything stops the script (MainThread). */
+  main_thread: MainThread;
+  thread_limit_ms: number;
+  /** The navigation whose document has not come (PageProbe.documentWaiting); null when there is none. */
+  document_waiting: DocumentWaiting | null;
   /**
    * The stack of the page's script, read STACK_SAMPLES times by stopping it (nearest frame first, each
    * `<script address>:<line>:<column>` with the function's name behind it where the script is a file of the build); null
@@ -898,7 +927,9 @@ export class PageProbe {
         this.notFollowed += 1;
         return;
       }
-      followed = { method: request.method, url: request.url, events: [] };
+      // The request of a navigation carries the identifier of the document it loads.
+      const document = payload.type === 'Document' && payload.loaderId === id;
+      followed = { method: request.method, url: request.url, events: [], document, started: Date.now() };
       this.open.set(id, followed);
     } else if (followed.events.length < REQUEST_EVENTS) {
       // The same request again is its redirect: the answer that sent it on, then the new address.
@@ -941,6 +972,17 @@ export class PageProbe {
     return { requests: this.reduced(open.slice(0, REQUESTS_WRITTEN), knows), count: open.length + this.notFollowed };
   }
 
+  /**
+   * The newest navigation whose document has not come, or null. While a page waits for its next document the browser
+   * passes no DevTools command on to it, although the page's script runs on (tools/page-freeze/pending-navigation.mjs:
+   * the page keeps its pace, and neither Playwright's evaluate nor `Runtime.evaluate` gets an answer). So this, not a
+   * question to the page, tells a page that waits for a document from one whose script does not return.
+   */
+  documentWaiting(knows: Known = NOTHING_KNOWN): DocumentWaiting | null {
+    const waiting = [...this.open.values()].filter((request) => request.document).pop();
+    return waiting ? { url: evidenceUrl(waiting.url, knows), waiting_ms: Date.now() - waiting.started } : null;
+  }
+
   /** The last requests that failed, the oldest first. */
   failedRequests(knows: Known = NOTHING_KNOWN): RequestEvents[] {
     return this.reduced(this.failed, knows);
@@ -962,6 +1004,24 @@ export class PageProbe {
       frames.push(`${address}:${line}:${column}${named}`);
     }
     return frames;
+  }
+
+  /**
+   * Whether the page's main thread runs a script when asked directly: the value `1`, evaluated through the DevTools
+   * session itself within `limitMs`, so nothing of Playwright stands between the question and the page. An answer
+   * means the thread returns and only Playwright's read did not get through. No answer has two causes, which
+   * documentWaiting and the processor time tell apart: the thread does not return, or the page waits for a document.
+   * Nothing of the answer is kept but that it came.
+   */
+  async mainThread(limitMs = THREAD_LIMIT_MS): Promise<MainThread> {
+    const session = this.session;
+    if (!session) return 'not asked';
+    try {
+      await within(session.send('Runtime.evaluate', { expression: '1', returnByValue: true }), limitMs);
+      return 'answered';
+    } catch (error) {
+      return error instanceof OverLimit ? 'no answer' : 'failed';
+    }
   }
 
   /**
@@ -1188,7 +1248,7 @@ export async function pageEvidence(
   index: number,
   screenshotPath: string,
   knows: Known = NOTHING_KNOWN,
-  limits: { stateMs: number; screenshotMs: number; cpuMs?: number; pauseMs?: number } = {
+  limits: { stateMs: number; screenshotMs: number; cpuMs?: number; pauseMs?: number; threadMs?: number } = {
     stateMs: STATE_LIMIT_MS,
     screenshotMs: SCREENSHOT_LIMIT_MS,
   },
@@ -1243,8 +1303,12 @@ export async function pageEvidence(
     silent = error instanceof OverLimit;
   }
   if (silent) {
-    // The page no longer answers. First the processor time, while the page does what it does; then its script is
+    // The page no longer answers. First the direct question to its main thread, which tells a page that waits from a
+    // thread that does not return; then the processor time, while the page does what it does; then its script is
     // stopped for its stack, which would show a computing page as idle.
+    const threadMs = limits.threadMs ?? THREAD_LIMIT_MS;
+    const main_thread: MainThread = probes.page ? await probes.page.mainThread(threadMs) : 'not asked';
+    const document_waiting = probes.page ? probes.page.documentWaiting(knows) : null;
     const cpuMs = limits.cpuMs ?? CPU_SAMPLE_MS;
     let browser: ProbeSession | undefined;
     try {
@@ -1256,7 +1320,14 @@ export async function pageEvidence(
     const stacks = probes.page
       ? await probes.page.stacks(knows.app, recorder?.scripts, STACK_SAMPLES, limits.pauseMs ?? PAUSE_LIMIT_MS)
       : [];
-    evidence.silent = { stacks, renderer_cpu_ms, cpu_sample_ms: cpuMs };
+    evidence.silent = {
+      main_thread,
+      thread_limit_ms: threadMs,
+      document_waiting,
+      stacks,
+      renderer_cpu_ms,
+      cpu_sample_ms: cpuMs,
+    };
   }
   try {
     await within(page.screenshot({ path: screenshotPath, timeout: limits.screenshotMs }), limits.screenshotMs + 500);

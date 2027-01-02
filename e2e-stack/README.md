@@ -1130,7 +1130,14 @@ E2E_RUN_ENVIRONMENT=stg npx playwright test -c playwright.environments.config.ts
     written as the file has it). A heading that is a name, an amount, a file name or a text with a placeholder
     (`{{name}}`) is counted in `headings_unknown` and never written, not even in part.
   - A stack frame: the script's address only when the app's own origin of the run delivered exactly this address to the page in this run as a script file of the build: an answer with an ok status and a JavaScript content type for `/static/js/main.<hash>.js`, `/static/js/runtime-main.<hash>.js` or `/static/js/<n>.<hash>.chunk.js` (the hash eight hex digits), without a query. Every other address is `[other script]`: a file nobody delivered, one answered with a page in place of a missing file, a chunk with a name of its own, and any address beyond the 300 a page keeps. Its line and column are numbers; the name of the function is never written for a history call, since nothing can compare it with anything known. A live run blocks service workers and routes every request through the guard, which switches the browser's cache off, so every script of the app reaches its page with an answer the recorder sees.
-  - A page that no longer answers (`silent`, only when reading the page got no answer within its 3 s): the stack of
+  - A page that no longer answers (`silent`, only when reading the page got no answer within its 3 s): first whether
+    its main thread answers when asked directly (`main_thread`: the constant `1`, evaluated through the DevTools
+    session within 2 s; of the answer nothing else is kept), and the navigation whose document has not come
+    (`document_waiting`: its address by the rule above and for how long). While a page waits for its next document
+    the browser passes no DevTools command on to it, although its script runs on
+    (`tools/page-freeze/pending-navigation.mjs` measures it), so `no answer` alone does not say that a script is
+    stuck: a `document_waiting` with next to no processor time and no stack is a page that waits; stacks with
+    processor time near the sample are a script that does not return. Then the stack of
     the page's script, read three times by stopping it in DevTools' debugger and letting it go on (`stacks`, each frame
     as `<script address>:<line>:<column>` by the rule above, with the name of the function behind it only where the
     script is such a delivered file of the build, so the name is a text of that file; never a scope, a variable or a

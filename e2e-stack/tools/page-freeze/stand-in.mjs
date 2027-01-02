@@ -36,6 +36,20 @@ const TYPES = {
   '.webmanifest': 'application/manifest+json',
 };
 
+// VARIANT changes how some requests are answered (variants.sh):
+//   hold      /v1/asset, /v1/auth/invite/config and /v1/setting/infoBanner get no answer at all
+//   slow      the same three are answered after SLOW_ANSWER_MS
+//   chunk404  a lazy script file of the build is answered 404, at most once in REARM_MS
+//   document  a document request whose path matches HOLD_DOCUMENT gets no answer at all
+const VARIANT = process.env.VARIANT ?? '';
+const SLOW_ANSWER_MS = Number(process.env.SLOW_ANSWER_MS ?? 10_000);
+const REARM_MS = Number(process.env.REARM_MS ?? 3_000);
+const HOLD_DOCUMENT = new RegExp(process.env.HOLD_DOCUMENT ?? '^/sepa/manual$');
+const HELD_PATHS = ['/v1/asset', '/v1/auth/invite/config', '/v1/setting/infoBanner'];
+const served = { held: 0, slow: 0, chunk404: 0, documents_held: 0 };
+let lastChunk404 = 0;
+setInterval(() => process.stdout.write(`served ${JSON.stringify(served)}\n`), 10_000).unref();
+
 const delay = () => new Promise((r) => setTimeout(r, MIN_MS + Math.random() * (MAX_MS - MIN_MS)));
 const files = new Map();
 const read = (file) => {
@@ -71,6 +85,17 @@ const appHandler = (cookies) => async (request, response) => {
   const body = read(file);
   await delay();
   const isStatic = url.pathname.startsWith('/static/');
+  if (VARIANT === 'document' && !isStatic && fallback && HOLD_DOCUMENT.test(url.pathname)) {
+    served.documents_held += 1;
+    return; // no answer: the connection stays open until the client closes it
+  }
+  if (VARIANT === 'chunk404' && /\.chunk\.js$/.test(url.pathname) && Date.now() - lastChunk404 > REARM_MS) {
+    lastChunk404 = Date.now();
+    served.chunk404 += 1;
+    response.writeHead(404, { ...SITE_HEADERS, 'content-type': 'text/plain', 'access-control-allow-origin': '*' });
+    response.end('Not Found');
+    return;
+  }
   const headers = {
     ...SITE_HEADERS,
     'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream',
@@ -158,6 +183,16 @@ const api = http.createServer(async (request, response) => {
     response.end(JSON.stringify(value));
   };
   if (request.method !== 'GET') return json(405, { statusCode: 405, message: 'stand-in: reads only' });
+  if (HELD_PATHS.includes(url.pathname)) {
+    if (VARIANT === 'hold') {
+      served.held += 1;
+      return; // no answer: the connection stays open until the client closes it
+    }
+    if (VARIANT === 'slow') {
+      served.slow += 1;
+      await new Promise((resolve) => setTimeout(resolve, SLOW_ANSWER_MS));
+    }
+  }
   switch (url.pathname) {
     case '/v1/language':
       return json(200, languages);

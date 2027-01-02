@@ -1046,10 +1046,19 @@ class StandInSession extends EventEmitter {
   /** What `Debugger.pause` does: report a stop with these frames, or nothing (a page that runs no script). */
   frames: unknown[] | null = null;
   refuse: string | null = null;
+  /** Whether the main thread of the page answers the direct question (`Runtime.evaluate`). */
+  threadAnswers = true;
+  asked: unknown[] = [];
 
-  send(method: string): Promise<unknown> {
+  send(method: string, params?: unknown): Promise<unknown> {
     this.sent.push(method);
     if (method === this.refuse) return Promise.reject(new Error(`refused ${SECRET}`));
+    if (method === 'Runtime.evaluate') {
+      this.asked.push(params);
+      return this.threadAnswers
+        ? Promise.resolve({ result: { type: 'number', value: 1, description: SECRET } })
+        : new Promise(() => undefined);
+    }
     if (method === 'Debugger.pause' && this.frames) {
       const callFrames = this.frames;
       setTimeout(() => this.emit('Debugger.paused', { reason: 'other', callFrames }), 5);
@@ -1242,12 +1251,22 @@ test.describe('the probe of a page', () => {
       browser: () =>
         Promise.resolve({ on: () => undefined, send: () => Promise.resolve({ processInfo: cpu.shift() }) }),
     };
-    const limits = { stateMs: 50, screenshotMs: 70, cpuMs: 30, pauseMs: 200 };
+    const limits = { stateMs: 50, screenshotMs: 70, cpuMs: 30, pauseMs: 200, threadMs: 60 };
     const silent = standInPage({ evaluate: () => new Promise(() => undefined) });
+    session.threadAnswers = false;
     const evidence = await pageEvidence(silent.page, recorder, 1, '/tmp/out/p.png', KNOWS, limits, probes);
     const stack = [`${MAIN}:2:649105 resolveNested`];
     expect(evidence.state_error).toBe('no answer within 50 ms');
-    expect(evidence.silent).toEqual({ stacks: [stack, stack, stack], renderer_cpu_ms: [30], cpu_sample_ms: 30 });
+    expect(evidence.silent).toEqual({
+      main_thread: 'no answer',
+      thread_limit_ms: 60,
+      document_waiting: null,
+      stacks: [stack, stack, stack],
+      renderer_cpu_ms: [30],
+      cpu_sample_ms: 30,
+    });
+    // The direct question came first, before anything stopped the script.
+    expect(session.sent.slice(2, 4)).toEqual(['Runtime.evaluate', 'Debugger.pause']);
     expect(evidence.requests_without_end?.map((request) => request.url)).toEqual([`https://api.example/${R}/kyc/${R}`]);
     expect(JSON.stringify(evidence)).not.toContain(SECRET);
 
@@ -1267,6 +1286,65 @@ test.describe('the probe of a page', () => {
     expect([answering.silent, failed.silent]).toEqual([undefined, undefined]);
     expect(session.sent.slice(before)).toEqual([]);
     expect(answering.requests_without_end).toHaveLength(1);
+  });
+
+  test('a page that waits for its next document is told from a script that does not return', async () => {
+    const { probe, session } = await probed();
+    const limits = { stateMs: 50, screenshotMs: 70, cpuMs: 20, pauseMs: 40, threadMs: 60 };
+    const waiting = standInPage({ evaluate: () => new Promise(() => undefined) });
+    // The page started a navigation whose document has not come: the browser holds every question to the page back.
+    const address = `${APP}/kyc/${SECRET}`;
+    const navigation = { ...(willBeSent('L1', address) as object), type: 'Document', loaderId: 'L1' };
+    session.emit('Network.requestWillBeSent', navigation);
+    // A document of an earlier navigation that came, and a read that is open: neither is a document waited for.
+    session.emit('Network.requestWillBeSent', { ...navigation, requestId: 'L0', loaderId: 'L0' });
+    session.emit('Network.loadingFinished', { requestId: 'L0' });
+    const read = { ...(willBeSent('5', 'https://api.example/v1/read') as object), type: 'Fetch', loaderId: 'L1' };
+    session.emit('Network.requestWillBeSent', read);
+    session.threadAnswers = false;
+    const held = await pageEvidence(waiting.page, undefined, 1, '/tmp/out/p.png', KNOWS, limits, { page: probe });
+    expect(held.silent).toEqual({
+      main_thread: 'no answer',
+      thread_limit_ms: 60,
+      document_waiting: { url: evidenceUrl(address, KNOWS), waiting_ms: expect.any(Number) },
+      stacks: [null, null, null],
+      renderer_cpu_ms: null,
+      cpu_sample_ms: 20,
+    });
+    expect(held.silent?.document_waiting?.waiting_ms).toBeLessThan(5_000);
+    expect(JSON.stringify(held)).not.toContain(SECRET);
+    // Once the document came, or the navigation failed, nothing is waited for.
+    session.emit('Network.loadingFailed', { requestId: 'L1', errorText: 'net::ERR_TIMED_OUT' });
+    expect(probe.documentWaiting(KNOWS)).toBeNull();
+    expect(new PageProbe().documentWaiting(KNOWS)).toBeNull();
+
+    // The thread itself answers although Playwright's read did not get through.
+    session.threadAnswers = true;
+    session.asked.length = 0;
+    const evidence = await pageEvidence(waiting.page, undefined, 1, '/tmp/out/p.png', KNOWS, limits, { page: probe });
+    expect(evidence.state_error).toBe('no answer within 50 ms');
+    expect(evidence.silent).toEqual({
+      main_thread: 'answered',
+      thread_limit_ms: 60,
+      document_waiting: null,
+      stacks: [null, null, null],
+      renderer_cpu_ms: null,
+      cpu_sample_ms: 20,
+    });
+    // The question is the constant 1 and asks for nothing of the page; of the answer only that it came is kept.
+    expect(session.asked).toEqual([{ expression: '1', returnByValue: true }]);
+    expect(JSON.stringify(evidence)).not.toContain(SECRET);
+
+    // Each answer has its own word: the thread does not return, the browser refuses the question, nobody could ask.
+    session.threadAnswers = false;
+    const started = Date.now();
+    expect(await probe.mainThread(40)).toBe('no answer');
+    expect(Date.now() - started).toBeLessThan(2_000);
+    session.refuse = 'Runtime.evaluate';
+    expect(await probe.mainThread(40)).toBe('failed');
+    expect(await new PageProbe().mainThread(40)).toBe('not asked');
+    const unasked = await pageEvidence(waiting.page, undefined, 1, '/tmp/out/p.png', KNOWS, limits, {});
+    expect(unasked.silent?.main_thread).toBe('not asked');
   });
 });
 
