@@ -44,6 +44,7 @@ interface SignInRequest {
   challenge?: string;
   inviteKey?: string;
   accountId?: number;
+  walletProof?: string;
 }
 
 export interface SignInChallengeInterface {
@@ -68,6 +69,8 @@ export interface SignInChallengeInterface {
     inviteKey?: string,
     withoutSession?: boolean,
     addTo?: AddToAccount,
+    /** wallet-api's statement about the address (passkey-login-proof.ts), only for an API that takes it. */
+    walletProof?: string,
   ) => Promise<string>;
 }
 
@@ -94,11 +97,12 @@ const WITHOUT_SESSION = { token: false, skipAuthHandling: true } as const;
 
 // The one bridge of the app's sign-in calls. What `useAuth()` of @dfx.swiss/react covers goes through it: the status of an
 // address (`addressStatus`) and `POST auth` with the open session or with `accountId` and the token of that account
-// (`authenticate`, both of DFXswiss/packages#468). Three requests the SDK has no parameter for stay here, over its `call`:
+// (`authenticate`, both of DFXswiss/packages#468). Four requests the SDK has no parameter for stay here, over its `call`:
 // - `GET auth/signMessage`: `getSignInfo` of the SDK cannot leave the open session out, and it puts the address into the URL
 //   without encoding it;
 // - `POST auth` without the open session from the start (`withoutSession`);
-// - `POST auth` with the key of a pending invite (`inviteKey`, DFXswiss/backend#6886).
+// - `POST auth` with the key of a pending invite (`inviteKey`, DFXswiss/backend#6886);
+// - `POST auth` with wallet-api's statement about the address of the web wallet (`walletProof`).
 export function useSignInChallenge(): SignInChallengeInterface {
   const { call } = useApi();
   const { addressStatus, authenticate: sdkAuthenticate } = useAuth();
@@ -141,8 +145,9 @@ export function useSignInChallenge(): SignInChallengeInterface {
       inviteKey?: string,
       withoutSession?: boolean,
       addTo?: AddToAccount,
+      walletProof?: string,
     ): Promise<string> => {
-      if (!inviteKey && (addTo || !withoutSession)) {
+      if (!inviteKey && !walletProof && (addTo || !withoutSession)) {
         const signIn = () =>
           sdkAuthenticate(
             address,
@@ -173,6 +178,7 @@ export function useSignInChallenge(): SignInChallengeInterface {
         challenge,
       };
       if (inviteKey) data.inviteKey = inviteKey;
+      if (walletProof) data.walletProof = walletProof;
 
       // a numeric wallet is the wallet's id, any other one its name (as in the SDK)
       if (wallet) {

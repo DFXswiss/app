@@ -5,6 +5,7 @@ import browserLang from 'browser-lang';
 import { jwtDecode } from 'jwt-decode';
 import { PropsWithChildren, createContext, useContext, useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { lockOpenPasskey } from '../components/home/wallet/passkey-lock';
+import { loginProof } from '../components/home/wallet/passkey-login-proof';
 import { openPageOrAccount } from '../config/internal-pages';
 import { SignInfo, signsStaticMessage, useSignInChallenge } from '../hooks/sign-in-challenge.hook';
 import { UrlLoginGate } from '../components/url-login-gate';
@@ -19,8 +20,8 @@ import { AddToAccount } from '../util/login-address.util';
 import { storageGet } from '../util/safe-storage';
 import { storedSessionReplacedBy } from '../util/stored-session';
 import { ReplacedSession, checkLinkSession, installLinkSessionCheck, takeReplacedSession } from '../util/url-login';
-import { webWalletType } from '../util/wallet-type-capability.util';
-import { useAppHandlingContext } from './app-handling.context';
+import { takesWalletProof, webWalletType } from '../util/wallet-type-capability.util';
+import { type SignInParams, useAppHandlingContext } from './app-handling.context';
 import { useBalanceContext } from './balance.context';
 
 export enum WalletType {
@@ -199,6 +200,10 @@ const WalletTypeMap: { [k in WalletType]: AuthWalletType | undefined } = {
 // only together with the wallet type (webWalletType): an API that does not name the type may still have a wallet of this
 // name, and would store it with the address. Without the name it takes its default wallet, as before.
 const WEB_WALLET_NAME = 'WebWallet';
+
+function signInWallet(sent: SignInParams, webWallet?: AuthWalletType): string | undefined {
+  return walletParam(sent) || (webWallet ? WEB_WALLET_NAME : undefined);
+}
 
 /**
  * How the browser wallet screen bounds and guards the steps of its login (switch walletLoginResilience): each step runs
@@ -447,8 +452,13 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
       // the challenge. A custodial Lightning address is checked against its stored signature over the static message,
       // so it signs that message and sends no challenge either.
       const challenge = wallet === WalletType.PASSKEY || signsStaticMessage(address) ? undefined : info.challenge;
-      const signature = await step(WalletLoginPhase.SIGNING, () => onSignMessage(address, challenge ?? info.message));
       const webWallet = wallet === WalletType.PASSKEY ? webWalletType(info) : undefined;
+      // A sign-in that names the web wallet and its type carries wallet-api's statement that the address belongs to the
+      // open wallet account, while the DFX API says that it takes it. It is asked for before the signature, which the
+      // passkey wallet makes on this device at once: a wallet locked during the wait signs nothing.
+      const namesWebWallet = webWallet && signInWallet(signInParams(replacesSession), webWallet) === WEB_WALLET_NAME;
+      const walletProof = namesWebWallet && takesWalletProof(info) ? await loginProof(address) : undefined;
+      const signature = await step(WalletLoginPhase.SIGNING, () => onSignMessage(address, challenge ?? info.message));
       await step(WalletLoginPhase.AUTH, () =>
         createSession(
           address,
@@ -461,6 +471,7 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
           withoutSession,
           addTo,
           webWallet,
+          walletProof,
         ),
       );
     } catch (e) {
@@ -511,6 +522,7 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
     withoutSession?: boolean,
     addTo?: AddToAccount,
     webWallet?: AuthWalletType,
+    walletProof?: string,
   ): Promise<string> {
     let authWallet = webWallet ?? (wallet && WalletTypeMap[wallet]);
 
@@ -545,15 +557,18 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
     const sent = signInParams(replacesSession);
     // Next to the key of a pending invite the name of the web wallet is only the fallback: the API replaces it with the
     // invitation's wallet, and uses it when the invite can no longer be redeemed.
-    const sentWallet = walletParam(sent) || (webWallet ? WEB_WALLET_NAME : undefined);
+    const sentWallet = signInWallet(sent, webWallet);
+    // An invitation that came in since the statement was asked for names its own wallet: the statement stays out.
+    const sentProof = sentWallet === WEB_WALLET_NAME ? walletProof : undefined;
 
     // The API adds a special code sent with the login to the account, also to an existing one: the special code of
     // a link waits for the customer's confirmation after the login instead (special-code-confirmation.tsx, SEC-082).
     // A guarded login (`steps`) takes the app's own call, which writes no session itself, so the session of an attempt
     // that ended before the API answered is never written. A sign-in `withoutSession` takes it too: the SDK's sign-in
-    // always sends the current session. One with `addTo` takes it as well: the SDK's sign-in cannot name the account.
+    // always sends the current session. One with `addTo` takes it as well: the SDK's sign-in cannot name the account. So
+    // does one with wallet-api's statement, which the SDK's sign-in cannot send either.
     let session: string;
-    if (!challenge && !sentInviteKey && !steps && !withoutSession && !addTo) {
+    if (!challenge && !sentInviteKey && !steps && !withoutSession && !addTo && !sentProof) {
       session = await api.authenticate(
         address,
         signature,
@@ -579,7 +594,7 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
         challenge,
         sentInviteKey,
         withoutSession,
-        ...((addTo ? [addTo] : []) as [AddToAccount?]),
+        ...((sentProof ? [addTo, sentProof] : addTo ? [addTo] : []) as [AddToAccount?, string?]),
       );
       if (!steps || steps.isCurrent()) updateSession(session);
     }
