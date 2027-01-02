@@ -44,8 +44,10 @@ import { RECEIVE_PENDING } from '../components/home/wallet/passkey-bitcoin';
 import {
   forgetOpenCryptoPay,
   keepOpenCryptoPay,
+  keepOpenCryptoPayOut,
   keptOpenCryptoPay,
   openCryptoPayClient,
+  openCryptoPayOut,
 } from '../components/home/wallet/passkey-open-crypto-pay-send';
 import { PASSKEY_LOCKED, PASSKEY_PAYMENT_IN_FLIGHT } from '../components/home/wallet/passkey-payment';
 import { FEE_RATE_TOO_HIGH, PAYMENT_MISMATCH } from '../components/home/wallet/passkey-send-review';
@@ -363,5 +365,19 @@ describe('the confirmed payments of this tab', () => {
     setOpenPasskey(undefined);
     keepOpenCryptoPay('link', 'p-1');
     expect(keptOpenCryptoPay('third')).toBeUndefined();
+  });
+
+  it('keeps the sentence of a payment that is or may be out, for the open session only', () => {
+    keepOpenCryptoPay('link', 'p-1');
+    expect(openCryptoPayOut('p-1')).toBeUndefined();
+    keepOpenCryptoPayOut('link', 'p-1', 'It may be out.');
+    expect(keptOpenCryptoPay('link')).toBe('p-1');
+    expect(openCryptoPayOut('p-1')).toBe('It may be out.');
+    expect(openCryptoPayOut('p-2')).toBeUndefined();
+    setOpenPasskey({ ...session, token: 'another-token' });
+    expect(openCryptoPayOut('p-1')).toBeUndefined();
+    setOpenPasskey(undefined);
+    keepOpenCryptoPayOut('link', 'p-1', 'It may be out.');
+    expect(openCryptoPayOut('p-1')).toBeUndefined();
   });
 });

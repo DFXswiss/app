@@ -182,13 +182,27 @@ export const openCryptoPayClient: OpenCryptoPayClient = {
 // The payments the user confirmed in this tab, by the text they were read from: the same code read again shows the
 // payment that is on its way instead of starting a second one. Only the id wallet-api gave, in this tab's memory, for
 // the open session; the payment itself stays with wallet-api.
-let confirmed: { session: OpenPasskey; ids: Map<string, string> } | undefined;
+// `out`: the sentence of each payment whose transaction is or may be out although its submit or prepare was refused
+// (paymentAlreadyOut), by its id.
+let confirmed: { session: OpenPasskey; ids: Map<string, string>; out: Map<string, string> } | undefined;
 
 export function keepOpenCryptoPay(input: string, id: string): void {
   const session = getOpenPasskey();
   if (!session) return;
-  if (!confirmed || !sameSession(confirmed.session, session)) confirmed = { session, ids: new Map() };
+  if (!confirmed || !sameSession(confirmed.session, session)) confirmed = { session, ids: new Map(), out: new Map() };
   confirmed.ids.set(input, id);
+}
+
+/** Keeps the payment `id` of `input` as one that is or may be out, with the sentence that says so. */
+export function keepOpenCryptoPayOut(input: string, id: string, text: string): void {
+  keepOpenCryptoPay(input, id);
+  if (keptOpenCryptoPay(input) === id) confirmed?.out.set(id, text);
+}
+
+/** The sentence of a payment that is or may be out; undefined for every other one. */
+export function openCryptoPayOut(id: string): string | undefined {
+  const session = getOpenPasskey();
+  return session && confirmed && sameSession(confirmed.session, session) ? confirmed.out.get(id) : undefined;
 }
 
 export function keptOpenCryptoPay(input: string): string | undefined {

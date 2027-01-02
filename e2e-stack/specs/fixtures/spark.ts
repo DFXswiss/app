@@ -301,12 +301,12 @@ function bitcoinAmount(page: Page): Locator {
 }
 
 /**
- * The Lightning balance on the desk: in the row of the asset Bitcoin, on the card of its own where the desk has no asset
- * list, or, in the glass design, the welcome view. That view shows only once the desk knows that the wallet holds
- * nothing, its Lightning balance included.
+ * The Lightning balance on the desk: in the row of the asset Bitcoin, or, in the glass design, the welcome view.
+ * That view shows only once the desk knows that the wallet holds nothing, its Lightning balance included. A desk without
+ * the asset list names no Lightning balance (balances go by asset, never by network), so nothing of this shows there.
  */
 export function sparkBalanceShown(page: Page): Locator {
-  const shown = bitcoinAmount(page).or(page.getByTestId('passkey-spark-sats'));
+  const shown = bitcoinAmount(page);
   return (glassOn(page) ? shown.or(page.getByTestId('passkey-welcome')) : shown).first();
 }
 
@@ -322,7 +322,6 @@ export async function sparkBalance(page: Page): Promise<number> {
 export function sparkValueShown(page: Page): Locator {
   return bitcoinAmount(page)
     .filter({ hasText: /CHF\s?[0-9.,'’]+$/ })
-    .or(page.getByTestId('passkey-spark-fiat').filter({ hasText: /^CHF [0-9.,'’]+$/ }))
     .first();
 }
 

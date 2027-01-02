@@ -1,11 +1,11 @@
 import type { ApiException, WalletApiRefusal, WalletBitcoinOutgoing, WalletSubmitConfirmation } from '@dfx.swiss/core';
-import { PASSKEY_ERROR_NOT_SENT, passkeyErrorText } from './passkey-error-text';
+import { PASSKEY_ERROR_NOT_SENT, PASSKEY_ERROR_PREPARE_ENDED, passkeyErrorText } from './passkey-error-text';
 import { passkeyMessage } from './passkey-host';
 import { dropSubmittedPayment, getOpenPasskey, keepSubmittedPayment } from './passkey-session';
 import type { BitcoinSubmitFailure } from './wallet-client';
 
 // BitcoinSend reports a failure after signing as a BitcoinSubmitError with the code `submit-unknown` (it may have
-// been broadcast) or `submit-refused` (wallet-api refused it, nothing was broadcast). It keeps the prepared payment
+// been broadcast) or `submit-refused` (wallet-api refused it; not broadcast unless paymentAlreadyOut). It keeps the prepared payment
 // and the signed transaction; its contract is to retry with submit() of that payment, never with send().
 export const PAYMENT_MAY_HAVE_BEEN_SENT = 'The payment may have been sent.';
 export const PAYMENT_RESUBMIT_HINT = 'Try again submits this same payment again.';
@@ -51,6 +51,111 @@ export function paymentRefusal(error: unknown): PaymentRefusal | undefined {
 // and the page shows its general failure.
 export function paymentCause(error: unknown): string | undefined {
   return paymentRefusal(error)?.userMessage ?? passkeyErrorText(error);
+}
+
+// The answers that a prepared payment can no longer be sent: wallet-api's 410 PrepareExpired (whatever ended it: a newer
+// prepare, a newer version of the payment, a spent input, a fee that is too low, or the time limit of an older
+// wallet-api) and 404 PrepareNotFound (it was cleaned up), and the same refusal of the package on this device.
+const PREPARE_ENDED = new Set(['PrepareExpired', 'PrepareNotFound', 'prepare-expired']);
+
+// On the review of a payment the app prepared again after such an answer. It is prepared again once; when the same
+// happens to the payment prepared again, the failure is shown and the person decides.
+export const PREPARED_AGAIN = 'This payment had to be prepared again. Nothing was sent. Check it and confirm again.';
+// Beside it: what differs from the payment confirmed before.
+export const FEE_CHANGED_NOTE = 'The network fee changed from {{from}} to {{to}}.';
+export const AMOUNT_CHANGED_NOTE = 'The amount changed from {{from}} to {{to}}.';
+
+// What ended the prepared payment, by wallet-api's `reason` beside its refusal (DFXswiss/wallet-api#430). The sentences
+// hold for a payment, a cancellation, a speed-up and a sale. `released`, a reason this app does not know and an answer
+// without one (an older wallet-api, or a wallet package that does not pass it on) add no sentence.
+export const ENDED_SUPERSEDED_NOTE = 'A newer payment was prepared in this wallet, for example on another device.';
+export const ENDED_INPUTS_SPENT_NOTE = 'Another payment already used the Bitcoin chosen for it.';
+export const ENDED_FEE_TOO_LOW_NOTE = 'The Bitcoin network no longer accepts the previous network fee.';
+const ENDED_NOTES = new Map<unknown, string>([
+  ['superseded', ENDED_SUPERSEDED_NOTE],
+  ['inputsSpent', ENDED_INPUTS_SPENT_NOTE],
+  ['feeTooLow', ENDED_FEE_TOO_LOW_NOTE],
+]);
+
+// The reason on the refusal itself, on the refusal of a submit, or on the cause (the package's `prepare-expired`, a
+// confirmation that failed).
+function endReason(error: unknown): unknown {
+  type Reasoned = { reason?: unknown } | null | undefined;
+  const parts = error as (Reasoned & { refusal?: Reasoned; cause?: Reasoned }) | null | undefined;
+  return [parts, parts?.refusal, parts?.cause].map((part) => part?.reason).find((reason) => typeof reason === 'string');
+}
+
+/** The sentence on what ended the prepared payment, for a payment of which prepareEnded or sendEnded is true. */
+export function endedNote(error: unknown): string | undefined {
+  return ENDED_NOTES.get(endReason(error));
+}
+
+// The code that ended a payment: the error's own, that of the refusal of a submit, or that of the cause of a
+// confirmation that failed after the signature (`confirmation-failed`). None for an unknown outcome. The
+// package's `prepare-expired` carries wallet-api's refusal (DFXswiss/packages#451), whose code decides then: the
+// end of the quote of a payment request (410 `OpenCryptoPayExpired`) comes as `prepare-expired` too, and the same
+// payment prepared again would only meet the ended quote. That payment is shown as failed and starts anew.
+function endCode(error: unknown): unknown {
+  const failure = submitFailureCode(error);
+  if (failure === 'submit-unknown' || typeof error !== 'object' || error === null) return undefined;
+  const own = (error as { code?: unknown }).code;
+  const refused = refusalCode(error) ?? (error as { cause?: { code?: unknown } | null }).cause?.code;
+  if (own === 'prepare-expired') return refused ?? own;
+  return failure === 'submit-refused' || own === 'confirmation-failed' ? refused : own;
+}
+
+// Whether a payment failed only because its prepared payment can no longer be sent, so that nothing was sent and it can
+// be prepared again: before the signature, or as wallet-api's final refusal of the submit (`submit-refused`). An unknown
+// outcome (`submit-unknown`) is never that, whatever refusal it carries: that payment may be on its way, so it is asked
+// for its outcome and never prepared again. The app reads no clock for this; only the answer decides.
+export function prepareEnded(error: unknown): boolean {
+  const code = endCode(error);
+  return typeof code === 'string' && PREPARE_ENDED.has(code);
+}
+
+// The node's refusals at the submit (422 BroadcastRejected) that end the prepared payment: its fee is too low, or another
+// transaction already spends its coins.
+const REJECTED_ENDED = new Set<unknown>(['feeTooLow', 'inputsSpent']);
+
+// The same for the first submit of a cancellation and of a speed-up, which spend the coins of the payment they replace,
+// so that one prepared again never pays twice; and of a payment request (passkey-open-crypto-pay.tsx), which is prepared
+// again only after wallet-api named the request as still unpaid. Never for a send, a sale or an imported wallet: a refusal
+// of the node does not prove that no node has the payment, and one prepared again may spend other coins (checkedSubmit
+// reads it as sent with an open outcome). Never for Try again either, as the network may have had the payment before.
+export function sendEnded(error: unknown): boolean {
+  return prepareEnded(error) || (endCode(error) === 'BroadcastRejected' && REJECTED_ENDED.has(endReason(error)));
+}
+
+// wallet-api's answers that the transaction of a payment is or may be out already (DFXswiss/wallet-api#430): it was
+// submitted (409 PrepareAlreadySubmitted, before the signature), it was sped up and the faster version is in a block (409
+// PaymentSpedUp, at the submit), the prepare built exactly a transaction that was sent before (409 PaymentUnresolved
+// with `reason` `alreadySent`), or the network had taken it and now refuses it, so that it may still be confirmed (422
+// BroadcastRejected with `reason` `refusedAfterSent`). No page prepares such a payment again by itself, and a page of one
+// order offers no second payment of it.
+const ALREADY_OUT = new Set<unknown>(['PrepareAlreadySubmitted', 'PaymentSpedUp']);
+const ALREADY_OUT_REASONS = new Map<unknown, string>([
+  ['PaymentUnresolved', 'alreadySent'],
+  ['BroadcastRejected', 'refusedAfterSent'],
+]);
+
+export function paymentAlreadyOut(error: unknown): boolean {
+  const code = endCode(error);
+  const reason = ALREADY_OUT_REASONS.get(code);
+  return ALREADY_OUT.has(code) || (reason !== undefined && endReason(error) === reason);
+}
+
+// The same, or the payment was cancelled in a block (409 PaymentCancelled, its coins are back): the payment has an end
+// of its own, so no page calls it refused.
+export function paymentSettled(error: unknown): boolean {
+  return paymentAlreadyOut(error) || endCode(error) === 'PaymentCancelled';
+}
+
+// wallet-api's sentence of a submit that stopped at 503 ChainSyncStale on every attempt. The package keeps that answer only
+// as the cause of `submit-unknown`. wallet-api answers a payment it has queued before it looks at the chain data, so the
+// sentence holds; the same signed payment is offered again as after any unknown outcome.
+function staleChainSentence(error: unknown): string | undefined {
+  const cause = (error as { cause?: { code?: unknown } | null }).cause;
+  return cause?.code === 'ChainSyncStale' ? refusalFields(cause)?.userMessage : undefined;
 }
 
 // What the wallet shows for a failed payment request and whether it offers to send the same request again. wallet-api
@@ -113,7 +218,7 @@ export interface KeptSubmitFailure<P, S> {
 
 // wallet-api's answers of `outcome(prepareId)` that nothing was ever queued (DFXswiss/wallet-api#176, BitcoinSendService
 // outcome): 409 PaymentNotSubmitted (it never received the signed transaction and has ended the prepared payment now),
-// 410 PrepareExpired (it expired so) and 404 PrepareNotFound (no such payment, swept a day after it expired). Only
+// 410 PrepareExpired (it ended without a submit) and 404 PrepareNotFound (no such payment, cleaned up after it ended). Only
 // wallet-api broadcasts, so nothing was sent, and none of them can turn into a sent payment later.
 const NOT_SENT_OUTCOMES = new Set(['PaymentNotSubmitted', 'PrepareExpired', 'PrepareNotFound']);
 
@@ -281,9 +386,16 @@ export function paymentFailure(error: unknown): PaymentFailure {
   const refusal = paymentRefusal(error);
   if (code === 'submit-unknown') {
     const sentence = confirmationRefused(error) ? undefined : refusal?.userMessage;
-    return { text: sentence ?? PAYMENT_MAY_HAVE_BEEN_SENT, retry: true };
+    return { text: sentence ?? staleChainSentence(error) ?? PAYMENT_MAY_HAVE_BEEN_SENT, retry: true };
   }
   if (refusal) return { text: refusal.userMessage, retry: code === 'submit-refused' && refusal.retryable };
   if (code === 'submit-refused') return { text: PAYMENT_REFUSED, retry: false };
   return { text: passkeyMessage(error), retry: false };
+}
+
+// The text of a send that failed. A prepared payment that can no longer be sent (prepareEnded) has the app's one sentence
+// wherever the answer came, before the signature or at the submit: wallet-api's own sentence beside it may still speak of
+// an expiry. Any other failure has the text of paymentFailure.
+export function sendFailureText(error: unknown): string {
+  return prepareEnded(error) ? PASSKEY_ERROR_PREPARE_ENDED : paymentFailure(error).text;
 }

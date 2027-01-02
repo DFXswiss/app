@@ -27,8 +27,14 @@ jest.mock('@dfx.swiss/wallet', () => ({ RP_IDS: {} }));
 jest.mock('@dfx.swiss/react', () => ({ useWalletApi: jest.fn() }));
 // The record of the confirmed payments has its own tests (passkey-open-crypto-pay-send.test.ts); here it is a map.
 const mockKept = new Map<string, string>();
+const mockOut = new Map<string, string>();
 jest.mock('../components/home/wallet/passkey-open-crypto-pay-send', () => ({
   keepOpenCryptoPay: (input: string, id: string) => mockKept.set(input, id),
+  keepOpenCryptoPayOut: (input: string, id: string, text: string) => {
+    mockKept.set(input, id);
+    mockOut.set(id, text);
+  },
+  openCryptoPayOut: (id: string) => mockOut.get(id),
   keptOpenCryptoPay: (input: string) => mockKept.get(input),
   forgetOpenCryptoPay: (input: string) => mockKept.delete(input),
 }));
@@ -77,9 +83,15 @@ import {
   PASSKEY_ERROR_OPEN_CRYPTO_PAY_EXPIRED,
   PASSKEY_ERROR_OPEN_CRYPTO_PAY_METHOD,
   PASSKEY_ERROR_PAYMENT_MISMATCH,
+  PASSKEY_ERROR_PREPARE_ENDED,
 } from '../components/home/wallet/passkey-error-text';
 import { publishLiveVersion } from '../components/home/wallet/passkey-live';
 import { LightningBackContext } from '../components/home/wallet/passkey-send-back';
+import {
+  ENDED_FEE_TOO_LOW_NOTE,
+  ENDED_SUPERSEDED_NOTE,
+  PREPARED_AGAIN,
+} from '../components/home/wallet/passkey-submit';
 import {
   SPARK_WAIT_LONG,
   SPARK_WAIT_LONG_MS,
@@ -222,6 +234,7 @@ beforeEach(() => {
   jest.useFakeTimers();
   jest.setSystemTime(NOW);
   mockKept.clear();
+  mockOut.clear();
   headerBack = undefined;
   Object.values(client).forEach((mock) => mock.mockReset().mockImplementation(never));
   [onSent, onBack, onDone].forEach((mock) => mock.mockReset());
@@ -728,6 +741,205 @@ describe('over Bitcoin on-chain', () => {
     expect(mockKept.size).toBe(0);
     await press(OCP_NEW_OFFER);
     expect(screen.getByTestId('passkey-ocp-offer')).toBeInTheDocument();
+  });
+});
+
+// wallet-api's answers about the prepared payment, as the package hands them on.
+const refusal = (code: string, reason: string, userMessage = `${code} ${reason}.`) => ({
+  code,
+  reason,
+  userMessage,
+  retryable: false,
+});
+const refusedSubmit = (code: string, reason: string) =>
+  Object.assign(new Error('refused'), { code: 'submit-refused', refusal: refusal(code, reason) });
+const endedBeforeSigning = () =>
+  Object.assign(new Error('ended'), { code: 'prepare-expired', cause: refusal('PrepareExpired', 'superseded') });
+
+describe('a payment that is or may be out although it was refused', () => {
+  const offersNoSecondPayment = () => {
+    for (const name of ['Try again', OCP_OTHER_METHOD, OCP_NEW_OFFER, 'Confirm and send']) {
+      expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
+    }
+  };
+
+  it.each([
+    ['already submitted, at the prepare', refusal('PrepareAlreadySubmitted', 'none'), false],
+    ['sent before, at the prepare', refusal('PaymentUnresolved', 'alreadySent'), false],
+    ['refused by the network that had taken it', refusedSubmit('BroadcastRejected', 'refusedAfterSent'), true],
+  ])('offers no second payment when it was %s, also when the link is read again', async (_name, error, signed) => {
+    client.create.mockResolvedValue(ready);
+    client.read.mockResolvedValue(ready);
+    if (signed) sends(() => Promise.reject(error));
+    else client.send.mockRejectedValue(error);
+    const view = await show();
+    if (signed) await press('Confirm and send');
+    const text = ('refusal' in error ? error.refusal : error).userMessage;
+    expect(screen.getByTestId('passkey-ocp-out')).toHaveTextContent(text);
+    offersNoSecondPayment();
+    expect(onSent).toHaveBeenCalledTimes(signed ? 1 : 0);
+
+    await press('Back');
+    view.unmount();
+    await show();
+    expect(client.create).toHaveBeenCalledTimes(1);
+    expect(client.read).toHaveBeenLastCalledWith('p-1', 0);
+    expect(screen.getByTestId('passkey-ocp-out')).toHaveTextContent(text);
+    offersNoSecondPayment();
+    expect(client.send).toHaveBeenCalledTimes(1);
+    expect(mockKept.get(INPUT)).toBe('p-1');
+  });
+
+  it('keeps the link on this payment when wallet-api calls it expired, and when its status cannot be read', async () => {
+    client.create.mockResolvedValue(ready);
+    client.send.mockRejectedValue(refusal('PrepareAlreadySubmitted', 'none'));
+    client.read.mockRejectedValueOnce(new Error('offline'));
+    const view = await show();
+    expect(screen.getByTestId('passkey-ocp-out')).toBeInTheDocument();
+    view.unmount();
+    client.read.mockResolvedValue(payment({ status: 'expired' }));
+    await show();
+    expect(screen.getByTestId('passkey-ocp-out')).toBeInTheDocument();
+    offersNoSecondPayment();
+    expect(mockKept.get(INPUT)).toBe('p-1');
+  });
+
+  it('shows the state of the payment once wallet-api knows it', async () => {
+    client.create.mockResolvedValue(ready);
+    sends(() => Promise.reject(refusedSubmit('BroadcastRejected', 'refusedAfterSent')));
+    client.read.mockResolvedValueOnce(payment({ status: 'submitted', bitcoin: ONCHAIN }));
+    await show();
+    await press('Confirm and send');
+    expect(screen.getByTestId('passkey-ocp-sending')).toBeInTheDocument();
+    offersNoSecondPayment();
+  });
+
+  it('keeps it although the view was left while it was sent', async () => {
+    client.create.mockResolvedValue(ready);
+    let end: () => void = () => undefined;
+    sends(
+      () =>
+        new Promise((_resolve, reject) => {
+          end = () => reject(refusedSubmit('BroadcastRejected', 'refusedAfterSent'));
+        }),
+    );
+    await show();
+    await press('Confirm and send');
+    await act(async () => headerBack?.());
+    await act(async () => end());
+    expect(screen.queryByTestId('passkey-ocp-out')).not.toBeInTheDocument();
+    expect(mockOut.has('p-1')).toBe(true);
+  });
+});
+
+describe('a confirmed payment whose prepared transaction can no longer be sent', () => {
+  // The first send ends as `first` says after its confirmation; the next one shows a review with another fee.
+  function sendsThen(first: unknown, second: () => Promise<void> = async () => undefined): void {
+    client.send
+      .mockImplementationOnce(async (_payment: unknown, _step: unknown, confirm: ConfirmReview) => {
+        await confirm(review);
+        throw first;
+      })
+      .mockImplementationOnce(async (_payment: unknown, _step: unknown, confirm: ConfirmReview) => {
+        await confirm({ ...review, fee: '400' });
+        await second();
+      });
+  }
+
+  it.each([
+    ['before the signature', endedBeforeSigning(), ENDED_SUPERSEDED_NOTE],
+    ['at the submit', refusedSubmit('BroadcastRejected', 'feeTooLow'), ENDED_FEE_TOO_LOW_NOTE],
+  ])('is prepared again once and confirmed anew, when it ended %s', async (_name, error, note) => {
+    client.create.mockResolvedValue(ready);
+    client.read.mockResolvedValueOnce(ready);
+    sendsThen(error);
+    await show();
+    expect(screen.queryByTestId('passkey-ocp-prepared-again')).not.toBeInTheDocument();
+    await press('Confirm and send');
+    expect(client.send).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('passkey-ocp-prepared-again')).toHaveTextContent(
+      `${PREPARED_AGAIN} ${note} The network fee changed from 282 sats to 400 sats.`,
+    );
+    expect(screen.getByTestId('passkey-ocp-review')).toHaveTextContent('21400 sats');
+    await press('Confirm and send');
+    expect(screen.getByTestId('passkey-ocp-sending')).toBeInTheDocument();
+    expect(client.send).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows the failure when the payment prepared again ends too', async () => {
+    client.create.mockResolvedValue(ready);
+    client.read.mockResolvedValue(ready);
+    sendsThen(endedBeforeSigning(), () => Promise.reject(endedBeforeSigning()));
+    await show();
+    await press('Confirm and send');
+    await press('Confirm and send');
+    expect(client.send).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('passkey-ocp-error')).toHaveTextContent(PASSKEY_ERROR_PREPARE_ENDED);
+  });
+
+  it('prepares nothing again when wallet-api has moved on with the payment', async () => {
+    client.create.mockResolvedValue(ready);
+    client.read.mockResolvedValueOnce(payment({ status: 'submitted', bitcoin: ONCHAIN }));
+    sendsThen(endedBeforeSigning());
+    await show();
+    await press('Confirm and send');
+    expect(client.send).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('passkey-ocp-sending')).toBeInTheDocument();
+  });
+
+  it('prepares nothing again after the end of the offer itself', async () => {
+    client.create.mockResolvedValue(ready);
+    client.read.mockResolvedValue(ready);
+    const cause = refusal('OpenCryptoPayExpired', 'none', 'The offer ran out.');
+    sendsThen(Object.assign(new Error('ended'), { code: 'prepare-expired', cause }));
+    await show();
+    await press('Confirm and send');
+    expect(client.send).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('passkey-ocp-error')).toBeInTheDocument();
+  });
+
+  // Try again hands in a transaction the node may have had before: its refusal then is no proof that nothing was sent.
+  it.each([
+    ['is prepared again when wallet-api ended it', refusedSubmit('PrepareExpired', 'superseded'), 2],
+    ['is not prepared again when the node refuses it', refusedSubmit('BroadcastRejected', 'feeTooLow'), 1],
+  ])('after Try again %s', async (_name, error, prepared) => {
+    client.create.mockResolvedValue(ready);
+    client.read.mockResolvedValue(ready);
+    sendsThen(Object.assign(new Error('lost'), { code: 'submit-unknown' }));
+    client.resubmit.mockRejectedValue(error);
+    await show();
+    await press('Confirm and send');
+    await press('Try again');
+    expect(client.send).toHaveBeenCalledTimes(prepared);
+    expect(screen.queryAllByTestId('passkey-ocp-prepared-again')).toHaveLength(prepared - 1);
+  });
+
+  it('prepares a payment no third time after Try again', async () => {
+    client.create.mockResolvedValue(ready);
+    client.read.mockResolvedValue(ready);
+    sendsThen(endedBeforeSigning(), () => Promise.reject(Object.assign(new Error('lost'), { code: 'submit-unknown' })));
+    client.resubmit.mockRejectedValue(refusedSubmit('PrepareExpired', 'superseded'));
+    await show();
+    await press('Confirm and send');
+    await press('Confirm and send');
+    await press('Try again');
+    expect(client.send).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('passkey-ocp-error')).toHaveTextContent(PASSKEY_ERROR_PREPARE_ENDED);
+  });
+
+  it('prepares a recovery again, which spends the coins of its payment', async () => {
+    client.create.mockResolvedValue(unknown('2026-12-01T09:00:00.000Z'));
+    sendsThen(endedBeforeSigning());
+    await show();
+    await press(OCP_RECOVER);
+    await press('Confirm and send');
+    expect(client.send).toHaveBeenLastCalledWith(
+      expect.objectContaining({ id: 'p-1' }),
+      'recover',
+      expect.any(Function),
+    );
+    expect(screen.getByTestId('passkey-ocp-review')).toHaveTextContent(OCP_RECOVER_REVIEW);
+    expect(screen.getByTestId('passkey-ocp-prepared-again')).toHaveTextContent(PREPARED_AGAIN);
   });
 });
 
