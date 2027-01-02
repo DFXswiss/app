@@ -9,7 +9,14 @@
 import { readdirSync, readFileSync } from 'fs';
 import * as path from 'path';
 import { test, expect } from '@playwright/test';
-import { namesSecret, recordsSecret, tellsSecret } from './fixtures/no-recording';
+import {
+  namesSecret,
+  recordsSecret,
+  reportable,
+  tellsSecret,
+  withoutPrivateKeys,
+  wordsIn,
+} from './fixtures/no-recording';
 
 test.describe('no recording of recovery words and keys', () => {
   test('every spec file that uses them keeps no trace, screenshot or video', () => {
@@ -71,6 +78,9 @@ test.describe('no recording of recovery words and keys', () => {
       'expect(\n  sent.filter((request) => carries(request, key.wif)),\n).toEqual([]);',
       'expect(ciphertext).not.toContain(key.wif);',
       "expect(await wordsWithPassword(page, 'wrong')).toBeUndefined();",
+      "expect(await storedName(stored.id)).toBe('Shop till');",
+      'expect(await accountWallets(walletAccountId)).toEqual([]);',
+      "expect(await page.evaluate(() => window.localStorage.getItem('dfx.wallet.labels.v1'))).toBeNull();",
     ]) {
       expect(tellsSecret(using(check)), check).toBe(true);
       expect(tellsSecret(check), check).toBe(false);
@@ -80,9 +90,45 @@ test.describe('no recording of recovery words and keys', () => {
       'expect(sent.filter((request) => request.includes(path))).toEqual([]);',
       "expect(ciphertext.includes(key.wif), 'the ciphertext holds the key').toBe(false);",
       'expect(await walletAddresses(stored.id)).toContain(key.address);',
+      'expect((await accountWallets(walletAccountId)).length).toBe(0);',
+      "expect((await storedName(stored.id)) === 'Shop till').toBe(true);",
     ]) {
       expect(tellsSecret(using(check)), check).toBe(false);
     }
+  });
+
+  test('a shown word is found by itself, whatever separates it, and not as a part of another word', () => {
+    const words = ['abandon', 'art', 'zoo'];
+    for (const text of ['abandon art zoo', 'ABANDON_ART_ZOO', '/abandon/art/zoo', 'abandon-art.zoo']) {
+      expect(wordsIn(text, words)).toEqual(words);
+    }
+    expect(wordsIn('/v1/wallet/start?cart=zoom', words)).toEqual([]);
+  });
+
+  test('a text with shown words in it is left out of the report, however they are joined', () => {
+    const words = ['abandon', 'art', 'zoo'];
+    for (const text of [
+      'art',
+      '/v1/abandon_art_zoo',
+      'wss://example.org/abandon%20art%20zoo',
+      '%E0%A4%A/abandon',
+      'abandonArtZoo',
+      'abandon1art2zoo',
+      'x%5Fabandon%5Fart',
+    ]) {
+      expect(reportable(text, words)).toMatch(/^\[left out, /);
+    }
+    for (const text of ['/v1/wallet/start', 'session_id', '%E0%A4%A']) expect(reportable(text, words)).toBe(text);
+  });
+
+  test('a stored descriptor keeps its public keys and loses its private ones', () => {
+    const body = '1A2b3C4d5E'.repeat(10);
+    expect(withoutPrivateKeys(`wpkh([00000000/84h/1h/0h]tprv${body}/0/*)#abcd`)).toBe(
+      'wpkh([00000000/84h/1h/0h][private key]/0/*)#abcd',
+    );
+    expect(withoutPrivateKeys(`wpkh(c${body.slice(0, 51)})`)).toBe('wpkh([private key])');
+    const watchOnly = `wpkh([00000000/84h/1h/0h]tpub${body}/0/*)#abcd`;
+    expect(withoutPrivateKeys(watchOnly)).toBe(watchOnly);
   });
 
   test('the harness writes no page snapshot of a failure', () => {

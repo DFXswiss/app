@@ -86,12 +86,13 @@ import {
   trackRow,
   waitForRow,
 } from './fixtures';
-import type { BrowserContext, Page, Request } from '@playwright/test';
+import type { BrowserContext, Page, Request, Route } from '@playwright/test';
 import { apiGet, apiPut } from './fixtures/api-client';
 import { loginAs } from './fixtures/auth';
 import { runSwitchSet } from './fixtures/feature-switches';
-import { followAccountChoice, followSwitch } from './fixtures/follow-switch';
-import { allowHostedNames } from './fixtures/hosted-wallet';
+import { followAccountChoice, followSwitch, followWebWalletType } from './fixtures/follow-switch';
+import { historyForm, historyRowUrl, paymentPageUrl } from './fixtures/history-form';
+import { allowHostedNames, pageApiFetch } from './fixtures/hosted-wallet';
 import { queryRows } from './fixtures/db';
 import { cleanupCreatedData, createBankAccount, createUser, ensurePersonalDataComplete } from './fixtures/factories';
 import { TEST_COUNTERPARTY_IBAN, TEST_IBAN } from './fixtures/test-data';
@@ -129,6 +130,7 @@ import {
   openSettingsGroup,
   openWallet,
   recoveryWords,
+  regtestAccountPartial,
   registerPasswordWallet,
   registerWallet,
   reloadUntilShown,
@@ -203,6 +205,7 @@ import {
 } from './fixtures/regtest';
 import {
   countPaymentConfirmations,
+  isSubmit,
   whileSubmitUnreachable,
   outgoingTransactions,
   registeredAddresses,
@@ -211,6 +214,7 @@ import {
   waitForAccountSynced,
   waitForChainTip,
   walletAccountOfCredential,
+  walletApiConfig,
   walletApiFeature,
   walletApiGet,
   resetPriceSeries,
@@ -225,7 +229,7 @@ import {
 } from './fixtures/wallet-api';
 import { createInvitationWallet, expectWalletInvitation, storedInviteKey } from './fixtures/invitation';
 import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
-import { clickAt, NO_RECORDING } from './fixtures/no-recording';
+import { clickAt, NO_RECORDING, reportable, wordsIn } from './fixtures/no-recording';
 
 // Recovery words or keys are on the page: a failure keeps no recording of it.
 test.use(NO_RECORDING);
@@ -430,26 +434,6 @@ function sentAddresses(requests: readonly Request[]): Set<string> {
     }
   }
   return known;
-}
-
-/** The shown words that occur as a whole token (\b<word>\b, any case) in `text`. */
-function wordsIn(text: string, words: readonly string[]): string[] {
-  return words.filter((word) => new RegExp(`\\b${word.replace(/[^A-Za-z]/g, '')}\\b`, 'i').test(text));
-}
-
-/**
- * `text` as the report of a failed check may name it: one that holds a shown word, also URL-encoded, is left out, with the
- * number of the words in it (fixtures/no-recording.ts).
- */
-function reportable(text: string, words: readonly string[]): string {
-  let decoded = text;
-  try {
-    decoded = decodeURIComponent(text);
-  } catch {
-    // A text that does not decode is scanned as it is.
-  }
-  const held = wordsIn(`${text}\n${decoded}`, words).length;
-  return held > 0 ? `[left out, ${held} of the shown words in it]` : text;
 }
 
 /** The requests of `requests` grouped by kindOf. */
@@ -1403,10 +1387,13 @@ test.describe('Passkey wallet with wallet-api', () => {
     // wallet opens, on Reload data and through its live updates (on every wallet-api event, on each `ready` of the
     // stream, every 60 s while the stream is down, when the window gets the focus and when the tab becomes visible
     // again); the case reloads the data until the new state shows, so it does not depend on which of these brings it
-    // first. While portfolioHistory is off, the desk shows the total with the earlier balance chart, no chart of the
-    // portfolio and no asset list, and asks wallet-api for neither the portfolio nor the asset registry; the case then
-    // checks the history and the transaction page and ends before the valuation in another currency and the failing
-    // price source, which only the portfolio shows.
+    // first. While portfolioHistory is off, the desk shows no chart of the portfolio and no asset list, and asks wallet-api
+    // for neither the portfolio nor the asset registry. It says that the assets are not available and names no amount of
+    // the Bitcoin account. It shows that account's total with the earlier balance chart only where the account is the
+    // whole asset, not while wallet-api offers Lightning or another test network (regtestAccountPartial). The case then
+    // checks the history
+    // and the transaction page and ends before the valuation in another currency and the failing price source, which only
+    // the portfolio shows.
     const history = page.getByRole('region', { name: 'History' });
     const received = history
       .getByRole('button')
@@ -1425,11 +1412,24 @@ test.describe('Passkey wallet with wallet-api', () => {
         `SELECT asset_id, state, balance::text AS balance, value_chf FROM portfolio_holding WHERE wallet_account_id = $1`,
         [accountId],
       );
-    // portfolioHistory off: the total and the earlier balance chart, no chart of the portfolio, no asset list, and no
-    // request for the portfolio or the asset registry.
+    // portfolioHistory off: no chart of the portfolio, no asset list, and no request for the portfolio or the asset
+    // registry. The opened card says so and names no amount of the Bitcoin account. That account's total and the earlier
+    // balance chart, which the opened card holds, show only where the account is the whole asset. The caller has waited
+    // for the payment in the history, so the account has loaded.
     const expectNoPortfolio = async () => {
-      await reloadUntilShown(page, page.getByRole('button', { name: /^Total balance / }));
-      await reloadUntilShown(page, page.getByRole('img', { name: /^Balance over / }));
+      const balanceChart = page.getByRole('img', { name: /^Balance over / });
+      const partial = regtestAccountPartial(await walletApiConfig('loc'));
+      if (partial) {
+        await expect(page.getByRole('button', { name: /^Total balance Not available yet$/ })).toBeVisible();
+      } else {
+        await reloadUntilShown(page, page.getByRole('button', { name: /^Total balance \d/ }));
+      }
+      await page.getByRole('button', { name: 'Show wallet' }).click();
+      await expect(page.getByTestId('passkey-assets-error')).toHaveText('Assets not available');
+      await expect(page.locator('#passkey-wallet-details')).not.toContainText('BTC');
+      if (partial) await expect(balanceChart).toHaveCount(0);
+      else await expect(balanceChart).toBeVisible({ timeout: 30_000 });
+      await page.getByRole('button', { name: 'Hide wallet' }).click();
       await expect(page.getByRole('img', { name: /^Total balance over / })).toHaveCount(0);
       await expect(assets).toHaveCount(0);
       expect(
@@ -1464,7 +1464,7 @@ test.describe('Passkey wallet with wallet-api', () => {
 
     // Its transaction page while it is unconfirmed: not yet in a block.
     await received.click();
-    await expect(page).toHaveURL(new RegExp(`/wallet/tx/${txid}$`));
+    await expect(page).toHaveURL(historyRowUrl(await historyForm(), txid));
     await expect(page.getByRole('heading', { level: 1, name: 'Received Bitcoin' })).toBeVisible({ timeout: 30_000 });
     const facts = page.locator('dl');
     await expect(facts.getByText('Unconfirmed', { exact: true })).toBeVisible();
@@ -1720,6 +1720,8 @@ test.describe('Passkey wallet with wallet-api', () => {
 
     const done = page.getByTestId('passkey-send-done');
     await expect(done.getByRole('status')).toHaveText('Payment sent', { timeout: 60_000 });
+    // The browser title names the same outcome as the page.
+    await expect(page).toHaveTitle('Payment sent · DFX Web Wallet');
     await expect(done.getByText(shownAmount, { exact: true })).toBeVisible();
     await done.getByRole('button', { name: 'Copy transaction ID' }).click();
     await expect(done.getByTestId('passkey-send-copy-status')).toHaveText('Transaction ID copied');
@@ -1775,7 +1777,10 @@ test.describe('Passkey wallet with wallet-api', () => {
         throw error;
       }
     }).toPass({ timeout: 120_000 });
-    await expect(page).toHaveURL(new RegExp(`/wallet/tx/${sent.txid}`));
+    // With opaque links the address names no txid; the page does in either form.
+    const form = await historyForm();
+    await expect(page).toHaveURL(paymentPageUrl(form, sent.txid));
+    await expect(page.getByText(sent.txid, { exact: true })).toBeVisible();
     await expect(page.getByText('Unconfirmed', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Back', exact: true }).click();
     await expectDesk(page);
@@ -1797,8 +1802,9 @@ test.describe('Passkey wallet with wallet-api', () => {
     await reloadUntilShown(page, confirmed);
     await expect(pending).toHaveCount(0);
     await confirmed.click();
-    await expect(page).toHaveURL(new RegExp(`/wallet/tx/${sent.txid}`));
+    await expect(page).toHaveURL(historyRowUrl(form, sent.txid));
     await expect(page.getByRole('heading', { level: 1, name: 'Sent Bitcoin' })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(sent.txid, { exact: true })).toBeVisible();
     await expect(page.getByText(/^Confirmed/).first()).toBeVisible();
   });
 
@@ -1981,41 +1987,41 @@ test.describe('Passkey wallet with wallet-api', () => {
     await mineBlocks(1);
     await waitForChainTip(await blockCount());
 
-    // wallet-api takes the signed payment; the node refuses it (its coin is spent), and wallet-api answers
-    // BroadcastRejected, final. The page shows its sentence after signing and offers no Try again.
+    // wallet-api takes the signed payment; the node refuses it (its coin is spent). wallet-api says so in its answer to
+    // the submit (BroadcastRejected, final) or, when it answered before the node did, in the payment's row, which the
+    // page follows. Neither proves that no attempt before it reached the network, so either way the page names the
+    // outcome as open and offers no new payment and no Try again.
     await review.getByRole('button', { name: 'Confirm and send' }).click();
-    const failed = page.getByTestId('passkey-send-confirmed-error');
-    await expect(failed).toContainText(
-      'The Bitcoin network refused this payment. Nothing left your wallet. Please start a new payment.',
-      { timeout: 90_000 },
-    );
-    await expect(failed).not.toContainText('BroadcastRejected');
-    await expect(review.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+    const done = page.getByTestId('passkey-send-done');
+    await expect(done.getByText('Payment sent, outcome open', { exact: true })).toBeVisible({ timeout: 90_000 });
+    // The browser title follows the page: it does not call an open outcome a sent payment.
+    await expect(page).toHaveTitle('Payment sent, outcome open · DFX Web Wallet');
+    await expect(done.getByRole('alert')).toContainText('please do not pay again');
+    await expect(page.getByText(/Nothing left your wallet|BroadcastRejected/)).toHaveCount(0);
+    await expect(page.getByTestId('passkey-send-confirmed-error')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
     const [rejected] = await waitFor(
       'the payment to be rejected',
       () => outgoingTransactions(account!.wallet_account_id),
       (rows) => rows[0]?.status === 'rejected',
     );
 
-    // In the history the payment's row says it was refused; it never reached the chain, so its page comes from
-    // wallet-api's outbox, with wallet-api's status and the time it was made.
-    // Back in the header of each send step (the region is named after the step's title) leads to the desk.
-    for (let step = 0; step < 4 && !(await page.getByRole('button', { name: 'Settings' }).isVisible()); step++) {
-      await page.getByRole('button', { name: 'Back', exact: true }).first().click();
-      await page.waitForTimeout(300);
-    }
+    // The history and the payment's page name the same open outcome. The chain view does not hold the payment, so its
+    // page comes from wallet-api's outbox, with the time it was made.
+    await done.getByRole('button', { name: 'Done' }).click();
     await expectDesk(page);
-    const refusedRow = page
+    const openRow = page
       .getByRole('region', { name: 'History' })
       .getByRole('button')
-      .filter({ hasText: 'Refused by the Bitcoin network' });
-    await reloadUntilShown(page, refusedRow);
-    await refusedRow.click();
-    await expect(page).toHaveURL(new RegExp(`/wallet/tx/${rejected.txid}`));
-    await expect(page.getByRole('heading', { level: 1, name: 'Refused by the Bitcoin network' })).toBeVisible({
+      .filter({ hasText: 'Payment sent, outcome open' });
+    await reloadUntilShown(page, openRow);
+    await openRow.click();
+    await expect(page).toHaveURL(paymentPageUrl(await historyForm(), rejected.txid));
+    await expect(page.getByRole('heading', { level: 1, name: 'Payment sent, outcome open' })).toBeVisible({
       timeout: 30_000,
     });
-    await expect(page.getByText('Not yet in a block')).toHaveCount(0);
+    await expect(page.getByText(rejected.txid, { exact: true })).toBeVisible();
+    await expect(page.getByTestId('passkey-tx-open')).toContainText('please do not pay again');
   });
 
   it('Receive shows no address while wallet-api has not named the receive index', async ({ page }) => {
@@ -3012,8 +3018,15 @@ test.describe('Passkey wallet through an invitation link', () => {
     // no buy or sell: the open wallet signs in on its own
     const response = await signIn;
     expect(response.ok(), `POST /v1/auth returned ${response.status()}`).toBe(true);
-    const body = response.request().postDataJSON() as { address: string; wallet?: unknown; inviteKey?: unknown };
+    const body = response.request().postDataJSON() as {
+      address: string;
+      wallet?: unknown;
+      walletType?: unknown;
+      inviteKey?: unknown;
+    };
     expect(body.wallet).toBe(walletName);
+    // the invitation names the wallet; the wallet type says that the user came with the web wallet where the API takes it
+    expect(body.walletType).toBe(await followWebWalletType(body.address));
     expect(body.inviteKey).toMatch(INVITE_KEY_FORMAT);
     // the sign-in has redeemed the invite: the device deletes the key and never kept the invite
     await expect.poll(() => storedInviteKey(page), { timeout: 30_000 }).toBeNull();
@@ -3550,10 +3563,10 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     // (expectBuyOpen), and the case ends there.
     const ownPages = switchOn('walletTradePages');
     const device = await installPrfAuthenticator(page);
-    const signIns: string[] = [];
+    const signIns: { address: string; wallet?: unknown; walletType?: unknown }[] = [];
     page.on('request', (request) => {
       if (request.method() === 'POST' && new URL(request.url()).pathname === '/v1/auth')
-        signIns.push((request.postDataJSON() as { address: string }).address);
+        signIns.push(request.postDataJSON() as { address: string; wallet?: unknown; walletType?: unknown });
     });
     await openWallet(page);
     await registerWallet(page, 'E2E trade wallet');
@@ -3565,7 +3578,23 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await openBankPurchase(page);
     await expectBuyOpen(page, ownPages);
     await expect.poll(() => signIns.length, { timeout: 60_000 }).toBe(1);
-    expect(signIns[0]).toBe(address);
+    // Without a link the sign-in names the web wallet and its wallet type where the DFX API takes the type, else neither.
+    // The API stores the named wallet with the new address if it has it, else its default one.
+    const walletType = await followWebWalletType(address);
+    expect(signIns[0].address).toBe(address);
+    expect(signIns[0].wallet).toBe(walletType && 'WebWallet');
+    expect(signIns[0].walletType).toBe(walletType);
+    const [webWallet] = await queryRows<{ name: string }>(`SELECT name FROM wallet WHERE name = 'WebWallet'`);
+    const signedIn = await waitForRow<{ userDataId: number; walletType: string | null; wallet: string | null }>(
+      `SELECT u."userDataId" AS "userDataId", u."walletType" AS "walletType", w.name AS wallet
+         FROM "user" u LEFT JOIN wallet w ON w.id = u."walletId" WHERE u.address = $1`,
+      [address],
+      20_000,
+    );
+    trackRow('user_data', signedIn.userDataId);
+    expect(signedIn.walletType).toBe(walletType ?? null);
+    if (walletType && webWallet) expect(signedIn.wallet).toBe('WebWallet');
+    else expect(signedIn.wallet).not.toBe('WebWallet');
     if (!ownPages) return;
     const buy = walletPage(page, 'Buy');
     await expect(buy.getByRole('heading', { name: 'You spend' })).toBeVisible({ timeout: 30_000 });
@@ -4603,7 +4632,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     expect(await mempoolTxids()).toContain(sent[0].txid);
   });
 
-  it("the wallet's own sale ends a kept payment the Bitcoin network refuses for good: the amount step comes back with the reason", async ({
+  it("the wallet's own sale leaves a kept payment the Bitcoin network refuses with an open outcome and offers no new sale", async ({
     page,
   }) => {
     test.setTimeout(480_000);
@@ -4649,19 +4678,17 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await expect(kept).toBeVisible({ timeout: 60_000 });
     await expect(page.getByTestId('wallet-sell-form')).toHaveCount(0);
 
-    // Try again submits the kept payment; the node refuses it and wallet-api answers BroadcastRejected, final. Nothing
-    // was sent, so the kept payment ends and the amount step comes back with wallet-api's sentence, never its code.
+    // Try again submits the kept payment; the node refuses it. wallet-api says so in its answer (BroadcastRejected) or,
+    // when it answered before the node did, in the payment's row, which the confirmation follows. Neither proves that no
+    // attempt before it reached the network: the sale stays with its open outcome, and neither the amount step nor Try
+    // again comes back.
     await page.getByTestId('wallet-sell-resubmit').click();
-    const form = page.getByTestId('wallet-sell-form');
-    await expect(form).toBeVisible({ timeout: 90_000 });
-    const refused = page.getByTestId('wallet-sell-send-error');
-    await expect(refused).toHaveText(
-      'The Bitcoin network refused this payment. Nothing left your wallet. Please start a new payment.',
-    );
-    await expect(refused).not.toContainText('BroadcastRejected');
+    await expect(page.getByTestId('wallet-sell-done-title')).toHaveText('Sale sent, outcome open', { timeout: 90_000 });
+    await expect(page.getByTestId('wallet-sell-done')).toContainText('please do not pay again');
+    await expect(page.getByText(/Nothing left your wallet|BroadcastRejected|Payout in preparation/)).toHaveCount(0);
     await expect(kept).toHaveCount(0);
     await expect(page.getByTestId('wallet-sell-resubmit')).toHaveCount(0);
-    await expect(page.getByTestId('wallet-sell-done')).toHaveCount(0);
+    await expect(page.getByTestId('wallet-sell-form')).toHaveCount(0);
 
     // wallet-api holds the one payment as refused, and it never reached the node.
     const rows = await waitFor(
@@ -4672,10 +4699,88 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0].destination).toBe(deposit);
     expect(await mempoolTxids()).not.toContain(rows[0].txid);
+  });
 
-    // A new amount takes the sentence away: the sale starts over from the amount.
-    await form.getByRole('textbox', { name: 'You sell' }).fill('0.0005');
-    await expect(refused).toHaveCount(0);
+  // Review 2 at b82aa665. /sell/info prepares, signs and submits in one click and has no Try again: a submit whose
+  // answer is lost leaves only wallet-api's row of the prepared transaction to tell the outcome. Here wallet-api takes
+  // the payment, its answer never reaches the page, and the node refuses the payment because its coin was spent
+  // elsewhere after the prepare. The page follows the row, by wallet-api's event or its first read, and shows the open
+  // outcome: no success, no new payment.
+  it('/sell/info shows the open outcome of a payment whose submit answer was lost and that the Bitcoin network refuses', async ({
+    page,
+  }) => {
+    test.setTimeout(480_000);
+    await setWalletApiReachable(true);
+    const device = await installPrfAuthenticator(page);
+    await openWallet(page);
+    await registerWallet(page, 'E2E sell info refused wallet');
+    const mnemonic = await recoveryWords(page);
+    const address = await openReceiveAddress(page);
+    await backToDesk(page, 'Receive');
+    await payForSale(address, 300_000);
+    const account = await walletAccountOfCredential(await device.onlyCredentialId());
+    await waitForAccountSynced(account!.wallet_account_id);
+
+    await openSellFromDesk(page);
+    await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 60_000 });
+    const deposit = await seedRegtestDeposit();
+    const quotes = recordQuotes(page, '/v1/sell/paymentInfos');
+    // /sell/info takes its order from the parameters of the address a page load opened (app-handling.context.tsx). They
+    // are put on the address of the wallet's sell page, whose reload in makeTradeReady is that page load; the open
+    // wallet then reaches /sell/info inside the app, without a further load that would close it.
+    await page.evaluate((search) => {
+      window.history.replaceState(window.history.state, '', `${window.location.pathname}?${search}`);
+    }, `asset-in=BTC&asset-out=CHF&amount-in=0.001&bank-account=${TEST_IBAN}&lang=en`);
+    await makeTradeReady(page, address, [], { sell: true });
+    await page.evaluate(() => {
+      window.history.pushState({}, '', '/sell/info');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    await expect(page).toHaveURL(/\/sell\/info(\?|$)/, { timeout: 30_000 });
+    const pay = page.getByRole('button', { name: 'Complete transaction in your wallet' });
+    await expect(pay).toBeVisible({ timeout: 60_000 });
+    await expect.poll(() => quotes.some((quote) => quote.depositAddress === deposit), { timeout: 30_000 }).toBe(true);
+
+    // The submit of the signed payment is held: its coin is spent elsewhere with the wallet's own key (from its recovery
+    // words) and the spend is mined. Then wallet-api gets the submit, and its answer is lost on the way to the page.
+    const lostAnswers: number[] = [];
+    let spent: Promise<void> | undefined;
+    const loseAnswer = async (route: Route, request: Request): Promise<void> => {
+      if (request.method() !== 'POST') return route.continue();
+      spent ??= (async () => {
+        await spendAccountElsewhere(regtestAccountTprv(mnemonic), await receiverAddress());
+        await mineBlocks(1);
+        await waitForChainTip(await blockCount());
+      })();
+      await spent;
+      const answer = await route.fetch(pageApiFetch(request));
+      lostAnswers.push(answer.status());
+      await route.abort('failed');
+    };
+    await page.route(isSubmit, loseAnswer);
+    const open = page.getByTestId('sell-not-final');
+    try {
+      await pay.click();
+      await expect(open).toContainText('Sale sent, outcome open', { timeout: 180_000 });
+    } finally {
+      await page.unroute(isSubmit, loseAnswer);
+    }
+    expect(lostAnswers.length, 'wallet-api answered the submit whose answer was lost').toBeGreaterThan(0);
+    await expect(open).toContainText('please do not pay again');
+    await expect(page.getByText(/Nice! You are all set!|Nothing left your wallet|BroadcastRejected/)).toHaveCount(0);
+    await expect(page.getByTestId('sell-info-payment-error')).toHaveCount(0);
+    await expect(pay).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+
+    // wallet-api holds the one payment as refused, and it never reached the node.
+    const rows = await waitFor(
+      'the payment of /sell/info to be rejected',
+      () => outgoingTransactions(account!.wallet_account_id),
+      (found) => found[0]?.status === 'rejected',
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0].destination).toBe(deposit);
+    expect(await mempoolTxids()).not.toContain(rows[0].txid);
   });
 });
 

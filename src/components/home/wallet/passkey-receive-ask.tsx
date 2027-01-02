@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type JSX, type ReactNode } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type JSX, type ReactNode } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { formatBtc, type PasskeyBitcoinHistoryRow } from './passkey-bitcoin';
 import type { SendFiat } from './passkey-fiat-value';
@@ -12,13 +12,16 @@ import { SPARK_RECEIVE_PAID } from './passkey-spark-receive';
 // amount is the standard payment link, built on the device from the address on screen. A Spark address carries no amount,
 // and Lightning shows the wallet's Lightning address alone.
 
-export interface AskView {
+interface AskView {
   state: DepositState;
   request?: ReceiveRequest;
   amount?: ReactNode;
 }
 
 export const PAYMENT_INCOMING = 'Payment on its way';
+
+// The heading takes the focus when it enters the page, which can be after the payment: the code of the screen loads late.
+const focusHeading = (heading: HTMLHeadingElement | null) => heading?.focus();
 
 // The incoming payment in place of the code: its amount, the network it came over, the note and its state.
 function PasskeyReceiveDone({
@@ -34,13 +37,9 @@ function PasskeyReceiveDone({
 }): JSX.Element {
   const { translate } = useSettingsContext();
   const t = (key: string) => translate('screens/home', key);
-  const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => {
-    heading.current?.focus();
-  }, []);
   return (
     <SendDoneScreen
-      headingRef={heading}
+      headingRef={focusHeading}
       title={t(confirmed ? SPARK_RECEIVE_PAID : PAYMENT_INCOMING)}
       onItsWay={!confirmed}
       amount={`+${formatBtc(sats)}`}
@@ -57,26 +56,158 @@ function PasskeyReceiveDone({
 
 export type IncomingRow = Pick<PasskeyBitcoinHistoryRow, 'txid' | 'netAmount' | 'confirmed' | 'direction'>;
 
-// The first incoming payment that was not in the first complete history the page got. While wallet-api still syncs the
-// account (`complete` false) older payments come in one by one: such an answer announces nothing, and only a payment
-// already announced stays on screen. A history wallet-api cut (`whole` false) can gain an older payment when a newer one
-// leaves it, so there only a payment that still waits for its block counts as new. The desk reads the history itself,
-// also after wallet-api's events; nothing is asked here.
+// What the histories told since the page is open. It is never changed: every look at a history gives a new one.
+interface SeenPayments {
+  // How often a history was looked at: the time `came` and `blocked` are told in.
+  readonly looks: number;
+  readonly txids: ReadonlySet<string>;
+  // The incoming ones by txid, in the order they came in.
+  readonly incoming: ReadonlyMap<string, SeenPayment>;
+  // The first complete history was not cut, so every payment outside it is a later one. Undefined until it is there.
+  readonly whole?: boolean;
+  // The txids the payment on screen was shown with, the one it has now last. Empty without one.
+  readonly announced: readonly string[];
+}
+
+interface SeenPayment {
+  readonly sats: number;
+  // Seen up to the first complete history, so it is no news.
+  readonly known: boolean;
+  // Possibly an older payment that moved in: it came with its block, below every payment the page had seen.
+  readonly older: boolean;
+  // When it was first seen, and since when it has its block: undefined while it waits for it.
+  readonly came: number;
+  readonly blocked?: number;
+  // Every payment that ever stood in a history beside it.
+  readonly beside: ReadonlySet<string>;
+}
+
+const NOTHING_SEEN: SeenPayments = { looks: 0, txids: new Set(), incoming: new Map(), announced: [] };
+
+function see(seen: SeenPayments, history: readonly IncomingRow[], complete: boolean, whole: boolean): SeenPayments {
+  const known = seen.whole === undefined;
+  const now = seen.looks + 1;
+  const txids = history.map((row) => row.txid);
+  const lastSeen = txids.reduce((last, txid, index) => (seen.txids.has(txid) ? index : last), -1);
+  const incoming = new Map(seen.incoming);
+  history.forEach((row, index) => {
+    if (row.direction !== 'incoming') return;
+    const older = !seen.whole && row.confirmed && index > lastSeen;
+    const sats = Number(row.netAmount);
+    const payment = incoming.get(row.txid) ?? { sats, known, older, came: now, beside: new Set<string>() };
+    const blocked = row.confirmed ? (payment.blocked ?? now) : undefined;
+    incoming.set(row.txid, { ...payment, blocked, beside: new Set([...payment.beside, ...txids]) });
+  });
+  const settles = known && complete;
+  // With every payment here, one that is gone was replaced by one that came after it.
+  if (settles && whole) incoming.forEach((payment, txid) => incoming.set(txid, { ...payment, older: false }));
+  return {
+    ...seen,
+    looks: now,
+    txids: new Set([...seen.txids, ...txids]),
+    incoming,
+    whole: settles ? whole : seen.whole,
+  };
+}
+
+const canReplace = (txid: string, next: SeenPayment, old: SeenPayment) =>
+  next.came < (old.blocked ?? Infinity) && !old.beside.has(txid);
+
+// A page that is open for very long could see so many payments of one amount that not every way to read them can be
+// tried. After this many steps the best one found counts.
+const MOST_STEPS = 10_000;
+
+// The txids of one payment, each with what was seen of it.
+type Payment = readonly (readonly [string, SeenPayment])[];
+
+const isKnown = ([[, first]]: Payment) => first.known;
+const hasOneOf = (payment: Payment, txids: readonly string[]) => payment.some(([txid]) => txids.includes(txid));
+// It waited for its block when it was first seen, so it is no older payment that moved in.
+const cameWaiting = (payment: Payment) => payment.some(([, { came, blocked }]) => came !== blocked);
+
+// The new payments among those of one amount, in the order they came in. Each txid is a raised fee of a payment before
+// it, or a payment of its own, which is new when its first txid is not known. Of all ways to read them the one with the
+// fewest known payments counts, then with the fewest new ones, then one that keeps the payment on screen, then the one in
+// which each txid belongs to the first payment it can: a known one, then the one on screen, then another new one.
+function newOfOneAmount(txids: Payment, announced: readonly string[]): Payment[] {
+  const payments: Payment[number][][] = [];
+  const isOther = (payment: Payment) => !isKnown(payment) && !hasOneOf(payment, announced);
+  let best: Payment[] = [];
+  let least = Infinity;
+  let steps = 0;
+  const place = (index: number, hidden: boolean): void => {
+    const known = payments.filter(isKnown).length;
+    const cost = (known * txids.length + payments.length) * 2 + Number(hidden);
+    if (cost >= least || (steps >= MOST_STEPS && least < Infinity)) return;
+    steps += 1;
+    if (index === txids.length) {
+      best = payments.filter((payment) => !isKnown(payment)).map((payment) => [...payment]);
+      least = cost;
+      return;
+    }
+    const [txid, next] = txids[index];
+    const inOrder = [...payments.filter((payment) => !isOther(payment)), ...payments.filter(isOther)];
+    for (const payment of next.older ? [] : inOrder) {
+      if (!payment.every(([, old]) => canReplace(txid, next, old))) continue;
+      payment.push(txids[index]);
+      place(index + 1, hidden || (announced.includes(txid) && isKnown(payment)));
+      payment.pop();
+    }
+    payments.push([txids[index]]);
+    place(index + 1, hidden);
+    payments.pop();
+  };
+  place(0, false);
+  return best;
+}
+
+// The new payments. A sender who raises the fee of a payment gives it a new txid: wallet-api drops the old row and names
+// no link between the two. So a txid can be the raised fee of an earlier one when that one still waited for its block as
+// it came, both have the same amount and they never stood in a history together, nor with another txid of that payment.
+// That holds for a new payment as for a known one. It is worked out anew from all that was seen, so a payment taken for a
+// replacement is new once the old one is back beside it, and stays a replacement when the old one is what gets the block.
+function newPayments({ incoming, announced }: SeenPayments): Payment[] {
+  const byAmount = new Map<number, [string, SeenPayment][]>();
+  incoming.forEach((payment, txid) => {
+    byAmount.set(payment.sats, [...(byAmount.get(payment.sats) ?? []), [txid, payment]]);
+  });
+  return [...byAmount.values()].flatMap((payments) => newOfOneAmount(payments, announced));
+}
+
+// What was seen with one more history, and the payment it announces. An announced payment stays on screen while the
+// history holds one of its txids and it is still new, also when a later payment stands above it.
+function look(seen: SeenPayments, history: readonly IncomingRow[], complete: boolean, whole: boolean): SeenPayments {
+  const next = see(seen, history, complete, whole);
+  if (!complete) return next;
+  const payments = newPayments(next).filter((payment) => next.whole || cameWaiting(payment));
+  const onScreen = payments.find((payment) => hasOneOf(payment, next.announced.slice(-1)));
+  const txids = history.map((row) => row.txid);
+  const current = txids.find((txid) => onScreen && hasOneOf(onScreen, [txid]));
+  if (current) return { ...next, announced: [...next.announced.filter((txid) => txid !== current), current] };
+  const first = txids.find((txid) => payments.some((payment) => hasOneOf(payment, [txid])));
+  return { ...next, announced: first ? [first] : [] };
+}
+
+// The first incoming payment the page does not know. While wallet-api still syncs the account (`complete` false) older
+// payments come in one by one: such an answer announces nothing, and only a payment already announced stays on screen.
+// Where wallet-api cut the first history (`whole` false), an older payment can move into a later one, so there only a
+// payment the page saw waiting for its block counts as new. The desk reads the history itself, also after wallet-api's
+// events; nothing is asked here. What was seen counts only once it is on the page: a render React gives up leaves
+// nothing.
 function useNewIncoming(
   history: readonly IncomingRow[] | undefined,
   complete: boolean,
   whole: boolean,
 ): IncomingRow | undefined {
-  const known = useRef<ReadonlySet<string> | undefined>(undefined);
-  const announced = useRef<string | undefined>(undefined);
-  if (history && complete) {
-    const before = (known.current ??= new Set(history.map((row) => row.txid)));
-    const isNew = (row: IncomingRow) => whole || !row.confirmed || row.txid === announced.current;
-    announced.current = history.find(
-      (row) => row.direction === 'incoming' && !before.has(row.txid) && isNew(row),
-    )?.txid;
-  }
-  return history?.find((row) => row.txid === announced.current);
+  const onPage = useRef(NOTHING_SEEN);
+  const seen = useMemo(
+    () => (history ? look(onPage.current, history, complete, whole) : onPage.current),
+    [history, complete, whole],
+  );
+  useLayoutEffect(() => {
+    onPage.current = seen;
+  }, [seen]);
+  return history?.find((row) => row.txid === seen.announced.at(-1));
 }
 
 // The payment link of the asked amount for the address on screen, also when wallet-api names a newer one. The chain does

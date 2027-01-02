@@ -20,12 +20,25 @@
  * Playwright's own message (it writes the locator with String(locator)).
  * And in child runs of specs/environment-checks/answered.check.ts: a read of answeredByGuard (test-only configurations)
  * is answered with an empty 200 and never sent; without the entry it is blocked.
+ * And in child runs of specs/environment-checks/page-write.check.ts: a page's POST that the list names is blocked in a run
+ * that only reads (as on stg and prd) and never reaches the stand-in, while a run that may write (as on dev) sends it.
+ * And in child runs of specs/environment-checks/credential-redirect.check.ts: the guard refuses the redirect of a request
+ * that carries a credential, a second server on the list gets nothing, and the run fails with the reason and without the
+ * value; the same redirect of a request without a credential is followed.
+ * And in child runs of specs/environment-checks/answer-origin.check.ts: the checks of fixtures/master-data.ts and
+ * fixtures/test-customer.ts take no answer of another origin, none behind a redirect, and none to a request for the
+ * assets without its query.
  * And in a child run of specs/environment-checks/trickle-browser.check.ts: a page read whose answer keeps trickling is
  * ended at the guard's limit for the whole request (a short one, requestLimitMs of the test-only configuration),
  * logged `timed_out` and aborted in the browser, and the stand-in sees its connection closed.
  * And in a child run of specs/environment-checks/cut-script.check.ts: a page script whose answer breaks off in its body
  * is failed by the guard's own client, logged `failed` with Node's error code, when the guard took it, how long it ran
  * and how many bytes had arrived, and the browser reports the abort as net::ERR_FAILED.
+ * And in a child run of specs/environment-checks/failure-evidence.check.ts: a failed test keeps the navigations of its
+ * page's main frame (as Playwright reports them and as the page reports its own history calls and popstate), the address
+ * the page reads itself, its headings and a picture, in its log and in its evidence file, with no text that can be
+ * data: a heading only when it is a fixed text of the app, of an address only the fixed route segments and the known
+ * parameter names, never a title; a passed test keeps nothing (fixtures/failure-evidence.ts).
  * And in a child run of specs/environment-checks/challenge-redirect.check.ts: a company challenge the guard received
  * through any redirect, also a round trip A -> B -> A back to the address asked, carries the final address in the
  * guard's header, and the test wallet gives it no signature, while the same challenge answered directly is signed, also
@@ -50,11 +63,15 @@ import * as path from 'path';
 import { expect, test } from '@playwright/test';
 import {
   runStandIn,
+  STAND_IN_ACCOUNT_ID,
   STAND_IN_COMMIT,
   STAND_IN_SECRET,
+  standInReads,
   startStandIn,
+  type ListSource,
   type StandIn,
 } from './fixtures/environment-stand-in';
+import { EVIDENCE_FILE, type FailureEvidence } from './fixtures/failure-evidence';
 import {
   budgetSkipReason,
   creationCall,
@@ -72,6 +89,13 @@ import {
   type RunWalletMarker,
 } from './fixtures/run-wallet';
 import { HELD_REASON, heldRecord, REQUEST_KEYS, type AllowedRequest } from './fixtures/test-environments';
+
+function pathsBelow(dir: string): string[] {
+  if (!fs.existsSync(dir)) return [];
+  return fs
+    .readdirSync(dir, { withFileTypes: true })
+    .flatMap((entry) => (entry.isDirectory() ? pathsBelow(path.join(dir, entry.name)) : [path.join(dir, entry.name)]));
+}
 
 function filesBelow(dir: string): string[] {
   if (!fs.existsSync(dir)) return [];
@@ -113,7 +137,9 @@ test.describe('Run mode in the browser (local stand-in)', () => {
     expect(report).toContain(
       '; the app reported StandInError on /swap (build stand-in-build): stand-in failure for [removed] token=[removed]',
     );
-    expect(report).not.toContain('4242');
+    // The account in no problem of the run at all. Its ten digits are in no address: a port has at most five.
+    expect(report).not.toContain(String(STAND_IN_ACCOUNT_ID));
+    expect(problems).not.toContain(String(STAND_IN_ACCOUNT_ID));
     expect(report).not.toContain('stand-in stack line');
     expect(report).not.toContain('example.com');
     expect(standIn.hits).not.toContain('POST /v1/log/clientError');
@@ -255,6 +281,147 @@ test.describe('Run mode in the browser (local stand-in)', () => {
     expect(standIn.outside.hits).toEqual([]);
   });
 
+  test('a page cannot send a write of the list in a run that only reads, and can in one that may write', async () => {
+    test.setTimeout(180_000);
+    const allowed: AllowedRequest[] = [
+      { method: 'GET', host: standIn.host, path: '/v1/read', why: 'a read' },
+      { method: 'GET', host: standIn.host, path: '/version.json', why: 'the app version' },
+      { method: 'GET', host: standIn.host, path: '/version', why: 'the API version' },
+      { method: 'POST', host: standIn.host, path: '/v1/auth/signIn', why: 'the sign-in' },
+    ];
+    const run = (readsOnly: boolean, answer: string) =>
+      runStandIn({
+        standIn,
+        specs: { 'page-write.check.ts': true },
+        allowed,
+        readsOnly,
+        env: { E2E_STAND_IN_EXPECTED_ANSWER: answer },
+      });
+    const writes = (): string[] => standIn.hits.filter((hit) => hit.startsWith('POST '));
+
+    // As on stg and prd: the list names the sign-in, and the page's POST of it never leaves.
+    standIn.hits.length = 0;
+    const reads = await run(true, 'no answer');
+    expect(writes(), 'writes the stand-in received').toEqual([]);
+    expect(reads.status, reads.stderr).toBe(1);
+    const problem =
+      `blocked POST ${standIn.url}/v1/auth/signIn, a write, and a run on stand-in sends reads only: the one write its ` +
+      'list may name is the claimed sign-in of the test customer, never one of a page or of another request';
+    const error = String(reads.lines.find((line) => line.type === 'test')?.error);
+    expect(error).toContain(problem);
+    expect(error, "the check's own assertion passed").not.toContain('expect(');
+    expect(reads.lines.filter((line) => line.type === 'request' && line.method === 'POST')).toEqual([
+      expect.objectContaining({ source: 'browser', outcome: 'blocked', status: null, timing: 'none' }),
+    ]);
+
+    // As on dev: the list alone decides.
+    const writing = await run(false, 'answered 201');
+    expect(writing.status, `${writing.stderr}\n${writing.stdout}`).toBe(0);
+    expect(writes()).toEqual(['POST /v1/auth/signIn']);
+  });
+
+  test('a redirect of a request that carries a credential is refused, and one without is followed', async () => {
+    test.setTimeout(240_000);
+    const outsideHost = new URL(standIn.outside.url).host;
+    const allowed: AllowedRequest[] = [
+      { method: 'GET', host: standIn.host, path: '/v1/read', why: 'a read' },
+      { method: 'GET', host: standIn.host, path: '/redirect-out', why: 'a redirect to the second server' },
+      { method: 'GET', host: outsideHost, path: '/outside', why: 'the second server, which this list names' },
+      { method: 'GET', host: standIn.host, path: '/version.json', why: 'the app version' },
+      { method: 'GET', host: standIn.host, path: '/version', why: 'the API version' },
+    ];
+    const run = (answer: string, credential?: string) => {
+      standIn.hits.length = 0;
+      standIn.outside.hits.length = 0;
+      return runStandIn({
+        standIn,
+        specs: { 'credential-redirect.check.ts': true },
+        allowed,
+        env: {
+          E2E_STAND_IN_EXPECTED_ANSWER: answer,
+          E2E_STAND_IN_CREDENTIAL: credential,
+          E2E_STAND_IN_CREDENTIAL_VALUE: STAND_IN_SECRET,
+        },
+      });
+    };
+
+    for (const name of ['x-kyc-code', 'Authorization']) {
+      const refused = await run('no answer', name);
+      // The first server answered its redirect, and the second one, although the list names it, got nothing.
+      expect(standIn.hits, name).toContain('GET /redirect-out');
+      expect(standIn.outside.hits, `${name}: requests the second server received`).toEqual([]);
+      expect(refused.status, refused.stderr).toBe(1);
+      const reason =
+        `answered with a redirect (status 302), and the request carries a credential (${name.toLowerCase()}): the ` +
+        'guard refuses every redirect of such a request and sent nothing further';
+      const error = String(refused.lines.find((line) => line.type === 'test')?.error);
+      expect(error).toContain(`blocked GET ${standIn.url}/redirect-out, ${reason}`);
+      expect(error, "the check's own assertion passed").not.toContain('expect(');
+      expect(
+        refused.lines.filter((line) => line.type === 'request' && String(line.url).includes('/redirect-out')),
+      ).toEqual([expect.objectContaining({ source: 'browser', status: 302, outcome: 'blocked', reason })]);
+      // Neither the log nor the output of the run holds the value or the address the redirect named.
+      for (const text of [refused.stdout, refused.stderr]) {
+        expect(text).not.toContain(STAND_IN_SECRET);
+        // The second server's own address: a longer port that only begins with its digits is another address.
+        expect(text).not.toMatch(new RegExp(`${outsideHost.replace(/\./g, '\\.')}(?!\\d)`));
+      }
+    }
+
+    const followed = await run('outside');
+    expect(followed.lines.find((line) => line.type === 'run')?.problems, followed.stderr).toEqual([]);
+    expect(followed.status, `${followed.stderr}\n${followed.stdout}`).toBe(0);
+    expect(standIn.outside.hits).toEqual(['GET /outside']);
+  });
+
+  test('the checks of the live tests take an answer only from the tested API, directly, and to a request with its query', async () => {
+    test.setTimeout(300_000);
+    const allowed: AllowedRequest[] = [
+      ...['/buy', '/robots.txt', '/v1/fiat', '/v1/asset', '/moved/*', '/version.json', '/version'].map((pathname) => ({
+        method: 'GET',
+        host: standIn.host,
+        path: pathname,
+        why: 'the buy page and its lists',
+      })),
+      ...['/v1/fiat', '/v1/asset'].map((pathname) => ({
+        method: 'GET',
+        host: new URL(standIn.outside.url).host,
+        path: pathname,
+        why: 'the lists at the second server, which is not the tested API',
+      })),
+    ];
+    const cases: { lists: ListSource; reason?: string; assetReason?: string }[] = [
+      { lists: 'direct' },
+      { lists: 'outside', reason: 'an answer of the tested API' },
+      { lists: 'redirected', reason: 'an answer through a redirect' },
+      { lists: 'without-query', assetReason: "the app's request carries includePrivate=true" },
+    ];
+    try {
+      for (const { lists, reason, assetReason } of cases) {
+        standIn.lists = lists;
+        const result = await runStandIn({
+          standIn,
+          specs: { 'answer-origin.check.ts': true },
+          allowed,
+          env: { E2E_STAND_IN_LISTS_REASON: reason, E2E_STAND_IN_ASSET_REASON: assetReason },
+        });
+        // The check's own assertions passed, and the guard stopped nothing: every address is on the list of the run.
+        const tests = result.lines.filter((line) => line.type === 'test');
+        expect(
+          tests.map((line) => [line.result, line.error]),
+          `${lists}\n${result.stderr}`,
+        ).toEqual([
+          ['passed', null],
+          ['passed', null],
+        ]);
+        expect(result.lines.find((line) => line.type === 'run')?.problems, lists).toEqual([]);
+        expect(result.status, lists).toBe(0);
+      }
+    } finally {
+      standIn.lists = undefined;
+    }
+  });
+
   test('a page read whose answer keeps trickling is ended at the limit, logged timed_out and aborted in the browser', async () => {
     test.setTimeout(180_000);
     standIn.hits.length = 0;
@@ -319,6 +486,121 @@ test.describe('Run mode in the browser (local stand-in)', () => {
     expect(
       result.lines.filter((line) => line.type === 'console' && String(line.text).includes('net::ERR_FAILED')).length,
     ).toBeGreaterThanOrEqual(1);
+  });
+
+  test('a failed test keeps its navigations, its own address, its headings and a picture; a passed one keeps nothing', async () => {
+    test.setTimeout(180_000);
+    const result = await runStandIn({
+      standIn,
+      specs: { 'failure-evidence.check.ts': true },
+      allowed: [
+        ...standInReads(standIn.host),
+        { method: 'GET', host: standIn.host, path: '/static/js/*', why: 'the script files of the stand-in build' },
+      ],
+    });
+    expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(1);
+    const FAILED = 'a failed test keeps where its page went and what it showed';
+    const PASSED = 'a passed test keeps nothing';
+    expect(result.lines.filter((line) => line.type === 'test').map((line) => [testName(line), line.result])).toEqual([
+      [FAILED, 'failed'],
+      [PASSED, 'passed'],
+    ]);
+    // The failure is the check's own; the guard and the evidence added none.
+    expect(result.lines.find((line) => line.type === 'run')?.problems, result.stderr).toEqual([]);
+
+    // One evidence file, in the output directory of the failed test, with its picture beside it.
+    const files = pathsBelow(result.outputDir);
+    const evidenceFiles = files.filter((file) => path.basename(file) === EVIDENCE_FILE);
+    expect(evidenceFiles, `evidence files in ${result.outputDir}`).toHaveLength(1);
+    const text = fs.readFileSync(evidenceFiles[0], 'utf8');
+    const evidence = JSON.parse(text) as FailureEvidence;
+    expect(evidence.status).toBe('failed');
+    // The name of the test: its spec file and its title, both as the file has them.
+    expect(evidence.test).toMatch(/^[\w/.-]*failure-evidence\.check\.ts > /);
+    expect(evidence.test.split(' > ').pop()).toBe(FAILED);
+    expect(evidence.pages).toHaveLength(1);
+    const [page] = evidence.pages;
+    // The address the page ended on: the page's own reading and Playwright's agree. An address keeps the origin of the
+    // run, the fixed route segments of the app and the parameter names the app knows, and no value but a language
+    // and a route: the path of the read, the name `token` and every value of `feature` are gone.
+    const first = `${standIn.url}/[removed]/[removed]?[removed]=[removed]&feature=[removed]`;
+    const ended = `${standIn.url}/connect?feature=[removed]&first-name=[removed]&[removed]=[removed]`;
+    expect(page).toMatchObject({
+      page: 1,
+      frame_url: ended,
+      in_page_url: ended,
+      idx: 0,
+      // The heading that is a fixed text of the app's translation files is written; the two that are data (a name, a
+      // file name) are counted, and the hidden one is none.
+      headings: ['Continue'],
+      headings_unknown: 2,
+      state_error: null,
+      screenshot: 'failure-evidence-page-1.png',
+      screenshot_error: null,
+      navigations_dropped: 0,
+    });
+    expect(fs.statSync(path.join(path.dirname(evidenceFiles[0]), 'failure-evidence-page-1.png')).size).toBeGreaterThan(
+      0,
+    );
+    // What the page reported itself, in its order: each call with the address it left the page on; the value of the
+    // route in the pushed path, its session and its fragment are gone, and the fixed segments around it stay.
+    const pushed = `${standIn.url}/tx/[removed]/assign?feature=[removed]&session=[removed]`;
+    const replaced = `${standIn.url}/buy?feature=[removed]&route=/wallet/receive&lang=de`;
+    expect(
+      page.navigations
+        .filter((entry) => entry.source !== 'framenavigated')
+        .map((entry) => [entry.source, entry.url, entry.idx, entry.threw]),
+    ).toEqual([
+      ['pushState', pushed, 1, null],
+      ['replaceState', replaced, 1, null],
+      ['popstate', first, null, null],
+      ['replaceState', ended, 0, null],
+    ]);
+    // The frames that made each call: the push came from a script file the app's origin delivered to the page as a
+    // script in this run, so its address is written; the replace came from an address of the same form that was
+    // answered as a page, so only the marker stands there. The frames of the test's own script have no address.
+    const calls = page.navigations.filter((entry) => entry.source === 'pushState' || entry.source === 'replaceState');
+    expect(calls[0].stack).toEqual([
+      expect.stringMatching(
+        new RegExp(`^${standIn.url.replace(/\./g, '\\.')}/static/js/main\\.0a1b2c3d\\.js:\\d+:\\d+$`),
+      ),
+    ]);
+    expect(calls[1].stack).toEqual([expect.stringMatching(/^\[other script\]:\d+:\d+$/)]);
+    expect(text).not.toContain('7.0a1b2c3d.chunk.js');
+    // What Playwright saw from outside: the load and each move inside the document.
+    expect(page.navigations.filter((entry) => entry.source === 'framenavigated').map((entry) => entry.url)).toEqual([
+      first,
+      pushed,
+      replaced,
+      first,
+      ended,
+    ]);
+    for (const entry of page.navigations) expect(Number.isNaN(Date.parse(entry.time)), entry.time).toBe(false);
+
+    // The log of the failed test carries the same: a line per navigation and one for the page.
+    const navigationLines = result.lines.filter((line) => line.type === 'navigation');
+    expect(navigationLines.map((line) => [testName(line), line.page, line.source, line.url])).toEqual(
+      page.navigations.map((entry) => [FAILED, 1, entry.source, entry.url]),
+    );
+    expect(result.lines.filter((line) => line.type === 'failure-evidence')).toEqual([
+      expect.objectContaining({
+        page: 1,
+        frame_url: ended,
+        in_page_url: ended,
+        headings: ['Continue'],
+        headings_unknown: 2,
+        screenshot: 'failure-evidence-page-1.png',
+        navigations: page.navigations.length,
+      }),
+    ]);
+
+    // No data text of the page reached the log or the evidence file: not the planted value of the addresses, of the
+    // heading and of the title, not the name and the file name the page showed as headings, not the title, and not
+    // the hidden heading.
+    for (const kept of [text, result.stdout, result.stderr]) {
+      const dataTexts = ['evidence-planted-value', 'Erika', 'Mustermann', 'statement-2027', 'Statement of'];
+      for (const data of [...dataTexts, 'Hidden heading']) expect(kept, data).not.toContain(data);
+    }
   });
 
   test('a spec reaches only the listed members of its fixtures: _innerFetch is refused and its write never leaves', async () => {

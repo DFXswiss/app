@@ -15,7 +15,16 @@ import type { DeviceTransport, HardwareDevice } from './platform-support';
 // previous transaction of a payment (`refTxs`), so Connect needs no blockchain backend to sign.
 
 export type DeviceErrorCode =
-  'cancelled' | 'busy' | 'pairing-rejected' | 'outdated' | 'unavailable' | 'mismatch' | 'failed';
+  | 'cancelled'
+  | 'declined'
+  | 'busy'
+  | 'earlier-request'
+  | 'pairing-rejected'
+  | 'firmware'
+  | 'message'
+  | 'unavailable'
+  | 'mismatch'
+  | 'failed';
 
 export class DeviceTransportError extends Error {
   constructor(
@@ -34,14 +43,25 @@ export interface OpenDeviceOptions {
   env?: NonNullable<HardwareSignerOptions['gate']>['env'];
   /** BitBox02 pairing: the code the device shows, to be compared on screen. */
   onPairingCode?: (code: string) => void;
+  /**
+   * BitBox02: the device was unplugged or ended the connection, not for a signer the page closed itself. A pending call of
+   * the signer ends with the device error by itself.
+   */
+  onClose?: () => void;
 }
 
 // The English source of the message each code shows (translated on screen).
 export const DEVICE_ERROR_TEXT: Record<DeviceErrorCode, string> = {
   cancelled: 'No device was selected. Connect your device and try again.',
+  declined: 'You declined on the BitBox02. Nothing was signed or stored.',
   busy: 'Another app is using the device. Close Ledger Live, BitBoxApp or Trezor Suite and try again.',
+  'earlier-request':
+    'The BitBox02 still shows an earlier request. End it on the device or unplug it, then connect again.',
   'pairing-rejected': 'The pairing was not confirmed on the device. Try again and confirm the code.',
-  outdated: 'The firmware of this BitBox02 is too old. Update it in the BitBoxApp and try again.',
+  // One code for a firmware below the lowest one: develop's `outdated` of #2698 and this change's `firmware` named the
+  // same refusal of the signer; the sentence is the one docs/own-key-wallets.md (PLT-2) gives.
+  firmware: 'Update the firmware of your BitBox02 in the BitBoxApp.',
+  message: 'This request could not be checked. Nothing was signed.',
   unavailable: 'The device connection could not be started. Reload the page and try again.',
   mismatch: 'The device shows another address. Do not use this address.',
   failed: 'The device did not answer. Unlock it, open the Bitcoin app and try again.',
@@ -64,17 +84,18 @@ function localNetworkRefused(error: unknown): boolean {
 }
 
 function errorText(error: unknown): string {
-  if (error instanceof Error) return `${error.name} ${error.message}`;
   if (typeof error === 'object' && error !== null) {
-    const { code, message } = error as { code?: unknown; message?: unknown };
-    return `${String(code ?? '')} ${String(message ?? '')}`;
+    // An Error of an SDK names itself (`name`) or carries a `code` (@bitboxswiss/bitbox-api), a plain object the code.
+    const { name, code, message } = error as { name?: unknown; code?: unknown; message?: unknown };
+    return [name, code, message].filter((part) => part !== undefined).join(' ');
   }
   return String(error);
 }
 
 // One mapping for the signers and the SDKs below them: a signer answers a `WalletError` with its `code`
 // (`hardware-cancelled`, `hardware-address-mismatch`, `hardware-sdk-unavailable`, …) and keeps the SDK's error as
-// `cause`, which names a closed chooser, a device in use or a refused pairing in the SDK's own words.
+// `cause`, which names a closed chooser, a device in use or a refused pairing in the SDK's own words. Only the BitBox02
+// signer tells a refusal typed on the device (`hardware-cancelled`) from a closed chooser (`hardware-not-selected`).
 export function deviceError(error: unknown): DeviceTransportError {
   if (error instanceof DeviceTransportError) return error;
   const code = (error as { code?: unknown } | null | undefined)?.code;
@@ -83,10 +104,16 @@ export function deviceError(error: unknown): DeviceTransportError {
   if (code === 'hardware-address-mismatch' || code === 'hardware-account-mismatch') {
     return new DeviceTransportError('mismatch', text);
   }
-  if (code === 'hardware-sdk-unavailable') return new DeviceTransportError('unavailable', text);
   // The BitBox02 signer refuses a firmware below its lowest one (9.29.0) before it reads anything.
-  if (code === 'hardware-firmware-outdated') return new DeviceTransportError('outdated', text);
+  if (code === 'hardware-firmware-outdated') return new DeviceTransportError('firmware', text);
+  if (code === 'hardware-invalid-message') return new DeviceTransportError('message', text);
+  if (code === 'hardware-sdk-unavailable') return new DeviceTransportError('unavailable', text);
   if (/pairing-rejected/i.test(text)) return new DeviceTransportError('pairing-rejected', text);
+  if (code === 'hardware-cancelled' && (error as { device?: unknown }).device === 'bitbox02') {
+    return new DeviceTransportError('declined', text);
+  }
+  // The firmware takes no new request while it holds another one: it answers a wrong state or refuses the frame.
+  if (/bitbox-invalid-state|HWW response opcode/i.test(text)) return new DeviceTransportError('earlier-request', text);
   // `hardware-not-selected`: the chooser of the BitBox02 was closed.
   if (
     code === 'hardware-cancelled' ||
@@ -129,6 +156,7 @@ async function createSigner(
     return new (await import('@dfx.swiss/wallet/hardware/bitbox02')).BitBox02Signer({
       ...base,
       onPairingCode: options.onPairingCode,
+      onClose: options.onClose,
     });
   }
   return undefined;

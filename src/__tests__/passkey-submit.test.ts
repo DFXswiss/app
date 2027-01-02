@@ -2,19 +2,34 @@
 jest.mock('@dfx.swiss/wallet', () => ({ RP_IDS: {} }));
 
 import {
+  confirmationRefused,
+  ENDED_FEE_TOO_LOW_NOTE,
+  ENDED_INPUTS_SPENT_NOTE,
+  ENDED_SUPERSEDED_NOTE,
+  endedNote,
   PAYMENT_MAY_HAVE_BEEN_SENT,
   PAYMENT_REFUSED,
+  checkedSubmit,
+  keptPaymentTxid,
+  paymentAlreadyOut,
   paymentCause,
   paymentFailure,
   paymentRefusal,
+  paymentSettled,
+  prepareEnded,
   refusalDetail,
   retryKeptPayment,
+  sendEnded,
+  sendFailureText,
+  sentNotFinal,
   submitFailureCode,
   walletAnswerText,
 } from '../components/home/wallet/passkey-submit';
 import {
-  PASSKEY_ERROR_EXPIRED,
+  PASSKEY_ERROR_ALREADY_SENT,
   PASSKEY_ERROR_FALLBACK,
+  PASSKEY_ERROR_PREPARE_ENDED,
+  PASSKEY_ERROR_REFUSED_AFTER_SENT,
   PASSKEY_ERROR_SIGN_CHECK_REFUSED,
 } from '../components/home/wallet/passkey-error-text';
 
@@ -44,7 +59,7 @@ describe('passkey submit failure', () => {
     const refused = (cause: unknown) => Object.assign(new Error('wallet-api refused the transaction'), { cause });
     const coded = (code: string, statusCode: number) => Object.assign(new Error(code), { statusCode, code });
     expect(refusalDetail(refused(coded('PrepareExpired', 410)))).toBe(
-      'This payment has expired. Nothing was sent. Please start it again.',
+      'This payment can no longer be sent. Nothing was sent. Please start it again.',
     );
     expect(refusalDetail(refused(coded('TransactionInvalid', 400)))).toBeUndefined();
     expect(refusalDetail(refused(new Error('PrepareExpired')))).toBeUndefined();
@@ -59,11 +74,217 @@ describe('passkey submit failure', () => {
     expect(paymentCause(apiAnswer({ code: 'AmountInvalid', userMessage: 'Bad amount.', retryable: false }))).toBe(
       'Bad amount.',
     );
-    expect(paymentCause(Object.assign(new Error('x'), { code: 'prepare-expired' }))).toBe(PASSKEY_ERROR_EXPIRED);
+    expect(paymentCause(Object.assign(new Error('x'), { code: 'prepare-expired' }))).toBe(PASSKEY_ERROR_PREPARE_ENDED);
     expect(paymentCause(Object.assign(new Error('x'), { code: 'sign-check-refused' }))).toBe(
       PASSKEY_ERROR_SIGN_CHECK_REFUSED,
     );
     expect(paymentCause(new Error('boom'))).toBeUndefined();
+  });
+
+  // The one rule that lets a page prepare a payment again: nothing was sent and the prepared payment is over.
+  it.each(['PrepareExpired', 'PrepareNotFound', 'prepare-expired'])(
+    'reads %s as the end of a prepared payment, before the signature and as the refusal of its submit',
+    (code) => {
+      // Whatever reason wallet-api gives with it, also one this app does not know, and without any (an older wallet-api).
+      expect(prepareEnded(apiAnswer({ statusCode: 410, code }))).toBe(true);
+      expect(prepareEnded(apiAnswer({ statusCode: 410, code, cause: 'something-new' }))).toBe(true);
+      expect(prepareEnded(submitError('submit-refused', { code, userMessage: 'x', retryable: false }))).toBe(true);
+      expect(prepareEnded(Object.assign(submitError('submit-refused'), { cause: apiAnswer({ code }) }))).toBe(true);
+      // A confirmation with a hardware key that failed wraps the reason.
+      expect(prepareEnded({ code: 'confirmation-failed', cause: { code } })).toBe(true);
+    },
+  );
+
+  // DFXswiss/packages#451 reports the end of the quote of a payment request as prepare-expired, with the refusal inside.
+  it('never prepares a payment request again whose quote ended', () => {
+    const refusal = { statusCode: 410, code: 'OpenCryptoPayExpired', userMessage: 'x', retryable: false };
+    for (const error of [
+      Object.assign(new Error('x'), { code: 'prepare-expired', cause: apiAnswer(refusal) }),
+      Object.assign(new Error('x'), { code: 'prepare-expired', refusal }),
+      submitError('submit-refused', refusal),
+      apiAnswer(refusal),
+    ]) {
+      expect(prepareEnded(error)).toBe(false);
+      expect(sendEnded(error)).toBe(false);
+    }
+  });
+
+  it('never reads an unknown outcome or another failure as the end of a prepared payment', () => {
+    for (const code of ['PrepareExpired', 'PrepareNotFound']) {
+      expect(prepareEnded(submitError('submit-unknown', { code, userMessage: 'x', retryable: false }))).toBe(false);
+      expect(prepareEnded(Object.assign(submitError('submit-unknown'), { cause: apiAnswer({ code }) }))).toBe(false);
+      // The code under an error of another kind decides nothing.
+      expect(prepareEnded({ code: 'submit-lost', cause: { code } })).toBe(false);
+    }
+    expect(prepareEnded(submitError('submit-refused', { code: 'BroadcastRejected' }))).toBe(false);
+    expect(prepareEnded(submitError('submit-refused'))).toBe(false);
+    expect(prepareEnded({ code: 'confirmation-failed', cause: null })).toBe(false);
+    expect(prepareEnded({ code: 'prepare-changed' })).toBe(false);
+    expect(prepareEnded({ code: 410 })).toBe(false);
+    expect(prepareEnded(new Error('PrepareExpired'))).toBe(false);
+    for (const none of [undefined, null, 'PrepareExpired']) expect(prepareEnded(none)).toBe(false);
+  });
+
+  it.each<[string | undefined, string | undefined]>([
+    ['superseded', ENDED_SUPERSEDED_NOTE],
+    ['inputsSpent', ENDED_INPUTS_SPENT_NOTE],
+    ['feeTooLow', ENDED_FEE_TOO_LOW_NOTE],
+    ['released', undefined],
+    ['constructor', undefined],
+    [undefined, undefined],
+  ])('names what ended the payment by the reason %s, wherever the refusal carries it', (reason, note) => {
+    const answer = apiAnswer({ statusCode: 410, code: 'PrepareExpired', reason });
+    // wallet-api's answer itself, the package's own error around it, the refusal of a submit and a failed confirmation.
+    for (const error of [
+      answer,
+      Object.assign(new Error('x'), { code: 'prepare-expired', cause: answer }),
+      submitError('submit-refused', { code: 'PrepareExpired', userMessage: 'x', retryable: false, reason }),
+      Object.assign(submitError('submit-refused'), { cause: answer }),
+      { code: 'confirmation-failed', cause: answer },
+    ]) {
+      expect(prepareEnded(error)).toBe(true);
+      expect(endedNote(error)).toBe(note);
+    }
+  });
+
+  it('names no cause for an error without fields', () => {
+    for (const none of [undefined, null, 'superseded', { reason: 5 }, { cause: null, refusal: null }]) {
+      expect(endedNote(none)).toBeUndefined();
+    }
+  });
+
+  it.each(['feeTooLow', 'inputsSpent'])('reads the refusal %s as the end only for the first submit', (ended) => {
+    const rejected = (code: string, reason?: string) =>
+      submitError(code, { code: 'BroadcastRejected', userMessage: 'x', retryable: false, reason });
+    expect(sendEnded(rejected('submit-refused', ended))).toBe(true);
+    // Try again reads prepareEnded: the network may have had the payment before.
+    expect(prepareEnded(rejected('submit-refused', ended))).toBe(false);
+    // Any other refusal of the node, and an unknown outcome.
+    expect(sendEnded(rejected('submit-refused'))).toBe(false);
+    expect(sendEnded(rejected('submit-refused', 'something-new'))).toBe(false);
+    expect(sendEnded(rejected('submit-unknown', ended))).toBe(false);
+    expect(sendEnded(apiAnswer({ statusCode: 410, code: 'PrepareExpired' }))).toBe(true);
+  });
+
+  it('never reads an earlier payment that is still being sent as the end of this one', () => {
+    const unresolved = { statusCode: 409, code: 'PaymentUnresolved', userMessage: 'Wait.', retryable: true };
+    for (const error of [apiAnswer(unresolved), submitError('submit-refused', unresolved)]) {
+      expect(sendEnded(error)).toBe(false);
+      expect(prepareEnded(error)).toBe(false);
+    }
+  });
+
+  // An address of the payment is not synced (DFXswiss/wallet-api#430): nothing was queued and the payment is not over.
+  it.each<[string, boolean, string]>([
+    ['AccountSyncPending', true, 'Your wallet is still being synchronised. Please try again in a few seconds.'],
+    ['TooManyAddresses', false, 'This wallet has asked for too many addresses. Please try again in a few days.'],
+  ])('never prepares again for %s, and offers the signed payment again only when it passes', (code, retry, text) => {
+    const refusal = { statusCode: 409, code, userMessage: text, retryable: retry };
+    const refused = submitError('submit-refused', refusal);
+    for (const error of [apiAnswer(refusal), refused, { code: 'confirmation-failed', cause: apiAnswer(refusal) }]) {
+      expect(sendEnded(error)).toBe(false);
+      expect(prepareEnded(error)).toBe(false);
+    }
+    expect(paymentFailure(refused)).toEqual({ text, retry });
+    expect(sendFailureText(apiAnswer(refusal))).toBe(text);
+  });
+
+  // The transaction of the payment is out, or was cancelled in a block (DFXswiss/wallet-api#430): final, and a new payment
+  // could pay twice.
+  it.each<[string, boolean, boolean, string]>([
+    ['PaymentSpedUp', true, true, 'Another version of this payment takes its place.'],
+    ['PrepareAlreadySubmitted', true, true, 'This payment was already submitted.'],
+    ['PaymentCancelled', false, true, 'This payment was cancelled. The coins are back in your wallet.'],
+    ['BroadcastRejected', false, false, 'The Bitcoin network refused this payment.'],
+  ])('never prepares again after %s and offers no Try again', (code, out, settled, text) => {
+    const refusal = { statusCode: 409, code, userMessage: text, retryable: false };
+    const refused = submitError('submit-refused', refusal);
+    for (const error of [
+      apiAnswer(refusal),
+      refused,
+      Object.assign(submitError('submit-refused'), { cause: apiAnswer(refusal) }),
+      { code: 'confirmation-failed', cause: apiAnswer(refusal) },
+    ]) {
+      expect(paymentAlreadyOut(error)).toBe(out);
+      expect(paymentSettled(error)).toBe(settled);
+      expect(sendEnded(error)).toBe(false);
+      expect(prepareEnded(error)).toBe(false);
+    }
+    expect(paymentFailure(refused)).toEqual({ text, retry: false });
+    expect(sendFailureText(apiAnswer(refusal))).toBe(text);
+    // An unknown outcome says neither.
+    expect(paymentAlreadyOut(submitError('submit-unknown', refusal))).toBe(false);
+    for (const none of [undefined, null, code]) expect(paymentSettled(none)).toBe(false);
+  });
+
+  // The prepare built exactly a transaction that was sent already (DFXswiss/wallet-api#430): out as well, unlike the same
+  // code while another payment is still being sent.
+  it('reads PaymentUnresolved with the reason alreadySent as a payment that is out', () => {
+    const refusal = { statusCode: 409, code: 'PaymentUnresolved', userMessage: 'Already sent.', retryable: false };
+    const sent = { ...refusal, reason: 'alreadySent' };
+    for (const error of [apiAnswer(sent), { code: 'confirmation-failed', cause: apiAnswer(sent) }]) {
+      expect(paymentAlreadyOut(error)).toBe(true);
+      expect(sendEnded(error)).toBe(false);
+      expect(prepareEnded(error)).toBe(false);
+    }
+    expect(paymentFailure(apiAnswer(sent))).toEqual({ text: 'Already sent.', retry: false });
+    // Without wallet-api's sentence the app's own text is the same sentence.
+    expect(paymentCause(apiAnswer({ code: 'PaymentUnresolved', reason: 'alreadySent' }))).toBe(
+      PASSKEY_ERROR_ALREADY_SENT,
+    );
+    for (const reason of [undefined, 'something-new']) {
+      expect(paymentAlreadyOut(apiAnswer({ ...refusal, reason }))).toBe(false);
+    }
+    expect(paymentAlreadyOut(submitError('submit-unknown', sent))).toBe(false);
+  });
+
+  // The network had taken the payment and now refuses it (DFXswiss/wallet-api#430): it may still be confirmed, unlike the
+  // same code for a payment that was never sent.
+  it('reads BroadcastRejected with the reason refusedAfterSent as a payment that may be out', () => {
+    const refusal = { statusCode: 422, code: 'BroadcastRejected', userMessage: 'Refused now.', retryable: false };
+    const sent = { ...refusal, reason: 'refusedAfterSent' };
+    const refused = submitError('submit-refused', sent);
+    for (const error of [
+      apiAnswer(sent),
+      refused,
+      Object.assign(submitError('submit-refused'), { cause: apiAnswer(sent) }),
+      { code: 'confirmation-failed', cause: apiAnswer(sent) },
+    ]) {
+      expect(paymentAlreadyOut(error)).toBe(true);
+      expect(paymentSettled(error)).toBe(true);
+      expect(sendEnded(error)).toBe(false);
+      expect(prepareEnded(error)).toBe(false);
+      expect(endedNote(error)).toBeUndefined();
+    }
+    expect(paymentFailure(refused)).toEqual({ text: 'Refused now.', retry: false });
+    // Without wallet-api's sentence the app's own text is the same sentence, never that nothing was sent.
+    const bare = apiAnswer({ code: 'BroadcastRejected', reason: 'refusedAfterSent' });
+    expect(paymentCause(bare)).toBe(PASSKEY_ERROR_REFUSED_AFTER_SENT);
+    expect(refusalDetail(Object.assign(submitError('submit-refused'), { cause: bare }))).toBe(
+      PASSKEY_ERROR_REFUSED_AFTER_SENT,
+    );
+    for (const reason of [undefined, 'alreadySent', 'feeTooLow', 'inputsSpent', 'something-new']) {
+      expect(paymentAlreadyOut(submitError('submit-refused', { ...refusal, reason }))).toBe(false);
+    }
+    expect(paymentAlreadyOut(submitError('submit-unknown', sent))).toBe(false);
+  });
+
+  // 503 ChainSyncStale (DFXswiss/wallet-api#430): the package repeats the submit, then keeps the answer only as the cause.
+  it("shows wallet-api's sentence for a submit that stopped at stale chain data, and offers the same payment again", () => {
+    const text = 'The Bitcoin network data is not up to date. Please try again in a few seconds.';
+    const stale = { statusCode: 503, code: 'ChainSyncStale', userMessage: text, retryable: true };
+    const unknown = (cause: unknown) => Object.assign(submitError('submit-unknown'), { cause });
+    expect(paymentFailure(unknown(apiAnswer(stale)))).toEqual({ text, retry: true });
+    expect(sendEnded(unknown(apiAnswer(stale)))).toBe(false);
+    // Any other last answer, and one without the sentence, leaves the outcome open.
+    for (const cause of [
+      apiAnswer({ ...stale, code: 'SpendLockBusy' }),
+      apiAnswer({ statusCode: 503, code: 'ChainSyncStale' }),
+      null,
+      new Error('offline'),
+    ]) {
+      expect(paymentFailure(unknown(cause))).toEqual({ text: PAYMENT_MAY_HAVE_BEEN_SENT, retry: true });
+    }
   });
 
   it("reads wallet-api's refusal from a submit error or from a refused request, only with both fields", () => {
@@ -79,6 +300,18 @@ describe('passkey submit failure', () => {
     expect(paymentRefusal(submitError('submit-refused', 'refused'))).toBeUndefined();
     expect(paymentRefusal(null)).toBeUndefined();
     expect(paymentRefusal('refused')).toBeUndefined();
+  });
+
+  it("says in the app's words that a payment can no longer be sent, and any other failure as before", () => {
+    const expired = { code: 'PrepareExpired', userMessage: 'This payment has expired.', retryable: false };
+    for (const error of [apiAnswer(expired), submitError('submit-refused', expired)]) {
+      expect(sendFailureText(error)).toBe(PASSKEY_ERROR_PREPARE_ENDED);
+    }
+    const node = { code: 'BroadcastRejected', userMessage: 'The network refused it.', retryable: false };
+    expect(sendFailureText(submitError('submit-refused', node))).toBe('The network refused it.');
+    expect(sendFailureText(submitError('submit-unknown', expired))).toBe(
+      paymentFailure(submitError('submit-unknown', expired)).text,
+    );
   });
 
   it('offers the kept signed payment again when the outcome is not known', () => {
@@ -171,6 +404,79 @@ describe('passkey submit failure', () => {
       });
     });
 
+    // wallet-api took the lost submit and answers the outcome from the payment's row: the answer is known, so Try again
+    // does not ask it again without end, and checkedSubmit reads it against the row as the same answer of a submit.
+    it.each([
+      [422, 'BroadcastRejected'],
+      [502, 'BroadcastFailed'],
+      [409, 'PaymentSpedUp'],
+    ])('reports the outcome %s %s of a taken payment as the refusal of a submit', async (statusCode, code) => {
+      const failure = kept('submit-unknown', { code: 'TransactionConfirmationInvalid' }, true);
+      const answer = apiAnswer({ statusCode, code, userMessage: 'Nothing left your wallet.', retryable: false });
+      const send = sender();
+      send.outcome.mockRejectedValueOnce(answer);
+      const thrown = await retryKeptPayment(send, failure).catch((error: unknown) => error);
+      expect(thrown).not.toBe(failure);
+      expect(thrown).toMatchObject({
+        code: 'submit-refused',
+        prepared,
+        signed,
+        confirmation,
+        refusal: { code, userMessage: 'Nothing left your wallet.', retryable: false },
+        cause: answer,
+      });
+      expect(paymentFailure(thrown).retry).toBe(false);
+      expect(send.submit).not.toHaveBeenCalled();
+
+      // With the payment's row the page follows it as sent; without one the signed payment stays kept.
+      const taken = { prepare: { prepareId: 'p-1', txid: 't' } };
+      const again = sender();
+      again.outcome.mockRejectedValue(answer);
+      const retry = () => retryKeptPayment(again, Object.assign(new Error('x'), { ...failure, prepared: taken }));
+      const row = jest.fn(async () => ({ txid: 't', status: 'rejected', broadcastAt: null }) as never);
+      await expect(checkedSubmit(retry(), row)).resolves.toEqual({ txid: 't', alreadySubmitted: true });
+      expect(row).toHaveBeenCalledWith('t');
+      await expect(checkedSubmit(retry(), async () => undefined)).rejects.toMatchObject({
+        code: 'submit-unknown',
+        prepared: taken,
+        confirmation,
+      });
+    });
+
+    // The cancellation of the payment is in a block: the payment is over, so it is neither kept nor followed as sent.
+    it('ends a payment whose outcome says it was cancelled, with and without a row', async () => {
+      const text = 'This payment was cancelled. It did not reach its destination; the coins are back in your wallet.';
+      const failure = kept('submit-unknown', { code: 'TransactionConfirmationInvalid' }, true);
+      const answer = apiAnswer({ statusCode: 409, code: 'PaymentCancelled', userMessage: text, retryable: false });
+      const send = sender();
+      send.outcome.mockRejectedValue(answer);
+      const row = jest.fn(async () => ({ txid: 't', status: 'replaced', broadcastAt: null }) as never);
+      for (const load of [row, async () => undefined]) {
+        const thrown = await checkedSubmit(retryKeptPayment(send, failure), load).catch((error: unknown) => error);
+        expect(thrown).toMatchObject({
+          code: 'submit-refused',
+          prepared,
+          signed,
+          refusal: { code: 'PaymentCancelled', userMessage: text, retryable: false },
+          cause: answer,
+        });
+        expect(paymentFailure(thrown)).toEqual({ text, retry: false });
+      }
+      expect(row).not.toHaveBeenCalled();
+      expect(send.submit).not.toHaveBeenCalled();
+    });
+
+    it("reports such an outcome with the app's sentence when wallet-api sent none", async () => {
+      const send = sender();
+      send.outcome.mockRejectedValueOnce(apiAnswer({ statusCode: 422, code: 'BroadcastRejected' }));
+      const thrown = await retryKeptPayment(
+        send,
+        kept('submit-unknown', { code: 'TransactionConfirmationRequired' }),
+      ).catch((error: unknown) => error);
+      expect(thrown).not.toHaveProperty('confirmation');
+      expect(paymentFailure(thrown)).toEqual({ text: PAYMENT_REFUSED, retry: false });
+    });
+
     it('keeps the failure when the outcome cannot be read', async () => {
       const failure = kept('submit-unknown', { code: 'TransactionConfirmationInvalid' });
       const send = sender();
@@ -199,6 +505,119 @@ describe('passkey submit failure', () => {
         expect(send.submit).toHaveBeenCalledWith(prepared, signed, options);
         expect(send.outcome).not.toHaveBeenCalled();
       }
+    });
+  });
+
+  it('tells a confirmation refused after a lost answer from every other failure', () => {
+    for (const code of ['TransactionConfirmationRequired', 'TransactionConfirmationInvalid']) {
+      expect(confirmationRefused(submitError('submit-unknown', { code }))).toBe(true);
+      expect(confirmationRefused(submitError('submit-refused', { code }))).toBe(false);
+    }
+    expect(confirmationRefused(submitError('submit-unknown', { code: 'SpendLockBusy' }))).toBe(false);
+    expect(confirmationRefused(submitError('submit-unknown'))).toBe(false);
+    expect(confirmationRefused(undefined)).toBe(false);
+  });
+
+  // A null broadcastAt says only that no accepted answer was stored: an attempt before the refusal may have lost its
+  // answer after the network took the payment.
+  it('reads every refused payment as open, whatever its row says of the network, and no other payment', () => {
+    const row = (status: string, broadcastAt: string | null) => ({ txid: 't', status, broadcastAt }) as never;
+    for (const broadcastAt of ['2026-12-30T10:00:00.000Z', null]) {
+      expect(sentNotFinal(row('rejected', broadcastAt))).toBe(true);
+      expect(sentNotFinal(row('failed', broadcastAt))).toBe(true);
+      for (const status of ['queued', 'broadcast', 'confirmed', 'replaced']) {
+        expect(sentNotFinal(row(status, broadcastAt))).toBe(false);
+      }
+    }
+    expect(sentNotFinal(undefined)).toBe(false);
+  });
+
+  describe('checkedSubmit', () => {
+    const prepared = { prepare: { prepareId: 'p-1', txid: 't' } };
+    const signed = { hex: '00' };
+    const refused = (code: string, fields: Record<string, unknown> = {}) =>
+      Object.assign(new Error(code), {
+        code: 'submit-refused',
+        prepared,
+        signed,
+        refusal: { code, userMessage: 'Nothing left your wallet.', retryable: false },
+        ...fields,
+      });
+
+    it('passes on a sent payment and every failure that is no refusal of the network, without a read', async () => {
+      const load = jest.fn();
+      await expect(checkedSubmit(Promise.resolve({ txid: 't' }), load)).resolves.toEqual({ txid: 't' });
+      for (const error of [
+        new Error('offline'),
+        refused('PrepareExpired'),
+        refused('x', { refusal: undefined }),
+        refused('BroadcastRejected', { code: 'submit-unknown' }),
+      ]) {
+        await expect(checkedSubmit(Promise.reject(error), load)).rejects.toBe(error);
+      }
+      expect(load).not.toHaveBeenCalled();
+    });
+
+    it.each(['BroadcastRejected', 'BroadcastFailed', 'PaymentSpedUp'])(
+      'answers %s as sent for a payment with a row, whatever the row says of the network, also when it is repeated',
+      async (code) => {
+        const error = refused(code);
+        for (const broadcastAt of [null, null, '2026-12-30T10:00:00.000Z']) {
+          const load = jest.fn(async () => ({ txid: 't', status: 'rejected', broadcastAt }) as never);
+          await expect(checkedSubmit(Promise.reject(error), load)).resolves.toEqual({
+            txid: 't',
+            alreadySubmitted: true,
+          });
+          expect(load).toHaveBeenCalledWith('t');
+        }
+      },
+    );
+
+    it('keeps the signed payment with an open outcome when its row cannot be read', async () => {
+      const none = async () => undefined;
+      const error = refused('BroadcastRejected');
+      const thrown = await checkedSubmit(Promise.reject(error), none).catch((failure: unknown) => failure);
+      expect(thrown).toMatchObject({ code: 'submit-unknown', prepared, signed, cause: error });
+      expect(thrown).not.toHaveProperty('confirmation');
+      expect(paymentFailure(thrown)).toEqual({ text: PAYMENT_MAY_HAVE_BEEN_SENT, retry: true });
+
+      const confirmation = { challengeId: 'c' };
+      const confirmed = refused('BroadcastRejected', { confirmation });
+      const down = () => Promise.reject(new Error('offline'));
+      for (const load of [none, down]) {
+        await expect(checkedSubmit(Promise.reject(confirmed), load)).rejects.toMatchObject({
+          code: 'submit-unknown',
+          confirmation,
+        });
+      }
+    });
+
+    it('never drops the prepared transaction of a taken refusal whose row could not be read', async () => {
+      const down = () => Promise.reject(new Error('offline'));
+      const thrown = await checkedSubmit(Promise.reject(refused('BroadcastRejected')), down).catch(
+        (failure: unknown) => failure,
+      );
+      // The page follows this transaction from now on (useSubmittedPayment), whatever Try again does.
+      expect(keptPaymentTxid(thrown)).toBe('t');
+    });
+  });
+
+  describe('keptPaymentTxid', () => {
+    const kept = (code: string, prepared: unknown) => Object.assign(new Error(code), { code, prepared });
+
+    it('names the prepared transaction of a payment whose outcome is not known', () => {
+      expect(keptPaymentTxid(kept('submit-unknown', { prepare: { prepareId: 'p-1', txid: 't' } }))).toBe('t');
+    });
+
+    it.each([
+      ['a refusal, which is known', kept('submit-refused', { prepare: { txid: 't' } })],
+      ['an error that signed nothing', new Error('offline')],
+      ['a failure without a prepared payment', kept('submit-unknown', undefined)],
+      ['a prepared payment without a transaction', kept('submit-unknown', { prepare: { txid: '' } })],
+      ['a transaction that is no text', kept('submit-unknown', { prepare: { txid: 7 } })],
+      ['nothing', undefined],
+    ])('names none for %s', (_name, failure) => {
+      expect(keptPaymentTxid(failure)).toBeUndefined();
     });
   });
 

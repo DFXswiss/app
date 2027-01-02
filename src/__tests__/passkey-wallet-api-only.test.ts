@@ -121,10 +121,12 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
   // WalletApi itself only in wallet-client.ts (FILE_EXCEPTIONS); as a type it is free like every type-only import.
   // The typed network checks of DFXswiss/packages#398: pure functions of wallet-api's config answer (`networks`), no
   // request; the wallet reads which network wallet-api offers only through them. WALLET_EVM_NETWORK_IDS is the list of
-  // the EVM ids among them (DFXswiss/packages#454), a constant.
+  // the EVM ids among them (DFXswiss/packages#454), a constant, and WALLET_NETWORK_IDS the list of all of them, a
+  // constant too: the wallet derives the test networks from it (testAssetNetworks) instead of a list of its own.
   '@dfx.swiss/core': new Set([
     'ApiException',
     'WALLET_EVM_NETWORK_IDS',
+    'WALLET_NETWORK_IDS',
     'isWalletNetworkEnabled',
     'isWalletNetworkId',
     'walletNetworkAvailability',
@@ -176,6 +178,13 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
     // address itself comes only from wallet-api through WalletApi.
     'LIGHTNING_ADDRESS_DOMAINS',
     'lightningAddressOf',
+    // The 2-of-3 wallets of own keys: their descriptor and its checksum read and written on this device, the receive
+    // address derived from it and returned only when wallet-api names the same one, and the two signatures of the open key
+    // ring for them (the proof for wallet-api and one of a payment); no connection, no storage.
+    'MultisigWallet',
+    'walletReceiveAddress',
+    'KeyRingMultisigSigner',
+    'signMultisigKeyProof',
   ]),
   'contexts/settings.context': new Set(['useSettingsContext']), // translation and locale
   // The app's scroll container (a wallet page opens at the top); a DOM ref, no request and no DFX API data.
@@ -232,6 +241,7 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
   // device transport: wallet data still comes from wallet-api alone.
   'hardware/device-transport': new Set([
     'openDeviceTransport',
+    'openMultisigTransport',
     'closeDeviceTransport',
     'deviceError',
     'DeviceTransportError',
@@ -239,6 +249,14 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
   ]),
   // The check that only a public account key with its origin goes to wallet-api.
   'hardware/hardware-signer': new Set(['accountKey']),
+  // The connection to a BitBox02 as one key of a 2-of-3 wallet, and the same check for the key it adds.
+  'hardware/multisig-transport': new Set([
+    'openMultisigTransport',
+    'closeMultisigTransport',
+    'multisigAccountKey',
+    'MultisigDeviceSigner',
+    'MultisigDeviceKey',
+  ]),
   'hardware/platform-support': new Set([
     'readPlatform',
     // Reads the page's own Permissions-Policy (whether Bluetooth may be used); no request.
@@ -314,6 +332,8 @@ const FILE_EXCEPTIONS: Record<string, Record<string, Set<string>>> = {
     // the words a reload kept (passkey-reload.ts), on the device and without a request, as the sign-in derives them.
     '@dfx.swiss/wallet': new Set([
       'BitcoinSend',
+      // The send of a 2-of-3 wallet of own keys, on the same WalletApi.
+      'MultisigSend',
       'createDefaultKeyValueStore',
       'CredentialCache',
       'KeyRing',
@@ -364,8 +384,9 @@ const FILE_EXCEPTIONS: Record<string, Record<string, Set<string>>> = {
   },
   // The binding of a payment to what was scanned: the package reads the scanned text on this device and compares
   // wallet-api's destination answer with it. Pure: it reads and compares only, and calls no service.
+  // `decodeBolt11` and `bolt11ExpiresAt` read when the scanned invoice runs out.
   'passkey-scanned-destination.ts': {
-    '@dfx.swiss/wallet': new Set(['bindSparkScannedDestination']),
+    '@dfx.swiss/wallet': new Set(['bindSparkScannedDestination', 'decodeBolt11', 'bolt11ExpiresAt']),
   },
   // The state of the Spark wallet screen: it reads only the session it is given (built in wallet-client.ts) and
   // useWalletApi, so every datum still comes from wallet-api. Whether an incoming payment waits for leaf data is the

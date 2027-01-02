@@ -261,6 +261,37 @@ describe('ConnectPasskey with the e-mail sign-in', () => {
       await click('Use a passkey instead');
       await waitFor(() => expect(mockLogin).toHaveBeenCalledTimes(1));
     });
+
+    // The password step of an e-mail account a reload reopened: its passkey action leaves the e-mail step out as well.
+    describe('from the password step of a kept e-mail account', () => {
+      beforeEach(() => {
+        FeatureFlags.walletReload = true;
+        rememberEmailAccount({ address: ADDRESS });
+        mockRestore.mockResolvedValue({ token: 'kept', accountId: 'account-1', bitcoinNetwork: 'regtest', email: {} });
+        mockSeedState.mockResolvedValue({ seedProtection: 'password', walletSeed: { id: 'seed' } });
+        mockUnlockFromDevice.mockResolvedValue(undefined);
+        mockLogin.mockReturnValue(new Promise(() => undefined));
+      });
+
+      it('opens the passkey prompt with "Use a passkey instead"', async () => {
+        await renderAutoLogin();
+        expect(await screen.findByRole('heading', { name: 'Unlock your wallet' })).toBeInTheDocument();
+        expect(mockLogin).not.toHaveBeenCalled();
+        await click('Use a passkey instead');
+        await waitFor(() => expect(mockLogin).toHaveBeenCalledTimes(1));
+        expect(screen.queryByRole('heading', { name: 'Log in with e-mail and password' })).not.toBeInTheDocument();
+      });
+
+      it('shows the passkey login without a prompt where the page has no loginReturn', async () => {
+        mockPathname = '/login';
+        await renderReady();
+        expect(await screen.findByRole('heading', { name: 'Unlock your wallet' })).toBeInTheDocument();
+        await click('Use a passkey instead');
+        expect(screen.getByText('Log in with your passkey')).toBeInTheDocument();
+        expect(screen.queryByRole('heading', { name: 'Log in with e-mail and password' })).not.toBeInTheDocument();
+        expect(mockLogin).not.toHaveBeenCalled();
+      });
+    });
   });
 
   describe('switch on', () => {

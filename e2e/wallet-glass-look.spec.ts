@@ -435,7 +435,7 @@ test.describe('the way back', () => {
         found[path] = { left: Math.round(x), top: Math.round(y) };
       });
       const paths = Object.keys(found);
-      expect(paths).toHaveLength(5);
+      expect(paths).toHaveLength(6);
       const place = { left: left ?? found[paths[0]].left, top };
       expect(found).toEqual(Object.fromEntries(paths.map((path) => [path, place])));
     });
@@ -485,6 +485,32 @@ test.describe('Fields and quiet buttons', () => {
     await enterSendAddress(form, 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4');
     await expect(field).toHaveCSS('border-top-color', 'rgb(174, 68, 95)');
     await enterSendAddress(form, SEND_DESTINATION);
+  });
+
+  test('the amount of Receive shows its focus, and an edge where more contrast is asked for', async ({ page }) => {
+    await openDesk(page, 'unlocked', true);
+    await registerThroughGuidance(page);
+    await chooseDeskAction(page, 'Receive');
+    await page.getByRole('button', { name: 'Set an amount', exact: true }).click();
+    const line = page.locator('.passkey-receive-form-amount');
+    await expect(line).toHaveCSS('box-shadow', 'none');
+    await page.getByRole('textbox', { name: 'Amount', exact: true }).focus();
+    await expect(line).toHaveCSS('box-shadow', /0px -2px 0px 0px inset/);
+    expect(await outlines(page, ['.passkey-receive-form-amount'])).toEqual(['.passkey-receive-form-amount none']);
+    await page.emulateMedia({ contrast: 'more' });
+    await expect(line).toHaveCSS('outline-style', 'solid');
+  });
+
+  test('more contrast outlines the surfaces also with the glass effect switched on', async ({ page }) => {
+    await page.emulateMedia({ contrast: 'more' });
+    await page.addInitScript(() => localStorage.setItem('dfx.wallet.glass', 'on'));
+    await openDesk(page, 'unlocked', true);
+    await registerThroughGuidance(page);
+    await expect(page.locator('#app-root')).not.toHaveClass(/dfx-wallet-opaque/);
+    await chooseDeskAction(page, 'Receive');
+    const surfaces = ['.passkey-receive-card', '.passkey-receive-amount', '[data-glass="back"]'];
+    await expect(page.locator(surfaces[0])).toBeVisible();
+    expect(await outlines(page, surfaces)).toEqual(surfaces.map((selector) => `${selector} 1px solid`));
   });
 
   test('the focus ring of a row in the selection of Send stays inside its card', async ({ page }) => {

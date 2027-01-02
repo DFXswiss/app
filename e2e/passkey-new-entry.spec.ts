@@ -59,6 +59,13 @@ for (const phone of [false, true]) {
     await expect(page.getByRole('heading', { name: 'Your wallet is open on this device' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Open my wallet' })).toBeVisible();
     await expect(page.getByTestId('passkey-flow-back').getByRole('button', { name: 'Back to DFX' })).toBeVisible();
+    // Back and the column stand where every page of the wallet has them.
+    const back = await page.getByTestId('passkey-flow-back').getByRole('button').boundingBox();
+    expect(back && [Math.round(back.x), Math.round(back.y)]).toEqual(phone ? [16, 12] : [376, 24]);
+    const openWallet = await page.getByRole('button', { name: 'Open my wallet' }).boundingBox();
+    expect(openWallet && [Math.round(openWallet.x), Math.round(openWallet.width)]).toEqual(
+      phone ? [16, 358] : [376, 528],
+    );
     await repaintVisibleStage(page.getByTestId('passkey-flow'));
     await expect(page).toHaveScreenshot(`passkey-new-entry-open${suffix}.png`, { fullPage: !phone });
 

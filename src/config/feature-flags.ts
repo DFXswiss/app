@@ -30,7 +30,7 @@ export const FEATURE_FLAG_NAMES = [
   'walletReload', // passkey wallet: a page reload keeps the open wallet while its session is valid (wallet-api sessionReloadSecret)
   'walletPasskeyOnOpen', // passkey wallet: every opening of the app or website asks for the passkey; only a reload of the same tab keeps it open
   'realunitCustomerExport', // RealUnit dashboard: the customer export for HubSpot on /realunit/compliance; off means no panel
-  'internalPages', // the staff pages, every route behind HardwareKeyGate (src/config/internal-pages.ts); off means 404 and no link or redirect to them
+  'internalPages', // the staff pages, every route behind HardwareKeyGate but /hardware-key/approve (src/config/internal-pages.ts); off means 404 and no link or redirect to them
   'walletTradePages', // passkey wallet: Bank purchase and To bank open /wallet/buy and /wallet/sell; off means the hand-off to /buy and /sell
   'walletBuyFlow', // with walletTradePages: /wallet/buy is the wallet's own two-step bank purchase; off means the app's buy form in the page
   'walletSellFlow', // with walletTradePages: /wallet/sell is the wallet's own two-step bank sale; off means the app's sell form in the page
@@ -68,6 +68,8 @@ export const FEATURE_FLAG_NAMES = [
   'walletGlassDesign', // standalone passkey wallet: the glass design of /wallet with its own pages (selections, wallets, recovery words, other app, block passkey); off keeps the existing design, 404 for those pages
   'walletKyc', // passkey wallet: identity verification on the wallet's own page /wallet/kyc (the app's KYC flow); off means no route
   'sparPlaceDetails', // SPAR map on /pl: places by shopType with address and description; off means places by shopName with name and category only
+  'paymentPageQrByDevice', // payment page /pl: large QR code on a desktop, wallet choice on a phone or tablet, displayQr forces the QR code; off means displayQr alone decides
+  'invoicePayerMode', // /invoice with `pay`: the page for the person who pays an invoice; off means `pay` is ignored and the page stays the merchant's
 ] as const;
 
 export type Feature = (typeof FEATURE_FLAG_NAMES)[number];
