@@ -102,12 +102,10 @@ import {
   WAYSTONE_EVENT_GAP_MS,
   WAYSTONE_HISTORY_NETWORK,
   WAYSTONE_POLL_MS,
-  WAYSTONE_QUICK_START_REPEATS,
   WAYSTONE_RECIPIENT_TEXTS,
   WAYSTONE_RETRY_AFTER_MAX_MS,
   WAYSTONE_REVIEW_CANCELLED,
   WAYSTONE_CONFIRMATION_STATE_CHANGED,
-  WAYSTONE_START_REPEAT_MS,
   WaystoneNetworkSource,
   WaystoneSendPanel,
   WaystoneSendView,
@@ -117,7 +115,7 @@ import {
   waystoneHistory,
   waystoneNetwork,
 } from '../components/home/wallet/passkey-waystone';
-import { waystoneEnvironmentAllowed, waystoneIncoming } from '../util/waystone-wallet';
+import { WAYSTONE_CALL_BUDGET, waystoneEnvironmentAllowed, waystoneIncoming } from '../util/waystone-wallet';
 import {
   LIVE_DEBOUNCE_MS,
   LIVE_FALLBACK_POLL_MS,
@@ -2844,7 +2842,7 @@ describe('the events of wallet-api', () => {
     // In steps: each repeat is set only once the refusal before it was taken in.
     for (let elapsed = 0; elapsed < 20_000; elapsed += 500) await advance(500);
     // Quick at first.
-    expect(wallet.address.mock.calls.length).toBeGreaterThanOrEqual(2 + WAYSTONE_QUICK_START_REPEATS);
+    expect(wallet.address.mock.calls.length).toBeGreaterThanOrEqual(2 + WAYSTONE_CALL_BUDGET.quickStartRepeats);
     for (let elapsed = 0; elapsed < HOUR_MS; elapsed += 5_000) await advance(5_000);
     // More than half of the hour's writes stay for payments.
     expect(wallet.address.mock.calls.length).toBeLessThan(LIVE_WRITES_PER_HOUR / 2);
@@ -3058,7 +3056,7 @@ describe('the account reads within wallet-api budget', () => {
         }),
       );
       // Each repeat waits longer than the one before, counted from its end.
-      const wait = WAYSTONE_START_REPEAT_MS[round - 2];
+      const wait = WAYSTONE_CALL_BUDGET.startRepeatMs[round - 2];
       await advance(wait - 1);
       expect(wallet.address).toHaveBeenCalledTimes(round - 1);
       await advance(1);
@@ -3136,7 +3134,7 @@ describe('the account reads within wallet-api budget', () => {
     expect(firstHour).toBeGreaterThanOrEqual(15);
     expect(firstHour).toBeLessThanOrEqual(16);
     for (let elapsed = 0; elapsed < HOUR_MS; elapsed += 5_000) await advance(5_000);
-    expect(wallet.address.mock.calls.length - firstHour).toBe(HOUR_MS / WAYSTONE_START_REPEAT_MS[4]);
+    expect(wallet.address.mock.calls.length - firstHour).toBe(HOUR_MS / WAYSTONE_CALL_BUDGET.startRepeatMs[4]);
     // Room for the prepares and submits of many payments once the network is back.
     expect(firstHour).toBeLessThanOrEqual(LIVE_WRITES_PER_HOUR - 100);
     expect(wallet.send).not.toHaveBeenCalled();
@@ -3165,8 +3163,8 @@ describe('the account reads within wallet-api budget', () => {
       .mockResolvedValueOnce(refused('waystone-request-failed'))
       .mockResolvedValueOnce(refused('waystone-request-failed', 3_600));
     await renderSection();
-    await advance(WAYSTONE_START_REPEAT_MS[0]);
-    await advance(WAYSTONE_START_REPEAT_MS[1]);
+    await advance(WAYSTONE_CALL_BUDGET.startRepeatMs[0]);
+    await advance(WAYSTONE_CALL_BUDGET.startRepeatMs[1]);
     expect(first.address).toHaveBeenCalledTimes(3);
     expect(screen.getByRole('alert')).toHaveTextContent('Please try again in 3600 seconds.');
     const later = makeWallet();
@@ -3181,7 +3179,7 @@ describe('the account reads within wallet-api budget', () => {
     expect(later.address).toHaveBeenCalledTimes(1);
     // The new session repeats after exactly the first wait, neither the old session's grown wait nor its hour; the old
     // wallet registers nothing more.
-    await advance(WAYSTONE_START_REPEAT_MS[0] - 1);
+    await advance(WAYSTONE_CALL_BUDGET.startRepeatMs[0] - 1);
     expect(later.address).toHaveBeenCalledTimes(1);
     await advance(1);
     expect(later.address).toHaveBeenCalledTimes(2);

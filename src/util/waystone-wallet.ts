@@ -146,11 +146,20 @@ export const WAYSTONE_ERROR_CODES: readonly WaystoneErrorCode[] = [
 /**
  * One call of the Waystone wallet: its answer, or the code of its refusal (with wallet-api's `retryAfter`). `statusCode` is
  * wallet-api's HTTP status where the code alone does not say whether the same call can succeed later
- * (`waystone-request-failed`). `waitMs` is the exact wait of `waystone-read-budget`, which the app answers itself.
+ * (`waystone-request-failed`). `waitMs` is how long `waystone-read-budget`, which the app answers itself, would hold as
+ * things stand: nobody waits by it, a held call listens with `whenWaystoneRoom`. `backoff`: it is held only because the
+ * last reads for pushed changes got no answer, not because the hour is used up.
  */
 export type WaystoneResult<T> =
   | { kind: 'ok'; value: T }
-  | { kind: 'error'; code: WaystoneErrorCode; retryAfter?: number; statusCode?: number; waitMs?: number };
+  | {
+      kind: 'error';
+      code: WaystoneErrorCode;
+      retryAfter?: number;
+      statusCode?: number;
+      waitMs?: number;
+      backoff?: boolean;
+    };
 
 /** What an account read is for: a row of the table at WAYSTONE_CALL_BUDGET, which says what each may use. */
 export type WaystoneReadFor =
@@ -224,18 +233,18 @@ const refuse = (code: string) => Object.assign(new Error(code), { code });
  * Beyond them it answers 429. The same table stands in docs/passkey-wallet.md; WAYSTONE_CALLS below is its code, and
  * `holdOf` the one place that decides by it.
  *
- * | Call                                | Caused by     | Calls             | Goes out up to              | Counts   | While it is held the user sees |
- * | ----------------------------------- | ------------- | ----------------- | --------------------------- | -------- | ------------------------------ |
- * | `push` read for a pushed change     | pushed change | 1 read            | 590 reads                   | used     | last state, updates delayed    |
- * | `pushStart` start for such a change | pushed change | 3 reads, 1 write  | 590 reads, 113 writes       | used     | updates delayed, Try again     |
- * | `open` view opens, Send, Try again  | user          | 3 reads, 1 write  | 600 reads, 120 writes       | used     | read too often, the wait       |
- * | `user` Try again of a ready wallet  | user          | 1 read            | 600 reads                   | used     | last state, updates delayed    |
- * | `payment` read after a payment      | user          | 1 read            | 600 reads                   | used     | last state, updates delayed    |
- * | prepare, 2 reads, submit            | user          | 2 reads, 2 writes | never held by the app       | used     | wallet-api's 429, if it comes  |
- * | `startEnd` last read of a start     | as its start  | in the start's 3  | never held by the app       | used     | wallet-api's 429, if it comes  |
- * | `focus` focus or return of the tab  | app by itself | 1 read            | 350 own, 590 reads          | attempts | last state, updates delayed    |
- * | `timer` fallback timer, safety poll | app by itself | 1 read            | 350 own, 590 reads          | attempts | last state, updates delayed    |
- * | `repeat` the app repeats a start    | app by itself | 3 reads, 1 write  | 590 reads, 113 writes, pace | attempts | updates delayed, Try again     |
+ * | Call                                             | Caused by     | Calls             | Goes out up to                  | Attempts and pace                        | While it is held the user sees |
+ * | ------------------------------------------------ | ------------- | ----------------- | ------------------------------- | ---------------------------------------- | ------------------------------ |
+ * | `push` read for a pushed change                  | pushed change | 1 read            | 590 used reads                  | 590 pushed reads, backoff                | last state, updates delayed    |
+ * | `pushStart` start while a pushed change is owed  | pushed change | 3 reads, 1 write  | 590 used reads, 113 used writes | 590 pushed reads, backoff, start pace    | updates delayed, Try again     |
+ * | `open` view opens, Send, Try again               | user          | 3 reads, 1 write  | 600 used reads, 120 used writes | no bound, start pace for its one repeat  | read too often, the wait       |
+ * | `user` Try again of a ready wallet               | user          | 1 read            | 600 used reads                  | no bound                                 | last state, updates delayed    |
+ * | `payment` read after a payment                   | user          | 1 read            | 600 used reads                  | no bound                                 | last state, updates delayed    |
+ * | prepare, 2 reads, submit                         | user          | 2 reads, 2 writes | never held by the app           | no bound                                 | wallet-api's 429, if it comes  |
+ * | `startEnd` last read of a start                  | as its start  | in the start's 3  | never held by the app           | as its start                             | wallet-api's 429, if it comes  |
+ * | `focus` focus or return of the tab               | app by itself | 1 read            | 590 sent reads                  | 350 own reads                            | last state, updates delayed    |
+ * | `timer` fallback timer, safety poll              | app by itself | 1 read            | 590 sent reads                  | 350 own reads                            | last state, updates delayed    |
+ * | `repeat` the app repeats a start, no change owed | app by itself | 3 reads, 1 write  | 590 sent reads, 113 sent writes | start pace, 20 an hour, then every 5 min | updates delayed, Try again     |
  *
  * - Calls: a start reads first, inside the package's `address()` and at its end, and writes the registration, which costs
  *   nothing where the page still holds the one of the same address (`keptRegistrations`), and is not sent while wallet-api
@@ -244,20 +253,32 @@ const refuse = (code: string) => Object.assign(new Error(code), { code });
  * - Used: the calls that may count at wallet-api, those it answered and those still running. Not one that ended without any
  *   answer (`mayCount`): a call lost offline never arrived, and of one that timed out the browser cannot tell. It may have
  *   arrived, but that is no proof that the hour is used up; if it has, wallet-api's own 429 is the bound, and the page shows
- *   it as such. Nor one wallet-api refused before or by its count (401, 403, 429).
- * - Attempts: every call sent, lost ones too, so that a broken network never makes the app's own work faster.
- * - 590 and 113 (`sharedReads`, `sharedWrites`) leave one start of the user and one payment, 6 reads and 3 writes, and one
- *   call of each of the 4 other windows wallet-api keeps a stream for (five per account), which see the same change in the
- *   same moment.
- * - Own: the reads of the last three rows. 350 of them stop `focus` and `timer` (`ownReads`), whoever else has read. Pace: 20
- *   repeated starts in an hour run at once, further ones 5 minutes after the last (`quickRepeats`, `repeatEveryMs`), so that
- *   no view stays unstarted. All the app does by itself is at most 350 + 32 * 3 = 446 reads and 32 writes an hour: alone it
- *   never meets a 429, and it always leaves room for pushed changes.
+ *   it as such. Nor one wallet-api refused before or by its count: 401, 429, 400 `BadRequest` (the JSON types) and every 403
+ *   but `WaystoneRegtestUnavailable`, which it answers after it has counted.
+ * - Sent: every call, lost ones too, so that a broken network never makes the app's own work faster.
+ * - 590 and 113 (`sharedReads`, `sharedWrites`) leave one start of the user and one payment, 6 reads and 3 writes, and 4
+ *   calls of each kind. Those cover one read, and one registration, of each of the 4 other windows wallet-api keeps a stream
+ *   for (five per account), where they run on another device or browser: what a change costs a window that is ready. They do
+ *   not cover a whole start (3 reads) in all 4 at once; then wallet-api's 429 is the bound. Windows of this browser need no
+ *   reserve, they share this count.
+ * - Pushed reads: those of the first two rows, answered or not (`pushedReads`). Backoff: while the last of them got no answer
+ *   (none at all, or a gateway's), the next one waits 0.5 s, 1, 2, 4, 8 and then 15 s after it (`unansweredMs`), at most 245
+ *   an hour, however many events come; the registration of a `pushStart` likewise. Any answer of wallet-api, to whatever
+ *   read, ends it, and the next change is read at once. What the user asks for has no bound on attempts.
+ * - Start pace: a refused start is repeated 15 s, 30 s, 1, 2 and then 5 minutes after it ended (`startRepeatMs`). One that is
+ *   owed an answer (a change, the focus, Try again) is repeated with the delays of every live read instead, 1 s to 30 s, and
+ *   after 5 that registered (`quickStartRepeats`) with the same pace. So one view that nobody is owed an answer in repeats
+ *   15 starts in the first hour and 12 in each later one. Over all views and windows 20 of the row `repeat` run in an hour
+ *   (`quickRepeats`), further ones 5 minutes after the last, so that no view stays unstarted: at most 32.
+ * - Own: the reads of the last three rows. 350 of them stop `focus` and `timer` (`ownReads`), whoever else has read. All the
+ *   app does by itself is at most 350 + 32 * 3 = 446 reads and 32 writes an hour: alone it never meets a 429, and it always
+ *   leaves room for pushed changes.
  * - The repeat of a refused call keeps the row of what caused it, until an answer shows; only a start of the user becomes a
- *   `repeat` after two tries, and the read after a payment `user` for one more.
- * - What a change, the user or the focus asked for and is held goes out by itself in the millisecond the oldest counted call
- *   is an hour old; changes that came meanwhile share that one read. What only a timer asked for comes with its next tick.
- *   The event names only a kind and carries no data, so no read can be saved by it.
+ *   `repeat` after two tries, and the read after a payment `user` for one more. With an event stream too a start is a
+ *   `repeat` only while no pushed change is owed: from the first event on it is a `pushStart`.
+ * - What is held goes out by itself as soon as there is room (`whenWaystoneRoom`): in the moment a running call, of any view
+ *   or window, turns out not to count, and else in the millisecond the oldest counted call is an hour old. Changes that came
+ *   meanwhile share that one read. The event names only a kind and carries no data, so no read can be saved by it.
  */
 export const WAYSTONE_CALL_BUDGET = {
   windowMs: 3_600_000,
@@ -266,36 +287,53 @@ export const WAYSTONE_CALL_BUDGET = {
   sharedReads: 590,
   sharedWrites: 113,
   ownReads: 350,
+  pushedReads: 590,
+  unansweredMs: [500, 1_000, 2_000, 4_000, 8_000, 15_000],
   readsPerStart: 3,
+  startRepeatMs: [15_000, 30_000, 60_000, 120_000, 300_000],
+  quickStartRepeats: 5,
   quickRepeats: 20,
-  repeatEveryMs: 300_000,
 } as const;
 
 // `start`: a whole start with its registration, else one read. `upTo`: wallet-api's own limit, or the one that leaves a
-// start of the user and a payment; without it the app never holds the call. `own`: the app does it by itself.
+// start of the user and a payment; without it the app never holds the call. `by`: whom it is made for. What the app makes
+// by itself keeps to the calls sent, and what a pushed change causes has a bound on its attempts.
 interface CallRule {
   start: boolean;
   upTo?: 'limit' | 'shared';
-  own: boolean;
+  by: 'change' | 'user' | 'app' | 'start';
 }
 
 const WAYSTONE_CALLS: Readonly<Record<WaystoneReadFor, CallRule>> = {
-  push: { start: false, upTo: 'shared', own: false },
-  pushStart: { start: true, upTo: 'shared', own: false },
-  open: { start: true, upTo: 'limit', own: false },
-  user: { start: false, upTo: 'limit', own: false },
-  payment: { start: false, upTo: 'limit', own: false },
-  startEnd: { start: false, own: false },
-  focus: { start: false, upTo: 'shared', own: true },
-  timer: { start: false, upTo: 'shared', own: true },
-  repeat: { start: true, upTo: 'shared', own: true },
+  push: { start: false, upTo: 'shared', by: 'change' },
+  pushStart: { start: true, upTo: 'shared', by: 'change' },
+  open: { start: true, upTo: 'limit', by: 'user' },
+  user: { start: false, upTo: 'limit', by: 'user' },
+  payment: { start: false, upTo: 'limit', by: 'user' },
+  startEnd: { start: false, by: 'start' },
+  focus: { start: false, upTo: 'shared', by: 'app' },
+  timer: { start: false, upTo: 'shared', by: 'app' },
+  repeat: { start: true, upTo: 'shared', by: 'app' },
 };
 
 // `write`: a registration, a prepare or a submit. `lostRead` and `lostWrite`: one that cannot count at wallet-api
-// (`mayCount`). `own` and `repeat` are no calls but marks beside them: a read the app makes by itself, a start it repeats.
+// (`mayCount`). The others are no calls but marks beside them: `own` and `pushed` a read the app makes by itself or for a
+// pushed change, `repeat` a start it repeats, `unansweredRead` and `unansweredWrite` the end of one for a pushed change
+// that got no answer, `readAnswer` and `writeAnswer` the newest answer of wallet-api to this window.
 interface CountedCall {
   id: string;
-  kind: 'read' | 'write' | 'lostRead' | 'lostWrite' | 'own' | 'repeat';
+  kind:
+    | 'read'
+    | 'write'
+    | 'lostRead'
+    | 'lostWrite'
+    | 'own'
+    | 'pushed'
+    | 'repeat'
+    | 'unansweredRead'
+    | 'unansweredWrite'
+    | 'readAnswer'
+    | 'writeAnswer';
   at: number;
 }
 
@@ -304,6 +342,7 @@ const USED_WRITES: readonly CountedCall['kind'][] = ['write'];
 const SENT_READS: readonly CountedCall['kind'][] = ['read', 'lostRead'];
 const SENT_WRITES: readonly CountedCall['kind'][] = ['write', 'lostWrite'];
 const OWN_READS: readonly CountedCall['kind'][] = ['own'];
+const PUSHED_READS: readonly CountedCall['kind'][] = ['pushed'];
 const REPEATS: readonly CountedCall['kind'][] = ['repeat'];
 
 // The calls of the last hour by wallet account, of every wallet this page opened and of its other windows. They live in
@@ -324,8 +363,10 @@ interface WindowMessage {
 function onWindowMessage({ data }: MessageEvent<WindowMessage>): void {
   const known = countedCalls.get(data.account);
   if (!known) return;
-  if (data.calls) data.calls.forEach((call) => known.set(call.id, call));
-  else if (known.size > 0) windows?.postMessage({ account: data.account, calls: [...known.values()] });
+  if (data.calls) {
+    data.calls.forEach((call) => known.set(call.id, call));
+    wakeHeld(data.account);
+  } else if (known.size > 0) windows?.postMessage({ account: data.account, calls: [...known.values()] });
 }
 
 function countAccount(account: string): void {
@@ -342,6 +383,7 @@ function countAccount(account: string): void {
 function noteCall(account: string, call: CountedCall): void {
   countedCalls.get(account)?.set(call.id, call);
   windows?.postMessage({ account, calls: [call] });
+  wakeHeld(account);
 }
 
 function countCall(account: string, kind: CountedCall['kind']): CountedCall {
@@ -352,19 +394,44 @@ function countCall(account: string, kind: CountedCall['kind']): CountedCall {
 }
 
 // Whether wallet-api may have counted a call that failed: not without an answer (no status, or the client's 0 for a
-// request the browser could not complete), and not where it refused the call before its count (401, 403) or by it (429).
+// request the browser could not complete), and not where it refused the call before its count or by it. It checks the
+// session and the switches (401, 403), then the JSON types (400 `BadRequest`), then counts (429), and only after that its
+// regtest (403 `WaystoneRegtestUnavailable`): admitWaystone in its src/waystone/waystone-regtest.controller.ts.
 function mayCount(error: unknown): boolean {
-  const status = (error as { statusCode?: unknown } | null | undefined)?.statusCode;
-  return typeof status === 'number' && status > 0 && ![401, 403, 429].includes(status);
+  const { statusCode, code } = (error ?? {}) as { statusCode?: unknown; code?: unknown };
+  if (typeof statusCode !== 'number' || statusCode <= 0) return false;
+  if (statusCode === 400) return code !== 'BadRequest';
+  if (statusCode === 403) return code === 'WaystoneRegtestUnavailable';
+  return statusCode !== 401 && statusCode !== 429;
 }
 
-// Sends one call and counts it, from the moment it goes out (WAYSTONE_CALL_BUDGET, used and attempts).
-async function counted<T>(account: string, kind: 'read' | 'write', send: () => Promise<T>): Promise<T> {
+// Whether wallet-api itself answered a call that failed: not where nothing came back or the request timed out (408), and
+// of a 5xx only with a code of its own; without one it is the gateway's.
+function wasAnswered(error: unknown): boolean {
+  const { statusCode, code } = (error ?? {}) as { statusCode?: unknown; code?: unknown };
+  if (typeof statusCode !== 'number' || statusCode <= 0 || statusCode === 408) return false;
+  return statusCode < 500 || (typeof code === 'string' && code.startsWith('Waystone'));
+}
+
+// Sends one call and counts it, from the moment it goes out (WAYSTONE_CALL_BUDGET, used and sent). `pushed`: for a pushed
+// change, which waits longer while its calls get no answer.
+async function counted<T>(
+  account: string,
+  kind: 'read' | 'write',
+  pushed: boolean,
+  send: () => Promise<T>,
+): Promise<T> {
   const call = countCall(account, kind);
+  // One mark per window: only the newest answer matters.
+  const answered = () => noteCall(account, { id: `${PAGE_ID}-${kind}`, kind: `${kind}Answer`, at: Date.now() });
   try {
-    return await send();
+    const answer = await send();
+    answered();
+    return answer;
   } catch (error) {
     if (!mayCount(error)) noteCall(account, { ...call, kind: kind === 'read' ? 'lostRead' : 'lostWrite' });
+    if (wasAnswered(error)) answered();
+    else if (pushed) countCall(account, kind === 'read' ? 'unansweredRead' : 'unansweredWrite');
     throw error;
   }
 }
@@ -406,42 +473,133 @@ function waitForRoom(
   return times[tooMany - 1] + windowMs - now;
 }
 
+/** A start the page repeats: how many it has repeated before, and whether somebody is owed its answer. */
+interface StartRepeat {
+  earlier: number;
+  asked: boolean;
+}
+
 // How long the app holds back a read, or the start it begins; 0 when it may go out now. The one place that decides, by the
-// row of the table (WAYSTONE_CALL_BUDGET).
-function holdOf(account: string, readFor: WaystoneReadFor): number {
-  const { start, upTo, own } = WAYSTONE_CALLS[readFor];
+// row of the table (WAYSTONE_CALL_BUDGET). `registers`: a start that was held right before its registration, which needs
+// the room of its write whatever registration is kept.
+function holdOf(account: string, readFor: WaystoneReadFor, registers = false): number {
+  const { start, upTo, by } = WAYSTONE_CALLS[readFor];
   if (upTo === undefined) return 0;
-  const { reads, sharedReads, ownReads, readsPerStart, quickRepeats, repeatEveryMs } = WAYSTONE_CALL_BUDGET;
+  const { reads, sharedReads, ownReads, pushedReads, readsPerStart, quickRepeats, startRepeatMs } =
+    WAYSTONE_CALL_BUDGET;
+  const needed = start ? readsPerStart : 1;
   const readLimit = upTo === 'limit' ? reads : sharedReads;
-  const waits = [waitForRoom(account, own ? SENT_READS : USED_READS, readLimit, start ? readsPerStart : 1)];
-  if (start && keptRegistration(account) === undefined) waits.push(writeHoldOf(account, readFor));
-  if (own && start) {
-    waits.push(
-      Math.min(waitForRoom(account, REPEATS, quickRepeats, 1), waitForRoom(account, REPEATS, 1, 1, repeatEveryMs)),
-    );
+  const waits = [waitForRoom(account, by === 'app' ? SENT_READS : USED_READS, readLimit, needed)];
+  if (registers || (start && keptRegistration(account) === undefined)) waits.push(writeHoldOf(account, readFor));
+  if (by === 'app' && start) {
+    const slowest = startRepeatMs[startRepeatMs.length - 1];
+    waits.push(Math.min(waitForRoom(account, REPEATS, quickRepeats, 1), waitForRoom(account, REPEATS, 1, 1, slowest)));
   }
-  if (own && !start) waits.push(waitForRoom(account, OWN_READS, ownReads, 1));
+  if (by === 'app' && !start) waits.push(waitForRoom(account, OWN_READS, ownReads, 1));
+  if (by === 'change') {
+    waits.push(waitForRoom(account, PUSHED_READS, pushedReads, needed), backoffOf(account, readFor));
+  }
   return Math.max(...waits);
+}
+
+// Its part for the pace of a repeated start: how long after the refusal it is due. Whether there is room for it then, the
+// start asks itself.
+function repeatDue({ earlier, asked }: StartRepeat): number {
+  const { startRepeatMs, quickStartRepeats } = WAYSTONE_CALL_BUDGET;
+  const step = asked ? earlier - quickStartRepeats : earlier;
+  return step < 0 ? 0 : startRepeatMs[Math.min(step, startRepeatMs.length - 1)];
+}
+
+// Its part for a pushed change whose last calls got no answer since wallet-api's newest one.
+function backoffOf(account: string, readFor: WaystoneReadFor): number {
+  const { start, by } = WAYSTONE_CALLS[readFor];
+  if (by !== 'change') return 0;
+  const calls = [...(countedCalls.get(account)?.values() ?? [])];
+  const after = (lost: CountedCall['kind'], answer: CountedCall['kind']): number => {
+    const times = (kind: CountedCall['kind']) => calls.filter((call) => call.kind === kind).map((call) => call.at);
+    const answered = Math.max(0, ...times(answer));
+    const since = times(lost).filter((at) => at > answered);
+    if (since.length === 0) return 0;
+    const { unansweredMs } = WAYSTONE_CALL_BUDGET;
+    const step = unansweredMs[Math.min(since.length, unansweredMs.length) - 1];
+    // Never longer than the step, also after the device's clock was set back.
+    return Math.max(0, Math.min(step, Math.max(...since) + step - Date.now()));
+  };
+  return Math.max(after('unansweredRead', 'readAnswer'), start ? after('unansweredWrite', 'writeAnswer') : 0);
 }
 
 // Its part for the registration of a start: asked before the start where no registration is kept, and right before every
 // registration, because the kept one may be gone since (`sharedCalls`).
 function writeHoldOf(account: string, readFor: WaystoneReadFor): number {
-  const { upTo, own } = WAYSTONE_CALLS[readFor];
+  const { upTo, by } = WAYSTONE_CALLS[readFor];
   const { writes, sharedWrites } = WAYSTONE_CALL_BUDGET;
-  return waitForRoom(account, own ? SENT_WRITES : USED_WRITES, upTo === 'limit' ? writes : sharedWrites, 1);
+  return waitForRoom(account, by === 'app' ? SENT_WRITES : USED_WRITES, upTo === 'limit' ? writes : sharedWrites, 1);
+}
+
+// What waits for room, by wallet account, and the one timer of each account. Everything that may free room ends in
+// `wakeHeld`: a call that changes its kind, here (`noteCall`) or in another window (`onWindowMessage`), a registration that
+// is kept from now on, and the timer, set to the next moment in which one of them may go out as things stand.
+interface HeldCall {
+  hold: () => number;
+  run: () => void;
+}
+
+const heldCalls = new Map<string, { waiting: Set<HeldCall>; timer?: ReturnType<typeof setTimeout> }>();
+
+function wakeHeld(account: string): void {
+  const held = heldCalls.get(account);
+  if (!held) return;
+  for (const call of [...held.waiting]) {
+    // One that ran may have ended the wait of another.
+    if (!held.waiting.has(call) || call.hold() > 0) continue;
+    held.waiting.delete(call);
+    call.run();
+  }
+  clearTimeout(held.timer);
+  if (held.waiting.size === 0) return;
+  held.timer = setTimeout(() => wakeHeld(account), Math.min(...[...held.waiting].map((call) => call.hold())));
+}
+
+/**
+ * Runs `run` once, as soon as the table at WAYSTONE_CALL_BUDGET lets a call of the row `readFor` go out: at once where it
+ * does now, else in the moment the count changes so, whatever changed it. Every wait for the budget is one of these; no
+ * place reckons its own. With `repeat` it waits for the pace of a repeated start alone, from now on; `notBefore`
+ * (Date.now()) is a wait wallet-api named. Returns the end of the wait.
+ */
+export function whenWaystoneRoom(
+  accountId: string | undefined,
+  readFor: WaystoneReadFor,
+  run: () => void,
+  options: { registers?: boolean; repeat?: StartRepeat; notBefore?: number } = {},
+): () => void {
+  const account = accountId ?? '';
+  const { registers, repeat, notBefore = 0 } = options;
+  const due = repeat ? Date.now() + repeatDue(repeat) : 0;
+  const call: HeldCall = {
+    hold: () => Math.max(0, due - Date.now(), notBefore - Date.now(), repeat ? 0 : holdOf(account, readFor, registers)),
+    run,
+  };
+  const held = heldCalls.get(account) ?? { waiting: new Set<HeldCall>() };
+  heldCalls.set(account, held);
+  held.waiting.add(call);
+  wakeHeld(account);
+  return () => {
+    held.waiting.delete(call);
+    if (held.waiting.size === 0) clearTimeout(held.timer);
+  };
 }
 
 // The answer to a call the app holds back for `waitMs`.
-const heldFor = (waitMs: number) =>
-  Object.assign(refuse(READ_BUDGET), { retryAfter: Math.ceil(waitMs / 1000), waitMs });
+const heldFor = (waitMs: number, backoff = false) =>
+  Object.assign(refuse(READ_BUDGET), { retryAfter: Math.ceil(waitMs / 1000), waitMs, backoff });
 
-// Marks a read, or the reads of a start, that the app makes by itself.
-function markOwn(account: string, readFor: WaystoneReadFor): void {
-  const { start, own } = WAYSTONE_CALLS[readFor];
-  if (!own) return;
-  for (let read = 0; read < (start ? WAYSTONE_CALL_BUDGET.readsPerStart : 1); read += 1) countCall(account, 'own');
-  if (start) countCall(account, 'repeat');
+// Marks a read, or the reads of a start, that the app makes by itself or for a pushed change.
+function markReads(account: string, readFor: WaystoneReadFor): void {
+  const { start, by } = WAYSTONE_CALLS[readFor];
+  if (by !== 'app' && by !== 'change') return;
+  const kind = by === 'app' ? 'own' : 'pushed';
+  for (let read = 0; read < (start ? WAYSTONE_CALL_BUDGET.readsPerStart : 1); read += 1) countCall(account, kind);
+  if (by === 'app' && start) countCall(account, 'repeat');
 }
 
 /**
@@ -491,13 +649,14 @@ async function requireNode(node: NodeWatch): Promise<void> {
  * (`keptRegistrations`): only for exactly the same request, and only while the newest account answer, which the package
  * reads right before it, names that address. Where wallet-api holds another address or none, it is registered, but not
  * while that answer names the node as down: wallet-api refuses a registration then (503), and it would cost a live write.
- * Nor where the row of the running start (`startFor`) has no write left.
+ * Nor where the row of the running start (`running.start`) has no write left. `running.read` is the row of the newest read
+ * the page asked for, or of the start it belongs to.
  */
 function sharedCalls(
   api: unknown,
   node: NodeWatch,
   account: string,
-  startFor: { current: WaystoneReadFor },
+  running: { start: WaystoneReadFor; read: WaystoneReadFor },
 ): WaystoneTripleApi | undefined {
   if (typeof api !== 'object' || api === null) return undefined;
   const client = api as Partial<WaystoneTripleApi>;
@@ -514,21 +673,28 @@ function sharedCalls(
   let named: string | null | undefined;
   // Whether that answer names the node as down.
   let nodeDown = false;
+  const pushed = (readFor: WaystoneReadFor) => WAYSTONE_CALLS[readFor].by === 'change';
   return {
     waystoneLiveAddress: async (request: AddressRequest) => {
       const asked = JSON.stringify(request);
       const kept = keptRegistration(account);
       if (named && kept?.request === asked && kept.answer.address === named) return kept.answer;
       if (nodeDown) throw refuse(NODE_UNAVAILABLE);
-      const waitMs = writeHoldOf(account, startFor.current);
+      const waitMs = writeHoldOf(account, running.start);
       if (waitMs > 0) throw heldFor(waitMs);
-      const answer = ofGeneration(await counted(account, 'write', () => waystoneLiveAddress.call(client, request)));
+      const answer = ofGeneration(
+        await counted(account, 'write', pushed(running.start), () => waystoneLiveAddress.call(client, request)),
+      );
       keptRegistrations.set(account, { request: asked, answer, at: Date.now() });
+      // A held start may need no write any more.
+      wakeHeld(account);
       return answer;
     },
     waystoneLiveAccount: () => {
       const read = (async () => {
-        const answer = ofGeneration(await counted(account, 'read', () => waystoneLiveAccount.call(client)));
+        const answer = ofGeneration(
+          await counted(account, 'read', pushed(running.read), () => waystoneLiveAccount.call(client)),
+        );
         named = answer.address;
         nodeDown = !waystoneNodeUp(answer);
         // The next start registers again, and the budget counts on it.
@@ -539,10 +705,10 @@ function sharedCalls(
       return read;
     },
     waystoneLivePrepare: async (request) =>
-      ofGeneration(await counted(account, 'write', () => waystoneLivePrepare.call(client, request))),
+      ofGeneration(await counted(account, 'write', false, () => waystoneLivePrepare.call(client, request))),
     // Not checked here: the payment is already submitted. The package reads the answer: whatever does not show the
     // payment as queued under these rules leaves its outcome open (`waystone-live-submit-unknown`).
-    waystoneLiveSubmit: (request) => counted(account, 'write', () => waystoneLiveSubmit.call(client, request)),
+    waystoneLiveSubmit: (request) => counted(account, 'write', false, () => waystoneLiveSubmit.call(client, request)),
   };
 }
 
@@ -602,12 +768,14 @@ async function result<T>(run: () => Promise<T>): Promise<WaystoneResult<T>> {
     const code = errorCode(error);
     const statusCode = code === 'waystone-request-failed' ? causeNumber(error, 'statusCode') : undefined;
     const waitMs = code === 'waystone-read-budget' ? causeNumber(error, 'waitMs') : undefined;
+    const backoff = waitMs !== undefined && (error as { cause: { backoff: boolean } }).cause.backoff;
     return {
       kind: 'error',
       code,
       ...(retryAfter === undefined ? {} : { retryAfter }),
       ...(statusCode === undefined ? {} : { statusCode }),
       ...(waitMs === undefined ? {} : { waitMs }),
+      ...(backoff ? { backoff } : {}),
     };
   }
 }
@@ -648,9 +816,9 @@ export function openWaystoneWallet(options: {
   }
   if (!options.keys || options.keys.wiped) return { kind: 'unavailable', reason: 'locked' };
   const node: NodeWatch = { up: Promise.resolve(false) };
-  // The row of the newest start: its registration belongs to it.
-  const startFor: { current: WaystoneReadFor } = { current: 'open' };
-  const calls = sharedCalls(options.api, node, account, startFor);
+  // The row of the newest start, whose registration belongs to it, and the one of the newest read.
+  const running: { start: WaystoneReadFor; read: WaystoneReadFor } = { start: 'open', read: 'open' };
+  const calls = sharedCalls(options.api, node, account, running);
   if (!calls) return { kind: 'unavailable', reason: 'client' };
   countAccount(account);
   // Nothing is signed while the node does not answer: neither shown for a review, nor signed when the node went away
@@ -732,12 +900,21 @@ export function openWaystoneWallet(options: {
         call(async (wallet) => {
           // Checked in the same step in which the package sends the read, which counts it. `node` keeps what it knows.
           const waitMs = holdOf(account, readFor);
-          if (waitMs > 0) throw Object.assign(new Error(READ_BUDGET), { cause: heldFor(waitMs) });
-          if (WAYSTONE_CALLS[readFor].start) startFor.current = readFor;
-          markOwn(account, readFor);
+          if (waitMs > 0) {
+            const cause = heldFor(waitMs, waitMs === backoffOf(account, readFor));
+            throw Object.assign(new Error(READ_BUDGET), { cause });
+          }
+          if (WAYSTONE_CALLS[readFor].start) running.start = readFor;
+          // The last read of a start stays one of its start.
+          if (readFor !== 'startEnd') running.read = readFor;
+          markReads(account, readFor);
           return wallet.account();
         }),
-      send: (request) => call((wallet) => wallet.send(request)),
+      send: (request) =>
+        call((wallet) => {
+          running.read = 'payment';
+          return wallet.send(request);
+        }),
       dispose: () => {
         if (disposed) return;
         disposed = true;

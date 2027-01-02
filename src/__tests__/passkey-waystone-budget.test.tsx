@@ -105,6 +105,9 @@ jest.setTimeout(60_000);
 const LIVE_READS_PER_HOUR = 600;
 const LIVE_WRITES_PER_HOUR = 120;
 const HOUR_MS = 3_600_000;
+// The longest wait between two repeats of a start, and the most reads for pushed changes in an hour without an answer.
+const SLOWEST_REPEAT_MS = WAYSTONE_CALL_BUDGET.startRepeatMs[4];
+const UNANSWERED_PER_HOUR = 245;
 const KEYS = { wiped: false } as unknown as NonNullable<OpenPasskey['keys']>;
 
 // The windows of one browser: what one posts reaches every other one.
@@ -130,10 +133,13 @@ let registrations: number;
 let limited: number;
 // What the next read answers instead of the account.
 let nextRead: (() => Promise<unknown>) | undefined;
-// Whether no read gets an answer.
+// The same for the next registration.
+let nextWrite: (() => Promise<unknown>) | undefined;
+// Whether no read gets an answer, and how it ends then.
 let down: boolean;
+let downAs: { statusCode?: number };
 // How every call ends before wallet-api counts it, for example lost offline (the client's status 0).
-let lost: { statusCode?: number } | undefined;
+let lost: { statusCode?: number; code?: string } | undefined;
 // What the account names: the state of its node and its payments.
 let nodeStatus: string;
 let payments: object[];
@@ -171,13 +177,15 @@ const API: MockApi = {
     admit(reads, LIVE_READS_PER_HOUR);
     const answer = nextRead;
     nextRead = undefined;
-    if (down) throw new Error('network');
+    if (down) throw Object.assign(new Error('network'), downAs);
     return answer ? answer() : { ...ACCOUNT, address: named, payments, node: { status: nodeStatus, height: 1 } };
   },
   waystoneLiveAddress: async () => {
     registrations += 1;
     admit(writes, LIVE_WRITES_PER_HOUR);
-    return { rulesVersion: 3, address: 'bcrt1zown', welcomeGrant: null };
+    const answer = nextWrite;
+    nextWrite = undefined;
+    return answer ? answer() : { rulesVersion: 3, address: 'bcrt1zown', welcomeGrant: null };
   },
   waystoneLivePrepare: async () => {
     admit(writes, LIVE_WRITES_PER_HOUR);
@@ -296,6 +304,16 @@ async function readAll(wallet: WaystoneWallet, readFor: WaystoneReadFor): Promis
   }
 }
 
+// Registers until the hour has `total` writes; the last registration is kept, wallet-api names its address.
+async function registerUpTo(wallet: WaystoneWallet, total: number): Promise<void> {
+  named = null;
+  for (let count = writes.length + 1; count < total; count += 1) expect(await startOf(wallet, 'open')).toBe(true);
+  await wallet.account('user');
+  named = ACCOUNT.address;
+  expect(await startOf(wallet, 'open')).toBe(true);
+  expect(writes).toHaveLength(total);
+}
+
 type StartFor = 'open' | 'pushStart' | 'repeat';
 
 async function startOf(wallet: WaystoneWallet, readFor: StartFor = 'repeat'): Promise<boolean> {
@@ -357,7 +375,9 @@ beforeEach(() => {
   registrations = 0;
   limited = 0;
   nextRead = undefined;
+  nextWrite = undefined;
   down = false;
+  downAs = {};
   lost = undefined;
   nodeStatus = 'ok';
   payments = [];
@@ -391,10 +411,15 @@ describe('the numbers', () => {
     expect(sharedReads).toBe(LIVE_READS_PER_HOUR - own.readsPerStart - 3 - 4);
     expect(sharedWrites).toBe(LIVE_WRITES_PER_HOUR - 1 - 2 - 4);
     // All the app does by itself in an hour stays below it.
-    const repeats = own.quickRepeats + HOUR_MS / own.repeatEveryMs;
+    const repeats = own.quickRepeats + HOUR_MS / SLOWEST_REPEAT_MS;
     expect(own.ownReads + repeats * own.readsPerStart).toBe(446);
     expect(446).toBeLessThan(sharedReads);
     expect(repeats).toBeLessThan(sharedWrites);
+    // The unanswered reads of pushed changes: one, one after each growing wait, and then one every 15 s.
+    const growing = own.unansweredMs.slice(0, -1);
+    const steady = (HOUR_MS - growing.reduce((sum, wait) => sum + wait, 0)) / 15_000;
+    expect(own.unansweredMs[growing.length]).toBe(15_000);
+    expect(Math.ceil(1 + growing.length + steady)).toBe(UNANSWERED_PER_HOUR);
   });
 });
 
@@ -453,16 +478,6 @@ describe('the rows of the table', () => {
     expect(reads).toHaveLength(3);
     expect(writes).toHaveLength(2);
   });
-
-  // Registers until the hour has `total` writes; the last registration is kept, wallet-api names its address.
-  async function registerUpTo(wallet: WaystoneWallet, total: number): Promise<void> {
-    named = null;
-    for (let count = writes.length + 1; count < total; count += 1) expect(await startOf(wallet, 'open')).toBe(true);
-    await wallet.account('user');
-    named = ACCOUNT.address;
-    expect(await startOf(wallet, 'open')).toBe(true);
-    expect(writes).toHaveLength(total);
-  }
 
   it.each([
     ['open', 120],
@@ -540,24 +555,27 @@ describe('what counts as used', () => {
   });
 
   it.each([
-    [undefined, 600, 120],
-    [0, 600, 120],
-    [401, 600, 120],
-    [403, 600, 120],
-    [429, 600, 120],
-    [408, 599, 119],
-    [500, 599, 119],
-    [503, 599, 119],
-  ])('of a read and a write that ended with the status %s', async (statusCode, readsLeft, writesLeft) => {
+    [undefined, undefined, 600, 120],
+    [0, undefined, 600, 120],
+    [401, undefined, 600, 120],
+    [403, undefined, 600, 120],
+    [403, 'WaystoneRegtestUnavailable', 599, 119],
+    [429, undefined, 600, 120],
+    [400, 'BadRequest', 600, 120],
+    [400, 'WaystoneKeyTypeRetired', 599, 119],
+    [408, undefined, 599, 119],
+    [500, undefined, 599, 119],
+    [503, undefined, 599, 119],
+  ])('of a read and a write that ended with the status %s %s', async (statusCode, code, readsLeft, writesLeft) => {
     named = null;
     const wallet = openAdapter();
-    lost = { statusCode };
+    lost = { statusCode, code };
     expect((await wallet.account('user')).kind).toBe('error');
     lost = undefined;
     expect(await readAll(wallet, 'user')).toBe(readsLeft);
     const other = openAdapter(`${accountId}-writes`);
     reads = [];
-    lost = { statusCode };
+    lost = { statusCode, code };
     expect((await other.send({ destination: 'bcrt1zdest', amountSats: 2_000 })).kind).toBe('error');
     lost = undefined;
     expect(await startAll(other, 'open')).toBe(writesLeft);
@@ -712,6 +730,286 @@ describe('a pushed change', () => {
     await changed();
     expect(registrations).toBe(21);
     expect(state.current.phase).toEqual({ step: 'ready' });
+  });
+});
+
+// Every wait for the budget listens to the count (whenWaystoneRoom): none waits for a time it reckoned once.
+describe('what the budget holds back', () => {
+  // A read or a registration that runs until it is ended; one that ends so was never counted by wallet-api.
+  function running(kind: 'read' | 'write'): (error: object) => Promise<void> {
+    let fail!: (error: Error) => void;
+    const answer = () =>
+      new Promise<unknown>((_resolve, reject) => {
+        fail = reject;
+      });
+    if (kind === 'read') nextRead = answer;
+    else nextWrite = answer;
+    return async (error) => {
+      (kind === 'read' ? reads : writes).pop();
+      await act(async () => fail(Object.assign(new Error('ended'), error)));
+      await flush();
+    };
+  }
+
+  type State = Awaited<ReturnType<typeof readyWithStream>>;
+  const tryAgain = (state: State) => act(async () => state.current.retry());
+  const paid = (state: State) => act(async () => state.current.follow(state.current.wallet as WaystoneWallet));
+  const LIMITED = { statusCode: 429, code: 'WaystoneRateLimited', retryAfter: 60 };
+
+  it.each([
+    ['a pushed change', 'is lost offline', 590, changed, { statusCode: 0 }, false],
+    ['a pushed change', 'times out', 590, changed, {}, false],
+    ['a pushed change', 'ends with 401', 590, changed, { statusCode: 401 }, false],
+    ['a pushed change', 'ends with 403', 590, changed, { statusCode: 403 }, false],
+    ['a pushed change', 'ends with 429', 590, changed, LIMITED, false],
+    ['a pushed change', 'is lost in another window', 590, changed, { statusCode: 0 }, true],
+    ['Try again', 'is lost offline', 600, tryAgain, { statusCode: 0 }, false],
+    ['the read after a payment', 'is lost offline', 600, paid, { statusCode: 0 }, false],
+  ])('%s goes out as soon as a running read elsewhere %s', async (_call, _end, bound, ask, error, elsewhere) => {
+    const state = await readyWithStream();
+    const other = openAdapter(accountId, elsewhere ? otherWindow() : undefined);
+    while (reads.length < bound - 1) expect((await other.account('user')).kind).toBe('ok');
+    const end = running('read');
+    void other.account('user');
+    await flush();
+    expect(reads).toHaveLength(bound);
+    await ask(state);
+    await flush();
+    expect(reads).toHaveLength(bound);
+    expect(state.current.notice?.text).toBe(WAYSTONE_ERROR_TEXT['waystone-read-budget']);
+    await advance(10);
+    expect(reads).toHaveLength(bound);
+    await end(error);
+    expect(reads).toHaveLength(bound);
+    expect(reads[bound - 1]).toBe(Date.now());
+    expect(state.current.notice).toBeUndefined();
+    expect(limited).toBe(0);
+  });
+
+  it('also goes out at once in a session without an event stream, between two reads of its timer', async () => {
+    const state = renderWaystone();
+    await flush();
+    const other = openAdapter();
+    while (reads.length < LIVE_READS_PER_HOUR - 1) expect((await other.account('user')).kind).toBe('ok');
+    const end = running('read');
+    void other.account('user');
+    await tryAgain(state);
+    await flush();
+    expect(reads).toHaveLength(LIVE_READS_PER_HOUR);
+    expect(state.current.notice?.text).toBe(WAYSTONE_ERROR_TEXT['waystone-read-budget']);
+    await advance(10);
+    await end({ statusCode: 0 });
+    expect(reads).toHaveLength(LIVE_READS_PER_HOUR);
+    expect(reads[LIVE_READS_PER_HOUR - 1]).toBe(Date.now());
+    expect(state.current.notice).toBeUndefined();
+    expect(limited).toBe(0);
+  });
+
+  it('a start of the user goes out as soon as a running read elsewhere is lost', async () => {
+    const other = openAdapter();
+    expect(await startOf(other, 'open')).toBe(true);
+    while (reads.length < 597) expect((await other.account('user')).kind).toBe('ok');
+    const end = running('read');
+    void other.account('user');
+    const state = renderWaystone();
+    await flush();
+    expect(reads).toHaveLength(598);
+    expect(state.current.notice?.text).toBe(WAYSTONE_ERROR_TEXT['waystone-read-budget']);
+    await advance(10);
+    await end({ statusCode: 0 });
+    expect(state.current.phase).toEqual({ step: 'ready' });
+    expect(reads).toHaveLength(600);
+    expect(limited).toBe(0);
+  });
+
+  it('a start goes out as soon as the running registration that took the last write is lost', async () => {
+    named = null;
+    const other = openAdapter();
+    for (let start = 0; start < 119; start += 1) expect(await startOf(other, 'open')).toBe(true);
+    await other.account('open');
+    const end = running('write');
+    void other.address();
+    await flush();
+    expect(writes).toHaveLength(120);
+    const state = renderWaystone();
+    await flush();
+    expect(registrations).toBe(120);
+    expect(state.current.notice?.text).toBe(WAYSTONE_ERROR_TEXT['waystone-read-budget']);
+    await advance(10);
+    await end({ statusCode: 0 });
+    expect(registrations).toBe(121);
+    expect(state.current.phase).toEqual({ step: 'ready' });
+    expect(limited).toBe(0);
+  });
+
+  it('a start held right before its registration waits for a write, and reads nothing meanwhile', async () => {
+    const other = openAdapter();
+    const first = Date.now();
+    await registerUpTo(other, 5);
+    await advance(60_000);
+    await registerUpTo(other, 120);
+    // The page holds a registration of the address, but of another key: the start counts on it and has to register.
+    mockKey.value = 'other';
+    const before = reads.length;
+    const state = renderWaystone();
+    await flush();
+    expect(reads).toHaveLength(before + 2);
+    expect(state.current.notice?.text).toBe(WAYSTONE_ERROR_TEXT['waystone-read-budget']);
+    await advance(first + HOUR_MS - Date.now() - 1);
+    expect(reads).toHaveLength(before + 2);
+    await advance(1);
+    expect(registrations).toBe(121);
+    expect(state.current.phase).toEqual({ step: 'ready' });
+    expect(limited).toBe(0);
+  });
+
+  it('sends nothing for a hidden tab, and asks again when it shows', async () => {
+    const state = await readyWithStream();
+    await useUpEvents();
+    const show = (visibilityState: string) => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: visibilityState });
+      act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    };
+    try {
+      show('hidden');
+      await advance(HOUR_MS);
+      expect(reads).toHaveLength(590);
+      show('visible');
+      await flush();
+      expect(reads).toHaveLength(591);
+      expect(state.current.notice).toBeUndefined();
+      // The refresh of every return.
+      await advance(LIVE_DEBOUNCE_MS);
+      expect(reads).toHaveLength(592);
+    } finally {
+      delete (document as { visibilityState?: unknown }).visibilityState;
+    }
+  });
+});
+
+describe('pushed changes while reads get no answer', () => {
+  it.each([
+    ['at all', {}],
+    ['but one of the gateway', { statusCode: 502 }],
+  ])('keep to 245 reads an hour without an answer %s, and the first answer ends the pause', async (_case, as) => {
+    const state = await readyWithStream();
+    down = true;
+    downAs = as;
+    const began = Date.now();
+    while (Date.now() < began + 1.2 * HOUR_MS) {
+      await changed();
+      await advance(250);
+    }
+    const most = mostInAnHour(reads.slice(WAYSTONE_CALL_BUDGET.readsPerStart));
+    expect(most).toBeLessThanOrEqual(UNANSWERED_PER_HOUR);
+    expect(most).toBeGreaterThan(UNANSWERED_PER_HOUR - 20);
+    // The hour is not used up, and the page does not say so.
+    expect(state.current.notice?.text).toBe(WAYSTONE_ERROR_TEXT['waystone-request-failed']);
+    down = false;
+    await advance(15_000);
+    expect(state.current.notice).toBeUndefined();
+    const before = reads.length;
+    await advance(1_000);
+    await changed();
+    expect(reads).toHaveLength(before + 1);
+    expect(limited).toBe(0);
+  });
+
+  it('wait longer after each, while the user is never held, and any answer ends it', async () => {
+    const wallet = openAdapter();
+    lost = { statusCode: 0 };
+    for (const wait of [500, 1_000, 2_000, 4_000, 8_000, 15_000, 15_000]) {
+      expect(await wallet.account('push')).toMatchObject({ code: 'waystone-request-failed' });
+      expect(await wallet.account('push')).toMatchObject({
+        code: 'waystone-read-budget',
+        waitMs: wait,
+        backoff: true,
+      });
+      expect(await wallet.account('pushStart')).toMatchObject({ code: 'waystone-read-budget', waitMs: wait });
+      await advance(wait);
+    }
+    expect(await wallet.account('push')).toMatchObject({ code: 'waystone-request-failed' });
+    for (let read = 0; read < 700; read += 1) {
+      expect(await wallet.account('user')).toMatchObject({ code: 'waystone-request-failed' });
+    }
+    lost = undefined;
+    expect(await wallet.account('push')).toMatchObject({ code: 'waystone-read-budget', waitMs: 15_000 });
+    await advance(1);
+    expect((await wallet.account('user')).kind).toBe('ok');
+    expect((await wallet.account('push')).kind).toBe('ok');
+  });
+
+  it('space out the registrations that get no answer too', async () => {
+    named = null;
+    const wallet = openAdapter();
+    for (const wait of [500, 1_000, 2_000]) {
+      nextWrite = () => Promise.reject(new Error('network'));
+      expect((await wallet.account('pushStart')).kind).toBe('ok');
+      expect(await wallet.address()).toMatchObject({ code: 'waystone-request-failed' });
+      expect(await wallet.account('pushStart')).toMatchObject({ waitMs: wait, backoff: true });
+      await advance(wait);
+    }
+    expect(await startOf(wallet, 'pushStart')).toBe(true);
+    expect(await startOf(wallet, 'pushStart')).toBe(true);
+  });
+
+  it('are sent at most 590 times an hour, answered or not', async () => {
+    const wallet = openAdapter();
+    let sent = 0;
+    for (let round = 0; round < 2_000; round += 1) {
+      lost = sent % 2 === 0 ? { statusCode: 0 } : undefined;
+      const answer = await wallet.account('push');
+      if (answer.kind === 'ok' || answer.code !== 'waystone-read-budget') {
+        sent += 1;
+        // A moment later, so that each end has a time of its own.
+        await advance(1);
+      } else if (answer.backoff) await advance(answer.waitMs as number);
+      else break;
+    }
+    expect(sent).toBe(590);
+    expect(reads).toHaveLength(295);
+    lost = undefined;
+    expect((await wallet.account('user')).kind).toBe('ok');
+  });
+});
+
+describe('repeated starts while an event stream runs', () => {
+  async function unstarted() {
+    down = true;
+    const state = renderWaystone();
+    await flush();
+    act(() => {
+      stop = startLiveUpdates('token-1', true);
+    });
+    await flush();
+    return state;
+  }
+
+  it('keep to the pace of the table while no event is owed', async () => {
+    await unstarted();
+    const began = Date.now();
+    for (let elapsed = 0; elapsed < HOUR_MS; elapsed += 5_000) await advance(5_000);
+    const waits = reads.map((time, index) => (time - (reads[index - 1] ?? began)) / 1_000);
+    expect(waits).toEqual([0, 15, 30, 60, 120, ...Array<number>(11).fill(300)]);
+  });
+
+  it('belong to the pushed change from the first event on', async () => {
+    named = null;
+    expect(await startAll(openAdapter(), 'repeat')).toBe(20);
+    const state = await unstarted();
+    await advance(15_000);
+    const before = reads.length;
+    await advance(30_000);
+    // The row `repeat` pauses.
+    expect(reads).toHaveLength(before);
+    expect(state.current.notice?.text).toBe(WAYSTONE_ERROR_TEXT['waystone-read-budget']);
+    await changed();
+    expect(reads).toHaveLength(before + 1);
+    down = false;
+    // No second event: the repeat is one for the change, and comes within seconds.
+    await advance(1_000);
+    expect(state.current.phase).toEqual({ step: 'ready' });
+    expect(reads).toHaveLength(before + 4);
   });
 });
 
@@ -1004,7 +1302,7 @@ describe('the starts', () => {
     await flush();
     expect(state.current.phase).toEqual({ step: 'ready' });
     // The app's own next one comes 5 minutes after its last.
-    await advance(WAYSTONE_CALL_BUDGET.repeatEveryMs - 45_000 - 1);
+    await advance(SLOWEST_REPEAT_MS - 45_000 - 1);
     expect(await startOf(other)).toBe(false);
     await advance(1);
     expect(await startOf(other)).toBe(true);

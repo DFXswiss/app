@@ -223,11 +223,12 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
   // with only the four wallet-api calls of the session the wallet passes (address, account, prepare, submit; no faucet),
   // keeps it off LOC, STG and PRD and never falls back to another key. No offline demo. It calls no service itself
   // (checked below); `waystoneGrantRetired`, `waystoneEarlierPayment` and `waystoneNodeUp` only read the account answer
-  // the wallet already has.
+  // the wallet already has, and `whenWaystoneRoom` only waits until one of these calls may go out.
   'util/waystone-wallet': new Set([
     'WAYSTONE_FEATURE',
     'waystoneEnvironmentAllowed',
     'openWaystoneWallet',
+    'whenWaystoneRoom',
     'waystoneBalance',
     'waystoneEarlierPayment',
     'waystoneNodeUp',

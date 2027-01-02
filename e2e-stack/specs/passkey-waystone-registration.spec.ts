@@ -434,7 +434,7 @@ test.describe('Passkey wallet: the stable Waystone address registers on the firs
     test(`a refused first registration is repeated by itself until wallet-api stores one stable address and its one grant, if grants are on (${kind})`, async ({
       page,
     }) => {
-      // The wallet repeats a refused start after 15 s, then 30 s (WAYSTONE_START_REPEAT_MS); the waits below allow for it.
+      // The wallet repeats a refused start after 15 s, then 30 s (WAYSTONE_CALL_BUDGET); the waits below allow for it.
       test.setTimeout(480_000);
       const served = await waystoneServed();
       const granted = followWalletApiFeature(await walletApiFeatures('dev'), 'waystoneWelcomeGrant');
