@@ -86,7 +86,12 @@ import PasskeyEvmSend, {
 } from '../components/home/wallet/passkey-evm-send';
 import { PRICES_NOT_CURRENT } from '../components/home/wallet/passkey-fiat-value';
 import { lockWallet } from '../components/home/wallet/passkey-guard';
-import { LIVE_BACKOFF_MAX_MS, LIVE_BACKOFF_MIN_MS, publishLiveVersion } from '../components/home/wallet/passkey-live';
+import {
+  LIVE_BACKOFF_MAX_MS,
+  LIVE_BACKOFF_MIN_MS,
+  LOST_LIVE_EVENT,
+  publishLiveVersion,
+} from '../components/home/wallet/passkey-live';
 import { getOpenPasskey, setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 import { SendPageStepContext, type SendPageStep } from '../components/home/wallet/passkey-wallet-page';
 import { FeatureFlags } from '../config/feature-flags';
@@ -966,6 +971,127 @@ describe('a payment whose outcome is unknown', () => {
     accounts.Ethereum = evmAccountOf('Ethereum', { outgoing: [evmPayment()] });
     await act(async () => publishLiveVersion());
     expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled();
+  });
+});
+
+// Point 6 of the hard rule on events (CONTRIBUTING.md): a change only the safety poll found is a lost event.
+describe('a change of wallet-api’s answers', () => {
+  let log: jest.SpyInstance;
+  beforeEach(() => {
+    log = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+  });
+  afterEach(() => log.mockRestore());
+
+  const load = async (polled: boolean) => {
+    await act(async () => publishLiveVersion(polled));
+    await tick();
+  };
+  const WAYS = [
+    ['logs a lost event when only the safety poll finds', true, [[LOST_LIVE_EVENT]]],
+    ['logs nothing when an event announces', false, []],
+  ] as const;
+
+  async function submit(end: () => Promise<WalletEvmPayment>): Promise<void> {
+    mockSend.send.mockImplementation(payment(evmReview(), end));
+    await open();
+    await fill();
+    await press('Continue');
+    await press('Confirm and send');
+  }
+
+  describe.each(WAYS)('of the followed payment: %s', (_name, polled, logged) => {
+    it.each([
+      ['it was sent', async () => evmPayment({ state: 'confirmed' })],
+      ['nothing was sent', async () => evmPayment({ state: 'rejected' })],
+    ])('that %s, after an unknown outcome', async (_outcome, answer) => {
+      mockSend.outcome.mockResolvedValue(evmPayment({ state: 'prepared' }));
+      await submit(() => Promise.reject(failure('submit-unknown', { signed })));
+      // The same answer once more is no change.
+      await load(true);
+      expect(log).not.toHaveBeenCalled();
+      mockSend.outcome.mockImplementation(answer);
+      await load(polled);
+      expect(screen.queryByTestId('passkey-evm-unknown')).toBeNull();
+      expect(log.mock.calls).toEqual(logged);
+    });
+
+    it('that it was not carried out, after Payment sent', async () => {
+      mockSend.outcome.mockResolvedValue(evmPayment());
+      await submit(async () => evmPayment());
+      await load(true);
+      expect(log).not.toHaveBeenCalled();
+      mockSend.outcome.mockResolvedValue(evmPayment({ state: 'reverted' }));
+      await load(polled);
+      expect(screen.getByRole('heading', { name: EVM_NOT_CARRIED_OUT })).toBeInTheDocument();
+      expect(log.mock.calls).toEqual(logged);
+    });
+  });
+
+  it('of the followed payment is compared with the answer of the submit', async () => {
+    mockSend.outcome.mockRejectedValue(failure('WalletFeatureDisabled', { statusCode: 403 }));
+    await submit(async () => evmPayment());
+    mockSend.outcome.mockResolvedValue(evmPayment({ state: 'reverted' }));
+    await load(true);
+    expect(log.mock.calls).toEqual([[LOST_LIVE_EVENT]]);
+  });
+
+  describe('of an account', () => {
+    const balance = (amount: string) =>
+      evmAccountOf('Ethereum', { balances: [{ assetId: 'Ethereum/ETH', amount }] as never });
+    const ONE = balance('1000000000000000000');
+    const available = () => screen.getByTestId('passkey-evm-available');
+
+    describe.each(WAYS)('%s', (_name, polled, logged) => {
+      it.each([
+        ['a balance', ONE],
+        ['a payment', evmAccountOf('Ethereum', { outgoing: [evmPayment({ state: 'confirmed' })] })],
+        [
+          'a payment that is still being sent',
+          evmAccountOf('Ethereum', { outgoing: [evmPayment()], unresolved: true }),
+        ],
+      ])('%s', async (_change, next) => {
+        accounts.Ethereum = evmAccountOf('Ethereum', { outgoing: [evmPayment()] });
+        await open();
+        // No news: the same answer, and what the page does not show.
+        accounts.Ethereum = evmAccountOf('Ethereum', { outgoing: [evmPayment({ confirmations: 1 })] });
+        await load(true);
+        expect(log).not.toHaveBeenCalled();
+        accounts.Ethereum = next;
+        await load(polled);
+        expect(log.mock.calls).toEqual(logged);
+      });
+    });
+
+    it('logs nothing when the safety poll reads the announced change first', async () => {
+      await open();
+      accounts.Ethereum = new Error('network');
+      await load(false);
+      accounts.Ethereum = ONE;
+      await load(true);
+      expect(available()).toHaveTextContent('Available 1 ETH');
+      expect(log).not.toHaveBeenCalled();
+    });
+
+    it('logs a change only the safety poll finds after a read wallet-api refused', async () => {
+      await open();
+      accounts.Ethereum = failure('WalletFeatureDisabled', { statusCode: 403 });
+      await load(false);
+      accounts.Ethereum = ONE;
+      await load(true);
+      expect(available()).toHaveTextContent('Available 1 ETH');
+      expect(log.mock.calls).toEqual([[LOST_LIVE_EVENT]]);
+    });
+
+    it('is not compared with the account before a new registration', async () => {
+      const { register } = await open();
+      await register('waiting');
+      accounts.Ethereum = failure('WalletFeatureDisabled', { statusCode: 403 });
+      await register('confirmed');
+      accounts.Ethereum = ONE;
+      await load(true);
+      expect(available()).toHaveTextContent('Available 1 ETH');
+      expect(log).not.toHaveBeenCalled();
+    });
   });
 });
 

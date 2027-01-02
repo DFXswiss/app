@@ -52,7 +52,15 @@ import {
   passkeyErrorCode,
 } from './passkey-error-text';
 import { formatFiatValue, PRICES_NOT_CURRENT } from './passkey-fiat-value';
-import { liveReadRefused, liveRetryDelay, useLiveVersion } from './passkey-live';
+import {
+  evmAccountNews,
+  evmPaymentNews,
+  liveReadRefused,
+  liveRetryDelay,
+  liveVersionPolled,
+  noteNews,
+  useLiveVersion,
+} from './passkey-live';
 import { useOnline } from './passkey-offline';
 import { useFollowedPayment } from './passkey-payment-status';
 import { formatAssetBalance } from './passkey-portfolio';
@@ -111,6 +119,14 @@ const LABEL = 'text-sm font-semibold text-dfxBlue-800';
 type Review = Readonly<EvmPaymentReview>;
 type Loaded<T> = { value: T; error?: never } | { value?: never; error: unknown };
 type Accounts = Partial<Record<WalletEvmNetworkId, Loaded<WalletEvmAccount>>>;
+// The reads of one network's account: how many started, the newest one shown, whether a read other than the safety poll's
+// was due and has not succeeded yet, and what the last answer said (noteNews).
+interface AccountReads {
+  started: number;
+  shown: number;
+  undelivered: boolean;
+  news: { current: string | undefined };
+}
 type FieldError = { field: 'recipient' | 'amount'; text: string };
 // The payment being prepared or reviewed. `open` ends with the way back and with the page: a review that arrives later
 // is declined, and the package releases what it prepared.
@@ -167,11 +183,9 @@ export default function PasskeyEvmSend({
   const [preparing, setPreparing] = useState(false);
   const [review, setReview] = useState<Review>();
   const run = useRef<Run>({ open: false });
-  // The account reads started, and the newest one shown of each network.
-  const accountReads = useRef<{ started: number; shown: Partial<Record<WalletEvmNetworkId, number>> }>({
-    started: 0,
-    shown: {},
-  });
+  const accountReads = useRef<Partial<Record<WalletEvmNetworkId, AccountReads>>>({});
+  const accountsLive = useRef(live);
+  const outcomeNews = useRef<string | undefined>(undefined);
   const id = useId();
   const networkList = networks.join(',');
   const registered = registration === 'confirmed';
@@ -203,18 +217,36 @@ export default function PasskeyEvmSend({
   // The balances and the payments on their way, of every offered network: read once the address is confirmed, on
   // wallet-api's live event and after a payment. A read that fails keeps the last answer and is repeated until one
   // succeeds, unless wallet-api refuses it for good. A newer read ends the repetitions, not the answer of this one: an
-  // answer shows unless a later read was shown already, so events in quick succession hold nothing back.
+  // answer shows unless a later read was shown already, so events in quick succession hold nothing back. A change that
+  // only the safety poll finds is logged as a lost event (noteNews), as in passkey-payment-status.ts.
   useEffect(() => {
+    const polledVersion = accountsLive.current !== live && liveVersionPolled();
+    accountsLive.current = live;
     if (!registered) {
       // Another wallet registers its own address: nothing of the one before may stand in for its answer.
       setAccounts((current) => (Object.keys(current).length === 0 ? current : {}));
+      Object.values(accountReads.current).forEach((reads) => {
+        reads.undelivered = false;
+        reads.news.current = undefined;
+      });
       return undefined;
     }
     if (!online) return undefined;
     let stopped = false;
     const retries: ReturnType<typeof setTimeout>[] = [];
-    const reads = accountReads.current;
-    const read = (network: WalletEvmNetworkId, failures: number): void => {
+    const start = (network: WalletEvmNetworkId): void => {
+      const reads = (accountReads.current[network] ??= {
+        started: 0,
+        shown: 0,
+        undelivered: false,
+        news: { current: undefined },
+      });
+      // Not while a read an event asked for is still to be repeated: this one delivers what that event announced.
+      const polled = polledVersion && !reads.undelivered;
+      if (!polled) reads.undelivered = true;
+      read(network, reads, polled, 0);
+    };
+    const read = (network: WalletEvmNetworkId, reads: AccountReads, polled: boolean, failures: number): void => {
       const session = getOpenPasskey();
       const started = ++reads.started;
       const current = () => session !== undefined && sameSession(getOpenPasskey(), session);
@@ -222,19 +254,26 @@ export default function PasskeyEvmSend({
         .then(() => evmAccount(network))
         .then(
           (value) => {
-            if (!current() || started < (reads.shown[network] ?? 0)) return;
-            reads.shown[network] = started;
+            if (!current() || started < reads.shown) return;
+            reads.shown = started;
+            // The newest read alone says that nothing is owed: an older answer may be from before the last event.
+            if (started === reads.started) reads.undelivered = false;
+            noteNews(reads.news, evmAccountNews(value), polled);
             setAccounts((known) => ({ ...known, [network]: { value } }));
           },
           (error: unknown) => {
             if (stopped || !current()) return;
             setAccounts((known) => (known[network]?.value ? known : { ...known, [network]: { error } }));
-            if (liveReadRefused(error)) return;
-            retries.push(setTimeout(() => read(network, failures + 1), liveRetryDelay(failures)));
+            // A refusal for good ends the delivery of what was announced: nothing is owed any more.
+            if (liveReadRefused(error)) {
+              reads.undelivered = false;
+              return;
+            }
+            retries.push(setTimeout(() => read(network, reads, polled, failures + 1), liveRetryDelay(failures)));
           },
         );
     };
-    networks.forEach((network) => read(network, 0));
+    networks.forEach(start);
     return () => {
       stopped = true;
       retries.forEach((retry) => clearTimeout(retry));
@@ -243,11 +282,21 @@ export default function PasskeyEvmSend({
 
   // The state of the payment the page shows follows wallet-api's events, as that of a Bitcoin payment does: an open
   // outcome settles by itself, and a payment that was sent shows when it is not carried out after all. Not while Try
-  // again asks for it.
+  // again asks for it. A change that only the safety poll finds is logged as a lost event, as in useSubmittedPayment.
   const followedId =
     progress?.status === 'unknown' || progress?.status === 'done' ? progress.review.prepareId : undefined;
-  useFollowedPayment(followedId, readEvmOutcome, (outcome) => {
+  // A later read is compared with what the submit answered.
+  useEffect(() => {
+    if (progress?.status === 'done') outcomeNews.current = evmPaymentNews(progress.payment);
+    return () => {
+      outcomeNews.current = undefined;
+    };
+  }, [followedId]);
+  useFollowedPayment(followedId, readEvmOutcome, (outcome, { polled }) => {
     if (followedId === undefined) return;
+    // No outcome is an answer all the same: one the safety poll finds after it was announced by no event.
+    if (outcome === undefined) outcomeNews.current ??= '';
+    else noteNews(outcomeNews, outcome.status === 'done' ? evmPaymentNews(outcome.payment) : outcome.status, polled);
     void takeEvmOutcome(followedId, outcome).then((settled) => {
       if (!settled) return;
       setFailure(undefined);
