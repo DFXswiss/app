@@ -483,7 +483,8 @@
         "support",
         "template-",
         "ticket-note",
-        "transaction-document-error"
+        "transaction-document-error",
+        "vip-star"
       ]
     },
     {
@@ -1015,7 +1016,8 @@
         "support-issue-security-type.spec.ts",
         "support-issue-ticket-closed.spec.ts",
         "support-message-origin.spec.ts",
-        "support-staff-security-type.spec.ts"
+        "support-staff-security-type.spec.ts",
+        "support-vip-customer.spec.ts"
       ]
     },
     { "name": "visual/wallet support", "topics": ["wallet support"], "files": ["passkey-wallet-support.spec.ts"] }
