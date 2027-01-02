@@ -28,13 +28,17 @@ const SECRET_IN_TEXT =
   /\$\{(?:\w+\.)*(?:words?!?|plain|mnemonic|wif|secret|privateKey(?:Hex)?)(?:\.(?:slice|substring|split|at|charAt)\([^}]*)?\}/;
 
 /**
- * A check whose failure prints a secret: the list of the requests that carry one, a text that must not contain one, or
- * the words a helper read. Compare first and give `expect` the number or the boolean.
+ * A check whose failure prints a secret: the list of the requests that carry one, a text that must not contain one,
+ * the words a helper read, or the names and wallets that were stored. Compare first and give `expect` the number or the
+ * boolean.
  */
 const SECRET_IN_CHECK = [
   /\bexpect\(\s*\w+\.filter\([^;]*?(?:\bcarries\(|\.includes\((?:\w+\.)*(?:words?!?|mnemonic|wif|[tv]prv|secret|privateKey(?:Hex)?)\))/,
   /\.toContain\((?:\w+\.)*(?:words?!?|mnemonic|wif|[tv]prv|secret|privateKey(?:Hex)?)\)/,
   /\bexpect\(\s*await (?:wordsWithPassword|shownWords|recoveryWords|mnemonicOf)\(/,
+  // What was stored: a secret typed by mistake could be the name or stand in the descriptor of a wallet.
+  /\bexpect\(\s*await (?:storedName|deviceWalletData|accountWallets)\(/,
+  /\bexpect\(\s*await page\.evaluate\(\(\) => window\.localStorage\.getItem\('dfx\.wallet\.labels\.v1'\)\)/,
 ];
 
 /** The text of a whole page, for example for the log of a failure. */
@@ -57,6 +61,39 @@ export function namesSecret(source: string): boolean {
 export function tellsSecret(source: string): boolean {
   if (SECRET_IN_TEXT.test(source)) return true;
   return SECRET_HELPERS.test(source) && [PAGE_TEXT, ...SECRET_IN_CHECK].some((pattern) => pattern.test(source));
+}
+
+const lettersOf = (text: string): string => text.toLowerCase().replace(/[^a-z]/g, '');
+
+/** The words of `words` that stand in `text` by themselves, in any case: no letter and no digit touches them. */
+export function wordsIn(text: string, words: readonly string[]): string[] {
+  return words.filter((word) => new RegExp(`(?<![a-z0-9])${lettersOf(word)}(?![a-z0-9])`, 'i').test(text));
+}
+
+/**
+ * `text` as the report of a failed check may name it: one that holds one of the secret `words`, also URL-encoded, or two
+ * that follow each other, whatever joins them, is left out.
+ */
+export function reportable(text: string, words: readonly string[]): string {
+  let decoded = text;
+  try {
+    decoded = decodeURIComponent(text);
+  } catch {
+    // A text that does not decode is scanned as it is.
+  }
+  const held = wordsIn(`${text}\n${decoded}`, words).length;
+  if (held > 0) return `[left out, ${held} of the shown words in it]`;
+  const letters = lettersOf(decoded);
+  const joined = words.some((word, at) => at > 0 && letters.includes(lettersOf(words[at - 1]) + lettersOf(word)));
+  return joined ? '[left out, shown words joined in it]' : text;
+}
+
+/** An extended private key (xprv, tprv, vprv, …) or a WIF of Bitcoin's mainnet or a test network. */
+const PRIVATE_KEY = /\b(?:[a-zA-Z]prv[1-9A-HJ-NP-Za-km-z]{20,}|[5KL9c][1-9A-HJ-NP-Za-km-z]{50,51})\b/g;
+
+/** `text`, for example a stored descriptor, without the private keys in it. */
+export function withoutPrivateKeys(text: string): string {
+  return text.replace(PRIVATE_KEY, '[private key]');
 }
 
 /**
