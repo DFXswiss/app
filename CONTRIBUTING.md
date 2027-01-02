@@ -982,6 +982,11 @@ build with the switch off has it.
     every 5 seconds. The same holds, whatever the config said before, once the route of the comparison is missing (404)
     or the state names no `refresh` (wallet-api was rolled back). With an open stream and a wallet-api that offers the
     comparison, neither of these periodic reads runs.
+  - Other live updates: with a wallet-api that does not offer the comparison (by its config, the missing route or the
+    state, as above), every other reason that starts the shared loads reads the wallet as well: an event of another
+    kind, the focus, and the return of the tab or of the network. The load every 60 seconds does not, and with this
+    switch off there are none of these reasons. With a wallet-api that offers the comparison none of them reads the
+    wallet by itself; what the return starts there says the comparison below.
   - Timed reads that remain with an open stream: while the Spark session runs, a failed read of the wallet is repeated
     after 1 second, then after twice the time before, up to 15 seconds, until one succeeds; the read of an open invoice
     that did not arrive is repeated after 5 seconds; and an open invoice is read by the clock after its end, which no
