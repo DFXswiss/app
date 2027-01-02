@@ -802,6 +802,20 @@ export function sendRecipientLabel(config: unknown): string {
 }
 
 /**
+ * Whether the Bitcoin account of a Regtest session is only a part of its asset for a wallet-api answering `config`
+ * (partOfAsset of src/components/home/wallet/passkey-desk.tsx): Lightning is on (as in sendRecipientLabel), or wallet-api
+ * offers another network of the test asset (sharesTestAsset of passkey-network-mode.ts). Without wallet-api's portfolio
+ * the home then shows neither the total nor the chart of that account.
+ */
+export function regtestAccountPartial(config: unknown): boolean {
+  const { networks } = (config ?? {}) as { networks?: unknown };
+  return (
+    sendRecipientLabel(config) === SEND_RECIPIENT_LABEL.any ||
+    ['BitcoinTestnet4', 'BitcoinMutinynet', 'Waystone'].some((id) => ownTrue(networks, id))
+  );
+}
+
+/**
  * The way from the camera of Send to an address by hand: its tile Enter or, in the glass design, the button Enter address,
  * which shows while there is no camera picture (the browsers of the harness have no camera, fixtures/qr-camera.ts aside).
  */

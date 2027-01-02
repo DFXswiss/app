@@ -351,7 +351,7 @@ so:
   case of `specs/passkey-spark-identity-proof.spec.ts`, the password wallet cases of
   `specs/passkey-last-passkey.spec.ts` and `specs/passkey-exit.spec.ts`, and the password wallet case of
   `specs/wallet-entry-points.spec.ts` (the password wallet's helpers are in `specs/fixtures/password-wallet.ts`),
-  the Bitcoin case of `specs/passkey-open-crypto-pay.spec.ts`,
+  `specs/passkey-asset-details.spec.ts`, the Bitcoin case of `specs/passkey-open-crypto-pay.spec.ts`,
   `specs/passkey-unconfirmed-forward.spec.ts`, the speed-up specs `specs/passkey-speed-up.spec.ts`, `-races`,
   `-incoming` and `-history` and the on position of `specs/passkey-speed-up-switch.spec.ts`;
 - the three onchain cases that need STG's switches (`transactionPasskeyConfirmation` off, in
@@ -875,8 +875,9 @@ npm ci --ignore-scripts
 node scripts/response-times/measure.js /buy
 ```
 
-`/realunit/insights` needs a test VM of 4 GiB: with 2 GiB the kernel ends a process of the stack for lack of memory, and
-the page is not measured. Put `taskset -c 0` before the command there, so the page still gets one core like every other.
+`/realunit/insights` and `/wallet/ultra` need a test VM of 4 GiB: with 2 GiB the kernel ends a process of the stack for
+lack of memory, and the page is not measured. Measure any other page whose run ends with `Killed` there as well. Put
+`taskset -c 0` before the command there, so the page still gets one core like every other.
 
 The last lines of the output are the records of the run. When the run was made elsewhere (a test VM is deleted
 afterwards), write them to a file and enter them with `node scripts/response-times/update.js <file>`. wallet-api
@@ -930,11 +931,15 @@ Loading the config refuses a file of `specs/shared/` or one that is `true` for d
   Ethereum key in the test process, only `crypto`, proven against ethers by `specs/evm-signer.unit.spec.ts`),
   `guard-final-url.ts` (the name of the header with which the guard marks an answer after any redirect),
   `run-wallet.ts` (the pure rules of the run's wallet: budget, marker decision, texts of a refused call),
+  `failure-evidence.ts` (what a failed test keeps about its page: it listens, reads the address and the headings and
+  takes a picture, reads the route list and the translation files of the repository, and sends nothing),
   `run-wallet-desk.ts` (which desk the glass design owes the run's new wallet, and the ways from it), `master-data.ts`
   (the checks of the languages, countries, currencies and assets, which `specs/master-data-proof.spec.ts` proves to
   fail on a 503, an empty list and a request for the assets without its query), `test-customer.ts` (the sign-in of the
   dedicated test customer, once per run and never a second time, which `specs/test-environments.unit.spec.ts` proves,
-  and the checks of its pages, which `specs/test-customer-proof.spec.ts` proves likewise); so no
+  and the checks of its pages, which `specs/test-customer-proof.spec.ts` proves likewise), `preflight.ts` (the check of
+  the CORS preflight, one `OPTIONS` request per test with the guarded request fixture, which
+  `specs/preflight.unit.spec.ts` proves to fail on a wrong answer); so no
   database helpers, test-data factories, seeding, `regtest.ts` or `api-client.ts`, and no module the list does not know
   yet), or takes
   from `routes.ts` anything but its read-only helpers (`recordVisitedRoute` writes);
@@ -968,7 +973,8 @@ To add a test to an environment:
    feature, `walletApiFeature(request, name)` (`GET /v1/wallet/config` of the run's wallet-api; the test stack's runs
    `loc`, whose features differ from dev's) from `../fixtures/environment`, and give it its topic annotations.
 2. Name every request it sends in that environment's list of `allowed-requests.json` (method, host, path, and what it
-   reads). The list of stg takes reads only (`GET`, `HEAD`), that of prd besides them exactly one write, the sign-in of
+   reads). The list of stg takes reads only (`GET`, `HEAD`, and `OPTIONS`, which only the CORS preflights of
+   `shared/preflight.spec.ts` use), that of prd besides them exactly one write, the sign-in of
    [the test customer](../docs/test-environments.md#the-dedicated-test-customer) (`ALLOWED_WRITES`); loading the config
    refuses every other one there. The list of dev may also name the writes of four tests: the passkey wallet, the key
    pair login, the company sign-in and the sign-in of dev's test customer
@@ -1097,6 +1103,49 @@ E2E_RUN_ENVIRONMENT=stg npx playwright test -c playwright.environments.config.ts
   `environment-results/<environment>/`; no trace is recorded (with its recording on, a page on dev stopped answering
   after a navigation). A blocked error report of the app (`POST /v1/log/clientError`) names in its line what the app
   reported (type, message, route and build, redacted; never the account or the stack).
+- A failed test also keeps where its page went (`specs/fixtures/failure-evidence.ts`; a passed test keeps nothing and
+  pays only for a list in memory). Per page of the test, at most 4: every navigation of the main frame with its time,
+  as Playwright reports it (`framenavigated`, also inside one document) and as the page itself reports it (an init
+  script around `history.pushState` and `history.replaceState` and a `popstate` listener, each with `location.href`
+  right after it, the router's position `history.state.idx`, the length of the history and, for a call, up to 6 frames
+  of the stack that made it); the address Playwright holds at the end (`frame_url`) beside the one the page reads
+  itself (`in_page_url`), so a difference between the two shows; the visible headings (`h1` to `h3` and role heading)
+  that are fixed texts of the app, at most 10, and the number of the other ones (`headings_unknown`); and a
+  screenshot of each page (`failure-evidence-page-<n>.png`). It is written twice:
+  as `failure-evidence.json` in the test's folder under `environment-results/<environment>/` (at most 256 KiB; a
+  longer list loses its middle, counted in `navigations_dropped`) and as lines of the log (`navigation`, one per
+  navigation, and `failure-evidence`, one per page), because the folder is emptied when the next run starts and the
+  log is what stays. Because it stays, the evidence holds no text that can be data: a text of the page is written only
+  when the repository knows it as a fixed text, and everything else leaves a fixed marker or a count.
+  - An address: the origin only when it is the app's or the API's of the run, else `[other origin]`; of the path each
+    segment that is a fixed segment of a route of `src/App.tsx` (`/tx/[removed]/assign`), every other segment (an id,
+    a secret, a name) `[removed]`; of the query the name of a parameter the app knows (`APP_PARAMS`, after
+    `urlParamsToRemove` of `src/contexts/app-handling.context.tsx`) and the value only of `lang` (a language the app has: English or one with a translation file) and of
+    `route` (a path of fixed route segments), so `feature=[removed]` and `session=[removed]`; a name the app does not
+    know and a parameter without `=` leave `[removed]`; never a user name, a password or a fragment. An address of
+    another scheme keeps a known scheme only (`data:[removed]`).
+  - A heading: only a text of the app's translation files without a placeholder (`src/translations/languages`: the
+    English texts, which are the keys, and their translations; compared without regard to case and spacing, and
+    written as the file has it). A heading that is a name, an amount, a file name or a text with a placeholder
+    (`{{name}}`) is counted in `headings_unknown` and never written, not even in part.
+  - A stack frame: the script's address only when the app's own origin of the run delivered exactly this address to the page in this run as a script file of the build: an answer with an ok status and a JavaScript content type for `/static/js/main.<hash>.js`, `/static/js/runtime-main.<hash>.js` or `/static/js/<n>.<hash>.chunk.js` (the hash eight hex digits), without a query. Every other address is `[other script]`: a file nobody delivered, one answered with a page in place of a missing file, a chunk with a name of its own, and any address beyond the 300 a page keeps. Its line and column are numbers; the name of the function is never written, since nothing can compare it with anything known. A live run blocks service workers and routes every request through the guard, which switches the browser's cache off, so every script of the app reaches its page with an answer the recorder sees.
+  - The name of the test (`test`): the path of its spec file and each title that stands in that file as it is written; a title made at run time leaves `[title]`. Its `status`: one of the runner's five.
+  - An error (`state_error`, `screenshot_error`): one of the fixed reasons `the page is closed`,
+    `no answer within <n> ms`, `the page or the browser went away` and `failed`, never the text of the error. The name of an error a
+    history call threw (`threw`): one of a fixed list (`SecurityError`, `DataCloneError`, …), else `other error`.
+  - Never the document's title, a request or response body, a header, a cookie or the page's storage.
+  - So every field is a number, a time, a value of a fixed list, a text compared with what the repository or the run knows, or a marker; none is kept because of its form alone. The note stderr gets when the evidence cannot be written is a fixed text with a known code of a file system error (`ENOSPC`), never the text of the error or the name of the test.
+
+  The tests image carries the route list and the translation files for this (`/work/app-source`,
+  `images/playwright/Dockerfile`); where one of them cannot be read, nothing of its kind is written. The screenshot is
+  a picture of the page and shows what the page shows, data included (**Screenshots** below); it is a file of the
+  run's output folder and never a line of the log. The list holds 300 navigations per page (the
+  first 50 and the newest), reading a page that no longer answers ends after 3 s and its picture after 5 s, each with
+  its reason in `state_error` or `screenshot_error`, and the evidence itself never fails a test. A page of a context a
+  spec opens itself with `browser.newContext` outside the fixtures `context` and `runWallet` is not in it. Proven by
+  `specs/failure-evidence.unit.spec.ts` (the rules, without a browser) and `specs/environment-run.spec.ts` (a failing
+  and a passing stand-in test in a real browser).
+
 - When no file is `true` for the environment, the run says so and ends with exit code 3, no test run and no pass.
 
 ### The run's wallet (`runWallet`)
@@ -1154,7 +1203,7 @@ test('the desk shows the settings', { annotation: [/* topic-group, topic-label *
   itself, each connection one line. Without this the stream ran into the guard's 30 s limit (`timed_out`) and held the
   end of every test that waited for it.
 - **Screenshots** (security, low). A failed test keeps its screenshot (`screenshot: 'only-on-failure'`), also of the
-  wallet page. If `wallet-security.spec.ts` fails while the 12 recovery words show, they are in that screenshot. They
+  wallet page, and the picture of each page in its failure evidence (`failure-evidence-page-<n>.png`) shows the same. If `wallet-security.spec.ts` fails while the 12 recovery words show, they are in that screenshot. They
   belong to the run's throwaway wallet on dev, which holds nothing and is used by no one after the run; the screenshots
   stay on the checker VM (14 days) and are not published. The spec hides the words right after its assertion. The
   same holds for the word check ("Check my words"): its screenshot may show the words and their choices, while the run

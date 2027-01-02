@@ -2538,7 +2538,9 @@ a function strictly requires, each place with its reason.** This is binding:
      page load and only the device can hold its access credential; it holds no wallet datum, and a logout or a launch
      removes it.
    - The time of the last reload after a chunk-load error (`localStorage` key `dfx.chunkReloadAt`). Required, because
-     the guard against an endless reload must outlive the reload it starts; it holds only that time.
+     the guard against an endless reload must outlive the reload it starts; it holds only that time. The reload after
+     the main script of the build did not load (`public/boot-recovery.js`) is the same function at the start of the
+     page: it reads and writes the same time in the same form, and keeps nothing else.
    - The link parameters of the app (`localStorage` key `dfx.srv.queryParams`) other than `invite`: the parameters of
      a link or partner integration (for example `wallet`, `refcode`, `blockchain` or the asset of a flow). Required,
      because the flow a link configures must outlive a reload and the sign-in, which may leave the page (a mail link, a

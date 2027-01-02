@@ -80,12 +80,117 @@ test('the API is built with its assets and the types its decorated fields need',
   assert.ok(!fs.existsSync(path.join(dist, 'plain.spec.js')));
 });
 
+// A backend whose classes note the types of their columns; `files` come in addition.
+function buildColumns(t, files) {
+  const compilerOptions = {
+    module: 'commonjs',
+    moduleResolution: 'node10',
+    target: 'es2023',
+    outDir: './dist',
+    emitDecoratorMetadata: true,
+    experimentalDecorators: true,
+    isolatedModules: true,
+  };
+  const root = directoryWith(t, {
+    'package.json': '{}',
+    'nest-cli.json': '{"compilerOptions":{"assets":[]}}',
+    'tsconfig.build.json': JSON.stringify({ compilerOptions, exclude: ['dist'] }),
+    'src/column.ts': `
+      export const types: Record<string, unknown> = {};
+      (Reflect as any).metadata = (_: string, type: unknown) => (__: object, name: string) => { types[name] ??= type; };
+      export const Column = () => (_: object, __: string) => undefined;`,
+    'src/types.ts': `
+      import { Kind } from './kind';
+      export { Kind };
+      export enum Level { LOW, HIGH = 5 }
+      export enum Mixed { A = 'a', ONE = 1 }
+      export type Text = string;
+      export type Name = 'x' | 'y';
+      export type OneKind = Exclude<Kind, Kind.B>;
+      export type Count = 1 | 2;
+      export type Shape = { a: string };`,
+    'src/kind.ts': "export enum Kind { A = 'a', B = 'b' }",
+    ...files,
+  });
+  fs.mkdirSync(path.join(root, 'node_modules'), { recursive: true });
+  fs.symlinkSync(path.join(ROOT, 'node_modules', 'typescript'), path.join(root, 'node_modules', 'typescript'));
+  build(root);
+  return (name) => {
+    require(path.join(root, 'dist', 'src', name));
+    return require(path.join(root, 'dist', 'src', 'column.js')).types;
+  };
+}
+
+test('a column gets the type of the full type check when its type is imported with `import type`', (t) => {
+  const load = buildColumns(t, {
+    'src/thing.entity.ts': `
+      import { Column } from './column';
+      import type { Count, Kind, Level, Mixed, Name, OneKind, Shape, Text } from './types';
+      import { type Name as Inline } from './types';
+      import type { Foreign } from 'foreign';
+      export class Thing {
+        @Column() kind: Kind;
+        @Column() level?: Level;
+        @Column() mixed: Mixed;
+        @Column() text: Text;
+        @Column() name: Name | null;
+        @Column() inline: Inline;
+        @Column() oneKind: OneKind;
+        @Column() count: Count;
+        @Column() shape: Shape;
+        @Column() names: Name[];
+        @Column() foreign: Foreign;
+      }`,
+    // Columns an entity embeds, in a file of another name.
+    'src/address.ts': `
+      import { Column } from './column';
+      import type { Text } from './types';
+      export class Address {
+        @Column() embedded: Text;
+      }`,
+    'node_modules/foreign/package.json': '{"name":"foreign","version":"1.0.0","types":"index.d.ts"}',
+    'node_modules/foreign/index.d.ts': "export * from './kinds';",
+    'node_modules/foreign/kinds.d.ts': "export declare enum Foreign { A = 'a' }",
+  });
+
+  load('address.js');
+  assert.deepEqual(load('thing.entity.js'), {
+    embedded: String,
+    kind: String,
+    level: Number,
+    mixed: Object,
+    text: String,
+    name: String,
+    inline: String,
+    oneKind: String,
+    count: Number,
+    shape: Object,
+    names: Array,
+    foreign: String,
+  });
+});
+
+test('a column whose type cannot be determined stops the build and is named', (t) => {
+  const entity = (from) => ({
+    'src/thing.entity.ts': `
+      import { Column } from './column';
+      import type { Lost } from '${from}';
+      export class Thing {
+        @Column() lost: Lost;
+      }`,
+  });
+
+  for (const from of ['./missing', 'missing']) {
+    assert.throws(() => buildColumns(t, entity(from)), /thing\.entity\.ts: cannot determine the type of lost/);
+  }
+});
+
 test('the type of an imported name is read from what is there at run time', () => {
   assert.equal(typeOf(Map, true), Map);
   assert.equal(typeOf({ A: 'a' }, true), String);
   assert.equal(typeOf({ 0: 'LOW', LOW: 0 }, true), Number);
   assert.equal(typeOf({ A: 'a', ONE: 1 }, true), Object);
-  assert.equal(typeOf(false, true), String);
+  assert.throws(() => typeOf(false, true), /cannot determine the type of a column/);
   assert.equal(typeOf(false, false), Object);
 });
 

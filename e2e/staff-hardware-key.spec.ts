@@ -15,6 +15,7 @@ import { withStaffCapabilities } from './helpers/staff-capabilities';
  */
 
 const STAFF_ACCOUNT = 9001;
+const STAFF_MAIL = 'staff@example.com';
 const FINGERPRINT = 'SHA256:q3H7Vb2kTq9N0yJm4sXcW1zLr8Pf6EaGd5UuKo2iBhY';
 const OTHER_FINGERPRINT = 'SHA256:Zx9Lm2Qp7Rt4Vw1Ny6Bc3Df8Gh5Jk0Ls2Ae4Io6Uy8T';
 // the WebAuthn credential a registration in the browser stores
@@ -406,6 +407,7 @@ async function installSyntheticApi(page: Page, scenario: Scenario, keys: KeyList
           {
             id: STAFF_ACCOUNT,
             accountId: STAFF_ACCOUNT,
+            mail: STAFF_MAIL,
             activeAddress: { address: '0x0000000000000000000000000000000000000001' },
             addresses: [],
             kyc: { level: 50, status: 'Completed' },
@@ -1139,9 +1141,17 @@ test.describe('Approval of a YubiKey registered on the dashboard', () => {
     await expect(page.getByRole('heading', { name: heading })).toBeVisible();
   }
 
+  /** The list with the signed-in account, whose e-mail address comes with an answer of its own, and the reload. */
+  async function expectChoice(page: Page): Promise<void> {
+    await expect(page.getByRole('heading', { name: CHOOSE })).toBeVisible();
+    await expect(page.getByText(STAFF_MAIL, { exact: true })).toBeVisible();
+    await expect(page.getByText(`DFX-Konto ${STAFF_ACCOUNT}`, { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Erneut prüfen' })).toBeEnabled();
+  }
+
   test('01 one key waits, nothing is chosen yet', async ({ page }) => {
     await openApproval(page);
-    await expect(page.getByRole('heading', { name: CHOOSE })).toBeVisible();
+    await expectChoice(page);
     await expect(page.getByRole('radio')).not.toBeChecked();
     await expect(page.getByRole('button', { name: APPROVE })).toBeDisabled();
     await shot(page, 'hardware-key-approve-01-one-key.png');
@@ -1151,6 +1161,7 @@ test.describe('Approval of a YubiKey registered on the dashboard', () => {
     await openApproval(page, { waiting: [FIRST_KEY, SECOND_KEY] });
     await page.getByRole('radio', { name: new RegExp(SECOND_KEY.comparisonCode) }).check();
     await expect(page.getByRole('button', { name: APPROVE })).toBeEnabled();
+    await expectChoice(page);
     await shot(page, 'hardware-key-approve-02-several-keys.png');
   });
 
@@ -1219,7 +1230,7 @@ test.describe('Approval of a YubiKey registered on the dashboard', () => {
 
   test('16 the menu names the page while the API offers the approval', async ({ page }) => {
     await openApproval(page);
-    await expect(page.getByRole('heading', { name: CHOOSE })).toBeVisible();
+    await expectChoice(page);
     await page.getByRole('button', { name: 'Menü öffnen' }).click();
     // inside the menu: the title of the page has the same words
     const menu = page.locator('#dfx-navigation-menu');
@@ -1251,6 +1262,7 @@ test.describe('Approval of a YubiKey registered on the dashboard', () => {
     await expect(page.getByText('Der YubiKey, den du gewählt hast, wartet nicht mehr auf die Freigabe.')).toBeVisible();
     await expect(page.getByRole('radio')).toHaveCount(1);
     await expect(page.getByRole('radio')).not.toBeChecked();
+    await expectChoice(page);
     await shot(page, 'hardware-key-approve-19-choice-left.png');
   });
 

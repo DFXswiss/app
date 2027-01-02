@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { ReactNode } from 'react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
-import { WALLET_ROUTES, WALLET_TX_ROUTE } from '../components/home/wallet/passkey-wallet-routes';
+import { WALLET_ASSET_ROUTE, WALLET_ROUTES, WALLET_TX_ROUTE } from '../components/home/wallet/passkey-wallet-routes';
 import { FeatureFlags } from '../config/feature-flags';
 import HomeScreen from '../screens/home.screen';
 
@@ -123,7 +123,11 @@ function renderAt(hostname: string, path: string, search = '') {
   );
 }
 
-const walletPaths = WALLET_ROUTES.map((route) => (route === WALLET_TX_ROUTE ? '/wallet/tx/abc' : route));
+const PATH_OF_ROUTE: Record<string, string> = {
+  [WALLET_TX_ROUTE]: '/wallet/tx/abc',
+  [WALLET_ASSET_ROUTE]: '/wallet/asset/BTC',
+};
+const walletPaths = WALLET_ROUTES.map((route) => PATH_OF_ROUTE[route] ?? route);
 
 // Every case of the entry points sets the switch walletEntryPoints itself, whatever src/config/features/ holds.
 const configuredEntryPoints = FeatureFlags.walletEntryPoints;
@@ -143,7 +147,8 @@ describe.each([
     FeatureFlags.walletEntryPoints = on;
   });
 
-  it('covers every wallet route, including the transaction page', () => {
+  it('covers every wallet route, including the transaction and the asset page', () => {
+    expect(walletPaths).toContain('/wallet/asset/BTC');
     expect(walletPaths).toContain('/wallet');
     expect(walletPaths).toContain('/wallet/receive');
     expect(walletPaths).toContain('/wallet/send');
