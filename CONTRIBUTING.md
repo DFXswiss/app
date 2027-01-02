@@ -674,9 +674,21 @@ build with the switch off has it.
   sell form as before. Both positions run the same logic (`src/hooks/sell-shared.hook.ts`: the lists, the quote with
   its exact price, what an answer means, the balance and the payment from the wallet), and neither has a route of its
   own: both ask the DFX API's sell quote (`PUT /v1/sell/paymentInfos` and its exact price) and the account's bank
-  accounts, and pay through wallet-api. The one request only the position on sends is the confirmation's read of the
-  payment's state at wallet-api (`loadPasskeyPaymentStatus`, the read of the wallet's transaction page); a payment it
-  names as refused, not sent or cancelled shows that state alone, without the payout. `window.__dfxWalletSellFlowOff` switches it off at runtime,
+  accounts, and pay through wallet-api. Both follow the state of a sent Bitcoin payment at wallet-api
+  (`useSubmittedPayment` of `src/components/home/wallet/passkey-payment-status.ts`: the account answer, read again on
+  every live event of `walletLiveUpdates` that is not about the Spark wallet alone, and by no poll of its own: only the
+  shared load every 60 seconds while the stream is down and the repetition of a failed read run on a timer). The
+  confirmation starts from the last row of the payment the session knows (read after a submit that was refused, or by an
+  earlier page), where there is one, and a later read without the payment, or none, keeps it. A Bitcoin payment it
+  names as refused or not sent can still be confirmed, since no field proves that it never reached the network
+  (`sentNotFinal` of `src/components/home/wallet/passkey-submit.ts`): the confirmation stays, says that the outcome is
+  open and offers no new sale. A payment that is being or was cancelled shows that state alone in both positions,
+  without the payout. Only the position on names the other states, and a sped-up payment is a confirmed sale there. The
+  payment of an EVM sale, which only the
+  position on offers, is not followed, since the Bitcoin account does not know it: the confirmation asks wallet-api for
+  its state once, when it opens, so a later change of that state does not reach it, which remains a defect under point 8
+  of the [hard rule on events](#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based).
+  `window.__dfxWalletSellFlowOff` switches it off at runtime,
   never on (above). `src/__tests__/wallet-trade.test.tsx` and `src/__tests__/wallet-trade-sell-switch.test.ts` test
   both positions; `e2e/wallet-sell-bank-account-dialog.spec.ts`, `e2e/wallet-trade-unavailable.spec.ts` and the
   full-stack cases named "switch walletSellFlow off" run the position off with that override.
@@ -943,15 +955,29 @@ build with the switch off has it.
 - `walletLiveUpdates` (live updates of the open DFX Web Wallet): when it is off, the wallet sends no request to
   `GET /v1/wallet/events`, and no event, no focus and no return of the tab starts the shared loads of the wallet (the
   account with its outgoing payments, the history, the portfolio and the transaction pages). When it is on, the open
-  wallet runs these loads again in the background when the window gets the focus or the tab becomes visible, and, while
-  wallet-api's `GET /v1/wallet/config` answers `features.liveUpdates: true` (DFXswiss/wallet-api#171), it reads
-  wallet-api's event stream while the tab is visible and runs them on every event (`ready`, `changed`) except a `changed`
-  that names only the kind `spark`, with a load every 60 seconds only while the stream is down
+  wallet runs these loads again in the background when the window gets the focus or the tab becomes visible, and, unless
+  wallet-api's `GET /v1/wallet/config` answers without `features.liveUpdates: true` (DFXswiss/wallet-api#171), it reads
+  wallet-api's event stream while the tab is visible (after a failed read of the config the stream itself is asked, and
+  a 401 or a 403 ends it). The pages outside the wallet that follow a payment of its open session (`/sell`, `/sell/info`
+  and the fiat balance page, `useSubmittedPayment`) run the same live updates while they show the payment, also once it
+  is in a block; every page of one session shares one stream. The shared loads run on `ready` and on every `changed`
+  that does not name the Spark wallet alone (a `changed` with only the kind `spark` goes to the screens of the Spark
+  wallet, which read only the Spark data, and loads nothing else), with a load every 60 seconds only while the stream is
+  down
   (`passkey-live.ts`, `src/util/wallet-event-stream.ts`, the third named exception of the
   [Wallet client rule](#wallet-client-rule)). A stream that worked for more than 30 seconds is opened again at once when
   it ends. A shared background load keeps what the screens show until its answer is in and shows no failure: one that
   cannot reach wallet-api does not start the offline view of `walletOfflineView` either, so a sheet open on the desk
-  stays (a load the visitor starts, such as Reload data, does), and one that succeeds ends it. While the browser is
+  stays (a load the visitor starts, such as Reload data, does), and one that succeeds ends it. A failed load of the
+  account answer after an event is repeated after 1 s, 2 s, 4 s ... up to 30 s (each wait is half to the whole of its
+  step) until it succeeds, on the desk, the transaction page of a Bitcoin payment and the pages that follow a payment;
+  an answer that repeating cannot change (4xx other than 408 and 429) ends the repetition. Only this load is repeated:
+  once it succeeds, nothing repeats a failed read of the merged history (`passkey-business-history.tsx`) or of the
+  portfolio (`passkey-desk.tsx`), nor that of the page of an entry of the merged history
+  (`passkey-business-detail.tsx`); they keep what they showed until the next event, the focus or a reload. A refused
+  payment shows on the desk all the same, since it comes from the account answer. That these reads are not repeated
+  remains a defect under point 8 of the
+  [hard rule on events](#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based). While the browser is
   offline the stream is closed and this switch starts no retry, poll or shared load; back online the stream opens again
   and the screens load once. A config
   that cannot be read opens the stream at once, so that the page is never without events (a wallet-api with the feature
@@ -966,8 +992,13 @@ build with the switch off has it.
   `e2e/passkey-spark-live.spec.ts` records its time from the event to the screen.
   `e2e-stack/specs/passkey-wallet.spec.ts` shows a payment unconfirmed and then confirmed without a page reload.
   Under the [hard rule on events](#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based) an open wallet
-  that runs without the stream is a defect. The load every 60 seconds is a safety net that no page may depend on, and a
-  change it finds before an event did is logged as a defect of the event path (point 6, `noteNews`). The background
+  that runs without the stream is a defect. The load every 60 seconds is the safety net of point 6 of that rule, which no
+  page may depend on: a stream
+  that ended or failed is tried again after at most 30 seconds, one without a byte for 45 seconds counts as ended, and the
+  `ready` of the new stream delivers what was missed, and a change of the balance,
+  the chain rows or a payment (its status, its cancellation or its faster version) that the load finds first is logged as
+  a defect of the event path (`noteNews`, without data of the wallet). It does not yet compare the merged history, the portfolio and the fiat balances, which remains a defect
+  under point 8. The background
   loads on focus and on the tab's return start before the config answers; its answer only opens or ends the stream and
   drops no pending load. The timed reads of the Spark wallet that stand in for events do not yet meet point 6 of that
   rule and are a defect under point 8: they run in place of the stream while there is none, so the user depends on them,
@@ -1117,7 +1148,8 @@ build with the switch off has it.
   the Lightning send of the page on the lookup wallet-api made, with the device's own check of the invoice (D1)
   unchanged. Bitcoin on-chain is signed as every Bitcoin payment (`gatedSend`), and the provider of the link broadcasts
   it, never this device; the device cannot compare its address and amount with the DFX API, since the wallet client rule
-  names no exception for it. The app stores no payment: after a reload the transaction page of an on-chain payment that
+  names no exception for it. While a Bitcoin payment that may have been sent is kept on the send page, the view does not
+  open: the link is then paid over Lightning as any payment link, or not at all. The app stores no payment: after a reload the transaction page of an on-chain payment that
   is still on its way opens the view again by the `openCryptoPayId` of wallet-api's account answer
   (`src/__tests__/passkey-tx-detail.test.tsx`), and a failed read of the config counts as off there. While the feature
   is off, nothing of it shows, no request goes to its routes and a payment link goes where the destination check sends
