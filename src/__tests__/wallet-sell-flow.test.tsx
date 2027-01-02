@@ -1956,14 +1956,16 @@ describe('WalletSellFlow for an EVM asset', () => {
 
   // The state is matched by the payment's transaction alone: it needs no key, so an account with a passkey (PRF) and
   // one with e-mail and password get the same.
-  // The PRF session holds the key ring of its words, the password session its password wallet and no key ring.
-  it.each([
-    ['a passkey (PRF)', { token: 'session', keys: { wipe: jest.fn() } }],
+  // Both sessions hold the key ring of their words; the password session holds its password wallet beside it.
+  const keys = { wipe: jest.fn() };
+  const SESSIONS: [string, NonNullable<typeof mockOpenPasskey>][] = [
+    ['a passkey (PRF)', { token: 'session', keys }],
     [
       'e-mail and password',
-      { token: 'session', password: { unlocked: true }, email: { address: 'person@example.com' } },
+      { token: 'session', keys, password: { unlocked: true }, email: { address: 'person@example.com' } },
     ],
-  ])(
+  ];
+  it.each(SESSIONS)(
     'shows the state of one payment never for another, in a session of %s: a new payment starts with the general title',
     async (_name, session) => {
       mockOpenPasskey = session;
@@ -1996,7 +1998,7 @@ describe('WalletSellFlow for an EVM asset', () => {
 
   // The same return with the live updates of the open wallet and their event stream running beside the confirmation,
   // as in the wallet.
-  describe('with the live updates of the open wallet and their event stream', () => {
+  describe.each(SESSIONS)('with the live updates and the event stream of a session of %s', (_name, session) => {
     interface Handlers {
       signal: AbortSignal;
       onOpen: () => void;
@@ -2025,7 +2027,7 @@ describe('WalletSellFlow for an EVM asset', () => {
         return new Promise<void>((resolve) => handlers.signal.addEventListener('abort', () => resolve()));
       });
       FeatureFlags.walletLiveUpdates = true;
-      mockOpenPasskey = { token: 'session' };
+      mockOpenPasskey = session;
       stop = startLiveUpdates('session', true);
     });
     afterEach(() => {
@@ -2093,7 +2095,7 @@ describe('WalletSellFlow for an EVM asset', () => {
       expect(mockTrade.payments.status).toHaveBeenCalledTimes(2);
       await returned.answer('broadcast');
       expect(doneTitle()).toHaveTextContent('Sale waits for confirmation');
-      // The open stream alone asks for nothing more.
+      // No further read follows while the first event has not come.
       await advance(LIVE_DEBOUNCE_MS * 2);
       expect(mockTrade.payments.status).toHaveBeenCalledTimes(2);
       // The first event comes late: what the stream missed until then comes with a load of its own.
