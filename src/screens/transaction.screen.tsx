@@ -360,7 +360,7 @@ interface TransactionRefundProps {
   setError: (error: string) => void;
 }
 
-function TransactionRefund({ id, secret, session, setError }: TransactionRefundProps): JSX.Element {
+export function TransactionRefund({ id, secret, session, setError }: TransactionRefundProps): JSX.Element {
   const { state } = useLocation();
   const { navigate } = useNavigation();
   const { translate, translateError, allowedCountries } = useSettingsContext();
@@ -375,8 +375,12 @@ function TransactionRefund({ id, secret, session, setError }: TransactionRefundP
   const { read, once } = useBoundRequests(pageKey(id, secret, session));
 
   const [isLoading, setIsLoading] = useState(false);
-  const [refundDetails, setRefundDetails] = useState<RefundDetails>();
-  const [transaction, setTransaction] = useState<Transaction>();
+  // What the page loaded, each with the id it was asked for: the page sends a refund only when that id is the one of
+  // its address.
+  const [refund, setRefundLoaded] = useState<{ askedFor: string; details: RefundDetails }>();
+  const [loaded, setLoaded] = useState<{ askedFor: string; transaction: Transaction }>();
+  const refundDetails = refund?.details;
+  const transaction = loaded?.transaction;
   const [localError, setLocalError] = useState<string>();
   const [rejectionMessage, setRejectionMessage] = useState<string>();
 
@@ -392,7 +396,7 @@ function TransactionRefund({ id, secret, session, setError }: TransactionRefundP
   useEffect(() => {
     if (!transaction) {
       read(() => getTransactionByUid(id))
-        .then(setTransaction)
+        .then((answer) => setLoaded({ askedFor: id, transaction: answer }))
         .catch((error: ApiError) => setError(error.message ?? 'Unknown error'));
     }
   }, [id, transaction]);
@@ -410,7 +414,7 @@ function TransactionRefund({ id, secret, session, setError }: TransactionRefundP
 
       once(loadRefund)
         .then((response) => {
-          setRefundDetails(response);
+          setRefundLoaded({ askedFor: refundId, details: response });
           if (response.expiryDate) {
             const timeout = new Date(response.expiryDate).getTime() - Date.now();
             if (refetchTimeout.current) clearTimeout(refetchTimeout.current);
@@ -448,8 +452,13 @@ function TransactionRefund({ id, secret, session, setError }: TransactionRefundP
   });
 
   async function onSubmit(data: FormData) {
-    // The page sends a refund only for the transaction its address names.
-    if (transaction?.uid !== id) return;
+    // The page sends a refund only with data that was asked for the id of its address; otherwise it shows an error.
+    if (loaded?.askedFor !== id || refund?.askedFor !== id) {
+      setError(
+        translate('screens/error', 'Please reload this page. If this problem persists, please contact our support.'),
+      );
+      return;
+    }
 
     setIsLoading(true);
     setLocalError(undefined);

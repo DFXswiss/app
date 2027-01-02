@@ -458,8 +458,9 @@ jest.mock('src/util/client-error', () => ({
 
 import { Utils } from '@dfx.swiss/react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { createMemoryRouter, RouterProvider } from 'react-router-dom';
-import TransactionScreen from '../screens/transaction.screen';
+import { type JSX, useState } from 'react';
+import { createMemoryRouter, MemoryRouter, RouterProvider } from 'react-router-dom';
+import TransactionScreen, { TransactionRefund } from '../screens/transaction.screen';
 
 // GET /v1/country also answers the native name and the ISO alpha-3 code.
 const COUNTRY_CH = { symbol: 'CH', symbol3: 'CHE', name: 'Switzerland', foreignName: 'Schweiz' };
@@ -1860,20 +1861,56 @@ describe('TransactionRefund bound to its transaction, secret and session', () =>
     expect(screen.getByRole('button', { name: 'Confirm refund' })).toBeEnabled();
   });
 
-  it('sends no refund when the transaction it loaded is not the one of its address', async () => {
-    mockGetTransactionByUid.mockImplementation(() => Promise.resolve(otherTx()));
-    renderRefund(FIRST_PATH);
+  it('sends exactly one refund for the id of its address when the transaction it loaded names another uid', async () => {
+    mockGetTransactionByUid.mockImplementation(() => Promise.resolve(firstTx()));
+    renderRefund(`/tx/Q123/${ACTION_SECRET}/refund`);
     await waitForRefundFormLoaded();
+    expect(mockGetTransactionByUid).toHaveBeenCalledWith('Q123');
 
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm refund' }));
     });
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/tx/Q123'));
+
+    expect(mockSetGuestRefund).toHaveBeenCalledTimes(1);
+    expect(mockSetGuestRefund).toHaveBeenCalledWith('Q123', ACTION_SECRET, {
+      refundTarget: undefined,
+      creditorData: undefined,
+    });
+    expect(mockSetTransactionRefundTarget).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+  });
+
+  it('shows an error and sends nothing when its data was asked for another id than the one of its address', async () => {
+    mockGetTransactionByUid.mockImplementation((uid: string) =>
+      Promise.resolve(uid === 'T123' ? firstTx() : otherTx()),
+    );
+    // the page alone, without the key its screen gives it: the id changes under the data it holds
+    function Page({ id }: { id: string }): JSX.Element {
+      const [error, setError] = useState<string>();
+      return error ? (
+        <p data-testid="error-hint">{error}</p>
+      ) : (
+        <TransactionRefund id={id} secret={ACTION_SECRET} setError={setError} />
+      );
+    }
+    const page = (id: string) => (
+      <MemoryRouter>
+        <Page id={id} />
+      </MemoryRouter>
+    );
+    const view = render(page('T123'));
+    await waitForRefundFormLoaded();
+
+    await act(async () => view.rerender(page('T456')));
+    expect(mockGetTransactionByUid).toHaveBeenCalledTimes(1);
     await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 50));
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm refund' }));
     });
 
-    expect(mockSetTransactionRefundTarget).not.toHaveBeenCalled();
+    expect(await screen.findByTestId('error-hint')).toHaveTextContent('Please reload this page.');
     expect(mockSetGuestRefund).not.toHaveBeenCalled();
-    expect(mockNavigate).not.toHaveBeenCalledWith('/tx/T123');
+    expect(mockSetTransactionRefundTarget).not.toHaveBeenCalled();
+    expect(mockNavigate).not.toHaveBeenCalled();
   });
 });
