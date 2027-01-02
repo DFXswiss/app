@@ -658,6 +658,80 @@ describe('SessionUserProvider', () => {
       expect(mockGetUser).toHaveBeenCalledTimes(5);
     });
 
+    // The SDK replaces its user, and while the load of that dispute runs a reader asks for a reason. When the load of the
+    // dispute fails first, the load of the reason carries the dispute: the reason keeps its place and no try is planned.
+    it('leaves a failed load of a dispute to a later load of a reason, whose answer confirms the reason', async () => {
+      jest.useFakeTimers();
+      const view = render(refreshTree());
+      await answer(0, partnerUser);
+      mockSdkUser = { name: 'sdk of unknown age', accountId: 1 };
+      view.rerender(refreshTree());
+      await refresh('S');
+      expect(mockGetUser).toHaveBeenCalledTimes(3);
+      const before = current.askAgain as number;
+
+      await fail(1);
+      await act(async () => jest.advanceTimersByTime(600000));
+      await act(async () => window.dispatchEvent(new Event('online')));
+      expect(mockGetUser).toHaveBeenCalledTimes(3);
+      expect(current).toMatchObject({ isDisputed: true, askAgain: before });
+      await refresh('S');
+      expect(mockGetUser).toHaveBeenCalledTimes(3);
+
+      await answer(2, { name: 'fresh' });
+      expect(shown()).toBe('fresh');
+      expect(current).toMatchObject({ isDisputed: false, confirmedReason: 'S', askAgain: before });
+      await refresh('S');
+      await act(async () => jest.advanceTimersByTime(600000));
+      expect(mockGetUser).toHaveBeenCalledTimes(3);
+    });
+
+    // As above, but the load of the reason fails too: the dispute is tried again, and that try carries the reason.
+    it.each([
+      ['after the wait', () => act(async () => jest.advanceTimersByTime(RETRY_DELAYS_MS[0]))],
+      ['when the browser is online again', () => act(async () => window.dispatchEvent(new Event('online')))],
+    ])('retries the dispute with the reason %s when the later reason load fails too', async (_, tryAgain) => {
+      jest.useFakeTimers();
+      const view = render(refreshTree());
+      await answer(0, partnerUser);
+      mockSdkUser = { name: 'sdk of unknown age', accountId: 1 };
+      view.rerender(refreshTree());
+      await refresh('S');
+      await fail(1);
+      await act(async () => jest.advanceTimersByTime(600000));
+      await fail(2);
+      expect(mockGetUser).toHaveBeenCalledTimes(3);
+      expect(current.isDisputed).toBe(true);
+
+      await tryAgain();
+      expect(mockGetUser).toHaveBeenCalledTimes(4);
+      await refresh('S');
+      expect(mockGetUser).toHaveBeenCalledTimes(4);
+      await answer(3, { name: 'fresh' });
+      expect(current).toMatchObject({ isDisputed: false, confirmedReason: 'S' });
+    });
+
+    // A new replacement of the SDK's user starts a new dispute load, which carries the reason: a failed load of the reason
+    // that carried the dispute before plans no try of its own.
+    it('plans no try for a failed load of a reason that carried a dispute once a new dispute load runs', async () => {
+      jest.useFakeTimers();
+      const view = render(refreshTree());
+      await answer(0, partnerUser);
+      mockSdkUser = { name: 'sdk of unknown age', accountId: 1 };
+      view.rerender(refreshTree());
+      await refresh('S');
+      await fail(1);
+      mockSdkUser = { name: 'another sdk user', accountId: 1 };
+      view.rerender(refreshTree());
+      expect(mockGetUser).toHaveBeenCalledTimes(4);
+
+      await fail(2);
+      await act(async () => jest.advanceTimersByTime(600000));
+      expect(mockGetUser).toHaveBeenCalledTimes(4);
+      await answer(3, { name: 'fresh' });
+      expect(current).toMatchObject({ isDisputed: false, confirmedReason: 'S' });
+    });
+
     // A load of a dispute that fails after the provider is gone no longer counts: it plans no try, and neither does the
     // browser coming back online.
     it('plans no try when the load of a dispute fails after the provider is gone', async () => {

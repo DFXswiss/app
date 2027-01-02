@@ -132,10 +132,13 @@ const REFUND = {
   fee: { dfx: 3, bank: 1, network: 1 },
 };
 
+// The app counts a user only for the account of its session (src/contexts/session-user.context.tsx).
+const STAFF_ACCOUNT = 1;
+
 function staffJwt(): string {
   const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
   return `${encode({ alg: 'none', typ: 'JWT' })}.${encode({
-    account: 1,
+    account: STAFF_ACCOUNT,
     user: 1,
     role: 'Admin',
     hardwareKey: 1, // a proven staff session: the hardware-key gate lets it through
@@ -177,6 +180,7 @@ async function installSyntheticApi(page: Page): Promise<string[]> {
           withStaffCapabilities(
             {
               id: 1,
+              accountId: STAFF_ACCOUNT,
               activeAddress: { address: '0x0000000000000000000000000000000000000001' },
               addresses: [],
               kyc: { level: 50, status: 'Completed' },

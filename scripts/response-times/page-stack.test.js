@@ -387,6 +387,82 @@ test('options that need one the build switches off do not stop it', (t) => {
   }
 });
 
+test('a file the configuration does not list is built when another one imports it', (t) => {
+  const { load } = buildColumns(t, {
+    'src/main.ts': "export { Outer } from '../outside/outer';",
+    'outside/outer.ts': `
+      import { Column } from '../src/column';
+      import type { Text } from '../src/types';
+      import type { Key } from '../..types/key';
+      import { inner } from './inner';
+      export class Outer { static inner = inner; @Column() text: Text; @Column() key: Key; }`,
+    'outside/inner.ts': 'export const inner = 1;',
+    // Inside the API, although its path begins with two dots.
+    '..types/key.d.ts': 'export type Key = string;',
+  });
+  const { text, key } = load('main.js');
+  assert.deepEqual([text, key], [String, String]);
+
+  // The same with the other extensions of TypeScript.
+  const nodenext = { module: 'nodenext', moduleResolution: 'nodenext' };
+  const { load: loadOther, root } = buildColumns(
+    t,
+    {
+      'src/main.ts': `
+        export { Outer } from '../outside/outer.cjs';
+        export { view } from '../outside/view.js';
+        void import('../outside/late.mjs');`,
+      'outside/view.tsx': 'export const view = 1;',
+      'outside/outer.cts': `
+        import { Column } from '../src/column';
+        import type { Text } from '../src/types';
+        export class Outer { @Column() text: Text; }`,
+      'outside/late.mts': 'export const late = 1;',
+    },
+    { ...nodenext, jsx: 'react' },
+  );
+  assert.match(fs.readFileSync(path.join(root, 'dist', 'outside', 'late.mjs'), 'utf8'), /^export const late = 1;/m);
+  assert.equal(loadOther('main.js').text, String);
+
+  const lone = 'export type Lone = string;';
+  const outside = directoryWith(t, { 'lone.ts': lone, 'lone.cts': lone, 'declared.d.ts': lone });
+  for (const [name, options, message] of [
+    ['lone', {}, /lone\.ts is imported, but outside the API/],
+    ['lone.cjs', nodenext, /lone\.cts is imported, but outside the API/],
+    ['declared', {}, /declared\.d\.ts is imported, but outside the API/],
+  ]) {
+    const files = {
+      'src/thing.entity.ts': `
+        import { Column } from './column';
+        import type { Lone } from '${path.join(outside, name)}';
+        export class Thing { @Column() lone: Lone; }`,
+    };
+    assert.throws(() => buildColumns(t, files, options), message);
+  }
+});
+
+test('a package is read as the import of each file finds it', (t) => {
+  const exported = { import: { types: './import.d.mts' }, require: { types: './require.d.cts' } };
+  const files = {
+    'src/thing.entity.ts': `
+      import { Column } from './column';
+      export class Thing { @Column() dual: Dual; }`,
+    'node_modules/dual/package.json': JSON.stringify({ name: 'dual', version: '1.0.0', exports: { '.': exported } }),
+    'node_modules/dual/import.d.mts': 'export {}; declare global { type Dual = string; }',
+    'node_modules/dual/require.d.cts': 'export {}; declare global { type Dual = number; }',
+  };
+  // `import()` finds the types for `import`, and a static import those for the format of its own file.
+  for (const [name, code, type] of [
+    ['late.ts', "export {}; void import('dual');", String],
+    ['late.mts', "import 'dual';", String],
+    ['late.cts', "import 'dual';", Number],
+  ]) {
+    const options = { module: 'nodenext', moduleResolution: 'nodenext' };
+    const { load } = buildColumns(t, { ...files, [`src/${name}`]: code }, options);
+    assert.equal(load('thing.entity.js').dual, type);
+  }
+});
+
 test('the type of an imported name is read from what is there at run time', () => {
   assert.equal(typeOf(Map), Map);
   assert.equal(typeOf({ A: 'a' }), String);
