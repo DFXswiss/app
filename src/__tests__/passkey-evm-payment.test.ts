@@ -887,7 +887,22 @@ describe('the cancellations this device knows', () => {
 });
 
 it('retries nothing without a payment', async () => {
-  await retryEvmPayment();
+  await expect(retryEvmPayment()).resolves.toBeUndefined();
   clearEvmProgress();
   expect(mockEvmSend).not.toHaveBeenCalled();
+});
+
+// The sale (passkey-evm-sale.ts) reads the end of a payment from the answer, not from the progress of the tab.
+it('answers how a payment ended, also when its session ended meanwhile', async () => {
+  let finish: (payment: WalletEvmPayment) => void = () => undefined;
+  const paying = payEvm(
+    run(() => new Promise((resolve) => (finish = resolve))),
+    yes,
+  );
+  await later();
+  setOpenPasskey(undefined);
+  const payment = evmPayment();
+  finish(payment);
+  await expect(paying).resolves.toMatchObject({ status: 'done', payment });
+  expect(getEvmProgress()).toBeUndefined();
 });
