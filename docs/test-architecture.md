@@ -4430,7 +4430,8 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   `src/__tests__/hardware-key-approve-screen.test.tsx` does so for the page that approves a YubiKey registered on the
   dashboard, with a stubbed signal `keySelfApproval`, stubbed approval routes, helper, browser prompt and open connection
   of the list; a green run proves which screen each answer, refusal code and new list leads to and that nothing of a
-  session stays or arrives late once the test's auth state holds another token. The other tab of its cases is a token
+  session stays or arrives late once the test's auth state holds another token. The signed-in account beside the list
+  comes from the real `SessionUserProvider` over a stubbed `getUser`. The other tab of its cases is a token
   written to or removed from `localStorage` by the test: they prove that the page's own sign-in and "Sign in again" leave
   that change as it is, not how a real second tab behaves. They do not prove that the API offers the routes, that
   a helper signs the namespace of the approval or that the approved key opens the dashboard.
