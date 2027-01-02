@@ -21,26 +21,36 @@ import {
 } from './design-rules.mjs';
 
 const INVENTORY = 'docs/page-inventory.csv';
-const CONFIG = `module.exports = { theme: {
+// The tokens of one kind, as tailwind.design-tokens.js has them.
+const tokensOf = (kind, tokens) =>
+  Object.fromEntries(tokens.split(' ').map((name) => [`ds-${name}`, `var(--ds-${kind}-${name})`]));
+const LEVEL = { lineHeight: 'var(--ds-leading-label)', fontWeight: 'var(--ds-weight-label)' };
+const THEME = {
   colors: { white: '#fff', dfxBlue: { 800: '#072440' } },
   fontSize: { huge: '90px' },
   borderRadius: { DEFAULT: '4px', soft: '5px' },
-  extend: { colors: { 'ds-ink': 'var(--ds-color-ink)' }, boxShadow: { dfx: '0 0 1px', 'ds-menu': 'var(--ds-shadow-menu)' } },
-} };`;
+  extend: {
+    colors: tokensOf('color', 'ink ground surface hover line accent brand brand-strong danger-ink danger-tint'),
+    fontFamily: tokensOf('font', 'label'),
+    fontSize: { 'ds-label': ['var(--ds-text-label)', LEVEL] },
+    borderRadius: tokensOf('radius', 'card sheet'),
+    spacing: tokensOf('space', 'hair gutter'),
+    boxShadow: { dfx: '0 0 1px', ...tokensOf('shadow', 'menu') },
+  },
+};
+const CONFIG = `module.exports = ${JSON.stringify({ theme: THEME })};`;
 const OLD_SHEET =
   '/* .in-a-comment { } */ .dfx-wallet-shell .p-2\\.5.flex, .\\!h-9 { padding: 1.5px } .plain-look:hover { top: 0 }';
 
-const names = readNames(
-  {
-    colors: { white: '#fff', dfxBlue: {} },
-    fontSize: { huge: '90px' },
-    borderRadius: { DEFAULT: '4px', soft: '5px' },
-    extend: { colors: { 'ds-ink': '' }, boxShadow: { dfx: '', 'ds-menu': '' } },
-  },
-  [OLD_SHEET],
-);
+const names = readNames(THEME, [OLD_SHEET]);
 
-test('reads the names of the Tailwind theme and the classes of the old style sheets, without the tokens', () => {
+test('reads the names of the Tailwind theme, its tokens, and the classes of the old style sheets', () => {
+  const some = ['--ds-color-ink', '--ds-weight-label', '--ds-space-gutter', '--ds-shadow-menu'];
+  assert.deepEqual(
+    some.filter((token) => !names.tokens.includes(token)),
+    [],
+  );
+  assert.deepEqual(readNames({ extend: {} }, []).tokens, []);
   assert.deepEqual([...names.colors], ['white', 'dfxBlue']);
   assert.ok(names.fontSize.has('huge') && names.fontSize.has('sm'));
   assert.ok(names.borderRadius.has('soft') && !names.borderRadius.has('DEFAULT'));
@@ -70,6 +80,15 @@ const CLASSES = {
       '[color:white]',
       '[background:var(--glass-fill)]',
       '[border:1px_solid_black]',
+      // Invented names, and tokens of another kind.
+      'bg-ds-blue',
+      'hover:text-ds-inky',
+      'border-t-ds-card',
+      'text-[var(--ds-text-label)]',
+      'bg-[var(--ds-color-blue)]',
+      'bg-(--ds-space-hair)',
+      'border-[var(--ds-radius-card)]',
+      '[color:var(--ds-space-hair)]',
     ],
     [
       'bg-ds-surface',
@@ -83,6 +102,12 @@ const CLASSES = {
       'bg-(--ds-color-ground)',
       'bg-[length:var(--size)]',
       'border-[3px]',
+      'border-[length:3px]',
+      'border-[var(--ds-space-hair)]',
+      'text-ds-danger-ink',
+      // The fixed part before a hole of a template.
+      'bg-ds-',
+      'text-ds-danger-',
       '[color:var(--ds-color-ink)]',
       '[overflow-wrap:anywhere]',
     ],
@@ -97,6 +122,9 @@ const CLASSES = {
       'rounded-(--corner)',
       'sm:rounded-md',
       '[border-radius:7px]',
+      'rounded-ds-round',
+      'rounded-[var(--ds-radius-round)]',
+      'rounded-(--ds-space-gutter)',
     ],
     ['rounded-ds-card', 'rounded-t-ds-sheet', 'rounded-none', 'rounded-[0]', 'rounded-[var(--ds-radius-card)]'],
   ],
@@ -110,8 +138,17 @@ const CLASSES = {
       'text-shadow-sm',
       'blur-sm',
       'backdrop-blur-[2px]',
+      'shadow-ds-deep',
+      'shadow-[var(--ds-shadow-deep)]',
+      'shadow-(--ds-radius-card)',
     ],
-    ['shadow-ds-menu', 'shadow-none', 'shadow-[inset_0_1px_var(--ds-color-line)]'],
+    [
+      'shadow-ds-menu',
+      'shadow-ds-line',
+      'shadow-none',
+      'shadow-[var(--ds-shadow-menu)]',
+      'shadow-[inset_0_1px_var(--ds-color-line)]',
+    ],
   ],
   'font-size': [
     [
@@ -123,6 +160,8 @@ const CLASSES = {
       'text-[length:var(--size)]',
       'text-(length:--size)',
       '[font-size:15px]',
+      'text-[length:var(--ds-text-giant)]',
+      '[font-size:var(--ds-space-gutter)]',
     ],
     ['text-ds-label', 'text-right', 'text-ellipsis', 'text-[length:var(--ds-text-label)]'],
   ],
@@ -285,6 +324,30 @@ export const A = () => <div><Button kind="primary">Go on</Button></div>;`),
   assert.deepEqual(code('const a = <button />;', BLOCKS.replace('blocks', 'switch')), ['1 home-made <button>']);
 });
 
+test('home-made: finds a class of a shared component on an element of a page', () => {
+  const text = `const a = <p className="mt-2 ds-card sm:!ds-button" />;
+const LOOK = 'ds-row';
+const b = <p className={on ? LOOK : 'flex'} title="ds-row" />;
+const c = <Card className="bg-ds-surface p-ds-gutter" />;`;
+  assert.deepEqual(code(text), ['1 home-made ds-card', '1 home-made sm:!ds-button', '2 home-made ds-row']);
+  assert.deepEqual(code("export const look = 'ds-card';", 'src/util/a.ts'), ['1 home-made ds-card']);
+  assert.deepEqual(code(text, 'src/components/design/card.tsx'), []);
+});
+
+test('home-made: finds the role of a control on an element of a page', () => {
+  const text = `const a = <div role="button" />;
+const b = <div role={on ? 'presentation' : ROLE} />;
+const ROLE = 'tab';
+const c = <ul role={'none listbox'} />;`;
+  assert.deepEqual(code(text), ['1 home-made role="button"', '2 home-made role="tab"', '4 home-made role="listbox"']);
+  for (const file of ['src/components/design/menu.tsx', BLOCKS]) assert.deepEqual(code(text, file), []);
+  assert.deepEqual(
+    code(`const a = <p role="status" />; const b = <p role="img" aria-label="button" />;
+const c = <p role={role} />; const d = <p role />; const e = <Card title="button" />;`),
+    [],
+  );
+});
+
 test('the blocks shared with the wallet hold nothing of it: no import and no class', () => {
   assert.deepEqual(
     code(
@@ -331,11 +394,13 @@ test('a page imports the folder of the shared components, which brings their sty
 import { Button } from 'src/components/design/';
 import { Row } from '../components/design/row';
 import type { Sort } from 'src/components/design/table.tsx';
-import '../components/design/design.css';`),
+import '../components/design/design.css';
+import { Old } from '../components/home/wallet/passkey-glass/blocks.js';`),
     [
       '3 import ../components/design/row',
       '4 import src/components/design/table.tsx',
       '5 import ../components/design/design.css',
+      '6 import ../components/home/wallet/passkey-glass/blocks.js',
     ],
   );
 });
@@ -411,6 +476,41 @@ test('judges both branches of a condition and the fixed parts of a template in a
   width: \`\${part}%\`,
   height: count * 4,
   background: 'red' === tone && 'none',
+}} />;`),
+    [],
+  );
+});
+
+test('a token in an inline style is one of DESIGN.md, and of the kind the property takes', () => {
+  assert.deepEqual(
+    code(`const a = <p style={{
+  color: 'var(--ds-color-blue)',
+  borderRadius: \`var(--ds-space-\${size})\`,
+  fontSize: 'var(--ds-weight-label)',
+  boxShadow: '0 1px var(--ds-tone)',
+  border: \`1px solid var(--ds-colour-\${tone})\`,
+  opacity: 'calc(1 - var(--ds-color-ink))',
+  background: \`var(--ds-color-\${tone}-tinted)\`,
+}} />;`),
+    [
+      "2 color color: 'var(--ds-color-blue)'",
+      '3 radius borderRadius: `var(--ds-space-${size})`',
+      "4 font-size fontSize: 'var(--ds-weight-label)'",
+      "5 shadow boxShadow: '0 1px var(--ds-tone)'",
+      '6 color border: `1px solid var(--ds-colour-${tone})`',
+      "7 opacity opacity: 'calc(1 - var(--ds-color-ink))'",
+      '8 color background: `var(--ds-color-${tone}-tinted)`',
+    ],
+  );
+  assert.deepEqual(
+    code(`const a = <p style={{
+  color: \`var(--ds-color-\${tone}-ink)\`,
+  background: \`var(--ds-\${name})\`,
+  borderRadius: \`\${radius}\`,
+  font: 'var(--ds-weight-label) var(--ds-text-label) / var(--ds-leading-label) var(--ds-font-label)',
+  border: 'var(--ds-space-hair) solid var(--ds-color-line)',
+  '--ds-part': 'var(--ds-space-gutter)',
+  width: 'calc(2 * var(--ds-part))',
 }} />;`),
     [],
   );
@@ -500,6 +600,15 @@ test('finds a colour inside a longer value of a style sheet, a foreign variable,
     'opacity: .5': 'opacity',
     'opacity: 50% !important': 'opacity',
     'fill-opacity: var(--half)': 'opacity',
+    'color: var(--ds-color-blue)': 'color',
+    'color: var(--ds-tone)': 'color',
+    'background: linear-gradient(var(--ds-color-brand), var(--ds-color-blue))': 'color',
+    'background: var(--ds-space-gutter)': 'color',
+    'border-block-end: 2px solid var(--ds-tone)': 'color',
+    'border-start-start-radius: var(--ds-space-gutter)': 'radius',
+    'box-shadow: var(--ds-shadow-deep)': 'shadow',
+    'font-size: var(--ds-leading-label)': 'font-size',
+    'font: var(--ds-weight-label) var(--ds-text-giant) / 1.2 var(--ds-font-label)': 'font-size',
   };
   for (const [declaration, rule] of Object.entries(failing)) {
     // Also as the last declaration, and after a nested rule.
@@ -522,6 +631,10 @@ test('finds a colour inside a longer value of a style sheet, a foreign variable,
     'text-shadow: none',
     'filter: none',
     '--ds-segments: 3',
+    'transform: translateX(calc(100% * var(--ds-segment)))',
+    'border-radius: var(--ds-radius-card) var(--ds-radius-card) 0 0',
+    'font: var(--ds-weight-label) var(--ds-text-label) / var(--ds-leading-label) var(--ds-font-label)',
+    'border: var(--ds-space-hair) solid var(--ds-color-line)',
     'opacity: 0',
     'opacity: 1',
     'opacity: 100% !important',
@@ -546,6 +659,9 @@ export const d = 'The colour #fff of the code';`;
   assert.deepEqual(code(text, 'src/util/a.ts'), found);
   assert.deepEqual(code(text, 'src/components/a.ts'), [found[0], '2 color #ffffff', ...found.slice(1), '5 color #fff']);
 });
+
+const A = 'src/screens/a.screen.tsx';
+const B = 'src/screens/b.screen.tsx';
 
 // The files of a small repository, for what follows imports.
 const files = (texts) => ({ read: (file) => texts[file], exists: (file) => file in texts });
@@ -600,6 +716,20 @@ type Module = typeof import('./gone');`,
   });
 });
 
+test('follows the imports of plain JavaScript, and into it', () => {
+  const at = files({
+    [A]: "import './a'; import './b'; import './c.jsx';",
+    'src/screens/a.jsx': "const Late = lazy(() => import('./late'));",
+    'src/screens/b/index.js': '',
+    'src/screens/c.jsx': '',
+    'src/screens/late/index.jsx': '',
+  });
+  assert.deepEqual(reachedFrom([A], new Set(), at), {
+    files: ['src/screens/a.jsx', A, 'src/screens/b/index.js', 'src/screens/c.jsx', 'src/screens/late/index.jsx'],
+    left: [],
+  });
+});
+
 test('only the shared sheet may open the overlay of the app', () => {
   const sheet = 'src/components/design/sheet.tsx';
   const modal = 'src/components/modal.tsx';
@@ -612,8 +742,6 @@ test('only the shared sheet may open the overlay of the app', () => {
 });
 
 const row = (route, status) => ({ route, status, screen: route === '/old' ? '' : `src/screens${route}.screen.tsx` });
-const A = 'src/screens/a.screen.tsx';
-const B = 'src/screens/b.screen.tsx';
 
 test('the list names every open page, no migrated one, and no file twice or gone', () => {
   const rows = [row('/a', 'open'), row('/b', 'pilot'), row('/old', 'excluded')];
@@ -758,6 +886,21 @@ test('fails on a finding of a migrated page or a shared component, with file, li
     output: [
       `${shared}:1: opacity text-ds-ink/50 - DESIGN.md, ${RULES.opacity}`,
       `${A}:3: home-made <button> - DESIGN.md, ${RULES['home-made']}`,
+    ],
+  });
+});
+
+test('fails on a finding of a component in plain JavaScript that a migrated page shows', (t) => {
+  const part = 'src/components/part.jsx';
+  const { run } = repository(t, {
+    [A]: `${PAGE}import '../components/part';\n`,
+    [part]: 'export const Part = () => (\n  <button className="bg-white">Go on</button>\n);',
+  });
+  assert.deepEqual(run(), {
+    code: 1,
+    output: [
+      `${part}:2: home-made <button> - DESIGN.md, ${RULES['home-made']}`,
+      `${part}:2: color bg-white - DESIGN.md, ${RULES.color}`,
     ],
   });
 });

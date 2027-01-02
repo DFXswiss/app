@@ -37,7 +37,13 @@
     ],
     "fiat balance": ["fiat-balance"],
     "financial dashboard": ["src/components/dashboard/"],
-    "handbook image": ["Dockerfile.handbook", "handbook.nginx.conf", "scripts/handbook/"],
+    "handbook image": [
+      "Dockerfile.handbook",
+      "handbook.nginx.conf",
+      "scripts/handbook/",
+      "tailwind.config.js",
+      "tailwind.design-tokens.js"
+    ],
     "home": ["home."],
     "invoice": ["invoice."],
     "kyc": ["kyc.", "staff-kyc"],

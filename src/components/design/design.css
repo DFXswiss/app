@@ -95,11 +95,32 @@
     font: var(--ds-weight-title) var(--ds-text-title) / var(--ds-leading-title) var(--ds-font-title);
   }
 
+  /*
+   * On a phone the main action stays at the bottom edge: of the screen while the page is longer, and of the page, which
+   * then fills its parent, while it is shorter. A form around the whole page hands that height on. The distance above the
+   * action belongs to the element before it, as `auto` takes the rest.
+   */
   @media (max-width: 639px) {
+    form:has(> .ds-page) {
+      display: flex;
+      flex-direction: column;
+      flex-grow: 1;
+    }
+
+    .ds-page {
+      flex-grow: 1;
+      padding-block-end: calc(var(--ds-space-gutter) + env(safe-area-inset-bottom, 0px));
+    }
+
+    .ds-page > :has(+ .ds-page-action) {
+      margin-block-end: var(--ds-space-section);
+    }
+
     .ds-page-action {
       position: sticky;
       z-index: 1;
       inset-block-end: calc(var(--ds-space-gutter) + env(safe-area-inset-bottom, 0px));
+      margin-block-start: auto;
     }
   }
 
@@ -146,7 +167,15 @@
     min-inline-size: 0;
     font: var(--ds-weight-amount) var(--ds-text-amount) / var(--ds-leading-amount) var(--ds-font-amount);
     font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  /* Set by card.tsx while the amount is longer than its line. It breaks only where this size does not fit either. */
+  .ds-amount-small {
+    font: var(--ds-weight-title) var(--ds-text-title) / var(--ds-leading-title) var(--ds-font-title);
+    font-variant-numeric: tabular-nums;
     overflow-wrap: anywhere;
+    white-space: normal;
   }
 
   .ds-amount-unit {
@@ -499,7 +528,8 @@
     cursor: pointer;
   }
 
-  .ds-option:is([data-active], [aria-selected='true'], :focus-visible) {
+  /* Only where the keyboard is. A chosen option has its check, or no one sees which of several the next key acts on. */
+  .ds-option:is([data-active], :focus-visible) {
     background: var(--ds-color-hover);
   }
 
@@ -1411,8 +1441,10 @@
     overflow-x: auto;
   }
 
+  /* It keeps the width of its name, so the line scrolls and no name runs into the next. */
   .ds-tab {
     display: inline-flex;
+    flex: none;
     align-items: center;
     justify-content: center;
     box-sizing: border-box;
@@ -1547,7 +1579,7 @@
       forced-color-adjust: none;
     }
 
-    .ds-option:is([data-active], [aria-selected='true'], :focus-visible),
+    .ds-option:is([data-active], :focus-visible),
     .ds-table-row[data-selected] {
       background: Highlight;
       color: HighlightText;
@@ -1555,12 +1587,12 @@
     }
 
     .ds-check::before,
-    :is(.ds-option, .ds-table-row[data-selected]) .ds-check:is(:checked, [data-checked='true']) {
+    :is(.ds-option[data-active], .ds-table-row[data-selected]) .ds-check:is(:checked, [data-checked='true']) {
       border-color: HighlightText !important;
     }
 
     /* What lies on Highlight and is ink, or a fill of it, would vanish there. */
-    .ds-option:is([data-active], [aria-selected='true'], :focus-visible) .ds-row-detail {
+    .ds-option:is([data-active], :focus-visible) .ds-row-detail {
       color: inherit;
     }
 

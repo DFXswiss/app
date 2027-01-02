@@ -39,6 +39,21 @@
     margin-block-start: var(--ds-space-group);
   }
 
+  /* What only a narrow window shows: the scroll area of a phone, with the page in it as the layout has it. */
+  .ds-gallery-phone {
+    display: flex;
+    flex-direction: column;
+    block-size: 360px;
+    border: 1px solid var(--ds-color-line);
+    overflow-y: auto;
+  }
+
+  @media (min-width: 640px) {
+    .ds-gallery-state:has(> .ds-gallery-phone) {
+      display: none;
+    }
+  }
+
   .ds-gallery-name {
     color: var(--ds-color-secondary);
     font: var(--ds-weight-caption) var(--ds-text-caption) / var(--ds-leading-caption) var(--ds-font-caption);
