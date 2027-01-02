@@ -379,8 +379,9 @@ round, because wallet files may import only what the wallet's import rule allows
 The design check enforces this, and that a page imports the folder of the shared components and no file in it.
 
 `node scripts/checks/design-rules.mjs` (`npm run design:check`) reads the shared components and every migrated page with
-what it imports, and names each value outside the tokens, each class of the old looks and each home-made control. What
-is not migrated yet stands in `scripts/checks/design-rules-open.json`. That list only shrinks, and a page is migrated in
+what it imports, and names each value outside the tokens, each class of the old looks and each home-made control. A token
+counts only under a name of this file and for a property of its kind, and home-made is also a control's `role` or a class
+of `design.css` on an element of a page. What is not migrated yet stands in `scripts/checks/design-rules-open.json`. That list only shrinks, and a page is migrated in
 one of two ways:
 
 - **Every rendering gets the new look:** change the screen, and take it and the components only it shows off the list.
@@ -536,8 +537,8 @@ screen. The header starts 12px from the top, or `page-top-wide` (24px) from 640p
 cards and button are the same line.
 
 **Main action.** It is the last element of the page, as wide as the column. On a phone it stays at the bottom edge above
-the safe area, 16px from the edge, and the page scrolls behind it; the page keeps enough space below its last card that
-nothing ends up hidden. On desktop it follows the same place in the column. A form inside a sheet has it right below the
+the safe area, 16px from the edge, also when the page is shorter than the screen. A longer page scrolls behind it and
+keeps enough space below its last card that nothing ends up hidden. On desktop it follows the same place in the column. A form inside a sheet has it right below the
 last field.
 
 **Spacing.** Use the scale, no value between. Sizes come from `spacing.size` in the same way. Only the width of a line
@@ -661,7 +662,8 @@ The header is one line: the way back at the far left as a round button (44px, `s
 White block for one subject: `surface`, radius `card`, padding `gutter`. A heading stands outside above it (`label`, or
 `title` for a main section), 8px away. Cards that belong together are 12px apart.
 
-- Amount card: label, then the amount in `amount`, then a detail line. The unit stands at the right, with its icon.
+- Amount card: label, then the amount in `amount`, then a detail line. The unit stands at the right, with its icon. An
+  amount longer than its line steps down to `title`; the shared component measures that itself.
 - Hero card: one per page at most, only for a balance, gradient `brand` to `brand-strong`.
 - **Hover/pressed:** only when the whole card is one action; then it behaves as a row.
 - **Loading:** the card stays, its content is a text or skeleton. **Error:** a notice takes the place of the content.
@@ -717,8 +719,8 @@ choice. Long lists (countries, assets) have a search field at the top.
 
 - The list is a menu: `surface`, radius `card`, shadow `menu`, 8px padding, 8px below the field and as wide. Options are
   at least 52px high with radius `inner`; the second line is `detail` in `secondary`.
-- **Option states:** hover and keyboard position `hover`, pressed `pressed`, selected `hover` with an `ink` check at
-  the right.
+- **Option states:** hover and keyboard position `hover`, pressed `pressed`. Selected has no fill of its own, only an
+  `ink` check at the right or its checked box, so the fill always says which option the keyboard acts on.
 - **Open:** the chevron is turned; arrow keys move, Enter selects, Escape closes it from everywhere in the control,
   without closing a sheet around it, and returns the focus.
 - **Disabled, error, loading:** as the text field. **Empty:** one line "No results".
@@ -836,7 +838,7 @@ Never by hand: `src/__tests__/overlay-contract.test.ts` refuses a layer, a porta
   `closable={false}` turns all of these ways off.
 - **What only the shared `Sheet` adds** (`src/components/design`): the focus starts on the close button, or in a field
   with `autoFocus`; the Tab key stays inside; on closing, the focus returns to where it was. While nothing in the sheet
-  can be used, its content has the focus. And the look below, which `design.css` sets over that of `dialog`, whose class
+  can be used, its content has the focus, also when the button that had it starts the task. And the look below, which `design.css` sets over that of `dialog`, whose class
   names are of the old look. `Modal` itself has neither, and a migrated page does not use it.
 - **Look:** on a phone from the bottom, 8px from the edges. From 640px on centred, `column.page` wide. Ground `ground`,
   radius `sheet`, shadow `sheet`, page behind under `veil`. The height follows the content and ends 24px below the top
@@ -905,7 +907,7 @@ button); at the right the number of results.
 To switch between parts of one subject on a staff page, each with an address of its own. So they are always links with
 `aria-current="page"`, never a `tablist`: a part survives a reload and opens in a new tab. Up to four short names look
 like a segmented choice; more are a line of text tabs, 44px high, `detail`, the current one `label` with a 2px `ink`
-line below; the line scrolls sideways if needed. **Hover:** underlined. **Disabled:** leave it out instead.
+line below; every name keeps its width, and the line scrolls sideways if needed. **Hover:** underlined. **Disabled:** leave it out instead.
 **Loading/error:** in the part below. Customer pages use them only to switch Buy, Sell and Swap, in the look of the
 segmented choice.
 

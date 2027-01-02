@@ -39,6 +39,8 @@ it('has what the handbook forces: a table row with its icon button, and a fold l
   expect(withPart('tr.ds-table-row-opens .ds-icon-button')).toHaveLength(3);
   expect(withPart('.ds-fold-line')).toHaveLength(3);
   expect(document.querySelector('tr[data-selected] .ds-badge-neutral')).toHaveTextContent('Paused');
+  // A page shorter and one longer than the screen of a phone, each with its main action.
+  expect(document.querySelectorAll('.ds-gallery-phone .ds-page-action')).toHaveLength(2);
 });
 
 it('opens the sheet at rest and while it runs', () => {
@@ -64,6 +66,13 @@ describe('the styles of the components', () => {
     expect([...new Set(foreign)]).toEqual(name === 'design.css' ? ['dark'] : []);
     const values = Array.from(css.matchAll(/var\((--[\w-]+)/g), ([, found]) => found);
     expect(values.filter((found) => !found.startsWith('--ds-'))).toEqual([]);
+  });
+
+  it('fills an option where the keyboard is, and never because it is chosen', () => {
+    const rules = Array.from(code('design.css').matchAll(/([^{};]+)\{/g), ([, selector]) => selector);
+    const options = rules.filter((selector) => selector.includes('.ds-option'));
+    expect(options.filter((selector) => selector.includes('[data-active]')).length).toBeGreaterThan(0);
+    expect(options.filter((selector) => /\.ds-option[^,]*aria-selected/.test(selector))).toEqual([]);
   });
 
   it('uses only tokens that exist', () => {

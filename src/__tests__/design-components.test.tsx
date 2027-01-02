@@ -152,6 +152,67 @@ describe('card', () => {
     expect(within(screen.getByRole('list', { name: 'Assets' })).getAllByRole('listitem')).toHaveLength(2);
     expect(screen.getByText('Nothing yet').parentElement).toContainElement(screen.getByRole('button'));
   });
+
+  describe('an amount', () => {
+    const observer = globalThis.ResizeObserver;
+    const fonts = (value: unknown) => Object.defineProperty(document, 'fonts', { configurable: true, value });
+    // In this page an element has no size: a letter is 10 wide here, and a line as wide as the test says.
+    let line = 100;
+    beforeEach(() => {
+      line = 100;
+      const wide = (width: (element: Element) => number) => ({
+        configurable: true,
+        get(this: Element) {
+          return width(this);
+        },
+      });
+      Object.defineProperty(HTMLElement.prototype, 'scrollWidth', wide(({ textContent }) => 10 * `${textContent}`.length));
+      Object.defineProperty(HTMLElement.prototype, 'clientWidth', wide(() => line));
+    });
+    afterEach(() => {
+      Reflect.deleteProperty(HTMLElement.prototype, 'scrollWidth');
+      Reflect.deleteProperty(HTMLElement.prototype, 'clientWidth');
+      Reflect.deleteProperty(document, 'fonts');
+      globalThis.ResizeObserver = observer;
+    });
+
+    it('steps down to the size of a title while it is longer than its line', () => {
+      const amount = (value: string) => <Amount label="Balance" value={value} unit="CHF" />;
+      const { rerender } = render(amount('1,234,567,890.12'));
+      expect(screen.getByText('1,234,567,890.12')).toHaveClass('ds-amount', 'ds-amount-small');
+      rerender(amount('12.50'));
+      expect(screen.getByText('12.50')).toHaveAttribute('class', 'ds-amount');
+      rerender(amount('12,345,678.90'));
+      expect(screen.getByText('12,345,678.90')).toHaveClass('ds-amount-small');
+    });
+
+    it('is measured again with a new width of its line and with the fonts, until it leaves', () => {
+      const disconnect = jest.fn();
+      const observe = jest.fn();
+      const measures: (() => void)[] = [];
+      globalThis.ResizeObserver = jest.fn((measure: () => void) => {
+        measures.push(measure);
+        return { observe, disconnect };
+      }) as never;
+      const faces = new EventTarget();
+      fonts(faces);
+      const { unmount } = render(<Amount label="Balance" value="12,345.67" unit="CHF" />);
+      const amount = screen.getByText('12,345.67');
+      expect(observe).toHaveBeenCalledWith(amount.parentElement);
+      expect(amount).not.toHaveClass('ds-amount-small');
+      line = 50;
+      measures[0]();
+      expect(amount).toHaveClass('ds-amount-small');
+      line = 100;
+      faces.dispatchEvent(new Event('loadingdone'));
+      expect(amount).not.toHaveClass('ds-amount-small');
+      unmount();
+      expect(disconnect).toHaveBeenCalledTimes(1);
+      line = 50;
+      faces.dispatchEvent(new Event('loadingdone'));
+      expect(amount).not.toHaveClass('ds-amount-small');
+    });
+  });
 });
 
 describe('buttons', () => {
@@ -964,6 +1025,54 @@ describe('sheet', () => {
     key(content, 'Escape');
     expect(close).not.toHaveBeenCalled();
     expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('keeps the focus when the button that had it starts the task and the whole sheet is off', async () => {
+    const sheet = (busy: boolean) => (
+      <Around busy={busy}>
+        <p>Text</p>
+        <button disabled={busy}>Delete</button>
+      </Around>
+    );
+    const { rerender } = render(sheet(false));
+    open();
+    screen.getByRole('button', { name: 'Delete' }).focus();
+    await act(async () => rerender(sheet(true)));
+    const content = screen.getByText('Text').parentElement as HTMLElement;
+    expect(content).toHaveFocus();
+    expect(key(content, 'Tab')).toBe(false);
+    expect(content).toHaveFocus();
+  });
+
+  it('gives the focus of what is taken away or hidden to its first stop, and leaves any other where it is', async () => {
+    const sheet = (shown: string[], hidden = false) => (
+      <Around>
+        {shown.map((name) => (
+          <button key={name}>{name}</button>
+        ))}
+        <div hidden={hidden}>
+          <button>In a panel</button>
+        </div>
+      </Around>
+    );
+    const { rerender } = render(sheet(['One', 'Two']));
+    const opener = open();
+    const button = (name: string) => screen.getByRole('button', { name });
+    const change = (next: JSX.Element) => act(async () => rerender(next));
+    button('Two').focus();
+    await change(sheet(['Two']));
+    expect(button('Two')).toHaveFocus();
+    await change(sheet([]));
+    expect(button('Close')).toHaveFocus();
+    button('In a panel').focus();
+    await change(sheet([], true));
+    expect(button('Close')).toHaveFocus();
+    // Where something else has the focus by now, it stays there.
+    await change(sheet(['One']));
+    button('One').focus();
+    opener.focus();
+    await change(sheet([]));
+    expect(opener).toHaveFocus();
   });
 
   it('names its layer and its surface for its look, has the close button first, and closes beside its surface', () => {

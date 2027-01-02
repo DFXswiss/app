@@ -426,6 +426,12 @@ function StaffParts(): JSX.Element {
         <State name="Up to four">
           <TabLine label="Ticket" tabs={tabsOf(['Overview', 'Messages', 'Files'])} />
         </State>
+        <State name="Longer than the line">
+          <TabLine
+            label="Customer"
+            tabs={tabsOf(['Account and contact', 'Messages', 'Bank accounts', 'Transactions', 'Notes of the staff'])}
+          />
+        </State>
       </Part>
       <Part name="table" title="Table">
         <State name="Rows that open, sorted and selected">
@@ -543,6 +549,17 @@ export function DesignGallery(): JSX.Element {
               />
             </State>
             {forced(<IconButton raised label="Back" icon={ICONS.back} onClick={idle} />)}
+            {[1, 5].map((cards) => (
+              <State key={cards} name={cards === 1 ? 'Shorter than the screen' : 'Longer than the screen'}>
+                <div className="ds-gallery-phone">
+                  <Page title="Settings" onBack={idle} action={<Button onClick={idle}>Continue to transfer</Button>}>
+                    {Array.from({ length: cards }, (_, index) => (
+                      <Card key={index}>A card of the page</Card>
+                    ))}
+                  </Page>
+                </div>
+              </State>
+            ))}
           </Part>
           <Part name="card" title="Card">
             <State name="Amount">
@@ -558,6 +575,11 @@ export function DesignGallery(): JSX.Element {
             <State name="Loading">
               <Card>
                 <Skeleton lines={3} />
+              </Card>
+            </State>
+            <State name="Longer than its line">
+              <Card hero>
+                <Amount label="Balance" value="1,234,567,890.12" unit="CHF" detail="13,010.45 BTC" />
               </Card>
             </State>
           </Part>

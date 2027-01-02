@@ -35,7 +35,8 @@ const isTopmost = (surface: HTMLElement) => Array.from(document.querySelectorAll
 /**
  * Keeps the focus on the surface that holds `content`, from the moment `content` enters the page until it leaves. It
  * starts on the first stop, the close button, unless a field takes the cursor itself, and returns where it was. While
- * nothing on the surface can take it, `content` has it, so no key reaches the page behind. An overlay above is left alone.
+ * nothing on the surface can take it, `content` has it, so no key reaches the page behind. That also holds when the element
+ * that has it is switched off, hidden or taken away, as the button of a task that starts. An overlay above is left alone.
  */
 export function useKeptFocus(content: RefObject<HTMLElement | null>): void {
   // Read before the surface is in the page, where a field of it may take the focus at once.
@@ -58,7 +59,23 @@ export function useKeptFocus(content: RefObject<HTMLElement | null>): void {
       enter(stops);
     };
     document.addEventListener('keydown', keepInside);
+
+    let last = document.activeElement as HTMLElement;
+    const remember = ({ target }: FocusEvent) => {
+      last = target as HTMLElement;
+    };
+    surface.addEventListener('focusin', remember);
+    // The browser gives the focus of an element that takes none any more to the page, at once or with its next frame.
+    const restore = () => {
+      const isNowhere = [document.body, last].includes(document.activeElement as HTMLElement);
+      const isUsable = last.isConnected && !last.matches(':disabled') && isShown(last);
+      if (isNowhere && !isUsable && isTopmost(surface)) enter(stopsOf(surface));
+    };
+    const changes = new MutationObserver(restore);
+    changes.observe(surface, { childList: true, subtree: true, attributeFilter: ['disabled', 'hidden'] });
     return () => {
+      changes.disconnect();
+      surface.removeEventListener('focusin', remember);
       document.removeEventListener('keydown', keepInside);
       if (before.isConnected) before.focus();
     };
