@@ -3230,9 +3230,9 @@ export function PasskeySendPanel({
   const notFinal = followsItself ? sentStatus === PAYMENT_NOT_FINAL_STATUS : !cancelling && sentNotFinal(followed);
   // Once a block holds the payment, or a version that took its place, or the payment is being or was cancelled, the
   // page names that state as the history does.
-  const settled =
+  const settledRow =
     followed && (cancelling || ['confirmed', 'replaced'].includes(followed.status)) ? followed : undefined;
-  const waiting = settled ? outgoingTitle(settled) : 'Waiting for confirmation';
+  const waiting = settledRow ? outgoingTitle(settledRow) : 'Waiting for confirmation';
   const state = t(sentStatus ?? (notFinal ? PAYMENT_NOT_FINAL_STATUS : waiting));
   // The heading and the check mark follow the same state as the status: a payment that is being or was cancelled is
   // named by its cancellation, without the check mark, never as «Payment sent». A payment whose faster version is in
