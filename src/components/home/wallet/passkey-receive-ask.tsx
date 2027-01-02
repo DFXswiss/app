@@ -58,7 +58,8 @@ export type IncomingRow = Pick<PasskeyBitcoinHistoryRow, 'txid' | 'netAmount' | 
 
 // Where a payment stood in the complete answers.
 interface Stood {
-  // When it was last listed with its block; never (Infinity) while it waits for it, also after it lost it again.
+  // When it was last listed with its block; never (Infinity) while it waits for it, also after it lost it again, and once
+  // the chain was reorganised without it.
   readonly last: number;
   // Those with their block that ever stood below it.
   readonly below: ReadonlySet<string>;
@@ -125,14 +126,16 @@ function see(seen: SeenPayments, { history, complete, whole, index }: AccountAns
   const lastSeen = txids.reduce((last, txid, place) => (seen.txids.has(txid) ? place : last), -1);
   // wallet-api lists the newest first and cuts at the end, so a payment with its block that is gone was pushed out by those
   // above it, and a row that came after it was last listed is no older one that moved in. But a payment is also gone when
-  // the chain was reorganised, and then it proves nothing. That can be so when the answer still lists one from below it,
-  // or the row stands below one that stood above it. An answer that is incomplete or not cut lacks rows for another reason.
-  const gone = [...seen.stood].filter(
-    ([txid, { below }]) => complete && !whole && !txids.includes(txid) && !txids.some((other) => below.has(other)),
-  );
+  // the chain was reorganised, and then it proves nothing, from then on. That is so when a complete answer lacks it that is
+  // not cut or still lists one from below it. It can be so for a row below one that stood above it.
+  const stood = new Map(seen.stood);
+  const gone = [...stood].filter(([txid]) => complete && !txids.includes(txid));
+  gone.forEach(([txid, { below }]) => {
+    if (whole || txids.some((other) => below.has(other))) stood.set(txid, { last: Infinity, below });
+  });
   const isLater = (came: number, place: number) => {
-    const above = txids.slice(0, place).map((txid) => seen.stood.get(txid)?.below);
-    return gone.some(([txid, { last }]) => last < came && !above.some((below) => below?.has(txid)));
+    const above = txids.slice(0, place).map((txid) => stood.get(txid)?.below);
+    return gone.some(([txid]) => Number(stood.get(txid)?.last) < came && !above.some((below) => below?.has(txid)));
   };
   const named = index ?? seen.index;
   const cameAlone = txids.filter((txid) => !seen.txids.has(txid)).length === 1;
@@ -156,7 +159,6 @@ function see(seen: SeenPayments, { history, complete, whole, index }: AccountAns
   const settles = known && complete;
   // With every payment here, one that is gone was replaced by one that came after it.
   if (settles && whole) incoming.forEach((payment, txid) => incoming.set(txid, { ...payment, older: false }));
-  const stood = new Map(seen.stood);
   if (complete) {
     // From the last row up, so each one also takes over what ever stood below those with their block under it.
     const lower = new Set<string>();
