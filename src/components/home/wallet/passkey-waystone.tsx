@@ -1340,6 +1340,7 @@ export function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phas
     if (starting.current === target) return;
     starting.current = target;
     startWrote.current = false;
+    const byUser = userStarts.current > 0;
     try {
       const first = await read(target, true, fromPoll);
       if (!first || live.current !== target) return;
@@ -1347,7 +1348,14 @@ export function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phas
       let asked = newsAsked.current;
       const registered = await target.address();
       if (live.current !== target) return;
-      if (registered.kind === 'error') return refused(target, registered, asked);
+      if (registered.kind === 'error') {
+        // The app's own budget held the registration back: nothing was written, and a start of the user stays the user's.
+        if (registered.code === 'waystone-read-budget') {
+          startWrote.current = false;
+          if (byUser) userStarts.current += 1;
+        }
+        return refused(target, registered, asked);
+      }
       setAddress(registered.value);
       // What this registration changed is the page's own doing: the next answer is compared with nothing, so that a timer
       // that reads it after a refusal names no lost event (noteNews).

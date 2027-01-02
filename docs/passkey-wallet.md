@@ -2119,7 +2119,9 @@ App und wallet-api lassen sich deshalb in jeder Reihenfolge ausliefern; einen ei
   zurückgehalten ist, holt die App in der Millisekunde nach, in der der älteste gezählte Aufruf eine Stunde alt ist, und
   Änderungen, die inzwischen kamen, teilen sich dieses eine Lesen; was nur der Zeitplan wollte, kommt mit seinem nächsten
   Takt. Das Ereignis nennt nur seine Art und keine Daten, darum erspart es kein Lesen. Solange wallet-api seinen Knoten als
-  nicht erreichbar nennt, schickt die App keine Registrierung, die nur abgelehnt und gezählt würde. Gezählt wird nur im
+  nicht erreichbar nennt, schickt die App keine Registrierung, die nur abgelehnt und gezählt würde. Ein Start, der mit der
+  behaltenen Registrierung rechnete und doch neu registrieren muss, prüft die Grenze der Schreibaufrufe unmittelbar davor
+  noch einmal. Gezählt wird nur im
   Speicher der Seite, und offene Fenster desselben Browsers teilen sich den Stand mit (`BroadcastChannel`). Andere Geräte
   und ein Neuladen ohne zweites Fenster kennt die App nicht; dann gilt die Ablehnung von wallet-api (429) mit ihrer
   Wartezeit.

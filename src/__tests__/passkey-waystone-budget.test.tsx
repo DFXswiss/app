@@ -454,6 +454,58 @@ describe('the rows of the table', () => {
     expect(writes).toHaveLength(2);
   });
 
+  // Registers until the hour has `total` writes; the last registration is kept, wallet-api names its address.
+  async function registerUpTo(wallet: WaystoneWallet, total: number): Promise<void> {
+    named = null;
+    for (let count = writes.length + 1; count < total; count += 1) expect(await startOf(wallet, 'open')).toBe(true);
+    await wallet.account('user');
+    named = ACCOUNT.address;
+    expect(await startOf(wallet, 'open')).toBe(true);
+    expect(writes).toHaveLength(total);
+  }
+
+  it.each([
+    ['open', 120],
+    ['pushStart', 113],
+    ['repeat', 113],
+  ] as const)('%s registers up to %i writes also where its first read drops the kept one', async (row, bound) => {
+    const wallet = openAdapter();
+    await registerUpTo(wallet, bound - 1);
+    named = null;
+    expect((await wallet.account(row)).kind).toBe('ok');
+    expect((await wallet.address()).kind).toBe('ok');
+    expect(writes).toHaveLength(bound);
+    // The one just made is kept again, until the read.
+    expect((await wallet.account(row)).kind).toBe('ok');
+    expect(await wallet.address()).toMatchObject({ code: 'waystone-read-budget', waitMs: HOUR_MS });
+    expect(writes).toHaveLength(bound);
+    expect(limited).toBe(0);
+  });
+
+  it('a start of the user held right before its registration stays the one of the user', async () => {
+    const other = openAdapter();
+    const first = Date.now();
+    await registerUpTo(other, 5);
+    await advance(60_000);
+    await registerUpTo(other, 120);
+    down = true;
+    const state = renderWaystone();
+    await flush();
+    down = false;
+    // Its second and last start of the user counts on the kept registration, and its first read drops it.
+    named = null;
+    await advance(15_000);
+    expect(registrations).toBe(120);
+    expect(state.current.notice?.text).toBe(WAYSTONE_ERROR_TEXT['waystone-read-budget']);
+    await advance(first + HOUR_MS - Date.now() - 1);
+    expect(registrations).toBe(120);
+    await advance(1);
+    // 115 writes are left in the hour: more than a repeat of the app may go to.
+    expect(registrations).toBe(121);
+    expect(state.current.phase).toEqual({ step: 'ready' });
+    expect(limited).toBe(0);
+  });
+
   it('all rows at their bounds leave a start of the user and a payment', async () => {
     named = null;
     const wallet = openAdapter();

@@ -239,7 +239,8 @@ const refuse = (code: string) => Object.assign(new Error(code), { code });
  *
  * - Calls: a start reads first, inside the package's `address()` and at its end, and writes the registration, which costs
  *   nothing where the page still holds the one of the same address (`keptRegistrations`), and is not sent while wallet-api
- *   names its node as down, which would refuse it. A start goes out only where all its calls fit.
+ *   names its node as down, which would refuse it. A start goes out only where all its calls fit. One that counted on the
+ *   kept registration asks for the room of its write again right before it registers all the same (`writeHoldOf`).
  * - Used: the calls that may count at wallet-api, those it answered and those still running. Not one that ended without any
  *   answer (`mayCount`): a call lost offline never arrived, and of one that timed out the browser cannot tell. It may have
  *   arrived, but that is no proof that the hour is used up; if it has, wallet-api's own 429 is the bound, and the page shows
@@ -410,15 +411,10 @@ function waitForRoom(
 function holdOf(account: string, readFor: WaystoneReadFor): number {
   const { start, upTo, own } = WAYSTONE_CALLS[readFor];
   if (upTo === undefined) return 0;
-  const { reads, writes, sharedReads, sharedWrites, ownReads, readsPerStart, quickRepeats, repeatEveryMs } =
-    WAYSTONE_CALL_BUDGET;
-  const limited = upTo === 'limit';
-  const waits = [
-    waitForRoom(account, own ? SENT_READS : USED_READS, limited ? reads : sharedReads, start ? readsPerStart : 1),
-  ];
-  if (start && keptRegistration(account) === undefined) {
-    waits.push(waitForRoom(account, own ? SENT_WRITES : USED_WRITES, limited ? writes : sharedWrites, 1));
-  }
+  const { reads, sharedReads, ownReads, readsPerStart, quickRepeats, repeatEveryMs } = WAYSTONE_CALL_BUDGET;
+  const readLimit = upTo === 'limit' ? reads : sharedReads;
+  const waits = [waitForRoom(account, own ? SENT_READS : USED_READS, readLimit, start ? readsPerStart : 1)];
+  if (start && keptRegistration(account) === undefined) waits.push(writeHoldOf(account, readFor));
   if (own && start) {
     waits.push(
       Math.min(waitForRoom(account, REPEATS, quickRepeats, 1), waitForRoom(account, REPEATS, 1, 1, repeatEveryMs)),
@@ -427,6 +423,18 @@ function holdOf(account: string, readFor: WaystoneReadFor): number {
   if (own && !start) waits.push(waitForRoom(account, OWN_READS, ownReads, 1));
   return Math.max(...waits);
 }
+
+// Its part for the registration of a start: asked before the start where no registration is kept, and right before every
+// registration, because the kept one may be gone since (`sharedCalls`).
+function writeHoldOf(account: string, readFor: WaystoneReadFor): number {
+  const { upTo, own } = WAYSTONE_CALLS[readFor];
+  const { writes, sharedWrites } = WAYSTONE_CALL_BUDGET;
+  return waitForRoom(account, own ? SENT_WRITES : USED_WRITES, upTo === 'limit' ? writes : sharedWrites, 1);
+}
+
+// The answer to a call the app holds back for `waitMs`.
+const heldFor = (waitMs: number) =>
+  Object.assign(refuse(READ_BUDGET), { retryAfter: Math.ceil(waitMs / 1000), waitMs });
 
 // Marks a read, or the reads of a start, that the app makes by itself.
 function markOwn(account: string, readFor: WaystoneReadFor): void {
@@ -483,8 +491,14 @@ async function requireNode(node: NodeWatch): Promise<void> {
  * (`keptRegistrations`): only for exactly the same request, and only while the newest account answer, which the package
  * reads right before it, names that address. Where wallet-api holds another address or none, it is registered, but not
  * while that answer names the node as down: wallet-api refuses a registration then (503), and it would cost a live write.
+ * Nor where the row of the running start (`startFor`) has no write left.
  */
-function sharedCalls(api: unknown, node: NodeWatch, account: string): WaystoneTripleApi | undefined {
+function sharedCalls(
+  api: unknown,
+  node: NodeWatch,
+  account: string,
+  startFor: { current: WaystoneReadFor },
+): WaystoneTripleApi | undefined {
   if (typeof api !== 'object' || api === null) return undefined;
   const client = api as Partial<WaystoneTripleApi>;
   const { waystoneLiveAddress, waystoneLiveAccount, waystoneLivePrepare, waystoneLiveSubmit } = client;
@@ -506,6 +520,8 @@ function sharedCalls(api: unknown, node: NodeWatch, account: string): WaystoneTr
       const kept = keptRegistration(account);
       if (named && kept?.request === asked && kept.answer.address === named) return kept.answer;
       if (nodeDown) throw refuse(NODE_UNAVAILABLE);
+      const waitMs = writeHoldOf(account, startFor.current);
+      if (waitMs > 0) throw heldFor(waitMs);
       const answer = ofGeneration(await counted(account, 'write', () => waystoneLiveAddress.call(client, request)));
       keptRegistrations.set(account, { request: asked, answer, at: Date.now() });
       return answer;
@@ -632,7 +648,9 @@ export function openWaystoneWallet(options: {
   }
   if (!options.keys || options.keys.wiped) return { kind: 'unavailable', reason: 'locked' };
   const node: NodeWatch = { up: Promise.resolve(false) };
-  const calls = sharedCalls(options.api, node, account);
+  // The row of the newest start: its registration belongs to it.
+  const startFor: { current: WaystoneReadFor } = { current: 'open' };
+  const calls = sharedCalls(options.api, node, account, startFor);
   if (!calls) return { kind: 'unavailable', reason: 'client' };
   countAccount(account);
   // Nothing is signed while the node does not answer: neither shown for a review, nor signed when the node went away
@@ -714,10 +732,8 @@ export function openWaystoneWallet(options: {
         call(async (wallet) => {
           // Checked in the same step in which the package sends the read, which counts it. `node` keeps what it knows.
           const waitMs = holdOf(account, readFor);
-          if (waitMs > 0) {
-            const cause = { code: READ_BUDGET, retryAfter: Math.ceil(waitMs / 1000), waitMs };
-            throw Object.assign(new Error(READ_BUDGET), { cause });
-          }
+          if (waitMs > 0) throw Object.assign(new Error(READ_BUDGET), { cause: heldFor(waitMs) });
+          if (WAYSTONE_CALLS[readFor].start) startFor.current = readFor;
           markOwn(account, readFor);
           return wallet.account();
         }),
