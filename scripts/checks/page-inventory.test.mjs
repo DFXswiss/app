@@ -75,17 +75,50 @@ test('fails on a row that names another screen than the route shows', () => {
   ]);
 });
 
-test('fails on an unknown audience or status and on a missing reason or order', () => {
+// The problems of the row of /buy/{id} with one part of it replaced.
+function problemsWith(from, to) {
   const screens = new Map([['/buy/{id}', ['src/screens/buy.screen.tsx']]]);
-  const problems = (from, to) => findProblems(readRows(`${HEAD}\n${BUY.replace(from, to)}`), screens, () => true);
+  return findProblems(readRows(`${HEAD}\n${BUY.replace(from, to)}\n`), screens, () => true);
+}
 
-  assert.match(problems('customer', 'everybody').join(), /audience is none of customer, staff, vip-partner, own brand/);
-  assert.match(problems('pilot,,1', 'started,,').join(), /status is none of open, pilot, done, excluded/);
-  assert.match(problems('pilot,,1', 'excluded,,').join(), /exactly an excluded page has a reason/);
-  assert.match(problems('pilot,,1', 'open,because,1').join(), /exactly an excluded page has a reason/);
-  assert.match(problems('pilot,,1', 'open,,soon').join(), /has a whole number as order/);
-  assert.match(problems('pilot,,1', 'done,,1').join(), /has a whole number as order/);
-  assert.deepEqual(problems('pilot,,1', 'done,,'), []);
+test('fails on an unknown audience or status', () => {
+  assert.deepEqual(problemsWith('customer', 'everybody'), [
+    '/buy/{id}: audience is none of customer, staff, vip-partner, own brand',
+  ]);
+  assert.deepEqual(problemsWith('pilot,,1', 'started,,1'), [
+    '/buy/{id}: status is none of open, pilot, done, excluded',
+  ]);
+});
+
+test('asks for a reason of an excluded page, and of no other', () => {
+  assert.deepEqual(problemsWith('pilot,,1', 'excluded,own brand,'), []);
+  for (const reason of ['', ' ', ' \t ', ' own brand', 'own brand ']) {
+    assert.deepEqual(problemsWith('pilot,,1', `excluded,${reason},`), [
+      '/buy/{id}: an excluded page needs a reason without outer space',
+    ]);
+  }
+  for (const row of ['open,because,1', 'pilot, ,1', 'done,because,']) {
+    assert.deepEqual(problemsWith('pilot,,1', row), ['/buy/{id}: only an excluded page has a reason']);
+  }
+});
+
+test('asks for a positive whole number as order, and for none of an excluded or done page', () => {
+  assert.deepEqual(problemsWith('pilot,,1', 'open,,10'), []);
+  assert.deepEqual(problemsWith('pilot,,1', 'done,,'), []);
+  for (const order of ['', ' ', '0', '-1', '1.5', '01', ' 1', 'later']) {
+    for (const status of ['open', 'pilot']) {
+      assert.deepEqual(problemsWith('pilot,,1', `${status},,${order}`), [
+        '/buy/{id}: the order is not a positive whole number',
+      ]);
+    }
+  }
+  for (const order of ['1', '0', 'later', ' ']) {
+    for (const row of ['excluded,own brand', 'done,']) {
+      assert.deepEqual(problemsWith('pilot,,1', `${row},${order}`), [
+        '/buy/{id}: an excluded or done page has no order',
+      ]);
+    }
+  }
 });
 
 test('refuses a list it cannot read', () => {

@@ -73,10 +73,12 @@ function problemsOfRow({ route, screen, audience, status, reason, order }, scree
   else if (!screens.includes(screen)) problems.push(`${route}: shows ${screens.join(' ')}, not ${screen || 'nothing'}`);
   if (!AUDIENCES.includes(audience)) problems.push(`${route}: audience is none of ${AUDIENCES.join(', ')}`);
   if (!STATUSES.includes(status)) problems.push(`${route}: status is none of ${STATUSES.join(', ')}`);
-  if ((status === 'excluded') !== Boolean(reason)) problems.push(`${route}: exactly an excluded page has a reason`);
-  if (['open', 'pilot'].includes(status) !== /^[1-9]\d*$/.test(order)) {
-    problems.push(`${route}: exactly an open page or a pilot has a whole number as order`);
-  }
+  if (status === 'excluded') {
+    if (!/^\S(.*\S)?$/.test(reason)) problems.push(`${route}: an excluded page needs a reason without outer space`);
+  } else if (reason) problems.push(`${route}: only an excluded page has a reason`);
+  if (['excluded', 'done'].includes(status)) {
+    if (order) problems.push(`${route}: an excluded or done page has no order`);
+  } else if (!/^[1-9]\d*$/.test(order)) problems.push(`${route}: the order is not a positive whole number`);
   return problems;
 }
 
