@@ -124,6 +124,34 @@ describe('useSignInChallenge', () => {
       expect(mockCall).toHaveBeenCalledTimes(READ_RETRY_DELAYS_MS.length + 1);
     });
 
+    it('stops asking as soon as the sign-in of its caller is no longer the current one', async () => {
+      const failure = { statusCode: 503 };
+      mockCall.mockRejectedValue(failure);
+      let isCurrent = true;
+
+      const asked = hook().getSignInfo('bc1q', undefined, () => isCurrent);
+      const failed = expect(asked).rejects.toBe(failure);
+      await pass(1000);
+      expect(mockCall).toHaveBeenCalledTimes(2);
+
+      isCurrent = false;
+      await pass(600_000);
+
+      await failed;
+      expect(mockCall).toHaveBeenCalledTimes(2);
+    });
+
+    it('gets a sign-in that is still the current one through one failed answer', async () => {
+      const info = { message: 'sign this', challenge: CHALLENGE };
+      mockCall.mockRejectedValueOnce({ statusCode: 503 }).mockResolvedValue(info);
+
+      const asked = hook().getSignInfo('bc1q', undefined, () => true);
+      await pass(1000);
+
+      await expect(asked).resolves.toEqual(info);
+      expect(mockCall).toHaveBeenCalledTimes(2);
+    });
+
     it('never sends the sign-in itself again after a 503: it changes something', async () => {
       const failure = { statusCode: 503 };
       mockCall.mockRejectedValue(failure);

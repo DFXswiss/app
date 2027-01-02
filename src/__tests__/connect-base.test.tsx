@@ -85,6 +85,7 @@ import { BitcoinAddressType } from '../config/key-path';
 import { ConnectBase, USER_PACED_DEADLINE, boundedErrorText } from '../components/home/connect-base';
 // USER_PACED_WALLETS of connect-base.tsx: WalletConnect (and DFX Taro) get USER_PACED_DEADLINE for the account step
 import { FeatureFlags } from '../config/feature-flags';
+import { isSignInLeft } from '../util/wallet-login/left-sign-in';
 import { WalletLoginError, WalletLoginErrorKind } from '../util/wallet-login/wallet-login-error';
 import { WalletLoginPhase } from '../util/wallet-login/wallet-login-phase';
 import { UserRejectedError } from '../util/user-rejection';
@@ -559,6 +560,24 @@ describe('ConnectBase login', () => {
 
     await expect(mockLogin.mock.results[0].value).resolves.toBe('wallet-signature');
     expect(mockOnLogin).not.toHaveBeenCalled();
+  });
+
+  it('leaves the sign-in it began when the screen closes', async () => {
+    mockGetAccount.mockResolvedValue({ address: '0xabc' });
+    mockLogin.mockReturnValue(new Promise(() => undefined));
+    const { unmount } = await renderReady();
+
+    act(() => {
+      content().connect();
+    });
+
+    await waitFor(() => expect(mockLogin).toHaveBeenCalled());
+    const sign = mockLogin.mock.calls[0][3];
+    expect(isSignInLeft(sign)).toBe(false);
+
+    unmount();
+
+    expect(isSignInLeft(sign)).toBe(true);
   });
 
   it('keeps requesting the wallet signature when sign is requested after unmount', async () => {

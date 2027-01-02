@@ -48,8 +48,11 @@ interface SignInRequest {
 }
 
 export interface SignInChallengeInterface {
-  /** `withoutSession` leaves the open session out of the request. */
-  getSignInfo: (address: string, withoutSession?: boolean) => Promise<SignInfo>;
+  /**
+   * `withoutSession` leaves the open session out of the request. `isCurrent` is the caller's check of its sign-in: once
+   * it says no, the read is not asked again and ends with its last failure.
+   */
+  getSignInfo: (address: string, withoutSession?: boolean, isCurrent?: () => boolean) => Promise<SignInfo>;
   /**
    * Whether the DFX API knows the address, proven by the signature over its login message. It leaves the open session out,
    * opens none, and rejects when the API gives no clear answer.
@@ -106,15 +109,18 @@ export function useSignInChallenge(): SignInChallengeInterface {
 
   // A read, so one failed answer (a network error or a 5xx) does not end the sign-in: it is asked
   // again a bounded number of times, never after a refusal (retried-read.util.ts). Each try gets a config of its own,
-  // since the SDK writes the session's token into the one it is given.
+  // since the SDK writes the session's token into the one it is given. The repeats end as soon as the caller's sign-in
+  // is no longer the current one (`isCurrent`).
   const getSignInfo = useCallback(
-    (address: string, withoutSession?: boolean): Promise<SignInfo> =>
-      retriedRead(() =>
-        call<SignInfo>({
-          url: `auth/signMessage?address=${encodeURIComponent(address)}`,
-          method: 'GET',
-          ...(withoutSession && WITHOUT_SESSION),
-        }),
+    (address: string, withoutSession?: boolean, isCurrent?: () => boolean): Promise<SignInfo> =>
+      retriedRead(
+        () =>
+          call<SignInfo>({
+            url: `auth/signMessage?address=${encodeURIComponent(address)}`,
+            method: 'GET',
+            ...(withoutSession && WITHOUT_SESSION),
+          }),
+        { isCurrent },
       ),
     [call],
   );

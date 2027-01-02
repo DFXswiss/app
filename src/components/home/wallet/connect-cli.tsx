@@ -225,7 +225,7 @@ function Content({ wallet, isConnecting, connect, error, form, onSwitch, rootRef
     }
 
     setIsLoading(true);
-    getSignInfo(encodeAddress(address))
+    getSignInfo(encodeAddress(address), undefined, () => !isSuperseded)
       .then((info) => {
         if (isSuperseded) return;
 

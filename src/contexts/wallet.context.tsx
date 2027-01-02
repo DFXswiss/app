@@ -11,6 +11,8 @@ import { UrlLoginGate } from '../components/url-login-gate';
 import { useStore } from '../hooks/store.hook';
 import { WalletType as MetaMaskWalletType, useMetaMask } from '../hooks/wallets/metamask.hook';
 import { useInjectedWalletRestore } from '../hooks/wallets/injected-wallet-restore.hook';
+import { isSignInLeft } from '../util/wallet-login/left-sign-in';
+import { WalletLoginError, WalletLoginErrorKind } from '../util/wallet-login/wallet-login-error';
 import { WalletLoginPhase } from '../util/wallet-login/wallet-login-phase';
 import { walletParam } from '../util/app-param-names';
 import { markInviteDelivered } from '../util/invite-delivery';
@@ -291,6 +293,8 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
   // not after a logout, so a later change of the parameters cannot end the restored session.
   const rejectedLinkCredentials = useRef<{ address?: string; signature?: string; session?: string }>({});
   const wasLoggedIn = useRef(false);
+  // the number of the newest sign-in: an earlier one is no longer the current one
+  const signInSeq = useRef(0);
   const restoreSession = useRef(restoreReplacedSession);
   restoreSession.current = restoreReplacedSession;
 
@@ -438,9 +442,24 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
     const previousSession = wallet === WalletType.PASSKEY ? storageGet('localStorage', SESSION_KEY) : undefined;
     const step = <T,>(phase: WalletLoginPhase, task: () => Promise<T>): Promise<T> =>
       steps ? steps.run(phase, task) : task();
+    // A sign-in is the current one until another sign-in begins, its steps end, its page is gone, or the device stores
+    // another session than the one it began with. One that is no longer current asks nothing again, asks the wallet
+    // for nothing, and leaves the session as it is now: it neither ends it nor replaces it.
+    const seq = ++signInSeq.current;
+    const sessionAtStart = storageGet('localStorage', SESSION_KEY);
+    const isNewest = () => seq === signInSeq.current && (!steps || steps.isCurrent()) && !isSignInLeft(onSignMessage);
+    const isCurrent = () => {
+      const stored = storageGet('localStorage', SESSION_KEY);
+      return isNewest() && (!stored || stored === sessionAtStart);
+    };
+    const ended = (phase: WalletLoginPhase) => new WalletLoginError(WalletLoginErrorKind.CANCELLED, phase);
+    // false once this sign-in got its session but did not take it, because it was no longer the current one
+    let isTaken = true;
     try {
       // A signature made before the login (the command line) comes with the sign info it was made for.
-      const info = signInfo ?? (await step(WalletLoginPhase.CHALLENGE, () => getSignInfo(address)));
+      const info =
+        signInfo ?? (await step(WalletLoginPhase.CHALLENGE, () => getSignInfo(address, undefined, isCurrent)));
+      if (!isCurrent()) throw ended(WalletLoginPhase.CHALLENGE);
       // An API that issues a single-use challenge verifies the signature over it, so the challenge is signed and sent
       // back unchanged; without one, the static message is signed. The passkey wallet's LoginAutoSigner
       // (@dfx.swiss/wallet) signs only the static login text, so it keeps that text until the wallet package accepts
@@ -448,6 +467,7 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
       // so it signs that message and sends no challenge either.
       const challenge = wallet === WalletType.PASSKEY || signsStaticMessage(address) ? undefined : info.challenge;
       const signature = await step(WalletLoginPhase.SIGNING, () => onSignMessage(address, challenge ?? info.message));
+      if (!isCurrent()) throw ended(WalletLoginPhase.SIGNING);
       const webWallet = wallet === WalletType.PASSKEY ? webWalletType(info) : undefined;
       await step(WalletLoginPhase.AUTH, () =>
         createSession(
@@ -461,12 +481,13 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
           withoutSession,
           addTo,
           webWallet,
+          () => (isTaken = isCurrent()),
         ),
       );
     } catch (e) {
-      // An attempt that already ended (a cancel, a retry, a deadline) leaves the session as it is now: a logout here
-      // could end the session of the attempt that replaced it.
-      if (steps && !steps.isCurrent()) throw e;
+      // A sign-in that is no longer the current one (a cancel, a retry, a deadline, a newer sign-in or session, a page
+      // that is gone) leaves the session as it is now: a logout here could end the session that replaced it.
+      if (!isCurrent()) throw e;
 
       // A failed sign-in of the passkey wallet (the Bank purchase or To bank tile, or the wallet's own /wallet/buy or
       // /wallet/sell page) keeps the session that existed: a logout here would lock the open wallet, and
@@ -485,7 +506,7 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
       throw e;
     }
 
-    if (steps && !steps.isCurrent()) return;
+    if (!isTaken || !isNewest()) return;
 
     setWallet(wallet);
     setActiveBlockchain(blockchain);
@@ -511,6 +532,8 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
     withoutSession?: boolean,
     addTo?: AddToAccount,
     webWallet?: AuthWalletType,
+    // whether the sign-in may still write its session; without it the steps decide
+    mayTake?: () => boolean,
   ): Promise<string> {
     let authWallet = webWallet ?? (wallet && WalletTypeMap[wallet]);
 
@@ -581,7 +604,7 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
         withoutSession,
         ...((addTo ? [addTo] : []) as [AddToAccount?]),
       );
-      if (!steps || steps.isCurrent()) updateSession(session);
+      if (mayTake ? mayTake() : !steps || steps.isCurrent()) updateSession(session);
     }
     // The first sign-in with the key has redeemed the invite on the DFX API: the device deletes the key.
     if (sentInviteKey) inviteRedeemed(sentInviteKey);
