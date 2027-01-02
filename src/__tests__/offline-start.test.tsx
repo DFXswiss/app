@@ -131,8 +131,9 @@ jest.mock('../contexts/app-handling.context', () => ({
 import { act, render, waitFor } from '@testing-library/react';
 import type { JSX } from 'react';
 import { FeatureTree } from '../config/feature-tree';
-import { SettingsContextProvider, useSettingsContext } from '../contexts/settings.context';
+import { LANGUAGES_OVERDUE_MS, SettingsContextProvider, useSettingsContext } from '../contexts/settings.context';
 import { Page, useFeatureTree } from '../hooks/feature-tree.hook';
+import { RETRY_DELAYS_MS } from '../hooks/retried-load.hook';
 
 const de = { id: 1, symbol: 'DE', enable: true };
 const en = { id: 2, symbol: 'EN', enable: true };
@@ -246,6 +247,84 @@ describe('offline start of the app', () => {
     await waitFor(() => expect(settings.language).toEqual(en));
     expect(pages[pages.length - 1]?.id).toBe(FeatureTree[0].id);
     expect(mockGetLanguages).not.toHaveBeenCalled();
+  });
+
+  // The live check on dev of 2027-01-02: the API restarted while the page was reloaded and answered the package's one
+  // request for the languages with 503. The browser stayed online, so nothing asked again and the loading circle stayed.
+  describe('an online start whose package got no languages', () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+
+    async function pass(ms: number): Promise<void> {
+      await act(async () => {
+        jest.advanceTimersByTime(ms);
+        for (let i = 0; i < 10; i++) await Promise.resolve();
+      });
+    }
+
+    it('loads the languages itself once the package is overdue, and again until they come', async () => {
+      online = true;
+      mockGetCountries.mockResolvedValue([]);
+      mockGetInfoBanner.mockResolvedValue(undefined);
+      // the page's own first try still meets the restarting API, the next one is answered
+      mockGetLanguages.mockRejectedValueOnce({ statusCode: 503 }).mockResolvedValue([de, en, sq]);
+
+      await start();
+      await pass(LANGUAGES_OVERDUE_MS - 1);
+      expect(mockGetLanguages).not.toHaveBeenCalled();
+      expect(pages[pages.length - 1]).toBeUndefined();
+
+      await pass(1);
+      expect(mockGetLanguages).toHaveBeenCalledTimes(1);
+      // no loading circle that never ends: the start page shows without the languages
+      expect(settings.languagesUnavailable).toBe(true);
+      expect(pages[pages.length - 1]?.id).toBe(FeatureTree[0].id);
+      const shownFrom = pages.findIndex((page) => page !== undefined);
+
+      await pass(RETRY_DELAYS_MS[0]);
+      expect(mockGetLanguages).toHaveBeenCalledTimes(2);
+      expect(settings.language).toEqual(en);
+      expect(settings.availableLanguages).toEqual([en, de]);
+      expect(settings.languagesUnavailable).toBe(false);
+      expect(pages.slice(shownFrom).every((page) => page?.id === FeatureTree[0].id)).toBe(true);
+
+      await pass(600_000);
+      expect(mockGetLanguages).toHaveBeenCalledTimes(2);
+    });
+
+    it('sends no request of its own when the languages of the package come in time', async () => {
+      online = true;
+      mockGetCountries.mockResolvedValue([]);
+      mockGetInfoBanner.mockResolvedValue(undefined);
+
+      const view = await start();
+      await pass(LANGUAGES_OVERDUE_MS - 1);
+      mockContextLanguages = [de, en];
+      await act(async () => {
+        view.rerender(tree());
+      });
+      await pass(600_000);
+
+      expect(settings.language).toEqual(en);
+      expect(mockGetLanguages).not.toHaveBeenCalled();
+    });
+
+    it('does not ask again by itself after the API refused the request', async () => {
+      online = true;
+      mockGetCountries.mockResolvedValue([]);
+      mockGetInfoBanner.mockResolvedValue(undefined);
+      mockGetLanguages.mockRejectedValue({ statusCode: 403 });
+
+      await start();
+      await pass(LANGUAGES_OVERDUE_MS);
+      expect(mockGetLanguages).toHaveBeenCalledTimes(1);
+
+      await pass(600_000);
+      setOnline(true);
+      await pass(600_000);
+      expect(mockGetLanguages).toHaveBeenCalledTimes(1);
+      expect(pages[pages.length - 1]?.id).toBe(FeatureTree[0].id);
+    });
   });
 
   it('keeps the stored banner closed when the retried banner is the one the visitor closed', async () => {

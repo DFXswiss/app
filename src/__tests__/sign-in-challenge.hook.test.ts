@@ -14,6 +14,7 @@ import type { AuthWalletType } from '@dfx.swiss/react/dist/definitions/auth';
 import { renderHook } from '@testing-library/react';
 import { signsStaticMessage, useSignInChallenge } from '../hooks/sign-in-challenge.hook';
 import type { AddToAccount } from '../util/login-address.util';
+import { READ_RETRY_DELAYS_MS } from '../util/retried-read.util';
 
 const CHALLENGE = 'sign this_Valid_until:_2026-12-04T10:05:00.000Z_Nonce:_abc';
 const METAMASK = 'MetaMask' as AuthWalletType;
@@ -65,6 +66,75 @@ describe('useSignInChallenge', () => {
       [{ url: 'auth/signMessage?address=bc1q', method: 'GET', token: false, skipAuthHandling: true }],
       [{ url: 'auth/addressStatus', method: 'POST', data: { address: 'bc1q', signature: 'sig' }, token: false }],
     ]);
+  });
+
+  // One failed answer while the DFX API restarts (503) or the network drops must not end the sign-in: the wallet would
+  // stay without its DFX account (the live check on dev of 2027-01-02).
+  describe('after a failed answer for the sign message', () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+
+    // Lets the waits of the repeats pass, one after the other.
+    async function pass(ms: number): Promise<void> {
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+      jest.advanceTimersByTime(ms);
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+    }
+
+    it.each([
+      ['a 503 of the restarting API', { statusCode: 503, message: 'Service Unavailable' }],
+      ['a network error', { statusCode: 0, message: 'Network error: Failed to fetch' }],
+    ])('asks again by itself after %s and takes the answer', async (_name, failure) => {
+      const info = { message: 'sign this', challenge: CHALLENGE };
+      mockCall.mockRejectedValueOnce(failure).mockResolvedValue(info);
+
+      const asked = hook().getSignInfo('bc1q');
+      await pass(999);
+      expect(mockCall).toHaveBeenCalledTimes(1);
+      await pass(1);
+
+      await expect(asked).resolves.toEqual(info);
+      expect(mockCall).toHaveBeenCalledTimes(2);
+      expect(mockCall.mock.calls[1]).toEqual([{ url: 'auth/signMessage?address=bc1q', method: 'GET' }]);
+    });
+
+    it.each([401, 403, 400, 404, 409])('never asks again after the answer %s', async (statusCode) => {
+      const refused = { statusCode };
+      mockCall.mockRejectedValue(refused);
+
+      const asked = hook().getSignInfo('bc1q', true);
+      const failed = expect(asked).rejects.toBe(refused);
+      await pass(60_000);
+
+      await failed;
+      expect(mockCall).toHaveBeenCalledTimes(1);
+    });
+
+    it('stops asking after a bounded number of tries and passes the last failure on', async () => {
+      const failure = { statusCode: 503 };
+      mockCall.mockRejectedValue(failure);
+
+      const asked = hook().getSignInfo('bc1q');
+      const failed = expect(asked).rejects.toBe(failure);
+      for (const delay of READ_RETRY_DELAYS_MS) await pass(delay);
+      await failed;
+      expect(mockCall).toHaveBeenCalledTimes(READ_RETRY_DELAYS_MS.length + 1);
+
+      await pass(600_000);
+      expect(mockCall).toHaveBeenCalledTimes(READ_RETRY_DELAYS_MS.length + 1);
+    });
+
+    it('never sends the sign-in itself again after a 503: it changes something', async () => {
+      const failure = { statusCode: 503 };
+      mockCall.mockRejectedValue(failure);
+
+      const sent = signIn('Partner');
+      const failed = expect(sent).rejects.toBe(failure);
+      await pass(600_000);
+
+      await failed;
+      expect(mockCall).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('gives no status for an answer that says neither yes nor no', async () => {

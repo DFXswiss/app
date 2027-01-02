@@ -52,6 +52,10 @@ interface LanguageChoice {
 const appLanguages = ['EN', 'DE', 'FR', 'IT'];
 const stickerLanguages = ['DE', 'EN', 'FR', 'IT', 'SQ'];
 
+// How long the page waits, online, for the languages of the package before it loads them itself. The package's request
+// has the default maximum response time of 500 ms, so after this wait its load has failed or is far over its maximum.
+export const LANGUAGES_OVERDUE_MS = 3_000;
+
 interface SettingsInterface {
   availableLanguages: Language[];
   availableStickerLanguages: Language[];
@@ -113,11 +117,19 @@ export function SettingsContextProvider(props: PropsWithChildren): JSX.Element {
   // the language last given to i18next; a catalog can arrive after the catalog of a newer change
   const i18nLanguage = useRef<string>();
 
-  // The package loads the languages once at the start and never again after a failure. While the browser is offline
-  // and the package has none, this page loads them itself and repeats that until it succeeds (back online at the
-  // latest). An online start sends no request of its own.
+  // The package loads the languages once at the start and never again after a failure, and it does not tell a failure.
+  // While the package has none, this page loads them itself and repeats that until it succeeds: at once while the
+  // browser is offline, and online once the package's own load is overdue (LANGUAGES_OVERDUE_MS), since one failed
+  // answer of it (a 503 while the API restarts) would otherwise leave the loading circle for good. An online start
+  // whose package load answers in time sends no request of its own.
   const online = useBrowserOnline();
-  const retriedLanguages = useRetriedLoad(getLanguages, !contextLanguages && !online);
+  const [languagesOverdue, setLanguagesOverdue] = useState(false);
+  useEffect(() => {
+    if (contextLanguages) return;
+    const timer = setTimeout(() => setLanguagesOverdue(true), LANGUAGES_OVERDUE_MS);
+    return () => clearTimeout(timer);
+  }, [!contextLanguages]);
+  const retriedLanguages = useRetriedLoad(getLanguages, !contextLanguages && (!online || languagesOverdue));
   const languages = useMemo(
     () => contextLanguages ?? retriedLanguages.value?.filter((l) => l.enable),
     [contextLanguages, retriedLanguages.value],

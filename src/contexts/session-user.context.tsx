@@ -1,5 +1,6 @@
 import { useAuthContext, User, useSessionContext, useUser, useUserContext } from '@dfx.swiss/react';
 import { createContext, PropsWithChildren, useContext, useEffect, useRef, useState } from 'react';
+import { retriedRead } from '../util/retried-read.util';
 
 // The API computes a user's capabilities from the role of the session that loads it. The SDK's user
 // context loads the user again only when the login state flips: a switch of the session while logged
@@ -126,6 +127,8 @@ export function SessionUserProvider({ children }: PropsWithChildren): JSX.Elemen
   // how many times the load of the current dispute was tried again, and the timer of the next try
   const disputeRetries = useRef(0);
   const retryTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // whether the provider has gone: a first load asks no more then
+  const isGone = useRef(false);
   // The reason asked for last and the first load whose answer confirms it; the confirmed one belongs to the session it
   // was confirmed in and is dropped with every change of the session.
   const pendingReason = useRef<{ reason: string; load: number } | undefined>(undefined);
@@ -166,7 +169,11 @@ export function SessionUserProvider({ children }: PropsWithChildren): JSX.Elemen
     }, delay);
   }
 
-  function load(key: string, reason?: string): number {
+  // `first`: the first load of a session. One failed answer of it (a network error, a 5xx while the API restarts) would
+  // leave the session without a user for good, since nothing loads again by itself. So its read is asked again a bounded
+  // number of times, never after a refusal (retried-read.util.ts), while no later load has answered, the session is the
+  // same and the provider is there; the load is not settled meanwhile, so a reader waits as while loading.
+  function load(key: string, reason?: string, first = false): number {
     const number = ++lastLoad.current;
     const isNewest = sdkUser !== undefined;
     followsSdk.current = isNewest || reason !== undefined;
@@ -174,7 +181,10 @@ export function SessionUserProvider({ children }: PropsWithChildren): JSX.Elemen
     const account = session?.account;
 
     setRunningLoad(number);
-    getUser()
+    (first
+      ? retriedRead(() => getUser(), { isCurrent: () => !isGone.current && number > outdatedLoad.current })
+      : getUser()
+    )
       .then((user) => {
         if (!user) throw new Error('Empty user answer');
         if (user.accountId !== account) throw new Error('User answer for a different account');
@@ -248,7 +258,7 @@ export function SessionUserProvider({ children }: PropsWithChildren): JSX.Elemen
       setIsDisputed(false);
       setAnswer(undefined);
       if (key !== undefined) {
-        const number = load(key, asked);
+        const number = load(key, asked, true);
         if (asked !== undefined) pendingReason.current = { reason: asked, load: number };
       }
     } else if (key !== undefined && followsSdk.current && sdkUser?.accountId === session?.account) {
@@ -256,8 +266,14 @@ export function SessionUserProvider({ children }: PropsWithChildren): JSX.Elemen
     }
   }, [key, sdkUser]);
 
-  // a try still planned when the provider goes
-  useEffect(() => stopRetry, []);
+  // a try still planned when the provider goes, and no further try of a first load
+  useEffect(() => {
+    isGone.current = false;
+    return () => {
+      isGone.current = true;
+      stopRetry();
+    };
+  }, []);
 
   // The answer is checked against the session of this render too: in the render of a switch, before
   // the effect cleared it, the previous session's answer is already withheld.

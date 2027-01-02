@@ -561,6 +561,78 @@ describe('the EVM address with a DFX API that adds it to a named account', () =>
   });
 });
 
+// One failed answer for the login text (a 503 while the API restarts, a network error) must not end the order: it is a
+// read and is asked again. The requests that change something (POST auth, PUT buy/paymentInfos) are sent once.
+describe('a failed answer for the login text', () => {
+  const SIGN = `auth/signMessage?address=${ADDRESS}`;
+
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  async function pass(ms: number): Promise<void> {
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+    jest.advanceTimersByTime(ms);
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+  }
+
+  it.each([503, 0])('is asked again by itself after the status %s, and the order goes through', async (statusCode) => {
+    const info = answers[SIGN];
+    let failures = 1;
+    answers[SIGN] = (config) => (failures-- > 0 ? refuse(statusCode)() : info(config));
+    const { result } = renderHook(() => useEvmTrade(evm()));
+
+    const order = result.current.receiveBuy({ amount: 100 } as never);
+    await pass(999);
+    expect(calls(SIGN)).toHaveLength(1);
+    await pass(1);
+
+    await expect(order).resolves.toEqual({ id: 1 });
+    expect(calls(SIGN)).toHaveLength(2);
+    expect(calls('auth')).toHaveLength(1);
+    expect(calls('buy/paymentInfos')).toHaveLength(1);
+  });
+
+  it.each([401, 403])('is never asked again after the refusal %s', async (statusCode) => {
+    answers[SIGN] = refuse(statusCode);
+    const { result } = renderHook(() => useEvmTrade(evm()));
+
+    const failed = expect(result.current.receiveBuy({} as never)).rejects.toMatchObject({ statusCode });
+    await pass(600_000);
+
+    await failed;
+    expect(calls(SIGN)).toHaveLength(1);
+  });
+
+  it('is not asked again once the page was left', async () => {
+    answers[SIGN] = refuse(503);
+    const { result, unmount } = renderHook(() => useEvmTrade(evm()));
+
+    const failed = expect(result.current.receiveBuy({} as never)).rejects.toMatchObject({ statusCode: 503 });
+    await pass(0);
+    unmount();
+    await pass(600_000);
+
+    await failed;
+    expect(calls(SIGN)).toHaveLength(1);
+  });
+
+  it('sends the sign-in and the order once, also when they meet a 503', async () => {
+    answers.auth = refuse(503);
+    const { result } = renderHook(() => useEvmTrade(evm()));
+    const failed = expect(result.current.receiveBuy({} as never)).rejects.toMatchObject({ statusCode: 503 });
+    await pass(600_000);
+    await failed;
+    expect(calls('auth')).toHaveLength(1);
+
+    answers.auth = () => ({ accessToken: EVM_TOKEN });
+    answers['buy/paymentInfos'] = refuse(503);
+    const order = expect(result.current.receiveBuy({} as never)).rejects.toMatchObject({ statusCode: 503 });
+    await pass(600_000);
+    await order;
+    expect(calls('buy/paymentInfos')).toHaveLength(1);
+  });
+});
+
 describe('leaving the page', () => {
   const SIGN = `auth/signMessage?address=${ADDRESS}`;
 
