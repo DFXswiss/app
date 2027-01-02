@@ -618,9 +618,19 @@ function newerSignInWaits(): boolean {
 // `seen` when it was asked for (after it cleared its own). Both stay when a sign-in waits on this page, or when another
 // marker in the future stands there now: another tab signed in meanwhile, and `keptToken` of this page does not know it.
 function clearAfterQueuedRemoval(seen: number | undefined): void {
+  if (!markerSetSince(seen) && !newerSignInWaits()) clearMarker('with');
+}
+
+// Whether a marker in the future stands there now that is not the one a queued removal knew (`seen`).
+function markerSetSince(seen: number | undefined): boolean {
   const marker = readMarker();
-  const setMeanwhile = (marker ?? 0) > Date.now() && !Object.is(marker, seen);
-  if (!setMeanwhile && !newerSignInWaits()) clearMarker('with');
+  return (marker ?? 0) > Date.now() && !Object.is(marker, seen);
+}
+
+// Switch walletPasskeyOnOpen off: whether the stored entry that ends at `expiresAt` is the one another tab wrote since the
+// removal was asked for: the marker set since names it. It is not the entry the removal was asked for, so it stays.
+function entryKeptSince(expiresAt: unknown, seen: number | undefined): boolean {
+  return markerSetSince(seen) && Object.is(readMarker(), expiresAt);
 }
 
 // Removes the entry and ends its session on wallet-api (best effort): the next load of this browser asks for the
@@ -672,13 +682,16 @@ function forget(token: string | undefined, held: boolean): Promise<void> {
       token !== undefined ? [{ token }] : ownToken !== undefined ? [] : [{ end: marker }];
     return removeQueued(targets, mine);
   }
-  const seen = readMarker();
+  // The lock of this page's own session knows no marker any more: its own is cleared, so one that stands there is the one
+  // another tab set before this lock was asked for (a payment can delay it, passkey-guard.ts), and it stays.
+  const seen = own || held ? undefined : marker;
   return enqueue(async () => {
     const device = await loadDevice();
     const stored = (await device.store.get(RELOAD_NAMESPACE, RELOAD_ENTRY).catch(() => undefined)) as
       { token?: unknown; expiresAt?: unknown; accountId?: unknown } | undefined;
+    const isOther = token === undefined && entryKeptSince(stored?.expiresAt, seen);
     const storedToken = typeof stored?.token === 'string' ? stored.token : undefined;
-    if (token === undefined || storedToken === token) {
+    if (!isOther && (token === undefined || storedToken === token)) {
       await device.store.delete(RELOAD_NAMESPACE, RELOAD_ENTRY);
       await deleteDisplay(device.store);
       clearAfterQueuedRemoval(seen);
@@ -693,7 +706,9 @@ function forget(token: string | undefined, held: boolean): Promise<void> {
     }
     // The sign-out on wallet-api is sent, not awaited: the HTTP client has no timeout, and a wallet-api that hangs must
     // not hold the queue, which the next restore and the next keep wait for. The entry is gone already.
-    const ended = new Set([token ?? storedToken, ownToken].filter((t): t is string => t !== undefined));
+    // The session of an entry that stays goes on.
+    const removed = isOther ? undefined : storedToken;
+    const ended = new Set([token ?? removed, ownToken].filter((t): t is string => t !== undefined));
     for (const each of ended) endSession(device, each);
   });
 }
@@ -978,6 +993,12 @@ function dropEntry(target: RemovalTarget, heldHere = false): Promise<void> {
   const seen = readMarker();
   return enqueue(async () => {
     const { store } = await loadDevice();
+    const stored = await readEntry(store).catch(() => undefined);
+    if (entryKeptSince(stored?.expiresAt, seen)) {
+      // Another tab signed in and wrote its entry meanwhile: it stays, and with it only a display copy of its account.
+      await dropDisplayUnlessOf(store, stored?.accountId);
+      return;
+    }
     await store.delete(RELOAD_NAMESPACE, RELOAD_ENTRY);
     await deleteDisplay(store);
     clearAfterQueuedRemoval(seen);

@@ -3974,6 +3974,68 @@ describe('passkey-reload', () => {
         expect([marker(), active()]).toEqual(other);
       });
 
+      // A payment delays the lock of this page (passkey-guard.ts): the other tab signed in before the lock is asked for,
+      // and its entry is not written yet.
+      it.each([false, true])(
+        'a late lock leaves the marker and the time another tab set before it (switch on: %s)',
+        async (switchOn) => {
+          onOpen.passkeyOnOpen.mockReturnValue(switchOn);
+          const session = signedIn('locked');
+          await keepOpenPasskey(session);
+          const other = otherTabSignsIn(Date.now() + 1_900_000);
+          await forgetOpenPasskey(session.token);
+          expect([marker(), active()]).toEqual(other);
+          expect(mockLogout.mock.calls).toEqual([[session.token]]);
+        },
+      );
+
+      // The other tab signs in and writes its entry after the removal was asked for and before it runs: the work before
+      // it in the queue is held. Its entry, its marker, its time of activity and its session stay.
+      it.each<[string, () => Promise<() => void>, () => string[]]>([
+        [
+          'the removal of an ended entry at the start',
+          async () => {
+            plant('ended', Date.now() - 1000);
+            return start;
+          },
+          () => [],
+        ],
+        [
+          'the lock without a token',
+          async () => {
+            await keepOpenPasskey(signedIn('locked'));
+            return () => void forgetOpenPasskey();
+          },
+          () => [String(stored()?.token)],
+        ],
+      ])(
+        'with the switch off, %s leaves the entry another tab wrote before it runs',
+        async (_name, leaveEntry, ends) => {
+          onOpen.passkeyOnOpen.mockReturnValue(false);
+          const remove = await leaveEntry();
+          const ended = ends();
+          const before = hold();
+          mockStore.get.mockImplementationOnce(async () => {
+            await before.wait();
+            return undefined;
+          });
+          // Reads the store once and is held there, so what follows waits in the queue.
+          const swept = sweepDisplay();
+          await settle(before.reached);
+          expect(before.reached()).toBe(true);
+          remove();
+          const end = plant('other-tab', Date.now() + 1_900_000);
+          const other = [marker(), active()];
+          before.release();
+          await swept;
+          // The queue runs in order: once this one is done, so is the removal.
+          await sweepDisplay();
+          expect(stored()).toMatchObject({ token: 'other-tab', expiresAt: end });
+          expect([marker(), active()]).toEqual(other);
+          expect(mockLogout.mock.calls.map(([token]) => token)).toEqual(ended);
+        },
+      );
+
       // A keep whose store write failed gives its marker up (Invariant C) after it read the store once more. That read is
       // held here, and a sign-in comes meanwhile.
       describe('while a keep whose write failed reads the store again', () => {
