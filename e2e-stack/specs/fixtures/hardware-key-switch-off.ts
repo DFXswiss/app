@@ -31,10 +31,12 @@ export async function loginStaffSwitchOff(walletIndex: HardwareKeyStaffWallet): 
 }
 
 /** GET auth/hardwareKey/status of the session at the API process with the switch off. */
-export async function switchOffStatus(jwt: string): Promise<{ required: boolean; proven: boolean }> {
+export async function switchOffStatus(
+  jwt: string,
+): Promise<{ required: boolean; proven: boolean; keySelfApproval?: unknown }> {
   const response = await fetch(`${SWITCH_OFF_API_URL}/v1/auth/hardwareKey/status`, {
     headers: { Authorization: `Bearer ${jwt}` },
   });
   if (!response.ok) throw new Error(`status at api-switch-off failed: ${response.status} ${await response.text()}`);
-  return (await response.json()) as { required: boolean; proven: boolean };
+  return (await response.json()) as { required: boolean; proven: boolean; keySelfApproval?: unknown };
 }

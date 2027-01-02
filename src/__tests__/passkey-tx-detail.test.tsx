@@ -310,6 +310,30 @@ describe('PasskeyTxDetail', () => {
       expect(screen.getByRole('button', REOPEN)).toBeInTheDocument();
     });
 
+    // The open view reads the payment and offers to take its coins back: both end with the feature.
+    it.each([
+      [
+        'turns the feature off',
+        { networks: { Bitcoin: true }, families: { bitcoin: true }, features: { openCryptoPay: false } },
+      ],
+      ['no longer names the feature', { networks: { Bitcoin: true }, families: { bitcoin: true }, features: {} }],
+      ['does not answer', undefined],
+    ])('closes the open payment when the config %s, and does not open it again by itself', async (_what, changed) => {
+      await show(paying());
+      const config = await mockGetConfig();
+      await act(async () => void fireEvent.click(screen.getByRole('button', REOPEN)));
+      expect(screen.getByTestId('ocp')).toBeInTheDocument();
+      if (changed) mockGetConfig.mockResolvedValue(changed);
+      else mockGetConfig.mockRejectedValue(new Error('offline'));
+      await act(async () => publishLiveVersion());
+      expect(screen.queryByTestId('ocp')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', REOPEN)).not.toBeInTheDocument();
+      mockGetConfig.mockResolvedValue(config);
+      await act(async () => publishLiveVersion());
+      expect(screen.queryByTestId('ocp')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', REOPEN)).toBeInTheDocument();
+    });
+
     it('says that the coins are already on their way back', async () => {
       const cancellation = { txid: 'r1', state: 'pending', fee: 300, refund: 4841, reason: null };
       await show(paying({ status: 'broadcast', cancellation }));

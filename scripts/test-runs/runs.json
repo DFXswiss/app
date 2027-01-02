@@ -278,7 +278,7 @@
     {
       "name": "jest/kyc",
       "topics": ["kyc capability"],
-      "tests": ["customer-kyc", "kyc-", "tax-residence", "wallet-kyc"]
+      "tests": ["customer-kyc", "customer-user", "kyc-", "tax-residence", "wallet-kyc"]
     },
     {
       "name": "jest/navigation and layout",
@@ -319,7 +319,7 @@
         "wallet-api-planners"
       ]
     },
-    { "name": "jest/passkey lightning", "tests": ["passkey-lightning", "passkey-spark"] },
+    { "name": "jest/passkey lightning", "tests": ["passkey-lightning", "passkey-open-crypto-pay", "passkey-spark"] },
     {
       "name": "jest/passkey networks",
       "tests": [
@@ -339,7 +339,6 @@
         "passkey-bitcoin",
         "passkey-confirm-host",
         "passkey-lnurl",
-        "passkey-open-crypto-pay",
         "passkey-outgoing",
         "passkey-payment",
         "passkey-qr-decoder",
@@ -530,6 +529,7 @@
         "wallet-context",
         "wallet-login",
         "wallet-switch-error",
+        "wallet-type",
         "wallet.context",
         "web3"
       ]
@@ -581,7 +581,10 @@
       "topics": ["passkey lightning"],
       "files": ["passkey-open-crypto-pay.spec.ts", "pl-lightning-address.spec.ts", "spark-lightning.spec.ts"]
     },
-    { "name": "e2e/master data", "files": ["master-data-proof.spec.ts", "shared/master-data.spec.ts"] },
+    {
+      "name": "e2e/master data",
+      "files": ["master-data-proof.spec.ts", "shared/master-data.spec.ts", "shared/preflight.spec.ts"]
+    },
     {
       "name": "e2e/navigation",
       "topics": ["navigation and layout", "home"],
@@ -938,6 +941,11 @@
         "wallet-glass-look.spec.ts",
         "wallet-sell-flow.spec.ts"
       ]
+    },
+    {
+      "name": "visual/passkey own keys",
+      "topics": ["wallet connections"],
+      "files": ["passkey-own-keys.spec.ts"]
     },
     {
       "name": "visual/passkey wallet states",

@@ -17,7 +17,7 @@ import { DeletedAddressGate } from './components/deleted-address-notice';
 import PasskeyConfirmHost from './components/home/wallet/passkey-confirm-host';
 import { Feature, FeatureFlags } from './config/feature-flags';
 import { HardwareKeyGate } from './components/hardware-key/hardware-key-gate';
-import { ADMIN_HARDWARE_KEY_PROOF_ROLES } from './util/hardware-key-session';
+import { ADMIN_HARDWARE_KEY_PROOF_ROLES, HARDWARE_KEY_APPROVE_ROUTE } from './util/hardware-key-session';
 import { LanguageGate } from './components/language-gate';
 import { LayoutWrapper } from './components/layout-wrapper';
 import { RealunitWorkspace } from './components/realunit/workspace';
@@ -158,6 +158,7 @@ const SitemapScreen = lazyScreen(() => import('./screens/sitemap.screen'));
 const PartnerOnboardingFeeScreen = lazyScreen(() => import('./screens/partner-onboarding-fee.screen'));
 const HardwareKeyScreen = lazyScreen(() => import('./screens/hardware-key.screen'));
 const HardwareKeyAddScreen = lazyScreen(() => import('./screens/hardware-key-add.screen'));
+const HardwareKeyApproveScreen = lazyScreen(() => import('./screens/hardware-key-approve.screen'));
 const AdminHardwareKeysScreen = lazyScreen(() => import('./screens/admin-hardware-keys.screen'));
 const HardwareWalletScreen = lazyScreen(() => import('./screens/hardware-wallet.screen'));
 const WalletPartnerDashboardScreen = lazyScreen(() => import('./screens/wallet-partner-dashboard.screen'));
@@ -694,6 +695,19 @@ export const Routes = [
         element: withSuspense(<HardwareKeyAddScreen />),
       },
       {
+        // staff approve the YubiKey they registered on the dashboard. The staff pages move there, so this page is the one
+        // deliberate exception to the switch `internalPages` (switchInternalPages below): it stays reachable while they
+        // are off. The key gives its gate an identity of its own. The page follows the API's status and has no role list
+        // of its own; the shared gate still decides from the role claim of the token whether it asks for that status, and
+        // asks for the proof when the status says it is required. The page is removed later by an order of its own
+        path: 'hardware-key/approve',
+        element: withSuspense(
+          <HardwareKeyGate key="hardware-key-approve">
+            <HardwareKeyApproveScreen />
+          </HardwareKeyGate>,
+        ),
+      },
+      {
         path: 'admin/hardware-keys',
         // the API's hardware-key administration needs a proven session even while the proof is not enforced yet; the
         // key gives the gate its own identity, so React does not reuse the open gate of the route before (sitemap)
@@ -974,10 +988,11 @@ export function featureRoute(feature: Feature): null {
 // with it its children) answers 404 before the gate, the screen or a request of either starts. While it is on, the
 // route keeps exactly the loader it declares, or none: a loader of its own would make every navigation to a staff page
 // wait for it. The table is adjusted in place because scripts and tests read `Routes` as a literal list.
+// The one exception is HARDWARE_KEY_APPROVE_ROUTE: staff need that page to move to the dashboard.
 function switchInternalPages(routes: RouteObject[]): void {
   for (const route of routes) {
     if (route.children) switchInternalPages(route.children);
-    if (!holdsHardwareKeyGate(route.element)) continue;
+    if (`/${route.path}` === HARDWARE_KEY_APPROVE_ROUTE || !holdsHardwareKeyGate(route.element)) continue;
 
     const { loader } = route;
     Object.defineProperty(route, 'loader', {
