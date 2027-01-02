@@ -62,8 +62,10 @@ const setOnline = (next: boolean) =>
     window.dispatchEvent(new Event(next ? 'online' : 'offline'));
     await settle();
   });
-// wallet-api announces a change of the account (the trigger of its outbox table).
+// wallet-api announces a change of the account (the trigger of its outbox table), LIVE_DEBOUNCE_MS after the last load
+// or later: such an event loads at once.
 const announce = async () => {
+  await advance(LIVE_DEBOUNCE_MS);
   await act(async () => stream().handlers.onEvent({ event: 'changed', data: '{"kinds":["chain"]}' }));
   await advance(0);
 };

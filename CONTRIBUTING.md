@@ -945,9 +945,10 @@ build with the switch off has it.
   account with its outgoing payments, the history, the portfolio and the transaction pages). When it is on, the open
   wallet runs these loads again in the background when the window gets the focus or the tab becomes visible, and, while
   wallet-api's `GET /v1/wallet/config` answers `features.liveUpdates: true` (DFXswiss/wallet-api#171), it reads
-  wallet-api's event stream while the tab is visible and runs them at once on every event (`ready`, `changed`) except a
-  `changed` that names only the kind `spark`, with a load every 60 seconds only while the stream is down
-  (`passkey-live.ts`, `src/util/wallet-event-stream.ts`, the third named exception of the
+  wallet-api's event stream while the tab is visible and runs them on its events `ready` and `changed`, except a
+  `changed` that names only the kind `spark`: at once on `ready` and on a `changed`, and once more for the `changed`
+  events that follow within 250 ms after a load, at the end of that time. A load every 60 seconds runs only while the
+  stream is down (`passkey-live.ts`, `src/util/wallet-event-stream.ts`, the third named exception of the
   [Wallet client rule](#wallet-client-rule)). A stream that worked for more than 30 seconds is opened again at once when
   it ends. A shared background load keeps what the screens show until its answer is in and shows no failure: one that
   cannot reach wallet-api does not start the offline view of `walletOfflineView` either, so a sheet open on the desk
