@@ -37,13 +37,15 @@ export function Notice({
   );
 }
 
-// One or two words for a state. It cannot be pressed.
+// One or two words for a state. It cannot be pressed. `onGround`: not on a card, as in the header of a staff page.
 export function Badge({
   tone = 'neutral',
+  onGround = false,
   children,
 }: {
   tone?: 'neutral' | 'warning' | 'danger' | 'success';
+  onGround?: boolean;
   children: ReactNode;
 }): JSX.Element {
-  return <span className={`ds-badge ds-badge-${tone}`}>{children}</span>;
+  return <span className={`ds-badge ds-badge-${tone}${onGround ? ' ds-badge-on-ground' : ''}`}>{children}</span>;
 }

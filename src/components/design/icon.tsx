@@ -3,7 +3,7 @@ import type { JSX, SVGProps } from 'react';
 // The line icons of the components, each a path on a 24 × 24 grid. A page passes the path of its own icon.
 export const ICONS = {
   add: 'M12 5v14M5 12h14',
-  back: 'M15 6l-6 6 6 6',
+  back: 'M19 12H5M11 6l-6 6 6 6',
   check: 'M5 12.5l4.5 4.5L19 7.5',
   copy: 'M9 9h10v10H9zM5 15V5h10',
   down: 'M6 9l6 6 6-6',

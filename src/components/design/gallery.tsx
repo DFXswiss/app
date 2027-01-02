@@ -82,6 +82,8 @@ const COLUMNS = [
   { key: 'name', head: 'Subject', cell: (row: Ticket) => row.name, wrap: true },
 ];
 
+const tabsOf = (labels: string[]) => labels.map((label) => ({ to: `/${label}`, label, current: label === 'Messages' }));
+
 function Part({ name, title, children }: { name: string; title: string; children: ReactNode }): JSX.Element {
   return (
     <section data-testid={`design-${name}`} className="ds-gallery-part">
@@ -387,16 +389,12 @@ function StaffParts(): JSX.Element {
       </Part>
       <Part name="tabs" title="Tabs">
         <State name="Rest">
-          <TabLine
-            label="Ticket"
-            tabs={['Overview', 'Messages', 'Files', 'History', 'Notes'].map((label) => ({
-              to: `/${label}`,
-              label,
-              current: label === 'Messages',
-            }))}
-          />
+          <TabLine label="Ticket" tabs={tabsOf(['Overview', 'Messages', 'Files', 'History', 'Notes'])} />
         </State>
-        {forced(<TabLine label="Ticket" tabs={[{ to: '/files', label: 'Files', current: false }]} />)}
+        {forced(<TabLine label="Ticket" tabs={tabsOf(['Files', 'Overview', 'Messages', 'History', 'Notes'])} />)}
+        <State name="Up to four">
+          <TabLine label="Ticket" tabs={tabsOf(['Overview', 'Messages', 'Files'])} />
+        </State>
       </Part>
       <Part name="table" title="Table">
         <State name="Rows that open, sorted and selected">
@@ -495,6 +493,7 @@ export function DesignGallery(): JSX.Element {
             <State name="Staff page">
               <Page
                 wide
+                onBack={idle}
                 title="Tickets"
                 end={
                   <Button small kind="secondary" onClick={idle}>
@@ -591,6 +590,9 @@ export function DesignGallery(): JSX.Element {
                 <Badge>Draft</Badge> <Badge tone="warning">Waiting</Badge> <Badge tone="danger">Failed</Badge>{' '}
                 <Badge tone="success">Done</Badge>
               </Card>
+              <p>
+                <Badge onGround>Draft</Badge>
+              </p>
             </State>
           </Part>
           <Part name="loading" title="Loading and empty state">

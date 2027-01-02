@@ -2,6 +2,7 @@ import { useId, useState, type JSX, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Button } from './button';
 import { Icon, ICONS } from './icon';
+import { MAX_SEGMENTS, thumb } from './segmented';
 import { useDesignText } from './text';
 
 // The filters above a table. Without `onSearch` they act at once and need no button. On a phone the bar folds into one
@@ -64,7 +65,7 @@ export function FilterBar({
   );
 }
 
-// More than four parts of one subject: a line of links, the current one underlined.
+// The parts of one subject, each with an address: up to four look like a segmented choice, more are a line of links.
 export function TabLine({
   label,
   tabs,
@@ -72,11 +73,22 @@ export function TabLine({
   label: string;
   tabs: { to: string; label: ReactNode; current: boolean }[];
 }): JSX.Element {
+  const segmented = tabs.length <= MAX_SEGMENTS;
+  const at = tabs.findIndex((tab) => tab.current);
   return (
-    <nav aria-label={label} className="ds-tabs">
-      {tabs.map((tab) => (
-        <Link key={tab.to} to={tab.to} className="ds-tab" aria-current={tab.current ? 'page' : undefined}>
-          {tab.label}
+    <nav
+      aria-label={label}
+      className={segmented ? 'ds-segmented' : 'ds-tabs'}
+      style={segmented ? thumb(tabs.length, at) : undefined}
+    >
+      {tabs.map((tab, index) => (
+        <Link
+          key={tab.to}
+          to={tab.to}
+          className={segmented ? 'ds-segment' : 'ds-tab'}
+          aria-current={index === at ? 'page' : undefined}
+        >
+          <span>{tab.label}</span>
         </Link>
       ))}
     </nav>

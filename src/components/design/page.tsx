@@ -5,7 +5,7 @@ import { useDesignText } from './text';
 
 interface PageProps {
   title: ReactNode;
-  // The way back; a page reached from the menu has none.
+  // The way back. Every page has exactly one; CONTRIBUTING.md names the exceptions.
   onBack?: () => void;
   // At the far right of the header: one round button, or on a staff page the actions of the whole page.
   end?: ReactNode;

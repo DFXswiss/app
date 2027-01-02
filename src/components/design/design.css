@@ -550,6 +550,10 @@
     transition: transform var(--ds-duration-fold) var(--ds-ease-fold);
   }
 
+  .ds-segmented:not(:has(:checked, [aria-selected='true'], [aria-current]))::after {
+    display: none;
+  }
+
   .ds-segment {
     position: relative;
     z-index: 1;
@@ -573,13 +577,13 @@
   }
 
   .ds-segment > input:checked + span,
-  .ds-segment[aria-selected='true'] > span {
+  .ds-segment:is([aria-selected='true'], [aria-current]) > span {
     font: var(--ds-weight-label) var(--ds-text-label) / var(--ds-leading-label) var(--ds-font-label);
   }
 
   @media (hover: hover) {
     .ds-segmented:not([aria-disabled]) .ds-segment:hover > :is(input:not(:checked) + span),
-    .ds-segment[aria-selected='false']:hover > span {
+    .ds-segment:is([aria-selected='false'], a:not([aria-current])):hover > span {
       text-decoration: underline;
     }
   }
@@ -603,8 +607,8 @@
     position: relative;
     flex-shrink: 0;
     box-sizing: border-box;
-    inline-size: 52px;
-    block-size: 32px;
+    inline-size: var(--ds-space-size-control);
+    block-size: var(--ds-space-size-switch);
     margin: 0;
     border: 2px solid transparent;
     border-radius: var(--ds-radius-pill);
@@ -619,7 +623,7 @@
     position: absolute;
     inset-block: 0;
     inset-inline-start: 0;
-    inline-size: 28px;
+    inline-size: calc(var(--ds-space-size-switch) - 4px);
     border-radius: var(--ds-radius-pill);
     background: var(--ds-color-surface);
     content: '';
@@ -631,7 +635,7 @@
   }
 
   .ds-switch:checked::before {
-    transform: translateX(20px);
+    transform: translateX(calc(var(--ds-space-size-control) - var(--ds-space-size-switch)));
   }
 
   .ds-switch:disabled {
@@ -1028,9 +1032,15 @@
     color: var(--ds-color-success-ink);
   }
 
+  .ds-badge-neutral.ds-badge-on-ground,
+  :is(:is(a, button).ds-row, .ds-table-row-opens):active .ds-badge-neutral,
+  .ds-table-row[data-selected] .ds-badge-neutral {
+    background: var(--ds-color-control);
+    color: var(--ds-color-ink);
+  }
+
   @media (hover: hover) {
-    :is(a, button).ds-row:hover .ds-badge-neutral,
-    .ds-table-row-opens:hover .ds-badge-neutral {
+    :is(:is(a, button).ds-row, .ds-table-row-opens):hover .ds-badge-neutral {
       background: var(--ds-color-control);
       color: var(--ds-color-ink);
     }
@@ -1121,8 +1131,8 @@
   }
 
   .ds-spinner-large {
-    inline-size: 32px;
-    block-size: 32px;
+    inline-size: var(--ds-space-size-spinner);
+    block-size: var(--ds-space-size-spinner);
   }
 
   .ds-loading-line {
@@ -1455,7 +1465,7 @@
     }
 
     .ds-segment > input:checked + span,
-    .ds-segment[aria-selected='true'] {
+    .ds-segment:is([aria-selected='true'], [aria-current]) {
       color: HighlightText;
       forced-color-adjust: none;
     }

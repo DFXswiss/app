@@ -5,6 +5,9 @@ interface Segment {
   label: ReactNode;
 }
 
+// The parts of a segmented choice are equally wide, so it has room for four.
+export const MAX_SEGMENTS = 4;
+
 interface SegmentedProps<T extends Segment> {
   label: string;
   options: T[];
@@ -13,11 +16,8 @@ interface SegmentedProps<T extends Segment> {
 }
 
 // Where the thumb stands: the number of equal parts and the index of the chosen one (design.css).
-const thumb = (options: Segment[], value: string) =>
-  ({
-    '--ds-segments': options.length,
-    '--ds-segment': options.findIndex((option) => option.value === value),
-  }) as CSSProperties;
+export const thumb = (parts: number, at: number): CSSProperties =>
+  ({ '--ds-segments': parts, '--ds-segment': at }) as CSSProperties;
 
 // Two to four short options that apply at once.
 export function SegmentedChoice({
@@ -28,13 +28,14 @@ export function SegmentedChoice({
   disabled = false,
 }: SegmentedProps<Segment> & { disabled?: boolean }): JSX.Element {
   const name = useId();
+  const at = options.findIndex((option) => option.value === value);
   return (
     <div
       role="radiogroup"
       aria-label={label}
       aria-disabled={disabled || undefined}
       className="ds-segmented"
-      style={thumb(options, value)}
+      style={thumb(options.length, at)}
     >
       {options.map((option) => (
         <label key={option.value} className="ds-segment">
@@ -76,7 +77,13 @@ export function SegmentedTabs({
 
   return (
     <>
-      <div role="tablist" aria-label={label} className="ds-segmented" style={thumb(options, value)} onKeyDown={keydown}>
+      <div
+        role="tablist"
+        aria-label={label}
+        className="ds-segmented"
+        style={thumb(options.length, at)}
+        onKeyDown={keydown}
+      >
         {options.map((option, index) => (
           <button
             key={option.value}

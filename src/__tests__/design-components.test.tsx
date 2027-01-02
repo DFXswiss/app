@@ -726,10 +726,13 @@ describe('notice and badge', () => {
       <>
         <Badge>Draft</Badge>
         <Badge tone="success">Done</Badge>
+        <Badge onGround>Paused</Badge>
       </>,
     );
     expect(screen.getByText('Draft')).toHaveClass('ds-badge-neutral');
+    expect(screen.getByText('Draft')).not.toHaveClass('ds-badge-on-ground');
     expect(screen.getByText('Done')).toHaveClass('ds-badge-success');
+    expect(screen.getByText('Paused')).toHaveClass('ds-badge-neutral', 'ds-badge-on-ground');
   });
 });
 
@@ -985,6 +988,20 @@ describe('filters, tabs and pagination', () => {
     expect(screen.getByRole('link', { name: 'Files' })).not.toHaveAttribute('aria-current');
     fireEvent.click(screen.getByRole('link', { name: 'Files' }));
     expect(address()).toBe('/files');
+  });
+
+  it('shows up to four tabs as a segmented choice and more as a line', () => {
+    const tabs = ['a', 'b', 'c', 'd', 'e'].map((label) => ({ to: `/${label}`, label, current: label === 'b' }));
+    const { rerender } = render(inRouter(<TabLine label="Ticket" tabs={tabs.slice(0, 4)} />));
+    const nav = screen.getByRole('navigation', { name: 'Ticket' });
+    expect(nav).toHaveClass('ds-segmented');
+    expect(nav).toHaveStyle({ '--ds-segments': 4, '--ds-segment': 1 });
+    expect(screen.getByRole('link', { name: 'b' })).toHaveClass('ds-segment');
+
+    rerender(inRouter(<TabLine label="Ticket" tabs={tabs} />));
+    expect(screen.getByRole('navigation', { name: 'Ticket' })).toHaveClass('ds-tabs');
+    expect(screen.getByRole('navigation', { name: 'Ticket' })).not.toHaveAttribute('style');
+    expect(screen.getByRole('link', { name: 'b' })).toHaveClass('ds-tab');
   });
 
   it('turns the pages, and its button is off at the first and the last one', () => {

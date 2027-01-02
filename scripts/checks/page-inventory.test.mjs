@@ -104,6 +104,19 @@ test('reads the routes of the router, each with its file', () => {
   );
 });
 
+test('refuses a route that does nothing, and a path that is both a page and a redirect', () => {
+  const withRoute = (route) => ROUTER.replace('{ index: true,', `${route}, { index: true,`);
+
+  assert.throws(
+    () => screensOfRouter(withRoute(`{ path: 'lost', errorElement: <E /> }`)),
+    /src\/App\.tsx: \/lost has neither an element nor children nor a loader/,
+  );
+  assert.throws(
+    () => screensOfRouter(withRoute(`{ path: 'buy/:id', loader: () => redirect('/') }`)),
+    /src\/App\.tsx: \/buy\/\{id\} is a page and a redirect/,
+  );
+});
+
 test('the committed list is complete', () => {
   const output = [];
   assert.equal(main({ log: (line) => output.push(line), error: (line) => output.push(line) }), 0, output.join('\n'));
