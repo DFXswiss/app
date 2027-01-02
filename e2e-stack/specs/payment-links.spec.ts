@@ -2315,6 +2315,95 @@ test.describe('Payment links / routes / invoice', () => {
     ]);
   });
 
+  // Both checks get the answer of the real API; only its delivery waits.
+  test('/invoice: the same entries are checked again after a change of the recipient and back', async ({ page }) => {
+    const user = await createUser({
+      tag: 'pl-invoice-again',
+      language: 'EN',
+      kycLevel: 30,
+      completePersonalData: true,
+    });
+    const pl = await createPaymentLink(user.jwt, { tag: 'pl-invoice-again', label: 'e2e-invoice-again' });
+    const other = await createPaymentLink(user.jwt, { tag: 'pl-invoice-other', label: 'e2e-invoice-other' });
+    expect(other.routeId).not.toBe(pl.routeId);
+    await openToAnonymousInvoices(user.userDataId);
+    const invoice = `RE-${pl.routeId}-again`;
+
+    const isCheck = (url: string): boolean =>
+      url.includes('/paymentLink/payment?') && new URL(url).searchParams.get('message') === invoice;
+    const releases: (() => void)[] = [];
+    await page.route(
+      (url) => isCheck(url.href),
+      (route) => fulfillRealResponseAfterGate(route, new Promise<void>((resolve) => releases.push(resolve))),
+    );
+    const deliver = async (index: number): Promise<void> => {
+      const answer = page.waitForResponse((response) => isCheck(response.url()));
+      releases[index]();
+      const response = await answer;
+      expect(response.status(), 'the held answer must be a payment the page could show').toBe(200);
+      await response.finished();
+      // two frames: the page has handled the answer
+      await page.evaluate(
+        () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+      );
+    };
+
+    const copied = await recordCopiedTexts(page);
+    await page.goto(`/invoice?recipient=${pl.routeId}`);
+    await waitForPublicPath(page, '/invoice');
+    const invoiceId = page.getByPlaceholder('Invoice ID');
+    const copyLink = page.getByRole('button', { name: 'Copy Link', exact: true });
+    const fillEntries = async (): Promise<void> => {
+      await invoiceId.fill(invoice);
+      await page.getByPlaceholder('Amount').fill('21');
+    };
+    const changeRecipient = async ({ routeId }: typeof pl): Promise<void> => {
+      const lookup = page.waitForResponse((response) => response.url().includes('/paymentLink/recipient?'));
+      await page.getByPlaceholder('John Doe').fill(String(routeId));
+      expect((await lookup).status()).toBe(200);
+      await expect(invoiceId).toBeEnabled({ timeout: 15000 });
+      await expect(invoiceId).toHaveValue('');
+    };
+    await expect(invoiceId).toBeEnabled({ timeout: 15000 });
+
+    await fillEntries();
+    await expect.poll(() => releases.length, { timeout: 15000 }).toBe(1);
+    // the API has opened the invoice, so the second check finds it
+    await waitForRow(
+      `SELECT p.id FROM payment_link_payment p JOIN payment_link l ON l.id = p."linkId"
+       WHERE l."routeId" = $1 AND l.id <> $2`,
+      [pl.routeId, pl.paymentLinkId],
+    );
+
+    await changeRecipient(other);
+    await changeRecipient(pl);
+    // only a check sent after the entries are typed again counts, for exactly these entries
+    const secondCheck = page.waitForRequest((request) => {
+      const sent = new URL(request.url()).searchParams;
+      const isOfEntries = sent.get('routeId') === String(pl.routeId) && sent.get('amount') === '21';
+      return request.method() === 'GET' && isCheck(request.url()) && isOfEntries;
+    });
+    await fillEntries();
+    await secondCheck;
+    await expect.poll(() => releases.length, { timeout: 15000 }).toBe(2);
+
+    await deliver(0);
+    await expect(copyLink).toBeDisabled();
+    await deliver(1);
+    await expect(copyLink).toBeEnabled();
+
+    await copyLink.click();
+    await expect.poll(() => copied.length, { timeout: 10000 }).toBe(1);
+    const link = new URL(copied[0]);
+    expect(link.pathname).toBe('/pl');
+    expect(['routeId', 'message', 'amount'].map((key) => link.searchParams.get(key))).toEqual([
+      String(pl.routeId),
+      invoice,
+      '21',
+    ]);
+    expect(releases).toHaveLength(2);
+  });
+
   // Reached from /routes by "Create Invoice", the first Back returns to /routes (with the push it stayed on /invoice).
   test('/invoice: opened from /routes by Create Invoice, the first Back returns to /routes', async ({ page }) => {
     const user = await createUser({ tag: 'pl-invoice-back', language: 'EN', kycLevel: 30, completePersonalData: true });

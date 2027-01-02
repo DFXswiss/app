@@ -3779,6 +3779,114 @@ describe('passkey-reload', () => {
       });
     });
 
+    // A sign-in writes its marker and its time of activity at once and its entry only in the queue. Work of an earlier
+    // session that is still in the queue then finds both and must leave them: the keep that follows writes only the
+    // marker again, and an entry without its time counts as idle.
+    describe('a sign-in while work of an earlier session is still in the queue', () => {
+      const marker = () => window.localStorage.getItem(RELOAD_MARKER);
+      const active = () => window.localStorage.getItem(RELOAD_ACTIVE);
+      const signedIn = (n: string) => prfSession(jwt({ exp: Math.floor(Date.now() / 1000) + 1800, n }));
+
+      // Holds the reload secret of `session`, so its keep waits in the queue once the work before it is done.
+      function holdSecretOf(session: OpenPasskey): () => void {
+        let answer: (value: unknown) => void = () => undefined;
+        const held = pending(
+          (resolve) => (answer = resolve),
+          (resolve) => resolve({ secret: SECRET }),
+        );
+        mockReloadSecret.mockImplementation((token: string) =>
+          token === session.token ? held : Promise.reject(new Error('offline')),
+        );
+        return () => answer({ secret: SECRET });
+      }
+
+      // The marker and the time of `session` stay after the earlier work, and its entry is then kept with both.
+      async function keepsBoth(session: OpenPasskey, kept: Promise<void>, release: () => void): Promise<void> {
+        const [end, time] = [marker(), active()];
+        expect(end).not.toBeNull();
+        expect(time).not.toBeNull();
+        await settle(() => mockReloadSecret.mock.calls.some(([token]) => token === session.token));
+        expect(mockReloadSecret).toHaveBeenCalledWith(session.token);
+        expect(stored()).toBeUndefined();
+        expect([marker(), active()]).toEqual([end, time]);
+        release();
+        await kept;
+        expect(stored()?.token).toBe(session.token);
+        expect([marker(), active()]).toEqual([String(stored()?.expiresAt), time]);
+      }
+
+      // Each case leaves an entry and answers how its removal is asked for; the sign-in follows in the same step, so the
+      // removal has not run yet.
+      it.each<[string, () => Promise<() => void>]>([
+        [
+          'the lock of the session before, by its token',
+          async () => {
+            const before = signedIn('before');
+            await keepOpenPasskey(before);
+            return () => void forgetOpenPasskey(before.token);
+          },
+        ],
+        [
+          'the lock of the session before, without a token',
+          async () => {
+            await keepOpenPasskey(signedIn('before'));
+            return () => void forgetOpenPasskey();
+          },
+        ],
+        [
+          'the removal of an entry this page did not keep',
+          async () => {
+            plant('closed-tab');
+            return () => void forgetOpenPasskey('closed-tab');
+          },
+        ],
+        [
+          'the removal of an ended entry at the start',
+          async () => {
+            plant('ended', Date.now() - 1000);
+            return start;
+          },
+        ],
+      ])('with the switch off, %s leaves its marker and its time of activity', async (_name, leaveEntry) => {
+        onOpen.passkeyOnOpen.mockReturnValue(false);
+        const remove = await leaveEntry();
+        const session = signedIn('after');
+        const release = holdSecretOf(session);
+        expect(stored()).toBeDefined();
+        remove();
+        await keepsBoth(session, keepOpenPasskey(session), release);
+      });
+
+      it.each([false, true])(
+        'a keep without a reload secret that removes the entry leaves its marker and its time (switch on: %s)',
+        async (switchOn) => {
+          onOpen.passkeyOnOpen.mockReturnValue(switchOn);
+          const session = signedIn('after');
+          const release = holdSecretOf(session);
+          let goOn: () => void = () => undefined;
+          let removing = false;
+          const held = pending<void>(
+            (resolve) => (goOn = resolve),
+            (resolve) => resolve(),
+          );
+          mockStore.delete.mockImplementation(async (namespace: string, key: string) => {
+            if (`${namespace}/${key}` === ENTRY) {
+              removing = true;
+              await held;
+            }
+            mockStoreData.delete(`${namespace}/${key}`);
+          });
+          // wallet-api answers no secret for the first session, so its keep removes the entry; that removal is held.
+          void keepOpenPasskey(signedIn('before'));
+          await settle(() => removing);
+          expect(removing).toBe(true);
+          const kept = keepOpenPasskey(session);
+          goOn();
+          await keepsBoth(session, kept, release);
+        },
+      );
+    });
+
     describe('while it is off', () => {
       beforeEach(() => {
         onOpen.passkeyOnOpen.mockReturnValue(false);
