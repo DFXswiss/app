@@ -630,36 +630,33 @@ describe('SessionUserProvider', () => {
     it.each([
       ['after the wait', () => act(async () => jest.advanceTimersByTime(600000))],
       ['when the browser is online again', () => act(async () => window.dispatchEvent(new Event('online')))],
-    ])(
-      'tries no reason again %s when its refresh fails after a dispute load took it over',
-      async (_, tryAgain) => {
-        jest.useFakeTimers();
-        const view = render(refreshTree());
-        await answer(0, partnerUser);
-        await refresh('R');
-        mockSdkUser = { name: 'sdk of unknown age', accountId: 1 };
-        view.rerender(refreshTree());
-        expect(mockGetUser).toHaveBeenCalledTimes(3);
-        const before = current.askAgain as number;
+    ])('tries no reason again %s when its refresh fails after a dispute load took it over', async (_, tryAgain) => {
+      jest.useFakeTimers();
+      const view = render(refreshTree());
+      await answer(0, partnerUser);
+      await refresh('R');
+      mockSdkUser = { name: 'sdk of unknown age', accountId: 1 };
+      view.rerender(refreshTree());
+      expect(mockGetUser).toHaveBeenCalledTimes(3);
+      const before = current.askAgain as number;
 
-        await fail(1);
-        await answer(2, { name: 'fresh' });
-        expect(current).toMatchObject({ isDisputed: false, confirmedReason: 'R' });
-        await tryAgain();
-        expect(current.askAgain).toBe(before);
-        await refresh('R');
-        expect(mockGetUser).toHaveBeenCalledTimes(3);
+      await fail(1);
+      await answer(2, { name: 'fresh' });
+      expect(current).toMatchObject({ isDisputed: false, confirmedReason: 'R' });
+      await tryAgain();
+      expect(current.askAgain).toBe(before);
+      await refresh('R');
+      expect(mockGetUser).toHaveBeenCalledTimes(3);
 
-        // the pending load of a reason that fails is tried again
-        await refresh('S');
-        expect(mockGetUser).toHaveBeenCalledTimes(4);
-        await fail(3);
-        await tryAgain();
-        expect(current.askAgain).toBe(before + 1);
-        await refresh('S');
-        expect(mockGetUser).toHaveBeenCalledTimes(5);
-      },
-    );
+      // the pending load of a reason that fails is tried again
+      await refresh('S');
+      expect(mockGetUser).toHaveBeenCalledTimes(4);
+      await fail(3);
+      await tryAgain();
+      expect(current.askAgain).toBe(before + 1);
+      await refresh('S');
+      expect(mockGetUser).toHaveBeenCalledTimes(5);
+    });
 
     // A load of a dispute that fails after the provider is gone no longer counts: it plans no try, and neither does the
     // browser coming back online.
