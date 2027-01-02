@@ -399,16 +399,40 @@ test('a file the configuration does not list is built when another one imports i
   });
   assert.equal(load('main.js').text, String);
 
-  const lone = { 'src/main.ts': `import '${path.join(os.tmpdir(), 'page-stack-lone')}';` };
-  fs.writeFileSync(path.join(os.tmpdir(), 'page-stack-lone.ts'), 'export {};');
-  t.after(() => fs.rmSync(path.join(os.tmpdir(), 'page-stack-lone.ts')));
-  assert.throws(() => buildColumns(t, lone), /page-stack-lone\.ts is imported, but outside the API/);
+  // The same with the other extensions of TypeScript.
+  const nodenext = { module: 'nodenext', moduleResolution: 'nodenext' };
+  const { load: loadOther, root } = buildColumns(
+    t,
+    {
+      'src/main.ts': `
+        export { Outer } from '../outside/outer.cjs';
+        export { view } from '../outside/view.js';
+        void import('../outside/late.mjs');`,
+      'outside/view.tsx': 'export const view = 1;',
+      'outside/outer.cts': `
+        import { Column } from '../src/column';
+        import type { Text } from '../src/types';
+        export class Outer { @Column() text: Text; }`,
+      'outside/late.mts': 'export const late = 1;',
+    },
+    { ...nodenext, jsx: 'react' },
+  );
+  assert.match(fs.readFileSync(path.join(root, 'dist', 'outside', 'late.mjs'), 'utf8'), /^export const late = 1;/m);
+  assert.equal(loadOther('main.js').text, String);
+
+  const outside = directoryWith(t, { 'lone.ts': 'export {};', 'lone.cts': 'export {};' });
+  for (const [name, options, message] of [
+    ['lone', {}, /lone\.ts is imported, but outside the API/],
+    ['lone.cjs', nodenext, /lone\.cts is imported, but outside the API/],
+  ]) {
+    const files = { 'src/main.ts': `import '${path.join(outside, name)}';` };
+    assert.throws(() => buildColumns(t, files, options), message);
+  }
 });
 
 test('a package is read as the import of each file finds it', (t) => {
   const exported = { import: { types: './import.d.mts' }, require: { types: './require.d.cts' } };
   const files = {
-    'src/late.ts': "export {}; void import('dual');",
     'src/thing.entity.ts': `
       import { Column } from './column';
       export class Thing { @Column() dual: Dual; }`,
@@ -416,8 +440,12 @@ test('a package is read as the import of each file finds it', (t) => {
     'node_modules/dual/import.d.mts': 'export {}; declare global { type Dual = string; }',
     'node_modules/dual/require.d.cts': 'export {}; declare global { type Dual = number; }',
   };
-  const { load } = buildColumns(t, files, { module: 'nodenext', moduleResolution: 'nodenext' });
-  assert.equal(load('thing.entity.js').dual, String);
+  // A module finds it by the format of its own file, too.
+  for (const importer of [{ 'src/late.ts': "export {}; void import('dual');" }, { 'src/late.mts': "import 'dual';" }]) {
+    const options = { module: 'nodenext', moduleResolution: 'nodenext' };
+    const { load } = buildColumns(t, { ...files, ...importer }, options);
+    assert.equal(load('thing.entity.js').dual, String);
+  }
 });
 
 test('the type of an imported name is read from what is there at run time', () => {

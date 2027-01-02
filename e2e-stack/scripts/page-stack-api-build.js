@@ -143,12 +143,14 @@ function build(root) {
   };
 
   const { codes, unlisted } = translateWithTypes(ts, fileNames, options);
-  const files = [...fileNames, ...unlisted].filter((name) => /(?<!\.d)\.ts$/.test(name));
+  // JavaScript comes from .ts, .tsx, .mts and .cts, and none from a declaration file.
+  const extension = /(?<!\.d)\.([cm]?)tsx?$/;
+  const files = [...fileNames, ...unlisted].filter((name) => extension.test(name));
   const translateAlone = (file) =>
     ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: options, fileName: file }).outputText;
   for (const file of files) {
     assert(!path.relative(root, file).startsWith('..'), `${file} is imported, but outside the API`);
-    const target = path.join(root, 'dist', path.relative(root, file)).replace(/\.ts$/, '.js');
+    const target = path.join(root, 'dist', path.relative(root, file)).replace(extension, '.$1js');
     write(target, codes.get(file) ?? withTypes(translateAlone(file)));
   }
   // The type check would also write the JSON files the code imports.
