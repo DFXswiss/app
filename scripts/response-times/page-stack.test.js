@@ -420,12 +420,19 @@ test('a file the configuration does not list is built when another one imports i
   assert.match(fs.readFileSync(path.join(root, 'dist', 'outside', 'late.mjs'), 'utf8'), /^export const late = 1;/m);
   assert.equal(loadOther('main.js').text, String);
 
-  const outside = directoryWith(t, { 'lone.ts': 'export {};', 'lone.cts': 'export {};' });
+  const lone = 'export type Lone = string;';
+  const outside = directoryWith(t, { 'lone.ts': lone, 'lone.cts': lone, 'declared.d.ts': lone });
   for (const [name, options, message] of [
     ['lone', {}, /lone\.ts is imported, but outside the API/],
     ['lone.cjs', nodenext, /lone\.cts is imported, but outside the API/],
+    ['declared', {}, /declared\.d\.ts is imported, but outside the API/],
   ]) {
-    const files = { 'src/main.ts': `import '${path.join(outside, name)}';` };
+    const files = {
+      'src/thing.entity.ts': `
+        import { Column } from './column';
+        import type { Lone } from '${path.join(outside, name)}';
+        export class Thing { @Column() lone: Lone; }`,
+    };
     assert.throws(() => buildColumns(t, files, options), message);
   }
 });
@@ -440,11 +447,15 @@ test('a package is read as the import of each file finds it', (t) => {
     'node_modules/dual/import.d.mts': 'export {}; declare global { type Dual = string; }',
     'node_modules/dual/require.d.cts': 'export {}; declare global { type Dual = number; }',
   };
-  // A module finds it by the format of its own file, too.
-  for (const importer of [{ 'src/late.ts': "export {}; void import('dual');" }, { 'src/late.mts': "import 'dual';" }]) {
+  // `import()` finds the types for `import`, and a static import those for the format of its own file.
+  for (const [name, code, type] of [
+    ['late.ts', "export {}; void import('dual');", String],
+    ['late.mts', "import 'dual';", String],
+    ['late.cts', "import 'dual';", Number],
+  ]) {
     const options = { module: 'nodenext', moduleResolution: 'nodenext' };
-    const { load } = buildColumns(t, { ...files, ...importer }, options);
-    assert.equal(load('thing.entity.js').dual, String);
+    const { load } = buildColumns(t, { ...files, [`src/${name}`]: code }, options);
+    assert.equal(load('thing.entity.js').dual, type);
   }
 });
 
