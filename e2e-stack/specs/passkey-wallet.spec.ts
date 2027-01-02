@@ -86,7 +86,7 @@ import {
   trackRow,
   waitForRow,
 } from './fixtures';
-import type { BrowserContext, Page, Request, Route } from '@playwright/test';
+import type { BrowserContext, Locator, Page, Request, Route } from '@playwright/test';
 import { apiGet, apiPut } from './fixtures/api-client';
 import { loginAs } from './fixtures/auth';
 import { runSwitchSet } from './fixtures/feature-switches';
@@ -4761,7 +4761,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
   // outcome: no success, no new payment.
   it('/sell/info shows the open outcome of a payment whose submit answer was lost and that the Bitcoin network refuses', async ({
     page,
-  }, testInfo) => {
+  }) => {
     test.setTimeout(480_000);
     await setWalletApiReachable(true);
     const device = await installPrfAuthenticator(page);
@@ -4785,8 +4785,8 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
       window.history.replaceState(window.history.state, '', `${window.location.pathname}?${search}`);
     }, `asset-in=BTC&asset-out=CHF&amount-in=0.001&bank-account=${TEST_IBAN}&lang=en`);
     // What decides whether /sell/info offers the payment: the quote, the bank accounts and the assets of the wallet's
-    // chain, as the DFX API answered them from the reload on. A failure of the button below attaches them with the text
-    // of the page (no sign-in answer is read; the IBAN is the synthetic one of the test container).
+    // chain, as the DFX API answered them from the reload on. A failure of the button below names them with the named
+    // parts of the page (no sign-in answer is read; the IBAN is the synthetic one of the test container).
     const answers: string[] = [];
     page.on('response', async (response) => {
       const { pathname } = new URL(response.url());
@@ -4817,19 +4817,29 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     try {
       await expect(pay).toBeVisible({ timeout: 60_000 });
     } catch (error) {
-      const shown = await page.innerText('body').catch(() => '<the page gave no text>');
+      // Named parts of /sell/info only, never the text of the page (fixtures/no-recording.ts): this file reads recovery
+      // words. A part that cannot be read is said so, and the failure of the button stays the failure.
+      const texts = (found: Locator): Promise<string> =>
+        found.allInnerTexts().then(
+          (all) => JSON.stringify(all.map((text) => text.slice(0, 300))),
+          () => '<not readable>',
+        );
+      const count = (found: Locator): Promise<number | string> => found.count().catch(() => '<not readable>');
       const report = [
         `address: ${new URL(page.url()).pathname}`,
-        'text of the page:',
-        shown.slice(0, 6000),
+        `error texts: ${await texts(page.locator('p.text-dfxRed-100, p.text-dfxRed-100 + p'))}`,
+        `alerts and status texts: ${await texts(page.locator('[role="alert"], [role="status"]'))}`,
+        `IBAN confirmation steps: ${await count(page.getByTestId('bank-account-param-iban'))}`,
+        `loading spinners: ${await count(page.locator('[class*="animate-spin"]'))}`,
+        `payment details: ${await count(page.getByText('Transaction Details'))}`,
+        `actions: ${await texts(page.getByRole('button'))}`,
         'answers of the DFX API since the reload:',
         ...answers,
       ].join('\n');
-      await testInfo.attach('sell-info-without-payment-button', { body: report, contentType: 'text/plain' });
-      // The attachment stays in the report of the run; the failure itself carries the same text into the run's output.
-      const failure = `/sell/info without its payment button\n${report}`;
-      if (error instanceof Error) error.message = `${error.message}\n\n${failure}`;
-      throw error;
+      // A new failure, so that its text is certain to stand in the output of the run (a reporter prints the stack of a
+      // failure, which keeps the message it was made with).
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new Error(`${reason}\n\n/sell/info without its payment button\n${report}`);
     }
     await expect.poll(() => quotes.some((quote) => quote.depositAddress === deposit), { timeout: 30_000 }).toBe(true);
 

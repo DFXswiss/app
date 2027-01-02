@@ -41,8 +41,12 @@ const SECRET_IN_CHECK = [
   /\bexpect\(\s*await page\.evaluate\(\(\) => window\.localStorage\.getItem\('dfx\.wallet\.labels\.v1'\)\)/,
 ];
 
-/** The text of a whole page, for example for the log of a failure. */
-const PAGE_TEXT = /\.locator\(\s*'body'\s*\)\s*\.(?:innerText|textContent)\(/;
+/**
+ * The text of a whole page, for example for the log of a failure: read from the locator of the body, or by the page's
+ * own `innerText('body')` or `textContent('body')`, with any kind of quotes.
+ */
+const PAGE_TEXT =
+  /\.locator\(\s*(['"`])body\1\s*\)\s*\.(?:innerText|textContent)\(|\.(?:innerText|textContent)\(\s*(['"`])body\2\s*[,)]/;
 
 /** Whether the source of a spec file uses recovery words or a private key without NO_RECORDING at its top level. */
 export function recordsSecret(source: string): boolean {

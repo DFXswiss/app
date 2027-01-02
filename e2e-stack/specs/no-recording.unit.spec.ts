@@ -71,6 +71,29 @@ test.describe('no recording of recovery words and keys', () => {
     expect(tellsSecret(`const words = await recoveryWords(page);\n${log}`)).toBe(true);
   });
 
+  test('the text of a whole page is found in each form that reads it', () => {
+    const using = (read: string) => `const words = await recoveryWords(page);\n${read}`;
+    for (const read of [
+      "const text = await page.locator('body').innerText();",
+      'const text = await page.locator("body").textContent();',
+      "const text = await page.innerText('body');",
+      "const text = await page.innerText('body').catch(() => '');",
+      'const text = await page.textContent("body", { timeout: 1000 });',
+      'const text = await frame.innerText(`body`);',
+    ]) {
+      expect(tellsSecret(using(read)), read).toBe(true);
+      expect(tellsSecret(read), read).toBe(false);
+    }
+    // The text of a named part of the page is none of a whole page.
+    for (const read of [
+      'const text = await page.innerText(\'[role="alert"]\');',
+      "const texts = await page.getByRole('button').allInnerTexts();",
+      'const text = await page.locator(\'body [role="status"]\').innerText();',
+    ]) {
+      expect(tellsSecret(using(read)), read).toBe(false);
+    }
+  });
+
   test('a check whose failure prints a secret is found in a file that uses such secrets', () => {
     const using = (check: string) => `const key = randomRegtestWif();\n${check}`;
     for (const check of [
