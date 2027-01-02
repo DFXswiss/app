@@ -1991,9 +1991,10 @@ test.describe('Staff hardware-key login', () => {
       test.skip(!offered, 'the API of this run does not offer the approval by the owner (keySelfApproval)');
     }
 
-    /** Chooses the registration by the code the dashboard showed, and starts the approval. */
-    async function approveByCode(page: Page, comparisonCode: string): Promise<void> {
+    /** Chooses the registration by the code the dashboard showed, beside the signed-in account, and starts the approval. */
+    async function approveByCode(page: Page, account: number, comparisonCode: string): Promise<void> {
       await page.getByRole('radio', { name: new RegExp(comparisonCode) }).check({ timeout: 15000 });
+      await expect(page.getByText(`DFX account ${account}`, { exact: true })).toBeVisible();
       await page.getByRole('button', { name: 'Approve this YubiKey' }).click();
     }
 
@@ -2029,7 +2030,7 @@ test.describe('Staff hardware-key login', () => {
       expect(accessToken).toBeUndefined();
 
       await gotoWithSession(page, SECURE_APPROVE, staff.jwt);
-      await approveByCode(page, key.comparisonCode);
+      await approveByCode(page, staff.account, key.comparisonCode);
       await page.getByRole('button', { name: 'Confirm with two touches' }).click();
 
       await expectApproved(page, staff, key.id, dashboardKey);
@@ -2067,7 +2068,7 @@ test.describe('Staff hardware-key login', () => {
       const { key } = await registerOnDashboard(staff.jwt, dashboardKey);
       await expect(page.getByRole('radio', { name: new RegExp(key.comparisonCode) })).toBeVisible();
       expect(listReads).toBe(0);
-      await approveByCode(page, key.comparisonCode);
+      await approveByCode(page, staff.account, key.comparisonCode);
 
       await expectApproved(page, staff, key.id, dashboardKey);
       expect(webAuthn.asserted).toEqual([own.id, own.id]);
@@ -2088,7 +2089,7 @@ test.describe('Staff hardware-key login', () => {
       const { key } = await registerOnDashboard(staff.jwt, dashboardKey);
 
       await gotoWithSession(page, '/hardware-key/approve', staff.jwt);
-      await approveByCode(page, key.comparisonCode);
+      await approveByCode(page, staff.account, key.comparisonCode);
 
       await expectApproved(page, staff, key.id, dashboardKey);
       expect(signed).toEqual(['login@api.dfx.swiss', 'approval@api.dfx.swiss']);
