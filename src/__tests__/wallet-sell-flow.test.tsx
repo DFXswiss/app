@@ -7,7 +7,7 @@ const mockSetBack = jest.fn();
 let mockPageStep: { report: jest.Mock; setBack: jest.Mock } | undefined;
 let mockIsComplete = false;
 let mockLikelyReturn = false;
-let mockOpenPasskey: { email?: { address?: string } } | undefined;
+let mockOpenPasskey: { email?: { address?: string }; token?: string } | undefined;
 
 jest.mock('@dfx.swiss/react', () => ({
   Blockchain: { BITCOIN: 'Bitcoin', ETHEREUM: 'Ethereum', BASE: 'Base' },
@@ -153,7 +153,13 @@ import WalletSellFlow, {
   WALLET_SALE_KYC_TEXTS,
 } from '../components/home/wallet-sell/wallet-sell-flow';
 import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
-import { LIVE_BACKOFF_MAX_MS, LIVE_BACKOFF_MIN_MS, publishLiveVersion } from '../components/home/wallet/passkey-live';
+import {
+  LIVE_BACKOFF_MAX_MS,
+  LIVE_BACKOFF_MIN_MS,
+  LOST_LIVE_EVENT,
+  publishLiveVersion,
+} from '../components/home/wallet/passkey-live';
+import { FeatureFlags } from '../config/feature-flags';
 import { EvmLoginError } from '../components/home/wallet-trade-kit/evm-orders.hook';
 import { EVM_LOGIN_TEXTS } from '../components/home/wallet-trade-kit/evm-trade';
 import { SALE_CHANGES } from '../__fixtures__/sale-changes';
@@ -1735,6 +1741,139 @@ describe('WalletSellFlow for an EVM asset', () => {
     } finally {
       if (onLine) Object.defineProperty(navigator, 'onLine', onLine);
       else Reflect.deleteProperty(navigator, 'onLine');
+    }
+  });
+
+  // The live updates of an open wallet announce the return of the network themselves: that is the one read of it.
+  it('leaves the read of the return to the live updates of an open wallet', async () => {
+    const onLine = Object.getOwnPropertyDescriptor(navigator, 'onLine');
+    const liveUpdates = FeatureFlags.walletLiveUpdates;
+    FeatureFlags.walletLiveUpdates = true;
+    mockOpenPasskey = { token: 'session' };
+    try {
+      mockTrade.payments.status.mockResolvedValue('broadcast');
+      show(evmQuote(), done());
+      await act(async () => undefined);
+      expect(mockTrade.payments.status).toHaveBeenCalledTimes(1);
+      Object.defineProperty(navigator, 'onLine', { value: false, configurable: true });
+      await act(async () => {
+        window.dispatchEvent(new Event('offline'));
+      });
+      Object.defineProperty(navigator, 'onLine', { value: true, configurable: true });
+      mockTrade.payments.status.mockResolvedValue('confirmed');
+      await act(async () => {
+        window.dispatchEvent(new Event('online'));
+      });
+      expect(mockTrade.payments.status).toHaveBeenCalledTimes(1);
+      await act(async () => publishLiveVersion());
+      expect(mockTrade.payments.status).toHaveBeenCalledTimes(2);
+      expect(screen.getByTestId('wallet-sell-done-title')).toHaveTextContent('Sale confirmed, DFX is processing it');
+    } finally {
+      FeatureFlags.walletLiveUpdates = liveUpdates;
+      if (onLine) Object.defineProperty(navigator, 'onLine', onLine);
+      else Reflect.deleteProperty(navigator, 'onLine');
+    }
+  });
+
+  it('drops an older answer that arrives after a newer one was shown', async () => {
+    let older: (status: string) => void = () => undefined;
+    mockTrade.payments.status.mockReturnValueOnce(new Promise((resolve) => (older = resolve)));
+    show(evmQuote(), done());
+    mockTrade.payments.status.mockResolvedValue('confirmed');
+    await act(async () => publishLiveVersion());
+    expect(mockTrade.payments.status).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('wallet-sell-done-title')).toHaveTextContent('Sale confirmed, DFX is processing it');
+    await act(async () => older('broadcast'));
+    expect(screen.getByTestId('wallet-sell-done-title')).toHaveTextContent('Sale confirmed, DFX is processing it');
+  });
+
+  it('ends the repetition of a failed read with the read of a newer live update', async () => {
+    jest.useFakeTimers();
+    try {
+      mockTrade.payments.status.mockResolvedValue('broadcast');
+      show(evmQuote(), done());
+      await act(async () => undefined);
+      mockTrade.payments.status.mockReset().mockRejectedValueOnce(new Error('down')).mockResolvedValue('rejected');
+      await act(async () => publishLiveVersion());
+      expect(mockTrade.payments.status).toHaveBeenCalledTimes(1);
+      // The next event reads at once; the repetition that waited is gone.
+      await act(async () => publishLiveVersion());
+      expect(mockTrade.payments.status).toHaveBeenCalledTimes(2);
+      expect(screen.getByTestId('wallet-sell-done-title')).toHaveTextContent('Sale refused by the Ethereum network');
+      await act(async () => {
+        jest.advanceTimersByTime(LIVE_BACKOFF_MAX_MS * 2);
+      });
+      expect(mockTrade.payments.status).toHaveBeenCalledTimes(2);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('drops the read of a payment once the confirmation follows another one', async () => {
+    let first: (status: string) => void = () => undefined;
+    mockTrade.payments.status.mockReturnValueOnce(new Promise((resolve) => (first = resolve)));
+    const view = show(evmQuote(), done());
+    expect(mockTrade.payments.status).toHaveBeenLastCalledWith('0xhash');
+    mockTrade.payments.status.mockResolvedValue('confirmed');
+    mockPayment.mockReturnValue(done({ sellTxId: '0xother' }));
+    const { onDone, onBusy } = view;
+    const next = <WalletSellFlow blockchain={'BitcoinRegtest' as never} onDone={onDone} onBusy={onBusy} />;
+    await act(async () => view.rerender(next));
+    expect(mockTrade.payments.status).toHaveBeenLastCalledWith('0xother');
+    expect(screen.getByTestId('wallet-sell-done-title')).toHaveTextContent('Sale confirmed, DFX is processing it');
+    await act(async () => first('rejected'));
+    expect(screen.getByTestId('wallet-sell-done-title')).toHaveTextContent('Sale confirmed, DFX is processing it');
+  });
+
+  // CONTRIBUTING.md, hard rule on events, point 6: the 60 s safety load is no way of delivery.
+  it('logs a change only the safety load finds as a lost event, and none an event announced', async () => {
+    const error = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      mockTrade.payments.status.mockResolvedValue('broadcast');
+      show(evmQuote(), done());
+      await act(async () => undefined);
+      // The same state again, found by the safety load: nothing was lost.
+      await act(async () => publishLiveVersion(true));
+      expect(mockTrade.payments.status).toHaveBeenCalledTimes(2);
+      expect(error).not.toHaveBeenCalledWith(LOST_LIVE_EVENT);
+      // A change an event announced.
+      mockTrade.payments.status.mockResolvedValue('confirmed');
+      await act(async () => publishLiveVersion());
+      expect(screen.getByTestId('wallet-sell-done-title')).toHaveTextContent('Sale confirmed, DFX is processing it');
+      expect(error).not.toHaveBeenCalledWith(LOST_LIVE_EVENT);
+      // A change the safety load finds.
+      mockTrade.payments.status.mockResolvedValue('rejected');
+      await act(async () => publishLiveVersion(true));
+      expect(screen.getByTestId('wallet-sell-done-title')).toHaveTextContent('Sale refused by the Ethereum network');
+      expect(error).toHaveBeenCalledWith(LOST_LIVE_EVENT);
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  it('does not repeat a failed read of the safety load, and logs nothing while an event read is owed', async () => {
+    jest.useFakeTimers();
+    const error = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      mockTrade.payments.status.mockResolvedValue('broadcast');
+      show(evmQuote(), done());
+      await act(async () => undefined);
+      mockTrade.payments.status.mockReset().mockRejectedValue(new Error('down'));
+      await act(async () => publishLiveVersion(true));
+      await act(async () => {
+        jest.advanceTimersByTime(LIVE_BACKOFF_MAX_MS * 2);
+      });
+      expect(mockTrade.payments.status).toHaveBeenCalledTimes(1);
+      // An event read that fails stays owed: the safety load that comes before its repetition delivers it.
+      await act(async () => publishLiveVersion());
+      expect(mockTrade.payments.status).toHaveBeenCalledTimes(2);
+      mockTrade.payments.status.mockResolvedValue('confirmed');
+      await act(async () => publishLiveVersion(true));
+      expect(screen.getByTestId('wallet-sell-done-title')).toHaveTextContent('Sale confirmed, DFX is processing it');
+      expect(error).not.toHaveBeenCalledWith(LOST_LIVE_EVENT);
+    } finally {
+      error.mockRestore();
+      jest.useRealTimers();
     }
   });
 });
