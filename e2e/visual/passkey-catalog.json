@@ -893,13 +893,13 @@
       "id": "spark-incoming",
       "source": "src/components/home/wallet/passkey-spark.tsx",
       "baseline": "passkey-spark-live.spec.ts-passkey-spark-incoming",
-      "description": "Lightning row of the home: a transfer arrived and is not part of the balance yet"
+      "description": "Home without the asset list: a transfer arrived and is not part of the balance yet; no Lightning balance"
     },
     {
       "id": "spark-comparing",
       "source": "src/components/home/wallet/passkey-spark.tsx",
       "baseline": "passkey-spark-live.spec.ts-passkey-spark-comparing",
-      "description": "Lightning row of the home: the comparison with the Spark network runs"
+      "description": "Home without the asset list: the Lightning notice says that the comparison with the Spark network runs"
     },
     {
       "id": "spark-incoming-assets",
@@ -1007,7 +1007,7 @@
       "id": "assets-fiat",
       "source": "src/components/home/wallet/passkey-asset-list.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-home-fiat",
-      "description": "The EUR and CHF balances of the linked DFX account after the registry assets, shown as money"
+      "description": "The EUR and CHF balances of the linked DFX account after the registry assets, shown as money; the total is wallet-api's, real money without the test coins"
     },
     {
       "id": "portfolio-gaps",
@@ -1034,10 +1034,16 @@
       "description": "Offline with the copy of an earlier app, which has its assets per network: the total stays, the asset list says that it is not available"
     },
     {
+      "id": "desk-offline-holdings-missing",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-offline.spec.ts-passkey-offline-holdings-missing",
+      "description": "Offline with the copy of a home that had no balance per asset (Lightning on, portfolio off): the asset list says that it is not available, no amount of the Bitcoin account"
+    },
+    {
       "id": "desk-offline-bitcoin",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-offline.spec.ts-passkey-offline-bitcoin",
-      "description": "Offline with the portfolio off: the last synced state with the account's Bitcoin row, read-only"
+      "description": "Offline with the portfolio and Lightning off: the last synced state with the account's Bitcoin row, read-only"
     },
     {
       "id": "balance-chart-loading",
@@ -4202,34 +4208,10 @@
       "description": "The kept-payment view with nothing kept: Back only"
     },
     {
-      "id": "spark-home-balance",
-      "source": "src/components/home/wallet/passkey-spark.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-home-balance",
-      "description": "Home without the asset list (registry off) with the Lightning balance of wallet-api and the time of its last sync (spark family on)"
-    },
-    {
-      "id": "spark-home-balance-fiat",
-      "source": "src/components/home/wallet/passkey-spark.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-home-balance-fiat",
-      "description": "Lightning row with wallet-api's value of the balance in the display currency under the sats"
-    },
-    {
-      "id": "spark-home-balance-fiat-stale",
-      "source": "src/components/home/wallet/passkey-spark.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-home-balance-fiat-stale",
-      "description": "Lightning row with the value of the balance and wallet-api's stale mark: Not every price is current."
-    },
-    {
-      "id": "spark-home-syncing",
-      "source": "src/components/home/wallet/passkey-spark.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-home-syncing",
-      "description": "Lightning row before wallet-api names a balance: Syncing…"
-    },
-    {
-      "id": "spark-home-balance-failed",
-      "source": "src/components/home/wallet/passkey-spark.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-home-balance-failed",
-      "description": "Lightning row after a balance read that failed"
+      "id": "spark-home-no-list",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-home-no-list",
+      "description": "Home without the asset list (registry off) with Lightning on: the expanded wallet says Assets not available and names no amount of the Bitcoin account and none of Lightning; the total stays"
     },
     {
       "id": "spark-history-loading",
@@ -4280,70 +4262,46 @@
       "description": "Detail view of a failed payment to a Spark address: status, amount, fee, date, the whole address and Copy address"
     },
     {
-      "id": "spark-home-connecting",
-      "source": "src/components/home/wallet/passkey-spark.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-home-connecting",
-      "description": "Lightning row while the Spark session starts"
-    },
-    {
-      "id": "spark-home-paused",
-      "source": "src/components/home/wallet/passkey-spark.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-home-paused",
-      "description": "Lightning row while the Spark session is paused (page hidden or offline), beside the last balance"
-    },
-    {
-      "id": "spark-home-retrying",
-      "source": "src/components/home/wallet/passkey-spark.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-home-retrying",
-      "description": "Lightning row while the Spark session retries, beside the last balance"
-    },
-    {
-      "id": "spark-home-stopped-in-use",
-      "source": "src/components/home/wallet/passkey-spark.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-home-stopped-in-use",
-      "description": "Spark session stopped: another account holds a live session on this identity"
-    },
-    {
-      "id": "spark-home-stopped-off",
-      "source": "src/components/home/wallet/passkey-spark.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-home-stopped-off",
-      "description": "Spark session stopped: wallet-api answers that the spark family is off (also the reason disabled)"
-    },
-    {
-      "id": "spark-home-stopped-locked",
-      "source": "src/components/home/wallet/passkey-spark.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-home-stopped-locked",
-      "description": "Spark session stopped: the key ring was wiped"
-    },
-    {
-      "id": "spark-home-stopped-unauthorized",
-      "source": "src/components/home/wallet/passkey-spark.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-home-stopped-unauthorized",
-      "description": "Spark session stopped: the wallet session is no longer valid"
-    },
-    {
-      "id": "spark-home-unavailable",
-      "source": "src/components/home/wallet/passkey-spark.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-home-unavailable",
-      "description": "Lightning could not be started: every other stop reason (identity proof, missing address or account, identity mismatch) and a session that could not be built or started"
-    },
-    {
       "id": "spark-home-portfolio",
       "source": "src/components/home/wallet/passkey-asset-list.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-spark-home-portfolio",
-      "description": "Home with the Lightning wallet in wallet-api's total and in the one row of Bitcoin, without a balance of its own"
+      "description": "Home with the Lightning wallet in wallet-api's total and in the one row of Bitcoin, whose balance is wallet-api's holding, without a balance of its own"
     },
     {
       "id": "spark-notice-retrying",
       "source": "src/components/home/wallet/passkey-spark.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-spark-notice-retrying",
-      "description": "Beside the asset list: Lightning is not reachable right now, without a balance"
+      "description": "Home: Lightning is not reachable right now, without a balance"
     },
     {
       "id": "spark-notice-stopped",
       "source": "src/components/home/wallet/passkey-spark.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-spark-notice-stopped-in-use",
-      "description": "Beside the asset list: why the Spark session stopped (every stop reason in the same place), without a balance"
+      "description": "Home: the Spark session stopped because another account holds a live session on this identity, without a balance"
+    },
+    {
+      "id": "spark-notice-stopped-off",
+      "source": "src/components/home/wallet/passkey-spark.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-notice-stopped-off",
+      "description": "Home: the Spark session stopped because wallet-api answers that the spark family is off (also the reason disabled), without a balance"
+    },
+    {
+      "id": "spark-notice-stopped-locked",
+      "source": "src/components/home/wallet/passkey-spark.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-notice-stopped-locked",
+      "description": "Home: the Spark session stopped because the key ring was wiped, without a balance"
+    },
+    {
+      "id": "spark-notice-stopped-unauthorized",
+      "source": "src/components/home/wallet/passkey-spark.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-notice-stopped-unauthorized",
+      "description": "Home: the Spark session stopped because the wallet session is no longer valid, without a balance"
+    },
+    {
+      "id": "spark-notice-unavailable",
+      "source": "src/components/home/wallet/passkey-spark.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-notice-unavailable",
+      "description": "Home: Lightning could not be started: every other stop reason (identity proof, missing address or account, identity mismatch) and a session that could not be built or started, without a balance"
     },
     {
       "id": "business-history-lightning",
@@ -4379,7 +4337,25 @@
       "id": "spark-receive-not-running",
       "source": "src/components/home/wallet/passkey-spark-receive.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-spark-receive-not-running",
-      "description": "Receive, family Lightning, while the Spark session does not run: only the Lightning row with its reason"
+      "description": "Receive on Spark while the Spark session does not run: only the Lightning row with its reason and the last balance"
+    },
+    {
+      "id": "spark-receive-connecting",
+      "source": "src/components/home/wallet/passkey-spark.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-receive-connecting",
+      "description": "Receive on Spark while the Spark session starts: the Lightning row without a balance"
+    },
+    {
+      "id": "spark-receive-paused",
+      "source": "src/components/home/wallet/passkey-spark.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-receive-paused",
+      "description": "Receive on Spark while the Spark session is paused (page hidden or offline): the last Lightning balance with wallet-api's value in the display currency"
+    },
+    {
+      "id": "spark-receive-paused-stale",
+      "source": "src/components/home/wallet/passkey-spark.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-receive-paused-stale",
+      "description": "Receive on Spark while the Spark session is paused: the value of the balance with wallet-api's stale mark, Not every price is current."
     },
     {
       "id": "spark-receive-spark-only",
@@ -5525,7 +5501,7 @@
       "id": "expert-desk-testnet-home",
       "source": "src/components/home/wallet/passkey-testnet-assets.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-testnet-home",
-      "description": "/wallet on Testnet: the one asset list with Bitcoin Testnet (Mutinynet) and Waystone as rows, both unavailable on the local host, and the one Testnet notice"
+      "description": "/wallet on Testnet: one row Test Bitcoin from wallet-api's holdings, a notice each that Bitcoin Testnet (Mutinynet) and Waystone are not available on the local host, and the one Testnet notice"
     },
     {
       "id": "expert-desk-receive-mainnet",
@@ -5555,19 +5531,19 @@
       "id": "expert-desk-testnet-home-mutinynet",
       "source": "src/components/home/wallet/passkey-testnet-assets.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-testnet-home-mutinynet",
-      "description": "/wallet on Testnet: the Mutinynet row of the one asset list with its balance"
+      "description": "/wallet on Testnet: the row Test Bitcoin with wallet-api's balance, Mutinynet ready without a word of its own"
     },
     {
       "id": "expert-desk-testnet-home-loading",
       "source": "src/components/home/wallet/passkey-testnet-assets.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-testnet-home-loading",
-      "description": "/wallet on Testnet: the Mutinynet row while its account is read (the loading row every network shares)"
+      "description": "/wallet on Testnet: the asset list loads while wallet-api names no test coin and Mutinynet's account is still read"
     },
     {
       "id": "expert-desk-testnet-home-error",
       "source": "src/components/home/wallet/passkey-testnet-assets.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-testnet-home-error",
-      "description": "/wallet on Testnet: the Mutinynet row after its read failed, the sentence and Try again on a line of their own under the name"
+      "description": "/wallet on Testnet: Mutinynet's notice after its read failed, with the sentence and Try again; without a holding the list says Assets not available"
     },
     {
       "id": "expert-desk-receive-mutinynet",
@@ -5609,7 +5585,7 @@
       "id": "expert-phone-testnet-home",
       "source": "src/components/home/wallet/passkey-testnet-assets.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-testnet-home",
-      "description": "/wallet on Testnet: the one asset list with Bitcoin Testnet (Mutinynet) and Waystone as rows, both unavailable on the local host, and the one Testnet notice (phone)"
+      "description": "/wallet on Testnet: one row Test Bitcoin from wallet-api's holdings, a notice each that Bitcoin Testnet (Mutinynet) and Waystone are not available on the local host, and the one Testnet notice (phone)"
     },
     {
       "id": "expert-phone-receive-mainnet",
@@ -5639,19 +5615,19 @@
       "id": "expert-phone-testnet-home-mutinynet",
       "source": "src/components/home/wallet/passkey-testnet-assets.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-testnet-home-mutinynet",
-      "description": "/wallet on Testnet: the Mutinynet row of the one asset list with its balance (phone)"
+      "description": "/wallet on Testnet: the row Test Bitcoin with wallet-api's balance, Mutinynet ready without a word of its own (phone)"
     },
     {
       "id": "expert-phone-testnet-home-loading",
       "source": "src/components/home/wallet/passkey-testnet-assets.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-testnet-home-loading",
-      "description": "/wallet on Testnet: the Mutinynet row while its account is read (the loading row every network shares) (phone)"
+      "description": "/wallet on Testnet: the asset list loads while wallet-api names no test coin and Mutinynet's account is still read (phone)"
     },
     {
       "id": "expert-phone-testnet-home-error",
       "source": "src/components/home/wallet/passkey-testnet-assets.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-testnet-home-error",
-      "description": "/wallet on Testnet: the Mutinynet row after its read failed, the sentence and Try again on a line of their own under the name (phone)"
+      "description": "/wallet on Testnet: Mutinynet's notice after its read failed, with the sentence and Try again; without a holding the list says Assets not available (phone)"
     },
     {
       "id": "expert-phone-receive-mutinynet",
@@ -5669,7 +5645,13 @@
       "id": "expert-desk-testnet-home-waystone",
       "source": "src/components/home/wallet/passkey-testnet-assets.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-testnet-home-waystone",
-      "description": "/wallet on Testnet on the DEV host: the Waystone row ready with its balance, Mutinynet unavailable, no Waystone section"
+      "description": "/wallet on Testnet on the DEV host, once wallet-api counts Waystone in its holdings (after wallet-api#450): the one row Test Bitcoin over both test networks, Mutinynet's notice, no Waystone section"
+    },
+    {
+      "id": "expert-desk-testnet-home-incomplete",
+      "source": "src/components/home/wallet/passkey-testnet-assets.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-testnet-home-incomplete",
+      "description": "/wallet on Testnet on the DEV host while wallet-api's holdings lack the coins on Waystone: the row Test Bitcoin and the line that some test coins are not in the list yet"
     },
     {
       "id": "expert-desk-receive-waystone",
@@ -5687,7 +5669,13 @@
       "id": "expert-phone-testnet-home-waystone",
       "source": "src/components/home/wallet/passkey-testnet-assets.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-testnet-home-waystone",
-      "description": "/wallet on Testnet on the DEV host: the Waystone row ready with its balance, Mutinynet unavailable, no Waystone section (phone)"
+      "description": "/wallet on Testnet on the DEV host, once wallet-api counts Waystone in its holdings (after wallet-api#450): the one row Test Bitcoin over both test networks, Mutinynet's notice, no Waystone section (phone)"
+    },
+    {
+      "id": "expert-phone-testnet-home-incomplete",
+      "source": "src/components/home/wallet/passkey-testnet-assets.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-testnet-home-incomplete",
+      "description": "/wallet on Testnet on the DEV host while wallet-api's holdings lack the coins on Waystone: the row Test Bitcoin and the line that some test coins are not in the list yet (phone)"
     },
     {
       "id": "expert-phone-receive-waystone",
@@ -5741,7 +5729,7 @@
       "id": "expert-desk-testnet-waystone-expanded",
       "source": "src/components/home/wallet/passkey-asset-list.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-testnet-waystone-expanded",
-      "description": "/wallet on Testnet on the DEV host: the Waystone row expanded to the wallet's Waystone address with Copy, as every asset row"
+      "description": "/wallet on Testnet on the DEV host, once wallet-api counts Waystone in its holdings (after wallet-api#450): the details of Test Bitcoin with its balance per network and the wallet's Waystone address with Copy"
     },
     {
       "id": "expert-desk-send-waystone-done",
@@ -5753,7 +5741,7 @@
       "id": "expert-phone-testnet-waystone-expanded",
       "source": "src/components/home/wallet/passkey-asset-list.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-testnet-waystone-expanded",
-      "description": "/wallet on Testnet on the DEV host: the Waystone row expanded to the wallet's Waystone address with Copy, as every asset row (phone)"
+      "description": "/wallet on Testnet on the DEV host, once wallet-api counts Waystone in its holdings (after wallet-api#450): the details of Test Bitcoin with its balance per network and the wallet's Waystone address with Copy (phone)"
     },
     {
       "id": "expert-phone-send-waystone-done",
@@ -5921,7 +5909,7 @@
       "id": "expert-desk-testnet-home-waystone-only",
       "source": "src/components/home/wallet/passkey-testnet-assets.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-testnet-home-waystone-only",
-      "description": "DEV Testnet with Waystone the only offered network: its one row with its balance, no Mutinynet"
+      "description": "DEV Testnet with Waystone the only offered network while wallet-api's holdings name none of its coins: Assets not available, no row of the network"
     },
     {
       "id": "expert-desk-receive-waystone-only",
@@ -6095,7 +6083,7 @@
       "id": "expert-phone-testnet-home-waystone-only",
       "source": "src/components/home/wallet/passkey-testnet-assets.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-testnet-home-waystone-only",
-      "description": "DEV Testnet with Waystone the only offered network: its one row with its balance, no Mutinynet (phone)"
+      "description": "DEV Testnet with Waystone the only offered network while wallet-api's holdings name none of its coins: Assets not available, no row of the network (phone)"
     },
     {
       "id": "expert-phone-receive-waystone-only",

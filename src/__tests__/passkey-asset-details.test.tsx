@@ -213,7 +213,10 @@ beforeEach(() => {
   setOpenPasskey({ token: 'wallet-token', bitcoinNetwork: 'mainnet' });
 });
 
-afterEach(() => {
+afterEach(async () => {
+  // A case that ends with a click or with the connection coming back has asked wallet-api once more: the answer arrives
+  // while the page still shows, so it is awaited here and not left to land outside of act.
+  await settle();
   cleanup();
   FeatureFlags.walletDataCentral = dataCentral;
   setOpenPasskey(undefined);
@@ -643,6 +646,21 @@ describe('the position of the customer', () => {
     expect(screen.queryByText('Share per network')).not.toBeInTheDocument();
   });
 
+  // wallet-api lists an asset for prices that its registry does not hold: the price route answers, the position route
+  // answers 404 AssetNotFound. Only the price decides whether the wallet knows the asset.
+  it('says that a position answering AssetNotFound is not available while the price is known', async () => {
+    client({ getAssetPosition: fails(UNKNOWN_ASSET) });
+    await show();
+    expect(priceText()).toHaveTextContent('CHF 80,000.00');
+    expect(screen.getByTestId('passkey-asset-change')).toHaveTextContent('Price change 1W: +CHF 70.20 (+3.04 %)');
+    expect(within(positionSection()).getByRole('status')).toHaveTextContent(POSITION_UNAVAILABLE);
+    // No error and no zero: nothing to try again, and the page does not say that the wallet does not know the asset.
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent('The wallet does not know this asset.');
+    expect(within(positionSection()).queryByText('Balance')).not.toBeInTheDocument();
+  });
+
   it('reads the position again with Try again', async () => {
     client({ getAssetPosition: jest.fn().mockRejectedValueOnce(BROKEN).mockResolvedValue(position) });
     await show();
@@ -664,23 +682,68 @@ describe('the display currency', () => {
     expect(api.getAssetPosition).toHaveBeenCalledWith('BTC', 'eur', '1w');
   });
 
-  it('waits for the currency kept on wallet-api and asks for no other one before', async () => {
+  // Opened by its address, also after a reload of the browser: nothing on the device knows the currency of the account.
+  // No read waits for the settings (REVIEW.md names a request chain a defect): all start when the page opens.
+  it('asks for everything beside the settings, and shows no figure before they name the currency', async () => {
     FeatureFlags.walletDataCentral = true;
     const settings = deferred<{ currency: string }>();
     mockWalletSettings.mockReturnValue(settings.promise);
     const api = client();
     await show();
+    expect(mockWalletSettings).toHaveBeenCalledTimes(1);
+    expect(api.getAssetPrice).toHaveBeenCalledTimes(1);
+    expect(api.getAssetPriceHistory.mock.calls).toEqual([['BTC', 'chf', '1w']]);
+    expect(api.getAssetPosition.mock.calls).toEqual([['BTC', 'chf', '1w']]);
+    // Their answers are in, but the currency of the account is not: the page still shows that it loads.
     expect(screen.getByTestId('passkey-asset-price-skeleton')).toBeInTheDocument();
     expect(screen.getByTestId('passkey-asset-chart-skeleton')).toBeInTheDocument();
     expect(screen.getByTestId('passkey-asset-position-skeleton')).toBeInTheDocument();
-    // The price names all three currencies, so it does not wait.
-    expect(api.getAssetPrice).toHaveBeenCalledTimes(1);
-    expect(api.getAssetPriceHistory).not.toHaveBeenCalled();
-    expect(api.getAssetPosition).not.toHaveBeenCalled();
-    await act(async () => settings.resolve({ currency: 'USD' }));
-    expect(priceText()).toHaveTextContent('$ 95,000.00');
+    expect(document.body).not.toHaveTextContent('CHF');
+
+    // The account keeps CHF: what was asked for shows, and nothing is asked again.
+    await act(async () => settings.resolve({ currency: 'CHF' }));
+    expect(priceText()).toHaveTextContent('CHF 80,000.00');
+    expect(screen.getByTestId('passkey-asset-change')).toHaveTextContent('Price change 1W: +CHF 70.20 (+3.04 %)');
+    expect(fact('Value')).toHaveTextContent('CHF 1,234.50');
+    expect(api.getAssetPriceHistory).toHaveBeenCalledTimes(1);
     expect(api.getAssetPosition).toHaveBeenCalledTimes(1);
-    expect(api.getAssetPosition).toHaveBeenCalledWith('BTC', 'usd', '1w');
+    expect(api.getAssetPrice).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks once more where the currency of the account is not CHF, and never shows the CHF answers', async () => {
+    FeatureFlags.walletDataCentral = true;
+    const settings = deferred<{ currency: string }>();
+    mockWalletSettings.mockReturnValue(settings.promise);
+    const dollars = deferred<WalletAssetPosition>();
+    const api = client();
+    await show();
+    api.getAssetPosition.mockReturnValueOnce(dollars.promise);
+    await act(async () => settings.resolve({ currency: 'USD' }));
+    // The price names all three currencies and is not asked again.
+    expect(priceText()).toHaveTextContent('$ 95,000.00');
+    expect(api.getAssetPrice).toHaveBeenCalledTimes(1);
+    expect(api.getAssetPriceHistory.mock.calls).toEqual([
+      ['BTC', 'chf', '1w'],
+      ['BTC', 'usd', '1w'],
+    ]);
+    expect(api.getAssetPosition.mock.calls).toEqual([
+      ['BTC', 'chf', '1w'],
+      ['BTC', 'usd', '1w'],
+    ]);
+    // The position in CHF was answered long ago and is not shown under the other currency.
+    expect(screen.getByTestId('passkey-asset-position-skeleton')).toBeInTheDocument();
+    expect(positionSection()).not.toHaveTextContent('1,234.50');
+    await act(async () => dollars.resolve({ ...position, currency: 'usd', value: 1500 }));
+    expect(fact('Value')).toHaveTextContent('$ 1,500.00');
+  });
+
+  it('shows the end of the session found by a read that did not wait for the settings', async () => {
+    FeatureFlags.walletDataCentral = true;
+    mockWalletSettings.mockReturnValue(deferred<{ currency: string }>().promise);
+    client({ getAssetPosition: fails(SESSION_ENDED) });
+    await show();
+    expect(screen.getByRole('alert')).toHaveTextContent(PASSKEY_ERROR_SESSION);
+    expect(screen.queryByTestId('passkey-asset-price-skeleton')).not.toBeInTheDocument();
   });
 
   it('asks for everything at once in the currency known for the session, and follows a change of it', async () => {
@@ -1192,7 +1255,8 @@ describe('the page of an open wallet', () => {
     const view = await show();
     view.unmount();
     await act(async () => settings.resolve({ currency: 'USD' }));
-    expect(api.getAssetPosition).not.toHaveBeenCalled();
+    // Only what the page asked for when it opened, beside the settings: nothing in the currency that came too late.
+    expect(api.getAssetPosition.mock.calls).toEqual([['BTC', 'chf', '1w']]);
   });
 
   it('has the same content in the glass design, with its own way back', async () => {
@@ -1343,10 +1407,64 @@ describe('the comparison of the prices with their source', () => {
     expect(comparison()).toHaveTextContent(COMPARE_FAILED);
     expect(comparison()).toHaveAttribute('aria-busy', 'false');
     expect(mockPriceReload).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    // The Try again of the price, beside the one of the sentence itself.
+    const ofThePrice = screen
+      .getAllByRole('button', { name: 'Try again' })
+      .filter((button) => !button.hasAttribute('data-testid'));
+    expect(ofThePrice).toHaveLength(1);
+    fireEvent.click(ofThePrice[0]);
     await settle();
     expect(comparison()).not.toBeInTheDocument();
     expect(priceText()).toHaveTextContent('CHF 80,000.00');
+  });
+
+  // While every read is fine no other Try again exists: without its own the sentence would stay for the whole visit.
+  it('gives the sentence that the prices could not be compared its own Try again, for that alone', async () => {
+    mockReloadPrices.mockRejectedValueOnce(BROKEN).mockResolvedValue(running);
+    mockPriceReload.mockResolvedValue(running);
+    const api = client();
+    await show();
+    expect(comparison()).toHaveTextContent(COMPARE_FAILED);
+    expect(priceText()).toHaveTextContent('CHF 80,000.00');
+    const again = screen.getByRole('button', { name: 'Try again' });
+    expect(again).toHaveAttribute('data-testid', 'passkey-asset-comparison-retry');
+
+    fireEvent.click(again);
+    // At once, before wallet-api has answered: the page says that it compares, and the control is gone.
+    expect(comparison()).toHaveTextContent(COMPARING);
+    expect(comparison()).toHaveAttribute('aria-busy', 'true');
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    await settle();
+    expect(mockReloadPrices).toHaveBeenCalledTimes(2);
+    expect(comparison()).toHaveTextContent(COMPARING);
+    // Nothing else was asked again: no read of the page and no comparison of the balances.
+    for (const read of Object.values(api)) expect(read).toHaveBeenCalledTimes(1);
+    expect(mockReloadBalances).toHaveBeenCalledTimes(1);
+
+    mockPriceReload.mockResolvedValue(done);
+    act(() => publishLiveVersion());
+    await settle();
+    expect(comparison()).not.toBeInTheDocument();
+  });
+
+  it('keeps the sentence and its Try again when the comparison cannot be asked for again', async () => {
+    mockReloadPrices.mockRejectedValue(BROKEN);
+    client();
+    await show();
+    fireEvent.click(screen.getByTestId('passkey-asset-comparison-retry'));
+    await settle();
+    expect(mockReloadPrices).toHaveBeenCalledTimes(2);
+    expect(comparison()).toHaveTextContent(COMPARE_FAILED);
+    expect(screen.getByTestId('passkey-asset-comparison-retry')).toBeInTheDocument();
+  });
+
+  it('shows no Try again of its own while the comparison runs', async () => {
+    mockReloadPrices.mockResolvedValue(running);
+    mockPriceReload.mockResolvedValue(running);
+    client();
+    await show();
+    expect(comparison()).toHaveTextContent(COMPARING);
+    expect(screen.queryByTestId('passkey-asset-comparison-retry')).not.toBeInTheDocument();
   });
 
   it('follows the reload that runs once the account has used up its budget', async () => {
@@ -1535,6 +1653,32 @@ describe('the comparison of the balances with their source', () => {
     expect(comparison()).toHaveAttribute('aria-busy', 'false');
     expect(mockBalanceReload).not.toHaveBeenCalled();
     expect(fact('Balance')).toHaveTextContent('1.5 BTC');
+  });
+
+  it('gives the sentence that the balance could not be compared its own Try again, for that alone', async () => {
+    mockReloadBalances.mockRejectedValueOnce(BROKEN).mockResolvedValue(running);
+    mockBalanceReload.mockResolvedValue(running);
+    const api = client();
+    await show();
+    expect(comparison()).toHaveTextContent(COMPARE_BALANCE_FAILED);
+    const again = screen.getByRole('button', { name: 'Try again' });
+    expect(again).toHaveAttribute('data-testid', 'passkey-asset-balance-comparison-retry');
+
+    fireEvent.click(again);
+    expect(comparison()).toHaveTextContent(COMPARING_BALANCE);
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    await settle();
+    expect(mockReloadBalances).toHaveBeenCalledTimes(2);
+    // The prices are not compared again, and no part of the page is read again before the comparison ended.
+    expect(mockReloadPrices).toHaveBeenCalledTimes(1);
+    for (const read of Object.values(api)) expect(read).toHaveBeenCalledTimes(1);
+
+    mockBalanceReload.mockResolvedValue(done);
+    api.getAssetPosition.mockResolvedValue(more);
+    act(() => publishLiveVersion());
+    await settle();
+    expect(comparison()).not.toBeInTheDocument();
+    expect(fact('Balance')).toHaveTextContent('2.5 BTC');
   });
 
   it('follows the reload that runs once the account has used up its budget', async () => {

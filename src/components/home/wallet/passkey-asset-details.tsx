@@ -141,7 +141,8 @@ const ASKING: Comparison = { status: 'asking' };
 // A reload compares for real (CONTRIBUTING.md, hard rule on events, point 4): opening the page, which a reload of the
 // browser does as well, asks wallet-api for a fresh comparison of the prices and of the balances with their source (POST
 // wallet/prices/reload and wallet/balances/reload). Every "Try again" asks for one of the prices, and that of the
-// position, also beside "The balance is not current.", for one of the balances as well. The page says that each runs
+// position, also beside "The balance is not current.", for one of the balances as well. A comparison that could not be
+// asked for has a "Try again" in its own line, which asks for that one alone. The page says that each runs
 // until wallet-api says that it ended. No timer asks: the live kinds `priceReload` and `balanceReload` of the account
 // raise `refresh` with the request and with its end, and only then, and once when the request is answered, the page
 // reads the progress. `ended` counts the ends the page has seen, for a part that must be read again after it: the read
@@ -220,10 +221,13 @@ function focusHeading(heading: HTMLHeadingElement | null): void {
 // the customer's position over all networks. Passkey and password accounts get the same page: it needs only the session
 // token. The reads stand for themselves, so a wallet-api that does not serve the position yet still shows price and chart.
 //
-// The reads start side by side as soon as their inputs exist, also while `gate` still decides whether the page shows.
-// Price and names need no input beside the asset key. History and position are asked for in the display currency: they
-// wait for it only where nothing on this device knows it yet, which is a page opened by its link before any settings
-// answer of the session (switch walletDataCentral). To ask in a guessed currency would cost a second pair of requests.
+// The reads start side by side when the page opens, also while `gate` still decides whether the page shows, and none
+// waits for the answer of another. Price and names need no input beside the asset key. History and position are asked
+// for in the display currency. Where nothing on this device knows it yet, which is a page opened by its link before any
+// settings answer of the session (switch walletDataCentral), they are asked for in CHF beside the settings, as the desk
+// starts with CHF: an account that keeps CHF, and one whose settings cannot be read, has its answers with no further
+// request, and only an account with another currency is asked a second time, in that one. Until the currency is known
+// the page shows that it loads and no figure of a currency the customer did not choose.
 // Opened from the desk, the page takes the currency and the names the desk has just read and asks for neither.
 export default function PasskeyAssetDetails({
   asset,
@@ -271,17 +275,20 @@ export default function PasskeyAssetDetails({
     again(retry)();
   };
 
+  // The currency the values are asked for in: the display currency, and CHF while the settings of the session have not
+  // named it yet (see above), so that no read waits for them.
+  const asked: WalletCurrency = currency ?? 'CHF';
   const price = useAssetRead(online ? () => api.getAssetPrice(asset) : undefined, asset, priceRefresh);
   const history = useAssetRead(
-    online && currency ? () => api.getAssetPriceHistory(asset, fiatKey(currency), period) : undefined,
-    `${asset}:${currency}:${period}`,
+    online ? () => api.getAssetPriceHistory(asset, fiatKey(asked), period) : undefined,
+    `${asset}:${asked}:${period}`,
     historyRefresh,
   );
   // The period of the position changes only its price change, which the chart already names: one period is enough. It is
   // read again once the comparison of the balances ended; whether the balance is current then, this answer alone says.
   const position = useAssetRead(
-    online && currency ? () => api.getAssetPosition(asset, fiatKey(currency), DEFAULT_PERIOD) : undefined,
-    `${token}:${asset}:${currency}`,
+    online ? () => api.getAssetPosition(asset, fiatKey(asked), DEFAULT_PERIOD) : undefined,
+    `${token}:${asset}:${asked}`,
     priceRefresh + balances.ended,
   );
 
@@ -393,8 +400,8 @@ export default function PasskeyAssetDetails({
       )}
       {online && !sessionEnded && (
         <>
-          <ComparisonLine what="prices" comparison={prices.comparison} t={t} />
-          <ComparisonLine what="balances" comparison={balances.comparison} t={t} />
+          <ComparisonLine what="prices" comparison={prices.comparison} onRetry={prices.compare} t={t} />
+          <ComparisonLine what="balances" comparison={balances.comparison} onRetry={balances.compare} t={t} />
         </>
       )}
       {sessionEnded ? (
@@ -501,27 +508,39 @@ export default function PasskeyAssetDetails({
   );
 }
 
-// Says that a comparison with the source runs or that it could not be asked for; nothing without one.
+// Says that a comparison with the source runs or that it could not be asked for; nothing without one. One that could not
+// be asked for has its own "Try again": while every read is fine no other control of the page asks for it again, and the
+// sentence would stay for the whole visit.
 function ComparisonLine({
   what,
   comparison,
+  onRetry,
   t,
 }: {
   what: keyof typeof COMPARED;
   comparison: Comparison;
+  onRetry: () => void;
   t: Translate;
 }): JSX.Element | null {
   if (comparison.status === 'none') return null;
   const failed = comparison.status === 'failed';
+  const testId = what === 'prices' ? 'passkey-asset-comparison' : 'passkey-asset-balance-comparison';
   return (
-    <p
-      role="status"
-      data-testid={what === 'prices' ? 'passkey-asset-comparison' : 'passkey-asset-balance-comparison'}
-      aria-busy={!failed}
-      className="mt-2 text-sm leading-[1.43] text-dfxGray-800"
-    >
-      {t(failed ? COMPARED[what].failed : COMPARED[what].running)}
-    </p>
+    <div className="mt-2 text-sm leading-[1.43] text-dfxGray-800">
+      <p role="status" data-testid={testId} aria-busy={!failed}>
+        {t(failed ? COMPARED[what].failed : COMPARED[what].running)}
+      </p>
+      {failed && (
+        <button
+          type="button"
+          data-testid={`${testId}-retry`}
+          className="min-h-[44px] font-semibold underline focus-visible:outline focus-visible:outline-2"
+          onClick={onRetry}
+        >
+          {t('Try again')}
+        </button>
+      )}
+    </div>
   );
 }
 
