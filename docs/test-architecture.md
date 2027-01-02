@@ -2694,13 +2694,17 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   Custom 1 sat/vB is chosen; Back keeps that choice, and the payment of 300 sats is paid by the confirmed coin alone,
   confirmed coins being selected first, with a fee of 150 as its remainder under the dust limit goes to the fee; its
   replacement costs at least the fee plus 0.1 sat/vB of its size, so the refund is under the dust limit at any market
-  rate, and the page refuses with nothing replaced) and a cancellation shown longer than wallet-api's 10 minutes. For
-  the ended cancellation of two devices and the expired one it follows `transactionPasskeyConfirmation`: on, the begin
-  of the passkey confirmation answers 410 `PrepareExpired`, the review shows the gate's «Your passkey could not confirm
-  this. Nothing was sent. Please try again.» and nothing is submitted; off, wallet-api refuses the submit with 410
-  `PrepareExpired` and the review says that the cancellation has expired; either way the cancellation stays unsubmitted.
-  The expired one stays out of the mempool; the ended one of two devices can be the same transaction as the one the
-  other device sent (same inputs, output and fee), so there the outbox holds that one replacement only. It asserts nothing
+  rate, and the page refuses with nothing replaced) and a cancellation confirmed after more than 10 minutes: a
+  wallet-api without a time limit takes it, one that still has it answers 410 `PrepareExpired`, and the page prepares it
+  again and sends it only after a new confirmation. For the ended cancellation of two devices it follows
+  `transactionPasskeyConfirmation`: on, the begin of the passkey confirmation answers 410 `PrepareExpired` and nothing is
+  submitted; off, the wallet package's question before the signature (`POST prepare/:prepareId/check`) gets that answer and
+  nothing is submitted, or, where wallet-api does not answer it so (no such route, or busy), the one submit is refused
+  with 410 `PrepareExpired`; in every case the page prepares the cancellation again, wallet-api refuses that one, as the payment is being cancelled already, and the ended one stays unsubmitted.
+  The ended one of two devices can be the same transaction as the one the
+  other device sent (same inputs, output and fee), so there the outbox holds that one replacement only, and wallet-api
+  answers at the same places 409 `PrepareAlreadySubmitted` (one before DFXswiss/wallet-api#430: 410 as above), whose
+  sentence the page shows without preparing again, or accepts the one submit as its repeat. It asserts nothing
   of the row «Network fee paid so far». They do not prove 409 `CancelPending` on the screen (a Cancel payment tapped on a
   page that still offers it while another device's cancellation is being sent: the page reads wallet-api again by
   itself and after Close, and that re-read cannot be held back without a mock; DFXswiss/app#2093, covered by
@@ -3687,6 +3691,13 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   `/v2/**` call outside `/v1/wallet/` gets `404` and fails the test. A green run proves how `/wallet/sell` and
   `/wallet/buy` render their notice instead of the form. It does not prove what the real API reports for a chain;
   the closed-chain case of `e2e-stack/specs/passkey-wallet.spec.ts` drives both notices against the real API.
+- **The visuals of a changed offer on the other sale pages answer the DFX API themselves.** Three cases of
+  `e2e/wallet-sell-flow.spec.ts` pay from the same fixture wallet on the app's sell form (`switchSellFlowOff`), on
+  `/sell/info` with the link parameters the wallet was opened with, and on the sale into a fiat balance. They answer
+  `PUT /v1/sell/paymentInfos` or `PUT /v1/fiatBalance/sell` with an offer and with a lower one at the confirmation, and
+  the question of `/sell/info` whether the sale arrived with `404`. A green run proves that each page shows the new
+  offer with its notice and that no payment is prepared. It does not prove a quote, a balance or a payment of the real
+  APIs.
 - **The wallet sell flow visuals answer the DFX API and wallet-api themselves.** `e2e/wallet-sell-flow.spec.ts` opens
   the fixture wallet of `e2e/helpers/passkey-wallet.ts` and answers the DFX API of `/wallet/sell` with the synthetic
   fixtures of `e2e/helpers/wallet-sell-fixtures.ts`: the DFX sign-in as for the wallet buy (or a `503` for the sign-in
@@ -3698,7 +3709,8 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   fixture wallet's payment destination (or `AmountTooLow`, `KycRequired`, `LimitExceeded`, a `400`, a `503`, or no
   answer at all) and `POST /v1/log/clientError`; any other call outside `/v1/wallet/` gets `404` and fails the test.
   wallet-api is the fixture wallet's: it prepares a payment of 0.0005 BTC the device verifies, confirms it with the
-  desk passkey and accepts its submit (or refuses it, or leaves it without a definite answer for the kept payment), and
+  desk passkey and accepts its submit (or refuses it, answers that the payment can no longer be sent, or leaves it
+  without a definite answer for the kept payment; one case answers the confirmation with a lower offer), and
   after the submit its account answer names the payment as broadcast. A green run proves that every step and state of
   the sale fits the ten sizes of the wallet buy without scrolling, that on its eleven low sizes the content area may
   scroll and nothing is cut off, that the open account menu lies inside the window, and how the screens look. It does
@@ -4300,6 +4312,20 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   stubbed `@dfx.swiss/react` hooks, components, app parameters, transaction helper and app-handling context, with
   fake timers. A green run proves which quote the screen passes to `closeServices` and when it asks for a new one.
   It also proves that an amount or KYC error in a quote replaces the payment view and that the amount error cancels.
+  The wallet's events are replaced too (`passkey-live.ts`: the stream the page opens and the version an announcement
+  raises). A green run proves that a payment of the DFX Web Wallet that is or may be on its way opens that stream and
+  is followed by wallet-api's row of its transaction. Next to that row, and alone where the page cannot read it (no
+  known transaction, a locked wallet), it asks the DFX API for its sale once and again only at an announcement, a return
+  or a click, never by a timer, and a known transaction stays the one it shows and follows; an
+  answer for an order the page no longer follows, or after the completion, changes nothing. It also proves that such a
+  page without any announcement (a stream that stays silent, a locked wallet) asks once when the window gets the focus, the
+  network is back or the tab shows again and on the customer's "Check again", which stands in the place of the
+  payment button, and so finds a sale that arrived after the first `404`; and that nothing asks in between. Three of
+  these cases run the page on the real `passkey-live.ts`, over a replaced wallet-api config and stream: with an open
+  wallet the live updates announce a return themselves, with and without the stream, and one return or event is
+  exactly one question. It does
+  not prove that wallet-api sends an announcement when the sale arrives. That a wallet-api config which cannot be
+  read opens the stream all the same and is read again until it answers is the proof of `src/__tests__/passkey-live.test.tsx`.
   It does not prove that the API returns or expires such a quote, that a wallet sends, or that a redirect happens.
 - **The account-changing link parameter cases write their starting state and log in through the injected
   MetaMask.** `e2e-stack/specs/url-params-account.spec.ts` (SEC-082, SEC-075) clears `user_data.mail` and sets the
