@@ -12,9 +12,14 @@
  *
  * Not proven here: that the request leaves as built and that its answer is read, which a run of the live test shows
  * (the request line of the log), and that a real API ever answers with one of these faults.
+ *
+ * Beside it, because it needs no stack either: the content check of the info banner (infoBannerOf of
+ * fixtures/master-data.ts). A banner with its texts and the empty answer pass; every other body fails and is named.
+ * What the page shows of a banner needs a browser and is proven in master-data-proof.spec.ts (ci only).
  */
 
 import { expect, test } from '@playwright/test';
+import { infoBannerOf } from './fixtures/master-data';
 import {
   answeredBy,
   expectPreflightAnswer,
@@ -162,5 +167,42 @@ test.describe('The check of the CORS preflight', () => {
   test('who answered is named by the header of front-api', () => {
     expect(answeredBy({})).toBe('the DFX API, forwarded (no x-front-api)');
     expect(answeredBy({ 'x-front-api': 'local' })).toBe('front-api (x-front-api: local)');
+  });
+});
+
+test.describe('The content of the info banner (fixtures/master-data.ts)', () => {
+  const BANNER = { id: 'bank-holiday', de: 'Hinweis', en: 'Notice', fr: 'Avis', it: 'Avviso' };
+  const REASON =
+    'GET /v1/setting/infoBanner: a banner without its fields, or an answer that is neither a banner nor empty';
+  const read = (body: string): unknown => {
+    try {
+      return infoBannerOf(body);
+    } catch (error) {
+      return (error as Error).message;
+    }
+  };
+
+  test('a banner with its texts and the empty answer are the two answers that pass', () => {
+    expect(read(JSON.stringify(BANNER))).toEqual(BANNER);
+    // A field the app does not use is no fault.
+    expect(read(JSON.stringify({ ...BANNER, amount: 1 }))).toEqual({ ...BANNER, amount: 1 });
+    // No banner: the DFX API answers 200 without a body.
+    expect(read('')).toBeUndefined();
+    expect(read(' \n')).toBeUndefined();
+  });
+
+  test('every other body fails, and the message names the missing fields', () => {
+    for (const body of ['[]', 'null', '""', '0', 'true', 'not served', '{', '<html></html>', '{}']) {
+      expect(read(body), body).toEqual(expect.stringContaining(REASON));
+    }
+    for (const name of Object.keys(BANNER)) {
+      for (const value of [undefined, null, '', ' ', 1, ['x'], { en: 'x' }]) {
+        const message = read(JSON.stringify({ ...BANNER, [name]: value }));
+        expect(message, `${name}: ${JSON.stringify(value)}`).toEqual(expect.stringContaining(REASON));
+        expect(message, name).toEqual(expect.stringContaining(`"${name}"`));
+      }
+    }
+    // The error answer of an API is an object too, and no banner.
+    expect(read(JSON.stringify({ statusCode: 503, message: 'not served' }))).toEqual(expect.stringContaining(REASON));
   });
 });
