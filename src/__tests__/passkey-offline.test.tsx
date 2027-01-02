@@ -917,9 +917,23 @@ describe('PasskeyDesk offline', () => {
     await waitFor(() => expect(getWalletDisplay()?.display).toBeDefined());
     const earlier = getWalletDisplay();
     first.unmount();
-    // Expert mode on, the account's mode not answered yet: the config answers, the mode does not.
+    // Expert mode on, networks of both modes offered and the account's mode not answered yet: the config answers, the
+    // mode does not, and only the account can say which mode shows.
     FeatureFlags.walletExpertMode = true;
     resetModeState();
+    mockGetConfig.mockResolvedValue({
+      networks: {
+        Bitcoin: true,
+        BitcoinMutinynet: false,
+        BitcoinTestnet4: false,
+        BitcoinRegtest: true,
+        Spark: false,
+        Lightning: false,
+        Ethereum: false,
+        Waystone: true,
+      },
+      families: { bitcoin: true, evm: false, spark: false },
+    });
     mockClient.walletSettings.mockReturnValue(new Promise(() => undefined));
     mockKeepDisplay.mockClear();
     mockForgetDisplay.mockClear();

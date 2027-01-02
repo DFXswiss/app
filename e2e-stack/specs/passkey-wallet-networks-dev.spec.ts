@@ -16,8 +16,9 @@
  * While wallet-api offers the EVM family with Ethereum, the choice of Mainnet ends with EVM, whose view names its networks
  * itself (src/components/home/wallet/passkey-evm-receive.tsx).
  *
- * The case follows the switch walletExpertMode of the switch set of the run and records it. While it is off, the settings
- * offer no Expert mode, and the case ends after Mainnet: the account cannot choose Testnet. Without the glass design and
+ * The case follows the switch walletExpertMode of the switch set of the run and records it. While it is off, or while
+ * wallet-api offers no network of Testnet (`networks` of its config answer), the settings offer no Expert mode, and the
+ * case ends after Mainnet: the account cannot choose Testnet. Without the glass design and
  * without EVM, Receive then offers the choice of the families of the same networks (PasskeyReceivePanel of
  * src/components/home/wallet/passkey-transfer.tsx: Spark and Lightning are one choice).
  *
@@ -196,7 +197,8 @@ test.describe('Passkey wallet: the networks wallet-api offers in each mode (DEV)
   test.beforeEach(async ({ page }) => {
     // Reachable and on wallet-api-dev, also after a case that ended inside a switch of wallet-link-dev.
     await resetWalletLink('dev');
-    // Expert mode then follows the switch walletExpertMode of the switch set of the run (src/config/features/).
+    // Expert mode then follows the switch walletExpertMode of the switch set of the run (src/config/features/) and the
+    // networks of Testnet wallet-api offers.
     await switchExpertModeOn(page);
   });
 
@@ -290,8 +292,9 @@ test.describe('Passkey wallet: the networks wallet-api offers in each mode (DEV)
       await page.goBack();
     }
 
-    if (!expertMode) {
-      // The settings offer no Expert mode, so the account stays on Mainnet.
+    if (!expertMode || testnet.length === 0) {
+      // The settings offer no Expert mode (its switch off, or wallet-api offers no network of Testnet), so the account
+      // stays on Mainnet.
       await page.getByRole('button', { name: 'Settings' }).click();
       const settings = page.getByRole('dialog', { name: 'Settings' });
       await expect(settings).toBeVisible();
@@ -310,11 +313,6 @@ test.describe('Passkey wallet: the networks wallet-api offers in each mode (DEV)
 
     // The account chooses Testnet in the settings: exactly its offered networks in the asset list (expectTestnet).
     expect(await enterTestnet(page)).toHaveLength(testnet.length);
-    if (testnet.length === 0) {
-      // Testnet offers nothing, so the wallet shows Mainnet's networks.
-      await expectMainnetReceive(page, mainnet, { evm, networks });
-      return;
-    }
     await expectReceive(page, testnet);
     // The Bitcoin address page and a link to a network of Mainnet: not available on Testnet, nothing else opens.
     for (const [path, label] of [

@@ -652,8 +652,14 @@ describe('PasskeySettingsSheet with Expert mode', () => {
     ...patch,
   });
 
-  function renderExpert(state: ModeState | undefined, busy = false) {
-    const expert = { state, onExpertMode: jest.fn(), onNetworkMode: jest.fn(), onRetry: jest.fn() };
+  function renderExpert(state: ModeState | undefined, busy = false, testnetOffered = true) {
+    const expert = {
+      state,
+      testnetOffered,
+      onExpertMode: jest.fn(),
+      onNetworkMode: jest.fn(),
+      onRetry: jest.fn(),
+    };
     renderSheet({ expert, busy });
     return expert;
   }
@@ -733,6 +739,15 @@ describe('PasskeySettingsSheet with Expert mode', () => {
     },
   );
 
+  it('offers an account that stored Expert mode only Off where wallet-api offers no network of Testnet', () => {
+    const expert = renderExpert(ready(true, 'testnet'), false, false);
+    expect(within(group('Expert mode')).getByRole('button', { name: 'On' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByRole('group', { name: 'Network' })).toBeNull();
+    expect(screen.queryByText('Testnet')).toBeNull();
+    fireEvent.click(within(group('Expert mode')).getByRole('button', { name: 'Off' }));
+    expect(expert.onExpertMode).toHaveBeenCalledWith(false);
+  });
+
   it('shows Expert mode disabled with the reason where wallet-api cannot store it', () => {
     renderExpert({ token: 't', status: 'unavailable' });
     expect(screen.getByTestId('passkey-settings-expert-unavailable')).toHaveTextContent(
@@ -775,8 +790,14 @@ describe('PasskeySettingsSheet in the glass design', () => {
     ...patch,
   });
 
-  function renderExpert(state: ModeState | undefined, busy = false) {
-    const expert = { state, onExpertMode: jest.fn(), onNetworkMode: jest.fn(), onRetry: jest.fn() };
+  function renderExpert(state: ModeState | undefined, busy = false, testnetOffered = true) {
+    const expert = {
+      state,
+      testnetOffered,
+      onExpertMode: jest.fn(),
+      onNetworkMode: jest.fn(),
+      onRetry: jest.fn(),
+    };
     renderSheet({ expert, busy }, glass);
     return expert;
   }
@@ -811,7 +832,13 @@ describe('PasskeySettingsSheet in the glass design', () => {
   });
 
   it('groups the entries under Advanced, Wallet and support, Security and help', () => {
-    const expert = { state: mode(false), onExpertMode: jest.fn(), onNetworkMode: jest.fn(), onRetry: jest.fn() };
+    const expert = {
+      state: mode(false),
+      testnetOffered: true,
+      onExpertMode: jest.fn(),
+      onNetworkMode: jest.fn(),
+      onRetry: jest.fn(),
+    };
     const props = renderSheet({ expert, onWallets: jest.fn(), onSupport: jest.fn(), onReferral: jest.fn() }, glass);
     expect(headings()).toEqual(['Advanced', 'Wallet and support', 'Security and help']);
     // The settings alone come up from below (wallet-glass.css).
@@ -911,6 +938,15 @@ describe('PasskeySettingsSheet in the glass design', () => {
     expect(expertRow()).toHaveTextContent('Expert modeAn · Testnet');
     fireEvent.click(expertRow());
     expect(within(features()).getByRole('button', { name: 'An', pressed: true })).toBeVisible();
+  });
+
+  it('names Mainnet and hides the choice of the network where wallet-api offers no network of Testnet', () => {
+    renderExpert(mode(true, 'testnet'), false, false);
+    expect(expertRow()).toHaveTextContent('Expert modeOn · Mainnet');
+    fireEvent.click(expertRow());
+    expect(within(features()).getByRole('button', { name: 'On', pressed: true })).toBeVisible();
+    expect(screen.queryByRole('group', { name: 'Network' })).toBeNull();
+    expect(document.getElementById('passkey-settings-expert-functions')).toHaveAttribute('hidden');
   });
 
   it('hides the functions while it is off, also from the tab order', () => {

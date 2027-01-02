@@ -69,7 +69,7 @@ import {
 } from './fixtures';
 import { apiPost, apiPut } from './fixtures/api-client';
 import { loginAs } from './fixtures/auth';
-import { enterTestnet, switchExpertModeOn } from './fixtures/expert-mode';
+import { enterTestnet, switchExpertModeOn, testnetNetworks } from './fixtures/expert-mode';
 import { cleanupCreatedData, createUser } from './fixtures/factories';
 import { followAccountChoice, followSwitch } from './fixtures/follow-switch';
 import { allowHostedNames, HOSTED, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
@@ -192,7 +192,10 @@ async function openSupport(page: Page): Promise<void> {
   });
 }
 
-/** Settings of a build with walletExpertMode off: no Expert mode, so no choice of Testnet. */
+/**
+ * Settings of a build with walletExpertMode off, or of a wallet-api that offers no network of Testnet: no Expert mode, so
+ * no choice of Testnet.
+ */
 async function expectNoExpertMode(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Settings' }).click();
   const sheet = page.getByRole('dialog', { name: 'Settings' });
@@ -1607,7 +1610,8 @@ test.describe('Passkey wallet support', () => {
   });
 
   // The support pages hold DFX account data, not the wallet's chain, so they show in every mode of the wallet: with Expert
-  // mode on Testnet (the switch walletExpertMode; off, the settings offer no Expert mode), the support of the settings signs in
+  // mode on Testnet (the switch walletExpertMode and a network of Testnet in `networks` of wallet-api's config answer;
+  // without either the settings offer no Expert mode), the support of the settings signs in
   // with the wallet's login address and shows the list. It runs on the DEV build (https://dev-app.dfx.swiss) against
   // wallet-api-dev, as passkey-wallet-networks-dev.spec.ts does: the loc wallet-api refuses Expert mode (403
   // WalletFeatureDisabled). The DEV build's DFX API is api-dev-login behind front-api-dev, on the database of the api
@@ -1621,9 +1625,14 @@ test.describe('Passkey wallet support', () => {
     await installPrfAuthenticator(page);
     await openWalletAt(page, `https://${HOSTED.dev.appHost}`);
     await registerWallet(page, 'E2E support testnet');
-    // With walletExpertMode off the settings offer no Expert mode, so no wallet is on Testnet and the case ends with the
-    // proofs of the switches that are off.
-    const expertMode = followSwitch('walletExpertMode');
+    // With walletExpertMode off, or while wallet-api offers no network of Testnet, the settings offer no Expert mode, so
+    // no wallet is on Testnet and the case ends with the proofs of the switches that are off.
+    const testnetOffered = (await testnetNetworks()).length > 0;
+    test.info().annotations.push({
+      type: 'wallet-api network',
+      description: `Testnet=${testnetOffered ? 'offered' : 'not offered'}`,
+    });
+    const expertMode = followSwitch('walletExpertMode') && testnetOffered;
     if (!expertMode) await expectNoExpertMode(page);
     if (!(await supportOn(page, sent, `https://${HOSTED.dev.appHost}`)) || !expertMode) return;
     // Settings › Expert mode › On, Network › Testnet, as a visitor chooses them (each shows once wallet-api stored it).

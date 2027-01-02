@@ -1198,6 +1198,14 @@ describe('PasskeyMainnetOnly', () => {
     expect(onTestnet).not.toHaveBeenCalled();
   });
 
+  it('opens a Mainnet transaction without waiting for the stored mode where wallet-api offers no Testnet', async () => {
+    mockGetConfig.mockResolvedValue({ families: { evm: false }, networks: { Bitcoin: true, Lightning: true } });
+    const leave = renderPage(jest.fn(() => new Promise<never>(() => undefined)));
+    expect(await screen.findByText('A transaction of Mainnet')).toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-mode-loading')).toBeNull();
+    expect(leave).not.toHaveBeenCalled();
+  });
+
   it('leaves for the wallet home on Testnet, without reading again where the mode is known', async () => {
     modeLoading('token-1');
     modeLoaded('token-1', { expertMode: true, networkMode: 'testnet' });

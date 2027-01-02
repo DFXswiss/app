@@ -9,12 +9,14 @@
  * names assets and no network, a notice of Waystone only while it is refused, the one common history (the welcome grant's row with its state), and the
  * one Receive flow (the network choice, then the deposit view with the address). There is no Waystone section, sheet
  * or chooser of its own. switchExpertModeOn lifts the harness's runtime switch-off, so Expert mode follows the switch
- * walletExpertMode of the switch set of the run (src/config/features/).
+ * walletExpertMode of the switch set of the run (src/config/features/); the settings offer it only while wallet-api also
+ * offers a network of Testnet (`networks` of its config answer).
  *
  * The registration cases are declared only in a build whose environment the app allows Waystone in (WAYSTONE_ALLOWED;
  * waystoneEnvironmentAllowed of src/util/waystone-wallet.ts: on this host DEV, or the build of the test switch set). Any other run
  * declares one case per kind of wallet instead, which proves that Waystone is out of reach: the settings offer Expert
- * mode exactly while its switch is on (Testnet then names Waystone as unavailable), a link to Waystone says that it is
+ * mode exactly while its switch is on and wallet-api offers a network of Testnet (Testnet then names Waystone as
+ * unavailable where wallet-api offers it), a link to Waystone says that it is
  * not available, the page asks wallet-api's live Waystone routes for nothing, and wallet-api holds no address and no
  * grant for the account. The registration cases prove the same instead while what they need is missing (waystoneServed,
  * recorded on the case): wallet-api's feature waystoneRegtest, its network Waystone, or a way to Testnet. The account
@@ -322,7 +324,8 @@ async function accountOffered(page: Page, kind: Kind, name: string): Promise<boo
 /**
  * Whether the run has what the registration needs, followed and recorded: wallet-api's live Waystone routes in DEV
  * (waystoneRegtest), its network Waystone (a switch of its own) and the mode Testnet, shown by itself (opensOnTestnet) or
- * chosen with Expert mode (the app switch walletExpertMode) and stored (walletSettings). What is off in wallet-api
+ * chosen with Expert mode (the app switch walletExpertMode, offered in the settings only while wallet-api offers a network
+ * of Testnet) and stored (walletSettings). What is off in wallet-api
  * refuses its route, which this proves; without what the registration needs the case proves that Waystone is out of
  * reach (expectWaystoneOutOfReach).
  */
@@ -366,7 +369,9 @@ async function expectWaystoneOutOfReach(page: Page, kind: Kind): Promise<void> {
       await page.getByRole('button', { name: 'Settings' }).click();
       const settings = page.getByRole('dialog', { name: 'Settings' });
       await expect(settings).toBeVisible();
-      await expect(settings.getByTestId('passkey-settings-expert')).toHaveCount(testSwitch('walletExpertMode') ? 1 : 0);
+      // The settings offer Expert mode only while the switch is on and wallet-api offers a network of Testnet.
+      const expertOffered = testSwitch('walletExpertMode') && (await testnetNetworks()).length > 0;
+      await expect(settings.getByTestId('passkey-settings-expert')).toHaveCount(expertOffered ? 1 : 0);
       await page.keyboard.press('Escape');
       await expect(settings).toHaveCount(0);
 
@@ -388,7 +393,7 @@ async function expectWaystoneOutOfReach(page: Page, kind: Kind): Promise<void> {
       await expectDesk(page);
       if (shown) await expectTestnetNetwork(page, 'waystone', 'unavailable');
       else await expectNoTestnetNetwork(page, 'waystone');
-      if (testSwitch('walletExpertMode')) {
+      if (expertOffered) {
         if (followWalletApiFeature(await walletApiFeatures('dev'), 'walletSettings')) {
           // Where wallet-api offers the network Waystone, the build is what allows none: Testnet names it, unavailable,
           // and starts nothing of it. Where wallet-api does not offer it, Testnet does not have it (enterTestnet).
