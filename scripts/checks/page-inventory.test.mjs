@@ -1,9 +1,35 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { REPO_ROOT } from '../design/generate.mjs';
 import { LIST, findProblems, main, readRows, screensOfRouter } from './page-inventory.mjs';
+
+// The design rules read the inventory, and the light checks run their tests and the check itself with this file. They run
+// in a process of their own, which alone can ask for their coverage: the workflow names the files of its own minimum.
+const DESIGN_RULES = [
+  '--test',
+  '--experimental-test-coverage',
+  '--test-coverage-lines=100',
+  '--test-coverage-branches=100',
+  '--test-coverage-functions=100',
+  '--test-coverage-include=scripts/checks/design-rules.mjs',
+  'scripts/checks/design-rules.test.mjs',
+];
+test('the design rules hold, and their tests cover them completely', () => {
+  const env = { ...process.env };
+  // Both belong to this run: the one would hide the results of the other, and the other mix their coverage.
+  delete env.NODE_TEST_CONTEXT;
+  delete env.NODE_V8_COVERAGE;
+  const { status, stdout, stderr } = spawnSync(process.execPath, DESIGN_RULES, {
+    cwd: REPO_ROOT,
+    env,
+    encoding: 'utf8',
+  });
+  assert.equal(status, 0, stdout + stderr);
+});
 
 const HEAD =
   'route,screen,audience,states,visual_tests,stack_test,screen_lines,component_lines,contains,risks,status,reason,order';
@@ -75,17 +101,50 @@ test('fails on a row that names another screen than the route shows', () => {
   ]);
 });
 
-test('fails on an unknown audience or status and on a missing reason or order', () => {
+// The problems of the row of /buy/{id} with one part of it replaced.
+function problemsWith(from, to) {
   const screens = new Map([['/buy/{id}', ['src/screens/buy.screen.tsx']]]);
-  const problems = (from, to) => findProblems(readRows(`${HEAD}\n${BUY.replace(from, to)}`), screens, () => true);
+  return findProblems(readRows(`${HEAD}\n${BUY.replace(from, to)}\n`), screens, () => true);
+}
 
-  assert.match(problems('customer', 'everybody').join(), /audience is none of customer, staff, vip-partner, own brand/);
-  assert.match(problems('pilot,,1', 'started,,').join(), /status is none of open, pilot, done, excluded/);
-  assert.match(problems('pilot,,1', 'excluded,,').join(), /exactly an excluded page has a reason/);
-  assert.match(problems('pilot,,1', 'open,because,1').join(), /exactly an excluded page has a reason/);
-  assert.match(problems('pilot,,1', 'open,,soon').join(), /has a whole number as order/);
-  assert.match(problems('pilot,,1', 'done,,1').join(), /has a whole number as order/);
-  assert.deepEqual(problems('pilot,,1', 'done,,'), []);
+test('fails on an unknown audience or status', () => {
+  assert.deepEqual(problemsWith('customer', 'everybody'), [
+    '/buy/{id}: audience is none of customer, staff, vip-partner, own brand',
+  ]);
+  assert.deepEqual(problemsWith('pilot,,1', 'started,,1'), [
+    '/buy/{id}: status is none of open, pilot, done, excluded',
+  ]);
+});
+
+test('asks for a reason of an excluded page, and of no other', () => {
+  assert.deepEqual(problemsWith('pilot,,1', 'excluded,own brand,'), []);
+  for (const reason of ['', ' ', ' \t ', ' own brand', 'own brand ']) {
+    assert.deepEqual(problemsWith('pilot,,1', `excluded,${reason},`), [
+      '/buy/{id}: an excluded page needs a reason without outer space',
+    ]);
+  }
+  for (const row of ['open,because,1', 'pilot, ,1', 'done,because,']) {
+    assert.deepEqual(problemsWith('pilot,,1', row), ['/buy/{id}: only an excluded page has a reason']);
+  }
+});
+
+test('asks for a positive whole number as order, and for none of an excluded or done page', () => {
+  assert.deepEqual(problemsWith('pilot,,1', 'open,,10'), []);
+  assert.deepEqual(problemsWith('pilot,,1', 'done,,'), []);
+  for (const order of ['', ' ', '0', '-1', '1.5', '01', ' 1', 'later']) {
+    for (const status of ['open', 'pilot']) {
+      assert.deepEqual(problemsWith('pilot,,1', `${status},,${order}`), [
+        '/buy/{id}: the order is not a positive whole number',
+      ]);
+    }
+  }
+  for (const order of ['1', '0', 'later', ' ']) {
+    for (const row of ['excluded,own brand', 'done,']) {
+      assert.deepEqual(problemsWith('pilot,,1', `${row},${order}`), [
+        '/buy/{id}: an excluded or done page has no order',
+      ]);
+    }
+  }
 });
 
 test('refuses a list it cannot read', () => {

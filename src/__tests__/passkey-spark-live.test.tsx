@@ -1188,6 +1188,25 @@ describe('linkSparkSession', () => {
       expect(ids(second.link, 3)).toBeUndefined();
     });
 
+    it('says when the page at an offset answered last, and nothing of a page that did not', async () => {
+      const { server, link } = api(many(4));
+      const at = (count: number) => link.answeredAt(count);
+      await settled(link.session.payments({ offset: 0, limit: 2 }), 1);
+      server.lost = true;
+      const lost = link.session.payments({ offset: 2, limit: 2 }).catch(() => 'lost');
+      await expect(settled(lost, 1)).resolves.toBe('lost');
+      expect(at(2)).toBe(0);
+      server.lost = false;
+      await settled(link.session.payments({ offset: 2, limit: 2 }), 1);
+      const answered = Date.now();
+      expect(at(2)).toBe(answered);
+      expect(at(4)).toBe(0);
+      // Known by now, so the wallet waits for it no more: a read behind the answer is none it waited for.
+      await link.session.payments({ offset: 2, limit: 2 });
+      await advance(READ_MS);
+      expect(at(2)).toBe(answered);
+    });
+
     it('remembers the end of a list of exactly one page, until a page brings none of it', async () => {
       const { server, link } = api(many(2));
       const newest = () => settled(link.session.payments({ offset: 0, limit: 2 }), 1);
@@ -1288,8 +1307,9 @@ describe('useKeptShowMore', () => {
         asked.push(offset);
         if (hanging && offset > 0) return new Promise(() => undefined);
         return new Promise((resolve, reject) => {
-          const page = ids.slice(offset, offset + limit).map((id) => ({ id }));
-          const answer = () => (failing ? reject({ code: 'lost' }) : resolve({ payments: page }));
+          // The list as it is when wallet-api answers, which may be after a payment that arrived meanwhile.
+          const page = () => ids.slice(offset, offset + limit).map((id) => ({ id }));
+          const answer = () => (failing ? reject({ code: 'lost' }) : resolve({ payments: page() }));
           const wait = offset > 0 ? pageDelay : delay;
           if (held) held.push(answer);
           else if (wait) setTimeout(answer, wait);
@@ -1499,6 +1519,68 @@ describe('useKeptShowMore', () => {
       expect(list.payments().items.map(({ id }) => id)).toEqual(all);
     },
   );
+
+  // The page is asked for behind p20 and answers after two new payments, of which the newest page named one so far: the
+  // list ends with p19 by then, and the link holds one payment too few behind it to show the page.
+  it('counts the time of a page from its last answer, also of one that new payments moved', async () => {
+    const ids = Array.from({ length: 60 }, (_, index) => `p${index + 1}`);
+    const list = await show(ids);
+    const shown = () => list.payments().items.map(({ id }) => id);
+    list.slow(100, SPARK_READ_DEADLINE_MS - 800);
+    list.click();
+    await act(flush);
+    await advance(SPARK_READ_DEADLINE_MS - 1_000);
+    ids.unshift('new1');
+    act(event);
+    await act(flush);
+    await advance(100);
+    expect(shown()).toEqual(['new1', ...ids.slice(1, 20)]);
+    ids.unshift('new2');
+    await advance(100);
+    expect(list.asked).toEqual([20, 0, 20]);
+
+    // 15 s after the click the next read overtakes the page asked for again.
+    await advance(1_000);
+    act(event);
+    await act(flush);
+    expect(list.payments()).toMatchObject({ loadingMore: true });
+    expect(list.payments().errorCode).toBeUndefined();
+    expect(shown()).toHaveLength(20);
+
+    // That read names the second payment too: the page shows, and the package gets it.
+    await advance(100);
+    await act(flush);
+    expect(list.payments()).toMatchObject({ loadingMore: false });
+    expect(list.payments().errorCode).toBeUndefined();
+    expect(shown()).toEqual(ids.slice(0, 40));
+  });
+
+  it('gives up a page that answered once and then no more, with the first read 15 s after that answer', async () => {
+    const ids = Array.from({ length: 60 }, (_, index) => `p${index + 1}`);
+    const list = await show(ids);
+    list.slow(100, SPARK_READ_DEADLINE_MS - 800);
+    list.click();
+    await act(flush);
+    await advance(SPARK_READ_DEADLINE_MS - 1_000);
+    ids.unshift('new1');
+    act(event);
+    await act(flush);
+    list.hang(true);
+    await advance(100);
+    ids.unshift('new2');
+    await advance(100);
+    // From here on wallet-api names the second payment in no newest page, so the answer stays one that cannot show.
+    ids.shift();
+    // The read by the clock, 14.9 s after the answer, and the one after it.
+    await advance(SPARK_FALLBACK_READ_MS - 100);
+    await advance(100);
+    expect(list.payments()).toMatchObject({ loadingMore: true });
+    expect(list.payments().errorCode).toBeUndefined();
+    await advance(SPARK_FALLBACK_READ_MS);
+    await advance(100);
+    expect(list.payments()).toMatchObject({ loadingMore: false, errorCode: 'page_timeout' });
+    expect(list.payments().items).toHaveLength(20);
+  });
 
   it('drops the failure with the wallet it belongs to', () => {
     const walletWith = (loadedAt: number | null, loadingMore: boolean) =>

@@ -85,6 +85,8 @@ export interface SparkLink {
   sessionRuns: (runs: boolean) => void;
   /** The `count` payments read so far that follow `payment`, fewer only at the end of the list; undefined while unread. */
   paymentsAfter: (payment: WalletSparkPayment, count: number) => WalletSparkPayment[] | undefined;
+  /** When the wallet last waited for the page behind its first `count` payments and got it; 0 while it never did. */
+  answeredAt: (count: number) => number;
 }
 
 function pageReads(): boolean {
@@ -208,11 +210,15 @@ export function linkSparkSession(session: SparkWalletSession, eventDriven: () =>
     if (offset === 0) newest += 1;
   }
 
+  // When a page the wallet waited for answered last, by its offset: a new payment changes what it follows, not that.
+  const answers = new Map<number, number>();
+
   async function readPage(offset: number, limit: number): Promise<WalletSparkPayment[]> {
     const place = placeOf(offset);
     const answer = await bounded(session.payments({ offset, limit }));
     // This answer is newer than a read behind an earlier answer of the page, and than its repeat: that one ends.
     endReread(`${offset}:${limit}`);
+    answers.set(offset, Date.now());
     keep(place(), limit, answer.payments);
     return answer.payments;
   }
@@ -498,6 +504,7 @@ export function linkSparkSession(session: SparkWalletSession, eventDriven: () =>
       // Fewer may be what a new payment pushed out of the newest page: no answer for the page behind it.
       return place >= 0 && (ended || after.length === count) ? after : undefined;
     },
+    answeredAt: (count) => answers.get(count) ?? 0,
   };
 }
 
@@ -603,7 +610,8 @@ function answeredPage(link: SparkLink | undefined, items: WalletSparkPayment[]):
  * not answer is asked for again only until SPARK_READ_DEADLINE_MS after the first request of the click: the reads by the
  * clock overtake it each time before its own deadline. Then the list says that it failed, until the user asks again. A
  * page that did answer did not fail, however long the reads go on without a gap: `link` keeps it, the list shows it with
- * the next end of a read, and it is asked for until the package has it too.
+ * the next end of a read, and it is asked for until the package has it too. An answer `link` cannot show yet, because a
+ * new payment moved the list and no newest page named it so far, starts that time anew.
  */
 export function useKeptShowMore(wallet: SparkWalletInterface, link: SparkLink | undefined): SparkWalletInterface {
   const [asked, setAsked] = useState(false);
@@ -617,7 +625,8 @@ export function useKeptShowMore(wallet: SparkWalletInterface, link: SparkLink | 
     if (payments.loading) {
       // The read under way started while a page loaded: the package drops that page.
       if (!payments.loadingMore || asked) return;
-      const waiting = Date.now() - firstAsk.current < SPARK_READ_DEADLINE_MS;
+      const since = Math.max(firstAsk.current, link?.answeredAt(payments.items.length) ?? 0);
+      const waiting = Date.now() - since < SPARK_READ_DEADLINE_MS;
       if (waiting || answeredPage(link, payments.items)) setAsked(true);
       else setFailed(true);
       return;
