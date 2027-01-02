@@ -30,7 +30,11 @@ import { getOpenPasskey, subscribeOpenPasskey, type OpenPasskey } from './passke
 // A copy written before `holdings` has the rows of its asset list per network (`assets`). Those are never shown and
 // never summed here: the offline view says that the assets are not available and keeps the rest of the copy, until the
 // next sync replaces it.
-export const DISPLAY_VERSION = 2;
+// Version 3 has the Bitcoin row and the total of the Bitcoin account only while Lightning is off, when that account is
+// all of the asset. A version 2 copy does not say whether Lightning was on, so `shownDisplay` shows neither of them.
+export const DISPLAY_VERSION = 3;
+// The earlier version that is still read, for what it has by asset, its history and its time.
+const EARLIER_VERSION = 2;
 
 // A history row as the list shows it: direction, date from its time, amount and the pending mark, and for a row of a sale
 // the currency and the quoted proceeds it shows (never the payout account).
@@ -52,7 +56,7 @@ export type ShownHistoryList =
   | { token?: string; list: 'none' };
 
 export interface WalletDisplay {
-  v: typeof DISPLAY_VERSION;
+  v: typeof DISPLAY_VERSION | typeof EARLIER_VERSION;
   accountId: string;
   // When the desk last loaded the wallet from wallet-api (ms since the epoch).
   syncedAt: number;
@@ -123,7 +127,7 @@ export function isWalletDisplay(value: unknown): value is WalletDisplay {
   const display = value as Partial<WalletDisplay> | undefined;
   return Boolean(
     display &&
-    display.v === DISPLAY_VERSION &&
+    (display.v === DISPLAY_VERSION || display.v === EARLIER_VERSION) &&
     typeof display.accountId === 'string' &&
     display.accountId !== '' &&
     typeof display.syncedAt === 'number' &&
@@ -135,6 +139,16 @@ export function isWalletDisplay(value: unknown): value is WalletDisplay {
       ((display.history.list === 'bitcoin' || display.history.list === 'merged') &&
         Array.isArray(display.history.rows))),
   );
+}
+
+// What the offline view may show of a copy: all of a current one. Of an earlier one no Bitcoin row, which may be one
+// network of the asset alone (the list says instead that the assets are not available), and the total only beside an
+// asset list or its failure, where it is the portfolio's; any other total may be the Bitcoin account's own.
+export function shownDisplay(display: WalletDisplay): WalletDisplay {
+  if (display.v === DISPLAY_VERSION) return display;
+  const { bitcoin, total, testValue, ...kept } = display;
+  if (kept.holdings ?? kept.holdingsMissing ?? kept.assets) return { ...kept, total, testValue };
+  return bitcoin === undefined ? kept : { ...kept, holdingsMissing: true };
 }
 
 // "8 Dec 2026, 09:30" in the app's locale.

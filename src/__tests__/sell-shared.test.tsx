@@ -2,6 +2,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 
 const mockGetAccounts = jest.fn();
 const mockGetCurrencies = jest.fn();
+const mockReceiveFor = jest.fn();
 const mockUpdateAccount = jest.fn();
 const mockHandOff = jest.fn();
 const mockSend = jest.fn();
@@ -54,7 +55,7 @@ jest.mock('@dfx.swiss/react', () => ({
     updateAccount: mockUpdateAccount,
   }),
   useFiat: () => ({ getCurrencies: mockGetCurrencies }),
-  useSell: () => ({ currencies: mockContextCurrencies }),
+  useSell: () => ({ currencies: mockContextCurrencies, receiveFor: mockReceiveFor }),
 }));
 jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({ translate: (scope: string, text: string) => `${scope}:${text}` }),
@@ -87,6 +88,9 @@ jest.mock('../components/home/wallet/passkey-session', () => ({
   dropKeptSellPayment: (...args: unknown[]) => mockDrop(...args),
 }));
 jest.mock('../components/home/wallet/passkey-submit', () => ({
+  endedNote: () => undefined,
+  paymentAlreadyOut: (error: { out?: boolean }) => !!error?.out,
+  prepareEnded: (error: { ended?: boolean }) => !!error?.ended,
   submitFailureCode: (error: { code?: string }) => error?.code,
   keptPaymentTxid: (error?: { code?: string; prepared?: { prepare?: { txid?: string } } }) =>
     error?.code === 'submit-unknown' ? error.prepared?.prepare?.txid : undefined,
@@ -121,6 +125,8 @@ import {
   WALLET_SELL_FAILED,
 } from '../hooks/sell-shared.hook';
 import { WalletChoiceRequiredError } from '../hooks/wallets/injected-provider';
+import { SALE_CHANGES } from '../__fixtures__/sale-changes';
+import { SALE_PREPARE_ENDED, shownSale } from '../util/sell-failure';
 
 const BTC = { id: 1, name: 'BTC', category: 'Public' };
 const ETH = { id: 2, name: 'ETH', category: 'Public' };
@@ -128,7 +134,16 @@ const SECRET = { id: 3, name: 'SECRET', category: 'Private' };
 const CHF = { name: 'CHF', sellable: true };
 const USD = { name: 'USD', sellable: false };
 const ACCOUNT = { id: 5, iban: 'CH01', active: true };
-const ORDER = { id: 815, amount: 0.001, asset: BTC, currency: CHF } as never;
+const QUOTE = {
+  id: 815,
+  amount: 0.001,
+  asset: BTC,
+  currency: CHF,
+  estimatedAmount: 80,
+  depositAddress: 'bcrt1qdeposit',
+  isValid: true,
+};
+const ORDER = QUOTE as never;
 const same = (asset: { name: string }, name: string) => asset.name === name;
 
 beforeEach(() => {
@@ -145,6 +160,7 @@ beforeEach(() => {
   mockRowCancellation = undefined;
   mockCanSend.mockReturnValue(true);
   mockUpdateAccount.mockResolvedValue(ACCOUNT);
+  mockReceiveFor.mockResolvedValue(ORDER);
   mockSend.mockResolvedValue('txid');
   mockResubmit.mockResolvedValue('txid-2');
 });
@@ -338,9 +354,138 @@ describe('useSellPayment', () => {
   function pay(wallet = true) {
     const setErrorMessage = jest.fn();
     const onBusy = jest.fn();
-    const hook = renderHook(() => useSellPayment({ wallet, onBusy, setErrorMessage }));
-    return { ...hook, setErrorMessage, onBusy };
+    const onRequote = jest.fn();
+    const onQuoteFailed = jest.fn();
+    const hook = renderHook(() =>
+      useSellPayment({ wallet, onBusy, setErrorMessage, onRequote, onQuoteFailed, externalTransactionId: 'ext-1' }),
+    );
+    return { ...hook, setErrorMessage, onBusy, onRequote, onQuoteFailed };
   }
+
+  it('asks the DFX API for the quote again at the confirmation and pays the newest order that holds', async () => {
+    const newest = { ...QUOTE, id: 816 };
+    mockReceiveFor.mockResolvedValue(newest);
+    const { result, onRequote } = pay();
+    await act(async () => expect(await result.current.pay(ORDER, ACCOUNT as never, CHF as never)).toBe('done'));
+    expect(mockReceiveFor).toHaveBeenCalledTimes(1);
+    expect(mockReceiveFor).toHaveBeenCalledWith({
+      amount: 0.001,
+      asset: BTC,
+      currency: CHF,
+      iban: 'CH01',
+      externalTransactionId: 'ext-1',
+      exactPrice: true,
+    });
+    expect(mockSend).toHaveBeenCalledWith(newest);
+    expect(result.current.confirmedPaymentInfo).toBe(newest);
+    expect(onRequote).not.toHaveBeenCalled();
+  });
+
+  it('asks by the payout the customer entered, never by the rounded amount of its quote', async () => {
+    mockReceiveFor.mockResolvedValue({ ...QUOTE, id: 816 });
+    const { result } = pay();
+    await act(async () =>
+      expect(await result.current.pay(ORDER, ACCOUNT as never, CHF as never, { targetAmount: 80 })).toBe('done'),
+    );
+    expect(mockReceiveFor).toHaveBeenCalledTimes(1);
+    expect(mockReceiveFor.mock.calls[0][0]).toMatchObject({ targetAmount: 80, exactPrice: true });
+    expect(mockReceiveFor.mock.calls[0][0]).not.toHaveProperty('amount');
+    expect(mockSend).toHaveBeenCalledTimes(1);
+  });
+
+  it('compares with what the page shows, not with the figures of its quote', async () => {
+    const { result, onRequote } = pay();
+    const shown = { ...shownSale(QUOTE, { account: 'CH01' }), amount: 0.002 };
+    await act(async () =>
+      expect(await result.current.pay(ORDER, ACCOUNT as never, CHF as never, { amount: 0.001 }, shown)).toBe(
+        'requoted',
+      ),
+    );
+    expect(onRequote).toHaveBeenCalledWith(ORDER, 'changed');
+    expect(mockSend).not.toHaveBeenCalled();
+  });
+
+  it.each(SALE_CHANGES)('signs nothing and hands over the new quote with %s, as %s', async (_name, kind, change) => {
+    const newest = { ...QUOTE, id: 816, ...change(QUOTE) };
+    mockReceiveFor.mockResolvedValue(newest);
+    const { result, onRequote } = pay();
+    await act(async () => expect(await result.current.pay(ORDER, ACCOUNT as never, CHF as never)).toBe('requoted'));
+    expect(onRequote).toHaveBeenCalledWith(newest, kind);
+    expect(mockSend).not.toHaveBeenCalled();
+    expect(result.current.isTxDone).toBe(false);
+    expect(result.current.isProcessing).toBe(false);
+
+    // The new quote is paid only after its own confirmation.
+    mockReceiveFor.mockResolvedValue({ ...QUOTE, estimatedAmount: 79.99 });
+    await act(async () =>
+      expect(
+        await result.current.pay({ ...QUOTE, estimatedAmount: 79.99 } as never, ACCOUNT as never, CHF as never),
+      ).toBe('done'),
+    );
+    expect(mockSend).toHaveBeenCalledTimes(1);
+  });
+
+  // Confirming twice changes nothing: an order that pays out otherwise than chosen on the page is never paid.
+  it.each([
+    ['in another currency', { currency: { name: 'EUR' } }],
+    ['to another account', { beneficiary: { iban: 'DE02' } }],
+  ])('never pays an order that pays out %s than the one chosen, also when it is confirmed', async (_case, change) => {
+    const order = { ...QUOTE, ...change };
+    mockReceiveFor.mockResolvedValue(order);
+    const { result, onRequote } = pay();
+    for (let click = 0; click < 2; click += 1) {
+      await act(async () =>
+        expect(await result.current.pay(order as never, ACCOUNT as never, CHF as never)).toBe('requoted'),
+      );
+    }
+    expect(onRequote).toHaveBeenCalledTimes(2);
+    expect(mockSend).not.toHaveBeenCalled();
+  });
+
+  it('takes another spelling of the chosen IBAN for the same account', async () => {
+    const order = { ...QUOTE, beneficiary: { iban: 'CH01' } };
+    mockReceiveFor.mockResolvedValue({ ...order, beneficiary: { iban: 'ch 01' } });
+    const { result } = pay();
+    await act(async () =>
+      expect(await result.current.pay(order as never, ACCOUNT as never, CHF as never)).toBe('done'),
+    );
+    expect(mockSend).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends nothing when the DFX API gives no quote at the confirmation, and hands over its error', async () => {
+    const down = Object.assign(new Error('down'), { statusCode: 500 });
+    mockReceiveFor.mockRejectedValue(down);
+    const { result, setErrorMessage, onQuoteFailed } = pay();
+    await act(async () => expect(await result.current.pay(ORDER, ACCOUNT as never, CHF as never)).toBe('failed'));
+    expect(onQuoteFailed).toHaveBeenCalledWith(down);
+    // No failure of the wallet's payment: none was started.
+    expect(setErrorMessage).toHaveBeenLastCalledWith(undefined);
+    expect(result.current.walletError).toBeUndefined();
+    expect(result.current.isProcessing).toBe(false);
+    expect(mockSend).not.toHaveBeenCalled();
+  });
+
+  it('pays the confirmed order of another wallet without asking for the quote again', async () => {
+    mockActiveWallet = 'MetaMask';
+    const { result } = pay(false);
+    await act(async () => expect(await result.current.pay(ORDER, ACCOUNT as never, CHF as never)).toBe('done'));
+    expect(mockReceiveFor).not.toHaveBeenCalled();
+    expect(mockSend).toHaveBeenCalledWith(ORDER);
+  });
+
+  it.each([
+    ['before the signature', {}],
+    ['at the submit', { code: 'submit-refused' }],
+  ])('says so when the prepared payment ended %s and pays anew on the next confirmation', async (_when, fields) => {
+    mockSend.mockRejectedValueOnce({ ended: true, ...fields });
+    const { result } = pay();
+    await act(async () => expect(await result.current.pay(ORDER, ACCOUNT as never, CHF as never)).toBe('failed'));
+    expect(result.current.walletError).toBe(`screens/sell:${SALE_PREPARE_ENDED}`);
+    expect(result.current.keptPayment).toBeUndefined();
+    expect(mockSend).toHaveBeenCalledTimes(1);
+    await act(async () => expect(await result.current.pay(ORDER, ACCOUNT as never, CHF as never)).toBe('done'));
+    expect(mockSend).toHaveBeenCalledTimes(2);
+  });
 
   it('keeps the payout currency, pays with the wallet and holds the way back meanwhile', async () => {
     let sent: (txId: string) => void = () => undefined;
@@ -372,14 +517,64 @@ describe('useSellPayment', () => {
     const EVM_ORDER = { ...(ORDER as object), asset: { ...ETH, blockchain: 'Ethereum' } } as never;
     const evmPay = jest.fn();
     const evmResubmit = jest.fn();
-    const show = (evm?: { pay: jest.Mock; resubmit: jest.Mock }) => {
+    const evmReceive = jest.fn();
+    const route = { receive: evmReceive, pay: evmPay, resubmit: evmResubmit };
+    const show = (evm?: typeof route) => {
       const setErrorMessage = jest.fn();
+      const onRequote = jest.fn();
+      const onQuoteFailed = jest.fn();
       return {
-        ...renderHook(() => useSellPayment({ wallet: true, setErrorMessage, evm })),
+        ...renderHook(() => useSellPayment({ wallet: true, setErrorMessage, onRequote, onQuoteFailed, evm })),
         setErrorMessage,
+        onRequote,
+        onQuoteFailed,
       };
     };
-    const route = { pay: evmPay, resubmit: evmResubmit };
+    beforeEach(() => {
+      evmPay.mockReset();
+      evmReceive.mockReset().mockResolvedValue(EVM_ORDER);
+    });
+
+    // The DFX API binds an order to the address that asks for it: never the wallet's Bitcoin address for an EVM order.
+    it('asks for the quote again with the EVM address of the wallet and pays the newest order that holds', async () => {
+      const newest = { ...(EVM_ORDER as object), id: 816 };
+      evmReceive.mockResolvedValue(newest);
+      evmPay.mockResolvedValue('0xhash');
+      const { result } = show(route);
+      await act(async () => expect(await result.current.pay(EVM_ORDER, ACCOUNT as never, CHF as never)).toBe('done'));
+      expect(evmReceive).toHaveBeenCalledTimes(1);
+      expect(evmReceive.mock.calls[0][0]).toMatchObject({ amount: 0.001, iban: 'CH01', exactPrice: true });
+      expect(mockReceiveFor).not.toHaveBeenCalled();
+      expect(evmPay).toHaveBeenCalledWith(newest);
+    });
+
+    it.each([
+      ['pays out less', { estimatedAmount: 79.99 }, 'changed'],
+      ['names another asset at the same address', { asset: { ...ETH, id: 4, blockchain: 'Ethereum' } }, 'other'],
+      ['names another address', { depositAddress: '0xother' }, 'other'],
+      ['sells another amount', { amount: 0.002 }, 'changed'],
+      ['names the asset on another network', { asset: { ...ETH, blockchain: 'Bitcoin' } }, 'other'],
+      ['pays out in another currency', { currency: { name: 'EUR' }, estimatedAmount: 90 }, 'other'],
+      ['pays out to another account', { beneficiary: { iban: 'DE02' }, estimatedAmount: 90 }, 'other'],
+    ])('sends nothing when that quote %s', async (_case, change, answer) => {
+      const newest = { ...(EVM_ORDER as object), ...change };
+      evmReceive.mockResolvedValue(newest);
+      const { result, onRequote } = show(route);
+      await act(async () =>
+        expect(await result.current.pay(EVM_ORDER, ACCOUNT as never, CHF as never)).toBe('requoted'),
+      );
+      expect(onRequote).toHaveBeenCalledWith(newest, answer);
+      expect(evmPay).not.toHaveBeenCalled();
+    });
+
+    it('sends nothing when that quote cannot be asked for, and hands over the error', async () => {
+      const refused = new Error('login refused');
+      evmReceive.mockRejectedValue(refused);
+      const { result, onQuoteFailed } = show(route);
+      await act(async () => expect(await result.current.pay(EVM_ORDER, ACCOUNT as never, CHF as never)).toBe('failed'));
+      expect(onQuoteFailed).toHaveBeenCalledWith(refused);
+      expect(evmPay).not.toHaveBeenCalled();
+    });
 
     it('pays and submits again on the EVM side only, and Bitcoin as before', async () => {
       evmPay.mockRejectedValueOnce({ code: 'submit-unknown', retry: true });
@@ -413,7 +608,9 @@ describe('useSellPayment', () => {
   });
 
   it('works without a Back to hold', async () => {
-    const { result } = renderHook(() => useSellPayment({ wallet: false, setErrorMessage: jest.fn() }));
+    const { result } = renderHook(() =>
+      useSellPayment({ wallet: false, setErrorMessage: jest.fn(), onRequote: jest.fn(), onQuoteFailed: jest.fn() }),
+    );
     await act(async () => expect(await result.current.pay(ORDER, ACCOUNT as never, CHF as never)).toBe('done'));
   });
 
@@ -532,6 +729,78 @@ describe('useSellPayment', () => {
     await act(async () => void (await result.current.pay(ORDER, ACCOUNT as never, CHF as never)));
     expect(setErrorMessage).toHaveBeenLastCalledWith(`screens/sell:${SELL_FAILED_MANUAL}`);
     expect(result.current.walletError).toBeUndefined();
+  });
+
+  // wallet-api says that the payment is out already: never the manual transfer, which would pay the order twice.
+  it.each<[string, boolean, object]>([
+    ['before the signature on the wallet page', true, {}],
+    ['before the signature on the app page', false, {}],
+    ['at the submit on the wallet page', true, { code: 'submit-refused' }],
+    ['at the submit on the app page', false, { code: 'submit-refused' }],
+  ])('says that the payment of the order is out already, %s', async (_when, wallet, fields) => {
+    mockSend.mockRejectedValueOnce({ out: true, text: 'already submitted', ...fields });
+    const { result, setErrorMessage } = pay(wallet);
+    expect(result.current.alreadyOut).toBe(false);
+    await act(async () => expect(await result.current.pay(ORDER, ACCOUNT as never, CHF as never)).toBe('failed'));
+    expect(result.current.walletError).toBe('screens/home:already submitted');
+    expect(result.current.alreadyOut).toBe(true);
+    expect(result.current.keptPayment).toBeUndefined();
+    expect(setErrorMessage).toHaveBeenCalledTimes(1);
+    expect(setErrorMessage).toHaveBeenCalledWith(undefined);
+    // A new quote or amount clears the sentence, and with it the state.
+    act(() => result.current.setWalletError(undefined));
+    expect(result.current.alreadyOut).toBe(false);
+  });
+
+  // Back clears the sentence and Continue takes the same offer to the review again: it must not pay twice.
+  it('pays no order again whose payment is out already, by none of its quotes, and still pays a new sale', async () => {
+    const newest = { ...QUOTE, id: 816 };
+    mockReceiveFor.mockResolvedValue(newest);
+    mockSend.mockRejectedValueOnce({ out: true, text: 'already submitted' });
+    const { result } = pay();
+    await act(async () => expect(await result.current.pay(ORDER, ACCOUNT as never, CHF as never)).toBe('failed'));
+    expect(mockSend).toHaveBeenCalledTimes(1);
+    mockReceiveFor.mockClear();
+
+    // The confirmed quote and the one that was paid.
+    for (const order of [ORDER, newest]) {
+      act(() => result.current.setWalletError(undefined));
+      expect(result.current.alreadyOut).toBe(false);
+      await act(async () =>
+        expect(await result.current.pay(order as never, ACCOUNT as never, CHF as never)).toBe('failed'),
+      );
+      expect(result.current.walletError).toBe('screens/home:already submitted');
+      expect(result.current.alreadyOut).toBe(true);
+      expect(result.current.isProcessing).toBe(false);
+    }
+    expect(mockReceiveFor).not.toHaveBeenCalled();
+
+    // The DFX API answers a new offer with the order that is out.
+    const next = { ...QUOTE, id: 900 };
+    mockReceiveFor.mockResolvedValueOnce(newest);
+    await act(async () =>
+      expect(await result.current.pay(next as never, ACCOUNT as never, CHF as never)).toBe('failed'),
+    );
+    expect(result.current.alreadyOut).toBe(true);
+    expect(mockSend).toHaveBeenCalledTimes(1);
+
+    mockReceiveFor.mockResolvedValueOnce({ ...QUOTE, id: 901 });
+    await act(async () => expect(await result.current.pay(next as never, ACCOUNT as never, CHF as never)).toBe('done'));
+    expect(mockSend).toHaveBeenCalledTimes(2);
+  });
+
+  it('pays no order again whose kept payment turned out to be out already', async () => {
+    mockReceiveFor.mockResolvedValue({ ...QUOTE, id: 816 });
+    mockSend.mockRejectedValueOnce({ code: 'submit-unknown', retry: true });
+    mockResubmit.mockRejectedValueOnce({ code: 'submit-refused', out: true, text: 'sped up' });
+    const { result } = pay();
+    await act(async () => expect(await result.current.pay(ORDER, ACCOUNT as never, CHF as never)).toBe('kept'));
+    const kept = result.current.keptPayment as never;
+    await act(async () => expect(await result.current.resubmitKept(kept)).toBe('failed'));
+    act(() => result.current.setWalletError(undefined));
+    await act(async () => expect(await result.current.pay(ORDER, ACCOUNT as never, CHF as never)).toBe('failed'));
+    expect(result.current.walletError).toBe('screens/home:sped up');
+    expect(mockSend).toHaveBeenCalledTimes(1);
   });
 
   it("names wallet-api's sentence, the code's text or the general failure of a payment that sent nothing", async () => {

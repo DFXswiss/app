@@ -17,7 +17,6 @@ import {
   useFiat,
   useSell,
   useSessionContext,
-  useUserContext,
 } from '@dfx.swiss/react';
 import {
   AssetIconVariant,
@@ -62,6 +61,7 @@ import { useAppParams } from '../hooks/app-params.hook';
 import { useBlockchain } from '../hooks/blockchain.hook';
 import useDebounce from '../hooks/debounce.hook';
 import { useAddressGuard } from '../hooks/guard.hook';
+import { useCustomerUser } from '../hooks/customer-user.hook';
 import { useNavigation } from '../hooks/navigation.hook';
 import { useTxHelper } from '../hooks/tx-helper.hook';
 import {
@@ -85,7 +85,15 @@ import {
   sentNotFinal,
   submitFailureCode,
 } from '../components/home/wallet/passkey-submit';
+import { customerKycCapabilities } from '../util/customer-kyc-capability.util';
 import { displayWalletAddress } from '../util/lnurl';
+import {
+  SALE_QUOTE_CHANGED,
+  type SaleAnswer,
+  type SaleAsked,
+  SELL_OFFER_INVALID,
+  shownSale,
+} from '../util/sell-failure';
 
 // The texts of the wallet's sell page and of a form that could not load, shared with the wallet's own sale.
 export { SELL_FORM_LOAD_FAILED, WALLET_SELL_FAILED, WALLET_SELL_UNAVAILABLE } from '../hooks/sell-shared.hook';
@@ -131,7 +139,6 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
   const { isInitialized, isHandingOff } = useAppHandlingContext();
   const { logout } = useSessionContext();
   const { session, isLoggedIn } = useAuthContext();
-  const { user, isUserLoading } = useUserContext();
   const { width } = useWindowContext();
   const { blockchain: walletBlockchain, activeWallet, switchBlockchain } = useWalletContext();
   const { getBalances, canSendTransaction } = useTxHelper();
@@ -158,8 +165,12 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
   const walletDesign = useWalletDesign();
   const customerIdentity = typeof session?.account === 'number' ? session.account : undefined;
   const hasAuthenticatedCustomer = customerIdentity !== undefined && isLoggedIn;
-  const activeUser = user !== undefined && user.accountId === customerIdentity ? user : undefined;
-  const isActiveUserLoading = isUserLoading || (hasAuthenticatedCustomer && activeUser === undefined);
+  // The API decides whether the account may still be linked to a verified one (canLinkVerifiedAccount of /v2/user); a
+  // missing or malformed field hides the link. The user of the session's account (useCustomerUser) answers both whether
+  // it is known and what it allows, as for AlreadyVerifiedLink itself: the SDK's user of an account left behind neither
+  // hides nor shows the link.
+  const { user: customerUser, isSettled: isCustomerUserSettled } = useCustomerUser();
+  const canLinkVerifiedAccount = isCustomerUserSettled && customerKycCapabilities(customerUser).canLinkVerifiedAccount;
 
   // The app-wide bank accounts (BankAccountContext) load only when a DFX session starts, keep a failed load silent and
   // stay as they are when a sign-in replaces an open session of another DFX account, as the passkey wallet's own DFX
@@ -203,13 +214,27 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
     keptError,
     walletError,
     setWalletError,
+    alreadyOut,
     isTxDone,
     confirmedPaymentInfo,
     sellTxId,
     sentPayment,
     pay,
     resubmitKept,
-  } = useSellPayment({ wallet: wallet !== undefined, onBusy: wallet?.onBusy, setErrorMessage });
+  } = useSellPayment({
+    wallet: wallet !== undefined,
+    onBusy: wallet?.onBusy,
+    setErrorMessage,
+    externalTransactionId,
+    onRequote: showRequote,
+    onQuoteFailed: showQuoteFailure,
+  });
+  // The note beside the new quote, until the customer confirms again.
+  const [quoteChanged, setQuoteChanged] = useState(false);
+  // The side the shown final quote was asked by: its confirmation asks the DFX API the same again (compareSale).
+  const quoteAskedRef = useRef<SaleAsked>();
+  // The quoteGeneration of the quote the running payment confirmed: a form edited since has a quote of its own.
+  const confirmedGeneration = useRef<number>();
   // A payment that is being or was cancelled pays nothing to DFX, also one whose lost submit the hook completed from
   // wallet-api's row: the completion shows that state instead of its success, and it decides over an open outcome.
   const cancelled = saleCancellationTitle(sentPayment);
@@ -501,29 +526,6 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
     // The first (plain) quote: its amounts and rate stay when the exact price fails or is not asked for.
     let plainQuote: Sell | undefined;
 
-    // Writes a quote's other side into the form. A field the customer emptied meanwhile needs no check here: emptying
-    // it moves quoteGeneration in the same commit, so every caller has returned on the generation check already.
-    function showQuote(info: Sell): void {
-      if (validatedData?.sideToUpdate === Side.SPEND) {
-        const nextAmount = info.amount.toString();
-        if (enteredAmountLiveRef.current !== nextAmount) {
-          isExactPriceWriteRef.current = true;
-          setVal('amount', nextAmount);
-        } else {
-          isExactPriceWriteRef.current = false;
-        }
-      } else {
-        const nextTarget = info.estimatedAmount.toString();
-        if (selectedTargetAmountLiveRef.current !== nextTarget) {
-          isExactPriceWriteRef.current = true;
-          setVal('targetAmount', nextTarget);
-        } else {
-          isExactPriceWriteRef.current = false;
-        }
-      }
-      setPaymentInfo(info);
-    }
-
     setIsLoading(validatedData.sideToUpdate);
     receiveSellQuote(receiveFor, data, (sell) => {
       if (!isRunning || !sell || generation !== quoteGeneration.current) return false;
@@ -543,6 +545,8 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
         if (!isRunning || !info) return;
         if (generation !== quoteGeneration.current) return;
         showQuote(info);
+        quoteAskedRef.current =
+          data.targetAmount !== undefined ? { targetAmount: data.targetAmount } : { amount: data.amount as number };
         setIsQuoteFinal(true);
       })
       .catch((error: ApiError) => {
@@ -552,9 +556,7 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
         if (plainQuote) showQuote(plainQuote);
         else setPaymentInfo(undefined);
         setIsQuoteFinal(false);
-        const failure = sellQuoteFailure(error);
-        // The login was rejected: a retry would resend the same request, so ask for a new sign-in.
-        setErrorMessage(failure.kind === 'expired' ? SESSION_EXPIRED_ERROR : failure.message);
+        showQuoteFailure(error);
       })
       .finally(() => {
         if (isRunning && generation === quoteGeneration.current) setIsLoading(undefined);
@@ -570,6 +572,49 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
   useEffect(() => {
     if (heldQuote && !exceedsWalletBalance(heldQuote)) setRetryToken((token) => token + 1);
   }, [heldQuote, balances, walletPays]);
+
+  // Writes a quote's other side into the form. Where the passkey wallet pays, the asked side too when the quote answers
+  // another amount than the entered one: the wallet sends the quote's amount, so the form shows no other. A field the
+  // customer emptied meanwhile needs no check here: emptying it moves quoteGeneration in the same commit, so every
+  // caller has returned on the generation check already.
+  function showQuote(info: Sell): void {
+    const amount = info.amount.toString();
+    const target = info.estimatedAmount.toString();
+    const showsAskedSide = walletBalanceLive.current.walletPays && info.isValid;
+    const asksPayout = validatedData?.sideToUpdate === Side.SPEND;
+    const writesAmount = asksPayout
+      ? enteredAmountLiveRef.current !== amount
+      : showsAskedSide && Number(enteredAmountLiveRef.current) !== info.amount;
+    const writesTarget = asksPayout
+      ? showsAskedSide && Number(selectedTargetAmountLiveRef.current) !== info.estimatedAmount
+      : selectedTargetAmountLiveRef.current !== target;
+    isExactPriceWriteRef.current = writesAmount || writesTarget;
+    if (writesAmount) setVal('amount', amount);
+    if (writesTarget) setVal('targetAmount', target);
+    setPaymentInfo(info);
+  }
+
+  // The newest quote is not what the form showed at the confirmation, and nothing was sent. One of the same sale with
+  // another amount or payout shows in the form exactly as it was compared; asking once more could answer yet another
+  // price. A quote of another sale is not taken over: the form asks for its quote again, as after an edit meanwhile.
+  function showRequote(newest: Sell, answer: Exclude<SaleAnswer, 'same'>): void {
+    setQuoteChanged(answer !== 'refused');
+    if (confirmedGeneration.current !== quoteGeneration.current || answer === 'other') {
+      setRetryToken((token) => token + 1);
+      return;
+    }
+    validateSell(newest);
+    showQuote(newest);
+    if (answer === 'refused' && !sellQuoteProblem(newest)) {
+      setErrorMessage(translate('screens/sell', SELL_OFFER_INVALID));
+    }
+  }
+
+  function showQuoteFailure(error: ApiError): void {
+    const failure = sellQuoteFailure(error);
+    // The login was rejected: a retry would resend the same request, so ask for a new sign-in.
+    setErrorMessage(failure.kind === 'expired' ? SESSION_EXPIRED_ERROR : failure.message);
+  }
 
   function validateSell(sell: Sell): void {
     setCustomAmountError(undefined);
@@ -678,6 +723,7 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
     if (
       !paymentInfo ||
       !isQuoteFinal ||
+      alreadyOut ||
       kycError ||
       errorMessage ||
       customAmountError?.hideInfos ||
@@ -687,7 +733,17 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
     )
       return;
     if (selectedAsset?.category === AssetCategory.PRIVATE && !flags?.includes('private')) return;
-    void pay(paymentInfo, selectedBankAccount, selectedCurrency);
+    setQuoteChanged(false);
+    confirmedGeneration.current = quoteGeneration.current;
+    // What the form shows at this click, not what its quote says.
+    const shown = shownSale(paymentInfo, {
+      account: selectedBankAccount?.iban,
+      asset: selectedAsset,
+      currency: selectedCurrency?.name,
+      amount: Number(enteredAmount),
+      payout: Number(selectedTargetAmount),
+    });
+    void pay(paymentInfo, selectedBankAccount, selectedCurrency, quoteAskedRef.current, shown);
   }
 
   function setAddress() {
@@ -949,14 +1005,7 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
                     <QuoteErrorHint
                       type={TransactionType.SELL}
                       error={kycError}
-                      showAlreadyVerifiedLink={
-                        !walletDesign ||
-                        (hasAuthenticatedCustomer &&
-                          !isActiveUserLoading &&
-                          activeUser !== undefined &&
-                          activeUser.kyc.level === 0)
-                      }
-                      alreadyVerifiedKycLevel={walletDesign ? activeUser?.kyc.level : undefined}
+                      showAlreadyVerifiedLink={!walletDesign || (hasAuthenticatedCustomer && canLinkVerifiedAccount)}
                     />
                   )}
 
@@ -967,13 +1016,21 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
                     />
                   )}
 
+                  {quoteChanged && paymentInfo && (
+                    <p role="status" className="w-full text-left text-dfxBlue-800" data-testid="sell-quote-changed">
+                      {translate('screens/sell', SALE_QUOTE_CHANGED)}
+                    </p>
+                  )}
+
                   {walletError && (
                     <p role="alert" className="w-full text-left text-dfxRed-150" data-testid="wallet-sell-error">
                       {walletError}
                     </p>
                   )}
 
+                  {/* A payment of this order that is out already is not offered again, nor its deposit address. */}
                   {paymentInfo &&
+                    !alreadyOut &&
                     !kycError &&
                     !quoteErrorMessage &&
                     !customAmountError?.hideInfos &&

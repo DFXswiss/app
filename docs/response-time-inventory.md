@@ -200,6 +200,7 @@ of `docs/response-times.csv` once that measurement covers the page or call, neve
 | `GET /v1/wallet/settings`, waited for by the speed-up review when it opens, only while the app's switches `walletFiatValues` and `walletDataCentral` are on (the desk and the business detail of `develop` make the same call)                                                                                                  | wallet-api publishes no figure (wallet-api `docs/response-time-rule.md` at `e2f8b71`), and wallet-api's heavy suites have no volume test of this route yet; the call needs a passkey session                                                                                                                                                                                                                                                 | the volume part of the job "Sync tests" of `wallet-api-heavy.yml` once it measures the route (DFXswiss/wallet-api#257)                                                                                                                                                                                                                                                                                                                                                                            | DFXswiss/app#2030 |        500 |
 | `POST /v1/wallet/bitcoin/:blockchain/prepare/:prepareId/cancel`, the release of a prepared speed-up the review no longer shows (another rate, the review closed or ended, a declined confirmation; a declined Cancel payment of `develop` is released with the same call); the review waits for it only before its next prepare | wallet-api publishes no figure (wallet-api `docs/response-time-rule.md` at `e2f8b71`), and wallet-api's heavy suites have no volume test of this route yet; the call needs a passkey session                                                                                                                                                                                                                                                 | the volume part of the job "Sync tests" of `wallet-api-heavy.yml` once it measures the route (DFXswiss/wallet-api#257)                                                                                                                                                                                                                                                                                                                                                                            | DFXswiss/app#2030 |        500 |
 | `POST /v1/wallet/bitcoin/:blockchain/prepare/:prepareId/confirm/begin`, the passkey confirmation of the speed-up while wallet-api's switch `transactionPasskeyConfirmation` is on (the payment gate of `develop` makes the same call for a send and for Cancel payment)                                                         | wallet-api publishes no figure (wallet-api `docs/response-time-rule.md` at `e2f8b71`), and wallet-api's heavy suites have no volume test of this route yet; the call starts a passkey ceremony                                                                                                                                                                                                                                               | the volume part of the job "Sync tests" of `wallet-api-heavy.yml` once it measures the route (DFXswiss/wallet-api#257)                                                                                                                                                                                                                                                                                                                                                                            | DFXswiss/app#2030 |        500 |
+| `POST /v1/wallet/bitcoin/:blockchain/prepare/:prepareId/check`, the question of `@dfx.swiss/wallet` before the device signs any prepared Bitcoin payment (a send, a sale, Move to my wallet of an imported wallet, Cancel payment, the speed-up), whether wallet-api would still take it; the signature waits for it            | wallet-api publishes no figure; its volume test times the route (`test/send/bitcoin-speed-up-volume.db-spec.ts`) without publishing it, and only a heavy run executes it; the call needs a passkey session and a prepared payment, which the page measurement of this app (`measure.js`) does not have                                                                                                                                       | the volume part of the job "Sync tests" of wallet-api's `wallet-api-heavy.yml` (DFXswiss/wallet-api#257)                                                                                                                                                                                                                                                                                                                                                                                          | DFXswiss/app#2703 |        500 |
 | Page `/wallet/tx/:txid`                                                                                                                                                                                                                                                                                                         | no run times this page yet: the full-stack E2E, a heavy run, has no timing step, and the harness's data is below production's volume; the page reads `GET /v1/wallet/config`, then `POST /v1/wallet/bitcoin/:blockchain/account` (the order of `develop`, again after every end of the speed-up review), and the slowest recorded `POST account` was over the bounds of then alone (163.4 ms); a measurement needs a passkey ceremony        | a heavy run with the page measurement of DFXswiss/app#2363                                                                                                                                                                                                                                                                                                                                                                                                                                        | DFXswiss/app#2030 |        500 |
 | Page `/wallet`, the signed-in home of the DFX Web Wallet (the history's versions of a payment and its speed-up, the hand-off of a pending Bitcoin row to `/wallet/tx/:txid`, and the reread of `GET /v1/wallet/config` while it is open)                                                                                        | the figure of `/wallet` under "Pages" is of the full-stack harness at its small data volume without a passkey ceremony, so none of the wallet's calls to wallet-api beyond `GET /v1/wallet/config` ran (section "Not measured"); the home of a signed-in DFX Web Wallet was never timed                                                                                                                                                      | a heavy run with the page measurement of DFXswiss/app#2363                                                                                                                                                                                                                                                                                                                                                                                                                                        | DFXswiss/app#2030 |        500 |
 | Pages `/dashboard/financial/history`, `/dashboard/financial/overview` and `/dashboard/financial/history/expenses` (staff), whose charts are drawn as they come near the visible area since DFXswiss/app#2207                                                                                                                    | measured on the small page stack only: 73.2, 80.7 and 65.4 ms until the charts in the window are drawn, without animation, one load each (`docs/response-times.csv`, test runs tr-02f23e54051a and, for the overview with its balance bars, tr-41b39d010da5 of test VMs of 2 cores; before the repair 291.7, 169.1 and 97.9 ms); at a volume like production's not measured: that is the full-stack harness, a heavy suite held by the owner | a full-stack run outside the CI on `develop` of the app and of the API at a volume like production's that records these times, started by a person once the owner releases the heavy runs                                                                                                                                                                                                                                                                                                         | DFXswiss/app#2207 |        500 |
@@ -282,6 +283,31 @@ The calls of DFXswiss/app#2693 (EVM assets in the purchase and the sale of the D
   full-stack harness, so no run reaches them; the time of `/wallet/buy` in
   [response-times.csv](response-times.csv) is of the Bitcoin offer alone. Run that delivers the figure: the full-stack
   E2E with a volume like production's, once its wallet-api has the family `evm` on. Entered by DFXswiss/app#2693.
+
+The calls of an OpenCryptoPay payment in the DFX Web Wallet (DFXswiss/app#2698, wallet-api's feature `openCryptoPay`),
+all under `/v1/wallet/open-crypto-pay/payments`. Every one is sent after an action of the visitor in the view of a
+payment link, on `/wallet/send` or on the page of its transaction:
+
+| Call                        | Waited for by                                          | wallet-api alone, ms | Maximum ms |
+| --------------------------- | ------------------------------------------------------ | -------------------: | ---------: |
+| `POST` (a new payment)      | the view after a scanned, pasted or typed link         |                  9.9 |        500 |
+| `GET /:id`                  | the view while wallet-api works or the payment is sent |                  6.0 |     20,500 |
+| `POST /:id/renew`           | the view after **Get a new offer**                     |                 11.2 |        500 |
+| `POST /:id/select`          | the view after the choice of a way to pay              |                 44.5 |        500 |
+| `POST /:id/prepare`         | the review of a payment on the Bitcoin network         |                 67.7 |        500 |
+| `POST /:id/submit`          | the end of that payment, after **Confirm and send**    |                 21.0 |        500 |
+| `POST /:id/recover/prepare` | the review after **Take the bitcoin back**             |                 32.6 |        500 |
+| `POST /:id/recover/submit`  | the end of that recovery, after **Confirm and send**   |                 29.8 |        500 |
+
+- The times are single measurements of DFXswiss/wallet-api (the files of `docs/response-times/` at `d81c6465`,
+  2026-12-31) on its small test data, which is no proof for production's volume. The `GET` is a long poll; its maximum
+  and reason stand under [Calls with a higher maximum](#calls-with-a-higher-maximum).
+- Reason they are not measured here: the time at front-api at a volume like production's comes only from a full-stack run
+  with such a volume, a heavy run the owner holds. In the harness the DFX API offers a payment link no way to pay that
+  the wallet serves, so only the first two calls are reached there at all (`e2e-stack/specs/passkey-open-crypto-pay.spec.ts`).
+- Run that delivers the figures: a full-stack run at a volume like production's that records the times of single calls,
+  once the DFX API and the wallet-api of the harness offer a method; cases 1 to 5 of that spec send all eight. Entered by
+  DFXswiss/app#2771.
 
 The pages and calls of DFXswiss/app#2180 are measured as [response-time-rule.md](response-time-rule.md), section 2, says
 (the full-stack harness, the desktop profile, from the navigation to the frame in which the content selector is visible,
@@ -392,6 +418,21 @@ part is DFXswiss/backend#7237), so the view with data and its call were never lo
 | Page `/partner-dashboard` with the statistics after a company sign-in            | -                                      | no stack sends the signal `canViewPaymentSummary`, and only the full-stack harness at production volume delivers it, a heavy run the owner holds | a full-stack run outside the CI on `develop` of the app and of an API that sends the signal, at a volume like production's, that records this time, started by a person once the owner releases the heavy runs | DFXswiss/app#2477 |        500 |
 | `GET /v2/kyc/client/payments/summary` (the statistics of the company's payments) | the statistics of `/partner-dashboard` | as above                                                                                                                                         | as above; `e2e-stack/specs/partner-dashboard.spec.ts` then needs a case with the signal                                                                                                                        | DFXswiss/app#2477 |        500 |
 
+The quote a sale of the DFX Web Wallet asks for again at the confirmation (DFXswiss/app#2703): the click that pays waits
+for it, because only the DFX API says whether the confirmed offer still holds. `scripts/response-times/measure.js` times
+page visits and never sends it. Both calls have the default maximum of 500 ms.
+
+- **`PUT /v1/sell/paymentInfos` with the exact price, at the confirmation on `/wallet/sell`, `/sell` and
+  `/sell/info`.** Reason: only the customer's click with an open DFX Web Wallet sends it, and its figure at a volume
+  like production's can only come from a full-stack E2E run with such a volume, and those runs are held. Run that
+  delivers the figure: a full-stack run outside the CI on `develop` of the app and of the API at a volume like
+  production's, through a confirmed sale that records this time, once the owner releases the heavy runs. Entered by
+  DFXswiss/app#2703.
+- **`PUT /v1/fiatBalance/sell`, at the confirmation of a sale into the EUR or CHF balance ("Pay from wallet").**
+  Reason and run: as above, through a confirmed sale into the balance. Entered by DFXswiss/app#2703.
+
+The Lightning payment of the DFX Web Wallet after a scan (DFXswiss/app#2731):
+
 - **The Lightning send view of `/wallet/send` after a scan (its preparing screen) and the call that prepares the
   payment, `POST /v1/wallet/spark/send`.** Maximum: 500 ms each. The view sends the call by itself for a code with a
   fixed amount, after `POST /v1/wallet/destination` has answered and the answer matches the scanned code. The owner
@@ -423,10 +464,11 @@ reason from there: a difference is a defect of the row here.
 
 Three calls below have no row in the CSV file of DFXswiss/backend; their maximum and reason stand in its
 `scripts/response-times/requests.jsonl`: `GET /v1/lnurlp/wait/:id`, `GET /v1/paymentLink/payment/wait` and
-`POST /v1/buy/personalIban`. Those of the other eight stand in `docs/response-times.csv` of the repository named.
+`POST /v1/buy/personalIban`. Those of the other nine stand in `docs/response-times.csv` of the repository named.
 
 Compared on 2026-12-31 with `develop` of DFXswiss/backend at `be6feebf` and of DFXswiss/wallet-api at `0fe8f695`: every
-value and reason is the same.
+value and reason is the same. The call of an OpenCryptoPay payment was compared on 2027-01-01 with wallet-api at
+`d81c6465`.
 
 | Call                                                                       | Maximum ms | Reason                                                                                                                                                                                                                                                          | Defined by          |
 | -------------------------------------------------------------------------- | ---------: | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
@@ -440,6 +482,7 @@ value and reason is the same.
 | `GET /v1/plp` (the short form of the same call, from a link that holds it) |     11,500 | held wait of 10 s for a pending payment and at most 1 s to the last poll (createPayRequest in payment-link.service.ts) plus the default for the answer                                                                                                          | DFXswiss/backend    |
 | `POST /v1/buy/personalIban` (`/buy/personal-iban`)                         |     31,500 | waits at most 30 s for the answer of the worker and at most 1 s to the last poll (ANSWER_TIMEOUT_MS in worker-command.service.ts) plus the default for the answer                                                                                               | DFXswiss/backend    |
 | `GET /v1/wallet/lnurl/lookups/:id` (Spark wallet)                          |     20,500 | long poll: waits on purpose up to waitSeconds (at most 20 s) for the result of the lookup; 500 ms for its own work                                                                                                                                              | DFXswiss/wallet-api |
+| `GET /v1/wallet/open-crypto-pay/payments/:id` (OpenCryptoPay)              |     20,500 | long poll: waits on purpose up to waitSeconds (at most 20 s) for the sync service; 500 ms for its own work                                                                                                                                                      | DFXswiss/wallet-api |
 | `GET /v1/wallet/spark/sign-requests` (Spark wallet)                        |     25,500 | long poll: waits on purpose up to waitSeconds (at most 25 s) for a sign request; 500 ms for its own work                                                                                                                                                        | DFXswiss/wallet-api |
 
 ## How it was measured
@@ -963,7 +1006,8 @@ prepare and of `POST account`, over the bounds of then, are within
 their maximum (section "Within the maximum since 2026-12-30"); every page and call
 whose figure only a held heavy run can deliver stands in "Not measured while the heavy runs are held" (the outgoing
 prepare, `GET config` at a volume like production's, `GET fees`, `GET settings`, `POST prepare/:prepareId/cancel`,
-`POST prepare/:prepareId/confirm/begin` and the page). wallet-api owns the calls; no figure was measured by this app, and none is
+`POST prepare/:prepareId/confirm/begin`, `POST prepare/:prepareId/check` and the page). wallet-api owns the calls; no
+figure was measured by this app, and none is
 invented: each entry names the figure wallet-api published and its source, or says that none is published. Read on
 2026-12-24 from wallet-api `develop` (e2f8b71, `docs/response-time-rule.md`, section "Inventory") and its issues #250,
 #251, #257 and #258; the repairs belong to wallet-api. `POST submit` is no known violation any more: since
@@ -985,10 +1029,12 @@ wallet-api issues still ask for is wallet-api's to decide, and `bitcoinSpeedUp` 
   2.0.0-beta.10), to show them for a new confirmation. The review never asks again after a refusal that asks to wait.
 - `POST prepare/:prepareId/cancel`: the release of a prepared speed-up the review no longer shows, before the next
   prepare, when the review closes or ends, after a declined confirmation, and after a refusal of the device before the
-  signature (`prepare-expired`, `prepare-changed`, `sign-check-refused` of 2.0.0-beta.10; the app's own check,
-  `openSessionCheck`, reads only the device and makes no call).
+  signature (`prepare-changed`, `sign-check-refused` of 2.0.0-beta.10; the app's own check, `openSessionCheck`, reads
+  only the device and makes no call). A confirmed speed-up that can no longer be sent is prepared again once.
 - `POST prepare/:prepareId/confirm/begin`: the confirmation, before the passkey ceremony, while wallet-api's switch
   `transactionPasskeyConfirmation` is on.
+- `POST prepare/:prepareId/check` (since DFXswiss/app#2703): the package's question before the device signs, whether
+  wallet-api would still take the payment; every prepared Bitcoin payment of the wallet asks it, not only a speed-up.
 - `POST submit`: the confirmation, after the signature, and Try again (also as the outcome of a kept payment, the same
   route with the `prepareId` alone).
 - `POST account`: the page at every visit and after every end of the review, and the review when it opens.
