@@ -405,6 +405,7 @@ async function installSyntheticApi(page: Page, scenario: Scenario, keys: KeyList
         withStaffCapabilities(
           {
             id: STAFF_ACCOUNT,
+            accountId: STAFF_ACCOUNT,
             activeAddress: { address: '0x0000000000000000000000000000000000000001' },
             addresses: [],
             kyc: { level: 50, status: 'Completed' },
