@@ -990,6 +990,32 @@ describe('the code and the link of the merchant belong to the entries shown', ()
     expectLinkOf('second', 'INV-1', '12.5');
   });
 
+  it.each([
+    ['a quote', (answer: Answer) => answer.resolve({ quote: {} })],
+    ['a failure', (answer: Answer) => answer.reject({ statusCode: 409, message: 'Payment complete' })],
+  ])('checks the same entries again after a new lookup and drops %s from before it', async (_name, arrive) => {
+    const { container } = await openChecked('?recipient=shop');
+    const older = openAnswer(mockGetInvoicePayment);
+    await fillEntries('INV-1', '12.5');
+
+    type('John Doe', 'other');
+    await settle();
+    expect(spinner(container)).not.toBeInTheDocument();
+    mockGetPaymentRecipient.mockResolvedValueOnce({ currency: { name: 'EUR' } });
+    type('John Doe', 'shop');
+    await settle();
+    expect(screen.getByText('EUR')).toBeInTheDocument();
+
+    const newest = openAnswer(mockGetInvoicePayment);
+    await fillEntries('INV-1', '12.5');
+    expect(mockGetInvoicePayment).toHaveBeenCalledTimes(2);
+    await arrive(older);
+    expect(screen.queryByText('Payment complete')).not.toBeInTheDocument();
+    expectWaiting();
+    await newest.resolve({ quote: {} });
+    expectLinkOf('shop', 'INV-1', '12.5');
+  });
+
   it('takes back the currency and the fields of a recipient as soon as another one is typed', async () => {
     await openChecked('?recipient=shop');
     expect(screen.getByText('CHF')).toBeInTheDocument();
