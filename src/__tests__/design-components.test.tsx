@@ -166,8 +166,16 @@ describe('card', () => {
           return width(this);
         },
       });
-      Object.defineProperty(HTMLElement.prototype, 'scrollWidth', wide(({ textContent }) => 10 * `${textContent}`.length));
-      Object.defineProperty(HTMLElement.prototype, 'clientWidth', wide(() => line));
+      Object.defineProperty(
+        HTMLElement.prototype,
+        'scrollWidth',
+        wide(({ textContent }) => 10 * `${textContent}`.length),
+      );
+      Object.defineProperty(
+        HTMLElement.prototype,
+        'clientWidth',
+        wide(() => line),
+      );
     });
     afterEach(() => {
       Reflect.deleteProperty(HTMLElement.prototype, 'scrollWidth');

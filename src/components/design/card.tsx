@@ -45,7 +45,9 @@ export function Amount({
     <div>
       <p className="ds-amount-label">{label}</p>
       <p className="ds-amount-line">
-        <span ref={amount} className="ds-amount">{value}</span>
+        <span ref={amount} className="ds-amount">
+          {value}
+        </span>
         <span className="ds-amount-unit">{unit}</span>
       </p>
       {detail && <p className="ds-amount-detail">{detail}</p>}

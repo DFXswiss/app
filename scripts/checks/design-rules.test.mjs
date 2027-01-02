@@ -142,7 +142,13 @@ const CLASSES = {
       'shadow-[var(--ds-shadow-deep)]',
       'shadow-(--ds-radius-card)',
     ],
-    ['shadow-ds-menu', 'shadow-ds-line', 'shadow-none', 'shadow-[var(--ds-shadow-menu)]','shadow-[inset_0_1px_var(--ds-color-line)]'],
+    [
+      'shadow-ds-menu',
+      'shadow-ds-line',
+      'shadow-none',
+      'shadow-[var(--ds-shadow-menu)]',
+      'shadow-[inset_0_1px_var(--ds-color-line)]',
+    ],
   ],
   'font-size': [
     [
@@ -333,11 +339,7 @@ test('home-made: finds the role of a control on an element of a page', () => {
 const b = <div role={on ? 'presentation' : ROLE} />;
 const ROLE = 'tab';
 const c = <ul role={'none listbox'} />;`;
-  assert.deepEqual(code(text), [
-    '1 home-made role="button"',
-    '2 home-made role="tab"',
-    '4 home-made role="listbox"',
-  ]);
+  assert.deepEqual(code(text), ['1 home-made role="button"', '2 home-made role="tab"', '4 home-made role="listbox"']);
   for (const file of ['src/components/design/menu.tsx', BLOCKS]) assert.deepEqual(code(text, file), []);
   assert.deepEqual(
     code(`const a = <p role="status" />; const b = <p role="img" aria-label="button" />;
