@@ -44,7 +44,7 @@ jest.mock('@dfx.swiss/react', () => ({
 // account or not (mockIsComplete): the sale's notice must not follow it.
 jest.mock('../hooks/kyc-helper.hook', () => ({
   useKycHelper: () => ({
-    isComplete: mockIsComplete,
+    canRequestLimitIncrease: mockIsComplete,
     limit: '50 000 CHF',
     defaultLimit: '1 000 CHF',
     limitToString: (limit: string) => limit,

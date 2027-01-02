@@ -1211,6 +1211,8 @@ async function installTradeApi(page: Page, mode: TradeMode): Promise<void> {
       currency: CHF,
       language: { id: 2, name: 'English', symbol: 'EN' },
       kyc: { level: 50, status: 'Completed', dataComplete: true },
+      // the API's answer at level 50: the limit request is available, the link to a verified account is not
+      capabilities: { requestLimitIncrease: { available: true }, canLinkVerifiedAccount: false },
       tradingLimit: { limit: 50000, period: 'Month' },
       disabledAddresses: [],
     },

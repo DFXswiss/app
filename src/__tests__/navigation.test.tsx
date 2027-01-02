@@ -195,12 +195,13 @@ describe('Navigation', () => {
     mockHasCustody = false;
     mockUser = undefined;
     mockFetches.length = 0;
-    mockGetUser.mockReset().mockImplementation(
-      () =>
-        new Promise<object>((resolve, reject) => {
-          mockFetches.push({ resolve, reject });
-        }),
-    );
+    // every answer is the user of the account of the session its load started in, as the API answers GET /v2/user
+    mockGetUser.mockReset().mockImplementation(() => {
+      const accountId = mockSession?.account;
+      return new Promise<object>((resolve, reject) => {
+        mockFetches.push({ resolve: (user) => resolve({ accountId, ...user }), reject });
+      });
+    });
     mockIsLoggedIn = false;
     mockSession = undefined;
     mockLogout.mockReset().mockResolvedValue(undefined);

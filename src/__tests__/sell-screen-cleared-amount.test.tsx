@@ -45,11 +45,22 @@ const bankAccount = { id: 1, iban: 'CH9300762011623852957', preferredCurrency: {
 const bankAccountAlt = { id: 2, iban: 'DE89370400440532013000', preferredCurrency: { name: 'CHF', sellable: true } };
 let mockAssets = [eth];
 let mockSession: { address: string; account?: number } | undefined;
+// a signed-in session of account 7: AlreadyVerifiedLink reads the user of the session's account (useCustomerUser)
+const SIGNED_IN = { address: '0xabc', account: 7 };
 let mockActiveWallet: string | undefined;
 let mockFlags: string | undefined;
 let mockHideTarget = true;
-let mockUser: { accountId?: number; kyc: { level: number } } | undefined;
+let mockUser: { accountId?: number; kyc: { level: number }; capabilities?: object } | undefined;
+// as AlreadyVerifiedLink reads the context user: only an explicit true of canLinkVerifiedAccount
+function mockCanLink(): boolean {
+  return (mockUser?.capabilities as { canLinkVerifiedAccount?: unknown } | undefined)?.canLinkVerifiedAccount === true;
+}
 let mockIsLoggedIn = false;
+// What SessionUserProvider hands out: nothing by default, so useCustomerUser reads the SDK's user of the session's
+// account; after a switch of the account it is the user loaded for the new session.
+let mockSessionUser: { user?: object; isSettled?: boolean; isNewest?: boolean } = {};
+// true: the mocked quote hint renders the real AlreadyVerifiedLink instead of its stand-in
+let mockRealLink = false;
 let mockIsUserLoading = false;
 let mockHasBankAccount = true;
 const mockGetAsset = (list: any[], name?: string) =>
@@ -396,16 +407,18 @@ jest.mock('../components/private-asset-hint', () => ({
 jest.mock('../components/quote-error-hint', () => ({
   QuoteErrorHint: (props: any) => {
     mockQuoteErrorProps(props);
+    const { AlreadyVerifiedLink } = jest.requireActual('../components/already-verified-link');
     return (
       <div data-testid="quote-error">
         {props.error}
-        {props.showAlreadyVerifiedLink && props.alreadyVerifiedKycLevel === 0 && (
-          <span>I am already verified with DFX</span>
-        )}
+        {mockRealLink && props.showAlreadyVerifiedLink && <AlreadyVerifiedLink />}
+        {/* as AlreadyVerifiedLink: the capability of the context user decides, without the field level 0 */}
+        {!mockRealLink && props.showAlreadyVerifiedLink && mockCanLink() && <span>I am already verified with DFX</span>}
       </div>
     );
   },
 }));
+jest.mock('../contexts/session-user.context', () => ({ useSessionUser: () => mockSessionUser }));
 jest.mock('../components/sanction-hint', () => ({ SanctionHint: () => <div data-testid="sanction-hint" /> }));
 jest.mock('../config/labels', () => ({ addressLabel: (wallet: any) => wallet?.address ?? '' }));
 jest.mock('../contexts/app-handling.context', () => ({
@@ -483,6 +496,11 @@ import { setOpenPasskey, type OpenPasskey } from 'src/components/home/wallet/pas
 import { PASSKEY_ERROR_FUNDS } from 'src/components/home/wallet/passkey-error-text';
 import { retryKeptPayment } from 'src/components/home/wallet/passkey-submit';
 import { WALLET_CHOICE_REQUIRED, WalletChoiceRequiredError } from 'src/hooks/wallets/injected-provider';
+
+afterEach(() => {
+  mockSessionUser = {};
+  mockRealLink = false;
+});
 
 function baseAppParams(overrides: Record<string, unknown> = {}) {
   return {
@@ -963,7 +981,8 @@ describe('SellScreen', () => {
   it('does not show the existing-customer action for the standalone sell customer at KYC level 20', async () => {
     mockSession = { address: '0xabc', account: 7 };
     mockIsLoggedIn = true;
-    mockUser = { accountId: 7, kyc: { level: 20 } };
+    // the API derives canLinkVerifiedAccount from the KYC level: true exactly at level 0
+    mockUser = { accountId: 7, kyc: { level: 20 }, capabilities: { canLinkVerifiedAccount: false } };
     mockReceiveFor.mockImplementation((req: any) => Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }));
 
     render(
@@ -977,16 +996,40 @@ describe('SellScreen', () => {
       expect.objectContaining({
         error: 'KycRequired',
         showAlreadyVerifiedLink: false,
-        alreadyVerifiedKycLevel: 20,
       }),
     );
     expect(screen.queryByText('I am already verified with DFX')).not.toBeInTheDocument();
   });
 
+  // canLinkVerifiedAccount of the API alone decides, whatever the level: only an explicit true offers the action, and a
+  // missing or malformed field counts as false.
+  it.each([
+    ['the field is true above level 0', 20, { canLinkVerifiedAccount: true }, true],
+    ['the field is false at level 0', 0, { canLinkVerifiedAccount: false }, false],
+    ['the field is missing at level 0', 0, undefined, false],
+    ['the field is missing from the capabilities at level 0', 0, {}, false],
+    ['the field is malformed at level 0', 0, { canLinkVerifiedAccount: 'true' }, false],
+  ])('offers the standalone existing-customer action when %s', async (_, level, capabilities, shows) => {
+    mockSession = { address: '0xabc', account: 7 };
+    mockIsLoggedIn = true;
+    mockUser = { accountId: 7, kyc: { level }, capabilities };
+    mockReceiveFor.mockImplementation((req: any) => Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }));
+
+    render(
+      <WalletDesignProvider enabled>
+        <SellScreen />
+      </WalletDesignProvider>,
+    );
+    await flushQuote();
+
+    expect(mockQuoteErrorProps).toHaveBeenLastCalledWith(expect.objectContaining({ showAlreadyVerifiedLink: shows }));
+    expect(screen.queryAllByText('I am already verified with DFX')).toHaveLength(shows ? 1 : 0);
+  });
+
   it('shows the existing-customer action for the standalone sell customer at KYC level 0', async () => {
     mockSession = { address: '0xabc', account: 7 };
     mockIsLoggedIn = true;
-    mockUser = { accountId: 7, kyc: { level: 0 } };
+    mockUser = { accountId: 7, kyc: { level: 0 }, capabilities: { canLinkVerifiedAccount: true } };
     mockReceiveFor.mockImplementation((req: any) => Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }));
 
     render(
@@ -1000,22 +1043,25 @@ describe('SellScreen', () => {
       expect.objectContaining({
         error: 'KycRequired',
         showAlreadyVerifiedLink: true,
-        alreadyVerifiedKycLevel: 0,
       }),
     );
     expect(screen.getByText('I am already verified with DFX')).toBeInTheDocument();
   });
 
   it.each([
-    { reason: 'the loaded user belongs to another account', accountId: 8, level: 10, loading: false, loggedIn: true },
-    { reason: 'the matching user is still loading', accountId: 7, level: 10, loading: true, loggedIn: true },
-    { reason: 'the matching session is expired', accountId: 7, level: 10, loading: false, loggedIn: false },
+    { reason: 'the loaded user belongs to another account', accountId: 8, level: 0, loading: false, loggedIn: true },
+    { reason: 'the matching user is still loading', accountId: 7, level: 0, loading: true, loggedIn: true },
+    { reason: 'the matching session is expired', accountId: 7, level: 0, loading: false, loggedIn: false },
     { reason: 'the matching customer completed KYC', accountId: 7, level: 50, loading: false, loggedIn: true },
   ])('does not offer standalone sell account switching when $reason', async (state) => {
     mockSession = { address: '0xabc', account: 7 };
     mockIsLoggedIn = state.loggedIn;
     mockIsUserLoading = state.loading;
-    mockUser = { accountId: state.accountId, kyc: { level: state.level } };
+    mockUser = {
+      accountId: state.accountId,
+      kyc: { level: state.level },
+      capabilities: { canLinkVerifiedAccount: state.level === 0 },
+    };
     mockReceiveFor.mockImplementation((req: any) => Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }));
 
     render(
@@ -1027,6 +1073,37 @@ describe('SellScreen', () => {
 
     expect(mockQuoteErrorProps).toHaveBeenLastCalledWith(expect.objectContaining({ showAlreadyVerifiedLink: false }));
   });
+
+  // After a switch of the account the SDK still holds the previous account's user, and SessionUserProvider has the one of
+  // the session. The real AlreadyVerifiedLink inside the hint and the screen's own condition both follow the session's
+  // account: the previous account's user neither hides nor shows the link.
+  it.each([
+    ['allows it while the previous one did not', false, { canLinkVerifiedAccount: true }, true, true],
+    ['denies it while the previous one allowed it', true, { canLinkVerifiedAccount: false }, true, false],
+    ['is not known yet while the previous one allowed it', true, undefined, false, false],
+  ])(
+    'follows the account of the session after a switch when it %s',
+    async (_, previousCanLink, capabilities, isSettled, shows) => {
+      mockRealLink = true;
+      mockSession = { address: '0xabc', account: 7 };
+      mockIsLoggedIn = true;
+      mockUser = { accountId: 8, kyc: { level: 50 }, capabilities: { canLinkVerifiedAccount: previousCanLink } };
+      mockSessionUser = isSettled
+        ? { user: { accountId: 7, kyc: { level: 0 }, capabilities }, isSettled: true }
+        : { isSettled: false };
+      mockReceiveFor.mockImplementation((req: any) => Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }));
+
+      render(
+        <WalletDesignProvider enabled>
+          <SellScreen />
+        </WalletDesignProvider>,
+      );
+      await flushQuote();
+
+      expect(mockQuoteErrorProps).toHaveBeenLastCalledWith(expect.objectContaining({ showAlreadyVerifiedLink: shows }));
+      expect(screen.queryAllByText('I am already verified with DFX')).toHaveLength(shows ? 1 : 0);
+    },
+  );
 
   it.each(['LimitExceeded', 'EmailRequired', 'BankTransactionMissing', 'BankTransactionOrVideoMissing'])(
     'routes %s quote errors through QuoteErrorHint',
@@ -2097,7 +2174,8 @@ describe('SellScreen', () => {
   });
 
   it('shows the already-verified link at KYC level 0 without a bank account', async () => {
-    mockUser = { kyc: { level: 0 } };
+    mockSession = SIGNED_IN;
+    mockUser = { accountId: 7, kyc: { level: 0 }, capabilities: { canLinkVerifiedAccount: true } };
     mockHasBankAccount = false;
     render(<SellScreen />);
     await flushQuote();
@@ -2107,7 +2185,8 @@ describe('SellScreen', () => {
   });
 
   it('navigates to /link with the redirect set when the already-verified link is clicked', async () => {
-    mockUser = { kyc: { level: 0 } };
+    mockSession = SIGNED_IN;
+    mockUser = { accountId: 7, kyc: { level: 0 }, capabilities: { canLinkVerifiedAccount: true } };
     mockHasBankAccount = false;
     render(<SellScreen />);
     await flushQuote();
@@ -2118,7 +2197,8 @@ describe('SellScreen', () => {
   });
 
   it('shows the already-verified link once in standalone layout', async () => {
-    mockUser = { kyc: { level: 0 } };
+    mockSession = SIGNED_IN;
+    mockUser = { accountId: 7, kyc: { level: 0 }, capabilities: { canLinkVerifiedAccount: true } };
     mockHasBankAccount = false;
     render(
       <WalletDesignProvider enabled>
@@ -2130,8 +2210,28 @@ describe('SellScreen', () => {
     expect(screen.getAllByText('I am already verified with DFX')).toHaveLength(1);
   });
 
-  it('does not show the already-verified link above KYC level 0', async () => {
-    mockUser = { kyc: { level: 10 } };
+  // only an explicit true of canLinkVerifiedAccount shows the link; a missing or malformed field counts as false
+  it.each([
+    ['with the field true above level 0', { kyc: { level: 10 }, capabilities: { canLinkVerifiedAccount: true } }],
+    ['with the field true at level 0', { kyc: { level: 0 }, capabilities: { canLinkVerifiedAccount: true } }],
+  ])('shows the already-verified link below the IBAN selection %s', async (_, user) => {
+    mockSession = SIGNED_IN;
+    mockUser = { accountId: 7, ...user };
+    mockHasBankAccount = false;
+    render(<SellScreen />);
+    await flushQuote();
+    expect(screen.getByRole('button', { name: 'I am already verified with DFX' })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['above KYC level 0', { kyc: { level: 10 }, capabilities: { canLinkVerifiedAccount: false } }],
+    ['at KYC level 0 when the API denies it', { kyc: { level: 0 }, capabilities: { canLinkVerifiedAccount: false } }],
+    ['without the field at level 0', { kyc: { level: 0 } }],
+    ['without the field in the capabilities at level 0', { kyc: { level: 0 }, capabilities: {} }],
+    ['with a malformed field at level 0', { kyc: { level: 0 }, capabilities: { canLinkVerifiedAccount: 'true' } }],
+  ])('does not show the already-verified link %s', async (_, user) => {
+    mockSession = SIGNED_IN;
+    mockUser = { accountId: 7, ...user };
     mockHasBankAccount = false;
     render(<SellScreen />);
     await flushQuote();
@@ -2139,8 +2239,21 @@ describe('SellScreen', () => {
     expect(screen.queryByText('I am already verified with DFX')).not.toBeInTheDocument();
   });
 
+  it.each([
+    ['the loaded user belongs to another account', SIGNED_IN, 8],
+    ['no session account is known', { address: '0xabc' }, 7],
+  ])('does not show the already-verified link when %s', async (_, session, accountId) => {
+    mockSession = session;
+    mockUser = { accountId, kyc: { level: 0 }, capabilities: { canLinkVerifiedAccount: true } };
+    mockHasBankAccount = false;
+    render(<SellScreen />);
+    await flushQuote();
+    expect(screen.queryByRole('button', { name: 'I am already verified with DFX' })).not.toBeInTheDocument();
+  });
+
   it('does not show the already-verified link once a quote is shown', async () => {
-    mockUser = { kyc: { level: 0 } };
+    mockSession = SIGNED_IN;
+    mockUser = { accountId: 7, kyc: { level: 0 }, capabilities: { canLinkVerifiedAccount: true } };
     render(<SellScreen />);
     await flushQuote();
     expect(screen.getByTestId('payment-info')).toBeInTheDocument();
@@ -2148,21 +2261,25 @@ describe('SellScreen', () => {
   });
 
   it('does not show the already-verified link once a quote error is shown', async () => {
-    mockUser = { kyc: { level: 0 } };
+    mockSession = SIGNED_IN;
+    mockUser = { accountId: 7, kyc: { level: 0 }, capabilities: { canLinkVerifiedAccount: true } };
     mockReceiveFor.mockImplementation((req: any) => Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }));
     render(<SellScreen />);
     await flushQuote();
     expect(screen.getByTestId('quote-error')).toHaveTextContent('KycRequired');
-    expect(screen.queryByText('I am already verified with DFX')).not.toBeInTheDocument();
+    // the standalone link is gone; the quote error hint carries its own
+    expect(screen.queryByRole('button', { name: 'I am already verified with DFX' })).not.toBeInTheDocument();
+    expect(screen.getByTestId('quote-error')).toHaveTextContent('I am already verified with DFX');
   });
 
   it('does not show the already-verified link once a quote request error is shown', async () => {
-    mockUser = { kyc: { level: 0 } };
+    mockSession = SIGNED_IN;
+    mockUser = { accountId: 7, kyc: { level: 0 }, capabilities: { canLinkVerifiedAccount: true } };
     mockReceiveFor.mockRejectedValue({ statusCode: 500, message: 'boom' });
     render(<SellScreen />);
     await flushQuote();
     expect(screen.getByTestId('error-hint')).toHaveTextContent('boom');
-    expect(screen.queryByText('I am already verified with DFX')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'I am already verified with DFX' })).not.toBeInTheDocument();
   });
 
   it('keeps the address choice, the deposit address and its own layout and guard on the app page', async () => {
