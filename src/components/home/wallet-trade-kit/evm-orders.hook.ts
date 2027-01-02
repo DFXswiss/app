@@ -49,9 +49,6 @@ export interface EvmTrade {
   // Pays a sale from the wallet after its last check against DFX's asset list (`asset`) and the amount confirmed.
   pay: (order: Sell, asset: Asset | undefined, amount: number) => Promise<string>;
   resubmit: (failure: unknown) => Promise<string>;
-  // The state of a payment the wallet sent, asked of the EVM side the wallet named last: a confirmation loses no event
-  // while the wallet reads its configuration again.
-  status: WalletEvmPayments['status'];
 }
 
 // `wallet`: the id of the wallet (partner) the address of the session belongs to; the SDK's type does not name it.
@@ -269,6 +266,5 @@ export function useEvmTrade(evm: WalletTradeEvm | undefined): EvmTrade {
       });
     },
     resubmit: async (failure) => payments().resubmit(failure),
-    status: async (txId) => payments().status(txId),
   };
 }

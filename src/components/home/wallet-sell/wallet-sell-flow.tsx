@@ -153,7 +153,7 @@ export default function WalletSellFlow({ blockchain, onDone, onBusy, evm }: Wall
     currency: WalletSellQuote['currency'];
     asset: WalletSellQuote['asset'];
     // The amount as entered: the DFX API may answer it rounded, and the confirmation asks for the quote with it again.
-    amount: number;
+    amount: number | undefined;
   }>();
   // The payment of an EVM order: checked once more against the asset and the amount of the review, then sent.
   function payEvm(order: Sell): Promise<string> {
@@ -209,7 +209,7 @@ export default function WalletSellFlow({ blockchain, onDone, onBusy, evm }: Wall
     if (answer !== 'refused') setPayError(translate('screens/sell', SALE_QUOTE_CHANGED));
     const problem =
       reviewed?.asset && isEvmAsset(reviewed.asset)
-        ? judgeEvmSellAnswer(order, reviewed.amount, reviewed.asset, trade.address as string)
+        ? judgeEvmSellAnswer(order, reviewed.amount as number, reviewed.asset, trade.address as string)
         : judgeSellAnswer(order, order.amount);
     if (answer === 'changed' && problem === undefined) {
       setReviewed((shown) => shown && { ...shown, order });
@@ -241,7 +241,7 @@ export default function WalletSellFlow({ blockchain, onDone, onBusy, evm }: Wall
     started.current = order.id;
     // What the review shows: its order, and the account it was opened for.
     const shown = shownSale(order, { account: account?.iban });
-    const result = await payment.pay(order, account, currency, { amount }, shown);
+    const result = await payment.pay(order, account, currency, amount === undefined ? undefined : { amount }, shown);
     // A payment that sent nothing may be tried again for the same quote; one that went through or is kept may not.
     if (result === 'failed' || result === 'requoted') started.current = undefined;
   }
@@ -261,7 +261,7 @@ export default function WalletSellFlow({ blockchain, onDone, onBusy, evm }: Wall
         payment={payment}
         account={reviewed?.account ?? quote.account}
         hasMail={quote.hasMail}
-        evmStatus={trade.status}
+        evmStatus={trade.payments?.status}
         onDone={onDone}
       />
     );
@@ -304,8 +304,7 @@ export default function WalletSellFlow({ blockchain, onDone, onBusy, evm }: Wall
           currency: quote.currency,
           asset: quote.asset,
           // The amount the person entered, never the order's own: the order is checked against it before it is paid.
-          // Always a number here: Continue takes only an offer of exactly this amount (`ready` of SellForm).
-          amount: quotableAmount(quote.amount) as number,
+          amount: quotableAmount(quote.amount),
         });
         setPayError(undefined);
         payment.setWalletError(undefined);
@@ -1195,7 +1194,7 @@ function SellDone({
   // The account of this session has an e-mail address (WalletSellQuote): only then the page promises a mail.
   hasMail: boolean;
   // The state of an EVM payment at wallet-api, for the sale of an EVM asset.
-  evmStatus: WalletEvmPayments['status'];
+  evmStatus?: WalletEvmPayments['status'];
   onDone: () => void;
 }): JSX.Element {
   const { translate } = useSettingsContext();
@@ -1253,8 +1252,8 @@ function SellDone({
     last.current = { evmTxId, online };
     if (!evmTxId || !online) return undefined;
     if (!polled) undelivered.current = true;
-    // The network is back: the live updates of the open wallet raise the version for it, with the first event of their
-    // stream or after LIVE_DEBOUNCE_MS, and that is the one read of this return. Without them it is read here.
+    // The network is back: the live updates of the open wallet raise the version for it within their debounce, and
+    // that is the one read of this return. Without them it is read here.
     if (returned && !announced && getOpenPasskey()?.token !== undefined && FeatureFlags.walletLiveUpdates) {
       return undefined;
     }
@@ -1262,8 +1261,10 @@ function SellDone({
     let retry: ReturnType<typeof setTimeout> | undefined;
     const followed = following.current;
     const read = (failures: number): void => {
+      const asking = askStatus.current?.(evmTxId);
+      if (!asking) return;
       const started = ++reads.current;
-      askStatus.current(evmTxId).then(
+      asking.then(
         (answer) => {
           if (followed !== following.current || started < shownRead.current) return;
           shownRead.current = started;

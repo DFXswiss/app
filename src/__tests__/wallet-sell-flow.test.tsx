@@ -134,7 +134,6 @@ const mockTrade = {
   receiveSell: jest.fn(),
   pay: jest.fn(),
   resubmit: jest.fn(),
-  status: (txId: string): Promise<string | undefined> => mockTrade.payments.status(txId),
 };
 const mockUseEvmTrade = jest.fn();
 const mockJudgeEvm = jest.fn();

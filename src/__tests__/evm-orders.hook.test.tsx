@@ -651,21 +651,6 @@ describe('the payment of an EVM sale', () => {
     expect(payments.resubmit).toHaveBeenCalledWith(failure);
   });
 
-  // A failed read of wallet-api's configuration takes the EVM side away until the next one: an event of a payment that
-  // comes meanwhile still reads its state.
-  it('asks for the state of a sent payment also while the wallet names no EVM side', async () => {
-    payments.status.mockResolvedValueOnce('broadcast').mockResolvedValueOnce('confirmed');
-    const { result, rerender } = renderHook(({ side }) => useEvmTrade(side), {
-      initialProps: { side: evm({ payments }) as any },
-    });
-    await expect(result.current.status('0xhash')).resolves.toBe('broadcast');
-    rerender({ side: undefined });
-    expect(result.current.payments).toBeUndefined();
-    await expect(result.current.status('0xhash')).resolves.toBe('confirmed');
-    expect(payments.status).toHaveBeenCalledTimes(2);
-    expect(payments.status).toHaveBeenLastCalledWith('0xhash');
-  });
-
   it('sends nothing for an order that does not match, without an asset, or without EVM payments', async () => {
     const { result } = renderHook(() => useEvmTrade(evm({ payments })));
     await expect(result.current.pay({ ...order, amount: 1 } as never, ETH as never, 0.1)).rejects.toThrow('match');
