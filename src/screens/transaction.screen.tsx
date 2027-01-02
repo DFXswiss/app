@@ -376,10 +376,11 @@ function TransactionRefund({ id, secret, setError }: TransactionRefundProps): JS
   useEffect(() => {
     async function fetchRefund(refundId: string, tx: Transaction) {
       // Guest money APIs require a valid action secret; do not fall through without one.
+      const txId = tx.id;
       const loadRefund = secret
         ? retriedRead(() => getRefund(refundId, secret))
-        : isLoggedIn && typeof tx.id === 'number'
-          ? retriedRead(() => getTransactionRefund(tx.id))
+        : isLoggedIn && typeof txId === 'number'
+          ? retriedRead(() => getTransactionRefund(txId))
           : undefined;
 
       if (!loadRefund) return;
