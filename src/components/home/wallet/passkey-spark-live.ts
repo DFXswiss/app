@@ -173,8 +173,12 @@ export function linkSparkSession(session: SparkWalletSession, eventDriven: () =>
     // Counts the requests sent for the page, and names the newest one that answered: an older one says nothing after it.
     sent: number;
     answered: number;
-    // The requests on their way, each with the time it was sent.
-    flying: Map<number, number>;
+    // The newest request that ended, and whether it failed: what the repeat by the clock is decided by.
+    ended: number;
+    failed: boolean;
+    // The requests on their way, each with the time it was sent and who sent it: the repeat by the clock, or a read of
+    // the wallet.
+    flying: Map<number, { at: number; byClock: boolean }>;
     // The wallet read the page after the newest request was sent: that request may say what was before the read.
     readSince: boolean;
     // The repeat by the clock after a failure, and the second request beside one that does not settle.
@@ -262,12 +266,13 @@ export function linkSparkSession(session: SparkWalletSession, eventDriven: () =>
   // read by the clock while the page is hidden or offline, and is made at once when both allow it again. It ends when
   // a newer read of the page answered or the wallet closed; a read that fails with the wallet closed starts none.
   // The pause and the holding back are those of the repeat by the clock alone: a read of the wallet, which an event
-  // starts, ends them and asks now. While a request is on its way, a read of the wallet sends none and is remembered:
-  // that request was sent before the read and may say what was before it. So once it ended, answered or failed, the
-  // page is asked for once more, once per remembered read, and a request that is still on its way
-  // SPARK_SECOND_REQUEST_MS after it was sent gets a second one beside it. The wallet reads once more only where an
-  // answer says something else than it was answered last, or is of the list before a read of the newest page that no
-  // read of this page followed: an answer that says what is shown tells nobody, so no row of reads feeds itself.
+  // starts, ends them and asks now. While a request of a read of the wallet is on its way, a further read sends none
+  // and is remembered: that request was sent before the read and may say what was before it. So once it ended, answered
+  // or failed, the page is asked for once more, once per remembered read, and a request that is still on its way
+  // SPARK_SECOND_REQUEST_MS after it was sent gets a second one beside it. Behind a request of the repeat by the clock
+  // no read waits: it gets its own request at once. The wallet reads once more only where an answer says something
+  // else than it was answered last, or is of the list before a read of the newest page that no read of this page
+  // followed: an answer that says what is shown tells nobody, so no row of reads feeds itself.
   function reread(offset: number, limit: number, served: WalletSparkPayment[]): void {
     const key = `${offset}:${limit}`;
     const mine: Reread = rereads.get(key) ?? {
@@ -275,30 +280,39 @@ export function linkSparkSession(session: SparkWalletSession, eventDriven: () =>
       failures: 0,
       sent: 0,
       answered: 0,
+      ended: 0,
+      failed: false,
       flying: new Map(),
       readSince: false,
     };
     rereads.set(key, mine);
     mine.served = served;
-    const ask = (): void => {
+    const ask = (byClock: boolean): void => {
       const request = ++mine.sent;
       const since = newest;
       const place = placeOf(offset);
       mine.readSince = false;
-      mine.flying.set(request, Date.now());
+      mine.flying.set(request, { at: Date.now(), byClock });
       // The request is over, and with it the wait for a second one; whether its page is still read behind an answer.
-      const over = (): boolean => {
+      // A request that ends after one sent later ended says nothing of how the newest one went.
+      const over = (failed: boolean): boolean => {
         mine.flying.delete(request);
         clearTimeout(mine.second);
         mine.second = undefined;
-        return rereads.get(key) === mine;
+        if (rereads.get(key) !== mine) return false;
+        if (request > mine.ended) {
+          mine.ended = request;
+          mine.failed = failed;
+        }
+        return true;
       };
-      // What follows the end of a request: the request of a read of the wallet that came after the newest one was
-      // sent, else nothing while another is on its way, else the repeat by the clock after a failure.
-      const next = (failed: boolean): void => {
-        if (mine.readSince) return ask();
+      // What follows the end of a request, whichever it is: the request of a read of the wallet that came after the
+      // newest one was sent, else nothing while another is on its way, else the repeat by the clock where the newest
+      // request that ended failed. So a request that runs out late starts the repeat a failure before it left open.
+      const next = (): void => {
+        if (mine.readSince) return ask(false);
         if (mine.flying.size > 0) return;
-        if (!failed) {
+        if (!mine.failed) {
           rereads.delete(key);
           return;
         }
@@ -310,7 +324,7 @@ export function linkSparkSession(session: SparkWalletSession, eventDriven: () =>
       };
       void bounded(session.payments({ offset, limit })).then(
         (answer) => {
-          if (!over()) return;
+          if (!over(false)) return;
           let tell = false;
           // After the answer of a request sent later, this one says nothing newer.
           if (request > mine.answered) {
@@ -327,21 +341,21 @@ export function linkSparkSession(session: SparkWalletSession, eventDriven: () =>
               tell = !mine.readSince && ![...mine.flying.keys()].some((other) => other > request);
             }
           }
-          next(false);
+          next();
           if (tell) paymentsChanged();
         },
         () => {
-          if (!over()) return;
+          if (!over(true)) return;
           // The wallet closed before this read started: nobody is left to repeat it for.
           if (paymentsListeners.size === 0) return endReread(key);
-          // After the answer of a request sent later, the failure of this one needs no repeat.
-          next(request > mine.answered);
+          next();
         },
       );
     };
+    const repeat = (): void => ask(true);
     const again = (): void => {
-      if (runs && pageReads()) return ask();
-      held.set(key, ask);
+      if (runs && pageReads()) return repeat();
+      held.set(key, repeat);
       watch();
     };
     if (mine.flying.size === 0) {
@@ -349,7 +363,7 @@ export function linkSparkSession(session: SparkWalletSession, eventDriven: () =>
       clearTimeout(mine.timer);
       held.delete(key);
       watch();
-      return ask();
+      return ask(false);
     }
     mine.readSince = true;
     // The second request beside the one on its way, by this read or by the clock: whichever comes first ends the wait
@@ -357,10 +371,12 @@ export function linkSparkSession(session: SparkWalletSession, eventDriven: () =>
     const beside = (): void => {
       clearTimeout(mine.second);
       mine.second = undefined;
-      if (mine.flying.size < 2) ask();
+      if (mine.flying.size < 2) ask(false);
     };
-    const [sent] = mine.flying.values();
-    const wait = sent + SPARK_SECOND_REQUEST_MS - Date.now();
+    // The wait of a second holds behind a request that a read of the wallet sent. The repeat by the clock asked for
+    // itself, at a time no read chose: a read never waits behind its request, which may be one that does not settle.
+    const [behind] = [...mine.flying.values()].filter(({ byClock }) => !byClock);
+    const wait = behind ? behind.at + SPARK_SECOND_REQUEST_MS - Date.now() : 0;
     if (wait <= 0) return beside();
     mine.second ??= setTimeout(beside, wait);
   }
