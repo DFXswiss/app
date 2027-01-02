@@ -72,6 +72,7 @@ import {
 import { isolateFromExternalHosts } from './external-hosts';
 import { runSwitchSet, switchSet } from './feature-switches';
 import { GUARD_FINAL_URL_HEADER } from './guard-final-url';
+import { requestEndedByGuard } from './network-quiet';
 import { recordVisitedRoute } from './routes';
 import {
   budgetSkipReason,
@@ -944,15 +945,22 @@ async function guardContext(
   };
   // Each request is tracked from its start, so the end of the test waits for its line (TestLog.settle); one of the
   // shared context is tracked in `pending`, which only the close of that context waits for.
+  // Every way through `handle` ends the browser's request: the guard hands over its answer or aborts it. When it has,
+  // the wait for a quiet page of the shared spec files learns it from the guard (requestEndedByGuard): the browser's
+  // own report of that end can stay away. A handler that failed has ended nothing and reports nothing.
+  const handled = async (route: Route, logNow: () => TestLog): Promise<void> => {
+    await handle(route, logNow);
+    reportEndedByGuard(route.request());
+  };
   await context.route('**/*', (route) => {
     const { method, url } = { method: route.request().method(), url: route.request().url() };
-    if (pending) return pending.track('browser', method, url, handle(route, logOf));
+    if (pending) return pending.track('browser', method, url, handled(route, logOf));
     const log = logOf();
     return log.track(
       'browser',
       method,
       url,
-      handle(route, () => log),
+      handled(route, () => log),
     );
   });
 
@@ -1550,6 +1558,17 @@ function unshield(value: unknown): unknown {
     }
   }
   return value;
+}
+
+/**
+ * Tells the wait for a quiet page (fixtures/network-quiet.ts) that the guard ended a request. A spec follows the
+ * requests of its shielded page, so its `request` event gave it the request's stand-in; the guard's own fixtures follow
+ * the object itself. Both are reported; the one nobody follows changes nothing there.
+ */
+function reportEndedByGuard(request: Request): void {
+  requestEndedByGuard(request);
+  const standIn = shields.get(request);
+  if (standIn) requestEndedByGuard(standIn as Request);
 }
 
 function shieldCallback(

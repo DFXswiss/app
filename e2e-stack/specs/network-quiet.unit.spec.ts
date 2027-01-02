@@ -6,12 +6,21 @@
  * Covered: a page whose requests ended becomes quiet; a request still open at the limit fails the wait, naming its
  * method, its address without the query and how long it has waited; a page whose requests keep starting fails it too;
  * a failed request ends like a finished one; the long polls of a pending payment are not waited for; and a page whose
- * requests are not tracked is refused at once.
+ * requests are not tracked is refused at once. The request guard's report (requestEndedByGuard): a request the guard
+ * ended is not open although the browser never reports its end; a request nobody ended still fails the wait and is the
+ * only one named; the browser's later report is a change of its own; and a report of a request nobody follows changes
+ * nothing.
  */
 
 import { EventEmitter } from 'events';
 import { expect, test, type Request } from '@playwright/test';
-import { QUIET_LIMIT_MS, trackRequests, waitForNetworkQuiet, type QuietPage } from './fixtures/network-quiet';
+import {
+  QUIET_LIMIT_MS,
+  requestEndedByGuard,
+  trackRequests,
+  waitForNetworkQuiet,
+  type QuietPage,
+} from './fixtures/network-quiet';
 
 const LIMIT_MS = 1000;
 
@@ -111,6 +120,65 @@ test.describe('waitForNetworkQuiet (fixtures/network-quiet.ts)', () => {
     // Written out, not taken from LONG_POLLS: a path dropped there turns this test red instead of shrinking it.
     page.emit('request', request('GET', 'https://api.example.test/v1/lnurlp/wait/42'));
     page.emit('request', request('GET', 'https://api.example.test/v1/paymentLink/payment/wait?id=42'));
+    await waitForNetworkQuiet(page.quiet(), LIMIT_MS);
+  });
+
+  test('a request the guard ended is not open, also when the browser never reports its end', async () => {
+    const page = tracked();
+    const picture = request('GET', 'https://app.example.test/images/wallets/picture.svg');
+    page.emit('request', picture);
+    // The guard handed its answer over; neither `requestfinished` nor `requestfailed` ever comes for this request.
+    setTimeout(() => requestEndedByGuard(picture), 200);
+    const start = Date.now();
+    await waitForNetworkQuiet(page.quiet(), LIMIT_MS);
+    // Quiet 500 ms after the guard's report, not at once.
+    expect(Date.now() - start).toBeGreaterThanOrEqual(700);
+  });
+
+  test('a request without an answer still fails the wait and is named, beside one the guard ended', async () => {
+    const page = tracked();
+    const answered = request('GET', 'https://app.example.test/images/wallets/answered.svg');
+    const unanswered = request('GET', 'https://api.example.test/v1/unanswered?page=1');
+    page.emit('request', answered);
+    page.emit('request', unanswered);
+    requestEndedByGuard(answered);
+    const start = Date.now();
+    const error = await waitForNetworkQuiet(page.quiet(), LIMIT_MS).then(
+      () => undefined,
+      (failure: Error) => failure,
+    );
+    expect(Date.now() - start).toBeGreaterThanOrEqual(LIMIT_MS);
+    // Only the request nobody ended is named: the time that passed ended none.
+    expect(error?.message).toMatch(
+      new RegExp(
+        `^The page did not become quiet within ${LIMIT_MS} ms: still open ` +
+          'GET https://api\\.example\\.test/v1/unanswered \\(no answer after (\\d+) ms\\)$',
+      ),
+    );
+  });
+
+  test("the browser's report after the guard's is a change too: quiet 500 ms after the later one", async () => {
+    const page = tracked();
+    const picture = request('GET', 'https://app.example.test/images/wallets/picture.svg');
+    page.emit('request', picture);
+    requestEndedByGuard(picture);
+    setTimeout(() => page.emit('requestfinished', picture), 300);
+    const start = Date.now();
+    await waitForNetworkQuiet(page.quiet(), LIMIT_MS);
+    expect(Date.now() - start).toBeGreaterThanOrEqual(800);
+  });
+
+  test("the guard's report of a request nobody follows changes nothing", async () => {
+    const page = tracked();
+    // A long poll is not followed, a request of a page without tracking neither, and a second report finds none open.
+    const poll = request('GET', 'https://api.example.test/v1/lnurlp/wait/42');
+    const picture = request('GET', 'https://app.example.test/images/wallets/picture.svg');
+    page.emit('request', poll);
+    page.emit('request', picture);
+    requestEndedByGuard(poll);
+    requestEndedByGuard(request('GET', 'https://app.example.test/never-announced'));
+    requestEndedByGuard(picture);
+    requestEndedByGuard(picture);
     await waitForNetworkQuiet(page.quiet(), LIMIT_MS);
   });
 
