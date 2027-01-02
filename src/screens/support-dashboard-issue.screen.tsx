@@ -721,6 +721,12 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
                   : '-'
               }
             />
+            {!!issueData.account.customerOrigins?.length && (
+              <InfoRow
+                label={translate('screens/support', 'Origin')}
+                value={issueData.account.customerOrigins.join(', ')}
+              />
+            )}
             {isComplianceDept && (
               <tr>
                 <td className="pr-4 py-1 font-medium whitespace-nowrap text-sm">Compliance:</td>
