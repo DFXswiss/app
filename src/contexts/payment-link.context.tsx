@@ -74,6 +74,44 @@ interface WalletResult {
 
 type AnswerError = Error & { statusCode?: number };
 
+// a first read of the pay request that may pass when it is asked again: what it got is kept for the last try
+class PayRequestFailure extends Error {
+  constructor(
+    readonly statusCode: number,
+    readonly answer?: PaymentLinkPayResponse,
+    readonly reason?: unknown,
+  ) {
+    super('Failed to get payment information');
+  }
+}
+
+// The first read of the pay request. A network failure and an answer with a 5xx status (of the API in its body, or of
+// an answer without a JSON body) are asked again by the rule of retriedRead, never another answer. After the last try
+// the page gets what it got without it: the answer of the API, or the failure.
+async function readPayRequest(target: URL, isCurrent: () => boolean): Promise<PaymentLinkPayResponse> {
+  const read = async () => {
+    let answer: PaymentLinkPayResponse;
+    try {
+      answer = await fetchJson<PaymentLinkPayResponse>(target);
+    } catch (reason) {
+      const status = (reason as AnswerError | undefined)?.statusCode;
+      if (reason instanceof TypeError && status === undefined) throw new PayRequestFailure(0, undefined, reason);
+      throw reason;
+    }
+    const status = (answer as { statusCode?: unknown } | undefined)?.statusCode;
+    if (typeof status === 'number' && status >= 500) throw new PayRequestFailure(status, answer);
+    return answer;
+  };
+
+  try {
+    return await retriedRead(read, { isCurrent });
+  } catch (error) {
+    if (!(error instanceof PayRequestFailure)) throw error;
+    if (error.answer) return error.answer;
+    throw error.reason;
+  }
+}
+
 // the body of an answer of the API, or its message (and status) as the error of a refused request
 async function fetchAnswer<T>(target: string): Promise<T> {
   const answer = await fetchJson(target);
@@ -187,6 +225,14 @@ export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
   shownPayRequest.current = payRequest;
   // the number of the newest request to the wallet endpoint: only its answer is applied
   const walletRequest = useRef(0);
+  // set once the page is left: a first read of the pay request is not asked again then
+  const isGone = useRef(false);
+  useEffect(() => {
+    isGone.current = false;
+    return () => {
+      isGone.current = true;
+    };
+  }, []);
 
   // A held hash is dropped when the page shows another payment, or when the payment it shows ended (completed,
   // cancelled, expired); never for an error answer of the pay request or of the wait for the payment.
@@ -371,7 +417,7 @@ export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
     try {
       const urlObj = new URL(url);
       urlObj.searchParams.set('timeout', '0');
-      const payRequest = await fetchJson<PaymentLinkPayResponse>(urlObj);
+      const payRequest = await readPayRequest(urlObj, () => !isGone.current);
       if (!hasDfxCallback(payRequest)) return rejectPaymentLink();
 
       if (hasApiErrorCode(payRequest, ApiErrorCode.PAYMENT_LINK_NOT_ASSIGNED)) {

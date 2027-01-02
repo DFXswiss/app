@@ -3,6 +3,7 @@ import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
 import { useEffect, useRef, useState, type FormEvent, type JSX } from 'react';
 import { useSettingsContext } from '../../contexts/settings.context';
 import { useWalletContext } from '../../contexts/wallet.context';
+import { retriedRead } from '../../util/retried-read.util';
 
 // Base64url without padding of the 32 bytes of the public key and of the 64 bytes of the signature, as the DFX API
 // takes them.
@@ -49,7 +50,7 @@ export default function ConnectKeyPair({ onLogin }: { onLogin: () => void }): JS
   useEffect(() => {
     isMounted.current = true;
     // an API that does not have the login yet answers without the field, which counts as not offered
-    getInviteConfig()
+    retriedRead(() => getInviteConfig(), { isCurrent: () => isMounted.current })
       .then((config) => config?.keyPairLogin === true)
       .catch(() => false)
       .then((offered) => isMounted.current && setIsOffered(offered));

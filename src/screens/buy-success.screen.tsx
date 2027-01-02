@@ -9,6 +9,7 @@ import { useSettingsContext } from '../contexts/settings.context';
 import { useAddressGuard } from '../hooks/guard.hook';
 import { useLayoutOptions } from '../hooks/layout-config.hook';
 import { useNavigation } from '../hooks/navigation.hook';
+import { useRetriedRead } from '../hooks/retried-load.hook';
 
 export default function BuySuccessScreen(): JSX.Element {
   const { translate } = useSettingsContext();
@@ -16,6 +17,7 @@ export default function BuySuccessScreen(): JSX.Element {
   const { user } = useUserContext();
   const [params] = useSearchParams();
   const { getTransactionByCkoId } = useTransaction();
+  const retriedRead = useRetriedRead();
   const { closeServices } = useAppHandlingContext();
 
   const [error, setError] = useState<string>();
@@ -33,7 +35,7 @@ export default function BuySuccessScreen(): JSX.Element {
   }, [ckoId]);
 
   function fetchCkoTx(id: string) {
-    getTransactionByCkoId(id)
+    retriedRead(() => getTransactionByCkoId(id))
       .then((tx) => navigate({ pathname: `/tx/${tx.uid}` }, { clearParams: ['cko-payment-id', 'cko-session-id'] }))
       .catch((e: ApiError) =>
         e.statusCode === 404 ? setTimeout(() => fetchCkoTx(id), 3000) : setError(e.message ?? 'Unknown error'),

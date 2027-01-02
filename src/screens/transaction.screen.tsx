@@ -348,6 +348,7 @@ function TransactionRefund({ id, secret, setError }: TransactionRefundProps): JS
   const { getTransactionByUid, getTransactionRefund, setTransactionRefundTarget } = useTransaction();
   const { getRefund, setRefund } = useTransactionGuest();
   const refetchTimeout = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const retriedRead = useRetriedRead();
 
   const [isLoading, setIsLoading] = useState(false);
   const [refundDetails, setRefundDetails] = useState<RefundDetails>();
@@ -366,7 +367,7 @@ function TransactionRefund({ id, secret, setError }: TransactionRefundProps): JS
 
   useEffect(() => {
     if (!transaction) {
-      getTransactionByUid(id)
+      retriedRead(() => getTransactionByUid(id))
         .then(setTransaction)
         .catch((error: ApiError) => setError(error.message ?? 'Unknown error'));
     }
@@ -376,9 +377,9 @@ function TransactionRefund({ id, secret, setError }: TransactionRefundProps): JS
     async function fetchRefund(refundId: string, tx: Transaction) {
       // Guest money APIs require a valid action secret; do not fall through without one.
       const loadRefund = secret
-        ? getRefund(refundId, secret)
+        ? retriedRead(() => getRefund(refundId, secret))
         : isLoggedIn && typeof tx.id === 'number'
-          ? getTransactionRefund(tx.id)
+          ? retriedRead(() => getTransactionRefund(tx.id))
           : undefined;
 
       if (!loadRefund) return;
@@ -653,6 +654,7 @@ function TransactionAssign({ id, secret, setError }: TransactionAssignProps): JS
   const { toString } = useBlockchain();
   const { width } = useWindowContext();
   const { getTargets, setTarget } = useTransactionGuest();
+  const retriedRead = useRetriedRead();
 
   const [targets, setTargets] = useState<TransactionTarget[]>();
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -669,7 +671,7 @@ function TransactionAssign({ id, secret, setError }: TransactionAssignProps): JS
   });
 
   useEffect(() => {
-    getTargets(id, secret)
+    retriedRead(() => getTargets(id, secret))
       .then((list) => {
         setTargets(list);
         if (list.length === 1) setValue('target', list[0]);
@@ -806,7 +808,7 @@ export function TransactionList({ isSupport, setError, onSelectTransaction }: Tr
     if (!targets) {
       setIsTargetsLoading(true);
       try {
-        targets = await getTransactionTargets();
+        targets = await retriedRead(() => getTransactionTargets());
         setTransactionTargets(targets);
       } catch (error) {
         setError((error as ApiError).message ?? 'Unknown error');

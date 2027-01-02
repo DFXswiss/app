@@ -27,6 +27,7 @@ import { ErrorHint } from 'src/components/error-hint';
 import { Modal } from 'src/components/modal';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { useWindowContext } from 'src/contexts/window.context';
+import { useRetriedRead } from 'src/hooks/retried-load.hook';
 import { blankedAddress, formatSwissDate, partition, url } from 'src/util/utils';
 
 interface RecommendationFormData {
@@ -52,6 +53,8 @@ export function RecommendationsSection({
   const [recommendationError, setRecommendationError] = useState<string>();
   const [processingRecommendationId, setProcessingRecommendationId] = useState<number>();
   const [isConfirmingRecommendation, setIsConfirmingRecommendation] = useState(false);
+
+  const retriedRead = useRetriedRead();
 
   const [pendingRequests, invitations] = useMemo(
     () =>
@@ -79,7 +82,7 @@ export function RecommendationsSection({
   }, []);
 
   async function loadRecommendations(): Promise<void> {
-    return getRecommendations()
+    return retriedRead(() => getRecommendations())
       .then((r) => setRecommendations(r.sort((a, b) => b.id - a.id)))
       .catch(() => {
         // ignore errors

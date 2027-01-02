@@ -139,3 +139,36 @@ describe('useRecommendationList', () => {
     expect(result.current.loadFailed).toBe(false);
   });
 });
+
+describe('useRecommendationList after a failed answer that can pass', () => {
+  it('asks for the list again and shows it', async () => {
+    const { result } = renderHook(() => useRecommendationList());
+    mockGetRecommendations.mockReset();
+    mockGetRecommendations.mockRejectedValueOnce({ statusCode: 503 }).mockResolvedValue([REQUEST]);
+
+    let loaded = false;
+    await act(async () => {
+      loaded = await result.current.load();
+    });
+
+    expect(loaded).toBe(true);
+    expect(mockGetRecommendations).toHaveBeenCalledTimes(2);
+    expect(result.current.loadFailed).toBe(false);
+    expect(result.current.recommendations).toEqual([REQUEST]);
+  });
+
+  it('asks once after a refusal', async () => {
+    const { result } = renderHook(() => useRecommendationList());
+    mockGetRecommendations.mockReset();
+    mockGetRecommendations.mockRejectedValue({ statusCode: 403 });
+
+    let loaded = true;
+    await act(async () => {
+      loaded = await result.current.load();
+    });
+
+    expect(loaded).toBe(false);
+    expect(mockGetRecommendations).toHaveBeenCalledTimes(1);
+    expect(result.current.loadFailed).toBe(true);
+  });
+});

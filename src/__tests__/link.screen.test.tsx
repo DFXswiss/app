@@ -593,3 +593,17 @@ describe('LinkScreen flow', () => {
     expect(mockHandleMergedError).not.toHaveBeenCalled();
   });
 });
+
+// One failed answer that can pass (a network error or a 5xx) must not leave the page of the mail link with an error.
+describe('LinkScreen after a failed answer that can pass', () => {
+  it('asks for the KYC state again and goes on, without an error', async () => {
+    mockGetKycInfo.mockRejectedValueOnce({ statusCode: 503, message: 'Service Unavailable' });
+
+    render(<LinkScreen />);
+
+    await waitFor(() => expect(mockGetKycInfo).toHaveBeenCalledTimes(2), { timeout: 3000 });
+    await waitFor(() => expect(mockContinueKyc).toHaveBeenCalledTimes(1));
+    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+    expect(mockHandleMergedError).not.toHaveBeenCalled();
+  });
+});

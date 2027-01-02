@@ -291,7 +291,12 @@ export function formatBytes(bytes: number, decimals = 2): string {
 
 export async function fetchJson<T = any>(url: string | URL): Promise<T> {
   const response = await fetch(url);
-  return response.json();
+  try {
+    return await response.json();
+  } catch (error) {
+    // an answer without a JSON body keeps its status, so a caller can tell the 5xx of a restart from a refusal
+    throw Object.assign(error instanceof Error ? error : new Error(String(error)), { statusCode: response.status });
+  }
 }
 
 export function formatUnits(value: string, decimals = 18): string {

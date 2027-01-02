@@ -968,3 +968,19 @@ describe('TransactionAssign via TransactionScreen', () => {
     expect(mockNavigate).not.toHaveBeenCalledWith('/tx/T123');
   });
 });
+
+// One failed answer that can pass (a network error or a 5xx) must not leave the page of the link without its targets.
+describe('TransactionAssign after a failed answer that can pass', () => {
+  it('asks for the targets again and shows no error', async () => {
+    mockGetTargets
+      .mockRejectedValueOnce({ statusCode: 503, message: 'Service Unavailable' })
+      .mockResolvedValue([
+        { id: 7, bankUsage: 'ABCD-EFGH', address: '0xabc', asset: { name: 'BTC', blockchain: 'Bitcoin' } },
+      ]);
+    renderScreen(GUEST_ASSIGN_PATH);
+
+    await waitFor(() => expect(mockGetTargets).toHaveBeenCalledTimes(2), { timeout: 3000 });
+    expect(mockGetTargets).toHaveBeenLastCalledWith('T123', ACTION_SECRET);
+    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+  });
+});

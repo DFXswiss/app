@@ -36,6 +36,7 @@ import { CloseType, useAppHandlingContext } from '../contexts/app-handling.conte
 import { AssetBalance } from '../contexts/balance.context';
 import { useSettingsContext } from '../contexts/settings.context';
 import { useWalletContext, WalletType } from '../contexts/wallet.context';
+import { retriedRead } from '../util/retried-read.util';
 import {
   compareSale,
   type SaleAnswer,
@@ -230,7 +231,7 @@ export function useSellLists(ownAccounts: boolean): SellLists {
     let isCurrent = true;
     const account = customerIdentity;
     setAccountsLoadFailed(false);
-    getAccounts()
+    retriedRead(() => getAccounts(), { isCurrent: () => isCurrent })
       .then((list) => {
         if (isCurrent) setOwn({ account, list: list.filter((a) => a.active) });
       })
@@ -246,7 +247,7 @@ export function useSellLists(ownAccounts: boolean): SellLists {
     if (contextCurrencies || ownCurrencies) return;
     let isCurrent = true;
     setCurrenciesLoadFailed(false);
-    getCurrencies()
+    retriedRead(() => getCurrencies(), { isCurrent: () => isCurrent })
       .then((list) => {
         if (isCurrent) setOwnCurrencies(list);
       })

@@ -561,6 +561,66 @@ describe('PaymentLinkProvider', () => {
     });
   });
 
+  // The first read of the pay request is asked once and not polled: one failed answer while the API restarts must not
+  // leave the customer without the payment.
+  describe('the pay request after a failed answer that can pass', () => {
+    it.each([
+      ['a 503 answer of the API', async () => ({ statusCode: 503, message: 'Service Unavailable' })],
+      [
+        'a network error',
+        async () => {
+          throw new TypeError('Failed to fetch');
+        },
+      ],
+      [
+        'a 502 answer without a JSON body',
+        async () => {
+          throw Object.assign(new SyntaxError('Unexpected token <'), { statusCode: 502 });
+        },
+      ],
+    ])('asks again after %s and shows the pay request, without an error', async (_case, failure) => {
+      mockStoreGet.mockReturnValue(STORED_URL);
+      let asked = 0;
+      routeFetchJson([['/paymentLink/payment', () => (asked++ === 0 ? failure() : { id: 'pl-1' })]]);
+
+      const context = renderProvider();
+
+      await waitFor(() => expect(context.current().payRequest).toEqual({ id: 'pl-1' }), { timeout: 3000 });
+      expect(asked).toBe(2);
+      expect(context.current().error).toBeUndefined();
+    });
+
+    it.each([
+      ['a 400 answer of the API', async () => ({ statusCode: 400, message: 'Bad request' })],
+      [
+        'a 404 answer without a JSON body',
+        async () => {
+          throw Object.assign(new SyntaxError('Unexpected token <'), { statusCode: 404 });
+        },
+      ],
+    ])('asks once after %s', async (_case, failure) => {
+      mockStoreGet.mockReturnValue(STORED_URL);
+      let asked = 0;
+      routeFetchJson([
+        [
+          '/paymentLink/payment',
+          () => {
+            asked++;
+            return failure();
+          },
+        ],
+      ]);
+
+      renderProvider();
+
+      await waitFor(() => expect(asked).toBe(1));
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+      });
+      expect(asked).toBe(1);
+    });
+  });
+
   describe('fetchPayRequest', () => {
     it('opens the assign screen for a link that is not assigned', async () => {
       await renderWithPayRequest({
@@ -1401,7 +1461,7 @@ describe('PaymentLinkProvider', () => {
           await act(async () => context.current().payWithMetaMask());
           expect(context.current().isMetaMaskReportHeld).toBe(true);
 
-          await showPayRequest(context, { statusCode: 503, message: 'Service Unavailable' });
+          await showPayRequest(context, { statusCode: 400, message: 'Bad Request' });
           expect(mockStoredReport).toBeDefined();
 
           await showPayRequest(context, quoted());

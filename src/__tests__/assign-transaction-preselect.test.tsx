@@ -108,11 +108,7 @@ jest.mock('@dfx.swiss/react-components', () => {
   }
 
   function Form({ children, control, rules, errors, onSubmit }: any) {
-    return (
-      <form className="w-full">
-        {enrichChildren(children, control, rules, errors, onSubmit)}
-      </form>
-    );
+    return <form className="w-full">{enrichChildren(children, control, rules, errors, onSubmit)}</form>;
   }
 
   function StyledDropdown({ control, name, items, labelFunc, placeholder, rules }: any) {
@@ -386,10 +382,7 @@ describe('TransactionList assign-transaction preselect', () => {
   // Pins that the submit button stays disabled while no target is selected: preselection only fires
   // for exactly one target, so with two targets the form opens without a chosen value.
   it('keeps the submit button disabled when there is more than one target and none is selected', async () => {
-    mockGetTransactionTargets.mockResolvedValue([
-      SINGLE_TARGET,
-      { ...SINGLE_TARGET, id: 100, bankUsage: 'WXYZ-9876' },
-    ]);
+    mockGetTransactionTargets.mockResolvedValue([SINGLE_TARGET, { ...SINGLE_TARGET, id: 100, bankUsage: 'WXYZ-9876' }]);
     renderList();
 
     const openButtons = await screen.findAllByRole('button', { name: 'Assign transaction' });
@@ -428,5 +421,23 @@ describe('TransactionList assign-transaction preselect', () => {
     await waitFor(() => {
       expect(mockSetTransactionTarget).toHaveBeenCalledWith(0, 99);
     });
+  });
+});
+
+// One failed answer that can pass (a network error or a 5xx) must not leave the tap on Assign transaction without a
+// form.
+describe('TransactionList assign-transaction after a failed answer that can pass', () => {
+  it('asks for the targets again and opens the form, without an error', async () => {
+    mockGetTransactionTargets
+      .mockRejectedValueOnce({ statusCode: 503, message: 'Service Unavailable' })
+      .mockResolvedValue([SINGLE_TARGET]);
+    const { setError } = renderList();
+
+    const openButtons = await screen.findAllByRole('button', { name: 'Assign transaction' });
+    await userEvent.click(openButtons[0]);
+
+    await waitFor(() => expect(mockGetTransactionTargets).toHaveBeenCalledTimes(2), { timeout: 3000 });
+    expect(await screen.findByText('Remittance info')).toBeInTheDocument();
+    expect(setError).not.toHaveBeenCalled();
   });
 });

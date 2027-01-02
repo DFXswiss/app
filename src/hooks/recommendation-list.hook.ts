@@ -8,7 +8,8 @@ import {
   Validations,
   useRecommendation,
 } from '@dfx.swiss/react';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { retriedRead } from 'src/util/retried-read.util';
 import { partition } from 'src/util/utils';
 
 // The recommendations of the signed-in DFX account on the passkey wallet's referral page (/wallet/referral): loaded,
@@ -74,6 +75,14 @@ export function useRecommendationList(): RecommendationList {
   const creatingNow = useRef(false);
   // The number of the newest load: only its answer may set the list or loadFailed.
   const loadSeq = useRef(0);
+  // Whether the list is still shown: a load of a list that is gone is not asked again.
+  const isShown = useRef(true);
+  useEffect(() => {
+    isShown.current = true;
+    return () => {
+      isShown.current = false;
+    };
+  }, []);
   const [confirming, setConfirming] = useState(false);
   const [creating, setCreating] = useState(false);
 
@@ -81,7 +90,8 @@ export function useRecommendationList(): RecommendationList {
 
   async function load(): Promise<boolean> {
     const seq = ++loadSeq.current;
-    return getRecommendations()
+    // a failed answer that can pass is asked again, for the newest load of a list that is still shown only
+    return retriedRead(() => getRecommendations(), { isCurrent: () => isShown.current && seq === loadSeq.current })
       .then((r) => {
         if (seq === loadSeq.current) {
           setRecommendations([...r].sort((a, b) => b.id - a.id));

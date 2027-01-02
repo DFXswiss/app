@@ -42,6 +42,7 @@ import {
 } from 'react-hook-form';
 import { useSettingsContext } from '../contexts/settings.context';
 import { useCountryField } from '../hooks/country-field.hook';
+import { retriedRead } from '../util/retried-read.util';
 import {
   ShownFinding,
   TaxResidenceForm,
@@ -115,7 +116,7 @@ export function KycTaxResidence(props: KycTaxResidenceProps): JSX.Element {
 
     // an answer for a step that is no longer shown is dropped
     let isCurrent = true;
-    getTaxResidenceData(code, url)
+    retriedRead(() => getTaxResidenceData(code, url), { isCurrent: () => isCurrent })
       .then((data) => isCurrent && setInfo({ data, url }))
       .catch((error: ApiError) => {
         if (!isCurrent) return;

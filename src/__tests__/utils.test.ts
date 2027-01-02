@@ -620,6 +620,13 @@ describe('utils', () => {
       await expect(fetchJson('https://example.com/data.json')).resolves.toEqual({ ok: 1 });
       expect(global.fetch).toHaveBeenCalledWith('https://example.com/data.json');
     });
+
+    it('keeps the status of an answer without a JSON body, on the failure of its reading', async () => {
+      const failure = new SyntaxError('Unexpected token <');
+      global.fetch = jest.fn().mockResolvedValue({ status: 502, json: () => Promise.reject(failure) });
+      await expect(fetchJson('https://example.com/data.json')).rejects.toBe(failure);
+      expect(failure).toMatchObject({ statusCode: 502 });
+    });
   });
 
   describe('more formatting branches', () => {

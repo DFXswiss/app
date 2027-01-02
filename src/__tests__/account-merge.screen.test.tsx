@@ -349,7 +349,10 @@ describe('AccountMerge preview', () => {
       'mast***@example.com',
       'One of the two accounts has a login key. Whoever holds this key can log in to the account mast***@example.com after the merge.',
     ],
-    [undefined, 'One of the two accounts has a login key. Whoever holds this key can log in to the account after the merge.'],
+    [
+      undefined,
+      'One of the two accounts has a login key. Whoever holds this key can log in to the account after the merge.',
+    ],
   ])('names a login key and what its holder can do afterwards (account mail %p)', async (accountMail, text) => {
     await renderOpen({ ...OPEN_PREVIEW, accountMail, loginKey: true });
 
@@ -403,11 +406,11 @@ describe('AccountMerge preview', () => {
   });
 
   it('shows the error when the preview cannot be loaded', async () => {
-    mockGetMergePreview.mockRejectedValue(apiError(500, 'Network error'));
+    mockGetMergePreview.mockRejectedValue(apiError(400, 'Bad request'));
 
     render(<AccountMergeScreen />);
 
-    expect(await screen.findByTestId('error-hint')).toHaveTextContent('Network error');
+    expect(await screen.findByTestId('error-hint')).toHaveTextContent('Bad request');
     expectNoButtons();
     expect(mockNavigate).not.toHaveBeenCalled();
   });
@@ -946,5 +949,20 @@ describe('AccountMerge return-url', () => {
 
     expect(mockNavigate).toHaveBeenCalledWith('/account?code=hash');
     expect(mockAssign).not.toHaveBeenCalled();
+  });
+});
+
+// One failed answer that can pass (a network error or a 5xx) must not leave the page of the mail link with an error.
+describe('AccountMerge after a failed answer that can pass', () => {
+  it('asks for the preview again and shows it, without an error', async () => {
+    mockGetMergePreview.mockRejectedValueOnce(apiError(503, 'Service Unavailable')).mockResolvedValue(OPEN_PREVIEW);
+
+    render(<AccountMergeScreen />);
+
+    expect(
+      await screen.findByRole('heading', { name: 'Account merge request' }, { timeout: 3000 }),
+    ).toBeInTheDocument();
+    expect(mockGetMergePreview).toHaveBeenCalledTimes(2);
+    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
   });
 });

@@ -1674,3 +1674,52 @@ describe('TransactionRefund country autofill', () => {
     await waitFor(() => expect(mockSetGuestRefund).toHaveBeenCalled());
   });
 });
+
+// One failed answer that can pass (a network error or a 5xx, as while the API restarts) must not leave the refund page
+// with an error for good: the read is asked again.
+describe('TransactionRefund after a failed answer that can pass', () => {
+  const unavailable = { statusCode: 503, message: 'Service Unavailable' };
+
+  it('asks for the transaction again and shows no error', async () => {
+    mockGetTransactionByUid.mockRejectedValueOnce(unavailable);
+    renderRefund();
+
+    await waitFor(() => expect(mockGetTransactionByUid).toHaveBeenCalledTimes(2), { timeout: 3000 });
+    await waitForRefundFormLoaded();
+    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+  });
+
+  it('asks for the refund of a guest again and shows no error', async () => {
+    mockGetGuestRefund.mockReset();
+    mockGetGuestRefund.mockRejectedValueOnce(unavailable).mockResolvedValue(makeRefund());
+    renderRefund();
+
+    await waitFor(() => expect(mockGetGuestRefund).toHaveBeenCalledTimes(2), { timeout: 3000 });
+    await waitForRefundFormLoaded();
+    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+  });
+
+  it('asks for the refund of a signed-in customer again and shows no error', async () => {
+    mockGetTransactionByUid.mockResolvedValue(
+      makeTx({ id: 42, uid: 'T123', type: 'Buy', inputPaymentMethod: 'Card', state: 'Failed' }),
+    );
+    mockGetTransactionRefund.mockRejectedValueOnce(unavailable).mockResolvedValue(makeRefund());
+    renderRefund('/tx/T123/refund');
+
+    await waitFor(() => expect(mockGetTransactionRefund).toHaveBeenCalledTimes(2), { timeout: 3000 });
+    await waitForRefundFormLoaded();
+    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+  });
+
+  it('does not ask again after a refusal', async () => {
+    mockGetGuestRefund.mockReset();
+    mockGetGuestRefund.mockRejectedValue({ statusCode: 403, message: 'Forbidden' });
+    renderRefund();
+
+    expect(await screen.findByTestId('error-hint')).toHaveTextContent('Forbidden');
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+    });
+    expect(mockGetGuestRefund).toHaveBeenCalledTimes(1);
+  });
+});
