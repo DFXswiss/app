@@ -605,6 +605,20 @@ describe('linkSparkSession', () => {
       expect(ids(second.link, 3)).toBeUndefined();
     });
 
+    it('says when the page behind a payment answered last, and nothing of a page that did not', async () => {
+      const { server, link } = api(many(4));
+      const at = (id: string) => link.answeredAt(pay(id) as never);
+      await settled(link.session.payments({ offset: 0, limit: 2 }), 1);
+      server.lost = true;
+      const lost = link.session.payments({ offset: 2, limit: 2 }).catch(() => 'lost');
+      await expect(settled(lost, 1)).resolves.toBe('lost');
+      expect(at('p2')).toBe(0);
+      server.lost = false;
+      await settled(link.session.payments({ offset: 2, limit: 2 }), 1);
+      expect(at('p2')).toBe(Date.now());
+      expect(at('p1')).toBe(0);
+    });
+
     it('remembers the end of a list of exactly one page, until a page brings none of it', async () => {
       const { server, link } = api(many(2));
       const newest = () => settled(link.session.payments({ offset: 0, limit: 2 }), 1);
@@ -916,6 +930,42 @@ describe('useKeptShowMore', () => {
       expect(list.payments().items.map(({ id }) => id)).toEqual(all);
     },
   );
+
+  // The page answered, but a new payment moved the list, so the link holds one payment too few to show it.
+  it('counts the time of a page from its last answer, also of one the link cannot show yet', async () => {
+    const loadMorePayments = jest.fn().mockResolvedValue(undefined);
+    let answered = 0;
+    const link = { paymentsAfter: () => undefined, answeredAt: () => answered } as unknown as SparkLink;
+    const walletWith = (loading: boolean, loadingMore: boolean) =>
+      ({
+        payments: { items: [{ id: 'p20' }], loadedAt: 1, loading, loadingMore },
+        loadMorePayments,
+      }) as unknown as SparkWalletInterface;
+    const view = renderHook((props: { wallet: SparkWalletInterface }) => useKeptShowMore(props.wallet, link), {
+      initialProps: { wallet: walletWith(false, false) },
+    });
+    const code = () => view.result.current.payments.errorCode;
+    // A read starts while the page loads: the package drops the page, and the next end of a read asks for it again.
+    const overtake = () => {
+      view.rerender({ wallet: walletWith(false, true) });
+      view.rerender({ wallet: walletWith(true, true) });
+    };
+    act(() => void view.result.current.loadMorePayments());
+    expect(loadMorePayments).toHaveBeenCalledTimes(1);
+    await advance(SPARK_READ_DEADLINE_MS - 1_000);
+    answered = Date.now();
+    await advance(SPARK_READ_DEADLINE_MS - 1);
+    overtake();
+    expect(code()).toBeUndefined();
+    expect(view.result.current.payments.loadingMore).toBe(true);
+    view.rerender({ wallet: walletWith(false, false) });
+    expect(loadMorePayments).toHaveBeenCalledTimes(2);
+
+    // No further answer: the page is given up.
+    await advance(1);
+    overtake();
+    expect(code()).toBe('page_timeout');
+  });
 
   it('drops the failure with the wallet it belongs to', () => {
     const walletWith = (loadedAt: number | null, loadingMore: boolean) =>
