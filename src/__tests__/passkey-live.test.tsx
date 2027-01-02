@@ -435,6 +435,18 @@ describe('startLiveUpdates with the stream', () => {
       expect(refreshes).toHaveBeenCalledTimes(2);
     });
 
+    it('wait after the load of a focus as after that of an event', async () => {
+      window.dispatchEvent(new Event('focus'));
+      await advance(LIVE_DEBOUNCE_MS);
+      expect(refreshes).toHaveBeenCalledTimes(1);
+      await advance(100);
+      changed();
+      await advance(LIVE_DEBOUNCE_MS - 101);
+      expect(refreshes).toHaveBeenCalledTimes(1);
+      await advance(1);
+      expect(refreshes).toHaveBeenCalledTimes(2);
+    });
+
     it.each([
       ['the browser goes offline', () => setOnline(false)],
       ['the network is gone before the browser tells it', () => void (onLine = false)],
