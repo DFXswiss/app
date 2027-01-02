@@ -550,8 +550,8 @@ build with the switch off has it.
   the page shows the list or a chosen key it says "not offered" instead, without a button. Like a new list, this never
   disturbs a running confirmation or its result; a confirmation that ends without a result leads there. A change of the list never touches the chosen key or a running confirmation; a chosen key that
   waits no more ends the choice, at once while nothing runs, else when the confirmation ends without a result, and the
-  page says so. While the connection is broken the page works from its read, and only the empty list has "Check again";
-  nothing polls. The sitemap
+  page says so. While the connection is broken the page works from its read, and the list, empty or not, has "Check again",
+  which reads it anew and clears the choice; nothing polls. The sitemap
   entry is always there. The page has a `HardwareKeyGate` of its own in `src/App.tsx` and
   is the one deliberate exception to the switch `internalPages` (`switchInternalPages` skips it): it stays reachable
   while the staff pages are off, because staff need it to move to the dashboard. `src/__tests__/app-routes.test.tsx`
