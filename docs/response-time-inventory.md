@@ -256,6 +256,15 @@ Not measured either for DFXswiss/app#2704 (the new default of the glass design),
   beside the app, and the environment that built the change could not check that repository out.
 - Run that will deliver the figures: a heavy run with the page measurement of DFXswiss/app#2363.
 
+Not measured at a volume like production's for DFXswiss/app#2744 (the origin of the customer in the support tickets),
+each page with the maximum of 500 ms:
+
+- Pages: `/support/dashboard/all` and `/support/dashboard/issue/:id`.
+- Reason: the stack `node scripts/response-times/measure.js` starts holds too few rows. The times recorded there on
+  2026-12-31, 39.0 ms and 61.6 ms, are no proof for production's volume. The change adds no request to either page.
+- Run that will deliver the figures: a full-stack run at a volume like production's that records the times of these
+  pages.
+
 The page of DFXswiss/app#2607 (the steady payment screen of a Lightning or Spark payment) stands in a table of its own:
 
 | Page or call                                                                                                                                                                                                                                                                                                               | Reason it is not measured                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | Run that will deliver the figure                                                                                                                                                                       | Pull request      | Maximum ms |

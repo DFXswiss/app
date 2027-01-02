@@ -33,6 +33,7 @@ import {
   createSupportIssue,
   createTransaction,
   createUser,
+  trackRow,
 } from './fixtures/factories';
 import { testSwitch } from './fixtures/feature-switches';
 import { followSecurityIssue, followSwitch } from './fixtures/follow-switch';
@@ -373,6 +374,50 @@ test.describe('Support dashboard (staff)', () => {
     // RealUnit while the API names the source, `-` while it names none.
     const source = await listedTicketSource(jwt, created.supportIssueId);
     await expectAppCell(page, name, source, 'RealUnit');
+  });
+
+  // The origin of a customer follows the harness's DFX API as the App column does: the API signals the feature through the
+  // field `customerOrigins` of the row itself (DFXswiss/backend#7504).
+  test('/support/dashboard/all and the ticket show the wallet the customer came through while the API names it', async ({
+    page,
+  }) => {
+    const customer = await createUser({ tag: 'supdash-origin', language: 'EN' });
+    const origin = `E2E Orchid ${customer.userDataId}`;
+    const wallet = required(
+      await queryOne<{ id: number }>(
+        `INSERT INTO wallet (name, "displayName", "autoTradeApproval") VALUES ($1, $2, false) RETURNING id`,
+        [`e2e-origin-${customer.userDataId}`, origin],
+      ),
+      'the wallet must be written',
+    );
+    trackRow('wallet', wallet.id);
+    await queryOne(`UPDATE "user" SET "walletId" = $1 WHERE id = $2 RETURNING id`, [wallet.id, customer.userId]);
+    const name = `E2E origin ticket ${customer.userDataId}`;
+    const { supportIssueId } = await createSupportIssue(customer.jwt, { type: 'GenericIssue', name });
+
+    const { jwt } = await loginAs('Support');
+    const listed = await apiGet<{ data: { id: number; customerOrigins?: string[] }[] }>(
+      `support/issue/list?query=${supportIssueId}`,
+      { jwt },
+    );
+    const answered = required(
+      listed.data.find((item) => item.id === supportIssueId),
+      `GET support/issue/list must list ticket ${supportIssueId}`,
+    );
+    const on = answered.customerOrigins != null;
+    test.info().annotations.push({ type: 'switch', description: `api:customerOrigins=${on ? 'on' : 'off'}` });
+    if (on) expect(answered.customerOrigins).toEqual([origin]);
+
+    await openScreen(page, '/support/dashboard/all', jwt);
+    await page.getByPlaceholder('Search by ID, UID, name, clerk, message...').fill(name);
+    const row = page.getByRole('row').filter({ has: page.getByText(name, { exact: true }) });
+    await expect(row).toBeVisible({ timeout: 15000 });
+    await expect(row.getByRole('img', { name: `Origin: ${origin}`, exact: true })).toHaveCount(on ? 1 : 0);
+
+    await openScreen(page, `/support/dashboard/issue/${supportIssueId}`, jwt);
+    await expect(page.getByText('Account Data', { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText('Origin:', { exact: true })).toHaveCount(on ? 1 : 0);
+    await expect(page.getByText(origin, { exact: true })).toHaveCount(on ? 1 : 0);
   });
 
   // The internal limit-request mail no longer carries the customer's source of funds (DFXswiss/backend#6279);
