@@ -301,7 +301,7 @@ test('an offer that could not be loaded', async ({ page }) => {
     quote: () => ({ status: 500, body: { statusCode: 500, message: 'Synthetic error of the API' } }),
   });
   await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible({ timeout: 30_000 });
-  await shoot(page, api, 'offer-failed', FORM);
+  await shoot(page, api, 'offer-error', FORM);
 });
 
 test('a login that has expired', async ({ page }) => {
@@ -327,7 +327,7 @@ test('a confirmation that failed', async ({ page }) => {
   });
   await confirmButton(page).click();
   await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible();
-  await shoot(page, api, 'confirm-failed', FORM);
+  await shoot(page, api, 'confirm-error', FORM);
 });
 
 test('done', async ({ page }) => {

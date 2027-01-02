@@ -97,7 +97,7 @@ for (const device of DEVICES) {
       quote: () => ({ status: 500, body: { statusCode: 500, message: 'Synthetic error of the API' } }),
     });
     await expect(app.getByRole('button', { name: 'Retry' })).toBeVisible({ timeout: 30_000 });
-    await shootFrame(page, api, app, `frame-offer-failed-${device}.png`);
+    await shootFrame(page, api, app, `frame-offer-error-${device}.png`);
   });
 
   test(`in a frame, done, ${device}`, async ({ page }) => {
