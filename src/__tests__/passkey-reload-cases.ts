@@ -4073,6 +4073,39 @@ export function onOpenCases(kind: 'password' | 'PRF'): void {
         },
       );
 
+      // The other tab signs in while the restore waits for wallet-api, so its marker is there before the removal is
+      // asked for.
+      it.each([false, true])(
+        'with the switch off, a refused restore leaves what another tab set while it waited (its entry written: %s)',
+        async (isWritten) => {
+          onOpen.passkeyOnOpen.mockReturnValue(false);
+          plant('refused');
+          let other: (string | null)[] = [];
+          mockCredentials.mockImplementationOnce(async () => {
+            const end = Date.now() + 1_900_000;
+            if (isWritten) plant('other-tab', end);
+            else otherTabSignsIn(end);
+            other = [marker(), active()];
+            throw Object.assign(new Error('refused'), { statusCode: 401 });
+          });
+          expect(await restoreOpenPasskey()).toBeUndefined();
+          expect(other).toHaveLength(2);
+          expect(stored()?.token).toBe(isWritten ? 'other-tab' : undefined);
+          expect([marker(), active()]).toEqual(other);
+          expect(mockLogout).not.toHaveBeenCalled();
+        },
+      );
+
+      it('with the switch off, a lock by the token of an entry this page did not keep leaves the marker of another tab', async () => {
+        onOpen.passkeyOnOpen.mockReturnValue(false);
+        plant('not-kept-here');
+        const other = otherTabSignsIn(Date.now() + 1_900_000);
+        await forgetOpenPasskey('not-kept-here');
+        expect(stored()).toBeUndefined();
+        expect([marker(), active()]).toEqual(other);
+        expect(mockLogout.mock.calls).toEqual([['not-kept-here']]);
+      });
+
       // A keep whose store write failed gives its marker up (Invariant C) after it read the store once more. That read is
       // held here, and a sign-in comes meanwhile.
       describe('while a keep whose write failed reads the store again', () => {

@@ -999,16 +999,19 @@ function dropEntry(target: RemovalTarget, heldHere = false): Promise<void> {
   return enqueue(async () => {
     const { store } = await loadDevice();
     const stored = await readEntry(store).catch(() => undefined);
+    // Judged by the target and not by the marker of the request: another tab can have signed in before it, while a
+    // restore waited for wallet-api.
     const isTarget =
-      (target.token !== undefined && target.token === stored?.token) || Object.is(target.end, stored?.expiresAt);
-    if (!isTarget && entryKeptSince(stored?.expiresAt, seen)) {
+      target.token !== undefined ? target.token === stored?.token : Object.is(target.end, stored?.expiresAt);
+    if (!isTarget && entryKeptSince(stored?.expiresAt, undefined)) {
       // Another tab signed in and wrote its entry meanwhile: it stays, and with it only a display copy of its account.
       await dropDisplayUnlessOf(store, stored?.accountId);
       return;
     }
     await store.delete(RELOAD_NAMESPACE, RELOAD_ENTRY);
     await deleteDisplay(store);
-    clearAfterQueuedRemoval(seen);
+    // As in `forget`: a marker that was there at the request goes only when it names the removed entry.
+    clearAfterQueuedRemoval(Object.is(seen, stored?.expiresAt) ? seen : undefined);
   });
 }
 
