@@ -334,6 +334,49 @@ payment link, on `/wallet/send` or on the page of its transaction:
   once the DFX API and the wallet-api of the harness offer a method; cases 1 to 5 of that spec send all eight. Entered by
   DFXswiss/app#2771.
 
+The page and the calls of the swap through DFX in the DFX Web Wallet (DFXswiss/app#2692), which exist only while
+wallet-api's config names its features `dfxSwap` and `assetList` and wallet-api names a pair the wallet can pay from its
+Bitcoin. Each has the default maximum of 500 ms. The repository that serves a call defines its maximum:
+DFXswiss/wallet-api for `/v1/wallet/*`, DFXswiss/backend for `/v1/swap/*` and `/v1/auth/*`; this repository defines that
+of the page. All are entered by DFXswiss/app#2906.
+
+The reason is the same for every entry. No permitted run reaches the page with the swap on: the wallet-api of the stack
+`node scripts/response-times/measure.js` starts has `dfxSwap` off, and the DFX API of that stack and of the full-stack
+harness offers no pair the wallet pays from Bitcoin (`docs/test-architecture.md`, the full-stack case of the wallet swap).
+So the two times of the row `/wallet/swap` in [response-times.csv](response-times.csv), 61.2 ms of 2026-12-31 and 44.6 ms
+of 2027-01-02, are visits with the swap off, which lead to the wallet home: they time neither the page of the swap nor
+one of its calls. A figure at a volume like production's needs a heavy run, and the owner holds those.
+
+The run that delivers the figures is the same too: a full-stack run outside the CI on `develop` at a volume like
+production's that records the time of the page and of single calls, once the owner releases the heavy runs and the
+wallet-api of the harness has `dfxSwap` on and its DFX API offers a pair paid from Bitcoin.
+`e2e-stack/specs/passkey-swap.spec.ts` opens the page there; it has no case yet that orders or pays a swap.
+
+- **Page `/wallet/swap` with the swap on (the form with its pairs and the Bitcoin balance).** It shows once the pairs are
+  known and the DFX session is the wallet's own. Then it reads `POST /v1/wallet/bitcoin/:blockchain/account`, for the
+  balance and for a swap payment on its way that the tab does not know, and again with every live event of the wallet.
+- **`GET /v1/wallet/swap/assets`, with the registry read `GET /v1/wallet/assets` beside it (the pairs).** The open wallet
+  sends both on every wallet page, the home included, as soon as the config names the two features, and again whenever
+  it reloads its portfolio. The entry of the swap on the home and the page `/wallet/swap` wait for them.
+- **`GET /v1/auth/signMessage` and `POST /v1/auth` (the wallet's sign-in at the DFX API for the page).** The page waits
+  for them when it arrives without the wallet's own DFX session, as the other wallet pages on that session do. A swap
+  into the Lightning balance signs in twice more before its first order, one after the other: the wallet's own address
+  without a session, then its Spark address into the account of that token. The second needs the token of the first.
+- **`PUT /v1/swap/paymentInfos` with the exact price (the order).** The page sends it 500 ms after the typed amount
+  settles and again for a new offer; the offer and the review wait for it. Every request creates an order at DFX.
+- **The calls of the payment after the confirmation of the review**, one after the other:
+  `POST /v1/wallet/bitcoin/:blockchain/account` (the swap payments on their way, read before every payment),
+  `GET /v1/wallet/bitcoin/:blockchain/fees`, `POST /v1/wallet/bitcoin/:blockchain/prepare`,
+  `POST …/prepare/:prepareId/check`, `POST …/prepare/:prepareId/confirm/begin` while wallet-api's switch
+  `transactionPasskeyConfirmation` is on, and `POST /v1/wallet/bitcoin/:blockchain/submit`. A payment that is not signed
+  is released with `POST …/prepare/:prepareId/cancel`. Only the confirmation of the person sends them, so no page visit
+  does. They are the routes of a send and a sale of the wallet; `prepare` and `submit` carry the order of the swap in
+  addition.
+- **The calls that follow a payment (the result page, and a kept payment that waits for Try again).**
+  `POST /v1/wallet/bitcoin/:blockchain/account` with every live event of the wallet, for the state of the payment;
+  `POST /v1/wallet/bitcoin/:blockchain/submit` with the kept signed transaction after Try again, and without one for the
+  stored outcome of a payment the account answer does not list.
+
 The pages and calls of DFXswiss/app#2180 are measured as [response-time-rule.md](response-time-rule.md), section 2, says
 (the full-stack harness, the desktop profile, from the navigation to the frame in which the content selector is visible,
 at the production volume the run is given).
