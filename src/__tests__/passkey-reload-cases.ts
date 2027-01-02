@@ -89,6 +89,7 @@ import {
   RELOAD_ACTIVE,
   RELOAD_ACTIVE_STEP_MS,
   RELOAD_ENTRY,
+  RELOAD_ENTRY_LOCK,
   RELOAD_IDLE_MS,
   RELOAD_MARKER,
   RELOAD_MAX_MS,
@@ -3864,6 +3865,20 @@ export function onOpenCases(kind: 'password' | 'PRF'): void {
         return [String(end), time];
       }
 
+      // The display copy of the account of every planted entry.
+      const DISPLAY = `${DISPLAY_NAMESPACE}/${DISPLAY_ENTRY}`;
+      function plantDisplay(): void {
+        const display: WalletDisplay = {
+          v: DISPLAY_VERSION,
+          accountId: 'account-1',
+          syncedAt: 1_000,
+          currency: 'CHF',
+          network: 'regtest',
+          total: 1,
+        };
+        mockStoreData.set(DISPLAY, display);
+      }
+
       // The marker and the time of `session` stay after the earlier work, and its entry is then kept with both.
       async function keepsBoth(
         session: OpenPasskey,
@@ -3995,6 +4010,903 @@ export function onOpenCases(kind: 'password' | 'PRF'): void {
         await sweepDisplay();
         expect(stored()).toBeUndefined();
         expect([marker(), active()]).toEqual(other);
+      });
+
+      // A payment delays the lock of this page (passkey-guard.ts): the other tab signed in before the lock is asked for,
+      // and its entry is not written yet.
+      it.each([false, true])(
+        'a late lock leaves the marker and the time another tab set before it (switch on: %s)',
+        async (switchOn) => {
+          onOpen.passkeyOnOpen.mockReturnValue(switchOn);
+          const session = signedIn('locked');
+          await keepOpenPasskey(session);
+          const other = otherTabSignsIn(Date.now() + 1_900_000);
+          await forgetOpenPasskey(session.token);
+          expect([marker(), active()]).toEqual(other);
+          expect(mockLogout.mock.calls).toEqual([[session.token]]);
+        },
+      );
+
+      // The marker of the other tab then names the end of the entry that was locked here: that entry still goes.
+      it('with the switch off, a lock without a token removes its entry also when another tab signs in with the same end', async () => {
+        onOpen.passkeyOnOpen.mockReturnValue(false);
+        const session = signedIn('locked');
+        await keepOpenPasskey(session);
+        const end = Number(marker());
+        const locked = forgetOpenPasskey();
+        const other = otherTabSignsIn(end);
+        await locked;
+        expect(stored()).toBeUndefined();
+        expect([marker(), active()]).toEqual(other);
+        expect(mockLogout.mock.calls).toEqual([[session.token]]);
+      });
+
+      // The other tab signs in and writes its entry after the removal was asked for and before it runs: the work before
+      // it in the queue is held. Its entry, its marker, its time of activity and its session stay.
+      it.each<[string, () => Promise<() => void>, () => string[]]>([
+        [
+          'the removal of an ended entry at the start',
+          async () => {
+            plant('ended', Date.now() - 1000);
+            return start;
+          },
+          () => [],
+        ],
+        [
+          'the lock without a token',
+          async () => {
+            await keepOpenPasskey(signedIn('locked'));
+            return () => void forgetOpenPasskey();
+          },
+          () => [String(stored()?.token)],
+        ],
+      ])(
+        'with the switch off, %s leaves the entry another tab wrote before it runs',
+        async (_name, leaveEntry, ends) => {
+          onOpen.passkeyOnOpen.mockReturnValue(false);
+          const remove = await leaveEntry();
+          const ended = ends();
+          const before = hold();
+          mockStore.get.mockImplementationOnce(async () => {
+            await before.wait();
+            return undefined;
+          });
+          // Reads the store once and is held there, so what follows waits in the queue.
+          const swept = sweepDisplay();
+          await settle(before.reached);
+          expect(before.reached()).toBe(true);
+          remove();
+          const end = plant('other-tab', Date.now() + 1_900_000);
+          const other = [marker(), active()];
+          before.release();
+          await swept;
+          // The queue runs in order: once this one is done, so is the removal.
+          await sweepDisplay();
+          expect(stored()).toMatchObject({ token: 'other-tab', expiresAt: end });
+          expect([marker(), active()]).toEqual(other);
+          expect(mockLogout.mock.calls.map(([token]) => token)).toEqual(ended);
+        },
+      );
+
+      // The other tab signs in while the restore waits for wallet-api, so its marker is there before the removal is
+      // asked for.
+      it.each([false, true])(
+        'with the switch off, a refused restore leaves what another tab set while it waited (its entry written: %s)',
+        async (isWritten) => {
+          onOpen.passkeyOnOpen.mockReturnValue(false);
+          plant('refused');
+          plantDisplay();
+          let other: (string | null)[] = [];
+          mockCredentials.mockImplementationOnce(async () => {
+            const end = Date.now() + 1_900_000;
+            if (isWritten) plant('other-tab', end);
+            else otherTabSignsIn(end);
+            other = [marker(), active()];
+            throw Object.assign(new Error('refused'), { statusCode: 401 });
+          });
+          expect(await restoreOpenPasskey()).toBeUndefined();
+          expect(other).toHaveLength(2);
+          // The refused entry goes also while the other tab has not written its own yet: if that tab never does, nothing
+          // can give the refused entry its marker back.
+          expect(stored()?.token).toBe(isWritten ? 'other-tab' : undefined);
+          // The display copy of a refused entry goes at once; one of the other tab's account stays with its entry.
+          expect(mockStoreData.has(DISPLAY)).toBe(isWritten);
+          expect([marker(), active()]).toEqual(other);
+          expect(mockLogout).not.toHaveBeenCalled();
+        },
+      );
+
+      it('with the switch off, a refused restore beside a newer sign-in of another tab removes the entry also when the store cannot be read', async () => {
+        onOpen.passkeyOnOpen.mockReturnValue(false);
+        plant('refused');
+        plantDisplay();
+        let other: (string | null)[] = [];
+        mockCredentials.mockImplementationOnce(async () => {
+          other = otherTabSignsIn(Date.now() + 1_900_000);
+          mockStore.get.mockRejectedValueOnce(new Error('blocked'));
+          throw Object.assign(new Error('refused'), { statusCode: 401 });
+        });
+        expect(await restoreOpenPasskey()).toBeUndefined();
+        expect(stored()).toBeUndefined();
+        expect(mockStoreData.has(DISPLAY)).toBe(false);
+        expect([marker(), active()]).toEqual(other);
+      });
+
+      it('with the switch off, a keep without a reload secret leaves the entry another tab wrote meanwhile', async () => {
+        onOpen.passkeyOnOpen.mockReturnValue(false);
+        const end = Date.now() + 1_900_000;
+        mockReloadSecret.mockImplementationOnce(async () => {
+          plant('other-tab', end);
+          throw new Error('offline');
+        });
+        await keepOpenPasskey(signedIn('before', 'PRF'));
+        expect(stored()).toMatchObject({ token: 'other-tab', expiresAt: end });
+        expect(marker()).toBe(String(end));
+        expect(active()).not.toBeNull();
+      });
+
+      it('with the switch off, a sign-in locked during its write leaves the entry another tab wrote right after it', async () => {
+        onOpen.passkeyOnOpen.mockReturnValue(false);
+        const session = signedIn('before');
+        const write = hold();
+        const end = Date.now() + 1_900_000;
+        mockStore.set.mockImplementationOnce(async () => {
+          await write.wait();
+          plant('other-tab', end);
+        });
+        const kept = keepOpenPasskey(session);
+        await settle(write.reached);
+        expect(write.reached()).toBe(true);
+        const locked = forgetOpenPasskey(session.token);
+        write.release();
+        await kept;
+        await locked;
+        expect(stored()).toMatchObject({ token: 'other-tab', expiresAt: end });
+        expect(marker()).toBe(String(end));
+        expect(mockLogout.mock.calls).toEqual([[session.token]]);
+      });
+
+      it('with the switch off, a sign-in locked during its write removes what it wrote also when the store cannot be read', async () => {
+        onOpen.passkeyOnOpen.mockReturnValue(false);
+        const session = signedIn('before');
+        const write = holdEntryOf(session);
+        const kept = keepOpenPasskey(session);
+        await settle(write.reached);
+        expect(write.reached()).toBe(true);
+        const locked = forgetOpenPasskey(session.token);
+        // The read right after the write, and the one of the lock that follows.
+        mockStore.get.mockRejectedValueOnce(new Error('blocked')).mockRejectedValueOnce(new Error('blocked'));
+        write.release();
+        await kept;
+        await locked;
+        expect(stored()).toBeUndefined();
+      });
+
+      // A payment holds the lock of this page off while wallet-api is asked for its reload secret, and another tab signs
+      // in meanwhile: the later sign-in keeps the entry.
+      it.each([false, true])(
+        'with the switch off, a keep whose secret comes late leaves the sign-in of another tab (its entry written: %s)',
+        async (isWritten) => {
+          onOpen.passkeyOnOpen.mockReturnValue(false);
+          plant('earlier');
+          const end = Date.now() + 1_900_000;
+          let other: (string | null)[] = [];
+          mockReloadSecret.mockImplementationOnce(async () => {
+            if (isWritten) plant('other-tab', end);
+            else otherTabSignsIn(end);
+            other = [marker(), active()];
+            return { secret: SECRET };
+          });
+          const session = signedIn('before', 'PRF');
+          await keepOpenPasskey(session);
+          expect(other).toHaveLength(2);
+          expect(stored()?.token).toBe(isWritten ? 'other-tab' : undefined);
+          expect([marker(), active()]).toEqual(other);
+          await forgetOpenPasskey(session.token);
+          expect(stored()?.token).toBe(isWritten ? 'other-tab' : undefined);
+          expect([marker(), active()]).toEqual(other);
+          expect(mockLogout.mock.calls).toEqual([[session.token]]);
+        },
+      );
+
+      // A lock in another tab clears the marker while the keep removes the entry: the time of activity goes as well.
+      it('with the switch off, a keep without a reload secret clears the time when its marker went meanwhile', async () => {
+        onOpen.passkeyOnOpen.mockReturnValue(false);
+        const before = signedIn('before', 'PRF');
+        refuseSecretOf(before);
+        const removal = holdDelete(ENTRY);
+        const kept = keepOpenPasskey(before);
+        await settle(removal.reached);
+        expect(removal.reached()).toBe(true);
+        window.localStorage.removeItem(RELOAD_MARKER);
+        removal.release();
+        await kept;
+        expect([marker(), active()]).toEqual([null, null]);
+      });
+
+      it('with the switch off, a keep without a reload secret clears the time when its session is locked meanwhile', async () => {
+        onOpen.passkeyOnOpen.mockReturnValue(false);
+        const before = signedIn('before', 'PRF');
+        refuseSecretOf(before);
+        const removal = holdDelete(ENTRY);
+        const kept = keepOpenPasskey(before);
+        await settle(removal.reached);
+        expect(removal.reached()).toBe(true);
+        const locked = forgetOpenPasskey(before.token);
+        removal.release();
+        await kept;
+        await locked;
+        expect([marker(), active()]).toEqual([null, null]);
+        expect(mockLogout.mock.calls).toEqual([[before.token]]);
+      });
+
+      // The other tab signed in meanwhile and was locked before it wrote its entry: the earlier entry got its marker back,
+      // and its own time of activity where that tab knew it (forget). That is no later sign-in.
+      function earlierGetsItsMarkerBack(end: number, time?: string): void {
+        window.localStorage.setItem(RELOAD_MARKER, String(end));
+        if (time === undefined) window.localStorage.removeItem(RELOAD_ACTIVE);
+        else window.localStorage.setItem(RELOAD_ACTIVE, time);
+      }
+
+      it('with the switch off, a keep without a reload secret removes an earlier entry that got its marker back', async () => {
+        onOpen.passkeyOnOpen.mockReturnValue(false);
+        const end = plant('earlier');
+        mockReloadSecret.mockImplementationOnce(async () => {
+          earlierGetsItsMarkerBack(end);
+          throw new Error('offline');
+        });
+        await keepOpenPasskey(signedIn('before', 'PRF'));
+        expect(stored()).toBeUndefined();
+        expect([marker(), active()]).toEqual([null, null]);
+      });
+
+      it.each([false, true])(
+        'a sign-in of another tab during the write keeps its marker and its time (switch on: %s)',
+        async (switchOn) => {
+          onOpen.passkeyOnOpen.mockReturnValue(switchOn);
+          const session = signedIn('before');
+          const write = holdEntryOf(session);
+          const kept = keepOpenPasskey(session);
+          await settle(write.reached);
+          expect(write.reached()).toBe(true);
+          const other = otherTabSignsIn(Date.now() + 1_900_000);
+          write.release();
+          await kept;
+          expect([marker(), active()]).toEqual(other);
+          // With the switch on that tab writes over no entry it did not read, so this one is gone.
+          expect(stored()?.token).toBe(switchOn ? undefined : session.token);
+        },
+      );
+
+      // That tab got no lock in time and wrote its entry without it, before this page goes on.
+      it('with the switch on, a sign-in of another tab during the write keeps the entry it wrote over this one', async () => {
+        onOpen.passkeyOnOpen.mockReturnValue(true);
+        const session = signedIn('before');
+        const write = hold();
+        const end = Date.now() + 1_900_000;
+        mockStore.set.mockImplementationOnce(async () => {
+          await write.wait();
+          plant('other-tab', end);
+        });
+        const kept = keepOpenPasskey(session);
+        await settle(write.reached);
+        expect(write.reached()).toBe(true);
+        write.release();
+        await kept;
+        expect(stored()).toMatchObject({ token: 'other-tab', expiresAt: end });
+        expect(marker()).toBe(String(end));
+        expect(active()).not.toBeNull();
+      });
+
+      // A restore left by an unmount goes on, and wallet-api accepts its entry only after this page signed in anew.
+      it.each<[string, boolean]>([
+        ['its token', false],
+        ['its token', true],
+        ...(kind === 'PRF'
+          ? ([
+              ['its reload secret', false],
+              ['its reload secret', true],
+            ] as [string, boolean][])
+          : []),
+      ])(
+        'a restore that waits for %s opens nothing once this page signed in anew, so a lock still removes the new entry (switch on: %s)',
+        async (waitsFor, switchOn) => {
+          onOpen.passkeyOnOpen.mockReturnValue(switchOn);
+          onOpen.reloadedEntry.mockReturnValue(plant('before'));
+          const session = signedIn('after');
+          if (waitsFor === 'its token') {
+            mockCredentials.mockImplementationOnce(async () => {
+              await keepOpenPasskey(session);
+              return [];
+            });
+          } else {
+            mockReloadSecret.mockImplementationOnce(async () => {
+              await keepOpenPasskey(session);
+              return { secret: SECRET };
+            });
+          }
+          expect(await restoreOpenPasskey()).toBeUndefined();
+          expect(stored()?.token).toBe(session.token);
+          expect(marker()).toBe(String(stored()?.expiresAt));
+          await forgetOpenPasskey();
+          expect(stored()).toBeUndefined();
+          expect(marker()).toBeNull();
+          expect(mockLogout.mock.calls).toEqual([[session.token]]);
+        },
+      );
+
+      // A third tab signed in and was locked: the marker is gone, and the time that stands there is that tab's. An entry
+      // with that time would pass for a later sign-in than it is.
+      it('with the switch off, a sign-in whose marker went during the write gets its own time with it', async () => {
+        onOpen.passkeyOnOpen.mockReturnValue(false);
+        const session = signedIn('before');
+        const write = holdEntryOf(session);
+        const kept = keepOpenPasskey(session);
+        const time = active();
+        await settle(write.reached);
+        expect(write.reached()).toBe(true);
+        otherTabSignsIn(Date.now() + 1_900_000);
+        window.localStorage.removeItem(RELOAD_MARKER);
+        write.release();
+        await kept;
+        expect(time).not.toBeNull();
+        expect([marker(), active()]).toEqual([String(stored()?.expiresAt), time]);
+      });
+
+      // Switch on: the lock comes after the secret was asked for and before the write, so the earlier entry is still
+      // stored. It goes with this removal, and its session ends later (Invariant B).
+      it('with the switch on, a sign-in locked while it reads the store again removes the earlier entry and ends its session later', async () => {
+        onOpen.passkeyOnOpen.mockReturnValue(true);
+        plant('earlier');
+        const read = hold();
+        mockStore.get
+          .mockImplementationOnce(async () => stored())
+          .mockImplementationOnce(async () => {
+            const entry = stored();
+            await read.wait();
+            return entry;
+          });
+        const session = signedIn('before');
+        const kept = keepOpenPasskey(session);
+        await settle(read.reached);
+        expect(read.reached()).toBe(true);
+        const locked = forgetOpenPasskey(session.token);
+        read.release();
+        await kept;
+        await locked;
+        expect(mockStore.set).not.toHaveBeenCalled();
+        expect(stored()).toBeUndefined();
+        expect(delay.pending()).toBe(1);
+        await endsOnlyLater([session.token]);
+        await settle(() => mockLogout.mock.calls.length > 1);
+        expect(mockLogout.mock.calls).toEqual([[session.token], ['earlier']]);
+      });
+
+      // The Web Locks of a browser, as far as the entry needs them: one holder of a name at a time, in the order asked.
+      describe('with Web Locks', () => {
+        type Options = { signal?: AbortSignal };
+        type Locks = { request: <T>(name: string, options: Options, task: () => Promise<T>) => Promise<T> };
+        let locks: Locks;
+        beforeEach(() => {
+          const last = new Map<string, Promise<unknown>>();
+          locks = {
+            request: (name, _options, task) => {
+              const run = (last.get(name) ?? Promise.resolve()).then(task);
+              last.set(
+                name,
+                run.catch(() => undefined),
+              );
+              return run;
+            },
+          };
+          Object.defineProperty(navigator, 'locks', { value: locks, configurable: true });
+        });
+        afterEach(() => {
+          delete (navigator as { locks?: unknown }).locks;
+        });
+
+        // The other tab asks for the lock to write right after the store answered with the refused entry.
+        it('with the switch off, a refused restore leaves the entry another tab writes while the removal runs', async () => {
+          onOpen.passkeyOnOpen.mockReturnValue(false);
+          plant('refused');
+          const end = Date.now() + 1_900_000;
+          let written: Promise<unknown> | undefined;
+          mockCredentials.mockImplementationOnce(async () => {
+            otherTabSignsIn(end);
+            mockStore.get.mockImplementationOnce(async () => {
+              const read = stored();
+              written = locks.request(RELOAD_ENTRY_LOCK, {}, async () => plant('other-tab', end));
+              // Without the lock the write would land now.
+              await settle();
+              return read;
+            });
+            throw Object.assign(new Error('refused'), { statusCode: 401 });
+          });
+          expect(await restoreOpenPasskey()).toBeUndefined();
+          expect(written).toBeDefined();
+          await written;
+          expect(stored()).toMatchObject({ token: 'other-tab', expiresAt: end });
+          expect(marker()).toBe(String(end));
+          expect(active()).not.toBeNull();
+        });
+
+        it.each([false, true])(
+          'a sign-in writes its entry only once the removal of another tab gave the lock back (switch on: %s)',
+          async (switchOn) => {
+            onOpen.passkeyOnOpen.mockReturnValue(switchOn);
+            const removal = hold();
+            const removed = locks.request(RELOAD_ENTRY_LOCK, {}, removal.wait);
+            await settle(removal.reached);
+            const session = signedIn('after');
+            const kept = keepOpenPasskey(session);
+            await settle();
+            expect(mockStore.set).not.toHaveBeenCalled();
+            removal.release();
+            await removed;
+            await kept;
+            expect(stored()?.token).toBe(session.token);
+          },
+        );
+
+        it('with the switch off, a lock ends its session and removes its entry also when the browser refuses the Web Lock', async () => {
+          onOpen.passkeyOnOpen.mockReturnValue(false);
+          locks.request = () => Promise.reject(new Error('refused'));
+          const session = signedIn('locked');
+          await keepOpenPasskey(session);
+          expect(stored()?.token).toBe(session.token);
+          await forgetOpenPasskey(session.token);
+          expect(stored()).toBeUndefined();
+          expect(mockLogout.mock.calls).toEqual([[session.token]]);
+        });
+
+        // The other tab never gives the lock back: only the end of the wait ends the request.
+        it('with the switch off, a lock ends its session at once and removes its entry while another tab never gives the Web Lock back', async () => {
+          onOpen.passkeyOnOpen.mockReturnValue(false);
+          plant('locked');
+          let isAborted = false;
+          locks.request = (_name, { signal }) =>
+            new Promise((_resolve, reject) =>
+              signal?.addEventListener('abort', () => {
+                isAborted = true;
+                reject(new Error('aborted'));
+              }),
+            );
+          const locked = forgetOpenPasskey('locked');
+          await settle(() => mockLogout.mock.calls.length > 0);
+          expect(mockLogout.mock.calls).toEqual([['locked']]);
+          expect(isAborted).toBe(false);
+          await locked;
+          expect(isAborted).toBe(true);
+          expect(stored()).toBeUndefined();
+        });
+
+        it('a write that fails under the Web Lock is not tried again without it', async () => {
+          onOpen.passkeyOnOpen.mockReturnValue(false);
+          mockStore.set.mockRejectedValue(new Error('full'));
+          await keepOpenPasskey(signedIn('before'));
+          expect(mockStore.set).toHaveBeenCalledTimes(1);
+          expect(stored()).toBeUndefined();
+        });
+
+        // Another tab holds the lock: `reached` once this page waits for it as well.
+        function otherTabHolds(): { waits: () => boolean; release: () => void; done: Promise<void> } {
+          const held = hold();
+          const done = locks.request(RELOAD_ENTRY_LOCK, {}, held.wait);
+          const request = jest.spyOn(locks, 'request');
+          return { waits: () => request.mock.calls.length > 0, release: held.release, done };
+        }
+
+        // SEC-260: the sign-in of the other tab is locked before it wrote its entry, and gives the refused entry its
+        // marker and its time back while the removal here waits for the lock.
+        it('with the switch off, a refused entry goes also when its marker comes back before the removal runs', async () => {
+          onOpen.passkeyOnOpen.mockReturnValue(false);
+          const refusedEnd = plant('refused');
+          plantDisplay();
+          let other: ReturnType<typeof otherTabHolds> | undefined;
+          mockCredentials.mockImplementationOnce(async () => {
+            otherTabSignsIn(Date.now() + 1_900_000);
+            other = otherTabHolds();
+            throw Object.assign(new Error('refused'), { statusCode: 401 });
+          });
+          const restored = restoreOpenPasskey();
+          await settle(() => other?.waits() === true);
+          expect(other?.waits()).toBe(true);
+          otherTabSignsIn(refusedEnd);
+          other?.release();
+          expect(await restored).toBeUndefined();
+          expect(stored()).toBeUndefined();
+          expect(mockStoreData.has(DISPLAY)).toBe(false);
+          expect([marker(), active()]).toEqual([null, null]);
+        });
+
+        it('with the switch off, an entry that reached its idle end goes also when its marker comes back before the removal runs', async () => {
+          onOpen.passkeyOnOpen.mockReturnValue(false);
+          const idleEnd = plant('idle');
+          window.localStorage.setItem(RELOAD_ACTIVE, String(Date.now() - RELOAD_IDLE_MS - 1000));
+          const before = hold();
+          mockStore.get.mockImplementationOnce(async () => {
+            await before.wait();
+            return undefined;
+          });
+          const swept = sweepDisplay();
+          await settle(before.reached);
+          const removals = reloadRemovals();
+          start();
+          await settle(() => reloadRemovals() > removals);
+          expect(reloadRemovals()).toBeGreaterThan(removals);
+          otherTabSignsIn(Date.now() + 1_900_000);
+          const other = otherTabHolds();
+          before.release();
+          await settle(other.waits);
+          expect(other.waits()).toBe(true);
+          otherTabSignsIn(idleEnd);
+          other.release();
+          await swept;
+          await sweepDisplay();
+          expect(stored()).toBeUndefined();
+          expect([marker(), active()]).toEqual([null, null]);
+        });
+
+        it.each([false, true])(
+          'a sign-in locked while another tab writes leaves the entry of that tab (switch on: %s)',
+          async (switchOn) => {
+            onOpen.passkeyOnOpen.mockReturnValue(switchOn);
+            const other = otherTabHolds();
+            const session = signedIn('before');
+            const kept = keepOpenPasskey(session);
+            await settle(other.waits);
+            expect(other.waits()).toBe(true);
+            const locked = forgetOpenPasskey(session.token);
+            const end = plant('other-tab', Date.now() + 1_900_000);
+            other.release();
+            await kept;
+            await locked;
+            expect(mockStore.set).not.toHaveBeenCalled();
+            expect(stored()).toMatchObject({ token: 'other-tab', expiresAt: end });
+            expect(marker()).toBe(String(end));
+            expect(active()).not.toBeNull();
+          },
+        );
+
+        it('with the switch on, a sign-in locked while it waits for another tab removes the earlier entry and ends its session later', async () => {
+          onOpen.passkeyOnOpen.mockReturnValue(true);
+          plant('earlier');
+          const other = otherTabHolds();
+          const session = signedIn('before');
+          const kept = keepOpenPasskey(session);
+          await settle(other.waits);
+          expect(other.waits()).toBe(true);
+          const locked = forgetOpenPasskey(session.token);
+          other.release();
+          await kept;
+          await locked;
+          expect(mockStore.set).not.toHaveBeenCalled();
+          expect(stored()).toBeUndefined();
+          expect(delay.pending()).toBe(1);
+          await endsOnlyLater([session.token]);
+          await settle(() => mockLogout.mock.calls.length > 1);
+          expect(mockLogout.mock.calls).toEqual([[session.token], ['earlier']]);
+        });
+
+        // The other tab wrote its entry after this page read the store, and removes it again for the sign-in of this page.
+        it('with the switch on, a sign-in writes its entry after another tab removed the one it had just written', async () => {
+          onOpen.passkeyOnOpen.mockReturnValue(true);
+          plant('earlier');
+          const other = otherTabHolds();
+          mockStore.get.mockImplementationOnce(async () => {
+            const read = stored();
+            mockStoreData.set(ENTRY, { ...read, token: 'written-meanwhile' });
+            return read;
+          });
+          const session = signedIn('after');
+          const kept = keepOpenPasskey(session);
+          await settle(other.waits);
+          expect(other.waits()).toBe(true);
+          expect(stored()?.token).toBe('written-meanwhile');
+          mockStoreData.delete(ENTRY);
+          other.release();
+          await kept;
+          expect(stored()?.token).toBe(session.token);
+          expect(marker()).toBe(String(stored()?.expiresAt));
+        });
+
+        it.each([
+          ['its own time', true],
+          ['no time', false],
+        ])(
+          'with the switch off, a sign-in writes its entry over an earlier one that got its marker back with %s',
+          async (_name, hasTime) => {
+            onOpen.passkeyOnOpen.mockReturnValue(false);
+            const end = plant('earlier');
+            const earlierTime = String(Date.now() - 1000);
+            const other = otherTabHolds();
+            const session = signedIn('before');
+            const kept = keepOpenPasskey(session);
+            const time = active();
+            await settle(other.waits);
+            expect(other.waits()).toBe(true);
+            earlierGetsItsMarkerBack(end, hasTime ? earlierTime : undefined);
+            other.release();
+            await kept;
+            expect(stored()?.token).toBe(session.token);
+            expect(marker()).toBe(String(stored()?.expiresAt));
+            expect(time).not.toBeNull();
+            expect(active()).toBe(time);
+          },
+        );
+
+        // No other sign-in came, so no marker stands: the session that was locked is never written, not even for a moment.
+        it.each([false, true])(
+          'a sign-in locked while it waits for another tab writes nothing (switch on: %s)',
+          async (switchOn) => {
+            onOpen.passkeyOnOpen.mockReturnValue(switchOn);
+            const other = otherTabHolds();
+            const session = signedIn('before');
+            const kept = keepOpenPasskey(session);
+            await settle(other.waits);
+            expect(other.waits()).toBe(true);
+            const locked = forgetOpenPasskey(session.token);
+            other.release();
+            await kept;
+            await locked;
+            expect(mockStore.set).not.toHaveBeenCalled();
+            expect(stored()).toBeUndefined();
+            expect(marker()).toBeNull();
+            // With the switch off a lock that finds no entry leaves the time, as before (clearMarker): it opens nothing.
+            expect(active() === null).toBe(switchOn);
+            expect(mockLogout.mock.calls).toEqual([[session.token]]);
+          },
+        );
+
+        it.each([false, true])(
+          'a sign-in that waits while another tab signs in and writes leaves the entry of that tab (switch on: %s)',
+          async (switchOn) => {
+            onOpen.passkeyOnOpen.mockReturnValue(switchOn);
+            const other = otherTabHolds();
+            const kept = keepOpenPasskey(signedIn('before'));
+            await settle(other.waits);
+            expect(other.waits()).toBe(true);
+            const end = plant('other-tab', Date.now() + 1_900_000);
+            other.release();
+            await kept;
+            expect(mockStore.set).not.toHaveBeenCalled();
+            expect(stored()).toMatchObject({ token: 'other-tab', expiresAt: end });
+            expect(marker()).toBe(String(end));
+            expect(active()).not.toBeNull();
+          },
+        );
+
+        // The other tab asks for the lock to write right after the lock here read its own entry.
+        it('with the switch off, a lock leaves the entry another tab writes while it runs', async () => {
+          onOpen.passkeyOnOpen.mockReturnValue(false);
+          const session = signedIn('locked');
+          await keepOpenPasskey(session);
+          const end = Date.now() + 1_900_000;
+          otherTabSignsIn(end);
+          let written: Promise<unknown> | undefined;
+          mockStore.get.mockImplementationOnce(async () => {
+            const read = stored();
+            written = locks.request(RELOAD_ENTRY_LOCK, {}, async () => plant('other-tab', end));
+            // Without the lock the write would land now.
+            await settle();
+            return read;
+          });
+          await forgetOpenPasskey(session.token);
+          expect(written).toBeDefined();
+          await written;
+          expect(stored()).toMatchObject({ token: 'other-tab', expiresAt: end });
+          expect(marker()).toBe(String(end));
+          expect(mockLogout.mock.calls).toEqual([[session.token]]);
+        });
+      });
+
+      // A read before the removal would let the write of another tab land between the two.
+      it('with the switch off, a refused entry without a newer sign-in goes without another read of the store', async () => {
+        onOpen.passkeyOnOpen.mockReturnValue(false);
+        plant('refused');
+        mockCredentials.mockImplementationOnce(async () => {
+          mockStore.get.mockClear();
+          throw Object.assign(new Error('refused'), { statusCode: 401 });
+        });
+        expect(await restoreOpenPasskey()).toBeUndefined();
+        expect(mockStore.get).not.toHaveBeenCalled();
+        expect(stored()).toBeUndefined();
+        expect([marker(), active()]).toEqual([null, null]);
+      });
+
+      // The restore was left by an unmount, and wallet-api refuses its entry only after this page signed in anew.
+      it.each([false, true])(
+        'a refused restore leaves a newer sign-in of this page its own, so a lock still removes its entry (switch on: %s)',
+        async (switchOn) => {
+          onOpen.passkeyOnOpen.mockReturnValue(switchOn);
+          onOpen.reloadedEntry.mockReturnValue(plant('refused'));
+          const session = signedIn('after');
+          mockCredentials.mockImplementationOnce(async () => {
+            await keepOpenPasskey(session);
+            throw Object.assign(new Error('refused'), { statusCode: 401 });
+          });
+          expect(await restoreOpenPasskey()).toBeUndefined();
+          expect(stored()?.token).toBe(session.token);
+          expect(marker()).toBe(String(stored()?.expiresAt));
+          await forgetOpenPasskey();
+          expect(stored()).toBeUndefined();
+          expect(marker()).toBeNull();
+          expect(mockLogout.mock.calls).toEqual([[session.token]]);
+        },
+      );
+
+      // The stored entry ended or is malformed, and this page signs in while the restore reads it.
+      it.each([
+        ['an ended entry', false],
+        ['an ended entry', true],
+        ['a malformed entry', false],
+        ['a malformed entry', true],
+      ])(
+        'a restore that reads %s leaves a sign-in of this page during that read (switch on: %s)',
+        async (name, switchOn) => {
+          onOpen.passkeyOnOpen.mockReturnValue(switchOn);
+          onOpen.reloadedEntry.mockReturnValue(plant('before', Date.now() - 1000));
+          if (name === 'a malformed entry') mockStoreData.set(ENTRY, { v: RELOAD_VERSION });
+          const session = signedIn('after');
+          mockStore.get.mockImplementationOnce(async () => {
+            const read = stored();
+            await keepOpenPasskey(session);
+            return read;
+          });
+          expect(await restoreOpenPasskey()).toBeUndefined();
+          expect(stored()?.token).toBe(session.token);
+          expect(marker()).toBe(String(stored()?.expiresAt));
+          await forgetOpenPasskey();
+          expect(stored()).toBeUndefined();
+          expect(marker()).toBeNull();
+          expect(mockLogout.mock.calls).toEqual([[session.token]]);
+        },
+      );
+
+      it.each([false, true])(
+        'with the switch off, a restore that reads a malformed entry leaves the sign-in of another tab during that read (a marker before: %s)',
+        async (hasMarker) => {
+          onOpen.passkeyOnOpen.mockReturnValue(false);
+          plant('malformed');
+          if (!hasMarker) window.localStorage.removeItem(RELOAD_MARKER);
+          mockStoreData.set(ENTRY, { v: RELOAD_VERSION });
+          const end = Date.now() + 1_900_000;
+          mockStore.get.mockImplementationOnce(async () => {
+            const read = stored();
+            plant('other-tab', end);
+            return read;
+          });
+          expect(await restoreOpenPasskey()).toBeUndefined();
+          expect(stored()).toMatchObject({ token: 'other-tab', expiresAt: end });
+          expect(marker()).toBe(String(end));
+          expect(active()).not.toBeNull();
+        },
+      );
+
+      // SEC-260: another tab signs in before the removal of an idle entry runs, and never writes its entry. The idle entry
+      // goes all the same, and the marker and the time of that sign-in never open one.
+      it('with the switch off, an idle entry never opens with the marker and the time of a sign-in that wrote no entry', async () => {
+        onOpen.passkeyOnOpen.mockReturnValue(false);
+        plant('idle');
+        window.localStorage.setItem(RELOAD_ACTIVE, String(Date.now() - RELOAD_IDLE_MS - 1000));
+        const before = hold();
+        mockStore.get.mockImplementationOnce(async () => {
+          await before.wait();
+          return undefined;
+        });
+        // Reads the store once and is held there, so the removal waits in the queue.
+        const swept = sweepDisplay();
+        await settle(before.reached);
+        expect(before.reached()).toBe(true);
+        const removals = reloadRemovals();
+        start();
+        await settle(() => reloadRemovals() > removals);
+        expect(reloadRemovals()).toBeGreaterThan(removals);
+        const end = Date.now() + 1_900_000;
+        const other = otherTabSignsIn(end);
+        before.release();
+        await swept;
+        await sweepDisplay();
+        expect([marker(), active()]).toEqual(other);
+        expect(stored()).toBeUndefined();
+        // Without a page that removed it, the idle entry is still stored: it does not open either.
+        plant('idle', end + 777);
+        otherTabSignsIn(end);
+        expect(await restoreOpenPasskey()).toBeUndefined();
+        expect(mockCredentials).not.toHaveBeenCalled();
+        // The entry of that sign-in, once written, is asked for as usual.
+        plant('other-tab', end);
+        mockCredentials.mockRejectedValueOnce(Object.assign(new Error('offline'), { statusCode: 0 }));
+        await restoreOpenPasskey();
+        expect(mockCredentials).toHaveBeenCalledTimes(1);
+      });
+
+      // A sign-in of this page is locked before it wrote its entry: the entry before it gets its marker back with its own
+      // time of activity, not with the one of that sign-in (SEC-260).
+      it.each([
+        ['an idle entry idle', RELOAD_IDLE_MS + 1000, 0],
+        ['an entry in use open', 1000, 1],
+      ])(
+        'with the switch off, the lock of a sign-in that wrote no entry of an earlier session leaves %s',
+        async (_name, idleFor, asked) => {
+          onOpen.passkeyOnOpen.mockReturnValue(false);
+          const end = plant('before');
+          const time = String(Date.now() - idleFor);
+          window.localStorage.setItem(RELOAD_ACTIVE, time);
+          const removal = holdDelete(DISPLAY);
+          const session = signedIn('after');
+          void keepOpenPasskey(session);
+          await settle(removal.reached);
+          expect(removal.reached()).toBe(true);
+          const locked = forgetOpenPasskey(session.token);
+          removal.release();
+          await locked;
+          expect(stored()?.token).toBe('before');
+          expect([marker(), active()]).toEqual([String(end), time]);
+          mockCredentials.mockRejectedValueOnce(Object.assign(new Error('offline'), { statusCode: 0 }));
+          expect(await restoreOpenPasskey()).toBeUndefined();
+          expect(mockCredentials).toHaveBeenCalledTimes(asked);
+        },
+      );
+
+      it('with the switch off, an entry of an earlier session whose time is not known counts as idle after such a lock', async () => {
+        onOpen.passkeyOnOpen.mockReturnValue(false);
+        const end = plant('before');
+        window.localStorage.setItem(RELOAD_MARKER, String(end + 777));
+        const removal = holdDelete(DISPLAY);
+        const session = signedIn('after');
+        void keepOpenPasskey(session);
+        await settle(removal.reached);
+        expect(removal.reached()).toBe(true);
+        const locked = forgetOpenPasskey(session.token);
+        removal.release();
+        await locked;
+        expect([marker(), active()]).toEqual([String(end), null]);
+      });
+
+      it('with the switch off, such a lock leaves the marker and the time another tab set meanwhile', async () => {
+        onOpen.passkeyOnOpen.mockReturnValue(false);
+        plant('before');
+        const removal = holdDelete(DISPLAY);
+        const session = signedIn('after');
+        void keepOpenPasskey(session);
+        await settle(removal.reached);
+        expect(removal.reached()).toBe(true);
+        const locked = forgetOpenPasskey(session.token);
+        const other = otherTabSignsIn(Date.now() + 1_900_000);
+        removal.release();
+        await locked;
+        expect([marker(), active()]).toEqual(other);
+      });
+
+      it('with the switch off, an entry whose marker names an end that passed is removed and never opened', async () => {
+        onOpen.passkeyOnOpen.mockReturnValue(false);
+        plant('earlier');
+        window.localStorage.setItem(RELOAD_MARKER, String(Date.now() - 1000));
+        expect(await restoreOpenPasskey()).toBeUndefined();
+        expect(mockCredentials).not.toHaveBeenCalled();
+        expect(stored()).toBeUndefined();
+        expect(mockLogout.mock.calls).toEqual([['earlier']]);
+      });
+
+      it('with the switch off, the display copy shows only for the entry the marker names', async () => {
+        onOpen.passkeyOnOpen.mockReturnValue(false);
+        const end = plant('copied');
+        plantDisplay();
+        mockDeviceUnlockUntil.mockResolvedValue(new Date(Date.now() + 60_000));
+        expect(await restoreWalletDisplay()).toMatchObject({ entry: 'copied', end });
+        otherTabSignsIn(end + 777);
+        expect(await restoreWalletDisplay()).toBeUndefined();
+      });
+
+      it('with the switch off, a lock by the token of an entry this page did not keep leaves the marker of another tab', async () => {
+        onOpen.passkeyOnOpen.mockReturnValue(false);
+        plant('not-kept-here');
+        const other = otherTabSignsIn(Date.now() + 1_900_000);
+        await forgetOpenPasskey('not-kept-here');
+        expect(stored()).toBeUndefined();
+        expect([marker(), active()]).toEqual(other);
+        expect(mockLogout.mock.calls).toEqual([['not-kept-here']]);
       });
 
       // A keep whose store write failed gives its marker up (Invariant C) after it read the store once more. That read is
