@@ -57,7 +57,7 @@ export default function SupportNew({
   const { translate } = useSettingsContext();
   const t = (key: string) => translate('screens/home', key);
   // The page reads the account itself on arrival: the user context of the SDK keeps no error when its own read fails
-  // (reloadUser catches nothing), so the page could not tell a failed read from one that is still running.
+  // (reloadUser only logs it), so the page could not tell a failed read from one that is still running.
   const { getUser } = useUser();
   const [account, setAccount] = useState<TicketAccess | 'loading' | 'failed'>('loading');
   // The tickets of the account, which the note of the form needs (a message that joins a ticket). They are read on
