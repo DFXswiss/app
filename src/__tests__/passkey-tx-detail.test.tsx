@@ -281,7 +281,11 @@ describe('PasskeyTxDetail', () => {
         </GlassDesignContext.Provider>,
       );
       await act(async () => undefined);
-      await act(async () => void fireEvent.click(screen.getByRole('button', REOPEN)));
+      // As in a browser, the pressed button has the focus (fireEvent alone leaves it on the title).
+      const reopen = screen.getByRole('button', REOPEN);
+      act(() => reopen.focus());
+      expect(reopen).toHaveFocus();
+      await act(async () => void fireEvent.click(reopen));
       expect(screen.getByTestId('ocp')).toBeInTheDocument();
       expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(/^Send$/);
       // The pressed button is gone, so the focus is on the title.
@@ -289,10 +293,15 @@ describe('PasskeyTxDetail', () => {
       expect(screen.getByRole('main')).toHaveClass('passkey-tx-main');
       const back = screen.getByRole('button', { name: 'Back' });
       expect(back).toHaveAttribute('data-glass', 'back');
+      act(() => back.focus());
+      expect(back).toHaveFocus();
       await act(async () => void fireEvent.click(back));
       expect(screen.queryByTestId('ocp')).not.toBeInTheDocument();
       expect(screen.getByRole('button', REOPEN)).toBeInTheDocument();
       expect(onBack).not.toHaveBeenCalled();
+      // Back is the same button on both pages: the focus leaves it for the title of the transaction.
+      expect(screen.getByRole('heading', { level: 1 })).not.toHaveTextContent(/^Send$/);
+      expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
     });
 
     // The page stays as it is; only what wallet-api's switch decides is not offered from an older answer.
