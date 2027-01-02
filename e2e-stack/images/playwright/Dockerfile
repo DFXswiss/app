@@ -45,6 +45,9 @@ COPY src/config/features ./app-source/features/
 COPY scripts/build.sh ./app-source/build.sh
 # The default maximum response time, by which the run on a real environment marks a request as slow (SLOW_MS there).
 COPY scripts/test-runs/entries.js ./app-source/entries.js
+# The app's translation files: a failed test of a run on a real environment keeps a heading only when it is one of
+# their fixed texts (specs/fixtures/failure-evidence.ts).
+COPY src/translations/languages ./app-source/languages/
 
 # Every process of the container, so each browser a spec starts has it.
 COPY --from=hide-sme /hide-sme.so /usr/local/lib/hide-sme.so

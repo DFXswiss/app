@@ -25,6 +25,7 @@ import {
   createSell,
   createUser,
   expect,
+  fulfillRealResponseAfterGate,
   normPath,
   openScreen,
   openToAnonymousInvoices,
@@ -36,6 +37,7 @@ import {
   trackRow,
   waitForRow,
 } from './fixtures';
+import { recordCopiedTexts } from './fixtures/wallet-connect';
 
 // ---------------------------------------------------------------------------
 // Types & helpers
@@ -2257,6 +2259,60 @@ test.describe('Payment links / routes / invoice', () => {
       timeout: 15000,
     });
     await expect(page.getByPlaceholder(isPayer ? 'Invoice number' : 'Invoice ID')).toBeDisabled();
+  });
+
+  // The answers are those of the real API; only the delivery of the first one waits until the second one is there.
+  test('/invoice: Copy Link keeps the invoice shown when an earlier answer arrives last', async ({ page }) => {
+    const user = await createUser({ tag: 'pl-invoice-late', language: 'EN', kycLevel: 30, completePersonalData: true });
+    const pl = await createPaymentLink(user.jwt, { tag: 'pl-invoice-late', label: 'e2e-invoice-late' });
+    await openToAnonymousInvoices(user.userDataId);
+    const [earlier, shown] = [`RE-${pl.routeId}-1`, `RE-${pl.routeId}-2`];
+
+    const isCheckOf = (url: string, invoice: string): boolean =>
+      url.includes('/paymentLink/payment?') && new URL(url).searchParams.get('message') === invoice;
+    let release: () => void = () => undefined;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    await page.route(
+      (url) => isCheckOf(url.href, earlier),
+      (route) => fulfillRealResponseAfterGate(route, released),
+    );
+
+    const copied = await recordCopiedTexts(page);
+    await page.goto(`/invoice?recipient=${pl.routeId}`);
+    await waitForPublicPath(page, '/invoice');
+    const invoiceId = page.getByPlaceholder('Invoice ID');
+    const copyLink = page.getByRole('button', { name: 'Copy Link', exact: true });
+    await expect(invoiceId).toBeEnabled({ timeout: 15000 });
+
+    const earlierCheck = page.waitForRequest((request) => isCheckOf(request.url(), earlier));
+    await invoiceId.fill(earlier);
+    await page.getByPlaceholder('Amount').fill('21');
+    await earlierCheck;
+    await expect(copyLink).toBeDisabled();
+
+    await invoiceId.fill(shown);
+    await expect(copyLink).toBeEnabled({ timeout: 15000 });
+
+    const earlierAnswer = page.waitForResponse((response) => isCheckOf(response.url(), earlier));
+    release();
+    const late = await earlierAnswer;
+    expect(late.status(), 'the held answer must be a payment the page could show').toBe(200);
+    await late.finished();
+    // two frames: the page has handled the late answer
+    await page.evaluate(
+      () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+    );
+
+    await expect(copyLink).toBeEnabled();
+    await copyLink.click();
+    await expect.poll(() => copied.length, { timeout: 10000 }).toBe(1);
+    const link = new URL(copied[0]);
+    expect(link.pathname).toBe('/pl');
+    expect(['routeId', 'message', 'amount'].map((key) => link.searchParams.get(key))).toEqual([
+      String(pl.routeId),
+      shown,
+      '21',
+    ]);
   });
 
   // Reached from /routes by "Create Invoice", the first Back returns to /routes (with the push it stayed on /invoice).

@@ -34,6 +34,11 @@
  * And in a child run of specs/environment-checks/cut-script.check.ts: a page script whose answer breaks off in its body
  * is failed by the guard's own client, logged `failed` with Node's error code, when the guard took it, how long it ran
  * and how many bytes had arrived, and the browser reports the abort as net::ERR_FAILED.
+ * And in a child run of specs/environment-checks/failure-evidence.check.ts: a failed test keeps the navigations of its
+ * page's main frame (as Playwright reports them and as the page reports its own history calls and popstate), the address
+ * the page reads itself, its headings and a picture, in its log and in its evidence file, with no text that can be
+ * data: a heading only when it is a fixed text of the app, of an address only the fixed route segments and the known
+ * parameter names, never a title; a passed test keeps nothing (fixtures/failure-evidence.ts).
  * And in a child run of specs/environment-checks/challenge-redirect.check.ts: a company challenge the guard received
  * through any redirect, also a round trip A -> B -> A back to the address asked, carries the final address in the
  * guard's header, and the test wallet gives it no signature, while the same challenge answered directly is signed, also
@@ -58,12 +63,15 @@ import * as path from 'path';
 import { expect, test } from '@playwright/test';
 import {
   runStandIn,
+  STAND_IN_ACCOUNT_ID,
   STAND_IN_COMMIT,
   STAND_IN_SECRET,
+  standInReads,
   startStandIn,
   type ListSource,
   type StandIn,
 } from './fixtures/environment-stand-in';
+import { EVIDENCE_FILE, type FailureEvidence } from './fixtures/failure-evidence';
 import {
   budgetSkipReason,
   creationCall,
@@ -81,6 +89,13 @@ import {
   type RunWalletMarker,
 } from './fixtures/run-wallet';
 import { HELD_REASON, heldRecord, REQUEST_KEYS, type AllowedRequest } from './fixtures/test-environments';
+
+function pathsBelow(dir: string): string[] {
+  if (!fs.existsSync(dir)) return [];
+  return fs
+    .readdirSync(dir, { withFileTypes: true })
+    .flatMap((entry) => (entry.isDirectory() ? pathsBelow(path.join(dir, entry.name)) : [path.join(dir, entry.name)]));
+}
 
 function filesBelow(dir: string): string[] {
   if (!fs.existsSync(dir)) return [];
@@ -122,7 +137,9 @@ test.describe('Run mode in the browser (local stand-in)', () => {
     expect(report).toContain(
       '; the app reported StandInError on /swap (build stand-in-build): stand-in failure for [removed] token=[removed]',
     );
-    expect(report).not.toContain('4242');
+    // The account in no problem of the run at all. Its ten digits are in no address: a port has at most five.
+    expect(report).not.toContain(String(STAND_IN_ACCOUNT_ID));
+    expect(problems).not.toContain(String(STAND_IN_ACCOUNT_ID));
     expect(report).not.toContain('stand-in stack line');
     expect(report).not.toContain('example.com');
     expect(standIn.hits).not.toContain('POST /v1/log/clientError');
@@ -346,7 +363,8 @@ test.describe('Run mode in the browser (local stand-in)', () => {
       // Neither the log nor the output of the run holds the value or the address the redirect named.
       for (const text of [refused.stdout, refused.stderr]) {
         expect(text).not.toContain(STAND_IN_SECRET);
-        expect(text).not.toContain(outsideHost);
+        // The second server's own address: a longer port that only begins with its digits is another address.
+        expect(text).not.toMatch(new RegExp(`${outsideHost.replace(/\./g, '\\.')}(?!\\d)`));
       }
     }
 
@@ -468,6 +486,121 @@ test.describe('Run mode in the browser (local stand-in)', () => {
     expect(
       result.lines.filter((line) => line.type === 'console' && String(line.text).includes('net::ERR_FAILED')).length,
     ).toBeGreaterThanOrEqual(1);
+  });
+
+  test('a failed test keeps its navigations, its own address, its headings and a picture; a passed one keeps nothing', async () => {
+    test.setTimeout(180_000);
+    const result = await runStandIn({
+      standIn,
+      specs: { 'failure-evidence.check.ts': true },
+      allowed: [
+        ...standInReads(standIn.host),
+        { method: 'GET', host: standIn.host, path: '/static/js/*', why: 'the script files of the stand-in build' },
+      ],
+    });
+    expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(1);
+    const FAILED = 'a failed test keeps where its page went and what it showed';
+    const PASSED = 'a passed test keeps nothing';
+    expect(result.lines.filter((line) => line.type === 'test').map((line) => [testName(line), line.result])).toEqual([
+      [FAILED, 'failed'],
+      [PASSED, 'passed'],
+    ]);
+    // The failure is the check's own; the guard and the evidence added none.
+    expect(result.lines.find((line) => line.type === 'run')?.problems, result.stderr).toEqual([]);
+
+    // One evidence file, in the output directory of the failed test, with its picture beside it.
+    const files = pathsBelow(result.outputDir);
+    const evidenceFiles = files.filter((file) => path.basename(file) === EVIDENCE_FILE);
+    expect(evidenceFiles, `evidence files in ${result.outputDir}`).toHaveLength(1);
+    const text = fs.readFileSync(evidenceFiles[0], 'utf8');
+    const evidence = JSON.parse(text) as FailureEvidence;
+    expect(evidence.status).toBe('failed');
+    // The name of the test: its spec file and its title, both as the file has them.
+    expect(evidence.test).toMatch(/^[\w/.-]*failure-evidence\.check\.ts > /);
+    expect(evidence.test.split(' > ').pop()).toBe(FAILED);
+    expect(evidence.pages).toHaveLength(1);
+    const [page] = evidence.pages;
+    // The address the page ended on: the page's own reading and Playwright's agree. An address keeps the origin of the
+    // run, the fixed route segments of the app and the parameter names the app knows, and no value but a language
+    // and a route: the path of the read, the name `token` and every value of `feature` are gone.
+    const first = `${standIn.url}/[removed]/[removed]?[removed]=[removed]&feature=[removed]`;
+    const ended = `${standIn.url}/connect?feature=[removed]&first-name=[removed]&[removed]=[removed]`;
+    expect(page).toMatchObject({
+      page: 1,
+      frame_url: ended,
+      in_page_url: ended,
+      idx: 0,
+      // The heading that is a fixed text of the app's translation files is written; the two that are data (a name, a
+      // file name) are counted, and the hidden one is none.
+      headings: ['Continue'],
+      headings_unknown: 2,
+      state_error: null,
+      screenshot: 'failure-evidence-page-1.png',
+      screenshot_error: null,
+      navigations_dropped: 0,
+    });
+    expect(fs.statSync(path.join(path.dirname(evidenceFiles[0]), 'failure-evidence-page-1.png')).size).toBeGreaterThan(
+      0,
+    );
+    // What the page reported itself, in its order: each call with the address it left the page on; the value of the
+    // route in the pushed path, its session and its fragment are gone, and the fixed segments around it stay.
+    const pushed = `${standIn.url}/tx/[removed]/assign?feature=[removed]&session=[removed]`;
+    const replaced = `${standIn.url}/buy?feature=[removed]&route=/wallet/receive&lang=de`;
+    expect(
+      page.navigations
+        .filter((entry) => entry.source !== 'framenavigated')
+        .map((entry) => [entry.source, entry.url, entry.idx, entry.threw]),
+    ).toEqual([
+      ['pushState', pushed, 1, null],
+      ['replaceState', replaced, 1, null],
+      ['popstate', first, null, null],
+      ['replaceState', ended, 0, null],
+    ]);
+    // The frames that made each call: the push came from a script file the app's origin delivered to the page as a
+    // script in this run, so its address is written; the replace came from an address of the same form that was
+    // answered as a page, so only the marker stands there. The frames of the test's own script have no address.
+    const calls = page.navigations.filter((entry) => entry.source === 'pushState' || entry.source === 'replaceState');
+    expect(calls[0].stack).toEqual([
+      expect.stringMatching(
+        new RegExp(`^${standIn.url.replace(/\./g, '\\.')}/static/js/main\\.0a1b2c3d\\.js:\\d+:\\d+$`),
+      ),
+    ]);
+    expect(calls[1].stack).toEqual([expect.stringMatching(/^\[other script\]:\d+:\d+$/)]);
+    expect(text).not.toContain('7.0a1b2c3d.chunk.js');
+    // What Playwright saw from outside: the load and each move inside the document.
+    expect(page.navigations.filter((entry) => entry.source === 'framenavigated').map((entry) => entry.url)).toEqual([
+      first,
+      pushed,
+      replaced,
+      first,
+      ended,
+    ]);
+    for (const entry of page.navigations) expect(Number.isNaN(Date.parse(entry.time)), entry.time).toBe(false);
+
+    // The log of the failed test carries the same: a line per navigation and one for the page.
+    const navigationLines = result.lines.filter((line) => line.type === 'navigation');
+    expect(navigationLines.map((line) => [testName(line), line.page, line.source, line.url])).toEqual(
+      page.navigations.map((entry) => [FAILED, 1, entry.source, entry.url]),
+    );
+    expect(result.lines.filter((line) => line.type === 'failure-evidence')).toEqual([
+      expect.objectContaining({
+        page: 1,
+        frame_url: ended,
+        in_page_url: ended,
+        headings: ['Continue'],
+        headings_unknown: 2,
+        screenshot: 'failure-evidence-page-1.png',
+        navigations: page.navigations.length,
+      }),
+    ]);
+
+    // No data text of the page reached the log or the evidence file: not the planted value of the addresses, of the
+    // heading and of the title, not the name and the file name the page showed as headings, not the title, and not
+    // the hidden heading.
+    for (const kept of [text, result.stdout, result.stderr]) {
+      const dataTexts = ['evidence-planted-value', 'Erika', 'Mustermann', 'statement-2027', 'Statement of'];
+      for (const data of [...dataTexts, 'Hidden heading']) expect(kept, data).not.toContain(data);
+    }
   });
 
   test('a spec reaches only the listed members of its fixtures: _innerFetch is refused and its write never leaves', async () => {
