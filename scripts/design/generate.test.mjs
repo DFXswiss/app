@@ -228,7 +228,12 @@ test('the light checks run the design checks', () => {
     assert.ok(step.includes(`--test-coverage-include='${script}.mjs'`), script);
     assert.ok(step.includes(` ${script}.test.mjs`), script);
   }
-  // The design rules have no command of their own in the step: a test of the inventory's run checks the repository.
+  // The design rules have no command of their own in the workflow. The linter runs them, and with the base branch, which is
+  // fetched after it, a test that the inventory's test file loads.
+  const { scripts } = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8'));
+  assert.ok(lint.includes('\n        run: npm run lint\n'));
+  assert.match(scripts.lint, /^npm run design:check && eslint /);
+  assert.equal(scripts['design:check'], 'node scripts/checks/design-rules.mjs');
   const inventoryTest = readFileSync(join(REPO_ROOT, 'scripts/checks/page-inventory.test.mjs'), 'utf8');
   assert.match(inventoryTest, /^import '\.\/design-rules\.test\.mjs';$/m);
 });

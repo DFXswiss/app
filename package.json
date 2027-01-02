@@ -98,7 +98,7 @@
     "widget:dev": "./scripts/build-widget.sh dev",
     "widget:loc": "./scripts/build-widget.sh loc",
     "widget:stg": "./scripts/build-widget.sh stg",
-    "lint": "eslint \"{src,apps,libs,test}/**/*.{ts,tsx}\" \"functions/**/*.js\" --no-fix --max-warnings 0",
+    "lint": "npm run design:check && eslint \"{src,apps,libs,test}/**/*.{ts,tsx}\" \"functions/**/*.js\" --no-fix --max-warnings 0",
     "lint:fix": "eslint \"{src,apps,libs,test}/**/*.{ts,tsx}\" --fix",
     "format:md": "prettier --write \"**/*.md\"",
     "format:md:check": "prettier --check \"**/*.md\"",

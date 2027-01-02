@@ -13,8 +13,8 @@
  * migrated page uses it. With --base-ref the list is compared with that commit: an entry more is red, and so is a page
  * that was migrated there and is not any more. An open page whose screen is not in the list is red without a base.
  *
- * In the light checks a test of design-rules.test.mjs runs the check on the repository, with the arguments of
- * argsOfWorkflow; page-inventory.test.mjs loads that file.
+ * `npm run lint` runs the check without a base. In the light checks the base branch is fetched only after that, so there a
+ * test of design-rules.test.mjs, which page-inventory.test.mjs loads, runs it again with the arguments of argsOfWorkflow.
  */
 
 import { execFileSync } from 'node:child_process';
