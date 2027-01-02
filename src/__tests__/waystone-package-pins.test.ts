@@ -30,7 +30,8 @@ import { join } from 'path';
 // the sign-in that adds one to exactly one account (`addressStatus`, `accountId` and `token` of `authenticate`), which
 // 2.0.0-beta.63 keeps. Core and react 2.0.0-beta.56 between those and 2.0.0-beta.63 were the release of
 // DFXswiss/packages#471 (their `gitHead` ea2236d8): `AuthWalletType.WEB_WALLET`, the wallet type the passkey wallet
-// names at its DFX sign-in (wallet-type-capability.util.ts).
+// names at its DFX sign-in (wallet-type-capability.util.ts). React has the calls of the asset page (`getAssetPrice`,
+// `getAssetPriceHistory`, `getAssetPosition`, DFXswiss/packages#445) since 2.0.0-beta.23 (`gitHead` e6e34b2a).
 // Before them, wallet 2.0.0-beta.14 was the release of DFXswiss/packages#410 (merge
 // 94366d2b, release commit 2bb56c59, its `gitHead`): a sign-in may start without a click when the caller asks for it
 // (`withoutUserActivation`, the prompt /wallet opens by itself). Since 2.0.0-beta.5 it also has the check between the

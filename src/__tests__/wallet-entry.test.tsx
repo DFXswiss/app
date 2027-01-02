@@ -442,6 +442,13 @@ describe('/wallet passkey entry', () => {
     expect(getMode('/wallet')).toBe(SpecialMode.WALLET);
   });
 
+  it('treats the page of an asset as the wallet entry and nothing else', () => {
+    expect(getMode('/wallet/asset/BTC')).toBe(SpecialMode.WALLET);
+    expect(getMode('/wallet/asset/test:BTC')).toBe(SpecialMode.WALLET);
+    expect(getMode('/wallet/asset/BTC/more')).toBeUndefined();
+    expect(getMode('/wallet/asset')).toBeUndefined();
+  });
+
   // The router matches /Wallet as /wallet; the wallet does too, so no letter case shows the main app's grid.
   it('treats a wallet route in any letter case as the wallet entry, keeping the case of a txid', () => {
     expect(getMode('/Wallet')).toBe(SpecialMode.WALLET);

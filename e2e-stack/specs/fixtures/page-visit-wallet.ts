@@ -234,7 +234,8 @@ export function walletOrigin(name: string): [path: string, text: string, keeps?:
   return name === '/wallet' ? ['/wallet/receive', glassOn() ? 'Copy' : 'Bank purchase'] : ['/wallet', 'Your assets'];
 }
 
-/** Leaves `page` on the page `origin` of the new wallet; gives `path` with the payment it received as its `{txid}`. */
+/** Leaves `page` on the page `origin` of the new wallet; gives `path` with the payment it received as its `{txid}`
+ *  and Bitcoin as its `{asset}`. */
 export async function openPageVisitWallet(page: Page, origin: string, path: string): Promise<string> {
   await writeChainAndPrices();
   const device = await installPrfAuthenticator(page);
@@ -268,5 +269,5 @@ export async function openPageVisitWallet(page: Page, origin: string, path: stri
   await writePortfolio(accountId);
   if (path === '/wallet/support/ticket') await chooseTicket(page);
   await openInApp(page, origin);
-  return path.replace('{txid}', history[0].historyId as string);
+  return path.replace('{txid}', history[0].historyId as string).replace('{asset}', 'BTC');
 }
