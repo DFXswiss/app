@@ -800,9 +800,13 @@ function removeQueued(
 // (`removedEnd` undefined): the device keeps no
 // time of the user's last activity for it (SEC-260) and no marker of it. Both go unless a marker in the future names
 // another entry that is still kept, another tab's or the one this page keeps; the marker of this document's reload
-// proof names the entry the reload left, which is no other tab's.
+// proof names the entry the reload left, which is no other tab's. The marker of the session this page keeps stays also
+// when it is equal to `removedEnd`: two sessions can end at the same time (a token ends at a whole second), and a removal
+// that was queued before the sign-in runs after it set its marker and its time. A lock of that session unsets `keptToken`
+// before its removal is queued, so its own marker still goes.
 function clearAfterRemoval(removedEnd: unknown): void {
   const marker = readMarker();
+  if (keptToken !== undefined && marker !== undefined && marker === keptEnd && marker > Date.now()) return;
   const keptElsewhere = (marker ?? 0) > Date.now() && !Object.is(marker, removedEnd) && marker !== reloadedEntry();
   if (keptElsewhere) return;
   clearMarker('with');

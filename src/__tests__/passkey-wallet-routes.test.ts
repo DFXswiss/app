@@ -1,11 +1,14 @@
 import {
   isSettingsPage,
+  isWalletAssetPath,
   isWalletNewPath,
   isWalletPath,
   isWalletRootPath,
   isWalletTxPath,
   openedFromParent,
   opensFromSettings,
+  WALLET_ASSET_ROUTE,
+  walletAssetPath,
   walletKycPath,
   walletKycReturn,
   walletPage,
@@ -132,10 +135,16 @@ describe('passkey wallet routes', () => {
     expect(walletPage('/')).toBe('home');
   });
 
-  it('lists every wallet page, the new-wallet entry and the transaction page as the wallet routes', () => {
+  it('lists every wallet page, the new-wallet entry, the transaction and the asset page as the wallet routes', () => {
     expect(WALLET_TX_ROUTE).toBe('/wallet/tx/:txid');
+    expect(WALLET_ASSET_ROUTE).toBe('/wallet/asset/:asset');
     expect(WALLET_NEW).toBe('/wallet/new');
-    expect(WALLET_ROUTES).toEqual([...Object.values(WALLET_PATHS), '/wallet/new', '/wallet/tx/:txid']);
+    expect(WALLET_ROUTES).toEqual([
+      ...Object.values(WALLET_PATHS),
+      '/wallet/new',
+      '/wallet/tx/:txid',
+      '/wallet/asset/:asset',
+    ]);
   });
 
   // /wallet/new (switch walletNewEntry) is a wallet route, but no page of the desk: the desk reads it as its home.
@@ -186,6 +195,30 @@ describe('passkey wallet routes', () => {
     expect(isWalletPath('/wallet/tx/abc')).toBe(true);
     expect(isWalletPath('/wallet/tx/abc/')).toBe(true);
     expect(walletPage('/wallet/tx/abc')).toBe('home');
+  });
+
+  it('accepts an asset route only with one non-empty asset key, as no page of the desk', () => {
+    for (const path of ['/wallet/asset/BTC', '/wallet/asset/BTC/', '/wallet/asset/USDC.e', '/wallet/asset/test:BTC']) {
+      expect(isWalletAssetPath(path)).toBe(true);
+      expect(isWalletPath(path)).toBe(true);
+      expect(isWalletTxPath(path)).toBe(false);
+      expect(isWalletRootPath(path)).toBe(false);
+      expect(walletPage(path)).toBe('home');
+    }
+    for (const path of ['/wallet/asset', '/wallet/asset/', '/wallet/asset//', '/wallet/asset/BTC/more', '/wallet']) {
+      expect(isWalletAssetPath(path)).toBe(false);
+    }
+    expect(isWalletPath('/wallet/asset/')).toBe(false);
+    expect(isWalletPath('/wallet/asset/BTC/more')).toBe(false);
+  });
+
+  it('keeps an asset key as it is in its path, as one segment', () => {
+    expect(walletAssetPath('BTC')).toBe('/wallet/asset/BTC');
+    expect(walletAssetPath('USDC.e')).toBe('/wallet/asset/USDC.e');
+    for (const asset of ['test:BTC', 'a/b', 'x?y#z']) {
+      expect(isWalletAssetPath(walletAssetPath(asset))).toBe(true);
+      expect(decodeURIComponent(walletAssetPath(asset).slice('/wallet/asset/'.length))).toBe(asset);
+    }
   });
 
   it('rejects unknown wallet paths and other routes', () => {
