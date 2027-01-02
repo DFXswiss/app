@@ -18,6 +18,11 @@ import {
 // second payment prepared meanwhile could spend other coins and pay the recipient twice. A payment needs the record in
 // IndexedDB: a browser without it can send none. CONTRIBUTING.md, "The device never stores wallet data", item 4, names
 // the record.
+//
+// Several tabs can hold the same payment. Each view that submits it enters itself in the record (`views`) before its
+// submit, in the transaction that proves the record is there, and leaves it only when nothing it submitted can have
+// arrived. So a refusal one view got never removes the payment another one may have sent, and a payment whose record is
+// gone is not submitted from a view that still shows it.
 
 export type SignedTransaction = Parameters<DeviceSend['sender']['submit']>[1];
 type Confirmation = KeptSubmitFailure<unknown, unknown>['confirmation'];
@@ -33,7 +38,19 @@ export interface KeptPayment {
   confirmation?: Confirmation;
   input: SendInput;
   review: SendReview;
+  // The views whose submit of it may have arrived (newView): random names, which say nothing of the wallet.
+  views: readonly string[];
 }
+
+/** The record of a payment is gone: it is over, or never was submitted. */
+export const PAYMENT_RECORD_GONE = 'payment-record-gone';
+/** The device has no record of payments, or cannot change it. */
+export const PAYMENT_RECORD_UNAVAILABLE = 'payment-record-unavailable';
+
+const coded = (code: string, options?: ErrorOptions) => Object.assign(new Error(code, options), { code });
+
+/** The name of a send view in the record, for as long as it is mounted. It only tells views apart. */
+export const newView = () => Math.random().toString(36).slice(2);
 
 const NAMESPACE = 'hardware-kept-payment';
 
@@ -55,9 +72,7 @@ function inOrder<T>(step: () => Promise<T>): Promise<T> {
 
 // The package's store would keep its data in this tab's memory then, which no reload and no other tab can read.
 function needDatabase(): void {
-  if (typeof indexedDB !== 'undefined') return;
-  const code = 'payment-record-unavailable';
-  throw Object.assign(new Error(code), { code });
+  if (typeof indexedDB === 'undefined') throw coded(PAYMENT_RECORD_UNAVAILABLE);
 }
 
 async function read(walletId: string): Promise<KeptPayment[]> {
@@ -125,15 +140,20 @@ export function keptPayments(walletId: string): Promise<KeptPayment[]> {
 
 /** A new payment of an account whose last one is not resolved, in the words of wallet-api's own refusal. */
 export function unresolvedPaymentError(): Error {
-  return Object.assign(new Error('PaymentUnresolved'), { code: 'PaymentUnresolved' });
+  return coded('PaymentUnresolved');
 }
 
+// The views of a payment with this one among them, once.
+const joined = (view: string, views: readonly string[] = []) => [...views.filter((other) => other !== view), view];
+
 /**
- * Writes the payment before its submit, beside those the network has (`landed`). While another one is not known to be
- * there, for example of another tab, it is refused. A submit of the same payment again writes it once.
+ * Writes the payment before its submit by `view`, beside those the network has (`landed`). While another one is not
+ * known to be there, for example of another tab, it is refused. A submit of the same payment again writes it once and
+ * keeps the other views of it.
  */
 export function keepPayment(
   walletId: string,
+  view: string,
   prepared: PreparedBitcoinAccountSend,
   signed: SignedTransaction,
   confirmation: Confirmation,
@@ -141,7 +161,7 @@ export function keepPayment(
   landed: (kept: KeptPayment) => boolean,
 ): Promise<void> {
   const { prepareId, expiresAt, psbt, txid } = prepared.prepare;
-  const payment: KeptPayment = {
+  const payment: Omit<KeptPayment, 'views'> = {
     prepared: { blockchain: prepared.blockchain, prepare: { prepareId, expiresAt, psbt, txid } },
     signed: { hex: signed.hex, txid: signed.txid },
     ...(confirmation ? { confirmation } : {}),
@@ -151,13 +171,51 @@ export function keepPayment(
     update(walletId, (kept) => {
       const others = kept.filter((entry) => !isPayment(prepareId)(entry));
       if (!others.every(landed)) throw unresolvedPaymentError();
-      return [...others, payment];
+      return [...others, { ...payment, views: joined(view, kept.find(isPayment(prepareId))?.views) }];
     }),
   ).catch((cause: unknown) => {
     if ((cause as { code?: unknown } | null)?.code === 'PaymentUnresolved') throw cause;
     // wallet-api's code of a payment whose signed transaction never arrived: it was not sent.
-    throw Object.assign(new Error('PaymentNotSubmitted', { cause }), { code: 'PaymentNotSubmitted' });
+    throw coded('PaymentNotSubmitted', { cause });
   });
+}
+
+/**
+ * Enters `view` in the record of a payment that may have been sent, before it submits it again. Rejects with
+ * PAYMENT_RECORD_GONE when the device keeps the payment no more, and with PAYMENT_RECORD_UNAVAILABLE when it cannot tell:
+ * then it is not submitted.
+ */
+export function claimPayment(walletId: string, view: string, prepareId: string): Promise<void> {
+  return inOrder(() =>
+    update(walletId, (kept) => {
+      if (!kept.some(isPayment(prepareId))) throw coded(PAYMENT_RECORD_GONE);
+      return kept.map((entry) =>
+        isPayment(prepareId)(entry) ? { ...entry, views: joined(view, entry.views) } : entry,
+      );
+    }),
+  ).catch((cause: unknown) => {
+    if ((cause as { code?: unknown } | null)?.code === PAYMENT_RECORD_GONE) throw cause;
+    throw coded(PAYMENT_RECORD_UNAVAILABLE, { cause });
+  });
+}
+
+/**
+ * Nothing `view` submitted of this payment can have arrived: the record goes, unless another view may have sent it.
+ * Answers whether it stays for that reason. A removal that fails leaves the record, as in `forgetPayments`.
+ */
+export async function leavePayment(walletId: string, view: string, prepareId: string): Promise<boolean> {
+  let stays = false;
+  await inOrder(() =>
+    update(walletId, (kept) =>
+      kept.flatMap((entry) => {
+        if (!isPayment(prepareId)(entry)) return [entry];
+        const views = entry.views.filter((other) => other !== view);
+        stays = views.length > 0;
+        return stays ? [{ ...entry, views }] : [];
+      }),
+    ),
+  ).catch(() => undefined);
+  return stays;
 }
 
 /**
@@ -174,7 +232,7 @@ export function forgetPayments(walletId: string, over: (kept: KeptPayment) => bo
   ).catch(() => undefined);
 }
 
-/** Removes this one payment. */
+/** Removes this one payment, which is over for every view of it. */
 export function forgetPayment(walletId: string, prepareId: string): Promise<void> {
   return forgetPayments(walletId, isPayment(prepareId));
 }

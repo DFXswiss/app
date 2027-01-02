@@ -7,6 +7,9 @@ const mockSettings = jest.fn();
 const mockKept = jest.fn();
 const mockKeep = jest.fn();
 const mockForget = jest.fn();
+const mockClaim = jest.fn();
+// Whether another view may have sent the payment this one leaves.
+const mockLeave = jest.fn();
 const mockWalletApi = { getBitcoinFees: jest.fn(), getBtcValue: jest.fn(), checkDestination: jest.fn() };
 let mockDestinationCheck = false;
 let mockPanel: Record<string, unknown> = {};
@@ -28,6 +31,9 @@ jest.mock('../components/home/wallet/passkey-hardware-kept', () => ({
   keptPayments: async (...args: unknown[]) => (await mockKept(...args)) ?? [],
   keepPayment: (...args: unknown[]) => mockKeep(...args),
   forgetPayment: (...args: unknown[]) => mockForget(...args),
+  claimPayment: (...args: unknown[]) => mockClaim(...args),
+  leavePayment: async (...args: unknown[]) => (await mockLeave(...args)) ?? false,
+  newView: () => 'view-1',
 }));
 jest.mock('../components/home/wallet/wallet-client', () => ({
   createWalletClient: () => ({ deviceSend: mockDeviceSend, walletSettings: mockSettings }),
@@ -603,8 +609,9 @@ describe('the send of a device account', () => {
     await expect(panel().resubmit?.(kept, INPUT, REVIEW)).rejects.toBe(kept);
     expect(mockResubmit).toHaveBeenCalledWith(send, kept);
     expect(props.onSubmitted).toHaveBeenCalledTimes(reloads + 2);
-    // Only the refusal ends it: that wallet-api took the payment does not.
-    expect(mockForget.mock.calls).toEqual([['w1', 'p1']]);
+    // Only the refusal ends it, for this view: that wallet-api took the payment does not.
+    expect(mockLeave.mock.calls).toEqual([['w1', 'view-1', 'p1']]);
+    expect(mockForget).not.toHaveBeenCalled();
   });
 
   const KEPT = {
@@ -614,27 +621,73 @@ describe('the send of a device account', () => {
     review: REVIEW,
   };
 
-  // The signed payment is kept with what the screen shows of it, and only an outcome removes it.
-  it.each([
-    ['submit-unknown', 0],
-    ['submit-refused', 1],
-  ])('keeps the payment before its submit, and after %s as its outcome says', async (code, removals) => {
+  const refusedWith = (code: string, retryable: boolean) =>
+    Object.assign(coded('submit-refused'), { refusal: { code, userMessage: 'Refused.', retryable } });
+  const own = [['w1', 'view-1', 'p1']];
+
+  // What a submit ends with, whether another view may have sent the payment, and what then becomes of the record and of
+  // the failure this view shows.
+  it.each<[string, () => Error, boolean, string, unknown[][], unknown[][]]>([
+    ['an unknown outcome', () => coded('submit-unknown'), false, 'submit-unknown', [], []],
+    ['a refusal for now', () => refusedWith('PaymentUnresolved', true), false, 'submit-refused', own, []],
+    ['one while another view sends it', () => refusedWith('PaymentUnresolved', true), true, 'submit-unknown', own, []],
+    ['a refusal for good', () => refusedWith('PrepareExpired', false), true, 'submit-refused', [], [['w1', 'p1']]],
+    ['a final refusal of something else', () => refusedWith('Unknown', false), false, 'submit-unknown', [], []],
+    ['an end before the submit', () => coded('sign-check-refused'), false, 'sign-check-refused', own, []],
+    ['one while another view sends it', () => coded('sign-check-refused'), true, 'submit-unknown', own, []],
+  ])('keeps the payment before its submit, and after %s as it says', async (_n, answer, stays, code, left, over) => {
+    mockLeave.mockResolvedValue(stays);
     mockSend.mockImplementation(async (_send, _wallet, _input, confirm) => {
       await confirm(REVIEW);
-      await mockDeviceSend.mock.calls[0][2](KEPT.prepared, KEPT.signed, undefined);
-      throw coded(code);
+      await mockDeviceSend.mock.calls[0][2](KEPT.prepared, KEPT.signed, undefined, false);
+      throw answer();
     });
     show();
-    await pay();
+    await expect(pay()).resolves.toMatchObject({ code });
+    expect(mockLeave.mock.calls).toEqual(left);
+    expect(mockForget.mock.calls).toEqual(over);
+    expect(props.onHeld).toHaveBeenLastCalledWith(code !== 'sign-check-refused');
     expect(mockKeep).toHaveBeenCalledWith(
       'w1',
+      'view-1',
       KEPT.prepared,
       KEPT.signed,
       undefined,
       { input: INPUT, review: REVIEW },
       expect.any(Function),
     );
-    expect(mockForget).toHaveBeenCalledTimes(removals);
+  });
+
+  // An earlier submit of it had no answer: no refusal of the next one proves that it was not sent, unless it is final.
+  it.each<[string, () => Error, string | undefined, unknown[][]]>([
+    ['is refused for now', () => refusedWith('PaymentUnresolved', true), 'submit-unknown', []],
+    ['is refused for good', () => refusedWith('PaymentNotSubmitted', false), 'submit-refused', [['w1', 'p1']]],
+    ['never starts', () => new Error('offline'), undefined, []],
+  ])('keeps a payment that may have been sent when its next submit %s', async (_name, answer, code, over) => {
+    const failure = Object.assign(coded('submit-unknown'), KEPT);
+    show();
+    mockResubmit.mockRejectedValueOnce(answer());
+    const error = await panel()
+      .resubmit?.(failure, INPUT, REVIEW)
+      .catch((caught: unknown) => caught);
+    expect((error as { code?: string }).code).toBe(code);
+    expect(mockLeave).not.toHaveBeenCalled();
+    expect(mockForget.mock.calls).toEqual(over);
+  });
+
+  it('leaves a signed payment whose confirmation is asked again, for its own view alone', async () => {
+    mockSend.mockImplementation(async (_send, _wallet, _input, _confirm, again) => {
+      await mockDeviceSend.mock.calls[0][2](KEPT.prepared, KEPT.signed, undefined, false);
+      await again(coded('first'));
+      return SENT;
+    });
+    show();
+    const outcome = pay();
+    await screen.findByRole('alert');
+    expect(mockLeave.mock.calls).toEqual(own);
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: CONFIRM_AGAIN })));
+    await outcome;
+    expect(mockForget).not.toHaveBeenCalled();
   });
 
   it('submits a payment the device kept again with the account key of the list, and asks no device', async () => {
@@ -667,7 +720,11 @@ describe('the send of a device account', () => {
     const { account, signer } = mockDeviceSend.mock.calls[0][1];
     expect(account.bitcoinAccount()).toEqual({ path: "m/84'/1'/0'", xpub: XPUB, fingerprint: 'f23a9c01' });
     await expect(signer.signPsbt()).rejects.toMatchObject({ code: 'sign-check-refused' });
-    await mockDeviceSend.mock.calls[0][2](KEPT.prepared, KEPT.signed, undefined);
+    // A submit that may not be the first needs the record; only a first one writes it.
+    await mockDeviceSend.mock.calls[0][2](KEPT.prepared, KEPT.signed, undefined, true);
+    expect(mockClaim.mock.calls).toEqual(own);
+    expect(mockKeep).not.toHaveBeenCalled();
+    await mockDeviceSend.mock.calls[0][2](KEPT.prepared, KEPT.signed, undefined, false);
     expect(mockKeep).toHaveBeenCalledTimes(1);
     expect(props.accountDevice).not.toHaveBeenCalled();
     rerender(<div />);
@@ -705,7 +762,7 @@ describe('the send of a device account', () => {
   it('asks the account for the payment it submitted by its id, and for any other one by its transaction', async () => {
     mockSend.mockImplementation(async (_send, _wallet, _input, confirm) => {
       await confirm(REVIEW);
-      await mockDeviceSend.mock.calls[0][2](KEPT.prepared, KEPT.signed, undefined);
+      await mockDeviceSend.mock.calls[0][2](KEPT.prepared, KEPT.signed, undefined, false);
       return SENT;
     });
     show();

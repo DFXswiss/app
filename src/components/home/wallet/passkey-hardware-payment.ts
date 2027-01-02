@@ -1,9 +1,10 @@
 import { DEVICE_ERROR_TEXT, DeviceTransportError, deviceError } from '../../../hardware/device-transport';
 import { errorCode, type HardwareWalletEntry } from './passkey-hardware-api';
 import { withPrepareFiat } from './passkey-fiat-value';
+import { PAYMENT_RECORD_GONE, PAYMENT_RECORD_UNAVAILABLE } from './passkey-hardware-kept';
 import { sendAmount } from './passkey-payment';
 import { sendReview } from './passkey-send-review';
-import { openOutcome, prepareEnded, retryKeptPayment, type KeptSubmitFailure } from './passkey-submit';
+import { keptOutcome, openOutcome, prepareEnded, retryKeptPayment, type KeptSubmitFailure } from './passkey-submit';
 import type { SendInput, SendResult, SendReview } from './passkey-transfer';
 import type { DeviceSend, PreparedBitcoinAccountSend } from './wallet-client';
 
@@ -97,13 +98,19 @@ export async function sendFromDevice(
 
 /**
  * Try again of a payment whose submit failed: the same signed payment on the same send, never a new one. As in
- * `sendFromDevice`, a refusal of the network leaves the outcome open (`openOutcome`).
+ * `sendFromDevice`, a refusal of the network leaves the outcome open (`openOutcome`). A payment that may have been sent is
+ * submitted only while the device keeps it (`claimPayment`). Once its record is gone, another tab saw its end or may have
+ * sent the next payment: wallet-api is asked for its outcome then, which also ends one that was never sent. While the
+ * device cannot tell, nothing is submitted and the payment stays as it was.
  */
-export function resubmitFromDevice(send: DeviceSend, failure: unknown): Promise<SendResult> {
-  return retryKeptPayment(
-    send.sender,
-    failure as KeptSubmitFailure<PreparedBitcoinAccountSend, SignedPayment['signed']>,
-  ).catch((error: unknown) => {
+export async function resubmitFromDevice(send: DeviceSend, failure: unknown): Promise<SendResult> {
+  const kept = failure as KeptSubmitFailure<PreparedBitcoinAccountSend, SignedPayment['signed']>;
+  try {
+    return await retryKeptPayment(send.sender, kept).catch((error: unknown) => {
+      if (errorCode(error) === PAYMENT_RECORD_GONE) return keptOutcome(send.sender, kept);
+      throw errorCode(error) === PAYMENT_RECORD_UNAVAILABLE ? failure : error;
+    });
+  } catch (error) {
     throw openOutcome(error);
-  });
+  }
 }

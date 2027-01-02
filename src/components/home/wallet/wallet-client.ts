@@ -182,11 +182,13 @@ export interface DeviceSend {
 }
 export type { BitcoinAccountKeys, BitcoinPsbtSigner, PreparedBitcoinAccountSend };
 
-// Keeps the signed payment of a device account before its submit goes out (passkey-hardware-kept.ts).
+// Keeps the signed payment of a device account before its submit goes out (passkey-hardware-kept.ts). `maybeSent`: an
+// earlier submit of it may have arrived, so the device must keep it already.
 export type KeepBeforeSubmit = (
   prepared: PreparedBitcoinAccountSend,
   signed: Parameters<WalletBitcoinSend['submit']>[1],
   confirmation: WalletSubmitConfirmation | undefined,
+  maybeSent: boolean,
 ) => Promise<void>;
 
 // The e-mail sign-in was asked for while wallet-api does not offer it: a mistake of the caller, never shown on a screen.
@@ -660,7 +662,8 @@ export function createWalletClient() {
 
   // The same gate and the same check for the send of a device account, without a key ring that could be wiped. `keep`
   // writes the signed payment to the device first: one that cannot be kept is not submitted, and neither is one whose
-  // send ended while it was written. A submit whose outcome is unknown already is kept, so it goes out at once.
+  // send ended while it was written. A payment that may have been sent goes through `keep` as well before it is submitted
+  // again; no end of the send holds it off, and it is never released here.
   function deviceSend(
     session: OpenPasskey,
     device: { account: BitcoinAccountKeys; signer: BitcoinPsbtSigner },
@@ -683,17 +686,16 @@ export function createWalletClient() {
     let submitted = false;
     sender.submit = (async (...args: Parameters<WalletBitcoinSend['submit']>) => {
       const [prepared, signed, options] = args;
-      if (!options?.outcomeUnknown) {
-        try {
-          await keep(prepared as PreparedBitcoinAccountSend, signed, options?.confirmation);
-          if (!submitted && ended.signal.aborted) {
-            throw Object.assign(new Error('The send has ended'), { code: 'sign-check-refused' });
-          }
-        } catch (error) {
-          // Nothing was submitted: the coins are free at once where wallet-api answers.
-          sender.cancel(prepared.prepare.prepareId).catch(() => undefined);
-          throw error;
+      const maybeSent = options?.outcomeUnknown === true;
+      try {
+        await keep(prepared as PreparedBitcoinAccountSend, signed, options?.confirmation, maybeSent);
+        if (!maybeSent && !submitted && ended.signal.aborted) {
+          throw Object.assign(new Error('The send has ended'), { code: 'sign-check-refused' });
         }
+      } catch (error) {
+        // Nothing was submitted: the coins are free at once where wallet-api answers.
+        if (!maybeSent) sender.cancel(prepared.prepare.prepareId).catch(() => undefined);
+        throw error;
       }
       submitted = true;
       return submit(...args);

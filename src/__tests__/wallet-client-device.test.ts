@@ -280,7 +280,7 @@ describe('the send of a device account', () => {
     const confirmation = { challengeId: 'c' } as never;
     const sent = sender.submit(PREPARED, SIGNED, { confirmation });
     await Promise.resolve();
-    expect(mockKeep).toHaveBeenCalledWith(PREPARED, SIGNED, confirmation);
+    expect(mockKeep).toHaveBeenCalledWith(PREPARED, SIGNED, confirmation, false);
     expect(mockSubmit).not.toHaveBeenCalled();
     kept();
     await expect(sent).resolves.toEqual({ txid: 'sent' });
@@ -302,13 +302,31 @@ describe('the send of a device account', () => {
     release();
   });
 
-  it('submits a payment whose outcome is not known again without the store', async () => {
+  it('submits a payment whose outcome is not known again once the device said that it keeps it, also after an end', async () => {
+    const open = session();
+    setOpenPasskey(open);
+    const { sender, end, release } = build(open);
+    end();
+    let kept!: () => void;
+    mockKeep.mockReturnValueOnce(new Promise<void>((resolve) => (kept = resolve)));
+    mockSubmit.mockResolvedValueOnce({ txid: 'sent' });
+    const sent = sender.submit(PREPARED, SIGNED, { outcomeUnknown: true });
+    await Promise.resolve();
+    expect(mockKeep).toHaveBeenCalledWith(PREPARED, SIGNED, undefined, true);
+    expect(mockSubmit).not.toHaveBeenCalled();
+    kept();
+    await expect(sent).resolves.toEqual({ txid: 'sent' });
+    release();
+  });
+
+  it('neither submits nor releases a payment whose outcome is not known when the device keeps it no more', async () => {
     const open = session();
     setOpenPasskey(open);
     const { sender, release } = build(open);
-    mockSubmit.mockResolvedValueOnce({ txid: 'sent' });
-    await expect(sender.submit(PREPARED, SIGNED, { outcomeUnknown: true })).resolves.toEqual({ txid: 'sent' });
-    expect(mockKeep).not.toHaveBeenCalled();
+    mockKeep.mockRejectedValueOnce(new Error('gone'));
+    await expect(sender.submit(PREPARED, SIGNED, { outcomeUnknown: true })).rejects.toThrow('gone');
+    expect(mockSubmit).not.toHaveBeenCalled();
+    expect(mockCancel).not.toHaveBeenCalled();
     release();
   });
 });

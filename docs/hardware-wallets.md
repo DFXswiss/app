@@ -87,13 +87,22 @@ The IDs are those `docs/own-key-wallets.md` refers to.
     the device cannot read the record, Send shows no form. The record needs IndexedDB: without it Send shows "This
     browser cannot keep a payment safely. Open your wallet in another browser to send." and prepares
     nothing. Another browser does not know the record; there wallet-api holds the coins of a payment it received.
+  - Several tabs can hold the same payment. The record names the send views whose submit of it may have arrived, each by a
+    random name, and a view enters itself before it submits. "Try again" of a payment that may have been sent needs the
+    record: once it is gone, nothing is submitted and wallet-api is asked for the outcome, which also ends a payment it
+    never received; while the device cannot read it, nothing is submitted and the payment stays as it was. A refusal that
+    proves only that this view sent nothing (one that holds for now, or an end before the submit) takes this view out of
+    the record. The record goes when no view is left in it; else this view reads "The payment may have been sent." as
+    well and offers no new payment.
   - The record goes only with the end of the payment: the account shows it, or what replaced it, in a block; wallet-api
-    answers a submit that it is in a block, or that it never took the payment; or the account is removed. That
+    answers a submit that it is in a block, or that it never takes the payment; no view that may have sent it is left; or
+    the account is removed. That
     wallet-api took the payment or that the network has it is no end. The form comes back as soon as the network has the
     payment, and the record stays beside the next payment: when the network drops and refuses the first one later, Send
     opens on it again.
   - Every change of the record reads and writes in one transaction of the store, so what one tab removes late never takes
-    the payment another tab wrote, and of two payments submitted in two tabs at once one is refused.
+    the payment another tab wrote, of two payments submitted in two tabs at once one is refused, and a refusal in one tab
+    and "Try again" in another come one after the other.
   - After the submit the view follows the payment in the account's outgoing payments and history: "Waiting for
     confirmation" becomes "Confirmed" once it is in a block, and a payment without an answer counts as sent once the
     account lists it. A row of another prepared payment with the same transaction counts only for what the chain shows
@@ -157,7 +166,7 @@ request on the device or to unplug it.
   imported seed, an `xpub` wallet with another descriptor); the page shows "This account is already in your wallet."
   and closes the device.
 - Two things are kept on the browser's device: the pairing with the BitBox02, and the submitted payments until a block
-  holds them or wallet-api says that it never took them (CONTRIBUTING.md, "The device never stores wallet data", item 4).
+  holds them or it is certain that none was sent (HW-4; CONTRIBUTING.md, "The device never stores wallet data", item 4).
 
 ## Modules
 

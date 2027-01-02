@@ -229,6 +229,45 @@ describe('a payment of a device account', () => {
     });
   });
 
+  // The device answers before the submit (claimPayment): the stand-in hands its refusal on as the send does.
+  describe('that may have been sent and whose record', () => {
+    const kept = coded('submit-unknown', { prepared: PREPARED, signed: SIGNED });
+    const gone = () => sender.submit.mockRejectedValueOnce(coded('payment-record-gone'));
+
+    it('is gone counts as sent when wallet-api has it', async () => {
+      gone();
+      sender.outcome.mockResolvedValueOnce({ ...SENT, status: 'broadcast' });
+      await expect(resubmitFromDevice(device(), kept)).resolves.toEqual({
+        ...SENT,
+        status: 'broadcast',
+        alreadySubmitted: true,
+      });
+      expect(sender.outcome).toHaveBeenCalledWith('prep-1');
+      expect(sender.submit).toHaveBeenCalledTimes(1);
+    });
+
+    it('is gone is over when wallet-api never took it', async () => {
+      gone();
+      sender.outcome.mockRejectedValueOnce(coded('PaymentNotSubmitted'));
+      expect(await failure(resubmitFromDevice(device(), kept))).toMatchObject({
+        code: 'submit-refused',
+        refusal: { code: 'PaymentNotSubmitted', retryable: false },
+      });
+    });
+
+    it('is gone stays open while wallet-api does not answer', async () => {
+      gone();
+      sender.outcome.mockRejectedValueOnce(new Error('network'));
+      expect(await failure(resubmitFromDevice(device(), kept))).toBe(kept);
+    });
+
+    it('cannot be read stays as it was, and wallet-api is asked nothing', async () => {
+      sender.submit.mockRejectedValueOnce(coded('payment-record-unavailable'));
+      expect(await failure(resubmitFromDevice(device(), kept))).toBe(kept);
+      expect(sender.outcome).not.toHaveBeenCalled();
+    });
+  });
+
   it('submits the same signed payment on Try again, never a new one', async () => {
     sender.submit.mockResolvedValueOnce(SENT);
     const kept = coded('submit-refused', { prepared: PREPARED, signed: SIGNED });

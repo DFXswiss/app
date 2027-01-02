@@ -206,16 +206,54 @@ const NETWORK_REFUSALS = new Set(['BroadcastRejected', 'BroadcastFailed']);
 // calls it final). Every other failure stays as it is.
 export function openOutcome(error: unknown): unknown {
   if (submitFailureCode(error) !== 'submit-refused') return error;
-  const { prepared, signed, confirmation, cause } = error as KeptSubmitFailure<unknown, unknown> & { cause?: unknown };
-  const code = refusalCode(error) ?? (cause as { code?: unknown } | null | undefined)?.code;
-  if (typeof code !== 'string' || !NETWORK_REFUSALS.has(code)) return error;
+  const failure = error as KeptSubmitFailure<unknown, unknown> & { cause?: unknown };
+  const code = refusalCode(error) ?? (failure.cause as { code?: unknown } | null | undefined)?.code;
+  return typeof code === 'string' && NETWORK_REFUSALS.has(code) ? unknownOutcome(failure, error) : error;
+}
+
+/** The failure of a signed payment that may have been sent, whatever its last attempt ended with (`cause`). */
+export function unknownOutcome(
+  { prepared, signed, confirmation }: Omit<KeptSubmitFailure<unknown, unknown>, 'code' | 'refusal'>,
+  cause: unknown,
+): Error & KeptSubmitFailure<unknown, unknown> {
   return Object.assign(new Error(PAYMENT_MAY_HAVE_BEEN_SENT), {
     code: 'submit-unknown' as const,
     prepared,
     signed,
     ...(confirmation ? { confirmation } : {}),
-    cause: error,
+    cause,
   });
+}
+
+// wallet-api's refusals of a submit that hold for every submit of the payment, whoever sends it: wallet-api never took
+// the payment and never will, or a cancellation that is in a block took its place. It answers a payment it took before
+// it looks at any of them.
+const OVER_FOR_ALL = new Set([
+  'PrepareExpired',
+  'PrepareNotFound',
+  'PaymentNotSubmitted',
+  'PaymentCancelled',
+  'SubmitPayloadInvalid',
+  'TransactionInvalid',
+  'TransactionMismatch',
+  'TransactionNotSigned',
+  'SignatureInvalid',
+]);
+
+/**
+ * What the failure of a send proves of its signed payment, where several sends can hold the same one (the tabs of
+ * /wallet/hardware). `over`: no send of it was taken or can be. `unsent`: nothing of this send is on its way, which says
+ * nothing of another one; so is every failure that ended before the submit. Undefined: the payment may have been sent,
+ * also after a final refusal that does not speak of the payment itself, as the package reports one also after an answer
+ * that was lost.
+ */
+export function provenUnsent(error: unknown): 'over' | 'unsent' | undefined {
+  const failure = submitFailureCode(error);
+  if (failure === 'submit-unknown') return undefined;
+  if (failure === undefined) return 'unsent';
+  const code = paidCode(error) ?? '';
+  if (OVER_FOR_ALL.has(code)) return 'over';
+  return paymentRefusal(error)?.retryable === false && !CONFIRMATION_REFUSALS.has(code) ? undefined : 'unsent';
 }
 
 // What wallet-api answers of a payment it took. `confirmed`: it is in a block.
@@ -415,25 +453,7 @@ export async function retryKeptPayment<P extends { prepare: { prepareId: string;
   failure: KeptSubmitFailure<P, S>,
 ): Promise<SubmitAnswer> {
   const { prepare } = failure.prepared;
-  if (confirmationRefused(failure)) {
-    let answer: Omit<SubmitAnswer, 'alreadySubmitted'>;
-    try {
-      answer = await sender.outcome(prepare.prepareId);
-    } catch (error) {
-      const code = (error as { code?: unknown } | null)?.code;
-      if (code === PAID_OUTCOME) return { txid: paidTxid(error, prepare), alreadySubmitted: true };
-      if (typeof code === 'string' && NOT_SENT_OUTCOMES.has(code)) throw notSentFailure(failure, error, code);
-      // wallet-api took the lost submit and answers the outcome from the payment's row: that answer is known now and is
-      // reported as the refusal of a submit. checkedSubmit reads TAKEN_PAYMENT_CODES against the row; PAYMENT_CANCELLED
-      // ends the payment, and the page is free for the next one. Kept as unknown, Try again would ask the same outcome
-      // and get the same answer without end.
-      if (typeof code === 'string' && (TAKEN_PAYMENT_CODES.has(code) || code === PAYMENT_CANCELLED)) {
-        throw takenFailure(failure, error, code);
-      }
-      throw failure;
-    }
-    return { txid: answer.txid, alreadySubmitted: true, ...(answer.status ? { status: answer.status } : {}) };
-  }
+  if (confirmationRefused(failure)) return keptOutcome(sender, failure);
   try {
     return await sender.submit(failure.prepared, failure.signed, {
       outcomeUnknown: failure.code === 'submit-unknown',
@@ -445,6 +465,34 @@ export async function retryKeptPayment<P extends { prepare: { prepareId: string;
     }
     throw error;
   }
+}
+
+/**
+ * The outcome of a kept payment as wallet-api holds it, without a submit (retryKeptPayment). A payment wallet-api never
+ * took is ended by the question: no later submit of it is taken.
+ */
+export async function keptOutcome<P extends { prepare: { prepareId: string; txid?: unknown } }, S>(
+  sender: Pick<KeptPaymentSender<P, S>, 'outcome'>,
+  failure: KeptSubmitFailure<P, S>,
+): Promise<SubmitAnswer> {
+  const { prepare } = failure.prepared;
+  let answer: Omit<SubmitAnswer, 'alreadySubmitted'>;
+  try {
+    answer = await sender.outcome(prepare.prepareId);
+  } catch (error) {
+    const code = (error as { code?: unknown } | null)?.code;
+    if (code === PAID_OUTCOME) return { txid: paidTxid(error, prepare), alreadySubmitted: true };
+    if (typeof code === 'string' && NOT_SENT_OUTCOMES.has(code)) throw notSentFailure(failure, error, code);
+    // wallet-api took the lost submit and answers the outcome from the payment's row: that answer is known now and is
+    // reported as the refusal of a submit. checkedSubmit reads TAKEN_PAYMENT_CODES against the row; PAYMENT_CANCELLED
+    // ends the payment, and the page is free for the next one. Kept as unknown, Try again would ask the same outcome
+    // and get the same answer without end.
+    if (typeof code === 'string' && (TAKEN_PAYMENT_CODES.has(code) || code === PAYMENT_CANCELLED)) {
+      throw takenFailure(failure, error, code);
+    }
+    throw failure;
+  }
+  return { txid: answer.txid, alreadySubmitted: true, ...(answer.status ? { status: answer.status } : {}) };
 }
 
 // wallet-api's code of a refused submit, on its refusal or on the answer the package keeps as the cause.

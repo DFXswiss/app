@@ -4,6 +4,7 @@
 // have been sent must be named before a second one can be entered.
 const mockPrepare = jest.fn();
 const mockSubmit = jest.fn();
+const mockOutcome = jest.fn();
 const mockConfirmAndSubmit = jest.fn();
 // A payment of 141 vB at the rate wallet-api estimates when the request arrives.
 const mockPreparedAt = (rate: number) => ({
@@ -63,6 +64,7 @@ jest.mock('@dfx.swiss/wallet', () => ({
       end: () => refuse(Object.assign(new Error('ended'), { code: 'sign-check-refused' })),
       cancel: async () => undefined,
       submit: (...args: unknown[]) => mockSubmit(...args),
+      outcome: (...args: unknown[]) => mockOutcome(...args),
       confirmAndSubmit: (...args: unknown[]) => mockConfirmAndSubmit(...args),
       send: async (params: unknown, confirm: (prepared: unknown) => Promise<boolean>) => {
         mockPrepare(params);
@@ -153,6 +155,12 @@ const CHROME = {
 const open = (token = 'token'): OpenPasskey => ({ token, credentialId: 'AQID', bitcoinNetwork: 'mainnet' });
 const failed = (code: string, extra: object = {}) =>
   Object.assign(new Error(code), { code, prepared: mockPrepared, signed: { hex: '00', txid: TXID }, ...extra });
+
+// wallet-api's answer that it takes the payment never, and that it does not take it now.
+const refusedForGood = () =>
+  failed('submit-refused', { refusal: { code: 'TransactionMismatch', userMessage: REFUSED, retryable: false } });
+const refusedForNow = () =>
+  failed('submit-refused', { refusal: { code: 'PaymentUnresolved', userMessage: REFUSED, retryable: true } });
 
 type Submit = { sent: () => void; fails: (error: unknown) => void };
 
@@ -280,8 +288,7 @@ afterAll(() => {
 });
 
 // The next submit is refused for good: nothing was sent.
-const refuses = () =>
-  mockSubmit.mockRejectedValueOnce(failed('submit-refused', { refusal: { userMessage: REFUSED, retryable: false } }));
+const refuses = () => mockSubmit.mockRejectedValueOnce(refusedForGood());
 
 // wallet-api's account view once it holds the payment, or (`prepareId`) another one with the same transaction.
 function listed(status = 'queued', prepareId = 'prep-1'): void {
@@ -297,11 +304,7 @@ inBothDesigns('a payment whose submit runs when the internet is lost', () => {
   const outcomes: [string, (submit: Submit) => void, string][] = [
     ['was sent', (submit) => submit.sent(), 'Payment sent'],
     ['may have been sent', (submit) => submit.fails(failed('submit-unknown')), PAYMENT_MAY_HAVE_BEEN_SENT],
-    [
-      'was refused',
-      (submit) => submit.fails(failed('submit-refused', { refusal: { userMessage: REFUSED, retryable: false } })),
-      REFUSED,
-    ],
+    ['was refused', (submit) => submit.fails(refusedForGood()), REFUSED],
   ];
 
   beforeEach(async () => {
@@ -516,12 +519,7 @@ inBothDesigns('a payment whose account the wallet list names no more', () => {
   it.each<[string, string, (submit: Submit) => void, string]>([
     ['was sent', 'Done', (submit) => submit.sent(), 'Payment sent'],
     ['may have been sent', 'Back', (submit) => submit.fails(failed('submit-unknown')), PAYMENT_MAY_HAVE_BEEN_SENT],
-    [
-      'was refused',
-      'Back',
-      (submit) => submit.fails(failed('submit-refused', { refusal: { userMessage: REFUSED, retryable: false } })),
-      REFUSED,
-    ],
+    ['was refused', 'Back', (submit) => submit.fails(refusedForGood()), REFUSED],
   ])('keeps its view during the submit until it was seen that it %s', async (_name, leave, answer, text) => {
     const submit = submitWaits();
     await pay();
@@ -1010,6 +1008,118 @@ inBothDesigns('a payment whose submit runs when its view is lost', () => {
     await press(glass ? 'Continue to review' : 'Continue');
     expect(screen.getByText(/Another payment from your account is still being sent/)).toBeInTheDocument();
     expect(mockPrepare).not.toHaveBeenCalled();
+  });
+});
+
+// Two pages over the same store are two tabs. The first one submits a payment and waits; the second one opens Send
+// meanwhile, on the same payment. `press` reaches the page that was opened last.
+inBothDesigns('a payment that two tabs hold', () => {
+  let first: ReturnType<typeof page>;
+  let second: ReturnType<typeof page>;
+  let submit: Submit;
+
+  beforeEach(async () => {
+    first = page();
+    await openAccount();
+    await press('Send');
+    submit = submitWaits();
+    await pay();
+    second = page();
+    await openAccount();
+    await press('Send');
+    expect(within(second.container).getByText(PAYMENT_MAY_HAVE_BEEN_SENT)).toBeInTheDocument();
+  });
+
+  const kept = async () => (await keptPayments('w1')).map(({ prepared }) => prepared.prepare.prepareId);
+  const mayBeSent = (tab: ReturnType<typeof page>) => within(tab.container).queryByText(PAYMENT_MAY_HAVE_BEEN_SENT);
+
+  it('is not submitted from the second one once the first was refused: wallet-api is asked for its end', async () => {
+    await act(async () => submit.fails(refusedForNow()));
+    expect(within(first.container).getByText(REFUSED)).toBeInTheDocument();
+    expect(await kept()).toEqual([]);
+    const over = { code: 'PaymentNotSubmitted', userMessage: 'It was never sent.', retryable: false };
+    mockOutcome.mockRejectedValueOnce(Object.assign(new Error(over.code), over));
+    await press('Try again');
+    expect(within(second.container).getByText(over.userMessage)).toBeInTheDocument();
+    expect(mockOutcome).toHaveBeenCalledWith('prep-1');
+    expect(mockSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays open in the second one while wallet-api does not say how it ended', async () => {
+    await act(async () => submit.fails(refusedForNow()));
+    mockOutcome.mockRejectedValueOnce(new Error('network'));
+    await press('Try again');
+    expect(mayBeSent(second)).toBeInTheDocument();
+    expect(mockSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  // The second tab submits it again, and the answer to that is lost; the first one is refused before or after that, or
+  // once the second tab is closed.
+  const refused = () => act(async () => submit.fails(refusedForNow()));
+  it.each<[string, (lost: () => Promise<void>, close: () => void) => Promise<void>]>([
+    [
+      'before the answer to the second is lost',
+      async (lost, close) => {
+        await refused();
+        await lost();
+        close();
+      },
+    ],
+    [
+      'after the answer to the second was lost',
+      async (lost, close) => {
+        await lost();
+        await refused();
+        close();
+      },
+    ],
+    [
+      'after the second was closed without an answer',
+      async (_lost, close) => {
+        close();
+        await refused();
+      },
+    ],
+  ])('is not lost when the first one is refused %s', async (_name, happen) => {
+    const again = submitWaits();
+    await press('Try again');
+    await happen(
+      async () => {
+        await act(async () => again.fails(failed('submit-unknown')));
+        expect(mayBeSent(second)).toBeInTheDocument();
+      },
+      () => second.unmount(),
+    );
+    // The first tab knows that the other one may have sent it: no new payment from there.
+    expect(mayBeSent(first)).toBeInTheDocument();
+    expect(form()).toBeNull();
+    expect(await kept()).toEqual(['prep-1']);
+
+    page();
+    await openAccount();
+    await press('Send');
+    expect(form()).toBeNull();
+    mockSubmit.mockResolvedValueOnce({ txid: TXID });
+    await press('Try again');
+    expect(mockSubmit).toHaveBeenCalledTimes(3);
+    expect(mockSubmit).toHaveBeenLastCalledWith(
+      expect.objectContaining({ prepare: expect.objectContaining({ prepareId: 'prep-1' }) }),
+      { hex: '00', txid: TXID },
+      { outcomeUnknown: true },
+    );
+    expect(mockPrepare).toHaveBeenCalledTimes(1);
+  });
+
+  it('is not submitted again while the device cannot read its record', async () => {
+    const transaction = jest.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(() => {
+      throw new Error('no store');
+    });
+    await press('Try again');
+    expect(transaction).toHaveBeenCalled();
+    transaction.mockRestore();
+    expect(mayBeSent(second)).toBeInTheDocument();
+    expect(mockOutcome).not.toHaveBeenCalled();
+    expect(mockSubmit).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -17,12 +17,14 @@ import {
   paymentRefusal,
   paymentSettled,
   prepareEnded,
+  provenUnsent,
   refusalDetail,
   retryKeptPayment,
   sendEnded,
   sendFailureText,
   sentNotFinal,
   submitFailureCode,
+  unknownOutcome,
   walletAnswerText,
 } from '../components/home/wallet/passkey-submit';
 import {
@@ -53,6 +55,47 @@ describe('passkey submit failure', () => {
     expect(submitFailureCode(null)).toBeUndefined();
     expect(submitFailureCode(undefined)).toBeUndefined();
     expect(submitFailureCode('submit-unknown')).toBeUndefined();
+  });
+
+  // Several sends can hold one signed payment: what a failure of one of them says of the payment itself.
+  it.each<[string, unknown, 'over' | 'unsent' | undefined]>([
+    ['PrepareExpired', submitError('submit-refused', { code: 'PrepareExpired' }), 'over'],
+    ['PaymentCancelled', submitError('submit-refused', { code: 'PaymentCancelled' }), 'over'],
+    ['a cause alone', Object.assign(submitError('submit-refused'), { cause: { code: 'PrepareNotFound' } }), 'over'],
+    [
+      'a refusal for now',
+      submitError('submit-refused', { code: 'PaymentUnresolved', userMessage: 'Later.', retryable: true }),
+      'unsent',
+    ],
+    ['a refusal outside the catalog', submitError('submit-refused'), 'unsent'],
+    [
+      'a refused confirmation',
+      submitError('submit-refused', {
+        code: 'TransactionConfirmationInvalid',
+        userMessage: 'Confirm.',
+        retryable: false,
+      }),
+      'unsent',
+    ],
+    [
+      'another final refusal',
+      submitError('submit-refused', { code: 'Unknown', userMessage: 'No.', retryable: false }),
+      undefined,
+    ],
+    ['an unknown outcome', submitError('submit-unknown', { code: 'PrepareExpired' }), undefined],
+    ['an end before the submit', submitError('sign-check-refused'), 'unsent'],
+    ['a payment that ended before this submit', submitError('PrepareExpired'), 'unsent'],
+  ])('reads what a failure proves of a payment several tabs hold: %s', (_name, error, proof) => {
+    expect(provenUnsent(error)).toBe(proof);
+  });
+
+  it('names a signed payment that may have been sent, with what a submit of it needs', () => {
+    const signed = { prepared: 'prepared', signed: 'signed' };
+    const cause = new Error('refused');
+    const error = unknownOutcome(signed, cause);
+    expect(error).toMatchObject({ ...signed, code: 'submit-unknown', message: PAYMENT_MAY_HAVE_BEEN_SENT, cause });
+    expect(error).not.toHaveProperty('confirmation');
+    expect(paymentFailure(error)).toEqual({ text: PAYMENT_MAY_HAVE_BEEN_SENT, retry: true });
   });
 
   it("names the reason of a refused submit by the text of wallet-api's code, never its raw message", () => {
