@@ -204,6 +204,8 @@ test('a column gets the type of the full type check when its type is imported wi
     'src/globals.ts': `
       export {};
       declare global { interface HasId { id: string } interface Shared { a: string } type Flag = 1 | 2; }`,
+    'src/main.ts': "import 'extension';",
+    'node_modules/extension/index.d.ts': 'export {}; declare global { type PackageText = string; }',
     'src/script.ts': 'type GlobalText = string; interface Shared {}',
     'src/registry.ts': `
       export interface Registry {}
@@ -224,6 +226,7 @@ test('a column gets the type of the full type check when its type is imported wi
         @Column() id: Id;
         @Column() flag: Flag;
         @Column() globalText: GlobalText;
+        @Column() packageText: PackageText;
         @Column() registryKey: RegistryKey;
         @Column() sharedKey: SharedKey;
         @Column() ledgerLevel: Level;
@@ -267,14 +270,15 @@ test('a column gets the type of the full type check when its type is imported wi
     read: String,
     written: Number,
   });
-  const { id, flag, globalText, registryKey, sharedKey, ledgerLevel, both } = load('ledger.js');
-  assert.deepEqual([id, globalText, registryKey, sharedKey, both], Array(5).fill(String));
+  const { id, flag, globalText, packageText, registryKey, sharedKey, ledgerLevel, both } = load('ledger.js');
+  assert.deepEqual([id, globalText, packageText, registryKey, sharedKey, both], Array(6).fill(String));
   assert.deepEqual([flag, ledgerLevel], [Number, Number]);
 });
 
 test('a column whose type cannot be determined stops the build, which names what is missing', (t) => {
-  const buildWith = (field, lost, name = 'lost.ts') =>
+  const buildWith = (field, lost, name = 'lost.ts', broken = '') =>
     buildColumns(t, {
+      'node_modules/broken/index.d.ts': broken,
       [`src/${name}`]: lost,
       'src/thing.entity.ts': `
         import { Column } from './column';
@@ -305,6 +309,10 @@ test('a column whose type cannot be determined stops the build, which names what
   }
   const declared = 'export type Lost = Nowhere;';
   assert.throws(() => buildWith('lost: Lost;', declared, 'lost.d.ts'), /lost\.d\.ts.*Cannot find name 'Nowhere'/);
+  assert.throws(
+    () => buildWith('lost: Lost;', "export type { Lost } from 'broken';", 'lost.ts', declared),
+    /thing\.entity\.ts: cannot determine the type of lost/,
+  );
   assert.throws(() => buildWith('lost: ;', 'export type Lost = string;'), /thing\.entity\.ts.*Type expected/);
 });
 

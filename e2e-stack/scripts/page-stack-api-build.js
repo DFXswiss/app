@@ -31,21 +31,36 @@ function withTypes(code) {
 // nothing is left at run time. It checks these files and what they use of the API, also its declaration files, because a
 // type it does not find would otherwise pass as `any`. Gives the code of each file with a decorated field.
 function translateWithTypes(ts, fileNames, options) {
-  const hasField = (node) =>
-    ((ts.isPropertyDeclaration(node) || ts.isAccessor(node)) && !!ts.getDecorators(node)?.length) ||
-    !!ts.forEachChild(node, hasField);
+  const fieldsOf = (node) => {
+    const isField = ts.isPropertyDeclaration(node) || ts.isAccessor(node);
+    const fields = isField && ts.getDecorators(node)?.length ? [node] : [];
+    ts.forEachChild(node, (child) => void fields.push(...fieldsOf(child)));
+    return fields;
+  };
   // What a file declares for others without an import: it is no module, or holds `declare global` or `declare module`.
   const isGlobal = (source) =>
     !ts.isExternalModule(source) ||
     source.statements.some(
       (node) => ts.isModuleDeclaration(node) && (ts.isStringLiteral(node.name) || node.name.text === 'global'),
     );
+  const packages = new Set();
   const isNeeded = (file) => {
-    const source = ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), options.target);
-    return isGlobal(source) || hasField(source);
+    const text = fs.readFileSync(file, 'utf8');
+    for (const { fileName } of ts.preProcessFile(text).importedFiles) {
+      if (!fileName.startsWith('.')) packages.add(fileName);
+    }
+    const source = ts.createSourceFile(file, text, options.target);
+    return isGlobal(source) || fieldsOf(source).length > 0;
   };
+  const files = fileNames.filter(isNeeded);
+  // A package can declare something for all as well, whichever file of the API imports it.
+  const declarations = [...packages]
+    .map((name) => ts.resolveModuleName(name, fileNames[0], options, ts.sys).resolvedModule)
+    .filter((module) => module?.isExternalLibraryImport && /\.d\.[cm]?ts$/.test(module.resolvedFileName))
+    .map(({ resolvedFileName }) => resolvedFileName);
   // With `skipLibCheck` TypeScript would pass over the declaration files of the API as well.
-  const program = ts.createProgram(fileNames.filter(isNeeded), { ...options, skipLibCheck: false });
+  const program = ts.createProgram([...files, ...declarations], { ...options, skipLibCheck: false });
+  const checker = program.getTypeChecker();
 
   const sources = program.getSourceFiles().filter(({ fileName }) => !fileName.includes('/node_modules/'));
   const errors = sources.flatMap((source) => [
@@ -55,8 +70,14 @@ function translateWithTypes(ts, fileNames, options) {
   assert(!errors.length, ts.formatDiagnostics(errors, ts.createCompilerHost(options)));
 
   const codes = new Map();
-  for (const source of sources.filter(hasField)) {
-    program.emit(source, (_, text) => codes.set(source.fileName, text));
+  for (const source of sources) {
+    const fields = fieldsOf(source);
+    for (const field of fields) {
+      // So names the checker what a package, whose files are not checked, does not find; `any` on purpose it names `any`.
+      const isKnown = checker.getTypeAtLocation(field).intrinsicName !== 'error';
+      assert(isKnown, `${source.fileName}: cannot determine the type of ${field.name.getText()}`);
+    }
+    if (fields.length) program.emit(source, (_, text) => codes.set(source.fileName, text));
   }
   return codes;
 }
