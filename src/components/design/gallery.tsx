@@ -401,6 +401,13 @@ function StaffParts(): JSX.Element {
             <Select label="Country" options={COUNTRIES} value="CH" onChange={idle} />
           </FilterBar>
         </State>
+        <State name="Dates and a check box">
+          <FilterBar onSearch={idle} onReset={idle} set={2} results="4 results">
+            <TextField type="date" label="From" defaultValue="2026-12-01" />
+            <TextField type="date" label="To" defaultValue="2026-12-31" />
+            <CheckBox label="Only with a file" />
+          </FilterBar>
+        </State>
         <State name="Loading, with an error">
           <FilterBar loading onSearch={idle} onReset={idle}>
             <TextField label="From" defaultValue="32.12.2026" error="A date, for example 31.12.2026" />

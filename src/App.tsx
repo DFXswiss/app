@@ -91,7 +91,7 @@ const ComplianceBankTxReturnScreen = lazyScreen(() => import('./screens/complian
 const ComplianceKycFilesScreen = lazyScreen(() => import('./screens/compliance-kyc-files.screen'));
 const ComplianceKycFilesDetailsScreen = lazyScreen(() => import('./screens/compliance-kyc-files-details.screen'));
 const ComplianceKycStatsScreen = lazyScreen(() => import('./screens/compliance-kyc-stats.screen'));
-const ComplianceTransactionListScreen = lazyScreen(() => import('./screens/compliance-transaction-list.screen'));
+const ComplianceTransactionsScreen = lazyScreen(() => import('./screens/compliance-transactions.screen'));
 const ComplianceKycStepScreen = lazyScreen(() => import('./screens/compliance-kyc-step.screen'));
 const ComplianceSupportIssueScreen = lazyScreen(() => import('./screens/compliance-support-issue.screen'));
 const ComplianceRecommendationGraphScreen = lazyScreen(
@@ -626,7 +626,7 @@ export const Routes = [
       },
       {
         path: 'compliance/transactions',
-        element: withHardwareKey(<ComplianceTransactionListScreen />),
+        element: withHardwareKey(<ComplianceTransactionsScreen />),
       },
       {
         path: 'compliance/custody-orders',

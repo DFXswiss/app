@@ -410,6 +410,63 @@ test.describe('Compliance transaction list - Visual Regression Tests', () => {
     await shoot(page, '13-focus-search');
     await page.getByTitle('Export CSV').focus();
     await shoot(page, '13-focus-export');
+    await rows(page).first().getByRole('link').focus();
+    await shoot(page, '13-focus-row');
+    await page.getByRole('region', { name: 'Transaction List, scrollable area' }).focus();
+    await shoot(page, '13-focus-table');
+    expectRequests(api);
+  });
+
+  test('13. the Tab key goes through the page in the order it is seen, and Enter opens a row', async ({ page }) => {
+    const api = await open(page);
+    await page.getByTitle('Export CSV').focus();
+    const order: string[] = [];
+    // A date field takes the key once for each of its parts, so a name may come several times in a row.
+    for (let step = 0; step < 40 && order.length < 11; step++) {
+      const name = await page.evaluate(() => {
+        const element = document.activeElement as HTMLElement;
+        const label = (element as HTMLInputElement).labels?.[0]?.textContent;
+        return label ?? element.getAttribute('aria-label') ?? element.textContent ?? '';
+      });
+      if (name !== order[order.length - 1]) order.push(name);
+      await page.keyboard.press('Tab');
+    }
+    expect(order).toEqual([
+      'Export CSV',
+      'Created von',
+      'Created bis',
+      'Output Datum von',
+      'Output Datum bis',
+      'Nur mit KYC-File',
+      'Search',
+      'Reset',
+      'Transaction List, scrollable area',
+      '9201',
+      '9202',
+    ]);
+
+    // Enter in a date field sends nothing, as ever.
+    await page.getByLabel('Created von').focus();
+    await page.keyboard.press('Enter');
+    expectRequests(api);
+    await expect(rows(page).first().getByRole('link')).toHaveAttribute('href', /^\/compliance\/user\/9101(\?|$)/);
+  });
+
+  test('16. filters unfolded on a phone', async ({ page }) => {
+    const api = await open(page, { viewport: PHONE });
+    await page.getByRole('button', { name: 'Filters (4)' }).click();
+    await expect(search(page)).toBeVisible();
+
+    await shootWholePage(page, '16-filters-open');
+    expectRequests(api);
+  });
+
+  // The width of a phone at 200% zoom: only the table may scroll sideways.
+  test('17. 320px wide', async ({ page }) => {
+    const api = await open(page, { viewport: { width: 320, height: 640 } });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+
+    await shootWholePage(page, '17-narrow');
     expectRequests(api);
   });
 

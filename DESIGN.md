@@ -641,6 +641,8 @@ The header is one line: the way back at the far left as a round button (44px, `s
   before, or to the step before within a flow. Without a page before it, as after a direct link or a reload, it leads to
   the nearest parent page. "Navigation: the way back" in `CONTRIBUTING.md` is binding and names the only exceptions;
   `src/__tests__/navigation-rule.test.ts` enforces it.
+- While the header of the app stands above a page, its arrow is this way back. The page then has none of its own, and its
+  header starts with the title.
 - On a sheet, dialog or other overlay the same place holds the close button (cross), before the title.
 - There is no second "Close" at the bottom. A button with an effect of its own may stand there: "Done" that completes an
   action, or "Cancel" and "Back" as the second choice of a decision.
@@ -741,9 +743,9 @@ A **switch** turns one setting on or off and acts at once. It is at the right en
 **Loading:** the thumb moves and the switch is locked. **Error:** it goes back and a notice says so. **Disabled:**
 `disabled` track, and the row says why.
 
-A **check box** confirms or selects and acts only with a button. 24px, radius `check`, 1px `edge` border; checked:
-`accent` fill with a check in `surface`. **Error:** text below it. **Disabled:** `disabled` fill. Its label is part of
-the area.
+A **check box** confirms or selects and acts only with a button, except in a filter bar (see Filters). 24px, radius
+`check`, 1px `edge` border; checked: `accent` fill with a check in `surface`. **Error:** text below it. **Disabled:**
+`disabled` fill. Its label is part of the area.
 
 ### List row
 
@@ -867,29 +869,34 @@ For staff pages, when columns are compared. On customer pages use rows.
 - Numbers, amounts and IDs align right with tabular digits; text and dates left. The unit is in the head. An empty value
   is "–".
 - Cells do not wrap, except names and comments, which take at most two lines and have the full text in the detail page.
+  A name without a place to break breaks anywhere.
 - Order of columns: what identifies the row, its state, date, amount, the rest. Every value is plain text, also a type,
   a country or yes and no. A badge is only for a real status of the row, one that tells whether somebody has to act.
   Moving a page to this design adds no emphasis it did not have, and keeps the names of its columns and its values as
   they are (see Voice & Content Strategy).
 - **Sorting:** the head is a button with an arrow, and `aria-sort` names the order.
-- **Hover:** `hover`, only if the row opens something. **Pressed:** `pressed`. **Selected:** `selected` and a checked
-  box. **Focus:** ring inside. The row opens by a link in its first cell, so the keyboard and a new tab work; a press
-  elsewhere in the row does the same.
+- **Hover:** `hover`, only if the row opens something; in one table some rows may open nothing. **Pressed:** `pressed`.
+  **Selected:** `selected` and a checked box. **Focus:** ring inside. The row opens by a link in its first cell, so the
+  keyboard and a new tab work; a press elsewhere in the row does the same.
 - **Loading:** first time: head and one line "Loading …" over all columns; reload: rows stay, `aria-busy="true"`.
-  **Empty:** one line over all columns. **Error:** a notice inside the container, between head and rows, with "Try
-  again"; old rows stay with their time. The container never disappears in any of them.
+  **Empty:** one line over all columns. **Error:** a notice inside the container, between head and rows; old rows stay.
+  It has "Try again" and the time of the old rows, unless a "Search" above the table started the request: that button
+  repeats it, and the rows are those of the search before. The container never disappears in any of them.
 - **Row action:** at most two icon buttons at the right end. More go to the detail page.
 
 ### Filters (derived)
 
 A bar above the table on `surface`, radius `inner`, 16px padding, 12px gaps, wrapping. Fields are 44px high with a label
 above and a `ground` fill, as on any white card. At the end "Search" (small primary) and "Reset filters" (text
-button); at the right the number of results.
+button); at the right the number of results, in a `role="status"` region. A date field is 160px wide, any other 200px.
 
-- "Search" is the main action of a list page. Filters that only hide loaded rows act at once and need no button.
+- "Search" is the main action of a list page. Filters that only hide loaded rows act at once and need no button; one
+  that is on or off is a check box, in the line of the fields.
 - Values that are set stay visible, also after a reload: keep them in the address, but never personal data.
-- **Loading:** "Search" shows it, fields stay usable. **Error:** a wrong range is a field error below its field.
-- On a phone the bar folds into one unfolding row "Filters" with the number that is set.
+- **Loading:** "Search" shows it, and the number of results gives way to a text; fields stay usable. **Error:** a wrong
+  range is a field error below its field.
+- On a phone the bar folds into one unfolding row "Filters" with the number that is set. The number of results stays below
+  it.
 
 ### Tabs (derived)
 
