@@ -76,7 +76,9 @@ export function judgeSwapOrder(order: SwapOrder, request: SwapRequest, now: numb
   if (order.amount !== request.amount || !isOrderOf(order, request)) return { kind: 'fault', fault: 'mismatch' };
   // What the page shows and compares of an order it offers: its limits, what it gives, its rate and every fee it
   // lists. An answer that lacks one of them, or holds something else than a number there, is never offered; the page
-  // renders no part of it.
+  // renders no part of it. Neither is an order without its public id: the payment names it to wallet-api
+  // (paymentSwap), and only by that is a payment found again whose tab was loaded again.
+  if (typeof order.uid !== 'string' || order.uid === '') return INVALID;
   if (!isAmount(order.minVolume) || !isAmount(order.maxVolume)) return INVALID;
   if (order.amount < order.minVolume) return { kind: 'amount', bound: 'low', limit: order.minVolume };
   if (order.amount > order.maxVolume) return { kind: 'amount', bound: 'high', limit: order.maxVolume };
