@@ -12,7 +12,7 @@ import { useStore } from '../hooks/store.hook';
 import { WalletType as MetaMaskWalletType, useMetaMask } from '../hooks/wallets/metamask.hook';
 import { useInjectedWalletRestore } from '../hooks/wallets/injected-wallet-restore.hook';
 import { isSignInLeft } from '../util/wallet-login/left-sign-in';
-import { toWalletLoginError, WalletLoginError, WalletLoginErrorKind } from '../util/wallet-login/wallet-login-error';
+import { WalletLoginError, WalletLoginErrorKind } from '../util/wallet-login/wallet-login-error';
 import { WalletLoginPhase } from '../util/wallet-login/wallet-login-phase';
 import { walletParam } from '../util/app-param-names';
 import { markInviteDelivered } from '../util/invite-delivery';
@@ -460,19 +460,8 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
     let isTaken = true;
     try {
       // A signature made before the login (the command line) comes with the sign info it was made for.
-      // A deadline that ends the read after a try of it failed shows that failure, as a read without a deadline does
-      // after its last try.
-      let readFailure: unknown;
       const info =
-        signInfo ??
-        (await step(WalletLoginPhase.CHALLENGE, () =>
-          getSignInfo(address, undefined, isCurrent, true, (e) => (readFailure = e)),
-        ).catch((e) => {
-          const isDeadline = e instanceof WalletLoginError && e.kind === WalletLoginErrorKind.TIMEOUT;
-          throw isDeadline && readFailure !== undefined
-            ? toWalletLoginError(readFailure, WalletLoginPhase.CHALLENGE, window.navigator.onLine)
-            : e;
-        }));
+        signInfo ?? (await step(WalletLoginPhase.CHALLENGE, () => getSignInfo(address, undefined, isCurrent, true)));
       if (!isCurrent()) throw ended(WalletLoginPhase.CHALLENGE);
       // An API that issues a single-use challenge verifies the signature over it, so the challenge is signed and sent
       // back unchanged; without one, the static message is signed. The passkey wallet's LoginAutoSigner
@@ -589,6 +578,9 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
     // while the sign-in is still the current one, so the session of a sign-in that ended before the answer came is
     // never written. Without a challenge, an invite key, `withoutSession` and `addTo` that call sends the request of
     // the SDK's own sign-in: the same address, body and session, and its repeat after a 409.
+    // The wait for the key of an invite above can take a moment: a sign-in that is no longer the current one by now
+    // sends nothing.
+    if (mayTake && !mayTake()) throw new WalletLoginError(WalletLoginErrorKind.CANCELLED, WalletLoginPhase.AUTH);
     const session = await authenticateWithChallenge(
       address,
       signature,

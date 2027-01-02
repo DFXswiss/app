@@ -1,7 +1,6 @@
 import { expect, type Page, type Route } from '@playwright/test';
 import { BTC, CHF, EUR } from './handbook-api-fixtures';
 import { fulfillJson, openDesk, registerThroughGuidance } from './passkey-wallet';
-import { readRepeats } from './read-repeats';
 
 /**
  * The DFX API as the passkey wallet's own bank purchase (/wallet/buy, switch walletBuyFlow) asks it, for the visual
@@ -509,14 +508,11 @@ export async function openWalletBuy(
   await registerThroughGuidance(page);
   await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
   const unexpected = await installBuyRoutes(page, scenario, options);
-  // A sign-in that fails every time: the page's clock passes the waits of its repeated read (read-repeats.ts).
-  const passRepeats = scenario === 'signin-failed' ? await readRepeats(page, '/v1/auth/signMessage') : undefined;
   // `search`: the query of the link the page opens with (a personal IBAN selector).
   await page.evaluate((search) => {
     window.history.pushState({}, '', `/wallet/buy${search}`);
     window.dispatchEvent(new PopStateEvent('popstate'));
   }, options.search ?? '');
-  await passRepeats?.(page.getByTestId('passkey-trade-dfx'));
   // `form: false`: a state before the form (the catalog that does not come).
   if (options.form !== false) await expect(page.getByTestId('wallet-buy-form')).toBeVisible({ timeout: 30_000 });
   return unexpected;

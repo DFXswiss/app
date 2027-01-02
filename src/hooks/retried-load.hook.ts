@@ -49,9 +49,14 @@ export interface BoundRequests {
 
 export function useBoundRequests(input = ''): BoundRequests {
   const mounted = useRef(true);
-  // the input of the last render
+  // the input of the last render, and how often it has changed: what was asked before a change stays dropped, also
+  // when the same input is shown again later
   const shown = useRef(input);
-  shown.current = input;
+  const changes = useRef(0);
+  if (shown.current !== input) {
+    shown.current = input;
+    changes.current += 1;
+  }
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -60,13 +65,13 @@ export function useBoundRequests(input = ''): BoundRequests {
   }, []);
 
   return useMemo(() => {
-    const boundTo = (asked: string) => () => mounted.current && shown.current === asked;
+    const boundTo = (asked: number) => () => mounted.current && changes.current === asked;
     return {
       read: <T>(read: () => Promise<T>) => {
-        const isCurrent = boundTo(shown.current);
+        const isCurrent = boundTo(changes.current);
         return whileCurrent(retriedRead(read, { isCurrent }), isCurrent);
       },
-      once: <T>(request: Promise<T>) => whileCurrent(request, boundTo(shown.current)),
+      once: <T>(request: Promise<T>) => whileCurrent(request, boundTo(changes.current)),
     };
   }, []);
 }
@@ -84,7 +89,7 @@ export function useRetriedLoad<T>(load: () => Promise<T>, start = true): Retried
   const loadRef = useRef(load);
   loadRef.current = load;
   // the run function of the current effect; undefined before the start
-  const runRef = useRef<() => void>();
+  const runRef = useRef<(() => void) | undefined>(undefined);
 
   if (start && !started) setStarted(true);
 

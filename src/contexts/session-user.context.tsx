@@ -1,5 +1,5 @@
 import { useAuthContext, User, useSessionContext, useUser, useUserContext } from '@dfx.swiss/react';
-import { createContext, PropsWithChildren, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, PropsWithChildren, useContext, useEffect, useRef, useState, type JSX } from 'react';
 import { retriedRead } from '../util/retried-read.util';
 
 // The API computes a user's capabilities from the role of the session that loads it. The SDK's user

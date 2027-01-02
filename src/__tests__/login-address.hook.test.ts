@@ -193,6 +193,33 @@ describe('useLoginAddress', () => {
       await expect(hook().isAddressKnown('bc1q', sign)).rejects.toThrow('did not say');
     });
 
+    it('asks the read of the sign message no more once the page is gone', async () => {
+      jest.useFakeTimers();
+      try {
+        // lets the promise callbacks run, then the time pass, then the callbacks of what the time started
+        const pass = async (ms: number) => {
+          for (let i = 0; i < 10; i++) await Promise.resolve();
+          jest.advanceTimersByTime(ms);
+          for (let i = 0; i < 10; i++) await Promise.resolve();
+        };
+        const failure = { statusCode: 503 };
+        mockCall.mockRejectedValue(failure);
+        const { result, unmount } = renderHook(() => useLoginAddress());
+
+        const ended = result.current.isAddressKnown('bc1q', sign).catch((e: unknown) => e);
+        await pass(1_000);
+        expect(mockCall).toHaveBeenCalledTimes(2);
+
+        unmount();
+        await pass(600_000);
+        expect(mockCall).toHaveBeenCalledTimes(2);
+        expect(await ended).toBe(failure);
+        expect(sign).not.toHaveBeenCalled();
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
     it('sends nothing when the device does not sign', async () => {
       sign.mockRejectedValue(new Error('not the login text'));
       mockCall.mockResolvedValueOnce({ message: 'another text' });

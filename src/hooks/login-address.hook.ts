@@ -75,8 +75,17 @@ export function useLoginAddress(): LoginAddressInterface {
     if (!isAccountLoading()) waiting.current.splice(0).forEach((resolve) => resolve());
   });
 
+  // false once the page that asks is gone: the read of the sign message is then not asked again
+  const shown = useRef(true);
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+    };
+  }, []);
+
   async function isAddressKnown(address: string, sign: (message: string) => Promise<string>): Promise<boolean> {
-    const { message } = await getSignInfo(address, true);
+    const { message } = await getSignInfo(address, true, () => shown.current);
     return addressKnown(address, await sign(message));
   }
 

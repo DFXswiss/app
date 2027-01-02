@@ -592,6 +592,22 @@ describe('a failed answer for the login text', () => {
     expect(calls('buy/paymentInfos')).toHaveLength(1);
   });
 
+  it('is asked again after 1, 2 and 4 seconds, then the order fails with the last failure', async () => {
+    answers[SIGN] = refuse(503);
+    const { result } = renderHook(() => useEvmTrade(evm()));
+
+    const failed = expect(result.current.receiveBuy({} as never)).rejects.toMatchObject({ statusCode: 503 });
+    await pass(1_000);
+    await pass(2_000);
+    expect(calls(SIGN)).toHaveLength(3);
+    await pass(4_000);
+    await failed;
+    expect(calls(SIGN)).toHaveLength(4);
+
+    await pass(600_000);
+    expect(calls(SIGN)).toHaveLength(4);
+  });
+
   it.each([401, 403])('is never asked again after the refusal %s', async (statusCode) => {
     answers[SIGN] = refuse(statusCode);
     const { result } = renderHook(() => useEvmTrade(evm()));

@@ -64,6 +64,7 @@ const mockReplacesStored = jest.fn();
 import { LoginMessageMismatchError } from '@dfx.swiss/wallet';
 import { renderHook } from '@testing-library/react';
 import { AddToAccountRefused, type AddToAccountRefusal } from '../util/login-address.util';
+import { isSignInLeft } from '../util/wallet-login/left-sign-in';
 import { WalletLoginError, WalletLoginErrorKind } from '../util/wallet-login/wallet-login-error';
 import { WalletLoginPhase } from '../util/wallet-login/wallet-login-phase';
 import { forgetFailedAdd } from '../components/home/wallet/passkey-account-question';
@@ -185,6 +186,30 @@ describe('usePasskeyDfxAccount', () => {
     expect(mockSignerCreated).toHaveBeenCalledWith(keys, 'stg');
     expect(mockSign).toHaveBeenCalledWith('bitcoin', LOGIN_ADDRESS, LOGIN_TEXT);
     expect(signature).toBe('bip137-signature');
+  });
+
+  it('marks the sign-ins that still run as left when the page goes, and none that ended before', async () => {
+    const signs: object[] = [];
+    let end: () => void = () => undefined;
+    mockLogin
+      .mockImplementationOnce(async (_wallet: string, _address: string, _chain: string, sign: object) => {
+        signs.push(sign);
+      })
+      .mockImplementationOnce((_wallet: string, _address: string, _chain: string, sign: object) => {
+        signs.push(sign);
+        return new Promise<void>((resolve) => (end = resolve));
+      });
+    const { result, unmount } = renderHook(() => usePasskeyDfxAccount());
+
+    await result.current.connect(keys, false);
+    const running = result.current.connect(keys, false);
+    expect(signs).toHaveLength(2);
+    unmount();
+
+    expect(isSignInLeft(signs[0])).toBe(false);
+    expect(isSignInLeft(signs[1])).toBe(true);
+    end();
+    await running;
   });
 
   it('signs for the login address even when the callback names another address', async () => {

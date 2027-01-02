@@ -14,7 +14,7 @@ import type { AuthWalletType } from '@dfx.swiss/react/dist/definitions/auth';
 import { renderHook } from '@testing-library/react';
 import { signsStaticMessage, useSignInChallenge } from '../hooks/sign-in-challenge.hook';
 import type { AddToAccount } from '../util/login-address.util';
-import { READ_RETRY_DELAYS_MS } from '../util/retried-read.util';
+import { SIGN_MESSAGE_RETRY_DELAYS_MS } from '../util/retried-read.util';
 
 const CHALLENGE = 'sign this_Valid_until:_2026-12-04T10:05:00.000Z_Nonce:_abc';
 const METAMASK = 'MetaMask' as AuthWalletType;
@@ -110,18 +110,25 @@ describe('useSignInChallenge', () => {
       expect(mockCall).toHaveBeenCalledTimes(1);
     });
 
-    it('stops asking after a bounded number of tries and passes the last failure on', async () => {
+    it('asks again after 1, 2 and 4 seconds, then passes the last failure on: 7 seconds in all', async () => {
       const failure = { statusCode: 503 };
       mockCall.mockRejectedValue(failure);
+      expect(SIGN_MESSAGE_RETRY_DELAYS_MS).toEqual([1_000, 2_000, 4_000]);
 
       const asked = hook().getSignInfo('bc1q');
       const failed = expect(asked).rejects.toBe(failure);
-      for (const delay of READ_RETRY_DELAYS_MS) await pass(delay);
+      await pass(1_000);
+      expect(mockCall).toHaveBeenCalledTimes(2);
+      await pass(2_000);
+      expect(mockCall).toHaveBeenCalledTimes(3);
+      await pass(3_999);
+      expect(mockCall).toHaveBeenCalledTimes(3);
+      await pass(1);
       await failed;
-      expect(mockCall).toHaveBeenCalledTimes(READ_RETRY_DELAYS_MS.length + 1);
+      expect(mockCall).toHaveBeenCalledTimes(4);
 
       await pass(600_000);
-      expect(mockCall).toHaveBeenCalledTimes(READ_RETRY_DELAYS_MS.length + 1);
+      expect(mockCall).toHaveBeenCalledTimes(4);
     });
 
     it('stops asking as soon as the sign-in of its caller is no longer the current one', async () => {

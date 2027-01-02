@@ -17,7 +17,6 @@ import {
   openSelection,
   openSendForm,
 } from './helpers/passkey-spec';
-import { readRepeats } from './helpers/read-repeats';
 import { openWalletBuy } from './helpers/wallet-buy-fixtures';
 import { openWalletSell, SELL_PAYABLE } from './helpers/wallet-sell-fixtures';
 import { goTo, installDfx, WALLET_WALKS, walkBackButtons } from './helpers/wallet-walk';
@@ -560,14 +559,10 @@ test.describe('the red notices', () => {
     }
   }
 
-  // The sign-in fails every time. What this returns passes the waits of its repeated read with the page's clock
-  // (read-repeats.ts), until the notice shows.
-  const failSignIn = async (page: Page) => {
-    await page.route('**/v1/auth/signMessage*', (route) =>
+  const failSignIn = (page: Page) =>
+    page.route('**/v1/auth/signMessage*', (route) =>
       fulfillJson(route, { statusCode: 503, message: 'Service Unavailable' }, 503),
     );
-    return readRepeats(page, '/v1/auth/signMessage');
-  };
 
   async function openHome(page: Page): Promise<void> {
     await openDesk(page, 'unlocked', true);
@@ -577,10 +572,9 @@ test.describe('the red notices', () => {
 
   test('a failed DFX sign-in on the selection of Send', async ({ page }) => {
     await openHome(page);
-    const passRepeats = await failSignIn(page);
+    await failSignIn(page);
     const send = await openSelection(page, 'Send');
     await send.getByRole('button', { name: /^Sell / }).click();
-    await passRepeats(send.getByRole('alert'));
     await expectNotice(page, send.getByRole('alert'));
   });
 
@@ -596,9 +590,8 @@ test.describe('the red notices', () => {
 
   test('a failed DFX sign-in on the page of the identity check', async ({ page }) => {
     await openHome(page);
-    const passRepeats = await failSignIn(page);
+    await failSignIn(page);
     await goTo(page, '/wallet/kyc?return=buy');
-    await passRepeats(page.getByTestId('passkey-trade-dfx').getByRole('alert'));
     await expectNotice(page, page.getByTestId('passkey-trade-dfx').getByRole('alert'));
   });
 

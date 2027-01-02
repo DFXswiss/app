@@ -241,11 +241,8 @@ test.describe('the remaining findings of #2225', () => {
 
       await openBrowserWallet(page);
       const alert = page.getByRole('alert');
-      // Before the signature the failed request is the read of the sign message, which the app asks again with waits
-      // of 30 seconds in all (src/util/retried-read.util.ts) unless the deadline of its step ends the sign-in first.
-      // The waits pass in real time: a moved clock would also pass the deadlines of the wallet's own steps.
       await expect(alert).toContainText('DFX cannot be reached right now. Please try again in a moment.', {
-        timeout: 45000,
+        timeout: 20000,
       });
       await expect(alert).not.toContainText(/offline|internet connection/i);
       expect(await page.evaluate(() => navigator.onLine)).toBe(true);

@@ -12,6 +12,9 @@ import {
   whileCurrent,
 } from '../util/retried-read.util';
 
+// the `then` of a promise itself, for the test that follows who waits on which promise
+const original = Promise.prototype.then;
+
 beforeEach(() => jest.useFakeTimers());
 afterEach(() => jest.useRealTimers());
 
@@ -49,6 +52,10 @@ describe('isTransientFailure', () => {
     // a refusal stays one, whatever the other status says
     [{ statusCode: 401, httpStatus: 503 }],
     [{ statusCode: 503, httpStatus: 403 }],
+    // the status of the answer decides: an answer 429 or 400 whose body names a 503 is final
+    [{ statusCode: 503, httpStatus: 429 }],
+    [{ statusCode: 503, httpStatus: 400 }],
+    [{ statusCode: 0, httpStatus: 404 }],
     [{ statusCode: '503' }],
     [new Error('no status')],
     [new TypeError('Failed to fetch')],
@@ -78,20 +85,6 @@ describe('retriedRead', () => {
     await expect(retriedRead(read)).resolves.toBe('answer');
     await pass(600_000);
     expect(read).toHaveBeenCalledTimes(1);
-  });
-
-  it('tells every failed try, also the ones after which it asks again', async () => {
-    const first = { statusCode: 503 };
-    const last = { statusCode: 401 };
-    const read = jest.fn().mockRejectedValueOnce(first).mockRejectedValueOnce(last);
-    const onFailure = jest.fn();
-    const asked = retriedRead(read, { onFailure });
-    const failed = expect(asked).rejects.toBe(last);
-    await pass(0);
-    expect(onFailure.mock.calls).toEqual([[first]]);
-    await pass(1_000);
-    await failed;
-    expect(onFailure.mock.calls).toEqual([[first], [last]]);
   });
 
   it('asks again after each wait until the read answers', async () => {
@@ -198,6 +191,27 @@ describe('whileCurrent', () => {
     await pass(600_000);
     expect(settled).not.toHaveBeenCalled();
   });
+
+  it('lets each dropped request wait on a promise of its own, which nothing else holds', async () => {
+    // how often each promise is waited on while two requests are dropped
+    const waits = new Map<unknown, number>();
+    const then = jest.spyOn(Promise.prototype, 'then').mockImplementation(function (
+      this: Promise<unknown>,
+      ...args: unknown[]
+    ) {
+      waits.set(this, (waits.get(this) ?? 0) + 1);
+      return Reflect.apply(original, this, args) as Promise<unknown>;
+    });
+    try {
+      whileCurrent(Promise.resolve('one'), () => false);
+      whileCurrent(Promise.resolve('two'), () => false);
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+    } finally {
+      then.mockRestore();
+    }
+
+    expect(Math.max(...waits.values())).toBe(1);
+  });
 });
 
 describe('useRetriedRead', () => {
@@ -262,6 +276,22 @@ describe('useBoundRequests', () => {
     await pass(600_000);
 
     await expect(second).resolves.toBe('of B');
+    expect(settled).not.toHaveBeenCalled();
+  });
+
+  it('drops the late answer of a read that was asked before the input changed and came back', async () => {
+    const first = asked<string>();
+    const settled = jest.fn();
+    const { result, rerender } = bound('A');
+    result.current.read(() => first.request).then(settled, settled);
+
+    rerender({ input: 'B' });
+    rerender({ input: 'A' });
+    const second = result.current.read(() => Promise.resolve('newer of A'));
+    await expect(second).resolves.toBe('newer of A');
+    first.answer('older of A');
+    await pass(600_000);
+
     expect(settled).not.toHaveBeenCalled();
   });
 

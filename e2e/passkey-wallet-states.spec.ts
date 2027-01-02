@@ -49,7 +49,6 @@ import {
   waitForGlassRest,
 } from './helpers/passkey-spec';
 import { installPortfolioRoutes } from './helpers/passkey-portfolio';
-import { readRepeats } from './helpers/read-repeats';
 import { switchSellFlowOff } from './helpers/wallet-sell-fixtures';
 import { installDeskAuthenticator } from './passkey-desk-authenticator';
 
@@ -661,9 +660,7 @@ test.describe('Passkey invitation states', () => {
     await expect(settings).toHaveCSS('border-top-color', edge);
     await page.emulateMedia({ forcedColors: 'none' });
 
-    const passRepeats = await readRepeats(page, '/v1/auth/signMessage');
     await release?.();
-    await passRepeats(page.getByRole('status'));
     await expect(page.getByRole('status')).toBeVisible();
     // One line is a pill (48px high); a message of several lines is a card, not an oval.
     await expect(page.getByRole('status')).toHaveCSS('border-radius', '26px');
@@ -751,10 +748,8 @@ test.describe('Passkey trade page states', () => {
     await page.route('**/v1/auth/signMessage*', (route) =>
       fulfillJson(route, { statusCode: 503, message: 'Service Unavailable' }, 503),
     );
-    const passRepeats = await readRepeats(page, '/v1/auth/signMessage');
     await navigateInApp(page, '/wallet/sell');
     const sell = region(page, 'Sell');
-    await passRepeats(sell.getByTestId('passkey-trade-dfx'));
     await expect(sell.getByTestId('passkey-trade-dfx')).toBeVisible();
     const retry = sell.getByRole('button', { name: 'Try again' });
     await expect(retry).toBeEnabled();
@@ -1231,12 +1226,10 @@ test.describe('Passkey sheet states', () => {
     await page.route('**/v1/auth/signMessage*', (route) =>
       fulfillJson(route, { statusCode: 503, message: 'Service Unavailable' }, 503),
     );
-    const passRepeats = await readRepeats(page, '/v1/auth/signMessage');
     await page.getByRole('button', { name: 'Send or sell' }).click();
     await region(page, 'Send')
       .getByRole('button', { name: /^Sell / })
       .click();
-    await passRepeats(page.getByText('DFX could not be reached', { exact: true }));
     await expect(page.getByText('DFX could not be reached', { exact: true })).toBeVisible();
     await shot(page, 'passkey-glass-home-dfx-error.png');
     await page.setViewportSize(DESKTOP);
@@ -7502,12 +7495,8 @@ async function installWalletKyc(
 async function openWalletKyc(page: Page, state: WalletKycState, signIn: 'ok' | 'hold' | 'fail' = 'ok') {
   await openWallet(page);
   const unexpected = await installWalletKyc(page, state, signIn);
-  // A sign-in that fails every time: the page's clock passes the waits of its repeated read (read-repeats.ts).
-  const passRepeats = signIn === 'fail' ? await readRepeats(page, '/v1/auth/signMessage') : undefined;
   await navigateInApp(page, '/wallet/kyc?return=buy');
-  const kyc = region(page, 'Verify identity');
-  await passRepeats?.(kyc.getByRole('button', { name: 'Try again' }));
-  return { kyc, unexpected };
+  return { kyc: region(page, 'Verify identity'), unexpected };
 }
 
 test.describe('Passkey KYC page states', () => {

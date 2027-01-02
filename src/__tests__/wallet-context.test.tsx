@@ -167,8 +167,7 @@ import { setInviteSwitches } from '../util/invite-switches';
 import { supportsBlockchain, useWalletContext, WalletContextProvider, WalletType } from '../contexts/wallet.context';
 import { prepareUrlLogin, takeReplacedSession } from '../util/url-login';
 import { leaveSignIn } from '../util/wallet-login/left-sign-in';
-import { WalletLoginError, WalletLoginErrorKind } from '../util/wallet-login/wallet-login-error';
-import { WalletLoginPhase } from '../util/wallet-login/wallet-login-phase';
+import { WalletLoginErrorKind } from '../util/wallet-login/wallet-login-error';
 
 const router = { navigate: mockNavigate } as unknown as Router;
 const SESSION_KEY = 'dfx.authenticationToken';
@@ -1026,6 +1025,34 @@ describe('WalletContextProvider public API', () => {
       expect(mockInviteRedeemed).toHaveBeenCalledWith(KEY);
     });
 
+    it('sends no sign-in once it is no longer the current one when the key of the invite arrives', async () => {
+      let answerKey: (key: string | undefined) => void = () => undefined;
+      mockInviteKeyForSignIn.mockReturnValue(new Promise<string | undefined>((resolve) => (answerKey = resolve)));
+      localStorage.setItem(SESSION_KEY, 'earlier-session');
+      const { result } = await ready();
+
+      let ended: Promise<unknown> = Promise.resolve();
+      await act(async () => {
+        ended = result.current
+          .login(WalletType.LEDGER_BTC, 'address', Blockchain.BITCOIN, jest.fn().mockResolvedValue('sig'))
+          .catch((e: unknown) => e);
+      });
+      await waitFor(() => expect(mockInviteKeyForSignIn).toHaveBeenCalled());
+      // the device stores another session by now
+      localStorage.setItem(SESSION_KEY, 'another-session');
+
+      await act(async () => {
+        answerKey(KEY);
+        expect(await ended).toMatchObject({ kind: WalletLoginErrorKind.CANCELLED });
+      });
+
+      expect(mockAuthenticate).not.toHaveBeenCalled();
+      expect(mockAuthenticateWithChallenge).not.toHaveBeenCalled();
+      expect(mockUpdateSession).not.toHaveBeenCalled();
+      expect(mockLogout).not.toHaveBeenCalled();
+      expect(localStorage.getItem(SESSION_KEY)).toBe('another-session');
+    });
+
     it('lets a launch sign-in go on without a key when the registration failed', async () => {
       mockInviteKeyForSignIn.mockResolvedValue(undefined);
       mockAppParams = { address: 'address', signature: 'signature', invite: 'Partner' };
@@ -1106,13 +1133,7 @@ describe('WalletContextProvider public API', () => {
       await result.current.login(WalletType.LEDGER_BTC, 'address', Blockchain.BITCOIN, onSignMessage, 'key');
     });
 
-    expect(mockGetSignInfo).toHaveBeenCalledWith(
-      'address',
-      undefined,
-      expect.any(Function),
-      true,
-      expect.any(Function),
-    );
+    expect(mockGetSignInfo).toHaveBeenCalledWith('address', undefined, expect.any(Function), true);
     expect(onSignMessage).toHaveBeenCalledWith('address', 'sign this');
     expect(mockAuthenticateWithChallenge).not.toHaveBeenCalled();
     expect(mockAuthenticate).toHaveBeenCalledWith(
@@ -2145,62 +2166,6 @@ describe('WalletContextProvider login guarded by steps', () => {
 
     expect(mockLogout).toHaveBeenCalledTimes(1);
     expect(mockStoredWalletRemove).toHaveBeenCalled();
-  });
-
-  describe('whose deadline ends the read of the sign message', () => {
-    function endedByDeadline(guard: ReturnType<typeof steps>) {
-      guard.value.run.mockImplementation(<T,>(_phase: string, task: () => Promise<T>) => {
-        task();
-        guard.end();
-        return Promise.reject(new WalletLoginError(WalletLoginErrorKind.TIMEOUT, WalletLoginPhase.CHALLENGE));
-      });
-    }
-
-    function signIn(login: unknown, guard: ReturnType<typeof steps>) {
-      return (login as (...args: unknown[]) => Promise<void>)(
-        WalletType.META_MASK,
-        '0xabc',
-        Blockchain.ETHEREUM,
-        jest.fn(),
-        undefined,
-        undefined,
-        false,
-        guard.value,
-      );
-    }
-
-    it('shows the failure of the read when a try of it failed before', async () => {
-      const guard = steps();
-      endedByDeadline(guard);
-      mockGetSignInfo.mockImplementation((...args: unknown[]) => {
-        (args[4] as (error: unknown) => void)({ statusCode: 0, message: 'no answer' });
-        return new Promise(() => undefined);
-      });
-      const { result } = await ready();
-
-      await act(async () => {
-        await expect(signIn(result.current.login, guard)).rejects.toMatchObject({
-          kind: WalletLoginErrorKind.UNREACHABLE,
-          phase: WalletLoginPhase.CHALLENGE,
-        });
-      });
-
-      expect(mockLogout).not.toHaveBeenCalled();
-    });
-
-    it('shows the deadline when no try of the read failed', async () => {
-      const guard = steps();
-      endedByDeadline(guard);
-      mockGetSignInfo.mockReturnValue(new Promise(() => undefined));
-      const { result } = await ready();
-
-      await act(async () => {
-        await expect(signIn(result.current.login, guard)).rejects.toMatchObject({
-          kind: WalletLoginErrorKind.TIMEOUT,
-          phase: WalletLoginPhase.CHALLENGE,
-        });
-      });
-    });
   });
 
   it('sets no wallet when the attempt ended right as its last step succeeded', async () => {

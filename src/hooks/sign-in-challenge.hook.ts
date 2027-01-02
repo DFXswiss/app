@@ -8,7 +8,7 @@ import {
   readAddressKnown,
   sessionAccount,
 } from '../util/login-address.util';
-import { retriedRead } from '../util/retried-read.util';
+import { retriedRead, SIGN_MESSAGE_RETRY_DELAYS_MS } from '../util/retried-read.util';
 
 /**
  * The answer of `GET auth/signMessage`: the static sign message and, from an API that issues one, the single-use
@@ -51,15 +51,13 @@ export interface SignInChallengeInterface {
   /**
    * `withoutSession` leaves the open session out of the request. `isCurrent` is the caller's check of its sign-in: once
    * it says no, the read is not asked again and ends with its last failure. `leavesSession` sends the read with the open
-   * session and leaves the stored session as it is, whatever the answer. `onFailure` is told every failed try, also the
-   * ones after which the read is asked again.
+   * session and leaves the stored session as it is, whatever the answer.
    */
   getSignInfo: (
     address: string,
     withoutSession?: boolean,
     isCurrent?: () => boolean,
     leavesSession?: boolean,
-    onFailure?: (error: unknown) => void,
   ) => Promise<SignInfo>;
   /**
    * Whether the DFX API knows the address, proven by the signature over its login message. It leaves the open session out,
@@ -123,7 +121,7 @@ export function useSignInChallenge(): SignInChallengeInterface {
   const { addressStatus, authenticate: sdkAuthenticate } = useAuth();
 
   // A read, so one failed answer (a network error or a 5xx) does not end the sign-in: it is asked
-  // again a bounded number of times, never after a refusal (retried-read.util.ts). Each try gets a config of its own,
+  // again after 1, 2 and 4 seconds, never after a refusal (retried-read.util.ts). Each try gets a config of its own,
   // since the SDK writes the session's token into the one it is given. The repeats end as soon as the caller's sign-in
   // is no longer the current one (`isCurrent`).
   const getSignInfo = useCallback(
@@ -132,7 +130,6 @@ export function useSignInChallenge(): SignInChallengeInterface {
       withoutSession?: boolean,
       isCurrent?: () => boolean,
       leavesSession?: boolean,
-      onFailure?: (error: unknown) => void,
     ): Promise<SignInfo> =>
       retriedRead(
         () =>
@@ -141,7 +138,7 @@ export function useSignInChallenge(): SignInChallengeInterface {
             method: 'GET',
             ...(withoutSession ? WITHOUT_SESSION : leavesSession ? LEAVES_SESSION : undefined),
           }),
-        { isCurrent, onFailure },
+        { isCurrent, delays: SIGN_MESSAGE_RETRY_DELAYS_MS },
       ),
     [call],
   );
