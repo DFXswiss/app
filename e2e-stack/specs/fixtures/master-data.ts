@@ -11,8 +11,8 @@
  *
  * They live here and not in the spec, because master-data-proof.spec.ts (ci only) runs the same functions against a
  * planted 503, an empty list, a missing header, a request for the assets without its query and an info banner of
- * another form, and demands that they fail. That an answer of another origin or behind a redirect fails them is proven against the local stand-in
- * (environment-checks/answer-origin.check.ts).
+ * another form, and demands that they fail. That an answer of another origin or behind a redirect fails them is proven
+ * against the local stand-in (environment-checks/answer-origin.check.ts).
  *
  * What the app does with each list without a session (src/, @dfx.swiss/react):
  * - languages (SettingsContextProvider): a page is shown in a language only when the list offers it;
@@ -192,7 +192,7 @@ const INFO_BANNER = '/v1/setting/infoBanner';
 /**
  * Whether front-api answers the app's GET of the info banner itself. Today it forwards the request to the DFX API, so
  * the answer has no header `x-front-api` and the check demands none. Once front-api answers it from its cache, this
- * turns true and the check demands the header (docs/test-environments.md, "The info banner"). While it is false the
+ * turns true and the check demands the header (docs/test-environments.md, "Who answers, and the one step that demands it"). While it is false the
  * header is neither demanded nor refused, so the test passes before and after front-api changes.
  */
 export const INFO_BANNER_FROM_FRONT_API = false;

@@ -19,7 +19,7 @@
  *
  * Who answers it. Today front-api forwards every OPTIONS of these paths to the DFX API, so the answer has no header
  * `x-front-api`. Each check has one line in PREFLIGHTS: once front-api answers the preflight of a path itself, its
- * `frontApi` turns true there and the check demands the header (docs/test-environments.md, "The preflight of a list").
+ * `frontApi` turns true there and the check demands the header (docs/test-environments.md, "Who answers, and the one step").
  * While it is false the header is not demanded and not refused: the test passes before and after front-api changes,
  * and every other demand stays the same. The answer's origin is recorded on the test as the annotation `answered-by`.
  *

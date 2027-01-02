@@ -189,13 +189,13 @@ Every page of a run is behind the route of the request guard, and while a route 
 of Chromium itself, with a 204 that allows everything, and hands it to no route and no request event (`playwright-core`
 1.56.0, the version `e2e-stack/package.json` pins: `lib/server/chromium/crNetworkManager.js`, where a request that is
 an intercepted `OPTIONS` preflight is fulfilled at once; the API documentation in its `types.d.ts` does not mention
-preflights). Measured on dev on 2027-01-02 with Chromium and that version, on the ticket form of a quote link, with the
-DevTools protocol beside Playwright's own events:
+preflights). Measured on dev on 2027-01-02 with that version and the Chromium build it installs (141.0.7390.37), on the
+ticket form of a quote link, with the DevTools protocol beside Playwright's own events:
 
-| Page                    | Preflights in the browser's network log                     | `request` events for `OPTIONS` | `OPTIONS` seen by the route |
-| ----------------------- | ----------------------------------------------------------- | ------------------------------ | --------------------------- |
-| without a route         | 7, one per GET of the app, sent with their headers, 204     | 0                              | no route                    |
-| with a route for `**/*` | 7, none with sent headers: each fulfilled before it is sent | 0                              | 0                           |
+| Page                    | Preflights in the browser's network log                                       | `request` events for `OPTIONS` | `OPTIONS` seen by the route |
+| ----------------------- | ----------------------------------------------------------------------------- | ------------------------------ | --------------------------- |
+| without a route         | 7, one per GET of the app, with the API's answer: 204 and its CORS headers    | 0                              | no route                    |
+| with a route for `**/*` | 7, each a 204 without a header of the API and without sent headers of its own | 0                              | 0 of 7 requests, all GET    |
 
 So in a run the real preflight never leaves the browser, and a page test stays green while the API refuses it.
 
