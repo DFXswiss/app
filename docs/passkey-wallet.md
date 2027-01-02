@@ -1929,14 +1929,52 @@ Spark-Adresse schon zu einem anderen DFX-Konto, sagt die Seite das und legt kein
 4. **Ergebnis:** **Sent to DFX**. DFX zahlt an die eigene Adresse der Wallet aus. Den weiteren Verlauf, auch eine
    Rückzahlung, zeigt der eine Eintrag im Verlauf der Wallet (wallet-api), nie eine Abfrage bei DFX. Die Seite liest den
    Stand der Zahlung bei wallet-api: **The payment to DFX did not go out** steht dort nur, wenn die Zahlung ausdrücklich
-   storniert wurde. Eine Zahlung, die mit **Speed up** durch ihre schnellere Fassung bestätigt wurde, gilt als gesendet.
-   Nennt wallet-api eine Zahlung abgelehnt, fehlgeschlagen oder ersetzt, ohne dass eine Stornierung feststeht, steht
-   dort **The payment may have been sent** mit dem Verweis auf den Verlauf.
+   storniert wurde. Eine Zahlung, die mit **Speed up** durch ihre schnellere Fassung bestätigt
+   wurde, gilt als gesendet, auch wenn wallet-api die schnellere Fassung nicht nennt: Eine ersetzte Zahlung ohne
+   abgeschlossene Stornierung wurde durch ihre schnellere Fassung ersetzt. Nennt wallet-api eine Zahlung ersetzt,
+   während ihre Stornierung noch auf ihren Block wartet, oder nennt es sie abgelehnt (`rejected`) oder fehlgeschlagen
+   (`failed`), steht dort **The payment may have been sent** mit dem Verweis auf den Verlauf: Das Netzwerk hat den
+   letzten Sendeversuch nicht angenommen, was nie beweist, dass kein Knoten die Transaktion hat. Sie kann noch
+   bestätigt werden, und die Seite bietet dafür keine zweite Zahlung an, wie überall in der Wallet (**Payment sent,
+   outcome open**). Bekommt die Seite auf das Lesen nach einem Ereignis keine Antwort, wiederholt sie genau dieses
+   Lesen, bis wallet-api antwortet (nach 1 Sekunde, dann verdoppelt bis 30 Sekunden); Neuigkeiten kommen weiterhin
+   nur mit den Ereignissen. Dasselbe gilt für das Lesen des Bitcoin-Guthabens und der Paare: Ein Lesen ohne Antwort
+   wird wiederholt, bis wallet-api antwortet oder ein neues Ereignis es ablöst; lehnt wallet-api die Paare ab (403),
+   wird nicht wiederholt. Findet der Sicherheitsabgleich der offenen Wallet eine Änderung, die kein Ereignis gemeldet
+   hat (Stand der Zahlung, Guthaben oder Paare), schreibt die Seite das als Fehler des Ereignispfads in die Konsole,
+   ohne Daten der Wallet.
+
+Ein Auftrag wird nur angeboten, wenn die Antwort von DFX alles nennt, was die Seite zeigt: die Grenzen, den Betrag, den
+du bekommst, den Kurs und die Gebühren (Satz, DFX-Gebühr, Netzwerkgebühr und Summe als Zahlen). Fehlt etwas davon, steht
+**This offer is not available. Please try again.**, und nichts vom Auftrag wird angezeigt.
 
 Eine signierte Zahlung, deren Absenden keine Antwort bekam, bleibt auf der Seite und wird mit **Try again** noch einmal
-abgeschickt, nie neu erstellt. Nimmt wallet-api sie danach nicht mehr an, ohne zu sagen, dass sie nie hinausging, folgt
-die Seite genau dieser Zahlung unter ihrer eigenen Transaktion, bis die Kette sie bestätigt oder wallet-api ihre
-Stornierung meldet. Bis dahin bietet die Seite keine zweite Zahlung an und verweist auf den Verlauf.
+abgeschickt, nie neu erstellt. Solange sie dort wartet, liest die Seite ihren Stand bei wallet-api sofort und nach jedem
+Ereignis der offenen Wallet: Ist sie gesendet oder bestätigt, zeigt die Seite das Ergebnis ohne Klick; ist sie
+storniert, endet sie mit dem Satz, dass nichts gesendet wurde; nennt wallet-api sie abgelehnt oder fehlgeschlagen,
+zeigt die Seite das Ergebnis mit offenem Ausgang. Nimmt wallet-api sie beim
+erneuten Absenden nicht mehr an, ohne zu sagen, dass sie nie hinausging, folgt die Seite genau dieser Zahlung unter
+ihrer eigenen Transaktion, bis die Kette sie bestätigt oder wallet-api ihr Ende meldet. Nennt das Konto die Zahlung
+dabei nicht, fragt die Seite wallet-api nach dem gespeicherten Ausgang genau dieser Vorbereitung. Bis dahin bietet die
+Seite keine zweite Zahlung an und verweist auf den Verlauf. Antwortet wallet-api mit `BroadcastRejected` oder
+`BroadcastFailed`, hatte es die Zahlung angenommen: Die Wallet liest ihre Zeile im Konto und folgt ihr als gesendeter
+Zahlung, deren Ausgang offen bleibt, bis die Kette sie doch bestätigt; ohne diese Zeile bleibt die signierte Zahlung
+für **Try again** erhalten. Antwortet es mit `PaymentSpedUp`, ist sie durch ihre schnellere Fassung bezahlt und gilt
+als gesendet.
+
+Diese Sperre überlebt das Neuladen des Tabs, ohne dass das Gerät etwas über die Zahlung speichert: Die festgehaltene
+Zahlung liegt nur im Arbeitsspeicher des Tabs. Nach einem Neuladen fragt die Seite beim Öffnen, und noch einmal bevor
+sie eine Zahlung vorbereitet, die Kontoantwort von wallet-api ab. Diese nennt jede Zahlung, die die Wallet für einen
+Tausch gesendet hat (`swap` an der Zeile: Auftrag, Ziel und geschätzter Betrag). Ist eine solche Zahlung unterwegs
+(in der Warteschlange, gesendet, oder ersetzt mit einer Stornierung, die noch auf ihren Block wartet), legt die Seite
+keinen zweiten Auftrag an: Sie zeigt das Ergebnis dieser Zahlung und folgt ihr über ihre Zeile im Konto und den
+gespeicherten Ausgang ihrer Vorbereitung, bis sie bestätigt ist oder wallet-api ihr Ende meldet. Antwortet wallet-api
+auf diese Abfrage nicht, wird sie wiederholt, und bis zur Antwort wird keine Zahlung vorbereitet. Eine Zahlung, die
+wallet-api nie erhalten hat, steht in keiner Zeile: Es wurde nichts gesendet, und das Formular ist frei. Eine Zahlung,
+die derselbe Tab selbst als gesendet gezeigt hat, sperrt das Formular nicht; nach einem Neuladen weiss der Tab das
+nicht mehr, und die Seite folgt ihr, bis sie in einem Block ist. Eine Zahlung, die wallet-api abgelehnt oder
+fehlgeschlagen nennt, sperrt das Formular nach einem Neuladen nicht: Ihre Zeile bleibt so, solange die Kette sie nicht
+doch bestätigt, und der Verlauf zeigt sie mit offenem Ausgang und der Bitte, nicht noch einmal zu zahlen.
 
 ### Prüfung vor der Signatur
 

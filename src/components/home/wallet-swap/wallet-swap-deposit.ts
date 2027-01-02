@@ -54,7 +54,7 @@ export function depositOf(
 }
 
 // wallet-api's id of an asset of the page, whose own id names the network too (swapPairs of passkey-swap.ts).
-const assetIdOf = ({ id }: SwapAsset): string => id.slice(0, id.lastIndexOf('@'));
+export const assetIdOf = ({ id }: SwapAsset): string => id.slice(0, id.lastIndexOf('@'));
 
 // What the payment to DFX names of its order (`swap` of wallet-api's Bitcoin prepare and Spark send): with it the payment
 // and what DFX pays out are one entry of the history. Undefined for an order without a public id: its payment is then one

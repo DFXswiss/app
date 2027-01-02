@@ -1,13 +1,14 @@
-// The test scope of the light job `Build and test` (.github/workflows/pr.yml, step "Determine test scope") fails closed
+// The test scope of the unit tests of PR CI (.github/workflows/pr.yml, step "Determine test scope") fails closed
 // (https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#test-and-review-protocol, stage 1): a feature pull request runs every
 // light Jest test its change touches. Jest `--findRelatedTests` covers the changed files under src/ and functions/;
 // every other changed path runs the whole suite, unless it is one of the paths no Jest test reads (Markdown files at
 // the root, docs/, e2e/, e2e-stack/). An empty change list, an infrastructure change, a deleted or renamed source file
 // and an unsafe path name run the whole suite as well.
 //
-// The step's own script, read from pr.yml, runs here in bash on real git histories (a bare origin with develop and
-// main, and a feature branch with the change), so the tests prove what the workflow runs. MUTATIONS removes each rule
-// from that script in turn and checks that a case below fails, so no rule can go without a test noticing.
+// The step's own script (scripts/checks/jest-scope.sh, called by every part of the unit tests) runs here in bash on real
+// git histories (a bare origin with develop and main, and a feature branch with the change), so the tests prove what the
+// workflow runs. MUTATIONS removes each rule from that script in turn and checks that a case below fails, so no rule can
+// go without a test noticing.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -19,11 +20,42 @@ import { parse } from 'yaml';
 const root = new URL('../../', import.meta.url);
 const PR_YML = fs.readFileSync(new URL('.github/workflows/pr.yml', root), 'utf8');
 
-export function scopeScript(text = PR_YML) {
-  const step = (parse(text).jobs.build.steps ?? []).find((s) => s.name === 'Determine test scope');
-  assert.ok(step && typeof step.run === 'string', 'pr.yml has the step "Determine test scope" in the job build');
-  return step.run;
-}
+const SCOPE_SCRIPT = fs.readFileSync(new URL('scripts/checks/jest-scope.sh', root), 'utf8');
+export const scopeScript = () => SCOPE_SCRIPT;
+
+test('every job of PR CI that runs Jest takes its scope from the script', () => {
+  const jobs = Object.entries(parse(PR_YML).jobs).filter(([, { steps }]) =>
+    steps.some(({ name, run }) => name === 'Run tests' || /jest-part\.mjs \d|\bnpm (?:test|t)\b/.test(String(run))),
+  );
+  assert.ok(jobs.length > 0, 'PR CI runs Jest');
+  for (const [id, { steps }] of jobs) {
+    assert.deepEqual(
+      steps.find((step) => step.id === 'scope'),
+      {
+        name: 'Determine test scope',
+        id: 'scope',
+        env: {
+          EVENT_NAME: '${{ github.event_name }}',
+          BASE: '${{ github.base_ref || inputs.base }}',
+          SINCE: '${{ steps.since.outputs.since }}',
+        },
+        run: 'bash scripts/checks/jest-scope.sh',
+      },
+      id,
+    );
+    const jest = steps.find((step) => step.name === 'Run tests');
+    assert.deepEqual(Object.keys(jest), ['name', 'env', 'run'], `${id}: the tests run without a condition`);
+    assert.deepEqual(
+      jest.env,
+      {
+        CI: 'true',
+        MODE: "${{ steps.mode.outputs.evidence != 'false' && 'none' || steps.scope.outputs.mode }}",
+        FILES: '${{ steps.scope.outputs.files }}',
+      },
+      id,
+    );
+  }
+});
 
 // The paths no Jest test reads, as the scope step maps them. A file under src/ or functions/ that reads one of them
 // (fs, a path join or __dirname) would make a change there invisible to the scope, so it fails the scan below.

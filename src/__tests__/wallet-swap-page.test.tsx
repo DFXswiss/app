@@ -3,6 +3,8 @@ const mockPayBitcoin = jest.fn();
 const mockResubmit = jest.fn();
 const mockStatus = jest.fn();
 const mockSpendable = jest.fn();
+const mockKeptOutcome = jest.fn();
+const mockRestore = jest.fn();
 jest.mock('../components/home/wallet-swap/wallet-swap-flow', () => ({
   __esModule: true,
   default: (props: unknown) => {
@@ -14,8 +16,10 @@ jest.mock('../components/home/wallet-swap/wallet-swap-bitcoin', () => ({
   payBitcoinSwap: (...args: unknown[]) => mockPayBitcoin(...args),
   resubmitBitcoinSwap: (...args: unknown[]) => mockResubmit(...args),
   bitcoinSwapStatus: (...args: unknown[]) => mockStatus(...args),
+  bitcoinKeptOutcome: (...args: unknown[]) => mockKeptOutcome(...args),
+  restoreBitcoinSwap: (...args: unknown[]) => mockRestore(...args),
 }));
-jest.mock('../components/home/wallet/passkey-spendable', () => ({ loadPasskeySpendable: () => mockSpendable() }));
+jest.mock('../components/home/wallet/passkey-spendable', () => ({ readPasskeySpendable: () => mockSpendable() }));
 jest.mock('../components/home/wallet-trade-kit/sign-in-frame', () => ({ TradeSignInFrame: () => null }));
 
 import { render } from '@testing-library/react';
@@ -100,13 +104,39 @@ describe('WalletSwapPage', () => {
     expect(mockStatus.mock.calls).toEqual([['txid']]);
   });
 
-  it('answers the spendable Bitcoin of wallet-api, or nothing without its answer', async () => {
+  it('answers the spendable Bitcoin of wallet-api, nothing without an open wallet, and rejects without its answer', async () => {
     render(page());
     const { client } = shown();
     mockSpendable.mockResolvedValueOnce({ sats: 4_000_000 });
     await expect(client.balance()).resolves.toBe(0.04);
     mockSpendable.mockResolvedValueOnce(undefined);
     await expect(client.balance()).resolves.toBeUndefined();
+    // A read wallet-api did not answer says nothing about the balance: the page is told, and repeats it.
+    const offline = new Error('offline');
+    mockSpendable.mockRejectedValueOnce(offline);
+    await expect(client.balance()).rejects.toBe(offline);
+  });
+
+  it("reads wallet-api's word about a kept payment that waits for Try again", async () => {
+    render(page());
+    const { client } = shown();
+    const kept = { pair: TO_LIGHTNING, order: ORDER, text: 'x', failure: new Error('x') };
+    mockKeptOutcome.mockResolvedValue({ kind: 'sent', paymentId: 'txid' });
+    await expect(client.keptOutcome(kept)).resolves.toEqual({ kind: 'sent', paymentId: 'txid' });
+    expect(mockKeptOutcome).toHaveBeenCalledWith(kept);
+  });
+
+  it("finds a payment on its way again in wallet-api's account, among the pairs of the page", async () => {
+    render(page());
+    const { client } = shown();
+    const kept = { pair: TO_LIGHTNING, order: ORDER, text: 'x', failure: undefined, lost: true, follow: 'txid' };
+    mockRestore.mockResolvedValueOnce(kept);
+    await expect(client.restore([TO_LIGHTNING, TO_USDT])).resolves.toBe(kept);
+    expect(mockRestore).toHaveBeenCalledWith([TO_LIGHTNING, TO_USDT]);
+    // A read wallet-api did not answer is the page's to repeat.
+    const offline = new Error('offline');
+    mockRestore.mockRejectedValueOnce(offline);
+    await expect(client.restore([TO_LIGHTNING])).rejects.toBe(offline);
   });
 
   it('shows the kept payment of the open wallet only, and submits that one again', async () => {

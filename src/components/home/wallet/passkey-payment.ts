@@ -92,8 +92,8 @@ export type LoadBitcoinFees = (blockchain: PasskeyBitcoinBlockchain) => Promise<
 // wallet shows it as a sale from the first second on every screen and device, never as a payment to the deposit
 // address. Without one (a quote without currency or proceeds) the payment is made as before.
 // `check`: a further check of the caller, given what the device read from the PSBT itself (destination, amount and
-// fee), before the payment slot is taken and anything is signed; it throws to sign nothing. The deposit of a swap
-// through DFX compares it with its order there (wallet-swap-bitcoin.ts).
+// fee) and wallet-api's prepared payment (its ids), before the payment slot is taken and anything is signed; it throws
+// to sign nothing. The deposit of a swap through DFX compares it with its order there (wallet-swap-bitcoin.ts).
 // `swap`: the order of a swap the payment pays (paymentSwap of wallet-swap-deposit.ts); wallet-api keeps it like a sale.
 // `beforeSign`: a check of the caller after the confirmation (the passkey prompt or the password sheet, which can stay
 // open for any time) and directly before the signature; anything but `true` signs nothing and releases the prepared
@@ -103,7 +103,7 @@ export async function sendPasskeyPayment(
   amountBtc: number | string,
   loadFees: LoadBitcoinFees,
   sale?: PasskeySale,
-  check?: (read: SendReview) => void,
+  check?: (read: SendReview, prepared: PreparedBitcoinSend) => void,
   swap?: WalletPaymentSwap,
   beforeSign?: BitcoinSignCheck,
 ): Promise<string> {
@@ -118,7 +118,7 @@ export async function sendPasskeyPayment(
     { ...input, ...(sale && { sale }), swap },
     async (prepared, changeAddress) => {
       const read = checkPaymentFee(prepared, { ...input, changeAddress }, fees);
-      check?.(read);
+      check?.(read, prepared);
       // Let sendPasskeyPayment store the promise before the confirmation reserves it. No signing or
       // submission follows when another payment or a revoke took the slot in the meantime.
       await Promise.resolve();

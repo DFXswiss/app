@@ -12352,8 +12352,9 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
     mockSwapRoutes.mockReset();
     mockSwapAssets.mockReset().mockResolvedValue({ sources: [], targets: [] });
     mockSwapRegistry.mockReset().mockResolvedValue({ networks: [], assets: [] });
+    // The networks of this block: NETWORKS_ALL offers no network of Testnet, so Testnet would not open with it.
     mockGetConfig.mockResolvedValue({
-      networks: NETWORKS_ALL,
+      networks: { ...NETWORKS_ALL, BitcoinMutinynet: true, Waystone: true },
       families: { bitcoin: true, evm: true, spark: true },
       features: { dfxSwap: true, assetList: true },
     });

@@ -5090,7 +5090,7 @@
       "id": "imports-kept-refused",
       "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
       "baseline": "passkey-imports.spec.ts-passkey-imports-kept-refused",
-      "description": "A payment from an import wallet-api refused without taking it (its prepare expired): nothing was sent, no Try again"
+      "description": "A payment from an import wallet-api refused without taking it (its confirmation is not valid): nothing was sent, no Try again"
     },
     {
       "id": "imports-kept-unknown-reason",

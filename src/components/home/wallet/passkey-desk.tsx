@@ -2111,6 +2111,8 @@ export default function PasskeyDesk({
   // In the glass design the way to it is the selection behind Send.
   const sendOutcomeShown =
     (sendPage && sendProgress !== undefined) || ((sendPage || page === 'send-choice') && keptSell && online);
+  // The payment of a swap the tab keeps for the session (passkey-session.ts). One a reload of the tab left behind is
+  // found again by the page of the swap, in wallet-api's list, and kept there from then on.
   const keptSwap = open !== undefined && keptSwapPayment(open) !== undefined;
   const tradeOutcomeShown =
     tradeRun === page ||

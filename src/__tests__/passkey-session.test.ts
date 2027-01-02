@@ -14,6 +14,8 @@ import {
   getOpenPasskey,
   installHandbookSessionHook,
   keepReplacedImports,
+  noteSwapPaymentSent,
+  noteSwapPaymentsRead,
   reserveDeskSend,
   reserveSellPayment,
   sameSession,
@@ -23,6 +25,8 @@ import {
   submittedPayment,
   subscribeDeskSend,
   subscribeOpenPasskey,
+  swapPaymentSent,
+  swapPaymentsRead,
   updateOpenPasskey,
   wipeImports,
   withDeskRevocation,
@@ -163,6 +167,56 @@ it('keeps a failed swap payment for its own session only, beside a kept sell pay
   dropKeptSwapPayment(own);
   expect(keptSellPayment(own)).toBe(sell);
   dropKeptSellPayment(own);
+});
+
+// What the tab knows of the payments of swaps is memory of the open session: it ends with it and is stored nowhere.
+it('notes the swap payments it saw go out and the read of their list for the open session only', () => {
+  const own: OpenPasskey = { token: 'known-a', bitcoinNetwork: 'regtest' };
+  const other: OpenPasskey = { token: 'known-b', bitcoinNetwork: 'regtest' };
+  setOpenPasskey(undefined);
+  // No session is open: nothing is noted.
+  noteSwapPaymentSent(own, 'tx-1');
+  noteSwapPaymentsRead(own);
+  noteSwapPaymentSent(undefined, 'tx-1');
+  noteSwapPaymentsRead(undefined);
+  expect(swapPaymentSent(own, 'tx-1')).toBe(false);
+  expect(swapPaymentsRead(own)).toBe(false);
+  expect(swapPaymentSent(undefined, 'tx-1')).toBe(false);
+  expect(swapPaymentsRead(undefined)).toBe(false);
+
+  setOpenPasskey(own);
+  // A late answer of another session leaves nothing behind.
+  noteSwapPaymentSent(other, 'tx-1');
+  noteSwapPaymentsRead(other);
+  expect(swapPaymentSent(other, 'tx-1')).toBe(false);
+  expect(swapPaymentsRead(other)).toBe(false);
+  expect(swapPaymentsRead(own)).toBe(false);
+
+  noteSwapPaymentSent(own, 'tx-1');
+  expect(swapPaymentSent({ ...own }, 'tx-1')).toBe(true);
+  expect(swapPaymentSent(own, 'tx-2')).toBe(false);
+  expect(swapPaymentsRead(own)).toBe(false);
+  noteSwapPaymentsRead(own);
+  noteSwapPaymentSent(own, 'tx-2');
+  expect(swapPaymentsRead({ ...own })).toBe(true);
+  expect(swapPaymentSent(own, 'tx-1')).toBe(true);
+  expect(swapPaymentSent(own, 'tx-2')).toBe(true);
+  expect(swapPaymentSent(other, 'tx-1')).toBe(false);
+  expect(swapPaymentsRead(other)).toBe(false);
+
+  // An update of the same session keeps it; another session or the end of the session drops it.
+  setOpenPasskey({ ...own });
+  expect(swapPaymentSent(own, 'tx-1')).toBe(true);
+  expect(swapPaymentsRead(own)).toBe(true);
+  setOpenPasskey(other);
+  expect(swapPaymentSent(own, 'tx-1')).toBe(false);
+  expect(swapPaymentsRead(own)).toBe(false);
+  setOpenPasskey(own);
+  expect(swapPaymentSent(own, 'tx-1')).toBe(false);
+  expect(swapPaymentsRead(own)).toBe(false);
+  noteSwapPaymentsRead(own);
+  setOpenPasskey(undefined);
+  expect(swapPaymentsRead(own)).toBe(false);
 });
 
 it('keeps the rows of submitted payments for the open session only, each until it is dropped', () => {

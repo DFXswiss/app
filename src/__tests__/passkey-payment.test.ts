@@ -267,6 +267,8 @@ describe('passkey payment', () => {
     const [read] = check.mock.calls[0] as unknown as [{ destination: string; amount: unknown }];
     expect(read.destination).toBe(DEPOSIT);
     expect(Number(read.amount)).toBe(12345);
+    // With it the prepared payment itself: its id is what a caller keeps to ask for the outcome after a reload.
+    expect((check.mock.calls[0] as unknown[])[1]).toEqual(prepared([20000], 141, 3));
     expect(signed).toHaveBeenCalledWith('sell');
     // The check stays on the device: it is no part of the request.
     expect(mockSend.mock.calls[0][0]).not.toHaveProperty('check');

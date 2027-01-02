@@ -5,6 +5,7 @@
 # file that is no test uses fs, and when a listed file does not exist. A change of this file runs the whole suite.
 src/__tests__/address-switch.test.tsx
 src/__tests__/app-routes.test.tsx
+src/__tests__/boot-recovery.test.ts
 src/__tests__/config-overrides.test.ts
 src/__tests__/connect-wrapper.test.tsx
 src/__tests__/css-layer-order.test.ts

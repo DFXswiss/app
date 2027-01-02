@@ -170,6 +170,41 @@ describe('the answer of the DFX API', () => {
     expect(judge({}, Date.parse(LATER))).toEqual(invalid);
   });
 
+  // An answer that lacks what the page lists is never offered: the page renders no part of it.
+  it.each([
+    ['no fees', { fees: undefined }],
+    ['fees that are no object', { fees: 'none' }],
+    ['fees without the rate', { fees: { ...FEES, rate: undefined } }],
+    ['fees without the DFX fee', { fees: { ...FEES, dfx: undefined } }],
+    ['fees without the network fee', { fees: { ...FEES, network: null } }],
+    ['fees without the total', { fees: { ...FEES, total: undefined } }],
+    ['a total that is text', { fees: { ...FEES, total: '0.00006' } }],
+    ['a negative network fee', { fees: { ...FEES, network: -1 } }],
+    ['a minimum fee that is text', { fees: { ...FEES, min: 'low' } }],
+    ['a platform fee that is no number', { fees: { ...FEES, platform: Number.NaN } }],
+    ['a start fee of the network that is text', { fees: { ...FEES, networkStart: '1' } }],
+    ['no amount it gives', { estimatedAmount: undefined }],
+    ['an amount it gives that is text', { estimatedAmount: '0.00994' }],
+    ['no rate', { exchangeRate: undefined }],
+    ['a rate that is not finite', { exchangeRate: Number.POSITIVE_INFINITY }],
+    ['no lower limit', { minVolume: undefined }],
+    ['an upper limit that is text', { maxVolume: '1' }],
+  ])('refuses an answer with %s', (_what, malformed) => {
+    expect(judge(malformed as unknown as Partial<SwapOrder>)).toEqual({ kind: 'fault', fault: 'invalid' });
+  });
+
+  it('offers an order whose fees leave out what the API names only sometimes', () => {
+    const fees = { ...FEES, min: undefined, platform: null, networkStart: 0.00002 };
+    const order = swapOrder({ fees: fees as unknown as SwapOrder['fees'] });
+    expect(judgeSwapOrder(order, REQUEST, NOW)).toEqual({ kind: 'quote', order });
+  });
+
+  it('refuses a limit the API names as the reason without its number', () => {
+    const invalid = { kind: 'fault', fault: 'invalid' };
+    expect(judge({ error: 'AmountTooLow', minVolume: undefined } as unknown as Partial<SwapOrder>)).toEqual(invalid);
+    expect(judge({ error: 'AmountTooHigh', maxVolume: null } as unknown as Partial<SwapOrder>)).toEqual(invalid);
+  });
+
   it('names an order by the ids of both assets', () => {
     expect(isOrderOf(swapOrder(), TO_BITCOIN)).toBe(true);
     expect(isOrderOf(swapOrder(), TO_LIGHTNING)).toBe(false);

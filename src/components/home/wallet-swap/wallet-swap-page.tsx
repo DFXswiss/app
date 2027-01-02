@@ -1,11 +1,17 @@
 import BigNumber from 'bignumber.js';
 import { useMemo, useRef, type JSX } from 'react';
 import type { WalletSwapActions } from '../wallet/passkey-desk';
-import { getOpenPasskey, keptSwapPayment } from '../wallet/passkey-session';
-import { loadPasskeySpendable } from '../wallet/passkey-spendable';
-import { bitcoinSwapStatus, payBitcoinSwap, resubmitBitcoinSwap } from './wallet-swap-bitcoin';
+import { readPasskeySpendable } from '../wallet/passkey-spendable';
+import {
+  bitcoinKeptOutcome,
+  bitcoinSwapStatus,
+  payBitcoinSwap,
+  restoreBitcoinSwap,
+  resubmitBitcoinSwap,
+} from './wallet-swap-bitcoin';
 import WalletSwapFlow from './wallet-swap-flow';
-import type { KeptSwap, SwapClient } from './wallet-swap-types';
+import { heldSwapPayment } from './wallet-swap-guard';
+import type { SwapClient } from './wallet-swap-types';
 
 // The frame of the page's DFX sign-in states comes with this code (walletTradeFrame of wallet-trade.tsx).
 export { TradeSignInFrame } from '../wallet-trade-kit/sign-in-frame';
@@ -22,15 +28,18 @@ export default function WalletSwapPage({ pairs, order, onDone, onBusy, onVerify 
 
   const client = useMemo<SwapClient>(
     () => ({
+      // A read wallet-api did not answer rejects, and the page repeats it (useWalletSwapQuote).
       balance: async () => {
-        const spendable = await loadPasskeySpendable();
+        const spendable = await readPasskeySpendable();
         return spendable && btc(spendable.sats);
       },
       order: ({ source, target, amount, login }) =>
         latest.current({ sourceAssetId: source.dfxAssetId, targetAssetId: target.dfxAssetId, amount, login }),
       pay: payBitcoinSwap,
-      kept: () => keptSwapPayment(getOpenPasskey()) as KeptSwap | undefined,
+      kept: () => heldSwapPayment(),
+      restore: restoreBitcoinSwap,
       resubmit: resubmitBitcoinSwap,
+      keptOutcome: bitcoinKeptOutcome,
       paymentStatus: (_pair, paymentId) => bitcoinSwapStatus(paymentId),
     }),
     [],

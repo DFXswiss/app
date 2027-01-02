@@ -14,7 +14,7 @@
  * 2. The same pair: the link paid over Lightning to its end.
  * 3. The isolated loc build on DEV's profile (BitcoinRegtest): the link paid on-chain to its end, the transaction in the
  *    node and on the quote of the DFX API.
- * 4. The same build: after a reload the paid link is opened again from the page of its transaction.
+ * 4. The same build: after a reload the paid link is opened again from the page of its transaction, and left back to it.
  * 5. The same build: a payment whose outcome stays unknown, its bitcoin taken back from there.
  * 6. The isolated loc build on STG's profile, the feature off: wallet-api refuses the routes, the scanned link opens no
  *    OpenCryptoPay view and asks for no payment, and a scanned Bitcoin address is paid as before.
@@ -59,6 +59,7 @@ import {
 import {
   backToDesk as leavePage,
   expectDesk,
+  glassOn,
   installPrfAuthenticator,
   loginWallet,
   openReceiveAddress,
@@ -363,6 +364,13 @@ test.describe('OpenCryptoPay of the passkey wallet on the regtest chain', () => 
     await expect(page.getByTestId('passkey-ocp-paid')).toContainText(txid, { timeout: 30_000 });
     // It is only shown: nothing is paid a second time.
     await expect(page.getByRole('button', { name: 'Get a new offer', exact: true })).toHaveCount(0);
+
+    // The way back leads to the transaction it was opened from: the arrow of the glass design, Done without it.
+    await page.getByRole('button', { name: glassOn() ? 'Back' : 'Done', exact: true }).click();
+    await expect(page.getByTestId('passkey-ocp-paid')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Show the state of this payment', exact: true })).toBeVisible();
+    await expect(page).toHaveURL(paymentPageUrl(await historyForm(ENV), txid));
+    await expect(page.getByText(txid, { exact: true })).toBeVisible();
     expect((await outbox(accountId)).map((row) => row.txid)).toEqual([txid]);
   });
 

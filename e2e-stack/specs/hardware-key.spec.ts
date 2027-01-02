@@ -12,9 +12,9 @@
  * The WebAuthn fallback (helper not reachable) needs a secure context in the browser: on this stack's app host
  * (http://frontend.e2e.test, plain http on a host other than localhost) the browser offers no WebAuthn. The WebAuthn
  * cases therefore open the page through the loopback forwarder (PASSKEY_PAGE_ORIGIN, http://localhost:3001), a secure
- * context. The API takes its WebAuthn origin from the first entry of SERVICES_URL; the api service keeps
- * http://frontend.e2e.test there (no WebAuthn origin) for the links of all other specs, so the WebAuthn ceremonies run
- * against api-webauthn, a second process of the same API on the same database whose origin is http://localhost:3001
+ * context. The API takes WebAuthn from the first entry of SERVICES_URL, where that is https or localhost, and from the
+ * staff dashboard; the api service keeps http://frontend.e2e.test there for the links of all other specs, so it takes
+ * WebAuthn from the dashboard only, and the WebAuthn ceremonies run against api-webauthn, a second process of the same API on the same database whose origin is http://localhost:3001
  * (RP ID localhost) and which trusts the root of this run's FIDO test chain (compose.yml, scripts/fido-test-chain.mjs).
  * fixtures/hardware-key-webauthn.ts sends the page's API requests there and stands in for the YubiKey only: it answers
  * navigator.credentials with a packed attestation of that chain and with assertions of the credential's own key. Real
@@ -27,9 +27,11 @@
  * (already registered), a stored registration whose answer the page never receives (connection problem, then "Try
  * again" and the touch), and the renewal by touch of a tab that comes back to the front. A case that wants the waiting
  * screen of the confirmation sets the page's visibility and focus itself (controlPageFront). The
- * helper path of /hardware-key/add adds a new YubiKey for a pending session and signs in with it. One case keeps the api
- * service behind the page: its WebAuthn routes answer HardwareKeyWebAuthnUnavailable (503), and the gate stays on its
- * explanation until the helper answers. The registration of the account's own Pending key that the API refuses
+ * helper path of /hardware-key/add adds a new YubiKey for a pending session and signs in with it. A key set up
+ * for the helper only is no dead end while the helper is down: in a browser without WebAuthn (the plain http app host)
+ * the gate stays on its explanation until the helper answers and then signs in by itself; with the api service behind
+ * the page, which refuses a registration from this page's origin (HardwareKeyClientDataInvalid), nothing is stored and
+ * the page opened again signs in through the helper. The registration of the account's own Pending key that the API refuses
  * (HardwareKeyMismatch) inside the sign-in ends on its own screen, and "Try again" runs the helper path again. On the
  * helper path, a revoked YubiKey that stays plugged in ends on the wrong-key screen without a write, and a genuine new
  * YubiKey of an account without an active key signs in by itself; for an account with a key, a YubiKey of another
@@ -40,11 +42,12 @@
  *
  * /hardware-key/approve (the approval of a YubiKey registered on the dashboard) proves the session and then follows the
  * signal keySelfApproval of this run's API, recorded on each case (api:keySelfApproval). Where the API offers the
- * approval, three cases against api-approval register a YubiKey as the dashboard does
+ * approval, four cases against api-approval register a YubiKey as the dashboard does
  * (fixtures/hardware-key-dashboard.ts) and approve it on the page: with two touches after a helper that cannot sign the
  * approval, with one touch in a session proven in the browser (this key is registered while the page is open and appears
- * without a reload), and through a helper that signs it. The key is then approved by its owner, off the list and signs
- * in. Where the API does not offer it, these three skip. The unproven role
+ * without a reload), through a helper that signs it, and so again after "Check again", which reads the list once, clears
+ * the choice and approves nothing. The key is then approved by its owner, off the list and signs
+ * in. Where the API does not offer it, these four skip. The unproven role
  * token of api-switch-off is led to the staff sign-in and back, or told that nothing is offered.
  *
  * A pending session goes from every page to the staff sign-in by itself - from the home page, from /buy and from
@@ -106,7 +109,7 @@
  * cancelled touch of an account with an approved WebAuthn credential only gets the plain cancelled screen with "Try
  * again" and that link, without that sentence, and a new browser credential next to an approved helper key waits and is not offered for a second registration; without the
  * helper, an account whose only key is revoked is offered the registration at once (no connection problem) and its new
- * YubiKey waits; with the switch off, a key without approval signs in at once. No case but the three above skips. See
+ * YubiKey waits; with the switch off, a key without approval signs in at once. No case but the four above skips. See
  * docs/test-architecture.md.
  *
  * The app's switch internalPages, in the position of the set of the run: while it is off, the sign-in cases run and land
@@ -706,35 +709,82 @@ test.describe('Staff hardware-key login', () => {
       await expect.poll(() => loginRecorded(staff.keyId)).toBe(true);
     });
 
-    // the page talks to the api service, which has no WebAuthn origin: the explanation holds (also past the re-check
-    // of the gate) until the helper answers, and the touch is never offered again in between
-    test('a key set up for the helper only is no dead end, also when the API has no WebAuthn', async ({ page }) => {
+    // the page on the plain http app host, where the browser itself offers no WebAuthn: the explanation holds (also past
+    // the re-check of the gate) until the helper answers, and no touch is offered in between
+    test('a key set up for the helper only is no dead end, also when the browser has no WebAuthn', async ({ page }) => {
       const staff = await staffWithHelper(page, 96, 'Active', 'down');
+      const webAuthnRequests: string[] = [];
+      page.on('request', (r) => {
+        const { pathname } = new URL(r.url());
+        if (pathname.includes('/auth/hardwareKey/webAuthn/')) webAuthnRequests.push(`${r.method()} ${pathname}`);
+      });
       await page.clock.install();
-      await ensurePasskeyPage();
 
-      await gotoWithSession(page, SECURE_SIGN_IN, staff.jwt);
-      await expect(page.getByRole('heading', { name: 'Add your YubiKey' })).toBeVisible({ timeout: 15000 });
-      await expect(page.getByText('Your YubiKey is not added for this browser yet.', { exact: false })).toBeVisible();
-      const options = page.waitForResponse((r) => r.url().includes('auth/hardwareKey/webAuthn/registration/options'));
-      await page.getByRole('button', { name: 'Add this YubiKey' }).click();
-
-      // the first factor may add a key to an account that has one (no HardwareKeyProofRequired); the api service has
-      // no WebAuthn origin (SERVICES_URL is plain http on a host other than localhost), so it answers WebAuthnUnavailable
-      expect((await options).status()).toBe(503);
+      await gotoWithSession(page, '/hardware-key', staff.jwt);
       const unsupported = page.getByRole('heading', { name: 'This browser cannot use your YubiKey' });
-      await expect(unsupported).toBeVisible();
+      await expect(unsupported).toBeVisible({ timeout: 15000 });
+      // the real browser, no stand-in: outside a secure context it has no WebAuthn
+      expect(await page.evaluate(() => typeof window.PublicKeyCredential)).toBe('undefined');
 
-      // longer than the re-check of that screen (5 s): without the helper it stays, no touch is offered again
+      // longer than the re-check of that screen (5 s): without the helper it stays, and no touch is offered
       await page.clock.fastForward(12_000);
       await expect(unsupported).toBeVisible();
       await expect(page.getByRole('button', { name: 'Add this YubiKey' })).toHaveCount(0);
+      expect(staff.signed).toEqual([]);
 
       // the helper starts: the gate continues by itself
       staff.helper.mode = 'ok';
       await page.clock.fastForward(6_000);
       await expectComplianceDashboard(page);
       await expect.poll(() => loginRecorded(staff.keyId)).toBe(true);
+      expect(staff.signed).toEqual(['login@api.dfx.swiss']);
+      expect(webAuthnRequests).toEqual([]);
+    });
+
+    // the page talks to the api service, which takes WebAuthn from the origin of the staff dashboard only: it gives the
+    // options of a registration and refuses the answer of this page's origin. Nothing is stored, the page says that it
+    // did not go through, and the page opened again signs in through the helper once it runs
+    test('a key set up for the helper only is no dead end, also when the API takes no WebAuthn from this page', async ({
+      page,
+    }) => {
+      const staff = await staffWithHelper(page, 9446, 'Active', 'down');
+      const webAuthn = await serveFakeWebAuthn(page);
+      await ensurePasskeyPage();
+
+      await gotoWithSession(page, SECURE_SIGN_IN, staff.jwt);
+      await expect(page.getByRole('heading', { name: 'Add your YubiKey' })).toBeVisible({ timeout: 15000 });
+      await expect(page.getByText('Your YubiKey is not added for this browser yet.', { exact: false })).toBeVisible();
+      const options = page.waitForResponse((r) =>
+        new URL(r.url()).pathname.endsWith('/auth/hardwareKey/webAuthn/registration/options'),
+      );
+      const registration = page.waitForResponse((r) =>
+        new URL(r.url()).pathname.endsWith('/auth/hardwareKey/webAuthn/registration'),
+      );
+      await page.getByRole('button', { name: 'Add this YubiKey' }).click();
+
+      // the first factor may add a key to an account that has one (no HardwareKeyProofRequired)
+      expect((await options).status()).toBe(201);
+      const refusal = await registration;
+      expect(refusal.status()).toBe(401);
+      expect(await refusal.text()).toContain('HardwareKeyClientDataInvalid');
+      await expect(
+        page.getByRole('heading', { name: 'The sign-in with your YubiKey did not go through' }),
+      ).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+      expect(webAuthn.requests).toEqual([
+        expect.objectContaining({ rpId: 'localhost', origin: PASSKEY_PAGE_ORIGIN, credentialIds: [] }),
+      ]);
+      expect(await webAuthnKeyOf(staff.account, webAuthn.key)).toBeUndefined();
+      expect(await keyCount(staff.account)).toBe(1);
+      expect(await accountLoginCount(staff.account)).toBe(0);
+
+      // the helper starts: the page opened again signs in through it, without a touch
+      staff.helper.mode = 'ok';
+      await page.reload();
+      await expectComplianceDashboard(page);
+      await expect.poll(() => loginRecorded(staff.keyId)).toBe(true);
+      expect(staff.signed).toEqual(['login@api.dfx.swiss']);
+      expect(webAuthn.asserted).toEqual([]);
     });
 
     test('without the helper, the first YubiKey is added with one touch and opens the staff area at once', async ({
@@ -1991,21 +2041,36 @@ test.describe('Staff hardware-key login', () => {
       test.skip(!offered, 'the API of this run does not offer the approval by the owner (keySelfApproval)');
     }
 
-    /** Chooses the registration by the code the dashboard showed, and starts the approval. */
-    async function approveByCode(page: Page, comparisonCode: string): Promise<void> {
+    /** Chooses the registration by the code the dashboard showed, beside the signed-in account, and starts the approval. */
+    async function approveByCode(page: Page, account: number, comparisonCode: string): Promise<void> {
       await page.getByRole('radio', { name: new RegExp(comparisonCode) }).check({ timeout: 15000 });
+      await expect(page.getByText(`DFX account ${account}`, { exact: true })).toBeVisible();
       await page.getByRole('button', { name: 'Approve this YubiKey' }).click();
+    }
+
+    interface StoredApproval {
+      approvedAt: Date | null;
+      approvedBy: number | null;
+      approvalMethod: string | null;
+    }
+
+    /** The approval of the key as the API stored it. */
+    async function storedApproval(id: number): Promise<StoredApproval> {
+      const stored = await queryOne<StoredApproval>(
+        'SELECT "approvedAt", "approvedBy", "approvalMethod" FROM hardware_key WHERE id = $1',
+        [id],
+      );
+      if (!stored) throw new Error(`no hardware key ${id}`);
+      return stored;
     }
 
     /** The result on the page and at the API: approved by its owner, off the list, and good for a sign-in. */
     async function expectApproved(page: Page, staff: { jwt: string; account: number }, id: number, key: FakeYubiKey) {
       await expect(page.getByRole('heading', { name: 'Your YubiKey is approved' })).toBeVisible({ timeout: 15000 });
-      const stored = await queryOne<{ approvedAt: Date | null; approvedBy: number | null }>(
-        'SELECT "approvedAt" AS "approvedAt", "approvedBy" AS "approvedBy" FROM hardware_key WHERE id = $1',
-        [id],
-      );
-      expect(stored?.approvedAt).not.toBeNull();
-      expect(stored?.approvedBy).toBe(staff.account);
+      const stored = await storedApproval(id);
+      expect(stored.approvedAt).not.toBeNull();
+      expect(stored.approvedBy).toBe(staff.account);
+      expect(stored.approvalMethod).toBe('Self');
 
       await page.reload();
       await expect(page.getByRole('heading', { name: 'No registration waits for you' })).toBeVisible({
@@ -2029,7 +2094,7 @@ test.describe('Staff hardware-key login', () => {
       expect(accessToken).toBeUndefined();
 
       await gotoWithSession(page, SECURE_APPROVE, staff.jwt);
-      await approveByCode(page, key.comparisonCode);
+      await approveByCode(page, staff.account, key.comparisonCode);
       await page.getByRole('button', { name: 'Confirm with two touches' }).click();
 
       await expectApproved(page, staff, key.id, dashboardKey);
@@ -2067,7 +2132,7 @@ test.describe('Staff hardware-key login', () => {
       const { key } = await registerOnDashboard(staff.jwt, dashboardKey);
       await expect(page.getByRole('radio', { name: new RegExp(key.comparisonCode) })).toBeVisible();
       expect(listReads).toBe(0);
-      await approveByCode(page, key.comparisonCode);
+      await approveByCode(page, staff.account, key.comparisonCode);
 
       await expectApproved(page, staff, key.id, dashboardKey);
       expect(webAuthn.asserted).toEqual([own.id, own.id]);
@@ -2088,8 +2153,63 @@ test.describe('Staff hardware-key login', () => {
       const { key } = await registerOnDashboard(staff.jwt, dashboardKey);
 
       await gotoWithSession(page, '/hardware-key/approve', staff.jwt);
-      await approveByCode(page, key.comparisonCode);
+      await approveByCode(page, staff.account, key.comparisonCode);
 
+      await expectApproved(page, staff, key.id, dashboardKey);
+      expect(signed).toEqual(['login@api.dfx.swiss', 'approval@api.dfx.swiss']);
+    });
+
+    test('"Check again" reads the list once, clears the choice and approves nothing; the key chosen again is approved', async ({
+      page,
+    }) => {
+      const staff = await loginStaff(9445);
+      await needSelfApproval(staff.jwt);
+      const helperKey = createFakeHardwareKey();
+      await plantHardwareKey(staff.account, helperKey, 'Active');
+      const signed = await serveFakeHelper(page, {
+        key: helperKey,
+        mode: 'ok',
+        namespaces: ['login@api.dfx.swiss', 'enrollment@api.dfx.swiss', 'approval@api.dfx.swiss'],
+      });
+      await useApprovalApi(page);
+      const dashboardKey = new FakeYubiKey();
+      const { key } = await registerOnDashboard(staff.jwt, dashboardKey);
+      const requests: string[] = [];
+      page.on('request', (request) => {
+        const { pathname } = new URL(request.url());
+        if (request.method() !== 'OPTIONS' && pathname.includes('/auth/hardwareKey/selfApproval')) {
+          requests.push(`${request.method()} ${pathname}`);
+        }
+      });
+      // one read of the list, then the open connection that keeps it current
+      const oneRead = ['GET /v1/auth/hardwareKey/selfApproval', 'GET /v1/auth/hardwareKey/selfApproval/wait'];
+
+      await gotoWithSession(page, '/hardware-key/approve', staff.jwt);
+      const choice = page.getByRole('radio', { name: new RegExp(key.comparisonCode) });
+      const approve = page.getByRole('button', { name: 'Approve this YubiKey' });
+      await choice.check({ timeout: 15000 });
+      await expect(approve).toBeEnabled();
+      await expect.poll(() => requests).toEqual(oneRead);
+
+      requests.length = 0;
+      await page.getByRole('button', { name: 'Check again' }).click();
+
+      await expect.poll(() => requests).toEqual(oneRead);
+      await expect(choice).toBeVisible();
+      await expect(choice).not.toBeChecked();
+      await expect(approve).toBeDisabled();
+      expect(signed).toEqual(['login@api.dfx.swiss']);
+      expect((await storedApproval(key.id)).approvedAt).toBeNull();
+      // still the one read: nothing followed it while the page settled
+      expect(requests).toEqual(oneRead);
+
+      await approveByCode(page, staff.account, key.comparisonCode);
+
+      await expect(page.getByRole('heading', { name: 'Your YubiKey is approved' })).toBeVisible({ timeout: 15000 });
+      expect(requests.filter((request) => request.startsWith('POST '))).toEqual([
+        'POST /v1/auth/hardwareKey/selfApproval/challenge',
+        'POST /v1/auth/hardwareKey/selfApproval/verify',
+      ]);
       await expectApproved(page, staff, key.id, dashboardKey);
       expect(signed).toEqual(['login@api.dfx.swiss', 'approval@api.dfx.swiss']);
     });
