@@ -3593,7 +3593,7 @@ describe('PasskeyDesk', () => {
     open();
     await renderDesk({
       balance: { chf: 1234.5, eur: 1000 },
-      assets: [{ name: 'Ether', amount: '1 ETH', chf: 3000, eur: 2900 }],
+      assets: [{ name: 'Ether', amount: '1 ETH', chf: 3000, eur: 2900, network: 'Ethereum' }],
       history: { items: [], hasMore: false },
     });
     expect(screen.getByText('No transactions yet.')).toBeInTheDocument();
@@ -3601,6 +3601,7 @@ describe('PasskeyDesk', () => {
     expect(total).toHaveTextContent('1,234.50 CHF');
     await click('Show wallet');
     expect(screen.getByText('1 ETH')).toBeInTheDocument();
+    expect(screen.getByText('Ether').nextElementSibling).toHaveTextContent('Ethereum');
     expect(screen.getByText('CHF 3,000.00')).toBeInTheDocument();
     await click('Settings');
     await click('EUR');
@@ -6420,6 +6421,23 @@ describe('PasskeyDesk', () => {
       input: { destination: PAY, amount: '1', feeRate: 'normal' },
       error: 'The payment was not sent. Please start it again.',
     });
+  });
+
+  it('tells the send page that a confirmed payment ended before it was sent, so the page prepares it again', async () => {
+    const ended = Object.assign(new Error('PrepareExpired'), { statusCode: 410, code: 'PrepareExpired' });
+    mockPasskeySend.mockImplementation(async (_input: unknown, check: ReviewCheck) => {
+      await check(preparedPayment(), CHANGE);
+      throw ended;
+    });
+    open();
+    await renderDesk({}, '/wallet/send/address');
+    const props = mockSendPanel.mock.calls.at(-1)?.[0] as SendPanelProps;
+    await act(async () => {
+      await expect(props.send({ destination: PAY, amount: '1', feeRate: 'normal' }, async () => true)).rejects.toBe(
+        ended,
+      );
+    });
+    expect(getDeskSend()).toMatchObject({ progress: { status: 'failed', ended: true } });
   });
 
   it('submits a kept signed payment again through the send slot and never prepares a second one', async () => {
@@ -14050,6 +14068,14 @@ describe('followPortfolio', () => {
     await act(async () => undefined);
     expect(show).not.toHaveBeenCalled();
     expect(cache).toHaveBeenCalledWith('answer');
+  });
+
+  it('hands an answer to its effect also without a cache', async () => {
+    open();
+    const show = jest.fn();
+    followPortfolio(Promise.resolve('answer'), 'wallet-token', show, jest.fn());
+    await act(async () => undefined);
+    expect(show).toHaveBeenCalledWith('answer');
   });
 
   it('hands a failure to its effect while it is current', async () => {
