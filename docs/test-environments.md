@@ -218,16 +218,16 @@ faults fail it. This is the one check that is a request the test sends itself, a
 one cannot be seen; it is no coverage of a GET, which `master-data` and `test-customer` check in the app. Not proven: a
 difference between this request and a browser's own that no header shows.
 
-| Preflight of                            | Covered | Why                                                                                   |
-| --------------------------------------- | ------- | ------------------------------------------------------------------------------------- |
-| `GET /v1/language`                      | yes     | the app asks at every start                                                           |
-| `GET /v1/country`                       | yes     | the app asks at every start                                                           |
-| `GET /v1/fiat`                          | yes     | the app asks at every start                                                           |
-| `GET /v1/asset?includePrivate=true`     | yes     | the app asks at every start, with this query, so the preflight goes to this address   |
-| `GET /v1/setting/infoBanner`            | yes     | the app asks at every start                                                           |
-| `GET /v1/asset` without the query       | no      | the app sends it only in the retry of the wallet's purchase form                      |
-| `GET /v1/statistic`, `/v1/coin`, `/v1/bank` | no  | the app does not call them                                                            |
-| `GET /version`, `GET /`                 | no      | opened as a page, which needs no preflight                                            |
+| Preflight of                                | Covered | Why                                                                                 |
+| ------------------------------------------- | ------- | ----------------------------------------------------------------------------------- |
+| `GET /v1/language`                          | yes     | the app asks at every start                                                         |
+| `GET /v1/country`                           | yes     | the app asks at every start                                                         |
+| `GET /v1/fiat`                              | yes     | the app asks at every start                                                         |
+| `GET /v1/asset?includePrivate=true`         | yes     | the app asks at every start, with this query, so the preflight goes to this address |
+| `GET /v1/setting/infoBanner`                | yes     | the app asks at every start                                                         |
+| `GET /v1/asset` without the query           | no      | the app sends it only in the retry of the wallet's purchase form                    |
+| `GET /v1/statistic`, `/v1/coin`, `/v1/bank` | no      | the app does not call them                                                          |
+| `GET /version`, `GET /`                     | no      | opened as a page, which needs no preflight                                          |
 
 On 2027-01-02 the DFX API answered all five on dev, forwarded by front-api: 204, `access-control-allow-origin: *`,
 `access-control-allow-headers: authorization,content-type`, `access-control-allow-methods:
@@ -247,13 +247,13 @@ change that is correct. Every other demand of these checks (status, content, dis
 and after, so nothing is loosened. Once front-api answers, one step makes the check demand the header, and from then on
 an answer without it is red:
 
-| Check                                            | The one step                                                                       | Then demanded     |
-| ------------------------------------------------ | ---------------------------------------------------------------------------------- | ----------------- |
-| preflight of a list (`shared/preflight.spec.ts`) | `frontApi: true` in the path's line of `PREFLIGHTS` (`fixtures/preflight.ts`)      | `local`           |
-| info banner (`master-data`)                      | `INFO_BANNER_FROM_FRONT_API = true` (`fixtures/master-data.ts`)                    | `hit` or `db`     |
-| signed-in `GET /v1/fiat` (`test-customer`)       | `'/v1/fiat': true` in `SIGNED_IN_FROM_FRONT_API` (`fixtures/test-customer.ts`)     | `hit` or `db`     |
-| signed-in `GET /v1/country` (`test-customer`)    | `'/v1/country': true` in `SIGNED_IN_FROM_FRONT_API`                                | `hit` or `db`     |
-| signed-in `GET /v1/language` (`test-customer`)   | `'/v1/language': true` in `SIGNED_IN_FROM_FRONT_API`                               | `hit` or `db`     |
+| Check                                            | The one step                                                                   | Then demanded |
+| ------------------------------------------------ | ------------------------------------------------------------------------------ | ------------- |
+| preflight of a list (`shared/preflight.spec.ts`) | `frontApi: true` in the path's line of `PREFLIGHTS` (`fixtures/preflight.ts`)  | `local`       |
+| info banner (`master-data`)                      | `INFO_BANNER_FROM_FRONT_API = true` (`fixtures/master-data.ts`)                | `hit` or `db` |
+| signed-in `GET /v1/fiat` (`test-customer`)       | `'/v1/fiat': true` in `SIGNED_IN_FROM_FRONT_API` (`fixtures/test-customer.ts`) | `hit` or `db` |
+| signed-in `GET /v1/country` (`test-customer`)    | `'/v1/country': true` in `SIGNED_IN_FROM_FRONT_API`                            | `hit` or `db` |
+| signed-in `GET /v1/language` (`test-customer`)   | `'/v1/language': true` in `SIGNED_IN_FROM_FRONT_API`                           | `hit` or `db` |
 
 Until that step each preflight test records who answered as the annotation `answered-by` of the test. The step is taken
 in the change that follows the move, after the environment shows the header; `local` is the value front-api gives an
