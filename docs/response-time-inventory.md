@@ -444,21 +444,40 @@ part is DFXswiss/backend#7237), so the view with data and its call were never lo
 | `GET /v2/kyc/client/payments/summary` (the statistics of the company's payments) | the statistics of `/partner-dashboard` | as above                                                                                                                                         | as above; `e2e-stack/specs/partner-dashboard.spec.ts` then needs a case with the signal                                                                                                                        | DFXswiss/app#2477 |        500 |
 
 The page `/hardware-key/approve` (DFXswiss/app#2729) offers the approval only on the DFX API's signal `keySelfApproval`
-of `GET /v1/auth/hardwareKey/status`. The DFX API sends it now, so the small page stack measures the page with its list.
-The newest row without a list is 38.0 ms of 2027-01-02T04:28:26.107Z
-(`docs/response-times/20270102T042826Z-592c2548.csv`): that visit ended at the title of the page, so it is no figure for
-the list. Each entry below has the maximum of 500 ms, is entered by DFXswiss/app#2729 and stays until its figure is here:
+of `GET /v1/auth/hardwareKey/status`. The DFX API sends it now, so the small page stack measures the page with its list:
+99.6 ms on 2027-01-02, within the maximum of 500 ms (`docs/response-times/20270102T191754Z-f8d4d76c.csv`, test run
+tr-5111bac75cd3). The page asks for the status first and for the list only after the signal, because it calls no route
+the API does not offer; it reads the list and the account's own keys side by side. The figure holds this whole path. The
+row before it (38.0 ms) ended at the title of the page, so it was no figure for the list.
 
-- **Page `/hardware-key/approve` with the list of the waiting keys.** Reason: no run has rendered the list yet. Run that
-  delivers the figure: `node scripts/response-times/measure.js /hardware-key/approve`, whose visit now ends only once the
-  list shows. The page asks for the status first and for the list only after the signal, because it calls no route the API
-  does not offer; it reads the list and the account's own keys side by side. The figure holds this whole path.
-- **`GET /v1/auth/hardwareKey/selfApproval`, `GET /v1/auth/hardwareKey/selfApproval/wait` (the event stream of that list;
-  to its first event) and `POST /v1/auth/hardwareKey/selfApproval/challenge` and `/verify`.** Reason: no run has timed
-  them yet; they have no row of their own, because the list of the response times holds pages only. Run that delivers the
-  figures: the case "response times of the calls of /hardware-key/approve" of `e2e-stack/specs/response-times.spec.ts`
-  (`e2e-stack/README.md`, "Measuring the load time of a page"). It also times how long a registration takes to appear on
-  the open page, which has to stay under one second.
+The calls of the page have no row of their own, because the list of the response times holds pages only. The case
+"response times of the calls of /hardware-key/approve" of `e2e-stack/specs/response-times.spec.ts` times them
+(`e2e-stack/README.md`, "Measuring the load time of a page"). Test run tr-ab36c0341eea of 2027-01-02 at `3ed19e34`, in a
+stack of its own, through front-api unless the line says otherwise, every value in ms in the order of the requests. Each
+call has the maximum of 500 ms, and a registration has to show on the open page in under one second:
+
+- **`GET /v1/auth/hardwareKey/selfApproval`: over the maximum, highest 797.7.** 797.7 25.2 15.5 17.2 21.2 15.3 15.6 15.9
+  82.3 15.9 18.2 58.4 17.4 14.7 15.5 12.9 14.2 19.0 14.8 14.9. The first request is the one over it.
+- **`GET /v1/auth/hardwareKey/selfApproval/wait`, the event stream, to its first event: no event within 10 s.** The case
+  stops at the first stream that stays silent. At the DFX API itself the highest of 20 is 46.5: 28.3 21.8 28.8 23.6 23.4
+  28.9 26.2 25.0 24.0 24.0 21.3 25.0 22.9 29.3 24.7 40.8 33.4 46.5 39.0 23.1. front-api (DFXswiss/api at `1cfb1e93`)
+  collects an answer of the DFX API and passes it on only at its end (`proxy` in
+  `src/forward/backend-forward.service.ts`), and this stream ends after 10 minutes at the latest.
+- **A registration on the open page: missed, not there within 10 s.** One registration was tried, because the case stops
+  waiting after the first miss; the stream of the page had no answer either. It needs the stream through front-api.
+- **`POST /v1/auth/hardwareKey/selfApproval/challenge`: over the maximum, highest 507.3.** 48.6 507.3 22.7 28.1 27.1 21.3
+  28.4 25.1 27.7 24.4.
+- **`POST /v1/auth/hardwareKey/selfApproval/verify`: over the maximum, highest 745.4.** 477.1 526.6 131.0 414.7 84.8 71.2
+  66.7 745.4 100.9 450.6.
+- **`POST /v1/auth/hardwareKey/webAuthn/registration` (sent by the dashboard): within the maximum, highest 417.0.** 178.0
+  120.0 77.0 76.0 78.0 65.0 69.0 71.0 417.0 98.0.
+
+The cause of the single values over the maximum is not known. The stack ran on one core, which the DFX API, front-api, the
+database, the browser and the test shared, and it runs with the approval of a key by an admin switched off
+(`LOC_HARDWARE_KEY_ADMIN_APPROVAL=off`), while production has it on.
+
+Not measured yet, with the maximum of 500 ms, entered by DFXswiss/app#2729:
+
 - **`POST /v1/auth/hardwareKey/selfApproval/webAuthn/challenge` and `/webAuthn/verify`.** Reason: the small page stack has
   no address the API takes an assertion of these pages from, and only the confirmation in the browser sends them. Run
   that delivers the figures: a full-stack run outside the CI that records these times; the describe "approval of a YubiKey
@@ -468,8 +487,8 @@ The volume of these measurements (`adminWithDashboardKeys` in `e2e-stack/specs/f
 bound derived from the process, not a count of production. A key waits only from its registration on the dashboard until
 it is approved or revoked, and one person holds a main YubiKey and a spare, so one to three waiting keys are usual, also
 after a repeated try; the measurements use 10. The API sets no limit and reads every key the account ever had, so 10
-earlier ones (approved or revoked) are there as well, and 200 keys of other accounts share the table, which holds keys of
-staff only.
+earlier ones (approved or revoked) are there as well. 200 approved keys of the helper, all of one other account that the
+seed makes for it, fill the table beside them.
 
 The quote a sale of the DFX Web Wallet asks for again at the confirmation (DFXswiss/app#2703): the click that pays waits
 for it, because only the DFX API says whether the confirmed offer still holds. `scripts/response-times/measure.js` times
