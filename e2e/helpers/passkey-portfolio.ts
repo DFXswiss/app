@@ -8,7 +8,7 @@ import type { Page } from '@playwright/test';
 // wallet-api answer or a real sync; the full-stack harness covers those.
 
 // `gaps` has a history with points without a value; `registryOff` answers the registry with 403
-// WalletFeatureDisabled (wallet-api's switch assetList off); `fiat` adds the EUR and CHF balances of a linked DFX
+// WalletFeatureDisabled (wallet-api's switch assetList off), with a total that is not the account's value; `fiat` adds the EUR and CHF balances of a linked DFX
 // account (source `fiat`, assets `fiat:EUR` and `fiat:CHF`, balance in cents; DFXswiss/wallet-api#119); `lightning`
 // has BTC on Bitcoin and in the account's Lightning wallet (source `spark`, asset `Spark:BTC`), one asset with two
 // networks, and `lightningSyncing` the same while the Lightning wallet still syncs. `noHoldings` is a wallet-api
@@ -194,6 +194,9 @@ function totalOf(currency: string, fixture: PortfolioFixture): number {
   const fiat = DESK_FIAT[currency];
   if (fixture === 'assets') return 2 * fiat;
   if (fixture === 'fiat') return cents(FIAT_VALUES[currency].eur + FIAT_VALUES[currency].chf);
+  // The portfolio's total differs here from the value of the Bitcoin account, which wallet-api's answers would not, so a
+  // case can tell which of the two the card reads: without the asset list the home shows no value of the account.
+  if (fixture === 'registryOff') return cents(fiat * 1.05);
   // The Lightning wallet's 21 000 sats, worth 14 % of the 150 000 sats on the chain, in the same total.
   return fixture === 'lightning' ? cents(fiat + cents(fiat * 0.14)) : fiat;
 }

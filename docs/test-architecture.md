@@ -1899,6 +1899,15 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   The send-flow shots answer `prepare` with a PSBT the spec builds with `bitcoinjs-lib`: one input of 150 000 sats at the first offered address, spending output 0 of a made-up previous transaction that pays those 150 000 sats to that address and travels in the PSBT as `nonWitnessUtxo` (the SDK signs an input only when that transaction hashes to the input's txid and proves its amount), 50 000 sats to a fixed regtest address and the rest less a fee of 282 sats (2 sat/vB × 141 vB) to the requested change address. The SDK verifies and signs it on the page. `submit` answers with the txid of that PSBT or the same marked `alreadySubmitted`. A green run proves that the review, sent and already-submitted screens render for a payment the SDK accepts; it does not prove a real wallet-api prepare, coin selection, fee, broadcast or the network seeing the transaction. The other send screens come from `e2e/passkey-wallet.spec.ts`, which replaces the payment with test props.
 - **`e2e/passkey-wallet-states.spec.ts`: held and failed answers.**
   The loading, busy and error shots hold or fail single routes (the Bitcoin account, `credentials`, `revoke/finish`, `prepare`), and `window.__deskGetMode` makes the fixed authenticator keep its next prompt open or dismiss it. The seed-mismatch shot answers `addresses` with a regtest address of another seed. The other-host shot opens the app on `127.0.0.1`, the frame shot frames `/wallet` in a test page, and the transaction shots open `/wallet/tx/<txid>` through a history push inside the app. A green run does not prove real wallet-api errors or timing, a real passkey prompt, a real framing site or a real deep link after a reload.
+- **`e2e/passkey-wallet-states.spec.ts`: the page of an asset (`e2e/helpers/passkey-asset.ts`).**
+  The shots of `/wallet/asset/:asset` answer `GET wallet/assets`, `GET wallet/assets/:asset/price`, `.../price/history`
+  and `.../position` with placeholder values: a known and a stale price, one without a source, one not synchronized yet,
+  a position of two networks, a position route wallet-api does not serve (404), a failure of every read (500), a later
+  failure of the position alone, an ended session (401), an event stream that answers 503, an unknown key
+  (`AssetNotFound`) and reads that stay open. The later reads start with a `focus` event the test sends. A green run does
+  not prove the real routes, their figures or their codes; `e2e-stack/specs/passkey-asset-details.spec.ts` compares the
+  page with the wallet-api of the harness. There the coin is `test:BTC`, and as long as that wallet-api lacks a route,
+  the case proves only that the page says so.
 - **`e2e/passkey-wallet-states.spec.ts` and `e2e/passkey-imports.spec.ts`: the passkey confirmation of a payment.**
   With `transactionPasskeyConfirmation` on in the fixture config, `POST prepare/:prepareId/confirm/begin` is answered by
   the fixture (`deskConfirmationChallenge` of `e2e/helpers/passkey-wallet.ts`: request options for the session's passkey
@@ -4405,8 +4414,8 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   proves that the balances are read dEURO first, wherever the pay request lists dEURO, and which asset is chosen. It
   does not prove what a wallet reports or that a payment is sent.
 - **The staff hardware-key handbook spec answers the API and the local signing helper itself.**
-  `e2e/staff-hardware-key.spec.ts` opens `/compliance`, `/sitemap`, `/hardware-key/add` and `/admin/hardware-keys`
-  with synthetic unsigned JWTs (a pending account token and a proven Admin token), fulfils `auth/hardwareKey/*`,
+  `e2e/staff-hardware-key.spec.ts` opens `/compliance`, `/sitemap`, `/hardware-key/add`, `/hardware-key/approve` and
+  `/admin/hardware-keys` with synthetic unsigned JWTs (a pending account token and a proven Admin token), fulfils `auth/hardwareKey/*`,
   `hardwareKey`, `/v2/user` and the boot lists with fixtures, and answers `http://127.0.0.1:48217` (status, sign,
   attestation) or refuses the connection. A green run proves that each state of the gate and the admin lists and
   dialogs render those fixtures, also the renewal over `/sitemap` shortly before the proof runs out, both on its
@@ -4432,6 +4441,16 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   them. `src/__tests__/hardware-key-helper.test.ts` runs the real helper client against a stubbed `fetch`, including
   answers whose body never arrives; it does not prove how a browser's `fetch` ends such a read.
   `src/__tests__/hardware-key-add-screen.test.tsx` runs the real page for a further YubiKey and its hook the same way.
+  `src/__tests__/hardware-key-approve-screen.test.tsx` does so for the page that approves a YubiKey registered on the
+  dashboard, with a stubbed signal `keySelfApproval`, stubbed approval routes, helper, browser prompt and open connection
+  of the list; a green run proves which screen each answer, refusal code and new list leads to and that nothing of a
+  session stays or arrives late once the test's auth state holds another token. The other tab of its cases is a token
+  written to or removed from `localStorage` by the test: they prove that the page's own sign-in and "Sign in again" leave
+  that change as it is, not how a real second tab behaves. They do not prove that the API offers the routes, that
+  a helper signs the namespace of the approval or that the approved key opens the dashboard.
+  `src/__tests__/hardware-key-approval-stream.test.ts` runs the real reader of that connection against a stubbed `fetch`
+  in the API's format: the reconnect, its delays, the refusals and the stop. It does not prove that the API sends a list
+  with each change.
   The staff sign-in has no switch of this app; it follows the API's switch `hardwareKeyLogin` through the status
   answer `required` and the pending session the API mints only while that switch is on. `hardware-key-gate.test.tsx`
   covers both answers of `required` with a stubbed status, and `pending-hardware-key-redirect.hook.test.tsx` a session
@@ -4766,6 +4785,17 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   entries "Hardware keys" (proven admin) and "Add a further YubiKey" (proven session) are clicked, not opened by URL;
   the entry "Staff sign-in" of a pending session has no full-stack case, since every page sends that session to
   `/hardware-key` before the menu can be opened (`navigation.test.tsx` covers it).
+  `/hardware-key/approve` (wallet 9440) proves the session through the helper, stays on the page and follows the signal
+  `keySelfApproval` the run's API answers: without it the page says it is not available and calls no approval route,
+  with it the list is empty. Three cases on `api-approval` (wallets 9441 to 9443) register a YubiKey with the requests
+  the dashboard sends (`fixtures/hardware-key-dashboard.ts`, origin `http://localhost:3002`) and approve it on the page:
+  with two touches after a helper that cannot sign the approval, with one touch in a session proven in the browser and
+  through a helper that signs it; the database then names the owner as the approver, the list is empty and the key signs
+  in. In the second one the key is registered while the page is open and appears there without a reload, over the open
+  connection of the list. They skip while the API of the run does not send `keySelfApproval: true`, so such a run does not prove an
+  approval; every case records the position as `api:keySelfApproval=on|off`, and the others run in both. The case of the
+  unproven role token (`api-switch-off`, wallet 9444) proves the way to the staff sign-in and back, or without the
+  signal that nothing is offered. No case opens the real dashboard.
   The admin page approves and rejects a Pending key and revokes an active key on `api` (which runs `hardwareKeyLogin`
   as backend `src/config/environments/loc.ts` sets it). The admin role check for a non-admin role runs on `api` only:
   the gate proves first (by itself), then the page's role check refuses.

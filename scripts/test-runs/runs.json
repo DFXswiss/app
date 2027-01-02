@@ -384,7 +384,9 @@
     {
       "name": "jest/passkey values",
       "tests": [
+        "passkey-asset-details",
         "passkey-asset-list",
+        "passkey-asset-price",
         "passkey-balance",
         "passkey-chart",
         "passkey-fiat",
@@ -581,7 +583,10 @@
       "topics": ["passkey lightning"],
       "files": ["passkey-open-crypto-pay.spec.ts", "pl-lightning-address.spec.ts", "spark-lightning.spec.ts"]
     },
-    { "name": "e2e/master data", "files": ["master-data-proof.spec.ts", "shared/master-data.spec.ts"] },
+    {
+      "name": "e2e/master data",
+      "files": ["master-data-proof.spec.ts", "shared/master-data.spec.ts", "shared/preflight.spec.ts"]
+    },
     {
       "name": "e2e/navigation",
       "topics": ["navigation and layout", "home"],
@@ -713,6 +718,7 @@
       "name": "e2e/passkey fiat values",
       "topics": ["passkey values"],
       "files": [
+        "passkey-asset-details.spec.ts",
         "passkey-fiat-balances.spec.ts",
         "passkey-fiat-values-bound.spec.ts",
         "passkey-fiat-values-cases.spec.ts",

@@ -435,7 +435,7 @@ test.describe('the way back', () => {
         found[path] = { left: Math.round(x), top: Math.round(y) };
       });
       const paths = Object.keys(found);
-      expect(paths).toHaveLength(5);
+      expect(paths).toHaveLength(6);
       const place = { left: left ?? found[paths[0]].left, top };
       expect(found).toEqual(Object.fromEntries(paths.map((path) => [path, place])));
     });
