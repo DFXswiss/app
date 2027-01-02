@@ -49,7 +49,8 @@ prepare() {
 
   echo "page-stack: building the DFX API"
   copy "$api_repo" "$dir/api"
-  (cd "$dir/api" && install_packages && node "$STACK_DIR/scripts/page-stack-api-build.js" .)
+  # The types of the entities take about 1 GB; by default Node.js gives a test VM of 2 GiB hardly more.
+  (cd "$dir/api" && install_packages && node --max-old-space-size=1400 "$STACK_DIR/scripts/page-stack-api-build.js" .)
 
   echo "page-stack: building wallet-api"
   copy "$wallet_api_repo" "$dir/wallet-api"

@@ -97,7 +97,9 @@ function buildColumns(t, files) {
     'tsconfig.build.json': JSON.stringify({ compilerOptions, exclude: ['dist'] }),
     'src/column.ts': `
       export const types: Record<string, unknown> = {};
-      (Reflect as any).metadata = (_: string, type: unknown) => (__: object, name: string) => { types[name] ??= type; };
+      (Reflect as any).metadata = (key: string, type: unknown) => (_: object, name: string) => {
+        if (key === 'design:type') types[name] = type;
+      };
       export const Column = () => (_: object, __: string) => undefined;`,
     'src/types.ts': `
       import { Kind } from './kind';
@@ -115,16 +117,34 @@ function buildColumns(t, files) {
   fs.mkdirSync(path.join(root, 'node_modules'), { recursive: true });
   fs.symlinkSync(path.join(ROOT, 'node_modules', 'typescript'), path.join(root, 'node_modules', 'typescript'));
   build(root);
-  return (name) => {
+  const load = (name) => {
     require(path.join(root, 'dist', 'src', name));
     return require(path.join(root, 'dist', 'src', 'column.js')).types;
   };
+  return { load, root };
+}
+
+// The lines that name the type of a field, in the build and as the full type check of TypeScript writes them.
+function fieldTypes(root, name) {
+  const ts = require('typescript');
+  const typesIn = (code) => code.split('\n').filter((line) => line.includes('"design:type"'));
+  const { fileNames, options } = ts.getParsedCommandLineOfConfigFile(
+    path.join(root, 'tsconfig.build.json'),
+    {},
+    ts.sys,
+  );
+  const program = ts.createProgram(fileNames, options);
+  let full;
+  program.emit(program.getSourceFile(path.join(root, 'src', `${name}.ts`)), (_, text) => (full = text));
+  return [fs.readFileSync(path.join(root, 'dist', 'src', `${name}.js`), 'utf8'), full].map(typesIn);
 }
 
 test('a column gets the type of the full type check when its type is imported with `import type`', (t) => {
-  const load = buildColumns(t, {
+  const { load, root } = buildColumns(t, {
     'src/thing.entity.ts': `
+      import { Address } from './address';
       import { Column } from './column';
+      import type { Key, Passed } from './keys';
       import type { Count, Kind, Level, Mixed, Name, OneKind, Shape, Text } from './types';
       import { type Name as Inline } from './types';
       import type { Foreign } from 'foreign';
@@ -140,22 +160,48 @@ test('a column gets the type of the full type check when its type is imported wi
         @Column() shape: Shape;
         @Column() names: Name[];
         @Column() foreign: Foreign;
-      }`,
-    // Columns an entity embeds, in a file of another name.
+        @Column() key: Key;
+        @Column() passed: Passed;
+        @Column() inPlace: import('./keys').Key;
+        @Column() whatever: Whatever;
+        @Column() get read(): Name { return 'x'; }
+        @Column() set written(value: Level) {}
+        @Column() address: Address;
+      }
+      type Whatever = any;`,
+    // Columns an entity embeds, in a file of another name and with the decorator written in other ways.
     'src/address.ts': `
-      import { Column } from './column';
+      import * as orm from './column';
+      import { Column as Stored } from './column';
       import type { Text } from './types';
       export class Address {
-        @Column() embedded: Text;
+        @orm.Column() qualified: Text;
+        @Stored() renamed: Text;
       }`,
+    // A type of a package that reaches the column through a file of the backend.
+    'src/keys.ts': `
+      import type { Names } from 'foreign';
+      import 'declared';
+      export type Key = keyof Names;
+      export type { Foreign as Passed } from 'foreign';`,
+    'src/declared.d.ts': "declare module 'declared';",
     'node_modules/foreign/package.json': '{"name":"foreign","version":"1.0.0","types":"index.d.ts"}',
     'node_modules/foreign/index.d.ts': "export * from './kinds';",
-    'node_modules/foreign/kinds.d.ts': "export declare enum Foreign { A = 'a' }",
+    'node_modules/foreign/kinds.d.ts': `
+      export declare enum Foreign { A = 'a' }
+      export interface Names { first: string; last: string }`,
   });
 
-  load('address.js');
-  assert.deepEqual(load('thing.entity.js'), {
-    embedded: String,
+  for (const name of ['thing.entity', 'address']) {
+    const [built, full] = fieldTypes(root, name);
+    assert.ok(full.length);
+    assert.deepEqual(built, full);
+  }
+  const { address, ...types } = load('thing.entity.js');
+  assert.equal(address.name, 'Address');
+  assert.deepEqual(types, {
+    qualified: String,
+    renamed: String,
     kind: String,
     level: Number,
     mixed: Object,
@@ -167,31 +213,43 @@ test('a column gets the type of the full type check when its type is imported wi
     shape: Object,
     names: Array,
     foreign: String,
+    key: String,
+    passed: String,
+    // TypeScript names no type for one imported in place.
+    inPlace: Object,
+    whatever: Object,
+    read: String,
+    written: Number,
   });
 });
 
 test('a column whose type cannot be determined stops the build and is named', (t) => {
-  const entity = (from) => ({
-    'src/thing.entity.ts': `
-      import { Column } from './column';
-      import type { Lost } from '${from}';
-      export class Thing {
-        @Column() lost: Lost;
-      }`,
-  });
+  const buildWith = (from, field) =>
+    buildColumns(t, {
+      'src/thing.entity.ts': `
+        import { Column } from './column';
+        import type { Lost } from '${from}';
+        type Local = Lost;
+        export class Thing {
+          @Column() ${field}
+        }`,
+    });
 
-  for (const from of ['./missing', 'missing']) {
-    assert.throws(() => buildColumns(t, entity(from)), /thing\.entity\.ts: cannot determine the type of lost/);
+  for (const from of ['./missing', 'missing', './types']) {
+    for (const field of ['lost: Lost;', 'lost: Lost | null;', 'lost: Local;', 'set lost(value: Lost) {}']) {
+      assert.throws(() => buildWith(from, field), /thing\.entity\.ts: cannot determine the type of lost/);
+    }
   }
+  // The checker knows a type here, but not from what is missing.
+  assert.throws(() => buildWith('./missing', 'lost: keyof Lost;'), /thing\.entity\.ts: cannot find \.\/missing/);
 });
 
 test('the type of an imported name is read from what is there at run time', () => {
-  assert.equal(typeOf(Map, true), Map);
-  assert.equal(typeOf({ A: 'a' }, true), String);
-  assert.equal(typeOf({ 0: 'LOW', LOW: 0 }, true), Number);
-  assert.equal(typeOf({ A: 'a', ONE: 1 }, true), Object);
-  assert.throws(() => typeOf(false, true), /cannot determine the type of a column/);
-  assert.equal(typeOf(false, false), Object);
+  assert.equal(typeOf(Map), Map);
+  assert.equal(typeOf({ A: 'a' }), String);
+  assert.equal(typeOf({ 0: 'LOW', LOW: 0 }), Number);
+  assert.equal(typeOf({ A: 'a', ONE: 1 }), Object);
+  assert.equal(typeOf(false), Object);
 });
 
 test('an API whose configuration cannot be read is not built', (t) => {
