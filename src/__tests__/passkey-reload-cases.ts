@@ -4199,6 +4199,166 @@ export function onOpenCases(kind: 'password' | 'PRF'): void {
         },
       );
 
+      // The stored entry ended or is malformed, and this page signs in while the restore reads it.
+      it.each([
+        ['an ended entry', false],
+        ['an ended entry', true],
+        ['a malformed entry', false],
+        ['a malformed entry', true],
+      ])(
+        'a restore that reads %s leaves a sign-in of this page during that read (switch on: %s)',
+        async (name, switchOn) => {
+          onOpen.passkeyOnOpen.mockReturnValue(switchOn);
+          onOpen.reloadedEntry.mockReturnValue(plant('before', Date.now() - 1000));
+          if (name === 'a malformed entry') mockStoreData.set(ENTRY, { v: RELOAD_VERSION });
+          const session = signedIn('after');
+          mockStore.get.mockImplementationOnce(async () => {
+            const read = stored();
+            await keepOpenPasskey(session);
+            return read;
+          });
+          expect(await restoreOpenPasskey()).toBeUndefined();
+          expect(stored()?.token).toBe(session.token);
+          expect(marker()).toBe(String(stored()?.expiresAt));
+          await forgetOpenPasskey();
+          expect(stored()).toBeUndefined();
+          expect(marker()).toBeNull();
+          expect(mockLogout.mock.calls).toEqual([[session.token]]);
+        },
+      );
+
+      it.each([false, true])(
+        'with the switch off, a restore that reads a malformed entry leaves the sign-in of another tab during that read (a marker before: %s)',
+        async (hasMarker) => {
+          onOpen.passkeyOnOpen.mockReturnValue(false);
+          plant('malformed');
+          if (!hasMarker) window.localStorage.removeItem(RELOAD_MARKER);
+          mockStoreData.set(ENTRY, { v: RELOAD_VERSION });
+          const end = Date.now() + 1_900_000;
+          mockStore.get.mockImplementationOnce(async () => {
+            const read = stored();
+            plant('other-tab', end);
+            return read;
+          });
+          expect(await restoreOpenPasskey()).toBeUndefined();
+          expect(stored()).toMatchObject({ token: 'other-tab', expiresAt: end });
+          expect(marker()).toBe(String(end));
+          expect(active()).not.toBeNull();
+        },
+      );
+
+      // SEC-260: the removal of an idle entry leaves it to a sign-in of another tab that never writes its entry. The
+      // marker and the time of that sign-in must not open the idle entry.
+      it('with the switch off, an idle entry never opens with the marker and the time of a sign-in that wrote no entry', async () => {
+        onOpen.passkeyOnOpen.mockReturnValue(false);
+        plant('idle');
+        window.localStorage.setItem(RELOAD_ACTIVE, String(Date.now() - RELOAD_IDLE_MS - 1000));
+        const before = hold();
+        mockStore.get.mockImplementationOnce(async () => {
+          await before.wait();
+          return undefined;
+        });
+        // Reads the store once and is held there, so the removal waits in the queue.
+        const swept = sweepDisplay();
+        await settle(before.reached);
+        expect(before.reached()).toBe(true);
+        const removals = reloadRemovals();
+        start();
+        await settle(() => reloadRemovals() > removals);
+        expect(reloadRemovals()).toBeGreaterThan(removals);
+        const end = Date.now() + 1_900_000;
+        const other = otherTabSignsIn(end);
+        before.release();
+        await swept;
+        await sweepDisplay();
+        expect([marker(), active()]).toEqual(other);
+        expect(await restoreOpenPasskey()).toBeUndefined();
+        expect(mockCredentials).not.toHaveBeenCalled();
+        // The entry of that sign-in, once written, is asked for as usual.
+        plant('other-tab', end);
+        mockCredentials.mockRejectedValueOnce(Object.assign(new Error('offline'), { statusCode: 0 }));
+        await restoreOpenPasskey();
+        expect(mockCredentials).toHaveBeenCalledTimes(1);
+      });
+
+      // A sign-in of this page is locked before it wrote its entry: the entry before it gets its marker back with its own
+      // time of activity, not with the one of that sign-in (SEC-260).
+      it.each([
+        ['an idle entry idle', RELOAD_IDLE_MS + 1000, 0],
+        ['an entry in use open', 1000, 1],
+      ])(
+        'with the switch off, the lock of a sign-in that wrote no entry of an earlier session leaves %s',
+        async (_name, idleFor, asked) => {
+          onOpen.passkeyOnOpen.mockReturnValue(false);
+          const end = plant('before');
+          const time = String(Date.now() - idleFor);
+          window.localStorage.setItem(RELOAD_ACTIVE, time);
+          const removal = holdDelete(DISPLAY);
+          const session = signedIn('after');
+          void keepOpenPasskey(session);
+          await settle(removal.reached);
+          expect(removal.reached()).toBe(true);
+          const locked = forgetOpenPasskey(session.token);
+          removal.release();
+          await locked;
+          expect(stored()?.token).toBe('before');
+          expect([marker(), active()]).toEqual([String(end), time]);
+          mockCredentials.mockRejectedValueOnce(Object.assign(new Error('offline'), { statusCode: 0 }));
+          expect(await restoreOpenPasskey()).toBeUndefined();
+          expect(mockCredentials).toHaveBeenCalledTimes(asked);
+        },
+      );
+
+      it('with the switch off, an entry of an earlier session whose time is not known counts as idle after such a lock', async () => {
+        onOpen.passkeyOnOpen.mockReturnValue(false);
+        const end = plant('before');
+        window.localStorage.setItem(RELOAD_MARKER, String(end + 777));
+        const removal = holdDelete(DISPLAY);
+        const session = signedIn('after');
+        void keepOpenPasskey(session);
+        await settle(removal.reached);
+        expect(removal.reached()).toBe(true);
+        const locked = forgetOpenPasskey(session.token);
+        removal.release();
+        await locked;
+        expect([marker(), active()]).toEqual([String(end), null]);
+      });
+
+      it('with the switch off, such a lock leaves the marker and the time another tab set meanwhile', async () => {
+        onOpen.passkeyOnOpen.mockReturnValue(false);
+        plant('before');
+        const removal = holdDelete(DISPLAY);
+        const session = signedIn('after');
+        void keepOpenPasskey(session);
+        await settle(removal.reached);
+        expect(removal.reached()).toBe(true);
+        const locked = forgetOpenPasskey(session.token);
+        const other = otherTabSignsIn(Date.now() + 1_900_000);
+        removal.release();
+        await locked;
+        expect([marker(), active()]).toEqual(other);
+      });
+
+      it('with the switch off, an entry whose marker names an end that passed is removed and never opened', async () => {
+        onOpen.passkeyOnOpen.mockReturnValue(false);
+        plant('earlier');
+        window.localStorage.setItem(RELOAD_MARKER, String(Date.now() - 1000));
+        expect(await restoreOpenPasskey()).toBeUndefined();
+        expect(mockCredentials).not.toHaveBeenCalled();
+        expect(stored()).toBeUndefined();
+        expect(mockLogout.mock.calls).toEqual([['earlier']]);
+      });
+
+      it('with the switch off, the display copy shows only for the entry the marker names', async () => {
+        onOpen.passkeyOnOpen.mockReturnValue(false);
+        const end = plant('copied');
+        plantDisplay();
+        mockDeviceUnlockUntil.mockResolvedValue(new Date(Date.now() + 60_000));
+        expect(await restoreWalletDisplay()).toMatchObject({ entry: 'copied', end });
+        otherTabSignsIn(end + 777);
+        expect(await restoreWalletDisplay()).toBeUndefined();
+      });
+
       it('with the switch off, a lock by the token of an entry this page did not keep leaves the marker of another tab', async () => {
         onOpen.passkeyOnOpen.mockReturnValue(false);
         plant('not-kept-here');
