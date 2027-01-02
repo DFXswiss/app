@@ -444,7 +444,21 @@ describe('usePasskeyDfxAccount', () => {
     expect(isSignInLeft(signs[0])).toBe(false);
     expect(isSignInLeft(signs[1])).toBe(true);
     end();
-    await running;
+    await running.catch(() => undefined);
+  });
+
+  // The sign-in of a page that is gone returns without a session and without an error (wallet.context.tsx, login).
+  it('ends the sign-in as not confirmed when the page goes while it is on its way', async () => {
+    let end: () => void = () => undefined;
+    mockLogin.mockImplementationOnce(() => new Promise<void>((resolve) => (end = resolve)));
+    const { result, unmount } = renderHook(() => usePasskeyDfxAccount());
+
+    const running = result.current.connect(keys, true).catch((error: unknown) => error);
+    expect(mockLogin).toHaveBeenCalledTimes(1);
+    unmount();
+    end();
+
+    expect(await running).toBeInstanceOf(DfxReplaceNotConfirmed);
   });
 
   it('signs for the login address even when the callback names another address', async () => {
@@ -839,6 +853,26 @@ describe('usePasskeyDfxAccount', () => {
       expect(result.current.failedAdd(keys)?.notice).toMatch(/login changed or ended/);
       // the session only changed here: the account may be offered again
       expect(result.current.accountToAddTo(keys)).toBeDefined();
+      result.current.forgetFailedAdd(keys);
+    });
+
+    // The sign-in of a page that is gone returns without a session and without an error (wallet.context.tsx, login).
+    it('says that the login changed when the page goes while the sign-in is on its way', async () => {
+      mailSession();
+      let end: () => void = () => undefined;
+      mockLogin.mockImplementationOnce(() => new Promise<void>((resolve) => (end = resolve)));
+      const { result, unmount } = renderHook(() => usePasskeyDfxAccount());
+      const account = result.current.accountToAddTo(keys);
+      if (!account) throw new Error('no account offered');
+
+      const running = result.current.addToAccount(keys, account).catch((error: unknown) => error);
+      unmount();
+      end();
+      const refused = await running;
+
+      expect(refused).toBeInstanceOf(DfxAddRefused);
+      expect((refused as DfxAddRefused).notice).toMatch(/login changed or ended/);
+      expect(result.current.failedAdd(keys)?.notice).toMatch(/login changed or ended/);
       result.current.forgetFailedAdd(keys);
     });
 

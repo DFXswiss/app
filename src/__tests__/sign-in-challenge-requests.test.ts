@@ -170,6 +170,57 @@ describe('the requests of a sign-in that leave the stored session as it is', () 
     },
   );
 
+  it.each(FIELDS.map((fields) => [fields]))(
+    'sends the same two requests when the sign-in is still the current one at the 409 (%#)',
+    async (fields) => {
+      answers(409, { statusCode: 409 });
+      answers(201, { accessToken: 'other-account' });
+      await expect(leaving(fields)).resolves.toBe('other-account');
+      const withoutCheck = sentBytes();
+
+      fetchMock.mockReset();
+      answers(409, { statusCode: 409 });
+      answers(201, { accessToken: 'other-account' });
+      const isCurrent = jest.fn(() => true);
+      await expect(signIn(...fields, none, none, false, none, true, isCurrent)).resolves.toBe('other-account');
+
+      expect(sentBytes()).toEqual(withoutCheck);
+      expect(isCurrent).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('sends nothing more after a 409 once the sign-in is no longer the current one', async () => {
+    // the sign-in ends while its request is on its way
+    let isCurrent = true;
+    fetchMock.mockImplementationOnce(() => {
+      isCurrent = false;
+      const body = { statusCode: 409, message: 'Conflict' };
+      return Promise.resolve({ ok: false, status: 409, statusText: '', json: () => Promise.resolve(body) });
+    });
+
+    await expect(signIn(...FIELDS[0], none, none, false, none, true, () => isCurrent)).rejects.toMatchObject({
+      statusCode: 409,
+    });
+
+    expect(sent().map(({ path, authorization }) => [path, authorization])).toEqual([['/v1/auth', `Bearer ${OPEN}`]]);
+    expect(mockSetAuthToken).not.toHaveBeenCalled();
+  });
+
+  it('sends the challenge with a sign-in that leaves the stored session as it is', async () => {
+    answers(201, { accessToken: 'session' });
+
+    await expect(signIn(...FIELDS[1], 'challenge-1', none, false, none, true)).resolves.toBe('session');
+
+    expect(sent()).toEqual([
+      {
+        path: '/v1/auth',
+        method: 'POST',
+        authorization: `Bearer ${OPEN}`,
+        body: { address: 'bc1q', signature: 'sig', walletId: 42, language: 'EN', challenge: 'challenge-1' },
+      },
+    ]);
+  });
+
   it('keeps the stored session when the sign-in is answered 401, and sends it once', async () => {
     answers(401, { statusCode: 401, message: 'Unauthorized' });
 

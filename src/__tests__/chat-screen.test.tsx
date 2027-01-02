@@ -176,6 +176,19 @@ describe('ChatScreen loading', () => {
     expect(mockLoadSupportIssue).toHaveBeenCalledTimes(1);
   });
 
+  it('goes nowhere when the stored issue fails after the chat was left', async () => {
+    let fail: (error: unknown) => void = () => undefined;
+    mockLoadSupportIssue.mockReturnValue(new Promise((_resolve, reject) => (fail = reject)));
+    const { unmount } = render(<ChatScreen />);
+    expect(mockLoadSupportIssue).toHaveBeenCalledTimes(1);
+
+    unmount();
+    mockNavigate.mockClear();
+    await act(async () => fail({ statusCode: 403, message: 'Forbidden' }));
+
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
   it('goes to the issue form without an issue', () => {
     mockState.storedUid = undefined;
 

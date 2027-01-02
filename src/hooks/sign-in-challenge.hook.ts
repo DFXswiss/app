@@ -79,6 +79,7 @@ export interface SignInChallengeInterface {
     withoutSession?: boolean,
     addTo?: AddToAccount,
     leavesSession?: boolean,
+    isCurrent?: () => boolean,
   ) => Promise<string>;
 }
 
@@ -157,7 +158,8 @@ export function useSignInChallenge(): SignInChallengeInterface {
   // that account's own token and id, only while that session is still open, and is never repeated without the session,
   // which would open a separate account.
   // `leavesSession` sends the request of the SDK's own sign-in (the same address, body, session and repeat after a 409)
-  // and leaves the stored session as it is, whatever the answer.
+  // and leaves the stored session as it is, whatever the answer. `isCurrent` is the caller's check of its sign-in, asked
+  // before the repeat after a 409: once it says no, that repeat is not sent.
   const authenticate = useCallback(
     (
       address: string,
@@ -174,6 +176,7 @@ export function useSignInChallenge(): SignInChallengeInterface {
       withoutSession?: boolean,
       addTo?: AddToAccount,
       leavesSession?: boolean,
+      isCurrent?: () => boolean,
     ): Promise<string> => {
       if (!inviteKey && (addTo || !(withoutSession || leavesSession))) {
         const signIn = () =>
@@ -229,10 +232,11 @@ export function useSignInChallenge(): SignInChallengeInterface {
       if (withoutSession) config.token = false;
       if (leavesSession) config.skipAuthHandling = true;
 
-      // like the SDK: a 409 for the current session is answered by a sign-in without it
+      // like the SDK: a 409 for the current session is answered by a sign-in without it; a sign-in that is no longer
+      // the current one by then sends nothing more and ends with the 409
       return call<SignIn>(config)
         .catch((e: ApiError) => {
-          if (e.statusCode === 409) return call<SignIn>({ ...config, token: false });
+          if (e.statusCode === 409 && (!isCurrent || isCurrent())) return call<SignIn>({ ...config, token: false });
           throw e;
         })
         .then(({ accessToken }) => accessToken);

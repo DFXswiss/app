@@ -594,8 +594,9 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
       challenge,
       sentInviteKey,
       withoutSession,
-      // a sign-in of `login` (it comes with `mayTake`) leaves the stored session as it is, whatever the answer
-      ...((mayTake ? [addTo, true] : addTo ? [addTo] : []) as [AddToAccount?, boolean?]),
+      // a sign-in of `login` (it comes with `mayTake`) leaves the stored session as it is, whatever the answer, and
+      // sends its repeat after a 409 only while it is still the current one; the sign-in of a link names no account
+      ...((mayTake ? [addTo, true, mayTake] : []) as [AddToAccount?, boolean?, (() => boolean)?]),
     );
     if (!mayTake || mayTake()) updateSession(session);
     // The first sign-in with the key has redeemed the invite on the DFX API: the device deletes the key.

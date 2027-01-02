@@ -551,6 +551,19 @@ describe('PaymentLinkProvider', () => {
       expect(context.current().paymentStandards).toBe(standards);
     });
 
+    it('does not read the standards that arrive after the page was left', async () => {
+      const late = { map: jest.fn(() => []) };
+      let answer: (standards: unknown) => void = () => undefined;
+      mockGetPaymentStandards.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+      const { unmount } = renderProvider();
+      await waitFor(() => expect(mockGetPaymentStandards).toHaveBeenCalled());
+
+      unmount();
+      await act(async () => answer(late));
+
+      expect(late.map).not.toHaveBeenCalled();
+    });
+
     it('offers no standards for a request without a quote', async () => {
       mockGetPaymentStandards.mockResolvedValue([ocpStandard]);
 

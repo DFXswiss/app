@@ -10,6 +10,8 @@ const mockSetSession = jest.fn();
 const mockGetSignMessage = jest.fn();
 // the check each request for the sign info came with, in the order of the requests
 const mockSignInfoChecks: ((() => boolean) | undefined)[] = [];
+// how each request for the sign info treats the session, in the order of the requests
+const mockSignInfoSessions: { withoutSession?: boolean; leavesSession?: boolean }[] = [];
 const mockCopy = jest.fn();
 const mockSetParams = jest.fn();
 const mockOnSwitch = jest.fn();
@@ -200,8 +202,9 @@ jest.mock('../hooks/clipboard.hook', () => ({ useClipboard: () => ({ copy: mockC
 jest.mock('../hooks/sign-in-challenge.hook', () => ({
   signsStaticMessage: jest.requireActual('../hooks/sign-in-challenge.hook').signsStaticMessage,
   useSignInChallenge: () => ({
-    getSignInfo: (address: string, _withoutSession?: boolean, isCurrent?: () => boolean) => {
+    getSignInfo: (address: string, withoutSession?: boolean, isCurrent?: () => boolean, leavesSession?: boolean) => {
       mockSignInfoChecks.push(isCurrent);
+      mockSignInfoSessions.push({ withoutSession, leavesSession });
       return mockGetSignMessage(address).then((info: string | object) =>
         typeof info === 'string' ? { message: info } : info,
       );
@@ -740,6 +743,19 @@ describe('ConnectCli sign-in challenge', () => {
 
     expect(mockSignInfoChecks[0]?.()).toBe(false);
     expect(mockSignInfoChecks[1]?.()).toBe(true);
+  });
+
+  it('asks for the sign info with the open session and leaves the stored session as it is', async () => {
+    mockGetSignMessage.mockResolvedValue(challengeInfo('challenge-one'));
+    mockSignInfoSessions.length = 0;
+    await ready({ isConnect: true });
+    await change('Address', btcAddress);
+    await screen.findByText('challenge-one');
+
+    expect(mockSignInfoSessions).not.toHaveLength(0);
+    for (const session of mockSignInfoSessions) {
+      expect(session).toEqual({ withoutSession: undefined, leavesSession: true });
+    }
   });
 
   it('tells the request that it is no longer the current one when the screen closes', async () => {

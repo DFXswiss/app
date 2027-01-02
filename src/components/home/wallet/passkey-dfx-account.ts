@@ -267,6 +267,8 @@ export function usePasskeyDfxAccount(invitation = false): PasskeyDfxAccount {
     signIns.current.add(signIn);
     return signIn;
   }
+  // Whether the page went while this sign-in ran: it is no longer among the sign-ins of the page that still run.
+  const isLeftByPage = (signIn: SignIn): boolean => !signIns.current.has(signIn);
 
   const renewalDue = (): boolean => endedSession !== undefined && getAuthToken() === endedSession;
 
@@ -313,6 +315,9 @@ export function usePasskeyDfxAccount(invitation = false): PasskeyDfxAccount {
         // the DFX API adds a new address to that session's account (another person's, or the merged one).
         replaces || renew,
       );
+      // The page went while the sign-in was on its way: the sign-in returns without a session, and ends here like one
+      // that is no longer the current one.
+      if (isLeftByPage(sign)) throw new DfxReplaceNotConfirmed();
     } catch (error) {
       // Another sign-in began or the device stores another session by now: this one signed nothing in and replaced
       // nothing, as when the customer did not confirm the replacement.
@@ -356,6 +361,8 @@ export function usePasskeyDfxAccount(invitation = false): PasskeyDfxAccount {
         false,
         account,
       );
+      // The page went while the sign-in was on its way: it returns without a session, so nothing was added.
+      if (isLeftByPage(sign)) throw new AddToAccountRefused('session-changed', false);
       forgetFailedAdd(address);
     } catch (caught) {
       // Another sign-in began or the device stores another session by now: the session is no longer the one shown.

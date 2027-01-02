@@ -225,7 +225,8 @@ function Content({ wallet, isConnecting, connect, error, form, onSwitch, rootRef
     }
 
     setIsLoading(true);
-    getSignInfo(encodeAddress(address), undefined, () => !isSuperseded)
+    // the read of a sign-in: it goes with the open session and leaves the stored session as it is, whatever the answer
+    getSignInfo(encodeAddress(address), undefined, () => !isSuperseded, true)
       .then((info) => {
         if (isSuperseded) return;
 

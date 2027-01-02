@@ -975,6 +975,8 @@ describe('WalletContextProvider public API', () => {
         undefined,
         // and leaves the stored session as it is
         true,
+        // with the check of the sign-in before a repeat after a 409
+        expect.any(Function),
       );
       expect(mockUpdateSession).toHaveBeenCalledWith('challenge-session');
       expect(mockInviteRedeemed).toHaveBeenCalledWith(KEY);
@@ -1048,6 +1050,35 @@ describe('WalletContextProvider public API', () => {
 
       expect(mockAuthenticate).not.toHaveBeenCalled();
       expect(mockAuthenticateWithChallenge).not.toHaveBeenCalled();
+      expect(mockUpdateSession).not.toHaveBeenCalled();
+      expect(mockLogout).not.toHaveBeenCalled();
+      expect(localStorage.getItem(SESSION_KEY)).toBe('another-session');
+    });
+
+    it('gives the sign-in it sends its own check, which says no once the device stores another session', async () => {
+      mockInviteKeyForSignIn.mockResolvedValue(KEY);
+      localStorage.setItem(SESSION_KEY, 'earlier-session');
+      // the request is still on its way when the device stores another session
+      const checks: boolean[] = [];
+      mockAuthenticateWithChallenge.mockImplementation((...args: unknown[]) => {
+        const isCurrent = args[14] as () => boolean;
+        checks.push(isCurrent());
+        localStorage.setItem(SESSION_KEY, 'another-session');
+        checks.push(isCurrent());
+        return Promise.reject({ statusCode: 409, message: 'Conflict' });
+      });
+      const { result } = await ready();
+
+      let ended: unknown;
+      await act(async () => {
+        ended = await result.current
+          .login(WalletType.LEDGER_BTC, 'address', Blockchain.BITCOIN, jest.fn().mockResolvedValue('sig'))
+          .catch((e: unknown) => e);
+      });
+
+      expect(checks).toEqual([true, false]);
+      expect(ended).toMatchObject({ statusCode: 409 });
+      expect(mockAuthenticateWithChallenge).toHaveBeenCalledTimes(1);
       expect(mockUpdateSession).not.toHaveBeenCalled();
       expect(mockLogout).not.toHaveBeenCalled();
       expect(localStorage.getItem(SESSION_KEY)).toBe('another-session');
@@ -1311,6 +1342,8 @@ describe('WalletContextProvider public API', () => {
       undefined,
       // and leaves the stored session as it is
       true,
+      // with the check of the sign-in before a repeat after a 409
+      expect.any(Function),
     );
     expect(mockAuthenticate).not.toHaveBeenCalled();
     expect(mockUpdateSession).toHaveBeenCalledWith('challenge-session');
@@ -1439,7 +1472,7 @@ describe('WalletContextProvider public API', () => {
 
       expect(mockAuthenticate).not.toHaveBeenCalled();
       expect(mockAuthenticateWithChallenge).toHaveBeenCalledTimes(1);
-      expect(mockAuthenticateWithChallenge.mock.calls[0].slice(11)).toEqual([false, addTo, true]);
+      expect(mockAuthenticateWithChallenge.mock.calls[0].slice(11)).toEqual([false, addTo, true, expect.any(Function)]);
       expect(mockUpdateSession.mock.calls).toEqual([['challenge-session']]);
       expect(result.current.activeWallet).toBe(WalletType.PASSKEY);
     });
