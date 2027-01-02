@@ -2184,6 +2184,13 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   The real desk, the real `usePasskeyDfxAccount` and the real `useEvmTrade` run; the DFX session, `useApi().call`, `useWalletContext().login`, `LoginAutoSigner` and wallet-api are stubs, and a small component that orders and shows the fault stands for the buy and sell form. A green run proves that after `SESSION_ACCOUNT_MISMATCH` or `ACCOUNT_MERGED` the page stays, the next trade page signs in once without the refused session, it asks first when another account's session is stored, and a refusal that arrives after its page was left changes nothing until the next order meets it; it does not prove when the DFX API answers with these codes or that it accepts the new sign-in.
 - **`src/__tests__/passkey-replace-session-two-tabs.test.tsx`: sign-in substitute, real DFX session.**
   The SDK's `DfxContextProvider`, the real `usePasskeyDfxAccount` and the real stored-session check (`src/util/stored-session.ts`) run; `useWalletContext().login` and `LoginAutoSigner` are stubs, and the other tab is a token written to `localStorage`. A green run proves that a session another tab stored, which this tab's SDK does not see, makes the wallet ask and that `connect` refuses it without the yes; it does not prove how a real second tab or the DFX API behaves.
+- **`src/__tests__/sdk-api-load-retry.test.tsx`: network substitute, real DFX provider.**
+  The SDK's `DfxContextProvider` runs as `src/App.tsx` mounts it, with a session token written to `localStorage`; only
+  `fetch` is replaced, and it answers the five loads the provider makes once (`user`, `asset`, `fiat`, `language`,
+  `bankAccount`) with 503, 403 or 200. A green run proves what the pinned `@dfx.swiss/react` does with such answers: a
+  load answered 503 is asked again after 1, 2, 4, 8 and 15 seconds and given up with the sixth answer, the loading
+  states of the user, the assets and the bank accounts stay on until then, a 403 ends a load at once, and an unmount
+  ends the repeats. It does not prove how the DFX API answers during a restart or what a page of the app shows meanwhile.
 - **`src/__tests__/test-simulation.test.tsx` and `src/__tests__/sell-completion.test.tsx`: SDK and gate substitutes.**
   `useBuy`, `useSell` and `isTestNetwork` are stubs, and the completion tests replace the simulation component. A green run does not prove the SDK request or the real host gate inside the completion screens.
 - **`src/__tests__/buy-completion-close.test.tsx`: close channel, mail form and component substitutes.**

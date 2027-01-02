@@ -398,6 +398,16 @@ const FILE_EXCEPTIONS: Record<string, Record<string, Set<string>>> = {
     '@dfx.swiss/react': new Set(['useSparkWallet']),
     '@dfx.swiss/core': new Set(['sparkStateSignError']),
   },
+  // The two fields of wallet-api's Spark state beyond the balance (`wallet.incoming`, `refresh`) and the comparison the
+  // answer of POST /v1/wallet/spark/refresh names are read with the package's readers (DFXswiss/packages#490): pure
+  // functions over a value wallet-api answered, which send nothing. The state itself comes through the session the file
+  // is given, the answer through `requestSparkRefresh` of useWalletApi.
+  'passkey-spark-live.ts': {
+    '@dfx.swiss/core': new Set(['readWalletSparkIncoming', 'readWalletSparkRefresh']),
+  },
+  'passkey-spark-refresh.ts': {
+    '@dfx.swiss/core': new Set(['readWalletSparkRefresh']),
+  },
   // What can be done with an unfinished Lightning payment of wallet-api's list is the package's answer for its row
   // (`sparkSendResume`: follow, take up, decline only); the function is pure and sends nothing.
   'passkey-spark-open.tsx': {

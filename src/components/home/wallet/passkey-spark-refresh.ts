@@ -1,4 +1,5 @@
-import type { SparkWalletSessionStatus } from '@dfx.swiss/core';
+import { readWalletSparkRefresh } from '@dfx.swiss/core';
+import type { SparkWalletSessionStatus, WalletSparkIncoming, WalletSparkRefresh } from '@dfx.swiss/core';
 import { isWalletFeatureEnabled } from './passkey-wallet-features';
 
 // The comparison of the Spark wallet with the Spark network (POST /v1/wallet/spark/refresh). wallet-api takes the
@@ -6,22 +7,15 @@ import { isWalletFeatureEnabled } from './passkey-wallet-features';
 // (`refresh` of GET /v1/wallet/spark/state), and a live event tells when it changed. This file asks for a comparison,
 // follows it to its end and says how it ended; it reads no state itself (passkey-spark-live.ts does) and decides nothing
 // about a balance. All callers of this device share the one comparison under way, and wallet-api shares it between the
-// devices of the account.
+// devices of the account. The request, the two fields of the state and their readers are those of the DFX packages
+// (`requestSparkRefresh` of useWalletApi; `WalletSparkRefresh`, `WalletSparkIncoming`, `readWalletSparkRefresh` and
+// `readWalletSparkIncoming` of @dfx.swiss/core); the app declares and parses none of them itself.
 
-/** One comparison, as wallet-api names it. */
-export interface SparkRefresh {
-  id: string;
-  status: 'running' | 'done' | 'failed';
-  requestedAt: string;
-  finishedAt: string | null;
-  errorCode: string | null;
-}
+/** One comparison, as wallet-api names it: the package's type. */
+export type SparkRefresh = WalletSparkRefresh;
 
-/** The transfers that arrived and are not part of the balance yet, as wallet-api counts them. */
-export interface SparkIncoming {
-  count: number;
-  amountSats: number;
-}
+/** The transfers that arrived and are not part of the balance yet, as wallet-api counts them: the package's type. */
+export type SparkIncoming = WalletSparkIncoming;
 
 /**
  * How a comparison the user asked for ended: `done`; `failed` with wallet-api's code, or null where none is known, also
@@ -35,28 +29,6 @@ export type SparkRefreshOutcome =
 /** Whether wallet-api compares on demand: its constant `sparkRefresh` in `features` of GET /v1/wallet/config. */
 export function sparkRefreshOffered(config: object | undefined): boolean {
   return isWalletFeatureEnabled(config, 'sparkRefresh');
-}
-
-const STATUSES: readonly unknown[] = ['running', 'done', 'failed'];
-
-/** The comparison an answer of wallet-api names; undefined when it names none that can be read. */
-export function readSparkRefresh(value: unknown): SparkRefresh | undefined {
-  const { id, status, requestedAt, finishedAt, errorCode } = (value ?? {}) as Record<string, unknown>;
-  if (typeof id !== 'string' || typeof requestedAt !== 'string' || !STATUSES.includes(status)) return undefined;
-  return {
-    id,
-    status: status as SparkRefresh['status'],
-    requestedAt,
-    finishedAt: typeof finishedAt === 'string' ? finishedAt : null,
-    errorCode: typeof errorCode === 'string' ? errorCode : null,
-  };
-}
-
-/** The incoming transfers an answer of wallet-api names; undefined for none, also from an older wallet-api. */
-export function readSparkIncoming(value: unknown): SparkIncoming | undefined {
-  const { count, amountSats } = (value ?? {}) as Record<string, unknown>;
-  if (typeof count !== 'number' || typeof amountSats !== 'number' || count <= 0) return undefined;
-  return { count, amountSats };
 }
 
 /** The newer of two comparisons: a state read before the request was stored never takes a newer one back. */
@@ -98,7 +70,7 @@ export interface SparkComparisonOptions {
   account: string;
   /** Whether wallet-api's events arrive now: then this device learns of every change without a comparison. */
   live: () => boolean;
-  /** POST /v1/wallet/spark/refresh of the open wallet; answers wallet-api's body. */
+  /** POST /v1/wallet/spark/refresh of the open wallet, the package's call; answers wallet-api's body. */
   request: () => Promise<unknown>;
   /** The comparison under way changed: `running` is what the wallet shows. */
   onRunning: (running: boolean) => void;
@@ -236,7 +208,7 @@ export class SparkComparison {
       (answer) => {
         if (request !== this.requests) return;
         this.answered();
-        const refresh = readSparkRefresh((answer as { refresh?: unknown } | null)?.refresh);
+        const refresh = readWalletSparkRefresh((answer as { refresh?: unknown } | null)?.refresh);
         if (refresh) this.seen(refresh, 'request');
         else this.refused(undefined, again);
       },

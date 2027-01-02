@@ -1,3 +1,4 @@
+import { readWalletSparkIncoming, readWalletSparkRefresh } from '@dfx.swiss/core';
 import type {
   SparkWalletFollowReceiveOptions,
   SparkWalletReceiveResult,
@@ -17,8 +18,6 @@ import {
   useLiveStreamOpen,
 } from './passkey-live';
 import {
-  readSparkIncoming,
-  readSparkRefresh,
   SparkComparison,
   type SparkIncoming,
   type SparkRefresh,
@@ -131,7 +130,11 @@ export function linkSparkSession(session: SparkWalletSession, eventDriven: () =>
     if (read > shown) {
       shown = read;
       const { wallet, refresh } = answer as { wallet?: { incoming?: unknown }; refresh?: unknown };
-      extras = { incoming: readSparkIncoming(wallet?.incoming), refresh: readSparkRefresh(refresh) };
+      // Read with the package's readers of the two fields, which answer null for a field that names nothing.
+      extras = {
+        incoming: readWalletSparkIncoming(wallet?.incoming) ?? undefined,
+        refresh: readWalletSparkRefresh(refresh) ?? undefined,
+      };
       // A wallet-api with the events always names it, null before the first comparison.
       learn(() => (refreshUnnamed = refresh === undefined));
     }

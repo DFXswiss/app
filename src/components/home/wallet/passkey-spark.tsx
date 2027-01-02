@@ -27,7 +27,7 @@ import {
   type SparkIncoming,
   type SparkRefreshOutcome,
 } from './passkey-spark-refresh';
-import { createWalletClient, requestSparkRefresh, type SparkSessionConfig } from './wallet-client';
+import { createWalletClient, type SparkSessionConfig } from './wallet-client';
 
 // Spark (Lightning) in the passkey wallet, only while GET /v1/wallet/config has the
 // spark family on. The device only signs: the session, the balance and every receive go through wallet-api
@@ -216,8 +216,17 @@ function SparkLink({
     // No read by the package's timer: useSparkLive reads on wallet-api's events, and by a timer only without them.
     refreshMs: 0,
   });
-  const { comparing, incoming, compare } = useSparkLive(link, wallet, refreshOffered, accountId ?? token, () =>
-    requestSparkRefresh(token),
+  // The routes of wallet-api with the session of this wallet: the comparison with the Spark network
+  // (POST /v1/wallet/spark/refresh; 404 from a wallet-api without the route, 409 while it does not know the device's
+  // Spark session, 429 SparkRefreshRateLimited with `retryAfter`) and the lookups of scan to pay (GET and POST
+  // /v1/wallet/lnurl/lookups).
+  const { requestSparkRefresh, createLnurlLookup, getLnurlLookup, renewLnurlLookup } = useWalletApi(token);
+  const { comparing, incoming, compare } = useSparkLive(
+    link,
+    wallet,
+    refreshOffered,
+    accountId ?? token,
+    requestSparkRefresh,
   );
   const shown = useKeptShowMore(useQuietSparkWallet(wallet), link);
   useEffect(() => {
@@ -252,8 +261,6 @@ function SparkLink({
     else asked.reject(destination);
   }, [destination]);
 
-  // The lookup routes of scan to pay, with the session of this wallet (GET and POST /v1/wallet/lnurl/lookups).
-  const { createLnurlLookup, getLnurlLookup, renewLnurlLookup } = useWalletApi(token);
   const confirmation = sparkConfirmationOf(open);
 
   useEffect(() => {

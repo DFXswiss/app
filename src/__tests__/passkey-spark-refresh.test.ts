@@ -1,8 +1,6 @@
 import {
   forgetSparkStarts,
   newerSparkRefresh,
-  readSparkIncoming,
-  readSparkRefresh,
   SPARK_AUTOMATIC_FLOOR_MS,
   SPARK_COMPARE_FAILED,
   SPARK_COMPARE_LIMIT,
@@ -40,20 +38,6 @@ describe('what wallet-api names', () => {
     [undefined, false],
   ])('reads the feature of %j as %s', (config, offered) => {
     expect(sparkRefreshOffered(config)).toBe(offered);
-  });
-
-  it('reads a comparison, and nothing from an answer without a readable one', () => {
-    expect(readSparkRefresh(refresh())).toEqual(refresh());
-    const failed = refresh({ status: 'failed', finishedAt: LATER, errorCode: 'timeout' });
-    expect(readSparkRefresh(failed)).toEqual(failed);
-    for (const value of [undefined, null, {}, refresh({ status: 'other' as never }), refresh({ id: 7 as never })])
-      expect(readSparkRefresh(value)).toBeUndefined();
-  });
-
-  it('reads incoming transfers, and nothing where there are none', () => {
-    expect(readSparkIncoming({ count: 2, amountSats: 900 })).toEqual({ count: 2, amountSats: 900 });
-    for (const value of [undefined, null, {}, { count: 0, amountSats: 0 }, { count: '1', amountSats: 5 }])
-      expect(readSparkIncoming(value)).toBeUndefined();
   });
 
   it('keeps the newer comparison, and the end of one over its start', () => {
