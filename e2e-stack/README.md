@@ -1052,6 +1052,12 @@ E2E_RUN_ENVIRONMENT=stg npx playwright test -c playwright.environments.config.ts
   server, while the same pictures announced just before it began reached the server. On dev the wallet logos
   (`images/wallets/*`) of `/connect` and `/login/wallet` were counted `unchecked` this way in four runs between
   2026-12-28 and 2026-12-29.
+- A guarded context goes offline right before it closes (`context.setOffline`). The close takes the route away from the
+  requests it still holds, and Chromium would then send each of them itself, a write too: a request the guard has sent
+  already would reach the server twice, with one line in the log. Offline it fails in the browser
+  (`net::ERR_INTERNET_DISCONNECTED`), which counts as never sent. The slow stand-in of `specs/environment-run.spec.ts`
+  proves it. It covers the close of a context, not of a single page (`page.close`) or of a browser that is killed; no
+  test of an environment closes a page.
 - A request the guard takes but cannot answer is aborted in the browser, `failed` (the browser reports
   `net::ERR_FAILED`) or, at a limit of the guard, `timedout` (`net::ERR_TIMED_OUT`): the guard's own client in Node sends every allowed request,
   so the browser's network stack never opens a connection for it and cannot say why. The guard's line of that request
@@ -1108,7 +1114,7 @@ E2E_RUN_ENVIRONMENT=stg npx playwright test -c playwright.environments.config.ts
   measured separately only in a line of timing `guard`, while a failed or timed-out line of timing `total-only` counts
   the guard's whole handling of the request) and per console error or warning. Tokens, cookies, authorization headers
   and sensitive query values are removed first. An incomplete log fails the run. A failed test keeps its screenshot in
-  `environment-results/<environment>/`; no trace is recorded (with its recording on, a page on dev stopped answering
+  `environment-results/<environment>/<run ID>/`; no trace is recorded (with its recording on, a page on dev stopped answering
   after a navigation). A blocked error report of the app (`POST /v1/log/clientError`) names in its line what the app
   reported (type, message, route and build, redacted; never the account or the stack).
 - A failed test also keeps where its page went (`specs/fixtures/failure-evidence.ts`; a passed test keeps nothing and
@@ -1120,10 +1126,10 @@ E2E_RUN_ENVIRONMENT=stg npx playwright test -c playwright.environments.config.ts
   itself (`in_page_url`), so a difference between the two shows; the visible headings (`h1` to `h3` and role heading)
   that are fixed texts of the app, at most 10, and the number of the other ones (`headings_unknown`); and a
   screenshot of each page (`failure-evidence-page-<n>.png`). It is written twice:
-  as `failure-evidence.json` in the test's folder under `environment-results/<environment>/` (at most 256 KiB; a
+  as `failure-evidence.json` in the test's folder in the run's output directory (at most 256 KiB; a
   longer list loses its middle, counted in `navigations_dropped`) and as lines of the log (`navigation`, one per
-  navigation, and `failure-evidence`, one per page), because the folder is emptied when the next run starts and the
-  log is what stays. Because it stays, the evidence holds no text that can be data: a text of the page is written only
+  navigation, and `failure-evidence`, one per page), because a later run removes the folder and the log is what
+  stays. Because it stays, the evidence holds no text that can be data: a text of the page is written only
   when the repository knows it as a fixed text, and everything else leaves a fixed marker or a count.
   - An address: the origin only when it is the app's or the API's of the run, else `[other origin]`; of the path each
     segment that is a fixed segment of a route of `src/App.tsx` (`/tx/[removed]/assign`), every other segment (an id,
@@ -1155,6 +1161,14 @@ E2E_RUN_ENVIRONMENT=stg npx playwright test -c playwright.environments.config.ts
   and a passing stand-in test in a real browser).
 
 - When no file is `true` for the environment, the run says so and ends with exit code 3, no test run and no pass.
+- A run on dev, stg or prd ends at 200 s (`RUN_LIMIT_MS` in `specs/fixtures/test-environments.ts`, Playwright's
+  `globalTimeout`): the test under way is stopped, no other one starts, and the run fails with the result `timedout` and
+  a first problem that names the limit, the stopped test and the tests that never started. Playwright does not wait for
+  the worker it stops, so the reporter does, at most 60 s: the stopped test cleans up and its request log is in the
+  run's. Runs that overlap do not disturb each other: each has an output directory of its own, named after its ID, and
+  a run removes at its start those of runs that started more than an hour ago (`removeOldRunOutputs`). Proven by
+  `specs/environment-run.spec.ts` with a slow stand-in and with two runs of one environment
+  ([docs/test-environments.md](../docs/test-environments.md#tests-on-prd)).
 
 ### The run's wallet (`runWallet`)
 
@@ -1215,7 +1229,7 @@ test('the desk shows the settings', { annotation: [/* topic-group, topic-label *
   belong to the run's throwaway wallet on dev, which holds nothing and is used by no one after the run; the screenshots
   stay on the checker VM (14 days) and are not published. The spec hides the words right after its assertion. The
   same holds for the word check ("Check my words"): its screenshot may show the words and their choices, while the run
-  log (`environment-results/<environment>/`, test, step and error lines) carries none. Its test names no word in an
+  log (test, step and error lines) carries none. Its test names no word in an
   assertion, message, annotation or locator, and clicks each choice by its place in the page (`evaluateAll`), so no
   failed action writes a choice with its text into Playwright's log of the step, which `redactText` would not hide.
 - **Registration budget** (dev, and every run of `playwright.environments.config.ts`). wallet-api allows 10
@@ -1228,7 +1242,7 @@ test('the desk shows the settings', { annotation: [/* topic-group, topic-label *
   also one started again, reads the same value. In a run of an odd slot each wallet test is skipped with the reason
   (budget, start, when the next run checks it). In `ci` there is no budget.
 - **At most one registration per run.** Before the first wallet-api call the fixture writes `run-wallet.json` into
-  the run's output directory (`environment-results/<environment>/`, emptied by the runner at every start), with the
+  the run's own output directory (`environment-results/<environment>/<run ID>/`), with the
   run's start, the creating test and the state (`creating`, `open`, `failed`; a later skip of `creating` says the run
   "started creating" its wallet, not that it created one). Playwright starts a new worker after a
   failed test, which loses the page; when a test fails while the wallet is open, the marker names it (`lostIn`). A

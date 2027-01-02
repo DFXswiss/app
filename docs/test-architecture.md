@@ -178,7 +178,8 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   real one, for the languages, currencies, assets and the PDF's blockchains also an empty list, and for those
   blockchains, the personal IBANs and the unassigned transactions of the account page a list with an entry the app could
   not use, one endpoint at a time (`page.route`). One case takes `includePrivate=true` out of the signed-in page's own
-  request for the assets (`window.fetch`). The mail preference is proven in the position of `optionalMails` the switch set of the run has. A green
+  request for the assets (`window.fetch`), and two cases cut the real assets down to a single one the buy form offers,
+  which proves how the check reads the disabled selection, not that the API ever offers one asset only. The mail preference is proven in the position of `optionalMails` the switch set of the run has. A green
   run proves that the checks of `shared/test-customer.spec.ts` fail on such an answer and that they hold for a new account without a mail, KYC, a
   transaction or a bank account. It does not prove them for an account that has any of these.
 - **The live test of the test customer signs in outside the app.** `e2e-stack/specs/shared/test-customer.spec.ts` signs

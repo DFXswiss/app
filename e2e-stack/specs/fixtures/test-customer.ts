@@ -137,9 +137,9 @@ async function signIn(request: APIRequestContext, key: string): Promise<TestCust
 }
 
 /**
- * The directory with the markers of the runs' sign-ins, one file per run, beside the output directory. The output
- * directory itself belongs to every run against the same environment, and each runner empties it at its start, also while
- * another run is under way; this directory no start and no clean-up of a run empties.
+ * The directory with the markers of the runs' sign-ins, one file per run, beside the output directories of the
+ * environments. A run's own output directory goes an hour after its start (removeOldRunOutputs of test-environments.ts);
+ * this directory no start and no clean-up of an output directory empties.
  */
 export const SIGN_IN_MARKERS = 'sign-ins';
 
@@ -149,7 +149,7 @@ export const SIGN_IN_MARKERS = 'sign-ins';
  */
 export const SIGN_IN_MARKER_KEPT_MS = 24 * 60 * 60 * 1000;
 
-/** The marker of the run `run` (runId of run-wallet.ts) whose output directory is `outputDir`. */
+/** The marker of the run `run` (runId of run-wallet.ts) against the environment whose output directory is `outputDir`. */
 export function signInMarker(outputDir: string, run: string): string {
   return path.join(path.dirname(outputDir), SIGN_IN_MARKERS, `${run}.json`);
 }
@@ -226,7 +226,8 @@ export async function testCustomer(request: APIRequestContext, key: string): Pro
   if (known) return known;
   if (!runEnvironment().ci) {
     const { project, titlePath } = test.info();
-    claimSignIn(project.outputDir, runId(process.env), titlePath.filter(Boolean).join(' > '));
+    // The output directory of the run lies in the one of its environment, and the markers beside that.
+    claimSignIn(path.dirname(project.outputDir), runId(process.env), titlePath.filter(Boolean).join(' > '));
   }
   const customer = await signIn(request, key);
   signedIn.set(key, customer);
@@ -708,7 +709,8 @@ export async function expectCurrenciesOffered(page: Page, currencies: Fields[]):
 /**
  * The asset selection of the buy form offers exactly the assets of the list the page lets a customer buy on the form's
  * blockchain: buyable, not announced only, and public (offeredAssets of buy.screen.tsx). The selection is a search field
- * (StyledSearchDropdown); nothing is typed, so it shows all of them.
+ * (StyledSearchDropdown); nothing is typed, so it shows all of them. With a single asset the app chooses it and disables
+ * the field, which then shows its name; there is nothing to open.
  */
 export async function expectAssetsOffered(page: Page, assets: Fields[]): Promise<void> {
   const selection = 'the asset selection';
@@ -722,7 +724,18 @@ export async function expectAssetsOffered(page: Page, assets: Fields[]): Promise
   expectSomethingToOffer(offered);
   const section = buySection(page, /^You get/);
   const field = section.locator('input[name="asset"]');
-  // The app disables the field while it has no assets, or a single one.
+  // The app disables the field while it has no assets, too: the name tells the two apart.
+  if (offered.length === 1) {
+    const [name] = sortedNames(offered);
+    await expect
+      .poll(async () => (await field.inputValue()).trim() === name, {
+        message: `${selection} shows its single asset`,
+        timeout: SHOWN_MS,
+      })
+      .toBe(true);
+    await expect(field, selection).toBeDisabled({ timeout: SHOWN_MS });
+    return;
+  }
   await expect(field, selection).toBeEnabled({ timeout: SHOWN_MS });
   await field.click();
   // The one button with that ID is the address selection of the same block.

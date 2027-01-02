@@ -470,7 +470,10 @@ export interface StandInRun {
   stderr: string;
   /** The JSON lines of stdout; a line that is no JSON is kept as { type: 'not-json', text }. */
   lines: Array<Record<string, unknown>>;
-  /** Where the run kept the screenshot of a failed test (a new temporary directory per run, unless the caller named it). */
+  /**
+   * The output directory of the stand-in environment, with the run's own one below it, where a failed test keeps its
+   * screenshot (a new temporary directory per run, unless the caller named it).
+   */
   outputDir: string;
 }
 
@@ -484,8 +487,13 @@ export async function runStandIn(options: {
   allowed?: AllowedRequest[];
   /** A run that only reads, as on stg and prd: a write its list names is refused unless it is the claimed sign-in. */
   readsOnly?: boolean;
-  /** The output directory of the run, for runs that share one as the runs against a real environment do. */
+  /**
+   * The output directory of the stand-in environment, for runs that share one as the runs against a real environment do;
+   * each run writes into one of its own below it.
+   */
   outputDir?: string;
+  /** How long the whole run may take (none by default). */
+  runLimitMs?: number;
   /** Reads the guard answers itself and never sends (answeredByGuard of the test-only configuration). */
   answered?: AllowedRequest[];
   name?: string;
@@ -520,6 +528,7 @@ export async function runStandIn(options: {
       allowedRequests,
       readsOnly: options.readsOnly,
       outputDir,
+      runLimitMs: options.runLimitMs,
       settleLimitMs: options.settleLimitMs,
       requestLimitMs: options.requestLimitMs,
       answeredByGuard: options.answered,

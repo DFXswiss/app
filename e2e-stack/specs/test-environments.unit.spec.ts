@@ -29,7 +29,7 @@ import {
 } from './fixtures/environment-stand-in';
 import { evmSigner, randomPrivateKey } from './fixtures/evm-signer';
 import { PREFLIGHTS } from './fixtures/preflight';
-import { newRunId, RUN_ID_ENV, runId, syncsChain } from './fixtures/run-wallet';
+import { newRunId, RUN_ID_ENV, runId, runOutputDir, syncsChain, WALLET_SLOT_MS } from './fixtures/run-wallet';
 import {
   claimSignIn,
   expectPdfBlockchains,
@@ -74,14 +74,17 @@ import {
   redactText,
   redactUrl,
   refusal,
+  removeOldRunOutputs,
   REQUEST_KEYS,
   requestRecord,
   resolveEnvironmentRun,
+  RUN_OUTPUT_KEPT_MS,
   selectedSpecs,
   SLOW_MS,
   socketUsedBefore,
   specFilesIn,
   SPECS_DIR,
+  STOPPED_TEST_MS,
   unansweredRecord,
   uncheckedRecord,
   withLimit,
@@ -1164,7 +1167,34 @@ test.describe('the run and its log', () => {
     }
   });
 
-  test('settleLimitMs and requestLimitMs of a test-only configuration are whole milliseconds; dev, stg and prd set neither', () => {
+  test('only output directories of runs that started more than an hour ago are removed', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'run-outputs-'));
+    const base = path.join(dir, 'dev');
+    const now = Date.now();
+    const idAt = (start: number): string => newRunId(start, randomUUID());
+    try {
+      // Before the first run there is no directory at all.
+      removeOldRunOutputs(base, now);
+      expect(fs.existsSync(base)).toBe(false);
+
+      const kept = [idAt(now), idAt(now - RUN_OUTPUT_KEPT_MS), 'notes'];
+      const old = idAt(now - RUN_OUTPUT_KEPT_MS - 1);
+      for (const name of [...kept, old]) {
+        fs.mkdirSync(runOutputDir(base, name), { recursive: true });
+        fs.writeFileSync(path.join(runOutputDir(base, name), 'evidence.json'), '{}');
+      }
+      // A file is no output directory, whatever its name.
+      const file = idAt(now - 2 * RUN_OUTPUT_KEPT_MS);
+      fs.writeFileSync(path.join(base, file), '');
+      removeOldRunOutputs(base, now);
+      expect(fs.readdirSync(base).sort()).toEqual([...kept, file].sort());
+      for (const name of kept) expect(fs.readdirSync(runOutputDir(base, name))).toEqual(['evidence.json']);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('the limits of a test-only configuration are whole milliseconds; dev, stg and prd have the 200 s of a whole run and set no other', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'environment-config-'));
     try {
       const write = (limits: Record<string, unknown>): string => {
@@ -1188,9 +1218,11 @@ test.describe('the run and its log', () => {
       const env = (config: string) => ({ E2E_RUN_ENVIRONMENT: 'stand-in', E2E_ENVIRONMENT_TEST_CONFIG: config });
       expect(resolveEnvironmentRun(env(write({ settleLimitMs: 100, requestLimitMs: 1000 }))).requestLimitMs).toBe(1000);
       expect(resolveEnvironmentRun(env(write({ settleLimitMs: 100 }))).settleLimitMs).toBe(100);
-      const neither = resolveEnvironmentRun(env(write({})));
-      expect('settleLimitMs' in neither || 'requestLimitMs' in neither).toBe(false);
-      for (const name of ['settleLimitMs', 'requestLimitMs']) {
+      expect(resolveEnvironmentRun(env(write({ runLimitMs: 20_000 }))).runLimitMs).toBe(20_000);
+      const names = ['runLimitMs', 'settleLimitMs', 'requestLimitMs'];
+      const none = resolveEnvironmentRun(env(write({})));
+      expect(names.filter((name) => name in none)).toEqual([]);
+      for (const name of names) {
         for (const value of [0, -1, 1.5, 60_001, '1000', null]) {
           expect(() => resolveEnvironmentRun(env(write({ [name]: value }))), `${name} ${String(value)}`).toThrow(
             `${name} must be a whole number of milliseconds from 1 to 60000`,
@@ -1199,6 +1231,9 @@ test.describe('the run and its log', () => {
       }
       for (const environment of REAL_ENVIRONMENTS) {
         const run = resolveEnvironmentRun({ E2E_RUN_ENVIRONMENT: environment });
+        expect(run.runLimitMs, environment).toBe(200_000);
+        // With the end of the stopped test it is over before the live check starts the next run.
+        expect(200_000 + STOPPED_TEST_MS).toBeLessThan(WALLET_SLOT_MS);
         expect(run.settleLimitMs).toBeUndefined();
         expect(run.requestLimitMs).toBeUndefined();
       }
@@ -2350,7 +2385,7 @@ test.describe('the run mode against a local stand-in', () => {
     // Started in the same millisecond: still two runs.
     const now = Date.now();
     const [a, b] = [newRunId(now, randomUUID()), newRunId(now, randomUUID())];
-    // What every runner does at its start.
+    // The worst a start could do: the whole output directory of the environment is gone.
     const runnerStarts = (): void => fs.rmSync(output, { recursive: true, force: true });
     try {
       runnerStarts();

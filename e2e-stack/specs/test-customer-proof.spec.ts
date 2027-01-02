@@ -15,7 +15,9 @@
  * faults must fail the check, without it the page must not ask at all.
  *
  * What the buy form shows of the currencies and the assets also runs on its own, compared with the stack's real list
- * while the page got a 503 or an empty one: so the display catches a missing list, not only the answer.
+ * while the page got a 503 or an empty one: so the display catches a missing list, not only the answer. A list with a
+ * single asset to offer is a correct answer: the check passes with its name in the disabled selection and fails on
+ * another name.
  *
  * Ci only: a live test never reroutes a request, and this spec opens an account and reads the database to remove it. The
  * account belongs to a key made here for this run; the shared file, which has no key in the stack, is skipped there. A
@@ -154,6 +156,20 @@ async function failsWith(check: Promise<unknown>, reason: string): Promise<void>
   expect(redactText(failure ?? ''), 'the reason in the log').toContain(reason);
 }
 
+/** The list with all but one of the assets the buy form offers (on Ethereum) taken out: the one at `place` stays. */
+function onlyOffered(list: unknown, place: number): Fields[] {
+  const assets = list as Fields[];
+  const offered = assets.filter(
+    (asset) =>
+      asset.blockchain === 'Ethereum' &&
+      asset.buyable === true &&
+      asset.comingSoon === false &&
+      asset.category === 'Public',
+  );
+  expect(offered.length, 'assets the stack offers on Ethereum').toBeGreaterThan(place);
+  return assets.filter((asset) => asset === offered[place] || !offered.includes(asset));
+}
+
 /** Whether the page sends this request in the switch set of the run. Only inside a running case. */
 function isSent(onlyWith: string | undefined): boolean {
   return onlyWith === undefined || featureSwitch(onlyWith);
@@ -265,6 +281,31 @@ test.describe('The live tests of the signed-in test customer turn red', () => {
       });
     }
   }
+
+  test('/buy: a list with a single asset to offer passes, its name shown in the disabled selection', async ({
+    page,
+    request,
+  }) => {
+    const customer = await testCustomer(request, key);
+    const planted = await plant(page, '/v1/asset', (real) => ({ ...real, json: onlyOffered(real.json, 0) }));
+    await checkBuyForm(page, customer);
+    expect(planted.answers).toBeGreaterThan(0);
+  });
+
+  test('the buy form alone shows another single asset than the list has: the asset selection fails', async ({
+    page,
+    request,
+  }) => {
+    const customer = await testCustomer(request, key);
+    let real: unknown;
+    const planted = await plant(page, '/v1/asset', (answer) => {
+      real = answer.json;
+      return { ...answer, json: onlyOffered(real, 0) };
+    });
+    await openBuyForm(page, customer);
+    await expect.poll(() => planted.answers).toBeGreaterThan(0);
+    await failsWith(expectAssetsOffered(page, onlyOffered(real, 1)), 'the asset selection shows its single asset');
+  });
 
   test('an address without an account gets no session, and the sign-in opens none', async ({ request }) => {
     const unknown = randomPrivateKey();

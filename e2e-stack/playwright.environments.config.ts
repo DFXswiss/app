@@ -1,7 +1,14 @@
 import { randomUUID } from 'crypto';
 import * as path from 'path';
 import { defineConfig, devices } from '@playwright/test';
-import { newRunId, RUN_ID_ENV, RUN_STARTED_AT_ENV, runId, runStartedAt } from './specs/fixtures/run-wallet';
+import {
+  newRunId,
+  RUN_ID_ENV,
+  RUN_STARTED_AT_ENV,
+  runId,
+  runOutputDir,
+  runStartedAt,
+} from './specs/fixtures/run-wallet';
 import {
   checkEnvironmentSpecs,
   environmentCheckedSpecs,
@@ -9,6 +16,7 @@ import {
   loadAllowedRequests,
   loadRunTestEnvironments,
   NOTHING_SWITCHED_ON_EXIT_CODE,
+  removeOldRunOutputs,
   resolveEnvironmentRun,
   writeNotices,
 } from './specs/fixtures/test-environments';
@@ -40,9 +48,13 @@ process.env.E2E_ENVIRONMENT_CONFIG = '1';
 if (process.env[RUN_STARTED_AT_ENV] === undefined) process.env[RUN_STARTED_AT_ENV] = String(Date.now());
 runStartedAt(process.env);
 // The ID of the run: new in every runner, whatever the variable held, and inherited by its workers. By it a run knows
-// its own one sign-in of the test customer, also while another run is under way (fixtures/test-customer.ts).
+// its own one sign-in of the test customer (fixtures/test-customer.ts) and its output directory, also while another run is
+// under way.
 if (process.env.TEST_WORKER_INDEX === undefined) process.env[RUN_ID_ENV] = newRunId(Date.now(), randomUUID());
-runId(process.env);
+// The run's own output directory: Playwright empties it at the start, so a run never touches what another run under way
+// keeps (its evidence, its temporary files, the marker of its wallet).
+const outputDir = runOutputDir(run.outputDir, runId(process.env));
+if (process.env.TEST_WORKER_INDEX === undefined) removeOldRunOutputs(run.outputDir);
 // ws (in Playwright and in node_modules) tries the optional native modules bufferutil and utf-8-validate when it loads;
 // Node finds them in any node_modules above e2e-stack (the repository root installs them), and loading one is a
 // process.dlopen the Node guard refuses. ws's own switches skip both; the workers inherit them before ws loads there.
@@ -83,11 +95,14 @@ if (run.specs.length === 0) {
 export default defineConfig({
   testDir: run.specsDir,
   testMatch: fileMatchers(run.specsDir, run.specs),
-  outputDir: run.outputDir,
+  outputDir,
   fullyParallel: false,
   workers: 1,
   retries: 0,
   forbidOnly: true,
+  // The whole run (RUN_LIMIT_MS; 0 is none, for a stand-in that names none): Playwright stops the test under way and
+  // starts no other one, and the run fails naming what did not run (fixtures/environment-reporter.ts).
+  globalTimeout: run.runLimitMs ?? 0,
   timeout: 60000,
   expect: { timeout: 15000 },
   reporter: [['./specs/fixtures/environment-reporter.ts']],

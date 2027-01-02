@@ -27,6 +27,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import * as ts from 'typescript';
+import { runIdStart } from './run-wallet';
 
 export const PLACES = ['ci', 'dev', 'stg', 'prd'] as const;
 export type Place = (typeof PLACES)[number];
@@ -1591,7 +1592,13 @@ export interface EnvironmentRun {
    */
   readsOnly: boolean;
   requireHttps: boolean;
+  /** The output directory of the environment; each run writes into one of its own below it (runOutputDir of run-wallet.ts). */
   outputDir: string;
+  /**
+   * How long the whole run may take before Playwright stops it (globalTimeout of playwright.environments.config.ts):
+   * RUN_LIMIT_MS for dev, stg and prd. A test-only configuration has none unless it names one, to prove the limit.
+   */
+  runLimitMs?: number;
   /**
    * How long the end of a test waits for its requests still running (fixtures/environment.ts); only a test-only
    * configuration sets it, to prove the `unfinished` line without waiting the full time.
@@ -1611,6 +1618,36 @@ export interface EnvironmentRun {
   answered: AllowedRequest[];
 }
 
+/**
+ * How long a run on dev, stg or prd may take as a whole: the live check starts one every 300 s. The end of the test the
+ * limit stops comes on top, at most STOPPED_TEST_MS, so the run is over before the next one starts.
+ */
+export const RUN_LIMIT_MS = 200_000;
+
+/** How long the reporter waits for the end of the test a run's limit stopped: its clean-up and its request log. */
+export const STOPPED_TEST_MS = 60_000;
+
+/** How long the output directory of a run is kept after its start: far longer than a run can take. */
+export const RUN_OUTPUT_KEPT_MS = 60 * 60 * 1000;
+
+/**
+ * Removes below `base` the output directories of runs that started more than RUN_OUTPUT_KEPT_MS ago, so no run that is
+ * still under way loses its own. Whatever is not named after a run stays. Two runs may remove the same directory at once:
+ * a removal that fails is left to the next run and never fails this one.
+ */
+export function removeOldRunOutputs(base: string, now = Date.now()): void {
+  if (!fs.existsSync(base)) return;
+  for (const entry of fs.readdirSync(base, { withFileTypes: true })) {
+    const start = entry.isDirectory() ? runIdStart(entry.name) : undefined;
+    if (start === undefined || now - start <= RUN_OUTPUT_KEPT_MS) continue;
+    try {
+      fs.rmSync(path.join(base, entry.name), { recursive: true, force: true });
+    } catch {
+      // The next run tries again.
+    }
+  }
+}
+
 export const MISSING_ENVIRONMENT =
   'No environment named. Set E2E_RUN_ENVIRONMENT to dev, stg or prd; there is no default environment.';
 
@@ -1624,6 +1661,7 @@ interface TestOnlyConfiguration {
   allowedRequests: unknown;
   readsOnly?: unknown;
   outputDir: string;
+  runLimitMs?: unknown;
   settleLimitMs?: unknown;
   requestLimitMs?: unknown;
   answeredByGuard?: unknown;
@@ -1670,6 +1708,8 @@ function loadTestOnlyConfiguration(file: string, name: string): EnvironmentRun {
     errors.push('outputDir must be an absolute directory');
   const isLimit = (value: unknown): boolean =>
     value === undefined || (Number.isInteger(value) && (value as number) > 0 && (value as number) <= 60_000);
+  const runLimit = config.runLimitMs;
+  if (!isLimit(runLimit)) errors.push('runLimitMs must be a whole number of milliseconds from 1 to 60000');
   const settle = config.settleLimitMs;
   if (!isLimit(settle)) errors.push('settleLimitMs must be a whole number of milliseconds from 1 to 60000');
   const requestLimit = config.requestLimitMs;
@@ -1703,6 +1743,7 @@ function loadTestOnlyConfiguration(file: string, name: string): EnvironmentRun {
     readsOnly: readsOnly === true,
     requireHttps: false,
     outputDir: config.outputDir as string,
+    ...(runLimit === undefined ? {} : { runLimitMs: runLimit as number }),
     ...(settle === undefined ? {} : { settleLimitMs: settle as number }),
     ...(requestLimit === undefined ? {} : { requestLimitMs: requestLimit as number }),
     answered: answered.list,
@@ -1733,6 +1774,7 @@ export function resolveEnvironmentRun(env: NodeJS.ProcessEnv): EnvironmentRun {
       readsOnly: !WRITING_ENVIRONMENTS.includes(name),
       requireHttps: true,
       outputDir: path.join(HARNESS_DIR, 'environment-results', name),
+      runLimitMs: RUN_LIMIT_MS,
       // A running system: every request is sent and answered by that system, nothing by the guard.
       answered: [],
     };
