@@ -13,7 +13,7 @@ import { FitScreen } from '../wallet-trade-kit/fit-screen';
 import { RateDisclosure } from '../wallet-trade-kit/rate-disclosure';
 import { CheckIcon } from '../wallet-trade-kit/trade-icons';
 import { AmountCard, CardArrow, Placeholder, TradeNotice, TradeUnit } from '../wallet-trade-kit/trade-parts';
-import { choosePair, sourcesOf, targetsOf } from './wallet-swap-pairs';
+import { choosePair, sourcesOf, swapOf, targetsOf } from './wallet-swap-pairs';
 import { isOrderOf } from './wallet-swap-quote';
 import { useOrderExpired, useWalletSwapQuote, type WalletSwapQuote } from './wallet-swap-quote.hook';
 import {
@@ -98,16 +98,12 @@ export default function WalletSwapFlow({ pairs, client, onDone, onBusy, onVerify
   // leaves the page.
   // An order waits on the review only while the wallet offers its pair. When wallet-api stops offering it (the swap or
   // its asset list is switched off, so `pairs` names it no longer), the review is taken away and its order is never
-  // paid: Confirm would start a payment for a swap the wallet does not offer any more. A payment that runs decides for
+  // paid: Confirm would start a payment for a swap the wallet does not offer any more. The same holds when the pair
+  // is still offered and no longer the same swap (swapOf): the order was made for the ids its assets had at DFX and
+  // with the sign-in of its pair, and DFX pays out to the address of that sign-in. A payment that runs decides for
   // itself, and what it leaves (a result, a kept payment) stays.
   const offered =
-    reviewed !== undefined &&
-    pairs.some(
-      ({ source, target, payment }) =>
-        source.id === reviewed.pair.source.id &&
-        target.id === reviewed.pair.target.id &&
-        payment === reviewed.pair.payment,
-    );
+    reviewed !== undefined && pairs.some((candidate) => swapOf(candidate) === swapOf(reviewed.pair));
   const review = reviewed !== undefined && (offered || paying) ? reviewed : undefined;
   useEffect(() => {
     if (reviewed !== undefined && review === undefined) setReviewed(undefined);
