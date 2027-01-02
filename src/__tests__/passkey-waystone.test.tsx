@@ -2911,7 +2911,7 @@ describe('the events of wallet-api', () => {
   });
 });
 
-// wallet-api admits 600 account reads and 120 live writes (registration, prepare, submit; counted also when refused)
+// wallet-api admits 600 account reads and 120 live writes (registration, prepare, submit; a refused one does not count)
 // per wallet account in a sliding hour (WAYSTONE_LIVE_READS_PER_HOUR and WAYSTONE_LIVE_WRITES_PER_HOUR of
 // DFXswiss/wallet-api src/waystone/waystone-regtest.limiter.ts) and refuses more with 429, its wait as `retryAfter` in
 // the body and as `Retry-After`.

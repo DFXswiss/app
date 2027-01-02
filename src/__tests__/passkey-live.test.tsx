@@ -41,6 +41,7 @@ import {
   usePasskeyLiveUpdates,
   usePushedVersion,
   useWaystoneVersion,
+  waystoneVersionPushed,
 } from '../components/home/wallet/passkey-live';
 import { FeatureFlags } from '../config/feature-flags';
 import { WalletStreamRefused, type WalletStreamEvent } from '../util/wallet-event-stream';
@@ -313,6 +314,21 @@ describe('the version Waystone follows', () => {
     lastCall().handlers.onEvent(changed('fiat'));
     await advance(LIVE_DEBOUNCE_MS);
     expect(getWaystoneVersion()).toBe(waystone);
+  });
+
+  const focus = () => void window.dispatchEvent(new Event('focus'));
+  it.each([
+    ['a chain event', true, [changed('chain')], false],
+    ['ready', true, [{ event: 'ready', data: '{}' }], false],
+    ['a focus', false, [], true],
+    ['a chain event and a focus in one load', true, [changed('chain')], true],
+    ['a focus with an event that never concerns Waystone', false, [changed('fiat')], true],
+  ])('says whether an event pushed it: %s', async (_case, pushed, events, withFocus) => {
+    await rises((onEvent) => {
+      events.forEach(onEvent);
+      if (withFocus) focus();
+    });
+    expect(waystoneVersionPushed()).toBe(pushed);
   });
 
   it('is raised by a focus, and renders a screen again', async () => {

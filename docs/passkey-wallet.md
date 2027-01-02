@@ -2093,23 +2093,44 @@ App und wallet-api lassen sich deshalb in jeder Reihenfolge ausliefern; einen ei
   Waystone nie betrifft (`history`, `fiat`, `portfolio`, `contacts`, `deuroFrankencoin`, `swapAssets`, `spark`, `evmHead`),
   lösen kein Lesen aus. wallet-api lässt je Konto in einer gleitenden Stunde 600 Lesungen und 120 Schreibaufrufe zu
   (`waystone-regtest.limiter.ts` von DFXswiss/wallet-api), über alle Fenster und Geräte zusammen, meldet aber auch jede
-  neue Blockhöhe. Damit Ereignisse einer Zahlung nichts wegnehmen, teilt die App diese Aufrufe ein
-  (`WAYSTONE_CALL_BUDGET` in `src/util/waystone-wallet.ts`, dort mit Herleitung): Ereignisse lesen, solange es in der
-  letzten Stunde weniger als 350 Lesungen waren, und einen abgelehnten Start wiederholt die App von selbst nur bis 584
-  Lesungen und 107 Schreibaufrufe, damit danach ein Start des Nutzers und eine Zahlung Platz haben. Von diesen
-  Wiederholungen laufen 50 in der Stunde ohne Pause, weitere höchstens alle 5 min; Starts des Nutzers zählen dabei nicht
-  mit. Was der Nutzer selbst verlangt, eine Ansicht öffnen, **Try again** oder eine Zahlung, hält die App erst dort
-  zurück, wo wallet-api selbst ablehnen würde: bei 600 Lesungen oder 120 Schreibaufrufen, einen Start, sobald einer
-  seiner Aufrufe darüber läge. Eine Lesung alle 10,3 s geht damit dauerhaft; kommen Ereignisse
-  schneller und sind die 350 verbraucht, zeigt die Wallet einen Hinweis mit **Try again** und liest in dem Moment, in dem
-  die älteste Lesung eine Stunde alt ist. Senden geht währenddessen weiter. Gezählt wird nur im Speicher der Seite, und
-  offene Fenster desselben Browsers teilen sich den Stand mit (`BroadcastChannel`). Andere Geräte und ein Neuladen ohne
-  zweites Fenster kennt die App nicht; dann gilt die Ablehnung von wallet-api (429) mit ihrer Wartezeit. Nach Zeitplan (15 s) liest sie nur, wenn die
+  neue Blockhöhe. Wie die App diese Aufrufe einteilt, sagt genau eine Tabelle (sie steht auch bei `WAYSTONE_CALL_BUDGET`
+  in `src/util/waystone-wallet.ts`, und `holdOf` entscheidet dort allein danach):
+
+  | Aufruf                                                | Ausgelöst durch | Aufrufe                      | Geht hinaus bis                             | Zählt    | Zurückgehalten sieht der Nutzer                     |
+  | ----------------------------------------------------- | --------------- | ---------------------------- | ------------------------------------------- | -------- | --------------------------------------------------- |
+  | `push`: Lesen für eine gemeldete Änderung             | Ereignis        | 1 Lesung                     | 590 Lesungen                                | belegt   | letzter Stand, Aktualisierung verzögert             |
+  | `pushStart`: Start für eine gemeldete Änderung        | Ereignis        | 3 Lesungen, 1 Schreibaufruf  | 590 Lesungen, 113 Schreibaufrufe            | belegt   | Aktualisierung verzögert, **Try again**             |
+  | `open`: Ansicht öffnen, **Send**, **Try again**       | Nutzer          | 3 Lesungen, 1 Schreibaufruf  | 600 Lesungen, 120 Schreibaufrufe            | belegt   | zu oft abgefragt, mit der Wartezeit                 |
+  | `user`: **Try again** der bereiten Wallet             | Nutzer          | 1 Lesung                     | 600 Lesungen                                | belegt   | letzter Stand, Aktualisierung verzögert             |
+  | `payment`: Lesen nach einer Zahlung                   | Nutzer          | 1 Lesung                     | 600 Lesungen                                | belegt   | letzter Stand, Aktualisierung verzögert             |
+  | in einer Zahlung: Vorbereiten, 2 Lesungen, Einreichen | Nutzer          | 2 Lesungen, 2 Schreibaufrufe | von der App nie zurückgehalten              | belegt   | die Ablehnung von wallet-api (429), falls sie kommt |
+  | `startEnd`: letztes Lesen eines Starts                | wie der Start   | in den 3 Lesungen des Starts | von der App nie zurückgehalten              | belegt   | die Ablehnung von wallet-api (429), falls sie kommt |
+  | `focus`: Fokus oder Rückkehr des Tabs                 | App selbst      | 1 Lesung                     | 350 eigene, 590 Lesungen                    | Versuche | letzter Stand, Aktualisierung verzögert             |
+  | `timer`: Zeitplan (15 s, 60 s)                        | App selbst      | 1 Lesung                     | 350 eigene, 590 Lesungen                    | Versuche | letzter Stand, Aktualisierung verzögert             |
+  | `repeat`: die App wiederholt einen Start              | App selbst      | 3 Lesungen, 1 Schreibaufruf  | 590 Lesungen, 113 Schreibaufrufe, mit Pause | Versuche | Aktualisierung verzögert, **Try again**             |
+
+  «Belegt» sind Aufrufe, die wallet-api beantwortet hat oder die noch laufen. Ein Aufruf ohne jede Antwort (kein Netz,
+  Zeitüberschreitung) zählt nicht: Ob er ankam, weiss die App nicht, und er beweist nicht, dass die Stunde verbraucht ist;
+  kam er an, gilt die Ablehnung von wallet-api (429), und die App zeigt sie als solche. Auch was wallet-api mit 401, 403
+  oder 429 ablehnt, zählt es selbst nicht. «Versuche» sind alle abgeschickten Aufrufe, auch verlorene. 590 und 113 lassen
+  immer einen Start des Nutzers und eine Zahlung frei (6 Lesungen, 3 Schreibaufrufe) und je einen Aufruf für vier weitere
+  Fenster. Von den Starts, die die App selbst wiederholt, laufen 20 in der Stunde ohne Pause, weitere alle 5 min; allein
+  macht die App so höchstens 446 Lesungen und 32 Schreibaufrufe in der Stunde und löst nie eine Ablehnung aus. Was
+  zurückgehalten ist, holt die App in der Millisekunde nach, in der der älteste gezählte Aufruf eine Stunde alt ist, und
+  Änderungen, die inzwischen kamen, teilen sich dieses eine Lesen; was nur der Zeitplan wollte, kommt mit seinem nächsten
+  Takt. Das Ereignis nennt nur seine Art und keine Daten, darum erspart es kein Lesen. Solange wallet-api seinen Knoten als
+  nicht erreichbar nennt, schickt die App keine Registrierung, die nur abgelehnt und gezählt würde. Gezählt wird nur im
+  Speicher der Seite, und offene Fenster desselben Browsers teilen sich den Stand mit (`BroadcastChannel`). Andere Geräte
+  und ein Neuladen ohne zweites Fenster kennt die App nicht; dann gilt die Ablehnung von wallet-api (429) mit ihrer
+  Wartezeit.
+
+  Nach Zeitplan (15 s) liest sie nur, wenn die
   Sitzung keinen Ereignis-Strom hat (`liveUpdates` aus oder abgelehnt) oder um ein abgelehntes Lesen zu wiederholen; ist der
   Strom unterbrochen, lädt die Wallet wie überall alle 60 s. Findet nur ein solches Laden nach Zeitplan (15 s oder 60 s)
   etwas Neues, das kein Ereignis angekündigt hat, schreibt sie das als
   Fehler des Ereignisweges in die Konsole, ohne Daten der Wallet (`noteNews` von `passkey-live.ts`).
   Eine erneute Registrierung derselben Adresse ändert bei wallet-api nichts und löst keine zweite Startgutschrift aus.
+
 - **Guthaben und Verlauf:** Der Betragsschritt von **Send** nennt das bestätigte Guthaben auf Waystone. Der gemeinsame Verlauf zeigt die Startgutschrift mit ihrem Zustand, die empfangenen Beträge
   (**Received**, auch nach dem Ausgeben) und die eigenen Zahlungen mit ihrem Status. Links gehen nur zum Explorer
   https://waystone.info/.

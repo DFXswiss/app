@@ -52,11 +52,13 @@ interface TestNetwork {
   holdsCoins?: boolean;
   // ready: the wallet's address there, for the details of an asset.
   address?: string;
-  // unavailable or error: why.
+  // unavailable or error: why; ready: that its updates are delayed.
   detail?: string;
-  // error: Try again.
+  // error, or ready with delayed updates: Try again.
   onRetry?: () => void;
 }
+
+type WaystoneReady = Extract<WaystoneNetwork, { status: 'ready' }>;
 
 function mutinynetNetwork(state: MutinynetState | undefined, t: Translate): TestNetwork {
   const network = 'mutinynet';
@@ -76,17 +78,20 @@ function waystoneNetwork(waystone: WaystoneNetwork, t: Translate): TestNetwork {
     return { network, state: 'unavailable', detail: t(NETWORK_UNAVAILABLE, { network: t(NETWORK_LABELS[network]) }) };
   }
   if (waystone.status === 'loading') return { network, state: 'loading' };
-  if (waystone.status === 'error') {
-    // wallet-api's wait, where it named one, as the Waystone wallet of #2314 says it.
+  // wallet-api's wait, where it named one, as the Waystone wallet of #2314 says it.
+  const said = ({ text, retryAfter, retry }: NonNullable<WaystoneReady['delayed']>) => {
     const wait =
-      waystone.retryAfter !== undefined
-        ? ` ${t('Please try again in {{seconds}} seconds.', { seconds: String(waystone.retryAfter) })}`
+      retryAfter !== undefined
+        ? ` ${t('Please try again in {{seconds}} seconds.', { seconds: String(retryAfter) })}`
         : '';
-    return { network, state: 'error', detail: `${t(waystone.text)}${wait}`, onRetry: waystone.retry };
-  }
+    return { detail: `${t(text)}${wait}`, onRetry: retry };
+  };
+  if (waystone.status === 'error') return { network, state: 'error', ...said(waystone) };
   return {
     network,
     state: 'ready',
+    // Updates are late: the last known balance and history stay, and the notice says so.
+    ...(waystone.delayed && said(waystone.delayed)),
     holdsCoins: waystone.confirmedSats > 0 || waystone.unconfirmedSats > 0,
     address: waystone.address,
   };
@@ -147,7 +152,7 @@ function TestnetAssetList({
   );
 }
 
-// The notice of a test network that is not available or failed, beside the list as PasskeySparkNotice: no amount.
+// The notice of a test network that is not available, failed or is late, beside the list as PasskeySparkNotice: no amount.
 function NetworkNotice({ item }: { item: TestNetwork }): JSX.Element {
   const { translate } = useSettingsContext();
   const t: Translate = (key, params) => translate('screens/home', key, params);

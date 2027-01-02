@@ -55,6 +55,9 @@ it('keeps the glass labels separate from Expert mode', () => {
 });
 
 const addedHomeKeys = [
+  // The used up calls of Waystone.
+  'Waystone was read too often in the last hour, so its updates are delayed.',
+  'The DFX server accepts no more Waystone requests from this wallet for now. Nothing was sent.',
   // The choice of how to add a wallet in the glass design.
   'Add a wallet you already have.',
   'With the camera',

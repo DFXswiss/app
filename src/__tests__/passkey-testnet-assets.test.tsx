@@ -290,6 +290,21 @@ describe('a test network that does not answer', () => {
     );
   });
 
+  it('keeps the address and history of a network whose updates are delayed, and says so with Try again', async () => {
+    const retry = jest.fn();
+    mockWaystoneNetwork.mockReturnValue({ ...waystone(10000), delayed: { text: 'Late.', retryAfter: 30, retry } });
+    await show({ networks: ['waystone'], rows: [ON_BOTH], onCopyAddress: jest.fn() });
+    expect(notice('waystone')).toHaveAttribute('data-state', 'ready');
+    expect(within(notice('waystone')).getByRole('status')).toHaveTextContent(
+      /^Late\. Please try again in 30 seconds\.$/,
+    );
+    expect(screen.getByTestId('passkey-history-link')).toHaveAttribute('data-network', 'waystone');
+    fireEvent.click(within(list()).getByRole('button', { expanded: false }));
+    expect(screen.getByTitle(WAYSTONE_ADDRESS)).toBeInTheDocument();
+    fireEvent.click(within(notice('waystone')).getByRole('button', { name: 'Try again' }));
+    expect(retry).toHaveBeenCalledTimes(1);
+  });
+
   it('merges both networks into one history and reads Mutinynet again on Try again', async () => {
     const read = jest
       .fn()
