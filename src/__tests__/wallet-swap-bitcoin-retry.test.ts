@@ -23,7 +23,6 @@ import {
   dropKeptSwapPayment,
   keepSwapPayment,
   keptSwapPayment,
-  noteSwapPaymentsRead,
   setOpenPasskey,
   type OpenPasskey,
 } from '../components/home/wallet/passkey-session';
@@ -47,6 +46,7 @@ const PAIR: SwapPair = { source: asset('Bitcoin', 1), target: asset('Spark', 3),
 const order = (patch: Partial<SwapOrder> = {}): SwapOrder =>
   ({
     id: 5,
+    uid: 'Q5',
     amount: 0.01,
     depositAddress: 'bcrt1qorder',
     expiryDate: new Date(Date.now() + 600_000),
@@ -100,9 +100,6 @@ beforeEach(() => {
   jest.resetAllMocks();
   setOpenPasskey(SESSION);
   dropKeptSwapPayment(SESSION);
-  // The tab has read the wallet's swap payments already (wallet-swap-bitcoin.test.ts covers that read): every account
-  // read of these cases is one of the payment they follow.
-  noteSwapPaymentsRead(SESSION);
 });
 afterEach(() => setOpenPasskey(undefined));
 

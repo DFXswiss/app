@@ -59,6 +59,14 @@ test('the API is built with its assets and the types its decorated fields need',
       export class Other {}`,
     'src/thing.entity.ts': source,
     'src/thing.dto.ts': source,
+    'src/thing.controller.ts': `
+      import { Kind, Name, Other } from './types';
+      export const types: Record<string, unknown> = {};
+      (Reflect as any).metadata = (key: string, type: unknown) => () => { types[key] = type; };
+      const part = (_: object, __: string, ___: number) => undefined;
+      export class Things {
+        find(@part kind: Kind, @part name: Name, @part other: Other) {}
+      }`,
     'src/plain.ts': 'export const plain = 1;',
     'src/plain.spec.ts': '',
     'src/global.d.ts': '',
@@ -69,11 +77,14 @@ test('the API is built with its assets and the types its decorated fields need',
   build(root);
 
   const dist = path.join(root, 'dist', 'src');
-  const { types } = require(path.join(dist, 'thing.entity.js'));
   const { Other } = require(path.join(dist, 'types.js'));
-  assert.deepEqual(types, { kind: String, level: Number, mixed: Object, name: String, other: Other, text: String });
-  // Outside an entity a type alias stays what it is without the type check.
-  assert.equal(require(path.join(dist, 'thing.dto.js')).types.name, Object);
+  for (const name of ['thing.entity.js', 'thing.dto.js']) {
+    const { types } = require(path.join(dist, name));
+    assert.deepEqual(types, { kind: String, level: Number, mixed: Object, name: String, other: Other, text: String });
+  }
+  // In a file without a decorated field a type alias stays what it is without the type check.
+  const { types } = require(path.join(dist, 'thing.controller.js'));
+  assert.deepEqual(types['design:paramtypes'], [String, Object, Other]);
   assert.equal(fs.readFileSync(path.join(dist, 'mail/a/b.hbs'), 'utf8'), 'mail');
   assert.equal(fs.readFileSync(path.join(dist, 'abi/a.json'), 'utf8'), '[]');
   assert.doesNotMatch(fs.readFileSync(path.join(dist, 'plain.js'), 'utf8'), /typeOf/);
@@ -81,23 +92,29 @@ test('the API is built with its assets and the types its decorated fields need',
 });
 
 // A backend whose classes note the types of their columns; `files` come in addition.
-function buildColumns(t, files) {
+function buildColumns(t, files, options = {}) {
   const compilerOptions = {
     module: 'commonjs',
     moduleResolution: 'node10',
     target: 'es2023',
+    lib: ['es2023'],
     outDir: './dist',
     emitDecoratorMetadata: true,
     experimentalDecorators: true,
     isolatedModules: true,
+    strict: false,
+    skipLibCheck: true,
+    ...options,
   };
   const root = directoryWith(t, {
     'package.json': '{}',
     'nest-cli.json': '{"compilerOptions":{"assets":[]}}',
-    'tsconfig.build.json': JSON.stringify({ compilerOptions, exclude: ['dist'] }),
+    'tsconfig.build.json': JSON.stringify({ compilerOptions, exclude: ['dist', 'outside'] }),
     'src/column.ts': `
       export const types: Record<string, unknown> = {};
-      (Reflect as any).metadata = (_: string, type: unknown) => (__: object, name: string) => { types[name] ??= type; };
+      (Reflect as any).metadata = (key: string, type: unknown) => (_: object, name: string) => {
+        if (key === 'design:type') types[name] = type;
+      };
       export const Column = () => (_: object, __: string) => undefined;`,
     'src/types.ts': `
       import { Kind } from './kind';
@@ -115,16 +132,36 @@ function buildColumns(t, files) {
   fs.mkdirSync(path.join(root, 'node_modules'), { recursive: true });
   fs.symlinkSync(path.join(ROOT, 'node_modules', 'typescript'), path.join(root, 'node_modules', 'typescript'));
   build(root);
-  return (name) => {
+  const load = (name) => {
     require(path.join(root, 'dist', 'src', name));
     return require(path.join(root, 'dist', 'src', 'column.js')).types;
   };
+  return { load, root };
+}
+
+// The lines that name the type of a field, in the build and as the full type check of TypeScript writes them.
+function fieldTypes(root, name) {
+  const ts = require('typescript');
+  const typesIn = (code) => code.split('\n').filter((line) => line.includes('"design:type"'));
+  const { fileNames, options } = ts.getParsedCommandLineOfConfigFile(
+    path.join(root, 'tsconfig.build.json'),
+    {},
+    ts.sys,
+  );
+  const program = ts.createProgram(fileNames, options);
+  let full;
+  program.emit(program.getSourceFile(path.join(root, 'src', `${name}.ts`)), (file, text) => {
+    if (file.endsWith('.js')) full = text;
+  });
+  return [fs.readFileSync(path.join(root, 'dist', 'src', `${name}.js`), 'utf8'), full].map(typesIn);
 }
 
 test('a column gets the type of the full type check when its type is imported with `import type`', (t) => {
-  const load = buildColumns(t, {
+  const { load, root } = buildColumns(t, {
     'src/thing.entity.ts': `
+      import { Address } from './address';
       import { Column } from './column';
+      import type { Key, Passed } from './keys';
       import type { Count, Kind, Level, Mixed, Name, OneKind, Shape, Text } from './types';
       import { type Name as Inline } from './types';
       import type { Foreign } from 'foreign';
@@ -140,22 +177,107 @@ test('a column gets the type of the full type check when its type is imported wi
         @Column() shape: Shape;
         @Column() names: Name[];
         @Column() foreign: Foreign;
-      }`,
-    // Columns an entity embeds, in a file of another name.
+        @Column() key: Key;
+        @Column() passed: Passed;
+        @Column() inPlace: import('./keys').Key;
+        @Column() whatever: Whatever;
+        @Column() get read(): Name { return 'x'; }
+        @Column() set written(value: Level) {}
+        @Column() address: Address;
+      }
+      type Whatever = any;`,
+    // Columns an entity embeds, in a file of another name and with the decorator written in other ways.
     'src/address.ts': `
-      import { Column } from './column';
+      import * as orm from './column';
+      import { Column as Stored } from './column';
       import type { Text } from './types';
       export class Address {
-        @Column() embedded: Text;
+        @orm.Column() qualified: Text;
+        @Stored() renamed: Text;
+      }`,
+    // A type of a package that reaches the column through a file of the backend.
+    'src/keys.ts': `
+      import type { Names } from 'foreign';
+      import 'declared';
+      export type Key = keyof Names;
+      export type { Foreign as Passed } from 'foreign';`,
+    'src/declared.d.ts': `
+      declare module 'declared';
+      declare module 'virtual:*' { export type Id = string; }`,
+    // Types no import brings.
+    'src/globals.ts': `
+      export {};
+      declare global { interface HasId { id: string } interface Shared { a: string } type Flag = 1 | 2; }`,
+    'src/main.ts': "import 'extension'; import 'source'; import '../outside/extra';",
+    'src/late.ts': "export const tick = /`/; void import('late');",
+    'node_modules/source/index.ts': 'export {}; declare global { type SourceText = string; }',
+    'node_modules/late/index.d.ts': 'export {}; declare global { type LateText = string; }',
+    'outside/extra.ts': 'export {}; declare global { type OutsideText = string; }',
+    'node_modules/extension/index.d.ts': `
+      export {};
+      declare global { type PackageText = string; interface PackageShared { a: string } }`,
+    // A package only this directory has.
+    'src/sub/main.ts': "import 'nested';",
+    'src/sub/node_modules/nested/index.d.ts': 'export {}; declare global { type NestedText = string; }',
+    'src/library.ts': '/// <reference lib="dom" />\nexport {};',
+    'src/reference.ts': '/// <reference types="referenced" />\nexport {};',
+    'node_modules/referenced/index.d.ts': 'type Referenced = string;',
+    'src/lib.d.ts': 'export as namespace Lib; export type Kind = string;',
+    'src/script.ts': 'type GlobalText = string; interface Shared {} interface PackageShared {}',
+    'src/registry.ts': `
+      export interface Registry {}
+      export type PackageKey = keyof PackageShared;
+      export type Title = Document['title'];
+      export type RegistryKey = keyof Registry;
+      export type SharedKey = keyof Shared;`,
+    'src/extension.ts': `
+      import './registry';
+      declare module './registry' { interface Registry { a: string } }`,
+    // Columns in a file no entity imports, beside an import the type check is told to pass over.
+    'src/ledger.ts': `
+      import { Column } from './column';
+      import type { PackageKey, RegistryKey, SharedKey, Title } from './registry';
+      import type { Level } from './types';
+      import type { Id } from 'virtual:ids';
+      // @ts-ignore
+      import type { Extra } from 'optional';
+      export class Ledger implements HasId {
+        @Column() id: Id;
+        @Column() flag: Flag;
+        @Column() globalText: GlobalText;
+        @Column() packageText: PackageText;
+        @Column() packageKey: PackageKey;
+        @Column() sourceText: SourceText;
+        @Column() lateText: LateText;
+        @Column() outsideText: OutsideText;
+        @Column() nestedText: NestedText;
+        @Column() title: Title;
+        @Column() referenced: Referenced;
+        @Column() namespaced: Lib.Kind;
+        @Column() registryKey: RegistryKey;
+        @Column() sharedKey: SharedKey;
+        @Column() ledgerLevel: Level;
+        @Column() get both(): Id { return ''; }
+        set both(value: Id) {}
+        extra: Extra;
       }`,
     'node_modules/foreign/package.json': '{"name":"foreign","version":"1.0.0","types":"index.d.ts"}',
     'node_modules/foreign/index.d.ts': "export * from './kinds';",
-    'node_modules/foreign/kinds.d.ts': "export declare enum Foreign { A = 'a' }",
+    'node_modules/foreign/kinds.d.ts': `
+      export declare enum Foreign { A = 'a' }
+      export interface Names { first: string; last: string }`,
   });
 
-  load('address.js');
-  assert.deepEqual(load('thing.entity.js'), {
-    embedded: String,
+  for (const name of ['thing.entity', 'address', 'ledger']) {
+    const [built, full] = fieldTypes(root, name);
+    assert.ok(full.length);
+    assert.deepEqual(built, full);
+  }
+  const { address, ...types } = load('thing.entity.js');
+  assert.equal(address.name, 'Address');
+  assert.deepEqual(types, {
+    qualified: String,
+    renamed: String,
     kind: String,
     level: Number,
     mixed: Object,
@@ -167,31 +289,171 @@ test('a column gets the type of the full type check when its type is imported wi
     shape: Object,
     names: Array,
     foreign: String,
+    key: String,
+    passed: String,
+    // TypeScript names no type for one imported in place.
+    inPlace: Object,
+    whatever: Object,
+    read: String,
+    written: Number,
+  });
+  const all = load('ledger.js');
+  const added = Object.fromEntries(Object.entries(all).filter(([name]) => name !== 'address' && !(name in types)));
+  assert.deepEqual(added, {
+    id: String,
+    flag: Number,
+    globalText: String,
+    packageText: String,
+    packageKey: String,
+    sourceText: String,
+    lateText: String,
+    outsideText: String,
+    nestedText: String,
+    title: String,
+    referenced: String,
+    namespaced: String,
+    registryKey: String,
+    sharedKey: String,
+    ledgerLevel: Number,
+    both: String,
   });
 });
 
-test('a column whose type cannot be determined stops the build and is named', (t) => {
-  const entity = (from) => ({
+test('a column whose type cannot be determined stops the build, which names what is missing', (t) => {
+  const buildWith = (field, lost, name = 'lost.ts', broken = '', options = {}) => {
+    const files = {
+      'node_modules/broken/index.d.ts': broken,
+      [`src/${name}`]: lost,
+      'src/thing.entity.ts': `
+        import { Column } from './column';
+        import type { Lost } from './lost';
+        type Keys = keyof Lost;
+        export class Thing {
+          @Column() ${field}
+        }`,
+    };
+    return buildColumns(t, files, options);
+  };
+
+  const fields = [
+    'lost: Lost;',
+    'lost: Lost | null;',
+    'lost: Keys;',
+    'set lost(value: Lost) {}',
+    "get lost(): string { return ''; } set lost(value: Lost) {}",
+  ];
+  for (const field of fields) {
+    assert.throws(() => buildWith(field, 'export type Other = string;'), /thing\.entity\.ts.*no exported member.*Lost/);
+  }
+  // The name is there, but leads nowhere in the file it comes from.
+  for (const [lost, message] of [
+    ["export type { Lost } from './missing';", /lost\.ts.*Cannot find module '\.\/missing'/],
+    ["export type { Lost } from 'missing';", /lost\.ts.*Cannot find module 'missing'/],
+    ['export type Lost = keyof Nowhere;', /lost\.ts.*Cannot find name 'Nowhere'/],
+  ]) {
+    assert.throws(() => buildWith('lost: Lost;', lost), message);
+  }
+  const declared = 'export type Lost = Nowhere;';
+  assert.throws(() => buildWith('lost: Lost;', declared, 'lost.d.ts'), /lost\.d\.ts.*Cannot find name 'Nowhere'/);
+  assert.throws(
+    () => buildWith('lost: Lost;', "export type { Lost } from 'broken';", 'lost.ts', declared),
+    /thing\.entity\.ts: cannot determine the type of lost/,
+  );
+  const found = 'export type Lost = string;';
+  assert.throws(() => buildWith('lost: ;', found), /thing\.entity\.ts.*Type expected/);
+  assert.throws(
+    () => buildWith('lost: Lost;', found, 'lost.ts', '', { types: ['absent'], noEmitOnError: true }),
+    /Cannot find type definition file for 'absent'/,
+  );
+  assert.throws(
+    () => buildWith('lost: Lost;', found, 'lost.ts', '', { emitDecoratorMetadata: 'true' }),
+    /'emitDecoratorMetadata' requires a value of type boolean/,
+  );
+});
+
+test('options that need one the build switches off do not stop it', (t) => {
+  const files = {
     'src/thing.entity.ts': `
       import { Column } from './column';
-      import type { Lost } from '${from}';
-      export class Thing {
-        @Column() lost: Lost;
-      }`,
-  });
+      import type { Text } from './types';
+      export class Thing { @Column() text: Text; }`,
+  };
+  for (const options of [
+    { declaration: true, declarationMap: true },
+    { sourceMap: true, inlineSources: true },
+    { composite: true, tsBuildInfoFile: './dist/info' },
+  ]) {
+    assert.equal(buildColumns(t, files, options).load('thing.entity.js').text, String);
+  }
+});
 
-  for (const from of ['./missing', 'missing']) {
-    assert.throws(() => buildColumns(t, entity(from)), /thing\.entity\.ts: cannot determine the type of lost/);
+test('a file the configuration does not list is built when another one imports it', (t) => {
+  const { load } = buildColumns(t, {
+    'src/main.ts': "export { Outer } from '../outside/outer';",
+    'outside/outer.ts': `
+      import { Column } from '../src/column';
+      import type { Text } from '../src/types';
+      import { inner } from './inner';
+      export class Outer { static inner = inner; @Column() text: Text; }`,
+    'outside/inner.ts': 'export const inner = 1;',
+  });
+  assert.equal(load('main.js').text, String);
+
+  // The same with the other extensions of TypeScript.
+  const nodenext = { module: 'nodenext', moduleResolution: 'nodenext' };
+  const { load: loadOther, root } = buildColumns(
+    t,
+    {
+      'src/main.ts': `
+        export { Outer } from '../outside/outer.cjs';
+        export { view } from '../outside/view.js';
+        void import('../outside/late.mjs');`,
+      'outside/view.tsx': 'export const view = 1;',
+      'outside/outer.cts': `
+        import { Column } from '../src/column';
+        import type { Text } from '../src/types';
+        export class Outer { @Column() text: Text; }`,
+      'outside/late.mts': 'export const late = 1;',
+    },
+    { ...nodenext, jsx: 'react' },
+  );
+  assert.match(fs.readFileSync(path.join(root, 'dist', 'outside', 'late.mjs'), 'utf8'), /^export const late = 1;/m);
+  assert.equal(loadOther('main.js').text, String);
+
+  const outside = directoryWith(t, { 'lone.ts': 'export {};', 'lone.cts': 'export {};' });
+  for (const [name, options, message] of [
+    ['lone', {}, /lone\.ts is imported, but outside the API/],
+    ['lone.cjs', nodenext, /lone\.cts is imported, but outside the API/],
+  ]) {
+    const files = { 'src/main.ts': `import '${path.join(outside, name)}';` };
+    assert.throws(() => buildColumns(t, files, options), message);
+  }
+});
+
+test('a package is read as the import of each file finds it', (t) => {
+  const exported = { import: { types: './import.d.mts' }, require: { types: './require.d.cts' } };
+  const files = {
+    'src/thing.entity.ts': `
+      import { Column } from './column';
+      export class Thing { @Column() dual: Dual; }`,
+    'node_modules/dual/package.json': JSON.stringify({ name: 'dual', version: '1.0.0', exports: { '.': exported } }),
+    'node_modules/dual/import.d.mts': 'export {}; declare global { type Dual = string; }',
+    'node_modules/dual/require.d.cts': 'export {}; declare global { type Dual = number; }',
+  };
+  // A module finds it by the format of its own file, too.
+  for (const importer of [{ 'src/late.ts': "export {}; void import('dual');" }, { 'src/late.mts': "import 'dual';" }]) {
+    const options = { module: 'nodenext', moduleResolution: 'nodenext' };
+    const { load } = buildColumns(t, { ...files, ...importer }, options);
+    assert.equal(load('thing.entity.js').dual, String);
   }
 });
 
 test('the type of an imported name is read from what is there at run time', () => {
-  assert.equal(typeOf(Map, true), Map);
-  assert.equal(typeOf({ A: 'a' }, true), String);
-  assert.equal(typeOf({ 0: 'LOW', LOW: 0 }, true), Number);
-  assert.equal(typeOf({ A: 'a', ONE: 1 }, true), Object);
-  assert.throws(() => typeOf(false, true), /cannot determine the type of a column/);
-  assert.equal(typeOf(false, false), Object);
+  assert.equal(typeOf(Map), Map);
+  assert.equal(typeOf({ A: 'a' }), String);
+  assert.equal(typeOf({ 0: 'LOW', LOW: 0 }), Number);
+  assert.equal(typeOf({ A: 'a', ONE: 1 }), Object);
+  assert.equal(typeOf(false), Object);
 });
 
 test('an API whose configuration cannot be read is not built', (t) => {

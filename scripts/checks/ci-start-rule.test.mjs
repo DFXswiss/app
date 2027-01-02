@@ -4649,11 +4649,33 @@ test('PR CI saves its packages in one job, right after the installation and befo
   );
   const { steps } = savers[0][1];
   const install = steps.findIndex(({ name }) => name === 'Install packages');
-  assert.match(steps[install].run, /^npm ci [^\n]*\ncd e2e-stack\nnpm ci [^\n]*\n$/);
   assert.deepEqual(
     steps.flatMap(({ uses }, k) => (String(uses).startsWith('actions/cache/save@') ? [k] : [])),
     [install + 1, install + 2],
   );
+  // The three steps as a whole: without an installed set both sets are installed, whatever the downloads gave, a failed
+  // installation ends the job (no continue-on-error), and each set is saved under the key and the paths it was looked for.
+  const isMissing = "steps.packages.outputs.cache-hit != 'true'";
+  const saved = (id) => ({
+    path: steps.find((step) => step.id === id).with.path,
+    key: `\${{ steps.${id}.outputs.cache-primary-key }}`,
+  });
+  assert.deepEqual(steps.slice(install, install + 3), [
+    {
+      name: 'Install packages',
+      if: isMissing,
+      run: 'npm ci --no-audit --no-fund\ncd e2e-stack\nnpm ci --no-audit --no-fund\n',
+    },
+    { name: 'Save the installed packages', if: isMissing, uses: 'actions/cache/save@v6', with: saved('packages') },
+    {
+      name: 'Save the downloaded packages',
+      if: `${isMissing} && steps.downloads.outputs.cache-hit != 'true'`,
+      uses: 'actions/cache/save@v6',
+      with: saved('downloads'),
+    },
+  ]);
+  assert.equal(saved('packages').path, 'node_modules\ne2e-stack/node_modules\n');
+  assert.equal(saved('downloads').path, '~/.npm');
 });
 
 test('the status jobs of PR CI set pending first and the result last, and nothing on a head that moved', () => {

@@ -445,6 +445,21 @@ describe('SupportDashboardIssueScreen panels', () => {
     expect(screen.queryByRole('option', { name: '-' })).not.toBeInTheDocument();
   });
 
+  it('shows every origin of the customer, and no row for an empty list or without the field', async () => {
+    const originRowOf = async (customerOrigins?: string[]): Promise<string | null | undefined> => {
+      const account = { id: 8, status: 'Active', kycLevel: '50', annualVolume: 1000, kycHash: 'h', customerOrigins };
+      mockGetIssueData.mockResolvedValue(issue(1, { account }));
+      const { unmount } = await renderLoaded();
+      const text = screen.queryByTestId('row-Origin')?.textContent;
+      unmount();
+      return text;
+    };
+
+    expect(await originRowOf(['Orchid', 'Tulip', 'Acacia'])).toBe('Orchid, Tulip, Acacia');
+    expect(await originRowOf([])).toBeUndefined();
+    expect(await originRowOf()).toBeUndefined();
+  });
+
   it('opens the account in the compliance tool for compliance staff', async () => {
     mockGetIssueData.mockResolvedValue(issue(1, { department: 'Compliance' }));
     await renderLoaded();
