@@ -189,6 +189,12 @@
     {
       "method": "POST",
       "host": "dev.api.dfx.swiss",
+      "path": "/v1/wallet/ultra/Bitcoin/account",
+      "why": "passkey wallet (the run's one wallet of the fixture runWallet, fixtures/environment.ts, for shared/wallet-*.spec.ts), a write (owner decision of 2026-12-29, dev only) by its method only: the page of DFX Ultra reads the multisig wallets of the run's wallet, which holds none; nothing is stored"
+    },
+    {
+      "method": "POST",
+      "host": "dev.api.dfx.swiss",
       "path": "/v1/wallet/spark/identity-challenge",
       "why": "passkey wallet (the run's one wallet of the fixture runWallet, fixtures/environment.ts, for shared/wallet-*.spec.ts), a write (owner decision of 2026-12-27, dev only): the run's wallet proves its Spark identity to open its Spark session"
     },

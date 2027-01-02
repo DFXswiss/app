@@ -501,20 +501,37 @@ export async function receiveFromFaucet(
   await expect.poll(received, { timeout: 180_000, intervals: [1_000] }).toBe(before + 1);
 }
 
+/** The statuses of wallet-api's destination check since the last scan of a page, for `scanState`. */
+const destinationChecks = new WeakMap<Page, number[]>();
+
 /** Send from the desk: the camera opens by itself and reads the image the case put in front of it. */
 export async function scan(page: Page): Promise<void> {
+  if (!destinationChecks.has(page)) {
+    page.on('response', (response) => {
+      if (response.request().method() !== 'POST') return;
+      if (new URL(response.url()).pathname !== '/v1/wallet/destination') return;
+      destinationChecks.get(page)?.push(response.status());
+    });
+  }
+  destinationChecks.set(page, []);
   await chooseDeskAction(page, 'Send');
 }
 
 /**
- * What the page and its camera are at: whether the camera runs, its picture size and the mean brightness of its frame
- * (255 is the white camera of `clearCamera`; a code in front of it is darker), then the start of the visible text.
+ * What the page and its camera are at: whether the page checks a code it read or says that the camera is off, the
+ * answers of wallet-api's destination check since the scan (none: no code was read, or its request has no answer yet),
+ * whether the camera runs, its picture size and the mean brightness of its frame (255 is the white camera of
+ * `clearCamera`; a code in front of it is darker), then the start of the visible text.
  */
 async function scanState(page: Page): Promise<string> {
+  const checks = destinationChecks.get(page) ?? [];
   const state = await page.evaluate(() => {
+    const shown = (testId: string): string =>
+      `${testId} ${document.querySelector(`[data-testid="${testId}"]`) ? 'shown' : 'not shown'}`;
+    const steps = `${shown('passkey-send-checking')}, ${shown('passkey-send-camera-off')}`;
     const text = `text "${document.body.innerText.slice(0, 400)}"`;
     const video = document.querySelector<HTMLVideoElement>('[data-testid="passkey-send-scan"]');
-    if (!video) return `no running camera; ${text}`;
+    if (!video) return `${steps}; no running camera; ${text}`;
     const track = (video.srcObject as MediaStream | null)?.getVideoTracks()[0];
     const size = `${video.videoWidth}x${video.videoHeight}`;
     let brightness = 'unknown';
@@ -530,11 +547,11 @@ async function scanState(page: Page): Promise<string> {
       brightness = String(Math.round(sum / (data.length / 4)));
     }
     return (
-      `camera ${size}, brightness ${brightness}, readyState ${video.readyState}, paused ${video.paused}, ` +
+      `${steps}; camera ${size}, brightness ${brightness}, readyState ${video.readyState}, paused ${video.paused}, ` +
       `track ${track ? `${track.readyState}${track.muted ? ' muted' : ''}` : 'none'}; ${text}`
     );
   });
-  return flat(state);
+  return flat(`destination checks ${checks.length > 0 ? checks.join(', ') : 'none'}; ${state}`);
 }
 
 /**

@@ -36,6 +36,7 @@ export interface ApprovalStatus {
   proven: boolean;
   paths: string[];
   nextStep: string;
+  keySelfApproval?: unknown; // an API without the approval by the owner does not name it
 }
 
 /** GET auth/hardwareKey/status of the session at api-approval. */
