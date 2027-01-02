@@ -24,6 +24,7 @@
     "buy": ["asset-input", "buy.", "payment-info", "provisional-approval"],
     "code scanning": [".github/codeql/", "scripts/checks/codeql-scan"],
     "compliance": ["collapsible", "detail-tabs", "mros", "src/components/compliance/"],
+    "design components": ["src/components/design/"],
     "download": ["download."],
     "e2e stack": [
       "e2e-stack/compose",
@@ -74,6 +75,7 @@
     "safe": ["safe-completion", "safe.", "safe.hook", "src/components/safe/"],
     "sell and swap": ["edit-bank-overlay", "order.dto", "sell.", "swap.", "trade-"],
     "sepa": ["sepa-manual", "sepa."],
+    "shared blocks": ["src/components/home/wallet/passkey-glass/blocks.tsx"],
     "sitemap": ["sitemap."],
     "support": ["chat.", "debug-query", "issue-table", "src/components/support-templates/", "src/components/support/"],
     "transactions": ["blockchain-tx", "transaction."],
@@ -262,6 +264,7 @@
         "validation-rules"
       ]
     },
+    { "name": "jest/design components", "topics": ["design components", "shared blocks"], "tests": ["design-"] },
     {
       "name": "jest/errors",
       "tests": [
@@ -399,7 +402,7 @@
     },
     {
       "name": "jest/passkey wallet",
-      "topics": ["passkey offline", "passkey several wallets"],
+      "topics": ["passkey offline", "passkey several wallets", "shared blocks"],
       "tests": [
         "passkey-action-choice",
         "passkey-bytes",
@@ -486,7 +489,8 @@
         "support",
         "template-",
         "ticket-note",
-        "transaction-document-error"
+        "transaction-document-error",
+        "vip-star"
       ]
     },
     {
@@ -897,6 +901,11 @@
       ]
     },
     {
+      "name": "visual/design components",
+      "topics": ["design components", "shared blocks"],
+      "files": ["design-components.spec.ts"]
+    },
+    {
       "name": "visual/financial dashboard",
       "topics": ["financial dashboard"],
       "files": [
@@ -949,7 +958,7 @@
     },
     {
       "name": "visual/passkey wallet",
-      "topics": ["passkey contacts", "passkey wallet"],
+      "topics": ["passkey contacts", "passkey wallet", "shared blocks"],
       "files": [
         "passkey-contacts.spec.ts",
         "passkey-offline.spec.ts",
@@ -1015,12 +1024,14 @@
       "name": "visual/support",
       "topics": ["support"],
       "files": [
+        "support-customer-origins.spec.ts",
         "support-dashboard-issue.spec.ts",
         "support-debug.spec.ts",
         "support-issue-security-type.spec.ts",
         "support-issue-ticket-closed.spec.ts",
         "support-message-origin.spec.ts",
-        "support-staff-security-type.spec.ts"
+        "support-staff-security-type.spec.ts",
+        "support-vip-customer.spec.ts"
       ]
     },
     { "name": "visual/wallet support", "topics": ["wallet support"], "files": ["passkey-wallet-support.spec.ts"] }

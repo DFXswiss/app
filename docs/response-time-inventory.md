@@ -251,6 +251,11 @@ The pages of DFXswiss/app#2447 (the glass design of the DFX Web Wallet) stand in
 | Pages `/wallet`, `/wallet/receive`, `/wallet/receive/choice`, `/wallet/receive/address`, `/wallet/send`, `/wallet/send/choice`, `/wallet/send/address`, `/wallet/buy`, `/wallet/sell`, `/wallet/ultra`, `/wallet/referral`, `/wallet/fiat-balance`, `/wallet/hardware`, `/wallet/new`, `/wallet/support`, `/wallet/support/new`, `/wallet/support/ticket`, `/wallet/kyc`, `/wallet/wallets`, `/wallet/words`, `/wallet/other-app`, `/wallet/block-passkey` and `/wallet/tx/:txid` with the glass design (switch `walletGlassDesign`: the shared wallet surfaces, the dock and the choice pages) | the change adds no backend route and changes none; Send everything also asks the existing value route for the balance; the timing cases of the full-stack harness need a stack with production-like row counts, and the stack `node scripts/response-times/measure.js` starts today holds too few rows to supply that figure | a heavy run with the page measurement of DFXswiss/app#2363 | DFXswiss/app#2447 |        500 |
 | Pages `/connect`, `/login`, `/login/key-pair`, `/login/mail` and `/login/wallet`, which import the list of the wallet's routes (`passkey-wallet-routes.ts`)                                                                                                                                                                                                                                                                                                                                                                                                                                     | the change adds names of wallet pages to that list and changes neither a view nor a request of these pages; the stack holds too few rows as above                                                                                                                                                                            | a heavy run with the page measurement of DFXswiss/app#2363 | DFXswiss/app#2532 |        500 |
 
+The pages `/support/dashboard`, `/support/dashboard/all` and `/support/dashboard/issue/:id` with the star of
+DFXswiss/app#2740 (each with the maximum of 500 ms) are not measured at a volume like production's. The reason: the
+change adds no request to them, and the stack `node scripts/response-times/measure.js` starts holds too few rows to supply
+that figure. A full-stack run at a volume like production's that records these times will deliver the figures.
+
 Not measured either for DFXswiss/app#2704 (the new default of the glass design), each page with the maximum of 500 ms:
 
 - Pages: `/connect`, `/login`, `/login/mail`, `/login/wallet`, `/login/key-pair`, `/wallet/kyc`, `/wallet/support`,
@@ -259,6 +264,15 @@ Not measured either for DFXswiss/app#2704 (the new default of the glass design),
 - Reason: the change adds no backend route and changes none; `node scripts/response-times/measure.js` needs the DFX API
   beside the app, and the environment that built the change could not check that repository out.
 - Run that will deliver the figures: a heavy run with the page measurement of DFXswiss/app#2363.
+
+Not measured at a volume like production's for DFXswiss/app#2744 (the origin of the customer in the support tickets),
+each page with the maximum of 500 ms:
+
+- Pages: `/support/dashboard/all` and `/support/dashboard/issue/:id`.
+- Reason: the stack `node scripts/response-times/measure.js` starts holds too few rows. The times recorded there on
+  2026-12-31, 39.0 ms and 61.6 ms, are no proof for production's volume. The change adds no request to either page.
+- Run that will deliver the figures: a full-stack run at a volume like production's that records the times of these
+  pages.
 
 The page of DFXswiss/app#2607 (the steady payment screen of a Lightning or Spark payment) stands in a table of its own:
 

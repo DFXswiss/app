@@ -3618,7 +3618,7 @@ describe('PasskeyDesk', () => {
     open();
     await renderDesk({
       balance: { chf: 1234.5, eur: 1000 },
-      assets: [{ name: 'Ether', amount: '1 ETH', chf: 3000, eur: 2900 }],
+      assets: [{ name: 'Ether', amount: '1 ETH', chf: 3000, eur: 2900, network: 'Ethereum' }],
       history: { items: [], hasMore: false },
     });
     expect(screen.getByText('No transactions yet.')).toBeInTheDocument();
@@ -3626,6 +3626,7 @@ describe('PasskeyDesk', () => {
     expect(total).toHaveTextContent('1,234.50 CHF');
     await click('Show wallet');
     expect(screen.getByText('1 ETH')).toBeInTheDocument();
+    expect(screen.getByText('Ether').nextElementSibling).toHaveTextContent('Ethereum');
     expect(screen.getByText('CHF 3,000.00')).toBeInTheDocument();
     await click('Settings');
     await click('EUR');
@@ -6709,6 +6710,23 @@ describe('PasskeyDesk', () => {
       input: { destination: PAY, amount: '1', feeRate: 'normal' },
       error: 'The payment was not sent. Please start it again.',
     });
+  });
+
+  it('tells the send page that a confirmed payment ended before it was sent, so the page prepares it again', async () => {
+    const ended = Object.assign(new Error('PrepareExpired'), { statusCode: 410, code: 'PrepareExpired' });
+    mockPasskeySend.mockImplementation(async (_input: unknown, check: ReviewCheck) => {
+      await check(preparedPayment(), CHANGE);
+      throw ended;
+    });
+    open();
+    await renderDesk({}, '/wallet/send/address');
+    const props = mockSendPanel.mock.calls.at(-1)?.[0] as SendPanelProps;
+    await act(async () => {
+      await expect(props.send({ destination: PAY, amount: '1', feeRate: 'normal' }, async () => true)).rejects.toBe(
+        ended,
+      );
+    });
+    expect(getDeskSend()).toMatchObject({ progress: { status: 'failed', ended: true } });
   });
 
   it('submits a kept signed payment again through the send slot and never prepares a second one', async () => {
@@ -13792,9 +13810,14 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       await renderDesk({}, '/wallet/receive', true);
       expect(await screen.findByTestId('passkey-receive-address')).toBeInTheDocument();
       expect(screen.queryByText('Payment on its way')).toBeNull();
+      await click('Set an amount');
+      fireEvent.change(screen.getByLabelText('Amount', { selector: 'input' }), { target: { value: '0.00005' } });
+      fireEvent.change(screen.getByLabelText(/^Note for the payer/), { target: { value: 'Tea' } });
+      await click('Apply');
       const answerWithPayment = (complete: boolean) =>
         mockGetAccount.mockImplementation(async (_blockchain: string, body: { receiveAddresses?: string[] }) => {
-          const answer = await account(2)(body);
+          // The payment used the address on screen, so wallet-api names the next one in the same answer.
+          const answer = await account(3)(body);
           const incoming = { txid: 't2', confirmed: false, time: null, netAmount: 5000, direction: 'incoming' };
           return { ...answer, complete, history: [incoming, ...answer.history] };
         });
@@ -13808,6 +13831,7 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       answerWithPayment(true);
       await act(async () => publishLiveVersion());
       expect(await screen.findByText('Payment on its way')).toBeInTheDocument();
+      expect(screen.getByTestId('passkey-send-done')).toHaveTextContent('Tea');
       expect(screen.queryByTestId('passkey-receive-address')).toBeNull();
       await click('Done');
       expect(pathname()).toBe('/wallet');
@@ -14687,6 +14711,14 @@ describe('followPortfolio', () => {
     await act(async () => undefined);
     expect(show).not.toHaveBeenCalled();
     expect(cache).toHaveBeenCalledWith('answer');
+  });
+
+  it('hands an answer to its effect also without a cache', async () => {
+    open();
+    const show = jest.fn();
+    followPortfolio(Promise.resolve('answer'), 'wallet-token', show, jest.fn());
+    await act(async () => undefined);
+    expect(show).toHaveBeenCalledWith('answer');
   });
 
   it('hands a failure to its effect while it is current', async () => {
