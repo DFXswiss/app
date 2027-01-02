@@ -890,7 +890,7 @@ lack of memory, and the page is not measured. Measure any other page whose run e
 The last lines of the output are the records of the run. When the run was made elsewhere (a test VM is deleted
 afterwards), write them to a file and enter them with `node scripts/response-times/update.js <file>`. wallet-api
 runs without its sync service, a chain and a price source: `specs/fixtures/page-visit-wallet.ts` writes the rows that
-service would, all synthetic.
+service would, all synthetic, and ends at once the comparison with the source a page orders.
 
 ## Where a test runs: ci, dev, stg, prd
 

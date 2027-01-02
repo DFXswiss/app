@@ -78,6 +78,33 @@ async function writeChainAndPrices(): Promise<void> {
   }
 }
 
+/**
+ * Ends every comparison with the source a page orders (wallet-api, POST wallet/balances/reload and, where it serves it,
+ * wallet/prices/reload) together with its request: the sync service does it once it has read the source, and the page
+ * says that it compares until then. wallet-api clears the end in a trigger of its own; triggers of one event run in the
+ * order of their names, so this one runs after it. The time a source takes is not in the measured time, as with the
+ * other stand-ins of the stack.
+ */
+async function endReloads(): Promise<void> {
+  // `result` is a column of the prices alone; a key that is no column of the table is ignored.
+  await walletDb(
+    `CREATE OR REPLACE FUNCTION page_visit_reload_done() RETURNS trigger LANGUAGE plpgsql AS $$
+     BEGIN
+       RETURN jsonb_populate_record(NEW, jsonb_build_object('done_at', clock_timestamp(), 'result', 'unchanged'));
+     END $$`,
+  );
+  const tables = await walletDb<{ name: string }>(
+    `SELECT tablename AS name FROM pg_tables
+     WHERE schemaname = current_schema() AND tablename IN ('balance_reload', 'asset_price_reload')`,
+  );
+  for (const { name } of tables) {
+    await walletDb(
+      `CREATE OR REPLACE TRIGGER page_visit_reload_done BEFORE INSERT OR UPDATE OF requested_at ON ${name}
+       FOR EACH ROW EXECUTE FUNCTION page_visit_reload_done()`,
+    );
+  }
+}
+
 /** A confirmed payment of CHAIN_SATS to `address`, a P2WPKH address of regtest, from an output that never existed. */
 async function writePayment(accountId: string, address: string): Promise<void> {
   // Behind `bcrt1q`: the 20 bytes of the key hash as 32 characters of 5 bits each, then the checksum.
@@ -241,6 +268,7 @@ export function walletOrigin(name: string): [path: string, text: string, keeps?:
  *  and Bitcoin as its `{asset}`. */
 export async function openPageVisitWallet(page: Page, origin: string, path: string): Promise<string> {
   await writeChainAndPrices();
+  await endReloads();
   const device = await installPrfAuthenticator(page);
   await openWallet(page);
   const [created] = await Promise.all([nextAccount(page), registerWallet(page)]);
