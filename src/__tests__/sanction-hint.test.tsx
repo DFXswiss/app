@@ -5,14 +5,22 @@ let mockSessionAccount: number | undefined;
 // The answer SessionUserProvider loaded for the current session itself (src/contexts/session-user.context.tsx, which has
 // its own tests): loaded once per session, it does not follow the SDK's updates; undefined while it is not in.
 let mockSessionAnswer: { user?: object } | undefined;
+// whether the SDK loads its user again, and whether SessionUserProvider runs a later load of the same session (its
+// answer so far stays handed out)
+let mockIsUserLoading = false;
+let mockIsRefreshing = false;
 
 jest.mock('@dfx.swiss/react', () => ({
-  useUserContext: () => ({ user: mockSdkUser, isUserLoading: false }),
+  useUserContext: () => ({ user: mockSdkUser, isUserLoading: mockIsUserLoading }),
   useAuthContext: () => ({ session: mockSessionAccount === undefined ? undefined : { account: mockSessionAccount } }),
 }));
 
 jest.mock('src/contexts/session-user.context', () => ({
-  useSessionUser: () => ({ user: mockSessionAnswer?.user, isSettled: mockSessionAnswer !== undefined }),
+  useSessionUser: () => ({
+    user: mockSessionAnswer?.user,
+    isSettled: mockSessionAnswer !== undefined,
+    isRefreshing: mockIsRefreshing,
+  }),
 }));
 
 jest.mock('@dfx.swiss/react-components', () => ({
@@ -40,6 +48,44 @@ describe('SanctionHint', () => {
   beforeEach(() => {
     mockSessionAccount = 1;
     mockSessionAnswer = undefined;
+    mockIsUserLoading = false;
+    mockIsRefreshing = false;
+  });
+
+  // A refresh of the session's own answer keeps the answer from before handed out; the notice waits for the new one.
+  it('shows nothing while a refresh of the session answer runs, and keeps nothing after it denies the notice', () => {
+    mockSessionAccount = 2;
+    mockSdkUser = sdkUser(1, NOT_REQUIRED);
+    mockSessionAnswer = { user: sdkUser(2, REQUIRED) };
+
+    const { rerender } = render(<SanctionHint />);
+
+    expect(screen.getByTestId('sanction-hint')).toBeInTheDocument();
+
+    mockIsRefreshing = true;
+    rerender(<SanctionHint />);
+
+    expect(screen.queryByTestId('sanction-hint')).toBeNull();
+
+    mockIsRefreshing = false;
+    mockSessionAnswer = { user: sdkUser(2, NOT_REQUIRED) };
+    rerender(<SanctionHint />);
+
+    expect(screen.queryByTestId('sanction-hint')).toBeNull();
+  });
+
+  it('shows nothing while the SDK loads the user of the session account again, then follows its answer', () => {
+    mockSdkUser = sdkUser(1, REQUIRED);
+    mockIsUserLoading = true;
+
+    const { rerender } = render(<SanctionHint />);
+
+    expect(screen.queryByTestId('sanction-hint')).toBeNull();
+
+    mockIsUserLoading = false;
+    rerender(<SanctionHint />);
+
+    expect(screen.getByTestId('sanction-hint')).toBeInTheDocument();
   });
 
   it('shows the notice when the API requires it', () => {

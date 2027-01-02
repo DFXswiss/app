@@ -31,6 +31,10 @@ let mockSessionAccount = 1;
 // it does not follow the SDK's updates; undefined while it is not in. The screen reads it only while the SDK holds no
 // user of the session's account.
 let mockSessionUser: { user?: any } | undefined;
+// whether SessionUserProvider runs a later load of the same session (its answer so far stays handed out)
+let mockIsRefreshing = false;
+// whether the screen names the anchor to the recommendations ready (useAnchor's isReady), as last rendered
+let mockAnchorReady: boolean | undefined;
 let mockLastLayoutOptions: { title: string; backButton: boolean; onBack?: () => void } | undefined;
 const mockRootRef = { current: null };
 
@@ -50,7 +54,11 @@ jest.mock('@dfx.swiss/react', () => ({
 }));
 
 jest.mock('src/contexts/session-user.context', () => ({
-  useSessionUser: () => ({ user: mockSessionUser?.user, isSettled: mockSessionUser !== undefined }),
+  useSessionUser: () => ({
+    user: mockSessionUser?.user,
+    isSettled: mockSessionUser !== undefined,
+    isRefreshing: mockIsRefreshing,
+  }),
 }));
 
 jest.mock('@dfx.swiss/react-components', () => {
@@ -222,7 +230,11 @@ jest.mock('src/contexts/layout.context', () => ({
   useLayoutContext: () => ({ rootRef: mockRootRef }),
 }));
 
-jest.mock('src/hooks/anchor.hook', () => ({ useAnchor: () => undefined }));
+jest.mock('src/hooks/anchor.hook', () => ({
+  useAnchor: (_name: string, _ref: unknown, isReady: boolean) => {
+    mockAnchorReady = isReady;
+  },
+}));
 jest.mock('src/hooks/guard.hook', () => ({ useUserGuard: () => undefined }));
 jest.mock('src/hooks/kyc-helper.hook', () => ({ useKycHelper: () => ({ startStep: mockStartStep }) }));
 jest.mock('src/hooks/layout-config.hook', () => ({
@@ -298,6 +310,8 @@ beforeEach(() => {
   mockUserState = { user: makeUser(), isUserLoading: false, userAddresses: [] };
   mockSessionAccount = 1;
   mockSessionUser = undefined;
+  mockIsRefreshing = false;
+  mockAnchorReady = undefined;
   mockLastLayoutOptions = undefined;
   mockGetRef.mockResolvedValue(undefined);
   mockGetProfile.mockResolvedValue(undefined);
@@ -555,6 +569,35 @@ describe('layout states', () => {
     expect(screen.queryByText('Recommendations') !== null).toBe(canRecommend);
   });
 
+  // A refresh of the session's own answer keeps the answer from before handed out; the section and its anchor wait for
+  // the new one, and a denial in it leaves nothing of the grant from before.
+  it('hides recommendations while a refresh of the session answer runs, and keeps them hidden after it denies them', async () => {
+    mockSessionAccount = 2;
+    mockUserState = {
+      user: makeUser({ accountId: 1, kyc: { level: 50 }, capabilities: { canRecommend: false } }),
+      isUserLoading: false,
+      userAddresses: [],
+    };
+    mockSessionUser = { user: makeUser({ accountId: 2, kyc: { level: 50 }, capabilities: { canRecommend: true } }) };
+    const view = await renderLoaded();
+
+    expect(screen.getByText('Recommendations')).toBeInTheDocument();
+    expect(mockAnchorReady).toBe(true);
+
+    mockIsRefreshing = true;
+    view.rerender(<AccountScreen />);
+
+    expect(screen.queryByText('Recommendations')).toBeNull();
+    expect(mockAnchorReady).toBe(false);
+
+    mockIsRefreshing = false;
+    mockSessionUser = { user: makeUser({ accountId: 2, kyc: { level: 50 }, capabilities: { canRecommend: false } }) };
+    view.rerender(<AccountScreen />);
+
+    expect(screen.queryByText('Recommendations')).toBeNull();
+    expect(mockAnchorReady).toBe(true);
+  });
+
   it('renders recommendations whenever the API allows them', async () => {
     mockUserState = {
       user: makeUser({ kyc: { level: 0 }, capabilities: { canRecommend: true } }),
@@ -672,6 +715,26 @@ describe('address effects', () => {
 
     await waitFor(() => expect(mockChangeAddress).toHaveBeenCalledWith(ADDRESS_A.address));
     await waitFor(() => expect(screen.queryByTestId('spinner')).toBeNull());
+    expect(screen.getByTestId('dropdown-address')).toBeInTheDocument();
+  });
+
+  it('keeps the wallet and the screen when the change of the address fails', async () => {
+    mockUserState = {
+      user: makeUser(),
+      isUserLoading: false,
+      userAddresses: [ADDRESS_A, ADDRESS_B],
+    };
+    const view = await renderLoaded();
+    await waitFor(() => expect(screen.getByTestId('dropdown-address')).toBeInTheDocument());
+    mockChangeAddress.mockClear();
+    mockChangeAddress.mockRejectedValue(new Error('change'));
+
+    mockUserState = { user: undefined, isUserLoading: false, userAddresses: [ADDRESS_A, ADDRESS_B] };
+    view.rerender(<AccountScreen />);
+
+    await waitFor(() => expect(mockChangeAddress).toHaveBeenCalledWith(ADDRESS_A.address));
+    await settle();
+    expect(mockSetWallet).not.toHaveBeenCalled();
     expect(screen.getByTestId('dropdown-address')).toBeInTheDocument();
   });
 });

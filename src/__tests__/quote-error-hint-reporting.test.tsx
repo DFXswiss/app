@@ -48,8 +48,17 @@ jest.mock('@dfx.swiss/react', () => ({
   }),
 }));
 
+// whether the user of the session's account is settled (customer-user.hook.ts), and the identity of the signed-in
+// session (session-user.context.tsx, undefined while logged out)
+let mockIsSettled = true;
+let mockSession: string | undefined = 'session-1';
+
 // the user of the session's account (customer-user.hook.ts), read by the link to an already verified account
-jest.mock('../hooks/customer-user.hook', () => ({ useCustomerUser: () => ({ user: mockUser, isSettled: true }) }));
+jest.mock('../hooks/customer-user.hook', () => ({
+  useCustomerUser: () => ({ user: mockUser, isSettled: mockIsSettled }),
+}));
+
+jest.mock('../contexts/session-user.context', () => ({ useSessionUser: () => ({ session: mockSession }) }));
 
 jest.mock('@dfx.swiss/react-components', () => ({
   StyledButton: ({ label, onClick, color }: { label: string; onClick: () => void; color?: string }) => (
@@ -140,6 +149,8 @@ describe('QuoteErrorHint reporting', () => {
     mockIsComplete = false;
     mockUser = { kyc: { level: 0 }, capabilities: { canLinkVerifiedAccount: true } };
     mockLimit = '100,000 CHF';
+    mockIsSettled = true;
+    mockSession = 'session-1';
     Object.defineProperty(window, 'location', {
       value: { ...window.location, pathname: '/host-page' },
       writable: true,
@@ -446,6 +457,102 @@ describe('QuoteErrorHint reporting', () => {
     expect(screen.queryByTestId('styled-link')).not.toBeInTheDocument();
     await expectReported(
       'This transaction is only possible with a verified account. Please complete our KYC (Know-Your-Customer) process.',
+    );
+  });
+});
+
+// While the user of a signed-in session is not settled (loading, a running refresh, a dispute), useKycHelper hands out
+// neither a limit nor the capability to ask for a higher one; each case sets that state as it hands it out.
+describe('QuoteErrorHint while the user is not settled', () => {
+  function unsettle(): void {
+    mockIsSettled = false;
+    mockIsComplete = false;
+    mockLimit = undefined;
+  }
+
+  function hint(error: TransactionError, message?: string): JSX.Element {
+    return (
+      <MemoryRouter initialEntries={['/buy']}>
+        <WalletDesignProvider enabled={false}>
+          <QuoteErrorHint type={TransactionType.BUY} error={error} message={message} />
+        </WalletDesignProvider>
+      </MemoryRouter>
+    );
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockUser = { kyc: { level: 50 }, capabilities: { requestLimitIncrease: { available: true } } };
+    mockIsSettled = true;
+    mockSession = 'session-1';
+    mockIsComplete = true;
+    mockLimit = '100,000 CHF';
+  });
+
+  it('shows and reports nothing for LIMIT_EXCEEDED until the user is settled, then the limit request of the answer', async () => {
+    unsettle();
+    const { container, rerender } = render(hint(TransactionError.LIMIT_EXCEEDED));
+
+    expect(container).toBeEmptyDOMElement();
+    expect(screen.queryByText('Complete KYC')).not.toBeInTheDocument();
+    await expectNotReported();
+
+    mockIsSettled = true;
+    mockIsComplete = true;
+    mockLimit = '100,000 CHF';
+    rerender(hint(TransactionError.LIMIT_EXCEEDED));
+
+    expect(screen.getByTestId('styled-button')).toHaveTextContent('Increase limit');
+    await expectReported(
+      'This transaction exceeds your trading limit of 100,000 CHF. If you would like to increase your limit, please submit a request using the button below.',
+    );
+  });
+
+  it('shows the KYC way for LIMIT_EXCEEDED once the settled answer denies the limit request', async () => {
+    unsettle();
+    const { container, rerender } = render(hint(TransactionError.LIMIT_EXCEEDED));
+
+    expect(container).toBeEmptyDOMElement();
+
+    mockIsSettled = true;
+    mockLimit = '1,000 CHF';
+    rerender(hint(TransactionError.LIMIT_EXCEEDED));
+
+    expect(screen.getByTestId('styled-button')).toHaveTextContent('Complete KYC');
+    await expectReported(
+      'Your account needs to get verified once your transaction volume exceeds 1,000 CHF. If you want to increase your trading limit, please complete our KYC (Know-Your-Customer) process.',
+    );
+  });
+
+  it.each([
+    ['TRADING_NOT_ALLOWED', TransactionError.TRADING_NOT_ALLOWED, undefined],
+    ['KYC_REQUIRED', TransactionError.KYC_REQUIRED, undefined],
+    ['KYC_REQUIRED_INSTANT', TransactionError.KYC_REQUIRED_INSTANT, undefined],
+    ['KYC_REQUIRED with a message override', TransactionError.KYC_REQUIRED, 'custom blocker'],
+  ])('shows and reports nothing for %s while the user is not settled', async (_, error, message) => {
+    unsettle();
+    const { container } = render(hint(error, message));
+
+    expect(container).toBeEmptyDOMElement();
+    await expectNotReported();
+  });
+
+  it('keeps an error whose text and action follow no capability while the user is not settled', async () => {
+    unsettle();
+    render(hint(TransactionError.EMAIL_REQUIRED));
+
+    expect(screen.getByTestId('styled-button')).toHaveTextContent('Enter email');
+    await expectReported('To trade, please enter your email address.');
+  });
+
+  it('keeps the KYC way for LIMIT_EXCEEDED without a signed-in session, which has no user to wait for', async () => {
+    unsettle();
+    mockSession = undefined;
+    render(hint(TransactionError.LIMIT_EXCEEDED));
+
+    expect(screen.getByTestId('styled-button')).toHaveTextContent('Complete KYC');
+    await expectReported(
+      'Your account needs to get verified once your transaction volume exceeds . If you want to increase your trading limit, please complete our KYC (Know-Your-Customer) process.',
     );
   });
 });
