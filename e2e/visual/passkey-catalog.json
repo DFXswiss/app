@@ -2333,6 +2333,12 @@
       "description": "The network refused the last attempt to send the payment and may have received it before: sent, outcome open, no new payment (desktop)"
     },
     {
+      "id": "desk-send-confirmed",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-payment-open.spec.ts-passkey-desk-send-confirmed",
+      "description": "The page after Send follows wallet-api's row of the payment, which is confirmed: Payment sent with the status Confirmed (desktop)"
+    },
+    {
       "id": "desk-send-error",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-desk-send-error",
@@ -2619,6 +2625,18 @@
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-payment-open.spec.ts-passkey-phone-send-kept-lightning",
       "description": "The payment may have been sent, in a wallet with Lightning: Try again, or pay with Lightning (phone)"
+    },
+    {
+      "id": "phone-send-kept-bitcoin-refused",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-payment-open.spec.ts-passkey-phone-send-kept-bitcoin-refused",
+      "description": "The camera page behind Pay with Lightning while a payment that may have been sent is kept: a Bitcoin address is refused, submit the kept payment again first (phone)"
+    },
+    {
+      "id": "phone-send-confirmed",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-payment-open.spec.ts-passkey-phone-send-confirmed",
+      "description": "The page after Send follows wallet-api's row of the payment, which is confirmed: Payment sent with the status Confirmed (phone)"
     },
     {
       "id": "phone-send-done-h560",

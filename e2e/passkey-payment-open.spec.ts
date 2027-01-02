@@ -1,3 +1,4 @@
+import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './visual/fixtures';
 import {
   SEND_TXID,
@@ -68,10 +69,52 @@ for (const viewport of [
   });
 }
 
-// A Bitcoin payment without an answer to its submit stays on Send. The Lightning balance is another one, so the page leads
-// on to a Lightning payment, and Back returns to the kept payment. The Spark session is the handbook's
-// (window.__dfxHandbookSpark, passkey-spark.tsx); no device session runs.
-test('offers a Lightning payment beside a Bitcoin payment that may have been sent', async ({ page }) => {
+// The page after the send follows wallet-api's row of the payment (useSubmittedPayment): once a block holds the payment,
+// the row is confirmed, and the page names that state as the history does. It stays a sent payment: the heading and the
+// check mark do not change, and nothing warns of an open outcome.
+for (const viewport of [
+  { width: 1280, height: 720, tag: 'desk' },
+  { width: 390, height: 844, tag: 'phone' },
+]) {
+  test(`shows a sent payment that was confirmed at ${viewport.width}×${viewport.height}`, async ({ page }) => {
+    await page.setViewportSize({ width: viewport.width, height: viewport.height });
+    await openCameraFixture(page);
+    await installHandbookSend(page, 'complete');
+    await registerUnlockedDesk(page);
+    const amount = await openSendAmount(page);
+    await amount.getByLabel('Amount (BTC)').fill('0.00015');
+    await amount.getByRole('button', { name: TO_REVIEW }).click();
+
+    const row = {
+      ...deskOutgoing(SEND_TXID, 'confirmed'),
+      broadcastAt: '2026-11-28T10:00:05.000Z',
+      confirmedAt: '2026-11-28T10:12:00.000Z',
+      blockHeight: 210,
+    };
+    await page.route('**/v1/wallet/bitcoin/BitcoinRegtest/account', (route) =>
+      fulfillJson(route, deskAccountAnswer(route.request().postData(), { outgoing: [row] })),
+    );
+    await page.getByTestId('passkey-send-review').getByRole('button', { name: 'Confirm and send' }).click();
+
+    const done = page.getByTestId('passkey-send-done');
+    const facts = done.locator('.passkey-send-facts');
+    await expect(facts.getByText('Confirmed', { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(done.getByText('Waiting for confirmation', { exact: true })).toHaveCount(0);
+    await expect(done.getByRole('status')).toHaveText('Payment sent');
+    await expect(done.getByText('Payment sent, outcome open', { exact: true })).toHaveCount(0);
+    await expect(done.getByRole('alert')).toHaveCount(0);
+    await expect(done.getByText('This payment was already submitted.')).toHaveCount(0);
+    await expect(done.getByTestId('passkey-send-txid')).toHaveAttribute('aria-label', SEND_TXID);
+    await expect(done.getByRole('button', { name: 'Done' })).toBeInViewport({ ratio: 1 });
+    await waitForGlassRest(page);
+    await expect(page).toHaveScreenshot(`passkey-${viewport.tag}-send-confirmed.png`, { fullPage: false });
+  });
+}
+
+// A wallet with Lightning whose Bitcoin payment got no answer to its submit: Send keeps that payment on its review, with
+// Try again and Pay with Lightning. The Spark session is the handbook's (window.__dfxHandbookSpark, passkey-spark.tsx);
+// no device session runs. wallet-api's destination check answers every text as the Bitcoin address SEND_DESTINATION.
+async function openKeptPayment(page: Page): Promise<Locator> {
   await page.setViewportSize({ width: 390, height: 844 });
   await openCameraFixture(page);
   await installHandbookSend(page, 'submit-unknown');
@@ -111,6 +154,13 @@ test('offers a Lightning payment beside a Bitcoin payment that may have been sen
   const review = page.getByTestId('passkey-send-review');
   await review.getByRole('button', { name: 'Confirm and send' }).click();
   await expect(page.getByTestId('passkey-send-confirmed-error')).toContainText('The payment may have been sent.');
+  return review;
+}
+
+// A Bitcoin payment without an answer to its submit stays on Send. The Lightning balance is another one, so the page leads
+// on to a Lightning payment, and Back returns to the kept payment.
+test('offers a Lightning payment beside a Bitcoin payment that may have been sent', async ({ page }) => {
+  const review = await openKeptPayment(page);
   const lightning = review.getByRole('button', { name: 'Pay with Lightning', exact: true });
   await expect(lightning).toBeInViewport({ ratio: 1 });
   await expect(review.getByRole('button', { name: 'Try again', exact: true })).toBeInViewport({ ratio: 1 });
@@ -119,6 +169,36 @@ test('offers a Lightning payment beside a Bitcoin payment that may have been sen
 
   await lightning.click();
   await expect(page.getByRole('button', { name: 'Paste', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await expect(review.getByRole('button', { name: 'Try again', exact: true })).toBeVisible();
+});
+
+// The camera page behind Pay with Lightning takes a Lightning destination only: the kept payment may have spent the
+// wallet's coins, so a Bitcoin address is refused there with the reason, no amount step opens, and Back still returns to
+// the kept payment.
+test('refuses a second Bitcoin destination beside a Bitcoin payment that may have been sent', async ({ page }) => {
+  const review = await openKeptPayment(page);
+  await review.getByRole('button', { name: 'Pay with Lightning', exact: true }).click();
+  await page.getByRole('button', { name: 'Enter', exact: true }).click();
+  const entry = page.getByRole('dialog', { name: 'Enter address' });
+  await entry.getByRole('textbox', { name: 'Address or invoice' }).fill(SEND_DESTINATION);
+  await entry.getByRole('button', { name: 'Continue', exact: true }).click();
+
+  const refusal = page.getByTestId('passkey-send-destination-error');
+  await expect(refusal).toContainText('This destination cannot be used');
+  await expect(refusal).toContainText(
+    'Your last Bitcoin payment may have been sent. Go back and submit it again before you make another Bitcoin payment.',
+  );
+  await expect(refusal).toBeInViewport({ ratio: 1 });
+  await expect(entry).toHaveCount(0);
+  await expect(page.getByLabel('Amount (BTC)')).toHaveCount(0);
+  await expect(page.getByTestId('passkey-send-review')).toHaveCount(0);
+  // The refusal starts the camera again: the page is at rest once its finder shows.
+  await expect(page.getByTestId('passkey-send-finder')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Paste', exact: true })).toBeEnabled();
+  await waitForGlassRest(page);
+  await expect(page).toHaveScreenshot('passkey-phone-send-kept-bitcoin-refused.png', { fullPage: false });
+
   await page.getByRole('button', { name: 'Back', exact: true }).click();
   await expect(review.getByRole('button', { name: 'Try again', exact: true })).toBeVisible();
 });
