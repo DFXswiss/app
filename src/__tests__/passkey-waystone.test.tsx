@@ -1903,7 +1903,7 @@ describe('registration, reload and an earlier disposable address', () => {
   it('opens the triple wallet alike for a fresh wallet and for one that had an earlier address, with no key choice', async () => {
     await renderSection();
     const fresh = mockOpen.mock.calls[0][0] as Record<string, unknown>;
-    expect(Object.keys(fresh).sort()).toEqual(['api', 'config', 'confirm', 'keys']);
+    expect(Object.keys(fresh).sort()).toEqual(['accountId', 'api', 'config', 'confirm', 'keys']);
   });
 
   it('replaces nothing where wallet-api keeps another stable address (409): it stops and says why', async () => {
@@ -2380,6 +2380,20 @@ describe('the events of wallet-api', () => {
     expect(reads()).toBe(start + 1);
   });
 
+  it('logs what its own registration changed as no lost event, when only the read after it was refused', async () => {
+    const log = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    wallet.account
+      .mockResolvedValueOnce(ok(account({ address: null, utxos: [], payments: [] })))
+      .mockResolvedValueOnce(refused('waystone-request-failed'));
+    await readyWithStream();
+    await act(async () => refuseStream(new WalletStreamRefused(403, 'WalletFeatureDisabled')));
+    await flush();
+    await advance(WAYSTONE_POLL_MS);
+    expect(screen.getByTestId('waystone-balance')).toHaveTextContent('10000 sats');
+    expect(log.mock.calls.filter(([text]) => text === LOST_LIVE_EVENT)).toEqual([]);
+    log.mockRestore();
+  });
+
   it('reads nothing on an event once Waystone stopped', async () => {
     const start = await readyWithStream();
     wallet.account.mockResolvedValueOnce(refused('waystone-generation-unavailable'));
@@ -2425,7 +2439,8 @@ describe('the events of wallet-api', () => {
     expect(reads()).toBe(last);
   });
 
-  it("makes an event wait longer only for wallet-api's own refusal, and reads once that has passed", async () => {
+  // The adapter of this file counts nothing: the app's own budget is tested in passkey-waystone-budget.test.tsx.
+  it("keeps to wallet-api's own refusal once the hour's reads are used up, and reads when that has passed", async () => {
     const start = await readyWithStream();
     // wallet-api's sliding window: the reads of the last hour, and the wait until the oldest of them leaves it.
     const taken: number[] = Array(start).fill(Date.now());
@@ -2835,6 +2850,7 @@ describe('the events of wallet-api', () => {
     expect(wallet.address.mock.calls.length).toBeLessThan(LIVE_WRITES_PER_HOUR / 2);
   });
 
+  // Without the adapter's own bound of 50 starts an hour (passkey-waystone-budget.test.tsx).
   it("starts again at once on every event of a refused registration, until wallet-api's writes are used up", async () => {
     // Without jitter the repeat of the first refusal falls between two events, not into the count of one.
     shortestRetries();

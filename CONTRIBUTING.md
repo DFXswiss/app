@@ -1248,10 +1248,11 @@ cover API data with and without the feature.
   `bitcoinSpeedUp` (the faster version of a payment and the child that pays for an incoming payment,
   `passkey-speed-up.tsx`, through the same `BitcoinSend` as Cancel payment). These are all the transactions the DFX Web
   Wallet signs: the DFX Ultra page and the hardware wallets page send nothing, Spark and EVM only receive,
-  and the DFX login signature (`LoginAutoSigner`, the DFX login text only) moves no value. A Waystone
-  payment (`passkey-waystone.tsx`, a network of Testnet on DEV only, wallet-api's switch `waystoneRegtest`) has no
-  `BitcoinSend`: `WaystoneTripleWallet` of `@dfx.swiss/wallet` signs it, after the same confirmation of the session,
-  and sends that confirmation to wallet-api with the payment. A new screen that signs value
+  and the DFX login signature (`LoginAutoSigner`, the DFX login text only) moves no value. Named exception: the
+  experimental Waystone regtest live wallet of `/wallet/waystone` (wallet-api's switch `waystoneRegtest`,
+  `WaystoneLiveWallet` of `@dfx.swiss/wallet`) signs only with disposable regtest keys the package makes and keeps in
+  the tab's memory, never with a key of the wallet; it moves no value (regtest coins of wallet-api's faucet) and never
+  runs in production. It therefore has no `BitcoinSend` and no `confirmTransactionWithPasskey`. A new screen that signs value
   signs through a `BitcoinSend` of `wallet-client.ts`, or, on another rail, calls `confirmTransactionWithPasskey` before
   it signs and sends the confirmation to a wallet-api route that checks it. An e-mail account has no passkey: its
   sends carry the password gate instead (`emailTransactionGate`, see
@@ -1260,8 +1261,8 @@ cover API data with and without the feature.
   confirmation that is not a payment, `confirmWithPassword`. Every such `BitcoinSend` also carries the app's check
   between that confirmation and the signature (`beforeSign` of DFXswiss/packages#405, `openSessionCheck` of
   `wallet-client.ts`): it signs only while the session the send was built for is still open in this tab and its key
-  ring is not wiped. It asks wallet-api nothing; the package compares the prepared payment itself (`prepare-changed`) and
-  asks wallet-api right before the signature whether it can still be sent (`prepare-expired`, DFXswiss/packages#451). A new flow that signs through a `BitcoinSend` of `wallet-client.ts` gets both, and shows the texts
+  ring is not wiped. It asks wallet-api nothing; the package re-checks the prepare itself (`prepare-expired`,
+  `prepare-changed`). A new flow that signs through a `BitcoinSend` of `wallet-client.ts` gets both, and shows the texts
   of `sign-check-refused`, `prepare-expired` and `prepare-changed` (`passkey-error-text.ts`, or its own words as Cancel
   payment does).
   - How the gate reads the switch: when a payment reaches it, from the last config answer this tab saw for the session
@@ -2604,20 +2605,30 @@ the wallet session token in the `Authorization` header (never in the URL) and ha
 of the events. The wallet files may import only `openWalletEventStream` and `WalletStreamRefused` from it (the test's
 allowlist names them). It goes away once `WalletApi` offers the stream.
 
-Waystone (a network of Testnet, only on DEV: wallet-api's switch `waystoneRegtest`, its network entry `Waystone` and the
-DEV host) is no exception: it talks to wallet-api only. The one module `src/util/waystone-wallet.ts` imports the class
-`WaystoneTripleWallet` and its types from `@dfx.swiss/wallet` by name and hands it only the four wallet-api calls of the
-session: `waystoneLiveAddress`, `waystoneLiveAccount`, `waystoneLivePrepare` and `waystoneLiveSubmit`. The wallet files
-may import only the names of that module that the test's allowlist names; the module uses no network global (the same
-test checks it) and keeps Waystone off LOC, STG and PRD. The keys come from the wallet's own key ring inside the package;
-the app sees none of them and computes no cryptography. waystone.info alone defines the standard, its rules and its chain
-(https://waystone.info/standard/); this repository follows it and defines none of them. The rules are drafts, not active on
-any Bitcoin network, and the test coins have no value. Without `rulesVersion: 3` in wallet-api's answer, or while it reports its node as anything but `ok`,
-nothing is signed. The P2MR logic lives in `@dfx.swiss/waystone`, which the wallet package depends on; the app never
-imports that package (test code that answers in the place of wallet-api may) and does not list it in its
-`package.json`. The wallet links the explorer only for a txid of 64 hexadecimal characters, only where the account answer
-names the shared mode and exactly `https://waystone.info/`, and never for a payment of an earlier generation, whose chain
-the explorer no longer shows. There is no faucet, no offline demo and no page of its own.
+The Waystone regtest experiment (wallet-api's switch `waystoneRegtest`, DFXswiss/wallet-api#210 and
+DFXswiss/packages#376) is no exception: it talks to wallet-api only, and its experimental offline signing demo
+(`runWaystoneOfflineDemo`, synthetic keys and assumed values, no Waystone) makes no request at all. The pins
+(`@dfx.swiss/wallet` 1.2.0-beta.4, `@dfx.swiss/core` 1.2.0-beta.3, `@dfx.swiss/react` 1.14.0-beta.3) contain
+DFXswiss/packages#376, so the one module `src/util/waystone-experiment.ts` imports the class `WaystoneRegtestExperiment`,
+the demo and their types from `@dfx.swiss/wallet` by name. It keeps the page out of production (build and page) and
+answers "not available in this app version" only where the session's client lacks the calls `waystoneRegtestPrepare`
+and `waystoneRegtestVerify`. The wallet files may import only the names of that module that the test's allowlist names;
+the module loads nothing but the wallet package, the page's environment, wallet-api's switches and the name of the
+build's environment, uses no network global, and hands the experiment only the two wallet-api calls of the session (the
+same test checks it). The app takes all of it from `@dfx.swiss/wallet` only: the P2MR logic lives in
+`@dfx.swiss/waystone`, which the wallet package depends on; the app never imports that package and does not list it in
+its `package.json`. The live regtest wallet of the same page (`WaystoneLiveWallet`, keys made by the package and kept in
+the tab's memory until the page is left) is imported the same way and reaches wallet-api only through its five calls `waystoneLiveAddress`, `waystoneLiveFaucet`,
+`waystoneLiveAccount`, `waystoneLivePrepare` and `waystoneLiveSubmit`; wallet-api hands its payments to its regtest
+node. The live account answer names the mode of the path (`mode`, DFXswiss/wallet-api#211): `isolated`, the regtest
+node of the environment with its faucet, or `shared`, the public experimental Waystone network on DEV without a faucet.
+The page links a block explorer only for a txid or block hash of 64 hexadecimal characters, and only where wallet-api
+names one that fits the mode: `http://127.0.0.1:<port>/` in the isolated mode, exactly `https://waystone.info/` (the
+explorer of the experimental Waystone network) in the shared mode, none without a known mode. It renders the faucet
+button only in the isolated mode and only where the answer's `faucet.available` is exactly `true` (anything else: no
+button and the general note); the shared mode shows the note that test coins on the shared Waystone network come
+only from the operator, and a missing or unknown mode shows no faucet and a general note. The section is labelled
+"EXPERIMENTAL – no value".
 
 Spark is allowed in the wallet only through wallet-api and its sync service (owner decision of 2026-12-11; it replaces
 the earlier rule that Spark is not allowed in the wallet). The app imports no Breez package: the device only signs, every Spark
@@ -2679,10 +2690,12 @@ invoice that the session goes on with ends the same way; left before its offer, 
 no code tracks which. The view of the unfinished payments has no scan: a payment left there while it is prepared stays,
 and Back at its offer declines it.
 
-**The package versions.** `package.json` pins exact versions of `@dfx.swiss/core`, `@dfx.swiss/react` and
-`@dfx.swiss/wallet`, only ones published from the develop branch of DFXswiss/packages, never from a feature branch.
-`src/__tests__/waystone-package-pins.test.ts` names them with their release and holds the lock file to the published
-bytes, also of `@dfx.swiss/waystone`, which the wallet package brings.
+**Release note: the package versions.** This code needs the `@dfx.swiss/core`, `@dfx.swiss/react` and
+`@dfx.swiss/wallet` of DFXswiss/packages#380. `package.json` pins exactly the versions published from the develop
+branch of DFXswiss/packages after that pull request was merged: `@dfx.swiss/core` `2.0.0-beta.1`, `@dfx.swiss/react`
+`2.0.0-beta.1` and `@dfx.swiss/wallet` `2.0.0-beta.2` (with its dependency `@dfx.swiss/waystone` `0.2.0-beta.4`), whose
+`gitHead` is the publish commit `6b57230` directly on the merge `2993317` of DFXswiss/packages#380. Nothing is published
+from a feature branch.
 
 The full rule, with its reasons, is the architecture rule of DFXswiss/wallet-api,
 [docs/architecture-rule.md](https://github.com/DFXswiss/wallet-api/blob/develop/docs/architecture-rule.md) on its
@@ -3032,8 +3045,9 @@ leave `/wallet`. Its `ALLOWED_EXITS` names each remaining exit with its reason: 
 and `/sell`, only while the switch `walletTradePages` is off (with it on, the tiles open the wallet's own pages
 `/wallet/buy` and `/wallet/sell`), and other sites the check cannot read from a variable: the block explorer, the
 exit guide on docs.dfx.swiss of "Open in another app", the DFX FAQ on docs.dfx.swiss of the settings'
-FAQ row and of the support list, an attachment of a support message as a `blob:` URL of the page, the `https://waystone.info/` explorer of the Waystone test network, which wallet-api
-names in its shared mode on DEV, and the `https://mutinynet.com/` explorer of Bitcoin Testnet (Mutinynet);
+FAQ row and of the support list, an attachment of a support message as a `blob:` URL of the page, the regtest block explorer that wallet-api names on `http://127.0.0.1:<port>/` for the live regtest
+wallet of the Waystone experiment (switch `waystoneRegtest`, never in production) and the `https://waystone.info/`
+explorer of the experimental Waystone network, which wallet-api names in its shared mode on DEV for the same wallet;
 and "Back to DFX", the way back at the top left of the views of the wallet's sign-in that would otherwise
 have no way out of `/wallet` at all (the platform check, a browser without passkey support, an in-app browser, an
 operating system too old, a host that is not the passkey host, the login card with its notices: signed out,

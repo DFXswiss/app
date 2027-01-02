@@ -22,6 +22,7 @@ import {
   type WaystoneErrorCode,
   type WaystoneIncoming,
   type WaystonePayment,
+  type WaystoneReadFor,
   type WaystoneSent,
   type WaystoneWallet,
   type WaystoneWelcomeGrant,
@@ -85,11 +86,10 @@ export const WAYSTONE_HISTORY_NETWORK = 'Bitcoin (Waystone)';
 /**
  * How long Waystone waits after one read of the account ends before its timer reads again, while the page is visible. The
  * timer is only the fallback: wallet-api's events bring every change (passkey-live.ts), and it runs only for a session
- * without an event stream and to repeat a refused read or start. wallet-api admits 600 account reads per wallet account in a sliding hour (WAYSTONE_LIVE_READS_PER_HOUR,
- * DFXswiss/wallet-api src/waystone/waystone-regtest.limiter.ts) and refuses more with 429 (a refused read does not
- * count): 15 s are at most 240 reads an hour, which leaves room for a second window of the same wallet and the reads of
- * a payment. That 429 names its wait as `retryAfter` in its body (and as `Retry-After`), which the adapter passes on, so
- * Waystone waits at least that long.
+ * without an event stream and to repeat a refused read or start. 15 s are at most 240 reads an hour, within the 350 of
+ * WAYSTONE_CALL_BUDGET (util/waystone-wallet.ts), which also holds wallet-api's limits and their source. wallet-api's 429
+ * names its wait as `retryAfter` in its body (and as `Retry-After`), which the adapter passes on, so Waystone waits at
+ * least that long.
  */
 export const WAYSTONE_POLL_MS = 15_000;
 
@@ -98,12 +98,13 @@ export const WAYSTONE_POLL_MS = 15_000;
  * event is followed at once, and the next one waits at most this long, so with the debounce of passkey-live.ts
  * (LIVE_DEBOUNCE_MS) the app holds none back longer than 750 ms (CONTRIBUTING.md, hard rule, points 1 and 8).
  *
- * The app keeps no budget of its own. Only wallet-api's refusal makes an event wait longer (`followNotBefore`): of the 600
- * reads and 120 live writes an hour, counted over all windows and devices of the account, one read every 6 s is answered
- * for good (a start writes, so one every 30 s); each open window reads for itself. Where more come, wallet-api refuses
- * with 429 once the hour's reads are used, and its `retryAfter` lasts until the oldest of them is an hour old: after 600
- * reads in a few minutes that is nearly an hour. wallet-api sends an event to every account with an address whenever its node's height changes, however
- * often that is, so this is a limit of wallet-api that the app can neither lift nor hide.
+ * This gap bounds the pace, not the hour: 500 ms alone would be 7200 reads an hour, and wallet-api admits 600 per account
+ * over all windows and devices. The adapter counts the calls and lets events use 350 of them (WAYSTONE_CALL_BUDGET,
+ * util/waystone-wallet.ts, with the derivation); the rest stays for starts and payments. Once they are used it answers
+ * `waystone-read-budget` without a call, and the event is read in the moment the oldest read of the hour is an hour old
+ * (`repeatOwed`), after a burst of a few minutes up to nearly an hour later. wallet-api sends an event to every account
+ * with an address whenever its node's height changes, however often that is, and the event carries no data, so only
+ * wallet-api can lift this limit.
  */
 export const WAYSTONE_EVENT_GAP_MS = 500;
 
@@ -167,6 +168,7 @@ export const WAYSTONE_ERROR_TEXT: Record<WaystoneErrorCode, string> = {
   'waystone-live-submit-unknown': PASSKEY_ERROR_OUTCOME_UNKNOWN,
   'waystone-live-prepare-mismatch': 'The prepared payment did not match your input, so nothing was signed.',
   'waystone-request-failed': 'The DFX server did not answer. Please try again in a moment.',
+  'waystone-read-budget': 'Waystone was read too often in the last hour, so its updates pause for a while.',
   // Never shown: Waystone is hidden for it, without a sentence (`stop` of useWaystone).
   'waystone-generation-unavailable': 'Waystone is not available in this environment.',
   'waystone-triple-unavailable': 'Waystone is not available in this environment.',
@@ -1063,6 +1065,8 @@ export function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phas
   // refused and repeated for news since one ended ready (WAYSTONE_QUICK_START_REPEATS).
   const startWrote = useRef(false);
   const refusedWrites = useRef(0);
+  // What the next read of the ready wallet is for, where it is more than an event (WaystoneReadFor).
+  const nextReadFor = useRef<'user' | 'payment' | undefined>(undefined);
   // What the last account answer said (waystoneNews).
   const accountSeen = useRef<string | undefined>(undefined);
   const version = useWaystoneVersion();
@@ -1097,21 +1101,25 @@ export function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phas
   // `asked`: the count of newsAsked when the refused call began.
   function refused(
     target: WaystoneWallet,
-    result: { code: WaystoneErrorCode; retryAfter?: number; statusCode?: number },
+    result: { code: WaystoneErrorCode; retryAfter?: number; statusCode?: number; waitMs?: number },
     asked: number,
   ): void {
-    // The newest refusal says whether the network is down: another refusal ends an earlier node-down view.
+    // The newest refusal says whether the network is down: another refusal ends an earlier node-down view. The app's own
+    // answer, without a call, says nothing about it.
     const nodeRefused = result.code === 'waystone-node-unavailable';
-    setNodeDown(nodeRefused);
+    const ownBudget = result.code === 'waystone-read-budget';
+    if (!ownBudget) setNodeDown(nodeRefused);
     if (WAYSTONE_STOPPING_CODES.has(result.code)) return stop(target, result.code);
     // Where the refusal names `retryAfter` in wallet-api's error body (as the adapter passes it on), the poll waits at
     // least that long (Try again stays the user's).
     const { retryAfter } = result;
     let wait: number | undefined;
     if (typeof retryAfter === 'number' && Number.isFinite(retryAfter) && retryAfter > 0) {
-      wait = Math.min(retryAfter * 1000, WAYSTONE_RETRY_AFTER_MAX_MS);
+      wait = result.waitMs ?? Math.min(retryAfter * 1000, WAYSTONE_RETRY_AFTER_MAX_MS);
       pollNotBefore.current = Date.now() + wait;
-      if (!nodeRefused) followNotBefore.current = pollNotBefore.current;
+      // The wait of the app's budget holds back events only, never the read of a payment or of Try again: each read asks
+      // the budget itself, at no cost.
+      if (!nodeRefused && !ownBudget) followNotBefore.current = pollNotBefore.current;
     }
     setNotice({ text: WAYSTONE_ERROR_TEXT[result.code], retryAfter: result.retryAfter });
     // A refusal that no repetition changes ends the delivery of what was announced, as on the Bitcoin screens: a change
@@ -1173,9 +1181,14 @@ export function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phas
     const asked = newsAsked.current;
     const byTimer = timerAsked.current;
     timerAsked.current = false;
+    let readFor: WaystoneReadFor;
+    if (readyWallet.current === target) {
+      readFor = nextReadFor.current ?? 'event';
+      nextReadFor.current = undefined;
+    } else readFor = legacy ? 'start' : 'user';
     let result: Awaited<ReturnType<WaystoneWallet['account']>>;
     try {
-      result = await target.account();
+      result = await target.account(readFor);
     } finally {
       if (reading.current === target) reading.current = undefined;
       followUp(target);
@@ -1183,6 +1196,12 @@ export function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phas
     if (live.current !== target) return undefined;
     if (result.kind === 'error' && legacy && result.code === 'waystone-live-address-mismatch') return 'legacy';
     if (result.kind === 'error') {
+      // The repeat of a read the app's own budget held back is for the same, and so is that of a payment's read, once,
+      // within the budget of Try again.
+      if (readyWallet.current === target && readFor !== 'event') {
+        if (result.code === 'waystone-read-budget') nextReadFor.current ??= readFor === 'payment' ? 'payment' : 'user';
+        else if (readFor === 'payment') nextReadFor.current ??= 'user';
+      }
       refused(target, result, asked);
       return undefined;
     }
@@ -1286,6 +1305,9 @@ export function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phas
       if (live.current !== target) return;
       if (registered.kind === 'error') return refused(target, registered, asked);
       setAddress(registered.value);
+      // What this registration changed is the page's own doing: the next answer is compared with nothing, so that a timer
+      // that reads it after a refusal names no lost event (noteNews).
+      accountSeen.current = undefined;
       asked = newsAsked.current;
       const account = await read(target, false, fromPoll);
       if (!account || account === 'legacy' || live.current !== target) return;
@@ -1337,7 +1359,14 @@ export function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phas
       setPhase({ step: 'hidden' });
       return;
     }
-    const opened = openWaystoneWallet({ api: api.current, config: loadedWalletConfig(), keys, confirm });
+    const opened = openWaystoneWallet({
+      api: api.current,
+      config: loadedWalletConfig(),
+      keys,
+      // Every session of one account shares wallet-api's limits.
+      accountId: session.current.accountId,
+      confirm,
+    });
     if (opened.kind === 'unavailable') {
       setPhase({ step: 'hidden' });
       return;
@@ -1354,6 +1383,7 @@ export function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phas
       followNotBefore.current = 0;
       newsAnswered.current = newsAsked.current;
       timerAsked.current = false;
+      nextReadFor.current = undefined;
       refusals.current = 0;
       refusedWrites.current = 0;
       accountSeen.current = undefined;
@@ -1454,7 +1484,9 @@ export function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phas
     const target = wallet as WaystoneWallet;
     setNotice(undefined);
     askForNews();
-    void (readyWallet.current === target ? read(target) : start(target));
+    if (readyWallet.current !== target) return void start(target);
+    nextReadFor.current ??= 'user';
+    void read(target);
   };
 
   return {
@@ -1467,6 +1499,7 @@ export function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phas
     // A payment of this page: what its read finds is no news the events missed.
     follow: (target) => {
       askForNews();
+      nextReadFor.current = 'payment';
       follow(target);
     },
     retry,

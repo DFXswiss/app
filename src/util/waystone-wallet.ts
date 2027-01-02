@@ -110,6 +110,7 @@ export type WaystoneErrorCode =
   | 'waystone-stable-address-locked'
   | 'waystone-prepare-stale'
   | 'waystone-key-refused'
+  | 'waystone-read-budget'
   | 'failed';
 
 export const WAYSTONE_ERROR_CODES: readonly WaystoneErrorCode[] = [
@@ -144,10 +145,17 @@ export const WAYSTONE_ERROR_CODES: readonly WaystoneErrorCode[] = [
 /**
  * One call of the Waystone wallet: its answer, or the code of its refusal (with wallet-api's `retryAfter`). `statusCode` is
  * wallet-api's HTTP status where the code alone does not say whether the same call can succeed later
- * (`waystone-request-failed`).
+ * (`waystone-request-failed`). `waitMs` is the exact wait of `waystone-read-budget`, which the app answers itself.
  */
 export type WaystoneResult<T> =
-  { kind: 'ok'; value: T } | { kind: 'error'; code: WaystoneErrorCode; retryAfter?: number; statusCode?: number };
+  | { kind: 'ok'; value: T }
+  | { kind: 'error'; code: WaystoneErrorCode; retryAfter?: number; statusCode?: number; waitMs?: number };
+
+/**
+ * What an account read is for: `event` an event of wallet-api, the focus of the tab or a timer, `user` Try again and the
+ * read that ends a start, `start` the first read of a start, `payment` the read after a payment.
+ */
+export type WaystoneReadFor = 'event' | 'user' | 'start' | 'payment';
 
 /**
  * The Waystone wallet of one unlocked wallet session. No call throws. Its keys are made once, when it opens; every call
@@ -156,7 +164,8 @@ export type WaystoneResult<T> =
 export interface WaystoneWallet {
   /** Registers the stable address at wallet-api (`stableAddress: true`); on every open of the unlocked wallet. */
   address(): Promise<WaystoneResult<WaystoneAddress>>;
-  account(): Promise<WaystoneResult<WaystoneAccount>>;
+  /** Reads the account, or answers `waystone-read-budget` without a call (WAYSTONE_CALL_BUDGET). */
+  account(readFor?: WaystoneReadFor): Promise<WaystoneResult<WaystoneAccount>>;
   /** Prepares, checks, has the user confirm (the `confirm` of `openWaystoneWallet`), signs and submits a payment. */
   send(request: { destination: string; amountSats: number }): Promise<WaystoneResult<WaystoneSent>>;
   /**
@@ -200,8 +209,110 @@ export function waystoneSwitchOn(config: unknown): boolean {
 // Named by CAUSE_CODES below: the package keeps the error of a call as the `cause` of its own.
 const GENERATION_MISSING = 'WaystoneGenerationMissing';
 const NODE_UNAVAILABLE = 'WaystoneNodeUnavailable';
+const READ_BUDGET = 'WaystoneReadBudget';
 
 const refuse = (code: string) => Object.assign(new Error(code), { code });
+
+/**
+ * How the app shares out the calls wallet-api admits, so that events never use up what a payment needs. The limits are
+ * wallet-api's, not rules of this app: 600 account reads (WAYSTONE_LIVE_READS_PER_HOUR) and 120 live writes
+ * (WAYSTONE_LIVE_WRITES_PER_HOUR) per wallet account in a sliding hour, src/waystone/waystone-regtest.limiter.ts of
+ * DFXswiss/wallet-api. Beyond them it answers 429, and a payment, which reads the account itself, is refused.
+ *
+ * - A start makes 3 reads (`readsPerStart`: its first one, the one inside the package's `address()`, its last one) and 1
+ *   write, the registration. `starts`: 50 an hour, 150 reads and 50 writes.
+ * - A payment makes 3 reads (the package's after the prepare, the adapter's after the confirmation, the page's after the
+ *   submit) and 2 writes. 30 an hour are kept free: 90 reads and 60 writes. The app never holds back a read inside a
+ *   payment.
+ * - `eventReads`: an event is read only while fewer than 350 reads of any kind were made in the last hour, `startReads`:
+ *   a start or Try again only while fewer than 500 were, and `paymentReads`: the page's read after a payment only while
+ *   fewer than 590 were. 350 + 150 + 90 = 590 reads and 50 + 60 = 110 writes; the 10 left of each are for windows that
+ *   call in the same moment.
+ *
+ * 350 reads are one every 10.3 s for good. What comes faster is read at once until the 350 are used, then each time the
+ * oldest read of the hour is an hour old. Every call is counted when it is sent, also one wallet-api then refuses.
+ */
+export const WAYSTONE_CALL_BUDGET = {
+  windowMs: 3_600_000,
+  eventReads: 350,
+  startReads: 500,
+  paymentReads: 590,
+  readsPerStart: 3,
+  starts: 50,
+} as const;
+
+interface CountedCall {
+  id: string;
+  kind: 'read' | 'registration';
+  at: number;
+}
+
+// The calls of the last hour by wallet account, of every wallet this page opened and of its other windows. They live in
+// memory only ("The device never stores wallet data", CONTRIBUTING.md), and the open windows tell each other over a
+// BroadcastChannel, which stays on this origin. Another device or browser, and a reload without a second window, start
+// without them: then wallet-api's own refusal with its `retryAfter` is the bound.
+const countedCalls = new Map<string, Map<string, CountedCall>>();
+const PAGE_ID = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+let callsCounted = 0;
+let windows: BroadcastChannel | undefined;
+
+// A message without `calls` asks the other windows for theirs.
+interface WindowMessage {
+  account: string;
+  calls?: CountedCall[];
+}
+
+function onWindowMessage({ data }: MessageEvent<WindowMessage>): void {
+  const known = countedCalls.get(data.account);
+  if (!known) return;
+  if (data.calls) data.calls.forEach((call) => known.set(call.id, call));
+  else if (known.size > 0) windows?.postMessage({ account: data.account, calls: [...known.values()] });
+}
+
+function countAccount(account: string): void {
+  if (countedCalls.has(account)) return;
+  countedCalls.set(account, new Map());
+  if (typeof BroadcastChannel === 'undefined') return;
+  if (!windows) {
+    windows = new BroadcastChannel('dfx.waystone.calls');
+    windows.onmessage = onWindowMessage;
+  }
+  windows.postMessage({ account });
+}
+
+function countCall(account: string, kind: CountedCall['kind']): void {
+  callsCounted += 1;
+  const call = { id: `${PAGE_ID}-${callsCounted}`, kind, at: Date.now() };
+  countedCalls.get(account)?.set(call.id, call);
+  windows?.postMessage({ account, calls: [call] });
+}
+
+// How long until `needed` more calls of the kind keep to `limit` in the sliding hour; 0 when they do now.
+function waitForRoom(account: string, kind: CountedCall['kind'], limit: number, needed: number): number {
+  const now = Date.now();
+  const known = countedCalls.get(account) ?? new Map<string, CountedCall>();
+  const times: number[] = [];
+  known.forEach((call, id) => {
+    // Also a time an hour ahead, after the device's clock was set back.
+    if (Math.abs(now - call.at) >= WAYSTONE_CALL_BUDGET.windowMs) known.delete(id);
+    else if (call.kind === kind) times.push(call.at);
+  });
+  const tooMany = times.length + needed - limit;
+  if (tooMany <= 0) return 0;
+  times.sort((a, b) => a - b);
+  return times[tooMany - 1] + WAYSTONE_CALL_BUDGET.windowMs - now;
+}
+
+function budgetWait(account: string, readFor: WaystoneReadFor): number {
+  const { eventReads, startReads, paymentReads, readsPerStart, starts } = WAYSTONE_CALL_BUDGET;
+  if (readFor === 'payment') return waitForRoom(account, 'read', paymentReads, 1);
+  if (readFor === 'event') return waitForRoom(account, 'read', eventReads, 1);
+  if (readFor === 'user') return waitForRoom(account, 'read', startReads, 1);
+  return Math.max(
+    waitForRoom(account, 'read', startReads, readsPerStart),
+    waitForRoom(account, 'registration', starts, 1),
+  );
+}
 
 /**
  * wallet-api's answer, only where it names this app's rules generation. Checked before the package reads the answer, so
@@ -245,9 +356,10 @@ async function requireNode(node: NodeWatch): Promise<void> {
 /**
  * The four calls of a `useWalletApi` answer (or a `WalletApi` of @dfx.swiss/core, whose methods have exactly the types
  * of `WaystoneTripleApi`), or undefined when the client lacks one. No faucet: only these four calls reach the package,
- * each called on its own object.
+ * each called on its own object. Here every account read and registration of `account` is counted (WAYSTONE_CALL_BUDGET),
+ * also those the package makes by itself.
  */
-function sharedCalls(api: unknown, node: NodeWatch): WaystoneTripleApi | undefined {
+function sharedCalls(api: unknown, node: NodeWatch, account: string): WaystoneTripleApi | undefined {
   if (typeof api !== 'object' || api === null) return undefined;
   const client = api as Partial<WaystoneTripleApi>;
   const { waystoneLiveAddress, waystoneLiveAccount, waystoneLivePrepare, waystoneLiveSubmit } = client;
@@ -260,8 +372,12 @@ function sharedCalls(api: unknown, node: NodeWatch): WaystoneTripleApi | undefin
     return undefined;
   }
   return {
-    waystoneLiveAddress: async (request) => ofGeneration(await waystoneLiveAddress.call(client, request)),
+    waystoneLiveAddress: async (request) => {
+      countCall(account, 'registration');
+      return ofGeneration(await waystoneLiveAddress.call(client, request));
+    },
     waystoneLiveAccount: () => {
+      countCall(account, 'read');
       const read = (async () => ofGeneration(await waystoneLiveAccount.call(client)))();
       node.up = read.then(waystoneNodeUp, () => false);
       return read;
@@ -284,11 +400,12 @@ function sharedCalls(api: unknown, node: NodeWatch): WaystoneTripleApi | undefin
 //   refused the key this wallet registered. The triple wallet sends only its triple key with `stableAddress: true`, so
 //   no retry changes it (`waystone-key-refused`).
 //
-// GENERATION_MISSING (ofGeneration) and NODE_UNAVAILABLE (requireNode) are the adapter's own; wallet-api refuses a call
-// with the latter too.
+// GENERATION_MISSING (ofGeneration), NODE_UNAVAILABLE (requireNode) and READ_BUDGET (`account`) are the adapter's own;
+// wallet-api refuses a call with the second too.
 const CAUSE_CODES: Readonly<Record<string, WaystoneErrorCode>> = {
   [GENERATION_MISSING]: 'waystone-generation-unavailable',
   [NODE_UNAVAILABLE]: 'waystone-node-unavailable',
+  [READ_BUDGET]: 'waystone-read-budget',
   WaystoneStableAddressLocked: 'waystone-stable-address-locked',
   WaystonePrepareStale: 'waystone-prepare-stale',
   WaystoneKeyTypeRetired: 'waystone-key-refused',
@@ -310,8 +427,8 @@ function errorCode(error: unknown): WaystoneErrorCode {
 }
 
 // A number of wallet-api's refusal, which the package keeps as the error's `cause`: its `retryAfter` (seconds) or its
-// HTTP status.
-function causeNumber(error: unknown, name: 'retryAfter' | 'statusCode'): number | undefined {
+// HTTP status; `waitMs` is the one of READ_BUDGET.
+function causeNumber(error: unknown, name: 'retryAfter' | 'statusCode' | 'waitMs'): number | undefined {
   const cause = typeof error === 'object' && error !== null ? (error as { cause?: unknown }).cause : undefined;
   const value =
     typeof cause === 'object' && cause !== null ? (cause as Partial<Record<typeof name, unknown>>)[name] : undefined;
@@ -325,11 +442,13 @@ async function result<T>(run: () => Promise<T>): Promise<WaystoneResult<T>> {
     const retryAfter = causeNumber(error, 'retryAfter');
     const code = errorCode(error);
     const statusCode = code === 'waystone-request-failed' ? causeNumber(error, 'statusCode') : undefined;
+    const waitMs = code === 'waystone-read-budget' ? causeNumber(error, 'waitMs') : undefined;
     return {
       kind: 'error',
       code,
       ...(retryAfter === undefined ? {} : { retryAfter }),
       ...(statusCode === undefined ? {} : { statusCode }),
+      ...(waitMs === undefined ? {} : { waitMs }),
     };
   }
 }
@@ -352,14 +471,17 @@ function disposeQuietly(wallet: WaystoneTripleWallet): void {
  * lock or the client does not allow it; otherwise the package makes the wallet's triple identity from the ring
  * (`WaystoneTripleWallet.open`), which may take a moment: every call of the answered wallet waits for it, and a refusal
  * of the package is the answer of the calls that waited; the next call tries again. There is no other identity and no
- * fallback.
+ * fallback. `accountId` names the wallet-api account whose calls are counted together (WAYSTONE_CALL_BUDGET); sessions
+ * that do not know theirs are counted as one account, which can only hold them back earlier.
  */
 export function openWaystoneWallet(options: {
   api: unknown;
   config: WaystoneConfig;
   keys: KeyRing | undefined;
+  accountId?: string;
   confirm: WaystoneConfirm;
 }): WaystoneOpen {
+  const account = options.accountId ?? '';
   if (!waystoneEnvironmentAllowed()) return { kind: 'unavailable', reason: 'environment' };
   // wallet-api's own switch of the function and its entry of the network Waystone (`networks`): both must be on.
   if (!waystoneSwitchOn(options.config) || !isWalletNetworkEnabled(options.config, 'Waystone')) {
@@ -367,8 +489,9 @@ export function openWaystoneWallet(options: {
   }
   if (!options.keys || options.keys.wiped) return { kind: 'unavailable', reason: 'locked' };
   const node: NodeWatch = { up: Promise.resolve(false) };
-  const calls = sharedCalls(options.api, node);
+  const calls = sharedCalls(options.api, node, account);
   if (!calls) return { kind: 'unavailable', reason: 'client' };
+  countAccount(account);
   // Nothing is signed while the node does not answer: neither shown for a review, nor signed when the node went away
   // while the user confirmed, which only a read made after the confirmation tells. The package signs only after this
   // answered.
@@ -439,7 +562,16 @@ export function openWaystoneWallet(options: {
     kind: 'open',
     wallet: {
       address: () => call((wallet) => wallet.address()),
-      account: () => call((wallet) => wallet.account()),
+      account: (readFor = 'user') =>
+        call(async (wallet) => {
+          // Checked in the same step in which the package sends the read, which counts it. `node` keeps what it knows.
+          const waitMs = budgetWait(account, readFor);
+          if (waitMs > 0) {
+            const cause = { code: READ_BUDGET, retryAfter: Math.ceil(waitMs / 1000), waitMs };
+            throw Object.assign(new Error(READ_BUDGET), { cause });
+          }
+          return wallet.account();
+        }),
       send: (request) => call((wallet) => wallet.send(request)),
       dispose: () => {
         if (disposed) return;

@@ -2014,12 +2014,16 @@ App und wallet-api lassen sich deshalb in jeder Reihenfolge ausliefern; einen ei
   Nach fünf solchen Starts, die die Adresse registriert haben, gelten die Abstände von oben (15 s bis 5 min), damit das
   Schreibbudget reicht. Eine endgültige Ablehnung (4xx ausser 408 und 429) wiederholt nur noch der Zeitplan. Ereignisse, deren Art
   Waystone nie betrifft (`history`, `fiat`, `portfolio`, `contacts`, `deuroFrankencoin`, `swapAssets`, `spark`, `evmHead`),
-  lösen kein Lesen aus. Länger wartet die Wallet nur, wenn wallet-api selbst ablehnt: Es lässt 600 Lesungen und 120 Schreibaufrufe je
-  Konto in einer gleitenden Stunde zu, über alle Fenster und Geräte zusammen, und meldet auch jede neue Blockhöhe. Eine
-  Lesung alle 6 s beantwortet es dauerhaft; kommen sie schneller, lehnt es irgendwann mit 429 ab und nennt die
-  Wartezeit, bis die älteste Lesung eine Stunde alt ist (nach 600 Lesungen in kurzer Zeit fast eine Stunde). So lange
-  zeigt die Wallet den Hinweis mit **Try again** und liest gleich danach; das ist eine Grenze von wallet-api, keine der
-  App. Nach Zeitplan (15 s) liest sie nur, wenn die
+  lösen kein Lesen aus. wallet-api lässt je Konto in einer gleitenden Stunde 600 Lesungen und 120 Schreibaufrufe zu
+  (`waystone-regtest.limiter.ts` von DFXswiss/wallet-api), über alle Fenster und Geräte zusammen, meldet aber auch jede
+  neue Blockhöhe. Damit Ereignisse einer Zahlung nichts wegnehmen, teilt die App diese Aufrufe ein
+  (`WAYSTONE_CALL_BUDGET` in `src/util/waystone-wallet.ts`, dort mit Herleitung): Ereignisse lesen, solange es in der
+  letzten Stunde weniger als 350 Lesungen waren, Starts und **Try again** unter 500, höchstens 50 Starts; 90 Lesungen und
+  60 Schreibaufrufe bleiben für 30 Zahlungen frei. Eine Lesung alle 10,3 s geht damit dauerhaft; kommen Ereignisse
+  schneller und sind die 350 verbraucht, zeigt die Wallet einen Hinweis mit **Try again** und liest in dem Moment, in dem
+  die älteste Lesung eine Stunde alt ist. Senden geht währenddessen weiter. Gezählt wird nur im Speicher der Seite, und
+  offene Fenster desselben Browsers teilen sich den Stand mit (`BroadcastChannel`). Andere Geräte und ein Neuladen ohne
+  zweites Fenster kennt die App nicht; dann gilt die Ablehnung von wallet-api (429) mit ihrer Wartezeit. Nach Zeitplan (15 s) liest sie nur, wenn die
   Sitzung keinen Ereignis-Strom hat (`liveUpdates` aus oder abgelehnt) oder um ein abgelehntes Lesen zu wiederholen; ist der
   Strom unterbrochen, lädt die Wallet wie überall alle 60 s. Findet nur ein solches Laden nach Zeitplan (15 s oder 60 s)
   etwas Neues, das kein Ereignis angekündigt hat, schreibt sie das als
