@@ -160,7 +160,8 @@ Relevant environment variables:
 
 The WebAuthn fallback of the staff YubiKey login (`specs/hardware-key.spec.ts`) needs an API whose WebAuthn origin is
 the page the cases open, `http://localhost:3001`. The API takes that origin from the first entry of `SERVICES_URL`,
-which also builds every link it writes, so the `api` service keeps `http://frontend.e2e.test` there. `api-webauthn` is
+which also builds every link it writes, so the `api` service keeps `http://frontend.e2e.test` there and takes WebAuthn
+from the staff dashboard only. `api-webauthn` is
 a second process of the same image on the same database (`CRON_ROLE=api`, `SQL_SYNCHRONIZE=false`) with
 `http://localhost:3001` first. It trusts the root of a FIDO attestation test chain that `scripts/up.sh` generates per
 run (`scripts/fido-test-chain.mjs`, never committed) as `LOC_TEST_WEBAUTHN_ROOT_PEM`; the tests get the attestation
