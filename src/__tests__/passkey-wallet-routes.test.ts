@@ -36,6 +36,7 @@ describe('passkey wallet routes', () => {
       'send-address': '/wallet/send/address',
       'send-evm': '/wallet/send/evm',
       sell: '/wallet/sell',
+      swap: '/wallet/swap',
       ultra: '/wallet/ultra',
       wallets: '/wallet/wallets',
       words: '/wallet/words',
@@ -61,6 +62,7 @@ describe('passkey wallet routes', () => {
       'send-address': 'send',
       'send-evm': 'send',
       sell: 'send',
+      swap: 'home',
       ultra: 'home',
       // The settings pages of the glass design: the desk opens the settings again on the way back.
       wallets: 'home',
@@ -92,6 +94,9 @@ describe('passkey wallet routes', () => {
     // Buy and Sell are pages of their own, with their own name.
     expect(WALLET_TITLES.buy).toBe('Buy');
     expect(WALLET_TITLES.sell).toBe('Sell');
+    // The swap has no switch of the app: wallet-api's feature and its pairs decide (passkey-desk.test.tsx).
+    expect(WALLET_TITLES.swap).toBe('Swap');
+    expect(WALLET_PAGE_SWITCHES).not.toHaveProperty('swap');
   });
 
   it('names the address pages of the glass design by their action alone', () => {
@@ -311,6 +316,7 @@ describe('passkey wallet routes', () => {
   it('reads the return target of the KYC page only from the names of the wallet pages', () => {
     expect(walletKycReturn('?return=buy')).toBe('buy');
     expect(walletKycReturn('?return=sell&session=x')).toBe('sell');
+    expect(walletKycReturn('?return=swap')).toBe('swap');
     expect(walletKycReturn('?return=send-address')).toBe('send-address');
     // without the feature configuration every switch counts as on
     expect(walletKycReturn('?return=ultra')).toBe('ultra');

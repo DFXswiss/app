@@ -14,6 +14,7 @@ export type WalletPage =
   | 'send-choice'
   | 'send-evm'
   | 'sell'
+  | 'swap'
   | 'ultra'
   | 'wallets'
   | 'words'
@@ -44,6 +45,9 @@ export const WALLET_PATHS: Record<WalletPage, string> = {
   // that sending is not available while it is off.
   'send-evm': `${WALLET_ROOT}/send/evm`,
   sell: `${WALLET_ROOT}/sell`,
+  // The swap through DFX. Whether the page exists says wallet-api alone (feature `dfxSwap` of its config and the pairs
+  // it names, passkey-swap.ts): without a pair the desk leads to /wallet.
+  swap: `${WALLET_ROOT}/swap`,
   // DFX Ultra, behind the switch `ultra` (src/config/features/): App.tsx answers 404 for it when the switch is off.
   ultra: `${WALLET_ROOT}/ultra`,
   // The entries of the settings that are pages of their own in the glass design (switch `walletGlassDesign`, App.tsx
@@ -80,6 +84,7 @@ export const WALLET_PARENT: Record<WalletSubpage, WalletPage> = {
   'send-choice': 'home',
   'send-evm': 'send',
   sell: 'send',
+  swap: 'home',
   ultra: 'home',
   wallets: 'home',
   words: 'home',
@@ -103,6 +108,7 @@ export const WALLET_TITLES: Record<WalletSubpage, string> = {
   'send-choice': 'Send',
   'send-evm': 'Send on Ethereum & EVM',
   sell: 'Sell',
+  swap: 'Swap',
   ultra: 'DFX Ultra',
   wallets: 'Wallets',
   words: 'Recovery words',

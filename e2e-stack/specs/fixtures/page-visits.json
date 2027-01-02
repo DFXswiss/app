@@ -639,6 +639,11 @@
     "as": "wallet",
     "text": "Sending is not available for this wallet yet."
   },
+  "/wallet/swap": {
+    "as": "wallet",
+    "lands": "/wallet",
+    "text": "Your assets"
+  },
   "/wallet/tx/{txid}": {
     "as": "wallet",
     "text": "Chain transactions"

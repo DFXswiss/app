@@ -1,3 +1,4 @@
+import { useAuthContext } from '@dfx.swiss/react';
 import {
   SpinnerSize,
   StyledButton,
@@ -7,6 +8,7 @@ import {
 } from '@dfx.swiss/react-components';
 import { useEffect, useRef, type JSX } from 'react';
 import { HardwareKeyIllustration } from 'src/components/hardware-key/hardware-key-illustration';
+import { useSessionUser } from 'src/contexts/session-user.context';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { HardwareKeyApprove, useHardwareKeyApprove } from 'src/hooks/hardware-key-approve.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
@@ -80,7 +82,12 @@ export default function HardwareKeyApproveScreen(): JSX.Element {
         </div>
         <p>{content.text}</p>
       </div>
-      {approve.step === 'choose' && <KeyChoice approve={approve} />}
+      {approve.step === 'choose' && (
+        <>
+          <SignedInAccount />
+          <KeyChoice approve={approve} />
+        </>
+      )}
       {content.details && <p className="text-sm text-dfxGray-800">{content.details}</p>}
       {content.busy && <StyledLoadingSpinner size={SpinnerSize.MD} />}
       {content.primary && (
@@ -100,6 +107,22 @@ export default function HardwareKeyApproveScreen(): JSX.Element {
         />
       )}
     </section>
+  );
+}
+
+// The account the approval counts for: its number is the one of the session, its e-mail address comes with the user the
+// API answered for this same session, so after a change of the session nothing of the account before stays.
+function SignedInAccount(): JSX.Element {
+  const { translate } = useSettingsContext();
+  const { session } = useAuthContext();
+  const { user } = useSessionUser();
+
+  return (
+    <div className="w-full text-sm text-dfxGray-800" data-testid="hardware-key-approve-account">
+      <p>{translate(NS, 'You are signed in with this account:')}</p>
+      {user?.mail && <p className="text-base font-bold text-dfxBlue-800 break-all">{user.mail}</p>}
+      <p>{translate(NS, 'DFX account {{account}}', { account: `${session?.account}` })}</p>
+    </div>
   );
 }
 
@@ -208,6 +231,8 @@ function useStepContent(approve: HardwareKeyApprove): StepContent | undefined {
           'Approve only a registration that you made yourself just now, and only when both codes are the same. If the codes differ, or you registered nothing, approve nothing and tell a DFX administrator.',
         ),
         primary: { label: t('Approve this YubiKey'), onClick: approve.confirm, disabled: !approve.chosen },
+        // a newer registration may be missing here while the open connection of the list brings nothing
+        secondary: reload,
       };
 
     case 'working':
