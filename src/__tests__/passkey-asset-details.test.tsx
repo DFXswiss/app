@@ -66,7 +66,6 @@ import { GlassDesignContext } from '../components/home/wallet/passkey-glass/cont
 import {
   LIVE_BACKOFF_MAX_MS,
   LIVE_BACKOFF_MIN_MS,
-  LIVE_DEBOUNCE_MS,
   publishAssetChange,
   publishLiveVersion,
   startLiveUpdates,
@@ -1174,12 +1173,9 @@ describe('the page of an open wallet', () => {
       await show();
       // As wallet-api does it: the position needs the session, price and chart do not.
       api.getAssetPosition.mockRejectedValue(SESSION_ENDED);
+      // No timer runs here: the load of the refusal waits for none.
       await act(async () => {
         stop = startLiveUpdates('wallet-token', true);
-      });
-      expect(screen.getByTestId('passkey-asset-interrupted')).toBeInTheDocument();
-      await act(async () => {
-        jest.advanceTimersByTime(LIVE_DEBOUNCE_MS);
       });
       expect(api.getAssetPosition).toHaveBeenCalledTimes(2);
       expect(screen.getByRole('alert')).toHaveTextContent(PASSKEY_ERROR_SESSION);

@@ -840,6 +840,8 @@ describe('startLiveUpdates with the stream', () => {
       lastCall().reject(new WalletStreamRefused(status, code));
       await flush();
     });
+    // At once, and not once more after the time the focus waits.
+    expect(refreshes).toHaveBeenCalledTimes(loads);
     await advance(LIVE_DEBOUNCE_MS);
     expect(refreshes).toHaveBeenCalledTimes(loads);
     // Also for the page of an asset, which leaves out the load every 60 s.
