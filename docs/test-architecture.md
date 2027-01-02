@@ -926,6 +926,16 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   in the existing customer table, the empty state and the not-found error. It
   does not prove that the API returns those rows for a tag, that a tag setting
   exists, or that login and token verification succeed.
+- **The compliance transaction-list spec answers the transaction list itself.**
+  `e2e/compliance-transaction-list.spec.ts` fulfils `GET /v1/support/transactionList`
+  with synthetic fixtures (mixed rows, long texts, 200 rows, no rows), with a 500, or
+  never, so the page stays in its loading state. It fulfils `/v2/user`, `/v1/language`
+  with four languages, empty lists for `/v1/fiat`, `/v1/asset`, `/v1/bankAccount` and
+  `/v1/country` and a null info banner, and answers every other `/v1` or `/v2` request
+  with 501. The session is a synthetic unsigned JWT and the clock stands still. A green
+  run proves how the page looks in these states and that it sends one list request on
+  load and one per search. It does not prove that the API returns those rows, applies
+  the date range, or that login and token verification succeed.
 - **Full-stack compliance specs SQL-seed a call-queue case.**
   `e2e-stack/specs/fixtures/factories.ts` (`createCallQueueEntry`) inserts a pending `buy_crypto`
   with AML reason `ManualCheckPhone` and SQL-writes `user_data.phoneCallStatus`,
@@ -4820,9 +4830,10 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   (`/compliance/pending-merges` after a real login) confirms the gate with the stand-in helper and that planted key.
 - **The existing staff handbook specs carry a proven session.** The synthetic staff tokens of the specs under `e2e/`
   that open a staff screen (`compliance-account-merge`, `compliance-bank-tx-unassigned`, `compliance-call-queue-list`,
-  `compliance-call-queue-outcome`, `compliance-review-kyc-status`, `compliance-tag-list`, `compliance`,
-  `dashboard-financial-kundengelder`, `dashboard-financial-log-validity`, `realunit-compliance`, `realunit-dashboard`,
-  `realunit-quotes`, `realunit-referral`, `realunit-support`, `sitemap`, `support-debug` and `support-message-origin`)
+  `compliance-call-queue-outcome`, `compliance-review-kyc-status`, `compliance-tag-list`,
+  `compliance-transaction-list`, `compliance`, `dashboard-financial-kundengelder`, `dashboard-financial-log-validity`,
+  `realunit-compliance`, `realunit-dashboard`, `realunit-quotes`, `realunit-referral`, `realunit-support`, `sitemap`,
+  `support-debug` and `support-message-origin`)
   name a hardware key, so the gate lets them through without asking the API. A green run of them does not prove
   anything about the gate.
 - **`e2e-stack/specs/pwa-shell.spec.ts` takes the network away with Chromium's offline mode.** The offline case calls
