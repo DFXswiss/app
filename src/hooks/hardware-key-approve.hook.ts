@@ -42,7 +42,8 @@ import { useNavigation } from './navigation.hook';
 //
 // The list is read once, which also tells why the API refuses it, and then followed over an open connection
 // (followSelfApprovals): a key registered or revoked while the page is open appears or disappears by itself. The
-// connection opens after the read, so its first list is never older. Without the connection the page works from the read.
+// connection opens after the read, so its first list is never older. Without the connection the page works from the read;
+// only an API that has no such connection (404) does not offer the approval.
 //
 // The proof of the confirmation follows the session: one proven in the browser confirms there with one touch. Every other
 // session asks the local helper first, as the gate does. A helper that does not answer, has no YubiKey or does not sign
@@ -53,7 +54,8 @@ import { useNavigation } from './navigation.hook';
 // ends every running attempt, clears the list and the choice and loads the page again; the one exception is the token of
 // the page's own sign-in in the browser, after which the approval goes on. A sign-in or sign-out in another tab does not
 // reach this one (the SDK reads the stored token once). The page's own sign-in starts and stores its token, and "Sign in
-// again" signs out, only while the stored session is the one this tab holds; else the page asks for a reload.
+// again" signs out, only while the stored session is the one this tab holds; else the page closes the connection of the
+// list and asks for a reload.
 export type HardwareKeyApproveStep =
   | 'checking'
   | 'not-offered' // the API does not offer the approval, or this session has no key to prove (a customer)
@@ -198,6 +200,8 @@ export function useHardwareKeyApprove(): HardwareKeyApprove {
   const attempt = useRef(0);
   const promptAbort = useRef<AbortController | undefined>(undefined);
   const stopFollowing = useRef<(() => void) | undefined>(undefined);
+  // the API has no open connection of the list: told while a confirmation ran, whose own answer comes first
+  const isListMissing = useRef(false);
   // the last confirmation ran in the browser: "Try again" repeats it there
   const inBrowser = useRef(false);
   // what the last load told: the account has a WebAuthn key that counts, and the ids of its WebAuthn keys
@@ -225,15 +229,20 @@ export function useHardwareKeyApprove(): HardwareKeyApprove {
     [show],
   );
 
-  // A step that lets the person go on with the chosen key needs a key that still waits: one that left the list while the
-  // confirmation ran ends the choice here.
+  const showNotOffered = useCallback(() => show({ step: 'not-offered', keys: [], chosen: undefined }), [show]);
+
+  // A step that lets the person go on with the chosen key needs an API that still offers the approval and a key that
+  // still waits: what ended while the confirmation ran ends the choice here.
   const move = useCallback(
     (step: HardwareKeyApproveStep, touch?: ApproveState['touch']) => {
       const { keys, chosen } = current.current;
-      if (chosen && CHOSEN_STEPS.includes(step) && !isWaiting(keys, chosen.id)) return dropChosen(keys);
+      if (CHOSEN_STEPS.includes(step)) {
+        if (isListMissing.current) return showNotOffered();
+        if (chosen && !isWaiting(keys, chosen.id)) return dropChosen(keys);
+      }
       show({ step, touch });
     },
-    [dropChosen, show],
+    [dropChosen, show, showNotOffered],
   );
 
   // Ends the running attempt: its late answer moves nothing, and its open prompt closes.
@@ -288,6 +297,7 @@ export function useHardwareKeyApprove(): HardwareKeyApprove {
   const unfollow = useCallback(() => {
     stopFollowing.current?.();
     stopFollowing.current = undefined;
+    isListMissing.current = false;
   }, []);
 
   // Takes a new list. It never changes the chosen key, and never disturbs a running confirmation or its result: only the
@@ -303,12 +313,27 @@ export function useHardwareKeyApprove(): HardwareKeyApprove {
     [dropChosen, update],
   );
 
+  // The API has no open connection of the list, so it does not offer the approval. As a new list, this never disturbs a
+  // running confirmation or its result: one that ends without a result leads there (move).
+  const withdraw = useCallback(() => {
+    isListMissing.current = true;
+    const { step } = current.current;
+    if (LIST_STEPS.includes(step) || CHOSEN_STEPS.includes(step)) showNotOffered();
+  }, [showNotOffered]);
+
   // Follows the list for the session the page holds now (only a signed-in one comes here), in place of any connection
   // before.
   const follow = useCallback(() => {
     unfollow();
-    stopFollowing.current = followSelfApprovals(latest.current.token as string, receive);
-  }, [receive, unfollow]);
+    stopFollowing.current = followSelfApprovals(latest.current.token as string, receive, withdraw);
+  }, [receive, unfollow, withdraw]);
+
+  // The stored session is no longer the one of this tab: nothing goes on here, and the list is followed no more.
+  const showSessionChanged = useCallback(() => {
+    endAttempt();
+    unfollow();
+    show({ step: 'session-changed' });
+  }, [endAttempt, show, unfollow]);
 
   // Ends what runs and forgets the list and the choice.
   const clear = useCallback(() => {
@@ -444,18 +469,18 @@ export function useHardwareKeyApprove(): HardwareKeyApprove {
       inBrowser.current = true;
       const guard = startAttempt();
       const ownToken = latest.current.getAuthToken();
-      if (storedSessionToken() !== ownToken) return move('session-changed');
+      if (storedSessionToken() !== ownToken) return showSessionChanged();
       try {
         const assertion = await askForTouch(guard, () => latest.current.auth.createWebAuthnLoginOptions(), 'first');
         const { accessToken } = await guard(latest.current.auth.verifyWebAuthnLogin(assertion));
-        if (storedSessionToken() !== ownToken) return move('session-changed');
+        if (storedSessionToken() !== ownToken) return showSessionChanged();
         followUp.current = { token: accessToken, keyId };
         latest.current.setAuthToken(accessToken);
       } catch (e) {
         fail(e);
       }
     },
-    [askForTouch, fail, move, startAttempt],
+    [askForTouch, fail, showSessionChanged, startAttempt],
   );
 
   // --- THE SESSION --- //
@@ -491,10 +516,10 @@ export function useHardwareKeyApprove(): HardwareKeyApprove {
   const signInAgain = useCallback(async () => {
     endAttempt();
     // as for the sign-in in the browser: only while the stored session is the one this page works under
-    if (storedSessionToken() !== latest.current.token) return move('session-changed');
+    if (storedSessionToken() !== latest.current.token) return showSessionChanged();
     latest.current.navigate('/login', { setRedirect: true });
     await logout();
-  }, [endAttempt, logout, move]);
+  }, [endAttempt, logout, showSessionChanged]);
 
   const prove = useCallback(() => {
     const proofState: HardwareKeyProofState = { hardwareKeyTarget: HARDWARE_KEY_APPROVE_ROUTE };

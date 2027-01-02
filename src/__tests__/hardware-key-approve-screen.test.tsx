@@ -5,6 +5,7 @@
 
 import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { createContext, PropsWithChildren, useRef, useState } from 'react';
+import { TextDecoder, TextEncoder } from 'util';
 
 interface FakeAuth {
   token?: string;
@@ -97,17 +98,28 @@ jest.mock('src/util/hardware-key-helper', () => ({
 }));
 
 // the open connection of the list: the test sends the lists of the latest one (its own tests:
-// hardware-key-approval-stream.test.ts), which like the real one hands on nothing after its stop
+// hardware-key-approval-stream.test.ts), which like the real one hands on nothing after its stop. A test that sets
+// mockWithRealStream runs the real one, against its own fetch
 interface FakeStream {
   token: string;
   send: (keys: unknown[]) => void;
+  missing: () => void; // the API has no such connection (404)
   stop: jest.Mock;
 }
 const mockStreams: FakeStream[] = [];
+let mockWithRealStream = false;
 jest.mock('src/util/hardware-key-approval-stream', () => ({
-  followSelfApprovals: (token: string, onList: (keys: unknown[]) => void) => {
+  followSelfApprovals: (token: string, onList: (keys: unknown[]) => void, onMissing: () => void) => {
+    if (mockWithRealStream)
+      return jest.requireActual('src/util/hardware-key-approval-stream').followSelfApprovals(token, onList, onMissing);
     const stop = jest.fn();
-    mockStreams.push({ token, stop, send: (keys) => stop.mock.calls.length === 0 && onList(keys) });
+    const isOpen = () => stop.mock.calls.length === 0;
+    mockStreams.push({
+      token,
+      stop,
+      send: (keys) => isOpen() && onList(keys),
+      missing: () => isOpen() && onMissing(),
+    });
     return stop;
   },
 }));
@@ -234,6 +246,7 @@ beforeEach(() => {
   jest.resetAllMocks();
   localStorage.clear();
   mockStreams.length = 0;
+  mockWithRealStream = false;
   mockLogout.mockResolvedValue(undefined);
   mockIsInitialized = true;
   mockWebAuthn.supported = true;
@@ -454,6 +467,8 @@ describe('a session replaced while the page is open', () => {
       expect(mockSetToken).not.toHaveBeenCalled();
       expect(localStorage.getItem(SESSION_KEY)).toBe(stored);
       expect(mockApproval.createSelfApprovalWebAuthnOptions).not.toHaveBeenCalled();
+      // the list is followed no more
+      expect(openStreams()).toEqual([]);
     };
 
     it('before the sign-in starts: asks for no touch and keeps that session', async () => {
@@ -498,6 +513,82 @@ describe('a session replaced while the page is open', () => {
       await expectChangeKept();
       expect(mockLogout).not.toHaveBeenCalled();
       expect(mockNavigate).not.toHaveBeenCalled();
+    });
+
+    it('before "Sign in again" after a refused confirmation: closes the connection of the list', async () => {
+      mockApproval.verifySelfApproval.mockRejectedValue(apiError(403, HardwareKeyErrorCode.PROOF_REQUIRED));
+      await confirm();
+      expect(await heading(TITLES.signIn)).toBeInTheDocument();
+      expect(openStreams()).toHaveLength(1);
+
+      changeInOtherTab();
+      await click('Sign in again');
+
+      await expectChangeKept();
+      expect(mockStreams).toHaveLength(1);
+      expect(mockLogout).not.toHaveBeenCalled();
+    });
+
+    // the real reader of the connection against a fetch of the test
+    it.each<[string, boolean]>([
+      ['open', false],
+      ['waiting for its retry', true],
+    ])('ends the connection of the list that is %s, and takes and asks for nothing more', async (_, isBroken) => {
+      const realFetch = global.fetch;
+      Object.assign(global, { TextDecoder, TextEncoder });
+      jest.useFakeTimers();
+      try {
+        mockWithRealStream = true;
+        const chunk = deferred<{ done: boolean; value?: Uint8Array }>();
+        // one chunk, then silence
+        const read = jest
+          .fn()
+          .mockReturnValueOnce(chunk.promise)
+          .mockReturnValue(new Promise(() => undefined));
+        const fetchMock = jest.fn((_url: string, _init: RequestInit) =>
+          Promise.resolve({ ok: true, status: 200, body: { getReader: () => ({ read }) } }),
+        );
+        global.fetch = fetchMock as unknown as typeof fetch;
+        mockHelper.getHelperStatus.mockRejectedValue(helperError('unreachable'));
+        const { result } = renderHook(() => useHardwareKeyApprove(), {
+          wrapper: ({ children }: PropsWithChildren) => (
+            <Auth initial={PIV_SESSION} isLoggedIn>
+              {children}
+            </Auth>
+          ),
+        });
+        await waitFor(() => expect(result.current.step).toBe('choose'));
+        act(() => result.current.choose(FIRST));
+        act(() => result.current.confirm());
+        await waitFor(() => expect(result.current.step).toBe('browser'));
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        const signal = fetchMock.mock.calls[0][1].signal as AbortSignal;
+        // the connection ended: its retry waits now
+        if (isBroken) await act(async () => chunk.resolve({ done: true }));
+        expect(signal.aborted).toBe(isBroken);
+
+        changeInOtherTab();
+        act(() => result.current.confirmInBrowser());
+        expect(result.current.step).toBe('session-changed');
+        expect(signal.aborted).toBe(true);
+        const shown = result.current;
+
+        const late = new TextEncoder().encode(`data: ${JSON.stringify([FIRST, SECOND])}\n\n`);
+        await act(async () => chunk.resolve({ done: false, value: late }));
+        await act(async () => {
+          jest.advanceTimersByTime(10 * 60_000);
+          window.dispatchEvent(new Event('online'));
+          document.dispatchEvent(new Event('visibilitychange'));
+        });
+
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(result.current.step).toBe('session-changed');
+        expect(result.current.keys).toEqual([FIRST]);
+        expect(result.current).toBe(shown); // not rendered again
+      } finally {
+        jest.useRealTimers();
+        global.fetch = realFetch;
+      }
     });
 
     it('offers to load the page again, which takes the session that is stored now', async () => {
@@ -947,6 +1038,75 @@ describe('the list while the page is open', () => {
 
     expect(await heading(TITLES.keyRefused)).toBeInTheDocument();
     expect(mockStreams).toEqual([]);
+  });
+
+  describe('when the API has no such connection (404)', () => {
+    type Touch = ReturnType<typeof deferred>;
+    const missing = () => act(() => mockStreams[mockStreams.length - 1].missing());
+
+    it.each([
+      ['the list', async () => void renderPage(), TITLES.choose],
+      [
+        'the offer of the browser',
+        async () => {
+          mockHelper.getHelperStatus.mockRejectedValue(helperError('unreachable'));
+          await confirm();
+        },
+        TITLES.browser,
+      ],
+    ])('says calmly that the approval is not available in place of %s', async (_, arrange, title) => {
+      await arrange();
+      expect(await heading(title)).toBeInTheDocument();
+      await followed();
+
+      missing();
+
+      expect(await heading(TITLES.notOffered)).toHaveFocus();
+      expect(buttons()).toEqual([]);
+      expect(codes()).toEqual([]);
+      expect(mockStreams).toHaveLength(1);
+    });
+
+    it.each([
+      ['shows the approval', (touch: Touch) => touch.resolve({ credentialId: 'c' }), TITLES.done],
+      [
+        'says so after a touch that ended without a result',
+        (touch: Touch) => touch.reject(cancelled()),
+        TITLES.notOffered,
+      ],
+    ])('never disturbs a running touch, and %s', async (_, end, title) => {
+      const touch = deferred<unknown>();
+      mockWebAuthn.get.mockReturnValue(touch.promise);
+      await confirm(BROWSER_SESSION);
+      await waitFor(() => expect(mockWebAuthn.get).toHaveBeenCalled());
+
+      missing();
+      expect(screen.getByRole('heading', { name: TITLES.touch })).toBeInTheDocument();
+      expect((mockWebAuthn.get.mock.calls[0][1] as AbortSignal).aborted).toBe(false);
+      await act(async () => end(touch));
+
+      expect(await heading(title)).toBeInTheDocument();
+      expect(buttons()).toEqual([]);
+    });
+
+    it('asks anew after the next load of the page', async () => {
+      const touch = deferred<unknown>();
+      mockWebAuthn.get.mockReturnValueOnce(touch.promise);
+      mockApproval.verifySelfApprovalWebAuthn.mockRejectedValueOnce(
+        apiError(409, HardwareKeyErrorCode.STATUS_CONFLICT),
+      );
+      await confirm(BROWSER_SESSION);
+      await waitFor(() => expect(mockWebAuthn.get).toHaveBeenCalled());
+      missing();
+      await act(async () => touch.resolve({ credentialId: 'c' }));
+      await click('Back to the list');
+      await choose(FIRST.comparisonCode);
+
+      // the new connection works: a cancelled touch leads to its own screen again
+      mockWebAuthn.get.mockRejectedValueOnce(cancelled());
+      await click('Approve this YubiKey');
+      expect(await heading(TITLES.cancelled)).toBeInTheDocument();
+    });
   });
 
   it('closes the connection when the page goes away', async () => {

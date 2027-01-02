@@ -697,8 +697,9 @@ export const Routes = [
       {
         // staff approve the YubiKey they registered on the dashboard. The staff pages move there, so this page is the one
         // deliberate exception to the switch `internalPages` (switchInternalPages below): it stays reachable while they
-        // are off. The key gives its gate an identity of its own. The gate asks for the proof when the API's status says
-        // it is required, without a role list of the app. The page is removed later by an order of its own
+        // are off. The key gives its gate an identity of its own. The page follows the API's status and has no role list
+        // of its own; the shared gate still decides from the role claim of the token whether it asks for that status, and
+        // asks for the proof when the status says it is required. The page is removed later by an order of its own
         path: 'hardware-key/approve',
         element: withSuspense(
           <HardwareKeyGate key="hardware-key-approve">

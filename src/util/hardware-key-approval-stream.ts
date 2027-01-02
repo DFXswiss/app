@@ -23,6 +23,8 @@ export const APPROVAL_STREAM_SILENCE_MS = 60_000;
 
 // The API refuses this session the stream: asking again with the same token does not help.
 const REFUSED = Symbol('refused');
+// The API has no such stream (404): asking again does not help either.
+const MISSING = Symbol('missing');
 
 // An event that is no list of waiting keys is ignored: the page keeps the list it has.
 function readList(data: string): HardwareKeySelfApproval[] | undefined {
@@ -35,22 +37,27 @@ function readList(data: string): HardwareKeySelfApproval[] | undefined {
 
 /**
  * Follows the list of the keys that wait for the session `token`: `onList` gets every list as it arrives. A stream that
- * cannot be opened is told to nobody, and it is tried again unless the API refuses the session (401, 403). Returns the
- * stop; after it `onList` is never called again.
+ * cannot be opened is told to nobody, and it is tried again unless the API refuses the session (401, 403) or has no such
+ * stream (404); the latter calls `onMissing` once. Returns the stop; after it neither of the two is called again.
  */
-export function followSelfApprovals(token: string, onList: (keys: HardwareKeySelfApproval[]) => void): () => void {
+export function followSelfApprovals(
+  token: string,
+  onList: (keys: HardwareKeySelfApproval[]) => void,
+  onMissing: () => void,
+): () => void {
   let connection: AbortController | undefined;
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
   let isStopped = false;
   let failures = 0;
 
-  async function read(signal: AbortSignal, onActivity: () => void): Promise<typeof REFUSED | void> {
+  async function read(signal: AbortSignal, onActivity: () => void): Promise<typeof REFUSED | typeof MISSING | void> {
     const response = await fetch(APPROVAL_STREAM_URL, {
       headers: { Authorization: `Bearer ${token}`, Accept: 'text/event-stream' },
       cache: 'no-store',
       signal,
     });
     if (response.status === 401 || response.status === 403) return REFUSED;
+    if (response.status === 404) return MISSING;
     if (!response.ok || !response.body) return;
 
     const reader = response.body.getReader();
@@ -83,6 +90,7 @@ export function followSelfApprovals(token: string, onList: (keys: HardwareKeySel
     clearTimeout(silenceTimer);
     current.abort(); // nothing more is read of an answer that is no stream
     if (isStopped || end === REFUSED) return;
+    if (end === MISSING) return onMissing();
 
     if (Date.now() - openedAt > APPROVAL_STREAM_STABLE_MS) failures = 0;
     const delay = Math.min(APPROVAL_STREAM_RETRY_MAX_MS, APPROVAL_STREAM_RETRY_MIN_MS * 2 ** failures);

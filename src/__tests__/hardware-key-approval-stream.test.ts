@@ -60,6 +60,7 @@ class FakeConnection {
 const connections: FakeConnection[] = [];
 const fetchMock = jest.fn();
 const onList = jest.fn();
+const onMissing = jest.fn();
 let stop: () => void;
 
 const realFetch = global.fetch;
@@ -72,7 +73,7 @@ const open = (_url: string, { signal }: { signal: AbortSignal }) => {
 const answer = (status: number, body: unknown = {}) => ({ ok: status < 400, status, body });
 
 async function follow(): Promise<void> {
-  stop = followSelfApprovals('session-token', onList);
+  stop = followSelfApprovals('session-token', onList, onMissing);
   await flush();
 }
 
@@ -92,6 +93,7 @@ beforeEach(() => {
   jest.spyOn(Math, 'random').mockReturnValue(1);
   connections.length = 0;
   onList.mockReset();
+  onMissing.mockReset();
   fetchMock.mockReset();
   fetchMock.mockImplementation(open);
   global.fetch = fetchMock;
@@ -196,7 +198,7 @@ it('opens a silent connection again', async () => {
 it.each([
   ['the network is gone', () => Promise.reject(new TypeError('Failed to fetch'))],
   ['the API answers with an error', () => Promise.resolve(answer(500))],
-  ['the API has no such route', () => Promise.resolve(answer(404))],
+  ['the API is not reachable behind its gateway', () => Promise.resolve(answer(503))],
   ['the API answers too many requests', () => Promise.resolve(answer(429))],
   ['the answer has no body', () => Promise.resolve(answer(200, null))],
 ])('tries again with a growing delay when %s, and tells nobody', async (_, reply) => {
@@ -219,6 +221,7 @@ it.each([
     expect(fetchMock).toHaveBeenCalledTimes(++calls);
   }
   expect(onList).not.toHaveBeenCalled();
+  expect(onMissing).not.toHaveBeenCalled();
 });
 
 it('starts the delay over after a connection that lived', async () => {
@@ -242,6 +245,45 @@ it.each([401, 403])('does not ask again after the API refused the session with %
   await flush();
 
   expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect(onMissing).not.toHaveBeenCalled();
+});
+
+describe('an API without the stream (404)', () => {
+  it('is told once and not asked again', async () => {
+    fetchMock.mockResolvedValue(answer(404));
+    await follow();
+    expect(onMissing).toHaveBeenCalledTimes(1);
+
+    await pass(10 * 60_000);
+    window.dispatchEvent(new Event('online'));
+    await flush();
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(onMissing).toHaveBeenCalledTimes(1);
+    expect(onList).not.toHaveBeenCalled();
+  });
+
+  it('ends the stream also when an earlier connection worked', async () => {
+    fetchMock.mockImplementationOnce(open).mockResolvedValue(answer(404));
+    await follow();
+    await connections[0].send(event([FIRST]));
+    await connections[0].end();
+    await pass(APPROVAL_STREAM_RETRY_MIN_MS);
+    expect(onMissing).toHaveBeenCalledTimes(1);
+
+    await pass(10 * 60_000);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('is told to nobody after the stop', async () => {
+    fetchMock.mockResolvedValue(answer(404));
+    stop = followSelfApprovals('session-token', onList, onMissing);
+    stop();
+    await flush();
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(onMissing).not.toHaveBeenCalled();
+  });
 });
 
 describe('back online or back on the tab', () => {
