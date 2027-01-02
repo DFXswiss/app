@@ -2,6 +2,7 @@ import { SupportIssueInternalState, SupportIssueType } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
 import { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ErrorHint } from 'src/components/error-hint';
+import { VipStar } from 'src/components/support/vip-star';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { useSupportDashboardGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
@@ -659,7 +660,10 @@ function IssueList({
 
             {/* main */}
             <div className="min-w-0 flex-1">
-              <span className="text-sm text-dfxBlue-800 truncate font-medium">{issue.name}</span>
+              <span className="text-sm text-dfxBlue-800 truncate font-medium">
+                <VipStar isVipCustomer={issue.isVipCustomer} />
+                {issue.name}
+              </span>
               <div className="text-xs text-dfxGray-700 truncate">
                 {translate('screens/support', typeLabel(issue.type))} ·{' '}
                 {translate('screens/support', reasonLabel(issue.reason))}

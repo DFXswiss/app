@@ -7,7 +7,7 @@ const mockSetBack = jest.fn();
 let mockPageStep: { report: jest.Mock; setBack: jest.Mock } | undefined;
 let mockIsComplete = false;
 let mockLikelyReturn = false;
-let mockOpenPasskey: { email?: { address?: string }; token?: string } | undefined;
+let mockOpenPasskey: { email?: { address?: string }; token?: string; keys?: object; password?: object } | undefined;
 
 jest.mock('@dfx.swiss/react', () => ({
   Blockchain: { BITCOIN: 'Bitcoin', ETHEREUM: 'Ethereum', BASE: 'Base' },
@@ -120,6 +120,12 @@ jest.mock('../components/home/wallet-sell/wallet-sell-quote.hook', () => ({
   judgeEvmSellAnswer: (...args: unknown[]) => mockJudgeEvm(...args),
   useWalletSellQuote: (...args: unknown[]) => mockQuote(...args),
 }));
+// wallet-api's event stream of the open wallet: a case that starts the live updates with it sends its events itself.
+const mockOpenStream = jest.fn();
+jest.mock('../util/wallet-event-stream', () => ({
+  ...jest.requireActual('../util/wallet-event-stream'),
+  openWalletEventStream: (...args: unknown[]) => mockOpenStream(...args),
+}));
 // The wallet's EVM side has its own test (evm-orders.hook.test.tsx).
 const mockTrade = {
   networks: [],
@@ -156,8 +162,10 @@ import { GlassDesignContext } from '../components/home/wallet/passkey-glass/cont
 import {
   LIVE_BACKOFF_MAX_MS,
   LIVE_BACKOFF_MIN_MS,
+  LIVE_DEBOUNCE_MS,
   LOST_LIVE_EVENT,
   publishLiveVersion,
+  startLiveUpdates,
 } from '../components/home/wallet/passkey-live';
 import { FeatureFlags } from '../config/feature-flags';
 import { EvmLoginError } from '../components/home/wallet-trade-kit/evm-orders.hook';
@@ -1875,6 +1883,234 @@ describe('WalletSellFlow for an EVM asset', () => {
       error.mockRestore();
       jest.useRealTimers();
     }
+  });
+
+  // The next read of the state stays open until the case answers it: what the page does is asserted with the request
+  // on its way and again with its answer.
+  const heldRead = () => {
+    let answer: (status: string | undefined) => void = () => undefined;
+    let fail: (error: unknown) => void = () => undefined;
+    const asked = new Promise<string | undefined>((resolve, reject) => {
+      answer = resolve;
+      fail = reject;
+    });
+    mockTrade.payments.status.mockReturnValueOnce(asked);
+    return {
+      answer: (status?: string) => act(async () => answer(status)),
+      fail: (e: unknown) => act(async () => fail(e)),
+    };
+  };
+  const doneTitle = () => screen.getByTestId('wallet-sell-done-title');
+  // A held read a failed case never asked for is not left for the next case.
+  afterEach(() => {
+    mockTrade.payments.status.mockReset();
+  });
+
+  it('logs a change the safety load finds after an event read was refused for good', async () => {
+    const error = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const first = heldRead();
+      show(evmQuote(), done());
+      expect(mockTrade.payments.status).toHaveBeenCalledTimes(1);
+      await first.answer('broadcast');
+      expect(doneTitle()).toHaveTextContent('Sale waits for confirmation');
+      // The refusal ends what the event owed: the next safety load is a read of its own again.
+      const refused = heldRead();
+      await act(async () => publishLiveVersion());
+      expect(mockTrade.payments.status).toHaveBeenCalledTimes(2);
+      await refused.fail(Object.assign(new Error('gone'), { statusCode: 404 }));
+      expect(doneTitle()).toHaveTextContent('Sale waits for confirmation');
+      expect(error).not.toHaveBeenCalledWith(LOST_LIVE_EVENT);
+      const polled = heldRead();
+      await act(async () => publishLiveVersion(true));
+      expect(mockTrade.payments.status).toHaveBeenCalledTimes(3);
+      expect(error).not.toHaveBeenCalledWith(LOST_LIVE_EVENT);
+      await polled.answer('confirmed');
+      expect(doneTitle()).toHaveTextContent('Sale confirmed, DFX is processing it');
+      expect(error).toHaveBeenCalledWith(LOST_LIVE_EVENT);
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  it('logs a state the safety load finds after a first answer that named no payment', async () => {
+    const error = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const first = heldRead();
+      show(evmQuote(), done());
+      expect(mockTrade.payments.status).toHaveBeenCalledTimes(1);
+      await first.answer(undefined);
+      expect(doneTitle()).toHaveTextContent('Sale of USDC');
+      const polled = heldRead();
+      await act(async () => publishLiveVersion(true));
+      expect(mockTrade.payments.status).toHaveBeenCalledTimes(2);
+      expect(doneTitle()).toHaveTextContent('Sale of USDC');
+      expect(error).not.toHaveBeenCalledWith(LOST_LIVE_EVENT);
+      await polled.answer('broadcast');
+      expect(doneTitle()).toHaveTextContent('Sale waits for confirmation');
+      expect(error).toHaveBeenCalledWith(LOST_LIVE_EVENT);
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  // The state is matched by the payment's transaction alone: it needs no key, so an account with a passkey (PRF) and
+  // one with e-mail and password get the same.
+  // Both sessions hold the key ring of their words; the password session holds its password wallet beside it.
+  const keys = { wipe: jest.fn() };
+  const SESSIONS: [string, NonNullable<typeof mockOpenPasskey>][] = [
+    ['a passkey (PRF)', { token: 'session', keys }],
+    [
+      'e-mail and password',
+      { token: 'session', keys, password: { unlocked: true }, email: { address: 'person@example.com' } },
+    ],
+  ];
+  it.each(SESSIONS)(
+    'shows the state of one payment never for another, in a session of %s: a new payment starts with the general title',
+    async (_name, session) => {
+      mockOpenPasskey = session;
+      const first = heldRead();
+      const view = show(evmQuote(), done());
+      expect(mockTrade.payments.status).toHaveBeenCalledTimes(1);
+      expect(mockTrade.payments.status).toHaveBeenNthCalledWith(1, '0xhash');
+      await first.answer('confirmed');
+      expect(doneTitle()).toHaveTextContent('Sale confirmed, DFX is processing it');
+      const other = heldRead();
+      mockPayment.mockReturnValue(done({ sellTxId: '0xother' }));
+      const { onDone, onBusy } = view;
+      const next = <WalletSellFlow blockchain={'BitcoinRegtest' as never} onDone={onDone} onBusy={onBusy} />;
+      await act(async () => view.rerender(next));
+      expect(mockTrade.payments.status).toHaveBeenCalledTimes(2);
+      expect(mockTrade.payments.status).toHaveBeenNthCalledWith(2, '0xother');
+      // The answer for the new payment is on its way: the page does not call it confirmed.
+      expect(doneTitle()).toHaveTextContent('Sale of USDC');
+      await other.answer(undefined);
+      expect(doneTitle()).toHaveTextContent('Sale of USDC');
+      const named = heldRead();
+      await act(async () => publishLiveVersion());
+      expect(mockTrade.payments.status).toHaveBeenCalledTimes(3);
+      expect(mockTrade.payments.status).toHaveBeenNthCalledWith(3, '0xother');
+      expect(doneTitle()).toHaveTextContent('Sale of USDC');
+      await named.answer('broadcast');
+      expect(doneTitle()).toHaveTextContent('Sale waits for confirmation');
+    },
+  );
+
+  // The same return with the live updates of the open wallet and their event stream running beside the confirmation,
+  // as in the wallet.
+  describe.each(SESSIONS)('with the live updates and the event stream of a session of %s', (_name, session) => {
+    interface Handlers {
+      signal: AbortSignal;
+      onOpen: () => void;
+      onEvent: (event: { event: string; data: string }) => void;
+    }
+    let streams: Handlers[] = [];
+    let stop: () => void = () => undefined;
+    const onLine = Object.getOwnPropertyDescriptor(navigator, 'onLine');
+    const liveUpdates = FeatureFlags.walletLiveUpdates;
+    const setOnLine = (value: boolean) => Object.defineProperty(navigator, 'onLine', { value, configurable: true });
+    const advance = (ms: number) =>
+      act(async () => {
+        jest.advanceTimersByTime(ms);
+      });
+    // wallet-api answered the newest stream: it is open, and no event has come yet.
+    const opened = () => act(async () => streams[streams.length - 1].onOpen());
+    // wallet-api's first event of every stream, also of the one the returned network opens.
+    const ready = () => act(async () => streams[streams.length - 1].onEvent({ event: 'ready', data: '{}' }));
+
+    beforeEach(() => {
+      jest.useFakeTimers();
+      streams = [];
+      // A stream stays open until the live updates end it.
+      mockOpenStream.mockImplementation((_token: string, handlers: Handlers) => {
+        streams.push(handlers);
+        return new Promise<void>((resolve) => handlers.signal.addEventListener('abort', () => resolve()));
+      });
+      FeatureFlags.walletLiveUpdates = true;
+      mockOpenPasskey = session;
+      stop = startLiveUpdates('session', true);
+    });
+    afterEach(() => {
+      stop();
+      mockOpenStream.mockReset();
+      FeatureFlags.walletLiveUpdates = liveUpdates;
+      if (onLine) Object.defineProperty(navigator, 'onLine', onLine);
+      else Reflect.deleteProperty(navigator, 'onLine');
+      jest.useRealTimers();
+    });
+
+    // The shown confirmation of a sale that waits, after the browser lost the network.
+    const offlineAfterBroadcast = async () => {
+      const first = heldRead();
+      show(evmQuote(), done());
+      expect(mockTrade.payments.status).toHaveBeenCalledTimes(1);
+      await first.answer('broadcast');
+      expect(doneTitle()).toHaveTextContent('Sale waits for confirmation');
+      expect(streams).toHaveLength(1);
+      setOnLine(false);
+      await act(async () => {
+        window.dispatchEvent(new Event('offline'));
+      });
+      expect(streams[0].signal.aborted).toBe(true);
+      setOnLine(true);
+    };
+
+    it('reads once when the network, the focus, the tab, the page and the stream return together', async () => {
+      await offlineAfterBroadcast();
+      // One announcement of the live updates for all of them, one read.
+      const returned = heldRead();
+      await act(async () => {
+        window.dispatchEvent(new Event('online'));
+        window.dispatchEvent(new Event('focus'));
+        document.dispatchEvent(new Event('visibilitychange'));
+        window.dispatchEvent(new Event('pageshow'));
+      });
+      expect(streams).toHaveLength(2);
+      await opened();
+      await ready();
+      expect(mockTrade.payments.status).toHaveBeenCalledTimes(1);
+      await advance(LIVE_DEBOUNCE_MS - 1);
+      expect(mockTrade.payments.status).toHaveBeenCalledTimes(1);
+      // The live updates announce the return at the end of their debounce, well under one second.
+      await advance(1);
+      expect(mockTrade.payments.status).toHaveBeenCalledTimes(2);
+      expect(doneTitle()).toHaveTextContent('Sale waits for confirmation');
+      await returned.answer('confirmed');
+      expect(doneTitle()).toHaveTextContent('Sale confirmed, DFX is processing it');
+      await advance(LIVE_BACKOFF_MIN_MS * 10);
+      expect(mockTrade.payments.status).toHaveBeenCalledTimes(2);
+    });
+
+    it('reads a second time for a stream that is ready only after the read of the return', async () => {
+      await offlineAfterBroadcast();
+      const returned = heldRead();
+      await act(async () => {
+        window.dispatchEvent(new Event('online'));
+      });
+      expect(streams).toHaveLength(2);
+      // The stream is open before the read of the return, and its first event has not come.
+      await opened();
+      expect(mockTrade.payments.status).toHaveBeenCalledTimes(1);
+      await advance(LIVE_DEBOUNCE_MS);
+      expect(mockTrade.payments.status).toHaveBeenCalledTimes(2);
+      await returned.answer('broadcast');
+      expect(doneTitle()).toHaveTextContent('Sale waits for confirmation');
+      // No further read follows while the first event has not come.
+      await advance(LIVE_DEBOUNCE_MS * 2);
+      expect(mockTrade.payments.status).toHaveBeenCalledTimes(2);
+      // The first event comes late: what the stream missed until then comes with a load of its own.
+      const caughtUp = heldRead();
+      await ready();
+      await advance(LIVE_DEBOUNCE_MS - 1);
+      expect(mockTrade.payments.status).toHaveBeenCalledTimes(2);
+      await advance(1);
+      expect(mockTrade.payments.status).toHaveBeenCalledTimes(3);
+      expect(doneTitle()).toHaveTextContent('Sale waits for confirmation');
+      await caughtUp.answer('confirmed');
+      expect(doneTitle()).toHaveTextContent('Sale confirmed, DFX is processing it');
+      await advance(LIVE_BACKOFF_MIN_MS * 10);
+      expect(mockTrade.payments.status).toHaveBeenCalledTimes(3);
+    });
   });
 });
 

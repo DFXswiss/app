@@ -1,8 +1,8 @@
 'use strict';
 
 /*
- * Runs the light checks of PR CI as one run of the list (`tooling/light checks`): every step of the job `lint` in
- * .github/workflows/pr.yml that runs in every run, read from the workflow itself, so a new check is part of it.
+ * Runs the light checks of PR CI as one run of the list (`tooling/light checks`): every step of the jobs `lint` and
+ * `types` in .github/workflows/pr.yml that runs in every run, read from the workflow itself, so a new check is part of it.
  *
  *   node scripts/test-runs/light-checks.js
  *
@@ -20,8 +20,10 @@ const { ROOT } = require('./list');
 const INSTALL = 'npm ci --ignore-scripts --no-audit --no-fund';
 
 function lightChecks(root) {
-  const { steps } = parse(fs.readFileSync(path.join(root, '.github/workflows/pr.yml'), 'utf8')).jobs.lint;
-  return steps.filter((step) => step.run && !step.if && !step.id && step.run !== INSTALL);
+  const { lint, types } = parse(fs.readFileSync(path.join(root, '.github/workflows/pr.yml'), 'utf8')).jobs;
+  return [lint, types].flatMap(({ steps }) =>
+    steps.filter((step) => step.run && !step.if && !step.id && step.run !== INSTALL),
+  );
 }
 
 function main({ root = ROOT, log = console.log } = {}) {
