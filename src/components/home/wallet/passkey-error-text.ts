@@ -659,8 +659,8 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   // The shared mode of DFXswiss/wallet-api#211 has no faucet; the wallet's Waystone network offers none at all.
   WaystoneFaucetUnavailable: null,
   WaystoneInsufficientFunds: null,
-  // A key type of an earlier generation (not yet named by @dfx.swiss/core's WalletApiErrorCode): the Waystone network
-  // maps it and WaystonePrepareStale from the cause of the package's error and shows its own sentences.
+  // The hard cut of DFXswiss/wallet-api#231 (not yet named by @dfx.swiss/core's WalletApiErrorCode): the Waystone
+  // network maps these from the cause of the package's error and shows its own sentences.
   WaystoneKeyTypeRetired: null,
   WaystoneNodeUnavailable: null,
   WaystonePrepareExpired: null,
@@ -730,7 +730,7 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
 };
 
 // Every `WalletError.code` of @dfx.swiss/wallet (DFXswiss/packages, packages/wallet/src/util/errors.ts and its
-// subclasses): the installed 2.0.0-beta.52 (a test scans its build), the earlier 0.2.x and the branches develop and main
+// subclasses): the installed 2.0.0-beta.50 (a test scans its build), the earlier 0.2.x and the branches develop and main
 // of the packages repository. Then the names of the DOMExceptions a WebAuthn ceremony rejects with: every passkeyMessage() call
 // site that can reject with a DOMException runs a passkey ceremony (the address copy, whose refused clipboard is a
 // NotAllowedError too, shows its own text).
@@ -937,7 +937,6 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   // Added in @dfx.swiss/wallet 1.2.0-beta.1 (DFXswiss/packages#376): codes of the package's Waystone classes; the Waystone
   // network of the wallet maps them to its own sentences (passkey-waystone.tsx, src/util/waystone-wallet.ts).
   'waystone-feature-disabled': null,
-  'waystone-node-unavailable': null,
   'waystone-prepare-mismatch': null,
   'waystone-regtest-unavailable': null,
   'waystone-request-failed': null,
@@ -1029,7 +1028,7 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   'prepare-expired': PASSKEY_ERROR_PREPARE_ENDED,
   'prepare-changed': PASSKEY_ERROR_SWAP_CHANGED,
   'sign-check-refused': PASSKEY_ERROR_SIGN_CHECK_REFUSED,
-  // Added in @dfx.swiss/wallet 2.0.0-beta.52, for EvmSend: the device's own check of a payment on an EVM network. Every
+  // EvmSend of @dfx.swiss/wallet 2.0.0-beta.50: the device's own check of a payment on an EVM network. Every
   // refusal of an answer that is not the payment the user asked for reads the same.
   'account-mismatch': PASSKEY_ERROR_EVM_OTHER_ACCOUNT,
   'evm-access-list': PASSKEY_ERROR_PAYMENT_MISMATCH,

@@ -33,9 +33,11 @@ import {
   getEvmProgress,
   keptEvmPayment,
   payEvm,
+  readEvmOutcome,
   restoreEvmPayments,
   retryEvmPayment,
   subscribeEvmPayment,
+  takeEvmOutcome,
   type EvmProgress,
   type EvmReplaced,
 } from './passkey-evm-payment';
@@ -50,9 +52,12 @@ import {
   passkeyErrorCode,
 } from './passkey-error-text';
 import { formatFiatValue, PRICES_NOT_CURRENT } from './passkey-fiat-value';
-import { useLiveVersion } from './passkey-live';
+import { liveReadRefused, liveRetryDelay, useLiveVersion } from './passkey-live';
+import { useOnline } from './passkey-offline';
+import { useFollowedPayment } from './passkey-payment-status';
 import { formatAssetBalance } from './passkey-portfolio';
 import { fiatKey, type WalletCurrency } from './passkey-price';
+import { getOpenPasskey, sameSession } from './passkey-session';
 import { SPEED_UP_TITLE_OUTGOING } from './passkey-speed-up';
 import { PAYMENT_MAY_HAVE_BEEN_SENT, PAYMENT_RESUBMIT_HINT } from './passkey-submit';
 import {
@@ -148,6 +153,7 @@ export default function PasskeyEvmSend({
   const progress = useSyncExternalStore(subscribeEvmPayment, getEvmProgress, getEvmProgress);
   const step = useSendPageStep();
   const live = useLiveVersion();
+  const online = useOnline();
   const [attempt, setAttempt] = useState(0);
   const [registry, setRegistry] = useState<Loaded<WalletAssetRegistry>>();
   const [accounts, setAccounts] = useState<Accounts>({});
@@ -161,6 +167,11 @@ export default function PasskeyEvmSend({
   const [preparing, setPreparing] = useState(false);
   const [review, setReview] = useState<Review>();
   const run = useRef<Run>({ open: false });
+  // The account reads started, and the newest one shown of each network.
+  const accountReads = useRef<{ started: number; shown: Partial<Record<WalletEvmNetworkId, number>> }>({
+    started: 0,
+    shown: {},
+  });
   const id = useId();
   const networkList = networks.join(',');
   const registered = registration === 'confirmed';
@@ -190,22 +201,59 @@ export default function PasskeyEvmSend({
   }, [attempt]);
 
   // The balances and the payments on their way, of every offered network: read once the address is confirmed, on
-  // wallet-api's live event and after a payment.
+  // wallet-api's live event and after a payment. A read that fails keeps the last answer and is repeated until one
+  // succeeds, unless wallet-api refuses it for good. A newer read ends the repetitions, not the answer of this one: an
+  // answer shows unless a later read was shown already, so events in quick succession hold nothing back.
   useEffect(() => {
-    if (!registered) return;
-    let alive = true;
-    for (const network of networks) {
-      const set = (loaded: Loaded<WalletEvmAccount>) =>
-        alive && setAccounts((current) => ({ ...current, [network]: loaded }));
+    if (!registered) {
+      // Another wallet registers its own address: nothing of the one before may stand in for its answer.
+      setAccounts((current) => (Object.keys(current).length === 0 ? current : {}));
+      return undefined;
+    }
+    if (!online) return undefined;
+    let stopped = false;
+    const retries: ReturnType<typeof setTimeout>[] = [];
+    const reads = accountReads.current;
+    const read = (network: WalletEvmNetworkId, failures: number): void => {
+      const session = getOpenPasskey();
+      const started = ++reads.started;
+      const current = () => session !== undefined && sameSession(getOpenPasskey(), session);
       Promise.resolve()
         .then(() => evmAccount(network))
-        .then((value) => set({ value }))
-        .catch((error: unknown) => set({ error }));
-    }
-    return () => {
-      alive = false;
+        .then(
+          (value) => {
+            if (!current() || started < (reads.shown[network] ?? 0)) return;
+            reads.shown[network] = started;
+            setAccounts((known) => ({ ...known, [network]: { value } }));
+          },
+          (error: unknown) => {
+            if (stopped || !current()) return;
+            setAccounts((known) => (known[network]?.value ? known : { ...known, [network]: { error } }));
+            if (liveReadRefused(error)) return;
+            retries.push(setTimeout(() => read(network, failures + 1), liveRetryDelay(failures)));
+          },
+        );
     };
-  }, [networkList, registered, live, attempt, progress?.status]);
+    networks.forEach((network) => read(network, 0));
+    return () => {
+      stopped = true;
+      retries.forEach((retry) => clearTimeout(retry));
+    };
+  }, [networkList, registered, live, online, attempt, progress?.status]);
+
+  // The state of the payment the page shows follows wallet-api's events, as that of a Bitcoin payment does: an open
+  // outcome settles by itself, and a payment that was sent shows when it is not carried out after all. Not while Try
+  // again asks for it.
+  const followedId =
+    progress?.status === 'unknown' || progress?.status === 'done' ? progress.review.prepareId : undefined;
+  useFollowedPayment(followedId, readEvmOutcome, (outcome) => {
+    if (followedId === undefined) return;
+    void takeEvmOutcome(followedId, outcome).then((settled) => {
+      if (!settled) return;
+      setFailure(undefined);
+      onChanged();
+    });
+  });
 
   function leaveRun(): void {
     run.current.open = false;
@@ -746,7 +794,10 @@ function EvmOutcome({
   return (
     <section className="mx-auto grid w-full max-w-[520px] gap-4 px-4 pb-6 pt-4" data-testid="passkey-evm-outcome">
       {progress.status === 'done' ? (
-        <StepHeading>{t(doneTitle(review, progress.payment))}</StepHeading>
+        // A new state is a new heading: it takes the focus and is announced.
+        <StepHeading key={progress.payment.state === 'reverted' ? 'reverted' : 'sent'}>
+          {t(doneTitle(review, progress.payment))}
+        </StepHeading>
       ) : (
         <DangerNotice
           testId="passkey-evm-unknown"

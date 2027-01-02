@@ -351,6 +351,50 @@ async function askAtEnd(session: OpenPasskey, keys: NonNullable<OpenPasskey['key
   }
 }
 
+// The payment `prepareId` while the page follows its state: one without a known outcome, and one that was sent.
+function followed(prepareId: string): Extract<EvmProgress, { status: 'unknown' | 'done' }> | undefined {
+  const progress = kept?.progress;
+  const follows = progress?.status === 'unknown' || progress?.status === 'done';
+  return follows && progress.review.prepareId === prepareId ? progress : undefined;
+}
+
+/**
+ * Asks wallet-api for the state of the payment `prepareId` the page shows (useFollowedPayment) and submits nothing.
+ * Undefined while the answer says nothing about the outcome. Fails when there is no answer, and the read is repeated.
+ * A payment whose submit did not end here (its page is gone, or another tab is still signing it) is never released by
+ * itself: that would stop it in the other tab. Try again does that.
+ */
+export async function readEvmOutcome(prepareId: string): Promise<EvmOutcome | undefined> {
+  const progress = followed(prepareId);
+  if (!progress) return undefined;
+  const { send } = openWallet();
+  const { review } = progress;
+  if (progress.status === 'done') {
+    const { hash } = progress.payment;
+    return ended(review, await send.outcome({ network: review.network, prepareId, hash: hash ?? undefined }));
+  }
+  const { cancels, signed } = progress;
+  const next = await askOutcome(send, { review, cancels, signed }, { release: signed !== undefined });
+  if (next.status === 'done' || next.status === 'refused') return next;
+  if (next.status === 'unknown' && next.error !== undefined) throw next.error;
+  return undefined;
+}
+
+/**
+ * Shows the state readEvmOutcome answered. Resolves to true when it ended a payment without a known outcome, whose record
+ * then goes as after Try again; a payment that was sent takes its newest state, also that it was not carried out.
+ */
+export async function takeEvmOutcome(prepareId: string, outcome: EvmOutcome | undefined): Promise<boolean> {
+  const progress = followed(prepareId);
+  if (!kept || !progress || !outcome) return false;
+  if (progress.status === 'unknown') {
+    await settle(kept.session, progress.cancels, outcome);
+    return true;
+  }
+  show(kept.session, outcome);
+  return false;
+}
+
 async function submitAgain(send: WalletEvmSend, record: EvmPaymentRecord): Promise<EvmProgress> {
   const { review, signed } = record;
   let failed: unknown;
@@ -363,26 +407,32 @@ async function submitAgain(send: WalletEvmSend, record: EvmPaymentRecord): Promi
       failed = error;
     }
   }
-  return askOutcome(send, record, failed);
+  return askOutcome(send, record, { failed });
 }
 
-// Asks wallet-api what became of the payment and submits nothing. `failed` is the submit that proved nothing before.
-async function askOutcome(send: WalletEvmSend, record: EvmPaymentRecord, failed?: unknown): Promise<EvmProgress> {
+// Asks wallet-api what became of the payment and submits nothing. `failed` is the submit that proved nothing before;
+// without `release` a payment wallet-api never received stays prepared, and its outcome unknown.
+async function askOutcome(
+  send: WalletEvmSend,
+  record: EvmPaymentRecord,
+  { failed, release = true }: { failed?: unknown; release?: boolean } = {},
+): Promise<EvmProgress> {
   const { review, signed } = record;
   const { network, prepareId } = review;
   try {
     const answer = await send.outcome({ network, prepareId, hash: signed?.hash });
     return ended(review, answer) ?? { ...record, status: 'unknown', error: failed };
   } catch (answer) {
-    const unknown: EvmProgress = { ...record, status: 'unknown', error: failed ?? answer };
+    const unknown = (error: unknown): EvmProgress => ({ ...record, status: 'unknown', error: failed ?? error });
     const code = passkeyErrorCode(answer);
-    if (code === undefined || !NOT_SENT_CODES.includes(code)) return unknown;
+    if (code === undefined || !NOT_SENT_CODES.includes(code)) return unknown(answer);
     // A submit that is still on its way could arrive after this answer: releasing the payment first excludes that.
     if (code === 'PaymentNotSubmitted') {
+      if (!release) return unknown(undefined);
       try {
         await send.release(network, prepareId);
       } catch (error) {
-        if (!NOT_SENT_CODES.includes(passkeyErrorCode(error) ?? '')) return unknown;
+        if (!NOT_SENT_CODES.includes(passkeyErrorCode(error) ?? '')) return unknown(error);
       }
     }
     return { status: 'refused', review, error: NOT_SENT };

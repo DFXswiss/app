@@ -67,7 +67,6 @@ import {
   whileWalletApiDevWaystone,
   withWaystoneNetworkUp,
 } from './fixtures/wallet-api';
-import { generationMissing, recordLive } from './fixtures/waystone-live';
 
 /** The registry identifiers `networks` names (DFXswiss/wallet-api#233), every one of them in every answer. */
 const NETWORK_IDS = [
@@ -238,7 +237,6 @@ if (profile === 'none' || profile === 'waystone') {
         const path = new URL(request.url()).pathname;
         if (path.startsWith('/v1/wallet/waystone/')) waystone.push(path);
       });
-      const live = recordLive(page);
       const noPicker = async () => {
         await expect(page.getByRole('group', { name: 'Network' })).toHaveCount(0);
         await expect(page.getByTestId('passkey-network-hint')).toHaveCount(0);
@@ -265,16 +263,9 @@ if (profile === 'none' || profile === 'waystone') {
             }
             expect(waystone).toEqual([]);
           } else {
+            await expectTestnetNetwork(page, 'waystone', 'ready', { timeout: 120_000 });
             const account = await walletAccountOfCredential(await device.onlyCredentialId(), 'dev');
             expect(account).toBeDefined();
-            // A wallet-api without the app's rules generation: Waystone is unavailable, and nothing registers.
-            if (await generationMissing(page, live)) {
-              await noPicker();
-              expect(await waystoneAddresses(account!.wallet_account_id)).toEqual([]);
-              expect(requests).toEqual([]);
-              return;
-            }
-            await expectTestnetNetwork(page, 'waystone', 'ready', { timeout: 120_000 });
             const addresses = await waystoneAddresses(account!.wallet_account_id);
             expect(addresses).toHaveLength(1);
             expect(addresses[0].address).toMatch(/^bcrt1z/);

@@ -116,7 +116,7 @@ wallet-api; it is **bound** once its keys have proven it (4.4).
   BIP-84 account key, and shows and signs P2WPKH only. `BitcoinSend` signs through a signer for a public-only account;
   it prepares from a wallet of the wallet list by its id and checks the prepared payment against the account. The signer
   closes the device also while a request waits there, and refuses a firmware below 9.29.0.
-- `@dfx.swiss/wallet` in the pinned 2.0.0-beta.52 derives a BIP-48 key of the open wallet
+- `@dfx.swiss/wallet` in the pinned 2.0.0-beta.50 derives a BIP-48 key of the open wallet
   (`KeyRing.bitcoinMultisigAccount()`, `m/48'/0'/0'/2'`, on the test networks `m/48'/1'/0'/2'`) and signs the multisig
   inputs of a PSBT with it (`signMultisigPsbt()`). The app does not use either yet. `@dfx.swiss/bip322-multisig` reads
   `wsh(sortedmulti(…))` descriptors of mainnet keys for its own purpose, the signed message of a multisig address.

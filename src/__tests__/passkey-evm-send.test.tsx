@@ -18,6 +18,12 @@ const mockSend = {
 jest.mock('../components/home/wallet/wallet-client', () => ({
   createWalletClient: () => ({ evmSend: () => mockSend }),
 }));
+// The page follows its payment with the live updates of the session, which wait for the config here; the tests publish
+// their events themselves (publishLiveVersion). The stream has its own tests (passkey-payment-status.test.ts).
+jest.mock('@dfx.swiss/react', () => ({
+  ...jest.requireActual('@dfx.swiss/react'),
+  useWalletApi: () => ({ getConfig: () => new Promise(() => undefined) }),
+}));
 let mockEnv = 'prd';
 jest.mock('../components/home/wallet/passkey-host', () => ({
   ...jest.requireActual('../components/home/wallet/passkey-host'),
@@ -80,7 +86,7 @@ import PasskeyEvmSend, {
 } from '../components/home/wallet/passkey-evm-send';
 import { PRICES_NOT_CURRENT } from '../components/home/wallet/passkey-fiat-value';
 import { lockWallet } from '../components/home/wallet/passkey-guard';
-import { publishLiveVersion } from '../components/home/wallet/passkey-live';
+import { LIVE_BACKOFF_MAX_MS, LIVE_BACKOFF_MIN_MS, publishLiveVersion } from '../components/home/wallet/passkey-live';
 import { getOpenPasskey, setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 import { SendPageStepContext, type SendPageStep } from '../components/home/wallet/passkey-wallet-page';
 import { FeatureFlags } from '../config/feature-flags';
@@ -267,6 +273,77 @@ describe('the form', () => {
     accounts.Ethereum = evmAccountOf('Ethereum');
     await act(async () => publishLiveVersion());
     expect(screen.queryByTestId('passkey-evm-account-failed')).toBeNull();
+  });
+
+  describe('a read of the account that fails after an event', () => {
+    beforeEach(() => {
+      jest.spyOn(Math, 'random').mockReturnValue(0);
+    });
+    afterEach(() => {
+      jest.useRealTimers();
+      jest.mocked(Math.random).mockRestore();
+    });
+    const reads = () => mockSend.account.mock.calls.filter(([network]) => network === 'Ethereum').length;
+    const pass = (ms: number) => act(async () => jest.advanceTimersByTime(ms));
+    const balance = (amount: string) =>
+      evmAccountOf('Ethereum', { balances: [{ assetId: 'Ethereum/ETH', amount }] as never });
+    const available = () => screen.getByTestId('passkey-evm-available');
+
+    it('keeps what is shown and is repeated until one answers', async () => {
+      await open();
+      jest.useFakeTimers();
+      accounts.Ethereum = failure('InternalServerError', { statusCode: 500 });
+      await act(async () => publishLiveVersion());
+      const failed = reads();
+      expect(available()).toHaveTextContent('Available 2.5 ETH');
+      expect(screen.queryByTestId('passkey-evm-account-failed')).toBeNull();
+      accounts.Ethereum = balance('1000000000000000000');
+      await pass(LIVE_BACKOFF_MIN_MS);
+      expect(reads()).toBe(failed + 1);
+      expect(available()).toHaveTextContent('Available 1 ETH');
+      // It answered: nothing is repeated any more.
+      await pass(LIVE_BACKOFF_MAX_MS);
+      expect(reads()).toBe(failed + 1);
+    });
+
+    it('keeps what is shown and is not repeated when wallet-api refuses it for good', async () => {
+      await open();
+      jest.useFakeTimers();
+      accounts.Ethereum = failure('WalletFeatureDisabled', { statusCode: 403 });
+      await act(async () => publishLiveVersion());
+      const refused = reads();
+      expect(available()).toHaveTextContent('Available 2.5 ETH');
+      await pass(LIVE_BACKOFF_MAX_MS);
+      expect(reads()).toBe(refused);
+    });
+
+    it('ends its repetitions with the page', async () => {
+      const { unmount } = await open();
+      jest.useFakeTimers();
+      accounts.Ethereum = new Error('network');
+      await act(async () => publishLiveVersion());
+      const failed = reads();
+      unmount();
+      await pass(LIVE_BACKOFF_MAX_MS);
+      expect(reads()).toBe(failed);
+    });
+  });
+
+  it('shows the answer of a slow read although an event started the next one, and never an older one after it', async () => {
+    await open();
+    const answers: ((account: unknown) => void)[] = [];
+    mockSend.account.mockImplementation(
+      (network: WalletEvmNetworkId) =>
+        new Promise((resolve) => (network === 'Ethereum' ? answers.push(resolve) : undefined)),
+    );
+    const balance = (amount: string) =>
+      evmAccountOf('Ethereum', { balances: [{ assetId: 'Ethereum/ETH', amount }] as never });
+    for (let index = 0; index < 3; index += 1) await act(async () => publishLiveVersion());
+    await act(async () => answers[0](balance('1000000000000000000')));
+    expect(screen.getByTestId('passkey-evm-available')).toHaveTextContent('Available 1 ETH');
+    await act(async () => answers[2](balance('3000000000000000000')));
+    await act(async () => answers[1](balance('2000000000000000000')));
+    expect(screen.getByTestId('passkey-evm-available')).toHaveTextContent('Available 3 ETH');
   });
 
   it('asks for a recipient and an amount before anything is prepared', async () => {
@@ -641,6 +718,110 @@ describe('a payment whose outcome is unknown', () => {
     expect(mockSend.release).toHaveBeenCalledWith('Ethereum', 'p-1');
     expect(screen.getByTestId('passkey-evm-failure')).toHaveTextContent(PASSKEY_ERROR_NOT_SENT);
     expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled();
+  });
+
+  // wallet-api announces every change of a payment on the event stream of its account (passkey-live.ts).
+  const event = async () => {
+    await act(async () => publishLiveVersion());
+    await tick();
+  };
+
+  it('settles by itself when an event of wallet-api reports that it was sent', async () => {
+    mockSend.outcome.mockResolvedValue(evmPayment({ state: 'prepared' }));
+    await lost();
+    expectLed();
+    onChanged.mockClear();
+    mockSend.outcome.mockResolvedValue(evmPayment({ state: 'confirmed' }));
+    await event();
+    expect(screen.getByRole('heading', { name: 'Payment sent' })).toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-evm-unknown')).toBeNull();
+    expect(mockSend.outcome).toHaveBeenLastCalledWith({ network: 'Ethereum', prepareId: 'p-1', hash: HASH });
+    expect(mockSend.submit).not.toHaveBeenCalled();
+    expect(await store.keys(EVM_PAYMENTS)).toEqual([]);
+    expect(onChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['never received it', () => Promise.reject(failure('PaymentNotSubmitted', { statusCode: 409 })), 1],
+    ['no longer knows it', () => Promise.reject(failure('PrepareNotFound', { statusCode: 404 })), 0],
+    ['rejected it', async () => evmPayment({ state: 'rejected' }), 0],
+  ])('says that nothing was sent when wallet-api %s, after an event', async (_name, answer, released) => {
+    mockSend.outcome.mockResolvedValue(evmPayment({ state: 'prepared' }));
+    mockSend.release.mockResolvedValue(undefined);
+    await lost();
+    expectLed();
+    mockSend.outcome.mockImplementation(answer);
+    await event();
+    expect(screen.getByTestId('passkey-evm-failure')).toHaveTextContent(PASSKEY_ERROR_NOT_SENT);
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled();
+    expect(mockSend.release).toHaveBeenCalledTimes(released);
+    expect(mockSend.submit).not.toHaveBeenCalled();
+    expect(await store.keys(EVM_PAYMENTS)).toEqual([]);
+  });
+
+  it('repeats a read without an answer until wallet-api says what became of it', async () => {
+    mockSend.outcome.mockRejectedValue(new Error('network'));
+    await lost();
+    expectLed();
+    jest.spyOn(Math, 'random').mockReturnValue(0);
+    jest.useFakeTimers();
+    try {
+      await act(async () => publishLiveVersion());
+      mockSend.outcome.mockResolvedValue(evmPayment());
+      await act(async () => jest.advanceTimersByTime(LIVE_BACKOFF_MIN_MS));
+      await act(async () => undefined);
+    } finally {
+      jest.useRealTimers();
+      jest.mocked(Math.random).mockRestore();
+    }
+    expect(screen.getByRole('heading', { name: 'Payment sent' })).toBeInTheDocument();
+  });
+
+  // Another tab may still be signing it: releasing it here would stop it there.
+  it('is not released by itself while no submit of it has ended', async () => {
+    const page = await lose(never);
+    mockSend.outcome.mockRejectedValue(failure('PaymentNotSubmitted', { statusCode: 409 }));
+    await reload(page);
+    await event();
+    expectLed();
+    expect(mockSend.outcome).toHaveBeenCalledWith({ network: 'Ethereum', prepareId: 'p-1', hash: undefined });
+    expect(mockSend.release).not.toHaveBeenCalled();
+    mockSend.outcome.mockResolvedValue(evmPayment());
+    await event();
+    expect(screen.getByRole('heading', { name: 'Payment sent' })).toBeInTheDocument();
+  });
+
+  it('leaves the answer to Try again while it asks', async () => {
+    await lost();
+    let answer: (value: WalletEvmPayment) => void = () => undefined;
+    mockSend.submit.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    await press('Try again');
+    mockSend.outcome.mockClear().mockRejectedValue(failure('PaymentNotSubmitted', { statusCode: 409 }));
+    await event();
+    expect(mockSend.outcome).not.toHaveBeenCalled();
+    expectLed();
+    await act(async () => answer(evmPayment()));
+    expect(screen.getByRole('heading', { name: 'Payment sent' })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['the network did not carry it out', 'reverted'],
+    ['it was rejected', 'rejected'],
+  ] as const)('shows after Payment sent that %s, with the event that reports it', async (_name, state) => {
+    mockSend.outcome.mockResolvedValue(evmPayment());
+    await lose(async () => evmPayment());
+    expect(screen.getByRole('heading', { name: 'Payment sent' })).toBeInTheDocument();
+    mockSend.outcome.mockResolvedValue(evmPayment({ state }));
+    await event();
+    expect(screen.queryByRole('heading', { name: 'Payment sent' })).toBeNull();
+    if (state === 'reverted') {
+      expect(screen.getByRole('heading', { name: EVM_NOT_CARRIED_OUT })).toHaveFocus();
+      expect(screen.getByTestId('passkey-evm-hash')).toHaveTextContent(HASH);
+    } else {
+      expect(screen.getByTestId('passkey-evm-failure')).toHaveTextContent(PASSKEY_ERROR_NOT_SENT);
+    }
+    expect(mockSend.submit).not.toHaveBeenCalled();
+    expect(mockSend.release).not.toHaveBeenCalled();
   });
 
   it('is sent once for a repeated tap', async () => {

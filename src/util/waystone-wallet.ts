@@ -27,23 +27,16 @@ import { FEATURE_ENVIRONMENT } from '../config/feature-flags';
 // reads exactly true, only while the wallet is unlocked (its key ring), and only while wallet-api's account answer names
 // the shared mode (`mode: 'shared'`), the official public test network of waystone.info. The section decides the mode.
 //
-// Which rules: the published Waystone BIP drafts (their pinned commits: docs/passkey-wallet.md), rules generation 3, on
-// the chain "DFX test network v3". The drafts are not active on any Bitcoin network, and the test coins have no value.
-// wallet-api of that generation says so with `rulesVersion: 3` in its answers. An answer without it, of a wallet-api that
-// is not there yet, means that Waystone is not available: nothing is registered, prepared or signed, and no error shows
-// (`ofGeneration`, `waystone-generation-unavailable`). While wallet-api names its node as anything but `ok`, nothing is
-// signed either (`nodeWatch`).
+// Whose keys: the wallet's own, from its unlocked key ring, through `WaystoneTripleWallet` of @dfx.swiss/wallet
+// (DFXswiss/packages#392, DFX test network v2): one identity of three keys, secp256k1 + P-521 + SHRINCS (stateless), in
+// one P2MR leaf, and every payment signed by all three. The package derives the keys from the ring's seed, may take its
+// time for it (`WaystoneTripleWallet.open`, cancelled when the session ends), and wipes them; the app never sees a key
+// or a secret and does no cryptography of its own.
 //
-// Whose keys: the wallet's own, from its unlocked key ring, through `WaystoneTripleWallet` of @dfx.swiss/wallet: one
-// identity of three keys, secp256k1 + secp521r1 + SHRINCS (stateless), key type 0x43, in one P2MR leaf, and every payment
-// signed by all three. The package derives the keys from the ring's seed, may take its time for it
-// (`WaystoneTripleWallet.open`, cancelled when the session ends), and wipes them; the app never sees a key or a secret
-// and does no cryptography of its own.
-//
-// This is the only Waystone identity of the wallet. There is no other key type, no option and no fallback: not an
-// identity of an earlier generation, not the disposable keys of the package's live wallet, whatever address wallet-api
-// still holds for the account (src/__tests__/waystone-hard-cut). Coins of an earlier generation stay on its old chain;
-// nothing is migrated or swept.
+// Hard cut (owner decision of 2026-12-20, DEV only): this is the only Waystone identity of the wallet. There is no other
+// key type, no option and no fallback: not the earlier single-key stable identity of the package, not the disposable
+// keys of its live wallet, whatever address wallet-api still holds for the account (src/__tests__/waystone-hard-cut). Coins of an
+// earlier address stay behind on it; nothing is migrated or swept.
 //
 // The payment confirmation (DFXswiss/wallet-api#224 with the owner's correction of 2026-12-18): the package prepares and
 // checks a payment, then calls `confirmPayment` with what it computed on the device (prepareId, txid, destination, amount,
@@ -62,10 +55,7 @@ export const WAYSTONE_FEATURE = 'waystoneRegtest';
 // The environments in which the Waystone wallet may open its regtest network: DEV only (waystoneEnvironmentAllowed).
 export const WAYSTONE_REGTEST_ENVS: readonly WalletEnv[] = Object.freeze(['dev'] as const);
 
-/** The rules generation this app speaks: the published BIP drafts on the DFX test network v3. */
-export const WAYSTONE_RULES_VERSION = 3;
-
-// The package's own types of the triple wallet, under the names the wallet files use.
+// The package's own types of the triple wallet (DFXswiss/packages#392), under the names the wallet files use.
 export type WaystonePayment = WaystoneLivePayment;
 export type WaystoneUtxo = WaystoneLiveUtxo;
 
@@ -96,13 +86,11 @@ export type WaystoneConfirm = WaystoneTripleConfirmer;
 export type WaystoneSent = WaystoneTripleSendResult;
 
 /**
- * The codes of `WaystoneTripleWallet`, the app's own codes for refusals the package does not map (see CAUSE_CODES), and
- * `failed` for any other error. `waystone-generation-unavailable` is no failure: wallet-api does not offer this
- * generation, so Waystone is not available.
+ * The codes of `WaystoneTripleWallet` (DFXswiss/packages#392), the app's own code for wallet-api's 409
+ * WaystoneStableAddressLocked (which the package does not map, see errorCode), and `failed` for any other error.
  */
 export type WaystoneErrorCode =
   | WaystoneTripleErrorCode
-  | 'waystone-generation-unavailable'
   | 'waystone-stable-address-locked'
   | 'waystone-prepare-stale'
   | 'waystone-key-refused'
@@ -119,10 +107,8 @@ export const WAYSTONE_ERROR_CODES: readonly WaystoneErrorCode[] = [
   'waystone-live-insufficient-funds',
   'waystone-live-utxo-locked',
   'waystone-live-prepare-expired',
+  'waystone-live-prepare-used',
   'waystone-live-submit-refused',
-  // The signed payment went out without a clear refusal of wallet-api: it may be queued, and only the payments of the
-  // account say whether it is. Never an answer that nothing was sent.
-  'waystone-live-submit-unknown',
   'waystone-live-prepare-mismatch',
   'waystone-request-failed',
   'waystone-triple-unavailable',
@@ -135,6 +121,7 @@ export const WAYSTONE_ERROR_CODES: readonly WaystoneErrorCode[] = [
   'waystone-triple-confirmation-refused',
   // wallet-api refused the submit for its confirmation (TransactionConfirmationRequired or ...Invalid); nothing queued.
   'waystone-triple-confirmation-rejected',
+  'waystone-triple-txid-mismatch',
 ];
 
 /** One call of the Waystone wallet: its answer, or the code of its refusal (with wallet-api's `retryAfter`). */
@@ -189,49 +176,12 @@ export function waystoneSwitchOn(config: unknown): boolean {
   return isWalletFeatureEnabled(config, WAYSTONE_FEATURE);
 }
 
-// Named by CAUSE_CODES below: the package keeps the error of a call as the `cause` of its own.
-const GENERATION_MISSING = 'WaystoneGenerationMissing';
-const NODE_UNAVAILABLE = 'WaystoneNodeUnavailable';
-
-const refuse = (code: string) => Object.assign(new Error(code), { code });
-
-/**
- * wallet-api's answer, only where it names this app's rules generation. Checked before the package reads the answer, so
- * an address of an earlier generation in it is never taken for a cue to register, and an answer without the generation
- * is told apart from a node that does not answer (the package has one code for both).
- */
-function ofGeneration<T extends { rulesVersion?: number }>(answer: T): T {
-  if ((answer as T | null | undefined)?.rulesVersion !== WAYSTONE_RULES_VERSION) throw refuse(GENERATION_MISSING);
-  return answer;
-}
-
-/**
- * Whether the node of wallet-api answers, as the newest account read of this wallet says (`node.status`). The package
- * reads the account right after it prepared a payment, so the check around the confirmation (`openWaystoneWallet`)
- * knows the state of that moment without a call of its own. Before any read, and after a read that failed (wallet-api's
- * 503, no network, another rules generation), it counts as not answering. A read under way is not known yet: the check
- * waits for it (the wallet reads again whenever an event or the window's focus comes, also while the user confirms).
- */
-interface NodeWatch {
-  up: Promise<boolean>;
-}
-
-async function requireNode(node: NodeWatch): Promise<void> {
-  let newest: Promise<boolean>;
-  let up: boolean;
-  do {
-    newest = node.up;
-    up = await newest;
-  } while (newest !== node.up);
-  if (!up) throw refuse(NODE_UNAVAILABLE);
-}
-
 /**
  * The four calls of a `useWalletApi` answer (or a `WalletApi` of @dfx.swiss/core, whose methods have exactly the types
  * of `WaystoneTripleApi`), or undefined when the client lacks one. No faucet: only these four calls reach the package,
  * each called on its own object.
  */
-function sharedCalls(api: unknown, node: NodeWatch): WaystoneTripleApi | undefined {
+function sharedCalls(api: unknown): WaystoneTripleApi | undefined {
   if (typeof api !== 'object' || api === null) return undefined;
   const client = api as Partial<WaystoneTripleApi>;
   const { waystoneLiveAddress, waystoneLiveAccount, waystoneLivePrepare, waystoneLiveSubmit } = client;
@@ -244,38 +194,26 @@ function sharedCalls(api: unknown, node: NodeWatch): WaystoneTripleApi | undefin
     return undefined;
   }
   return {
-    waystoneLiveAddress: async (request) => ofGeneration(await waystoneLiveAddress.call(client, request)),
-    waystoneLiveAccount: () => {
-      const read = (async () => ofGeneration(await waystoneLiveAccount.call(client)))();
-      node.up = read.then(
-        (account) => account.node?.status === 'ok',
-        () => false,
-      );
-      return read;
-    },
-    waystoneLivePrepare: async (request) => ofGeneration(await waystoneLivePrepare.call(client, request)),
-    // Not checked here: the payment is already submitted. The package reads the answer: whatever does not show the
-    // payment as queued under these rules leaves its outcome open (`waystone-live-submit-unknown`).
+    waystoneLiveAddress: (request) => waystoneLiveAddress.call(client, request),
+    waystoneLiveAccount: () => waystoneLiveAccount.call(client),
+    waystoneLivePrepare: (request) => waystoneLivePrepare.call(client, request),
     waystoneLiveSubmit: (request) => waystoneLiveSubmit.call(client, request),
   };
 }
 
 // wallet-api's refusal of the registration where the account already has another stable address it does not replace
-// (409; an address of an earlier generation is replaced once). The package has no code of its own for it: it answers
-// `waystone-request-failed` with wallet-api's error as the `cause`, whose code names it.
+// (409, DFXswiss/wallet-api#224; under the hard cut wallet-api replaces an earlier address of another key type once,
+// DFXswiss/wallet-api#231). The package has no code of its own for it: it answers `waystone-request-failed` with
+// wallet-api's error as the `cause`, whose code names it.
 //
-// Three more refusals of wallet-api whose cause says more than the package's code:
-// - 409 WaystonePrepareStale (under `waystone-live-prepare-expired`): the payment was prepared before the account's
-//   current address replaced an earlier one; nothing was sent, and a new payment works (`waystone-prepare-stale`).
-// - 400 WaystoneKeyTypeRetired and 400 WaystoneStableAddressRequired (under `waystone-request-failed`): wallet-api
-//   refused the key this wallet registered. The triple wallet sends only its triple key with `stableAddress: true`, so
-//   no retry changes it (`waystone-key-refused`).
-//
-// GENERATION_MISSING (ofGeneration) and NODE_UNAVAILABLE (requireNode) are the adapter's own; wallet-api refuses a call
-// with the latter too.
+// The hard cut of DFXswiss/wallet-api#231 adds three refusals the released package does not map either; they too reach
+// the app as `waystone-request-failed` with wallet-api's error as the cause:
+// - 409 WaystonePrepareStale: the payment was prepared before the account's triple address replaced an earlier one;
+//   nothing was signed or sent, and a new payment works (`waystone-prepare-stale`).
+// - 400 WaystoneKeyTypeRetired and 400 WaystoneStableAddressRequired: wallet-api refused the key this wallet
+//   registered. The triple wallet sends only its triple key with `stableAddress: true`, so no retry changes it
+//   (`waystone-key-refused`).
 const CAUSE_CODES: Readonly<Record<string, WaystoneErrorCode>> = {
-  [GENERATION_MISSING]: 'waystone-generation-unavailable',
-  [NODE_UNAVAILABLE]: 'waystone-node-unavailable',
   WaystoneStableAddressLocked: 'waystone-stable-address-locked',
   WaystonePrepareStale: 'waystone-prepare-stale',
   WaystoneKeyTypeRetired: 'waystone-key-refused',
@@ -283,11 +221,9 @@ const CAUSE_CODES: Readonly<Record<string, WaystoneErrorCode>> = {
 };
 
 // The app's code for wallet-api's refusal named in the cause, else the code of a package error when it is one of
-// WAYSTONE_ERROR_CODES, otherwise `failed`. An open outcome comes first: whatever its cause names, the payment may have
-// been sent, and every code of a cause would say that nothing was.
+// WAYSTONE_ERROR_CODES, otherwise `failed`.
 function errorCode(error: unknown): WaystoneErrorCode {
   const code = typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : undefined;
-  if (code === 'waystone-live-submit-unknown') return code;
   const cause = typeof error === 'object' && error !== null ? (error as { cause?: unknown }).cause : undefined;
   const causeCode = typeof cause === 'object' && cause !== null ? (cause as { code?: unknown }).code : undefined;
   if (typeof causeCode === 'string' && Object.prototype.hasOwnProperty.call(CAUSE_CODES, causeCode)) {
@@ -346,17 +282,8 @@ export function openWaystoneWallet(options: {
     return { kind: 'unavailable', reason: 'switch-off' };
   }
   if (!options.keys || options.keys.wiped) return { kind: 'unavailable', reason: 'locked' };
-  const node: NodeWatch = { up: Promise.resolve(false) };
-  const calls = sharedCalls(options.api, node);
+  const calls = sharedCalls(options.api);
   if (!calls) return { kind: 'unavailable', reason: 'client' };
-  // Nothing is signed while the node does not answer: neither shown for a review, nor signed when the node went away
-  // while the user confirmed. The package signs only after this answered.
-  const confirm: WaystoneConfirm = async (payment) => {
-    await requireNode(node);
-    const confirmation = await options.confirm(payment);
-    await requireNode(node);
-    return confirmation;
-  };
 
   const abort = new AbortController();
   let disposed = false;
@@ -388,7 +315,7 @@ export function openWaystoneWallet(options: {
           // Waystone wallet alone names DEV. The wallet's onchain ring never gets this list (no hosted Regtest).
           regtestEnvs: WAYSTONE_REGTEST_ENVS,
           config: options.config,
-          confirmPayment: confirm,
+          confirmPayment: (payment) => options.confirm(payment),
         },
         { signal: abort.signal },
       );
@@ -431,12 +358,12 @@ export function openWaystoneWallet(options: {
 /**
  * The mode wallet-api's account answer names (`mode`, DFXswiss/wallet-api#211): `shared`, the official public test
  * network of waystone.info, or `isolated`, a local test network of an environment. Any other or a missing value is no
- * mode, whatever the type of the answer promises.
+ * mode. The installed types of @dfx.swiss/core do not name the field yet, so it is read from the answer as it is.
  */
-export type WaystoneMode = WaystoneAccount['mode'];
+export type WaystoneMode = 'isolated' | 'shared';
 
 export function waystoneMode(account: WaystoneAccount | undefined): WaystoneMode | undefined {
-  const mode = account?.mode;
+  const mode: unknown = (account as { mode?: unknown } | undefined)?.mode;
   return mode === 'isolated' || mode === 'shared' ? mode : undefined;
 }
 
@@ -445,13 +372,23 @@ export function waystoneMode(account: WaystoneAccount | undefined): WaystoneMode
  * (DFXswiss/wallet-api#224, account answer `incoming`, shared mode, newest first): `received` a payment of another
  * wallet, `change` the change of an own payment, `welcomeGrant` the grant. It stays in the history after it was spent.
  */
-export type WaystoneIncoming = WaystoneAccount['incoming'][number];
+export interface WaystoneIncoming {
+  txid: string;
+  vout: number;
+  amountSats: number;
+  height: number;
+  confirmations: number;
+  kind: 'received' | 'change' | 'welcomeGrant';
+}
 
 const INCOMING_KINDS: readonly unknown[] = ['received', 'change', 'welcomeGrant'];
 
-/** The incoming outputs of the account answer, each only in its known shape; a wallet-api without the field lists none. */
+/**
+ * The incoming outputs of the account answer, each only in its known shape. The installed types of @dfx.swiss/core do
+ * not name the field yet, so it is read from the answer as it is; a wallet-api without it lists none.
+ */
 export function waystoneIncoming(account: WaystoneAccount | undefined): WaystoneIncoming[] {
-  const list: unknown = account?.incoming;
+  const list: unknown = (account as { incoming?: unknown } | undefined)?.incoming;
   if (!Array.isArray(list)) return [];
   return list.filter((row): row is WaystoneIncoming => {
     if (typeof row !== 'object' || row === null) return false;
@@ -479,26 +416,18 @@ export function waystoneWelcomeGrant(answer: { welcomeGrant?: unknown } | undefi
 }
 
 /**
- * Whether wallet-api names the grant as one of an earlier address of the account (`welcomeGrant.retired`): it was paid
- * once and stays consumed, but it is no receipt of the current address and is never shown as one. Only exactly `true`
- * counts.
+ * Whether wallet-api names the grant as one of an earlier address of the account (`welcomeGrant.retired`,
+ * DFXswiss/wallet-api#231, hard cut): it was paid once and stays consumed, but it is no receipt of the triple address
+ * and is never shown as one. Only exactly `true` counts; the installed types of @dfx.swiss/core do not name the field
+ * yet, so it is read from the answer as it is.
  */
 export function waystoneGrantRetired(grant: WaystoneWelcomeGrant): boolean {
-  return grant.retired === true;
-}
-
-/**
- * Whether wallet-api names a payment as one of an earlier rules generation (`rulesVersion` of the entry, 2 or 3): it
- * stays listed, but its chain has ended, so nothing on the explorer shows it and it never confirms any more. An entry
- * without the field belongs to the generation of the answer.
- */
-export function waystoneEarlierPayment(payment: WaystonePayment): boolean {
-  return payment.rulesVersion !== undefined && payment.rulesVersion !== WAYSTONE_RULES_VERSION;
+  return (grant as { retired?: unknown }).retired === true;
 }
 
 /**
  * The balance the wallet shows: the coins of the account as wallet-api reports them from the chain, confirmed and not
- * yet confirmed apart. Nothing else counts: no grant, payment or other field is added.
+ * yet confirmed apart. Nothing else counts: no grant, payment or other field is added (owner's order of 2026-12-18).
  */
 export function waystoneBalance(account: WaystoneAccount): { confirmedSats: number; unconfirmedSats: number } {
   let confirmedSats = 0;

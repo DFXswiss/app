@@ -602,26 +602,6 @@ for (const size of Object.keys(SIZES) as Size[]) {
       await expect(send.getByText('Payment sent', { exact: true })).toBeVisible();
     });
 
-    // The submission ends without a clear answer: the payment is open, never "nothing was sent", and is not sent again.
-    test('Send on Waystone: a payment that may have been sent stays open and is not repeated', async ({ page }) => {
-      const routes = await openDevTestnet(page, size, { submit: 'unknown' });
-      await expect(assetRow(page, 'waystone')).toHaveAttribute('data-state', 'ready');
-      await chooseDeskAction(page, 'Send');
-      const send = page.getByTestId('waystone-send-inline');
-      await send.getByRole('button', { name: 'Enter', exact: true }).click();
-      await send.getByRole('textbox', { name: 'Waystone address' }).fill(WAYSTONE_DESTINATION);
-      await send.getByRole('button', { name: 'Continue', exact: true }).click();
-      await send.getByLabel('Amount in sats (at least 1000)').fill('2000');
-      await send.getByRole('button', { name: 'Continue', exact: true }).click();
-      await send.getByTestId('waystone-confirm').click();
-      await expect(send.getByTestId('waystone-send-unknown')).toBeVisible();
-      await expect(send.getByText('Payment sent', { exact: true })).toHaveCount(0);
-      await expect(send.getByRole('button', { name: 'Done', exact: true })).toBeVisible();
-      await expect(send.getByTestId('waystone-confirm')).toHaveCount(0);
-      expect(routes.requests.filter((request) => request === 'POST submit')).toHaveLength(1);
-      await shot(page, `passkey-expert-${size}-send-waystone-unknown.png`);
-    });
-
     for (const grant of ['pending', 'failed', 'retired'] as const) {
       test(`the welcome grant of Waystone in the common history while it is ${grant}`, async ({ page }) => {
         await openDevTestnet(page, size, { grant });
@@ -643,19 +623,6 @@ for (const size of Object.keys(SIZES) as Size[]) {
         await shot(page, `passkey-expert-${size}-testnet-history-grant-${grant}.png`);
       });
     }
-
-    // A wallet-api that does not offer the app's rules generation yet: Waystone is unavailable without an error, and the
-    // page only read the account. The look is that of every unavailable row, so it needs no picture of its own.
-    test('Waystone is unavailable, not an error, while wallet-api names no rules generation', async ({ page }) => {
-      const routes = await openDevTestnet(page, size, { generation: undefined });
-      const row = assetRow(page, 'waystone');
-      await expect(row).toHaveAttribute('data-state', 'unavailable');
-      await expect(row.getByRole('alert')).toHaveCount(0);
-      await expect(row.getByRole('button', { name: 'Try again' })).toHaveCount(0);
-      expect(routes.requests.length).toBeGreaterThan(0);
-      expect(routes.requests.every((request) => request === 'GET account')).toBe(true);
-      expect(routes.own()).toBeUndefined();
-    });
 
     for (const account of ['hold', 'error'] as const) {
       test(`Send on Waystone while its account ${account === 'hold' ? 'loads' : 'cannot be read'}`, async ({

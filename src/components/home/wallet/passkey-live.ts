@@ -120,33 +120,6 @@ export function useLiveVersion(): number {
   return useSyncExternalStore(subscribeLiveVersion, getLiveVersion, getLiveVersion);
 }
 
-// Whether the open session has an event stream that brings its changes: true from the start of a stream wallet-api
-// offers, also while it is opened again (the safety poll loads then), false once the session has none (not offered,
-// refused with 401 or 403, switched off, or the wallet closed). Whether that stream is open right now says
-// isLiveStreamOpen below.
-let streamRuns = false;
-const runsListeners = new Set<() => void>();
-
-function setStreamRuns(runs: boolean): void {
-  if (streamRuns === runs) return;
-  streamRuns = runs;
-  runsListeners.forEach((listener) => listener());
-}
-
-function subscribeStreamRuns(listener: () => void): () => void {
-  runsListeners.add(listener);
-  return () => {
-    runsListeners.delete(listener);
-  };
-}
-
-const getStreamRuns = () => streamRuns;
-
-/** Whether the live version follows wallet-api's events, so a screen needs no timer of its own to see a change. */
-export function useLiveStreamRuns(): boolean {
-  return useSyncExternalStore(subscribeStreamRuns, getStreamRuns, getStreamRuns);
-}
-
 const sparkListeners = new Set<() => void>();
 
 /** Calls `listener` at once for every event that concerns the Spark wallet; returns the unsubscribe. */
@@ -321,7 +294,6 @@ function createLiveUpdates(token: string, stream: boolean): LiveUpdates {
     if (error instanceof WalletStreamRefused && (error.status === 401 || error.status === 403)) {
       streamOff = true;
       refused = true;
-      setStreamRuns(false);
       stopPoll();
       return;
     }
@@ -391,13 +363,11 @@ function createLiveUpdates(token: string, stream: boolean): LiveUpdates {
   window.addEventListener('focus', refresh);
   window.addEventListener('offline', onOffline);
   window.addEventListener('online', onOnline);
-  setStreamRuns(stream);
   connect();
 
   return {
     stop: () => {
       stopped = true;
-      setStreamRuns(false);
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('focus', refresh);
       window.removeEventListener('offline', onOffline);
@@ -411,13 +381,11 @@ function createLiveUpdates(token: string, stream: boolean): LiveUpdates {
       if (stopped || refused || !streamOff) return;
       streamOff = false;
       failures = 0;
-      setStreamRuns(true);
       connect();
     },
     closeStream: () => {
       if (stopped || streamOff) return;
       streamOff = true;
-      setStreamRuns(false);
       disconnect();
       stopPoll();
     },
