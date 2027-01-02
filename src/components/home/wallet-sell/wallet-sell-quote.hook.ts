@@ -32,6 +32,7 @@ import {
 } from '../../../hooks/sell-shared.hook';
 import { useTxHelper } from '../../../hooks/tx-helper.hook';
 import { defaultBankAccount } from '../../../util/bank-account-choice';
+import { SELL_OFFER_INVALID } from '../../../util/sell-failure';
 import type { WalletEvmAsset } from '../wallet/passkey-desk';
 import { hasCapability } from '../wallet-buy/wallet-buy-capabilities';
 import { EvmLoginError, type EvmTrade } from '../wallet-trade-kit/evm-orders.hook';
@@ -47,8 +48,7 @@ export const SELL_QUOTE_TIMEOUT_MS = 30_000;
 // The message of a quote request without an answer in that time (shown as "DFX could not be reached").
 export const SELL_QUOTE_TIMED_OUT = 'DFX did not answer in time.';
 
-// The sentence of an answer that is no valid offer (INVALID_OFFER of the wallet's bank purchase).
-export const SELL_OFFER_INVALID = 'This offer is not available. Please try again.';
+export { SELL_OFFER_INVALID };
 // The text when DFX quoted another amount than the one entered: the sale would send something else than shown.
 export const SELL_OFFER_MISMATCH = 'The offer does not match the entered amount. Please try again.';
 

@@ -31,6 +31,9 @@ export const SALE_OUTGOING_TITLES: Record<WalletBitcoinOutgoing['status'], strin
   replaced: 'Sale cancelled',
 };
 export const SALE_CANCELLING = 'Sale is being cancelled…';
+// A sale whose payment the network refused after the submit, on its confirmation, in the history and on its transaction
+// page (sentNotFinal of passkey-submit.ts, outcomeOpen of passkey-outgoing.tsx).
+export const SALE_NOT_FINAL = 'Sale sent, outcome open';
 
 // The state of a sale on the transaction page while wallet-api's outbox does not decide it: its payment waits for a
 // block, or is in one and DFX has not paid out yet (the merged history's detail then shows DFX's own state).
@@ -85,7 +88,8 @@ export const SALE_SPEED_UP_RATE_EVERYTHING =
 export const SALE_SPEED_UP_REVIEW_TITLE = 'Speed up this sale?';
 export const SALE_SPEED_UP_REVIEW_BODY =
   'The wallet sends the payment of this sale to DFX again with a higher network fee, so that it is confirmed sooner. The amount sold stays the same. Only one of the two transactions can be confirmed.';
-export const SALE_CANCEL_EXPIRED = 'This cancellation has expired. Nothing was sent. Cancel sale prepares a new one.';
+export const SALE_CANCEL_EXPIRED =
+  'This cancellation can no longer be sent. Nothing was sent. Cancel sale prepares a new one.';
 export const SALE_CANCEL_NOT_SENT = 'The cancellation was not sent. The sale is still waiting for confirmation.';
 // The prepared cancellation of a sale changed after its review (`prepare-changed` of @dfx.swiss/wallet,
 // DFXswiss/packages#405): nothing was signed.

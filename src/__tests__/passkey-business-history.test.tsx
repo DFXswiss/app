@@ -225,8 +225,8 @@ describe('PasskeyBusinessHistory', () => {
     expect(buttons.map((button) => button.textContent)).toEqual([
       expect.stringContaining('Being sent'),
       expect.stringContaining('Cancelling…'),
-      expect.stringContaining('Refused by the Bitcoin network'),
-      expect.stringContaining('Could not be sent'),
+      expect.stringContaining('Payment sent, outcome open'),
+      expect.stringContaining('Payment sent, outcome open'),
       expect.stringContaining('Sent, waiting for confirmation'),
     ]);
     // The list shows five rows first; the swap of the merged list follows them.

@@ -200,16 +200,18 @@ export const DESK_CHALLENGE = {
 
 // The launch configuration: Bitcoin on-chain only. The app renders what GET /v1/wallet/config enables.
 // wallet-api's feature portfolioHistory on, as the portfolio routes answer (portfolioRoute).
+// Testnet4, Mutinynet and Waystone are off: they carry Regtest's test asset too, and while wallet-api offers one of them
+// beside Regtest, the home shows no amount of the Regtest account alone (sharesTestAsset in passkey-network-mode.ts).
 const BITCOIN_ONLY = {
   networks: {
     Bitcoin: true,
-    BitcoinMutinynet: true,
-    BitcoinTestnet4: true,
+    BitcoinMutinynet: false,
+    BitcoinTestnet4: false,
     BitcoinRegtest: true,
     Spark: true,
     Lightning: true,
     Ethereum: true,
-    Waystone: true,
+    Waystone: false,
   },
   families: { bitcoin: true, evm: false, spark: false },
   features: { portfolioHistory: true },
@@ -1030,10 +1032,10 @@ export async function installHandbookSend(page: Page, mode: HandbookSendMode): P
       }
       if (next === 'submit-refused-reason') {
         // A refusal without wallet-api's sentence: the BitcoinSubmitError keeps wallet-api's ApiException as the
-        // cause, here PrepareExpired (410), whose text the notice shows as the reason line (M-14).
+        // cause, here BroadcastRejected (422), whose text the notice shows as the reason line (M-14).
         throw Object.assign(new Error('wallet-api refused the transaction'), {
           code: 'submit-refused',
-          cause: Object.assign(new Error('PrepareExpired'), { statusCode: 410, code: 'PrepareExpired' }),
+          cause: Object.assign(new Error('BroadcastRejected'), { statusCode: 422, code: 'BroadcastRejected' }),
         });
       }
       if (next === 'sending') return new Promise(() => undefined);

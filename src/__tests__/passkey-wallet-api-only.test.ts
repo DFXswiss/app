@@ -121,10 +121,12 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
   // WalletApi itself only in wallet-client.ts (FILE_EXCEPTIONS); as a type it is free like every type-only import.
   // The typed network checks of DFXswiss/packages#398: pure functions of wallet-api's config answer (`networks`), no
   // request; the wallet reads which network wallet-api offers only through them. WALLET_EVM_NETWORK_IDS is the list of
-  // the EVM ids among them (DFXswiss/packages#454), a constant.
+  // the EVM ids among them (DFXswiss/packages#454), a constant, and WALLET_NETWORK_IDS the list of all of them, a
+  // constant too: the wallet derives the test networks from it (testAssetNetworks) instead of a list of its own.
   '@dfx.swiss/core': new Set([
     'ApiException',
     'WALLET_EVM_NETWORK_IDS',
+    'WALLET_NETWORK_IDS',
     'isWalletNetworkEnabled',
     'isWalletNetworkId',
     'walletNetworkAvailability',
@@ -364,8 +366,9 @@ const FILE_EXCEPTIONS: Record<string, Record<string, Set<string>>> = {
   },
   // The binding of a payment to what was scanned: the package reads the scanned text on this device and compares
   // wallet-api's destination answer with it. Pure: it reads and compares only, and calls no service.
+  // `decodeBolt11` and `bolt11ExpiresAt` read when the scanned invoice runs out.
   'passkey-scanned-destination.ts': {
-    '@dfx.swiss/wallet': new Set(['bindSparkScannedDestination']),
+    '@dfx.swiss/wallet': new Set(['bindSparkScannedDestination', 'decodeBolt11', 'bolt11ExpiresAt']),
   },
   // The state of the Spark wallet screen: it reads only the session it is given (built in wallet-client.ts) and
   // useWalletApi, so every datum still comes from wallet-api. Whether an incoming payment waits for leaf data is the

@@ -64,10 +64,10 @@ function localNetworkRefused(error: unknown): boolean {
 }
 
 function errorText(error: unknown): string {
-  if (error instanceof Error) return `${error.name} ${error.message}`;
   if (typeof error === 'object' && error !== null) {
-    const { code, message } = error as { code?: unknown; message?: unknown };
-    return `${String(code ?? '')} ${String(message ?? '')}`;
+    // An Error of an SDK names itself (`name`) or carries a `code` (@bitboxswiss/bitbox-api), a plain object the code.
+    const { name, code, message } = error as { name?: unknown; code?: unknown; message?: unknown };
+    return [name, code, message].filter((part) => part !== undefined).join(' ');
   }
   return String(error);
 }

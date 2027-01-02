@@ -35,7 +35,7 @@ function jwt(claims: Record<string, unknown>): string {
 
 // 2100-01-01
 const EXP = 4102444800;
-const SESSION = jwt({ account: 7, address: 'bc1qlogin', exp: EXP });
+const SESSION = jwt({ account: 7, address: 'bc1qlogin', wallet: 12, exp: EXP });
 // A session of another account, as another tab may sign it in.
 const OTHER = jwt({ account: 9, address: 'bc1qother', exp: EXP });
 // The API answers the address in its own spelling.
@@ -72,7 +72,7 @@ beforeEach(() => {
   sessionEnded.mockReset();
   answers = {
     user: () => ({ accountId: 7, activeAddress: { wallet: 'DFX Wallet' } }),
-    [`auth/signMessage?address=${ADDRESS}`]: () => ({ message: 'login text' }),
+    [`auth/signMessage?address=${ADDRESS}`]: () => ({ message: 'login text', walletTypes: ['MetaMask', 'WebWallet'] }),
     auth: () => ({ accessToken: EVM_TOKEN }),
     'buy/paymentInfos': () => ({ id: 1 }),
     'buy/paymentInfos/1/confirm': () => undefined,
@@ -103,7 +103,7 @@ describe('the EVM address in the DFX account of the wallet', () => {
       {
         url: 'auth',
         method: 'POST',
-        data: { address: ADDRESS, signature: '0xsignature', wallet: 'DFX Wallet' },
+        data: { address: ADDRESS, signature: '0xsignature', walletId: 12, walletType: 'WebWallet' },
         token: SESSION,
         skipAuthHandling: true,
       },
@@ -118,6 +118,49 @@ describe('the EVM address in the DFX account of the wallet', () => {
     expect(calls('auth')).toHaveLength(1);
     expect(calls('buy/paymentInfos/1/confirm')[0]).toMatchObject({ method: 'PUT', token: EVM_TOKEN });
     expect(calls('sell/paymentInfos')[0]).toMatchObject({ data: { amount: 5 }, token: EVM_TOKEN });
+  });
+
+  // The API finds a wallet by its id or its name, and gives an address with an unknown name to the default wallet.
+  it.each([
+    ['the web wallet', 31, 'WebWallet'],
+    ['an invitation wallet with a display name of its own', 44, 'Partner & Friends'],
+  ])('names the wallet of the login address by its id, never by its display name: %s', async (_name, id, shown) => {
+    mockToken = jwt({ account: 7, address: 'bc1qlogin', wallet: id, exp: EXP });
+    answers.user = () => ({ accountId: 7, activeAddress: { wallet: shown } });
+    const { result } = renderHook(() => useEvmTrade(evm()));
+    await result.current.receiveBuy({} as never);
+    expect(calls('auth')[0].data).toEqual({
+      address: ADDRESS,
+      signature: '0xsignature',
+      walletId: id,
+      walletType: 'WebWallet',
+    });
+  });
+
+  it('sends no wallet id for a session token without the wallet', async () => {
+    mockToken = jwt({ account: 7, address: 'bc1qlogin', exp: EXP });
+    const { result } = renderHook(() => useEvmTrade(evm()));
+    await expect(result.current.receiveBuy({} as never)).resolves.toEqual({ id: 1 });
+    // what goes over the wire
+    expect(JSON.parse(JSON.stringify(calls('auth').map((config) => config.data)))).toEqual([
+      { address: ADDRESS, signature: '0xsignature', walletType: 'WebWallet' },
+    ]);
+  });
+
+  // Such an API refuses the wallet type with 400: the address signs in without it, and the order goes on.
+  it.each([
+    ['names other wallet types only', { walletTypes: ['MetaMask', 'DfxTaro'] }, undefined],
+    ['names no wallet types', {}, undefined],
+    ['names no wallet types, but adds to a named account', {}, { canAddLoginAddress: true }],
+  ])('sends no wallet type to an API that %s', async (_name, signInfo, capabilities) => {
+    answers[`auth/signMessage?address=${ADDRESS}`] = () => ({ message: 'login text', ...signInfo });
+    answers.user = () => ({ accountId: 7, capabilities });
+    const { result } = renderHook(() => useEvmTrade(evm()));
+    await expect(result.current.receiveBuy({} as never)).resolves.toEqual({ id: 1 });
+    // what goes over the wire
+    expect(JSON.parse(JSON.stringify(calls('auth').map((config) => config.data)))).toEqual([
+      { address: ADDRESS, signature: '0xsignature', walletId: 12, ...(capabilities && { accountId: 7 }) },
+    ]);
   });
 
   it('signs in once for two orders at the same time', async () => {
@@ -404,7 +447,7 @@ describe('the EVM address with a DFX API that adds it to a named account', () =>
       {
         url: 'auth',
         method: 'POST',
-        data: { address: ADDRESS, signature: '0xsignature', wallet: 'DFX Wallet', accountId: 7 },
+        data: { address: ADDRESS, signature: '0xsignature', walletId: 12, walletType: 'WebWallet', accountId: 7 },
         token: SESSION,
         skipAuthHandling: true,
       },
@@ -421,7 +464,12 @@ describe('the EVM address with a DFX API that adds it to a named account', () =>
   ])('names no account where the API reports %s', async (_name, capabilities) => {
     answers.user = () => user(true, { capabilities });
     await expect(buy()).resolves.toEqual({ id: 1 });
-    expect(calls('auth')[0].data).toEqual({ address: ADDRESS, signature: '0xsignature', wallet: 'DFX Wallet' });
+    expect(calls('auth')[0].data).toEqual({
+      address: ADDRESS,
+      signature: '0xsignature',
+      walletId: 12,
+      walletType: 'WebWallet',
+    });
   });
 
   it('adds nothing where the API says that this session may not, and says so', async () => {

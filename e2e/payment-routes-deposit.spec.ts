@@ -8,7 +8,8 @@ import { test, expect, Page, Route } from './visual/fixtures';
  *     configuration form after a refused save)
  *
  * The API sends a sell or swap route without `deposit` while its chain is switched off at runtime; the cards of such
- * routes leave out deposit address and deposit blockchains. A refused save of the default configuration keeps the
+ * routes leave out deposit address and deposit blockchains. The opened default configuration names the setting "Always
+ * show QR code" (switch paymentPageQrByDevice on). A refused save of the default configuration keeps the
  * form open and shows the API's message above the Cancel and Save buttons. This spec is only the handbook baseline of these
  * variants, not the real test of the screen (e2e-stack/specs/payment-links.spec.ts).
  *
@@ -200,7 +201,12 @@ test.describe('Payment routes with and without deposit - Visual Regression Tests
     await page.goto(`/routes?session=${encodeURIComponent(jwt())}&lang=en`);
     // the row opens with its chevron, not with its text
     await page.getByText('Default configuration', { exact: true }).locator('xpath=..').getByRole('img').click();
-    await page.getByRole('button', { name: 'Edit configuration' }).click();
+    const editConfiguration = page.getByRole('button', { name: 'Edit configuration' });
+    await editConfiguration.scrollIntoViewIfNeeded();
+    await expect(page.getByText('Always show QR code', { exact: true })).toBeVisible();
+    await page.waitForTimeout(500);
+    await expect(page).toHaveScreenshot('payment-routes-deposit-05-default-configuration.png');
+    await editConfiguration.click();
     await page.getByRole('button', { name: 'Save' }).click();
 
     await expect(page.getByText(SAVE_ERROR)).toBeVisible({ timeout: 15_000 });
