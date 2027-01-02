@@ -969,6 +969,21 @@ describe('TransactionAssign via TransactionScreen', () => {
   });
 });
 
+// An error ends the status page and its interval, so one failed answer that can pass (a network error or a 5xx) must
+// not be shown at once: the page of a transaction link asks again.
+describe('TransactionStatus after a failed answer that can pass', () => {
+  it('asks for the transaction of the link again and shows it, without an error', async () => {
+    mockGetTransactionByUid
+      .mockRejectedValueOnce({ statusCode: 503, message: 'Service Unavailable' })
+      .mockResolvedValue(makeTx({ state: 'Completed' }));
+    renderScreen('/tx/T123');
+
+    await waitFor(() => expect(mockGetTransactionByUid).toHaveBeenCalledTimes(2), { timeout: 3000 });
+    await waitFor(() => expect(screen.queryByTestId('loading-spinner')).not.toBeInTheDocument());
+    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+  });
+});
+
 // One failed answer that can pass (a network error or a 5xx) must not leave the page of the link without its targets.
 describe('TransactionAssign after a failed answer that can pass', () => {
   it('asks for the targets again and shows no error', async () => {

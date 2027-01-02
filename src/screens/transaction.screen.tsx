@@ -246,13 +246,22 @@ function TransactionStatus({ setError }: TransactionStatusProps): JSX.Element {
   const isRealUnit = user?.activeAddress?.wallet?.startsWith('RealUnit') ?? false;
 
   const [transaction, setTransaction] = useState<Transaction>();
+  const retriedRead = useRetriedRead();
 
   useEffect(() => {
+    // An error ends this page and with it the interval below, so a failed answer that can pass is asked again first
+    // (retried-read.util.ts); the interval starts no second read beside one that is still asked.
+    let isAsking = false;
     const fetchTransaction = () => {
+      if (isAsking) return;
       if (id && transaction?.state !== TransactionState.COMPLETED && transaction?.state !== TransactionState.RETURNED) {
-        getTransactionByUid(id)
+        isAsking = true;
+        retriedRead(() => getTransactionByUid(id))
           .then(setTransaction)
-          .catch((error: ApiError) => setError(error.message ?? 'Unknown error'));
+          .catch((error: ApiError) => setError(error.message ?? 'Unknown error'))
+          .finally(() => {
+            isAsking = false;
+          });
       }
     };
 
