@@ -1779,7 +1779,7 @@ other.
 | `release-source-branch.yml` (`Release source branch`) | control   | only the release pull requests                                                                                                                                                              |
 | `release-gate-main.yml` (`release gate`)              | control   | only the release pull request into `main`, when it opens or gets a commit; sets the commit statuses `release gate` and `release gate / <item>` (no checkout, seconds)                       |
 | `auto-release-pr.yaml`                                | control   | never; `push` of `develop` and `staging`                                                                                                                                                    |
-| `dev.yml`, `stg.yml`                                  | deploy    | never; `push` of their branch (`Lint` and `Build`, then deploy; on `staging` also `Verify STG` after it); their checks are the checks of the release pull request of that head            |
+| `dev.yml`, `stg.yml`                                  | deploy    | never; `push` of their branch (`Lint` and `Build`, then deploy; on `staging` also `Verify STG` after it); their checks are the checks of the release pull request of that head              |
 | `prd.yml`, `handbook-deploy.yaml`                     | deploy    | never; disabled on GitHub, start on no push (see [Production rollout](#production-rollout))                                                                                                 |
 
 The former `ci-on-ready.yaml` (a notice on ready for review) is removed: it took a runner on a pull request and had
