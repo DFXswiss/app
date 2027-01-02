@@ -28,6 +28,7 @@
   "offline-start.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "partner-dashboard.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "partner.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
+  "passkey-asset-details.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "passkey-btc-amount.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "passkey-business-history-cases.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "passkey-business-history.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },

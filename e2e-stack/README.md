@@ -351,7 +351,7 @@ so:
   case of `specs/passkey-spark-identity-proof.spec.ts`, the password wallet cases of
   `specs/passkey-last-passkey.spec.ts` and `specs/passkey-exit.spec.ts`, and the password wallet case of
   `specs/wallet-entry-points.spec.ts` (the password wallet's helpers are in `specs/fixtures/password-wallet.ts`),
-  the Bitcoin case of `specs/passkey-open-crypto-pay.spec.ts`,
+  `specs/passkey-asset-details.spec.ts`, the Bitcoin case of `specs/passkey-open-crypto-pay.spec.ts`,
   `specs/passkey-unconfirmed-forward.spec.ts`, the speed-up specs `specs/passkey-speed-up.spec.ts`, `-races`,
   `-incoming` and `-history` and the on position of `specs/passkey-speed-up-switch.spec.ts`;
 - the three onchain cases that need STG's switches (`transactionPasskeyConfirmation` off, in

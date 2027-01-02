@@ -91,7 +91,7 @@ function mergeHeaders(rules: Rule[], path: string): Map<string, string> {
 const effectiveHeaders = (path: string) => mergeHeaders(RULES, path);
 
 const WALLET_PATTERNS = ['/wallet', '/wallet/*'];
-const WALLET_ROUTES = WALLET_ROUTE_TEMPLATES.map((route) => route.replace(':txid', 'f00d'));
+const WALLET_ROUTES = WALLET_ROUTE_TEMPLATES.map((route) => route.replace(':txid', 'f00d').replace(':asset', 'BTC'));
 
 function cspDirectives(policy: string): Record<string, string[]> {
   return Object.fromEntries(

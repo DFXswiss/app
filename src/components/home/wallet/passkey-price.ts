@@ -49,6 +49,23 @@ export function forgetWalletCurrency(): void {
   }
 }
 
+// Switch walletDataCentral on: the currency wallet-api answered last for the open session (`token`), in this tab's memory
+// only, so a page of the same session need not wait for the settings before it asks for values in that currency.
+// wallet-client.ts notes it with every settings answer; it goes with the session (setOpenPasskey).
+let known: { token: string; currency: WalletCurrency } | undefined;
+
+export function noteWalletCurrency(token: string, currency: WalletCurrency): void {
+  known = { token, currency };
+}
+
+export function knownWalletCurrency(token: string): WalletCurrency | undefined {
+  return known?.token === token ? known.currency : undefined;
+}
+
+export function dropKnownWalletCurrency(): void {
+  known = undefined;
+}
+
 export function formatWalletAmount(value: number, locale: string): string {
   return new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
 }
