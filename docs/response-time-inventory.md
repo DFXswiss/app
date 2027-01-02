@@ -314,6 +314,31 @@ The calls of DFXswiss/app#2693 (EVM assets in the purchase and the sale of the D
   [response-times.csv](response-times.csv) is of the Bitcoin offer alone. Run that delivers the figure: the full-stack
   E2E with a volume like production's, once its wallet-api has the family `evm` on. Entered by DFXswiss/app#2693.
 
+The calls of an OpenCryptoPay payment in the DFX Web Wallet (DFXswiss/app#2698, wallet-api's feature `openCryptoPay`),
+all under `/v1/wallet/open-crypto-pay/payments`. Every one is sent after an action of the visitor in the view of a
+payment link, on `/wallet/send` or on the page of its transaction:
+
+| Call                        | Waited for by                                          | wallet-api alone, ms | Maximum ms |
+| --------------------------- | ------------------------------------------------------ | -------------------: | ---------: |
+| `POST` (a new payment)      | the view after a scanned, pasted or typed link         |                  9.9 |        500 |
+| `GET /:id`                  | the view while wallet-api works or the payment is sent |                  6.0 |     20,500 |
+| `POST /:id/renew`           | the view after **Get a new offer**                     |                 11.2 |        500 |
+| `POST /:id/select`          | the view after the choice of a way to pay              |                 44.5 |        500 |
+| `POST /:id/prepare`         | the review of a payment on the Bitcoin network         |                 67.7 |        500 |
+| `POST /:id/submit`          | the end of that payment, after **Confirm and send**    |                 21.0 |        500 |
+| `POST /:id/recover/prepare` | the review after **Take the bitcoin back**             |                 32.6 |        500 |
+| `POST /:id/recover/submit`  | the end of that recovery, after **Confirm and send**   |                 29.8 |        500 |
+
+- The times are single measurements of DFXswiss/wallet-api (the files of `docs/response-times/` at `d81c6465`,
+  2026-12-31) on its small test data, which is no proof for production's volume. The `GET` is a long poll; its maximum
+  and reason stand under [Calls with a higher maximum](#calls-with-a-higher-maximum).
+- Reason they are not measured here: the time at front-api at a volume like production's comes only from a full-stack run
+  with such a volume, a heavy run the owner holds. In the harness the DFX API offers a payment link no way to pay that
+  the wallet serves, so only the first two calls are reached there at all (`e2e-stack/specs/passkey-open-crypto-pay.spec.ts`).
+- Run that delivers the figures: a full-stack run at a volume like production's that records the times of single calls,
+  once the DFX API and the wallet-api of the harness offer a method; cases 1 to 5 of that spec send all eight. Entered by
+  DFXswiss/app#2771.
+
 The pages and calls of DFXswiss/app#2180 are measured as [response-time-rule.md](response-time-rule.md), section 2, says
 (the full-stack harness, the desktop profile, from the navigation to the frame in which the content selector is visible,
 at the production volume the run is given).
@@ -494,10 +519,11 @@ reason from there: a difference is a defect of the row here.
 
 Three calls below have no row in the CSV file of DFXswiss/backend; their maximum and reason stand in its
 `scripts/response-times/requests.jsonl`: `GET /v1/lnurlp/wait/:id`, `GET /v1/paymentLink/payment/wait` and
-`POST /v1/buy/personalIban`. Those of the other eight stand in `docs/response-times.csv` of the repository named.
+`POST /v1/buy/personalIban`. Those of the other nine stand in `docs/response-times.csv` of the repository named.
 
 Compared on 2026-12-31 with `develop` of DFXswiss/backend at `be6feebf` and of DFXswiss/wallet-api at `0fe8f695`: every
-value and reason is the same.
+value and reason is the same. The call of an OpenCryptoPay payment was compared on 2027-01-01 with wallet-api at
+`d81c6465`.
 
 | Call                                                                       | Maximum ms | Reason                                                                                                                                                                                                                                                          | Defined by          |
 | -------------------------------------------------------------------------- | ---------: | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
@@ -511,6 +537,7 @@ value and reason is the same.
 | `GET /v1/plp` (the short form of the same call, from a link that holds it) |     11,500 | held wait of 10 s for a pending payment and at most 1 s to the last poll (createPayRequest in payment-link.service.ts) plus the default for the answer                                                                                                          | DFXswiss/backend    |
 | `POST /v1/buy/personalIban` (`/buy/personal-iban`)                         |     31,500 | waits at most 30 s for the answer of the worker and at most 1 s to the last poll (ANSWER_TIMEOUT_MS in worker-command.service.ts) plus the default for the answer                                                                                               | DFXswiss/backend    |
 | `GET /v1/wallet/lnurl/lookups/:id` (Spark wallet)                          |     20,500 | long poll: waits on purpose up to waitSeconds (at most 20 s) for the result of the lookup; 500 ms for its own work                                                                                                                                              | DFXswiss/wallet-api |
+| `GET /v1/wallet/open-crypto-pay/payments/:id` (OpenCryptoPay)              |     20,500 | long poll: waits on purpose up to waitSeconds (at most 20 s) for the sync service; 500 ms for its own work                                                                                                                                                      | DFXswiss/wallet-api |
 | `GET /v1/wallet/spark/sign-requests` (Spark wallet)                        |     25,500 | long poll: waits on purpose up to waitSeconds (at most 25 s) for a sign request; 500 ms for its own work                                                                                                                                                        | DFXswiss/wallet-api |
 
 ## How it was measured

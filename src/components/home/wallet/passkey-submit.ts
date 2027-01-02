@@ -225,6 +225,12 @@ interface SubmitAnswer {
   status?: WalletBitcoinSubmitResponse['status'];
 }
 
+// Whether a submit failure has an unknown outcome and wallet-api refused the confirmation of the last attempt: submitting
+// it again is refused the same way, so only wallet-api's record of the payment says how it stands.
+export function confirmationRefused(error: unknown): boolean {
+  return submitFailureCode(error) === 'submit-unknown' && CONFIRMATION_REFUSALS.has(refusalCode(error) ?? '');
+}
+
 // What a retry needs of the BitcoinSend that kept the payment.
 export interface KeptPaymentSender<P, S> {
   submit(
@@ -386,7 +392,7 @@ export async function retryKeptPayment<P extends { prepare: { prepareId: string 
   sender: KeptPaymentSender<P, S>,
   failure: KeptSubmitFailure<P, S>,
 ): Promise<SubmitAnswer> {
-  if (failure.code === 'submit-unknown' && CONFIRMATION_REFUSALS.has(refusalCode(failure) ?? '')) {
+  if (confirmationRefused(failure)) {
     let answer: Omit<SubmitAnswer, 'alreadySubmitted'>;
     try {
       answer = await sender.outcome(failure.prepared.prepare.prepareId);
@@ -414,7 +420,7 @@ export function paymentFailure(error: unknown): PaymentFailure {
   const code = submitFailureCode(error);
   const refusal = paymentRefusal(error);
   if (code === 'submit-unknown') {
-    const sentence = CONFIRMATION_REFUSALS.has(refusalCode(error) ?? '') ? undefined : refusal?.userMessage;
+    const sentence = confirmationRefused(error) ? undefined : refusal?.userMessage;
     return { text: sentence ?? staleChainSentence(error) ?? PAYMENT_MAY_HAVE_BEEN_SENT, retry: true };
   }
   if (refusal) return { text: refusal.userMessage, retry: code === 'submit-refused' && refusal.retryable };
