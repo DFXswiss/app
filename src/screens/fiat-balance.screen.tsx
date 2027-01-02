@@ -30,10 +30,14 @@ import {
   keptSellPayment,
 } from '../components/home/wallet/passkey-session';
 import {
+  endedNote,
+  keptPaymentTxid,
   PAYMENT_NOT_FINAL_HINT,
   PAYMENT_RESUBMIT_HINT,
-  keptPaymentTxid,
+  paymentAlreadyOut,
   paymentFailure,
+  paymentRefusal,
+  prepareEnded,
   sentNotFinal,
   submitFailureCode,
 } from '../components/home/wallet/passkey-submit';
@@ -52,6 +56,7 @@ import { useLayoutOptions } from '../hooks/layout-config.hook';
 import { useNavigation } from '../hooks/navigation.hook';
 import { useTxHelper } from '../hooks/tx-helper.hook';
 import { mapWalletErrorMessage, PENDING_WALLET_REQUEST_HINT } from '../util/pending-wallet-request';
+import { compareSale, SALE_QUOTE_CHANGED, salePrepareEnded, shownSale } from '../util/sell-failure';
 
 // The DFX order pages of the EUR and CHF balances (/wallet/fiat-balance?action=…&currency=…). The passkey wallet shows
 // the balances from wallet-api and opens this page after the DFX login. Each action is one order on the DFX API; the API
@@ -177,10 +182,10 @@ export function formatAssetAmount(value: number, locale: string): string {
 
 // The plain transfer of a sale for the transaction helper: the full asset of the API's asset list, the amount and the
 // deposit address. Without an id, gasless data or a prepared deposit transaction the helper takes its plain transfer
-// path and never confirms an order of the /sell route. undefined: the asset is not one the session can send, or the API
-// named no deposit address (optional in its answer).
+// path and never confirms an order of the /sell route. undefined: the asset is not one the session can send on the network
+// the page shows, or the API named no deposit address (optional in its answer).
 export function plainTransfer(info: FiatBalanceSell, assets: Asset[]): Sell | undefined {
-  const asset = assets.find((candidate) => candidate.id === info.asset.id);
+  const asset = assets.find(({ id, blockchain }) => id === info.asset.id && blockchain === info.asset.blockchain);
   if (!asset || !info.depositAddress) return undefined;
   const transfer: Pick<Sell, 'asset' | 'amount' | 'depositAddress'> = {
     asset,
@@ -199,15 +204,10 @@ export const KEPT_PAYMENT_WAITS =
 const WALLET_INSUFFICIENT_FUNDS = 'InsufficientFunds';
 
 // The refusals of @dfx.swiss/wallet's re-check between the confirmation and the signature (2.0.0-beta.10,
-// DFXswiss/packages#405): the prepare was released, changed or expired, or the app's check before the signature
-// refused (wallet-client.ts openSessionCheck). Nothing was signed. Their `message` is the package's English sentence,
-// so the page shows the wallet's text of the code (passkeyErrorText) instead; other errors keep their path below.
-const DEVICE_SIGN_REFUSALS: ReadonlySet<string> = new Set([
-  'prepare-expired',
-  'prepare-changed',
-  'sign-check-refused',
-  'send-cancelled',
-]);
+// DFXswiss/packages#405): the prepare was released or changed, or the app's check before the signature refused
+// (wallet-client.ts openSessionCheck). Nothing was signed. Their `message` is the package's English sentence, so the page
+// shows the wallet's text of the code (passkeyErrorText) instead; other errors keep their path below.
+const DEVICE_SIGN_REFUSALS: ReadonlySet<string> = new Set(['prepare-changed', 'sign-check-refused', 'send-cancelled']);
 
 // The text of a failed wallet payment of a sale, read like the passkey desk reads it (paymentErrorText of
 // passkey-transfer.tsx): a failure after signing shows wallet-api's sentence or the text of its submit code
@@ -215,10 +215,15 @@ const DEVICE_SIGN_REFUSALS: ReadonlySet<string> = new Set([
 // text and is translated with it (screens/home); a payment the wallet cannot fund gets a sentence of this page, and an
 // error without a message this page's fallback.
 export function walletPaymentText(error: unknown, translate: (namespace: string, key: string) => string): string {
+  // The prepared payment can no longer be sent and nothing was sent; the next click prepares it again.
+  if (prepareEnded(error)) return salePrepareEnded(translate, endedNote(error));
   if (submitFailureCode(error)) return translate('screens/home', paymentFailure(error).text);
   if (fiatErrorCode(error) === WALLET_INSUFFICIENT_FUNDS) {
     return translate(SCREEN, 'Your wallet does not hold enough for this payment and its network fee.');
   }
+  // wallet-api's refusal before the signature: its sentence, never its code (the `message` of its ApiException).
+  const sentence = paymentRefusal(error)?.userMessage;
+  if (sentence !== undefined) return translate('screens/home', sentence);
   // The device refused to sign after the confirmation (DEVICE_SIGN_REFUSALS): the wallet's text of the code.
   const refusal = DEVICE_SIGN_REFUSALS.has(fiatErrorCode(error) ?? '') ? passkeyErrorText(error) : undefined;
   if (refusal !== undefined) return translate('screens/home', refusal);
@@ -649,11 +654,15 @@ function SellPanel({ currency }: PanelProps): JSX.Element {
   const [paying, setPaying] = useState(false);
   const [paid, setPaid] = useState<string>();
   const [paymentError, setPaymentError] = useState<unknown>();
+  // The newest quote was not what the page showed: the page says so, beside the new one or on the form.
+  const [quoteChanged, setQuoteChanged] = useState(false);
+  // The request for the newest quote failed at the confirmation: the DFX API's answer, no failure of the payment.
+  const [quoteFailure, setQuoteFailure] = useState<Failure>();
   // From a failure after signing on, Try again submits only the kept transaction again (resubmitSellPayment), never a new
   // payment, until it went through or wallet-api refused it for good (paymentFailure(error).retry false): then nothing
   // was sent and it is dropped. A kept payment found on mount is shown alone, with its sale and Try again.
   const [kept, setKeptState] = useState<KeptFiatSale | undefined>(keptFiatSale);
-  const [restored] = useState(() => kept?.fiatSale);
+  const [restored, setRestored] = useState(() => kept?.fiatSale);
   function setKept(next: KeptFiatSale | undefined): void {
     const session = getOpenPasskey();
     if (next && session) keepSellPayment(session, next);
@@ -665,10 +674,46 @@ function SellPanel({ currency }: PanelProps): JSX.Element {
   const saleCurrency = restored?.currency ?? currency;
   const shownError = paymentError ?? kept?.failure;
 
-  // `transfer` is the new payment of `sale`; with a kept payment only that one is submitted again.
+  function backToForm(): void {
+    order.reset();
+    setRestored(undefined);
+    setPaymentError(undefined);
+  }
+
+  // `transfer` is the new payment of `sale`; with a kept payment only that one is submitted again. The passkey wallet asks
+  // the DFX API for the sale's newest quote first and pays only one that is exactly what the page shows (compareSale);
+  // otherwise nothing is sent.
   async function pay(sale: FiatBalanceSell, transfer: Sell): Promise<void> {
     setPaying(true);
+    setQuoteChanged(false);
+    setQuoteFailure(undefined);
     try {
+      if (!kept && activeWallet === WalletType.PASSKEY) {
+        // The amount as it was entered, never the answer's rounded one (compareSale); a restored sale has only that.
+        const amount = parsed ?? sale.amount;
+        let newest: FiatBalanceSell;
+        try {
+          newest = await sell({ assetId: sale.asset.id, currency: saleCurrency, amount });
+        } catch (caught) {
+          setPaymentError(undefined);
+          setQuoteFailure(failureOf(caught));
+          return;
+        }
+        // Credited to the balance of this page: it shows no payout account, so a quote that names one is never paid, and
+        // neither is one in another currency.
+        const compared = compareSale(newest, shownSale(sale, { account: undefined }));
+        const answer = compared === 'same' && newest.currency.name !== saleCurrency ? 'other' : compared;
+        if (answer !== 'same') {
+          if (answer === 'other') {
+            backToForm();
+          } else {
+            setPaymentError(undefined);
+            await order.submit(async () => newest);
+          }
+          setQuoteChanged(answer !== 'refused');
+          return;
+        }
+      }
       const txid = kept ? await resubmitSellPayment(kept.failure) : await sendTransaction(transfer);
       setKept(undefined);
       setPaymentError(undefined);
@@ -767,7 +812,7 @@ function SellPanel({ currency }: PanelProps): JSX.Element {
   }
 
   // A sale the API refused: its reason and the way back to the form, never the address or an instruction to pay.
-  if (info && !info.isValid) {
+  if (info && (!info.isValid || info.error)) {
     return (
       <StyledVerticalStack gap={4} full>
         <FailureView
@@ -776,12 +821,18 @@ function SellPanel({ currency }: PanelProps): JSX.Element {
         <StyledButton
           width={StyledButtonWidth.FULL}
           label={translate(SCREEN, 'Change the sale')}
-          onClick={order.reset}
+          onClick={backToForm}
         />
         <BackToWallet />
       </StyledVerticalStack>
     );
   }
+
+  const changedNote = quoteChanged && (
+    <p role="status" className="text-dfxGray-800">
+      {translate('screens/sell', SALE_QUOTE_CHANGED)}
+    </p>
+  );
 
   if (info) {
     // The kept payment is the one to submit again; without one, the plain transfer of the sale is a new payment.
@@ -791,16 +842,21 @@ function SellPanel({ currency }: PanelProps): JSX.Element {
         <div className="rounded-md bg-dfxGray-300/50 px-4 py-2" data-testid="fiat-sell-details">
           <Row
             label={translate(SCREEN, 'You send')}
-            value={`${formatAssetAmount(info.amount, locale)} ${info.asset.name}`}
+            value={`${formatAssetAmount(info.amount, locale)} ${info.asset.name} (${info.asset.blockchain})`}
           />
-          {/* The API answers the target currency as an object (FiatDto); the sale is in the currency of this page, or of
-              the restored sale. */}
+          {/* The payout in the currency the API answered (FiatDto), never the number of one currency with the name of
+              another; pay() pays only one in the currency of this page, or of the restored sale. */}
           <Row
             label={translate(SCREEN, 'You receive about')}
-            value={formatFiat(info.estimatedAmount, saleCurrency, locale)}
+            value={formatFiat(info.estimatedAmount, info.currency.name as FiatBalanceCurrency, locale)}
           />
-          {info.depositAddress && <Row label={translate(SCREEN, 'Deposit address')} value={info.depositAddress} />}
+          {/* No address next to a payment that is out already, or a kept one that may be: a transfer would pay twice. */}
+          {info.depositAddress && !kept && !paymentAlreadyOut(shownError) && (
+            <Row label={translate(SCREEN, 'Deposit address')} value={info.depositAddress} />
+          )}
         </div>
+        {changedNote}
+        {quoteFailure && <FailureView failure={quoteFailure} />}
         {shownError !== undefined && (
           <StyledVerticalStack gap={2} full>
             <ErrorHint message={walletPaymentText(shownError, translate)} />
@@ -809,7 +865,8 @@ function SellPanel({ currency }: PanelProps): JSX.Element {
             )}
           </StyledVerticalStack>
         )}
-        {payment && canSendTransaction() ? (
+        {/* wallet-api says that the payment of this sale is out already: neither a second one nor a transfer by hand. */}
+        {paymentAlreadyOut(shownError) ? null : payment && canSendTransaction() ? (
           <StyledButton
             width={StyledButtonWidth.FULL}
             label={kept ? translate('screens/home', 'Try again') : translate(SCREEN, 'Pay from wallet')}
@@ -837,13 +894,18 @@ function SellPanel({ currency }: PanelProps): JSX.Element {
       </p>
       <AssetField assets={assets} value={assetId} onChange={setAssetId} />
       <AmountField label={translate(SCREEN, 'Amount of the asset')} value={amount} onChange={setAmount} />
+      {changedNote}
       {order.failure && <FailureView failure={order.failure} />}
       <StyledButton
         width={StyledButtonWidth.FULL}
         label={translate(SCREEN, 'Continue')}
         isLoading={order.busy}
         disabled={parsed === undefined || !assetId}
-        onClick={() => void order.submit(() => sell({ assetId: Number(assetId), currency, amount: parsed as number }))}
+        onClick={() => {
+          setQuoteChanged(false);
+          setQuoteFailure(undefined);
+          void order.submit(() => sell({ assetId: Number(assetId), currency, amount: parsed as number }));
+        }}
       />
       <BackToWallet />
     </StyledVerticalStack>

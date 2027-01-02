@@ -973,17 +973,25 @@ build with the switch off has it.
   what they showed until the next event, the focus or a reload. A refused payment shows on the desk all the same, since it
   comes from the account answer. That these reads are not repeated remains a defect under point 8 of the
   [hard rule on events](#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based). While the browser is offline none of this runs, so the offline view sends nothing: the stream
-  closes, no retry, poll or load starts, and back online the stream opens again and the screens load once. It has no route and no menu entry; `src/__tests__/passkey-live.test.tsx` tests both positions, and
+  closes, no retry, poll or load starts, and back online the stream opens again and the screens load once. A config
+  that cannot be read opens the stream at once, so that the page is never without events (a wallet-api with the feature
+  off refuses it with 403), and is read again like a stream that failed (1 s, 2 s, 4 s ... up to 30 s, with jitter, only
+  while the tab is visible and the browser online); its answer keeps the stream or, without `features.liveUpdates`, ends
+  it. A config refused with 401 or 403 is not read again and opens no stream.
+  It has no route and no menu entry; `src/__tests__/passkey-live.test.tsx` tests both positions, and
   `src/__tests__/passkey-desk.test.tsx`, `src/__tests__/passkey-tx-detail.test.tsx`,
   `src/__tests__/passkey-business-detail.test.tsx` and `src/__tests__/passkey-business-history.test.tsx` the background
   loads. `e2e-stack/specs/passkey-wallet.spec.ts` shows a payment unconfirmed and then confirmed without a page reload.
   Under the [hard rule on events](#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based) an open wallet
-  that runs without the stream is a defect. The load every 60 seconds is the safety net of point 6 of that rule: a stream
+  that runs without the stream is a defect. The load every 60 seconds is the safety net of point 6 of that rule, which no
+  page may depend on: a stream
   that ended or failed is tried again after at most 30 seconds, one without a byte for 45 seconds counts as ended, and the
   `ready` of the new stream delivers what was missed, and a change of the balance,
   the chain rows or a payment (its status, its cancellation or its faster version) that the load finds first is logged as
   a defect of the event path (`noteNews`, without data of the wallet). It does not yet compare the merged history, the portfolio and the fiat balances, which remains a defect
-  under point 8.
+  under point 8. The background
+  loads on focus and on the tab's return start before the config answers; its answer only opens or ends the stream and
+  drops no pending load.
 - `buyPriceEstimate` (price on the buy page while verification is required): when it is on and the account's quote is
   refused with a quote error that verification, personal data, a limit request, a recommendation or an email lifts
   (`ESTIMATE_QUOTE_ERRORS` in `src/hooks/buy-estimate.hook.ts`), the buy page still shows "You get about", the rate and
@@ -1289,10 +1297,55 @@ cover API data with and without the feature.
   confirmation that is not a payment, `confirmWithPassword`. Every such `BitcoinSend` also carries the app's check
   between that confirmation and the signature (`beforeSign` of DFXswiss/packages#405, `openSessionCheck` of
   `wallet-client.ts`): it signs only while the session the send was built for is still open in this tab and its key
-  ring is not wiped. It asks wallet-api nothing; the package re-checks the prepare itself (`prepare-expired`,
-  `prepare-changed`). A new flow that signs through a `BitcoinSend` of `wallet-client.ts` gets both, and shows the texts
-  of `sign-check-refused`, `prepare-expired` and `prepare-changed` (`passkey-error-text.ts`, or its own words as Cancel
-  payment does).
+  ring is not wiped. It asks wallet-api nothing; the package re-checks the prepare itself (`prepare-changed`). A new
+  flow that signs through a `BitcoinSend` of `wallet-client.ts` gets both, and shows the texts of `sign-check-refused`
+  and `prepare-changed` (`passkey-error-text.ts`, or its own words as Cancel payment does).
+  A prepared Bitcoin payment has no time limit: no page counts one down, ends a review after a time or reads the
+  device's clock or `expiresAt` for it. Only an answer that it can no longer be sent ends it (`prepareEnded` of
+  `passkey-submit.ts`: 410 `PrepareExpired`, 404 `PrepareNotFound`, the package's `prepare-expired`). Nothing was sent
+  then, and the page prepares the same payment again, once, and shows it with what changed for a new confirmation; it
+  never sends the new one without that, and never prepares again while the outcome of a submit is unknown
+  (`submit-unknown`) or for 409 `PaymentUnresolved`, `PrepareAlreadySubmitted`, `OpenCryptoPayUnresolved`,
+  `OpenCryptoPayNotRecoverable`, `AccountSyncPending` or `TooManyAddresses` (an address of the payment is not synced: the
+  page shows wallet-api's sentence, and Try again of a signed payment submits exactly that one again), nor for 503
+  `ChainSyncStale` (the chain data is not current: the same signed payment is offered again). 409 `PaymentSpedUp` and
+  `PaymentCancelled` of a submit are final: the payment was made by a faster version, or cancelled. `PaymentUnresolved`
+  with `reason` `alreadySent` (DFXswiss/wallet-api#430: the prepare built exactly a transaction that was sent before) is
+  final too: every page shows its own sentence (`passkeyAlreadySent`), and none waits for it or prepares again by itself.
+  The send page then offers no other fee, no other amount and no Try again (`refusalRemedy` `sent`), as each would be a
+  second payment: only a speed-up or a cancellation changes the payment that is out.
+  422 `BroadcastRejected` with `reason` `refusedAfterSent` (the network had taken the transaction and now refuses it, so it
+  may still be confirmed) never leads to a second payment either (`passkeyRefusedAfterSent`; a send, a sale and a payment
+  of an imported wallet show it as sent with an open outcome, see below); Cancel payment and Speed up say it in their own
+  words and read wallet-api's status again, never that the cancellation or speed-up was not sent.
+  After one of these two reasons, `PaymentSpedUp` or `PrepareAlreadySubmitted` (`paymentAlreadyOut`) a page of a sale
+  offers neither a second payment of that order, also
+  not after Back and Continue (`useSellPayment` remembers the order), nor its deposit address. The view of a payment link
+  then offers only Back, no new offer and no other way to pay, also when the link is read again in this tab
+  (`keepOpenCryptoPayOut`), until wallet-api names the state of that payment. The gate hands these
+  refusals of `confirm/begin`, and `SpendLockBusy`, on as they are
+  (`NOT_THE_PASSKEY`): none of them is a failure of the passkey. A submit answered with `queued` or `broadcast` and
+  `alreadySubmitted` is a sent payment, also when another prepare queued the identical transaction. wallet-api's `reason`
+  (`superseded`, `inputsSpent`, `feeTooLow`) adds a sentence on the cause (`endedNote`); without one, or for a reason the
+  app does not know, the page says only that the payment was prepared again. A send, a sale and a payment of
+  an imported wallet are never prepared again for a refusal of the node (422 `BroadcastRejected`, whatever its `reason`)
+  nor for `PaymentSpedUp`: a refusal does not prove that no node has the payment, and a new one may spend other coins. They
+  are shown as sent with an open outcome, or kept as unknown where wallet-api names no row of them (`checkedSubmit`). Only
+  the first submit of a cancellation or a speed-up, which spend the coins of the payment they replace, and of a payment
+  request that wallet-api then still names as unpaid read `BroadcastRejected` with `feeTooLow` or `inputsSpent` as the end
+  of the prepared payment (`sendEnded`); Try again never does. The package (DFXswiss/packages#451) asks for a second
+  confirmation when wallet-api refuses the first one, and keeps the signed payment when that one is declined
+  (`confirmation-failed`); it also keeps a payment that 409 `PaymentUnresolved` or `AccountSyncPending` stopped before the
+  signature. `gatedSend` gives both up on wallet-api (`giveUpUnsent`), and never the other payment that
+  `PaymentUnresolved` names; the page shows the reason, as after a declined first confirmation. The package also reports
+  the end of the quote of a payment request (410 `OpenCryptoPayExpired`) as `prepare-expired`, with wallet-api's refusal
+  as its `cause`: the code of the refusal decides, and such a payment is never prepared again, only started anew. A sale
+  asks the DFX API for its quote again at the confirmation, by the side the customer entered (`SaleAsked` of
+  `sell-failure.ts`), and pays only when it equals what the page shows at that click: asset, network, amount, deposit
+  address, payout, its currency and the account it goes to. `/sell`, `/wallet/sell`, `/sell/info` and the fiat balance
+  all take the shown values from `shownSale` and compare with `compareSale`; a new sale page does too. A new amount or
+  payout, also a better one, is shown for a new confirmation. A quote that differs in anything else is never adopted:
+  nothing is sent and the page goes back to the entry.
   - How the gate reads the switch: when a payment reaches it, from the last config answer this tab saw for the session
     (the desk and the transaction page hand over the config they load anyway, `rememberWalletConfig`), else from its
     own `GET /v1/wallet/config`. Not loaded yet: the gate loads it before anything is signed. Not loadable: the gate
@@ -3256,7 +3309,7 @@ on the app's password wallet (switch `passwordWallet`), because an e-mail accoun
   with your passkey" (owner decision of 2026-12-15): every failure of the e-mail gate and every refused submit of an
   e-mail session is marked (`markPasswordConfirmation` of `passkey-error-text.ts`, put on by `emailTransactionGate` and
   `gatedSend`), and a marked error whose code's text speaks of the passkey (the package's `confirmation-mismatch`,
-  `confirmation-required`, `confirmation-unavailable`, `credential-required`, wallet-api's
+  `confirmation-required`, `confirmation-unavailable`, `confirmation-failed`, `credential-required`, wallet-api's
   `TransactionConfirmationRequired` and `TransactionConfirmationInvalid`) shows "The payment could not be confirmed.
   Nothing was sent. Please try again.", which also replaces wallet-api's own sentence of such a refusal. The codes
   stay, so the retry of a kept payment and the state of the switch work as for a passkey session, and a passkey
