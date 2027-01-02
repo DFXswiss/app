@@ -102,6 +102,9 @@ describe('Sitemap personal-iban navigation', () => {
         'href',
         '/hardware-key/add',
       );
+      expect(
+        screen.getByRole('link', { name: 'Approve your YubiKey for the dashboard (/hardware-key/approve)' }),
+      ).toHaveAttribute('href', '/hardware-key/approve');
     });
   });
 

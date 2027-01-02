@@ -30,9 +30,9 @@
  * (`Browser_LocalNetworkPermissionMissing`) has no case: see docs/test-architecture.md, "The Trezor cases of the
  * hardware wallet page replace Trezor Suite and have no device".
  *
- * BitBox02: the maker's real library of the page's signer talks to a firmware simulator of the maker (compose.yml,
- * bitbox02-a) through a `navigator.hid` whose reports the test process relays (fixtures/bitbox02-hid.ts). The page
- * pairs, reads the account key and sends it to wallet-api as for the Trezor. This is proof 1 of
+ * BitBox02: the real `@bitboxswiss/bitbox-api` of the page's signer talks to a firmware simulator of the maker
+ * (compose.yml, bitbox02-a) through a `navigator.hid` whose reports the test process relays (fixtures/bitbox02-hid.ts).
+ * The page pairs, reads the account key and sends it to wallet-api as for the Trezor. This is proof 1 of
  * docs/own-key-wallets.md, section 8.2; the others are in bitbox02-simulator.spec.ts. With a simulator whose firmware is
  * below the lowest one the wallet package supports (bitbox02-old) the page asks for the update and sends wallet-api no
  * account key. In the last case the relay holds a request of the connect back, as a device that waits for its user, and
@@ -351,10 +351,9 @@ test.describe('Hardware wallets with wallet-api', () => {
 
     const bitbox = await chooseDevice(page, 'BitBox02');
     await bitbox.getByRole('button', { name: connectWithUsb('BitBox02') }).click();
-    await expect(bitbox.getByRole('alert')).toHaveText(
-      'The firmware of this BitBox02 is too old. Update it in the BitBoxApp and try again.',
-      { timeout: 60_000 },
-    );
+    await expect(bitbox.getByRole('alert')).toHaveText('Update the firmware of your BitBox02 in the BitBoxApp.', {
+      timeout: 60_000,
+    });
     // The page connects again after the update: the button is back, and no account key went to wallet-api.
     await expect(bitbox.getByRole('button', { name: connectWithUsb('BitBox02') })).toBeEnabled();
     await expect(page.getByRole('heading', { name: 'Your hardware wallet accounts' })).toHaveCount(0);

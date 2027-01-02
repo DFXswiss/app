@@ -108,9 +108,9 @@ interface ImportRouteState {
   // The import's BIP-84 addresses, receive before change; its coins lie on the first one.
   addresses: string[];
   prepare: 'ok' | 'insufficient';
-  // `refused`: wallet-api never took the payment. `ended`: wallet-api answers that the prepared payment can no longer be
-  // sent (410 PrepareExpired). `network-refused`: it took the payment and the Bitcoin network refused the last attempt
-  // (with a rejected `sentRow` in the account answer).
+  // `refused`: wallet-api never took the payment (400 TransactionConfirmationInvalid). `ended`: wallet-api answers that
+  // the prepared payment can no longer be sent (410 PrepareExpired). `network-refused`: it took the payment and the
+  // Bitcoin network refused the last attempt (with a rejected `sentRow` in the account answer).
   submit: 'ok' | 'hold' | 'unknown' | 'unresolved' | 'refused' | 'ended' | 'network-refused';
   // The row of the prepared payment in the import's account answer, once wallet-api has taken it.
   sentRow?: Record<string, unknown>;
@@ -319,12 +319,12 @@ async function installImportRoutes(page: Page, options: ImportRouteOptions = {})
         return fulfillJson(route, unresolved, 409);
       }
       if (state.submit === 'refused') {
-        const expired = {
-          ...refusal(410, 'PrepareExpired'),
-          userMessage: 'This payment has expired. Nothing was sent. Please start it again.',
+        const invalid = {
+          ...refusal(400, 'TransactionConfirmationInvalid'),
+          userMessage: 'The confirmation of this payment is not valid. Nothing was sent.',
           retryable: false,
         };
-        return fulfillJson(route, expired, 410);
+        return fulfillJson(route, invalid, 400);
       }
       if (state.submit === 'network-refused') {
         const final = {

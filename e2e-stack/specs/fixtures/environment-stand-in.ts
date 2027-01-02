@@ -27,6 +27,11 @@ import { SLOW_MS, type AllowedRequest, type EnvironmentAddresses } from './test-
 export const STAND_IN_NAME = 'stand-in';
 export const STAND_IN_COMMIT = '0123456789abcdef0123456789abcdef01234567';
 export const STAND_IN_SECRET = 'stand-in-secret-value';
+/**
+ * The account the stand-in page names in its error report. Ten digits, so a search for it in a text of the run finds
+ * the account alone: a port has at most five digits.
+ */
+export const STAND_IN_ACCOUNT_ID = 4242424242;
 const HARNESS_DIR = path.join(__dirname, '..', '..');
 export const CHECKS_DIR = path.join(__dirname, '..', 'environment-checks');
 
@@ -61,7 +66,7 @@ const page = (outside: string): string => `<!doctype html>
         stack: 'stand-in stack line',
         route: '/swap',
         version: 'stand-in-build',
-        accountId: 4242,
+        accountId: ${STAND_IN_ACCOUNT_ID},
       }),
     }).then((r) => r.status, () => 'blocked');
     const outside = await fetch('${outside}/elsewhere').then((r) => r.status, () => 'blocked');
@@ -293,6 +298,14 @@ export async function startStandIn(): Promise<StandIn> {
       // script whose download is cut on the way. The guard's own client fails it; the browser gets the abort `failed`.
       response.writeHead(200, { 'content-type': 'application/javascript', 'content-length': '1000' });
       response.write('/* cut */ ', () => setTimeout(() => request.socket.destroy(), 50));
+    } else if (url.pathname === '/static/js/main.0a1b2c3d.js') {
+      // A script file of a build, delivered as a script (environment-checks/failure-evidence.check.ts).
+      response.writeHead(200, { 'content-type': 'application/javascript' });
+      response.end("window.__standInPush = function (to) { window.history.pushState({ idx: 1 }, '', to); };\n");
+    } else if (url.pathname === '/static/js/7.0a1b2c3d.chunk.js') {
+      // The same form of address answered as a page, as an app's host answers a file it does not have.
+      response.writeHead(200, { 'content-type': 'text/html' });
+      response.end("window.__standInReplace = function (to) { window.history.replaceState({ idx: 1 }, '', to); };\n");
     } else if (url.pathname === '/v1/reset') {
       // Every first, third, ... request loses its connection before any answer: what a client may retry.
       resets += 1;
