@@ -477,7 +477,6 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
           wallet,
           challenge,
           replacesSession,
-          steps,
           withoutSession,
           addTo,
           webWallet,
@@ -506,7 +505,12 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
       throw e;
     }
 
-    if (!isTaken || !isNewest()) return;
+    if (!isTaken || !isNewest()) {
+      // Whoever ended the steps or closed the page knows that no sign-in happened. A sign-in that another sign-in or
+      // another session ended tells its caller so: it signed nothing in.
+      if ((steps && !steps.isCurrent()) || isSignInLeft(onSignMessage)) return;
+      throw ended(WalletLoginPhase.AUTH);
+    }
 
     setWallet(wallet);
     setActiveBlockchain(blockchain);
@@ -528,11 +532,10 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
     wallet?: WalletType,
     challenge?: string,
     replacesSession?: boolean,
-    steps?: LoginSteps,
     withoutSession?: boolean,
     addTo?: AddToAccount,
     webWallet?: AuthWalletType,
-    // whether the sign-in may still write its session; without it the steps decide
+    // whether the sign-in may still write its session; the sign-in of a link comes without it and always writes it
     mayTake?: () => boolean,
   ): Promise<string> {
     let authWallet = webWallet ?? (wallet && WalletTypeMap[wallet]);
@@ -572,40 +575,26 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
 
     // The API adds a special code sent with the login to the account, also to an existing one: the special code of
     // a link waits for the customer's confirmation after the login instead (special-code-confirmation.tsx, SEC-082).
-    // A guarded login (`steps`) takes the app's own call, which writes no session itself, so the session of an attempt
-    // that ended before the API answered is never written. A sign-in `withoutSession` takes it too: the SDK's sign-in
-    // always sends the current session. One with `addTo` takes it as well: the SDK's sign-in cannot name the account.
-    let session: string;
-    if (!challenge && !sentInviteKey && !steps && !withoutSession && !addTo) {
-      session = await api.authenticate(
-        address,
-        signature,
-        key,
-        undefined,
-        sentWallet,
-        sent.refcode,
-        authWallet,
-        sent.recommendationCode,
-        browserLanguage,
-      );
-    } else {
-      session = await authenticateWithChallenge(
-        address,
-        signature,
-        key,
-        undefined,
-        sentWallet,
-        sent.refcode,
-        authWallet,
-        sent.recommendationCode,
-        browserLanguage,
-        challenge,
-        sentInviteKey,
-        withoutSession,
-        ...((addTo ? [addTo] : []) as [AddToAccount?]),
-      );
-      if (mayTake ? mayTake() : !steps || steps.isCurrent()) updateSession(session);
-    }
+    // Every sign-in takes the app's own call, which writes no session itself: the session is written here, and only
+    // while the sign-in is still the current one, so the session of a sign-in that ended before the answer came is
+    // never written. Without a challenge, an invite key, `withoutSession` and `addTo` that call sends the request of
+    // the SDK's own sign-in, with the current session and its repeat after a 409.
+    const session = await authenticateWithChallenge(
+      address,
+      signature,
+      key,
+      undefined,
+      sentWallet,
+      sent.refcode,
+      authWallet,
+      sent.recommendationCode,
+      browserLanguage,
+      challenge,
+      sentInviteKey,
+      withoutSession,
+      ...((addTo ? [addTo] : []) as [AddToAccount?]),
+    );
+    if (!mayTake || mayTake()) updateSession(session);
     // The first sign-in with the key has redeemed the invite on the DFX API: the device deletes the key.
     if (sentInviteKey) inviteRedeemed(sentInviteKey);
     // Without the DFX API keeping it: the passkey wallet's own account has signed in with the invitation, and the API

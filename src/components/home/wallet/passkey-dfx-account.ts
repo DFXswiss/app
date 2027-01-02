@@ -4,6 +4,7 @@ import { useRef } from 'react';
 import { WalletType, useWalletContext } from '../../../contexts/wallet.context';
 import { useLoginAddress, type OpenAccount } from '../../../hooks/login-address.hook';
 import { AddToAccountRefused, type AddToAccountRefusal } from '../../../util/login-address.util';
+import { WalletLoginError, WalletLoginErrorKind } from '../../../util/wallet-login/wallet-login-error';
 import {
   ADD_SESSION_CHANGED,
   failedAdd,
@@ -129,6 +130,11 @@ export interface PasskeyDfxAccount {
   invitationPending: boolean;
 }
 
+// A sign-in that ended without signing in, because it was no longer the current one (wallet.context.tsx, login).
+function isEndedSignIn(error: unknown): boolean {
+  return error instanceof WalletLoginError && error.kind === WalletLoginErrorKind.CANCELLED;
+}
+
 export function dfxLoginAddress(keys: KeyRing): string {
   return keys.bitcoinAddress(0, DFX_LOGIN_INDEX).address;
 }
@@ -221,19 +227,25 @@ export function usePasskeyDfxAccount(invitation = false): PasskeyDfxAccount {
     // the caller stops (fails closed) instead of going on as after a sign-in.
     if (replaces && !replaceConfirmed) throw new DfxReplaceNotConfirmed();
     const sign = loginSigner(keys, address);
-    await login(
-      WalletType.PASSKEY,
-      address,
-      Blockchain.BITCOIN,
-      (_address, message) => sign(message),
-      undefined,
-      undefined,
-      replaces,
-      undefined,
-      // A sign-in that replaces a session or renews the wallet's own goes without the session the SDK holds: with it, the
-      // DFX API adds a new address to that session's account (another person's, or the merged one).
-      replaces || renew,
-    );
+    try {
+      await login(
+        WalletType.PASSKEY,
+        address,
+        Blockchain.BITCOIN,
+        (_address, message) => sign(message),
+        undefined,
+        undefined,
+        replaces,
+        undefined,
+        // A sign-in that replaces a session or renews the wallet's own goes without the session the SDK holds: with it,
+        // the DFX API adds a new address to that session's account (another person's, or the merged one).
+        replaces || renew,
+      );
+    } catch (error) {
+      // Another sign-in began or the device stores another session by now: this one signed nothing in and replaced
+      // nothing, as when the customer did not confirm the replacement.
+      throw isEndedSignIn(error) ? new DfxReplaceNotConfirmed() : error;
+    }
     if (due) invitationCarried.current = true;
     forgetFailedAdd(address);
   }
@@ -271,7 +283,9 @@ export function usePasskeyDfxAccount(invitation = false): PasskeyDfxAccount {
         account,
       );
       forgetFailedAdd(address);
-    } catch (error) {
+    } catch (caught) {
+      // Another sign-in began or the device stores another session by now: the session is no longer the one shown.
+      const error = isEndedSignIn(caught) ? new AddToAccountRefused('session-changed', false) : caught;
       const notice = error instanceof AddToAccountRefused ? ADD_REFUSED[error.reason] : undefined;
       rememberFailedAdd(address, { notice });
       if (!(error instanceof AddToAccountRefused)) throw error;

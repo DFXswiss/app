@@ -190,7 +190,14 @@ export function ConnectBase({
         if (!isMounted.current || (attempt && attemptRef.current !== attempt)) return;
 
         const typed = caught instanceof WalletLoginError ? caught : undefined;
-        if (typed?.kind === WalletLoginErrorKind.CANCELLED) return;
+        if (typed?.kind === WalletLoginErrorKind.CANCELLED) {
+          // The sign-in ended while this screen and its attempt are still the current ones (another sign-in began, or
+          // the device stores another session): the screen stops waiting and shows its content again, without an error.
+          attempt?.end();
+          setIsConnecting(false);
+          setShowSignHint(false);
+          return;
+        }
         const text = typed && boundedErrorText(typed);
         const e = text || !typed ? caught : (stepError ?? caught);
         attempt?.end();

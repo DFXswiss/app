@@ -838,6 +838,18 @@ describe('cancel, closing and drift', () => {
     expect(metrics()).toEqual([expect.objectContaining({ outcome: K.CANCELLED, phase: P.SIGNING })]);
   });
 
+  it('goes back to the wallet selection, without an error, when the sign-in ends while the screen still waits', async () => {
+    mockLogin.mockRejectedValue(new WalletLoginError(K.CANCELLED, P.AUTH));
+    announce({ uuid: 'rb', name: 'Rabby Wallet', rdns: 'io.rabby', provider: simulatedWallet() });
+
+    renderScreen();
+
+    await waitFor(() => expect(mockOnCancel).toHaveBeenCalledTimes(1));
+    expect(mockOnLogin).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(metrics()).toEqual([expect.objectContaining({ outcome: K.CANCELLED })]);
+  });
+
   it('ends the attempt when the screen closes and uses nothing it still waits for', async () => {
     const auth = deferred<string>();
     loginRunsSteps(() => auth.promise);

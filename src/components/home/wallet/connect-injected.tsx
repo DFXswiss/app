@@ -348,7 +348,15 @@ export default function ConnectInjected({
       if (attemptRef.current !== attempt || !isMounted.current) return;
 
       const error = toWalletLoginError(e, attempt.phase, window.navigator.onLine);
-      if (error.kind === WalletLoginErrorKind.CANCELLED) return;
+      if (error.kind === WalletLoginErrorKind.CANCELLED) {
+        // The sign-in ended while this attempt still runs (another sign-in began, or the device stores another
+        // session): the attempt ends, and the screen goes back to the wallet selection, without an error.
+        if (attempt.isActive) {
+          report(attempt, WalletLoginErrorKind.CANCELLED);
+          onCancel();
+        }
+        return;
+      }
 
       report(attempt, error.kind, error.code);
       // a rejection in the wallet is the user's cancel: back to the wallet selection, no error shown and no error

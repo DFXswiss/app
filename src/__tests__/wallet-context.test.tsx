@@ -56,7 +56,12 @@ jest.mock('@dfx.swiss/react', () => ({
     isInitialized: mockSessionInitialized,
     isLoggedIn: mockLoggedIn,
     logout: mockLogout,
-    authenticate: mockAuthenticate,
+    // like the SDK's own sign-in: it sends the plain sign-in and writes the session itself
+    authenticate: (...args: unknown[]) =>
+      Promise.resolve(mockAuthenticate(...args)).then((token: string) => {
+        mockUpdateSession(token);
+        return token;
+      }),
   }),
   useUserContext: () => ({ addSpecialCode: mockAddSpecialCode, reloadUser: mockReloadUser }),
 }));
@@ -118,7 +123,13 @@ jest.mock('../contexts/balance.context', () => ({
 
 jest.mock('../hooks/sign-in-challenge.hook', () => ({
   signsStaticMessage: jest.requireActual('../hooks/sign-in-challenge.hook').signsStaticMessage,
-  useSignInChallenge: () => ({ getSignInfo: mockGetSignInfo, authenticate: mockAuthenticateWithChallenge }),
+  useSignInChallenge: () => ({
+    getSignInfo: mockGetSignInfo,
+    // The app's own call sends every sign-in. One without a challenge, an invite key, "without the session" and an
+    // account to add to sends the plain sign-in: the tests name that one mockAuthenticate, with its nine arguments.
+    authenticate: (...args: unknown[]) =>
+      args.slice(9).some(Boolean) ? mockAuthenticateWithChallenge(...args) : mockAuthenticate(...args.slice(0, 9)),
+  }),
 }));
 
 // The restore of the chosen browser wallet has its own tests (injected-wallet-restore.hook.test.ts).
@@ -416,7 +427,8 @@ describe('WalletContextProvider param sessions', () => {
     await ready();
 
     expect(mockAuthenticate).toHaveBeenCalledTimes(1);
-    expect(mockUpdateSession).not.toHaveBeenCalled();
+    // the session of the sign-in is written, the session of the link is not
+    expect(mockUpdateSession.mock.calls).toEqual([['session-token']]);
   });
 
   it('does not apply the same session twice', async () => {
@@ -487,7 +499,8 @@ describe('WalletContextProvider param sessions', () => {
       await ready();
 
       expect(mockAuthenticate).toHaveBeenCalledTimes(1);
-      expect(mockUpdateSession).not.toHaveBeenCalled();
+      // the session of the sign-in is written, the replaced one is not put back
+      expect(mockUpdateSession.mock.calls).toEqual([['session-token']]);
       expect(takeReplacedSession()).toBeUndefined();
     });
 
@@ -1563,15 +1576,17 @@ describe('a sign-in that is no longer the current one', () => {
   }
 
   // what ends a sign-in, each as the step that happens while the sign-in waits
-  const ENDINGS: [string, (login: Login, sign: Sign) => void][] = [
-    ['the device stores a newer session', () => localStorage.setItem(SESSION_KEY, 'newer-session')],
-    ['its page is gone', (_login, sign) => leaveSignIn(sign)],
+  // the last entry: whether the page itself left the sign-in
+  const ENDINGS: [string, (login: Login, sign: Sign) => void, boolean][] = [
+    ['the device stores a newer session', () => localStorage.setItem(SESSION_KEY, 'newer-session'), false],
+    ['its page is gone', (_login, sign) => leaveSignIn(sign), true],
     [
       'another sign-in began',
       (login) => {
         mockGetSignInfo.mockReturnValueOnce(new Promise(() => undefined));
         void login(WalletType.LEDGER_BTC, 'other', Blockchain.BITCOIN, jest.fn());
       },
+      false,
     ],
   ];
 
@@ -1596,7 +1611,7 @@ describe('a sign-in that is no longer the current one', () => {
 
   afterEach(() => localStorage.removeItem(SESSION_KEY));
 
-  describe.each(ENDINGS)('once %s', (_name, end) => {
+  describe.each(ENDINGS)('once %s', (_name, end, isLeft) => {
     it('tells the read of the sign message to stop asking', async () => {
       const { login, sign, isCurrent } = await begun();
       expect(isCurrent()).toBe(true);
@@ -1656,23 +1671,43 @@ describe('a sign-in that is no longer the current one', () => {
       expect(mockLogout).not.toHaveBeenCalled();
     });
 
-    it('does not take its session when it ends while the sign-in is sent', async () => {
+    it.each([
+      ['the challenge', CHALLENGE, mockAuthenticateWithChallenge],
+      ['the static message', undefined, mockAuthenticate],
+    ])('does not take its session when it ends while the sign-in with %s is sent', async (_sent, challenge, signIn) => {
       const { login, sign, info, ended } = await begun();
       const session = later<string>();
-      mockAuthenticateWithChallenge.mockReturnValueOnce(session.promise);
-      await act(async () => info.resolve({ message: 'sign this', challenge: CHALLENGE }));
-      await waitFor(() => expect(mockAuthenticateWithChallenge).toHaveBeenCalledTimes(1));
+      signIn.mockReturnValueOnce(session.promise);
+      await act(async () => info.resolve({ message: 'sign this', challenge }));
+      await waitFor(() => expect(signIn).toHaveBeenCalledTimes(1));
       end(login, sign);
 
       await act(async () => {
         session.resolve('late-session');
-        expect(await ended).toBeUndefined();
+        // the page that left knows it; every other caller is told that nothing was signed in
+        const told = isLeft ? undefined : expect.objectContaining({ kind: WalletLoginErrorKind.CANCELLED });
+        expect(await ended).toEqual(told);
       });
 
-      expect(mockUpdateSession).not.toHaveBeenCalledWith('late-session');
+      expect(mockUpdateSession).not.toHaveBeenCalled();
+      expect(mockLogout).not.toHaveBeenCalled();
       expect(mockStoredWalletSet).not.toHaveBeenCalled();
       expect(mockReloadUser).not.toHaveBeenCalled();
     });
+  });
+
+  it('takes the session of a sign-in with the static message that is still the current one', async () => {
+    const { info, ended } = await begun();
+
+    await act(async () => {
+      info.resolve({ message: 'sign this' });
+      expect(await ended).toBeUndefined();
+    });
+
+    expect(mockAuthenticate).toHaveBeenCalledTimes(1);
+    expect(mockUpdateSession.mock.calls).toEqual([['session-token']]);
+    expect(mockStoredWalletSet).toHaveBeenCalledWith(WalletType.META_MASK);
+    expect(mockReloadUser).toHaveBeenCalled();
   });
 
   // The passkey wallet puts the session it began with back after a failure: not over a newer one.
@@ -1805,7 +1840,7 @@ describe('WalletContextProvider login guarded by steps', () => {
     };
   }
 
-  it('runs the challenge, the signature and the sign-in as steps, through the call that writes no session itself', async () => {
+  it('runs the challenge, the signature and the sign-in as steps and writes the session itself', async () => {
     const guard = steps();
     const onSign = jest.fn().mockResolvedValue('0xsig');
     const { result } = await ready();
@@ -1825,9 +1860,9 @@ describe('WalletContextProvider login guarded by steps', () => {
 
     expect(guard.order).toEqual(['challenge', 'signing', 'auth']);
     expect(onSign).toHaveBeenCalledWith('0xabc', 'sign this');
-    expect(mockAuthenticate).not.toHaveBeenCalled();
-    expect(mockAuthenticateWithChallenge).toHaveBeenCalledTimes(1);
-    expect(mockUpdateSession).toHaveBeenCalledWith('challenge-session');
+    expect(mockAuthenticate).toHaveBeenCalledTimes(1);
+    expect(mockAuthenticateWithChallenge).not.toHaveBeenCalled();
+    expect(mockUpdateSession).toHaveBeenCalledWith('session-token');
     expect(mockStoredWalletSet).toHaveBeenCalledWith(WalletType.META_MASK);
     expect(mockReloadUser).toHaveBeenCalled();
   });
@@ -1835,7 +1870,7 @@ describe('WalletContextProvider login guarded by steps', () => {
   it('writes no session, logs nothing out and sets no wallet for an attempt that ended before DFX answered', async () => {
     const guard = steps();
     const answer: { resolve?: (token: string) => void } = {};
-    mockAuthenticateWithChallenge.mockReturnValue(new Promise<string>((resolve) => (answer.resolve = resolve)));
+    mockAuthenticate.mockReturnValue(new Promise<string>((resolve) => (answer.resolve = resolve)));
     guard.value.run.mockImplementation(<T,>(phase: string, task: () => Promise<T>) => {
       if (phase !== 'auth') return task();
       // the deadline of the sign-in ends the attempt while the request still runs
@@ -1919,7 +1954,7 @@ describe('WalletContextProvider login guarded by steps', () => {
     });
 
     // the session was written while the attempt still ran; the wallet of an attempt that ended is not set
-    expect(mockUpdateSession).toHaveBeenCalledWith('challenge-session');
+    expect(mockUpdateSession).toHaveBeenCalledWith('session-token');
     expect(mockStoredWalletSet).not.toHaveBeenCalled();
     expect(mockReloadUser).not.toHaveBeenCalled();
   });

@@ -138,7 +138,8 @@ jest.mock('../hooks/sign-in-challenge.hook', () => ({
   signsStaticMessage: jest.requireActual('../hooks/sign-in-challenge.hook').signsStaticMessage,
   useSignInChallenge: () => ({
     getSignInfo: (address: string) => mockGetSignMessage(address).then((message: string) => ({ message })),
-    authenticate: jest.fn(),
+    // the app's own call sends every sign-in: here the plain one, with its nine arguments
+    authenticate: (...args: unknown[]) => mockAuthenticate(...args.slice(0, 9)),
   }),
 }));
 

@@ -562,6 +562,26 @@ describe('ConnectBase login', () => {
     expect(mockOnLogin).not.toHaveBeenCalled();
   });
 
+  // Another sign-in began or the device stores another session: the login says that it signed nothing in.
+  it.each([false, true])(
+    'stops waiting, without an error, when the sign-in ends while the screen is open (walletLoginResilience %p)',
+    async (isOn) => {
+      FeatureFlags.walletLoginResilience = isOn;
+      mockLogin.mockRejectedValue(new WalletLoginError(WalletLoginErrorKind.CANCELLED, WalletLoginPhase.AUTH));
+      await renderReady();
+
+      await act(() => content().connect());
+
+      expect(mockLogin).toHaveBeenCalledTimes(1);
+      expect(content().isConnecting).toBe(false);
+      expect(screen.queryByText('connecting')).not.toBeInTheDocument();
+      expect(screen.queryByText(/error:/)).not.toBeInTheDocument();
+      expect(screen.queryByText('sign hint')).not.toBeInTheDocument();
+      expect(mockOnLogin).not.toHaveBeenCalled();
+      expect(mockOnCancel).not.toHaveBeenCalled();
+    },
+  );
+
   it('leaves the sign-in it began when the screen closes', async () => {
     mockGetAccount.mockResolvedValue({ address: '0xabc' });
     mockLogin.mockReturnValue(new Promise(() => undefined));

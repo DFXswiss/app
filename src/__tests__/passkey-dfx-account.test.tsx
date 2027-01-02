@@ -64,6 +64,8 @@ const mockReplacesStored = jest.fn();
 import { LoginMessageMismatchError } from '@dfx.swiss/wallet';
 import { renderHook } from '@testing-library/react';
 import { AddToAccountRefused, type AddToAccountRefusal } from '../util/login-address.util';
+import { WalletLoginError, WalletLoginErrorKind } from '../util/wallet-login/wallet-login-error';
+import { WalletLoginPhase } from '../util/wallet-login/wallet-login-phase';
 import { forgetFailedAdd } from '../components/home/wallet/passkey-account-question';
 import {
   DFX_LOGIN_INDEX,
@@ -270,6 +272,15 @@ describe('usePasskeyDfxAccount', () => {
     expect(mockLogin).toHaveBeenCalledTimes(1);
     expect(mockLogin.mock.calls[0][6]).toBe(true);
     expect(mockLogin.mock.calls[0][8]).toBe(true);
+  });
+
+  // Another sign-in began or the device stores another session by now: nothing was signed in and nothing replaced.
+  it('stops like an unconfirmed replacement when the sign-in ended without signing in', async () => {
+    mockLogin.mockRejectedValue(new WalletLoginError(WalletLoginErrorKind.CANCELLED, WalletLoginPhase.AUTH));
+    const { result } = renderHook(() => usePasskeyDfxAccount());
+
+    await expect(result.current.connect(keys, true)).rejects.toBeInstanceOf(DfxReplaceNotConfirmed);
+    expect(mockLogin).toHaveBeenCalledTimes(1);
   });
 
   describe('after DFX refused a session of the wallet as ended', () => {
@@ -551,6 +562,24 @@ describe('usePasskeyDfxAccount', () => {
       expect(page.current.failedAdd(keys)?.notice).toMatch(text);
       page.current.forgetFailedAdd(keys);
       expect(result.current.failedAdd(keys)).toBeUndefined();
+    });
+
+    it('says that the login changed when the sign-in ended without signing in', async () => {
+      mailSession();
+      mockLogin.mockRejectedValue(new WalletLoginError(WalletLoginErrorKind.CANCELLED, WalletLoginPhase.AUTH));
+      const { result } = renderHook(() => usePasskeyDfxAccount());
+      const account = result.current.accountToAddTo(keys);
+      if (!account) throw new Error('no account offered');
+
+      const refused = await result.current.addToAccount(keys, account).catch((error: unknown) => error);
+
+      expect(refused).toBeInstanceOf(DfxAddRefused);
+      expect((refused as DfxAddRefused).notice).toMatch(/login changed or ended/);
+      expect(mockLogin).toHaveBeenCalledTimes(1);
+      expect(result.current.failedAdd(keys)?.notice).toMatch(/login changed or ended/);
+      // the session only changed here: the account may be offered again
+      expect(result.current.accountToAddTo(keys)).toBeDefined();
+      result.current.forgetFailedAdd(keys);
     });
 
     it.each(['connect', 'addToAccount'] as const)('forgets a refusal once %s signed in', async (signIn) => {
