@@ -113,7 +113,7 @@ the recorded navigations before each run, so each route gate judges its own run 
 Adding a route therefore means adding a claim in `e2e-stack/specs/registry/` and a test that navigates
 there.
 
-The ownership half of the gate needs neither the stack nor a browser. The lint job of the PR workflow
+The ownership half of the gate needs neither the stack nor a browser. The job `types` of the PR workflow
 runs it with the light checks ([their start](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#start-and-budget-of-the-checks)) (`npx playwright test --project=coverage-gate --no-deps` in `e2e-stack/`,
 without `E2E_FULL_RUN`), so a route without a claim, a second claim or a claim naming a missing suite
 fails before the stack is up. The same run loads every spec file of the harness that `e2e-stack/test-environments.json`
@@ -2207,8 +2207,8 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   The shots render the idle, preparing, choice, welcome, creating, invalid-name welcome, unknown, in-app, iPhone in-app, old-system, blocked, error and PRF cards and the desk against fixtures; a green run does not prove a real API.
 - **The `/wallet/*` full-stack cases stop at the unlock form.**
   `e2e-stack/specs/auth.spec.ts` opens each wallet subpage (`/wallet/receive`, `/wallet/receive/address`,
-  `/wallet/buy`, `/wallet/send`, `/wallet/send/address`, `/wallet/sell`, `/wallet/ultra`) signed out with the
-  virtual authenticator installed and checks the unlock form, the kept route and the kept `feature` parameter
+  `/wallet/buy`, `/wallet/send`, `/wallet/send/address`, `/wallet/sell`, `/wallet/swap`, `/wallet/ultra`) signed out
+  with the virtual authenticator installed and checks the unlock form, the kept route and the kept `feature` parameter
   and waits until the app has stripped the one-shot `lang` parameter after start-up. A green run of these
   cases does not prove an unlocked subpage, a reload that unlocks and lands on that page, or the DFX
   hand-off; the unlocked desk, Receive, Send and DFX Ultra (explanation, setup choice and summary, opened
@@ -3747,6 +3747,39 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   case of `e2e/wallet-trade-unavailable.spec.ts` and the failed sign-in of `e2e/passkey-wallet-states.spec.ts`) set
   `window.__dfxWalletSellFlowOff` before the page loads (`switchSellFlowOff`), so they show `/wallet/sell` as a build
   with the switch `walletSellFlow` off has it.
+- **The wallet swap visuals answer the DFX API and wallet-api themselves.** `e2e/wallet-swap-flow.spec.ts` opens the
+  fixture wallet of `e2e/helpers/passkey-wallet.ts` with the fixtures of `e2e/helpers/wallet-swap-fixtures.ts`:
+  `GET /v1/wallet/config` with `assetList` on and `dfxSwap` on (or off), `GET /v1/wallet/swap/assets` with one source
+  (Bitcoin Onchain) and one target (the Lightning balance, Spark), or none, the DFX sign-in as for the wallet sell and
+  for the Spark address, and `PUT /v1/swap/paymentInfos` with an order (or `AmountTooLow`, `KycRequired`,
+  `LimitExceeded`, a `400`, a `503`, an order that runs out after four seconds, or no answer at all). wallet-api's
+  prepare and submit of the Bitcoin payment are answered by the desk routes of the fixture wallet; the Spark session is
+  a script (`window.__dfxHandbookSpark`) that only names the wallet's Spark address and sends nothing. A green run
+  proves that the steps and states fit the display, how they look, that the order names the two assets and the amount
+  without `includeTx`, and that without the feature or without a pair the wallet shows no entry, leaves `/wallet/swap`
+  and asks for no order. It does not prove a rate, a fee, a signature or a payment of the real services, nor that DFX
+  carries a swap out.
+- **The unit tests of the wallet swap script the DFX API, wallet-api and the wallet's signer.** `passkey-swap`,
+  `wallet-swap-logic`, `wallet-swap-bitcoin`, `wallet-swap-flow` and `wallet-swap-page` in `src/__tests__/` prove which
+  pairs are offered (only those paid from Bitcoin), how an order and its refusals are read, that a prepared payment
+  whose destination or amount differs from the order is never signed, that an order which runs out during the
+  confirmation is not signed, that a payment whose answer was lost is followed by its own transaction and frees no
+  second payment until it is confirmed or cancelled, that a tab loaded again finds a payment on its way in wallet-api's
+  account answer (the rows with `swap`) and stores nothing about it on the device, and what each end of a payment
+  shows. They do not prove the shape of a real answer, nor that a real wallet-api lists such a row after a reload. The sign-in of the Spark address for a swap into the Lightning balance is proven only there
+  (`passkey-dfx-account`), against scripted answers of the DFX API's login.
+- **The full-stack case of the wallet swap answers the order of the DFX API inside the browser.**
+  `e2e-stack/specs/passkey-swap.spec.ts` runs the DEV build against wallet-api in DEV with its Spark simulator. It reads
+  wallet-api's features `dfxSwap` and `assetList` and checks the position it finds, for a passkey wallet and, while
+  `emailPasswordLogin` is on, for an e-mail account. Off (or absent, as in a wallet-api without the feature), a green run
+  proves that a wallet with a Lightning balance has no entry, that `/wallet/swap` leads to its home, and that neither the
+  pairs nor an order are asked for. On, it proves the same three things, because the wallet pays a swap only from
+  Bitcoin and the harness names no such pair: its DFX API lists `Spark/BTC` as not buyable, so wallet-api names no
+  Lightning balance as a target; the case fails when wallet-api names a pair paid from Bitcoin, so that the payment gets
+  its own case then. So it proves no order, no signature and no payment of a swap, nor a rate, a fee or a limit of the
+  real DFX API, that DFX books a payment or pays anything out, nor the one entry of the swap in the history. The page
+  visit of `/wallet/swap` in the loc pair, whose wallet-api has the feature off, proves only that the wallet leads to
+  its home.
 - **The checks of the wallet's glass look answer every API themselves.** `e2e/wallet-glass-look.spec.ts` walks through
   the pages of `/wallet` (`e2e/helpers/wallet-walk.ts`) with the fixture wallet of `e2e/helpers/passkey-wallet.ts` and
   the fixtures of the buy, the sell, the support, the recommendations and the hardware wallets named in this list. It
