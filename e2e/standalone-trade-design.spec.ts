@@ -381,12 +381,13 @@ test.describe('standalone trade design handbook baselines', () => {
       const menu = page.locator('.dfx-wallet-amount-card .absolute.overflow-y-auto').filter({ has: euroOption });
       await expect(currencyPicker).toHaveCSS('background-color', 'rgb(255, 255, 255)');
       await expect(menu).toHaveCSS('background-color', 'rgb(255, 255, 255)');
-      await captureTradeFrame(
-        page,
-        `standalone-trade-sell-${viewport}-picker-open.png`,
-        euroOption,
-        sellIbanMask(page, 'sell'),
-      );
+      // A mask would lie above the open list: the IBAN, another one in every run, is hidden in its field instead.
+      for (const bankAccount of sellIbanMask(page, 'sell')) {
+        await bankAccount.evaluate((button) => {
+          for (const child of Array.from(button.children)) (child as HTMLElement).style.visibility = 'hidden';
+        });
+      }
+      await captureTradeFrame(page, `standalone-trade-sell-${viewport}-picker-open.png`, euroOption);
     });
 
     test(`sell ${viewport}: KYC error keeps the existing-customer action neutral`, async ({ page }) => {

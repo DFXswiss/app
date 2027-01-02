@@ -265,6 +265,15 @@ describe('an offer', () => {
     ]);
   });
 
+  it('leaves out what the address of the recipient does not have', () => {
+    show(withOffer({}, { number: undefined, zip: undefined }));
+    const recipient = screen.getByRole('list', { name: 'Recipient' });
+    expect(recipient.textContent).not.toMatch(/undefined|null/);
+    press('Copy Address');
+    expect(mockCopy).toHaveBeenLastCalledWith('Main Street');
+    expect(screen.queryByRole('button', { name: 'Copy ZIP code' })).not.toBeInTheDocument();
+  });
+
   it('leads the keyboard from the top to the main action', () => {
     show(withOffer({}, { paymentRequest: undefined }));
     const stops = Array.from(document.querySelectorAll<HTMLElement>('a[href], button, input')).filter(

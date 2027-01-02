@@ -196,19 +196,20 @@ function Recipient({
   copyOf: (name: string, text: string) => { name: string; text: string };
 }): JSX.Element {
   const { translate } = useSettingsContext();
+  // The API leaves out what an address does not have, for example the house number.
   const rows = [
-    { name: translate('screens/buy', 'Name'), value: `${info.name}` },
-    { name: translate('screens/buy', 'Address'), value: `${info.street} ${info.number}` },
-    { name: translate('screens/kyc', 'ZIP code'), value: `${info.zip}` },
-    { name: translate('screens/kyc', 'City'), value: `${info.city}` },
-    { name: translate('screens/kyc', 'Country'), value: `${info.country}` },
+    { name: translate('screens/buy', 'Name'), value: info.name },
+    { name: translate('screens/buy', 'Address'), value: [info.street, info.number].filter(Boolean).join(' ') },
+    { name: translate('screens/kyc', 'ZIP code'), value: info.zip },
+    { name: translate('screens/kyc', 'City'), value: info.city },
+    { name: translate('screens/kyc', 'Country'), value: info.country },
   ];
 
   return (
     <Section title={translate('screens/payment', 'Recipient')}>
       <Rows label={translate('screens/payment', 'Recipient')}>
         {rows.map(({ name, value }) => (
-          <ValueRow key={name} name={name} value={value} copy={copyOf(name, value)} />
+          <ValueRow key={name} name={name} value={value} copy={value ? copyOf(name, value) : undefined} />
         ))}
       </Rows>
     </Section>
