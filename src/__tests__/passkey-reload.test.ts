@@ -3977,7 +3977,9 @@ describe('passkey-reload', () => {
       // A keep whose store write failed gives its marker up (Invariant C) after it read the store once more. That read is
       // held here, and a sign-in comes meanwhile.
       describe('while a keep whose write failed reads the store again', () => {
-        async function failedKeep(session: OpenPasskey): Promise<{ kept: Promise<void>; read: ReturnType<typeof hold> }> {
+        async function failedKeep(
+          session: OpenPasskey,
+        ): Promise<{ kept: Promise<void>; read: ReturnType<typeof hold> }> {
           const read = hold();
           let hasFailed = false;
           mockStore.set.mockImplementation(async () => {
