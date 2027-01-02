@@ -7,15 +7,18 @@ const mockSparkLnurl = jest.fn((_config: unknown) => mockDeviceLnurl);
 // The lookup routes of scan to pay, as useWalletApi of the wallet's session answers them (stable per token).
 const mockLookups = { createLnurlLookup: jest.fn(), getLnurlLookup: jest.fn(), renewLnurlLookup: jest.fn() };
 const mockUseWalletApi = jest.fn((_token?: string) => mockLookups);
+// POST /v1/wallet/spark/refresh of the open wallet: `requestSparkRefresh` of the same useWalletApi, which sends it with
+// the token the hook was given.
+const mockRequestRefresh = jest.fn();
 jest.mock('@dfx.swiss/react', () => ({
   useSparkWallet: (session: unknown, options: unknown) => mockUseSparkWallet(session, options),
   // A case that resets every mock still gets the stable routes.
-  useWalletApi: (token?: string) => mockUseWalletApi(token) ?? mockLookups,
+  useWalletApi: (token?: string) => ({
+    ...(mockUseWalletApi(token) ?? mockLookups),
+    requestSparkRefresh: () => mockRequestRefresh(token),
+  }),
 }));
-// POST /v1/wallet/spark/refresh of the open wallet.
-const mockRequestRefresh = jest.fn();
 jest.mock('../components/home/wallet/wallet-client', () => ({
-  requestSparkRefresh: (token: string) => mockRequestRefresh(token),
   createWalletClient: () => ({
     sparkSession: (session: unknown, config: unknown) => mockSparkSession(session, config),
     // A case that resets every mock still gets the stable requests.
