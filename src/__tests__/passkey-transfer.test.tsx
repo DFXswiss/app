@@ -2189,6 +2189,48 @@ describe('PasskeySendPanel', () => {
     }
   });
 
+  // The page has no bar on this step, so its heading is the name of the page: the document title follows it and never
+  // keeps «Payment sent» over an open outcome or a cancellation.
+  it.each([
+    ['rejected', undefined, 'Payment sent, outcome open'],
+    ['failed', undefined, 'Payment sent, outcome open'],
+    ['broadcast', { state: 'pending' }, 'Cancelling…'],
+    ['broadcast', { state: 'cancelled' }, 'Cancelled'],
+    ['replaced', { state: 'cancelled' }, 'Cancelled'],
+    ['confirmed', undefined, 'Payment sent'],
+    ['replaced', { state: 'confirmedFirst' }, 'Payment sent'],
+  ])(
+    'names the document after the heading of a followed payment that is %s (cancellation %j)',
+    (status, cancellation, title) => {
+      const page = () => (
+        <PasskeyWalletPage title="Send" onBack={jest.fn()}>
+          <PasskeySendPanel
+            loadFees={async () => FEES}
+            send={jest.fn()}
+            onDone={jest.fn()}
+            progress={{ status: 'done', input: INPUT, review: REVIEW, result: { txid: 'taken-tx' } }}
+          />
+        </PasskeyWalletPage>
+      );
+      mockRow = { txid: 'taken-tx', status: 'broadcast', broadcastAt: '2026-12-30T10:00:00.000Z' };
+      const { rerender, unmount } = render(page());
+      try {
+        expect(document.title).toBe('Payment sent · DFX Web Wallet');
+        mockRow = { ...mockRow, status, cancellation };
+        rerender(page());
+        expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent(title);
+        expect(document.title).toBe(`${title} · DFX Web Wallet`);
+        // A payment that is confirmed after all is named as sent again.
+        mockRow = { ...mockRow, status: 'confirmed', cancellation: undefined };
+        rerender(page());
+        expect(document.title).toBe('Payment sent · DFX Web Wallet');
+      } finally {
+        mockRow = undefined;
+        unmount();
+      }
+    },
+  );
+
   it('shows a restored send-everything failure after confirm without another payment', () => {
     const send = jest.fn();
     render(
