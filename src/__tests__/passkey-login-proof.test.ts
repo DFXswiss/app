@@ -56,13 +56,19 @@ describe('loginProof', () => {
     jest.useFakeTimers();
     mockRequestLoginProof.mockReturnValue(new Promise(() => undefined));
     const settled = jest.fn();
+    // lets the pending promises run on, which the fake timers leave alone
+    const settle = async () => {
+      for (let i = 0; i < 20; i++) await Promise.resolve();
+    };
     const proof = loginProof('bc1q-login').then(settled);
 
-    await jest.advanceTimersByTimeAsync(LOGIN_PROOF_TIMEOUT_MS - 1);
+    await settle();
     expect(mockRequestLoginProof).toHaveBeenCalledTimes(1);
+    jest.advanceTimersByTime(LOGIN_PROOF_TIMEOUT_MS - 1);
+    await settle();
     expect(settled).not.toHaveBeenCalled();
 
-    await jest.advanceTimersByTimeAsync(1);
+    jest.advanceTimersByTime(1);
     await proof;
     expect(settled).toHaveBeenCalledWith(undefined);
     expect(mockRequestLoginProof.mock.calls[0][2].aborted).toBe(true);
