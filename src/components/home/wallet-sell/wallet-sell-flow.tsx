@@ -28,6 +28,8 @@ import { AddBankAccount } from '../../payment/add-bank-account';
 import { walletFeeRows } from '../../exchange-rate';
 import { quoteErrorAction, useQuoteErrorText, type QuoteErrorAction } from '../../quote-error-hint';
 import { GlassDesignContext } from '../wallet/passkey-glass/context';
+import { liveReadRefused, liveRetryDelay, useLiveVersion } from '../wallet/passkey-live';
+import { useOnline } from '../wallet/passkey-offline';
 import { saleCancellationTitle, saleOutgoingTitle } from '../wallet/passkey-outgoing';
 import {
   PAYMENT_NOT_FINAL_HINT,
@@ -1199,25 +1201,61 @@ function SellDone({
   const glass = useContext(GlassDesignContext) !== null;
   const order = payment.confirmedPaymentInfo as Sell;
   const evm = isEvmAsset(order.asset);
-  // A Bitcoin payment is followed by its row at wallet-api, an EVM payment is asked for its state once.
+  // A Bitcoin payment is followed by its row at wallet-api (useSubmittedPayment). An EVM payment is followed here: its
+  // state is asked for at once, with every live update of the wallet (wallet-api announces each change of an EVM
+  // transaction as `chain`) and when the browser is online again, never on a timer of its own. A read that fails is
+  // repeated until wallet-api answers it, because its event does not come again (liveRetryDelay), unless wallet-api
+  // refuses it for good (liveReadRefused). Without an answer, and with one that does not name the payment, the page
+  // keeps what it shows: its general title at first, else the last state it was told.
   const sent = evm ? undefined : payment.sentPayment;
   const [status, setStatus] = useState<keyof typeof SALE_OUTGOING_TITLES>();
   const s = (text: string, values?: Record<string, string | number>) => translate('screens/sell', text, values);
+  const version = useLiveVersion();
+  const online = useOnline();
+  const askStatus = useRef(evmStatus);
+  askStatus.current = evmStatus;
+  // The payment that is followed, the reads started and the newest of them whose answer was shown: events that follow
+  // each other faster than a read answers must not drop every answer, so only an answer older than the shown one is.
+  const following = useRef(0);
+  const reads = useRef(0);
+  const shownRead = useRef(0);
+  const evmTxId = evm ? payment.sellTxId : undefined;
+
+  useEffect(
+    () => () => {
+      following.current += 1;
+    },
+    [evmTxId],
+  );
 
   useEffect(() => {
-    if (!evm || !payment.sellTxId) return;
-    let current = true;
-    // Without an answer the page keeps its general title.
-    evmStatus?.(payment.sellTxId).then(
-      (answer) => {
-        if (current) setStatus(answer);
-      },
-      () => undefined,
-    );
-    return () => {
-      current = false;
+    if (!evmTxId || !online) return undefined;
+    let stopped = false;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const followed = following.current;
+    const read = (failures: number): void => {
+      const asking = askStatus.current?.(evmTxId);
+      if (!asking) return;
+      const started = ++reads.current;
+      asking.then(
+        (answer) => {
+          if (followed !== following.current || started < shownRead.current) return;
+          shownRead.current = started;
+          if (answer !== undefined) setStatus(answer);
+        },
+        (error: unknown) => {
+          if (stopped || liveReadRefused(error)) return;
+          retry = setTimeout(() => read(failures + 1), liveRetryDelay(failures));
+        },
+      );
     };
-  }, [payment.sellTxId]);
+    read(0);
+    // Left, offline, or replaced by the read of a newer event.
+    return () => {
+      stopped = true;
+      clearTimeout(retry);
+    };
+  }, [evmTxId, version, online]);
 
   const iban = order.beneficiary?.iban ?? account?.iban;
   const payoutAccount = maskedPayoutAccount(iban) ?? Utils.formatIban(iban) ?? '';
