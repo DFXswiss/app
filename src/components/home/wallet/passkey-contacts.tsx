@@ -90,6 +90,8 @@ interface ContactFormProps {
   // The address of a new contact.
   address?: string;
   limits?: ContactBook['limits'];
+  // The newest list the place of the form knows: the contact a refusal names follows it.
+  contacts?: Contact[];
   returnFocus?: HTMLElement | null;
   // The contact as wallet-api stored it; `sent` is false when nothing was changed, so it is only what the page knew.
   onSaved: (contact: Contact, sent: boolean) => void;
@@ -115,6 +117,7 @@ export function PasskeyContactForm({
   contact,
   address,
   limits,
+  contacts,
   returnFocus,
   onSaved,
   onStale,
@@ -145,6 +148,10 @@ export function PasskeyContactForm({
   // The key of the address field the refusal is about.
   const [wrong, setWrong] = useState<number>();
   const retry = useRef(false);
+  // The list of now, and the one that stood when the refusal was answered: only a newer one says more than the refusal.
+  const list = useRef(contacts);
+  list.current = contacts;
+  const listAt = useRef(contacts);
   const mounted = useRef(true);
   const form = useRef<HTMLDivElement>(null);
   const added = useRef(false);
@@ -199,6 +206,7 @@ export function PasskeyContactForm({
     setWrong(undefined);
     const next = await action();
     if (!mounted.current) return;
+    listAt.current = list.current;
     setRefusal(next);
     setWrong(next?.index === undefined ? undefined : typed[next.index]?.key);
     setBusy(false);
@@ -254,7 +262,17 @@ export function PasskeyContactForm({
     });
 
   const alertId = `${id}-alert`;
-  const owner = refusal?.owner;
+  // The contact a refusal names follows the list: another device may rename or delete it under the open form. A list
+  // newer than the refusal gives the name it has now, and without the contact the refusal holds no longer (set while
+  // rendering, so the name of a contact that is gone is never shown).
+  const named = refusal?.owner;
+  const newer = contacts !== undefined && contacts !== listAt.current;
+  const current = named && newer ? contacts.find((item) => item.id === named.id) : undefined;
+  if (named && newer && !current) {
+    setRefusal(undefined);
+    setWrong(undefined);
+  }
+  const owner = named && newer ? current && { id: current.id, name: current.name } : named;
   return (
     <PasskeySheet
       title={t(contact ? 'Edit contact' : 'Add contact')}
@@ -565,6 +583,7 @@ export default function PasskeyContacts({ token, onChoose }: PasskeyContactsProp
         token={token}
         contact={contact}
         limits={book?.limits}
+        contacts={book?.contacts}
         onSaved={(saved, sent) => {
           // What wallet-api did not answer never goes into the list: the contact may be gone by now.
           if (sent) put(saved);

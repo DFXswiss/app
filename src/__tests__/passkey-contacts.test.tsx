@@ -765,6 +765,30 @@ describe.each([
     expect(screen.queryByRole('button', { name: 'Edit Anna' })).toBeNull();
   });
 
+  it('names the contact of a duplicate as the list knows it now, and not at all once it is gone', async () => {
+    await open();
+    await press('Add contact');
+    type('Name', 'Someone');
+    type('Address', BTC);
+    change.mockRejectedValue(refusal('ContactAddressDuplicate', { statusCode: 409 }));
+    await press('Save');
+    expect(button('Open Anna')).toBeVisible();
+
+    // Another device renames the contact under the open form.
+    contacts = [{ ...ANNA, name: 'Annette' }, BEN];
+    await act(async () => publishLiveVersion());
+    expect(button('Open Annette')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Open Anna' })).toBeNull();
+
+    // And deletes it: the refusal holds no longer.
+    contacts = [BEN];
+    await act(async () => publishLiveVersion());
+    expect(screen.queryByRole('button', { name: /^Open / })).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByLabelText('Address')).toBeValid();
+    expect(screen.getByLabelText('Name')).toHaveValue('Someone');
+  });
+
   // The reading of the list that follows every change.
   describe.each<[string, () => Promise<unknown>]>([
     ['is not answered yet', () => new Promise(() => undefined)],
@@ -1768,6 +1792,26 @@ describe.each([
         contacts = now;
         read = () => Promise.resolve({ contacts: now, limits });
       };
+
+      it('names the contact of a duplicate as the list knows it now, and not at all once it is gone', async () => {
+        answers();
+        offer(BTC);
+        await settle();
+        await press('Save as contact');
+        type('Name', 'Someone');
+        answers(ANNA);
+        change.mockRejectedValueOnce(refusal('ContactAddressDuplicate'));
+        await press('Save');
+        expect(button('Open Anna')).toBeVisible();
+        answers({ ...ANNA, name: 'Annette' });
+        await event();
+        expect(button('Open Annette')).toBeVisible();
+        expect(screen.queryByRole('button', { name: 'Open Anna' })).toBeNull();
+        answers();
+        await event();
+        expect(screen.queryByRole('button', { name: /^Open / })).toBeNull();
+        expect(screen.getByLabelText('Name')).toHaveValue('Someone');
+      });
 
       it('takes the offer away once the address is saved, and brings it back once it is not', async () => {
         answers(BEN);

@@ -128,6 +128,7 @@ export function PasskeyContactSaving({ token, children }: { token?: string; chil
           contact={sheet.contact}
           address={sheet.address}
           limits={sheet.limits}
+          contacts={book?.contacts}
           onSaved={(contact) => {
             // The user may have saved another address than the paid one, which stays offered then.
             if (contactOf([contact], sheet.address)) setSaved(sheet.address);
