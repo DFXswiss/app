@@ -795,7 +795,25 @@ it('translates the STG/DEV simulation texts in German, French and Italian', () =
 // shows them through these keys, so each must be translated, and the earlier wording must not stay behind.
 const walletApiRefusalKeys = [
   'Another payment from your account is still being sent. Please wait until it is sent or has failed.',
+  // PaymentUnresolved with the reason alreadySent (DFXswiss/wallet-api#430, src/common/wallet-error-catalog.ts).
+  'This payment is already on its way, so it is not sent a second time. If it is not confirmed yet, you can speed it up or cancel it where the wallet offers this.',
+  // The other sentences DFXswiss/wallet-api#430 adds or rewords there: BroadcastRejected with the reason refusedAfterSent,
+  // a cancellation or speed-up that was not sent itself, PrepareExpired, and the reasons released, superseded,
+  // inputsSpent and feeTooLow.
+  'The Bitcoin network had accepted this payment and now refuses it. It may still be confirmed. Please check your history and your balance before you pay again.',
+  'This transaction was meant to replace a payment that was already sent, and was not sent itself. That payment may still be confirmed. Please check its status before you try again.',
+  'This payment can no longer be sent. Nothing left your wallet. Please start a new payment.',
+  'This payment was discarded before it was sent. Nothing left your wallet. Please start a new payment.',
+  'A newer payment replaced this one. Nothing left your wallet with it. Please start a new payment.',
+  'The coins of this payment were spent in the meantime. This payment was not sent. Please check your balance and start a new payment.',
+  'The Bitcoin network now asks for a higher fee. Nothing left your wallet. Please start a new payment.',
   'This payment was already submitted and can no longer be cancelled.',
+  'This payment was already submitted. Please check its status before you pay again.',
+  'Another version of this payment takes its place.',
+  'This payment was cancelled. It did not reach its destination; the coins are back in your wallet.',
+  'You already paid this request or its payment is still being processed. It is not paid a second time; please wait for the result.',
+  'The coins of this payment cannot be taken back now.',
+  'This payment request has expired. Nothing left your wallet. Please request it again.',
   'A payment can only spend the coins of one wallet. Please send from one wallet at a time.',
   'This imported wallet is not known. Please reload the wallet.',
   'This wallet cannot be shown this way. Please reload the wallet.',
@@ -819,6 +837,8 @@ it("translates wallet-api's added and reworded refusal sentences in German, Fren
     expect(
       home['Another payment from this wallet is still being sent. Please wait until it is sent or has failed.'],
     ).toBeUndefined();
+    // The earlier wording named a higher network fee, which can be a second payment.
+    expect(Object.keys(home).filter((key) => key.startsWith('Exactly this payment was already sent'))).toEqual([]);
   }
 });
 

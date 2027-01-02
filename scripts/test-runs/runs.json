@@ -278,7 +278,7 @@
     {
       "name": "jest/kyc",
       "topics": ["kyc capability"],
-      "tests": ["customer-kyc", "kyc-", "tax-residence", "wallet-kyc"]
+      "tests": ["customer-kyc", "customer-user", "kyc-", "tax-residence", "wallet-kyc"]
     },
     {
       "name": "jest/navigation and layout",
