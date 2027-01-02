@@ -935,7 +935,9 @@ Loading the config refuses a file of `specs/shared/` or one that is `true` for d
   (the checks of the languages, countries, currencies and assets, which `specs/master-data-proof.spec.ts` proves to
   fail on a 503, an empty list and a request for the assets without its query), `test-customer.ts` (the sign-in of the
   dedicated test customer, once per run and never a second time, which `specs/test-environments.unit.spec.ts` proves,
-  and the checks of its pages, which `specs/test-customer-proof.spec.ts` proves likewise); so no
+  and the checks of its pages, which `specs/test-customer-proof.spec.ts` proves likewise), `preflight.ts` (the check of
+  the CORS preflight, one `OPTIONS` request per test with the guarded request fixture, which
+  `specs/preflight.unit.spec.ts` proves to fail on a wrong answer); so no
   database helpers, test-data factories, seeding, `regtest.ts` or `api-client.ts`, and no module the list does not know
   yet), or takes
   from `routes.ts` anything but its read-only helpers (`recordVisitedRoute` writes);
@@ -969,7 +971,8 @@ To add a test to an environment:
    feature, `walletApiFeature(request, name)` (`GET /v1/wallet/config` of the run's wallet-api; the test stack's runs
    `loc`, whose features differ from dev's) from `../fixtures/environment`, and give it its topic annotations.
 2. Name every request it sends in that environment's list of `allowed-requests.json` (method, host, path, and what it
-   reads). The list of stg takes reads only (`GET`, `HEAD`), that of prd besides them exactly one write, the sign-in of
+   reads). The list of stg takes reads only (`GET`, `HEAD`, and `OPTIONS`, which only the CORS preflights of
+   `shared/preflight.spec.ts` use), that of prd besides them exactly one write, the sign-in of
    [the test customer](../docs/test-environments.md#the-dedicated-test-customer) (`ALLOWED_WRITES`); loading the config
    refuses every other one there. The list of dev may also name the writes of four tests: the passkey wallet, the key
    pair login, the company sign-in and the sign-in of dev's test customer
