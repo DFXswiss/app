@@ -217,6 +217,19 @@ describe('businessRow', () => {
   });
 
   it.each([
+    ['in', 'receive', '+1.5 USDC'],
+    ['out', 'send', '−1.5 USDC'],
+  ] as const)('shows a balance adjustment (%s) with the icon of its direction', (direction, type, amount) => {
+    const row = businessRow(
+      entry({ kind: 'adjustment', legs: [{ assetId: 'Ethereum:USDC', amount: '1.5', direction }] }),
+      t,
+      'en-US',
+    );
+    expect(row).toMatchObject({ type, title: 't:Balance adjustment', ownTitle: true, amount, direction });
+    expect(row).not.toHaveProperty('onchain');
+  });
+
+  it.each([
     ['send', true],
     ['receive', true],
     ['self', true],

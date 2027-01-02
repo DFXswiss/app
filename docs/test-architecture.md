@@ -2226,8 +2226,9 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   The shots render the idle, preparing, choice, welcome, creating, invalid-name welcome, unknown, in-app, iPhone in-app, old-system, blocked, error and PRF cards and the desk against fixtures; a green run does not prove a real API.
 - **The `/wallet/*` full-stack cases stop at the unlock form.**
   `e2e-stack/specs/auth.spec.ts` opens each wallet subpage (`/wallet/receive`, `/wallet/receive/address`,
-  `/wallet/buy`, `/wallet/send`, `/wallet/send/address`, `/wallet/sell`, `/wallet/swap`, `/wallet/ultra`) signed out
-  with the virtual authenticator installed and checks the unlock form, the kept route and the kept `feature` parameter
+  `/wallet/buy`, `/wallet/send`, `/wallet/send/address`, `/wallet/send/evm`, `/wallet/sell`, `/wallet/swap`,
+  `/wallet/ultra`) signed out with the virtual authenticator installed and checks the unlock form, the kept route and the
+  kept `feature` parameter
   and waits until the app has stripped the one-shot `lang` parameter after start-up. A green run of these
   cases does not prove an unlocked subpage, a reload that unlocks and lands on that page, or the DFX
   hand-off; the unlocked desk, Receive, Send and DFX Ultra (explanation, setup choice and summary, opened

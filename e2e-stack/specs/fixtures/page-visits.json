@@ -635,6 +635,11 @@
     "as": "wallet",
     "text": "To your bank account"
   },
+  "/wallet/send/evm": {
+    "as": "wallet",
+    "text": "Sending is not available for this wallet yet.",
+    "keeps": "Sending is not available for this wallet yet."
+  },
   "/wallet/swap": {
     "as": "wallet",
     "lands": "/wallet",

@@ -18,6 +18,7 @@ const claims: RouteClaim[] = [
   { path: '/wallet/buy', spec: 'auth.spec.ts' },
   { path: '/wallet/send', spec: 'auth.spec.ts' },
   { path: '/wallet/send/address', spec: 'auth.spec.ts' },
+  { path: '/wallet/send/evm', spec: 'auth.spec.ts' },
   { path: '/wallet/send/choice', spec: 'auth.spec.ts' },
   { path: '/wallet/sell', spec: 'auth.spec.ts' },
   { path: '/wallet/swap', spec: 'auth.spec.ts' },

@@ -34,6 +34,7 @@ describe('passkey wallet routes', () => {
       buy: '/wallet/buy',
       send: '/wallet/send',
       'send-address': '/wallet/send/address',
+      'send-evm': '/wallet/send/evm',
       sell: '/wallet/sell',
       swap: '/wallet/swap',
       ultra: '/wallet/ultra',
@@ -59,6 +60,7 @@ describe('passkey wallet routes', () => {
       buy: 'receive',
       send: 'home',
       'send-address': 'send',
+      'send-evm': 'send',
       sell: 'send',
       swap: 'home',
       ultra: 'home',
@@ -245,6 +247,10 @@ describe('passkey wallet routes', () => {
     expect(openedFromParent({ walletParent: '/wallet' }, 'send-address', '', undefined, true)).toBe(true);
     expect(openedFromParent({ walletParent: '/wallet/send/choice' }, 'send-address', '', undefined, true)).toBe(true);
     expect(openedFromParent({ walletParent: '/wallet/send/choice' }, 'send-address')).toBe(false);
+    // sending on the EVM networks opens from the Send page, in the glass design from its selection
+    expect(openedFromParent({ walletParent: '/wallet/send' }, 'send-evm')).toBe(true);
+    expect(openedFromParent({ walletParent: '/wallet/send/choice' }, 'send-evm', '', undefined, true)).toBe(true);
+    expect(openedFromParent({ walletParent: '/wallet/send/choice' }, 'send-evm')).toBe(false);
     expect(openedFromParent({ walletParent: '/wallet' }, 'receive-address', '', undefined, true)).toBe(false);
     expect(openedFromParent({ walletParent: '/wallet' }, 'send')).toBe(true);
     expect(openedFromParent({}, 'send')).toBe(false);

@@ -157,7 +157,12 @@ jest.mock('../components/home/wallet/passkey-host', () => ({
 
 import { credentialBytes } from '../components/home/wallet/passkey-bytes';
 import { knownWalletCurrency } from '../components/home/wallet/passkey-price';
-import { getOpenPasskey, setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
+import {
+  getOpenPasskey,
+  holdSessionEnd,
+  setOpenPasskey,
+  type OpenPasskey,
+} from '../components/home/wallet/passkey-session';
 import {
   forgetTransactionConfirmationState,
   PASSKEY_CONFIRMATION_FAILED,
@@ -743,6 +748,21 @@ describe('createWalletClient', () => {
       client.logout({ token: 'wallet-token', credentialId: 'AQID', bitcoinNetwork: 'regtest' }),
     ).resolves.toBeUndefined();
     expect(mockApiLogout).toHaveBeenCalledWith('wallet-token');
+  });
+
+  it('signs out only when nothing holds the end of the session any more', async () => {
+    mockApiLogout.mockClear().mockResolvedValue(undefined);
+    let finish: () => void = () => undefined;
+    holdSessionEnd('held-token', new Promise((resolve) => (finish = resolve)));
+    const ends = [
+      createWalletClient().logout({ token: 'held-token', bitcoinNetwork: 'regtest' }),
+      reloadDevice().logout('held-token'),
+    ];
+    await reloadDevice().logout('another-token');
+    expect(mockApiLogout.mock.calls).toEqual([['another-token']]);
+    finish();
+    await Promise.all(ends);
+    expect(mockApiLogout.mock.calls).toEqual([['another-token'], ['held-token'], ['held-token']]);
   });
 
   // Where the package pins no address domain for the environment, nothing is requested and the address is off; otherwise
