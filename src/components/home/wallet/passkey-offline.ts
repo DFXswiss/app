@@ -7,10 +7,10 @@ import type { WalletCurrency } from './passkey-price';
 import type { PasskeyTx } from './passkey-wallet-history';
 import { getOpenPasskey, subscribeOpenPasskey, type OpenPasskey } from './passkey-session';
 
-// Offline view of the passkey wallet (switch `walletOfflineView`, owner decision of 2026-12-12: "auch ohne internet soll
-// der letzte stand angezeigt werden, es muss aber sowas stehen wie: zuletzt synchronisiert am ..."). wallet-api stays
-// the only source of the wallet's data: this is a display copy of the last state the desk showed from wallet-api's
-// answers, read-only, never merged, replaced after every successful sync. Nothing can be changed or sent with it.
+// Offline view of the passkey wallet (switch `walletOfflineView`, owner decision of 2026-12-12): offline, the wallet
+// shows its last state together with the time of its last sync. wallet-api stays the only source of the wallet's data:
+// this is a display copy of the last state the desk showed from wallet-api's answers, read-only, never merged, replaced
+// after every successful sync. Nothing can be changed or sent with it.
 //
 // What a display copy holds, and nothing else: the wallet-api account id it belongs to, the time of the sync, the shown
 // currency and network, the total and its test-value mark, the holdings of the asset list as its rows read them (per
