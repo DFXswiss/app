@@ -651,8 +651,7 @@
   },
   "/wallet/asset/{asset}": {
     "as": "wallet",
-    "text": "Your position",
-    "keeps": "Checking the "
+    "text": "Your position"
   },
   "/wallet/support": {
     "as": "wallet",
