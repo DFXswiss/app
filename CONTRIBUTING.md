@@ -942,7 +942,9 @@ build with the switch off has it.
   (`src/__tests__/home-screen.test.tsx`).
 - `walletLiveUpdates` (live updates of the open DFX Web Wallet): when it is off, the wallet sends no request to
   `GET /v1/wallet/events`, and no event, no focus and no return of the tab starts the shared loads of the wallet (the
-  account with its outgoing payments, the history, the portfolio and the transaction pages). When it is on, the open
+  account with its outgoing payments, the history, the portfolio and the transaction pages), and it has no contact
+  book: `/wallet/contacts` leads to the wallet home, the settings have no row Contacts and Send to a contact is
+  disabled. When it is on, the open
   wallet runs these loads again in the background when the window gets the focus or the tab becomes visible, and, while
   wallet-api's `GET /v1/wallet/config` answers `features.liveUpdates: true` (DFXswiss/wallet-api#171), it reads
   wallet-api's event stream while the tab is visible and runs them on every event (`ready`, `changed`) except a `changed`
@@ -951,14 +953,26 @@ build with the switch off has it.
   [Wallet client rule](#wallet-client-rule)). A stream that worked for more than 30 seconds is opened again at once when
   it ends. A shared background load keeps what the screens show until its answer is in and shows no failure: one that
   cannot reach wallet-api does not start the offline view of `walletOfflineView` either, so a sheet open on the desk
-  stays (a load the visitor starts, such as Reload data, does), and one that succeeds ends it. While the browser is
-  offline the stream is closed and this switch starts no retry, poll or shared load; back online the stream opens again
-  and the screens load once. A config
+  stays (a load the visitor starts, such as Reload data, does), and one that succeeds ends it.
+  The wallet has a contact book only while wallet-api names `features.contactEvents` and offers this stream
+  (`features.liveUpdates`): the stream then names the kind `contacts` for every change of a contact, every contact has
+  a version, and a change and a deletion name the version they were made from (DFXswiss/wallet-api#474 and #477;
+  `docs/passkey-wallet.md`, "Kontakte"). Every place that shows contacts loads them when the stream names that kind,
+  not on an event of another kind, and on the occasions on which an event may have been missed (`ready`, a `changed`
+  whose kinds cannot be read, focus, visible, online, and the one load after the stream was refused with 401), never on
+  the 60 seconds (`passkey-contacts-reading.ts`); the contact book says when a load failed.
+  A load such an occasion announced stays owed until one answers: after a failure that passes it is repeated after 2,
+  4, 8, 16 and then every 32 seconds while the place shows contacts, and after a refusal that would read the same again
+  it is made up on the next occasion; these repetitions end with the first answer, so no periodic load reads contacts.
+  While the browser is
+  offline the stream is closed and this switch starts no retry, poll or shared load, and no load of contacts; back
+  online the stream opens again and the screens load once. A config
   that cannot be read opens the stream at once, so that the page is never without events (a wallet-api with the feature
   off refuses it with 403), and is read again like a stream that failed (1 s, 2 s, 4 s ... up to 30 s, with jitter, only
   while the tab is visible and the browser online); its answer keeps the stream or, without `features.liveUpdates`, ends
   it. A config refused with 401 or 403 is not read again and opens no stream.
-  The switch has no route and no menu entry; `src/__tests__/passkey-live.test.tsx` tests both positions, and
+  The switch has no route and no menu entry of its own; the route and the entries of the contact book exist only with
+  it. `src/__tests__/passkey-live.test.tsx` tests both positions, and
   `src/__tests__/passkey-desk.test.tsx`, `src/__tests__/passkey-tx-detail.test.tsx`,
   `src/__tests__/passkey-business-detail.test.tsx` and `src/__tests__/passkey-business-history.test.tsx` the background
   loads, `src/__tests__/passkey-spark-live.test.tsx`, `src/__tests__/passkey-spark-package.test.tsx` and
@@ -1138,7 +1152,8 @@ build with the switch off has it.
 - `walletGlassDesign` (standalone `/wallet` and its subpages, including sign-in): the home dock has Receive, Scan and Send.
   Scan opens Send directly. Send shows the camera on networks that support sending and a notice otherwise.
   Where a bank trade is offered, Receive and Send open a page with a choice first (`/wallet/receive/choice` with Receive
-  and Buy, `/wallet/send/choice` with Send, Sell, Scan QR code and the disabled Send to a contact); Send on that page
+  and Buy, `/wallet/send/choice` with Send, Sell, Scan QR code and Send to a contact, which is disabled while
+  the wallet has no contact book (see `walletLiveUpdates` above) or cannot send); Send on that page
   opens the form at `/wallet/send/address`. The settings open
   `/wallet/wallets`, `/wallet/words`, `/wallet/other-app` and `/wallet/block-passkey` as pages instead of sheets. A wallet
   known to be empty and unused shows a welcome view on `/wallet`.
@@ -5158,7 +5173,7 @@ the total need an account without a Spark holding and run on the loc pair), `pas
 `passkey-email.spec.ts`, `passkey-transaction-confirmation.spec.ts`, whose case with STG's switches runs on
 `frontend-locstg`, the Bitcoin case of `passkey-open-crypto-pay.spec.ts`, whose case with STG's switches runs on
 `frontend-locstg` too, `passkey-btc-amount.spec.ts`, `passkey-fiat-values-cases.spec.ts`,
-`passkey-custom-fee-cases.spec.ts` and `passkey-cancel-cases.spec.ts`, whose send flow is
+`passkey-custom-fee-cases.spec.ts`, `passkey-contacts.spec.ts` and `passkey-cancel-cases.spec.ts`, whose send flow is
 `e2e-stack/specs/fixtures/passkey-send-flow.ts`, the password case of `passkey-spark-identity-proof.spec.ts`, the
 password wallet cases of `passkey-last-passkey.spec.ts` and `passkey-exit.spec.ts`, and the password wallet case of
 `wallet-entry-points.spec.ts`;
