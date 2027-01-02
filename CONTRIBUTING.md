@@ -1358,17 +1358,20 @@ cover API data with and without the feature.
     as above; this whole item holds for that change. When wallet-api refuses that confirmation at the submit (400
     `TransactionConfirmationInvalid`, nothing queued), the send asks for a second one and submits the same signed payment
     with it. A second confirmation that is declined or fails releases nothing: the page shows its sentence with
-    "Confirm again" and "Cancel", and "Cancel" or Back releases the prepared payment. The record written before the
-    refused submit ("The device never stores wallet data", item 4) is no longer needed then. The page asks for its
-    removal as it shows the two buttons and does not wait for it, so both can be pressed while the removal is pending:
-    the changes one tab asks for run in their order, and a submit after "Confirm again" goes out only once the record is
-    written again, after that removal. A removal that fails is not shown and leaves the record, so the signature can
-    still be on the device while the page waits. The record then only holds payments off: "Confirm again" writes the same
+    "Confirm again" and "Cancel", and "Cancel" or Back releases the prepared payment. This view no longer needs the record
+    written before the refused submit then ("The device never stores wallet data", item 4). As the page shows the two
+    buttons, it asks for the removal of its view from the record, which removes the record unless another view may have
+    sent the payment, and does not wait for it, so both can be pressed while the removal is pending: the changes one tab
+    asks for run in their order, and a submit after "Confirm again" goes out only once the record is written again with
+    this view, after that removal. A removal that fails is not shown and leaves the record, so the signature can still
+    be on the device while the page waits. The record then only holds payments off: "Confirm again" writes the same
     payment in its place, and the end of the send ("Cancel", Back, a lock, a sign-out, an offline browser) asks for the
-    removal once more. What holds when that fails too is in item 4. A lock, a sign-out or an offline browser ends
-    the send at once (`deviceSend` of `wallet-client.ts`): while the BitBox02 holds the request the page does not wait for
-    it, closes its connection and drops whatever it answers later; while the second confirmation is open the page drops
-    the signed payment from its memory. The page then shows the sentence of `sign-check-refused` or the offline sentence,
+    removal once more. What holds when that fails too is in item 4. Where the record stays at that end because another
+    view may have sent the payment, this view, if it is still open, says "The payment may have been sent." instead of any
+    sentence that nothing was sent, and neither offers a form nor prepares the payment again. A lock, a sign-out or an
+    offline browser ends the send at once (`deviceSend` of `wallet-client.ts`): while the BitBox02 holds the request the
+    page does not wait for it, closes its connection and drops whatever it answers later; while the second confirmation
+    is open the page drops the signed payment from its memory. Unless another view may have sent it, the page then shows the sentence of `sign-check-refused` or the offline sentence,
     and nothing was sent. It keeps that sentence only for the payment the lock or the lost internet ended (`closed` of
     `deviceSend`), and at most until a wallet is open and online again or the next payment starts. A payment given up
     with Back, and one whose submit had started, leave no such sentence. From the start of its submit until its outcome
@@ -2570,34 +2573,51 @@ a function strictly requires, each place with its reason.** This is binding:
      with the passkey's answer or, for an e-mail account, the signature of its confirmation key). It also holds what the
      screen shows: of the entry the recipient, the amount (or that it is the maximum), the chosen fee rate and the unit;
      of the review the recipient, the amount, the fee, the fee rate, the change amount and, with `walletFiatValues`,
-     wallet-api's fiat values of the amount and the fee. Nothing else: no private key and no session token; of the
-     account's public keys only what the PSBT and the signed transaction carry. Required, because only this device holds
-     the signed transaction: while it is not known to be on the network, a second payment could spend other coins and pay
-     the recipient twice, so Send of that account shows this payment and no form, and only this transaction can be
-     submitted again. A refusal of the network is no end: the transaction may have reached another node before, and a
-     block can still hold it.
+     wallet-api's fiat values of the amount and the fee. And it names the send views whose submit of the payment may have
+     arrived: a random name per view, made when the view opens, which says nothing of the wallet, the account or the
+     device. Nothing else: no private key and no session token; of the account's public keys only what the PSBT and the
+     signed transaction carry. Required, because only this device holds the signed transaction: while it is not known to
+     be on the network, a second payment could spend other coins and pay the recipient twice, so Send of that account
+     shows this payment and no form, and only this transaction can be submitted again. A refusal of the network is no
+     end: the transaction may have reached another node before, and a block can still hold it.
      - A payment is written before its submit. One that cannot be written is not submitted, and none is written while
        another payment of the account is neither on the network nor at its end.
+     - Several tabs can hold the same payment. A view enters itself in the record before it submits. "Try again" of a
+       payment that was refused for now writes the record again first. "Try again" of a payment that may have been sent
+       needs the record, and never writes one that is gone, because another tab may have sent the next payment since.
+       Once the record is gone, nothing is submitted: wallet-api is asked for the outcome, which also ends a payment it
+       never received. While the record cannot be read or changed, nothing is submitted either, and the payment stays as
+       it was.
+     - What a failure of a view's submit does to the record depends on what it proves. An answer that ends the payment
+       for every tab removes the record: the prepared payment ended or is unknown to wallet-api, its signed transaction
+       never arrived, is not valid or is not the one of this payment, or it was cancelled in a block. A refusal that is
+       not final, a refused confirmation and an end before the submit prove only that this view sent nothing: they
+       remove this view, and the record stays while another view is left in it; this view then says "The payment may have
+       been sent." and offers no new payment. They remove nothing once an earlier submit of this view had no answer, or
+       when the view opened on a payment that may have been sent. Any other final refusal, and every refusal of the
+       network, leaves the outcome open and the record in place.
      - Only IndexedDB counts as written: it keeps the record over a reload and a closed tab and shares it between the
        tabs of this browser. Where the browser has no IndexedDB, `createDefaultKeyValueStore` keeps its data in the
        memory of the tab. That holds a second payment off only in that tab and only until a reload; after one, or in
        another tab, a second payment could be prepared while the first can still be confirmed. So that memory is never a
        place for this record: without IndexedDB, or while it cannot be read, Send of a device account shows a sentence
-       and no form, and no payment is prepared, signed or submitted. DFXswiss/app#2665 has to bring this with the
-       record. What the browser itself deletes (cleared site data, the end of a private window) is lost, and another
-       browser does not know the record.
+       and no form, and no payment is prepared, signed or submitted. What the browser itself deletes (cleared site data,
+       the end of a private window) is lost, and another browser does not know the record.
      - Its removal is asked for when the account answer shows the payment in a block or replaced, when wallet-api answers
-       that it is confirmed or that it never took it, when wallet-api refused the confirmation at the submit and the
-       second one is declined or fails (the next submit writes it again), when the send ends before that submit went out,
-       and when the account is removed in this browser. A removal in another browser leaves the record here. It is not
-       asked for because the payment was sent or the network refused it, and, once its submit went out, not with Back, a
-       lock, a sign-out, a closed tab or a reload.
+       that it is confirmed or gives an answer that ends it for every tab, and when the account is removed in this
+       browser. It is also asked for, unless another view may have sent the payment, when wallet-api does not take the
+       submit for now, when it refused the confirmation at the submit and the second one is declined or fails (the next
+       submit writes the record again), and when the send ends before that submit went out. A removal in another browser
+       leaves the record here. It is not asked for because the payment was sent or the network refused it, and, once its
+       submit went out, not with Back, a lock, a sign-out, a closed tab or a reload.
      - A removal that fails, or that the closed tab no longer ran, leaves the record, and the page does not say so. That
        can only hold a payment off, never let a second one through: while the payment is not known to be on the network,
-       Send shows it and no form, "Try again" can submit only this same transaction, and wallet-api's answer that it
-       never took it asks for the removal again. So does every account answer that shows it in a block or replaced.
+       a view that is still open refuses the next payment, Send opens on the kept one and shows no form, "Try again" can
+       submit only this same transaction, and an answer of wallet-api that ends it for every tab asks for the removal
+       again. So does every account answer that shows it in a block or replaced.
      - Every write and every removal reads the record and changes it in one transaction of IndexedDB, which the browser
-       runs alone over all its tabs, so a tab never removes or replaces a payment another tab wrote in between.
+       runs alone over all its tabs, so a tab never removes or replaces a payment another tab wrote in between, and a
+       refusal in one tab and "Try again" in another come one after the other.
    - The pairing of this browser with the BitBox02 devices (`localStorage` key `bitbox02Config`, written by the maker's
      library, for `/wallet/hardware` `@bitboxswiss/bitbox-api` and for the BitBox02 sign-in of the main app
      `bitbox-api`, in the same form): `{"app_static_privkey": number[32] | null, "device_static_pubkeys": number[32][]}`,
