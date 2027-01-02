@@ -36,8 +36,28 @@
   "exclusions": [
     {
       "workflow": ".github/workflows/pr.yml",
+      "job": "types",
+      "reason": "GitHub-hosted part of Build and test on public runners: the type check and the route ownership. This public repository does not measure that work locally."
+    },
+    {
+      "workflow": ".github/workflows/pr.yml",
+      "job": "tests-1",
+      "reason": "GitHub-hosted part 1 of 3 of Jest in its scope on public runners. This public repository does not measure that work locally."
+    },
+    {
+      "workflow": ".github/workflows/pr.yml",
+      "job": "tests-2",
+      "reason": "GitHub-hosted part 2 of 3 of Jest in its scope on public runners. This public repository does not measure that work locally."
+    },
+    {
+      "workflow": ".github/workflows/pr.yml",
+      "job": "tests-3",
+      "reason": "GitHub-hosted part 3 of 3 of Jest in its scope on public runners. This public repository does not measure that work locally."
+    },
+    {
+      "workflow": ".github/workflows/pr.yml",
       "job": "build",
-      "reason": "GitHub-hosted Build and test of the PR suite on public runners: the type check and Jest in its scope. This public repository does not measure that work locally."
+      "reason": "Build and test, the summary of the type check and the three parts of Jest: fails unless each of them passed. Checks out nothing; not a code or test suite."
     },
     {
       "workflow": ".github/workflows/pr.yml",
