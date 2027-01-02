@@ -4663,7 +4663,7 @@ describe('PasskeyDesk', () => {
       'BitcoinRegtest',
       expect.objectContaining({ currency: 'usd', period: '1w' }),
     );
-    expect(screen.getByRole('img', { name: /^Balance over 1W: from USD .+ to USD 13\.50\.$/ })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Balance over 1W: from $ 9.00 to $ 13.50.' })).toBeInTheDocument();
   });
 
   it('shows no test-value hint on mainnet and starts with a stored USD choice', async () => {
