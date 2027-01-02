@@ -1197,8 +1197,14 @@ inBothDesigns('a signed payment that wallet-api ends before it is confirmed agai
     await press('Confirm and send');
     expect(screen.getByText(PASSKEY_ERROR_PREPARE_ENDED)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: CONFIRM_AGAIN })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
     expect(mockPrepare).toHaveBeenCalledTimes(2);
+    expect(mockSubmit).toHaveBeenCalledTimes(2);
+
+    // Nothing signed is kept: Try again prepares a new payment for a review and submits nothing.
+    await press('Try again');
+    expect(mockPrepare).toHaveBeenCalledTimes(3);
+    expect(screen.getByRole('button', { name: 'Confirm and send' })).toBeInTheDocument();
+    expect(mockSubmit).toHaveBeenCalledTimes(2);
     expect(mockConfirmAndSubmit).toHaveBeenCalledTimes(1);
   });
 });
