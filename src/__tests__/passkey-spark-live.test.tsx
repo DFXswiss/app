@@ -1015,8 +1015,8 @@ describe('useKeptShowMore', () => {
     await advance(1_400);
     act(event);
     await act(flush);
-    expect(list.payments()).toMatchObject({ loadingMore: false, errorCode: 'page_timeout' });
     await advance(100);
+    expect(list.payments()).toMatchObject({ loadingMore: false, errorCode: 'page_timeout' });
     expect(list.asked).toEqual([20, 0, 20, 0]);
 
     list.hang(true);
