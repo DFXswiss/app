@@ -339,8 +339,9 @@ wallet-api's config names its features `dfxSwap` and `assetList` and wallet-api 
 Bitcoin. Each has the default maximum of 500 ms. The repository that serves a call defines its maximum:
 DFXswiss/wallet-api for `/v1/wallet/*`, DFXswiss/backend for `/v1/swap/*` and `/v1/auth/*`; this repository defines that
 of the page. Two of the calls have no row in wallet-api's list (`docs/response-times.csv` at `884b16b8`) and so the
-default: `GET /v1/wallet/swap/assets` and `POST /v1/wallet/bitcoin/:blockchain/prepare/:prepareId/check`. All are entered
-by DFXswiss/app#2906.
+default: `GET /v1/wallet/swap/assets` and `POST /v1/wallet/bitcoin/:blockchain/prepare/:prepareId/check`. wallet-api at
+that commit does not serve the second one at all: its Bitcoin routes of a payment are `prepare`,
+`prepare/:prepareId/cancel`, `prepare/:prepareId/confirm/begin` and `submit`. All are entered by DFXswiss/app#2906.
 
 The entries are the calls the page waits for or sends for the swap. The wallet's sign-in at the DFX API also sends
 `POST /v1/historyGrant` and wallet-api's link of the DFX account (`/v1/wallet/dfx-link`), as every DFX sign-in of the
@@ -377,7 +378,9 @@ fails on purpose as soon as the harness names such a pair, so that the form, the
 - **`GET /v1/wallet/swap/assets`, with the registry read `GET /v1/wallet/assets` beside it (the pairs).** The open wallet
   sends both on every wallet page, the home included, while the config names the two features and the wallet shows
   Mainnet and no hosted test chain (`swapFeature` of `passkey-desk.tsx`), and again whenever it reloads its portfolio.
-  The entry of the swap on the home and the page `/wallet/swap` wait for them.
+  The entry of the swap on the home and the page `/wallet/swap` wait for them. `GET /v1/wallet/config`, a call of every
+  wallet page, stands before them: until its answer the wallet does not know the two features, so on a direct visit the
+  pairs are asked for only after it, one round trip later.
 - **`GET /v1/auth/signMessage` and `POST /v1/auth` (the wallet's sign-in at the DFX API for the page).** The page waits
   for them when it arrives without the wallet's own DFX session, as the other wallet pages on that session do. A swap
   into the Lightning balance signs in twice more before its first order, one after the other: the wallet's own address
@@ -388,11 +391,13 @@ fails on purpose as soon as the harness names such a pair, so that the form, the
   `POST /v1/wallet/bitcoin/:blockchain/account` (the swap payments on their way, read before every payment),
   `GET /v1/wallet/bitcoin/:blockchain/fees`, `POST /v1/wallet/bitcoin/:blockchain/account` once more (the wallet's own
   addresses and the change address of the payment, `passkeySend`), `POST /v1/wallet/bitcoin/:blockchain/prepare`,
-  `POST …/prepare/:prepareId/check`, `POST …/prepare/:prepareId/confirm/begin` while wallet-api's switch
-  `transactionPasskeyConfirmation` is on, and `POST /v1/wallet/bitcoin/:blockchain/submit`. A payment that is not signed
-  is released with `POST …/prepare/:prepareId/cancel`. Only the confirmation of the person sends them, so no page visit
-  does. They are the routes of a send and a sale of the wallet; `prepare` and `submit` carry the order of the swap in
-  addition.
+  `POST …/prepare/:prepareId/confirm/begin` while wallet-api's switch `transactionPasskeyConfirmation` is on,
+  `POST …/prepare/:prepareId/check` and `POST /v1/wallet/bitcoin/:blockchain/submit`. The check is the question of
+  `@dfx.swiss/wallet` (2.0.0-beta.48, `confirmPrepared`) after the confirmation and the page's own check of the order,
+  right before the signature. wallet-api at `884b16b8` has no route for it: the question gets a 404, which the package
+  takes as no answer, so it stops no payment, and the submit checks the same. A payment that is not signed is released
+  with `POST …/prepare/:prepareId/cancel`. Only the confirmation of the person sends them, so no page visit does. They
+  are the calls of a send and a sale of the wallet; `prepare` and `submit` carry the order of the swap in addition.
 - **The calls that follow a payment (the result page, and a kept payment that waits for Try again).**
   `POST /v1/wallet/bitcoin/:blockchain/account` with every live event of the wallet, for the state of the payment;
   `POST /v1/wallet/bitcoin/:blockchain/submit` with the kept signed transaction after Try again, and without one for the
