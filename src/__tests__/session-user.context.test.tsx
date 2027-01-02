@@ -623,6 +623,44 @@ describe('SessionUserProvider', () => {
       expect(current.askAgain).toBe(before + 2);
     });
 
+    // A refresh for a reason starts, the SDK then replaces its user, and the load of that dispute carries the reason. When
+    // the refresh fails, the reason waits for the load of the dispute, not for the refresh: after that load answered, no
+    // try asks for the reason again and the reason loads nothing more. A failed load that is the pending one of its
+    // reason is still tried again.
+    it.each([
+      ['after the wait', () => act(async () => jest.advanceTimersByTime(600000))],
+      ['when the browser is online again', () => act(async () => window.dispatchEvent(new Event('online')))],
+    ])(
+      'tries no reason again %s when its refresh fails after a dispute load took it over',
+      async (_, tryAgain) => {
+        jest.useFakeTimers();
+        const view = render(refreshTree());
+        await answer(0, partnerUser);
+        await refresh('R');
+        mockSdkUser = { name: 'sdk of unknown age', accountId: 1 };
+        view.rerender(refreshTree());
+        expect(mockGetUser).toHaveBeenCalledTimes(3);
+        const before = current.askAgain as number;
+
+        await fail(1);
+        await answer(2, { name: 'fresh' });
+        expect(current).toMatchObject({ isDisputed: false, confirmedReason: 'R' });
+        await tryAgain();
+        expect(current.askAgain).toBe(before);
+        await refresh('R');
+        expect(mockGetUser).toHaveBeenCalledTimes(3);
+
+        // the pending load of a reason that fails is tried again
+        await refresh('S');
+        expect(mockGetUser).toHaveBeenCalledTimes(4);
+        await fail(3);
+        await tryAgain();
+        expect(current.askAgain).toBe(before + 1);
+        await refresh('S');
+        expect(mockGetUser).toHaveBeenCalledTimes(5);
+      },
+    );
+
     // A load of a dispute that fails after the provider is gone no longer counts: it plans no try, and neither does the
     // browser coming back online.
     it('plans no try when the load of a dispute fails after the provider is gone', async () => {
