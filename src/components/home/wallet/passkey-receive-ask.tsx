@@ -132,6 +132,11 @@ function see(seen: SeenPayments, { history, complete, whole, index }: AccountAns
   // not cut or still lists one from below it. It can be so for a row below one that stood above it, and for a row without
   // any above it that a complete answer listed before.
   const stood = new Map(seen.stood);
+  // One that lost its block shows a reorganised chain too, also in an answer that is incomplete.
+  history.forEach(({ txid, confirmed }) => {
+    const row = stood.get(txid);
+    if (row && !confirmed) stood.set(txid, { ...row, last: Infinity });
+  });
   const gone = [...stood].filter(([txid]) => complete && !txids.includes(txid));
   gone.forEach(([txid, row]) => {
     if (whole || txids.some((other) => row.below.has(other))) stood.set(txid, { ...row, last: Infinity });
