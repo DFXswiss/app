@@ -47,7 +47,7 @@ jest.mock('../contexts/settings.context', () => ({
 }));
 jest.mock('../contexts/wallet-design.context', () => ({ useWalletDesign: () => true }));
 jest.mock('../hooks/kyc-helper.hook', () => ({
-  useKycHelper: () => ({ start: mockStart, startStep: mockStartStep, isComplete: false }),
+  useKycHelper: () => ({ start: mockStart, startStep: mockStartStep, canRequestLimitIncrease: false }),
 }));
 jest.mock('../hooks/navigation.hook', () => ({ useNavigation: () => ({ navigate: mockNavigate }) }));
 jest.mock('../hooks/report-displayed-error.hook', () => ({ useReportDisplayedError: jest.fn() }));

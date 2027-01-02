@@ -318,6 +318,21 @@ describe('SupportDashboardScreen', () => {
     expect(mockGetIssueList).toHaveBeenCalledWith({ states: 'Created,Pending', type: 'SecurityIssue' });
   });
 
+  it('drops the security filter when the API withdraws the signal', async () => {
+    mockSecuritySignal = true;
+    const { rerender } = render(<SupportDashboardScreen />);
+    fireEvent.change(filterSelect('Type'), { target: { value: 'SecurityIssue' } });
+    await flushDebounce();
+    mockGetIssueList.mockClear();
+
+    mockSecuritySignal = undefined;
+    rerender(<SupportDashboardScreen />);
+    await flushDebounce();
+    expect(filterSelect('Type')).toHaveValue('');
+    expect(mockGetIssueList).toHaveBeenCalledWith({ states: 'Created,Pending' });
+    expect(mockGetIssueList).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'SecurityIssue' }));
+  });
+
   it('hides the department filter on Open for Support role', async () => {
     mockAuth.role = 'Support';
     render(<SupportDashboardScreen />);
@@ -325,6 +340,26 @@ describe('SupportDashboardScreen', () => {
 
     expect(filterSelect('Type')).toBeInTheDocument();
     expect(queryFilterSelect('Department')).toBeNull();
+  });
+
+  it('shows the origins of the customer on grouped and paged tabs', async () => {
+    mockGetIssueCounts.mockResolvedValue({ OnHold: 1, Canceled: 0, Completed: 0 });
+    mockGetIssueList.mockImplementation(async (params?: { states?: string; type?: string }) => {
+      if (params?.type === 'LimitRequest') return { data: [], total: 0 };
+      const customerOrigins = params?.states === 'OnHold' ? ['Tulip'] : ['Orchid'];
+      return {
+        data: [issue({ id: 1, name: 'Ticket', state: params?.states ?? 'Created', customerOrigins })],
+        total: 1,
+      };
+    });
+
+    render(<SupportDashboardScreen />);
+    await flushDebounce();
+    expect(screen.getByRole('img', { name: 'Origin: Orchid' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'OnHold (1)' }));
+    await flushDebounce();
+    expect(screen.getByRole('img', { name: 'Origin: Tulip' })).toBeInTheDocument();
   });
 
   it('shows the App column with the ticket source on grouped and paged tabs, also for Support', async () => {

@@ -11,6 +11,9 @@ import { getOpenPasskey, setOpenPasskey, wipeImports } from './passkey-session';
 export type WalletLockReason = 'idle' | 'other-tab' | 'signed-out';
 
 let lockReason: WalletLockReason | undefined;
+// How the payment ended that a lock stopped between its confirmation and its last signature (/wallet/ultra): its page is
+// gone with the session, so the login form says it beside the reason of the lock.
+let endedPayment: string | undefined;
 // The wallet of this tab was closed since its last login, with or without a reason.
 let walletClosed = false;
 const reasonListeners = new Set<() => void>();
@@ -30,8 +33,20 @@ export function markWalletClosed(): void {
   walletClosed = true;
 }
 
+export function getEndedPayment(): string | undefined {
+  return endedPayment;
+}
+
+/** `sentence` is a text of the catalog; undefined when the next payment starts. A login forgets it as well. */
+export function setEndedPayment(sentence: string | undefined): void {
+  if (endedPayment === sentence) return;
+  endedPayment = sentence;
+  reasonListeners.forEach((listener) => listener());
+}
+
 export function setWalletLockReason(next: WalletLockReason | undefined): void {
   walletClosed = next !== undefined;
+  setEndedPayment(undefined);
   if (lockReason === next) return;
   lockReason = next;
   reasonListeners.forEach((listener) => listener());

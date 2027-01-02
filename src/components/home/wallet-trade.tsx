@@ -4,7 +4,7 @@ import { Component, lazy, Suspense, useContext, useEffect, type JSX, type ReactN
 import { useInRouterContext, useLocation } from 'react-router-dom';
 import { walletBuyFlowOn } from '../../config/feature-flags';
 import { useSettingsContext } from '../../contexts/settings.context';
-import type { WalletTradeEvm, WalletTradeFrame } from './wallet/passkey-desk';
+import type { WalletSwapActions, WalletTradeEvm, WalletTradeFrame } from './wallet/passkey-desk';
 import { GlassDesignContext } from './wallet/passkey-glass/context';
 import { walletSellFlowOn } from './wallet/passkey-sell-switch';
 import { walletPage } from './wallet/passkey-wallet-routes';
@@ -32,6 +32,8 @@ export const walletBuyFlowCode = { load: () => import('./wallet-buy/wallet-buy-f
 // The wallet's own two-step bank sale (switch walletSellFlow), with the loader of its code for the page and its
 // preload, as the purchase.
 export const walletSellFlowCode = { load: () => import('./wallet-sell/wallet-sell-flow') };
+// The swap of /wallet/swap, with the loader of its code for the page and its preload, as the purchase.
+export const walletSwapPageCode = { load: () => import('./wallet-swap/wallet-swap-page') };
 
 // The load of a flow's code failed, told apart from an error of the flow itself (as SupportCodeFailed of
 // wallet-support.tsx).
@@ -57,6 +59,8 @@ function flowParts() {
     BuyFrame: lazy(() => tradeCode(walletBuyFlowCode).then((code) => ({ default: code.TradeSignInFrame }))),
     SellFlow: lazy(() => tradeCode(walletSellFlowCode)),
     SellFrame: lazy(() => tradeCode(walletSellFlowCode).then((code) => ({ default: code.TradeSignInFrame }))),
+    SwapPage: lazy(() => tradeCode(walletSwapPageCode)),
+    SwapFrame: lazy(() => tradeCode(walletSwapPageCode).then((code) => ({ default: code.TradeSignInFrame }))),
   };
 }
 
@@ -121,9 +125,9 @@ function WalletBuyPreloadOnPage(): null {
 // switches walletTradePages and walletBuyFlow). The desk's fitted page (WalletTradeFitSlot of passkey-desk.tsx, handed
 // in by connect-wrapper.tsx) and the frame of its sign-in states below both follow it.
 // The fitted bank sale follows the same way: /wallet/sell while it is the wallet's own two steps (walletSellFlowOn:
-// switch walletSellFlow; the page itself exists only with walletTradePages).
+// switch walletSellFlow; the page itself exists only with walletTradePages). The swap page has only this one form.
 export function walletTradeFits(page: string): boolean {
-  return (page === 'buy' && walletBuyFlowOn()) || (page === 'sell' && walletSellFlowOn());
+  return page === 'swap' || (page === 'buy' && walletBuyFlowOn()) || (page === 'sell' && walletSellFlowOn());
 }
 
 // The frame of the sign-in states of a trade page (waiting, failed, locked; WalletTradeFrameSlot of passkey-desk.tsx).
@@ -138,20 +142,23 @@ export function walletTradeFits(page: string): boolean {
 // When the flow's code cannot be loaded, the state shows without the frame, as on a page that is not fitted: its
 // content and its button stay (a failed sign-in keeps "DFX could not be reached" and Try again), and the button also
 // asks for the code again.
-export function walletTradeFrame(page: WalletTradeKind | 'referral', frame: WalletTradeFrame): JSX.Element | undefined {
+export function walletTradeFrame(
+  page: WalletTradeKind | 'referral' | 'swap',
+  frame: WalletTradeFrame,
+): JSX.Element | undefined {
   if (!walletTradeFits(page)) return undefined;
   return (
     <TradeCodeBoundary failure={(retry) => <UnframedState frame={frame} retry={retry} />}>
       <Suspense fallback={null}>
-        <SignInFrameSlot sale={page === 'sell'} frame={frame} />
+        <SignInFrameSlot page={page} frame={frame} />
       </Suspense>
     </TradeCodeBoundary>
   );
 }
 
 // Reads the lazy component when it renders, so the frame after a failed load gets its replacement.
-function SignInFrameSlot({ sale, frame }: { sale: boolean; frame: WalletTradeFrame }): JSX.Element {
-  const SignInFrame = sale ? flows.SellFrame : flows.BuyFrame;
+function SignInFrameSlot({ page, frame }: { page: string; frame: WalletTradeFrame }): JSX.Element {
+  const SignInFrame = page === 'sell' ? flows.SellFrame : page === 'swap' ? flows.SwapFrame : flows.BuyFrame;
   return <SignInFrame {...frame} />;
 }
 
@@ -232,6 +239,24 @@ function WalletFlowSlot({
     <SellFlow blockchain={blockchain} onDone={onDone} onBusy={onBusy} evm={evm} />
   ) : (
     <BuyFlow blockchain={blockchain} onDone={onDone} onBusy={onBusy} onHolding={onHolding} evm={evm} />
+  );
+}
+
+// Reads the lazy component when it renders, as WalletFlowSlot.
+function SwapPageSlot(actions: WalletSwapActions): JSX.Element {
+  const { SwapPage } = flows;
+  return <SwapPage {...actions} />;
+}
+
+// The swap page of the wallet: a failed load of its code stays in the wallet's page, with Try again.
+export function WalletSwap(actions: WalletSwapActions): JSX.Element {
+  const glass = useContext(GlassDesignContext);
+  return (
+    <TradeCodeBoundary failure={(retry) => <TradeCodeFailure retry={retry} />}>
+      <Suspense fallback={glass ? <TradeCodePending /> : <StyledLoadingSpinner size={SpinnerSize.LG} />}>
+        <SwapPageSlot {...actions} />
+      </Suspense>
+    </TradeCodeBoundary>
   );
 }
 

@@ -44,12 +44,15 @@ import { RECEIVE_PENDING } from '../components/home/wallet/passkey-bitcoin';
 import {
   forgetOpenCryptoPay,
   keepOpenCryptoPay,
+  keepOpenCryptoPayOut,
   keptOpenCryptoPay,
   openCryptoPayClient,
+  openCryptoPayOut,
 } from '../components/home/wallet/passkey-open-crypto-pay-send';
 import { PASSKEY_LOCKED, PASSKEY_PAYMENT_IN_FLIGHT } from '../components/home/wallet/passkey-payment';
 import { FEE_RATE_TOO_HIGH, PAYMENT_MISMATCH } from '../components/home/wallet/passkey-send-review';
 import {
+  clearDeskSendProgress,
   getDeskSend,
   reserveDeskSend,
   setOpenPasskey,
@@ -103,6 +106,8 @@ beforeEach(() => {
     else settleSellPayment(pending.session, pending.operation);
   }
   setOpenPasskey(session);
+  // A finished outcome in the slot comes back after a payment: none is left from the case before.
+  clearDeskSendProgress(session);
   mockSender.receiveAccount.mockResolvedValue(account(0));
   mockSender.fees.mockResolvedValue({ rates: { fast: 2, normal: 1, slow: 1 } });
   mockParams.mockImplementation((options: object) => ({ ...options, destination: MERCHANT, amount: BigInt(21000) }));
@@ -253,6 +258,82 @@ describe('openCryptoPayClient', () => {
     expect(mockSender.cancelPayment).not.toHaveBeenCalled();
   });
 
+  it('hands nothing in again after a refused confirmation: the failure stays for the view to read the payment', async () => {
+    const failure = {
+      code: 'submit-unknown',
+      prepared: { prepare: { prepareId: 'prep-1', refundAddress: own(3) } },
+      signed: { txid: 'tx-1' },
+      refusal: { code: 'TransactionConfirmationRequired' },
+    };
+    for (const step of ['pay', 'recover'] as const) {
+      await expect(openCryptoPayClient.resubmit(payment, step, failure)).rejects.toBe(failure);
+    }
+    expect(mockSender.submit).not.toHaveBeenCalled();
+    expect(mockSender.outcome).not.toHaveBeenCalled();
+    expect(mockHold).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      'a pending recovery',
+      { unresolvedPayment: { openCryptoPayId: 'p-1', cancellation: { state: 'pending' } } },
+      'returning',
+    ],
+    [
+      'a recovery in a block',
+      { outgoing: [{ openCryptoPayId: 'p-1', cancellation: { state: 'cancelled' } }] },
+      'returning',
+    ],
+    [
+      'the recovery itself without its payment',
+      { outgoing: [{ openCryptoPayId: 'p-1', replacesTxid: 'tx-1', status: 'broadcast', cancellation: null }] },
+      'returning',
+    ],
+    ['a failed recovery', { outgoing: [{ openCryptoPayId: 'p-1', cancellation: { state: 'failed' } }] }, 'none'],
+    [
+      'a payment without one',
+      { unresolvedPayment: null, outgoing: [{ openCryptoPayId: 'p-1', cancellation: null }] },
+      'none',
+    ],
+    // The answer holds only the newest transactions: what it does not list, it says nothing about.
+    [
+      'the recovery of another payment',
+      { outgoing: [{ openCryptoPayId: 'p-2', cancellation: { state: 'pending' } }] },
+      'unlisted',
+    ],
+    [
+      'a refused recovery without its payment',
+      { outgoing: [{ openCryptoPayId: 'p-1', replacesTxid: 'tx-1', status: 'rejected', cancellation: null }] },
+      'unlisted',
+    ],
+    ['a payment that names no state of it', { outgoing: [{ openCryptoPayId: 'p-1' }] }, 'unlisted'],
+    ['no payment at all', {}, 'unlisted'],
+  ])('reads from the account answer whether the coins are on their way back: %s', async (_what, rows, expected) => {
+    mockSender.receiveAccount.mockResolvedValue({ ...account(0), ...rows });
+    await expect(openCryptoPayClient.recovering('p-1')).resolves.toBe(expected);
+  });
+
+  // wallet-api lists the newest transactions only: newer ones of the wallet push the payment and its recovery out.
+  it('proves nothing with an account answer that was cut off before the payment', async () => {
+    const newer = Array.from({ length: 50 }, (_, index) => ({
+      txid: `newer-${index}`,
+      openCryptoPayId: index % 2 ? `q-${index}` : null,
+      status: 'broadcast',
+      cancellation: null,
+    }));
+    const original = { txid: 'tx-1', openCryptoPayId: 'p-1', status: 'broadcast', cancellation: { state: 'pending' } };
+    const all = [...newer, original];
+    mockSender.receiveAccount.mockResolvedValue({ ...account(0), unresolvedPayment: null, outgoing: all.slice(0, 50) });
+    await expect(openCryptoPayClient.recovering('p-1')).resolves.toBe('unlisted');
+    mockSender.receiveAccount.mockResolvedValue({ ...account(0), unresolvedPayment: null, outgoing: all });
+    await expect(openCryptoPayClient.recovering('p-1')).resolves.toBe('returning');
+  });
+
+  it('tells a failed account read from an answer without the payment', async () => {
+    mockSender.receiveAccount.mockRejectedValue(new Error('offline'));
+    await expect(openCryptoPayClient.recovering('p-1')).rejects.toThrow('offline');
+  });
+
   it("asks wallet-api's routes of the payment with the open session, and refuses a locked wallet", async () => {
     Object.entries(mockRoutes).forEach(([name, route]) => route.mockResolvedValue(name));
     await expect(openCryptoPayClient.create('link')).resolves.toBe('create');
@@ -284,5 +365,19 @@ describe('the confirmed payments of this tab', () => {
     setOpenPasskey(undefined);
     keepOpenCryptoPay('link', 'p-1');
     expect(keptOpenCryptoPay('third')).toBeUndefined();
+  });
+
+  it('keeps the sentence of a payment that is or may be out, for the open session only', () => {
+    keepOpenCryptoPay('link', 'p-1');
+    expect(openCryptoPayOut('p-1')).toBeUndefined();
+    keepOpenCryptoPayOut('link', 'p-1', 'It may be out.');
+    expect(keptOpenCryptoPay('link')).toBe('p-1');
+    expect(openCryptoPayOut('p-1')).toBe('It may be out.');
+    expect(openCryptoPayOut('p-2')).toBeUndefined();
+    setOpenPasskey({ ...session, token: 'another-token' });
+    expect(openCryptoPayOut('p-1')).toBeUndefined();
+    setOpenPasskey(undefined);
+    keepOpenCryptoPayOut('link', 'p-1', 'It may be out.');
+    expect(openCryptoPayOut('p-1')).toBeUndefined();
   });
 });

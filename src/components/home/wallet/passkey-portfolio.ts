@@ -168,6 +168,11 @@ export function holdingRows(portfolio: WalletPortfolio, registry: WalletAssetReg
   }));
 }
 
+// The rows of Testnet's asset list: the holdings wallet-api marks as test coins (`testValue`), as it answers them.
+export function testHoldingRows(portfolio: WalletPortfolio, registry: WalletAssetRegistry): HoldingRow[] | undefined {
+  return holdingRows({ ...portfolio, holdings: portfolio.holdings?.filter((holding) => holding.testValue) }, registry);
+}
+
 // "€ 12.34": a fiat balance as money of its own currency.
 export function formatFiatHolding(
   balance: string,
@@ -213,7 +218,19 @@ export function writeHistoryCache(key: string, history: WalletPortfolioHistory):
   historyCache.set(key, history);
 }
 
+// The registry the desk read last: the names of the assets and networks for the details page of an asset.
+let registryCache: WalletAssetRegistry | undefined;
+
+export function readRegistryCache(): WalletAssetRegistry | undefined {
+  return registryCache;
+}
+
+export function writeRegistryCache(registry: WalletAssetRegistry): void {
+  registryCache = registry;
+}
+
 export function clearPortfolioCache(): void {
   portfolioCache.clear();
   historyCache.clear();
+  registryCache = undefined;
 }

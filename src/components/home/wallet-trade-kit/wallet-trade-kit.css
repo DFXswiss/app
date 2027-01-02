@@ -120,6 +120,16 @@
     display: none !important;
   }
 
+  /* What a hidden part says that stands nowhere else on the screen. */
+  .wtk-dense-only {
+    display: none;
+  }
+
+  .wtk-fit[data-density='3'] .wtk-dense-only,
+  .wtk-fit[data-density='4'] .wtk-dense-only {
+    display: inline;
+  }
+
   /* The densest step also tightens the frames around the content. */
   .wtk-fit[data-density='3'],
   .wtk-fit[data-density='4'] {
@@ -1172,6 +1182,13 @@
     font-size: var(--wtk-big);
     font-weight: 700;
     font-variant-numeric: tabular-nums;
+  }
+
+  /* Still too long at its smallest size (fitTexts, `data-fit-wrap`): it breaks between its words, never cut off. */
+  .wtk-done-amount[data-wrapped] {
+    overflow: visible;
+    white-space: normal;
+    text-wrap: balance;
   }
 
   .wtk-done-text {

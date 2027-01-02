@@ -23,6 +23,8 @@
  * the spark family or the network Lightning off it accepts the amount screen or a refusal. While the account of case 13
  * or 15 is off, that case scans nothing and proves only that this build offers no such account. Only the pinned wallet
  * package skips one of them: it can cancel (`CANCEL_SEND` below), so case 12 is skipped and cases 11 and 13 to 16 run.
+ * Case 18 needs the spark family and runs in both positions of `sparkRefresh`. Cases 19 and 20 need the spark family and
+ * the network Lightning, whose invoices bring their payments, and are skipped without one of them.
  *
  * Owns no route: everything happens on /wallet, which auth.spec.ts claims (registry/auth-account.ts).
  *
@@ -82,7 +84,21 @@
  *    ten seconds, that it takes longer and nothing was sent; after the yes the confirmed total and fee stay without a
  *    grey bar while the signature is on its way, never saying nothing was sent; the end says Payment sent with the
  *    amount and no grey bar, and wallet-api stored the send as published over that amount. The real answers of the
- *    prepared send and of the signature reach the page only after the visitor waited.
+ *    prepared send and of the signature reach the page only after the visitor waited;
+ * 18. a payment that shows on the open desk without a visitor's action, then Settings › Help › Reload data. Where
+ *    wallet-api offers the comparison with the Spark network (its constant `sparkRefresh`), a first reload ends the
+ *    comparison under way, so the next one orders a comparison of its own (202, joined to none) and says Data reloaded
+ *    once that has ended; and where its live events reach the wallet too, the page runs none of the desk's timed reads
+ *    while the payment arrives, so only an event can show it (of the kind `portfolio` where the desk has the asset
+ *    list). Against a wallet-api without the constant a timed read may show the payment, the reload says Data reloaded after it read what is stored, and the wallet never asks for a
+ *    comparison. The case runs in both positions;
+ * 19. "Show more" of the Lightning payments, clicked while the list is being read: the button says "Loading…" at once and
+ *    the next page is asked for once that read ended. Before that page answers, a new invoice starts another read, which
+ *    overtakes it: the page is asked for again and then shows. The wallet holds 21 payments of the faucet, one more than
+ *    the first page, and is opened anew with them, so that its session knows the first page only; the reads are real ones, which only go on to wallet-api later. The desk lists the Lightning payments by
+ *    themselves only without the merged history, so the load of that history does not get through on this page;
+ * 20. the same for a password session, an e-mail account; while `passwordWallet` or `emailPasswordLogin` is off, the case
+ *    ends with the proof that the build offers no such account.
  *
  * Not here, each for its reason (docs/test-architecture.md, the reality declaration of this file):
  * - a DFX payment link paid over Lightning: passkey-open-crypto-pay.spec.ts, once the DFX API of the harness offers it;
@@ -92,11 +108,10 @@
  *   network, a real passkey provider, and mainnet: the simulator stands in for all of them.
  */
 
-import type { Browser, Locator, Page, Request, Route } from '@playwright/test';
+import type { Browser, Locator, Page, Request, Response, Route } from '@playwright/test';
 import jsQR from 'jsqr';
 import { expect, isolateFromExternalHosts, test } from './fixtures';
 import { btc, BUSINESS_HISTORY_SWITCH, followAppSwitch, historyRegion } from './fixtures/business-history';
-import { followWalletApiFeature } from './fixtures/follow-switch';
 import { allowHostedNames, HOSTED, pageApiFetch } from './fixtures/hosted-wallet';
 import { expectLightningAddressPage, recordOpenedUris, recordRequestsTo } from './fixtures/lightning-address-page';
 import {
@@ -107,6 +122,7 @@ import {
   loginWallet,
   openManualRecipient,
   openSendForm,
+  openSettingsGroup,
   registerPasswordWallet,
   registerWallet,
   reloadUntilShown,
@@ -148,11 +164,11 @@ import {
   SPARK_ENV,
   type SparkWalletPage,
 } from './fixtures/spark';
-import { expectNoEmailLogin } from './fixtures/email-login';
-import { followSwitch } from './fixtures/follow-switch';
+import { emailLoginOn, expectNoEmailLogin, USE_EMAIL } from './fixtures/email-login';
+import { followSwitch, followWalletApiFeature } from './fixtures/follow-switch';
 import { expectNoPasswordWallet } from './fixtures/password-wallet';
 import { lnurlEncode, MERCHANT_HOST, mainnetInvoice, standInLnurlServer } from './fixtures/third-party';
-import { walletAccountOfCredential, walletApiFeature } from './fixtures/wallet-api';
+import { walletAccountOfCredential, walletApiFeature, walletApiFeatures } from './fixtures/wallet-api';
 
 test.use({ launchOptions: { args: sparkBrowserArgs() } });
 
@@ -177,26 +193,29 @@ const SPARK_ADDRESS = 'spark1pgss9wdyrkavuyyv32hv5zyqqjp8d5zsrj4z2s8c5uzf6x9lg6t
 const SIGNATURE = /^\/v1\/wallet\/spark\/send\/[^/]+\/signature$/;
 const CONFIRM = /^\/v1\/wallet\/spark\/send\/[^/]+\/confirm$/;
 const CONFIRM_BEGIN = /^\/v1\/wallet\/spark\/send\/[^/]+\/confirm\/begin$/;
+const REFRESH = /^\/v1\/wallet\/spark\/refresh$/;
 const DESTINATION = /^\/v1\/wallet\/destination$/;
 const CREATE = /^\/v1\/wallet\/spark\/send$/;
 const SEND = /^\/v1\/wallet\/spark\/send\/[^/]+$/;
 const REFUSAL = /^\/v1\/wallet\/spark\/send\/[^/]+\/refusal$/;
 
 /**
- * Holds the `method` requests of `page` to the DEV build's API host whose path matches `path`, until `release` lets
- * them go on to wallet-api unchanged.
+ * Holds the `method` requests of `page` to the DEV build's API host whose path matches `path`, with `which` only those
+ * whose query it takes, until `release` lets them go on to wallet-api unchanged.
  */
 async function holdRequests(
   page: Page,
   method: string,
   path: RegExp,
+  which: (query: URLSearchParams) => boolean = () => true,
 ): Promise<{ held: () => number; release: () => Promise<void> }> {
   let held = 0;
   let open: () => void = () => undefined;
   const gate = new Promise<void>((resolve) => {
     open = resolve;
   });
-  const matches = (url: URL): boolean => url.hostname === HOSTED[SPARK_ENV].apiHost && path.test(url.pathname);
+  const matches = (url: URL): boolean =>
+    url.hostname === HOSTED[SPARK_ENV].apiHost && path.test(url.pathname) && which(url.searchParams);
   const hold = async (route: Route): Promise<void> => {
     if (route.request().method() === method) {
       held += 1;
@@ -295,6 +314,13 @@ async function featureOn(feature: string): Promise<boolean> {
 async function followFeature(feature: string): Promise<void> {
   const on = await featureOn(feature);
   test.skip(!on, `wallet-api in ${SPARK_ENV} has ${feature} off`);
+}
+
+/** Skips the case while wallet-api in DEV has the network Lightning off: it issues no invoice. Records the position. */
+async function followLightningNetwork(): Promise<void> {
+  const on = (await sparkConfig()).networks?.Lightning === true;
+  test.info().annotations.push({ type: 'switch', description: `wallet-api:networks.Lightning=${on ? 'on' : 'off'}` });
+  test.skip(!on, `wallet-api in ${SPARK_ENV} has the network Lightning off: there is no invoice to get payments by`);
 }
 
 /**
@@ -676,8 +702,9 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     await backToDesk(page);
 
     // The Spark address of R: R's balance grows by exactly the amount, A's falls by the total of the offer. A desk reads
-    // its balance only every few seconds, so both first show the two payments above, and only the desk shows it: A leaves
-    // the send page before its balance is read.
+    // its balance with a live event, and every 15 seconds while the stream is down or wallet-api sends no such event, so
+    // both first show the two payments above, and only the desk shows it: A leaves the send page before its balance is
+    // read.
     const rBefore = rStart + 1_000 + 1_300;
     const aBefore = aStart + 20_000 - b.offer.total - bipOffer.total;
     await expectSparkBalance(r.page, rBefore);
@@ -1003,6 +1030,9 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
       // The DFX API knows no payment of this link, and the page says so.
       expect(checks).toEqual([200]);
       expect(end.view).toBe('passkey-ocp-failed');
+      expect(end.text).toContain(
+        'There is nothing to pay for this payment link right now. Please ask the receiver for a new one.',
+      );
       expect(payments).not.toHaveLength(0);
     }
     // The page asks for no Lightning lookup of its own in either position.
@@ -1504,7 +1534,249 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     const sends = await sparkSendsSince(a.accountId, sendsBefore);
     expect(sends.map((send) => [send.status, send.amount_sat])).toEqual([['published', '1200']]);
   });
+
+  test('18. a payment shows by itself on the open desk, and Reload data compares the wallet with the Spark network where wallet-api offers that', async () => {
+    test.setTimeout(600_000);
+    const page = a.page;
+    // A wallet-api without the route does not name the constant.
+    const features = await walletApiFeatures(SPARK_ENV);
+    const compares = followWalletApiFeature(features, 'sparkRefresh', { absentIsOff: true });
+    const appLive = followAppSwitch('walletLiveUpdates');
+    const apiLive = followWalletApiFeature(features, 'liveUpdates');
+    const byEvents = compares && appLive && apiLive;
+
+    const before = await sparkBalance(page);
+    const timedReads = byEvents ? await dropTimedReads(page) : undefined;
+    await receiveFromFaucet(a, 1_900);
+    // wallet-api has stored the payment by now; the row of Bitcoin follows its portfolio, which its job computes when the
+    // Spark wallet changes and every 30 s. With the events nothing else is left that could show it on the page, so the
+    // time is far below the age at which wallet-api ends a stream, whose successor would read everything again.
+    await expectSparkBalance(page, before + 1_900, byEvents ? 90_000 : undefined);
+    // A read that fails is repeated by a timer, which could show the payment as well: none failed.
+    if (timedReads) expect(await timedReads.restore(), 'the reads of the Spark wallet that failed').toEqual([]);
+
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Help');
+    const settings = page.getByRole('dialog', { name: 'Settings' });
+    const reload = settings.getByRole('button', { name: 'Reload data' });
+    const reloaded = settings.getByText('Data reloaded.', { exact: true });
+    await reload.click();
+    // wallet-api ends every comparison after 90 s at the latest; one that failed says so instead.
+    await expect(reloaded).toBeVisible({ timeout: 120_000 });
+    if (compares) {
+      // No comparison runs any more, whoever started it: the next reload has none to share.
+      const since = a.requests.length;
+      const answered = page.waitForResponse(
+        (response) => response.request().method() === 'POST' && REFRESH.test(new URL(response.url()).pathname),
+      );
+      await reload.click();
+      const answer = await answered;
+      expect(answer.status()).toBe(202);
+      expect(await answer.json()).toMatchObject({ joined: false, refresh: { status: 'running' } });
+      // The click took the note of the first reload away: this one is of the second.
+      await expect(reloaded).toBeVisible({ timeout: 120_000 });
+      expect(statuses(a.requests, since, REFRESH)).toEqual([202]);
+    } else {
+      // Not when the wallet opened, not with this reload, and not in any case before.
+      expect(statuses(a.requests, 0, REFRESH)).toEqual([]);
+    }
+    await page.keyboard.press('Escape');
+    await expectSparkBalance(page, before + 1_900);
+  });
+
+  test('19. Show more of the Lightning payments, clicked while the list is being read, loads the next page', async () => {
+    test.setTimeout(900_000);
+    await keepsShowMoreClick(async (page) => {
+      await installPrfAuthenticator(page);
+      await openSparkWallet(page);
+      await registerWallet(page, 'Lightning pages');
+      // The reload keeps the open wallet where the build keeps one; else the passkey opens it again.
+      return async () => {
+        const login = page.getByRole('button', { name: 'Log in' });
+        await page.reload();
+        await expect(page.getByRole('button', { name: 'Settings' }).or(login).first()).toBeVisible({ timeout: 60_000 });
+        if (await login.isVisible()) await loginWallet(page);
+      };
+    });
+  });
+
+  test('20. the same Show more click for a password session (an e-mail account)', async () => {
+    test.setTimeout(900_000);
+    await keepsShowMoreClick(async (page) => {
+      if (!(await emailLoginOn(page, SPARK_ENV))) return undefined;
+      const password = 'correct horse battery';
+      const address = `spark-pages-${Date.now()}-${Math.floor(Math.random() * 1e6)}@example.com`;
+      await page.goto(`${await sparkOrigin()}/wallet?lang=en`);
+      await page.getByRole('button', { name: USE_EMAIL }).click({ timeout: 30_000 });
+      await page.getByRole('button', { name: 'Create a new wallet' }).last().click();
+      await page.getByLabel('E-mail address').fill(address);
+      await page.getByLabel('Password', { exact: true }).fill(password);
+      await page.getByLabel('Confirm password').fill(password);
+      await page.getByLabel('Wallet name').fill('Lightning pages e-mail');
+      await page.getByRole('button', { name: 'Create wallet' }).click();
+      await expectDesk(page);
+      // The reload opens the wallet by itself, asks for its password, or, where the build keeps nothing, for both.
+      return async () => {
+        const unlock = page.getByRole('button', { name: 'Unlock', exact: true });
+        const useEmail = page.getByRole('button', { name: USE_EMAIL });
+        await page.reload();
+        const settings = page.getByRole('button', { name: 'Settings' });
+        await expect(settings.or(unlock).or(useEmail).first()).toBeVisible({ timeout: 60_000 });
+        if (await unlock.isVisible()) {
+          await page.getByLabel('Password', { exact: true }).fill(password);
+          await unlock.click();
+        } else if (await useEmail.isVisible()) {
+          await useEmail.click();
+          await page.getByLabel('E-mail address').fill(address);
+          await page.getByLabel('Password', { exact: true }).fill(password);
+          await page.getByRole('button', { name: 'Log in', exact: true }).last().click();
+        }
+      };
+    });
+  });
+
+  /**
+   * A click on "Show more" while the wallet reads its Lightning payments is kept: the button says "Loading…" at once, and
+   * the next page is asked for once the read ended. A read that starts before this page answers overtakes it; the page is
+   * asked for again and shows. `openAccount` opens a new wallet on the page and answers how the page opens that wallet
+   * again after a reload; it answers nothing where it proved that the build offers no such account, and the case ends
+   * there.
+   */
+  async function keepsShowMoreClick(
+    openAccount: (page: Page) => Promise<(() => Promise<void>) | undefined>,
+  ): Promise<void> {
+    await followLightningNetwork();
+    // The look without glass, which has the form of the faucet's invoices.
+    const { context, page } = await sparkPage(browser, true);
+    extra.push(context);
+    // While the merged history shows, it lists the Lightning payments itself; without it the desk shows their own list.
+    await page.route(
+      (url) => url.pathname === '/v1/wallet/history',
+      (route) => route.abort(),
+    );
+    // The reads of the next page, counted when they start.
+    const PAYMENTS = /^\/v1\/wallet\/spark\/payments$/;
+    const isNextPage = (query: URLSearchParams): boolean => query.get('offset') === '20';
+    let nextPages = 0;
+    page.on('request', (request) => {
+      const url = new URL(request.url());
+      if (PAYMENTS.test(url.pathname) && isNextPage(url.searchParams)) nextPages += 1;
+    });
+    const reopen = await openAccount(page);
+    if (!reopen) return;
+    await expect(sparkBalanceShown(page)).toBeVisible({ timeout: 120_000 });
+    // One payment more than the first page of 20. The faucet pays every open invoice at the wallet's next sync.
+    for (let count = 0; count < 21; count += 1) {
+      await createSparkInvoice(page, '100', 'sats', FAUCET);
+      await leaveReceive(page);
+    }
+    // All of them are in: the row of the asset Bitcoin, or the Lightning card on a desk without the asset list.
+    const balance = page
+      .locator('[data-testid="passkey-asset-row"][data-asset="BTC"]')
+      .getByTestId('passkey-asset-value')
+      .filter({ hasText: `${btc(2_100)} BTC` })
+      .or(page.getByTestId('passkey-spark-sats').filter({ hasText: '2100 sats' }))
+      .first();
+    await reloadUntilShown(page, balance, 300_000);
+    // This session read every payment as it came and would answer the next page from its memory. A new one read only the
+    // first page.
+    await reopen();
+    await expectDesk(page);
+    nextPages = 0;
+    const list = page.getByTestId('passkey-spark-history');
+    const payments = list.getByTestId('passkey-spark-payment');
+    const more = list.getByTestId('passkey-spark-history-more');
+    await expect(payments).toHaveCount(20, { timeout: 60_000 });
+    await expect(more).toHaveText('Show more');
+
+    // Every wallet reads its payments when it gets an invoice. This one nobody pays; its reads wait for the click.
+    const reads = await holdRequests(page, 'GET', PAYMENTS, (query) => !isNextPage(query));
+    const pages = await holdRequests(page, 'GET', PAYMENTS, isNextPage);
+    await createSparkInvoice(page, '100', 'sats', 'not paid');
+    await expect.poll(reads.held, { timeout: 30_000, intervals: [100] }).toBeGreaterThan(0);
+    await leaveReceive(page);
+    await more.click();
+    await expect(more).toHaveText('Loading…');
+    await expect(more).toBeDisabled();
+    await expect(payments).toHaveCount(20);
+    // The click waits for the read: a page asked for now would mean that the list was not being read any more.
+    expect(nextPages).toBe(0);
+    await reads.release();
+    await expect.poll(pages.held, { timeout: 30_000, intervals: [100] }).toBeGreaterThan(0);
+
+    // Before that page answers, another invoice starts a read of the list, which overtakes it: asked for again after it.
+    const overtaken = nextPages;
+    await createSparkInvoice(page, '100', 'sats', 'not paid either');
+    await expect.poll(() => nextPages, { timeout: 30_000, intervals: [100] }).toBeGreaterThan(overtaken);
+    await leaveReceive(page);
+    await expect(more).toHaveText('Loading…');
+    await expect(payments).toHaveCount(20);
+    await pages.release();
+    await expect(payments).toHaveCount(21, { timeout: 30_000 });
+    // A read of exactly these 21 payments offers "Show more" again, so only the loading must have ended.
+    await expect(more.filter({ hasText: 'Loading…' })).toHaveCount(0);
+  }
 });
+
+/**
+ * Takes the timed reads of the desk away from `page`: a timer of exactly their pauses (passkey-spark-live.ts,
+ * SPARK_FALLBACK_READ_MS; passkey-live.ts, LIVE_FALLBACK_POLL_MS) is never set. Two others that pause 15 s are not set
+ * either, and neither can show a payment: the second repeat of a failed load of the app start (RETRY_DELAYS_MS in
+ * retried-load.hook.ts: countries, languages, info banner), and the repeat of a Spark read after five failures in a row,
+ * which `restore` would name. The timers of 5 s stay: the desk's repeat for an account that still syncs (ACCOUNT_RETRY_MS) reads no
+ * Spark wallet and no portfolio, and the read of an open invoice runs only while one is on the screen. Of the timers set
+ * before, the reads of the Spark wallet have run out when this returns, and the poll of the other data ends with a
+ * short loss of the network, after which the page opens its stream anew. The app sets none of them while the events work;
+ * with them broken it would, and could show a payment without one.
+ *
+ * The repeats of a failed read (after 1, 2, 4 and 8 s) stay as well: `restore` gives the timers back and answers the
+ * reads of the Spark wallet that failed. They count from 9 s before this returns, so that the repeat of an earlier one
+ * has run by then.
+ */
+async function dropTimedReads(page: Page): Promise<{ restore: () => Promise<string[]> }> {
+  const read = 15_000;
+  const counted = 9_000;
+  await page.evaluate(
+    ({ read, poll }) => {
+      type SetTimer = (handler: TimerHandler, delay?: number, ...args: unknown[]) => number;
+      const timers = window as unknown as Record<'setTimeout' | 'setInterval', SetTimer> & { e2eTimers?: SetTimer[] };
+      const { setTimeout: once, setInterval: repeated } = timers;
+      timers.e2eTimers = [once, repeated];
+      timers.setTimeout = (handler, delay, ...args) =>
+        delay === read ? 0 : once.call(window, handler, delay, ...args);
+      timers.setInterval = (handler, delay, ...args) =>
+        delay === poll ? 0 : repeated.call(window, handler, delay, ...args);
+      window.dispatchEvent(new Event('offline'));
+      window.dispatchEvent(new Event('online'));
+    },
+    { read, poll: 60_000 },
+  );
+  await page.waitForTimeout(read + 1_000 - counted);
+  const failed: string[] = [];
+  const isRead = (request: Request): boolean =>
+    request.method() === 'GET' && /^\/v1\/wallet\/spark\/(state|payments|sends)$/.test(new URL(request.url()).pathname);
+  const onResponse = (response: Response): void => {
+    if (response.status() >= 400 && isRead(response.request())) failed.push(`${response.status()} ${response.url()}`);
+  };
+  const onLost = (request: Request): void => {
+    if (isRead(request)) failed.push(`${request.failure()?.errorText} ${request.url()}`);
+  };
+  page.on('response', onResponse);
+  page.on('requestfailed', onLost);
+  await page.waitForTimeout(counted);
+  return {
+    restore: async () => {
+      page.off('response', onResponse);
+      page.off('requestfailed', onLost);
+      await page.evaluate(() => {
+        type Timers = { setTimeout: unknown; setInterval: unknown; e2eTimers?: unknown[] };
+        const timers = window as unknown as Timers;
+        if (timers.e2eTimers) [timers.setTimeout, timers.setInterval] = timers.e2eTimers;
+      });
+      return failed;
+    },
+  };
+}
 
 /**
  * Holds the real answer of the first `method` request to the API path `path`: the request reaches the real API

@@ -9,7 +9,7 @@ let mockStaffUser: { capabilities: object } | undefined;
 let mockClerk: { name?: string; isLoading: boolean; error?: string };
 
 jest.mock('@dfx.swiss/react', () => ({
-  SupportIssueType: { GENERIC_ISSUE: 'GenericIssue', BUG_REPORT: 'BugReport' },
+  SupportIssueType: { GENERIC_ISSUE: 'GenericIssue', BUG_REPORT: 'BugReport', SECURITY_ISSUE: 'SecurityIssue' },
   SupportIssueReason: { OTHER: 'Other', DATA_REQUEST: 'DataRequest' },
 }));
 
@@ -126,6 +126,44 @@ describe('SupportDashboardCreateScreen', () => {
     render(<SupportDashboardCreateScreen />);
 
     expect(optionsOf('Type *')).toEqual(['Generic issue', 'Bug report']);
+  });
+
+  it('creates a general ticket when the API withdraws the signal after the security type was chosen', async () => {
+    const { rerender } = render(<SupportDashboardCreateScreen />);
+    await selectCustomer();
+    fireEvent.change(select('Type *'), { target: { value: 'SecurityIssue' } });
+    fillTexts();
+
+    mockStaffUser = { capabilities: {} };
+    rerender(<SupportDashboardCreateScreen />);
+    expect(optionsOf('Type *')).toEqual(['Generic issue', 'Bug report']);
+    expect(select('Type *')).toHaveValue('GenericIssue');
+    await submit();
+
+    expect(mockCreateIssue).toHaveBeenCalledWith(7, expect.objectContaining({ type: 'GenericIssue' }));
+  });
+
+  it.each([
+    ['a general ticket when the API withdraws the signal', { capabilities: {} }, 'GenericIssue'],
+    ['the security ticket when the signal stays', { capabilities: { canCreateSecurityIssue: true } }, 'SecurityIssue'],
+  ])('creates %s while the file is read', async (_, user, type) => {
+    let finishRead: (data: string) => void = () => undefined;
+    mockToBase64.mockReturnValue(new Promise((resolve) => (finishRead = resolve)));
+    const { rerender } = render(<SupportDashboardCreateScreen />);
+    await selectCustomer();
+    fireEvent.change(select('Type *'), { target: { value: 'SecurityIssue' } });
+    fillTexts();
+    const file = new File(['x'], 'proof.pdf', { type: 'application/pdf' });
+    fireEvent.change(document.querySelector('input[type="file"]') as HTMLInputElement, { target: { files: [file] } });
+    await submit();
+    expect(mockCreateIssue).not.toHaveBeenCalled();
+
+    mockStaffUser = user;
+    rerender(<SupportDashboardCreateScreen />);
+    await act(async () => finishRead('data:application/pdf;base64,AA'));
+
+    expect(mockCreateIssue).toHaveBeenCalledTimes(1);
+    expect(mockCreateIssue).toHaveBeenCalledWith(7, expect.objectContaining({ type, fileName: 'proof.pdf' }));
   });
 
   it('searches from two characters on and shows, closes and reopens the results', async () => {

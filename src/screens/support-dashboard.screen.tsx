@@ -14,7 +14,7 @@ import { useNavigation } from 'src/hooks/navigation.hook';
 import { SupportIssueListItem, useSupportDashboard } from 'src/hooks/support-dashboard.hook';
 import { staffSessionCapabilities } from 'src/util/staff-action-capability.util';
 import { typeLabel } from 'src/util/support-helpers';
-import { supportIssueTypes } from 'src/util/support-issue-type.util';
+import { offeredIssueType, supportIssueTypes } from 'src/util/support-issue-type.util';
 import { countOpenIssueGroups, groupOpenIssues } from 'src/util/support-stats';
 
 type PagedTab = 'OnHold' | 'Canceled' | 'Completed';
@@ -64,7 +64,8 @@ export default function SupportDashboardScreen(): JSX.Element {
   const [isLimitLoading, setIsLimitLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<Tab>('open');
 
-  const [typeFilter, setTypeFilter] = useState<string>('');
+  const [chosenTypeFilter, setTypeFilter] = useState<string>('');
+  const typeFilter = offeredIssueType(staffUser, chosenTypeFilter, '');
   const [stateFilter, setStateFilter] = useState<string>('');
   const [departmentFilter, setDepartmentFilter] = useState<string>('');
 
@@ -512,6 +513,7 @@ export default function SupportDashboardScreen(): JSX.Element {
           groups={activeTab === 'open' ? openIssueGroups : limitIssueGroups}
           showDepartment={canFilterDepartment}
           showSource
+          showCustomerOrigins
           onRowClick={(issue) => navigate(`/support/dashboard/issue/${issue.id}`)}
         />
       ) : (
@@ -520,6 +522,7 @@ export default function SupportDashboardScreen(): JSX.Element {
             issues={displayedIssues}
             showDepartment={canFilterDepartment}
             showSource
+            showCustomerOrigins
             onRowClick={(issue) => navigate(`/support/dashboard/issue/${issue.id}`)}
           />
           {hasMore && (

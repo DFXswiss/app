@@ -35,8 +35,10 @@ to display what arrives without delay, restore a broken stream and fetch what it
 wallet-api's `GET /v1/wallet/events` for the DFX Web Wallet, the third named exception of the
 [Wallet client rule](#wallet-client-rule). On a reload the app has to order a fresh comparison from the API and show
 that it is running; the API has to accept the order and answer immediately, compare with the source outside the
-request, and deliver the result over the stream. No such call exists yet: today a reload reads only what the API stored
-last, which is a defect. This section loosens no other rule: the response times, the
+request, and deliver the result over the stream. The app does this for the Spark wallet only, and only with a
+wallet-api that has the call (`POST /v1/wallet/spark/refresh`, DFXswiss/wallet-api#444, named by
+`features.sparkRefresh` of its config). With an older wallet-api, and for everything else, a reload reads only what the
+API stored last, which is a defect. This section loosens no other rule: the response times, the
 [authority of the app](#the-app-holds-no-authority) and the list of allowed connections keep applying. That the stream
 stays open is required here; its response time is bound as the response-time rule of this repository defines it. Where
 another text of this repository describes an event that reaches the user through a timer or a poll, this section comes
@@ -151,21 +153,49 @@ tests:
   The one exception is the run mode for dev, stg or prd
   (`e2e-stack/playwright.environments.config.ts`): it runs only the spec files
   that `e2e-stack/test-environments.json` switches on for that environment,
-  sends only the reads on the versioned allowed list
+  sends only the requests on the versioned allowed list
   (`e2e-stack/allowed-requests.json`), and an environment is switched on only by
   owner decision in a reviewed pull request; see
-  [Test environments](docs/test-environments.md). On dev alone that list also
-  names the writes of three tests: the passkey wallet, which registers at most
-  one fresh wallet per run (at most seven an hour) that the tests of the DFX Web Wallet's
-  functions share, the key pair login, which opens a new customer on every
-  run, and the company sign-in of the WalletPartner dashboard, which stores one
-  `ip_log` row per sign-in (owner decisions and order of 2026-12-27, the
-  functions of the wallet by owner order of 2026-12-28); stg and prd keep reads
-  only; see
-  [The passkey wallet on dev](docs/test-environments.md#the-passkey-wallet-on-dev),
-  [The DFX Web Wallet on dev](docs/test-environments.md#the-dfx-web-wallet-on-dev),
-  [The key pair login on dev](docs/test-environments.md#the-key-pair-login-on-dev)
-  and [The company sign-in on dev](docs/test-environments.md#the-company-sign-in-on-dev).
+  [Test environments](docs/test-environments.md). This is the upper limit: the
+  list of an environment may never name more than this.
+  - **stg:** reads only.
+  - **prd:** reads and one write, the sign-in of prd's own dedicated test
+    customer (owner decision of 2026-12-31). Everything else on prd stays reads
+    only.
+  - **dev:** reads, the sign-in of dev's own dedicated test customer (owner
+    decision of 2026-12-31) and the writes of three tests: the passkey wallet,
+    which registers at most one fresh wallet per run (at most seven an hour)
+    that the tests of the DFX Web Wallet's functions share, the key pair login,
+    which opens a new customer on every run, and the company sign-in of the
+    WalletPartner dashboard, which stores one `ip_log` row per sign-in (owner
+    decisions and order of 2026-12-27, the functions of the wallet by owner
+    order of 2026-12-28); see
+    [The passkey wallet on dev](docs/test-environments.md#the-passkey-wallet-on-dev),
+    [The DFX Web Wallet on dev](docs/test-environments.md#the-dfx-web-wallet-on-dev),
+    [The key pair login on dev](docs/test-environments.md#the-key-pair-login-on-dev)
+    and [The company sign-in on dev](docs/test-environments.md#the-company-sign-in-on-dev).
+
+  The sign-in of the dedicated test customer, on prd and on dev alike:
+  - It is `POST /v1/auth/signIn` of that environment's own dedicated test
+    customer and of nobody else. It carries only the address and the signature
+    of that customer and gives read access to nobody else's data.
+  - A run makes at most one attempt. A failed attempt counts, and there is no
+    retry.
+  - Only the test itself sends it, never a page.
+  - It is never a registration: `POST /v1/auth` and `POST /v1/auth/signUp` stay
+    forbidden on prd, and for this customer on dev.
+  - It leaves behind one `ip_log` row, the change log row of that insert where
+    the change log triggers are installed, and, only from an IP on the API's
+    block list, the lasting mark `hasIpRisk` on that account. A login event is
+    sent to the fraud screening provider where it is configured: its delivery is
+    attempted once, and a failed delivery can store an error row.
+
+  From its merge this rule takes precedence over the stricter sentences of
+  `docs/test-environments.md`. Until the pull request that adds the sign-in also
+  changes that document and the lists, the lists stay as they are and name no
+  such sign-in. The section on the dedicated test customer follows in
+  `docs/test-environments.md` with that pull request.
+
 - A new end-to-end test that only reads and needs no test data is written as a
   **shared** test in `e2e-stack/specs/shared/` from the start, so the same test
   runs in `ci` and can be switched on for dev, stg and prd; see
@@ -912,24 +942,68 @@ build with the switch off has it.
   show the DFX Web Wallet tile in either position; every other wallet selection whose tile list holds `dfx-passkey-wallet` shows it as this switch says
   (`src/__tests__/home-screen.test.tsx`).
 - `walletLiveUpdates` (live updates of the open DFX Web Wallet): when it is off, the wallet sends no request to
-  `GET /v1/wallet/events` and loads nothing by itself on an event, on focus or when the tab shows again; it shows what it
-  loaded until the visitor reloads, as before. When it is on, the open wallet loads its data again in the background
-  when the window gets the focus or the tab becomes visible, and, while wallet-api's `GET /v1/wallet/config` answers
-  `features.liveUpdates: true` (DFXswiss/wallet-api#171), it reads wallet-api's event stream while the tab is visible
-  and loads on every event (`ready`, `changed`), with a load every 60 seconds only while the stream is down
+  `GET /v1/wallet/events`, and no event, no focus and no return of the tab starts the shared loads of the wallet (the
+  account with its outgoing payments, the history, the portfolio and the transaction pages). When it is on, the open
+  wallet runs these loads again in the background when the window gets the focus or the tab becomes visible, and, while
+  wallet-api's `GET /v1/wallet/config` answers `features.liveUpdates: true` (DFXswiss/wallet-api#171), it reads
+  wallet-api's event stream while the tab is visible and runs them on every event (`ready`, `changed`) except a `changed`
+  that names only the kind `spark`, with a load every 60 seconds only while the stream is down
   (`passkey-live.ts`, `src/util/wallet-event-stream.ts`, the third named exception of the
-  [Wallet client rule](#wallet-client-rule)). A background load keeps what the screens show until its answer is in and
-  shows no failure: one that cannot reach wallet-api does not start the offline view of `walletOfflineView` either,
-  so a sheet open on the desk stays (a load the visitor starts, such as Reload data, does), and one that succeeds ends
-  it. While the browser is offline none of this runs, so the offline view sends nothing: the stream
-  closes, no retry, poll or load starts, and back online the stream opens again and the screens load once. It has no route and no menu entry; `src/__tests__/passkey-live.test.tsx` tests both positions, and
+  [Wallet client rule](#wallet-client-rule)). A stream that worked for more than 30 seconds is opened again at once when
+  it ends. A shared background load keeps what the screens show until its answer is in and shows no failure: one that
+  cannot reach wallet-api does not start the offline view of `walletOfflineView` either, so a sheet open on the desk
+  stays (a load the visitor starts, such as Reload data, does), and one that succeeds ends it. While the browser is
+  offline the stream is closed and this switch starts no retry, poll or shared load; back online the stream opens again
+  and the screens load once. A config
+  that cannot be read opens the stream at once, so that the page is never without events (a wallet-api with the feature
+  off refuses it with 403), and is read again like a stream that failed (1 s, 2 s, 4 s ... up to 30 s, with jitter, only
+  while the tab is visible and the browser online); its answer keeps the stream or, without `features.liveUpdates`, ends
+  it. A config refused with 401 or 403 is not read again and opens no stream.
+  The switch has no route and no menu entry; `src/__tests__/passkey-live.test.tsx` tests both positions, and
   `src/__tests__/passkey-desk.test.tsx`, `src/__tests__/passkey-tx-detail.test.tsx`,
   `src/__tests__/passkey-business-detail.test.tsx` and `src/__tests__/passkey-business-history.test.tsx` the background
-  loads. `e2e-stack/specs/passkey-wallet.spec.ts` shows a payment unconfirmed and then confirmed without a page reload.
+  loads, `src/__tests__/passkey-spark-live.test.tsx`, `src/__tests__/passkey-spark-package.test.tsx` and
+  `src/__tests__/passkey-spark-refresh.test.ts` the Spark part, and
+  `e2e/passkey-spark-live.spec.ts` records its time from the event to the screen.
+  `e2e-stack/specs/passkey-wallet.spec.ts` shows a payment unconfirmed and then confirmed without a page reload.
   Under the [hard rule on events](#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based) an open wallet
-  that runs without the stream is a defect. The load every 60 seconds does not yet meet point 6 of that rule and is a
-  defect under point 8: it runs in place of the stream while the stream is down, so the user depends on it, and no event
-  it finds is logged.
+  that runs without the stream is a defect. The load every 60 seconds is a safety net that no page may depend on, and a
+  change it finds before an event did is logged as a defect of the event path (point 6, `noteNews`). The background
+  loads on focus and on the tab's return start before the config answers; its answer only opens or ends the stream and
+  drops no pending load. The timed reads of the Spark wallet that stand in for events do not yet meet point 6 of that
+  rule and are a defect under point 8: they run in place of the stream while there is none, so the user depends on them,
+  and no event they find is logged. These are the wallet every 15 seconds, an open invoice every 5 seconds, and the
+  state every second while a comparison runs.
+  The Spark wallet (`passkey-spark-live.ts`, `passkey-spark-refresh.ts`) follows the stream where there is one, and works
+  without it, so also with this switch off:
+  - Events: one that names the kind `spark` reads the Spark data without the debounce of the other kinds; so do `ready`
+    and a `changed` whose kinds cannot be read. One that names only `spark` reads nothing else.
+  - Periodic fallback: without an open stream (this switch off included), or with a wallet-api that does not answer
+    `features.sparkRefresh: true`, the wallet is read every 15 seconds while its Spark session runs, and an open invoice
+    every 5 seconds. The same holds, whatever the config said before, once the route of the comparison is missing (404)
+    or the state names no `refresh` (wallet-api was rolled back). With an open stream and a wallet-api that offers the
+    comparison, neither of these periodic reads runs.
+  - Timed reads that remain with an open stream: while the Spark session runs, a failed read of the wallet is repeated
+    after 1 second, then after twice the time before, up to 15 seconds, until one succeeds; the read of an open invoice
+    that did not arrive is repeated after 5 seconds; and an open invoice is read by the clock after its end, which no
+    event announces.
+  - Pages of the payments: a read of the wallet waits for the newest page only. An older page that was read to its end
+    before is answered at once from the memory of the open Spark session, moved by what the newest page brought, and
+    read again behind that answer, one request per page at a time; where it then says something else, the wallet is
+    read once more. A page never read to its end is waited for. Nothing of this is stored on the device.
+  - Failures: a read without an answer counts as failed after 15 seconds. A failed background read is not said; a first
+    read that failed and a failed action of the visitor are.
+  - Comparison with the Spark network (`POST /v1/wallet/spark/refresh`): it is there in both positions of this switch,
+    whenever the wallet has its Spark session and wallet-api offers it. It starts by itself when the Spark session starts
+    to run, and when the tab becomes visible or online while the session runs. Without an open stream the state alone is
+    read every second while the session runs, until the comparison has ended or is given up, except while the page is
+    hidden or offline; what the comparison brought is then read.
+  - Starts of a comparison: one the visitor asks for shares the comparison that runs or is already being asked for, and
+    is sent otherwise, however recent the last one is. Automatic starts are at least 10 seconds apart per account and
+    page, and with an open stream there is none while a comparison runs or within 10 seconds of the end of one the page
+    followed. This floor counts starts, not requests: a request answered with 409 is sent once more after 1 second. It
+    does not by itself keep the account within the limit wallet-api sets for all its devices, since every page has a
+    floor of its own and a comparison the visitor asks for has none.
 - `buyPriceEstimate` (price on the buy page while verification is required): when it is on and the account's quote is
   refused with a quote error that verification, personal data, a limit request, a recommendation or an email lifts
   (`ESTIMATE_QUOTE_ERRORS` in `src/hooks/buy-estimate.hook.ts`), the buy page still shows "You get about", the rate and
@@ -1234,10 +1308,55 @@ cover API data with and without the feature.
   confirmation that is not a payment, `confirmWithPassword`. Every such `BitcoinSend` also carries the app's check
   between that confirmation and the signature (`beforeSign` of DFXswiss/packages#405, `openSessionCheck` of
   `wallet-client.ts`): it signs only while the session the send was built for is still open in this tab and its key
-  ring is not wiped. It asks wallet-api nothing; the package re-checks the prepare itself (`prepare-expired`,
-  `prepare-changed`). A new flow that signs through a `BitcoinSend` of `wallet-client.ts` gets both, and shows the texts
-  of `sign-check-refused`, `prepare-expired` and `prepare-changed` (`passkey-error-text.ts`, or its own words as Cancel
-  payment does).
+  ring is not wiped. It asks wallet-api nothing; the package re-checks the prepare itself (`prepare-changed`). A new
+  flow that signs through a `BitcoinSend` of `wallet-client.ts` gets both, and shows the texts of `sign-check-refused`
+  and `prepare-changed` (`passkey-error-text.ts`, or its own words as Cancel payment does).
+  A prepared Bitcoin payment has no time limit: no page counts one down, ends a review after a time or reads the
+  device's clock or `expiresAt` for it. Only an answer that it can no longer be sent ends it (`prepareEnded` of
+  `passkey-submit.ts`: 410 `PrepareExpired`, 404 `PrepareNotFound`, the package's `prepare-expired`). Nothing was sent
+  then, and the page prepares the same payment again, once, and shows it with what changed for a new confirmation; it
+  never sends the new one without that, and never prepares again while the outcome of a submit is unknown
+  (`submit-unknown`) or for 409 `PaymentUnresolved`, `PrepareAlreadySubmitted`, `OpenCryptoPayUnresolved`,
+  `OpenCryptoPayNotRecoverable`, `AccountSyncPending` or `TooManyAddresses` (an address of the payment is not synced: the
+  page shows wallet-api's sentence, and Try again of a signed payment submits exactly that one again), nor for 503
+  `ChainSyncStale` (the chain data is not current: the same signed payment is offered again). 409 `PaymentSpedUp` and
+  `PaymentCancelled` of a submit are final: the payment was made by a faster version, or cancelled. `PaymentUnresolved`
+  with `reason` `alreadySent` (DFXswiss/wallet-api#430: the prepare built exactly a transaction that was sent before) is
+  final too: every page shows its own sentence (`passkeyAlreadySent`), and none waits for it or prepares again by itself.
+  The send page then offers no other fee, no other amount and no Try again (`refusalRemedy` `sent`), as each would be a
+  second payment: only a speed-up or a cancellation changes the payment that is out.
+  422 `BroadcastRejected` with `reason` `refusedAfterSent` (the network had taken the transaction and now refuses it, so it
+  may still be confirmed) never leads to a second payment either (`passkeyRefusedAfterSent`; a send, a sale and a payment
+  of an imported wallet show it as sent with an open outcome, see below); Cancel payment and Speed up say it in their own
+  words and read wallet-api's status again, never that the cancellation or speed-up was not sent.
+  After one of these two reasons, `PaymentSpedUp` or `PrepareAlreadySubmitted` (`paymentAlreadyOut`) a page of a sale
+  offers neither a second payment of that order, also
+  not after Back and Continue (`useSellPayment` remembers the order), nor its deposit address. The view of a payment link
+  then offers only Back, no new offer and no other way to pay, also when the link is read again in this tab
+  (`keepOpenCryptoPayOut`), until wallet-api names the state of that payment. The gate hands these
+  refusals of `confirm/begin`, and `SpendLockBusy`, on as they are
+  (`NOT_THE_PASSKEY`): none of them is a failure of the passkey. A submit answered with `queued` or `broadcast` and
+  `alreadySubmitted` is a sent payment, also when another prepare queued the identical transaction. wallet-api's `reason`
+  (`superseded`, `inputsSpent`, `feeTooLow`) adds a sentence on the cause (`endedNote`); without one, or for a reason the
+  app does not know, the page says only that the payment was prepared again. A send, a sale and a payment of
+  an imported wallet are never prepared again for a refusal of the node (422 `BroadcastRejected`, whatever its `reason`)
+  nor for `PaymentSpedUp`: a refusal does not prove that no node has the payment, and a new one may spend other coins. They
+  are shown as sent with an open outcome, or kept as unknown where wallet-api names no row of them (`checkedSubmit`). Only
+  the first submit of a cancellation or a speed-up, which spend the coins of the payment they replace, and of a payment
+  request that wallet-api then still names as unpaid read `BroadcastRejected` with `feeTooLow` or `inputsSpent` as the end
+  of the prepared payment (`sendEnded`); Try again never does. The package (DFXswiss/packages#451) asks for a second
+  confirmation when wallet-api refuses the first one, and keeps the signed payment when that one is declined
+  (`confirmation-failed`); it also keeps a payment that 409 `PaymentUnresolved` or `AccountSyncPending` stopped before the
+  signature. `gatedSend` gives both up on wallet-api (`giveUpUnsent`), and never the other payment that
+  `PaymentUnresolved` names; the page shows the reason, as after a declined first confirmation. The package also reports
+  the end of the quote of a payment request (410 `OpenCryptoPayExpired`) as `prepare-expired`, with wallet-api's refusal
+  as its `cause`: the code of the refusal decides, and such a payment is never prepared again, only started anew. A sale
+  asks the DFX API for its quote again at the confirmation, by the side the customer entered (`SaleAsked` of
+  `sell-failure.ts`), and pays only when it equals what the page shows at that click: asset, network, amount, deposit
+  address, payout, its currency and the account it goes to. `/sell`, `/wallet/sell`, `/sell/info` and the fiat balance
+  all take the shown values from `shownSale` and compare with `compareSale`; a new sale page does too. A new amount or
+  payout, also a better one, is shown for a new confirmation. A quote that differs in anything else is never adopted:
+  nothing is sent and the page goes back to the entry.
   - How the gate reads the switch: when a payment reaches it, from the last config answer this tab saw for the session
     (the desk and the transaction page hand over the config they load anyway, `rememberWalletConfig`), else from its
     own `GET /v1/wallet/config`. Not loaded yet: the gate loads it before anything is signed. Not loadable: the gate
@@ -1467,9 +1586,10 @@ How the API signals availability today:
   switch the answer names as `true` is on; an absent `features` or switch (an older wallet-api), a config not loaded yet
   and a failed load are off.
 - DFX API: it has no general list of features. It signals availability through fields of the answers the app loads
-  anyway, and these are the forms that count: the `capabilities` of every UserV2 answer (`GET /v2/user`) and the
-  `permissions` of `GET support/:id`, read by fail-closed readers such as `src/util/realunit-capability.util.ts` and
-  `src/util/staff-action-capability.util.ts`, where a missing or malformed field grants nothing; and the data itself (a
+  anyway, and these are the forms that count: the `capabilities` of every UserV2 answer (`GET /v2/user`), the
+  `permissions` of `GET support/:id` and the `walletTypes` of `GET auth/signMessage`, read by fail-closed readers such
+  as `src/util/realunit-capability.util.ts`, `src/util/staff-action-capability.util.ts` and
+  `src/util/wallet-type-capability.util.ts`, where a missing or malformed field grants nothing; and the data itself (a
   KYC step the API hands out, an error code of a quote answer, review entries), where the app shows the feature only
   where the data carries it. A new feature of the DFX API that the app uses comes with such a field. A 404 is no signal:
   a route the API does not have or has switched off answers 404 (`e2e-stack/README.md`, "Switches"), which a call cannot
@@ -2418,7 +2538,9 @@ a function strictly requires, each place with its reason.** This is binding:
      page load and only the device can hold its access credential; it holds no wallet datum, and a logout or a launch
      removes it.
    - The time of the last reload after a chunk-load error (`localStorage` key `dfx.chunkReloadAt`). Required, because
-     the guard against an endless reload must outlive the reload it starts; it holds only that time.
+     the guard against an endless reload must outlive the reload it starts; it holds only that time. The reload after
+     the main script of the build did not load (`public/boot-recovery.js`) is the same function at the start of the
+     page: it reads and writes the same time in the same form, and keeps nothing else.
    - The link parameters of the app (`localStorage` key `dfx.srv.queryParams`) other than `invite`: the parameters of
      a link or partner integration (for example `wallet`, `refcode`, `blockchain` or the asset of a flow). Required,
      because the flow a link configures must outlive a reload and the sign-in, which may leave the page (a mail link, a
@@ -3201,7 +3323,7 @@ on the app's password wallet (switch `passwordWallet`), because an e-mail accoun
   with your passkey" (owner decision of 2026-12-15): every failure of the e-mail gate and every refused submit of an
   e-mail session is marked (`markPasswordConfirmation` of `passkey-error-text.ts`, put on by `emailTransactionGate` and
   `gatedSend`), and a marked error whose code's text speaks of the passkey (the package's `confirmation-mismatch`,
-  `confirmation-required`, `confirmation-unavailable`, `credential-required`, wallet-api's
+  `confirmation-required`, `confirmation-unavailable`, `confirmation-failed`, `credential-required`, wallet-api's
   `TransactionConfirmationRequired` and `TransactionConfirmationInvalid`) shows "The payment could not be confirmed.
   Nothing was sent. Please try again.", which also replaces wallet-api's own sentence of such a refusal. The codes
   stay, so the retry of a kept payment and the state of the switch work as for a passkey session, and a passkey
@@ -4693,6 +4815,35 @@ Enforced by tests:
   (with `walletReload` and `passwordWallet` on, `walletPasskeyOnOpen` off), and the unlock step of a fresh sign-in and the set
   step after a registration do not.
 
+## DESIGN.md is binding for every UI change
+
+[DESIGN.md](DESIGN.md) is the one source of the app's design: its values, its
+components with their states, its page patterns and its wording. This section
+says only what it binds; the design rules themselves stand there.
+
+- **A migrated page or component** follows it entirely. Which pages are migrated
+  says the column `status` of `docs/page-inventory.csv`: `done`, and `pilot` from
+  the pull request on that moves the page.
+- **Every other UI change** follows it for what it adds or changes, as far as the
+  present look of the page allows. It need not move the page, and it never takes
+  a migrated page or a shared component away from `DESIGN.md`.
+- **Renderings and pages with a look of their own** keep it: the widget, iframes,
+  RealUnit, the VipPartner and the WalletPartner dashboard and the others in
+  "Where this design applies" of `DESIGN.md`.
+- **A rule that is missing or does not fit** is changed in `DESIGN.md` first, in
+  the same pull request or an earlier one, and never solved in the page alone.
+- **Tokens are generated.** Change the value in `DESIGN.md`, run
+  `npm run design:tokens` and commit the result; never edit
+  `src/styles/design-tokens.css` or `tailwind.design-tokens.js` by hand.
+- **A new, moved or removed route** changes its row in
+  `docs/page-inventory.csv`, and a pull request that migrates a page changes its
+  status.
+
+The lint job enforces what a script can see: `npm run design:lint` (the format of
+`DESIGN.md` and the contrast of its colours), `npm run design:tokens:check` (the
+generated files are current) and `npm run design:pages` (every route has its
+row). Whether a page follows `DESIGN.md` is checked in review.
+
 ## Colours come from the Tailwind theme
 
 `tailwind.config.js` sets `theme.colors`, not `theme.extend.colors`, so it
@@ -4731,6 +4882,10 @@ its own.
   component `/wallet` shows as well takes a rule in that file instead, because a
   `dark:` variant would reach the light wallet.
 - A new light surface, dark text or line class needs its rule in that file.
+- Exception: a migrated page (see
+  [DESIGN.md is binding for every UI change](#designmd-is-binding-for-every-ui-change))
+  uses the generated tokens, whose dark values come from `DESIGN.md`. It needs
+  and gets no rule in that file and no `dark:` variant.
 - A design that stays light carries `data-dfx-theme="light"` on its root, as
   `/wallet` and the WalletPartner dashboard do; a chart there takes `alwaysLight`.
 - The widget is always light. Light mode never changes through these rules.

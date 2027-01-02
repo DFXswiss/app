@@ -68,7 +68,7 @@ function InvoicePage({ isPayer }: { isPayer: boolean }): JSX.Element {
   const recipientFieldRef = useRef<HTMLInputElement>(null);
   const recipientRequest = useRef(0);
   const paymentRequest = useRef(0);
-  const openChecks = useRef(new Map<string, ReturnType<typeof requestPayment>>());
+  const paymentChecks = useRef(new Map<string, ReturnType<typeof requestPayment>>());
   const merchantLabelId = useId();
   const merchantErrorId = useId();
 
@@ -79,7 +79,7 @@ function InvoicePage({ isPayer }: { isPayer: boolean }): JSX.Element {
   const [errorPayment, setErrorPayment] = useState<string>();
   const [refusalStatus, setRefusalStatus] = useState<number>();
   const [errorRecipient, setErrorRecipient] = useState<string>();
-  const [errorLookup, setErrorLookup] = useState<string>();
+  const [errorLookup, setErrorLookup] = useState<{ recipient: string; message: string }>();
   const [isLoadingPayment, setIsLoadingPayment] = useState(false);
   const [isLoadingRecipient, setIsLoadingRecipient] = useState(false);
   const [validatedRecipient, setValidatedRecipient] = useState<string>();
@@ -102,20 +102,20 @@ function InvoicePage({ isPayer }: { isPayer: boolean }): JSX.Element {
   // Nobody types a printed recipient, so its lookup does not wait for the end of the typing.
   const lookupRecipient = printedRecipient || data?.recipient;
 
-  // The payer pays what the form shows: a link or an error of other values counts only once these are checked.
-  const isChecked = !isPayer || checkedKey === formKey(form);
+  // A code, a link or an error belongs to the values it was checked for and counts only while the form shows these.
+  const isChecked = checkedKey === formKey(form);
   const paymentLink = isChecked ? callback : undefined;
   const paymentError = isChecked ? errorPayment : undefined;
 
   // The same holds for the answer about the merchant: it counts only for the merchant the form shows.
-  const isShown = (recipient?: string) => !isPayer || recipient === form.recipient;
+  const isShown = (recipient?: string) => recipient === form.recipient;
   const foundRecipient = isShown(validatedRecipient) ? validatedRecipient : undefined;
   const unknownRecipient = isShown(errorRecipient) ? errorRecipient : undefined;
-  const lookupError = isShown(lookupRecipient) ? errorLookup : undefined;
+  const lookupError = isShown(errorLookup?.recipient) ? errorLookup?.message : undefined;
 
   // The check opens the invoice. Right after a change of the merchant the debounced values are still those typed for
   // the one before, while the form is empty again.
-  const isSettled = !isPayer || formKey(data ?? {}) === formKey(form);
+  const isSettled = formKey(data ?? {}) === formKey(form);
 
   useEffect(() => {
     const recipient = urlParams.get('recipient');
@@ -141,9 +141,16 @@ function InvoicePage({ isPayer }: { isPayer: boolean }): JSX.Element {
     setErrorPayment(undefined);
     setCallback(undefined);
     setCurrency(undefined);
-    if (isPayer) setIsLoadingRecipient(false);
+    setIsLoadingRecipient(false);
     resetField('invoiceId');
     resetField('amount');
+    // The currency can be another one after the new lookup, so a check from before it counts no more. The payer keeps
+    // it: a second check would open the invoice again.
+    if (!isPayer) {
+      paymentRequest.current++;
+      setCheckedKey(undefined);
+      setIsLoadingPayment(false);
+    }
   }, [lookupRecipient]);
 
   useEffect(() => {
@@ -151,14 +158,15 @@ function InvoicePage({ isPayer }: { isPayer: boolean }): JSX.Element {
   }, [lookupRecipient]);
 
   useEffect(() => {
-    if (!isSettled || (isPayer && paymentLink)) return;
+    // Values typed back before the debounce passed need no second check: their link is there or on its way.
+    if (!isSettled || paymentLink || (isChecked && isLoadingPayment)) return;
     if (validatedRecipient && validatedRecipient === data?.recipient && data.invoiceId && data.amount)
       validatePayment(data);
   }, [data?.recipient, data?.invoiceId, data?.amount, validatedRecipient, isSettled]);
 
   async function validateRecipient(recipient: string) {
     const request = recipientRequest.current;
-    const isStale = () => isPayer && request !== recipientRequest.current;
+    const isStale = () => request !== recipientRequest.current;
 
     setValidatedRecipient(undefined);
     setErrorRecipient(undefined);
@@ -176,7 +184,8 @@ function InvoicePage({ isPayer }: { isPayer: boolean }): JSX.Element {
       })
       .catch((error: ApiError) => {
         if (isStale()) return;
-        if (isPayer && error.statusCode !== 404) setErrorLookup(error.message || 'Unknown Error');
+        if (isPayer && error.statusCode !== 404)
+          setErrorLookup({ recipient, message: error.message || 'Unknown Error' });
         else setErrorRecipient(recipient);
       })
       .finally(() => !isStale() && setIsLoadingRecipient(false));
@@ -198,7 +207,7 @@ function InvoicePage({ isPayer }: { isPayer: boolean }): JSX.Element {
   async function validatePayment(data: FormData) {
     const key = formKey(data);
     const request = ++paymentRequest.current;
-    const isStale = () => isPayer && request !== paymentRequest.current;
+    const isStale = () => request !== paymentRequest.current;
 
     setErrorPayment(undefined);
     setRefusalStatus(undefined);
@@ -207,20 +216,24 @@ function InvoicePage({ isPayer }: { isPayer: boolean }): JSX.Element {
     setCheckedKey(key);
     setIsLoadingPayment(true);
 
-    // The payer who returns to values under check waits for that answer: a second check would open the invoice again.
-    const { searchParams, answer } = (isPayer && openChecks.current.get(key)) || requestPayment(data);
-    openChecks.current.set(key, { searchParams, answer });
+    // The payer who returns to values under check or with a payment gets that answer, also when it arrived while other
+    // values were shown: a second check would open the invoice again. Only a check without a payment is repeated.
+    const { searchParams, answer } = (isPayer && paymentChecks.current.get(key)) || requestPayment(data);
+    paymentChecks.current.set(key, { searchParams, answer });
 
     answer
       .then((response) => {
+        const isPayable = response && hasPaymentQuote(response);
+        if (!isPayable) paymentChecks.current.delete(key);
         if (isStale()) return;
-        if (response && hasPaymentQuote(response)) {
+        if (isPayable) {
           setCallback(relativeUrl({ path: relativeBaseUrl, params: searchParams }));
         } else {
           setErrorPayment(response?.message ?? 'Unknown Error');
         }
       })
       .catch((error: ApiError) => {
+        paymentChecks.current.delete(key);
         if (isStale()) return;
         setRefusalStatus(error.statusCode);
         // Without an answer the SDK puts its own words before the message of the browser, which the merchant reads alone.
@@ -228,10 +241,7 @@ function InvoicePage({ isPayer }: { isPayer: boolean }): JSX.Element {
         const message = isPrefixed ? error.message.replace(/^Network error: /, '') : error.message;
         setErrorPayment(message || 'Unknown Error');
       })
-      .finally(() => {
-        openChecks.current.delete(key);
-        if (!isStale()) setIsLoadingPayment(false);
-      });
+      .finally(() => !isStale() && setIsLoadingPayment(false));
   }
 
   // What the payer reads when the API refuses the invoice; no answer (0) and a server fault are technical errors.
@@ -288,13 +298,13 @@ function InvoicePage({ isPayer }: { isPayer: boolean }): JSX.Element {
         </p>
       ) : (
         <div className="flex flex-col gap-2 w-48 my-3">
-          <QrBasic data={url({ path: callback })} isLoading={!callback} />
+          <QrBasic data={url({ path: paymentLink })} isLoading={!paymentLink} />
           <StyledButton
             label={translate('general/actions', 'Copy Link')}
-            onClick={() => copy(url({ path: callback }))}
+            onClick={() => copy(url({ path: paymentLink }))}
             color={StyledButtonColor.STURDY_WHITE}
             width={StyledButtonWidth.FULL}
-            disabled={!callback}
+            disabled={!paymentLink}
           />
         </div>
       )}

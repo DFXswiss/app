@@ -18,6 +18,7 @@ import {
 import { jwtDecode } from 'jwt-decode';
 import { useEffect, useMemo, useRef } from 'react';
 import { useSessionUser } from '../../../contexts/session-user.context';
+import { webWalletType } from '../../../util/wallet-type-capability.util';
 import type { WalletEvmPayments, WalletTradeEvm } from '../wallet/passkey-desk';
 import { saleRequest } from '../wallet/passkey-sale';
 import { checkEvmSale, evmChains, evmLinkFault, type EvmLoginFault } from './evm-trade';
@@ -50,9 +51,12 @@ export interface EvmTrade {
   resubmit: (failure: unknown) => Promise<string>;
 }
 
-function claims(token: string | undefined): Partial<Jwt> {
+// `wallet`: the id of the wallet (partner) the address of the session belongs to; the SDK's type does not name it.
+type SessionClaims = Partial<Jwt & { wallet: number }>;
+
+function claims(token: string | undefined): SessionClaims {
   try {
-    return jwtDecode<Jwt>(token as string);
+    return jwtDecode<SessionClaims>(token as string);
   } catch {
     return {};
   }
@@ -112,7 +116,7 @@ export function useEvmTrade(evm: WalletTradeEvm | undefined): EvmTrade {
 
   async function signIn(session: string, side: WalletTradeEvm): Promise<string> {
     const { address, signLogin } = side;
-    const { account, exp } = claims(session);
+    const { account, exp, wallet } = claims(session);
     if (typeof account !== 'number' || typeof exp !== 'number') throw new EvmLoginError('failed');
     const lasts = () => exp * 1000 - Date.now() > SESSION_MARGIN_MS;
     // A session about to end is over for this order, and reads as the API's own refusal of it. Where the API decides on
@@ -120,7 +124,7 @@ export function useEvmTrade(evm: WalletTradeEvm | undefined): EvmTrade {
     if (!addsByAccount.current && !lasts())
       throw Object.assign(new Error('The DFX session is about to end.'), { statusCode: 401 });
 
-    const { message } = await call<{ message: string }>({
+    const signInfo = await call<{ message: string }>({
       url: `${AuthUrl.signMessage}?address=${encodeURIComponent(address)}`,
       method: 'GET',
       token: false,
@@ -128,7 +132,7 @@ export function useEvmTrade(evm: WalletTradeEvm | undefined): EvmTrade {
     if (!unchanged(session, side)) throw new EvmLoginError('failed');
     let signature: string;
     try {
-      signature = signLogin(message);
+      signature = signLogin(signInfo.message);
     } catch {
       // DFX sent another text than the login text of this address: nothing was signed.
       throw new EvmLoginError('failed');
@@ -155,8 +159,17 @@ export function useEvmTrade(evm: WalletTradeEvm | undefined): EvmTrade {
     const answer = await call<{ accessToken?: string } | undefined>({
       url: AuthUrl.auth,
       method: 'POST',
-      // The address gets the wallet (partner) of the address it joins, so both have the same terms.
-      data: { address, signature, wallet: user.activeAddress?.wallet, ...(named ? { accountId: account } : {}) },
+      // The address gets the wallet (partner) of the wallet's own login address, so both have the same terms. It goes by
+      // the id: `GET user` answers a wallet's display name, which the API does not find as a name, and an unknown name
+      // gets the default wallet. The type is that of the passkey wallet's own sign-in, and like there
+      // it goes only to an API that names it (webWalletType).
+      data: {
+        address,
+        signature,
+        walletId: wallet,
+        walletType: webWalletType(signInfo),
+        ...(named ? { accountId: account } : {}),
+      },
       token: session,
       skipAuthHandling: true,
     }).catch((error: ApiError) => {

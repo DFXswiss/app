@@ -19,8 +19,9 @@ import { isWalletFeatureEnabled } from './passkey-wallet-features';
 // Two things are kept apart. How a row is READ (titles, speed-up or cancellation, the faster version of a payment, fee
 // and total, the txid Cancel payment names, the child of an incoming payment, the sentences) follows only the row's own
 // fields: wallet-api sends `replacementKind`, `currentTxid`, `parentTxid` and `speedUp` only while its switch is on, so a
-// row without them reads exactly as on develop (a row with `replacesTxid` and no `replacementKind` is a cancellation),
-// and no config read, failed, late or cancelled, changes how an answer already shown is read. What is OFFERED (the Speed
+// row without them reads as before the speed-up (a row with `replacesTxid` and no `replacementKind` is a cancellation;
+// that it cancelled its payment is said only when wallet-api names it, `cancelPair` of passkey-tx-breakdown.ts), and no
+// config read, failed, late or cancelled, changes how an answer already shown is read. What is OFFERED (the Speed
 // up button, the reason instead of it, the review and its requests, the hand-off of a pending incoming entry to its
 // Bitcoin page) follows the switch as the last config read says: off until one is read, and off after a failed read.
 //
@@ -409,4 +410,10 @@ export function childState(child: Pick<WalletBitcoinOutgoing, 'status'>): ChildS
 // (`currentTxid`), which is another transaction than the payment while a speed-up is queued or broadcast.
 export function speedingUp(row: Pick<WalletBitcoinOutgoing, 'txid' | 'currentTxid' | 'status'>): boolean {
   return typeof row.currentTxid === 'string' && row.currentTxid !== row.txid && OPEN.includes(row.status);
+}
+
+// Whether a payment wallet-api names `replaced` was replaced by its faster version and not by a cancellation: its live
+// version (`currentTxid`) is another transaction, which is in a block and pays the same recipient.
+export function spedUp(row: Pick<WalletBitcoinOutgoing, 'txid' | 'currentTxid'>): boolean {
+  return typeof row.currentTxid === 'string' && row.currentTxid !== row.txid;
 }
