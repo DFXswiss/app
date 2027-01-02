@@ -280,11 +280,12 @@ jobs:
         run: node --test scripts/checks/ci-scopes.test.mjs
 
       # The test scope of the unit tests fails closed (A38 test and review protocol, stage 1): its script runs on real
-      # git histories. Their parts are together the whole scope (jest-part.mjs).
+      # git histories. Their parts are together the whole scope (jest-part.mjs). The exclude pattern replaces those of Node.js,
+      # which would leave test-weight.js out of the coverage for its name.
       - name: Check the Jest test scope
         run: |
           node --test scripts/checks/jest-scope.test.mjs
-          node --test --experimental-test-coverage --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-coverage-include='scripts/checks/jest-part.mjs' scripts/checks/jest-part.test.mjs
+          node --test --experimental-test-coverage --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-coverage-include='scripts/checks/jest-part.mjs' --test-coverage-include='scripts/jest/test-weight.js' --test-coverage-include='scripts/jest/slowest-first.js' --test-coverage-exclude='scripts/checks/*.test.mjs' scripts/checks/jest-part.test.mjs
 
       # The full-stack harness starts front-api with the switch set its image knows (e2e-stack/scripts/
       # front-api-feature-env.sh); a stand-in docker plays each image, so no container runs here.
@@ -429,8 +430,9 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
 
       # This job also saves the packages for the other jobs and the later runs: those of a push of develop serve every
-      # branch, those of another branch only itself. No deployment uses them. It saves them right after the installation,
-      # before the type check and the tests below run code of the repository, which could change them.
+      # branch, those of another branch only itself. Of the deploy workflows only the job `lint` uses them; nothing that is
+      # deployed is built from them. It saves them right after the installation, before the type check and the tests below
+      # run code of the repository, which could change them.
       - name: Restore the installed packages
         id: packages
         uses: actions/cache/restore@v6

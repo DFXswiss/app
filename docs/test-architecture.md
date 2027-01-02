@@ -202,6 +202,14 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   SQL, the scope of `GET /v1/realunit/support/list`. A green run does not prove that the RealUnit app sends that
   header, how the account of a real RealUnit customer gets its service provider, or that production's wallet carries
   the name the API looks for.
+- **The VIP customer visuals and the full-stack case supply the volume's result and the volume.**
+  `e2e/support-vip-customer.spec.ts` answers the ticket list and the ticket data itself, with `isVipCustomer` as fixed
+  values, so a green run proves how the screens show those answers, not who is a VIP customer. It also builds the staff
+  session and answers `GET /v2/user` with the staff capabilities, so it does not prove who may open these screens. The
+  VIP customer case of
+  `e2e-stack/specs/support-dashboard.spec.ts` writes `user_data.buyVolume` by SQL, because the payment chain does not
+  run in the harness, and reads the answer of the real API. A green run does not prove that a transaction raises that
+  volume, and while the API leaves the field out it proves only that the screens show no star.
 - **The full-stack debug-query case switches the endpoint off through a planted setting.**
   `e2e-stack/specs/support-debug.spec.ts` adds `SupportDebug` to the list in the `disabledProcess` setting row as the
   starting state of its 403 case and restores the row afterwards, so a green run proves the page shows the API's
@@ -795,6 +803,15 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   in-app tag, a customer message without an origin and a staff reply that carries an origin. A green
   run proves the messages panel renders those tags. It does not prove that the API stores `origin`,
   that a mail opened the ticket, or that the session is a real staff login.
+- **The staff customer-origin visual spec answers boot, the ticket list and the ticket itself.**
+  `e2e/support-customer-origins.spec.ts` fulfils every request with fixtures and invented names. A green run proves
+  that the list renders those origins in the light and the dark theme, and the account data in the light one. It does
+  not prove which origins the API answers for a customer; the test in `e2e-stack/specs/support-dashboard.spec.ts` reads
+  a real one once the API sends the field.
+- **The full-stack case of the customer origin writes the customer's wallet as a starting row.**
+  `e2e-stack/specs/support-dashboard.spec.ts` writes a wallet by SQL and sets it on the customer's user, instead of a
+  sign-up with the parameter `wallet`. While the API sends no origin, a green run proves only that the list and the
+  ticket show none.
 - **The staff limit-request visual spec answers the issue payload itself.**
   `e2e/support-limit-request.spec.ts` fulfils the issue data with and without `fundOriginText`, the
   messages, clerks, clerk mapping and activity with fixtures. A green run proves that the limit-request
@@ -5077,8 +5094,9 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   type-checks; it runs in the full-stack runs outside the CI.
 - **What the passkey reload keeps on the device, key by key, and the unit cases that prove each removal leaves nothing
   behind** (switch `walletPasskeyOnOpen` on unless a case says otherwise; "reload tests" is
-  `src/__tests__/passkey-reload.test.ts`). The time of activity exists only together with the marker (the rule in the
-  header of `passkey-reload.ts`); `src/__tests__/passkey-reload-marker.test.ts` parses `passkey-reload.ts` and
+  `src/__tests__/passkey-reload-cases.ts`, whose cases run from `passkey-reload.test.ts`,
+  `passkey-reload-password.test.ts`, `passkey-reload-prf.test.ts` and `passkey-reload-idle.test.ts` beside it). The time of
+  activity exists only together with the marker (the rule in the header of `passkey-reload.ts`); `src/__tests__/passkey-reload-marker.test.ts` parses `passkey-reload.ts` and
   `passkey-opening.ts` with the TypeScript compiler and fails on any node whose text is `localStorage` or
   `sessionStorage` (an identifier, a string literal or a template without substitutions) other than the storage of a
   direct call of its own method with its own key in an accessor function, on any computed access (`[…]`) on `window`,

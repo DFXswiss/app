@@ -769,6 +769,20 @@ describe('SupportDashboardOverviewScreen limit requests and my tickets', () => {
     expect(within(section('limit-requests')).getByText('short:2026-06-01T00:00:00.000Z')).toBeInTheDocument();
   });
 
+  it('puts a star before the name of a VIP customer only', async () => {
+    mockGetIssueList.mockResolvedValue(
+      page([
+        issue({ id: 1, name: 'From VIP', type: 'LimitRequest', isVipCustomer: true }),
+        issue({ id: 2, name: 'Not VIP', type: 'LimitRequest', isVipCustomer: false }),
+        issue({ id: 3, name: 'Older API', type: 'LimitRequest' }),
+      ]),
+    );
+    await renderLoaded();
+
+    const star = within(section('limit-requests')).getByRole('img', { name: 'VIP customer' });
+    expect(star.nextSibling?.textContent).toBe('From VIP');
+  });
+
   it('does not mark a ticket with an unreadable lastMessageDate as escalated', async () => {
     mockGetIssueList.mockResolvedValue(
       page([

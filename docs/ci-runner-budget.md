@@ -27,8 +27,8 @@ about 25 s per job for the checkout, Node.js and the saved packages.
 | `Type check and route ownership` | about 115: 40 for the types, 50 for the route ownership                        |
 | `Unit tests`, three parts        | about 95 without a test, up to about 315 for the whole suite (Jest itself 222) |
 | `Build and test`                 | about 5                                                                        |
-| `Lint` of DEV CI/CD              | about 53 for its checkout and packages; its eslint is part of the 337 below    |
-| **Sum with the 337 below**       | **about 735 without a test, up to about 955 with the whole suite**             |
+| `Lint` of DEV CI/CD              | about 25 with the saved packages; its eslint is part of the 337 below          |
+| **Sum with the 337 below**       | **about 705 without a test, up to about 925 with the whole suite**             |
 
 So this push exceeds the budget of 600 s, as it did before. The parts run side by side so that a run ends in time
 ([workflow table](ci-workflows.md)); each of them costs a start of its own, about 30 s, and the saved packages and the route
@@ -105,14 +105,14 @@ jobs of PR CI, the estimates above.
 |                             | `Report the light checks`                       | about 10, assumed: one call per status                                   |
 |                             | Code Quality (GitHub-managed)                   | 122                                                                      |
 |                             | **Sum**                                         | **about 490 without a test, up to about 710 with the whole suite**       |
-| Push to `staging`           | `Lint`                                          | about 86: checkout 19, packages 34, eslint 33                            |
+| Push to `staging`           | `Lint`                                          | about 58: 25 with the saved packages, eslint 33                          |
 |                             | `Build`                                         | about 252: the mean of STG CI/CD, 318, without its deploy job and eslint |
 |                             | `Deploy to STG`                                 | about 33, as `Deploy to DEV` above                                       |
 |                             | `Verify STG`                                    | about 10, assumed; at most 75                                            |
 |                             | `Create Release PR`                             | 24                                                                       |
 |                             | `Release source branch`                         | 21                                                                       |
 |                             | `release gate`                                  | 12                                                                       |
-|                             | **Sum**                                         | **about 438**                                                            |
+|                             | **Sum**                                         | **about 410**                                                            |
 | Push to `main`              | `Lint and Markdown format`                      | about 130                                                                |
 |                             | `Type check and route ownership`, no type check | about 75                                                                 |
 |                             | `Unit tests`, which only look for evidence      | about 90, assumed: three times a checkout of up to 19 and a few calls    |
