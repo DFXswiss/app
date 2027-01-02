@@ -686,6 +686,32 @@ describe('review and result', () => {
     expect(screen.getByText('Waiting for confirmation')).toBeInTheDocument();
   });
 
+  it.each(['Confirmed', null])(
+    'says of the sent payment what the view that follows it knows: %s',
+    async (sentStatus) => {
+      // The account of the open wallet is not asked about a payment its view follows itself.
+      mockRow = { txid: TXID, status: 'rejected' };
+      await toReview({ sentStatus });
+      await press('Confirm and send');
+      expect(screen.getByRole('heading', { name: 'Payment sent' })).toBeInTheDocument();
+      expect(screen.queryByText('Waiting for confirmation')).not.toBeInTheDocument();
+      expect(screen.queryByText('Status') !== null).toBe(sentStatus !== null);
+      expect(screen.queryByText('Confirmed') !== null).toBe(sentStatus !== null);
+    },
+  );
+
+  it('shows an open outcome that the view which follows the payment knows', async () => {
+    const { again } = await toReview({ sentStatus: 'Waiting for confirmation' });
+    await press('Confirm and send');
+    const done = screen.getByTestId('passkey-send-done');
+    expect(within(done).getByRole('heading', { name: 'Payment sent' })).toBeInTheDocument();
+    await again({ sentStatus: 'Outcome open' });
+    expect(within(done).getByRole('heading', { name: 'Payment sent, outcome open' })).toBeInTheDocument();
+    expect(within(done).getByRole('alert')).toHaveTextContent(/It can still be confirmed, so please do not pay again/);
+    expect(within(done).getByText('Outcome open')).toBeInTheDocument();
+    expect(done.querySelector('.wtk-done-check')).toBeNull();
+  });
+
   it.each([
     ['the network had taken', '2026-12-30T10:00:00.000Z'],
     ['without a known answer of the network', null],

@@ -3,7 +3,7 @@
 Ledger, Trezor and BitBox02 accounts sit beside the DFX Web Wallet under `/wallet/hardware`. The feature switch
 `hardwareWallets` turns it on (its value per environment is in `src/config/features/`). While it is off
 the route answers 404 like an unknown path, the wallet settings show no entry, and no device SDK and no wallet-api call
-is loaded.
+is loaded. The 2-of-3 multisig wallets of the user's own keys are in `docs/multisig-wallets.md`.
 
 ## What the device does and what wallet-api does
 
@@ -18,8 +18,7 @@ is loaded.
   BIP-32 derivations (wallet-api#95) and the signer-based `BitcoinSend` of `@dfx.swiss/wallet` with a signer of
   `@dfx.swiss/wallet/hardware` (wallet-api prepares, the device signs, wallet-api submits), and later buy and sell from
   it within the wallet's DFX API exception. The page today adds an account and checks its receive address; it signs
-  nothing. `docs/own-key-wallets.md` specifies sending, the receive address after the first one and the 2-of-3
-  multisig for the BitBox02.
+  nothing. `docs/own-key-wallets.md` specifies sending and the receive address after the first one.
 
 ## Modules
 
@@ -97,7 +96,7 @@ instead of the steps and the button (`UNSUPPORTED_TEXT`).
 ## Dependencies
 
 - DFXswiss/packages#312 (merged): `@dfx.swiss/wallet/hardware`, released in `1.0.0-beta.9`; the app pins
-  `2.0.0-beta.37`, which also has the device unlock of the password wallet (DFXswiss/packages#315). Its
+  `2.0.0-beta.48`, which also has the device unlock of the password wallet (DFXswiss/packages#315). Its
   signers (`LedgerSigner`, `LedgerBleSigner`, `TrezorSigner`, `BitBox02Signer`) open the device themselves (`connect`,
   `showAddress`, `signPsbt(psbt, context)`, `disconnect`).
 - DFXswiss/packages#310 (merged): `getWallets` and `createXpubWallet` of `useWalletApi`, released in `@dfx.swiss/react`
@@ -128,6 +127,9 @@ instead of the steps and the button (`UNSUPPORTED_TEXT`).
   (`docs/test-architecture.md`, "The BitBox02 full-stack cases run the maker's firmware simulators"); another connects one
   with a firmware below 9.29.0 and checks that the page asks for the update and sends no account key; a third leaves by
   a page load while a request waits at the device, connects the same device again and checks the account key sent then.
+- `@bitboxswiss/bitbox-api` 0.4.0, which the signer of the BitBox02 uses, pins `bitcoinjs-lib` 7.0.1, which has the
+  advisory GHSA-8vv3-6qpc-gpw6. npm ignores the `overrides` of a dependency, so the app's own `package.json` lifts it to
+  the version the app uses itself.
 
 ## Required API work
 

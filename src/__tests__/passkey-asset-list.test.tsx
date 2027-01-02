@@ -2,12 +2,7 @@ import type { WalletPortfolioAsset } from '@dfx.swiss/react';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { JSX } from 'react';
 import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
-import PasskeyAssetList, {
-  knownAssetIcon,
-  belowColumns,
-  repeatsTitle,
-  rowColumns,
-} from '../components/home/wallet/passkey-asset-list';
+import PasskeyAssetList, { knownAssetIcon, rowColumns } from '../components/home/wallet/passkey-asset-list';
 import type { HoldingNetwork, HoldingRow, ShownHolding } from '../components/home/wallet/passkey-portfolio';
 import { formatMoney } from '../components/home/wallet/passkey-price';
 import { FeatureFlags } from '../config/feature-flags';
@@ -144,6 +139,17 @@ describe('PasskeyAssetList', () => {
     expect(within(list()).getByTestId('passkey-asset-value')).toHaveTextContent(/^0\.0015 BTC$/);
   });
 
+  it('shows the balances alone where they have no value (the test coins of Testnet), also in the details', () => {
+    render(<PasskeyAssetList rows={[btcOnBoth]} currency="EUR" balancesOnly />);
+    const row = within(list()).getByTestId('passkey-asset-row');
+    expect(row).toHaveTextContent(/^Bitcoin0\.00171 BTC$/);
+    fireEvent.click(within(row).getByRole('button'));
+    expect(screen.getAllByTestId('passkey-asset-network').map((line) => line.textContent)).toEqual([
+      'Bitcoin network0.0015 BTC',
+      'Spark network0.00021 BTC',
+    ]);
+  });
+
   it('shows the EUR and CHF balances as money, with their value only in another display currency', () => {
     const francRow: HoldingRow = {
       holding: shown({
@@ -247,7 +253,9 @@ describe('PasskeyAssetList', () => {
   describe('with the addresses of the open wallet', () => {
     function addresses(families: string[]) {
       return {
-        offers: jest.fn((_network: string, family: string) => families.includes(family)),
+        keyOf: jest.fn((_network: string, family: string | undefined) =>
+          family !== undefined && families.includes(family) ? family : undefined,
+        ),
         read: jest.fn((family: string) =>
           family === 'bitcoin'
             ? { label: 'Bitcoin Mainnet', address: 'bc1qexampleaddress0000000000000000000wallet' }
@@ -267,9 +275,9 @@ describe('PasskeyAssetList', () => {
       expect(within(euro).queryByRole('button')).not.toBeInTheDocument();
       expect(screen.queryByTestId('passkey-asset-address')).not.toBeInTheDocument();
       expect(offered.read).not.toHaveBeenCalled();
-      expect(offered.offers).toHaveBeenCalledWith('Bitcoin', 'bitcoin');
-      expect(offered.offers).toHaveBeenCalledWith('Spark', 'spark');
-      expect(offered.offers).toHaveBeenCalledWith('Ethereum', 'evm');
+      expect(offered.keyOf).toHaveBeenCalledWith('Bitcoin', 'bitcoin');
+      expect(offered.keyOf).toHaveBeenCalledWith('Spark', 'spark');
+      expect(offered.keyOf).toHaveBeenCalledWith('Ethereum', 'evm');
     });
 
     it('shows the address of the asset with a copy button and its note once the row is expanded', () => {
@@ -344,7 +352,7 @@ describe('PasskeyAssetList', () => {
       });
       const sparkRow: HoldingRow = { holding: shown({ asset: 'other' }), networks: [network('Spark', 'spark')] };
       const withAddresses = {
-        offers: () => true,
+        keyOf: (_network: string, family: string | undefined) => family,
         read: (family: string) =>
           family === 'evm'
             ? { label: 'Ethereum & EVM', error: 'The address could not be derived.' }
@@ -399,7 +407,7 @@ describe('PasskeyAssetList', () => {
 
     function addresses(label: string) {
       return {
-        offers: jest.fn(() => true),
+        keyOf: jest.fn((_network: string, family: string | undefined) => family),
         read: jest.fn(() => ({ label, address: 'bc1qexampleaddress0000000000000000000wallet' })),
         onCopy: jest.fn(),
       };
@@ -506,6 +514,17 @@ describe('PasskeyAssetList', () => {
       expect(panel).not.toBeVisible();
     });
 
+    it('names the network of the only known address under a glass row of an asset on two networks', () => {
+      const offered = { ...addresses('Bitcoin Mainnet'), keyOf: (id: string) => (id === 'Bitcoin' ? id : undefined) };
+      renderGlass(<PasskeyAssetList rows={[btcOnBoth]} currency="EUR" addresses={offered} />);
+      fireEvent.click(within(list()).getByRole('button', { name: /^Bitcoin/ }));
+      expect(screen.getAllByTestId('passkey-asset-network')).toHaveLength(2);
+      const panel = screen.getByTestId('passkey-asset-address');
+      expect(within(panel).getByText('Bitcoin Mainnet')).toBeInTheDocument();
+      expect(within(panel).queryByText('Address')).toBeNull();
+      expect(within(panel).getByRole('button', { name: 'Copy address Bitcoin Mainnet' })).toBeInTheDocument();
+    });
+
     it('offers the code of an address in a glass row only where the caller has a page for it', () => {
       const onShowCode = jest.fn();
       const glass = (offersCode: boolean) => (
@@ -528,7 +547,7 @@ describe('PasskeyAssetList', () => {
 
     it('says in a glass row why an address cannot be shown, without a button for it', () => {
       const read = () => ({ label: 'Bitcoin', error: 'No address.' });
-      const failing = { offers: () => true, read, onCopy: jest.fn() };
+      const failing = { keyOf: () => 'bitcoin', read, onCopy: jest.fn() };
       renderGlass(<PasskeyAssetList rows={[rows[0]]} currency="EUR" addresses={failing} />);
       fireEvent.click(within(list()).getByRole('button', { name: /^Bitcoin/ }));
       const panel = screen.getByTestId('passkey-asset-address');
@@ -561,24 +580,6 @@ describe('PasskeyAssetList', () => {
       expect(screen.getAllByTestId('passkey-asset-row')).toHaveLength(2);
     });
 
-    // The subtitle of a network adapter's row (Testnet) that only repeats the name.
-    it.each([
-      ['with icons', true, false, 1],
-      ['in glass without icons', false, true, 1],
-      ['without either', false, false, 2],
-    ])('leaves out a subtitle that repeats the name %s', (_case, icons, glass, count) => {
-      FeatureFlags.walletAssetIcons = icons;
-      const element = (
-        <PasskeyAssetList
-          currency="EUR"
-          networkRows={[{ network: 'a', title: 'Bitcoin', subtitle: 'Bitcoin', state: 'ready', balance: '1 sat' }]}
-        />
-      );
-      if (glass) renderGlass(element);
-      else render(element);
-      expect(within(list()).getAllByText('Bitcoin')).toHaveLength(count);
-    });
-
     it('shows no icon while the switch is off', () => {
       FeatureFlags.walletAssetIcons = false;
       render(<PasskeyAssetList rows={[rows[0], euroRow]} currency="EUR" addresses={addresses('Bitcoin')} />);
@@ -596,11 +597,6 @@ describe('PasskeyAssetList', () => {
       expect(knownAssetIcon('BTC')).toBe('BTC');
       expect(knownAssetIcon('CHF')).toBe('CHF');
       expect(knownAssetIcon('XYZ')).toBeUndefined();
-    });
-
-    it('compares title and subtitle without case and outer spaces', () => {
-      expect(repeatsTitle('Bitcoin', ' bitcoin ')).toBe(true);
-      expect(repeatsTitle('Bitcoin', 'Bitcoin Testnet4')).toBe(false);
     });
   });
 
@@ -651,7 +647,7 @@ describe('PasskeyAssetList', () => {
         <PasskeyAssetList
           rows={[{ ...rows[0], holding: { ...rows[0].holding, balance } }]}
           currency="EUR"
-          addresses={{ offers: () => true, read: () => ({ label: 'Bitcoin', address: 'bc1q' }), onCopy: jest.fn() }}
+          addresses={{ keyOf: () => 'bitcoin', read: () => ({ label: 'Bitcoin', address: 'bc1q' }), onCopy: jest.fn() }}
         />,
       );
       const row = within(list()).getByTestId('passkey-asset-row');
@@ -659,104 +655,6 @@ describe('PasskeyAssetList', () => {
       expectShared(row, value);
       // The whole balance and its unit, never shortened.
       expect(value).toHaveTextContent(shown);
-    });
-
-    it('lays out every state of a network row the same way, the unavailable sentence in its own column', () => {
-      FeatureFlags.walletAssetIcons = true;
-      const subtitle = 'Bitcoin Testnet (Mutinynet)';
-      render(
-        <PasskeyAssetList
-          currency="CHF"
-          networkRows={[
-            {
-              network: 'mutinynet',
-              title: 'Bitcoin',
-              subtitle,
-              symbol: 'BTC',
-              state: 'ready',
-              balance: '2,000,000 sats',
-            },
-            {
-              network: 'waystone',
-              title: 'Bitcoin',
-              subtitle: 'Waystone',
-              symbol: 'BTC',
-              state: 'unavailable',
-              detail: 'Waystone ist für diese Wallet gerade nicht verfügbar.',
-            },
-            { network: 'a', title: 'A', subtitle: 'A', state: 'error', detail: 'The DFX server did not answer.' },
-            { network: 'b', title: 'B', subtitle: 'B', state: 'loading' },
-          ]}
-        />,
-      );
-      const [ready, unavailable, error, loading] = within(list()).getAllByTestId('passkey-asset-row');
-      expectShared(ready, within(ready).getByTestId('passkey-asset-value'));
-      expect(within(ready).getByTestId('passkey-asset-balance')).toHaveTextContent('2,000,000 sats');
-      const sentence = within(unavailable).getByTestId('passkey-asset-unavailable');
-      expectShared(unavailable, sentence);
-      expect(sentence).toHaveTextContent('Waystone ist für diese Wallet gerade nicht verfügbar.');
-      // The asset and its network: Bitcoin, with Waystone as the caption under it.
-      expect(within(unavailable).getByTestId('passkey-asset-name')).toHaveTextContent(/^BitcoinWaystone$/);
-      expectShared(loading, within(loading).getByRole('status'));
-      // An error without Try again: its sentence on the line under the name, the value's cell empty.
-      const line = within(error).getByTestId('passkey-asset-error');
-      expect(line).toHaveClass('col-[2/-1]');
-      expect(within(line).getByRole('alert')).toHaveTextContent('The DFX server did not answer.');
-      expect(within(error).queryByRole('button')).toBeNull();
-    });
-
-    // The error of a network row with Try again (a failed Mutinynet read, a Waystone start that failed): beside the
-    // name and the value, sentence and button left the sentence a column of a few letters on a phone. They take a line
-    // of their own, from the name's column to the end of the row, the sentence wrapping at its spaces and the button
-    // beside it or under it.
-    it.each([
-      [true, 'col-[2/-1]'],
-      [false, 'col-span-full'],
-    ])('puts the error and Try again on a line of their own under the name (icons %s)', (icons, span) => {
-      FeatureFlags.walletAssetIcons = icons;
-      const retry = jest.fn();
-      const sentence = 'Deine Bitcoin-Testnet-Adresse konnte nicht geladen werden.';
-      render(
-        <PasskeyAssetList
-          currency="CHF"
-          networkRows={[
-            {
-              network: 'mutinynet',
-              title: 'Bitcoin',
-              subtitle: 'Bitcoin Testnet (Mutinynet)',
-              symbol: 'BTC',
-              state: 'error',
-              detail: sentence,
-              onRetry: retry,
-            },
-          ]}
-        />,
-      );
-      const row = within(list()).getByTestId('passkey-asset-row');
-      const header = within(row).getByTestId('passkey-asset-name').parentElement as HTMLElement;
-      // The first line: icon (with icons), name and the empty value cell; no chevron and no button beside them.
-      expect(header).toHaveClass(rowColumns(icons, false));
-      const value = within(row).getByTestId('passkey-asset-value');
-      expect(value).toBeEmptyDOMElement();
-      expect(value).toHaveAttribute('aria-hidden', 'true');
-      // The line of its own: the last cell of the grid, spanning from the name's column to the end.
-      const line = within(row).getByTestId('passkey-asset-error');
-      expect(line.parentElement).toBe(header);
-      expect(header.lastElementChild).toBe(line);
-      expect(line).toHaveClass(span, 'flex', 'flex-wrap', 'min-w-0');
-      const alert = within(line).getByRole('alert');
-      expect(alert).toHaveTextContent(sentence);
-      expect(alert).toHaveClass('min-w-0', 'flex-[1_1_12rem]', 'break-words');
-      expect(alert).not.toHaveClass('truncate');
-      const button = within(line).getByRole('button', { name: 'Try again' });
-      expect(button).toHaveClass('shrink-0');
-      fireEvent.click(button);
-      expect(retry).toHaveBeenCalledTimes(1);
-    });
-
-    it('names the line under the name by the columns of the row', () => {
-      expect(belowColumns(true)).toBe('col-[2/-1]');
-      expect(belowColumns(false)).toBe('col-span-full');
     });
   });
 

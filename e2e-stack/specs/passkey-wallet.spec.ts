@@ -90,7 +90,8 @@ import type { BrowserContext, Page, Request, Route } from '@playwright/test';
 import { apiGet, apiPut } from './fixtures/api-client';
 import { loginAs } from './fixtures/auth';
 import { runSwitchSet } from './fixtures/feature-switches';
-import { followAccountChoice, followSwitch } from './fixtures/follow-switch';
+import { followAccountChoice, followSwitch, followWebWalletType } from './fixtures/follow-switch';
+import { historyForm, historyRowUrl, paymentPageUrl } from './fixtures/history-form';
 import { allowHostedNames, pageApiFetch } from './fixtures/hosted-wallet';
 import { queryRows } from './fixtures/db';
 import { cleanupCreatedData, createBankAccount, createUser, ensurePersonalDataComplete } from './fixtures/factories';
@@ -1445,7 +1446,7 @@ test.describe('Passkey wallet with wallet-api', () => {
 
     // Its transaction page while it is unconfirmed: not yet in a block.
     await received.click();
-    await expect(page).toHaveURL(new RegExp(`/wallet/tx/${txid}$`));
+    await expect(page).toHaveURL(historyRowUrl(await historyForm(), txid));
     await expect(page.getByRole('heading', { level: 1, name: 'Received Bitcoin' })).toBeVisible({ timeout: 30_000 });
     const facts = page.locator('dl');
     await expect(facts.getByText('Unconfirmed', { exact: true })).toBeVisible();
@@ -1756,7 +1757,10 @@ test.describe('Passkey wallet with wallet-api', () => {
         throw error;
       }
     }).toPass({ timeout: 120_000 });
-    await expect(page).toHaveURL(new RegExp(`/wallet/tx/${sent.txid}`));
+    // With opaque links the address names no txid; the page does in either form.
+    const form = await historyForm();
+    await expect(page).toHaveURL(paymentPageUrl(form, sent.txid));
+    await expect(page.getByText(sent.txid, { exact: true })).toBeVisible();
     await expect(page.getByText('Unconfirmed', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Back', exact: true }).click();
     await expectDesk(page);
@@ -1778,8 +1782,9 @@ test.describe('Passkey wallet with wallet-api', () => {
     await reloadUntilShown(page, confirmed);
     await expect(pending).toHaveCount(0);
     await confirmed.click();
-    await expect(page).toHaveURL(new RegExp(`/wallet/tx/${sent.txid}`));
+    await expect(page).toHaveURL(historyRowUrl(form, sent.txid));
     await expect(page.getByRole('heading', { level: 1, name: 'Sent Bitcoin' })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(sent.txid, { exact: true })).toBeVisible();
     await expect(page.getByText(/^Confirmed/).first()).toBeVisible();
   });
 
@@ -1989,10 +1994,11 @@ test.describe('Passkey wallet with wallet-api', () => {
       .filter({ hasText: 'Payment sent, outcome open' });
     await reloadUntilShown(page, openRow);
     await openRow.click();
-    await expect(page).toHaveURL(new RegExp(`/wallet/tx/${rejected.txid}`));
+    await expect(page).toHaveURL(paymentPageUrl(await historyForm(), rejected.txid));
     await expect(page.getByRole('heading', { level: 1, name: 'Payment sent, outcome open' })).toBeVisible({
       timeout: 30_000,
     });
+    await expect(page.getByText(rejected.txid, { exact: true })).toBeVisible();
     await expect(page.getByTestId('passkey-tx-open')).toContainText('please do not pay again');
   });
 
@@ -2990,8 +2996,15 @@ test.describe('Passkey wallet through an invitation link', () => {
     // no buy or sell: the open wallet signs in on its own
     const response = await signIn;
     expect(response.ok(), `POST /v1/auth returned ${response.status()}`).toBe(true);
-    const body = response.request().postDataJSON() as { address: string; wallet?: unknown; inviteKey?: unknown };
+    const body = response.request().postDataJSON() as {
+      address: string;
+      wallet?: unknown;
+      walletType?: unknown;
+      inviteKey?: unknown;
+    };
     expect(body.wallet).toBe(walletName);
+    // the invitation names the wallet; the wallet type says that the user came with the web wallet where the API takes it
+    expect(body.walletType).toBe(await followWebWalletType(body.address));
     expect(body.inviteKey).toMatch(INVITE_KEY_FORMAT);
     // the sign-in has redeemed the invite: the device deletes the key and never kept the invite
     await expect.poll(() => storedInviteKey(page), { timeout: 30_000 }).toBeNull();
@@ -3528,10 +3541,10 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     // (expectBuyOpen), and the case ends there.
     const ownPages = switchOn('walletTradePages');
     const device = await installPrfAuthenticator(page);
-    const signIns: string[] = [];
+    const signIns: { address: string; wallet?: unknown; walletType?: unknown }[] = [];
     page.on('request', (request) => {
       if (request.method() === 'POST' && new URL(request.url()).pathname === '/v1/auth')
-        signIns.push((request.postDataJSON() as { address: string }).address);
+        signIns.push(request.postDataJSON() as { address: string; wallet?: unknown; walletType?: unknown });
     });
     await openWallet(page);
     await registerWallet(page, 'E2E trade wallet');
@@ -3543,7 +3556,23 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await openBankPurchase(page);
     await expectBuyOpen(page, ownPages);
     await expect.poll(() => signIns.length, { timeout: 60_000 }).toBe(1);
-    expect(signIns[0]).toBe(address);
+    // Without a link the sign-in names the web wallet and its wallet type where the DFX API takes the type, else neither.
+    // The API stores the named wallet with the new address if it has it, else its default one.
+    const walletType = await followWebWalletType(address);
+    expect(signIns[0].address).toBe(address);
+    expect(signIns[0].wallet).toBe(walletType && 'WebWallet');
+    expect(signIns[0].walletType).toBe(walletType);
+    const [webWallet] = await queryRows<{ name: string }>(`SELECT name FROM wallet WHERE name = 'WebWallet'`);
+    const signedIn = await waitForRow<{ userDataId: number; walletType: string | null; wallet: string | null }>(
+      `SELECT u."userDataId" AS "userDataId", u."walletType" AS "walletType", w.name AS wallet
+         FROM "user" u LEFT JOIN wallet w ON w.id = u."walletId" WHERE u.address = $1`,
+      [address],
+      20_000,
+    );
+    trackRow('user_data', signedIn.userDataId);
+    expect(signedIn.walletType).toBe(walletType ?? null);
+    if (walletType && webWallet) expect(signedIn.wallet).toBe('WebWallet');
+    else expect(signedIn.wallet).not.toBe('WebWallet');
     if (!ownPages) return;
     const buy = walletPage(page, 'Buy');
     await expect(buy.getByRole('heading', { name: 'You spend' })).toBeVisible({ timeout: 30_000 });

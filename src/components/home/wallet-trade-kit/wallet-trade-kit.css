@@ -120,6 +120,16 @@
     display: none !important;
   }
 
+  /* What a hidden part says that stands nowhere else on the screen. */
+  .wtk-dense-only {
+    display: none;
+  }
+
+  .wtk-fit[data-density='3'] .wtk-dense-only,
+  .wtk-fit[data-density='4'] .wtk-dense-only {
+    display: inline;
+  }
+
   /* The densest step also tightens the frames around the content. */
   .wtk-fit[data-density='3'],
   .wtk-fit[data-density='4'] {

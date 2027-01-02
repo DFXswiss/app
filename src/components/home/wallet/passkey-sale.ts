@@ -88,7 +88,8 @@ export const SALE_SPEED_UP_RATE_EVERYTHING =
 export const SALE_SPEED_UP_REVIEW_TITLE = 'Speed up this sale?';
 export const SALE_SPEED_UP_REVIEW_BODY =
   'The wallet sends the payment of this sale to DFX again with a higher network fee, so that it is confirmed sooner. The amount sold stays the same. Only one of the two transactions can be confirmed.';
-export const SALE_CANCEL_EXPIRED = 'This cancellation has expired. Nothing was sent. Cancel sale prepares a new one.';
+export const SALE_CANCEL_EXPIRED =
+  'This cancellation can no longer be sent. Nothing was sent. Cancel sale prepares a new one.';
 export const SALE_CANCEL_NOT_SENT = 'The cancellation was not sent. The sale is still waiting for confirmation.';
 // The prepared cancellation of a sale changed after its review (`prepare-changed` of @dfx.swiss/wallet,
 // DFXswiss/packages#405): nothing was signed.
