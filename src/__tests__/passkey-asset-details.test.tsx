@@ -1179,6 +1179,8 @@ describe('the page of an open wallet', () => {
     goOnline(false);
     expect(screen.getByRole('status')).toHaveTextContent(OFFLINE_HINT);
     goOnline(true);
+    // The connection that is back reads everything again and orders both comparisons: their answers land here.
+    await settle();
     expect(screen.getByTestId('passkey-asset-interrupted')).toBeInTheDocument();
     act(() => stop());
     expect(screen.queryByTestId('passkey-asset-interrupted')).not.toBeInTheDocument();
