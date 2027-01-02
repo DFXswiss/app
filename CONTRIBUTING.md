@@ -530,7 +530,7 @@ build with the switch off has it.
   `hardwareKey` or `hardwareKeyUser`), so the menu of a customer sends no request; no answer means no entry
   (`useSelfApprovalOffered`). The shared gate in front of the page still reads the role claim: it asks for the status
   only in a pending session or one whose role is in `HARDWARE_KEY_ROLES` (`coveredRole` in
-  `src/hooks/hardware-key-gate.hook.ts`), and then asks for the proof while the status says `required`. A session
+  `src/util/hardware-key-session.ts`), and then asks for the proof while the status says `required`. A session
   the API asks for no proof (`required` and `proven` false) is led to the staff sign-in and back when its account has a
   key that counts and the API gives the session a login challenge; else (for example a customer) it sees that the
   approval is not available. The page reads no role for this, but the staff sign-in does: it asks a session with a role
@@ -545,10 +545,12 @@ build with the switch off has it.
   the key it sent. The same signal offers the open connection `GET /v1/auth/hardwareKey/selfApproval/wait`
   (`src/util/hardware-key-approval-stream.ts`), which sends the list of the waiting keys at once and again with every
   change: a key registered while the page is open appears without a reload. The page opens it after its own read of the
-  list, opens it again by itself when it ends or breaks (never after a 401 or 403), and closes it when it goes away or
-  gets another token. A change of the list never touches the chosen key or a running confirmation; a chosen key that
+  list, opens it again by itself when it ends or breaks (never after a 401, 403 or 404), and closes it when it goes away
+  or gets another token. An API that answers 404 there has no such connection and so does not offer the approval: the
+  page says "not offered", without a button. A change of the list never touches the chosen key or a running confirmation; a chosen key that
   waits no more ends the choice, at once while nothing runs, else when the confirmation ends without a result, and the
-  page says so. Without the connection the page works from its read and "Check again"; nothing polls. The sitemap
+  page says so. While the connection is broken the page works from its read, and only the empty list has "Check again";
+  nothing polls. The sitemap
   entry is always there. The page has a `HardwareKeyGate` of its own in `src/App.tsx` and
   is the one deliberate exception to the switch `internalPages` (`switchInternalPages` skips it): it stays reachable
   while the staff pages are off, because staff need it to move to the dashboard. `src/__tests__/app-routes.test.tsx`
