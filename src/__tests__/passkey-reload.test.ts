@@ -3989,6 +3989,20 @@ describe('passkey-reload', () => {
         },
       );
 
+      // The marker of the other tab then names the end of the entry that was locked here: that entry still goes.
+      it('with the switch off, a lock without a token removes its entry also when another tab signs in with the same end', async () => {
+        onOpen.passkeyOnOpen.mockReturnValue(false);
+        const session = signedIn('locked');
+        await keepOpenPasskey(session);
+        const end = Number(marker());
+        const locked = forgetOpenPasskey();
+        const other = otherTabSignsIn(end);
+        await locked;
+        expect(stored()).toBeUndefined();
+        expect([marker(), active()]).toEqual(other);
+        expect(mockLogout.mock.calls).toEqual([[session.token]]);
+      });
+
       // The other tab signs in and writes its entry after the removal was asked for and before it runs: the work before
       // it in the queue is held. Its entry, its marker, its time of activity and its session stay.
       it.each<[string, () => Promise<() => void>, () => string[]]>([

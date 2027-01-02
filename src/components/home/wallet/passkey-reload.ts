@@ -628,9 +628,10 @@ function markerSetSince(seen: number | undefined): boolean {
 }
 
 // Switch walletPasskeyOnOpen off: whether the stored entry that ends at `expiresAt` is the one another tab wrote since the
-// removal was asked for: the marker set since names it. It is not the entry the removal was asked for, so it stays.
+// removal was asked for: the marker set since names it, and it is no marker of a sign-in that waits on this page. The
+// caller makes sure first that it is not the entry the removal was asked for, which can have the same end.
 function entryKeptSince(expiresAt: unknown, seen: number | undefined): boolean {
-  return markerSetSince(seen) && Object.is(readMarker(), expiresAt);
+  return markerSetSince(seen) && !newerSignInWaits() && Object.is(readMarker(), expiresAt);
 }
 
 // Removes the entry and ends its session on wallet-api (best effort): the next load of this browser asks for the
@@ -684,17 +685,21 @@ function forget(token: string | undefined, held: boolean): Promise<void> {
   }
   // The lock of this page's own session knows no marker any more: its own is cleared, so one that stands there is the one
   // another tab set before this lock was asked for (a payment can delay it, passkey-guard.ts), and it stays.
-  const seen = own || held ? undefined : marker;
+  const seen = own ? undefined : readMarker();
   return enqueue(async () => {
     const device = await loadDevice();
     const stored = (await device.store.get(RELOAD_NAMESPACE, RELOAD_ENTRY).catch(() => undefined)) as
       { token?: unknown; expiresAt?: unknown; accountId?: unknown } | undefined;
-    const isOther = token === undefined && entryKeptSince(stored?.expiresAt, seen);
     const storedToken = typeof stored?.token === 'string' ? stored.token : undefined;
+    // Without a token the removal is for the entry of the session this page kept, or else for the one whose marker it
+    // read at the request. An entry another tab wrote since is neither and stays.
+    const isAskedFor = ownToken !== undefined ? storedToken === ownToken : Object.is(stored?.expiresAt, marker);
+    const isOther = token === undefined && !isAskedFor && entryKeptSince(stored?.expiresAt, seen);
     if (!isOther && (token === undefined || storedToken === token)) {
       await device.store.delete(RELOAD_NAMESPACE, RELOAD_ENTRY);
       await deleteDisplay(device.store);
-      clearAfterQueuedRemoval(seen);
+      // A marker that was there at the request goes only when it names the removed entry.
+      clearAfterQueuedRemoval(Object.is(seen, stored?.expiresAt) ? seen : undefined);
     } else {
       if (cleared && storedToken !== undefined && typeof stored?.expiresAt === 'number') {
         // The marker cleared above belonged to this page's session, but the store still holds another session's entry
@@ -994,7 +999,9 @@ function dropEntry(target: RemovalTarget, heldHere = false): Promise<void> {
   return enqueue(async () => {
     const { store } = await loadDevice();
     const stored = await readEntry(store).catch(() => undefined);
-    if (entryKeptSince(stored?.expiresAt, seen)) {
+    const isTarget =
+      (target.token !== undefined && target.token === stored?.token) || Object.is(target.end, stored?.expiresAt);
+    if (!isTarget && entryKeptSince(stored?.expiresAt, seen)) {
       // Another tab signed in and wrote its entry meanwhile: it stays, and with it only a display copy of its account.
       await dropDisplayUnlessOf(store, stored?.accountId);
       return;
