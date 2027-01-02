@@ -1632,7 +1632,9 @@ this repository parses the JSON of a review.
 
 The budget is in the A38 method,
 [Start and budget of the checks](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#start-and-budget-of-the-checks).
-How each automatic event of this repository stays within the budget (how to count: [docs/ci-runner-budget.md](docs/ci-runner-budget.md)):
+What each automatic event of this repository runs to keep its sum small. A push to `develop` exceeds the budget, and so
+does a pull request that needs the whole Jest suite, together with Code Quality; the sums and how to count them are in
+[docs/ci-runner-budget.md](docs/ci-runner-budget.md):
 
 - **A pull request into `develop`** gets the light checks of PR CI from the Hub after Review 1, or without one when it
   is of a measuring run or no task leads it ([CI start rule](#ci-start-rule)):
@@ -1652,9 +1654,10 @@ How each automatic event of this repository stays within the budget (how to coun
   `auto-release-pr.yaml`, and the release pull request whose head it moved runs `Release source branch`. The results are
   the check runs of the push, `Lint and Markdown format` and `Build and test`. Jest runs in the scope of what changed
   since the newest earlier commit of `develop` whose `Build and test` passed (`scripts/checks/last-tested.sh`), so the
-  changes of a cancelled or red run stay in the scope. The deploy workflow only builds and deploys: eslint and the type
-  check of the commit run in PR CI, so a red one shows there and does not stop the deploy to DEV.
-  A push that needs the whole Jest suite can pass the budget; what each part takes says
+  changes of a cancelled or red run stay in the scope. The deploy workflow has no check step of
+  its own: a red check of PR CI does not itself stop the deploy to DEV, but the app build checks the types and runs eslint
+  as well, and what fails the build stops the deploy.
+  Every such push exceeds the budget, also without a Jest test; what each part takes says
   [docs/ci-runner-budget.md](docs/ci-runner-budget.md#a-push-to-develop-with-an-open-release-pr).
 - **The result of the head of `develop`.** A newer push cancels the PR CI run of the older one, whose checks stay
   `cancelled`; the newer run judges a head that contains the older commit, so only the current head needs a result.
@@ -3809,8 +3812,9 @@ starts finishes in under 10 minutes: each of its jobs has `timeout-minutes` of
 (`scripts/checks/ci-start-rule.test.mjs` sums `timeout-minutes` along every chain of `needs` of a workflow a pull
 request or a comment starts). PR CI
 has two required checks: `Lint and Markdown format` (9) and the summary job `Build and test` (2), which waits for the
-type check (6) and the three parts of the unit tests (7 each) beside each other. They take the installed packages from
-GitHub's cache and install them only when a package file changed. Two jobs of seconds (2 each) set their commit statuses on
+type check (6) and the three parts of the unit tests (7 each) beside each other. The lint, type and test jobs take the
+installed packages from GitHub's cache and install them when it has no matching entry, for example after a change of a
+package file. Two jobs of seconds (2 each) set their commit statuses on
 a dispatch into `develop`. No heavy
 test run is a check of the CI (see [Tests on demand](#tests-on-demand)). The deploy workflows of
 DEV and STG build in one job `Build` (8), then the deploy job publishes both builds (3). STG also runs `Lint` beside the
@@ -5070,7 +5074,7 @@ makes, and the gate compares that recording against the route list, so a claim
 pointing at a file that never visits the route does not satisfy it. Adding a route
 therefore means adding a claim in `e2e-stack/specs/registry/` and a test that
 navigates there. The ownership half — one claim per route, and every claim
-naming an existing suite — needs no stack, so the lint job runs it with the light
+naming an existing suite — needs no stack, so the job `Type check and route ownership` runs it with the light
 checks (step `Check route ownership`; see [CI start rule](#ci-start-rule)); a route added without its claim fails
 there (#1686, #1699, #1717, #1719). The same step loads every spec file of the harness that
 `e2e-stack/test-environments.json` sets `"ci": true` (`playwright test --list`, no stack and no browser; that file names
