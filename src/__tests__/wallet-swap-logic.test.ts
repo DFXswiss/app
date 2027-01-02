@@ -79,6 +79,7 @@ const FEES = { rate: 0.005, fixed: 0, min: 0, dfx: 0.00005, bank: 0, network: 0.
 function swapOrder(overrides: Partial<SwapOrder> = {}): SwapOrder {
   return {
     id: 7,
+    uid: 'Q7',
     sourceAsset: { id: 2 },
     targetAsset: { id: 1 },
     amount: 0.01,
@@ -189,6 +190,10 @@ describe('the answer of the DFX API', () => {
     ['a rate that is not finite', { exchangeRate: Number.POSITIVE_INFINITY }],
     ['no lower limit', { minVolume: undefined }],
     ['an upper limit that is text', { maxVolume: '1' }],
+    // Its payment could not name the order to wallet-api and would not be found again after a reload of the tab.
+    ['no public id', { uid: undefined }],
+    ['an empty public id', { uid: '' }],
+    ['a public id that is no text', { uid: 7 }],
   ])('refuses an answer with %s', (_what, malformed) => {
     expect(judge(malformed as unknown as Partial<SwapOrder>)).toEqual({ kind: 'fault', fault: 'invalid' });
   });
