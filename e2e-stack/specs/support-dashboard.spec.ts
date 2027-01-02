@@ -420,6 +420,65 @@ test.describe('Support dashboard (staff)', () => {
     await expect(page.getByText(origin, { exact: true })).toHaveCount(on ? 1 : 0);
   });
 
+  // The API decides who is a VIP customer (`isVipCustomer`) and leaves the field out until it knows it (CONTRIBUTING.md,
+  // "No app pull request waits for the backend"): the screens show the star exactly for an answer of true. The volume is
+  // a starting row, because the payment chain does not run in the harness.
+  test('/support/dashboard marks the ticket of a VIP customer as the API answers it', async ({ page }) => {
+    const { jwt } = await loginAs('Support');
+    const position = new Set<boolean>();
+
+    for (const { tag, buyVolume } of [
+      { tag: 'vip', buyVolume: 100000.01 },
+      { tag: 'novip', buyVolume: 100000 },
+    ]) {
+      const customer = await createUser({ tag: `supdash-${tag}`, language: 'EN' });
+      await queryOne(`UPDATE user_data SET "buyVolume" = $1 WHERE id = $2`, [buyVolume, customer.userDataId]);
+      const name = `E2E ${tag} ticket ${customer.userDataId}`;
+      const { supportIssueId } = await createSupportIssue(customer.jwt, { type: 'GenericIssue', name });
+
+      const listed = await apiGet<{ data: { id: number; isVipCustomer?: boolean }[] }>(
+        `support/issue/list?query=${supportIssueId}`,
+        { jwt },
+      );
+      const answered = required(
+        listed.data.find((item) => item.id === supportIssueId),
+        `GET support/issue/list must list ticket ${supportIssueId}`,
+      ).isVipCustomer;
+      position.add(answered !== undefined);
+      if (answered !== undefined) expect(answered, `isVipCustomer at a volume of ${buyVolume}`).toBe(tag === 'vip');
+      const stars = answered ? 1 : 0;
+
+      await openScreen(page, '/support/dashboard/all', jwt);
+      await page.getByPlaceholder('Search by ID, UID, name, clerk, message...').fill(name);
+      const row = page.getByRole('row').filter({ hasText: name });
+      await expect(row).toBeVisible({ timeout: 15000 });
+      await expect(row.getByRole('img', { name: 'VIP customer', exact: true })).toHaveCount(stars);
+
+      await openScreen(page, `/support/dashboard/issue/${supportIssueId}`, jwt);
+      const nameRow = page.getByRole('row').filter({ has: page.getByText('DFX Name:', { exact: true }) });
+      await expect(nameRow).toBeVisible({ timeout: 15000 });
+      await expect(nameRow.getByRole('img', { name: 'VIP customer', exact: true })).toHaveCount(stars);
+
+      // A ticket opened a moment ago stands in the overview's list of the wait tier New.
+      await openScreen(page, '/support/dashboard', jwt);
+      await page
+        .getByText('Waiting longer than', { exact: true })
+        .locator('xpath=following-sibling::div[1]')
+        .getByRole('button')
+        .filter({ has: page.locator('span', { hasText: /^New$/ }) })
+        .click();
+      const item = page.locator('#waiting').getByRole('listitem').filter({ hasText: name });
+      await expect(item).toBeVisible({ timeout: 15000 });
+      await expect(item.getByRole('img', { name: 'VIP customer', exact: true })).toHaveCount(stars);
+    }
+
+    expect(position.size, 'the API answers the field for both tickets or for none').toBe(1);
+    test.info().annotations.push({
+      type: 'switch',
+      description: `api:supportIssueVipCustomer=${position.has(true) ? 'on' : 'off'}`,
+    });
+  });
+
   // The internal limit-request mail no longer carries the customer's source of funds (DFXswiss/backend#6279);
   // compliance reads it on the issue screen.
   test("/support/dashboard/issue/:id shows the source of funds of a limit request in the customer's words", async ({

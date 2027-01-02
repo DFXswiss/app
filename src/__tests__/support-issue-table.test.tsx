@@ -294,6 +294,33 @@ describe('IssueTable', () => {
   });
 });
 
+describe('VIP customer', () => {
+  const issues = [
+    issue({ id: 1, name: 'From VIP', isVipCustomer: true }),
+    issue({ id: 2, name: 'Not VIP', isVipCustomer: false }),
+    issue({ id: 3, name: 'Older API' }),
+  ];
+
+  function expectStarOnlyForVip(): void {
+    const star = within(rowOf('From VIP')).getByRole('img', { name: 'VIP customer' });
+    expect(star.nextSibling?.textContent).toBe('From VIP');
+    expect(within(rowOf('Not VIP')).queryByRole('img')).not.toBeInTheDocument();
+    expect(within(rowOf('Older API')).queryByRole('img')).not.toBeInTheDocument();
+  }
+
+  it('puts the star before the name in the paged table', () => {
+    render(<IssueTable issues={issues} showDepartment onRowClick={jest.fn()} />);
+    expectStarOnlyForVip();
+  });
+
+  it('puts the star before the name in the grouped table', () => {
+    render(
+      <GroupedIssueTable groups={{ needsReply: issues, answered: [] }} showDepartment={false} onRowClick={jest.fn()} />,
+    );
+    expectStarOnlyForVip();
+  });
+});
+
 describe('GroupedIssueTable', () => {
   it('shows the empty hint when both groups are empty', () => {
     render(<GroupedIssueTable groups={{ needsReply: [], answered: [] }} showDepartment onRowClick={jest.fn()} />);

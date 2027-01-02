@@ -10,8 +10,8 @@
 // out. A list that cannot be read, a suite without a test and a test of the scope outside the suite fail the part (fail
 // closed). A part whose share has no test of a reduced run passes.
 import { spawnSync } from 'node:child_process';
-import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import { weightOf } from '../jest/test-weight.js';
 
 // Loading the app costs a test file about as much as this many bytes of tests.
 const BASE_WEIGHT = 20_000;
@@ -41,7 +41,6 @@ export function parsePart(text) {
 /* node:coverage disable */
 const jest = (args, stdio) =>
   spawnSync('npm', ['test', '--silent', '--', ...args], { encoding: 'utf8', stdio, maxBuffer: 64 * 1024 * 1024 });
-const sizeOf = (file) => fs.statSync(file).size;
 /* node:coverage enable */
 
 // The test files Jest lists for these arguments: `--listTests --json` prints one JSON array on a line of its own.
@@ -53,11 +52,12 @@ function listTests(start, scope) {
   return JSON.parse(line);
 }
 
-// Runs the part and returns the exit code. `start` starts Jest with arguments, `size` gives the size of a file.
+// Runs the part and returns the exit code. `start` starts Jest with arguments, `size` gives the weight of a file
+// (scripts/jest/test-weight.js).
 export function runPart(
   part,
   { MODE: mode, FILES: changed = '' },
-  { start = jest, size = sizeOf, log = console.log } = {},
+  { start = jest, size = weightOf, log = console.log } = {},
 ) {
   const { i, n } = parsePart(part);
   if (mode === 'none') {
@@ -80,7 +80,8 @@ export function runPart(
   log(`Part ${i} of ${n}: ${own.length} of the ${scope.length} test files of the scope (${mode}).`);
   if (own.length === 0) return 0;
   // A signal leaves no exit code: that is a failure too.
-  return start(['--maxWorkers=100%', '--runTestsByPath', ...own], 'inherit').status ?? 1;
+  const order = '--testSequencer=./scripts/jest/slowest-first.js';
+  return start(['--maxWorkers=100%', order, '--runTestsByPath', ...own], 'inherit').status ?? 1;
 }
 
 /* node:coverage disable */
