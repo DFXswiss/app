@@ -500,6 +500,9 @@ it.each<[unknown, boolean]>([
   [refusal('BadGateway', {}, 502), true],
   [refusal('ContactsRateLimited', {}, 429), true],
   [refusal('RequestTimeout', {}, 408), true],
+  // An instance without the route, as during a rollout; wallet-api's own 404 says the same the next time.
+  [refusal('NotFound', {}, 404), true],
+  [refusal('ContactNotFound', {}, 404), false],
   [refusal('SessionInvalid', {}, 401), false],
   [refusal('WalletFeatureDisabled', {}, 403), false],
   [refusal('BadRequest'), false],

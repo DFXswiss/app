@@ -264,7 +264,8 @@ export function PasskeyContactForm({
             )
           : await createContact(token, entry, retry.current);
       } catch (caught) {
-        if (session.current !== token) return undefined;
+        // A form that was left knows the session of now no longer: it asks its place for nothing.
+        if (!mounted.current || session.current !== token) return undefined;
         if (contactAnswerLost(caught)) {
           retry.current = true;
           setUnsure(changed);
@@ -656,18 +657,25 @@ export default function PasskeyContacts({ token, onChoose }: PasskeyContactsProp
         contact={contact}
         limits={book?.limits}
         contacts={book?.contacts}
+        // Each only for the session the page shows: a step of the form may end after the session changed, also one of
+        // a form that was left, and nothing of one account is read, shown or kept for another.
         onSaved={(saved, sent) => {
+          if (token !== session.current) return;
           // What wallet-api did not answer never goes into the list: the contact may be gone by now.
           if (sent) put(saved);
           changed('Contact saved.');
         }}
         onStale={() => {
-          stale.current = true;
+          if (token === session.current) stale.current = true;
         }}
-        onConflict={() => load()}
+        onConflict={() => {
+          if (token === session.current) load();
+        }}
         onRead={readForForm}
         // The contact is one of a reading of this page, so the readings that follow go on as they are.
-        onOpen={(owner) => show({ name: 'form', contact: owner })}
+        onOpen={(owner) => {
+          if (token === session.current) show({ name: 'form', contact: owner });
+        }}
         onDelete={contact ? () => show({ name: 'delete', contact }) : undefined}
         onBack={list}
         onClose={list}

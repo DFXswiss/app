@@ -344,10 +344,12 @@ export function contactAnswerLost(error: unknown): boolean {
 }
 
 // Whether a reading of the list failed in a way that passes: no answer, a failing server, a request that timed out
-// (408) or too many requests (429). Any other refusal says the same the next time.
+// (408), too many requests (429), or an instance that has no such route (a 404 that is not wallet-api's own: during a
+// rollout the next request may reach an instance that has it, and the wallet shows contacts only while wallet-api
+// offers them). Any other refusal says the same the next time.
 export function contactReadingPasses(error: unknown): boolean {
   const status = (error as { statusCode?: unknown } | null)?.statusCode;
-  return contactAnswerLost(error) || status === 408 || status === 429;
+  return contactAnswerLost(error) || status === 408 || status === 429 || contactRouteMissing(error);
 }
 
 // The refusals that are about the entry or the number of requests alone.

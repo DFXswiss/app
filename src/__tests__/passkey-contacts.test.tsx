@@ -2183,6 +2183,33 @@ describe.each([
           expect(within(screen.getByRole('dialog', { name: 'Add contact' })).getByLabelText('Name')).toHaveValue('');
         });
 
+        it('reads nothing for the session before when the save of a sheet that ended answers in another session', async () => {
+          const view = await openAnna();
+          type('Name', 'Annabel');
+          const late = deferred<unknown>();
+          change.mockReturnValueOnce(late.promise);
+          await press('Save');
+          // The contact is deleted on another device: the sheet ends while its save is on the way.
+          answers(BEN);
+          await event();
+          expect(screen.queryByRole('dialog')).toBeNull();
+          // The requests of the other session never answer here.
+          mockRequest.mockImplementation(() => new Promise(() => undefined));
+          view.rerender(
+            design(
+              glass,
+              <PasskeyContactSaving token="other-token">
+                <PasskeySaveContact address={BTC} />
+              </PasskeyContactSaving>,
+            ),
+          );
+          await settle();
+          const known = mockRequest.mock.calls.length;
+          await act(async () => late.reject(refusal('ContactChanged', { statusCode: 409 })));
+          await settle();
+          expect(mockRequest.mock.calls.slice(known)).toEqual([]);
+        });
+
         it('keeps the contact when a reading fails or was requested before it was opened', async () => {
           const before = deferred<unknown>();
           await openAnna(async () => {

@@ -159,7 +159,10 @@ export function PasskeyContactSaving({ token, children }: { token?: string; chil
           address={sheet.address}
           limits={sheet.limits}
           contacts={book?.contacts}
+          // Each only for the session this place shows: a step of the form may end after the session changed, also one
+          // of a form that was left, and nothing of one account is read, shown or kept for another.
           onSaved={(contact) => {
+            if (token !== session.current) return;
             // The user may have saved another address than the paid one, which stays offered then.
             if (contactOf([contact], sheet.address)) keep(sheet.address);
             setAsked(undefined);
@@ -171,12 +174,16 @@ export function PasskeyContactSaving({ token, children }: { token?: string; chil
             void read(token, true);
           }}
           onStale={() => {
-            stale.current = true;
+            if (token === session.current) stale.current = true;
           }}
-          onConflict={() => void read(token)}
+          onConflict={() => {
+            if (token === session.current) void read(token);
+          }}
           onRead={readForForm}
           // The contact is one of a reading of this place, so the readings that follow go on as they are.
-          onOpen={(contact) => setAsked({ ...sheet, contact })}
+          onOpen={(contact) => {
+            if (token === session.current) setAsked({ ...sheet, contact });
+          }}
           onClose={end}
         />
       ) : null}

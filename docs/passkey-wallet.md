@@ -1369,12 +1369,19 @@ Die Zeile **Contacts** in den Einstellungen und die Einträge beim Senden zeigen
   wieder online ist. Nur das jüngste Lesen zählt, und keines einer früheren Sitzung.
 - **Ein angekündigtes Lesen bleibt offen, bis eines antwortet:** Das Ereignis kommt nur einmal. Schlägt das Lesen fehl,
   das es auslöst, gilt das Ereignis darum nicht als erledigt. Geht ein Fehler vorüber (keine Antwort, eine abgelaufene
-  Anfrage, ein Fehler des Servers, zu viele Anfragen), liest die Stelle nach 2, 4, 8, 16 und 32 Sekunden neu und von da
+  Anfrage, ein Fehler des Servers, zu viele Anfragen, eine Instanz ohne die Route während einer Auslieferung), liest
+  die Stelle nach 2, 4, 8, 16 und 32 Sekunden neu und von da
   an alle 32 Sekunden, solange sie Kontakte dieser Sitzung zeigt und bis ein Lesen antwortet. Das sind Wiederholungen
   dieses einen Lesens und keine wiederkehrende Abfrage: Ohne offenes Lesen und nach der Antwort liest nichts. Ist der
   Browser offline, wird nicht wiederholt; wieder online ist ein eigener Anlass. Nach einem Fehler, der beim nächsten
   Mal gleich lautet (etwa eine beendete Sitzung), bleibt das Lesen offen, und der nächste Anlass holt es nach. So
   bleibt neben einer Zahlung kein alter Name stehen, nur weil eine Anfrage fehlschlug.
+- **Nach jedem Speichern und für das Formular wird gelesen:** Die Antwort auf ein Speichern kann älter sein als eine
+  Liste, die schon gezeigt wird, etwa wenn ein anderes Gerät den Kontakt inzwischen gelöscht hat. Das Kontaktbuch und
+  **Save as contact** lesen die Liste darum nach jedem Speichern neu, und dieses Lesen bleibt offen wie ein
+  angekündigtes, bis eines antwortet. Das Formular eines Kontakts fragt keine eigene Liste ab: Welcher Kontakt eine
+  abgelehnte Adresse schon hat und was **Open** öffnet, liest es über seine Stelle, in der Reihenfolge ihrer Lesungen.
+  Ein Schritt des Formulars, der in einer anderen Sitzung endet als er begann, liest und zeigt nichts.
 - **Der Strom beginnt auch nach einem fehlgeschlagenen Start:** Die Wallet liest die Konfiguration von wallet-api für
   den Strom getrennt von der Ansicht. Schlägt dieses Lesen fehl, öffnet sie den Strom derselben Sitzung trotzdem und
   versucht es, bis wallet-api antwortet; eine wallet-api ohne den Strom lehnt ihn mit 403 ab. Sein `ready` liest die
