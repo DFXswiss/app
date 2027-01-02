@@ -14,7 +14,8 @@
  * cases therefore open the page through the loopback forwarder (PASSKEY_PAGE_ORIGIN, http://localhost:3001), a secure
  * context. The API takes WebAuthn from the first entry of SERVICES_URL, where that is https or localhost, and from the
  * staff dashboard; the api service keeps http://frontend.e2e.test there for the links of all other specs, so it takes
- * WebAuthn from the dashboard only, and the WebAuthn ceremonies run against api-webauthn, a second process of the same API on the same database whose origin is http://localhost:3001
+ * WebAuthn from the dashboard only, and the WebAuthn ceremonies run against api-webauthn, a second process of the same
+ * API on the same database whose origin is http://localhost:3001
  * (RP ID localhost) and which trusts the root of this run's FIDO test chain (compose.yml, scripts/fido-test-chain.mjs).
  * fixtures/hardware-key-webauthn.ts sends the page's API requests there and stands in for the YubiKey only: it answers
  * navigator.credentials with a packed attestation of that chain and with assertions of the credential's own key. Real
@@ -72,11 +73,14 @@
  * links "Hardware keys" and "Staff sign-in"): the gate of the new route proves before the key list or the staff home
  * shows.
  *
- * The API switch hardwareKeyAdminApproval (a key counts only after an admin of another account approved it) is off in
- * every API process above (env/api.env, LOC_HARDWARE_KEY_ADMIN_APPROVAL=off), so the cases above register keys and sign
- * in with them at once. An Active key the harness plants is approved by default (approvedAt set, no admin of the run
- * gave it; fixtures/hardware-key-proof.ts), so it counts in both positions of the switch; a case that needs a planted
- * Active key without approval plants it so (approved false); keys planted Pending, Revoked or Rejected carry none.
+ * The API switch hardwareKeyAdminApproval (a key counts only after an admin of another account approved it, or, for a
+ * key registered on the dashboard, its owner) is off in every API process above but api-approval (env/api.env,
+ * LOC_HARDWARE_KEY_ADMIN_APPROVAL=off), so the cases above register keys and sign in with them at once. The exceptions
+ * are the four cases on api-approval in which the owner approves a key registered on the dashboard: the approval is
+ * required there, and that key signs in only after it. An Active key the harness plants is approved by default
+ * (approvedAt set, no admin of the run gave it; fixtures/hardware-key-proof.ts), so it counts in both positions of the
+ * switch; a case that needs a planted Active key without approval plants it so (approved false); keys planted Pending,
+ * Revoked or Rejected carry none.
  * describe 'approval by an admin' covers the switch: an admin approves the waiting key of another account on the admin
  * page and is refused for a key of the own account; the admin page names a key another admin approved meanwhile
  * (HardwareKeyStatusConflict), shows its general text for a refusal without its own text, asks to sign out and in again
@@ -148,7 +152,7 @@ import {
   useApprovalApi,
 } from './fixtures/hardware-key-approval';
 import { testChainAttestation } from './fixtures/hardware-key-attestation';
-import { registerOnDashboard, signInOnDashboard } from './fixtures/hardware-key-dashboard';
+import { DASHBOARD_ORIGIN, registerOnDashboard, signInOnDashboard } from './fixtures/hardware-key-dashboard';
 import {
   controlPageFront,
   FakeYubiKey,
@@ -766,7 +770,13 @@ test.describe('Staff hardware-key login', () => {
       expect((await options).status()).toBe(201);
       const refusal = await registration;
       expect(refusal.status()).toBe(401);
-      expect(await refusal.text()).toContain('HardwareKeyClientDataInvalid');
+      // the code also stands for a wrong type or challenge: only the message names the origin as the reason
+      expect(await refusal.json()).toEqual(
+        expect.objectContaining({
+          code: 'HardwareKeyClientDataInvalid',
+          message: `Origin ${PASSKEY_PAGE_ORIGIN} is not ${DASHBOARD_ORIGIN}`,
+        }),
+      );
       await expect(
         page.getByRole('heading', { name: 'The sign-in with your YubiKey did not go through' }),
       ).toBeVisible();
@@ -2206,7 +2216,9 @@ test.describe('Staff hardware-key login', () => {
       await approveByCode(page, staff.account, key.comparisonCode);
 
       await expect(page.getByRole('heading', { name: 'Your YubiKey is approved' })).toBeVisible({ timeout: 15000 });
-      expect(requests.filter((request) => request.startsWith('POST '))).toEqual([
+      // everything since "Check again": no second read of the list came later, and the approval was asked for once
+      expect(requests).toEqual([
+        ...oneRead,
         'POST /v1/auth/hardwareKey/selfApproval/challenge',
         'POST /v1/auth/hardwareKey/selfApproval/verify',
       ]);

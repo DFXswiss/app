@@ -36,8 +36,10 @@ import { createContext, PropsWithChildren, useContext, useEffect, useRef, useSta
 // - Tried again: a failed load of a dispute, and a failed load of the reason asked for last, are
 //   tried again after RETRY_DELAYS_MS, then after its last wait every time, and at once when the
 //   browser comes back online or the page becomes visible again. A reason is tried again through
-//   askAgain: a reader that still shows it asks again, one that is gone asks for nothing. A session
-//   left or a provider gone plans no further try. The dispute never ends without an answer, because
+//   askAgain: a reader that still shows it asks again, one that is gone asks for nothing. When the load
+//   of a dispute fails while a load of a reason asked after it started is still running, that load
+//   carries the dispute: its reason keeps its place, no try is planned, and only its failure tries the
+//   dispute again. A session left or a provider gone plans no further try. The dispute never ends without an answer, because
 //   a state settled without one could refuse wrongly.
 // - Which reason is confirmed: confirmedReason names the last reason for which a load that started
 //   at or after its request has answered, so a reader can withhold what the user grants until the
@@ -131,6 +133,8 @@ export function SessionUserProvider({ children }: PropsWithChildren): JSX.Elemen
   // The SDK's user disputes the answer held here: that answer is disputed until a load from this one on answers.
   const [isDisputed, setIsDisputed] = useState(false);
   const disputeLoad = useRef(0);
+  // the load of a reason that carries a dispute whose own load failed while that load was running
+  const disputeCarrier = useRef(0);
   // the SDK's user object the effect below took last: a different one of the session's account in a render is a
   // replacement, disputed from that render on, before the effect starts its load
   const seenSdkUser = useRef<User | undefined>(undefined);
@@ -190,6 +194,7 @@ export function SessionUserProvider({ children }: PropsWithChildren): JSX.Elemen
   function loadDispute(key: string): void {
     const reason = askedReason.current;
     refreshReason.current = reason;
+    disputeCarrier.current = 0;
     disputeLoad.current = load(key, reason);
     pendingReason.current = reason === undefined ? undefined : { reason, load: disputeLoad.current };
   }
@@ -249,14 +254,25 @@ export function SessionUserProvider({ children }: PropsWithChildren): JSX.Elemen
         if (number <= outdatedLoad.current) return;
         // a failed load confirms nothing: the reason waiting for this load (by its number) waits no longer, so no later
         // answer counts it as done
-        if (pendingReason.current?.load === number) pendingReason.current = undefined;
-        if (number === disputeLoad.current) {
+        const isPending = pendingReason.current?.load === number;
+        if (isPending) pendingReason.current = undefined;
+        const newer = pendingReason.current;
+        const carriesDispute =
+          number === disputeLoad.current || (isDisputing.current && number === disputeCarrier.current);
+        if (carriesDispute && newer !== undefined && newer.load > number) {
+          // A load of a reason asked after this one started is still running: its answer ends the dispute and
+          // confirms its reason, so that reason keeps its place and no try is planned; if it fails too, the
+          // dispute is tried again.
+          disputeCarrier.current = newer.load;
+        } else if (carriesDispute) {
           // any reason may load again after the load of a dispute failed; the next try of the dispute carries it
           refreshReason.current = undefined;
           waits.current.dispute = true;
           planRetry();
-        } else if (reason !== undefined && refreshReason.current === reason) {
-          // the reason asked for last may load again, and a reader that still shows it asks again after the wait
+        } else if (isPending) {
+          // The reason waited for this load (by its number, not by the reason: a later load of the same reason, such as
+          // the load of a dispute that carries it, keeps its place): it may load again, and a reader that still shows it
+          // asks again after the wait.
           refreshReason.current = undefined;
           waits.current.reason = true;
           planRetry();

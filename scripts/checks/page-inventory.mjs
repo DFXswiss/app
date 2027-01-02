@@ -4,8 +4,10 @@
  *
  *   node scripts/checks/page-inventory.mjs   (npm run design:pages)
  *
- * Columns: `route` as in docs/response-times.csv, `screen`, `audience`, `states` the code shows, `visual_tests` (e2e/,
- * with baselines), `stack_test` (e2e-stack/specs/), `screen_lines` and `component_lines` (the components it imports)
+ * Columns: `route` as in docs/response-times.csv, `screen`, `audience`, `states` the code shows (`error` with its way to
+ * try again, where it has one), `visual_tests` (e2e/, with baselines), `stack_test` (e2e-stack/specs/: first the spec
+ * that claims the route; for a pilot and its neighbours also every other one that opens the page by its address, besides
+ * the sweep of response-times.spec.ts), `screen_lines` and `component_lines` (the components it imports)
  * when the row was written, `contains`, where "library n" counts the components of @dfx.swiss/react-components, `risks`,
  * `status`, `reason` of an excluded page, and `order`, the step in which an open page moves to DESIGN.md. Several values
  * in one field stand apart by "; ", so no field needs quotes. Judged are only the route, the screen, the audience, the
@@ -55,7 +57,7 @@ export function screensOfRouter(text) {
 }
 
 export function readRows(text) {
-  const [head, ...lines] = text.trimEnd().split('\n');
+  const [head, ...lines] = text.replace(/\n+$/, '').split('\n');
   if (head !== COLUMNS.join(',')) throw new Error(`${LIST}: the first line is not ${COLUMNS.join(',')}`);
   return lines.map((line) => {
     const values = line.split(',');
@@ -71,10 +73,12 @@ function problemsOfRow({ route, screen, audience, status, reason, order }, scree
   else if (!screens.includes(screen)) problems.push(`${route}: shows ${screens.join(' ')}, not ${screen || 'nothing'}`);
   if (!AUDIENCES.includes(audience)) problems.push(`${route}: audience is none of ${AUDIENCES.join(', ')}`);
   if (!STATUSES.includes(status)) problems.push(`${route}: status is none of ${STATUSES.join(', ')}`);
-  if ((status === 'excluded') !== Boolean(reason)) problems.push(`${route}: exactly an excluded page has a reason`);
-  if (['open', 'pilot'].includes(status) !== /^[1-9]\d*$/.test(order)) {
-    problems.push(`${route}: exactly an open page or a pilot has a whole number as order`);
-  }
+  if (status === 'excluded') {
+    if (!/^\S(.*\S)?$/.test(reason)) problems.push(`${route}: an excluded page needs a reason without outer space`);
+  } else if (reason) problems.push(`${route}: only an excluded page has a reason`);
+  if (['excluded', 'done'].includes(status)) {
+    if (order) problems.push(`${route}: an excluded or done page has no order`);
+  } else if (!/^[1-9]\d*$/.test(order)) problems.push(`${route}: the order is not a positive whole number`);
   return problems;
 }
 

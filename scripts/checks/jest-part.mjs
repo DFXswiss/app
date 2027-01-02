@@ -38,10 +38,8 @@ export function parsePart(text) {
 }
 
 // Starts Jest through the package script `test`, as a person does.
-/* node:coverage disable */
 const jest = (args, stdio) =>
   spawnSync('npm', ['test', '--silent', '--', ...args], { encoding: 'utf8', stdio, maxBuffer: 64 * 1024 * 1024 });
-/* node:coverage enable */
 
 // The test files Jest lists for these arguments: `--listTests --json` prints one JSON array on a line of its own.
 function listTests(start, scope) {
@@ -84,7 +82,6 @@ export function runPart(
   return start(['--maxWorkers=100%', order, '--runTestsByPath', ...own], 'inherit').status ?? 1;
 }
 
-/* node:coverage disable */
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     process.exitCode = runPart(process.argv[2], process.env);
@@ -93,4 +90,3 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     process.exitCode = 1;
   }
 }
-/* node:coverage enable */

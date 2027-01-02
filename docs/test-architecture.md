@@ -804,6 +804,15 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   in-app tag, a customer message without an origin and a staff reply that carries an origin. A green
   run proves the messages panel renders those tags. It does not prove that the API stores `origin`,
   that a mail opened the ticket, or that the session is a real staff login.
+- **The staff customer-origin visual spec answers boot, the ticket list and the ticket itself.**
+  `e2e/support-customer-origins.spec.ts` fulfils every request with fixtures and invented names. A green run proves
+  that the list renders those origins in the light and the dark theme, and the account data in the light one. It does
+  not prove which origins the API answers for a customer; the test in `e2e-stack/specs/support-dashboard.spec.ts` reads
+  a real one once the API sends the field.
+- **The full-stack case of the customer origin writes the customer's wallet as a starting row.**
+  `e2e-stack/specs/support-dashboard.spec.ts` writes a wallet by SQL and sets it on the customer's user, instead of a
+  sign-up with the parameter `wallet`. While the API sends no origin, a green run proves only that the list and the
+  ticket show none.
 - **The staff limit-request visual spec answers the issue payload itself.**
   `e2e/support-limit-request.spec.ts` fulfils the issue data with and without `fundOriginText`, the
   messages, clerks, clerk mapping and activity with fixtures. A green run proves that the limit-request
@@ -2157,7 +2166,7 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
 - **`src/__tests__/passkey-spark-send-email.test.tsx` and `src/__tests__/passkey-spark-send-back.test.tsx`: the wording of an e-mail account's Lightning send, and a confirmed payment of an earlier code.**
   Both run the real Spark wallet store of `@dfx.swiss/react` on a session object that prepares every send, asks the confirm step and ends the send as the case says; the e-mail test runs it inside the real Spark scope of an open session of the shape an e-mail account has (its address and password wallet, no passkey), shown as the handbook's session, with the wallet client, the HTTP routes of wallet-api and the binding to the scanned text replaced. A green run proves that such a session's send page names the wallet password and no passkey on the confirm step, while the confirmation is asked, in its failures and when it starts again, that a passkey session keeps the passkey's words, and that a confirmed payment of an earlier code is followed to its end and shown, never announced as being closed; with the package's own `cancelSend`, that a scan left before the yes ends the unconfirmed payment the wallet is on, also an older one of the same invoice, the same invoice can be scanned again, and nothing of a cancelled payment reaches the page, however its call ends; it does not prove the package's own password gate (`emailSparkSendConfirmer`, the package's test, and case 4 of `e2e-stack/specs/spark-lightning.spec.ts`) nor the device's signature.
 - **`src/__tests__/passkey-spark-live.test.tsx`: "Show more" over the reads of the wallet.**
-  The cases of `useKeptShowMore` run the real `SparkWalletStore` of the installed `@dfx.swiss/react` on a session object whose page answers the test holds back. A green run proves that a click during a read is kept, says at once that it loads and asks for the page after the read, that a page a read overtakes is asked for again while no read waits for it, and that a page that never answers is given up although the reads by the clock overtake it each time, shown as failed, and asked for again by **Show more** and **Try again**; it does not prove the real session nor wallet-api's pages, which cases 19 and 20 of `e2e-stack/specs/spark-lightning.spec.ts` run.
+  The cases of `useKeptShowMore` run the real `SparkWalletStore` of the installed `@dfx.swiss/react` and the real link around a session object whose page answers the test holds back; only the case of a failure that goes with its wallet takes a hand-built wallet and no link. A green run proves that a click during a read is kept, says at once that it loads and asks for the page after the read, that a page a read overtakes is asked for again while no read waits for it, that a page that answered while events keep the list reading without a gap shows, never more than that one page, and is never called failed, that the time of a page starts anew with its answer, also of one that new payments moved so that it cannot show yet, but not with an answer to an earlier click, that the known end of the list ends the loading at once, and that a page that never answers is given up although the reads by the clock overtake it each time, shown as failed, and asked for again by **Show more** and **Try again**; it does not prove the real session nor wallet-api's pages, which cases 19 and 20 of `e2e-stack/specs/spark-lightning.spec.ts` run.
 - **`src/__tests__/passkey-send-review.test.ts`, `src/__tests__/passkey-payment.test.ts` and `src/__tests__/passkey-desk.test.tsx`: placeholder PSBT summaries.**
   The verified summaries are hand-built objects whose output addresses have the shape of a real address type (prefix, witness version and length) but placeholder program characters and no valid checksum, and whose inputs carry no scripts. Some are manipulated on purpose (another destination, another amount, an extra output, outputs that do not add up). A green run proves the vsize and fee rate the device derives from the input count and the output address types, and that the review takes destination, amount and change from the outputs and refuses those manipulations before anything is shown or signed; it does not prove that the published SDK hands over output addresses in the same normalised form the request used, nor that the published SDK names the output field `address`, that a real signed transaction has exactly that vsize (the review and the fee cap both count each signature at its 72-byte maximum), that the SDK signer never produces a signature longer than 72 bytes, nor how much shorter real signatures are; a real signed transaction can be smaller than the vsize used, or that the network accepts it at that rate.
 - **`src/__tests__/tx-helper.test.tsx`: wallet-hook, SDK and context substitutes.**
@@ -2288,7 +2297,7 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   account of case 13 (`passwordWallet` of the app, `emailPasswordLogin`) or of case 15 (`passwordWallet` of the app and of
   wallet-api) is off, that case scans nothing and proves only that the build offers no such account. Case 18 is skipped
   without the spark family and runs in both positions of `sparkRefresh`; cases 19 and 20 (below) are skipped without the
-  spark family only. A green run proves, through the real app, front-api, wallet-api and its database: an invoice in
+  spark family or the network Lightning only. A green run proves, through the real app, front-api, wallet-api and its database: an invoice in
   sats and in CHF, paid by the faucet, shown paid by itself, with balance and history (in the glass design instead: two
   payments to the wallet's Spark address, with balance and history, and no invoice form on Receive); payments started from a QR image
   in front of the camera to a BOLT11 invoice, BIP-21 with an address and `lightning=` (nothing is prepared before the answer of its held check) and a Spark address of a second wallet, each
@@ -2343,10 +2352,13 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   Lightning wallet of `e2e-stack/specs/pl-lightning-address.spec.ts` (the entry after the next).
   Cases 19 and 20 open a wallet in the look without glass through the rewriting named above (`serveWithoutGlass`), for the
   form of the faucet's invoices, and abort its `GET /v1/wallet/history`, as a merged history the browser cannot reach:
-  only then does the desk list the Lightning payments by themselves. The requests of `GET /v1/wallet/spark/payments` that
-  a new invoice starts are held back until the visitor clicked **Show more**. A green run proves that this click is kept,
-  asks for the next page only after that read and brings the 21st payment from the real wallet-api; it does not prove the
-  list in the glass design, nor a page that a read overtakes. Case 20 ends after the sign-in screen while
+  only then does the desk list the Lightning payments by themselves. Once the wallet holds 21 payments the page is loaded
+  again, as the session that saw them arrive would answer the next page from its memory. The requests of
+  `GET /v1/wallet/spark/payments` that a new invoice starts are held back until the visitor clicked **Show more**, and those of the next page until another
+  invoice started a further read. A green run proves that this click is kept, asks for the next page only after that read,
+  that the page is asked for again once the further read overtook it, and that the 21st payment from the real wallet-api
+  shows; it does not prove the list in the glass design, nor a page that answers while events keep the list reading
+  without a gap. Case 20 ends after the sign-in screen while
   `passwordWallet` or `emailPasswordLogin` is off: it then proves only that the build offers no e-mail account.
 - **`e2e-stack/specs/passkey-open-crypto-pay.spec.ts`: a payment link in the DFX Web Wallet, whose paying cases wait for
   a method the harness offers.** The cases scan a pending payment of a payment link of the harness's DFX API from the
@@ -4575,9 +4587,10 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   `app-routes.test.tsx` checks the admin route's key.
 
   No case of the spec skips but the four approvals of a key registered on the dashboard (see `/hardware-key/approve`
-  below). Outside describe 'approval by an admin' the cases run on processes that force the API
-  switch `hardwareKeyAdminApproval` off (`LOC_HARDWARE_KEY_ADMIN_APPROVAL=off` in `e2e-stack/env/api.env`), so no
-  registration there waits for an approval;
+  below). Those four run on `api-approval`, where an approval is required: the key registered on the dashboard signs in
+  only after its owner approved it. Outside them and describe 'approval by an admin' the cases run on processes that
+  force the API switch `hardwareKeyAdminApproval` off (`LOC_HARDWARE_KEY_ADMIN_APPROVAL=off` in
+  `e2e-stack/env/api.env`), so no registration there waits for an approval;
   an Active key the harness plants is approved by default (`approvedAt` set, no admin of the run gave it), so it counts
   in both positions of the switch; a case that needs a planted Active key without approval plants it so (`approved`
   false); keys planted Pending, Revoked or Rejected carry none. Describe 'approval by an admin' covers the switch, on
@@ -4840,8 +4853,8 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
       that screen without offering a touch or asking a WebAuthn route, and the gate signs in by itself once the helper
       answers;
     - with the `api` service behind the page, the registration options answer, the registration from this page's origin
-      is refused with `HardwareKeyClientDataInvalid` (401) and stores nothing, the page says that it did not go through,
-      and the page opened again signs in through the helper once it runs. "Try again" on that screen offers the touch
+      is refused with `HardwareKeyClientDataInvalid` (401), whose message names the two origins that differ, and stores
+      nothing, the page says that it did not go through, and the page opened again signs in through the helper once it runs. "Try again" on that screen offers the touch
       again and does not ask the helper; the case does not press it.
 
   A pending session goes to the staff sign-in by itself (describe "pending session"): from the home page to the
@@ -4871,12 +4884,12 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   them need an API that serves the hardware-key routes. A green run does not prove:
   - the switch-off position as an environment file of the API would configure it: `api-switch-off` runs the `loc`
     file with only this switch turned off, so every other setting of those files is not exercised;
-  - the cases outside describe 'approval by an admin' with the API switch `hardwareKeyAdminApproval` as backend
+  - the cases outside describe 'approval by an admin' and the four approvals by the owner with the API switch `hardwareKeyAdminApproval` as backend
     `src/config/environments/loc.ts` sets it: every API process but `api-approval` turns it off
     (`LOC_HARDWARE_KEY_ADMIN_APPROVAL=off` in `e2e-stack/env/api.env`), and an Active key the harness plants is
     approved by default (`approvedAt` set, no admin of the run gave it), so the approval of those keys is a starting
     state, not a tested outcome (a case that needs a planted Active key without approval plants it so (`approved`
-    false); keys planted Pending, Revoked or Rejected carry none); only the approval cases on `api-approval` (the one
+    false); keys planted Pending, Revoked or Rejected carry none); only the approval cases on `api-approval`, by an admin and by the owner (the one
     process without that override) exercise the switch without the override, and none exercises it as the `dev`,
     `stg` or `prd` environment file of the API sets it;
   - which refusal a real API sends for a key that disappears: the case for the general refusal text of the admin page
@@ -5083,8 +5096,9 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   type-checks; it runs in the full-stack runs outside the CI.
 - **What the passkey reload keeps on the device, key by key, and the unit cases that prove each removal leaves nothing
   behind** (switch `walletPasskeyOnOpen` on unless a case says otherwise; "reload tests" is
-  `src/__tests__/passkey-reload.test.ts`). The time of activity exists only together with the marker (the rule in the
-  header of `passkey-reload.ts`); `src/__tests__/passkey-reload-marker.test.ts` parses `passkey-reload.ts` and
+  `src/__tests__/passkey-reload-cases.ts`, whose cases run from `passkey-reload.test.ts`,
+  `passkey-reload-password.test.ts`, `passkey-reload-prf.test.ts` and `passkey-reload-idle.test.ts` beside it). The time of
+  activity exists only together with the marker (the rule in the header of `passkey-reload.ts`); `src/__tests__/passkey-reload-marker.test.ts` parses `passkey-reload.ts` and
   `passkey-opening.ts` with the TypeScript compiler and fails on any node whose text is `localStorage` or
   `sessionStorage` (an identifier, a string literal or a template without substitutions) other than the storage of a
   direct call of its own method with its own key in an accessor function, on any computed access (`[…]`) on `window`,

@@ -8,16 +8,21 @@ import { accountPermissionsForRole, staffCapabilitiesForRole } from '../../src/_
 
 export { accountPermissionsForRole, staffCapabilitiesForRole };
 
-type WithCapabilities = { capabilities?: Record<string, unknown> };
+// The app counts a user only when its accountId is the account of the session (src/contexts/session-user.context.tsx);
+// any other answer is a failed load, and the staff guards send the page away.
+type StaffUser = { accountId: number; capabilities?: object };
 
 // The mocked user with the staff capabilities of the role added; capabilities the mock already names (for example the
-// RealUnit ones) stay and win over the role's.
-export function withStaffCapabilities<T extends object>(
+// RealUnit ones) stay and win over the role's. The user names the `account` of its session token as accountId: no check
+// reads the types of the specs, so a user without it is refused here and not only by the type.
+export function withStaffCapabilities<T extends StaffUser>(
   user: T,
   role: string | undefined,
 ): T & { capabilities: Record<string, unknown> } {
-  const own = (user as WithCapabilities).capabilities ?? {};
-  return { ...user, capabilities: { ...staffCapabilitiesForRole(role), ...own } };
+  if (typeof user.accountId !== 'number') {
+    throw new Error('The mocked staff user needs the account of its session token as accountId');
+  }
+  return { ...user, capabilities: { ...staffCapabilitiesForRole(role), ...user.capabilities } };
 }
 
 // The KYC level from which the API counts an account's onboarding as complete (backend account access rules); a

@@ -265,6 +265,15 @@ Not measured either for DFXswiss/app#2704 (the new default of the glass design),
   beside the app, and the environment that built the change could not check that repository out.
 - Run that will deliver the figures: a heavy run with the page measurement of DFXswiss/app#2363.
 
+Not measured at a volume like production's for DFXswiss/app#2744 (the origin of the customer in the support tickets),
+each page with the maximum of 500 ms:
+
+- Pages: `/support/dashboard/all` and `/support/dashboard/issue/:id`.
+- Reason: the stack `node scripts/response-times/measure.js` starts holds too few rows. The times recorded there on
+  2026-12-31, 39.0 ms and 61.6 ms, are no proof for production's volume. The change adds no request to either page.
+- Run that will deliver the figures: a full-stack run at a volume like production's that records the times of these
+  pages.
+
 The page of DFXswiss/app#2607 (the steady payment screen of a Lightning or Spark payment) stands in a table of its own:
 
 | Page or call                                                                                                                                                                                                                                                                                                               | Reason it is not measured                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | Run that will deliver the figure                                                                                                                                                                       | Pull request      | Maximum ms |
@@ -324,6 +333,75 @@ payment link, on `/wallet/send` or on the page of its transaction:
 - Run that delivers the figures: a full-stack run at a volume like production's that records the times of single calls,
   once the DFX API and the wallet-api of the harness offer a method; cases 1 to 5 of that spec send all eight. Entered by
   DFXswiss/app#2771.
+
+The page and the calls of the swap through DFX in the DFX Web Wallet (DFXswiss/app#2692), which exist only while
+wallet-api's config names its features `dfxSwap` and `assetList` and wallet-api names a pair the wallet can pay from its
+Bitcoin. Each has the default maximum of 500 ms. The repository that serves a call defines its maximum:
+DFXswiss/wallet-api for `/v1/wallet/*`, DFXswiss/backend for `/v1/swap/*` and `/v1/auth/*`; this repository defines that
+of the page. Two of the calls have no row in wallet-api's list (`docs/response-times.csv` at `884b16b8`) and so the
+default: `GET /v1/wallet/swap/assets` and `POST /v1/wallet/bitcoin/:blockchain/prepare/:prepareId/check`. wallet-api at
+that commit does not serve the second one at all: its Bitcoin routes of a payment are `prepare`,
+`prepare/:prepareId/cancel`, `prepare/:prepareId/confirm/begin` and `submit`. All are entered by DFXswiss/app#2906.
+
+The entries are the calls the page waits for or sends for the swap. The wallet's sign-in at the DFX API also sends
+`POST /v1/historyGrant` and wallet-api's link of the DFX account (`/v1/wallet/dfx-link`), as every DFX sign-in of the
+wallet does while wallet-api has no link of it; the page waits for neither, and they are not listed here.
+
+The reason is the same for every entry. No permitted run reaches the form of the swap, because no stack names a pair the
+wallet pays from its Bitcoin:
+
+- The stack `node scripts/response-times/measure.js` starts runs wallet-api with its DEV profile
+  (`e2e-stack/scripts/page-stack.sh`, `WALLET_LOC_PROFILE=dev`), which has `dfxSwap` and `assetList` on
+  (`src/config/environments/dev.ts` of wallet-api at `884b16b8`). It runs no sync service of wallet-api, and
+  `GET /v1/wallet/swap/assets` answers from what that service stored of DFX's asset list (`src/swap/swap-asset.store.ts`
+  there). The fixture of the wallet pages (`e2e-stack/specs/fixtures/page-visit-wallet.ts`) writes no such row and
+  treats `/wallet/swap` as a page that leads to the wallet home.
+- In the full-stack harness wallet-api names a source paid over Lightning and a Bitcoin target, so the wallet has no pair
+  there either (`e2e-stack/specs/passkey-swap.spec.ts`).
+
+The only recorded times of `/wallet/swap`, 61.2 ms of 2026-12-31 and 44.6 ms of 2027-01-02, stand in the entry files
+`docs/response-times/20261231T205924Z-6ce6ea1f.csv` and `docs/response-times/20270102T150525Z-8ba3e461.csv`;
+[response-times.csv](response-times.csv) has no row of the page. Both are page visits of that measurement; neither
+ordered or paid a swap, and on a stack without a pair the visit leads to the wallet home. Which state of wallet-api each
+of the two ran against is not recorded with them. A figure at a volume like production's needs a heavy run, and the
+owner holds those.
+
+The run that delivers the figures is the same too: a full-stack run outside the CI on `develop` at a volume like
+production's that records the time of the page and of single calls, once the owner releases the heavy runs and the
+harness names a pair paid from Bitcoin (a Bitcoin source with a target the wallet receives). No case opens the form
+today: the one case of `e2e-stack/specs/passkey-swap.spec.ts` goes to `/wallet/swap` and expects the wallet home, and it
+fails on purpose as soon as the harness names such a pair, so that the form, the order and the payment get a case then.
+
+- **Page `/wallet/swap` with the swap on (the form with its pairs and the Bitcoin balance).** It shows once the pairs are
+  known and the DFX session is the wallet's own. Then it reads `POST /v1/wallet/bitcoin/:blockchain/account`, for the
+  balance and for a swap payment on its way that the tab does not know, and again with every live event of the wallet.
+- **`GET /v1/wallet/swap/assets`, with the registry read `GET /v1/wallet/assets` beside it (the pairs).** The open wallet
+  sends both on every wallet page, the home included, while the config names the two features and the wallet shows
+  Mainnet and no hosted test chain (`swapFeature` of `passkey-desk.tsx`), and again whenever it reloads its portfolio.
+  The entry of the swap on the home and the page `/wallet/swap` wait for them. `GET /v1/wallet/config`, a call of every
+  wallet page, stands before them: until its answer the wallet does not know the two features, so on a direct visit the
+  pairs are asked for only after it, one round trip later.
+- **`GET /v1/auth/signMessage` and `POST /v1/auth` (the wallet's sign-in at the DFX API for the page).** The page waits
+  for them when it arrives without the wallet's own DFX session, as the other wallet pages on that session do. A swap
+  into the Lightning balance signs in twice more before its first order, one after the other: the wallet's own address
+  without a session, then its Spark address into the account of that token. The second needs the token of the first.
+- **`PUT /v1/swap/paymentInfos` with the exact price (the order).** The page sends it 500 ms after the typed amount
+  settles and again for a new offer; the offer and the review wait for it. Every request creates an order at DFX.
+- **The calls of the payment after the confirmation of the review**, one after the other:
+  `POST /v1/wallet/bitcoin/:blockchain/account` (the swap payments on their way, read before every payment),
+  `GET /v1/wallet/bitcoin/:blockchain/fees`, `POST /v1/wallet/bitcoin/:blockchain/account` once more (the wallet's own
+  addresses and the change address of the payment, `passkeySend`), `POST /v1/wallet/bitcoin/:blockchain/prepare`,
+  `POST …/prepare/:prepareId/confirm/begin` while wallet-api's switch `transactionPasskeyConfirmation` is on,
+  `POST …/prepare/:prepareId/check` and `POST /v1/wallet/bitcoin/:blockchain/submit`. The check is the question of
+  `@dfx.swiss/wallet` (2.0.0-beta.48, `confirmPrepared`) after the confirmation and the page's own check of the order,
+  right before the signature. wallet-api at `884b16b8` has no route for it: the question gets a 404, which the package
+  takes as no answer, so it stops no payment, and the submit checks the same. A payment that is not signed is released
+  with `POST …/prepare/:prepareId/cancel`. Only the confirmation of the person sends them, so no page visit does. They
+  are the calls of a send and a sale of the wallet; `prepare` and `submit` carry the order of the swap in addition.
+- **The calls that follow a payment (the result page, and a kept payment that waits for Try again).**
+  `POST /v1/wallet/bitcoin/:blockchain/account` with every live event of the wallet, for the state of the payment;
+  `POST /v1/wallet/bitcoin/:blockchain/submit` with the kept signed transaction after Try again, and without one for the
+  stored outcome of a payment the account answer does not list.
 
 The pages and calls of DFXswiss/app#2180 are measured as [response-time-rule.md](response-time-rule.md), section 2, says
 (the full-stack harness, the desktop profile, from the navigation to the frame in which the content selector is visible,

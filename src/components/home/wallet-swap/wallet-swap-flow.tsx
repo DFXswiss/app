@@ -96,7 +96,23 @@ export default function WalletSwapFlow({ pairs, client, onDone, onBusy, onVerify
 
   // The title bar names the review. Its Back returns to the amount, not while the payment runs; Back of the result
   // leaves the page.
-  const reviewing = reviewed !== undefined && !sent && !kept;
+  // An order waits on the review only while the wallet offers its pair. When wallet-api stops offering it (the swap or
+  // its asset list is switched off, so `pairs` names it no longer), the review is taken away and its order is never
+  // paid: Confirm would start a payment for a swap the wallet does not offer any more. A payment that runs decides for
+  // itself, and what it leaves (a result, a kept payment) stays.
+  const offered =
+    reviewed !== undefined &&
+    pairs.some(
+      ({ source, target, payment }) =>
+        source.id === reviewed.pair.source.id &&
+        target.id === reviewed.pair.target.id &&
+        payment === reviewed.pair.payment,
+    );
+  const review = reviewed !== undefined && (offered || paying) ? reviewed : undefined;
+  useEffect(() => {
+    if (reviewed !== undefined && review === undefined) setReviewed(undefined);
+  }, [reviewed, review]);
+  const reviewing = review !== undefined && !sent && !kept;
   const shown = ended !== undefined;
   useEffect(() => {
     pageStep?.report(reviewing ? 'Check the swap' : undefined);
@@ -203,13 +219,13 @@ export default function WalletSwapFlow({ pairs, client, onDone, onBusy, onVerify
   if (kept) {
     return <SwapKept kept={kept} busy={paying} onResubmit={() => void run(kept, () => client.resubmit(kept))} />;
   }
-  if (reviewed) {
+  if (review) {
     return (
       <SwapReview
-        swap={reviewed}
+        swap={review}
         busy={paying}
         error={error}
-        onSwap={() => void run(reviewed, () => client.pay(reviewed.pair, reviewed.order))}
+        onSwap={() => void run(review, () => client.pay(review.pair, review.order))}
         onNewOffer={newOffer}
       />
     );

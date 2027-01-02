@@ -322,6 +322,7 @@ async function installSyntheticApi(
     if (request.method() === 'GET' && path === '/v2/user') {
       await fulfillJson(route, {
         id: PARTNER_ACCOUNT,
+        accountId: PARTNER_ACCOUNT, // the account of the JWT: the app drops a user answer of any other account
         activeAddress: { address: '0x0000000000000000000000000000000000000001' },
         addresses: [],
         kyc: { level: 50, status: 'Completed' },
