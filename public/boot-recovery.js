@@ -12,8 +12,13 @@
 //   again for it. The style is requested again in place, after the same pauses, and then left alone.
 // - The attempts are counted in memory and end with the page. The one thing that outlives the page is the time of the
 //   reload, in the place the app already keeps for the time of its last reload after a file of the build did not load
-//   (`dfx.chunkReloadAt`, src/util/client-error.ts; CONTRIBUTING.md names it). Inside WINDOW after that time no
-//   further reload is made: the page shows a plain message with a reload link and does nothing further by itself.
+//   (`dfx.chunkReloadAt`, src/util/client-error.ts; CONTRIBUTING.md names it).
+// - Whether this page may load itself again is decided once, when this file starts, before anything is asked: a page
+//   that starts inside WINDOW after such a reload never loads itself again, however long its files take to fail and
+//   however long the questions take. It shows a plain message with a reload link and does nothing further by itself.
+//   So a page that was loaded again cannot load itself again in turn, and no chain of reloads forms.
+// - Every question has a time limit (QUESTION_LIMIT), so the attempts of a page end after a known time, and WINDOW is
+//   many times that.
 // - Without a time that can be read and written no reload is made: nothing would bound them.
 // - A lazy chunk is not handled here: the running app repairs it (src/util/client-error.ts).
 //
@@ -23,7 +28,9 @@
 (function () {
   var KEY = 'dfx.chunkReloadAt';
   var DELAYS = [1000, 2000, 4000, 8000];
-  var WINDOW = 30000;
+  // The pauses and the longest questions of one page are 31 s together; the window is far beyond that.
+  var QUESTION_LIMIT = 4000;
+  var WINDOW = 5 * 60 * 1000;
   var MAIN_FILE = /^\/static\/(js\/main\.[0-9a-f]+\.js|css\/main\.[0-9a-f]+\.css)$/;
 
   // probing: the main script failed and is asked for again. shown: the message is up.
@@ -79,18 +86,31 @@
     root.appendChild(container);
   }
 
-  // Loads the page again, once per WINDOW; otherwise, and where the time cannot be kept, shows the message.
-  function reloadOrShow() {
-    var now = Date.now();
-    var allowed = false;
+  // No reload was made inside WINDOW before now. A time that cannot be read allows none.
+  function noRecentReload(now) {
     try {
       var last = Number(window.localStorage.getItem(KEY) || 0);
-      if (!(now - last < WINDOW)) {
-        window.localStorage.setItem(KEY, String(now));
-        allowed = true;
-      }
+      return !(now - last < WINDOW);
     } catch (error) {
-      allowed = false;
+      return false;
+    }
+  }
+
+  // Decided once, as this file starts: a page that starts inside WINDOW after a reload never loads itself again.
+  var mayReload = noRecentReload(Date.now());
+
+  // Loads the page again and keeps the time of it; shows the message where that is not allowed or cannot be kept.
+  function reloadOrShow() {
+    var now = Date.now();
+    var allowed = mayReload && noRecentReload(now);
+    mayReload = false;
+
+    if (allowed) {
+      try {
+        window.localStorage.setItem(KEY, String(now));
+      } catch (error) {
+        allowed = false;
+      }
     }
 
     if (allowed) window.location.reload();
@@ -98,10 +118,13 @@
   }
 
   // Asks for the main script again after the pause of this attempt; the page is loaded again once it answers, or
-  // after the last attempt.
+  // after the last attempt. A question that is not answered inside QUESTION_LIMIT counts as failed.
   function probe(address, attempt) {
     window.setTimeout(function () {
+      var settled = false;
       var next = function (found) {
+        if (settled) return;
+        settled = true;
         if (found || attempt + 1 >= DELAYS.length) reloadOrShow();
         else probe(address, attempt + 1);
       };
@@ -118,8 +141,18 @@
         next(false);
       };
 
+      var options = { cache: 'reload', credentials: 'omit' };
+      var controller = typeof window.AbortController === 'function' ? new window.AbortController() : undefined;
+      if (controller) options.signal = controller.signal;
+
+      window.setTimeout(function () {
+        if (settled) return;
+        if (controller) controller.abort();
+        next(false);
+      }, QUESTION_LIMIT);
+
       try {
-        window.fetch(address, { cache: 'reload', credentials: 'omit' }).then(onAnswer, onFailure);
+        window.fetch(address, options).then(onAnswer, onFailure);
       } catch (error) {
         next(false);
       }
@@ -154,6 +187,12 @@
 
     if (probing) return;
     probing = true;
+
+    // Decided before the first question: this page was itself loaded again, or nothing can bound a reload.
+    if (!mayReload) {
+      showMessage();
+      return;
+    }
     probe(event.target.src, 0);
   }
 

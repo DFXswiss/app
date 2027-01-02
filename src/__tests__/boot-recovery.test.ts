@@ -18,7 +18,8 @@ const FILE = 'public/boot-recovery.js';
 const KEY = 'dfx.chunkReloadAt';
 const DELAYS = [1000, 2000, 4000, 8000];
 const ALL_DELAYS = DELAYS.reduce((sum, delay) => sum + delay, 0);
-const WINDOW = 30000;
+const QUESTION_LIMIT = 4000;
+const WINDOW = 5 * 60 * 1000;
 const ORIGIN = window.location.origin;
 const MAIN_SCRIPT = `${ORIGIN}/static/js/main.2384e08f.js`;
 const MAIN_STYLE = `${ORIGIN}/static/css/main.0a1b2c3d.css`;
@@ -127,7 +128,10 @@ describe('boot recovery of the app shell', () => {
 
       await pass(1);
       expect(fetchMock).toHaveBeenCalledTimes(1);
-      expect(fetchMock).toHaveBeenCalledWith(MAIN_SCRIPT, { cache: 'reload', credentials: 'omit' });
+      expect(fetchMock).toHaveBeenCalledWith(
+        MAIN_SCRIPT,
+        expect.objectContaining({ cache: 'reload', credentials: 'omit' }),
+      );
       expect(reload).toHaveBeenCalledTimes(1);
       expect(document.getElementById('root')?.textContent).toBe('Loading ...');
     });
@@ -217,10 +221,13 @@ describe('boot recovery of the app shell', () => {
       boot();
 
       fail(script(MAIN_SCRIPT));
+
+      // Decided before the first question: the message is there at once, and nothing is asked.
+      expect(document.querySelector('#root a')).not.toBeNull();
       await pass(DELAYS[0]);
       await pass(60000);
 
-      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(fetchMock).not.toHaveBeenCalled();
       expect(reload).not.toHaveBeenCalled();
       expect(stored()).toBe(before);
 
@@ -256,8 +263,120 @@ describe('boot recovery of the app shell', () => {
       expect(document.querySelector('#root a')).not.toBeNull();
     });
 
+    // A question the host never answers ends at its time limit, so the attempts of a page end after a known time.
+    it('gives every question a time limit', async () => {
+      const signals: AbortSignal[] = [];
+      fetchMock.mockImplementation((_address: string, options: { signal: AbortSignal }) => {
+        signals.push(options.signal);
+        return new Promise(() => undefined);
+      });
+      boot();
+      fail(script(MAIN_SCRIPT));
+
+      await pass(DELAYS[0]);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      await pass(QUESTION_LIMIT - 1);
+      expect(signals[0].aborted).toBe(false);
+      await pass(1);
+      expect(signals[0].aborted).toBe(true);
+
+      await pass(DELAYS[1] - 1);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      await pass(1);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+
+      await pass(QUESTION_LIMIT + DELAYS[2] + QUESTION_LIMIT + DELAYS[3] + QUESTION_LIMIT - 1);
+      expect(reload).not.toHaveBeenCalled();
+      await pass(1);
+      expect(fetchMock).toHaveBeenCalledTimes(DELAYS.length);
+      expect(reload).toHaveBeenCalledTimes(1);
+    });
+
+    it('ignores an answer that comes after the time limit of its question', async () => {
+      let answer: (value: { ok: boolean; status: number }) => void = () => undefined;
+      const late = new Promise((resolve) => {
+        answer = resolve;
+      });
+      fetchMock.mockReturnValueOnce(late);
+      boot();
+      fail(script(MAIN_SCRIPT));
+
+      await pass(DELAYS[0] + QUESTION_LIMIT);
+      answer({ ok: true, status: 200 });
+      await pass(0);
+
+      expect(reload).not.toHaveBeenCalled();
+    });
+
+    // Slow failures: every question takes almost its limit, so the attempts of one page take longer than 30 s. A
+    // page that was loaded again must still not load itself again, whatever its attempts take, or the page would
+    // load itself again without end.
+    it('loads itself again once over three page loads of slow failures', async () => {
+      const slow = QUESTION_LIMIT - 100;
+      fetchMock.mockImplementation(
+        () => new Promise((resolve) => setTimeout(() => resolve({ ok: false, status: 404 }), slow)),
+      );
+      const start = Date.now();
+
+      // Each page is a new document; the stored time is all that is left of the one before. It runs for as long as
+      // the pauses and the slow questions of a page can take together.
+      const page = async (): Promise<void> => {
+        for (const [type, listener, options] of listeners) window.removeEventListener(type, listener, options);
+        listeners = [];
+        document.body.innerHTML =
+          '<div id="root"><div class="loader-container"><div class="loader">Loading ...</div></div></div>';
+        boot();
+        fail(script(MAIN_SCRIPT));
+        for (const delay of DELAYS) {
+          await pass(delay);
+          await pass(QUESTION_LIMIT);
+        }
+      };
+
+      await page();
+      expect(reload).toHaveBeenCalledTimes(1);
+      expect(fetchMock).toHaveBeenCalledTimes(DELAYS.length);
+
+      await page();
+      expect(reload).toHaveBeenCalledTimes(1);
+      expect(document.querySelector('#root a')).not.toBeNull();
+
+      await page();
+      expect(reload).toHaveBeenCalledTimes(1);
+      expect(document.querySelector('#root a')).not.toBeNull();
+
+      expect(fetchMock).toHaveBeenCalledTimes(DELAYS.length);
+      expect(Date.now() - start).toBeGreaterThan(3 * 30000);
+    });
+
+    it('decides when the page starts, not when its script fails', async () => {
+      localStorage.setItem(KEY, String(Date.now() - WINDOW + 1));
+      fetchMock.mockResolvedValue({ ok: true, status: 200 });
+      boot();
+
+      // The script of this page takes long to fail: the window is over by then, the decision stands.
+      await pass(60000);
+      fail(script(MAIN_SCRIPT));
+      await pass(60000);
+
+      expect(reload).not.toHaveBeenCalled();
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(document.querySelector('#root a')).not.toBeNull();
+    });
+
+    it('does not reload when another page reloaded while this one asked', async () => {
+      boot();
+      fail(script(MAIN_SCRIPT));
+      localStorage.setItem(KEY, String(Date.now()));
+
+      await passAll();
+
+      expect(reload).not.toHaveBeenCalled();
+      expect(document.querySelector('#root a')).not.toBeNull();
+    });
+
     it('loads the page again when the last reload is as old as the window', async () => {
-      localStorage.setItem(KEY, String(Date.now() + DELAYS[0] - WINDOW));
+      localStorage.setItem(KEY, String(Date.now() - WINDOW));
       fetchMock.mockResolvedValueOnce({ ok: true, status: 200 });
       boot();
 
@@ -268,7 +387,7 @@ describe('boot recovery of the app shell', () => {
     });
 
     it('keeps the bound while the last reload is inside the window', async () => {
-      localStorage.setItem(KEY, String(Date.now() + DELAYS[0] - WINDOW + 1));
+      localStorage.setItem(KEY, String(Date.now() - WINDOW + 1));
       fetchMock.mockResolvedValueOnce({ ok: true, status: 200 });
       boot();
 
