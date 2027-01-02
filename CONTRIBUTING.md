@@ -1654,9 +1654,9 @@ does a pull request that needs the whole Jest suite, together with Code Quality;
   `auto-release-pr.yaml`, and the release pull request whose head it moved runs `Release source branch`. The results are
   the check runs of the push, `Lint and Markdown format` and `Build and test`. Jest runs in the scope of what changed
   since the newest earlier commit of `develop` whose `Build and test` passed (`scripts/checks/last-tested.sh`), so the
-  changes of a cancelled or red run stay in the scope. The deploy workflow has no check step of
-  its own: a red check of PR CI does not itself stop the deploy to DEV, but the app build checks the types and runs eslint
-  as well, and what fails the build stops the deploy.
+  changes of a cancelled or red run stay in the scope. In the deploy workflow `Deploy to DEV` starts
+  only when `Lint` (eslint) and `Build` (both builds; the app build checks the types as well) passed. A red check of
+  PR CI, another workflow, does not itself stop that deploy.
   Every such push exceeds the budget, also without a Jest test; what each part takes says
   [docs/ci-runner-budget.md](docs/ci-runner-budget.md#a-push-to-develop-with-an-open-release-pr).
 - **The result of the head of `develop`.** A newer push cancels the PR CI run of the older one, whose checks stay
@@ -1777,7 +1777,7 @@ other.
 | `release-source-branch.yml` (`Release source branch`) | control   | only the release pull requests                                                                                                                                                              |
 | `release-gate-main.yml` (`release gate`)              | control   | only the release pull request into `main`, when it opens or gets a commit; sets the commit statuses `release gate` and `release gate / <item>` (no checkout, seconds)                       |
 | `auto-release-pr.yaml`                                | control   | never; `push` of `develop` and `staging`                                                                                                                                                    |
-| `dev.yml`, `stg.yml`                                  | deploy    | never; `push` of their branch (`Build`, then deploy; on `staging` also `Lint` before it and `Verify STG` after it); their checks are the checks of the release pull request of that head    |
+| `dev.yml`, `stg.yml`                                  | deploy    | never; `push` of their branch (`Lint` and `Build`, then deploy; on `staging` also `Verify STG` after it); their checks are the checks of the release pull request of that head            |
 | `prd.yml`, `handbook-deploy.yaml`                     | deploy    | never; disabled on GitHub, start on no push (see [Production rollout](#production-rollout))                                                                                                 |
 
 The former `ci-on-ready.yaml` (a notice on ready for review) is removed: it took a runner on a pull request and had
@@ -1867,7 +1867,7 @@ repository runs on a comment of the review process: the Hub of agent.dfx.swiss r
 The runs that are no pull-request runs go on:
 
 - on a push to `develop` or `staging`: the deploy of that branch (`dev.yml`, `stg.yml`: a job `Build`
-  with an 8-minute limit, then a deploy with a 3-minute limit; on `staging` also `Lint` beside the build, 3 minutes, and
+  with an 8-minute limit and beside it `Lint` with 3 minutes, then a deploy with a 3-minute limit; on `staging` also
   `Verify STG` after the deploy, 2 minutes) and `auto-release-pr.yaml` (under 30 seconds); on a push
   to `develop` also the light checks of PR CI; on a push to `main`: PR CI for that commit, which tests and builds nothing again and passes only with evidence
   ([Default CI budget](#default-ci-budget)); `prd.yml`, the deploy of `main`, and `handbook-deploy.yaml`, the
@@ -3817,8 +3817,8 @@ installed packages from GitHub's cache and install them when it has no matching 
 package file. Two jobs of seconds (2 each) set their commit statuses on
 a dispatch into `develop`. No heavy
 test run is a check of the CI (see [Tests on demand](#tests-on-demand)). The deploy workflows of
-DEV and STG build in one job `Build` (8), then the deploy job publishes both builds (3). STG also runs `Lint` beside the
-build (3) and, after the deploy, the smoke test `Verify STG` (2), which waits at most 75 seconds. `prd.yml` keeps lint and test, the app build and the widget
+DEV and STG build in one job `Build` (8) and run `Lint` beside it (3), then the deploy job publishes both builds (3). STG
+also runs, after the deploy, the smoke test `Verify STG` (2), which waits at most 75 seconds. `prd.yml` keeps lint and test, the app build and the widget
 build side by side (6 each), then its deploy (3). `prd.yml` is disabled on GitHub and starts on no
 push (see [Production rollout](#production-rollout)). The limits are guards, not targets: measured on GitHub-hosted runners (job pages of 25 PR CI and 10
 DEV CI/CD runs of 2026-12-18/19), `npm ci` took up to 87 s, the whole Jest suite up to 222 s, `build:dev` up to 129 s
