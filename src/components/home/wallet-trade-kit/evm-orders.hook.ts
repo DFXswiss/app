@@ -19,8 +19,8 @@ import { jwtDecode } from 'jwt-decode';
 import { useEffect, useMemo, useRef } from 'react';
 import { useSessionUser } from '../../../contexts/session-user.context';
 import { webWalletType } from '../../../util/wallet-type-capability.util';
-import type { WalletEvmPayments, WalletTradeEvm } from '../wallet/passkey-desk';
-import { saleRequest } from '../wallet/passkey-sale';
+import type { WalletEvmPayment, WalletEvmPayments, WalletTradeEvm } from '../wallet/passkey-desk';
+import { saleRequest, type EvmSaleCheck } from '../wallet/passkey-sale';
 import { checkEvmSale, evmChains, evmLinkFault, type EvmLoginFault } from './evm-trade';
 
 // The wallet's EVM address could not be used for an order (`fault`, EvmLoginFault): nothing was ordered.
@@ -41,14 +41,20 @@ export interface EvmTrade {
   // The EVM networks the wallet offers; none while wallet-api does not enable the family.
   networks: Blockchain[];
   address?: string;
+  // The payments of the last EVM side the wallet named: a sale that was paid is followed also while the wallet reads its
+  // configuration again. New sales need a network of `networks` too.
   payments?: WalletEvmPayments;
   // The quote and confirmation of an order bound to the wallet's EVM address.
   receiveBuy: (info: BuyPaymentInfo) => Promise<Buy>;
   confirmBuy: (id: number) => Promise<void>;
   receiveSell: (info: SellPaymentInfo) => Promise<Sell>;
+  // Whether the wallet can pay the order as it is, its network fee included; nothing is signed.
+  check: (order: Sell, asset: Asset | undefined, amount: number) => Promise<EvmSaleCheck | undefined>;
   // Pays a sale from the wallet after its last check against DFX's asset list (`asset`) and the amount confirmed.
   pay: (order: Sell, asset: Asset | undefined, amount: number) => Promise<string>;
   resubmit: (failure: unknown) => Promise<string>;
+  // What became of a payment that is kept because its outcome is unknown (WalletEvmPayments.outcome).
+  outcome: WalletEvmPayments['outcome'];
 }
 
 // `wallet`: the id of the wallet (partner) the address of the session belongs to; the SDK's type does not name it.
@@ -245,26 +251,30 @@ export function useEvmTrade(evm: WalletTradeEvm | undefined): EvmTrade {
     return own;
   }
 
+  // The payment of an order that is exactly the sale: this asset and amount, to an address the wallet can pay.
+  function payment(order: Sell, asset: Asset | undefined, amount: number): WalletEvmPayment {
+    const check = asset && checkEvmSale({ order, asset, amount, ownAddress: last.current?.address as string });
+    if (check === undefined || 'fault' in check) throw new Error('The order does not match the sale.');
+    return {
+      ...check.payment,
+      sale: saleRequest({
+        currency: order.currency?.name,
+        estimatedAmount: order.estimatedAmount,
+        iban: order.beneficiary?.iban,
+      }),
+    };
+  }
+
   return {
     networks,
     address: evm?.address,
-    payments: evm?.payments,
+    payments: last.current?.payments,
     receiveBuy: (data) => ordered<Buy>({ url: BuyUrl.receive, data }),
     confirmBuy: (id) => ordered<void>({ url: BuyUrl.confirm(id) }, true),
     receiveSell: (data) => ordered<Sell>({ url: SellUrl.receive, data }),
-    pay: async (order, asset, amount) => {
-      const own = payments();
-      const check = asset && checkEvmSale({ order, asset, amount, ownAddress: last.current?.address as string });
-      if (check === undefined || 'fault' in check) throw new Error('The order does not match the sale.');
-      return own.send({
-        ...check.payment,
-        sale: saleRequest({
-          currency: order.currency?.name,
-          estimatedAmount: order.estimatedAmount,
-          iban: order.beneficiary?.iban,
-        }),
-      });
-    },
+    check: async (order, asset, amount) => payments().check(payment(order, asset, amount)),
+    pay: async (order, asset, amount) => payments().send(payment(order, asset, amount)),
     resubmit: async (failure) => payments().resubmit(failure),
+    outcome: async (failure) => payments().outcome(failure),
   };
 }

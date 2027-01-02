@@ -196,7 +196,19 @@ describe('useWalletSellQuote with the EVM side of the wallet', () => {
   const BROKEN = { ...USDC, id: 3, uniqueName: 'Ethereum/X', name: 'X', chainId: undefined };
   const receiveSell = jest.fn();
   const spendable = jest.fn();
-  const evm = { networks: ['Ethereum'], address: '0xown', payments: { spendable }, receiveSell };
+  const check = jest.fn();
+  // The registry may spell a contract in another case than DFX, and name an asset DFX does not sell.
+  const sent = [
+    { network: 'Ethereum', contract: null },
+    { network: 'Ethereum', contract: CONTRACT.toLowerCase() },
+  ];
+  const evm = {
+    networks: ['Ethereum'],
+    address: '0xown',
+    payments: { assets: sent, spendable },
+    receiveSell,
+    check,
+  };
   const show = (side: unknown = evm) => renderHook(() => useWalletSellQuote('Bitcoin' as never, false, side as never));
   const answer = (overrides: Record<string, unknown> = {}) =>
     sale({ asset: USDC, blockchain: 'Ethereum', depositAddress: DEPOSIT, maxVolume: 10000, ...overrides });
@@ -205,6 +217,8 @@ describe('useWalletSellQuote with the EVM side of the wallet', () => {
     receiveSell.mockReset();
     spendable.mockReset();
     spendable.mockResolvedValue({ amount: '500.25', feeCoinMissing: false });
+    check.mockReset();
+    check.mockResolvedValue('payable');
     mockGetAssets.mockImplementation((chains: string[]) => (chains[0] === 'Bitcoin' ? [COIN] : [USDC, BROKEN]));
     receiveSell.mockImplementation((data: { amount: number }) => Promise.resolve(answer({ amount: data.amount })));
   });
@@ -238,10 +252,11 @@ describe('useWalletSellQuote with the EVM side of the wallet', () => {
   it.each([
     ['the family is off', { ...evm, networks: [], payments: undefined }],
     ['the wallet cannot pay on it yet', { ...evm, payments: undefined }],
+    ['wallet-api lets it send none of them', { ...evm, payments: { assets: [sent[0]], spendable } }],
+    ['the network of its asset is another one', { ...evm, payments: { assets: [{ ...sent[1], network: 'Base' }] } }],
   ])('is the sale of Bitcoin alone while %s', (_name, side) => {
     const { result } = show(side);
     expect(result.current.assets).toEqual([COIN]);
-    expect(mockGetAssets.mock.calls.every(([chains]) => chains[0] === 'Bitcoin')).toBe(true);
   });
 
   it('says when the coin for the network fee is missing, and knows no balance without an answer', async () => {
@@ -323,43 +338,83 @@ describe('useWalletSellQuote with the EVM side of the wallet', () => {
     expect(result.current).toMatchObject({ feeCheck: 'known', feeCoinMissing: true, balance: 500 });
   });
 
-  // The coin for the fee may be gone since the last answer, so that answer opens no review for another amount.
-  it('asks for the network fee again for a new amount, once the typing settled, and keeps the balance shown', async () => {
+  // The fee depends on the amount and the deposit address, so only the final offer can be checked.
+  it('checks the network fee once for every final offer, as exactly its payment, and keeps the balance shown', async () => {
     const { result } = show();
     act(() => result.current.setAsset('Ethereum/USDC'));
     await settle();
-    expect(spendable).toHaveBeenCalledTimes(1);
+    expect(check).toHaveBeenCalledTimes(1);
+    expect(check).toHaveBeenCalledWith(expect.objectContaining({ amount: 300, depositAddress: DEPOSIT }), USDC, 300);
     expect(result.current.feeCheck).toBe('known');
 
-    const again = deferred<{ amount: string; feeCoinMissing: boolean }>();
-    spendable.mockReturnValue(again.promise);
+    const again = deferred<string>();
+    check.mockReturnValue(again.promise);
+    act(() => result.current.setAmount('2'));
     act(() => result.current.setAmount('20'));
-    expect(result.current).toMatchObject({ feeCheck: 'pending', balance: 500.25, balanceLoading: false });
-    expect(spendable).toHaveBeenCalledTimes(1);
+    expect(check).toHaveBeenCalledTimes(1);
     await settle();
-    expect(spendable).toHaveBeenCalledTimes(2);
+    expect(check).toHaveBeenCalledTimes(2);
+    expect(check).toHaveBeenLastCalledWith(expect.objectContaining({ amount: 20 }), USDC, 20);
     expect(result.current).toMatchObject({ feeCheck: 'pending', feeCoinMissing: false, balance: 500.25 });
-    await act(async () => again.resolve({ amount: '500', feeCoinMissing: true }));
-    expect(result.current).toMatchObject({ feeCheck: 'known', feeCoinMissing: true, balance: 500 });
+    await act(async () => again.resolve('feeCoinMissing'));
+    expect(result.current).toMatchObject({ feeCheck: 'known', feeCoinMissing: true, balance: 500.25 });
 
-    // Without an amount nothing is asked, and the last answer stands.
+    // Without an amount there is no offer, and nothing is checked.
     act(() => result.current.setAmount(''));
     await settle();
-    expect(result.current.feeCheck).toBe('known');
-    expect(spendable).toHaveBeenCalledTimes(2);
+    expect(result.current).toMatchObject({ feeCheck: 'known', feeCoinMissing: false });
+    expect(check).toHaveBeenCalledTimes(2);
+    expect(spendable).toHaveBeenCalledTimes(1);
   });
 
-  it('ends the wait for the network fee also when the amount goes back to the one before', async () => {
+  it('says when an earlier payment is open or the fee could not be checked, and checks the same offer again', async () => {
+    check.mockResolvedValueOnce('open');
     const { result } = show();
     act(() => result.current.setAsset('Ethereum/USDC'));
     await settle();
-    // Asked again in the middle of the typing, for an amount that does not stay.
-    act(() => result.current.setAmount('301'));
+    expect(result.current.feeCheck).toBe('open');
+    check.mockRejectedValueOnce(new Error('down'));
     act(() => result.current.retryFeeCheck());
-    act(() => result.current.setAmount('300'));
+    expect(result.current.feeCheck).toBe('pending');
+    await settle();
+    expect(result.current.feeCheck).toBe('unknown');
+    act(() => result.current.retryFeeCheck());
     await settle();
     expect(result.current.feeCheck).toBe('known');
-    expect(spendable).toHaveBeenCalledTimes(3);
+    expect(check).toHaveBeenCalledTimes(3);
+    expect(receiveSell).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['answer', 'failure'])('drops the late %s of the check of an earlier offer', async (kind) => {
+    const first = deferred<string>();
+    check.mockReturnValueOnce(first.promise).mockReturnValueOnce(new Promise(() => undefined));
+    const { result } = show();
+    act(() => result.current.setAsset('Ethereum/USDC'));
+    await settle();
+    act(() => result.current.setAmount('20'));
+    await settle();
+    expect(check).toHaveBeenCalledTimes(2);
+    await act(async () => (kind === 'answer' ? first.resolve('open') : first.reject(new Error('down'))));
+    expect(result.current.feeCheck).toBe('pending');
+  });
+
+  it('checks nothing while the coin is missing anyway, and never for Bitcoin', async () => {
+    spendable.mockResolvedValue({ amount: '500', feeCoinMissing: true });
+    const { result } = show();
+    await settle();
+    expect(result.current.state).toMatchObject({ kind: 'quote', final: true });
+    act(() => result.current.setAsset('Ethereum/USDC'));
+    await settle();
+    expect(result.current).toMatchObject({ feeCheck: 'known', feeCoinMissing: true });
+    expect(check).not.toHaveBeenCalled();
+  });
+
+  it('waits on where a newer request made the check pointless', async () => {
+    check.mockResolvedValue(undefined);
+    const { result } = show();
+    act(() => result.current.setAsset('Ethereum/USDC'));
+    await settle();
+    expect(result.current.feeCheck).toBe('pending');
   });
 
   it('asks for the network fee again on the return to an asset, never with the answer of the visit before', async () => {

@@ -1,7 +1,6 @@
 import {
   isWalletNetworkEnabled,
   walletNetworkAvailability,
-  type WalletBitcoinOutgoing,
   type WalletEvmNetworkId,
   type WalletNetworkAvailability,
   type WalletNetworkId,
@@ -137,7 +136,7 @@ import { lockWallet } from './passkey-guard';
 import { markWalletClosed } from './passkey-lock';
 import { forgetWalletDisplay, keepWalletDisplay } from './passkey-reload';
 import PasskeyRevokeSheet from './passkey-revoke-sheet';
-import type { PasskeySale } from './passkey-sale';
+import type { EvmSaleCheck, EvmSaleStatus, PasskeySale } from './passkey-sale';
 import {
   clearDeskSendProgress,
   deskOutcomeBehindSale,
@@ -219,6 +218,10 @@ import type { HistoryFold } from './passkey-history-fold';
 import PasskeyWalletHistory, { PasskeyHistory } from './passkey-wallet-history';
 import { walletSupportEntryOn } from './passkey-support-switch';
 import PasskeyUltra from './passkey-ultra';
+import { endEvmPayments, getEvmProgress, subscribeEvmPayment } from './passkey-evm-payment';
+import { evmSalePayments, useEvmSaleAssets } from './passkey-evm-sale';
+import PasskeyEvmSend from './passkey-evm-send';
+import EvmSendEntry from './passkey-evm-entry';
 import PasskeyWalletPage from './passkey-wallet-page';
 import {
   openedFromParent,
@@ -233,6 +236,7 @@ import {
   type WalletSubpage,
   type WalletSwitchOn,
   walletTitle,
+  WALLET_TITLES,
   isSettingsPage,
   opensFromSettings,
   type SettingsPage,
@@ -336,15 +340,24 @@ export interface WalletEvmPayment extends WalletEvmAsset {
   sale?: PasskeySale;
 }
 
-// The wallet's EVM payments through wallet-api, which prepares and submits them; the device checks and signs.
+// The wallet's EVM payments through wallet-api, which prepares and submits them; the device checks and signs
+// (passkey-evm-sale.ts).
 export interface WalletEvmPayments {
-  // What the wallet can spend of the asset, and whether the network's coin for the fee is missing. Undefined while the
+  // The assets wallet-api lets the wallet send on the offered networks.
+  assets: readonly WalletEvmAsset[];
+  // The balance of the asset, and whether the wallet holds none of the network's coin for the fee. Undefined while the
   // wallet gives no answer.
   spendable: (asset: WalletEvmAsset) => Promise<{ amount: string; feeCoinMissing: boolean } | undefined>;
+  // Whether the wallet can make exactly this payment now, network fee included. Nothing is signed. Undefined for a check
+  // that a newer one or the payment itself made pointless; fails where wallet-api gives no answer.
+  check: (payment: WalletEvmPayment) => Promise<EvmSaleCheck | undefined>;
   // Both answer the transaction's id. A payment that failed after signing is submitted again as the same payment.
   send: (payment: WalletEvmPayment) => Promise<string>;
   resubmit: (failure: unknown) => Promise<string>;
-  status: (txId: string) => Promise<WalletBitcoinOutgoing['status'] | undefined>;
+  // What became of a payment whose submit got no answer, from its failure: its transaction's id, or the failure it ended
+  // with; undefined while nobody knows. Submits nothing.
+  outcome: (failure: unknown) => Promise<{ txId: string } | { failure: unknown } | undefined>;
+  status: (txId: string) => Promise<EvmSaleStatus | undefined>;
 }
 export type WalletTradeSlot = (page: TradePage, actions: WalletTradeActions) => JSX.Element;
 
@@ -741,6 +754,7 @@ export default function PasskeyDesk({
   const page = walletPage(location.pathname);
   const open = useSyncExternalStore(subscribeOpenPasskey, getOpenPasskey, getOpenPasskey);
   const deskSend = useSyncExternalStore(subscribeDeskSend, getDeskSend, getDeskSend);
+  const evmProgress = useSyncExternalStore(subscribeEvmPayment, getEvmProgress, getEvmProgress);
   const walletApi = useWalletApi(open?.token);
   const dfxAccount = usePasskeyDfxAccount(invitation);
   // The merged history's client (none while walletBusinessHistory is off), for the history grant at the DFX login.
@@ -1616,6 +1630,12 @@ export default function PasskeyDesk({
 
   const evmOffered = evmNetworksOn && evmNetworksOn.length > 0;
   const evmRegistration = useEvmRegistration(keys, evmOffered, readEvmOffer);
+  // What the sale can pay of wallet-api's registry, which the desk reads itself only with the portfolio.
+  const evmSaleAssets = useEvmSaleAssets(
+    registry?.data,
+    evmNetworksOn ?? [],
+    page === 'sell' && evmOffered && !portfolioOn ? () => walletApiRef.current.getAssets() : undefined,
+  );
 
   // #2149: after the DFX link of this session, its balances read wallet-api once more while they say the account is not
   // linked (fiatAfterLink), also in a desk the sign-in mounted anew. No poll: one read, whatever it answers.
@@ -2110,7 +2130,9 @@ export default function PasskeyDesk({
   const keptSell = open !== undefined && keptSellPayment(open) !== undefined;
   // In the glass design the way to it is the selection behind Send.
   const sendOutcomeShown =
-    (sendPage && sendProgress !== undefined) || ((sendPage || page === 'send-choice') && keptSell && online);
+    (sendPage && sendProgress !== undefined) ||
+    (page === 'send-evm' && evmProgress !== undefined) ||
+    ((sendPage || page === 'send-choice') && keptSell && online);
   // The payment of a swap the tab keeps for the session (passkey-session.ts). One a reload of the tab left behind is
   // found again by the page of the swap, in wallet-api's list, and kept there from then on.
   const keptSwap = open !== undefined && keptSwapPayment(open) !== undefined;
@@ -2259,6 +2281,8 @@ export default function PasskeyDesk({
     if (importPaymentInFlight(getOpenPasskey())) return;
     void run(async (client, session, isCurrent) => {
       await withDeskRevocation(async () => {
+        // The token goes with the passkey: what became of an EVM payment is asked for first.
+        await endEvmPayments(session);
         try {
           await client.revoke(session, { confirmLast: revokeLast });
         } catch (caught) {
@@ -2310,9 +2334,11 @@ export default function PasskeyDesk({
     dfxAccount.disconnect().catch(() => undefined);
   };
   // Sign out: locks the wallet, ends its wallet-api session and the DFX account session the passkey opened.
-  // The device's records of the Lightning payments go with it (security review A3).
+  // The device's records of the Lightning payments go with it (security review A3). An EVM payment without a known
+  // outcome is asked for with the session that ends; while the outcome stays unknown, its record stays.
   const signOut = () => {
     closeSheet();
+    void endEvmPayments(getOpenPasskey());
     lockWallet('signed-out');
     dfxAccount.disconnect().catch(() => undefined);
     void forgetSparkPayments();
@@ -2325,8 +2351,10 @@ export default function PasskeyDesk({
     wordsKeys.current = undefined;
     setWords(undefined);
     setSheet(undefined);
+    // As at the sign-out: an EVM payment without a known outcome is asked for before the keys are wiped.
+    void endEvmPayments(getOpenPasskey());
     endSession();
-    // Another passkey on this device: the records of the Lightning payments of this wallet go (security review A3).
+    // Another passkey on this device: the records of the Lightning payments go (security review A3).
     void forgetSparkPayments();
   };
   const readReceive = (family: DerivedReceiveFamily): string => {
@@ -2676,15 +2704,15 @@ export default function PasskeyDesk({
   }
 
   // The EVM side of the trade pages (WalletTradeEvm): none while wallet-api does not enable the family. Its networks are
-  // main networks, so a wallet that shows Testnet, or whose Bitcoin is a test network, trades no EVM asset.
+  // main networks, so a wallet that shows Testnet, or whose Bitcoin is a test network, trades no EVM asset. It pays only
+  // from an address whose registration wallet-api confirmed, as on Send, and only what the registry lists.
   function tradeEvm(session: OpenPasskey & { keys: KeyRing }): WalletTradeEvm | undefined {
     if (!shownFamilies.includes('evm') || !mainnetShown || session.bitcoinNetwork !== 'mainnet') return undefined;
-    const networks = familyNetworks('evm', session.bitcoinNetwork).filter((id) =>
-      evmNetworks.some((network) => network === id),
-    );
+    const pays = evmRegistration === 'confirmed' && evmSaleAssets !== undefined;
     return {
       ...evmLogin(session.keys),
-      networks,
+      networks: [...evmNetworks],
+      ...(pays ? { payments: evmSalePayments(session, evmSaleAssets) } : {}),
       sessionEnded: (token) => {
         dfxAccount.sessionEnded(token);
         setEndedOn(currentPage.current);
@@ -2871,7 +2899,8 @@ export default function PasskeyDesk({
   );
   // The config read of this session failed: nothing loads by itself any more, so the page says so and offers Try again
   // (the reload of Reload data), instead of the loading state without end. Nothing of a network opens on a guess.
-  const configFailedNow = configFailed !== undefined && configFailed === open?.token && families === undefined;
+  const newestConfigFailed = configFailed !== undefined && configFailed === open?.token;
+  const configFailedNow = newestConfigFailed && families === undefined;
   // Set while this render frames the failed config read in the fitted bank purchase (subpage, framedFailure): the frame
   // is then the message, and no toast of the desk shows over it (the first load's, or that of a Try again that fails
   // again), which would cover its main button on a small window.
@@ -2930,6 +2959,37 @@ export default function PasskeyDesk({
       <DangerNotice title={t('DFX could not be reached')} hint={t('Your wallet is fine. Try again in a moment.')} />
     </div>
   );
+  // Sending on the EVM networks: offered only on Mainnet, on the networks of wallet-api's newest offer (evmNetworksOn, as
+  // on Receive; none after a failed or malformed config answer). The page uses the address only once its registration is
+  // confirmed. A payment of this session keeps its page until its outcome is known.
+  const evmSendNetworks = mainnetShown ? evmNetworks : [];
+  const openEvmSend = (): void => {
+    const session = getOpenPasskey();
+    if (!getDeskSend()?.operation && session && canUseKeys(session)) openPage('send-evm', true);
+  };
+  const evmSendPage = (): JSX.Element => {
+    if (evmSendNetworks.length === 0 && evmProgress === undefined) {
+      if (newestConfigFailed) return configFailedView;
+      return mode === undefined || evmNetworksOn === undefined ? (
+        waitingView
+      ) : (
+        <p role="status" data-testid="passkey-evm-unavailable" className="px-4 pt-4 text-base text-dfxGray-800">
+          {t('Sending is not available for this wallet yet.')}
+        </p>
+      );
+    }
+    return (
+      <PasskeyEvmSend
+        networks={evmSendNetworks}
+        registration={evmRegistration}
+        onRegister={confirmEvmAddress}
+        loadRegistry={() => walletApiRef.current.getAssets()}
+        currency={currentSymbol}
+        onChanged={reloadOpenWallet}
+        onDone={() => navigate(WALLET_PATHS.home)}
+      />
+    );
+  };
   // The selection behind Receive or Send, a page of its own in the glass design.
   function choicePage(current: 'receive-choice' | 'send-choice'): JSX.Element {
     if (mode === undefined || networkPolicy === undefined) return waitingView;
@@ -2954,6 +3014,16 @@ export default function PasskeyDesk({
               subtitle: 'Enter amount and address',
               onChoose: free ? () => onAction('Send', true) : undefined,
             },
+            ...(evmSendNetworks.length > 0
+              ? [
+                  {
+                    icon: GLASS_SEND_ICON,
+                    label: WALLET_TITLES['send-evm'],
+                    subtitle: 'Coins and tokens of these networks',
+                    onChoose: free ? openEvmSend : undefined,
+                  },
+                ]
+              : []),
             ...bank('Sell', GLASS_BANK_ICON, 'To your bank account', bankSell),
             {
               icon: GLASS_SCAN_ICON,
@@ -3105,6 +3175,7 @@ export default function PasskeyDesk({
       const session = open as OpenPasskey;
       return <PasskeyUltra key={session.token} session={session} onHeld={setUltraHeld} />;
     }
+    if (current === 'send-evm') return evmSendPage();
     if (current === 'receive-choice' || current === 'send-choice') return choicePage(current);
     // The referral, support and KYC pages hold DFX account data, not the wallet's chain: they show in every mode.
     if (current === 'referral' || current === 'kyc') return dfxPage(current);
@@ -3387,7 +3458,8 @@ export default function PasskeyDesk({
     const sendBusy =
       isTradePage(current) || current === 'swap'
         ? submissionPending || tradeBusy
-        : (current === 'send' || current === 'send-address') && sendProgress?.status === 'submitting';
+        : ((current === 'send' || current === 'send-address') && sendProgress?.status === 'submitting') ||
+          (current === 'send-evm' && evmProgress?.status === 'submitting');
     // The wallet's own bank purchase fills the screen and never scrolls: whether a page is that one is the predicate of
     // the trade slot (fitsTrade, see WalletTradeFitSlot), the same the frame of its sign-in states follows.
     const tradeFit = fitsTrade?.(current) === true;
@@ -3395,9 +3467,11 @@ export default function PasskeyDesk({
     const supportStage = isSupportPage(current);
     // The referral page is in the wallet font like the desk itself, its sheet and its sign-in states included, and on a
     // phone its title bar keeps the distance from the top edge of passkey-page-top (wallet-transfer.css) in every state.
+    // Sending on EVM keeps that distance in both designs.
     const choice = current === 'receive-choice' || current === 'send-choice';
     const step = isSettingsPage(current) || (glass !== null && (current === 'referral' || current === 'kyc'));
-    const pageFont = `${current === 'referral' && !glass ? ' passkey-page-top' : ''}${choice ? ' passkey-choice-main' : ''}${
+    const pageTop = (current === 'referral' && !glass) || current === 'send-evm';
+    const pageFont = `${pageTop ? ' passkey-page-top' : ''}${choice ? ' passkey-choice-main' : ''}${
       step ? ' passkey-step-main' : ''
     }${current === 'referral' || choice || step ? ' [font-family:var(--passkey-font)]' : ''}`;
     // Rendered before the toast below, so it knows whether the failed config read stands in the frame.
@@ -3424,6 +3498,8 @@ export default function PasskeyDesk({
           onBack={() => leavePage(current)}
           onBusy={supportStage ? setTradeBusy : undefined}
         >
+          {/* The glass design has its row on the selection behind Send. */}
+          {current === 'send' && !glass && evmSendNetworks.length > 0 && <EvmSendEntry onOpen={openEvmSend} />}
           {content}
         </PasskeyWalletPage>
         {configFailureFramed ? null : toastView}

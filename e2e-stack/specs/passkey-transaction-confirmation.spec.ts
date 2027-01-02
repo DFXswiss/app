@@ -373,6 +373,43 @@ async function changeNextSubmit(
   return { sent: () => sent };
 }
 
+/**
+ * Confirms the payment under review while `change` falsifies every signed submit on its way, and proves that wallet-api
+ * refused it for good. After the first refusal the wallet asks for a new confirmation, once (`@dfx.swiss/wallet`,
+ * `submitConfirmed`), so there are exactly two submits, and the second one came with a confirmation of its own, never
+ * with the refused one again. Nothing is queued beyond the `queued` payments before, and the prepared payment is
+ * released.
+ */
+async function expectRefusedForGood(
+  wallet: Wallet,
+  queued: number,
+  change: (body: Record<string, unknown>) => Promise<Record<string, unknown>> | Record<string, unknown>,
+): Promise<void> {
+  const { page } = wallet;
+  const confirmations = countPaymentConfirmations(page);
+  const own: string[] = [];
+  const handler = async (route: Route, request: Request) => {
+    const body = request.postDataJSON() as Record<string, unknown>;
+    if (typeof body?.transactionHex !== 'string') return route.continue();
+    own.push((body.confirmation as { challengeId: string }).challengeId);
+    await route.continue({ postData: JSON.stringify(await change(body)) });
+  };
+  await page.route(isSubmit, handler);
+  await confirmButton(page).click();
+  await expect(page.getByText(REFUSED)).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+  await page.unroute(isSubmit, handler);
+  expect(own).toHaveLength(2);
+  expect(own[1]).not.toBe(own[0]);
+  expect(confirmations()).toBe(2);
+  expect(await outbox(wallet.accountId)).toHaveLength(queued);
+  await waitFor(
+    'the refused payment to be released',
+    () => livePrepares(wallet.accountId),
+    (n) => n === 0,
+  );
+}
+
 /** The confirmation of the page's next signed submit, which is stopped before it reaches wallet-api. */
 async function captureConfirmation(page: Page): Promise<() => unknown> {
   let confirmation: unknown;
@@ -492,15 +529,12 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
 
       // Another payment with the first one's confirmation: used up, and bound to the other payment.
       await reviewPayment(wallet, destination);
-      await changeNextSubmit(page, (body) => ({ ...body, confirmation: used }));
-      await confirmButton(page).click();
-      await expect(page.getByText(REFUSED)).toBeVisible({ timeout: 60_000 });
-      expect(await outbox(wallet.accountId)).toHaveLength(1);
+      await expectRefusedForGood(wallet, 1, (body) => ({ ...body, confirmation: used }));
 
       // Its own confirmation, made stale in wallet-api's database before the submit arrives.
       await leaveFailedSend(page);
       await reviewPayment(wallet, destination);
-      await changeNextSubmit(page, async (body) => {
+      await expectRefusedForGood(wallet, 1, async (body) => {
         const { challengeId } = body.confirmation as { challengeId: string };
         await walletDb(
           `UPDATE passkey_challenge SET expires_at = now() - interval '1 second' WHERE id = $1`,
@@ -509,9 +543,6 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
         );
         return body;
       });
-      await confirmButton(page).click();
-      await expect(page.getByText(REFUSED)).toBeVisible({ timeout: 60_000 });
-      expect(await outbox(wallet.accountId)).toHaveLength(1);
     });
 
     test(`${kind}: a submit with the confirmation of another account is refused`, async ({ page, browser }) => {
@@ -522,10 +553,7 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
       const otherConfirmation = await confirmationOfAnotherAccount(browser, destination);
 
       await reviewPayment(wallet, destination);
-      await changeNextSubmit(page, (body) => ({ ...body, confirmation: otherConfirmation }));
-      await confirmButton(page).click();
-      await expect(page.getByText(REFUSED)).toBeVisible({ timeout: 60_000 });
-      expect(await outbox(wallet.accountId)).toEqual([]);
+      await expectRefusedForGood(wallet, 0, (body) => ({ ...body, confirmation: otherConfirmation }));
     });
 
     test(`${kind}: a payment whose submit got no answer is submitted again without a second confirmation`, async ({
@@ -620,6 +648,8 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
         () => livePrepares(wallet.accountId),
         (n) => n === 0,
       );
+      // wallet-api refused the confirmation and the new one the wallet asked for, once.
+      expect(confirmations()).toBe(2);
       await closeCancel(page);
 
       // Confirmed: the replacement is sent.
@@ -635,7 +665,7 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
         (found) => found.some((row) => row.replaces_txid === payment.txid && row.status === 'broadcast'),
       );
       expect(rows.filter((row) => row.replaces_txid === payment.txid)).toHaveLength(1);
-      expect(confirmations()).toBe(2);
+      expect(confirmations()).toBe(3);
     });
 
     test(`${kind}: a cancelled confirmation of a cancellation sends no replacement`, async ({ page }) => {
@@ -682,6 +712,8 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
         () => livePrepares(wallet.accountId),
         (n) => n === 0,
       );
+      // wallet-api refused the confirmation and the new one the wallet asked for, once.
+      expect(confirmations()).toBe(2);
 
       // Confirmed: the wallet pays the deposit address.
       await reloadSell(page);
@@ -698,7 +730,7 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
       expect(await mempoolTxids()).toContain(sent.txid);
       await mineBlocks(1);
       await expect.poll(() => receivedSats(deposit, 1), { timeout: 60_000 }).toBeGreaterThan(0);
-      expect(confirmations()).toBe(2);
+      expect(confirmations()).toBe(3);
     });
 
     test(`${IF_TRADE_PAGES}${kind}: a cancelled confirmation of a sale to DFX sends nothing`, async ({ page }) => {

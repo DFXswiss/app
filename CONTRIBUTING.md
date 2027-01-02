@@ -1138,7 +1138,8 @@ build with the switch off has it.
 - `walletGlassDesign` (standalone `/wallet` and its subpages, including sign-in): the home dock has Receive, Scan and Send.
   Scan opens Send directly. Send shows the camera on networks that support sending and a notice otherwise.
   Where a bank trade is offered, Receive and Send open a page with a choice first (`/wallet/receive/choice` with Receive
-  and Buy, `/wallet/send/choice` with Send, Sell, Scan QR code and the disabled Send to a contact); Send on that page
+  and Buy, `/wallet/send/choice` with Send, Sell, Scan QR code, Send on Ethereum & EVM while wallet-api's config reports
+  the family `evm` and one of its networks as on, and the disabled Send to a contact); Send on that page
   opens the form at `/wallet/send/address`. The settings open
   `/wallet/wallets`, `/wallet/words`, `/wallet/other-app` and `/wallet/block-passkey` as pages instead of sheets. A wallet
   known to be empty and unused shows a welcome view on `/wallet`.
@@ -1377,6 +1378,11 @@ cover API data with and without the feature.
     earlier version of the app) refuses every payment with "Nothing was sent. To confirm payments, sign out and open
     your wallet again with your passkey."; a retry of a payment signed already sends the same confirmation again and
     asks no second ceremony.
+  - wallet-api refuses a confirmation at submit (400 `TransactionConfirmationInvalid`, for example because it ran out
+    during the signature): nothing is queued, and the package asks for a new confirmation of the same payment, once. Only
+    that new confirmation goes with the second submit, never the refused one. When the new one is declined, fails or is
+    refused as well, the client releases the prepared payment on wallet-api (`giveUpUnsent` of `wallet-client.ts`, which
+    also covers Try again of a kept payment), and the page says that nothing was sent.
   - The switch changes while the tab is open: switched off after the gate read it as on, wallet-api refuses the begin
     (403 `WalletFeatureDisabled`, the package's `confirmation-unavailable`): the gate fails closed as above and forgets
     the state, so the next payment reads it again and goes as before. Switched on after the tab read it as off,
@@ -2565,6 +2571,30 @@ a function strictly requires, each place with its reason.** This is binding:
      is final, declined or refused, at the sign-out, at "Use another passkey" and when the passkey is blocked
      (`forgetSparkPayments`), an unsigned record of a send wallet-api no longer lists after a day, and every record at
      the latest 7 days after the last activity; not at the idle lock (the same wallet takes it up after the unlock).
+   - The records of the payments on the EVM networks (`passkey-evm-records.ts`; the IndexedDB store `dfx-wallet`), each
+     under the id of the wallet account:
+     - `evm-payments`, one entry per payment whose outcome this device does not know: from the user's confirmation on
+       its network, its `prepareId`, its kind (payment, speed-up or cancellation), the asset, recipient, amount and
+       nonce it is about, the summary of the transaction the device checked, for a cancellation the ids of the payment
+       it stops, and once the submit ended without an answer the signed transaction with its hash and its confirmation.
+       Required, because after a reload or in another tab a new payment for the same purpose has a nonce of its own and
+       would pay a second time: `@dfx.swiss/wallet` keeps no record and leaves this to the app, and wallet-api cannot
+       hold it, since the open question is whether the signed transaction ever reached it. An entry goes when its outcome is
+       known, and at no other moment: not at the idle lock, at the sign-out, at "Use another passkey" or when the
+       passkey is blocked, and after no time, because the next sign-in to the account would then pay a second time. At
+       those three ends of a session the wallet asks wallet-api for the outcome with the session that ends
+       (`endEvmPayments`) and settles the entry with the answer; without one it stays, also where nobody signs in to
+       the account here again.
+     - `evm-cancelled`, one entry per version of a payment that was cancelled on this device (the payment and its
+       speed-ups): the id of the version and the time, nothing else. Required, because the device must not offer to speed up
+       a payment the user stopped, also when wallet-api leaves the cancellation out of its answer. An entry goes after 30
+       days, when the EVM page of its account reads it the next time; the end of a session does not remove it, because
+       the stopped payment can still be on its way at the next sign-in.
+
+     A session that names no wallet account keeps and finds no record, and no payment starts in it. A session reads and
+     removes only the entries of its own account. A storage that cannot be read or written is not an empty one, and a
+     damaged entry is not a missing one: no payment is signed until the entries can be read.
+
    - The display cache of the wallet offline (item 5).
    - The browser history of the wallet: the wallet paths (for example `/wallet/receive`), the history state
      `walletParent`, and `/wallet/tx/<id>` with the opaque id wallet-api gives the history entry, which does not reveal

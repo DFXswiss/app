@@ -360,6 +360,26 @@ export const PASSKEY_ERROR_PASSKEY_NOT_STARTED = 'The passkey was not asked. Not
 export const PASSKEY_ERROR_PASSKEY_RESTART =
   'Your account asks for your passkey to confirm this payment. Nothing was sent. Please start the payment again.';
 
+// A payment on an EVM network (EvmSend of @dfx.swiss/wallet): the refusals of the device's own check, wallet-api's
+// refusal to prepare one (`evm-payment-refused`, its `refusal` names the reason) and the codes only its EVM routes
+// answer. The EVM pages name the coin and the missing amount themselves where wallet-api names them.
+export const PASSKEY_ERROR_EVM_ASSET =
+  'This asset or network cannot be used for a payment from this wallet. Nothing was signed.';
+export const PASSKEY_ERROR_EVM_FEE_TOO_HIGH =
+  'The network fee is higher than this device allows. Nothing was signed. Please try again later.';
+export const PASSKEY_ERROR_EVM_FEE_NOT_RAISED =
+  'The new network fee is not higher than the fee of the payment it replaces. Nothing was signed.';
+export const PASSKEY_ERROR_EVM_ESTIMATE =
+  'The network fee could not be calculated in time. Nothing was sent. Please try again.';
+export const PASSKEY_ERROR_EVM_UNPROVEN =
+  'The payment to replace could not be verified on this device. Nothing was signed.';
+export const PASSKEY_ERROR_EVM_OTHER_ACCOUNT =
+  'The wallet service answered for another address than the one of this wallet. Nothing was signed.';
+export const PASSKEY_ERROR_EVM_REFUSED = 'This payment cannot be carried out. Nothing was sent.';
+export const PASSKEY_ERROR_EVM_WOULD_REVERT =
+  'The network would not carry out this payment. Nothing was sent. Check the recipient and the amount.';
+export const PASSKEY_ERROR_EVM_FEE_FUNDS = 'The coin of this network does not cover the network fee. Nothing was sent.';
+
 // The sentences of the BitBox02 device account (/wallet/hardware). The device's own are DEVICE_ERROR_TEXT of
 // src/hardware/device-transport.ts, which only the hardware wallet files import: the page writes the sentence into the
 // error, and a test pins both lists.
@@ -757,21 +777,23 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   OpenCryptoPayNotRecoverable: PASSKEY_ERROR_OPEN_CRYPTO_PAY_NOT_RECOVERABLE,
   OpenCryptoPayExpired: PASSKEY_ERROR_OPEN_CRYPTO_PAY_EXPIRED,
   OpenCryptoPayRateLimited: PASSKEY_ERROR_LOOKUP_RATE_LIMITED,
-  // Listed by @dfx.swiss/core 2.0.0-beta.48. The EVM networks: another payment of the address took the nonce, nothing
-  // was sent, and it has to be prepared again (409). The others name a request the app built wrongly or an address
-  // wallet-api has not stored: nothing the person can fix. `SwapInvalid`, `AssetNotFound` and the key proofs of a wallet
-  // of own keys, which that version lists too, stand above.
+  // The EVM payment routes (wallet-api `docs/evm-foundation.md`, section 10). `WouldRevert` and
+  // `InsufficientFundsForFee` are no answers with a status but the `refusal` of a prepared payment.
+  EvmNetworkUnknown: PASSKEY_ERROR_UNAVAILABLE,
+  // wallet-api does not have the wallet's EVM address yet; the address sync of the wallet brings it.
+  AddressNotRegistered: PASSKEY_ERROR_SYNCING,
+  AssetUnsupported: PASSKEY_ERROR_EVM_ASSET,
+  // Of a first submit; a speed-up or a cancellation has its own sentence (EVM_REPLACEMENT_ERROR_TEXTS).
   NonceTaken: PASSKEY_ERROR_NOT_SENT,
-  EvmNetworkUnknown: null,
-  AddressNotRegistered: null,
-  AssetUnsupported: null,
+  WouldRevert: PASSKEY_ERROR_EVM_WOULD_REVERT,
+  InsufficientFundsForFee: PASSKEY_ERROR_EVM_FEE_FUNDS,
   // The price, chart and position of one asset: it has no price source. The page of an asset (passkey-asset-details.tsx)
   // reads AssetNotFound, which stands above, itself and shows its own sentence.
   AssetWithoutPrice: null,
 };
 
 // Every `WalletError.code` of @dfx.swiss/wallet (DFXswiss/packages, packages/wallet/src/util/errors.ts and its
-// subclasses): the installed 2.0.0-beta.48 (a test scans its build), the earlier 0.2.x and the branches develop and main
+// subclasses): the installed 2.0.0-beta.50 (a test scans its build), the earlier 0.2.x and the branches develop and main
 // of the packages repository. Then the names of the DOMExceptions a WebAuthn ceremony rejects with: every passkeyMessage() call
 // site that can reject with a DOMException runs a passkey ceremony (the address copy, whose refused clipboard is a
 // NotAllowedError too, shows its own text).
@@ -999,47 +1021,6 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   // (DEFERRING_CODES, and the gate's own texts in passkeyErrorText).
   'spark-send-cancelled': PASSKEY_ERROR_CANCELLED,
   'confirmation-failed': PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED,
-  // The same versions, for a function the app does not offer yet: the EVM signer. The codes of the device account, of
-  // its receive address and of the 2-of-3 wallet of own keys have their texts below; the hardware page words the codes
-  // of a device itself (device-transport.ts).
-  'evm-access-list': null,
-  'evm-call-data-length': null,
-  'evm-contract-creation': null,
-  'evm-contract-not-pinned': null,
-  'evm-destination-amount': null,
-  'evm-destination-function': null,
-  'evm-destination-mismatch': null,
-  'evm-destination-name': null,
-  'evm-destination-parameter': null,
-  'evm-dirty-address': null,
-  'evm-fee-too-high': null,
-  'evm-invalid-address': null,
-  'evm-invalid-call-data': null,
-  'evm-invalid-destination': null,
-  'evm-invalid-gas-limit': null,
-  'evm-invalid-intent': null,
-  'evm-invalid-quantity': null,
-  'evm-invalid-recipient': null,
-  'evm-missing-nonce': null,
-  'evm-missing-replaced-nonce': null,
-  'evm-priority-fee-too-high': null,
-  'evm-signature-invalid': null,
-  'evm-type-not-allowed': null,
-  'evm-unexpected-call-data': null,
-  'evm-unexpected-field': null,
-  'evm-unexpected-value': null,
-  'evm-unknown-call': null,
-  'evm-unlimited-approval': null,
-  'evm-unsupported-chain': null,
-  'evm-unsupported-type': null,
-  'evm-wrong-amount': null,
-  'evm-wrong-chain': null,
-  'evm-wrong-contract': null,
-  'evm-wrong-nonce': null,
-  'evm-wrong-recipient': null,
-  'evm-wrong-sender': null,
-  'invalid-evm-transaction': null,
-  'invalid-rlp': null,
   AbortError: PASSKEY_ERROR_NOT_CONFIRMED,
   NotAllowedError: PASSKEY_ERROR_NOT_CONFIRMED,
   TimeoutError: PASSKEY_ERROR_NOT_CONFIRMED,
@@ -1115,23 +1096,71 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   'multisig-signer-unknown': PASSKEY_ERROR_NOT_IN_WALLET,
   'multisig-already-signed': PASSKEY_ERROR_DEVICE_SIGNED,
   'combine-mismatch': PASSKEY_ERROR_NOT_SENT,
-  // Added between @dfx.swiss/wallet 2.0.0-beta.37 and 2.0.0-beta.48, for EVM payments, which the app does not offer yet:
-  // the general sentence shows and the code goes to the diagnostic.
-  'evm-estimate-timeout': null,
-  'evm-fee-not-raised': null,
-  'evm-invalid-number': null,
-  'evm-payment-refused': null,
-  'evm-replacement-unproven': null,
-  'evm-unknown-action': null,
-  'evm-unreadable-input': null,
-  'evm-wrong-signing-hash': null,
+  // EvmSend of @dfx.swiss/wallet 2.0.0-beta.50: the device's own check of a payment on an EVM network. Every
+  // refusal of an answer that is not the payment the user asked for reads the same. `account-mismatch` of an EVM
+  // payment has its text in evmErrorText (passkey-evm-error-text.ts): the code above is the one of the device account.
+  'evm-access-list': PASSKEY_ERROR_PAYMENT_MISMATCH,
+  'evm-call-data-length': PASSKEY_ERROR_PAYMENT_MISMATCH,
+  'evm-contract-creation': PASSKEY_ERROR_PAYMENT_MISMATCH,
+  'evm-dirty-address': PASSKEY_ERROR_PAYMENT_MISMATCH,
+  'evm-invalid-call-data': PASSKEY_ERROR_PAYMENT_MISMATCH,
+  'evm-invalid-gas-limit': PASSKEY_ERROR_PAYMENT_MISMATCH,
+  'evm-invalid-number': PASSKEY_ERROR_PAYMENT_MISMATCH,
+  'evm-invalid-quantity': PASSKEY_ERROR_PAYMENT_MISMATCH,
+  'evm-missing-nonce': PASSKEY_ERROR_PAYMENT_MISMATCH,
+  'evm-missing-replaced-nonce': PASSKEY_ERROR_PAYMENT_MISMATCH,
+  'evm-type-not-allowed': PASSKEY_ERROR_PAYMENT_MISMATCH,
+  'evm-unexpected-call-data': PASSKEY_ERROR_PAYMENT_MISMATCH,
+  'evm-unexpected-field': PASSKEY_ERROR_PAYMENT_MISMATCH,
+  'evm-unexpected-value': PASSKEY_ERROR_PAYMENT_MISMATCH,
+  'evm-unknown-action': PASSKEY_ERROR_PAYMENT_MISMATCH,
+  'evm-unknown-call': PASSKEY_ERROR_PAYMENT_MISMATCH,
+  'evm-unlimited-approval': PASSKEY_ERROR_PAYMENT_MISMATCH,
+  'evm-unreadable-input': PASSKEY_ERROR_PAYMENT_MISMATCH,
+  'evm-unsupported-type': PASSKEY_ERROR_PAYMENT_MISMATCH,
+  'evm-wrong-amount': PASSKEY_ERROR_PAYMENT_MISMATCH,
+  'evm-wrong-chain': PASSKEY_ERROR_PAYMENT_MISMATCH,
+  'evm-wrong-contract': PASSKEY_ERROR_PAYMENT_MISMATCH,
+  'evm-wrong-nonce': PASSKEY_ERROR_PAYMENT_MISMATCH,
+  'evm-wrong-recipient': PASSKEY_ERROR_PAYMENT_MISMATCH,
+  'evm-wrong-sender': PASSKEY_ERROR_PAYMENT_MISMATCH,
+  'evm-wrong-signing-hash': PASSKEY_ERROR_PAYMENT_MISMATCH,
+  'invalid-evm-transaction': PASSKEY_ERROR_PAYMENT_MISMATCH,
+  'invalid-rlp': PASSKEY_ERROR_PAYMENT_MISMATCH,
+  'evm-invalid-intent': PASSKEY_ERROR_AMOUNT,
+  'evm-contract-not-pinned': PASSKEY_ERROR_EVM_ASSET,
+  'evm-unsupported-chain': PASSKEY_ERROR_EVM_ASSET,
+  'evm-invalid-address': PASSKEY_ERROR_DESTINATION,
+  'evm-invalid-recipient': PASSKEY_ERROR_DESTINATION,
+  'evm-invalid-destination': PASSKEY_ERROR_DESTINATION,
+  'evm-destination-amount': PASSKEY_ERROR_DESTINATION,
+  'evm-destination-function': PASSKEY_ERROR_DESTINATION,
+  'evm-destination-mismatch': PASSKEY_ERROR_DESTINATION,
+  'evm-destination-name': PASSKEY_ERROR_DESTINATION,
+  'evm-destination-parameter': PASSKEY_ERROR_DESTINATION,
+  'evm-estimate-timeout': PASSKEY_ERROR_EVM_ESTIMATE,
+  'evm-fee-too-high': PASSKEY_ERROR_EVM_FEE_TOO_HIGH,
+  'evm-priority-fee-too-high': PASSKEY_ERROR_EVM_FEE_TOO_HIGH,
+  'evm-fee-not-raised': PASSKEY_ERROR_EVM_FEE_NOT_RAISED,
+  'evm-replacement-unproven': PASSKEY_ERROR_EVM_UNPROVEN,
+  // The `refusal` of wallet-api names the reason and wins when it has a text (DEFERRING_CODES).
+  'evm-payment-refused': PASSKEY_ERROR_EVM_REFUSED,
+  // The signature check of this device; nothing was submitted.
+  'evm-signature-invalid': PASSKEY_ERROR_NOT_SENT,
 };
 
 // A wrapper whose cause names the reason better: `submit-refused` carries wallet-api's refusal (for example
 // `PrepareExpired`), `provider-unavailable` the answer it could not use, `passkey-refused` wallet-api's answer to the
-// passkey, `confirmation-failed` the failure of the second confirmation. `submit-unknown` is no such wrapper: its cause
-// may be a network error, and the payment may have gone out all the same.
-const DEFERRING_CODES = ['submit-refused', 'provider-unavailable', 'passkey-refused', 'confirmation-failed'];
+// passkey, `confirmation-failed` the failure of the second confirmation, `evm-payment-refused` wallet-api's reason not to
+// prepare a payment. `submit-unknown` is no such wrapper: its cause may be a network error, and the payment may have gone
+// out all the same.
+const DEFERRING_CODES = [
+  'submit-refused',
+  'provider-unavailable',
+  'passkey-refused',
+  'confirmation-failed',
+  'evm-payment-refused',
+];
 
 // Where an SDK error may carry the wallet-api body or the error it wraps (and `refusal` of the wallet package's
 // PasskeyRefusedError), and how deep: a self-referencing error cannot loop. passkeyUnknownCredential and

@@ -16,6 +16,7 @@ import {
 } from '@dfx.swiss/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSubmittedPayment } from '../components/home/wallet/passkey-payment-status';
+import { EvmSaleFailure } from '../components/home/wallet/passkey-sale';
 import {
   dropKeptSellPayment,
   getOpenPasskey,
@@ -312,6 +313,12 @@ export interface SellPayment {
   ) => Promise<SellPaymentResult>;
   // Undefined while another resubmit runs.
   resubmitKept: (kept: KeptSellPayment) => Promise<SellPaymentResult | undefined>;
+  // Ends a kept payment of an EVM asset whose outcome became known without Try again: it went through (`txId`), or it
+  // ended with `failure` and nothing was sent. Answers how it ended, undefined while a resubmit runs.
+  settleKept: (
+    kept: KeptSellPayment,
+    outcome: { txId: string } | { failure: unknown },
+  ) => 'done' | 'failed' | undefined;
 }
 
 // The payment of a sell from the paying wallet. `wallet`: the passkey wallet's own page /wallet/sell, which never ends
@@ -438,6 +445,13 @@ export function useSellPayment({
       setWalletError(salePrepareEnded(translate, endedNote(error)));
       return;
     }
+    // The payment of an EVM asset names its own sentence, with the coin and the network it is about.
+    if (error instanceof EvmSaleFailure) {
+      const { shown } = error;
+      if (shown) setWalletError(translate('screens/home', shown.text, shown.values));
+      else setErrorMessage(translate('screens/sell', WALLET_SELL_FAILED));
+      return;
+    }
     const cause = wallet ? paymentCause(error) : undefined;
     if (cause) setWalletError(translate('screens/home', cause));
     else setErrorMessage(translate('screens/sell', wallet ? WALLET_SELL_FAILED : SELL_FAILED_MANUAL));
@@ -459,10 +473,7 @@ export function useSellPayment({
     followSale(kept.paymentInfo.id);
     try {
       const txId = await (evmOrder(kept.paymentInfo) ? evmRoute().resubmit : resubmitTransaction)(kept.failure);
-      setKeptPayment(undefined);
-      setSellTxId(txId);
-      setConfirmedPaymentInfo(kept.paymentInfo);
-      setTxDone(true);
+      showSold(kept, txId);
       return 'done';
     } catch (error) {
       if (!submitFailureCode(error)) {
@@ -485,7 +496,33 @@ export function useSellPayment({
     }
   }
 
-  // wallet-api's Bitcoin account does not know an EVM payment: only a Bitcoin payment is followed.
+  // A kept payment went through: the sale is done.
+  function showSold(kept: KeptSellPayment, txId: string): void {
+    setKeptPayment(undefined);
+    setKeptError(undefined);
+    setSellTxId(txId);
+    setConfirmedPaymentInfo(kept.paymentInfo);
+    setTxDone(true);
+  }
+
+  function settleKept(
+    kept: KeptSellPayment,
+    outcome: { txId: string } | { failure: unknown },
+  ): 'done' | 'failed' | undefined {
+    if (resubmitting.current) return undefined;
+    if ('txId' in outcome) {
+      showSold(kept, outcome.txId);
+      return 'done';
+    }
+    followSale(kept.paymentInfo.id);
+    setKeptPayment(undefined);
+    setKeptError(undefined);
+    showFinalFailure(outcome.failure);
+    return 'failed';
+  }
+
+  // wallet-api's Bitcoin account does not know an EVM payment: only a Bitcoin payment is followed here. The page follows
+  // an EVM one itself (wallet-sell-flow.tsx).
   const followed =
     isTxDone && activeWallet === WalletType.PASSKEY && !(confirmedPaymentInfo && evmOrder(confirmedPaymentInfo));
   // A kept Bitcoin payment whose outcome is not known is followed too, from the moment it is kept, by the transaction it
@@ -504,11 +541,7 @@ export function useSellPayment({
   // shows its cancellation instead of a success (saleCancellationTitle).
   useEffect(() => {
     if (arrivedTxid === undefined || !keptPayment || isProcessing) return;
-    setKeptPayment(undefined);
-    setKeptError(undefined);
-    setSellTxId(arrivedTxid);
-    setConfirmedPaymentInfo(keptPayment.paymentInfo);
-    setTxDone(true);
+    showSold(keptPayment, arrivedTxid);
   }, [arrivedTxid, isProcessing]);
 
   async function pay(
@@ -616,5 +649,6 @@ export function useSellPayment({
     sentPayment,
     pay,
     resubmitKept,
+    settleKept,
   };
 }

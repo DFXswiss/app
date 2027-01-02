@@ -12,6 +12,7 @@ export type WalletPage =
   | 'send'
   | 'send-address'
   | 'send-choice'
+  | 'send-evm'
   | 'sell'
   | 'swap'
   | 'ultra'
@@ -40,6 +41,9 @@ export const WALLET_PATHS: Record<WalletPage, string> = {
   buy: `${WALLET_ROOT}/buy`,
   send: `${WALLET_ROOT}/send`,
   'send-address': `${WALLET_ROOT}/send/address`,
+  // Sending on the EVM networks. No switch of the app: the page follows the family `evm` of wallet-api's config and says
+  // that sending is not available while it is off.
+  'send-evm': `${WALLET_ROOT}/send/evm`,
   sell: `${WALLET_ROOT}/sell`,
   // The swap through DFX. Whether the page exists says wallet-api alone (feature `dfxSwap` of its config and the pairs
   // it names, passkey-swap.ts): without a pair the desk leads to /wallet.
@@ -78,6 +82,7 @@ export const WALLET_PARENT: Record<WalletSubpage, WalletPage> = {
   send: 'home',
   'send-address': 'send',
   'send-choice': 'home',
+  'send-evm': 'send',
   sell: 'send',
   swap: 'home',
   ultra: 'home',
@@ -101,6 +106,7 @@ export const WALLET_TITLES: Record<WalletSubpage, string> = {
   send: 'Send',
   'send-address': 'Send Bitcoin to an address',
   'send-choice': 'Send',
+  'send-evm': 'Send on Ethereum & EVM',
   sell: 'Sell',
   swap: 'Swap',
   ultra: 'DFX Ultra',
@@ -188,6 +194,7 @@ const GLASS_CHOICE: Partial<Record<WalletSubpage, 'receive-choice' | 'send-choic
   buy: 'receive-choice',
   send: 'send-choice',
   'send-address': 'send-choice',
+  'send-evm': 'send-choice',
   sell: 'send-choice',
 };
 

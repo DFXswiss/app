@@ -97,6 +97,8 @@ export const EVM_CONFIRM_FAILED =
 const EVM_ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 const ZERO_ADDRESS = /^0x0{40}$/;
 
+const same = (a: string | undefined, b: string | undefined) => a?.toLowerCase() === b?.toLowerCase();
+
 export function isEvmAsset(asset: Pick<Asset, 'blockchain'> | undefined): boolean {
   return Boolean(asset?.blockchain) && Evm.isEvm((asset as Asset).blockchain);
 }
@@ -128,12 +130,19 @@ export function paymentAsset(asset: Asset): WalletEvmAsset | undefined {
     : undefined;
 }
 
+// Whether the wallet sends this asset: one of `own`, the assets its payments name (WalletEvmPayments.assets).
+export function sendsAsset(own: readonly WalletEvmAsset[], asset: Asset): boolean {
+  const paid = paymentAsset(asset);
+  return (
+    paid !== undefined &&
+    own.some((item) => item.network === paid.network && same(item.contract ?? undefined, paid.contract ?? undefined))
+  );
+}
+
 // Why an order is not paid. Nothing is signed for any of them.
 export type SaleFault = 'invalid' | 'asset' | 'network' | 'amount' | 'address';
 
 export type SaleCheck = { payment: Omit<WalletEvmPayment, 'sale'> } | { fault: SaleFault };
-
-const same = (a: string | undefined, b: string | undefined) => a?.toLowerCase() === b?.toLowerCase();
 
 // Whether the wallet may pay an order of the DFX API for exactly the asset and amount the customer confirmed: `asset` is
 // the entry of DFX's asset list, `amount` the amount shown, `ownAddress` the wallet's own EVM address. It answers the

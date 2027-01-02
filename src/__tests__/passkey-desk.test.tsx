@@ -39,9 +39,11 @@ const mockClient = {
   saveWalletSettings: jest.fn(),
   saveWalletMode: jest.fn(),
   lightningAddress: jest.fn(),
+  evmSend: jest.fn(),
   mutinynetAccount: jest.fn(),
 };
 const mockCheckPasskeyPlatform = jest.fn();
+const mockEvmPage = jest.fn();
 const mockSendPanel = jest.fn();
 const mockReceivePanel = jest.fn();
 
@@ -158,6 +160,16 @@ jest.mock('../components/home/wallet/passkey-asset-list', () => {
   return { ...actual, __esModule: true, default: AssetList };
 });
 const mockForgetSparkPayments = jest.fn(async () => undefined);
+const mockReadEvmRecord = jest.fn(async (): Promise<unknown> => undefined);
+const mockSettleEvmRecord = jest.fn(async (..._args: unknown[]) => undefined);
+jest.mock('../components/home/wallet/passkey-evm-records', () => ({
+  ...jest.requireActual('../components/home/wallet/passkey-evm-records'),
+  settleEvmRecord: async (...args: unknown[]) => mockSettleEvmRecord(...args),
+  // The device's records of the EVM payments have their own tests (passkey-evm-payment.test.ts); here they are empty.
+  readEvmRecord: async () => mockReadEvmRecord(),
+  readEvmCancelled: async () => [],
+  keepEvmRecord: async () => undefined,
+}));
 // wallet-api's list of what DFX can swap, and its asset registry, as the swap reads them.
 const mockSwapRoutes = jest.fn();
 const mockSwapAssets = jest.fn();
@@ -267,6 +279,14 @@ jest.mock('../components/home/wallet/passkey-waystone', () => ({
   WaystoneDepositSource: ({ children }: { children: (deposit: unknown) => JSX.Element }) =>
     children(mockWaystoneDeposit()),
 }));
+// Sending on the EVM networks has its own tests (passkey-evm-send.test.tsx); here only where the desk offers it.
+jest.mock('../components/home/wallet/passkey-evm-send', () => ({
+  __esModule: true,
+  default: (props: { networks: string[] }) => {
+    mockEvmPage(props);
+    return <div data-testid="evm-page">{props.networks.join(',')}</div>;
+  },
+}));
 jest.mock('../components/home/wallet/passkey-transfer', () => {
   const actual = jest.requireActual('../components/home/wallet/passkey-transfer');
   return {
@@ -358,6 +378,7 @@ import { useSendPageStep } from '../components/home/wallet/passkey-wallet-page';
 import { DfxReplaceNotConfirmed } from '../components/home/wallet/passkey-dfx-account';
 import { GlassChoiceContext } from '../components/home/wallet/passkey-glass/choice';
 import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
+import { getEvmProgress, payEvm } from '../components/home/wallet/passkey-evm-payment';
 import { importPaymentsChanged, paymentsOf } from '../components/home/wallet/passkey-imports-sheet';
 import { getWalletLockReason, setWalletLockReason, walletClosedInTab } from '../components/home/wallet/passkey-lock';
 import { LOST_LIVE_EVENT, publishLiveVersion } from '../components/home/wallet/passkey-live';
@@ -375,6 +396,7 @@ import {
   setOpenPasskey,
   settleDeskSend,
   settleSellPayment,
+  whenSessionMayEnd,
   type OpenPasskey,
 } from '../components/home/wallet/passkey-session';
 import { askSettings } from '../components/home/wallet/passkey-settings-return';
@@ -415,6 +437,7 @@ beforeEach(() => {
   FeatureFlags.walletAssetIcons = true;
   FeatureFlags.walletSettingsGroups = false;
   mockForgetSparkPayments.mockClear();
+  mockSettleEvmRecord.mockClear();
   FeatureFlags.walletExit = true;
   FeatureFlags.walletDataCentral = false;
   // Expert mode (switch walletExpertMode) is off: the block "PasskeyDesk in Expert mode" switches it on.
@@ -731,6 +754,8 @@ describe('PasskeyDesk', () => {
       getBitcoinBalanceHistory: (...args: unknown[]) => mockGetBalanceHistory(...args),
       getBtcPriceHistory: (...args: unknown[]) => mockGetPriceHistory(...args),
       getFiatBalances: () => mockGetFiatBalances(),
+      // The registry the sale of EVM assets reads; a case that needs its assets answers it.
+      getAssets: () => new Promise(() => undefined),
     }));
     // wallet-api has the fiat balances switched off unless a case says otherwise, so the section stays away.
     mockGetFiatBalances.mockReset();
@@ -5357,6 +5382,18 @@ describe('PasskeyDesk', () => {
     },
   );
 
+  it('offers a trade every EVM network wallet-api offers', async () => {
+    mockGetConfig.mockResolvedValue({
+      networks: { ...NETWORKS_ALL, Ethereum: true, Base: true },
+      families: { bitcoin: true, evm: true, spark: false },
+    });
+    mockOwnSession = true;
+    open(ring(), { bitcoinNetwork: 'mainnet' });
+    await renderDesk({}, '/wallet/sell');
+    const evmSide = () => mockTradeCalls.mock.calls[mockTradeCalls.mock.calls.length - 1][1].evm;
+    await waitFor(() => expect(evmSide()?.networks).toEqual(expect.arrayContaining(['Ethereum', 'Base'])));
+  });
+
   it('marks exactly the session a form reports as ended, and keeps only that page open with it', async () => {
     mockGetConfig.mockResolvedValue({ networks: NETWORKS_ALL, families: { bitcoin: true, evm: true, spark: false } });
     mockOwnSession = true;
@@ -7807,6 +7844,47 @@ describe('PasskeyDesk', () => {
     expect(mockDisconnect).toHaveBeenCalledTimes(1);
     // The device's records of the Lightning payments go with it (A3).
     expect(mockForgetSparkPayments).toHaveBeenCalledTimes(1);
+  });
+
+  // What becomes of the record, and that the next sign-in finds the payment: passkey-evm-send.test.tsx.
+  it.each([
+    ['Sign out', ['Settings', 'Sign out']],
+    ['Use another passkey', ['Settings', 'Use another passkey']],
+    ['Block passkey', ['Settings', 'Danger zone', 'Block passkey', 'Block']],
+  ])('%s asks for an EVM payment without a known outcome while the token is still valid', async (name, steps) => {
+    const review = { network: 'Ethereum', prepareId: 'p-1', kind: 'payment', payment: {}, summary: {} };
+    mockReadEvmRecord.mockResolvedValueOnce({ review, cancels: [] });
+    let answer: (payment: unknown) => void = () => undefined;
+    const outcome = jest.fn(() => new Promise((resolve) => (answer = resolve)));
+    mockClient.evmSend.mockReturnValueOnce({ outcome });
+    mockClient.revoke.mockClear().mockResolvedValue(undefined);
+    const keys = ring();
+    const session = open(keys, { accountId: 'account-1' });
+    await renderDesk();
+    for (const step of steps) {
+      if (step === 'Block') fireEvent.click(screen.getByLabelText('I understand that this cannot be undone.'));
+      await click(step);
+    }
+    expect(outcome).toHaveBeenCalledWith({ network: 'Ethereum', prepareId: 'p-1', hash: undefined });
+    // The wallet closes at once, its session on wallet-api ends after the answer; a blocked passkey takes the token
+    // with it, so the answer comes first.
+    const blocked = name === 'Block passkey';
+    expect(keys.wipe).toHaveBeenCalledTimes(blocked ? 0 : 1);
+    expect(mockClient.revoke).not.toHaveBeenCalled();
+    const end = jest.fn(async () => undefined);
+    const ending = whenSessionMayEnd(session.token, end);
+    await act(async () => undefined);
+    expect(end).not.toHaveBeenCalled();
+    await act(async () => {
+      answer({ prepareId: 'p-1', state: 'broadcast' });
+      await ending;
+    });
+    expect(end).toHaveBeenCalledTimes(1);
+    expect(mockSettleEvmRecord).toHaveBeenCalledWith(expect.objectContaining({ accountId: 'account-1' }), 'p-1', []);
+    if (blocked) await waitFor(() => expect(mockClient.revoke).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(getOpenPasskey()).toBeUndefined());
+    expect(keys.wipe).toHaveBeenCalledTimes(1);
+    setWalletLockReason(undefined);
   });
 
   // The end of the wallet-api session follows the closed session (passkey-guard.test.ts).
@@ -13723,6 +13801,277 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       await waitFor(() => expect(screen.queryByTestId('passkey-config-failed')).toBeNull());
       expect(screen.getByTestId('passkey-send-networks')).toBeInTheDocument();
       expect(screen.queryByRole('group', { name: 'Network' })).toBeNull();
+    });
+
+    // Sending on the EVM networks follows wallet-api's config alone: the family `evm` and its networks.
+    describe('sending on the EVM networks', () => {
+      const ENTRY = 'Send on Ethereum & EVM';
+      const ROW = `${ENTRY} Coins and tokens of these networks`;
+      const evmConfig = (evm: boolean | undefined, ...ids: string[]) =>
+        mockGetConfig.mockResolvedValue({
+          networks: Object.fromEntries(['Bitcoin', ...ids].map((id) => [id, true])),
+          features: {},
+          families: { bitcoin: true, spark: false, ...(evm === undefined ? {} : { evm }) },
+        });
+      async function openOn(path: string, glass: boolean, settings: unknown = MAINNET) {
+        mockGetWalletSettings.mockResolvedValue(settings);
+        open(ring(), { bitcoinNetwork: 'mainnet', accountId: 'account-1' });
+        return renderDesk({}, path, glass);
+      }
+
+      it('opens from the selection of Send in the glass design, and returns there', async () => {
+        evmConfig(true, 'Ethereum', 'Base');
+        await openOn('/wallet/send/choice', true);
+        await click(ROW, page('Send'));
+        expect(pathname()).toBe('/wallet/send/evm');
+        expect(screen.getByTestId('evm-page')).toHaveTextContent('Ethereum,Base');
+        expect(screen.getByTestId('evm-page').closest('main')).toHaveClass('passkey-page-top');
+        await click('Back');
+        expect(pathname()).toBe('/wallet/send/choice');
+      });
+
+      it('opens from the Send page in the classic design, and returns there', async () => {
+        evmConfig(true, 'Ethereum');
+        await openOn('/wallet/send', false);
+        await click(ENTRY);
+        expect(pathname()).toBe('/wallet/send/evm');
+        expect(document.title).toContain(ENTRY);
+        await click('Back');
+        expect(pathname()).toBe('/wallet/send');
+        expect(screen.getByRole('button', { name: ENTRY })).toBeInTheDocument();
+      });
+
+      it.each([
+        ['the family is off', false, ['Ethereum']],
+        ['the family is absent', undefined, ['Ethereum']],
+        ['no EVM network is on', true, []],
+      ] as const)('offers nothing while %s, and the page says so', async (_state, evm, networks) => {
+        evmConfig(evm, ...networks);
+        const { unmount } = await openOn('/wallet/send/choice', true);
+        expect(screen.queryByRole('button', { name: ROW })).toBeNull();
+        unmount();
+        await openOn('/wallet/send', false);
+        expect(screen.queryByRole('button', { name: ENTRY })).toBeNull();
+        await browse('/wallet/send/evm');
+        expect(screen.getByTestId('passkey-evm-unavailable')).toHaveTextContent(
+          'Sending is not available for this wallet yet.',
+        );
+        expect(mockEvmPage).not.toHaveBeenCalled();
+      });
+
+      it('offers nothing after a failed config read: the page reads it again', async () => {
+        mockGetConfig.mockRejectedValue(new Error('server error'));
+        await openOn('/wallet/send/evm', false);
+        expect(screen.getByTestId('passkey-config-failed')).toBeInTheDocument();
+        expect(mockEvmPage).not.toHaveBeenCalled();
+      });
+
+      it('offers nothing any more when a later config read fails, until one answers again', async () => {
+        evmConfig(true, 'Ethereum');
+        await openOn('/wallet/send/evm', false);
+        expect(screen.getByTestId('evm-page')).toBeInTheDocument();
+        const { onChanged } = mockEvmPage.mock.calls.at(-1)?.[0] as { onChanged: () => void };
+        mockGetConfig.mockRejectedValue(new Error('server error'));
+        // The wallet is read again after a payment; the answer before still says that the family is on.
+        await act(async () => onChanged());
+        await waitFor(() => expect(screen.getByTestId('passkey-config-failed')).toBeInTheDocument());
+        expect(screen.queryByTestId('evm-page')).toBeNull();
+        await browse('/wallet/send');
+        expect(screen.queryByRole('button', { name: ENTRY })).toBeNull();
+        await browse('/wallet/send/evm');
+        evmConfig(true, 'Ethereum');
+        await act(async () => {
+          fireEvent.click(
+            within(screen.getByTestId('passkey-config-failed')).getByRole('button', { name: 'Try again' }),
+          );
+        });
+        await waitFor(() => expect(screen.getByTestId('evm-page')).toBeInTheDocument());
+      });
+
+      // A successful answer that names no families is a failed read, not the answer before it.
+      it.each([
+        ['an empty object', {}],
+        ['null', null],
+        ['families that are no object', { families: null }],
+      ])('offers nothing after a config answer of %s, on or failed before, until one answers', async (_name, body) => {
+        evmConfig(true, 'Ethereum');
+        await openOn('/wallet/send/evm', false);
+        const { onChanged } = mockEvmPage.mock.calls.at(-1)?.[0] as { onChanged: () => void };
+        const tryAgain = () =>
+          act(async () => {
+            fireEvent.click(
+              within(screen.getByTestId('passkey-config-failed')).getByRole('button', { name: 'Try again' }),
+            );
+          });
+        const expectNothing = async () => {
+          await waitFor(() => expect(screen.getByTestId('passkey-config-failed')).toBeInTheDocument());
+          expect(screen.queryByTestId('evm-page')).toBeNull();
+        };
+        mockGetConfig.mockResolvedValue(body);
+        await act(async () => onChanged());
+        await expectNothing();
+        mockGetConfig.mockRejectedValue(new Error('server error'));
+        await tryAgain();
+        await expectNothing();
+        mockGetConfig.mockResolvedValue(body);
+        await tryAgain();
+        await expectNothing();
+        await browse('/wallet/send');
+        expect(screen.queryByRole('button', { name: ENTRY })).toBeNull();
+        await browse('/wallet/send/evm');
+        evmConfig(true, 'Ethereum');
+        await tryAgain();
+        await waitFor(() => expect(screen.getByTestId('evm-page')).toBeInTheDocument());
+      });
+
+      // One registration for Receive and Send: the page gets its state, and the networks of the newest offer.
+      it('gives the page the networks of the newest offer and the confirmed registration', async () => {
+        evmConfig(true, 'Ethereum', 'Base');
+        await openOn('/wallet/send/evm', false);
+        await waitFor(() => expect(mockEvmPage.mock.calls.at(-1)?.[0].registration).toBe('confirmed'));
+        expect(mockClient.storedAddresses).toHaveBeenCalled();
+        const { onChanged } = mockEvmPage.mock.calls.at(-1)?.[0] as { onChanged: () => void };
+        evmConfig(true, 'Ethereum');
+        await act(async () => onChanged());
+        await waitFor(() => expect(screen.getByTestId('evm-page')).toHaveTextContent(/^Ethereum$/));
+      });
+
+      it('gives the page a failed registration, whose Try again registers the address anew', async () => {
+        evmConfig(true, 'Ethereum');
+        mockClient.storedAddresses.mockResolvedValue([]);
+        await openOn('/wallet/send/evm', false);
+        const props = () => mockEvmPage.mock.calls.at(-1)?.[0] as { registration: string; onRegister: () => void };
+        await waitFor(() => expect(props().registration).toBe('failed'));
+        mockClient.storedAddresses.mockResolvedValue(STORED);
+        await act(async () => props().onRegister());
+        await waitFor(() => expect(props().registration).toBe('confirmed'));
+      });
+
+      it('waits while another payment of the wallet is being submitted', async () => {
+        evmConfig(true, 'Ethereum');
+        const { unmount } = await openOn('/wallet/send/choice', true);
+        const session = getOpenPasskey() as OpenPasskey;
+        const operation = new Promise<never>(() => undefined);
+        await act(async () => void reserveDeskSend(session, operation, { status: 'submitting' } as never));
+        expect(screen.getByRole('button', { name: ROW })).toBeDisabled();
+        await act(async () => settleDeskSend(session, operation, undefined));
+        unmount();
+        await openOn('/wallet/send', false);
+        // The payment starts in the moment of the press, before the page shows it.
+        const next = getOpenPasskey() as OpenPasskey;
+        await act(async () => {
+          reserveDeskSend(next, operation, { status: 'submitting' } as never);
+          fireEvent.click(screen.getByRole('button', { name: ENTRY }));
+        });
+        expect(pathname()).toBe('/wallet/send');
+        await act(async () => settleDeskSend(next, operation, undefined));
+      });
+
+      it('is not on Testnet', async () => {
+        evmConfig(true, 'Ethereum', 'Waystone');
+        await openOn('/wallet/send/evm', false, TESTNET);
+        expect(screen.getByTestId('passkey-evm-unavailable')).toBeInTheDocument();
+      });
+
+      it('gives the page wallet-api’s registry, reads the wallet again after a payment and ends on the home', async () => {
+        const registry = { networks: [], assets: [], updatedAt: '' };
+        const getAssets = jest.fn().mockResolvedValue(registry);
+        evmConfig(true, 'Ethereum');
+        const api = mockUseWalletApi.getMockImplementation() as ((token?: string) => object) | undefined;
+        mockUseWalletApi.mockImplementation((token?: string) => ({ ...api?.(token), getAssets }));
+        await openOn('/wallet/send/evm', false);
+        const props = mockEvmPage.mock.calls.at(-1)?.[0] as {
+          loadRegistry: () => Promise<unknown>;
+          onChanged: () => void;
+          onDone: () => void;
+        };
+        await expect(props.loadRegistry()).resolves.toBe(registry);
+        await act(async () => props.onChanged());
+        await act(async () => props.onDone());
+        expect(pathname()).toBe('/wallet');
+        if (api) mockUseWalletApi.mockImplementation(api);
+      });
+
+      describe('the sale', () => {
+        const eth = { id: 'Ethereum/ETH', asset: 'ETH', network: 'Ethereum', family: 'evm', symbol: 'ETH' };
+        const coin = { name: 'Ether', decimals: 18, type: 'native', contractAddress: null, send: true, receive: true };
+        const registry = {
+          networks: [{ id: 'Ethereum', name: 'Ethereum' }],
+          assets: [{ ...eth, ...coin }],
+          updatedAt: '',
+        };
+        const getAssets = jest.fn();
+        const evmSide = () => mockTradeCalls.mock.calls.at(-1)?.[1].evm;
+        let api: ((token?: string) => object) | undefined;
+        beforeEach(() => {
+          api = mockUseWalletApi.getMockImplementation() as typeof api;
+          getAssets.mockReset().mockResolvedValue(registry);
+          mockUseWalletApi.mockImplementation((token?: string) => ({ ...api?.(token), getAssets }));
+          mockOwnSession = true;
+          mockTradeCalls.mockClear();
+          evmConfig(true, 'Ethereum', 'Base');
+        });
+        afterEach(() => {
+          if (api) mockUseWalletApi.mockImplementation(api);
+        });
+
+        it('gets the payments of the wallet for the assets wallet-api lets it send', async () => {
+          await openOn('/wallet/sell', false);
+          await waitFor(() => expect(evmSide()?.payments?.assets).toEqual([{ network: 'Ethereum', contract: null }]));
+          expect(evmSide().networks).toEqual(['Ethereum', 'Base']);
+        });
+
+        it('gets none without the registry or before wallet-api confirmed the EVM address', async () => {
+          getAssets.mockRejectedValue(new Error('down'));
+          const view = await openOn('/wallet/sell', false);
+          await waitFor(() => expect(evmSide()).toBeDefined());
+          expect(evmSide().payments).toBeUndefined();
+          view.unmount();
+          getAssets.mockResolvedValue(registry);
+          mockClient.syncAddresses.mockResolvedValue([STORED[0]]);
+          mockTradeCalls.mockClear();
+          await openOn('/wallet/sell', false);
+          await waitFor(() => expect(evmSide()).toBeDefined());
+          expect(evmSide().payments).toBeUndefined();
+        });
+
+        it('gets no EVM side on Testnet', async () => {
+          evmConfig(true, 'Ethereum', 'Waystone');
+          await openOn('/wallet/sell', false, TESTNET);
+          expect(pathname()).toBe('/wallet/sell');
+          expect(mockTradeCalls.mock.calls.every(([, actions]) => actions.evm === undefined)).toBe(true);
+        });
+      });
+
+      it('holds the way back while a payment is being submitted, and keeps its page while its outcome is open', async () => {
+        evmConfig(true, 'Ethereum');
+        await openOn('/wallet/send/evm', false);
+        let fail: (error: unknown) => void = () => undefined;
+        const review = { kind: 'payment' } as never;
+        let paying: Promise<unknown> = Promise.resolve();
+        await act(async () => {
+          paying = payEvm(
+            async (_send, confirm) => {
+              await Promise.resolve();
+              await confirm(review);
+              return new Promise((_resolve, reject) => (fail = reject));
+            },
+            () => Promise.resolve(true),
+          );
+        });
+        expect(getEvmProgress()?.status).toBe('submitting');
+        expect(screen.getByRole('button', { name: 'Back' })).toBeDisabled();
+        await act(async () => {
+          fail(Object.assign(new Error('no answer'), { code: 'submit-unknown', signed: { hash: '0x1' } }));
+          await paying;
+        });
+        expect(getEvmProgress()?.status).toBe('unknown');
+        // wallet-api switches the family off meanwhile: the payment without an outcome stays reachable.
+        evmConfig(false);
+        await browse('/wallet');
+        await browse('/wallet/send/evm');
+        expect(screen.getByTestId('evm-page')).toBeInTheDocument();
+      });
     });
 
     it('uses the effective mode for trade sign-in when only Mainnet is available', async () => {

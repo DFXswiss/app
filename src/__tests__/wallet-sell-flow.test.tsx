@@ -32,6 +32,8 @@ jest.mock('@dfx.swiss/react', () => ({
   KycStepName: { RECOMMENDATION: 'Recommendation', CONTACT_DATA: 'ContactData', IDENT: 'Ident' },
   KycStepType: { SUMSUB_VIDEO: 'SumsubVideo' },
   TransactionType: { BUY: 'Buy', SELL: 'Sell', SWAP: 'Swap' },
+  // The live updates of a kept payment (useFollowedPayment) hold it; the sessions here name no token, so none run.
+  useWalletApi: () => ({}),
   Utils: {
     formatAmount: (value: number) => value.toFixed(2),
     formatAmountCrypto: (value: number) => String(value),
@@ -134,6 +136,7 @@ const mockTrade = {
   receiveSell: jest.fn(),
   pay: jest.fn(),
   resubmit: jest.fn(),
+  outcome: jest.fn(),
 };
 const mockUseEvmTrade = jest.fn();
 const mockJudgeEvm = jest.fn();
@@ -255,6 +258,7 @@ function payment(overrides: Record<string, unknown> = {}) {
     sentPayment: undefined,
     pay: jest.fn().mockResolvedValue('done'),
     resubmitKept: jest.fn().mockResolvedValue('done'),
+    settleKept: jest.fn().mockReturnValue('done'),
     ...overrides,
   };
 }
@@ -1474,6 +1478,7 @@ describe('WalletSellFlow for an EVM asset', () => {
   it('opens no review before the wallet knows the network fee, and asks it again where it could not say', () => {
     const waiting = show(evmQuote({ feeCheck: 'pending' }));
     expect(primary()).toBeDisabled();
+    expect(primary()).toHaveTextContent('Checking the network fee…');
     waiting.unmount();
     const value = evmQuote({ feeCheck: 'unknown', balance: undefined });
     show(value);
@@ -1481,6 +1486,83 @@ describe('WalletSellFlow for an EVM asset', () => {
     fireEvent.click(primary());
     expect(value.retryFeeCheck).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId('wallet-sell-form')).toBeInTheDocument();
+  });
+
+  it('starts no sale while an earlier payment is open, says where its state is, and asks again', () => {
+    const value = evmQuote({ feeCheck: 'open' });
+    show(value);
+    expect(screen.getByTestId('wallet-sell-payment-open')).toHaveTextContent(
+      'An earlier payment of this wallet is still open, so this sale cannot start yet. Its state is under Send on Ethereum & EVM.',
+    );
+    fireEvent.click(primary());
+    expect(value.retryFeeCheck).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('wallet-sell-form')).toBeInTheDocument();
+  });
+
+  describe('a kept payment', () => {
+    const failure = { code: 'submit-unknown' };
+    const kept = { failure, paymentInfo: order(), iban: 'CH01' };
+
+    it('is followed by the live events: its outcome ends the wait without Try again', async () => {
+      mockTrade.outcome.mockResolvedValue(undefined);
+      const pay = payment({ keptPayment: kept });
+      show(evmQuote(), pay);
+      await act(async () => undefined);
+      expect(mockTrade.outcome).toHaveBeenCalledWith(failure);
+      expect(pay.settleKept).not.toHaveBeenCalled();
+      expect(screen.getByTestId('sell-kept-payment')).not.toHaveTextContent('Bitcoin');
+
+      mockTrade.outcome.mockResolvedValue({ txId: '0xhash' });
+      await act(async () => publishLiveVersion());
+      expect(pay.settleKept).toHaveBeenCalledWith(kept, { txId: '0xhash' });
+      expect(pay.resubmitKept).not.toHaveBeenCalled();
+    });
+
+    it('is not asked for while Try again runs, and never for Bitcoin', async () => {
+      show(evmQuote(), payment({ keptPayment: kept, isProcessing: true })).unmount();
+      show(quote(), payment({ keptPayment: { ...kept, paymentInfo: sale() } }));
+      await act(async () => undefined);
+      expect(mockTrade.outcome).not.toHaveBeenCalled();
+    });
+
+    it('that ended unsent lets the same sale be paid again', async () => {
+      const value = evmQuote();
+      const pay = payment({
+        pay: jest.fn().mockResolvedValue('kept'),
+        settleKept: jest.fn().mockReturnValue('failed'),
+      });
+      const view = show(value, pay);
+      fireEvent.click(primary());
+      await act(async () => fireEvent.click(screen.getByTestId('wallet-sell-confirm')));
+      expect(pay.pay).toHaveBeenCalledTimes(1);
+      const { onDone, onBusy } = view;
+      const flow = () => <WalletSellFlow blockchain={'BitcoinRegtest' as never} onDone={onDone} onBusy={onBusy} />;
+      const unsent = { failure: { code: 'submit-refused' } };
+      mockTrade.outcome.mockResolvedValue(unsent);
+      mockPayment.mockReturnValue({ ...pay, keptPayment: kept });
+      await act(async () => view.rerender(flow()));
+      expect(pay.settleKept).toHaveBeenCalledWith(kept, unsent);
+      mockPayment.mockReturnValue({ ...pay, walletError: 'The payment was not sent.' });
+      await act(async () => view.rerender(flow()));
+      await act(async () => fireEvent.click(screen.getByTestId('wallet-sell-confirm')));
+      expect(pay.pay).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it.each([
+    ['rejected', 'Sale refused by the Ethereum network'],
+    ['reverted', 'The Ethereum network did not carry out this sale'],
+    ['failed', 'Sale could not be sent'],
+    ['replaced', 'Sale cancelled'],
+  ])('says that the asset stayed in the wallet when its payment is %s', async (status, title) => {
+    mockTrade.payments.status.mockResolvedValue(status);
+    show(evmQuote(), done());
+    expect(await screen.findByText(title)).toBeInTheDocument();
+    expect(screen.getByTestId('wallet-sell-not-sent')).toHaveTextContent(
+      'The USDC is still in your wallet, and DFX pays nothing out.',
+    );
+    expect(screen.getByRole('status')).not.toHaveTextContent('Bitcoin');
+    expect(screen.queryByText('Payout in preparation')).not.toBeInTheDocument();
   });
 
   it('offers the amount DFX can quote', () => {

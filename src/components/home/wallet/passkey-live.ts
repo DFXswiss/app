@@ -143,6 +143,20 @@ export function accountNews(answer: object): string {
   ]);
 }
 
+// The same for a payment on an EVM network. Not `speedUp` and `cancel`, for the reason above, and not `confirmations`,
+// which no page shows.
+const EVM_PAYMENT_NEWS = ['prepareId', 'state', 'hash'];
+
+/** What wallet-api's answer about an EVM payment says that its events announce: its state and its transaction. */
+export function evmPaymentNews(payment: object): string {
+  return JSON.stringify(payment, EVM_PAYMENT_NEWS);
+}
+
+/** What wallet-api's account answer of an EVM network says that its events announce: the balances and the payments. */
+export function evmAccountNews(answer: object): string {
+  return JSON.stringify(answer, ['balances', 'assetId', 'amount', 'outgoing', 'unresolved', ...EVM_PAYMENT_NEWS]);
+}
+
 /** The live version, for a screen that loads its data again when it changes. */
 export function useLiveVersion(): number {
   return useSyncExternalStore(subscribeLiveVersion, getLiveVersion, getLiveVersion);

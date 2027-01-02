@@ -145,6 +145,24 @@ export function subscribeOpenPasskey(listener: () => void): () => void {
   };
 }
 
+// The sessions wallet-api must still answer for after the wallet closed: a payment on an EVM network whose outcome is
+// unknown is asked for with the session's token (passkey-evm-payment.ts). The sign-out of the session on wallet-api
+// (wallet-client.ts) waits for `until`, which always ends; the wallet of this tab closes at once.
+const heldEnds = new Map<string, Promise<void>>();
+
+export function holdSessionEnd(token: string, until: Promise<void>): void {
+  const held = until.finally(() => {
+    if (heldEnds.get(token) === held) heldEnds.delete(token);
+  });
+  heldEnds.set(token, held);
+}
+
+/** Runs `end`, the sign-out of the session of `token` on wallet-api: at once, or when nothing holds it any more. */
+export function whenSessionMayEnd<T>(token: string, end: () => Promise<T>): Promise<T> {
+  const held = heldEnds.get(token);
+  return held ? held.then(end) : end();
+}
+
 // One payment for this tab, beside the open passkey. Not written to web storage.
 // `operation` is the lock, taken only after the user confirms and only while that session is still open.
 // A desk payment keeps its accepted outcome so the desk can show it again after a remount. A DFX sell
@@ -164,7 +182,16 @@ export interface SellPaymentRecord {
   progress?: never;
 }
 
-export type PasskeyPaymentRecord = DeskSendRecord | SellPaymentRecord;
+// A payment on an EVM network (passkey-evm-payment.ts, which keeps its outcome): it holds the same slot, so no Bitcoin
+// payment, lock, revoke or sign-in overlaps its submission.
+export interface EvmPaymentRecord {
+  kind: 'evm';
+  session: OpenPasskey;
+  operation: Promise<unknown>;
+  progress?: never;
+}
+
+export type PasskeyPaymentRecord = DeskSendRecord | SellPaymentRecord | EvmPaymentRecord;
 
 let deskSend: PasskeyPaymentRecord | undefined;
 // The finished desk outcome a running sale put aside.
@@ -209,6 +236,10 @@ export function reserveSellPayment(session: OpenPasskey, operation: Promise<unkn
   return reservePayment({ kind: 'sell', session, operation });
 }
 
+export function reserveEvmPayment(session: OpenPasskey, operation: Promise<unknown>): boolean {
+  return reservePayment({ kind: 'evm', session, operation });
+}
+
 // The reserved promise is the only caller that may release the slot.
 // A session that is no longer open does not receive this outcome.
 export function settleDeskSend(session: OpenPasskey, operation: Promise<unknown>, progress: unknown): void {
@@ -221,6 +252,13 @@ export function settleSellPayment(session: OpenPasskey, operation: Promise<unkno
   if (deskSend?.kind !== 'sell' || deskSend.operation !== operation || !sameSession(deskSend.session, session)) return;
   deskSend = behindSale;
   behindSale = undefined;
+  publishDeskSend();
+}
+
+// A payment on an EVM network puts no desk outcome aside (reservePayment): its end leaves the slot empty.
+export function settleEvmPayment(session: OpenPasskey, operation: Promise<unknown>): void {
+  if (deskSend?.kind !== 'evm' || deskSend.operation !== operation || !sameSession(deskSend.session, session)) return;
+  deskSend = undefined;
   publishDeskSend();
 }
 

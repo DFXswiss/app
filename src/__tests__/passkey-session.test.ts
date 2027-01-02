@@ -17,10 +17,12 @@ import {
   noteSwapPaymentSent,
   noteSwapPaymentsRead,
   reserveDeskSend,
+  reserveEvmPayment,
   reserveSellPayment,
   sameSession,
   setOpenPasskey,
   settleDeskSend,
+  settleEvmPayment,
   settleSellPayment,
   submittedPayment,
   subscribeDeskSend,
@@ -42,6 +44,7 @@ function settlePendingPayment(): void {
   const pending = getDeskSend();
   if (!pending?.operation) return;
   if (pending.kind === 'desk') settleDeskSend(pending.session, pending.operation, undefined);
+  else if (pending.kind === 'evm') settleEvmPayment(pending.session, pending.operation);
   else settleSellPayment(pending.session, pending.operation);
 }
 
@@ -144,6 +147,22 @@ it('keeps a failed sell payment for its own session only, until it is dropped', 
   expect(keptSellPayment(own)).toBeUndefined();
   dropKeptSellPayment(own);
   expect(keptSellPayment(own)).toBeUndefined();
+});
+
+it('holds the one payment slot for a payment on an EVM network until its own end', () => {
+  const own: OpenPasskey = { token: 'evm', bitcoinNetwork: 'mainnet' };
+  setOpenPasskey(own);
+  const operation = Promise.resolve();
+  expect(reserveEvmPayment(own, operation)).toBe(true);
+  expect(reserveSellPayment(own, Promise.resolve() as never)).toBe(false);
+  expect(reserveEvmPayment(own, Promise.resolve())).toBe(false);
+  settleSellPayment(own, operation as never);
+  settleEvmPayment(own, Promise.resolve());
+  settleEvmPayment({ ...own, token: 'other' }, operation);
+  expect(getDeskSend()).toEqual(expect.objectContaining({ kind: 'evm', operation }));
+  settleEvmPayment(own, operation);
+  expect(getDeskSend()?.operation).toBeUndefined();
+  setOpenPasskey(undefined);
 });
 
 it('keeps a failed swap payment for its own session only, beside a kept sell payment', () => {

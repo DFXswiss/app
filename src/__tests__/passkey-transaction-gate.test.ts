@@ -16,6 +16,7 @@ import {
   PASSKEY_CONFIRMATION_FAILED,
   PASSKEY_CONFIRMATION_NO_PASSKEY,
   TRANSACTION_CONFIRMATION_FEATURE,
+  confirmEvmTransactionWithPasskey,
   confirmTransactionWithPasskey,
   forgetTransactionConfirmationState,
   rememberWalletConfig,
@@ -220,6 +221,33 @@ describe('confirmTransactionWithPasskey', () => {
       PASSKEY_ERROR_CONFIRMATION_FAILED,
     );
     expect(passkeyErrorText({ code: 'confirmation-unavailable' })).toBe(PASSKEY_ERROR_CONFIRMATION_FAILED);
+  });
+});
+
+// The same gate for a payment on an EVM network: it is bound to the signing hash the device computed.
+describe('confirmEvmTransactionWithPasskey', () => {
+  const evmPayment = { network: 'Ethereum' as const, prepareId: 'p-1', signingHash: `0x${'cd'.repeat(32)}` };
+
+  it('answers wallet-api’s confirmation of exactly the prepared payment while the feature is on', async () => {
+    const auth = gateAuth(true);
+    await expect(
+      confirmEvmTransactionWithPasskey(auth as never, { ...evmPayment, more: 'not handed on' } as never),
+    ).resolves.toBe(confirmation);
+    expect(auth.confirmTransaction).toHaveBeenCalledWith(evmPayment);
+  });
+
+  it('confirms nothing while the feature is off, and signs nothing without the feature’s state or the passkey', async () => {
+    await expect(confirmEvmTransactionWithPasskey(gateAuth(false) as never, evmPayment)).resolves.toBeUndefined();
+    await expect(confirmEvmTransactionWithPasskey(gateAuth(new Error('x')) as never, evmPayment)).rejects.toThrow(
+      PASSKEY_CONFIRMATION_FAILED,
+    );
+    await expect(confirmEvmTransactionWithPasskey(gateAuth(true, null) as never, evmPayment)).rejects.toThrow(
+      PASSKEY_CONFIRMATION_NO_PASSKEY,
+    );
+    const cancelled = jest.fn(async () => Promise.reject(notAllowed));
+    await expect(confirmEvmTransactionWithPasskey(gateAuth(true, cancelled) as never, evmPayment)).rejects.toThrow(
+      PASSKEY_CONFIRMATION_CANCELLED,
+    );
   });
 });
 

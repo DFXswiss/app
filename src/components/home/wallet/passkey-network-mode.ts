@@ -139,8 +139,7 @@ export function offersMode(
 // them by itself. Where the asset list is off, the app has no registry answer to read this from, so the table decides.
 export function testAssetNetworks(): WalletNetworkId[] {
   const mainnet = MODE_NETWORKS.mainnet.map((network) => networkIdOf(network, 'mainnet'));
-  const evm: readonly WalletNetworkId[] = WALLET_EVM_NETWORK_IDS;
-  return WALLET_NETWORK_IDS.filter((id) => !mainnet.includes(id) && !evm.includes(id));
+  return WALLET_NETWORK_IDS.filter((id) => !mainnet.includes(id) && !WALLET_EVM_NETWORK_IDS.some((evm) => evm === id));
 }
 
 // Whether the session's Bitcoin chain shares its asset with another network wallet-api offers: the account of the

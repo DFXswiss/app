@@ -49,6 +49,7 @@
     "partner dashboard": ["src/wallet-partner-dashboard/", "partner-dashboard", "payment-summary-capability"],
     "passkey cancel": ["passkey-cancel"],
     "passkey email": ["passkey-email"],
+    "passkey evm": ["passkey-evm", "wallet-client-evm", "src/__fixtures__/device-store", "src/__fixtures__/evm-wallet"],
     "passkey exit": ["passkey-exit"],
     "passkey imports": ["passkey-imports"],
     "passkey lock": ["passkey-lock"],
@@ -305,6 +306,7 @@
     },
     { "name": "jest/passkey business", "tests": ["passkey-business", "passkey-dfx", "passkey-sale"] },
     { "name": "jest/passkey desk", "tests": ["passkey-desk"] },
+    { "name": "jest/passkey evm", "topics": ["passkey evm"], "tests": ["passkey-evm", "wallet-client-evm"] },
     {
       "name": "jest/passkey fees",
       "topics": ["passkey cancel", "passkey speed-up"],
@@ -323,7 +325,6 @@
     {
       "name": "jest/passkey networks",
       "tests": [
-        "passkey-evm",
         "passkey-hardware",
         "passkey-network",
         "passkey-onchain-icon",
@@ -929,6 +930,7 @@
       ]
     },
     { "name": "visual/partner dashboard", "topics": ["partner dashboard"], "files": ["partner-dashboard.spec.ts"] },
+    { "name": "visual/passkey evm", "topics": ["passkey evm"], "files": ["passkey-evm.spec.ts"] },
     {
       "name": "visual/passkey settings",
       "topics": ["passkey settings", "passkey imports"],
