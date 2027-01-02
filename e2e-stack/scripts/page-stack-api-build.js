@@ -28,19 +28,30 @@ function withTypes(code) {
 
 // Translates the files with a decorated field, as every database column is, the way the full type check does: TypeScript
 // reads all they import and names the type of each field itself, also of one imported with `import type`, of which
-// nothing is left at run time. It checks these files and what they import of the API, because a type it does not find
-// would otherwise pass as `any`. Gives the code of each file with a decorated field.
+// nothing is left at run time. It checks these files and what they use of the API, also its declaration files, because a
+// type it does not find would otherwise pass as `any`. Gives the code of each file with a decorated field.
 function translateWithTypes(ts, fileNames, options) {
   const hasField = (node) =>
     ((ts.isPropertyDeclaration(node) || ts.isAccessor(node)) && !!ts.getDecorators(node)?.length) ||
     !!ts.forEachChild(node, hasField);
-  const parse = (file) => ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), options.target);
-  // A declaration file also holds what no import brings.
-  const isNeeded = (file) => file.endsWith('.d.ts') || hasField(parse(file));
-  const program = ts.createProgram(fileNames.filter(isNeeded), options);
+  // What a file declares for others without an import: it is no module, or holds `declare global` or `declare module`.
+  const isGlobal = (source) =>
+    !ts.isExternalModule(source) ||
+    source.statements.some(
+      (node) => ts.isModuleDeclaration(node) && (ts.isStringLiteral(node.name) || node.name.text === 'global'),
+    );
+  const isNeeded = (file) => {
+    const source = ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), options.target);
+    return isGlobal(source) || hasField(source);
+  };
+  // With `skipLibCheck` TypeScript would pass over the declaration files of the API as well.
+  const program = ts.createProgram(fileNames.filter(isNeeded), { ...options, skipLibCheck: false });
 
-  const sources = program.getSourceFiles().filter(({ isDeclarationFile }) => !isDeclarationFile);
-  const errors = sources.flatMap((source) => program.getSemanticDiagnostics(source));
+  const sources = program.getSourceFiles().filter(({ fileName }) => !fileName.includes('/node_modules/'));
+  const errors = sources.flatMap((source) => [
+    ...program.getSyntacticDiagnostics(source),
+    ...program.getSemanticDiagnostics(source),
+  ]);
   assert(!errors.length, ts.formatDiagnostics(errors, ts.createCompilerHost(options)));
 
   const codes = new Map();
