@@ -321,10 +321,12 @@ Mit dem Schalter `walletAssetIcons` (Werte je Umgebung in `src/config/features/`
 des Vermögenswerts, etwa das Bitcoin-Symbol. Ohne `walletGlassDesign` steht in der aufgeklappten Bitcoin-Zeile das Bitcoin-Symbol statt des
 Netzwerknamens über der Adresse; andere Zeilen behalten dort den Namen ihrer Adresse, etwa **Ethereum & EVM** für einen
 Token auf Ethereum.
-Ohne Liste der Vermögenswerte (wenn wallet-api sie abgeschaltet hat) öffnest du über **Show wallet** die
-Wallet-Zeilen mit den Adressen. Ist dabei Lightning an, steht dort **Assets not available** statt des Betrags des
-Bitcoin-Kontos, denn er wäre nur ein Teil deiner Bitcoin; auch die Guthabengrafik des Kontos fehlt dann. Dasselbe gilt
-auf einer Testkette, solange wallet-api neben der Kette der Sitzung ein weiteres Testnetz anbietet (Regtest, Testnet4,
+Ohne Liste der Vermögenswerte (wenn wallet-api sie abgeschaltet hat) öffnest du über **Show wallet** die Adressen.
+Darüber steht **Assets not available**, nie der Betrag des Bitcoin-Kontos: Einen Betrag je Vermögenswert nennt die
+Startseite nur aus `holdings`. Auch die Offline-Ansicht sagt dann **Assets not available**. Das Gesamtguthaben kommt aus
+dem Portfolio von wallet-api oder, wenn auch das Portfolio aus ist, aus der Guthaben-Historie des Bitcoin-Kontos. Ist
+dabei Lightning an, fehlen dieses Gesamtguthaben und seine Grafik, denn sie wären nur ein Teil deiner Bitcoin. Dasselbe
+gilt auf einer Testkette, solange wallet-api neben der Kette der Sitzung ein weiteres Testnetz anbietet (Regtest, Testnet4,
 Mutinynet, Waystone): Alle gehören zu einem Test-Vermögenswert, und das Konto einer Kette wäre nur ein Teil davon. In den
 Einstellungen kannst du die Anzeige zwischen CHF, EUR und USD umstellen.
 

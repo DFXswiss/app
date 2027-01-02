@@ -80,6 +80,15 @@ export async function followInviteSwitches(): Promise<{
 }
 
 /**
+ * Whether the API process of the case lets staff approve a YubiKey they registered on the dashboard themselves:
+ * `keySelfApproval` of its GET /v1/auth/hardwareKey/status, read as the app reads it (only a literal true counts, an API
+ * without the field is off). Recorded as `api:keySelfApproval=on|off`.
+ */
+export function followSelfApproval(status: { keySelfApproval?: unknown }): boolean {
+  return record('api:keySelfApproval', status.keySelfApproval === true);
+}
+
+/**
  * The wallet type the sign-in of the passkey wallet sends: `WebWallet` while the DFX API names it in `walletTypes` of
  * GET /v1/auth/signMessage, else none, read as the app reads it (src/util/wallet-type-capability.util.ts: an API
  * without the field names none). Recorded as `api:webWalletType=on|off`.
