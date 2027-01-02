@@ -21,15 +21,15 @@ const mockClient = {
   walletSettings: jest.fn(),
 };
 
-// The SDK's own sign-in calls (`useAuth`) run as published; only the request function below them is replaced.
+// The SDK's own hooks of the sign-in and the orders run as published; only the request function below them is replaced.
 jest.mock('@dfx.swiss/react/dist/hooks/api.hook', () => ({ useApi: () => ({ call: mockCall }) }));
+jest.mock('@dfx.swiss/react/dist/contexts/fiat.context', () => ({ useFiatContext: () => ({}) }));
 jest.mock('@dfx.swiss/react', () => ({
   AssetType: { COIN: 'Coin', TOKEN: 'Token' },
   Blockchain: { BITCOIN: 'Bitcoin', ETHEREUM: 'Ethereum' },
-  AuthUrl: { auth: 'auth', signMessage: 'auth/signMessage' },
-  UserUrl: { get: 'user' },
-  BuyUrl: { receive: 'buy/paymentInfos', confirm: (id: number) => `buy/paymentInfos/${id}/confirm` },
-  SellUrl: { receive: 'sell/paymentInfos' },
+  useBuy: jest.requireActual('@dfx.swiss/react/dist/hooks/buy.hook').useBuy,
+  useSell: jest.requireActual('@dfx.swiss/react/dist/hooks/sell.hook').useSell,
+  useUser: jest.requireActual('@dfx.swiss/react/dist/hooks/user.hook').useUser,
   useWalletApi: (token?: string) => mockUseWalletApi(token),
   useApi: () => ({ call: mockCall }),
   useAuth: jest.requireActual('@dfx.swiss/react/dist/hooks/auth.hook').useAuth,
