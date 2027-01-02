@@ -61,6 +61,36 @@
       "why": "the info banner the app loads at start"
     },
     {
+      "method": "OPTIONS",
+      "host": "dev.api.dfx.swiss",
+      "path": "/v1/language",
+      "why": "the CORS preflight a browser sends before the app's GET of the languages; it asks what is allowed and reads nothing (shared/preflight.spec.ts)"
+    },
+    {
+      "method": "OPTIONS",
+      "host": "dev.api.dfx.swiss",
+      "path": "/v1/country",
+      "why": "the CORS preflight a browser sends before the app's GET of the countries; it asks what is allowed and reads nothing (shared/preflight.spec.ts)"
+    },
+    {
+      "method": "OPTIONS",
+      "host": "dev.api.dfx.swiss",
+      "path": "/v1/fiat",
+      "why": "the CORS preflight a browser sends before the app's GET of the currencies; it asks what is allowed and reads nothing (shared/preflight.spec.ts)"
+    },
+    {
+      "method": "OPTIONS",
+      "host": "dev.api.dfx.swiss",
+      "path": "/v1/asset",
+      "why": "the CORS preflight a browser sends before the app's GET of the assets; it asks what is allowed and reads nothing (shared/preflight.spec.ts)"
+    },
+    {
+      "method": "OPTIONS",
+      "host": "dev.api.dfx.swiss",
+      "path": "/v1/setting/infoBanner",
+      "why": "the CORS preflight a browser sends before the app's GET of the info banner; it asks what is allowed and reads nothing (shared/preflight.spec.ts)"
+    },
+    {
       "method": "GET",
       "host": "dev.api.dfx.swiss",
       "path": "/v1/paymentLink/recipient",
@@ -471,6 +501,36 @@
       "host": "api.dfx.swiss",
       "path": "/v1/setting/infoBanner",
       "why": "the info banner the app loads at start"
+    },
+    {
+      "method": "OPTIONS",
+      "host": "api.dfx.swiss",
+      "path": "/v1/language",
+      "why": "the CORS preflight a browser sends before the app's GET of the languages; it asks what is allowed and reads nothing (shared/preflight.spec.ts)"
+    },
+    {
+      "method": "OPTIONS",
+      "host": "api.dfx.swiss",
+      "path": "/v1/country",
+      "why": "the CORS preflight a browser sends before the app's GET of the countries; it asks what is allowed and reads nothing (shared/preflight.spec.ts)"
+    },
+    {
+      "method": "OPTIONS",
+      "host": "api.dfx.swiss",
+      "path": "/v1/fiat",
+      "why": "the CORS preflight a browser sends before the app's GET of the currencies; it asks what is allowed and reads nothing (shared/preflight.spec.ts)"
+    },
+    {
+      "method": "OPTIONS",
+      "host": "api.dfx.swiss",
+      "path": "/v1/asset",
+      "why": "the CORS preflight a browser sends before the app's GET of the assets; it asks what is allowed and reads nothing (shared/preflight.spec.ts)"
+    },
+    {
+      "method": "OPTIONS",
+      "host": "api.dfx.swiss",
+      "path": "/v1/setting/infoBanner",
+      "why": "the CORS preflight a browser sends before the app's GET of the info banner; it asks what is allowed and reads nothing (shared/preflight.spec.ts)"
     },
     {
       "method": "GET",

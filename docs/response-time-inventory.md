@@ -268,6 +268,12 @@ The page of DFXswiss/app#2717 (sending on the EVM networks) stands in a table of
 | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ----------------- | ---------: |
 | Page `/wallet/send/evm` (`passkey-evm-send.tsx`) with its requests to wallet-api: `GET /v1/wallet/assets`, the account of every offered network, and the preparation of a payment | the page exists only while wallet-api's config reports the family `evm` as on; the full-stack harness runs a wallet-api that reports it as off and holds no EVM node, and the stack holds too few rows as above | a heavy run of the page measurement at a volume like production's against a wallet-api with the family `evm` and one of its networks on | DFXswiss/app#2717 |        500 |
 
+The page of DFXswiss/app#2699 (the details page of an asset) stands in a table of its own:
+
+| Page or call                                                                                                  | Reason it is not measured                                                                                                                                                                                                                                                                                                                                                                                                                                                           | Run that will deliver the figure                                                                                 | Pull request      | Maximum ms |
+| ------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ----------------- | ---------: |
+| Page `/wallet/asset/:asset` with `GET /v1/wallet/assets/:asset/price`, `.../price/history` and `.../position` | measured on the small page stack only: 76.5 ms, one load on one core, and 93.4 to 103.7 ms in four more loads of the same run (`docs/response-times/`, test run tr-557035a9f696, wallet-api at `23880dbc` of DFXswiss/wallet-api#441, which serves the three routes of #422 and #441), and 127.9 ms, one load on one core in test run tr-515ef332ff27 (wallet-api at `e4c89dfb` of the same pull request); at a volume like production's not measured: the page and the three calls | a heavy run with the page measurement of DFXswiss/app#2363 for the page, wallet-api's volume tests for the calls | DFXswiss/app#2699 |        500 |
+
 The call of DFXswiss/app#2707 (the comparison of the Spark wallet with the Spark network) stands in a table of its own:
 
 | Page or call                                                            | Reason it is not measured                                                                                                          | Run that will deliver the figure                                 | Pull request      | Maximum ms |
@@ -424,6 +430,23 @@ part is DFXswiss/backend#7237), so the view with data and its call were never lo
 | -------------------------------------------------------------------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- | ---------: |
 | Page `/partner-dashboard` with the statistics after a company sign-in            | -                                      | no stack sends the signal `canViewPaymentSummary`, and only the full-stack harness at production volume delivers it, a heavy run the owner holds | a full-stack run outside the CI on `develop` of the app and of an API that sends the signal, at a volume like production's, that records this time, started by a person once the owner releases the heavy runs | DFXswiss/app#2477 |        500 |
 | `GET /v2/kyc/client/payments/summary` (the statistics of the company's payments) | the statistics of `/partner-dashboard` | as above                                                                                                                                         | as above; `e2e-stack/specs/partner-dashboard.spec.ts` then needs a case with the signal                                                                                                                        | DFXswiss/app#2477 |        500 |
+
+The page `/hardware-key/approve` (DFXswiss/app#2729) offers the approval only on the DFX API's signal `keySelfApproval`
+of `GET /v1/auth/hardwareKey/status`. Its row of the response times holds the view without the signal, measured on the
+small page stack (43.7 ms, test run tr-7e58233d8b7e), whose API does not send the signal. Each entry below has the
+maximum of 500 ms and is entered by DFXswiss/app#2729:
+
+- **Page `/hardware-key/approve` with the list of the waiting keys, and its call `GET /v1/auth/hardwareKey/selfApproval`.**
+  Reason: no API the stacks run sends the signal. Run that delivers the figure:
+  `node scripts/response-times/measure.js /hardware-key/approve` with an API that sends it. The page asks for the status
+  first and for the list only after the signal, because it calls no route the API does not offer; it reads the list and
+  the account's own keys side by side. The figure holds this whole path.
+- **`GET /v1/auth/hardwareKey/selfApproval/wait` (the event stream of that list; to its first event).** Reason and run: as
+  above.
+- **`POST /v1/auth/hardwareKey/selfApproval/challenge`, `/verify`, `/webAuthn/challenge` and `/webAuthn/verify`.** Reason:
+  as above, and only the confirmation of the person sends them, so no page visit does. Run that delivers the figure: a
+  full-stack run outside the CI with such an API, whose describe "approval of a YubiKey registered on the dashboard" in
+  `e2e-stack/specs/hardware-key.spec.ts` then approves a key on each path.
 
 The quote a sale of the DFX Web Wallet asks for again at the confirmation (DFXswiss/app#2703): the click that pays waits
 for it, because only the DFX API says whether the confirmed offer still holds. `scripts/response-times/measure.js` times
