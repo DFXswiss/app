@@ -4,6 +4,7 @@
     "passkey-login.spec.ts",
     "passkey-wallet.spec.ts",
     "passkey-wallet-states.spec.ts",
+    "passkey-own-keys.spec.ts",
     "passkey-offline.spec.ts",
     "passkey-pull-refresh.spec.ts",
     "passkey-spark-live.spec.ts",
@@ -11,6 +12,7 @@
     "passkey-imports.spec.ts",
     "passkey-email.spec.ts",
     "wallet-buy-flow.spec.ts",
+    "wallet-swap-flow.spec.ts",
     "passkey-new-entry.spec.ts",
     "passkey-payment-open.spec.ts",
     "passkey-expert-mode.spec.ts",
@@ -28,6 +30,7 @@
     "/wallet/send/address": "desk-send-manual-empty",
     "/wallet/send/choice": "choice-send-phone",
     "/wallet/sell": "trade-sell-dfx-error",
+    "/wallet/swap": "wallet-swap-form",
     "/wallet/ultra": "ultra-intro",
     "/wallet/wallets": "wallets-list",
     "/wallet/words": "words-warnings",
@@ -35,6 +38,7 @@
     "/wallet/block-passkey": "revoke",
     "/wallet/new": "new-entry-welcome",
     "/wallet/tx/:txid": "tx-received",
+    "/wallet/asset/:asset": "asset",
     "/wallet/referral": "referral-page",
     "/wallet/support": "support-list",
     "/wallet/support/new": "support-new",
@@ -1018,7 +1022,7 @@
       "id": "desk-registry-off",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-home-registry-off",
-      "description": "Registry off in wallet-api: no asset list, the expanded wallet keeps the account's own rows"
+      "description": "Registry off in wallet-api: no asset list, the expanded wallet says Assets not available and names no amount of the Bitcoin account; the total and the addresses stay"
     },
     {
       "id": "desk-offline-assets",
@@ -1042,7 +1046,7 @@
       "id": "desk-offline-bitcoin",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-offline.spec.ts-passkey-offline-bitcoin",
-      "description": "Offline with the portfolio and Lightning off: the last synced state with the account's Bitcoin row, read-only"
+      "description": "Offline with the portfolio and Lightning off: the last synced state with its total, the asset list says that it is not available, no amount of the Bitcoin account"
     },
     {
       "id": "balance-chart-loading",
@@ -1841,6 +1845,90 @@
       "source": "src/components/home/wallet/passkey-revoke-sheet.tsx",
       "description": "Block page with the last-passkey warning but without the words button: the session has no keys",
       "unreachable": "The block sheet of an open passkey session without keys: no visitor can open the wallet desk without its keys (the unlock always yields the key ring); passkey-desk.test.tsx ('keeps the warning without the words button for a session that cannot show them') covers the warning without the button."
+    },
+    {
+      "id": "asset",
+      "source": "src/components/home/wallet/passkey-asset-details.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-asset",
+      "description": "Details page of an asset: the price with its source and time, the change over the period, the chart, the position with its share per network"
+    },
+    {
+      "id": "asset-year",
+      "source": "src/components/home/wallet/passkey-asset-price-chart.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-asset-year",
+      "description": "Price chart of an asset over a year the price history does not reach back over, on its details page, which names the day it starts on"
+    },
+    {
+      "id": "asset-stale",
+      "source": "src/components/home/wallet/passkey-asset-details.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-asset-stale",
+      "description": "Details page of a test coin whose price, chart and balance are not current, at simulated prices"
+    },
+    {
+      "id": "asset-unknown",
+      "source": "src/components/home/wallet/passkey-asset-details.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-asset-unknown",
+      "description": "Details page of an asset without a price source: the reason instead of a price, no chart, the amount without a value"
+    },
+    {
+      "id": "asset-syncing",
+      "source": "src/components/home/wallet/passkey-asset-details.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-asset-syncing",
+      "description": "Details page of an asset whose price and balances are not synchronized yet"
+    },
+    {
+      "id": "asset-no-position",
+      "source": "src/components/home/wallet/passkey-asset-details.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-asset-no-position",
+      "description": "Details page of an asset while wallet-api does not serve the position: price and chart, and the position as not available"
+    },
+    {
+      "id": "asset-loading",
+      "source": "src/components/home/wallet/passkey-asset-details.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-asset-loading",
+      "description": "Details page of an asset while price, chart and position load"
+    },
+    {
+      "id": "asset-error",
+      "source": "src/components/home/wallet/passkey-asset-details.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-asset-error",
+      "description": "Details page of an asset whose price, chart and position could not load, each with Try again"
+    },
+    {
+      "id": "asset-outdated",
+      "source": "src/components/home/wallet/passkey-asset-details.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-asset-outdated",
+      "description": "Details page of an asset whose position could not be read again: the shown one is marked as not current, with Try again, beside a current price and chart"
+    },
+    {
+      "id": "asset-session-ended",
+      "source": "src/components/home/wallet/passkey-asset-details.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-asset-session-ended",
+      "description": "Details page of an asset after the wallet session has ended: no figure, and Log in"
+    },
+    {
+      "id": "asset-interrupted",
+      "source": "src/components/home/wallet/passkey-asset-details.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-asset-interrupted",
+      "description": "Details page of an asset while the event stream of wallet-api is down, which it says above the price"
+    },
+    {
+      "id": "asset-comparing",
+      "source": "src/components/home/wallet/passkey-asset-details.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-asset-comparing",
+      "description": "Details page of an asset while wallet-api checks the prices and the balance against their source: one status line for each above the stored figures"
+    },
+    {
+      "id": "asset-compare-failed",
+      "source": "src/components/home/wallet/passkey-asset-details.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-asset-compare-failed",
+      "description": "Details page of an asset whose two comparisons with the source could not be ordered: one sentence for each with its own Try again, above the stored figures"
+    },
+    {
+      "id": "asset-missing",
+      "source": "src/components/home/wallet/passkey-asset-details.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-asset-missing",
+      "description": "An asset key the wallet does not know"
     },
     {
       "id": "tx-loading",
@@ -2837,6 +2925,216 @@
       "source": "src/components/home/wallet/passkey-hardware-page.tsx",
       "unreachable": "Needs a connected device (or a device emulator) to show the address on, which the visual run has none of.",
       "description": "The address check on the device: comparing, same address, another address"
+    },
+    {
+      "id": "own-keys-list",
+      "source": "src/components/home/wallet/passkey-ultra.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-list",
+      "description": "The explanation of DFX Ultra with the multisig wallets of the account, one of them not confirmed (phone)"
+    },
+    {
+      "id": "own-keys-list-desktop",
+      "source": "src/components/home/wallet/passkey-ultra.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-list-desktop",
+      "description": "The explanation of DFX Ultra with the multisig wallets of the account, one of them not confirmed (desktop)"
+    },
+    {
+      "id": "own-keys-setups",
+      "source": "src/components/home/wallet/passkey-ultra.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-setups",
+      "description": "The setup choice with the three setups of own keys, the one with three BitBox02 chosen (phone)"
+    },
+    {
+      "id": "own-keys-setups-desktop",
+      "source": "src/components/home/wallet/passkey-ultra.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-setups-desktop",
+      "description": "The setup choice with the three setups of own keys, the one with three BitBox02 chosen (desktop)"
+    },
+    {
+      "id": "own-keys-setup-three",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-setup.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-setup-three",
+      "description": "A new wallet of three BitBox02 before the first one is read"
+    },
+    {
+      "id": "own-keys-setup-shared",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-setup.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-setup-shared",
+      "description": "A new wallet of two BitBox02 and this wallet, whose key is listed, before the first BitBox02 is read"
+    },
+    {
+      "id": "own-keys-unsupported",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-parts.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-unsupported",
+      "description": "A new wallet in Firefox: the reason in place of the connect button"
+    },
+    {
+      "id": "own-keys-connecting",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-parts.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-connecting",
+      "description": "A new wallet while the browser asks for the BitBox02"
+    },
+    {
+      "id": "own-keys-connect-error",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-setup.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-connect-error",
+      "description": "A new wallet after the visitor closed the device chooser"
+    },
+    {
+      "id": "own-keys-setup-register",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-setup.tsx",
+      "unreachable": "Needs a connected BitBox02, which the visual run has none of. src/__tests__/passkey-hardware-multisig-*.test.tsx cover it.",
+      "description": "A new wallet whose three keys are read: compare them and add the wallet to each BitBox02"
+    },
+    {
+      "id": "own-keys-setup-proof",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-setup.tsx",
+      "unreachable": "Needs a connected BitBox02, which the visual run has none of. src/__tests__/passkey-hardware-multisig-*.test.tsx cover it.",
+      "description": "A new wallet that every BitBox02 holds: its confirmation with one of its keys, or «Not now»"
+    },
+    {
+      "id": "own-keys-setup-sheet",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-setup.tsx",
+      "unreachable": "Needs a connected BitBox02, which the visual run has none of. src/__tests__/passkey-hardware-multisig-*.test.tsx cover it.",
+      "description": "The end of a setup: the wallet sheet to copy or save, with the note where the wallet is not confirmed"
+    },
+    {
+      "id": "own-keys-add",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-add.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-add",
+      "description": "An existing multisig wallet by its descriptor, and the key of this wallet for another coordinator (phone)"
+    },
+    {
+      "id": "own-keys-add-desktop",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-add.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-add-desktop",
+      "description": "An existing multisig wallet by its descriptor, and the key of this wallet for another coordinator (desktop)"
+    },
+    {
+      "id": "own-keys-add-refused",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-add.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-add-refused",
+      "description": "A descriptor the page does not take, with the reason"
+    },
+    {
+      "id": "own-keys-add-keys",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-add.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-add-keys",
+      "description": "The three keys of an existing wallet before it is added"
+    },
+    {
+      "id": "own-keys-second-proof",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-proof.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-second-proof",
+      "description": "The confirmation with a second key of a wallet another wallet account uses"
+    },
+    {
+      "id": "own-keys-proof",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-proof.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-wallet-unconfirmed",
+      "description": "The confirmation with this wallet or with a BitBox02 (shown in own-keys-wallet-unconfirmed)"
+    },
+    {
+      "id": "own-keys-wallet",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-wallet.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-wallet",
+      "description": "A multisig wallet that can send: balance, history, Receive, Send, sheet and removal (phone)"
+    },
+    {
+      "id": "own-keys-wallet-desktop",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-wallet.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-wallet-desktop",
+      "description": "A multisig wallet that can send: balance, history, Receive, Send, sheet and removal (desktop)"
+    },
+    {
+      "id": "own-keys-wallet-unconfirmed",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-wallet.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-wallet-unconfirmed",
+      "description": "A multisig wallet that is not confirmed for this account: the confirmation in place of Send"
+    },
+    {
+      "id": "own-keys-wallet-prepared",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-wallet.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-wallet-prepared",
+      "description": "A multisig wallet with a prepared payment: Discard in place of Send"
+    },
+    {
+      "id": "own-keys-wallet-unconfirmed-coins",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-wallet.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-wallet-unconfirmed-coins",
+      "description": "A multisig wallet whose coins are not confirmed: why nothing can be sent"
+    },
+    {
+      "id": "own-keys-wallet-older",
+      "source": "src/components/home/wallet/passkey-hardware-multisig.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-wallet-older",
+      "description": "A multisig wallet that could not be loaded again: the data shown is older"
+    },
+    {
+      "id": "own-keys-wallet-not-loaded",
+      "source": "src/components/home/wallet/passkey-hardware-multisig.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-wallet-not-loaded",
+      "description": "A multisig wallet just added whose data could not be loaded, with «Try again»"
+    },
+    {
+      "id": "own-keys-offline",
+      "source": "src/components/home/wallet/passkey-hardware-multisig.tsx",
+      "unreachable": "The gate builds with walletOfflineView on (test.json), whose offline view of the desk takes the place of the page; src/__tests__/passkey-hardware-multisig.test.tsx covers it.",
+      "description": "A multisig wallet without the internet: own-key wallets are not available offline"
+    },
+    {
+      "id": "own-keys-receive",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-receive.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-receive",
+      "description": "The next receive address of a multisig wallet, with its check on a BitBox02"
+    },
+    {
+      "id": "own-keys-sheet",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-wallet.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-sheet",
+      "description": "The wallet sheet of a multisig wallet with its three keys"
+    },
+    {
+      "id": "own-keys-remove",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-wallet.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-remove",
+      "description": "The question before a multisig wallet is removed"
+    },
+    {
+      "id": "own-keys-remove-pending",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-wallet.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-remove-pending",
+      "description": "The removal wallet-api refuses while a payment of the wallet is not final"
+    },
+    {
+      "id": "own-keys-send-review",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-send.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-send-review",
+      "description": "The payment of a multisig wallet before any key signs: fee rate, change, and which keys sign (phone)"
+    },
+    {
+      "id": "own-keys-send-review-desktop",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-send.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-send-review-desktop",
+      "description": "The payment of a multisig wallet before any key signs: fee rate, change, and which keys sign (desktop)"
+    },
+    {
+      "id": "own-keys-send-second-key",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-send.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-send-second-key",
+      "description": "The payment this wallet has signed, waiting for a BitBox02: 1 of 2 signatures"
+    },
+    {
+      "id": "own-keys-send-device",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-send.tsx",
+      "unreachable": "Needs a connected BitBox02, which the visual run has none of. src/__tests__/passkey-hardware-multisig-*.test.tsx cover it.",
+      "description": "The payment of a multisig wallet at a BitBox02: check recipient, amount and fee there"
+    },
+    {
+      "id": "own-keys-send-again",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-send.tsx",
+      "unreachable": "Needs a payment signed by a BitBox02, which the visual run has none of. src/__tests__/passkey-hardware-multisig-*.test.tsx cover it.",
+      "description": "A payment with two signatures whose confirmation was not given: confirm again or cancel"
     },
     {
       "id": "home-outgoing",
@@ -4792,7 +5090,7 @@
       "id": "imports-kept-refused",
       "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
       "baseline": "passkey-imports.spec.ts-passkey-imports-kept-refused",
-      "description": "A payment from an import wallet-api refused without taking it (its prepare expired): nothing was sent, no Try again"
+      "description": "A payment from an import wallet-api refused without taking it (its confirmation is not valid): nothing was sent, no Try again"
     },
     {
       "id": "imports-kept-unknown-reason",
@@ -5453,6 +5751,120 @@
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "wallet-buy-flow.spec.ts-wallet-buy-confirm-error-off-1280",
       "description": "Step 2 after the confirmation failed, with the glass effect off (1280 × 720)"
+    },
+    {
+      "id": "wallet-swap-entry",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-swap-flow.spec.ts-wallet-swap-entry-390",
+      "description": "The entry Swap on the home of the wallet, shown only while wallet-api names a pair (feature dfxSwap)"
+    },
+    {
+      "id": "wallet-swap-empty",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-swap-flow.spec.ts-wallet-swap-empty-390",
+      "description": "/wallet/swap without an amount: both assets with their network, the Bitcoin balance, the main button disabled"
+    },
+    {
+      "id": "wallet-swap-form",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-swap-flow.spec.ts-wallet-swap-form-390",
+      "description": "/wallet/swap with an offer: the amount given, the amount received, the exchange rate"
+    },
+    {
+      "id": "wallet-swap-form-320",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-swap-flow.spec.ts-wallet-swap-form-320",
+      "description": "/wallet/swap with an offer, 320 × 568"
+    },
+    {
+      "id": "wallet-swap-form-fees",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-swap-flow.spec.ts-wallet-swap-form-fees-390",
+      "description": "/wallet/swap with an offer and its fees open"
+    },
+    {
+      "id": "wallet-swap-form-fees-1280",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-swap-flow.spec.ts-wallet-swap-form-fees-1280",
+      "description": "/wallet/swap with an offer and its fees open, 1280 × 720"
+    },
+    {
+      "id": "wallet-swap-loading",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-swap-flow.spec.ts-wallet-swap-loading-390",
+      "description": "/wallet/swap while the offer loads"
+    },
+    {
+      "id": "wallet-swap-min",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-swap-flow.spec.ts-wallet-swap-min-390",
+      "description": "/wallet/swap with an amount below the minimum the DFX API names"
+    },
+    {
+      "id": "wallet-swap-over",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-swap-flow.spec.ts-wallet-swap-over-390",
+      "description": "/wallet/swap with an amount above the balance"
+    },
+    {
+      "id": "wallet-swap-kyc",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-swap-flow.spec.ts-wallet-swap-kyc-390",
+      "description": "/wallet/swap when the account must be verified first, with the way to the wallet's verification"
+    },
+    {
+      "id": "wallet-swap-limit",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-swap-flow.spec.ts-wallet-swap-limit-390",
+      "description": "/wallet/swap above the trading limit of the account"
+    },
+    {
+      "id": "wallet-swap-dfx",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-swap-flow.spec.ts-wallet-swap-dfx-390",
+      "description": "/wallet/swap when DFX could not be reached: Try again as the main button"
+    },
+    {
+      "id": "wallet-swap-refused",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-swap-flow.spec.ts-wallet-swap-refused-390",
+      "description": "/wallet/swap when DFX makes no offer for this swap"
+    },
+    {
+      "id": "wallet-swap-expired",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-swap-flow.spec.ts-wallet-swap-expired-390",
+      "description": "/wallet/swap after the offer ran out: New offer as the main button"
+    },
+    {
+      "id": "wallet-swap-review",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-swap-flow.spec.ts-wallet-swap-review-390",
+      "description": "Check the swap: what it sends, what it gives, the rate and every fee"
+    },
+    {
+      "id": "wallet-swap-review-320",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-swap-flow.spec.ts-wallet-swap-review-320",
+      "description": "Check the swap, 320 × 568"
+    },
+    {
+      "id": "wallet-swap-done",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-swap-flow.spec.ts-wallet-swap-done-390",
+      "description": "The result of a swap: Sent to DFX, with what comes into the wallet and the way to the history"
+    },
+    {
+      "id": "wallet-swap-done-1280",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-swap-flow.spec.ts-wallet-swap-done-1280",
+      "description": "The result of a swap, 1280 × 720"
+    },
+    {
+      "id": "wallet-swap-send-error",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-swap-flow.spec.ts-wallet-swap-send-error-390",
+      "description": "Check the swap after a payment wallet-api refused"
     },
     {
       "id": "expert-desk-settings-off",

@@ -61,6 +61,36 @@
       "why": "the info banner the app loads at start"
     },
     {
+      "method": "OPTIONS",
+      "host": "dev.api.dfx.swiss",
+      "path": "/v1/language",
+      "why": "the CORS preflight a browser sends before the app's GET of the languages; it asks what is allowed and reads nothing (shared/preflight.spec.ts)"
+    },
+    {
+      "method": "OPTIONS",
+      "host": "dev.api.dfx.swiss",
+      "path": "/v1/country",
+      "why": "the CORS preflight a browser sends before the app's GET of the countries; it asks what is allowed and reads nothing (shared/preflight.spec.ts)"
+    },
+    {
+      "method": "OPTIONS",
+      "host": "dev.api.dfx.swiss",
+      "path": "/v1/fiat",
+      "why": "the CORS preflight a browser sends before the app's GET of the currencies; it asks what is allowed and reads nothing (shared/preflight.spec.ts)"
+    },
+    {
+      "method": "OPTIONS",
+      "host": "dev.api.dfx.swiss",
+      "path": "/v1/asset",
+      "why": "the CORS preflight a browser sends before the app's GET of the assets; it asks what is allowed and reads nothing (shared/preflight.spec.ts)"
+    },
+    {
+      "method": "OPTIONS",
+      "host": "dev.api.dfx.swiss",
+      "path": "/v1/setting/infoBanner",
+      "why": "the CORS preflight a browser sends before the app's GET of the info banner; it asks what is allowed and reads nothing (shared/preflight.spec.ts)"
+    },
+    {
       "method": "GET",
       "host": "dev.api.dfx.swiss",
       "path": "/v1/paymentLink/recipient",
@@ -155,6 +185,12 @@
       "host": "dev.api.dfx.swiss",
       "path": "/v1/wallet/bitcoin/Bitcoin/account",
       "why": "passkey wallet (the run's one wallet of the fixture runWallet, fixtures/environment.ts, for shared/wallet-*.spec.ts), a write (owner decision of 2026-12-27, dev only): the run's wallet names its Bitcoin account to wallet-api, which answers its balance; no transaction is prepared or sent"
+    },
+    {
+      "method": "POST",
+      "host": "dev.api.dfx.swiss",
+      "path": "/v1/wallet/ultra/Bitcoin/account",
+      "why": "passkey wallet (the run's one wallet of the fixture runWallet, fixtures/environment.ts, for shared/wallet-*.spec.ts), a write (owner decision of 2026-12-29, dev only) by its method only: the page of DFX Ultra reads the multisig wallets of the run's wallet, which holds none; nothing is stored"
     },
     {
       "method": "POST",
@@ -465,6 +501,36 @@
       "host": "api.dfx.swiss",
       "path": "/v1/setting/infoBanner",
       "why": "the info banner the app loads at start"
+    },
+    {
+      "method": "OPTIONS",
+      "host": "api.dfx.swiss",
+      "path": "/v1/language",
+      "why": "the CORS preflight a browser sends before the app's GET of the languages; it asks what is allowed and reads nothing (shared/preflight.spec.ts)"
+    },
+    {
+      "method": "OPTIONS",
+      "host": "api.dfx.swiss",
+      "path": "/v1/country",
+      "why": "the CORS preflight a browser sends before the app's GET of the countries; it asks what is allowed and reads nothing (shared/preflight.spec.ts)"
+    },
+    {
+      "method": "OPTIONS",
+      "host": "api.dfx.swiss",
+      "path": "/v1/fiat",
+      "why": "the CORS preflight a browser sends before the app's GET of the currencies; it asks what is allowed and reads nothing (shared/preflight.spec.ts)"
+    },
+    {
+      "method": "OPTIONS",
+      "host": "api.dfx.swiss",
+      "path": "/v1/asset",
+      "why": "the CORS preflight a browser sends before the app's GET of the assets; it asks what is allowed and reads nothing (shared/preflight.spec.ts)"
+    },
+    {
+      "method": "OPTIONS",
+      "host": "api.dfx.swiss",
+      "path": "/v1/setting/infoBanner",
+      "why": "the CORS preflight a browser sends before the app's GET of the info banner; it asks what is allowed and reads nothing (shared/preflight.spec.ts)"
     },
     {
       "method": "GET",

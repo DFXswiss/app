@@ -30,10 +30,13 @@ export function Button({
   children,
   ...button
 }: ButtonProps): JSX.Element {
+  // The spinner takes the place of the icon; without one it takes its room from the padding, so the width stays.
+  const needsRoom = small && loading && !icon && kind !== 'text';
+  const size = small ? ` ds-button-small${needsRoom ? ' ds-button-room' : ''}` : '';
   return (
     <button
       type={type}
-      className={`ds-button ds-button-${kind}${small ? ' ds-button-small' : ''}`}
+      className={`ds-button ds-button-${kind}${size}`}
       aria-busy={loading || undefined}
       onClick={press(loading, onClick)}
       {...button}

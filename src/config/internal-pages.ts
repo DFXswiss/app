@@ -3,7 +3,8 @@ import { FeatureFlags } from './feature-flags';
 // The staff pages by address: each entry is a page or a section, with every path below it. What decides which routes
 // the switch `internalPages` covers is the gate itself (switchInternalPages in src/App.tsx); this list tells the links
 // and redirects, which know only an address. src/__tests__/app-routes.test.tsx holds it to the routes behind the gate
-// in both directions, so a gated route that is missing here fails, and so does a customer page that is listed.
+// in both directions, so a gated route that is missing here fails, and so does a customer page that is listed. The one
+// gated route that is no entry is /hardware-key/approve, the exception of the switch.
 const INTERNAL_PAGES: readonly string[] = [
   '/admin/hardware-keys',
   '/blockchain/tx',

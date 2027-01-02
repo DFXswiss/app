@@ -342,6 +342,26 @@ describe('SupportDashboardScreen', () => {
     expect(queryFilterSelect('Department')).toBeNull();
   });
 
+  it('shows the origins of the customer on grouped and paged tabs', async () => {
+    mockGetIssueCounts.mockResolvedValue({ OnHold: 1, Canceled: 0, Completed: 0 });
+    mockGetIssueList.mockImplementation(async (params?: { states?: string; type?: string }) => {
+      if (params?.type === 'LimitRequest') return { data: [], total: 0 };
+      const customerOrigins = params?.states === 'OnHold' ? ['Tulip'] : ['Orchid'];
+      return {
+        data: [issue({ id: 1, name: 'Ticket', state: params?.states ?? 'Created', customerOrigins })],
+        total: 1,
+      };
+    });
+
+    render(<SupportDashboardScreen />);
+    await flushDebounce();
+    expect(screen.getByRole('img', { name: 'Origin: Orchid' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'OnHold (1)' }));
+    await flushDebounce();
+    expect(screen.getByRole('img', { name: 'Origin: Tulip' })).toBeInTheDocument();
+  });
+
   it('shows the App column with the ticket source on grouped and paged tabs, also for Support', async () => {
     const rowOf = (name: string): HTMLElement => screen.getByText(name).closest('tr') as HTMLElement;
     mockAuth.role = 'Support';

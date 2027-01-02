@@ -375,8 +375,8 @@ are in the handbook.
 The blocks without a look which they share with the wallet live in
 `src/components/home/wallet/passkey-glass/blocks.tsx`. The shared components import that file and never the other way
 round, because wallet files may import only what the wallet's import rule allows
-(`src/__tests__/passkey-wallet-api-only.test.ts`). The file holds no wallet logic, and a page never imports it itself;
-the design check enforces both.
+(`src/__tests__/passkey-wallet-api-only.test.ts`). The file holds no wallet logic, and a page never imports it itself.
+The design check enforces this, and that a page imports the folder of the shared components and no file in it.
 
 `node scripts/checks/design-rules.mjs` (`npm run design:check`) reads the shared components and every migrated page with
 what it imports, and names each value outside the tokens, each class of the old looks and each home-made control. What
@@ -692,8 +692,8 @@ White block for one subject: `surface`, radius `card`, padding `gutter`. A headi
 - **Disabled:** `disabled` fill, `secondary` label, `disabled` attribute. Never by opacity. Say nearby what is missing;
   when that is not obvious, leave the button active and show the field errors on press.
 - **Loading:** keeps its size and colour and its label, shows a 20px spinner in the colour of the label at the left, has
-  `aria-busy="true"` and ignores further presses. In a small button the spinner stands in the padding, in a text button
-  in front of the label.
+  `aria-busy="true"` and ignores further presses. In a small button the spinner stands 8px before the label, in place of
+  an icon or with its room taken evenly from the padding, so the width stays; in a text button it is added in front.
 - **Error:** the button returns to rest and a notice above it says what went wrong. When repeating is the next step, the
   primary says "Try again".
 - **Success of a small action:** the icon becomes a check for 2 seconds and a live region says "Copied".
@@ -720,13 +720,15 @@ the label. On a white card its fill is `ground` instead. The amount of an amount
 
 Looks like a text field with a chevron at the right. Use it for five or more options, and for fewer when an option has a
 second line or is too long to stand beside the others; for two to four short ones use a segmented choice. Long lists
-(countries, assets) have a search field at the top.
+(countries, assets) have a search field at the top. It has no clear cross, also not the one of the browser; it is empty
+each time the list opens.
 
 - The list is a menu: `surface`, radius `card`, shadow `menu`, 8px padding, 8px below the field and as wide. Options are
   at least 52px high with radius `inner`; the second line is `detail` in `secondary`.
 - **Option states:** hover and keyboard position `hover`, pressed `pressed`, selected `hover` with an `ink` check at
   the right.
-- **Open:** the chevron is turned; arrow keys move, Enter selects, Escape closes and returns the focus.
+- **Open:** the chevron is turned; arrow keys move, Enter selects, Escape closes it from everywhere in the control,
+  without closing a sheet around it, and returns the focus.
 - **Disabled, error, loading:** as the text field. **Empty:** one line "No results".
 - An action at the end of the list ("Add bank account") has a plus icon.
 - Several choices: the list stays open and every option has a check box.
@@ -832,7 +834,7 @@ For one short task or a confirmation that belongs to the page. What takes severa
 
 | It is                                            | Build it as                                                           |
 | ------------------------------------------------ | --------------------------------------------------------------------- |
-| A question or a short form over the page         | The shared `Sheet`, which is `Modal` with the variant `sheet`         |
+| A question or a short form over the page         | The shared `Sheet`, which opens the variant `dialog` of `Modal`       |
 | A list or form that takes the whole page's place | A page with an address; `Modal`'s `fullscreen` still has the old look |
 | A list of options or actions at a control        | A menu (Select, Overflow menu), no dialog                             |
 
@@ -840,11 +842,12 @@ Never by hand: `src/__tests__/overlay-contract.test.ts` refuses a layer, a porta
 "Overlays" in `CONTRIBUTING.md` is binding, with its screenshot of the open overlay on both widths.
 
 - **What `Modal` (`src/components/modal.tsx`) does for everybody:** an opaque surface, the close button at the top left
-  before the title, and closing by Escape. The variants `dialog` and `sheet` also close by a press beside the surface.
+  before the title, and closing by Escape. The variant `dialog` also closes by a press beside the surface.
   `closable={false}` turns all of these ways off.
-- **What only the sheet adds:** the focus starts on the close button, or in a field with `autoFocus`; the Tab key stays
-  inside; on closing, the focus returns to where it was. And the look below. The other variants have neither: they are
-  what pages that are not migrated show, and a migrated page does not use them.
+- **What only the shared `Sheet` adds** (`src/components/design`): the focus starts on the close button, or in a field
+  with `autoFocus`; the Tab key stays inside; on closing, the focus returns to where it was. While nothing in the sheet
+  can be used, its content has the focus. And the look below, which `design.css` sets over that of `dialog`, whose class
+  names are of the old look. `Modal` itself has neither, and a migrated page does not use it.
 - **Look:** on a phone from the bottom, 8px from the edges. From 640px on centred, `column.page` wide. Ground `ground`,
   radius `sheet`, shadow `sheet`, page behind under `veil`. The height follows the content and ends 24px below the top
   edge of the screen; then the content scrolls and the header stays. It comes with `surface-enter` and goes at once:

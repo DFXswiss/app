@@ -177,7 +177,7 @@ jest.mock('../contexts/wallet.context', () => ({
 import { AlreadyVerifiedLink } from '../components/already-verified-link';
 import { KycStatus } from '../components/kyc-status';
 import { QuoteErrorHint } from '../components/quote-error-hint';
-import { SessionUserProvider } from '../contexts/session-user.context';
+import { RETRY_DELAYS_MS, SessionUserProvider } from '../contexts/session-user.context';
 import HomeScreen from '../screens/home.screen';
 import KycScreen from '../screens/kyc.screen';
 
@@ -282,21 +282,39 @@ describe('the KYC status', () => {
     expect(offersLimit()).toBe(false);
 
     // The older answer replaces the SDK's user. Its age is unknown, so the grant is disputed until the load this starts
-    // has answered; that answer changes the handed-out user, so the KYC answer is confirmed again by the load of the
-    // next visit, and the grant stays on the visits after it.
+    // has answered; that load carries the mounted KYC answer, so its answer confirms it in the same view, and the grant
+    // stays on the visits after it without another load.
     await answer(1, user(false));
     expect(offersLimit()).toBe(false);
     expect(mockFetches).toHaveLength(4);
     await answer(3, user(true));
-    expect(offersLimit()).toBe(false);
+    expect(offersLimit()).toBe(true);
 
     await visitAgain();
+    expect(offersLimit()).toBe(true);
+    expect(mockFetches).toHaveLength(4);
+  });
+
+  // The load of the dispute fails: the mounted KYC status grants nothing, and a try of the dispute, at once when the
+  // browser is online again, confirms the KYC answer in the same view.
+  it('grants in the same view once a try of a failed dispute answers', async () => {
+    let answerKyc: (info: object) => void = () => undefined;
+    mockGetKycInfo.mockImplementationOnce(() => new Promise((resolve) => (answerKyc = resolve)));
+    await login(<KycStatus />);
+    await act(async () => mockSdk.reloadUser());
+    await act(async () => answerKyc(kycInfo(50)));
+    await settle();
+    await answer(2, user(true));
+    await answer(1, user(false));
+    await fail(3);
+    expect(offersLimit()).toBe(false);
+
+    await act(async () => window.dispatchEvent(new Event('online')));
+    await settle();
     expect(mockFetches).toHaveLength(5);
+    expect(offersLimit()).toBe(false);
     await answer(4, user(true));
     expect(offersLimit()).toBe(true);
-    await visitAgain();
-    expect(offersLimit()).toBe(true);
-    expect(mockFetches).toHaveLength(5);
   });
 
   // A grant, then a denial of the SDK, then a failed load: the old grant does not come back by itself, and the next
@@ -405,10 +423,37 @@ describe('the KYC status', () => {
     expect(mockFetches).toHaveLength(3);
   });
 
+  // The load of the mounted KYC answer failed: the same view asks again once the wait is over, without a new visit.
+  it('asks again for the mounted KYC answer after a failed load once the wait is over', async () => {
+    await login(<KycStatus />);
+    await fail(1);
+    expect(mockFetches).toHaveLength(2);
+
+    await act(async () => new Promise<void>((resolve) => setTimeout(resolve, RETRY_DELAYS_MS[0])));
+    await settle();
+    expect(mockFetches).toHaveLength(3);
+    expect(offersLimit()).toBe(false);
+    await answer(2, user(true));
+    expect(offersLimit()).toBe(true);
+  });
+
+  it.each([
+    ['the browser is online again', () => window.dispatchEvent(new Event('online'))],
+    ['the page is visible again', () => document.dispatchEvent(new Event('visibilitychange'))],
+  ])('asks again for the mounted KYC answer after a failed load at once when %s', async (_, event) => {
+    await login(<KycStatus />);
+    await fail(1);
+    await act(async () => event());
+    await settle();
+    expect(mockFetches).toHaveLength(3);
+    await answer(2, user(true));
+    expect(offersLimit()).toBe(true);
+  });
+
   // The SDK has its user, the KYC is complete, and the refresh fails while the first load of the provider still runs; that
-  // slower first load then answers with a grant. The failed reason counts as not loaded: the next visit loads the user
-  // again, and its answer offers the limit request.
-  it('loads the KYC answer again after its refresh failed and the slower first load answered', async () => {
+  // slower first load then answers with a grant. The failed reason counts as not loaded, and the answer changes the
+  // handed-out user: the same view asks again at once, and the answer of that load offers the limit request.
+  it('asks again for the KYC answer after its refresh failed and the slower first load answered', async () => {
     mockSdk.user = user(false);
     open(<KycStatus />);
     await settle();
@@ -416,9 +461,8 @@ describe('the KYC status', () => {
     await fail(1);
     await answer(0, user(true));
     expect(offersLimit()).toBe(false);
-
-    await visitAgain();
     expect(mockFetches).toHaveLength(3);
+
     await answer(2, user(true));
     expect(offersLimit()).toBe(true);
   });
@@ -467,7 +511,8 @@ describe('the KYC status', () => {
 
   // The other order of the login: the provider answers first and KycStatus asks for a fresh user before the SDK has one.
   // The SDK's user that arrives then is of unknown age, so the refresh's answer cannot be told newer than it: the provider
-  // loads once more, and the grant of that load counts for a newly approved customer.
+  // loads once more for the mounted KYC answer, and the grant of that load counts for a newly approved customer in the
+  // same view.
   it('offers the limit request of a newly approved customer when the SDK gets its first user while the refresh runs', async () => {
     open(<KycStatus />);
     await answer(0, user(false));
@@ -478,13 +523,9 @@ describe('the KYC status', () => {
     expect(mockFetches).toHaveLength(3);
     await answer(1, user(true));
     expect(offersLimit()).toBe(false);
-    // the answer that ends the dispute changes the handed-out user: the next visit confirms the KYC answer again
     await answer(2, user(true));
-    expect(offersLimit()).toBe(false);
-    await visitAgain();
-    expect(mockFetches).toHaveLength(4);
-    await answer(3, user(true));
     expect(offersLimit()).toBe(true);
+    expect(mockFetches).toHaveLength(3);
   });
 
   it('offers the limit request again when the SDK gets its first user after the refresh answered', async () => {
@@ -498,16 +539,13 @@ describe('the KYC status', () => {
     expect(mockFetches).toHaveLength(3);
     expect(offersLimit()).toBe(false);
     await answer(2, user(true));
-    expect(offersLimit()).toBe(false);
-    await visitAgain();
-    expect(mockFetches).toHaveLength(4);
-    await answer(3, user(true));
     expect(offersLimit()).toBe(true);
+    expect(mockFetches).toHaveLength(3);
   });
 
-  // A confirmed grant, then the SDK replaces its user with a downgrade: the dispute and its answer change the handed-out
-  // user, so a later visit with the same KYC answer loads the user again, and the fresh denial decides.
-  it('loads again on a later visit with the same KYC answer after a dispute replaced a granted user, and denies', async () => {
+  // A confirmed grant, then the SDK replaces its user with a downgrade: the load of the dispute carries the mounted KYC
+  // answer, and its fresh denial decides in the same view; a later visit with the same KYC answer loads nothing more.
+  it('denies in the same view when a dispute replaced a granted user and its load denies', async () => {
     await login(<KycStatus />);
     await answer(1, user(true));
     expect(offersLimit()).toBe(true);
@@ -515,18 +553,18 @@ describe('the KYC status', () => {
     await act(async () => mockSdk.set({ user: user(false) }));
     await settle();
     expect(mockFetches).toHaveLength(3);
+    expect(offersLimit()).toBe(false);
     await answer(2, user(false));
     expect(offersLimit()).toBe(false);
 
     await visitAgain();
-    expect(mockFetches).toHaveLength(4);
-    await answer(3, user(false));
+    expect(mockFetches).toHaveLength(3);
     expect(offersLimit()).toBe(false);
   });
 
-  // A confirmed denial, then the SDK replaces its user with a reapproval: the grant counts only once a later visit with
-  // the same KYC answer has loaded the user again.
-  it('loads again on a later visit with the same KYC answer after a dispute replaced a denied user, and grants', async () => {
+  // A confirmed denial, then the SDK replaces its user with a reapproval: the grant counts once the load of the dispute,
+  // which carries the mounted KYC answer, has answered, in the same view.
+  it('grants in the same view when a dispute replaced a denied user and its load grants', async () => {
     await login(<KycStatus />);
     await answer(1, user(false));
     expect(offersLimit()).toBe(false);
@@ -534,12 +572,12 @@ describe('the KYC status', () => {
     await act(async () => mockSdk.set({ user: user(true) }));
     await settle();
     expect(mockFetches).toHaveLength(3);
-    await answer(2, user(true));
     expect(offersLimit()).toBe(false);
+    await answer(2, user(true));
+    expect(offersLimit()).toBe(true);
 
     await visitAgain();
-    expect(mockFetches).toHaveLength(4);
-    await answer(3, user(true));
+    expect(mockFetches).toHaveLength(3);
     expect(offersLimit()).toBe(true);
   });
 });
@@ -597,7 +635,8 @@ describe('the passkey wallet page /wallet/kyc inside the home screen', () => {
   });
 
   // A load of the SDK replaces the wallet with the home screen's spinner and mounts the KYC screen again afterwards. With
-  // every step done and no grant the page still asks for no fresh user, so the new mount starts no further load.
+  // every step done and no grant the page still asks for no fresh user, so the new mount starts no further load; the
+  // SDK's new user disputes the provider's answer, whose one load leaves the SDK's loading flag and the page alone.
   it('mounts the page again after a load of the SDK without loading the user again', async () => {
     mockGetKycInfo.mockImplementation(async () => kycInfo(30));
     await login(<HomeScreen />, '/wallet/kyc');
@@ -615,7 +654,8 @@ describe('the passkey wallet page /wallet/kyc inside the home screen', () => {
 
     await settle();
     expect(mockSdk.loads).toBe(1);
-    expect(mockFetches).toHaveLength(2);
+    expect(mockFetches).toHaveLength(3);
+    expect(screen.queryByTestId('spinner')).not.toBeInTheDocument();
     expect(mockGetKycInfo).toHaveBeenCalledTimes(readsAfter);
   });
 });
@@ -675,5 +715,58 @@ describe('the link to an already verified account', () => {
     // the answer loaded for the session now is newer than the user the SDK kept since the first login
     await answer(2, user(false, 1, !a));
     expect(showsLink()).toBe(!a);
+  });
+
+  // A login without a user of the SDK: the SDK's first user and the provider's first answer are of unknown order. An older
+  // grant of the SDK never outweighs the provider's denial, in either order, and only the answer of a load started after
+  // the SDK's last user decides.
+  describe('after a login without a user of the SDK', () => {
+    function openLink(): void {
+      render(
+        <MemoryRouter>
+          <App>
+            <AlreadyVerifiedLink />
+          </App>
+        </MemoryRouter>,
+      );
+    }
+
+    it.each([
+      ['the denial first', true],
+      ['the older grant of the SDK first', false],
+    ])('shows no link of an older grant of the SDK beside a denial, with %s', async (_, isDenialFirst) => {
+      openLink();
+      if (isDenialFirst) await answer(0, user(false, 1, false));
+      await act(async () => mockSdk.set({ user: user(false, 1, true) }));
+      await settle();
+      if (!isDenialFirst) await answer(0, user(false, 1, false));
+      expect(showsLink()).toBe(false);
+      expect(mockFetches).toHaveLength(2);
+
+      await answer(1, user(false, 1, false));
+      expect(showsLink()).toBe(false);
+    });
+
+    it("follows every later replacement of the SDK's user, also back to its first one", async () => {
+      openLink();
+      const first = user(false, 1, false);
+      await act(async () => mockSdk.set({ user: first }));
+      await settle();
+      await answer(0, user(false, 1, false));
+      expect(mockFetches).toHaveLength(1);
+
+      await act(async () => mockSdk.set({ user: user(false, 1, true) }));
+      await settle();
+      await act(async () => mockSdk.set({ user: first }));
+      await settle();
+      expect(mockFetches).toHaveLength(3);
+      expect(showsLink()).toBe(false);
+
+      // the load started before the last replacement settles nothing, the one started after it decides
+      await answer(1, user(false, 1, true));
+      expect(showsLink()).toBe(false);
+      await answer(2, user(false, 1, true));
+      expect(showsLink()).toBe(true);
+    });
   });
 });

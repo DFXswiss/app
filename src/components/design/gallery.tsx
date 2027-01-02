@@ -56,6 +56,10 @@ const COUNTRIES = [
   { value: 'IT', label: 'Italy', detail: 'European Union' },
   { value: 'LI', label: 'Liechtenstein' },
 ];
+const ACCOUNTS = [
+  { value: 'CHF', label: 'Main account', detail: IBAN },
+  { value: 'EUR', label: 'Second account', detail: 'DE89 3704 0044 0532 0130 00' },
+];
 const ACTIONS = [
   { label: 'Open', icon: ICONS.next, onPress: idle },
   { label: 'Copy', icon: ICONS.copy, onPress: idle },
@@ -349,6 +353,13 @@ function RowParts(): JSX.Element {
             </UnfoldingRow>
           </Rows>
         </State>
+        <State name="With a select at its end">
+          <Rows>
+            <UnfoldingRow open title="Pay out">
+              <Select onCard label="Account" options={ACCOUNTS} value="CHF" onChange={idle} />
+            </UnfoldingRow>
+          </Rows>
+        </State>
         {forced(
           <Rows>
             <UnfoldingRow title="Details">
@@ -596,6 +607,7 @@ export function DesignGallery(): JSX.Element {
               <Button small kind="secondary">
                 Small
               </Button>
+              <Button kind="text">OK</Button>
               <IconButton label="Delete" icon={BIN} />
               <CopyButton name="Copy IBAN" text={IBAN} />
             </State>

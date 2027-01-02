@@ -337,6 +337,10 @@ export const ALLOWED_LOCAL_MODULES = [
   // The rules of the run's wallet (fixture runWallet of environment.ts, which imports it): the registration budget, the
   // marker decision and the texts of a refused wallet-api call. Pure functions, no import, no file, no request.
   'specs/fixtures/run-wallet.ts',
+  // What a failed test keeps about its page (environment.ts imports it): where the main frame went, the address and the
+  // headings the page shows, and a picture. It listens to a page, reads it and photographs it, and reads the app's
+  // route list and translation files; no request, no route, and of the page no text but a fixed text of the app.
+  'specs/fixtures/failure-evidence.ts',
   // The desk of the run's new wallet in the glass design: reads and clicks on the page a spec hands it, and one public GET
   // of wallet-api with the spec's own request fixture, so the guard checks both.
   'specs/fixtures/run-wallet-desk.ts',
@@ -348,6 +352,9 @@ export const ALLOWED_LOCAL_MODULES = [
   // selections and their answers; it chooses and saves nothing. It writes one local file per run, the marker of the run's
   // sign-in, in the directory `sign-ins` beside the output directory, and removes markers older than a day. No route.
   'specs/fixtures/test-customer.ts',
+  // The checks of the CORS preflight: one OPTIONS request per check to the API of the run, with the spec's own guarded
+  // request fixture. No page, no route, no file.
+  'specs/fixtures/preflight.ts',
 ];
 
 /**
@@ -748,8 +755,13 @@ const METHODS = ['GET', 'HEAD', 'OPTIONS', 'PUT', 'POST', 'PATCH', 'DELETE'];
  * ALLOWED_WRITES). PUT /v1/buy/quote, the public price quote, is no pure read (it can start a background price refresh
  * on the API that stores the price and, rarely, sends a monitoring mail), so it stays out until the owner decides; a
  * test-only stand-in list may name any method.
+ *
+ * OPTIONS is a read like GET and HEAD (RFC 9110: a safe method): it asks what a resource allows. It is the CORS
+ * preflight every browser sends before each call of the app, which the API answers before a request reaches a
+ * controller. As for every entry, each OPTIONS entry names its exact path and its reason, and the unit test pins the
+ * ones there are (test-environments.unit.spec.ts: the preflights of shared/preflight.spec.ts, nothing else).
  */
-export const REAL_ENVIRONMENT_METHODS = ['GET', 'HEAD'];
+export const REAL_ENVIRONMENT_METHODS = ['GET', 'HEAD', 'OPTIONS'];
 /**
  * The real environments whose list may also name writes (owner decision of 2026-12-27): dev only, for four tests of
  * the live check: the passkey wallet, which registers a fresh wallet and signs in at DFX on every run
@@ -1019,19 +1031,42 @@ function ms(value: number | null | undefined): number | null {
 /**
  * Fulfils a routed browser request with the guard's answer (fixtures/environment.ts): `finished` with `reason`, or
  * `aborted` when the browser no longer waits for it (the page closed, the request was cancelled), which is logged and
- * never thrown. `route` is Playwright's Route; only its fulfill is used.
+ * never thrown. `ended` runs only for a fulfill the route took: the guard reports the request as ended with it
+ * (requestEndedByGuard of network-quiet.ts), and a rejected fulfill has ended nothing. `route` is Playwright's Route;
+ * only its fulfill is used.
  */
 export async function fulfilOrAborted<Answer>(
   route: { fulfill: (answer: Answer) => Promise<void> },
   answer: Answer,
   reason: string | null,
+  ended?: () => void,
 ): Promise<{ outcome: 'finished' | 'aborted'; reason: string | null }> {
   try {
     await route.fulfill(answer);
-    return { outcome: 'finished', reason };
   } catch (error) {
     return { outcome: 'aborted', reason: `the browser no longer waited for the answer: ${(error as Error).message}` };
   }
+  ended?.();
+  return { outcome: 'finished', reason };
+}
+
+/**
+ * Aborts a routed browser request (fixtures/environment.ts): true when the route took the abort, false when it
+ * rejected it, which is never thrown. `ended` runs only for an abort the route took; after a rejected one nothing has
+ * ended the request, so it is not reported as ended. `route` is Playwright's Route; only its abort is used.
+ */
+export async function abortOrRejected(
+  route: { abort: (code?: string) => Promise<void> },
+  code: string,
+  ended?: () => void,
+): Promise<boolean> {
+  try {
+    await route.abort(code);
+  } catch {
+    return false;
+  }
+  ended?.();
+  return true;
 }
 
 /** One line per request: every key always present, a time nobody measured is null (never 0, never estimated). */

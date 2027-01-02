@@ -130,6 +130,7 @@ import {
   openSettingsGroup,
   openWallet,
   recoveryWords,
+  regtestAccountPartial,
   registerPasswordWallet,
   registerWallet,
   reloadUntilShown,
@@ -213,6 +214,7 @@ import {
   waitForAccountSynced,
   waitForChainTip,
   walletAccountOfCredential,
+  walletApiConfig,
   walletApiFeature,
   walletApiGet,
   resetPriceSeries,
@@ -1356,6 +1358,56 @@ test.describe('Passkey wallet with wallet-api', () => {
     await expectDesk(page);
   });
 
+  // The history names no address, so Receive tells by the receive index of wallet-api which payment answers the request.
+  it('Receive shows the note of a request with a payment to its address, and not with one to an earlier address', async ({
+    page,
+  }) => {
+    test.setTimeout(480_000);
+    const glass = followSwitch('walletGlassDesign');
+    await installPrfAuthenticator(page);
+    await openWallet(page);
+    await registerWallet(page, 'E2E receive note');
+    if (!glass) {
+      // Without the glass design Receive asks for no amount and keeps its address while a payment comes in.
+      const only = await openReceiveAddress(page);
+      await expect(walletPage(page, 'Receive').getByRole('button', { name: 'Set an amount' })).toHaveCount(0);
+      await payTo(only, 100_000);
+      await backToDesk(page, 'Receive');
+      await reloadUntilShown(page, page.getByRole('region', { name: 'History' }).getByText('+0.001 BTC'));
+      expect(await openReceiveAddress(page), 'wallet-api names the next address').not.toBe(only);
+      await expect(page.getByTestId('passkey-send-done')).toHaveCount(0);
+      return;
+    }
+    await expectEmptyWalletLoaded(page);
+    const done = page.getByTestId('passkey-send-done');
+    const amount = page.getByTestId('passkey-send-done-amount');
+    const leave = async () => {
+      await page.getByRole('button', { name: 'Done', exact: true }).click();
+      await expectDesk(page);
+    };
+    const earlier = await openReceiveAddress(page);
+    await payTo(earlier, 100_000);
+    await expectIncomingAfterFocus(page, 'Payment on its way');
+    await leave();
+
+    const address = await openReceiveAddress(page);
+    expect(address, 'wallet-api names the next address once the first one was paid').not.toBe(earlier);
+    await askForAmount(page, '0.002', 'Earlier address');
+    await payTo(earlier, 200_000);
+    await expectIncomingAfterFocus(page, 'Payment on its way');
+    await expect(amount).toHaveText('+0.002 BTC');
+    await expect(done).not.toContainText('Earlier address');
+    await leave();
+
+    expect(await openReceiveAddress(page), 'a payment to an earlier address uses up no other one').toBe(address);
+    await askForAmount(page, '0.003', 'This address');
+    await payTo(address, 300_000);
+    await expectIncomingAfterFocus(page, 'Payment on its way');
+    await expect(amount).toHaveText('+0.003 BTC');
+    await expect(done).toContainText('This address');
+    await leave();
+  });
+
   it('a payment to the receive address shows up, first unconfirmed, then confirmed', async ({ page }) => {
     // The failing price series waits for a run of the sync service's series jobs (every 10 minutes), and in another
     // run of this case on the same stack for one more before it; the three failures of the current price each wait
@@ -1385,10 +1437,13 @@ test.describe('Passkey wallet with wallet-api', () => {
     // wallet opens, on Reload data and through its live updates (on every wallet-api event, on each `ready` of the
     // stream, every 60 s while the stream is down, when the window gets the focus and when the tab becomes visible
     // again); the case reloads the data until the new state shows, so it does not depend on which of these brings it
-    // first. While portfolioHistory is off, the desk shows the total with the earlier balance chart, no chart of the
-    // portfolio and no asset list, and asks wallet-api for neither the portfolio nor the asset registry; the case then
-    // checks the history and the transaction page and ends before the valuation in another currency and the failing
-    // price source, which only the portfolio shows.
+    // first. While portfolioHistory is off, the desk shows no chart of the portfolio and no asset list, and asks wallet-api
+    // for neither the portfolio nor the asset registry. It says that the assets are not available and names no amount of
+    // the Bitcoin account. It shows that account's total with the earlier balance chart only where the account is the
+    // whole asset, not while wallet-api offers Lightning or another test network (regtestAccountPartial). The case then
+    // checks the history
+    // and the transaction page and ends before the valuation in another currency and the failing price source, which only
+    // the portfolio shows.
     const history = page.getByRole('region', { name: 'History' });
     const received = history
       .getByRole('button')
@@ -1407,11 +1462,24 @@ test.describe('Passkey wallet with wallet-api', () => {
         `SELECT asset_id, state, balance::text AS balance, value_chf FROM portfolio_holding WHERE wallet_account_id = $1`,
         [accountId],
       );
-    // portfolioHistory off: the total and the earlier balance chart, no chart of the portfolio, no asset list, and no
-    // request for the portfolio or the asset registry.
+    // portfolioHistory off: no chart of the portfolio, no asset list, and no request for the portfolio or the asset
+    // registry. The opened card says so and names no amount of the Bitcoin account. That account's total and the earlier
+    // balance chart, which the opened card holds, show only where the account is the whole asset. The caller has waited
+    // for the payment in the history, so the account has loaded.
     const expectNoPortfolio = async () => {
-      await reloadUntilShown(page, page.getByRole('button', { name: /^Total balance / }));
-      await reloadUntilShown(page, page.getByRole('img', { name: /^Balance over / }));
+      const balanceChart = page.getByRole('img', { name: /^Balance over / });
+      const partial = regtestAccountPartial(await walletApiConfig('loc'));
+      if (partial) {
+        await expect(page.getByRole('button', { name: /^Total balance Not available yet$/ })).toBeVisible();
+      } else {
+        await reloadUntilShown(page, page.getByRole('button', { name: /^Total balance \d/ }));
+      }
+      await page.getByRole('button', { name: 'Show wallet' }).click();
+      await expect(page.getByTestId('passkey-assets-error')).toHaveText('Assets not available');
+      await expect(page.locator('#passkey-wallet-details')).not.toContainText('BTC');
+      if (partial) await expect(balanceChart).toHaveCount(0);
+      else await expect(balanceChart).toBeVisible({ timeout: 30_000 });
+      await page.getByRole('button', { name: 'Hide wallet' }).click();
       await expect(page.getByRole('img', { name: /^Total balance over / })).toHaveCount(0);
       await expect(assets).toHaveCount(0);
       expect(
@@ -1602,7 +1670,8 @@ test.describe('Passkey wallet with wallet-api', () => {
     const device = await installPrfAuthenticator(page);
     await openWallet(page);
     await registerWallet(page, 'E2E send wallet');
-    if (switchOn('walletGlassDesign')) await expectEmptyWalletLoaded(page);
+    const glass = followSwitch('walletGlassDesign');
+    if (glass) await expectEmptyWalletLoaded(page);
     // The copies of the wallet say what was copied, visibly and to screen readers (DFXswiss/app#2111). The clipboard of
     // the page records what it was given, as the in-app browser test of Copy link does; also after the reloads below.
     const recordClipboard = () => {
@@ -1634,7 +1703,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     // The tile says it visibly; the sentence above is for screen readers (the receive page has no room for a line).
     await expect(receive.getByRole('button', { name: 'Not copied', exact: true })).toBeVisible();
     await page.evaluate(recordClipboard);
-    if (switchOn('walletGlassDesign')) {
+    if (glass) {
       // With an amount Receive hands over the standard payment link, and the payment shows while the page stays open:
       // on its way from the mempool, received once wallet-api saw its block.
       await askForAmount(page, '0.002', 'Stack run');
@@ -1643,6 +1712,8 @@ test.describe('Passkey wallet with wallet-api', () => {
       await payTo(address, 200_000);
       await expectIncomingAfterFocus(page, 'Payment on its way');
       await expect(page.getByTestId('passkey-send-done-amount')).toHaveText('+0.002 BTC');
+      // wallet-api named the next receive address with this payment, so it answers the request and its note stands here.
+      await expect(page.getByTestId('passkey-send-done')).toContainText('Stack run');
       await mineBlocks(1);
       await waitForChainTip(await blockCount());
       await expectIncomingAfterFocus(page, 'Payment received');
@@ -1702,6 +1773,8 @@ test.describe('Passkey wallet with wallet-api', () => {
 
     const done = page.getByTestId('passkey-send-done');
     await expect(done.getByRole('status')).toHaveText('Payment sent', { timeout: 60_000 });
+    // The browser title names the same outcome as the page.
+    await expect(page).toHaveTitle('Payment sent · DFX Web Wallet');
     await expect(done.getByText(shownAmount, { exact: true })).toBeVisible();
     await done.getByRole('button', { name: 'Copy transaction ID' }).click();
     await expect(done.getByTestId('passkey-send-copy-status')).toHaveText('Transaction ID copied');
@@ -1974,6 +2047,8 @@ test.describe('Passkey wallet with wallet-api', () => {
     await review.getByRole('button', { name: 'Confirm and send' }).click();
     const done = page.getByTestId('passkey-send-done');
     await expect(done.getByText('Payment sent, outcome open', { exact: true })).toBeVisible({ timeout: 90_000 });
+    // The browser title follows the page: it does not call an open outcome a sent payment.
+    await expect(page).toHaveTitle('Payment sent, outcome open · DFX Web Wallet');
     await expect(done.getByRole('alert')).toContainText('please do not pay again');
     await expect(page.getByText(/Nothing left your wallet|BroadcastRejected/)).toHaveCount(0);
     await expect(page.getByTestId('passkey-send-confirmed-error')).toHaveCount(0);
