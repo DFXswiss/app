@@ -4039,6 +4039,18 @@
       "description": "OpenCryptoPay: the review of taking the bitcoin of a payment back to an address of the own wallet"
     },
     {
+      "id": "ocp-recover-failed",
+      "source": "src/components/home/wallet/passkey-open-crypto-pay.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-ocp-recover-failed",
+      "description": "OpenCryptoPay: the bitcoin could not be taken back, with wallet-api's reason and Try again"
+    },
+    {
+      "id": "ocp-recover-unsent",
+      "source": "src/components/home/wallet/passkey-open-crypto-pay.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-ocp-recover-unsent",
+      "description": "OpenCryptoPay: the signed transaction that takes the bitcoin back was not taken, with Try again that hands the same one in"
+    },
+    {
       "id": "tx-ocp-reopen",
       "source": "src/components/home/wallet/passkey-tx-detail.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-tx-ocp-reopen",
@@ -4085,6 +4097,12 @@
       "source": "src/components/home/wallet/passkey-open-crypto-pay.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-ocp-paid",
       "description": "OpenCryptoPay: the paid on-chain payment with its transaction ID"
+    },
+    {
+      "id": "ocp-missing",
+      "source": "src/components/home/wallet/passkey-open-crypto-pay.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-ocp-missing",
+      "description": "OpenCryptoPay: an accepted payment that has not reached the Bitcoin network, with Take the bitcoin back"
     },
     {
       "id": "ocp-recovered",
