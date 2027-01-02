@@ -1,7 +1,8 @@
 /**
  * A changed answer of one endpoint, planted in the browser of a ci-only proof (master-data-proof.spec.ts,
  * test-customer-proof.spec.ts): the stack's real answer passes through a fault, and everything else stays real, so the
- * fault alone is what a check can fail on. And the one changed request of both proofs (loseAssetQuery).
+ * fault alone is what a check can fail on. And the one changed request of both proofs (loseAssetQuery), and a body
+ * given as text for the one endpoint whose answer may be empty (plantBody).
  *
  * Not a listed module (ALLOWED_LOCAL_MODULES of test-environments.ts): it reroutes a request, which no shared test may.
  */
@@ -43,6 +44,33 @@ export async function loseAssetQuery(page: Page): Promise<void> {
  */
 export async function endPlantedAnswers(page: Page): Promise<void> {
   await page.unrouteAll({ behavior: 'wait' });
+}
+
+/**
+ * Answers every GET of `path` with the status and the headers of the stack's real answer and the text `body` in place of
+ * its body, or with `status` in place of its status; counts the answers like plant. For an endpoint whose real answer
+ * may have no body at all (the info banner), which plant cannot read as JSON. `body` undefined keeps the real body.
+ */
+export async function plantBody(
+  page: Page,
+  path: string,
+  { body, status }: { body?: string; status?: number },
+): Promise<{ answers: number }> {
+  const planted = { answers: 0 };
+  await page.route(
+    (url) => url.pathname === path,
+    async (route) => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      const response: APIResponse = await route.fetch();
+      const headers = response.headers();
+      delete headers['content-length'];
+      delete headers['content-encoding'];
+      const real = await response.text();
+      planted.answers += 1;
+      await route.fulfill({ status: status ?? response.status(), headers, body: body ?? real });
+    },
+  );
+  return planted;
 }
 
 /**

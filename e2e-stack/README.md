@@ -673,14 +673,15 @@ the running stack has no route to the download.
   the user who has not confirmed yet. One instance is connected at a time.
 - A simulator confirms every prompt by itself. `new Display('a')` (`specs/fixtures/bitbox02-simulators.ts`) reads the
   screens it showed.
-- `BitBox02Page` (`specs/fixtures/bitbox02-page.ts`) runs a library of the maker alone, for what the app has no code for:
-  `@bitboxswiss/bitbox-api`, which `esbuild` bundles in the test process, or with `BitBox02Page.open(page, 'bitbox-api')`
-  the one of the app's BitBox02 sign-in. `package.json` pins both to the versions of the app, so change them together.
+- `BitBox02Page` (`specs/fixtures/bitbox02-page.ts`) runs a library of the maker alone, without the app's code:
+  `@bitboxswiss/bitbox-api`, which the app's signer uses and `esbuild` bundles in the test process, or with
+  `BitBox02Page.open(page, 'bitbox-api')` its predecessor, which the BitBox02 sign-in of the app still uses.
+  `package.json` pins both in the versions of the app, so change them together.
 - `@bitboxswiss/bitbox-api` 0.4.0 pins `bitcoinjs-lib` 7.0.1 exactly. npm lists the advisory GHSA-8vv3-6qpc-gpw6 for it,
   rated critical and fixed in 7.0.2: the check of the merkle root of a whole block can accept a forged list of
-  transactions. It stays as published, without an `overrides` entry, because the proofs have to run the maker's library
-  exactly as the maker publishes it. The library does not import that part (`Block`). The app
-  itself uses the library through `@dfx.swiss/wallet` and overrides `bitcoinjs-lib` below it with its own version.
+  transactions. It stays as published here, without an `overrides` entry, because the proofs have to run the maker's
+  library exactly as the maker publishes it. The library does not import that part (`Block`), and this installation
+  reaches no build of the product: the app's own `package.json` overrides the version (`docs/hardware-wallets.md`).
 
 `specs/bitbox02-simulator.spec.ts` holds the proofs of `docs/own-key-wallets.md`, section 8.2, on
 `@bitboxswiss/bitbox-api`, and proof 1 is in `specs/hardware-wallet.spec.ts`, whose second BitBox02 case connects `bitbox02-old` and whose third leaves the page while a request waits at `bitbox02-a` and connects it again. All proofs have passed but proof 6, a refusal on
@@ -933,7 +934,9 @@ Loading the config refuses a file of `specs/shared/` or one that is `true` for d
   (the checks of the languages, countries, currencies and assets, which `specs/master-data-proof.spec.ts` proves to
   fail on a 503, an empty list and a request for the assets without its query), `test-customer.ts` (the sign-in of the
   dedicated test customer, once per run and never a second time, which `specs/test-environments.unit.spec.ts` proves,
-  and the checks of its pages, which `specs/test-customer-proof.spec.ts` proves likewise); so no
+  and the checks of its pages, which `specs/test-customer-proof.spec.ts` proves likewise), `preflight.ts` (the check of
+  the CORS preflight, one `OPTIONS` request per test with the guarded request fixture, which
+  `specs/preflight.unit.spec.ts` proves to fail on a wrong answer); so no
   database helpers, test-data factories, seeding, `regtest.ts` or `api-client.ts`, and no module the list does not know
   yet), or takes
   from `routes.ts` anything but its read-only helpers (`recordVisitedRoute` writes);
@@ -967,7 +970,8 @@ To add a test to an environment:
    feature, `walletApiFeature(request, name)` (`GET /v1/wallet/config` of the run's wallet-api; the test stack's runs
    `loc`, whose features differ from dev's) from `../fixtures/environment`, and give it its topic annotations.
 2. Name every request it sends in that environment's list of `allowed-requests.json` (method, host, path, and what it
-   reads). The list of stg takes reads only (`GET`, `HEAD`), that of prd besides them exactly one write, the sign-in of
+   reads). The list of stg takes reads only (`GET`, `HEAD`, and `OPTIONS`, which only the CORS preflights of
+   `shared/preflight.spec.ts` use), that of prd besides them exactly one write, the sign-in of
    [the test customer](../docs/test-environments.md#the-dedicated-test-customer) (`ALLOWED_WRITES`); loading the config
    refuses every other one there. The list of dev may also name the writes of four tests: the passkey wallet, the key
    pair login, the company sign-in and the sign-in of dev's test customer

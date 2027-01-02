@@ -581,7 +581,10 @@
       "topics": ["passkey lightning"],
       "files": ["passkey-open-crypto-pay.spec.ts", "pl-lightning-address.spec.ts", "spark-lightning.spec.ts"]
     },
-    { "name": "e2e/master data", "files": ["master-data-proof.spec.ts", "shared/master-data.spec.ts"] },
+    {
+      "name": "e2e/master data",
+      "files": ["master-data-proof.spec.ts", "shared/master-data.spec.ts", "shared/preflight.spec.ts"]
+    },
     {
       "name": "e2e/navigation",
       "topics": ["navigation and layout", "home"],
@@ -938,6 +941,11 @@
         "wallet-glass-look.spec.ts",
         "wallet-sell-flow.spec.ts"
       ]
+    },
+    {
+      "name": "visual/passkey own keys",
+      "topics": ["wallet connections"],
+      "files": ["passkey-own-keys.spec.ts"]
     },
     {
       "name": "visual/passkey wallet states",

@@ -28,6 +28,7 @@ import {
   type StandInRun,
 } from './fixtures/environment-stand-in';
 import { evmSigner, randomPrivateKey } from './fixtures/evm-signer';
+import { PREFLIGHTS } from './fixtures/preflight';
 import { newRunId, RUN_ID_ENV, runId, syncsChain } from './fixtures/run-wallet';
 import {
   claimSignIn,
@@ -750,13 +751,13 @@ test.describe('allowed-requests.json', () => {
     for (const environment of REAL_ENVIRONMENTS) {
       for (const entry of lists[environment]) {
         const at = `${environment} ${entry.method} ${entry.host}${entry.path}`;
-        const read = ['GET', 'HEAD'].includes(entry.method);
+        const read = ['GET', 'HEAD', 'OPTIONS'].includes(entry.method);
         if (environment === 'stg') expect(read, at).toBe(true);
         else if (environment === 'prd' && !read) {
           expect(entry.why, at).toContain('a write (owner decision of 2026-12-31, prd: this one write only)');
         } else if (!read) {
           expect(entry.why, at).toMatch(
-            /a write \((owner decision of 2026-12-27|owner order of 2026-12-28), dev only\)/,
+            /a write \((owner decision of 2026-12-(27|29)|owner order of 2026-12-28), dev only\)/,
           );
         }
         const named = `${entry.host}${entry.path.endsWith('/*') ? entry.path.slice(0, -1) + 'x' : entry.path}`;
@@ -801,11 +802,11 @@ test.describe('allowed-requests.json', () => {
   test('the lists of stg and prd allow reads only, but for the one write of prd', () => {
     const quote = { method: 'PUT', host: 'api.dfx.swiss', path: '/v1/buy/quote', why: 'the price quote' };
     expect(checkAllowedList([quote], 'stg', true).errors).toEqual([
-      'stg[0] allows PUT /v1/buy/quote: this list allows reads only (GET, HEAD). A request that may write' +
+      'stg[0] allows PUT /v1/buy/quote: this list allows reads only (GET, HEAD, OPTIONS). A request that may write' +
         " or trigger anything needs the owner's decision first.",
     ]);
     expect(checkAllowedList([quote], 'prd', true, ALLOWED_WRITES.prd).errors).toEqual([
-      'prd[0] allows PUT /v1/buy/quote: this list allows reads only (GET, HEAD), and of the writes only' +
+      'prd[0] allows PUT /v1/buy/quote: this list allows reads only (GET, HEAD, OPTIONS), and of the writes only' +
         ' POST api.dfx.swiss/v1/auth/signIn. A request that may write' +
         " or trigger anything needs the owner's decision first.",
     ]);
@@ -849,11 +850,37 @@ test.describe('allowed-requests.json', () => {
     fs.rmSync(three, { force: true });
   });
 
+  test('the OPTIONS requests of the lists are the preflights of the preflight test, and nothing else', () => {
+    const lists = loadAllowedRequests();
+    const preflights = (environment: 'dev' | 'stg' | 'prd') =>
+      lists[environment].filter((entry) => entry.method === 'OPTIONS').map((entry) => `${entry.host}${entry.path}`);
+    // OPTIONS counts as a read (REAL_ENVIRONMENT_METHODS), so no rule of the lists stops a new entry: this list does.
+    const paths = PREFLIGHTS.map((check) => check.path);
+    expect(paths).toEqual(['/v1/language', '/v1/country', '/v1/fiat', '/v1/asset', '/v1/setting/infoBanner']);
+    expect(preflights('dev')).toEqual(paths.map((pathname) => `dev.api.dfx.swiss${pathname}`));
+    expect(preflights('prd')).toEqual(paths.map((pathname) => `api.dfx.swiss${pathname}`));
+    expect(preflights('stg')).toEqual([]);
+    for (const environment of ['dev', 'prd'] as const) {
+      for (const entry of lists[environment].filter((listed) => listed.method === 'OPTIONS')) {
+        expect(entry.why, `${environment} ${entry.path}`).toContain('the CORS preflight a browser sends');
+      }
+    }
+
+    // On prd, which sends reads only, the preflight leaves at its exact path; every other OPTIONS stays blocked.
+    const prd = resolveEnvironmentRun({ E2E_RUN_ENVIRONMENT: 'prd' });
+    const refused = (pathname: string) => refusal(prd, 'OPTIONS', `https://api.dfx.swiss${pathname}`);
+    expect(refused('/v1/country')).toBeUndefined();
+    expect(refused('/v1/asset?includePrivate=true')).toBeUndefined();
+    for (const pathname of ['/v1/country/x', '/v2/user', '/v1/auth/signIn', '/v1/buy/quote']) {
+      expect(refused(pathname)?.reason, pathname).toContain('not in the allowed requests');
+    }
+  });
+
   test('the one write of prd is the sign-in of the test customer, and every other write stays blocked', () => {
     const lists = loadAllowedRequests();
     const writes = (environment: 'stg' | 'prd') =>
       lists[environment]
-        .filter((entry) => !['GET', 'HEAD'].includes(entry.method))
+        .filter((entry) => !['GET', 'HEAD', 'OPTIONS'].includes(entry.method))
         .map((entry) => `${entry.method} ${entry.host}${entry.path}`);
     // The whole exception: a new write is a decision of the owner and a change of this list.
     expect(writes('prd')).toEqual(['POST api.dfx.swiss/v1/auth/signIn']);
@@ -933,7 +960,7 @@ test.describe('allowed-requests.json', () => {
   test('the writes of dev are exactly those of the passkey wallet, key pair login, company and test customer sign-in tests, and every other write stays blocked', () => {
     const dev = loadAllowedRequests().dev;
     const writes = dev
-      .filter((entry) => !['GET', 'HEAD'].includes(entry.method))
+      .filter((entry) => !['GET', 'HEAD', 'OPTIONS'].includes(entry.method))
       .map((entry) => `${entry.method} ${entry.host}${entry.path}`);
     // The whole exception, entry by entry: a new write is a decision of the owner and a change of this list.
     expect(writes.sort()).toEqual(
@@ -963,6 +990,9 @@ test.describe('allowed-requests.json', () => {
         'POST dev.api.dfx.swiss/v1/wallet/settings',
         'POST dev.api.dfx.swiss/v1/wallet/spark/identity-challenge',
         'POST dev.api.dfx.swiss/v1/wallet/spark/sign-requests/*',
+        // the page of DFX Ultra reads the multisig wallets of the account (shared/wallet-security.spec.ts; owner decision
+        // of 2026-12-29)
+        'POST dev.api.dfx.swiss/v1/wallet/ultra/Bitcoin/account',
         'PUT dev.api.dfx.swiss/v1/wallet/addresses',
         'PUT dev.api.dfx.swiss/v1/wallet/dfx-link',
         'PUT dev.api.dfx.swiss/v1/wallet/spark/session',
@@ -970,8 +1000,15 @@ test.describe('allowed-requests.json', () => {
     );
     // No write of dev covers all of wallet-api or all of the API.
     for (const entry of dev) {
-      if (['GET', 'HEAD'].includes(entry.method)) continue;
-      expect(['/*', '/v1/*', '/v1/wallet/*', '/v1/wallet/bitcoin/*', '/v1/wallet/spark/*']).not.toContain(entry.path);
+      if (['GET', 'HEAD', 'OPTIONS'].includes(entry.method)) continue;
+      expect([
+        '/*',
+        '/v1/*',
+        '/v1/wallet/*',
+        '/v1/wallet/bitcoin/*',
+        '/v1/wallet/spark/*',
+        '/v1/wallet/ultra/*',
+      ]).not.toContain(entry.path);
     }
     const sent = (method: string, pathname: string) =>
       allowedEntry(dev, method, `https://dev.api.dfx.swiss${pathname}`, true);
@@ -981,6 +1018,7 @@ test.describe('allowed-requests.json', () => {
     expect(sent('POST', '/v1/wallet/register/finish')).toBeDefined();
     expect(sent('POST', '/v1/wallet/bitcoin/Bitcoin/account')).toBeDefined();
     expect(sent('POST', '/v1/wallet/spark/sign-requests/3b1ab3bc-554e-4e8b-9e05-c3a90d226854/answer')).toBeDefined();
+    expect(sent('POST', '/v1/wallet/ultra/Bitcoin/account')).toBeDefined();
     expect(sent('POST', '/v1/wallet/settings')).toBeDefined();
     expect(sent('POST', '/v1/wallet/diagnostics')).toBeDefined();
     expect(sent('POST', '/v1/wallet/destination')).toBeDefined();
@@ -997,6 +1035,12 @@ test.describe('allowed-requests.json', () => {
       ['POST', '/v1/wallet/bitcoin/Bitcoin/outgoing/abc/speed-up'],
       ['POST', '/v1/wallet/bitcoin/Testnet/account'],
       ['POST', '/v1/wallet/bitcoin/Bitcoin/account/x'],
+      ['POST', '/v1/wallet/ultra/Bitcoin/account/x'],
+      ['POST', '/v1/wallet/ultra/BitcoinTestnet3/account'],
+      ['POST', '/v1/wallet/ultra/Bitcoin/descriptor'],
+      ['POST', '/v1/wallet/ultra/Bitcoin/descriptor/challenge'],
+      ['POST', '/v1/wallet/ultra/Bitcoin/descriptor/delete'],
+      ['POST', '/v1/wallet/ultra/Bitcoin/prepare'],
       ['POST', '/v1/wallet/settings/x'],
       ['POST', '/v1/wallet/revoke/begin'],
       ['POST', '/v1/wallet/revoke/finish'],
