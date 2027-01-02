@@ -349,6 +349,8 @@ describe('a payment that comes in while Receive is open', () => {
     const sentBefore = { ...sent, confirmed: true };
     await again('bitcoin', { history: [sentBefore, old], onDone });
     expect(screen.queryByTestId('passkey-send-done')).toBeNull();
+    // Once more, so that the own payment is no new one any more, whose change could still use the address.
+    await again('bitcoin', { history: [sentBefore, old], onDone });
 
     await again('bitcoin', { history: [fresh, sentBefore, old], receiveIndex: 1, onDone });
     const done = screen.getByTestId('passkey-send-done');
@@ -1163,6 +1165,61 @@ describe('a payment that comes in while Receive is open', () => {
     const { again } = await show('bitcoin', { history: [{ ...sent, confirmed: true }, old] });
     await ask('0.0005', 'Tea');
     await again('bitcoin', { history: [fresh, sent, old], receiveIndex: 1 });
+    expect(screen.getByTestId('passkey-send-done')).toHaveTextContent('+0.0005 BTC');
+    expect(screen.getByTestId('passkey-send-done')).not.toHaveTextContent('Tea');
+  });
+
+  it('shows no note in the answer after one that listed a new own payment, also with its block', async () => {
+    const own = { ...sent, confirmed: true };
+    const { again } = await show('bitcoin', { history: [old] });
+    await ask('0.0005', 'Tea');
+    await again('bitcoin', { history: [own, old] });
+    // wallet-api can count the change of the own payment only now.
+    await again('bitcoin', { history: [fresh, own, old], receiveIndex: 1 });
+    expect(screen.getByTestId('passkey-send-done')).toHaveTextContent('+0.0005 BTC');
+    expect(screen.getByTestId('passkey-send-done')).not.toHaveTextContent('Tea');
+  });
+
+  it('shows the note beside an own payment with its block that stood there from the start', async () => {
+    const own = { ...sent, confirmed: true };
+    const { again } = await show('bitcoin', { history: [own, old] });
+    await ask('0.0005', 'Tea');
+    await again('bitcoin', { history: [fresh, own, old], receiveIndex: 1 });
+    expect(screen.getByTestId('passkey-send-done')).toHaveTextContent('Tea');
+  });
+
+  it('shows no note with a payment that can be a raised fee when a third one came back together with the first', async () => {
+    const third: IncomingRow = { ...fresh, txid: 'third', netAmount: 7000 };
+    const { again } = await show('bitcoin', { history: [old] });
+    await ask('0.0005', 'Tea');
+    await again('bitcoin', { history: [fresh, old], receiveIndex: 1 });
+    await again('bitcoin', { history: [old] });
+    await again('bitcoin', { history: [fresh, third, old], receiveIndex: 1 });
+    expect(screen.getByTestId('passkey-send-done')).toHaveTextContent('Tea');
+    // The third one can have paid the address of the request too, and this one an earlier address.
+    await again('bitcoin', { history: [{ ...fresh, txid: 'other' }, third, old], receiveIndex: 1 });
+    expect(screen.getByTestId('passkey-send-done')).toHaveTextContent('+0.0005 BTC');
+    expect(screen.getByTestId('passkey-send-done')).not.toHaveTextContent('Tea');
+  });
+
+  it('shows no note with a payment that used up the address after the one of the request', async () => {
+    const { again } = await show('bitcoin', { history: [old] });
+    await ask('0.0005', 'Tea');
+    await again('bitcoin', { history: [fresh, old], receiveIndex: 1 });
+    expect(screen.getByTestId('passkey-send-done')).toHaveTextContent('Tea');
+    await again('bitcoin', { history: [{ ...fresh, txid: 'other' }, old], receiveIndex: 2 });
+    expect(screen.getByTestId('passkey-send-done')).toHaveTextContent('+0.0005 BTC');
+    expect(screen.getByTestId('passkey-send-done')).not.toHaveTextContent('Tea');
+  });
+
+  it('shows no note when an answer that names no receive address listed another new payment before', async () => {
+    const before: IncomingRow = { ...fresh, txid: 'before', netAmount: 7000 };
+    const { again } = await show('bitcoin', { history: [old] });
+    await ask('0.0005', 'Tea');
+    // This one paid the address of the request, which only the next answer tells.
+    await again('bitcoin', { history: [before, old], unnamed: true });
+    await again('bitcoin', { history: [fresh, before, old], receiveIndex: 1 });
+    await again('bitcoin', { history: [fresh, old] });
     expect(screen.getByTestId('passkey-send-done')).toHaveTextContent('+0.0005 BTC');
     expect(screen.getByTestId('passkey-send-done')).not.toHaveTextContent('Tea');
   });
