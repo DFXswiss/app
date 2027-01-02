@@ -17,9 +17,9 @@ Pushing to `develop` starts three workflows, [DEV CI/CD](../.github/workflows/de
 release PR runs no PR CI of its own and shows the checks of the push runs of its head. Auto Release PR checks both
 release pairs and opens missing PRs. An existing PR updates independently of that job.
 
-The measurement below is from before PR CI ran on this push. PR CI adds the following. These are estimates: the steps
-measured in test VMs with 4 cores (tr-ddbdebd6e094, tr-09ab348470f5), and about 25 s per job for the checkout, Node.js and
-the saved packages.
+The measurement below is from before PR CI ran on this push and before eslint got a job of its own in DEV CI/CD. Both add
+the following. These are estimates: the steps measured in test VMs with 4 cores (tr-ddbdebd6e094, tr-09ab348470f5), and
+about 25 s per job for the checkout, Node.js and the saved packages.
 
 | Job                              | Seconds                                                                        |
 | -------------------------------- | ------------------------------------------------------------------------------ |
@@ -27,7 +27,8 @@ the saved packages.
 | `Type check and route ownership` | about 115: 40 for the types, 50 for the route ownership                        |
 | `Unit tests`, three parts        | about 95 without a test, up to about 315 for the whole suite (Jest itself 222) |
 | `Build and test`                 | about 5                                                                        |
-| **Sum with the 337 below**       | **about 680 without a test, up to about 900 with the whole suite**             |
+| `Lint` of DEV CI/CD              | about 53 for its checkout and packages; its eslint is part of the 337 below    |
+| **Sum with the 337 below**       | **about 735 without a test, up to about 955 with the whole suite**             |
 
 So this push exceeds the budget of 600 s, as it did before. The parts run side by side so that a run ends in time
 ([workflow table](ci-workflows.md)); each of them costs a start of its own, about 30 s, and the saved packages and the route
@@ -38,7 +39,7 @@ Jest runs in its scope.
 After a change of a package file there are no saved packages yet, so every job but the summary installs them. The saved
 downloads of an earlier run roughly halve that installation (13 s instead of 23 s in a test VM, tr-76414dfff7d3). On a
 GitHub runner this is an estimated 35 s more per job. The first run with the whole suite and nothing saved took
-between about 4 and 5.5 minutes from its start to its end (run 53288271400).
+4:43 minutes from its start to its end and 983 s of runner time (run 53288271400).
 
 For [commit 239daaf](https://github.com/DFXswiss/app/commit/239daaf59621058155ffff9401c1ae386289cc00), the merge of
 #2298, and the then open [release PR #2289](https://github.com/DFXswiss/app/pull/2289) on 2026-12-19, the three runs
@@ -62,8 +63,9 @@ not guarantee that a later push stays within the budget.
 | Release source branch | Release source branch |      23 |
 | **Total**             |                       | **337** |
 
-`Lint and build` installs the packages once, runs eslint and builds the app and the widget. `Deploy to DEV` starts
-only after it succeeded. This push ran no Jest test. All four jobs are first attempts and succeeded.
+`Lint and build` installed the packages once, ran eslint and built the app and the widget. Since then `Lint` and
+`Build` are two jobs side by side. `Deploy to DEV` starts only after both succeeded. This push ran no Jest test. All four
+jobs are first attempts and succeeded.
 
 Only the runs this push and its release PR update started count. The Actions list of the same SHA keeps growing with
 runs of other events, and those do not belong to this total. Examples are the cancellation runs of a branch that
@@ -81,8 +83,8 @@ the commit statuses of `Lint and Markdown format` and `Build and test`; the seco
 more call and no job of its own.
 
 A push to `develop` runs the light checks again, with Jest in the scope of what changed since the newest earlier commit
-whose `Build and test` passed. A push to `staging` runs no Jest. The deploy workflow of each lints and builds, then
-deploys.
+whose `Build and test` passed. A push to `staging` runs no Jest. The deploy workflow of each runs eslint
+beside the builds and deploys only when both passed; that of `staging` runs a smoke test after the deploy.
 
 A push to `main` runs no Jest and no build. Its `Build and test` passes only when the release gate passed on its tree,
 and otherwise fails.
@@ -93,31 +95,33 @@ These are estimates, not measured sums. Their basis is the mean active times of 
 2026-12-17 (up to 20 runs per workflow: overlapping successful jobs counted once, no waiting for a runner) and, for the
 jobs of PR CI, the estimates above.
 
-| Event                       | Job                                             | Seconds                                                                      |
-| --------------------------- | ----------------------------------------------- | ---------------------------------------------------------------------------- |
-| Pull request into `develop` | `Lint and Markdown format`                      | about 130                                                                    |
-|                             | `Type check and route ownership`                | about 115                                                                    |
-|                             | `Unit tests`, three parts                       | about 95 without a test, up to about 315 for the whole suite                 |
-|                             | `Build and test`                                | about 5                                                                      |
-|                             | `Announce the light checks`                     | about 10, assumed: one call per status                                       |
-|                             | `Report the light checks`                       | about 10, assumed: one call per status                                       |
-|                             | Code Quality (GitHub-managed)                   | 122                                                                          |
-|                             | **Sum**                                         | **about 490 without a test, up to about 710 with the whole suite**           |
-| Push to `staging`           | `Lint and build`                                | about 285: the mean of STG CI/CD, 318, without its deploy job                |
-|                             | `Deploy to STG`                                 | about 33, as `Deploy to DEV` above, which lacks its last step, a short check |
-|                             | `Create Release PR`                             | 24                                                                           |
-|                             | `Release source branch`                         | 21                                                                           |
-|                             | `release gate`                                  | 12                                                                           |
-|                             | **Sum**                                         | **about 375**                                                                |
-| Push to `main`              | `Lint and Markdown format`                      | about 130                                                                    |
-|                             | `Type check and route ownership`, no type check | about 75                                                                     |
-|                             | `Unit tests`, which only look for evidence      | about 90, assumed: three times a checkout of up to 19 and a few calls        |
-|                             | `Build and test`                                | about 5                                                                      |
-|                             | **Sum**                                         | **about 300**                                                                |
+| Event                       | Job                                             | Seconds                                                                  |
+| --------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------ |
+| Pull request into `develop` | `Lint and Markdown format`                      | about 130                                                                |
+|                             | `Type check and route ownership`                | about 115                                                                |
+|                             | `Unit tests`, three parts                       | about 95 without a test, up to about 315 for the whole suite             |
+|                             | `Build and test`                                | about 5                                                                  |
+|                             | `Announce the light checks`                     | about 10, assumed: one call per status                                   |
+|                             | `Report the light checks`                       | about 10, assumed: one call per status                                   |
+|                             | Code Quality (GitHub-managed)                   | 122                                                                      |
+|                             | **Sum**                                         | **about 490 without a test, up to about 710 with the whole suite**       |
+| Push to `staging`           | `Lint`                                          | about 86: checkout 19, packages 34, eslint 33                            |
+|                             | `Build`                                         | about 252: the mean of STG CI/CD, 318, without its deploy job and eslint |
+|                             | `Deploy to STG`                                 | about 33, as `Deploy to DEV` above                                       |
+|                             | `Verify STG`                                    | about 10, assumed; at most 75                                            |
+|                             | `Create Release PR`                             | 24                                                                       |
+|                             | `Release source branch`                         | 21                                                                       |
+|                             | `release gate`                                  | 12                                                                       |
+|                             | **Sum**                                         | **about 438**                                                            |
+| Push to `main`              | `Lint and Markdown format`                      | about 130                                                                |
+|                             | `Type check and route ownership`, no type check | about 75                                                                 |
+|                             | `Unit tests`, which only look for evidence      | about 90, assumed: three times a checkout of up to 19 and a few calls    |
+|                             | `Build and test`                                | about 5                                                                  |
+|                             | **Sum**                                         | **about 300**                                                            |
 
-With saved packages PR CI alone stays within the budget of 600 s with the whole Jest suite, at about 585 s; without them it
-takes about 760 s. With Code Quality such a pull request exceeds the budget by about 110 s, or about 285 s without saved
-packages. Counted with the same measurements it was about 800 s before the parts: the route
+By these estimates PR CI alone stays within the budget of 600 s with saved packages and the whole Jest suite, at about
+585 s, and exceeds it by about 110 s together with Code Quality. The one run measured so far had no saved packages and
+took 983 s, so with Code Quality about 505 s over the budget. Counted with the same measurements it was about 800 s before the parts: the route
 ownership tests ran one after another (138 s) and two jobs installed the packages. The two status jobs are 20 s of it.
 They are kept, because GitHub counts no check run of a dispatch.
 
