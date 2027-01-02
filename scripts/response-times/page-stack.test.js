@@ -387,6 +387,39 @@ test('options that need one the build switches off do not stop it', (t) => {
   }
 });
 
+test('a file the configuration does not list is built when another one imports it', (t) => {
+  const { load } = buildColumns(t, {
+    'src/main.ts': "export { Outer } from '../outside/outer';",
+    'outside/outer.ts': `
+      import { Column } from '../src/column';
+      import type { Text } from '../src/types';
+      import { inner } from './inner';
+      export class Outer { static inner = inner; @Column() text: Text; }`,
+    'outside/inner.ts': 'export const inner = 1;',
+  });
+  assert.equal(load('main.js').text, String);
+
+  const lone = { 'src/main.ts': `import '${path.join(os.tmpdir(), 'page-stack-lone')}';` };
+  fs.writeFileSync(path.join(os.tmpdir(), 'page-stack-lone.ts'), 'export {};');
+  t.after(() => fs.rmSync(path.join(os.tmpdir(), 'page-stack-lone.ts')));
+  assert.throws(() => buildColumns(t, lone), /page-stack-lone\.ts is imported, but outside the API/);
+});
+
+test('a package is read as the import of each file finds it', (t) => {
+  const exported = { import: { types: './import.d.mts' }, require: { types: './require.d.cts' } };
+  const files = {
+    'src/late.ts': "export {}; void import('dual');",
+    'src/thing.entity.ts': `
+      import { Column } from './column';
+      export class Thing { @Column() dual: Dual; }`,
+    'node_modules/dual/package.json': JSON.stringify({ name: 'dual', version: '1.0.0', exports: { '.': exported } }),
+    'node_modules/dual/import.d.mts': 'export {}; declare global { type Dual = string; }',
+    'node_modules/dual/require.d.cts': 'export {}; declare global { type Dual = number; }',
+  };
+  const { load } = buildColumns(t, files, { module: 'nodenext', moduleResolution: 'nodenext' });
+  assert.equal(load('thing.entity.js').dual, String);
+});
+
 test('the type of an imported name is read from what is there at run time', () => {
   assert.equal(typeOf(Map), Map);
   assert.equal(typeOf({ A: 'a' }), String);

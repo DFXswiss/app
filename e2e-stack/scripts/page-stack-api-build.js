@@ -29,7 +29,8 @@ function withTypes(code) {
 // Translates the files with a decorated field, as every database column is, the way the full type check does: TypeScript
 // reads all they import and names the type of each field itself, also of one imported with `import type`, of which
 // nothing is left at run time. It checks these files and what they use of the API, also its declaration files, because a
-// type it does not find would otherwise pass as `any`. Gives the code of each file with a decorated field.
+// type it does not find would otherwise pass as `any`. Gives the code of each file with a decorated field, and the files
+// of the API that are imported, but not listed in its configuration.
 function translateWithTypes(ts, fileNames, options) {
   const fieldsOf = (node) => {
     const isField = ts.isPropertyDeclaration(node) || ts.isAccessor(node);
@@ -55,9 +56,9 @@ function translateWithTypes(ts, fileNames, options) {
       ts.isImportTypeNode(node) && node.argument.literal, // `import('…').Type`
       isImportCall && node.arguments[0],
     ];
-    const texts = names.filter((found) => found && ts.isStringLiteralLike(found)).map(({ text }) => text);
-    ts.forEachChild(node, (child) => void texts.push(...importsOf(child)));
-    return texts;
+    const literals = names.filter((found) => found && ts.isStringLiteralLike(found));
+    ts.forEachChild(node, (child) => void literals.push(...importsOf(child)));
+    return literals;
   };
   const cache = ts.createModuleResolutionCache(process.cwd(), (name) => name, options);
   const listed = new Set(fileNames);
@@ -65,9 +66,14 @@ function translateWithTypes(ts, fileNames, options) {
   // API imports it.
   const others = new Set();
   const isNeeded = (file) => {
-    const source = ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), options.target);
+    const impliedNodeFormat = ts.getImpliedNodeFormatForFile(file, undefined, ts.sys, options);
+    const format = { languageVersion: options.target, impliedNodeFormat };
+    const source = ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), format, true);
     for (const name of importsOf(source)) {
-      const found = ts.resolveModuleName(name, file, options, ts.sys, cache).resolvedModule?.resolvedFileName;
+      // A package can hold other types for `import` than for `require`.
+      const mode = ts.getModeForUsageLocation(source, name, options);
+      const { resolvedModule } = ts.resolveModuleName(name.text, file, options, ts.sys, cache, undefined, mode);
+      const found = resolvedModule?.resolvedFileName;
       if (/\.[cm]?tsx?$/.test(found) && !listed.has(found)) others.add(found);
     }
     return isGlobal(source) || fieldsOf(source).length > 0;
@@ -99,7 +105,7 @@ function translateWithTypes(ts, fileNames, options) {
     program.emit(source, (_, text) => codes.set(source.fileName, text));
     assert(codes.has(source.fileName), `${source.fileName}: TypeScript gives no code`);
   }
-  return codes;
+  return { codes, unlisted: sources.map(({ fileName }) => fileName).filter((name) => !listed.has(name)) };
 }
 
 // The files and the options of the build. Apart from `build`, so the memory of its check is free again afterwards.
@@ -136,11 +142,12 @@ function build(root) {
     fs.writeFileSync(file, text);
   };
 
-  const files = fileNames.filter((name) => /(?<!\.d)\.ts$/.test(name));
-  const codes = translateWithTypes(ts, fileNames, options);
+  const { codes, unlisted } = translateWithTypes(ts, fileNames, options);
+  const files = [...fileNames, ...unlisted].filter((name) => /(?<!\.d)\.ts$/.test(name));
   const translateAlone = (file) =>
     ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: options, fileName: file }).outputText;
   for (const file of files) {
+    assert(!path.relative(root, file).startsWith('..'), `${file} is imported, but outside the API`);
     const target = path.join(root, 'dist', path.relative(root, file)).replace(/\.ts$/, '.js');
     write(target, codes.get(file) ?? withTypes(translateAlone(file)));
   }
