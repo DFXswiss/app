@@ -61,6 +61,8 @@ interface SeenPayments {
   // How often a history was looked at: the time `came` and `blocked` are told in.
   readonly looks: number;
   readonly txids: ReadonlySet<string>;
+  // Those that had their block. They never leave the chain, so one that is gone was pushed out of a list that was cut.
+  readonly inBlock: ReadonlySet<string>;
   // The incoming ones by txid, in the order they came in.
   readonly incoming: ReadonlyMap<string, SeenPayment>;
   // The first complete history was not cut, so every payment outside it is a later one. Undefined until it is there.
@@ -82,21 +84,34 @@ interface SeenPayment {
   readonly beside: ReadonlySet<string>;
 }
 
-const NOTHING_SEEN: SeenPayments = { looks: 0, txids: new Set(), incoming: new Map(), announced: [] };
+const NOTHING_SEEN: SeenPayments = {
+  looks: 0,
+  txids: new Set(),
+  inBlock: new Set(),
+  incoming: new Map(),
+  announced: [],
+};
 
 function see(seen: SeenPayments, history: readonly IncomingRow[], complete: boolean, whole: boolean): SeenPayments {
   const known = seen.whole === undefined;
   const now = seen.looks + 1;
   const txids = history.map((row) => row.txid);
   const lastSeen = txids.reduce((last, txid, index) => (seen.txids.has(txid) ? index : last), -1);
+  // wallet-api lists the newest first and cuts at the end. So once a seen payment with its block is pushed out, every row
+  // still here stands above it and none is an older one that moved in. An incomplete answer can lack rows for another reason.
+  const pushedOut = complete && [...seen.inBlock].some((txid) => !txids.includes(txid));
   const incoming = new Map(seen.incoming);
   history.forEach((row, index) => {
     if (row.direction !== 'incoming') return;
-    const older = !seen.whole && row.confirmed && index > lastSeen;
+    const movedIn = !seen.whole && row.confirmed && index > lastSeen;
     const sats = Number(row.netAmount);
-    const payment = incoming.get(row.txid) ?? { sats, known, older, came: now, beside: new Set<string>() };
-    const blocked = row.confirmed ? (payment.blocked ?? now) : undefined;
-    incoming.set(row.txid, { ...payment, blocked, beside: new Set([...payment.beside, ...txids]) });
+    const payment = incoming.get(row.txid) ?? { sats, known, older: movedIn, came: now, beside: new Set<string>() };
+    incoming.set(row.txid, {
+      ...payment,
+      older: payment.older && !pushedOut,
+      blocked: row.confirmed ? (payment.blocked ?? now) : undefined,
+      beside: new Set([...payment.beside, ...txids]),
+    });
   });
   const settles = known && complete;
   // With every payment here, one that is gone was replaced by one that came after it.
@@ -105,6 +120,7 @@ function see(seen: SeenPayments, history: readonly IncomingRow[], complete: bool
     ...seen,
     looks: now,
     txids: new Set([...seen.txids, ...txids]),
+    inBlock: new Set([...seen.inBlock, ...history.filter((row) => row.confirmed).map((row) => row.txid)]),
     incoming,
     whole: settles ? whole : seen.whole,
   };
@@ -183,7 +199,11 @@ function look(seen: SeenPayments, history: readonly IncomingRow[], complete: boo
   const onScreen = payments.find((payment) => hasOneOf(payment, next.announced.slice(-1)));
   const txids = history.map((row) => row.txid);
   const current = txids.find((txid) => onScreen && hasOneOf(onScreen, [txid]));
-  if (current) return { ...next, announced: [...next.announced.filter((txid) => txid !== current), current] };
+  if (onScreen && current) {
+    // A txid that turned out to be another payment is none of it any more.
+    const earlier = next.announced.filter((txid) => txid !== current && hasOneOf(onScreen, [txid]));
+    return { ...next, announced: [...earlier, current] };
+  }
   const first = txids.find((txid) => payments.some((payment) => hasOneOf(payment, [txid])));
   return { ...next, announced: first ? [first] : [] };
 }
@@ -210,8 +230,11 @@ function useNewIncoming(
   return history?.find((row) => row.txid === seen.announced.at(-1));
 }
 
-// The payment link of the asked amount for the address on screen, also when wallet-api names a newer one. The chain does
-// not say which payment answers the request, so the note shows only with a payment of exactly that amount.
+// The payment link of the asked amount for the address on screen, also when wallet-api names a newer one. A history row
+// does not name the address that was paid, so the note shows only with a payment of exactly that amount, and only once
+// wallet-api names a newer address than the one the request was made for: it does so when that one was paid, in the same
+// answer as the payment, and not when an earlier address was paid. With every address used it names no newer one, and the
+// note stays away.
 export function OnchainAsk({
   state,
   fiat,
@@ -229,22 +252,33 @@ export function OnchainAsk({
   onDone: () => void;
   children: (view: AskView) => JSX.Element;
 }): JSX.Element {
-  const [asked, setAsked] = useState<AskedAmount>();
+  const [request, setRequest] = useState<{ asked: AskedAmount; address: string }>();
   const incoming = useNewIncoming(history, complete, whole);
+  const address = state.status === 'ready' ? state.address : undefined;
+  const asked = request?.asked;
   if (incoming) {
+    const answered =
+      request && address && address !== request.address && Number(request.asked.sats) === Number(incoming.netAmount);
     return (
       <PasskeyReceiveDone
         sats={incoming.netAmount}
-        note={asked && Number(asked.sats) === Number(incoming.netAmount) ? asked.note : undefined}
+        note={answered ? request.asked.note : undefined}
         confirmed={incoming.confirmed}
         onDone={onDone}
       />
     );
   }
-  if (state.status !== 'ready') return children({ state });
+  if (address === undefined) return children({ state });
   return children({
     state,
-    request: asked && { ...asked, payload: bitcoinPaymentLink(state.address, asked) },
-    amount: <PasskeyReceiveAmount asked={asked} fiat={fiat} onApply={setAsked} onRemove={() => setAsked(undefined)} />,
+    request: asked && { ...asked, payload: bitcoinPaymentLink(address, asked) },
+    amount: (
+      <PasskeyReceiveAmount
+        asked={asked}
+        fiat={fiat}
+        onApply={(next) => setRequest({ asked: next, address })}
+        onRemove={() => setRequest(undefined)}
+      />
+    ),
   });
 }

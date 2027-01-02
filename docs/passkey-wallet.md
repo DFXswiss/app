@@ -891,7 +891,8 @@ alle drei enthalten wieder die Adresse allein. Unter **Spark** und **Lightning**
 
 Trifft eine On-Chain-Zahlung ein, während die Seite offen ist, steht an der Stelle des Codes **Payment on its way**, nach
 der Bestätigung **Payment received**, mit Betrag, Netz und Status. Die Notiz steht nur dabei, wenn die Zahlung genau den
-verlangten Betrag hat. Für Spark und Lightning zeigt die Seite das nicht. Hatte wallet-api den Verlauf beim Öffnen der
+verlangten Betrag hat und wallet-api danach eine neue Empfangsadresse nennt: Die Adresse der Anfrage wurde also benutzt.
+Eine Zahlung an eine frühere Adresse zeigt keine Notiz. Für Spark und Lightning zeigt die Seite das nicht. Hatte wallet-api den Verlauf beim Öffnen der
 Seite gekürzt, gilt nur eine noch unbestätigte Zahlung als neu, damit keine ältere als neue erscheint. Erhöht jemand die
 Gebühr einer Zahlung, die du schon kennst, gilt sie bei gleichem Betrag weiter als dieselbe.
 
