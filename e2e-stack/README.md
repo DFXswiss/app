@@ -1052,6 +1052,12 @@ E2E_RUN_ENVIRONMENT=stg npx playwright test -c playwright.environments.config.ts
   server, while the same pictures announced just before it began reached the server. On dev the wallet logos
   (`images/wallets/*`) of `/connect` and `/login/wallet` were counted `unchecked` this way in four runs between
   2026-12-28 and 2026-12-29.
+- A guarded context goes offline right before it closes (`context.setOffline`). The close takes the route away from the
+  requests it still holds, and Chromium would then send each of them itself, a write too: a request the guard has sent
+  already would reach the server twice, with one line in the log. Offline it fails in the browser
+  (`net::ERR_INTERNET_DISCONNECTED`), which counts as never sent. The slow stand-in of `specs/environment-run.spec.ts`
+  proves it. It covers the close of a context, not of a single page (`page.close`) or of a browser that is killed; no
+  test of an environment closes a page.
 - A request the guard takes but cannot answer is aborted in the browser, `failed` (the browser reports
   `net::ERR_FAILED`) or, at a limit of the guard, `timedout` (`net::ERR_TIMED_OUT`): the guard's own client in Node sends every allowed request,
   so the browser's network stack never opens a connection for it and cannot say why. The guard's line of that request

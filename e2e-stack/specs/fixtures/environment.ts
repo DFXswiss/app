@@ -895,6 +895,11 @@ async function keepFailureEvidence(testInfo: TestInfo, log: TestLog | undefined,
   }
 }
 
+/** How Chromium fails a request of a context that is offline. */
+const OFFLINE_FAILURE = 'net::ERR_INTERNET_DISCONNECTED';
+/** How long the close of a context waits for the browser to go offline; a context that is gone already closes anyway. */
+const OFFLINE_LIMIT_MS = 2_000;
+
 /**
  * Guards a context: every request, WebSocket, console line and page error of it goes to the log `logOf` names when it
  * happens. A context of one test names that test's log: a request writes its line there, and the end of the test waits
@@ -1066,7 +1071,28 @@ async function guardContext(
   // it ended (finished or failed).
   context.on('request', (request) => routeWatch.seen(request));
   context.on('requestfinished', (request) => routeWatch.ended(request));
-  context.on('requestfailed', (request) => routeWatch.ended(request));
+  context.on('requestfailed', (request) => {
+    // The browser is offline only while the guard closes the context (below): such a request never left the browser.
+    if (request.failure()?.errorText !== OFFLINE_FAILURE) routeWatch.ended(request);
+  });
+
+  // Closing a context takes the route away from the requests it still holds, and the browser then sends each of them
+  // itself: a request the guard has sent already would reach the server twice, a write too, with one line in the log.
+  // So the browser goes offline first, and what the close lets go fails there. Aborting those requests is no way: the
+  // page hears of it and asks again while the context closes.
+  const close = context.close.bind(context);
+  Object.defineProperty(context, 'close', {
+    configurable: false,
+    writable: false,
+    value: async (options?: Parameters<BrowserContext['close']>[0]): Promise<void> => {
+      await withLimit(
+        context.setOffline(true),
+        OFFLINE_LIMIT_MS,
+        `the browser did not go offline within ${OFFLINE_LIMIT_MS} ms`,
+      ).catch(() => undefined);
+      await close(options);
+    },
+  });
 
   // Where the main frame of each page goes, kept in memory for the evidence of a failed test (failure-evidence.ts): the
   // page reports its own history calls and popstate through this function, from a script that runs before its own.

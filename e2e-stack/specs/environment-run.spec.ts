@@ -45,7 +45,8 @@
  * when the server planted the guard's header itself (the guard removes it).
  * And in a child run of specs/environment-checks/slow-run.check.ts: a run that reaches the limit for the whole run
  * (runLimitMs of the test-only configuration) ends `timedout`, its first problem names the limit, the stopped test and the
- * test that never started, and the stopped test closes its request and has its log in the run's.
+ * test that never started, and the stopped test closes its request, which the browser does not send again as its context
+ * closes, and has its log in the run's.
  * And in two child runs of specs/environment-checks/failure-evidence.check.ts with one output directory: each run keeps
  * its files in a directory of its own, and the second start deletes nothing of the first run.
  * And the planted answers of the ci-only proofs (fixtures/planted-answer.ts): their end waits for the one under way and
@@ -721,7 +722,8 @@ test.describe('Run mode in the browser (local stand-in)', () => {
     expect(trickle, result.stdout).toHaveLength(1);
     expect(result.lines.at(-1), 'the run line is the last one').toBe(run);
 
-    // Cleaned up: the connection of the request under way is closed, and nothing of the third test was sent.
+    // Cleaned up: the connection of the request under way is closed, and nothing of the third test was sent. Sent once:
+    // the browser does not send the request the guard holds itself as the context closes (guardContext, close).
     await expect
       .poll(() => standIn.hits.filter((hit) => hit.endsWith(' /v1/trickle')))
       .toEqual(['GET /v1/trickle', 'CLOSED /v1/trickle']);
@@ -744,8 +746,7 @@ test.describe('Run mode in the browser (local stand-in)', () => {
       });
     const artifacts = (run: StandInRun): string =>
       String(run.lines.find((line) => line.type === 'run')?.artifacts ?? run.stderr);
-    const evidence = (dir: string): string[] =>
-      pathsBelow(dir).filter((file) => path.basename(file) === EVIDENCE_FILE);
+    const evidence = (dir: string): string[] => pathsBelow(dir).filter((file) => path.basename(file) === EVIDENCE_FILE);
     try {
       const first = artifacts(await failingRun());
       const kept = pathsBelow(first);
