@@ -419,7 +419,10 @@ decision as `usesWalletDesign`; no page or component makes one of its own.
   until it is migrated. Most of its rules, and those of `src/styles/dark-mode.css`, match exact Tailwind classes such as
   `.text-dfxBlue-800`.
 - **A migrated page** is built from tokens and shared components only. It uses none of the classes those two files
-  match, and its look does not depend on a rule of them. Nothing is added to either file for it.
+  match, and its look does not depend on a rule of them. "Dark mode" in `CONTRIBUTING.md` asks for a rule in
+  `dark-mode.css` for every new class of a light surface, dark text or a line. A migrated page brings no such class: it
+  uses those of the tokens, whose variables already have their dark value. A page or component that does need a class of
+  its own is not migrated, and follows that section.
 
 ## Colors
 

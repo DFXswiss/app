@@ -36,11 +36,25 @@ export function contrast(one, other) {
   return (high + 0.05) / (low + 0.05);
 }
 
+// The pairs of `contrast-pairs`. Without exactly the kinds that have a minimum, or with a group that names no pair, the
+// check would pass without having compared anything.
+function pairsOf(groups = {}) {
+  const kinds = Object.keys(MINIMUM);
+  const unknown = Object.keys(groups).filter((kind) => !kinds.includes(kind));
+  if (unknown.length) throw new Error(`contrast-pairs has the unknown kind ${unknown[0]}, not ${kinds.join(', ')}`);
+  return kinds.flatMap((kind) => {
+    const marks = Object.entries(groups[kind] ?? {});
+    if (!marks.length) throw new Error(`contrast-pairs.${kind} names no pair`);
+    return marks.flatMap(([mark, grounds]) => {
+      if (!grounds?.length) throw new Error(`contrast-pairs.${kind}.${mark} names no ground`);
+      return grounds.map((ground) => ({ kind, mark, ground }));
+    });
+  });
+}
+
 // Every pair in every mode, with its ratio.
 export function contrastRows(tokens) {
-  const pairs = Object.entries(tokens['contrast-pairs']).flatMap(([kind, marks]) =>
-    Object.entries(marks).flatMap(([mark, grounds]) => grounds.map((ground) => ({ kind, mark, ground }))),
-  );
+  const pairs = pairsOf(tokens['contrast-pairs']);
   return Object.entries(colorModes(tokens)).flatMap(([mode, colors]) =>
     pairs.map(({ kind, mark, ground }) => {
       for (const name of [mark, ground]) {

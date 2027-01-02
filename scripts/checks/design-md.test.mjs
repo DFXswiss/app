@@ -81,9 +81,30 @@ test('computes the contrast of WCAG', () => {
 });
 
 test('refuses a pair of an unknown colour', () => {
+  assert.throws(() => withPairs({ text: { ink: ['floor'] } }), /contrast-pairs names no colour of colors.light: floor/);
+});
+
+// The committed tokens with other groups of pairs; undefined takes a group away.
+function withPairs(groups) {
   const tokens = readTokens(DESIGN);
-  assert.throws(
-    () => contrastRows({ ...tokens, 'contrast-pairs': { text: { ink: ['floor'] } } }),
-    /contrast-pairs names no colour of colors.light: floor/,
-  );
+  const pairs = Object.entries({ ...tokens['contrast-pairs'], ...groups }).filter(([, marks]) => marks !== undefined);
+  return contrastRows({ ...tokens, 'contrast-pairs': Object.fromEntries(pairs) });
+}
+
+test('refuses an unknown kind of pair, which has no minimum and would pass at any ratio', (t) => {
+  assert.throws(() => withPairs({ marks: { ink: ['ink'] } }), /has the unknown kind marks, not text, mark, fill$/);
+  assert.throws(() => run(t, changed('\n  mark:\n', '\n  marks:\n')), /has the unknown kind marks/);
+});
+
+test('refuses a missing or empty kind and a colour without a ground', () => {
+  for (const kind of ['text', 'mark', 'fill']) {
+    for (const marks of [undefined, null, {}]) {
+      assert.throws(() => withPairs({ [kind]: marks }), new RegExp(`contrast-pairs.${kind} names no pair$`));
+    }
+    for (const grounds of [null, []]) {
+      assert.throws(() => withPairs({ [kind]: { ink: grounds } }), new RegExp(`${kind}.ink names no ground$`));
+    }
+  }
+  const tokens = { ...readTokens(DESIGN), 'contrast-pairs': undefined };
+  assert.throws(() => contrastRows(tokens), /contrast-pairs.text names no pair$/);
 });

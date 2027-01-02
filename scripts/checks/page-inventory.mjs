@@ -4,8 +4,10 @@
  *
  *   node scripts/checks/page-inventory.mjs   (npm run design:pages)
  *
- * Columns: `route` as in docs/response-times.csv, `screen`, `audience`, `states` the code shows, `visual_tests` (e2e/,
- * with baselines), `stack_test` (e2e-stack/specs/), `screen_lines` and `component_lines` (the components it imports)
+ * Columns: `route` as in docs/response-times.csv, `screen`, `audience`, `states` the code shows (`error` with its way to
+ * try again, where it has one), `visual_tests` (e2e/, with baselines), `stack_test` (e2e-stack/specs/: first the spec
+ * that claims the route; for a pilot and its neighbours also every other one that opens the page by its address, besides
+ * the sweep of response-times.spec.ts), `screen_lines` and `component_lines` (the components it imports)
  * when the row was written, `contains`, where "library n" counts the components of @dfx.swiss/react-components, `risks`,
  * `status`, `reason` of an excluded page, and `order`, the step in which an open page moves to DESIGN.md. Several values
  * in one field stand apart by "; ", so no field needs quotes. Judged are only the route, the screen, the audience, the
