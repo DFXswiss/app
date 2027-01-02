@@ -711,8 +711,10 @@ function forget(token: string | undefined, held: boolean): Promise<void> {
         // (this session's write never reached it): that entry gets its marker back, so it is not taken for signed out,
         // unless a newer sign-in set one. It gets its own time of activity back as well, never that of this session: an
         // entry that was idle stays idle (SEC-260), and one whose time is not known counts as idle.
+        clearMarker('with');
         setMarker(stored.expiresAt);
-        writeActive(beforeSignIn.end === stored.expiresAt ? beforeSignIn.active : undefined);
+        const { end, active } = beforeSignIn;
+        if (end === stored.expiresAt && active !== undefined) writeActive(active);
       }
       // Another tab's entry stays, and with it only a display copy of its account.
       await dropDisplayUnlessOf(device.store, storedToken === undefined ? undefined : stored?.accountId);
