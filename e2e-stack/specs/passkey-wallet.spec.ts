@@ -1363,10 +1363,21 @@ test.describe('Passkey wallet with wallet-api', () => {
     page,
   }) => {
     test.setTimeout(480_000);
-    test.skip(!switchOn('walletGlassDesign'), 'Receive asks for an amount with a note in the glass design');
+    const glass = followSwitch('walletGlassDesign');
     await installPrfAuthenticator(page);
     await openWallet(page);
     await registerWallet(page, 'E2E receive note');
+    if (!glass) {
+      // Without the glass design Receive asks for no amount and keeps its address while a payment comes in.
+      const only = await openReceiveAddress(page);
+      await expect(walletPage(page, 'Receive').getByRole('button', { name: 'Set an amount' })).toHaveCount(0);
+      await payTo(only, 100_000);
+      await backToDesk(page, 'Receive');
+      await reloadUntilShown(page, page.getByRole('region', { name: 'History' }).getByText('+0.001 BTC'));
+      expect(await openReceiveAddress(page), 'wallet-api names the next address').not.toBe(only);
+      await expect(page.getByTestId('passkey-send-done')).toHaveCount(0);
+      return;
+    }
     await expectEmptyWalletLoaded(page);
     const done = page.getByTestId('passkey-send-done');
     const amount = page.getByTestId('passkey-send-done-amount');
@@ -1659,7 +1670,8 @@ test.describe('Passkey wallet with wallet-api', () => {
     const device = await installPrfAuthenticator(page);
     await openWallet(page);
     await registerWallet(page, 'E2E send wallet');
-    if (switchOn('walletGlassDesign')) await expectEmptyWalletLoaded(page);
+    const glass = followSwitch('walletGlassDesign');
+    if (glass) await expectEmptyWalletLoaded(page);
     // The copies of the wallet say what was copied, visibly and to screen readers (DFXswiss/app#2111). The clipboard of
     // the page records what it was given, as the in-app browser test of Copy link does; also after the reloads below.
     const recordClipboard = () => {
@@ -1691,7 +1703,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     // The tile says it visibly; the sentence above is for screen readers (the receive page has no room for a line).
     await expect(receive.getByRole('button', { name: 'Not copied', exact: true })).toBeVisible();
     await page.evaluate(recordClipboard);
-    if (switchOn('walletGlassDesign')) {
+    if (glass) {
       // With an amount Receive hands over the standard payment link, and the payment shows while the page stays open:
       // on its way from the mempool, received once wallet-api saw its block.
       await askForAmount(page, '0.002', 'Stack run');

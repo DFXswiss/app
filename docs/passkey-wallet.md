@@ -893,10 +893,11 @@ Trifft eine On-Chain-Zahlung ein, während die Seite offen ist, steht an der Ste
 der Bestätigung **Payment received**, mit Betrag, Netz und Status. Die Notiz steht nur dabei, wenn die Zahlung genau den
 verlangten Betrag hat und als einzige neue Zahlung in der Antwort kam, in der wallet-api eine neue Empfangsadresse nennt:
 Dann ging sie an die Adresse der Anfrage. Eine Zahlung an eine frühere Adresse zeigt keine Notiz. Sind alle
-Empfangsadressen benutzt, kommen mehrere Zahlungen zusammen oder wartet eine eigene Zahlung noch auf ihre Bestätigung,
-fehlt die Notiz. Eine Zahlung über Spark oder Lightning zeigt diese Seite nicht an. Hatte wallet-api den Verlauf beim
-Öffnen der Seite gekürzt, gilt nur eine noch unbestätigte Zahlung als neu, damit keine ältere als neue erscheint. Erhöht
-jemand die Gebühr einer Zahlung, die du schon kennst, gilt sie bei gleichem Betrag weiter als dieselbe.
+Empfangsadressen benutzt, kommen mehrere Zahlungen zusammen, wartet eine eigene Zahlung noch auf ihre Bestätigung oder
+bekommt sie diese gerade, fehlt die Notiz. Eine Zahlung über Spark oder Lightning zeigt diese Seite nicht an. Hatte
+wallet-api den Verlauf beim Öffnen der Seite gekürzt, gilt nur eine noch unbestätigte Zahlung als neu, damit keine ältere
+als neue erscheint. Erhöht jemand die Gebühr einer Zahlung, die du schon kennst, gilt sie bei gleichem Betrag weiter als
+dieselbe.
 
 ![Empfangen: die aufgeklappte Zeile Set an amount mit Betrag, Währung und Notiz](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-receive-amount-chromium-linux.png)
 
