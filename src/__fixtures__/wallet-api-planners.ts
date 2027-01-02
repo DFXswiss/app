@@ -884,6 +884,18 @@ export const ROUTE_REFUSALS: Readonly<
   BadRequest: { route: 'both', status: 400, retryable: false, state: 'a request the route does not read' },
 };
 
+/**
+ * The refusal with a `reason` whose `retryable` is not its code's (WALLET_ERROR_REASONS of the catalog,
+ * DFXswiss/wallet-api#430): `PaymentUnresolved` of a prepare that built exactly a transaction that was sent already.
+ */
+export const ALREADY_SENT = {
+  code: 'PaymentUnresolved',
+  reason: 'alreadySent',
+  status: 409,
+  retryable: false,
+  state: 'the prepare built exactly a transaction that was sent already',
+} as const;
+
 export function figuresOf(prepare: Record<string, unknown>): Figures {
   return Object.fromEntries(FIGURES.filter((key) => key in prepare).map((key) => [key, prepare[key]]));
 }
@@ -1227,7 +1239,8 @@ export class AnswerGuard {
           this.faults.push(`a refusal at ${rate} sat/vB of ${code}, which no guard or state of the route answers`);
         } else {
           const route = ROUTE_REFUSALS[code];
-          const want = { status: route.status, refused: code, retryable: route.retryable };
+          const sent = code === ALREADY_SENT.code && (error as { reason?: unknown }).reason === ALREADY_SENT.reason;
+          const want = { status: route.status, refused: code, retryable: sent ? false : route.retryable };
           if (route.route !== 'both' && route.route !== target.direction) {
             this.faults.push(
               `a refusal at ${rate} sat/vB of ${code} on the ${target.direction} route, which only the ${route.route} route answers`,

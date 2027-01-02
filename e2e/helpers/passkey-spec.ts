@@ -1032,10 +1032,10 @@ export async function installHandbookSend(page: Page, mode: HandbookSendMode): P
       }
       if (next === 'submit-refused-reason') {
         // A refusal without wallet-api's sentence: the BitcoinSubmitError keeps wallet-api's ApiException as the
-        // cause, here PrepareExpired (410), whose text the notice shows as the reason line (M-14).
+        // cause, here BroadcastRejected (422), whose text the notice shows as the reason line (M-14).
         throw Object.assign(new Error('wallet-api refused the transaction'), {
           code: 'submit-refused',
-          cause: Object.assign(new Error('PrepareExpired'), { statusCode: 410, code: 'PrepareExpired' }),
+          cause: Object.assign(new Error('BroadcastRejected'), { statusCode: 422, code: 'BroadcastRejected' }),
         });
       }
       if (next === 'sending') return new Promise(() => undefined);
