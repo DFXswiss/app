@@ -13,8 +13,8 @@ import {
 // then the browser goes offline, and the desk shows the last synced state read-only with "Last synchronized on <date
 // time>" (PasskeyOfflineDesk of passkey-desk.tsx). Four variants: with the asset list of the portfolio (wallet-api
 // feature portfolioHistory on), with the copy of an earlier app, which has no holdings, with a copy of a home that
-// had no balance per asset (`holdingsMissing`), and with the account's own
-// Bitcoin row (the portfolio switched off with the handbook flag of passkey-desk.tsx), opened with Show wallet. The page clock
+// had no balance per asset and no total (`holdingsMissing`, Lightning on), and with a copy of such a home with its total
+// (Lightning off); both have the portfolio switched off with the handbook flag of passkey-desk.tsx. The page clock
 // is fixed, so the line shows the same date and time in every run. Every state is listed in
 // e2e/visual/passkey-catalog.json. The wallet-api answers are fixtures (see helpers/passkey-wallet.ts); these shots do
 // not prove the offline behaviour, which e2e-stack/specs/passkey-offline.spec.ts and passkey-reload.spec.ts test.
@@ -109,13 +109,19 @@ test.describe('Passkey wallet offline states', () => {
     await expect(page).toHaveScreenshot('passkey-offline-holdings-missing.png', { fullPage: true });
   });
 
-  test('shows the last synced state with the Bitcoin row of the account read-only', async ({ page }) => {
+  // Lightning off and no portfolio: the total is the one the home showed; no amount of the Bitcoin account stands in for
+  // the asset list, and there is nothing to open.
+  test('shows the total and no amount of the Bitcoin account without the portfolio', async ({ page }) => {
     await page.addInitScript(() => {
       (window as unknown as { __dfxHandbookPortfolioOff?: boolean }).__dfxHandbookPortfolioOff = true;
     });
     await openOffline(page);
-    await page.getByRole('button', { name: 'Show wallet' }).first().click();
-    await expect(page.locator('#passkey-wallet-details')).toContainText('BTC');
+    await expect(page.getByText('Assets not available', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Total balance/ })).toContainText('CHF');
+    await expect(page.getByRole('button', { name: 'Show wallet' })).toHaveCount(0);
+    // The one amount on the page is the one of the received transaction, no balance.
+    await expect(page.getByTestId('passkey-history-amount')).toHaveText(/\d BTC/);
+    await expect(page.getByText(/\d BTC/)).toHaveCount(1);
     await waitForGlassRest(page);
     await expect(page).toHaveScreenshot('passkey-offline-bitcoin.png', { fullPage: true });
   });

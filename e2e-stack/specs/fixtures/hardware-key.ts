@@ -68,6 +68,8 @@ export interface FakeHelperState {
   signRequests?: number; // every request to /sign, answered or refused
   // the PEMs /attestation answers; without them placeholders the API's attestation check refuses
   attestation?: { attestation: string; attestationIntermediate: string };
+  // the namespaces /status lists in mode 'ok'; without them the two of HELPER_NAMESPACES
+  namespaces?: string[];
 }
 
 const LOGIN_NAMESPACE = 'login@api.dfx.swiss';
@@ -97,7 +99,7 @@ export async function serveFakeHelper(
     if (path === '/status') {
       const status = { version: 'e2e', keyPresent: true, publicKey: key.publicKey, fingerprint: key.fingerprint };
       if (state.mode === 'outdated') return json(status);
-      return json({ ...status, namespaces: [...HELPER_NAMESPACES], contractVersion: 1 });
+      return json({ ...status, namespaces: state.namespaces ?? [...HELPER_NAMESPACES], contractVersion: 1 });
     }
     if (path === '/sign' && route.request().method() === 'POST') {
       state.signRequests = (state.signRequests ?? 0) + 1;
