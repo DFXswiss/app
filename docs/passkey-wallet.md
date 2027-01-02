@@ -1414,10 +1414,16 @@ Anfrage an diese Route.
   On-chain zeigt die Prüfung Betrag, Netzwerkgebühr, Gesamtbetrag und Adresse; **Confirm and send** signiert auf dem
   Gerät, und der Zahlungsanbieter des Händlers sendet die Transaktion ins Netzwerk. Ist das Angebot abgelaufen, holt
   **Get a new offer** ein neues; hat sich der Betrag geändert, steht das da, und du bestätigst neu. Nach dem Bestätigen
-  steht **Your payment is being sent…**, bis wallet-api den Ausgang kennt. Ist er unklar, bietet die Seite keine zweite
-  Zahlung an, sondern ab dem genannten Zeitpunkt **Take the bitcoin back**. Eine On-chain-Zahlung, die noch unterwegs
-  ist, findest du auch nach einem Neuladen im Verlauf: Auf ihrer Transaktionsseite öffnet **Show the state of this
-  payment** dieselbe Ansicht wieder. Bis der Stand einer schon bestätigten Zahlung gelesen ist, steht **Checking the
+  steht **Your payment is being sent…**, bis wallet-api den Ausgang kennt. Kann die Seite den Stand nicht laden, sagt sie
+  das und liest ihn von selbst erneut, bis wallet-api antwortet (nach 1 s, dann in wachsenden Abständen bis 30 s), und
+  sofort mit **Try again** oder beim nächsten Ereignis von wallet-api. Lehnt wallet-api das Lesen endgültig ab, liest die
+  Seite erst mit **Try again** oder dem nächsten Ereignis wieder. Ist der Ausgang unklar, bietet die Seite keine zweite
+  Zahlung an, sondern ab dem genannten Zeitpunkt **Take the bitcoin back**. Dasselbe gilt für eine Zahlung, die der
+  Händler angenommen hat und die das Bitcoin-Netzwerk trotzdem nicht erreicht hat, sobald wallet-api es erlaubt. Bleibt
+  offen, ob das Zurückholen abgeschickt wurde, verweist die Seite auf den Verlauf und bietet weder ein zweites
+  Zurückholen noch eine neue Zahlung an. Ist eine Zahlung fertig und scannst du denselben Code noch einmal, beginnt ein neuer Kauf. Eine On-chain-Zahlung, die
+  noch unterwegs ist, findest du auch nach einem Neuladen im Verlauf: Auf ihrer Transaktionsseite öffnet **Show the
+  state of this payment** dieselbe Ansicht wieder. Bis der Stand einer schon bestätigten Zahlung gelesen ist, steht **Checking the
   state of your payment…** und dass ihr Ausgang noch nicht bekannt ist. Ist die Funktion aus, zeigt die App nichts davon.
 
 Mit `walletGlassDesign`, und ohne ihn, wenn beide Familien bezahlt werden können, nennt die Kameraseite kein Netz:

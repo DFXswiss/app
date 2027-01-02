@@ -2,6 +2,7 @@
 jest.mock('@dfx.swiss/wallet', () => ({ RP_IDS: {} }));
 
 import {
+  confirmationRefused,
   ENDED_FEE_TOO_LOW_NOTE,
   ENDED_INPUTS_SPENT_NOTE,
   ENDED_SUPERSEDED_NOTE,
@@ -505,6 +506,16 @@ describe('passkey submit failure', () => {
         expect(send.outcome).not.toHaveBeenCalled();
       }
     });
+  });
+
+  it('tells a confirmation refused after a lost answer from every other failure', () => {
+    for (const code of ['TransactionConfirmationRequired', 'TransactionConfirmationInvalid']) {
+      expect(confirmationRefused(submitError('submit-unknown', { code }))).toBe(true);
+      expect(confirmationRefused(submitError('submit-refused', { code }))).toBe(false);
+    }
+    expect(confirmationRefused(submitError('submit-unknown', { code: 'SpendLockBusy' }))).toBe(false);
+    expect(confirmationRefused(submitError('submit-unknown'))).toBe(false);
+    expect(confirmationRefused(undefined)).toBe(false);
   });
 
   // A null broadcastAt says only that no accepted answer was stored: an attempt before the refusal may have lost its

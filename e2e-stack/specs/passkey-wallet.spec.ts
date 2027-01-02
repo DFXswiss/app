@@ -91,6 +91,7 @@ import { apiGet, apiPut } from './fixtures/api-client';
 import { loginAs } from './fixtures/auth';
 import { runSwitchSet } from './fixtures/feature-switches';
 import { followAccountChoice, followSwitch, followWebWalletType } from './fixtures/follow-switch';
+import { historyForm, historyRowUrl, paymentPageUrl } from './fixtures/history-form';
 import { allowHostedNames, pageApiFetch } from './fixtures/hosted-wallet';
 import { queryRows } from './fixtures/db';
 import { cleanupCreatedData, createBankAccount, createUser, ensurePersonalDataComplete } from './fixtures/factories';
@@ -1456,7 +1457,7 @@ test.describe('Passkey wallet with wallet-api', () => {
 
     // Its transaction page while it is unconfirmed: not yet in a block.
     await received.click();
-    await expect(page).toHaveURL(new RegExp(`/wallet/tx/${txid}$`));
+    await expect(page).toHaveURL(historyRowUrl(await historyForm(), txid));
     await expect(page.getByRole('heading', { level: 1, name: 'Received Bitcoin' })).toBeVisible({ timeout: 30_000 });
     const facts = page.locator('dl');
     await expect(facts.getByText('Unconfirmed', { exact: true })).toBeVisible();
@@ -1767,7 +1768,10 @@ test.describe('Passkey wallet with wallet-api', () => {
         throw error;
       }
     }).toPass({ timeout: 120_000 });
-    await expect(page).toHaveURL(new RegExp(`/wallet/tx/${sent.txid}`));
+    // With opaque links the address names no txid; the page does in either form.
+    const form = await historyForm();
+    await expect(page).toHaveURL(paymentPageUrl(form, sent.txid));
+    await expect(page.getByText(sent.txid, { exact: true })).toBeVisible();
     await expect(page.getByText('Unconfirmed', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Back', exact: true }).click();
     await expectDesk(page);
@@ -1789,8 +1793,9 @@ test.describe('Passkey wallet with wallet-api', () => {
     await reloadUntilShown(page, confirmed);
     await expect(pending).toHaveCount(0);
     await confirmed.click();
-    await expect(page).toHaveURL(new RegExp(`/wallet/tx/${sent.txid}`));
+    await expect(page).toHaveURL(historyRowUrl(form, sent.txid));
     await expect(page.getByRole('heading', { level: 1, name: 'Sent Bitcoin' })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(sent.txid, { exact: true })).toBeVisible();
     await expect(page.getByText(/^Confirmed/).first()).toBeVisible();
   });
 
@@ -2000,10 +2005,11 @@ test.describe('Passkey wallet with wallet-api', () => {
       .filter({ hasText: 'Payment sent, outcome open' });
     await reloadUntilShown(page, openRow);
     await openRow.click();
-    await expect(page).toHaveURL(new RegExp(`/wallet/tx/${rejected.txid}`));
+    await expect(page).toHaveURL(paymentPageUrl(await historyForm(), rejected.txid));
     await expect(page.getByRole('heading', { level: 1, name: 'Payment sent, outcome open' })).toBeVisible({
       timeout: 30_000,
     });
+    await expect(page.getByText(rejected.txid, { exact: true })).toBeVisible();
     await expect(page.getByTestId('passkey-tx-open')).toContainText('please do not pay again');
   });
 

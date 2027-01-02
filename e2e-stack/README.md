@@ -550,12 +550,12 @@ the reality declaration of `docs/test-architecture.md`.
 ### OpenCryptoPay in the DFX Web Wallet
 
 `specs/passkey-open-crypto-pay.spec.ts` scans a real pending payment link of the harness's DFX API. Its first two cases
-run on the DEV pair with the helpers above, the Bitcoin case on `frontend-locdev`, the case with the feature off on
-`frontend-locstg`. wallet-api reads a link at the DFX API its `LNURL_LOCAL_ORIGINS` names (`wallet-api-dev` and
+run on the DEV pair with the helpers above, the three Bitcoin cases on `frontend-locdev`, the case with the feature off
+on `frontend-locstg`. wallet-api reads a link at the DFX API its `LNURL_LOCAL_ORIGINS` names (`wallet-api-dev` and
 `wallet-api-locdev`: `front-api-dev`). The DEV build scans a link of `https://dev.api.dfx.swiss`, which its device reads
 alone; `tls-edge` (port 8081) passes `front-api-dev` on under that name, because the harness's DFX API writes
 `http://localhost:3000` into the callback and wallet-api takes a callback only on the origin of the link. The loc builds
-scan a link of `http://localhost:3000`. The two paying cases are skipped with their reason until the services offer a
+scan a link of `http://localhost:3000`. The paying cases are skipped with their reason until the services offer a
 method: the DFX API offers a payment link neither Lightning nor Bitcoin in its `loc` environment, and wallet-api serves
 the Bitcoin method on mainnet only. The head of the spec names the files. Alone:
 `npm run e2e:stack -- specs/passkey-open-crypto-pay.spec.ts`.
@@ -728,7 +728,7 @@ The harness does not use the `@dfx.swiss/react` SDK that `CONTRIBUTING.md` other
 
 The tests container starts a `socat`-based TCP forwarder on `127.0.0.1:3000` (override listen port with `E2E_LOOPBACK_PORT`, upstream with `E2E_LOOPBACK_UPSTREAM`, default `http://front-api:3000`; `E2E_API_URL` is the upstream only when `E2E_LOOPBACK_UPSTREAM` is unset) that relays to front-api, which sends `/v1/wallet/*` to wallet-api and every other path it does not answer itself to the real API service. Under `Environment.LOC` the API builds some URLs (notably KYC-step endpoints) as `http://localhost:3000/...` because it assumes frontend and API share a host; without the forwarder, the browser inside the Playwright container would hit itself and fail with `net::ERR_CONNECTION_REFUSED`.
 
-The tests image hides the CPU feature SME from its browser (`images/playwright/hide-sme.c`, loaded with `LD_PRELOAD`). The Chromium of the pinned Playwright image crashes at the first camera frame on a machine with SME but without SVE, as a Linux VM on an Apple M4 or M5 can be, and every case that scans a code fails there. Chromium 155 has the fix (<https://issues.chromium.org/558654023>); the library goes once the image has that version. The container prints at its start whether the machine has SME and SVE. `scripts/checks/e2e-stack-hide-sme.test.mjs` tests the library.
+The tests image hides the CPU feature SME from its browser (`images/playwright/hide-sme.c`, loaded with `LD_PRELOAD`). The Chromium of the pinned Playwright image crashes at the first camera frame on a machine with SME but without SVE, as a Linux VM on an Apple M4 or M5 can be, and every case that scans a code fails there. Chromium 155 has the fix (<https://issues.chromium.org/558654023>); the library goes once the image has that version. The container prints at its start whether the machine has SME and SVE; on x86-64 the flag `sme` of `/proc/cpuinfo` is AMD's memory encryption and does not count. `scripts/checks/e2e-stack-hide-sme.test.mjs` tests the library and that line.
 
 The `/wallet` unlock-form cases and the payment simulation cases start a second forwarder on `127.0.0.1:3001` to the frontend. That page has to be the relying party `localhost`. The shared address `http://frontend.e2e.test` is a different host, and the ceremony form stays hidden there. The other specs keep using `http://frontend.e2e.test`.
 
