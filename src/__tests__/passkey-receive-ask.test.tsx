@@ -870,6 +870,9 @@ describe('a payment that comes in while Receive is open', () => {
       // The old one stood last, so no payment from below it can tell that the chain was reorganised.
       await again('bitcoin', { history: [{ ...upper, confirmed: true }, older], ...cut });
       expect(screen.queryByTestId('passkey-send-done')).toBeNull();
+      // Nor once the one that told of it is pushed out: the first answer with the older payment decided.
+      await again('bitcoin', { history: [{ ...sent, txid: 'sent later' }, older], ...cut });
+      expect(screen.queryByTestId('passkey-send-done')).toBeNull();
     },
   );
 
