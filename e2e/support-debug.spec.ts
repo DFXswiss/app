@@ -6,12 +6,14 @@ import { withStaffCapabilities } from './helpers/staff-capabilities';
 // e2e-stack/specs/support-debug.spec.ts.
 
 const STAFF_ROLE = 'Support';
+// The app counts a user only for the account of its session (src/contexts/session-user.context.tsx).
+const STAFF_ACCOUNT = 1;
 
 // A value jwt-decode cannot read is removed on boot. The expiry is in the future. The signature is not checked.
 function supportToken(): string {
   const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
   return `${encode({ alg: 'none', typ: 'JWT' })}.${encode({
-    account: 1,
+    account: STAFF_ACCOUNT,
     user: 1,
     role: STAFF_ROLE,
     hardwareKey: 1, // a proven staff session: the hardware-key gate lets it through
@@ -24,6 +26,7 @@ const SUPPORT_TOKEN = supportToken();
 
 const VISUAL_USER = withStaffCapabilities(
   {
+    accountId: STAFF_ACCOUNT,
     mail: 'user@example.com',
     language: { id: 2, name: 'English', symbol: 'EN' },
     kyc: { hash: '' },
