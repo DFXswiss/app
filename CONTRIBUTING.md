@@ -940,7 +940,9 @@ build with the switch off has it.
   (`src/__tests__/home-screen.test.tsx`).
 - `walletLiveUpdates` (live updates of the open DFX Web Wallet): when it is off, the wallet sends no request to
   `GET /v1/wallet/events` and loads nothing by itself on an event, on focus or when the tab shows again; it shows what it
-  loaded until the visitor reloads, as before. When it is on, the open wallet loads its data again in the background
+  loaded until the visitor reloads, as before, and it has no contact book: `/wallet/contacts` leads to the wallet home,
+  the settings have no row Contacts and Send to a contact is disabled. When it is on, the open wallet loads its data
+  again in the background
   when the window gets the focus or the tab becomes visible, and, while wallet-api's `GET /v1/wallet/config` answers
   `features.liveUpdates: true` (DFXswiss/wallet-api#171), it reads wallet-api's event stream while the tab is visible
   and loads on every event (`ready`, `changed`), with a load every 60 seconds only while the stream is down
@@ -952,8 +954,9 @@ build with the switch off has it.
   (`features.liveUpdates`): the stream then names the kind `contacts` for every change of a contact, every contact has
   a version, and a change and a deletion name the version they were made from (DFXswiss/wallet-api#474 and #477;
   `docs/passkey-wallet.md`, "Kontakte"). Every place that shows contacts loads them when the stream names that kind,
-  not on an event of another kind, and on the occasions on which an event may have been missed (`ready`, focus,
-  visible, online), never on the 60 seconds (`passkey-contacts-reading.ts`); the contact book says when a load failed.
+  not on an event of another kind, and on the occasions on which an event may have been missed (`ready`, a `changed`
+  whose kinds cannot be read, focus, visible, online, and the one load after the stream was refused with 401), never on
+  the 60 seconds (`passkey-contacts-reading.ts`); the contact book says when a load failed.
   A load such an occasion announced stays owed until one answers: after a failure that passes it is repeated after 2,
   4, 8, 16 and then every 32 seconds while the place shows contacts, and after a refusal that would read the same again
   it is made up on the next occasion; these repetitions end with the first answer, so no periodic load reads contacts.
@@ -963,7 +966,8 @@ build with the switch off has it.
   off refuses it with 403), and is read again like a stream that failed (1 s, 2 s, 4 s ... up to 30 s, with jitter, only
   while the tab is visible and the browser online); its answer keeps the stream or, without `features.liveUpdates`, ends
   it. A config refused with 401 or 403 is not read again and opens no stream.
-  It has no route and no menu entry; `src/__tests__/passkey-live.test.tsx` tests both positions, and
+  It has no route and no menu entry of its own; the route and the entries of the contact book exist only with it.
+  `src/__tests__/passkey-live.test.tsx` tests both positions, and
   `src/__tests__/passkey-desk.test.tsx`, `src/__tests__/passkey-tx-detail.test.tsx`,
   `src/__tests__/passkey-business-detail.test.tsx` and `src/__tests__/passkey-business-history.test.tsx` the background
   loads. `e2e-stack/specs/passkey-wallet.spec.ts` shows a payment unconfirmed and then confirmed without a page reload.
