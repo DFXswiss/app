@@ -762,8 +762,14 @@
     text-align: start;
   }
 
-  .ds-row:has(.ds-row-detail) {
+  .ds-row:has(:is(.ds-row-detail, .ds-row-state)) {
     min-block-size: var(--ds-space-size-row-tall);
+  }
+
+  /* Its ring lies inside, over the line above it. */
+  :is(.ds-row, .ds-fold-line):focus-visible {
+    position: relative;
+    z-index: 1;
   }
 
   :is(a, button, label).ds-row {
@@ -1109,6 +1115,7 @@
   }
 
   .ds-sheet-content {
+    position: relative;
     display: flex;
     flex-direction: column;
     gap: var(--ds-space-group);
@@ -1171,7 +1178,9 @@
 
   /* Table */
 
+  /* Positioned, so the text only screen readers read is clipped with the table and does not widen the page. */
   .ds-table-region {
+    position: relative;
     border-radius: var(--ds-radius-inner);
     background: var(--ds-color-surface);
     color: var(--ds-color-ink);
@@ -1228,6 +1237,12 @@
 
   .ds-table tbody tr {
     border-block-start: 1px solid var(--ds-color-line);
+  }
+
+  /* The ring inside them keeps its distance from the letters, which stay where the column starts. */
+  :is(.ds-table-sort, .ds-table-link) {
+    margin-inline: calc(-1 * var(--ds-space-tight));
+    padding-inline: var(--ds-space-tight);
   }
 
   .ds-table-sort {
@@ -1319,6 +1334,13 @@
     }
   }
 
+  /* A select has an element around its field. */
+  @media (max-width: 639px) {
+    .ds-filters-fields > :has(> .ds-field) {
+      inline-size: 100%;
+    }
+  }
+
   .ds-filters-results {
     margin-inline-start: auto;
     color: var(--ds-color-secondary);
@@ -1345,9 +1367,11 @@
     }
   }
 
+  /* As in the table: room for the ring, and the first letter at the edge of the page. */
   .ds-tabs {
     display: flex;
-    gap: var(--ds-space-page-top-wide);
+    gap: var(--ds-space-gutter);
+    margin-inline: calc(-1 * var(--ds-space-tight));
     overflow-x: auto;
   }
 
@@ -1355,6 +1379,7 @@
     display: inline-flex;
     align-items: center;
     min-block-size: var(--ds-space-size-touch);
+    padding-inline: var(--ds-space-tight);
     color: var(--ds-color-ink);
     font: var(--ds-weight-detail) var(--ds-text-detail) / var(--ds-leading-detail) var(--ds-font-detail);
     white-space: nowrap;
@@ -1444,9 +1469,22 @@
       border: 1px solid var(--ds-color-edge);
     }
 
-    /* A button without a fill now has an edge, which needs its distance. */
+    /* A button or field without a fill now has an edge, which needs its distance. */
     .ds-button-text {
       padding-inline: var(--ds-space-group);
+    }
+
+    .ds-notice-body > .ds-button-text {
+      margin-block: var(--ds-space-close) 0;
+    }
+
+    .ds-field-amount .ds-input {
+      padding-inline: var(--ds-space-close);
+      border-radius: var(--ds-radius-field);
+    }
+
+    .ds-table .ds-table-actions {
+      padding-inline-end: var(--ds-space-tight);
     }
 
     .ds-row-value-end > .ds-icon-button {
@@ -1474,14 +1512,42 @@
       forced-color-adjust: none;
     }
 
-    .ds-check::before {
+    .ds-check::before,
+    :is(.ds-option, .ds-table-row[data-selected]) .ds-check:is(:checked, [data-checked='true']) {
       border-color: HighlightText !important;
+    }
+
+    /* What lies on Highlight and is ink, or a fill of it, would vanish there. */
+    .ds-option:is([data-active], [aria-selected='true'], :focus-visible) .ds-row-detail {
+      color: inherit;
+    }
+
+    .ds-table-row[data-selected] .ds-icon-button {
+      background: var(--ds-color-control);
+    }
+
+    .ds-option:focus-visible,
+    .ds-table-row[data-selected] :is(.ds-check, .ds-table-link):focus-visible,
+    .ds-segment:is([aria-selected='true'], [aria-current]):focus-visible,
+    .ds-segment:has(> input:checked:focus-visible) {
+      outline-color: HighlightText !important;
+    }
+
+    /* Wholly on the chosen part, which is lower than the area of the segment. */
+    .ds-segment:is([aria-selected='true'], [aria-current]):focus-visible,
+    .ds-segment:has(> input:checked:focus-visible) {
+      outline-offset: -9px !important;
     }
 
     :is(.ds-button:not(.ds-button-text), .ds-button-text, .ds-icon-button, .ds-input, .ds-row):disabled,
     .ds-row:has(> .ds-switch:disabled),
     .ds-check-area:has(:disabled),
-    .ds-segmented[aria-disabled] {
+    .ds-segmented[aria-disabled],
+    .ds-segmented[aria-disabled]::before,
+    .ds-segmented[aria-disabled]::after,
+    .ds-switch:disabled,
+    .ds-switch:disabled::before,
+    .ds-check:disabled {
       border-color: GrayText;
       color: GrayText;
     }

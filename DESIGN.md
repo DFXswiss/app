@@ -475,7 +475,8 @@ Use a colour by its role, never by its value. A component names one token, and t
 
 - Body text in a notice is `ink`. Only its heading, or its single line, has the colour of the state.
 - Links in text are `ink` and underlined. Blue text is not used: blue means "press here to go on".
-- Use the tokens without an opacity modifier (`text-ds-ink/50`). A lighter text is `secondary`.
+- Use the tokens without an opacity modifier (`text-ds-ink/50`) and mix no colour out of one (`color-mix`). A lighter
+  text is `secondary`. The property `opacity` only hides and shows: it ends at 0 or 1.
 - Logos and coin or flag icons keep their own colours. A QR code is always black on white with a white margin.
 
 **Dark mode (derived).** The class `dark` on `html` selects `colors.dark`, and `data-dfx-theme="light"` on an element
@@ -634,8 +635,8 @@ Each component lists its states. Three hold for all of them and are not repeated
   outside, so it is seen on the ground. With more contrast it is 3px.
 - **Forced colours:** the browser's system colours replace the tokens (`forced-colors`). Every control then has a 1px
   border. Three values depend on the state and not on a token, so the component sets them itself in
-  `@media (forced-colors: active)`: `Highlight` with `HighlightText` for the selected part of a choice, and `GrayText`
-  for the text and border of a disabled control.
+  `@media (forced-colors: active)`: `Highlight` with `HighlightText` for the selected part of a choice and for the focus
+  ring on it, and `GrayText` for the text and border of a disabled control.
 - **Hover** applies only with a mouse (`@media (hover: hover)`) and never reveals something otherwise unreachable.
 
 ### Page frame and header

@@ -83,6 +83,8 @@ export function OverflowMenu({
               role="menuitem"
               tabIndex={-1}
               className={danger ? 'ds-option ds-option-danger' : 'ds-option'}
+              // Safari gives a pressed button no focus, so the blur would close the menu before the click.
+              onMouseDown={(event) => event.preventDefault()}
               onClick={() => {
                 close();
                 onPress();

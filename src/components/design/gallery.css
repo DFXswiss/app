@@ -35,6 +35,10 @@
     align-self: flex-start;
   }
 
+  .ds-gallery-state .ds-field + .ds-field {
+    margin-block-start: var(--ds-space-group);
+  }
+
   .ds-gallery-name {
     color: var(--ds-color-secondary);
     font: var(--ds-weight-caption) var(--ds-text-caption) / var(--ds-leading-caption) var(--ds-font-caption);

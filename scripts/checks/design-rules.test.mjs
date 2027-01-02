@@ -59,6 +59,8 @@ const CLASSES = {
       'text-[#fff]',
       'bg-[rgb(1,2,3)]',
       'bg-[oklch(0.7_0.1_200)]',
+      'bg-[color-mix(in_srgb,var(--ds-color-ink)_50%,transparent)]',
+      '[color:color-mix(in_srgb,var(--ds-color-ink)_50%,transparent)]',
       'bg-[white]',
       'hover:bg-[white]/50',
       'bg-[linear-gradient(white,_black)]',
@@ -125,8 +127,28 @@ const CLASSES = {
     ['text-ds-label', 'text-right', 'text-ellipsis', 'text-[length:var(--ds-text-label)]'],
   ],
   opacity: [
-    ['text-ds-ink/50', 'bg-ds-surface/[0.3]', 'hover:bg-ds-hover/80'],
-    ['text-ds-ink', 'w-1/2'],
+    [
+      'text-ds-ink/50',
+      'bg-ds-surface/[0.3]',
+      'bg-ds-surface/(--half)',
+      'hover:bg-ds-hover/80',
+      'opacity-50',
+      'disabled:opacity-40',
+      'opacity-[.5]',
+      'opacity-(--half)',
+      '[opacity:.5]',
+    ],
+    [
+      'text-ds-ink',
+      'w-1/2',
+      'opacity-0',
+      'group-open:opacity-100',
+      'opacity-[1]',
+      'opacity-[100%]',
+      '[opacity:0]',
+      '[opacity:1]',
+      'transition-opacity',
+    ],
   ],
   dark: [
     ['dark:bg-ds-surface', 'dark:hover:flex', 'md:dark:hidden'],
@@ -217,6 +239,15 @@ const g = <p className="bg-[#123]" />;`),
   );
 });
 
+test('finds a colour that is a call with spaces in it, also in a constant', () => {
+  assert.deepEqual(
+    code(`const a = 'rgba(0, 0, 0, 0.5)';
+const b = 'color-mix(in srgb, var(--ds-color-ink) 50%, transparent)';
+const c = 'The entry(ies) of a colour (or none), and an open( bracket';`),
+    ['1 color rgba(0, 0, 0, 0.5)', '2 color color-mix(in srgb, var(--ds-color-ink) 50%, transparent)'],
+  );
+});
+
 test('home-made: finds raw controls and the styled components of the library', () => {
   for (const tag of ['button', 'input', 'select', 'textarea', 'table']) {
     assert.deepEqual(code(`const a = <${tag} />;\nconst b = <${tag}></${tag}>;`), [
@@ -303,23 +334,31 @@ test('finds the values of an inline style, and lets tokens and sizes pass', () =
   borderTop: '1px solid black',
   textShadow: '0 1px 2px',
   '--tone': 'red',
+  outline: '1px solid #123456',
+  fill: 'color-mix(in srgb, var(--ds-color-ink) 50%, transparent)',
+  opacity: 0.5,
+  strokeOpacity: '50%',
 }} />;`),
     [
       "2 color color: 'red'",
       '3 radius borderRadius: 4',
       "4 shadow boxShadow: '0 1px 2px black'",
       "5 font-size fontSize: '15px'",
-      '6 color #ffffff',
+      "6 color backgroundColor: '#ffffff'",
       "7 color background: 'white'",
       "8 color borderTop: '1px solid black'",
       "9 shadow textShadow: '0 1px 2px'",
       "10 color '--tone': 'red'",
+      "11 color outline: '1px solid #123456'",
+      "12 color fill: 'color-mix(in srgb, var(--ds-color-ink) 50%, transparent)'",
+      '13 opacity opacity: 0.5',
+      "14 opacity strokeOpacity: '50%'",
     ],
   );
   assert.deepEqual(
     code(`const a = <p style={{ width: 12, color: 'var(--ds-color-ink)', background: 'none', height: size, ...rest }} />;
 const d = <p style={{ borderRadius: 0, border: '1px solid var(--ds-color-line)', '--ds-segments': '3' }} />;
-const b = <p style={look} />;
+const b = <p style={look} />; const e = <p style={{ opacity: 0 }}><i style={{ opacity: 1 }} /></p>;
 const c = <p style="" />;`),
     [],
   );
@@ -364,6 +403,11 @@ test('finds a colour inside a longer value of a style sheet, a foreign variable,
     'text-shadow: 0 1px 2px': 'shadow',
     'filter: blur(3px)': 'shadow',
     '-webkit-backdrop-filter: blur(3px)': 'shadow',
+    'background: color-mix(in srgb, var(--ds-color-accent) 20%, transparent)': 'color',
+    '--tint: color-mix(in srgb, var(--ds-color-accent) 20%, transparent)': 'color',
+    'opacity: .5': 'opacity',
+    'opacity: 50% !important': 'opacity',
+    'fill-opacity: var(--half)': 'opacity',
   };
   for (const [declaration, rule] of Object.entries(failing)) {
     // Also as the last declaration, and after a nested rule.
@@ -386,6 +430,10 @@ test('finds a colour inside a longer value of a style sheet, a foreign variable,
     'text-shadow: none',
     'filter: none',
     '--ds-segments: 3',
+    'opacity: 0',
+    'opacity: 1',
+    'opacity: 100% !important',
+    'transition: opacity var(--ds-duration-fold) var(--ds-ease-fold)',
   ];
   for (const declaration of passing) assert.deepEqual(code(`.a { ${declaration}; }`, 'src/a.css'), [], declaration);
 });

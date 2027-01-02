@@ -76,8 +76,15 @@ for (const theme of ['light', 'dark'] as const) {
   test(`what opens over the page, ${theme}`, async ({ page }) => {
     await openGallery(page, theme);
 
+    await page.getByRole('combobox', { name: 'Country' }).first().click();
+    await expect(page.getByRole('listbox', { name: 'Country' })).toBeFocused();
+    await page.getByRole('option', { name: 'Liechtenstein' }).scrollIntoViewIfNeeded();
+    await expect(page).toHaveScreenshot(`select-one-open-${theme}.png`);
+    await page.keyboard.press('Escape');
+
     await page.getByRole('combobox', { name: 'Countries' }).click();
     await expect(page.getByRole('combobox', { name: 'Search' })).toBeFocused();
+    await page.getByRole('button', { name: 'Add another country' }).scrollIntoViewIfNeeded();
     await expect(page).toHaveScreenshot(`select-open-${theme}.png`);
     await force(page, [{ selector: '[role="option"]:nth-child(3)', state: 'hover active' }]);
     await expect(page).toHaveScreenshot(`select-pressed-${theme}.png`);
@@ -104,11 +111,15 @@ test('on a phone', async ({ page }) => {
   // Only a table scrolls sideways, never the page.
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(PHONE.width);
 
+  await forceStates(page);
   await page.getByRole('button', { name: 'Filters (1)' }).click();
+  // A phone has no pointer that stays on a button and shows its hover.
+  await page.mouse.move(0, 0);
   for (const part of ['page', 'rows', 'filters', 'table']) {
     await expect(page.getByTestId(`design-${part}`)).toHaveScreenshot(`${part}-phone.png`);
   }
   await page.getByRole('button', { name: 'Delete the address', exact: true }).click();
+  await page.mouse.move(0, 0);
   await expect(page.getByRole('button', { name: 'Close', exact: true })).toBeFocused();
   await expect(page).toHaveScreenshot('sheet-phone.png');
 });
@@ -127,5 +138,11 @@ for (const theme of ['light', 'dark'] as const) {
     for (const part of parts) {
       await expect(page.getByTestId(`design-${part}`)).toHaveScreenshot(`${part}-forced-colors-${theme}.png`);
     }
+    // Not the select with a search: these colours also force the blinking caret, which a picture otherwise hides.
+    await page.getByRole('combobox', { name: 'Country' }).first().click();
+    await expect(page.getByRole('listbox', { name: 'Country' })).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await page.getByRole('option', { name: 'Liechtenstein' }).scrollIntoViewIfNeeded();
+    await expect(page).toHaveScreenshot(`select-one-open-forced-colors-${theme}.png`);
   });
 }
