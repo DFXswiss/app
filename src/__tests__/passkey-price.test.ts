@@ -2,11 +2,14 @@ import {
   WALLET_CURRENCIES,
   WALLET_CURRENCY_KEY,
   currencySymbol,
+  dropKnownWalletCurrency,
   fiatKey,
   formatMoney,
   forgetWalletCurrency,
   formatWalletAmount,
   isWalletCurrency,
+  knownWalletCurrency,
+  noteWalletCurrency,
   readWalletCurrency,
   storeWalletCurrency,
 } from '../components/home/wallet/passkey-price';
@@ -66,6 +69,19 @@ describe('passkey wallet currency helpers', () => {
     } finally {
       removeItem.mockRestore();
     }
+  });
+
+  it('knows the currency wallet-api answered last for one session, in memory alone', () => {
+    const setItem = jest.spyOn(Storage.prototype, 'setItem');
+    expect(knownWalletCurrency('token-a')).toBeUndefined();
+    noteWalletCurrency('token-a', 'EUR');
+    noteWalletCurrency('token-a', 'USD');
+    expect(knownWalletCurrency('token-a')).toBe('USD');
+    expect(knownWalletCurrency('token-b')).toBeUndefined();
+    dropKnownWalletCurrency();
+    expect(knownWalletCurrency('token-a')).toBeUndefined();
+    expect(setItem).not.toHaveBeenCalled();
+    setItem.mockRestore();
   });
 
   it('formats a wallet-api amount without converting it', () => {
