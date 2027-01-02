@@ -149,7 +149,7 @@ test.describe('A BitBox02 as a device account', () => {
       await desk.remove();
       await expect(page.getByRole('group', { name: 'Devices' })).toBeVisible({ timeout: 30_000 });
       await expect(desk.row(wallet)).toHaveCount(0);
-      expect(await accountWallets(desk.accountId)).toEqual([]);
+      expect((await accountWallets(desk.accountId)).length).toBe(0);
     });
 
     test(`PW-HW-004, 005, 023, 025, 028: an account used before is scanned, and its receive address follows the payments of the node (${session})`, async ({
@@ -268,7 +268,7 @@ test.describe('A BitBox02 as a device account', () => {
         timeout: 60_000,
       });
       expect(desk.requests.filter((request) => request.startsWith('POST'))).toEqual([]);
-      expect(await accountWallets(desk.accountId)).toEqual([]);
+      expect((await accountWallets(desk.accountId)).length).toBe(0);
       await desk.back();
 
       const added = await desk.addAccount('b');
