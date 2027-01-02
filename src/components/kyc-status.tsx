@@ -1,14 +1,4 @@
-import {
-  isStepDone,
-  KycInfo,
-  KycLevel,
-  KycSession,
-  KycStep,
-  KycStepStatus,
-  TradingLimit,
-  useKyc,
-  useUserContext,
-} from '@dfx.swiss/react';
+import { isStepDone, KycInfo, KycSession, KycStep, KycStepStatus, TradingLimit, useKyc } from '@dfx.swiss/react';
 import {
   AlignContent,
   IconSize,
@@ -22,10 +12,9 @@ import {
 } from '@dfx.swiss/react-components';
 import { useEffect, useState } from 'react';
 import { useSettingsContext } from '../contexts/settings.context';
-import { useCustomerUser } from '../hooks/customer-user.hook';
+import { useCustomerUser, useFreshUserForKyc } from '../hooks/customer-user.hook';
 import { useKycHelper } from '../hooks/kyc-helper.hook';
 import { useNavigation } from '../hooks/navigation.hook';
-import { customerKycCapabilities } from '../util/customer-kyc-capability.util';
 
 export function useKycStepIcon() {
   const { translate } = useSettingsContext();
@@ -56,6 +45,7 @@ interface KycStatusTableProps {
   kycInfo: KycInfo | KycSession;
   tradingLimit: TradingLimit;
   showLabel?: boolean;
+  /** Shows the limit button; the caller passes it only where the customer may go on (open steps or a limit request). */
   onLimitIncrease?: () => void;
   isLoading?: boolean;
 }
@@ -70,9 +60,6 @@ export function KycStatusTable({
   const { translate } = useSettingsContext();
   const { levelToString, limitToString, nameToString, typeToString } = useKycHelper();
   const stepIcon = useKycStepIcon();
-
-  const allStepsCompleted = kycInfo.kycSteps.every((s) => isStepDone(s));
-  const canContinue = !allStepsCompleted || kycInfo.kycLevel >= KycLevel.Completed;
 
   return (
     <StyledDataTable
@@ -101,7 +88,7 @@ export function KycStatusTable({
       <StyledDataTableRow label={translate('screens/kyc', 'Trading limit')}>
         <div className="flex flex-row gap-1 items-center">
           <p>{limitToString(tradingLimit)}</p>
-          {canContinue && onLimitIncrease && (
+          {onLimitIncrease && (
             <StyledIconButton icon={IconVariant.ARROW_UP} onClick={onLimitIncrease} isLoading={isLoading} />
           )}
         </div>
@@ -116,30 +103,48 @@ interface KycStatusProps {
 
 export function KycStatus({ showStartButton = true }: KycStatusProps): JSX.Element | null {
   const { translate } = useSettingsContext();
-  const { user } = useUserContext();
-  const { user: customer } = useCustomerUser();
+  const { user, isSettled: isUserSettled } = useCustomerUser();
   const { getKycInfo } = useKyc();
   const { navigate } = useNavigation();
-  const { levelToString, limitToString } = useKycHelper();
+  const { levelToString, limitToString, canRequestLimitIncrease } = useKycHelper();
 
-  const [kycInfo, setKycInfo] = useState<KycInfo>();
+  const [answer, setAnswer] = useState<{ code: string; info: KycInfo }>();
   const [isLoading, setIsLoading] = useState(true);
 
+  // an answer of another account's KYC code no longer counts
+  const kycInfo = answer && answer.code === user?.kyc.hash ? answer.info : undefined;
   const kycStarted = kycInfo?.kycSteps.some((s) => s.status !== KycStepStatus.NOT_STARTED);
   const allStepsCompleted = kycInfo?.kycSteps.every((s) => isStepDone(s));
+  // After the last step the user decides whether a limit request is offered, and it can be older than the KYC info in
+  // either direction (an approval or a downgrade since it was loaded): it is loaded again once per KYC info, and what it
+  // grants counts only once that load has answered.
+  const isUserFresh = useFreshUserForKyc(kycInfo, allStepsCompleted === true);
+  // open steps continue the KYC; after the last one the API's requestLimitIncrease of the fresh user decides
+  const canContinue = !allStepsCompleted || (canRequestLimitIncrease && isUserFresh);
 
   useEffect(() => {
-    if (user?.kyc.hash) {
-      setIsLoading(true);
-      getKycInfo(user.kyc.hash)
-        .then(setKycInfo)
-        .catch(() => {
-          // KYC info not available, will use fallback from user object
-        })
-        .finally(() => setIsLoading(false));
-    } else {
+    const code = user?.kyc.hash;
+    if (!code) {
       setIsLoading(false);
+      return;
     }
+
+    let isCurrent = true;
+    setIsLoading(true);
+    getKycInfo(code)
+      .then((info) => {
+        if (isCurrent) setAnswer({ code, info });
+      })
+      .catch(() => {
+        // KYC info not available, will use fallback from user object
+      })
+      .finally(() => {
+        if (isCurrent) setIsLoading(false);
+      });
+
+    return () => {
+      isCurrent = false;
+    };
   }, [user?.kyc.hash]);
 
   function onLimitIncrease() {
@@ -149,10 +154,12 @@ export function KycStatus({ showStartButton = true }: KycStatusProps): JSX.Eleme
   }
 
   // Without the KYC info the API decides the way of the limit button (capability requestLimitIncrease of /v2/user, read
-  // from the session account's user): the limit request where it is offered, else the KYC flow, which shows the next
-  // step. A capability the API does not send counts as not offered (customerKycCapabilities).
+  // by useKycHelper from the session account's user): the limit request where it is offered, else the KYC flow, which
+  // shows the next step. A capability the API does not send counts as not offered. While the customer user is not settled
+  // (loading, or disputed with every capability withheld) the button waits: a withheld capability is no denial.
   function onFallbackLimitIncrease() {
-    return customerKycCapabilities(customer).requestLimitIncrease.available
+    if (!isUserSettled) return;
+    return canRequestLimitIncrease
       ? navigate({ pathname: '/support/issue', search: '?issue-type=LimitRequest' })
       : navigate('/kyc');
   }
@@ -174,7 +181,11 @@ export function KycStatus({ showStartButton = true }: KycStatusProps): JSX.Eleme
         <StyledDataTableRow label={translate('screens/kyc', 'Trading limit')}>
           <div className="flex flex-row gap-1 items-center">
             <p>{limitToString(user.tradingLimit)}</p>
-            <StyledIconButton icon={IconVariant.ARROW_UP} onClick={onFallbackLimitIncrease} isLoading={isLoading} />
+            <StyledIconButton
+              icon={IconVariant.ARROW_UP}
+              onClick={onFallbackLimitIncrease}
+              isLoading={isLoading || !isUserSettled}
+            />
           </div>
         </StyledDataTableRow>
       </StyledDataTable>
@@ -186,7 +197,7 @@ export function KycStatus({ showStartButton = true }: KycStatusProps): JSX.Eleme
       <KycStatusTable
         kycInfo={kycInfo}
         tradingLimit={kycInfo.tradingLimit}
-        onLimitIncrease={onLimitIncrease}
+        onLimitIncrease={canContinue ? onLimitIncrease : undefined}
         isLoading={isLoading}
       />
       {showStartButton && !allStepsCompleted && (

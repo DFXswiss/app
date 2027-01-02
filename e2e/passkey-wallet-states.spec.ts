@@ -1112,17 +1112,27 @@ test.describe('Passkey receive and send states', () => {
     await expect(failed).toHaveCount(0);
   });
 
-  // The device's re-check right before the signature (@dfx.swiss/wallet 2.0.0-beta.10, DFXswiss/packages#405): the
-  // prepared payment expired after the review, so the device signs nothing and releases it, and the page says so without
-  // Try again. The prepare-changed and sign-check-refused texts of the send have no state of their own: no visitor
-  // reaches them (e2e/visual/passkey-catalog.json names why).
-  test('shows a payment the device refused to sign because it expired', async ({ page }) => {
-    await openLoadedWallet(page, { prepare: true, prepareExpired: true, submit: 'ok' });
+  // wallet-api answers that the confirmed payment can no longer be sent (410 PrepareExpired): nothing was sent, and the
+  // page prepares the same payment again and shows it for a new confirmation. When that one ends the same way, the page
+  // says so and the person decides. The prepare-changed and sign-check-refused texts of the send have no state of their
+  // own: no visitor reaches them (e2e/visual/passkey-catalog.json names why).
+  test('prepares a payment again that can no longer be sent, and says so when that one ends too', async ({ page }) => {
+    await openLoadedWallet(page, { prepare: true, submit: 'expired' });
     await preparePayment(page);
-    await page.getByTestId('passkey-send-review').getByRole('button', { name: 'Confirm and send' }).click();
-    await expect(page.getByText('This payment has expired. Nothing was sent. Please start it again.')).toBeVisible();
+    const review = page.getByTestId('passkey-send-review');
+    await review.getByRole('button', { name: 'Confirm and send' }).click();
+    await expect(page.getByTestId('passkey-send-prepared-again')).toContainText(
+      'This payment had to be prepared again. Nothing was sent. Check it and confirm again.',
+    );
     await expect(page.getByText('Payment sent', { exact: true })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+    await shot(page, 'passkey-send-prepared-again.png');
+
+    await review.getByRole('button', { name: 'Confirm and send' }).click();
+    await expect(
+      page.getByText('This payment can no longer be sent. Nothing was sent. Please start it again.'),
+    ).toBeVisible();
+    await expect(page.getByText('Payment sent', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
     await shot(page, 'passkey-send-prepare-expired.png');
   });
 });
@@ -2695,7 +2705,7 @@ test.describe('Passkey cancel payment', () => {
     [
       'expired',
       'passkey-tx-cancel-expired.png',
-      'This cancellation has expired. Nothing was sent. Cancel payment prepares a new one.',
+      'This cancellation can no longer be sent. Nothing was sent. Cancel payment prepares a new one.',
     ],
   ] as const) {
     test(`shows a cancellation whose submit ended as ${submit}`, async ({ page }) => {
@@ -2704,6 +2714,15 @@ test.describe('Passkey cancel payment', () => {
       await page.getByRole('button', { name: 'Cancel payment' }).click();
       const review = page.getByTestId('passkey-cancel-payment');
       await review.getByRole('button', { name: 'Cancel payment' }).click();
+      if (submit === 'expired') {
+        // The confirmed cancellation can no longer be sent: it is prepared again once and confirmed anew.
+        await expect(page.getByTestId('passkey-cancel-prepared-again')).toContainText(
+          'This cancellation had to be prepared again. Nothing was sent. Check it and confirm again.',
+        );
+        await showCancelCard(page);
+        await shot(page, 'passkey-tx-cancel-prepared-again.png');
+        await review.getByRole('button', { name: 'Cancel payment' }).click();
+      }
       await expect(review.getByRole('alert')).toHaveText(text);
       await expect(review.getByRole('button', { name: 'Try again' })).toHaveCount(submit === 'expired' ? 0 : 1);
       await showCancelCard(page);
@@ -3002,12 +3021,21 @@ test.describe('Passkey speed up', () => {
       'passkey-tx-speed-up-submit-refused.png',
       'The speed-up was not sent. Nothing changed for this transaction.',
     ],
-    ['expired', 'passkey-tx-speed-up-expired.png', 'This speed-up has expired. Nothing was sent.'],
+    ['expired', 'passkey-tx-speed-up-expired.png', 'This speed-up can no longer be sent. Nothing was sent.'],
   ] as const) {
     test(`shows a speed-up whose submit ended as ${submit}`, async ({ page }) => {
       await openPayment(page, { speedUp: 'ok', submit });
       await page.getByRole('button', { name: 'Speed up', exact: true }).click();
       await review(page).getByRole('button', { name: 'Speed up', exact: true }).click();
+      if (submit === 'expired') {
+        // The confirmed speed-up can no longer be sent: it is prepared again once and confirmed anew.
+        await expect(review(page).getByRole('status')).toContainText(
+          'This speed-up had to be prepared again. Nothing was sent. Check it and confirm again.',
+        );
+        await showReview(page);
+        await shot(page, 'passkey-tx-speed-up-prepared-again.png');
+        await review(page).getByRole('button', { name: 'Speed up', exact: true }).click();
+      }
       const end = page.getByTestId('passkey-speed-up-end');
       await expect(end).toHaveText(text);
       await expect(review(page)).toHaveCount(0);
@@ -3020,7 +3048,7 @@ test.describe('Passkey speed up', () => {
       await end.scrollIntoViewIfNeeded();
       await expectWholeInViewport(lead);
       await expectWholeInViewport(end);
-      // The expiry names the button that prepares a new speed-up only while it is shown, as here.
+      // The sentence names the button that prepares a new speed-up only while it is shown, as here.
       const again = page.getByTestId('passkey-speed-up-end-new');
       if (submit === 'expired') {
         await expect(again).toHaveText('Speed up prepares a new one.');
@@ -6647,6 +6675,45 @@ test.describe('Passkey OpenCryptoPay states', () => {
     await shot(page, 'passkey-ocp-unsent.png');
   });
 
+  test('prepares a payment again that can no longer be sent', async ({ page }) => {
+    const view = await openOcp(page, onChain('ready'));
+    const answer = { statusCode: 410, code: 'PrepareExpired', message: 'PrepareExpired', retryable: false };
+    await page.route('**/v1/wallet/open-crypto-pay/payments/*/submit', (route) =>
+      fulfillJson(route, { ...answer, userMessage: 'This payment can no longer be sent.' }, 410),
+    );
+    await view.getByRole('button', { name: 'Confirm and send', exact: true }).click();
+    await expect(view.getByTestId('passkey-ocp-prepared-again')).toContainText(
+      'This payment had to be prepared again. Nothing was sent. Check it and confirm again.',
+    );
+    await expect(view.getByRole('button', { name: 'Confirm and send', exact: true })).toBeEnabled();
+    await shot(page, 'passkey-ocp-prepared-again.png');
+  });
+
+  // The network had taken the transaction and now refuses it: it may still be confirmed, so nothing here pays again.
+  test('offers no second payment for one that may still be confirmed', async ({ page }) => {
+    const view = await openOcp(page, onChain('ready'));
+    await page.route('**/v1/wallet/open-crypto-pay/payments/*/submit', (route) =>
+      fulfillJson(
+        route,
+        {
+          statusCode: 422,
+          code: 'BroadcastRejected',
+          reason: 'refusedAfterSent',
+          message: 'BroadcastRejected',
+          userMessage:
+            'The Bitcoin network had accepted this payment and now refuses it. It may still be confirmed. Please check the status in the history.',
+          retryable: false,
+        },
+        422,
+      ),
+    );
+    await view.getByRole('button', { name: 'Confirm and send', exact: true }).click();
+    await expect(view.getByTestId('passkey-ocp-out')).toContainText('It may still be confirmed.');
+    await expect(view.getByRole('button', { name: 'Try again', exact: true })).toHaveCount(0);
+    await expect(view.getByRole('button', { name: 'Choose another way to pay', exact: true })).toHaveCount(0);
+    await shot(page, 'passkey-ocp-out.png');
+  });
+
   test('shows the review of taking the bitcoin back', async ({ page }) => {
     const txid = 'ab'.repeat(32);
     const payment = onChain('submitted', { txid, outcomeUnknown: true, recoverableAt: '2026-12-01T10:00:00.000Z' });
@@ -6661,6 +6728,48 @@ test.describe('Passkey OpenCryptoPay states', () => {
     );
     await expect(view.getByRole('button', { name: 'Confirm and send', exact: true })).toBeEnabled();
     await shot(page, 'passkey-ocp-recover-review.png');
+  });
+
+  // wallet-api refuses a step of the recovery: its preparation, or the signed transaction for now.
+  async function refuseRecovery(page: Page, step: 'prepare' | 'submit', refusal: Record<string, unknown>) {
+    const txid = 'ab'.repeat(32);
+    const payment = onChain('submitted', { txid, outcomeUnknown: true, recoverableAt: '2026-12-01T10:00:00.000Z' });
+    const view = await openOcp(page, payment);
+    await page.route('**/v1/wallet/open-crypto-pay/payments/*/recover/prepare', (route) => {
+      if (step === 'prepare') return fulfillJson(route, refusal, Number(refusal.statusCode));
+      const prepared = preparedCancel(txid, String(route.request().postDataJSON().changeAddress));
+      return fulfillJson(route, { ...prepared, paymentId: OCP_ID, amount: prepared.refund }, 201);
+    });
+    await page.route('**/v1/wallet/open-crypto-pay/payments/*/recover/submit', (route) =>
+      fulfillJson(route, refusal, Number(refusal.statusCode)),
+    );
+    await view.getByRole('button', { name: 'Take the bitcoin back', exact: true }).click();
+    return view;
+  }
+
+  test('says that the bitcoin could not be taken back', async ({ page }) => {
+    const view = await refuseRecovery(page, 'prepare', {
+      statusCode: 409,
+      code: 'OpenCryptoPayNotRecoverable',
+      message: 'OpenCryptoPayNotRecoverable',
+      userMessage: 'The bitcoin of this payment cannot be taken back right now.',
+      retryable: false,
+    });
+    await expect(view.getByTestId('passkey-ocp-error')).toContainText('Your bitcoin could not be taken back');
+    await shot(page, 'passkey-ocp-recover-failed.png');
+  });
+
+  test('offers to hand the same signed recovery in again while wallet-api did not take it', async ({ page }) => {
+    const view = await refuseRecovery(page, 'submit', {
+      statusCode: 409,
+      code: 'PaymentUnresolved',
+      message: 'PaymentUnresolved',
+      userMessage: 'Another payment is still being sent.',
+      retryable: true,
+    });
+    await view.getByRole('button', { name: 'Confirm and send', exact: true }).click();
+    await expect(view.getByTestId('passkey-ocp-unsent')).toContainText('submits the same transaction again.');
+    await shot(page, 'passkey-ocp-recover-unsent.png');
   });
 
   // After a reload the text of the link is gone: the page of the transaction leads back to its payment.
@@ -6722,6 +6831,11 @@ test.describe('Passkey OpenCryptoPay states', () => {
       'Take the bitcoin back',
     ],
     ['paid', onChain('accepted', { txid: 'ab'.repeat(32) }), 'Paid to Café Paradeplatz'],
+    [
+      'missing',
+      onChain('accepted', { txid: 'ab'.repeat(32), recoverableAt: '2026-12-01T10:00:00.000Z' }),
+      'it has not reached the Bitcoin network',
+    ],
     ['recovered', onChain('recovered', { txid: 'cd'.repeat(32) }), 'Your bitcoin is back in your wallet.'],
     ['rejected', onChain('rejected'), 'The merchant did not accept this payment'],
     ['already-paid', ocpPayment({ status: 'failed', errorCode: 'alreadyPaid' }), 'has already been paid'],

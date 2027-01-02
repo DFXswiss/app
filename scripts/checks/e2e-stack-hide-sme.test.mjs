@@ -58,3 +58,31 @@ test('the tests image builds the library and loads it into every process', () =>
   assert.match(image, /\nCOPY --from=hide-sme \/hide-sme\.so \/usr\/local\/lib\/hide-sme\.so\n/);
   assert.match(image, /\nENV LD_PRELOAD=\/usr\/local\/lib\/hide-sme\.so\n/);
 });
+
+test('the container names SME and SVE of an arm64 machine only', () => {
+  const script = fs.readFileSync(new URL('e2e-stack/images/playwright/entrypoint.sh', root), 'utf8');
+  const start = script.indexOf('_cpu_has() {');
+  const end = script.indexOf('exec npx playwright test');
+  assert.ok(start > 0 && end > start, 'the entrypoint still has the block');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cpuinfo-'));
+  const says = (machine, cpuinfo) => {
+    const file = path.join(dir, 'cpuinfo');
+    fs.writeFileSync(file, `${cpuinfo}\n`);
+    const block = script.slice(start, end).replaceAll('/proc/cpuinfo', file);
+    const out = execFileSync('bash', ['-c', `set -euo pipefail\nuname() { echo ${machine}; }\n${block}`], {
+      encoding: 'utf8',
+    });
+    return out.slice(out.indexOf('SME:')).trim();
+  };
+  try {
+    const features = 'processor\t: 0\nFeatures\t: fp asimd';
+    assert.equal(says('aarch64', `${features} sme smei16i64 sme2`), 'SME: yes, hidden from the browser, SVE: no');
+    assert.equal(says('aarch64', `${features} sve sme`), 'SME: yes, hidden from the browser, SVE: yes');
+    // A feature that only starts like one of them, and a word of another line.
+    assert.equal(says('aarch64', `${features} smei16i64 sve2\nmodel name\t: sme sve`), 'SME: no, SVE: no');
+    assert.equal(says('x86_64', 'flags\t\t: fpu sme sev'), 'SME: no, SVE: no');
+    assert.equal(says('x86_64', `${features} sme`), 'SME: no, SVE: no');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
