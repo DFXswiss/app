@@ -211,6 +211,18 @@
     "title": "Verifizierungsanruf (Settings)",
     "description": "Settings-Sektion Verifizierungsanruf: ungesetzte Einwilligung (Platzhalter Auswählen), Ja mit bevorzugter Anrufzeit, und Nein ohne Zeitauswahl. Die Sektion ist der Ort, an dem Kundinnen den Anruf erlauben oder ablehnen."
   },
+  "settings-page": {
+    "title": "Einstellungen: die ganze Seite",
+    "description": "Die Einstellungen der eigenständigen App in jedem Zustand, auf dem Telefon und am Desktop, hell und dunkel: Sprache und Währung mit offener Auswahl und der Meldung «Gespeichert», Bankkonten (geladen, leer, beim Laden, Ladefehler, offenes Menü), Adressen (offenes Menü, gelöschte eingeblendet), Verifizierungsanruf (offen, Ja mit Anrufzeiten, Nein, ausgeblendet), E-Mails (ein, aus, beim Speichern, Lade- und Speicherfehler, ohne den Abschnitt) und die Gefahrenzone. Dazu die Seite auf Deutsch, Französisch und Italienisch und der Spezialcode aus einem Link."
+  },
+  "settings-dialogs": {
+    "title": "Einstellungen: löschen, umbenennen, bearbeiten, hinzufügen",
+    "description": "Was sich aus den Einstellungen öffnet, auf dem Telefon und am Desktop, hell und dunkel: die Bestätigung vor dem Löschen von Konto, Adresse und Bankkonto, eine Adresse umbenennen, ein Bankkonto bearbeiten und hinzufügen. Jeweils in Ruhe, während es läuft und mit Fehler; beim Hinzufügen auch eine ungültige IBAN, eine IBAN mit mehreren Konten, ein Konto ohne Wallet und die Bestätigung."
+  },
+  "settings-embedded": {
+    "title": "Einstellungen in anderen Seiten und Marken",
+    "description": "Die Einstellungen in einem Frame, ohne Rand, mit headless, mit einer Rücksprungadresse und für RealUnit. Hier gilt das Design der eigenständigen App nicht. Im Frame lässt sich nichts löschen: Statt der Schaltfläche steht dort ein Link, der die Einstellungen in einem eigenen Tab öffnet."
+  },
   "settings-danger-zone": {
     "title": "Gefahrenzone (Settings)",
     "description": "Settings-Sektion Gefahrenzone: zugeklappt bleibt Konto löschen verborgen; aufgeklappt erscheinen der Hinweis zur zehnjährigen Aufbewahrung nach Schweizer Recht und der Lösch-Button; die Bestätigung zeigt denselben Hinweis."

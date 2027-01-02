@@ -968,6 +968,11 @@
       ]
     },
     {
+      "name": "visual/settings",
+      "topics": ["account settings"],
+      "files": ["settings-dialogs.spec.ts", "settings-embedded.spec.ts", "settings-page.spec.ts"]
+    },
+    {
       "name": "visual/sign-in",
       "topics": ["sign-in", "wallet connections", "home"],
       "files": [
