@@ -36,8 +36,10 @@ interface PasskeyWalletPageProps {
 // Send steps report an English source key and replace the route heading in this bar.
 // `null` removes the bar (the sent result has none). `undefined` restores the route heading.
 // `inset` drops the camera flush and uses the desk stage inset. A step may replace Back.
+// `title` names a step without a bar in the document title, already translated: the sent result shows its own heading,
+// which says more than «Payment sent» once the outcome is open or the payment is being or was cancelled.
 export interface SendPageStep {
-  report: (heading: string | null | undefined, options?: { inset?: boolean }) => void;
+  report: (heading: string | null | undefined, options?: { inset?: boolean; title?: string }) => void;
   setBack: (handler: (() => void) | undefined) => void;
   barHidden: boolean;
   // A step after the camera shows (amount, review, the sent result): the Testnet notice of the page (switch
@@ -100,10 +102,15 @@ export default function PasskeyWalletPage({
     [onBusy],
   );
   const sendBarHidden = stepHeading === null;
-  const reportSendStep = useCallback((next: string | null | undefined, options?: { inset?: boolean }) => {
-    setStepHeading(next);
-    setStepInset(options?.inset === true || next === 'Check the payment' || next === null);
-  }, []);
+  const [stepTitle, setStepTitle] = useState<string>();
+  const reportSendStep = useCallback(
+    (next: string | null | undefined, options?: { inset?: boolean; title?: string }) => {
+      setStepHeading(next);
+      setStepInset(options?.inset === true || next === 'Check the payment' || next === null);
+      setStepTitle(next === null ? options?.title : undefined);
+    },
+    [],
+  );
   const setStepBack = useCallback((handler: (() => void) | undefined) => {
     // Store the handler. Passing it straight to setState would run it as an updater.
     setStepBackState(() => handler);
@@ -129,7 +136,9 @@ export default function PasskeyWalletPage({
     ownName?.title ??
     (stepHeading === undefined
       ? title
-      : translate('screens/home', stepHeading === null ? 'Payment sent' : stepHeading));
+      : stepHeading === null
+        ? (stepTitle ?? translate('screens/home', 'Payment sent'))
+        : translate('screens/home', stepHeading));
   const visibleHeading = ownName?.title ?? headingText ?? title;
   // The column is already inset by the page padding (--dfx-page-padding-*, 20px without the standalone
   // design). From sm, amount, review and the sent result move down by what the top padding lacks to the

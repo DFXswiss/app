@@ -3094,25 +3094,33 @@ export function PasskeySendPanel({
   }, [arrivedTxid]);
 
   const done = readySendDone(stage, result, review);
+  // A cancellation that waits or is done decides, also while wallet-api still names the payment `broadcast`, and over
+  // a refusal by the network (outcomeOpen): the payment does not reach its recipient.
+  const cancel = followed?.cancellation?.state;
+  const cancelling = cancel === 'pending' || cancel === 'cancelled';
+  const notFinal = !cancelling && sentNotFinal(followed);
+  // Once a block holds the payment, or a version that took its place, or the payment is being or was cancelled, the
+  // page names that state as the history does.
+  const settled =
+    followed && (cancelling || ['confirmed', 'replaced'].includes(followed.status)) ? followed : undefined;
+  const waiting = settled ? outgoingTitle(settled) : 'Waiting for confirmation';
+  const state = t(notFinal ? PAYMENT_NOT_FINAL_STATUS : waiting);
+  // The heading and the check mark follow the same state as the status: a payment that is being or was cancelled is
+  // named by its cancellation, without the check mark, never as «Payment sent». A payment whose faster version is in
+  // a block (`replaced` without a cancellation that is done) reached its recipient and keeps heading and check.
+  const plainTitle = notFinal ? t(PAYMENT_NOT_FINAL) : cancelling ? state : undefined;
+  // The document title names what the heading names: the page has no bar on this step, so it tells the frame.
+  const shownDone = done !== undefined;
+  useLayoutEffect(() => {
+    if (!shownDone) return;
+    const step = sendStepHeading('done');
+    reportSendStep?.(step.heading, { inset: step.inset, title: plainTitle });
+  }, [shownDone, plainTitle, reportSendStep]);
+
   if (done) {
     const result = done.result;
     const review = done.review;
     const doneFiat = fiatOf(review);
-    // A cancellation that waits or is done decides, also while wallet-api still names the payment `broadcast`, and over
-    // a refusal by the network (outcomeOpen): the payment does not reach its recipient.
-    const cancel = followed?.cancellation?.state;
-    const cancelling = cancel === 'pending' || cancel === 'cancelled';
-    const notFinal = !cancelling && sentNotFinal(followed);
-    // Once a block holds the payment, or a version that took its place, or the payment is being or was cancelled, the
-    // page names that state as the history does.
-    const settled =
-      followed && (cancelling || ['confirmed', 'replaced'].includes(followed.status)) ? followed : undefined;
-    const waiting = settled ? outgoingTitle(settled) : 'Waiting for confirmation';
-    const state = t(notFinal ? PAYMENT_NOT_FINAL_STATUS : waiting);
-    // The heading and the check mark follow the same state as the status: a payment that is being or was cancelled is
-    // named by its cancellation, without the check mark, never as «Payment sent». A payment whose faster version is in
-    // a block (`replaced` without a cancellation that is done) reached its recipient and keeps heading and check.
-    const plainTitle = notFinal ? t(PAYMENT_NOT_FINAL) : cancelling ? state : undefined;
     const headingId = sendPageStep?.barHidden ? 'passkey-wallet-page-title' : undefined;
     if (glass) {
       const copyOf = (value: string, label: string, done: string) => ({
