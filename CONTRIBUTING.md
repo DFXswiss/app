@@ -762,8 +762,8 @@ build with the switch off has it.
   off or names no `features`, or before it arrives, the desk shows the balance chart and asks
   wallet-api for none of `GET /v1/wallet/portfolio`, `/portfolio/history` and `/assets`; a portfolio read answered with
   403 `WalletFeatureDisabled` shows the balance chart as well, and without `assetList` the desk leaves out the asset list.
-  The home without the asset list never shows a row with the amount of the Bitcoin account: it says "Assets not
-  available" and keeps the addresses. With Lightning on (the spark family below) it names no amount of the Bitcoin
+  The home without the asset list never shows a row with the amount of the Bitcoin account: its details ("Show wallet")
+  say "Assets not available" and keep the addresses. With Lightning on (the spark family below) it names no amount of the Bitcoin
   account at all, neither as the total nor as the balance chart, because it would be one network of the asset Bitcoin
   alone. The asset list has one row per entry of
   `holdings` of `GET /v1/wallet/portfolio`, the balance of an asset over all its networks: wallet-api sums, names, orders
@@ -2606,8 +2606,9 @@ and the sentence is gone. The app never adds them itself.
 Known gap: without the portfolio of wallet-api (its feature `portfolioHistory` off), with Lightning off and no other
 network of the asset offered, the home still shows the value of the Bitcoin account as the total and as its balance
 chart. It is the whole asset there, because no other network can hold it, but the amount comes from the account and not
-from `holdings`. The list below it says "Assets not available" and shows no row with that amount, and the offline copy
-of the home stores none.
+from `holdings`. The details below it say "Assets not available" and show no row with that amount. The offline copy of
+the home stores no row and no amount of the account either, but it keeps that value as its total, and the offline home
+shows it.
 
 ### Wallet client rule
 
