@@ -2,12 +2,14 @@ import { expect, test, type Locator, type Page, type Route } from './visual/fixt
 import { withStaffCapabilities } from './helpers/staff-capabilities';
 
 const STAFF_ROLE = 'Admin';
+// The app counts a user only for the account of its session (src/contexts/session-user.context.tsx).
+const STAFF_ACCOUNT = 1;
 
 // A value jwt-decode cannot read is removed on boot. The expiry is in the future. The signature is not checked.
 function adminToken(): string {
   const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
   return `${encode({ alg: 'none', typ: 'JWT' })}.${encode({
-    account: 1,
+    account: STAFF_ACCOUNT,
     user: 1,
     role: STAFF_ROLE,
     hardwareKey: 1, // a proven staff session: the hardware-key gate lets it through
@@ -20,6 +22,7 @@ const ADMIN_TOKEN = adminToken();
 
 const VISUAL_USER = withStaffCapabilities(
   {
+    accountId: STAFF_ACCOUNT,
     mail: 'user@example.com',
     language: { id: 2, name: 'English', symbol: 'EN' },
     kyc: { hash: '' },

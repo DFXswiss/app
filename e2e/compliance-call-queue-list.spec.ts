@@ -3,6 +3,8 @@ import { fulfillInviteSwitchesOff, isInviteConfigRequest } from './helpers/invit
 import { withStaffCapabilities } from './helpers/staff-capabilities';
 
 const STAFF_ROLE = 'Compliance';
+// The app counts a user only for the account of its session (src/contexts/session-user.context.tsx).
+const STAFF_ACCOUNT = 9001;
 const USER_DATA_ID = 2001;
 const QUEUE = 'UnavailableSuspicious';
 
@@ -107,8 +109,8 @@ function queueItem(date: string, phoneCallStatusDate: string): CallbackQueueItem
 function jwt(): string {
   const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
   return `${encode({ alg: 'none', typ: 'JWT' })}.${encode({
-    account: 9001,
-    user: 9001,
+    account: STAFF_ACCOUNT,
+    user: STAFF_ACCOUNT,
     role: STAFF_ROLE,
     hardwareKey: 1, // a proven staff session: the hardware-key gate lets it through
     exp: Math.floor(Date.now() / 1000) + 3600,
@@ -175,7 +177,8 @@ async function installSyntheticApi(
         route,
         withStaffCapabilities(
           {
-            id: 9001,
+            id: STAFF_ACCOUNT,
+            accountId: STAFF_ACCOUNT,
             activeAddress: { address: '0x0000000000000000000000000000000000000001' },
             addresses: [],
             kyc: { level: 50, status: 'Completed' },
