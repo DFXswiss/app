@@ -9,7 +9,10 @@
  * requests are not tracked is refused at once. The request guard's report (requestEndedByGuard): a request the guard
  * ended is not open although the browser never reports its end; a request nobody ended still fails the wait and is the
  * only one named; the browser's later report is a change of its own; and a report of a request nobody follows changes
- * nothing.
+ * nothing. The way from the guard's route handler to the list of open requests, with the two functions the handler
+ * ends a route with (fulfilOrAborted, abortOrRejected of fixtures/test-environments.ts) and a stand-in route: a fulfill
+ * the route rejected and an abort the route rejected end no request, which stays open and fails the wait; a fulfill
+ * and an abort the route took end theirs.
  */
 
 import { EventEmitter } from 'events';
@@ -21,6 +24,7 @@ import {
   waitForNetworkQuiet,
   type QuietPage,
 } from './fixtures/network-quiet';
+import { abortOrRejected, fulfilOrAborted } from './fixtures/test-environments';
 
 const LIMIT_MS = 1000;
 
@@ -179,6 +183,88 @@ test.describe('waitForNetworkQuiet (fixtures/network-quiet.ts)', () => {
     requestEndedByGuard(request('GET', 'https://app.example.test/never-announced'));
     requestEndedByGuard(picture);
     requestEndedByGuard(picture);
+    await waitForNetworkQuiet(page.quiet(), LIMIT_MS);
+  });
+
+  // The way from the guard's route handler to the list of open requests: the handler ends a route with
+  // fulfilOrAborted or abortOrRejected (fixtures/test-environments.ts) and gives each the report of its request.
+  const stillOpen = (path: string): RegExp =>
+    new RegExp(
+      `^The page did not become quiet within ${LIMIT_MS} ms: still open ` +
+        `GET https://app\\.example\\.test${path.replace(/\./g, '\\.')} \\(no answer after (\\d+) ms\\)$`,
+    );
+  const failureOf = (page: StandInPage): Promise<Error | undefined> =>
+    waitForNetworkQuiet(page.quiet(), LIMIT_MS).then(
+      () => undefined,
+      (failure: Error) => failure,
+    );
+
+  test('a fulfill the route rejected ends no request: it stays open and fails the wait, beside a fulfilled one of the same address', async () => {
+    const page = tracked();
+    const rejected = request('GET', 'https://app.example.test/images/wallets/picture.svg');
+    const fulfilled = request('GET', 'https://app.example.test/images/wallets/picture.svg');
+    page.emit('request', rejected);
+    page.emit('request', fulfilled);
+    const answers: unknown[] = [];
+    const taken = await fulfilOrAborted(
+      { fulfill: async (answer: { status: number }) => void answers.push(answer) },
+      { status: 200 },
+      null,
+      () => requestEndedByGuard(fulfilled),
+    );
+    const refused = await fulfilOrAborted(
+      {
+        fulfill: async () => {
+          throw new Error('Route is already handled!');
+        },
+      },
+      { status: 200 },
+      null,
+      () => requestEndedByGuard(rejected),
+    );
+    expect(taken.outcome).toBe('finished');
+    expect(answers).toEqual([{ status: 200 }]);
+    expect(refused.outcome).toBe('aborted');
+    // One request of the address is named, not two: the fulfilled one ended, the rejected one did not.
+    expect((await failureOf(page))?.message).toMatch(stillOpen('/images/wallets/picture.svg'));
+  });
+
+  test('an abort the route rejected ends no request: it stays open and fails the wait', async () => {
+    const page = tracked();
+    const unanswered = request('GET', 'https://app.example.test/v1/unanswered');
+    page.emit('request', unanswered);
+    const codes: Array<string | undefined> = [];
+    const took = await abortOrRejected(
+      {
+        abort: async (code?: string) => {
+          codes.push(code);
+          throw new Error('Route is already handled!');
+        },
+      },
+      'failed',
+      () => requestEndedByGuard(unanswered),
+    );
+    expect((await failureOf(page))?.message).toMatch(stillOpen('/v1/unanswered'));
+    expect(took).toBe(false);
+    expect(codes).toEqual(['failed']);
+  });
+
+  test('a fulfill and an abort the route took end their requests, also when the browser reports neither', async () => {
+    const page = tracked();
+    const fulfilled = request('GET', 'https://app.example.test/images/wallets/picture.svg');
+    const aborted = request('GET', 'https://app.example.test/v1/blocked');
+    page.emit('request', fulfilled);
+    page.emit('request', aborted);
+    const codes: Array<string | undefined> = [];
+    const route = {
+      fulfill: async (): Promise<void> => undefined,
+      abort: async (code?: string) => void codes.push(code),
+    };
+    const answered = await fulfilOrAborted(route, { status: 200 }, null, () => requestEndedByGuard(fulfilled));
+    const took = await abortOrRejected(route, 'blockedbyclient', () => requestEndedByGuard(aborted));
+    expect(answered.outcome).toBe('finished');
+    expect(took).toBe(true);
+    expect(codes).toEqual(['blockedbyclient']);
     await waitForNetworkQuiet(page.quiet(), LIMIT_MS);
   });
 

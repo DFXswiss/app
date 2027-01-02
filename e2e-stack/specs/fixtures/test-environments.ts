@@ -1027,19 +1027,42 @@ function ms(value: number | null | undefined): number | null {
 /**
  * Fulfils a routed browser request with the guard's answer (fixtures/environment.ts): `finished` with `reason`, or
  * `aborted` when the browser no longer waits for it (the page closed, the request was cancelled), which is logged and
- * never thrown. `route` is Playwright's Route; only its fulfill is used.
+ * never thrown. `ended` runs only for a fulfill the route took: the guard reports the request as ended with it
+ * (requestEndedByGuard of network-quiet.ts), and a rejected fulfill has ended nothing. `route` is Playwright's Route;
+ * only its fulfill is used.
  */
 export async function fulfilOrAborted<Answer>(
   route: { fulfill: (answer: Answer) => Promise<void> },
   answer: Answer,
   reason: string | null,
+  ended?: () => void,
 ): Promise<{ outcome: 'finished' | 'aborted'; reason: string | null }> {
   try {
     await route.fulfill(answer);
-    return { outcome: 'finished', reason };
   } catch (error) {
     return { outcome: 'aborted', reason: `the browser no longer waited for the answer: ${(error as Error).message}` };
   }
+  ended?.();
+  return { outcome: 'finished', reason };
+}
+
+/**
+ * Aborts a routed browser request (fixtures/environment.ts): true when the route took the abort, false when it
+ * rejected it, which is never thrown. `ended` runs only for an abort the route took; after a rejected one nothing has
+ * ended the request, so it is not reported as ended. `route` is Playwright's Route; only its abort is used.
+ */
+export async function abortOrRejected(
+  route: { abort: (code?: string) => Promise<void> },
+  code: string,
+  ended?: () => void,
+): Promise<boolean> {
+  try {
+    await route.abort(code);
+  } catch {
+    return false;
+  }
+  ended?.();
+  return true;
 }
 
 /** One line per request: every key always present, a time nobody measured is null (never 0, never estimated). */

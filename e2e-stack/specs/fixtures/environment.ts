@@ -90,6 +90,7 @@ import {
   type RunWalletMarker,
 } from './run-wallet';
 import {
+  abortOrRejected,
   allowedEntry,
   answerBegun,
   blockedReason,
@@ -418,7 +419,8 @@ function requestLimitMs(): number {
 
 /**
  * Logs a routed browser request the guard could not answer and aborts it in the browser (unansweredRecord), with how
- * far it got: when the handler took it, how long it ran, and what the guard's own client had done (`pass`).
+ * far it got: when the handler took it, how long it ran, and what the guard's own client had done (`pass`). `ended`
+ * reports the request as ended, and runs only when the route took the abort (abortOrRejected).
  */
 async function endUnanswered(
   route: Route,
@@ -428,6 +430,7 @@ async function endUnanswered(
   error: unknown,
   taken: { at: number; t0: number },
   pass: PassState & { hop?: number },
+  ended: () => void,
 ): Promise<void> {
   const { record, abort } = unansweredRecord(method, url, error, {
     taken: taken.at,
@@ -435,7 +438,7 @@ async function endUnanswered(
     ...pass,
   });
   log.add(record);
-  await route.abort(abort).catch(() => undefined);
+  await abortOrRejected(route, abort, ended);
 }
 
 /** The path of the app's error report (reportClientError, src/util/client-error.ts); it is a write and stays blocked. */
@@ -840,6 +843,11 @@ async function guardContext(
     const taken = { at: Date.now(), t0: performance.now() };
     const request = route.request();
     routeWatch.routed(request);
+    // The handler ends the browser's request by a fulfill or an abort of the route. Only one the route took ends it:
+    // then the wait for a quiet page of the shared spec files learns it from the guard (requestEndedByGuard), because
+    // the browser's own report of that end can stay away. A fulfill or an abort the route rejected, and a handler that
+    // failed, report nothing: the request stays open for that wait unless the browser reports its end.
+    const ended = (): void => reportEndedByGuard(request);
     // Each line goes to the log current when it is written: for a context of one test always that test's log.
     const log: Pick<TestLog, 'add' | 'violation'> = {
       add: (record) => logNow().add(record),
@@ -855,6 +863,7 @@ async function guardContext(
         route,
         { status: 200, contentType: 'text/plain', body: '' },
         'answered by the guard with an empty 200 (test-only configuration); never sent',
+        ended,
       );
       log.add(requestRecord({ source: 'browser', method, url, status: 200, size: 0, timing: 'none', outcome, reason }));
       return;
@@ -865,7 +874,7 @@ async function guardContext(
       const reason = refused.reason + report;
       log.add(requestRecord({ source: 'browser', method, url, timing: 'none', outcome: 'blocked', reason }));
       log.violation(`blocked ${refused.text}${report}`);
-      await route.abort('blockedbyclient').catch(() => undefined);
+      await abortOrRejected(route, 'blockedbyclient', ended);
       return;
     }
 
@@ -881,7 +890,7 @@ async function guardContext(
         `the browser gave no headers of the request within ${HEADERS_TIMEOUT_MS} ms`,
       );
     } catch (error) {
-      await endUnanswered(route, log, method, url, error, taken, newPassState());
+      await endUnanswered(route, log, method, url, error, taken, newPassState(), ended);
       return;
     }
     let body: Buffer | null = request.postDataBuffer();
@@ -892,7 +901,7 @@ async function guardContext(
       try {
         passed = await passOn(method, url, headers, body, state);
       } catch (error) {
-        await endUnanswered(route, log, method, url, error, taken, { ...state, hop });
+        await endUnanswered(route, log, method, url, error, taken, { ...state, hop }, ended);
         return;
       }
       const location = passed.headers.location;
@@ -903,7 +912,7 @@ async function guardContext(
       if (withCredential) {
         log.add(hopRecord(method, url, passed, 'blocked', withCredential));
         log.violation(`blocked ${method} ${redactUrl(url)}, ${withCredential}`);
-        await route.abort('blockedbyclient').catch(() => undefined);
+        await abortOrRejected(route, 'blockedbyclient', ended);
         return;
       }
 
@@ -919,7 +928,7 @@ async function guardContext(
       if (stop) {
         log.add(hopRecord(method, url, passed, 'blocked', stop));
         log.violation(`blocked ${firstMethod} ${redactUrl(firstUrl)}: ${stop}`);
-        await route.abort('blockedbyclient').catch(() => undefined);
+        await abortOrRejected(route, 'blockedbyclient', ended);
         return;
       }
       log.add(hopRecord(method, url, passed, 'finished', `redirect to ${redactUrl(next)}, followed by the guard`));
@@ -940,27 +949,21 @@ async function guardContext(
       route,
       { status: passed.status, headers: answerHeaders, body: passed.body },
       null,
+      ended,
     );
     log.add(hopRecord(method, url, passed, outcome, reason ?? (passed.streamCut ? eventStreamReason(passed) : null)));
   };
   // Each request is tracked from its start, so the end of the test waits for its line (TestLog.settle); one of the
   // shared context is tracked in `pending`, which only the close of that context waits for.
-  // Every way through `handle` ends the browser's request: the guard hands over its answer or aborts it. When it has,
-  // the wait for a quiet page of the shared spec files learns it from the guard (requestEndedByGuard): the browser's
-  // own report of that end can stay away. A handler that failed has ended nothing and reports nothing.
-  const handled = async (route: Route, logNow: () => TestLog): Promise<void> => {
-    await handle(route, logNow);
-    reportEndedByGuard(route.request());
-  };
   await context.route('**/*', (route) => {
     const { method, url } = { method: route.request().method(), url: route.request().url() };
-    if (pending) return pending.track('browser', method, url, handled(route, logOf));
+    if (pending) return pending.track('browser', method, url, handle(route, logOf));
     const log = logOf();
     return log.track(
       'browser',
       method,
       url,
-      handled(route, () => log),
+      handle(route, () => log),
     );
   });
 
@@ -1561,7 +1564,8 @@ function unshield(value: unknown): unknown {
 }
 
 /**
- * Tells the wait for a quiet page (fixtures/network-quiet.ts) that the guard ended a request. A spec follows the
+ * Tells the wait for a quiet page (fixtures/network-quiet.ts) that the guard ended a request: the route took its
+ * fulfill or its abort (fulfilOrAborted, abortOrRejected of test-environments.ts). A spec follows the
  * requests of its shielded page, so its `request` event gave it the request's stand-in; the guard's own fixtures follow
  * the object itself. Both are reported; the one nobody follows changes nothing there.
  */

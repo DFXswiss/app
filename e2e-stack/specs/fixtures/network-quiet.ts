@@ -12,9 +12,10 @@
  * such a request can stay away although the guard handed its answer over (reproduced with Playwright 1.56.0 for a
  * request whose worker ended before the answer: announced to the page, fulfilled without an error, never reported),
  * and Playwright's fulfill and abort resolve also when the browser no longer takes the answer, so the browser's report
- * alone named answered requests as open. The guard's report is what the guard did, never a time that passed: a request
- * the guard has not ended and the browser has not reported stays open and fails the wait as before. In the test stack
- * there is no guard and only the browser reports.
+ * alone named answered requests as open. The guard's report is what the guard did, never a time that passed, and it
+ * comes only for a fulfill or an abort the route took: one the route rejected ended nothing and is not reported. A
+ * request the guard has not ended and the browser has not reported stays open and fails the wait as before. In the
+ * test stack there is no guard and only the browser reports.
  *
  * A listed module (ALLOWED_LOCAL_MODULES of test-environments.ts): it only listens to the events of the page it is
  * given, takes the guard's report and waits; it sends no request, routes nothing and imports types only.
@@ -69,8 +70,8 @@ export function trackRequests(page: QuietPage): void {
 }
 
 /**
- * The request guard's report (fixtures/environment.ts) that it ended this request of a page: it handed the browser its
- * answer, or it aborted the request. From then on the request waits for no answer, whatever the browser reports, so it
+ * The request guard's report (fixtures/environment.ts) that it ended this request of a page: the route took the
+ * guard's answer, or its abort. A fulfill or an abort the route rejected is never reported. From then on the request waits for no answer, whatever the browser reports, so it
  * is no longer open. `request` is the object the page's `request` event gave; one that is not followed (a long poll, a
  * page without trackRequests, a second report) changes nothing.
  */
