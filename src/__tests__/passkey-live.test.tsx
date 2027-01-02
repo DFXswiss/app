@@ -328,7 +328,8 @@ describe('startLiveUpdates without the stream', () => {
 });
 
 describe('startLiveUpdates with the stream', () => {
-  it('opens the stream of the session and loads on ready and changed, not on other events', async () => {
+  // CONTRIBUTING.md, hard rule on events, point 3: an event after a quiet time waits for no timer.
+  it('opens the stream of the session and loads at once on ready and changed, not on other events', async () => {
     stop = startLiveUpdates('session-token', true);
     expect(calls).toHaveLength(1);
     expect(lastCall().token).toBe('session-token');
@@ -336,19 +337,178 @@ describe('startLiveUpdates with the stream', () => {
     handlers.onOpen();
 
     handlers.onEvent({ event: 'ready', data: '{}' });
-    await advance(LIVE_DEBOUNCE_MS);
     expect(refreshes).toHaveBeenCalledTimes(1);
-
-    // A burst of events is one load.
-    handlers.onEvent({ event: 'changed', data: '{"kinds":["chain"]}' });
-    handlers.onEvent({ event: 'changed', data: '{"kinds":["history"]}' });
     await advance(LIVE_DEBOUNCE_MS);
+    handlers.onEvent({ event: 'changed', data: '{"kinds":["chain"]}' });
     expect(refreshes).toHaveBeenCalledTimes(2);
+    await advance(LIVE_DEBOUNCE_MS);
+    handlers.onEvent({ event: 'changed', data: '{"kinds":["history"]}' });
+    expect(refreshes).toHaveBeenCalledTimes(3);
 
     handlers.onEvent({ event: 'message', data: 'x' });
     await advance(LIVE_DEBOUNCE_MS);
-    expect(refreshes).toHaveBeenCalledTimes(2);
+    expect(refreshes).toHaveBeenCalledTimes(3);
     expect(calls).toHaveLength(1);
+  });
+
+  describe('the events that follow a load', () => {
+    let handlers: StreamCall['handlers'];
+    const changed = () => handlers.onEvent({ event: 'changed', data: '{"kinds":["chain"]}' });
+
+    beforeEach(() => {
+      stop = startLiveUpdates('token', true);
+      handlers = lastCall().handlers;
+      handlers.onOpen();
+    });
+
+    it('load at once after a quiet time, and leave no second load behind', async () => {
+      changed();
+      expect(refreshes).toHaveBeenCalledTimes(1);
+      await advance(LIVE_DEBOUNCE_MS);
+      expect(refreshes).toHaveBeenCalledTimes(1);
+      changed();
+      expect(refreshes).toHaveBeenCalledTimes(2);
+      await advance(LIVE_DEBOUNCE_MS * 4);
+      expect(refreshes).toHaveBeenCalledTimes(2);
+    });
+
+    it('load in a burst at once, then every 250 ms, and once after the last event', async () => {
+      const start = Date.now();
+      const loads: number[] = [];
+      refreshes.mockImplementation(() => loads.push(Date.now() - start));
+      changed();
+      expect(loads).toEqual([0]);
+      for (let at = 100; at <= 2000; at += 100) {
+        await advance(100);
+        changed();
+      }
+      await advance(LIVE_DEBOUNCE_MS * 4);
+      // The last event came at 2000.
+      expect(loads).toEqual([0, 250, 500, 750, 1000, 1250, 1500, 1750, 2000, 2250]);
+    });
+
+    it('load at once on ready, which takes the waiting load with it and starts the time anew', async () => {
+      changed();
+      await advance(100);
+      changed();
+      await advance(50);
+      expect(refreshes).toHaveBeenCalledTimes(1);
+      handlers.onEvent({ event: 'ready', data: '{}' });
+      expect(refreshes).toHaveBeenCalledTimes(2);
+      changed();
+      await advance(LIVE_DEBOUNCE_MS - 1);
+      expect(refreshes).toHaveBeenCalledTimes(2);
+      await advance(1);
+      expect(refreshes).toHaveBeenCalledTimes(3);
+
+      // Without a further event no load is left.
+      changed();
+      handlers.onEvent({ event: 'ready', data: '{}' });
+      expect(refreshes).toHaveBeenCalledTimes(4);
+      await advance(LIVE_DEBOUNCE_MS * 4);
+      expect(refreshes).toHaveBeenCalledTimes(4);
+    });
+
+    it('give way to the load of a 401, which waits for nothing', async () => {
+      changed();
+      await advance(100);
+      changed();
+      await act(async () => {
+        lastCall().reject(new WalletStreamRefused(401, 'SessionRequired'));
+        await flush();
+      });
+      expect(refreshes).toHaveBeenCalledTimes(2);
+      await advance(LIVE_DEBOUNCE_MS * 4);
+      expect(refreshes).toHaveBeenCalledTimes(2);
+    });
+
+    it('take the load of a focus with them', async () => {
+      changed();
+      await advance(100);
+      window.dispatchEvent(new Event('focus'));
+      changed();
+      await advance(LIVE_DEBOUNCE_MS - 101);
+      expect(refreshes).toHaveBeenCalledTimes(1);
+      await advance(1);
+      expect(refreshes).toHaveBeenCalledTimes(2);
+      await advance(LIVE_DEBOUNCE_MS * 4);
+      expect(refreshes).toHaveBeenCalledTimes(2);
+    });
+
+    it('wait after the load of a focus as after that of an event', async () => {
+      window.dispatchEvent(new Event('focus'));
+      await advance(LIVE_DEBOUNCE_MS);
+      expect(refreshes).toHaveBeenCalledTimes(1);
+      await advance(100);
+      changed();
+      await advance(LIVE_DEBOUNCE_MS - 101);
+      expect(refreshes).toHaveBeenCalledTimes(1);
+      await advance(1);
+      expect(refreshes).toHaveBeenCalledTimes(2);
+    });
+
+    it.each([
+      ['the browser goes offline', () => setOnline(false)],
+      ['the network is gone before the browser tells it', () => void (onLine = false)],
+      ['the live updates stop', () => stop?.()],
+    ])('load no more when %s', async (_case, end) => {
+      changed();
+      await advance(100);
+      changed();
+      end();
+      await advance(LIVE_DEBOUNCE_MS * 4);
+      expect(refreshes).toHaveBeenCalledTimes(1);
+    });
+
+    it('give way to the load of a network that was gone and is back', async () => {
+      changed();
+      await advance(100);
+      changed();
+      setOnline(false);
+      setOnline(true);
+      await advance(LIVE_DEBOUNCE_MS - 1);
+      expect(refreshes).toHaveBeenCalledTimes(1);
+      await advance(1);
+      expect(refreshes).toHaveBeenCalledTimes(2);
+      await advance(LIVE_DEBOUNCE_MS * 4);
+      expect(refreshes).toHaveBeenCalledTimes(2);
+    });
+
+    it('leave no load behind while the network is gone', async () => {
+      changed();
+      onLine = false;
+      changed();
+      onLine = true;
+      await advance(LIVE_DEBOUNCE_MS * 4);
+      expect(refreshes).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('loads once for a return of the tab and the event that comes before its load', async () => {
+    stop = startLiveUpdates('token', true);
+    const { handlers } = lastCall();
+    handlers.onOpen();
+    window.dispatchEvent(new Event('focus'));
+    await advance(LIVE_DEBOUNCE_MS - 1);
+    expect(refreshes).not.toHaveBeenCalled();
+    handlers.onEvent({ event: 'ready', data: '{}' });
+    expect(refreshes).toHaveBeenCalledTimes(1);
+    await advance(LIVE_DEBOUNCE_MS * 2);
+    expect(refreshes).toHaveBeenCalledTimes(1);
+    // The next return waits and loads as before.
+    window.dispatchEvent(new Event('focus'));
+    await advance(LIVE_DEBOUNCE_MS);
+    expect(refreshes).toHaveBeenCalledTimes(2);
+  });
+
+  it('loads nothing on an event while the network is gone, before the browser tells it', async () => {
+    stop = startLiveUpdates('token', true);
+    const { handlers } = lastCall();
+    handlers.onOpen();
+    onLine = false;
+    handlers.onEvent({ event: 'changed', data: '{"kinds":["chain"]}' });
+    await advance(LIVE_DEBOUNCE_MS);
+    expect(refreshes).not.toHaveBeenCalled();
   });
 
   it('hands the news of assets to the pages of these assets at once, and loads no other screen', () => {
@@ -815,6 +975,8 @@ describe('startLiveUpdates with the stream', () => {
       lastCall().reject(new WalletStreamRefused(status, code));
       await flush();
     });
+    // At once, and not once more after the time the focus waits.
+    expect(refreshes).toHaveBeenCalledTimes(loads);
     await advance(LIVE_DEBOUNCE_MS);
     expect(refreshes).toHaveBeenCalledTimes(loads);
     // Also for the page of an asset, which leaves out the load every 60 s.
@@ -916,6 +1078,41 @@ describe('a live version the safety poll raises', () => {
     await advance(LIVE_DEBOUNCE_MS);
     expect(refreshes).toHaveBeenCalledTimes(1);
     expect(liveVersionPolled()).toBe(false);
+  });
+
+  it('is not marked when a burst of events overtakes the waiting poll', async () => {
+    await streamDown();
+    await untilPoll();
+    const { onEvent } = lastCall().handlers;
+    onEvent({ event: 'changed', data: '{}' });
+    expect(refreshes).toHaveBeenCalledTimes(1);
+    expect(liveVersionPolled()).toBe(false);
+    onEvent({ event: 'changed', data: '{}' });
+    await advance(LIVE_DEBOUNCE_MS);
+    expect(refreshes).toHaveBeenCalledTimes(2);
+    expect(liveVersionPolled()).toBe(false);
+    await advance(LIVE_DEBOUNCE_MS * 4);
+    expect(refreshes).toHaveBeenCalledTimes(2);
+  });
+
+  // An event loads 100 ms before the tick of the poll; the second one comes 50 ms before or after that tick.
+  it.each([
+    ['before', 50, 200],
+    ['after', 150, 100],
+  ])('is not marked when it shares the load of an event that came %s the poll', async (_case, second, rest) => {
+    await streamDown();
+    await untilPoll(-100);
+    const { onEvent } = lastCall().handlers;
+    onEvent({ event: 'changed', data: '{}' });
+    await advance(second);
+    onEvent({ event: 'changed', data: '{}' });
+    await advance(rest - 1);
+    expect(refreshes).toHaveBeenCalledTimes(1);
+    await advance(1);
+    expect(refreshes).toHaveBeenCalledTimes(2);
+    expect(liveVersionPolled()).toBe(false);
+    await advance(LIVE_DEBOUNCE_MS * 4);
+    expect(refreshes).toHaveBeenCalledTimes(2);
   });
 
   it('is marked after the load of a focus that came before it', async () => {
@@ -1312,6 +1509,43 @@ describe('usePasskeyLiveUpdates', () => {
     expect(getConfig).toHaveBeenCalledTimes(3);
     // The return opened the stream; the answer of the config opens no second one.
     expect(calls).toHaveLength(3);
+    view.unmount();
+  });
+
+  // The wallet was left while its config was on the way: the failure that comes then starts nothing, the return does.
+  it.each([
+    ['the tab is hidden', () => setVisibility('hidden'), () => setVisibility('visible')],
+    ['the browser is offline', () => setOnline(false), () => setOnline(true)],
+  ])('waits for the return with a config read that fails while %s', async (_case, leave, comeBack) => {
+    let fail: (error: unknown) => void = () => undefined;
+    const getConfig = jest
+      .fn()
+      .mockReturnValueOnce(new Promise((_resolve, reject) => (fail = reject)))
+      .mockResolvedValue(offered);
+    mockUseWalletApi.mockReturnValue({ getConfig });
+    const view = render(<Probe token="t" />);
+    await act(flush);
+    expect(getConfig).toHaveBeenCalledTimes(1);
+
+    leave();
+    await act(async () => {
+      fail(new Error('down'));
+      await flush();
+    });
+    await advance(LIVE_BACKOFF_MAX_MS * 2);
+    expect(getConfig).toHaveBeenCalledTimes(1);
+    expect(calls).toHaveLength(0);
+    expect(refreshes).not.toHaveBeenCalled();
+
+    // The return reads the config at once, opens the one stream and loads once.
+    comeBack();
+    await act(flush);
+    expect(getConfig).toHaveBeenCalledTimes(2);
+    expect(calls).toHaveLength(1);
+    await advance(LIVE_DEBOUNCE_MS);
+    expect(refreshes).toHaveBeenCalledTimes(1);
+    await advance(LIVE_BACKOFF_MAX_MS);
+    expect(getConfig).toHaveBeenCalledTimes(2);
     view.unmount();
   });
 

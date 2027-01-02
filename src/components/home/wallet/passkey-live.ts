@@ -14,9 +14,11 @@ import { isWalletFeatureEnabled } from './passkey-wallet-features';
 //
 // An event names what changed (`{"kinds":["spark"]}`). The kind `spark` (the Spark wallet: an incoming transfer, the
 // balance, a payment, a send, an invoice, a comparison with the Spark network) does not raise the live version: it tells
-// the listeners of subscribeSparkEvents at once, without the debounce, and they read only the Spark data
-// (passkey-spark-live.ts). Every other kind raises the live version. `ready`, and a `changed` whose kinds cannot be read,
-// do both.
+// the listeners of subscribeSparkEvents, and they read only the Spark data (passkey-spark-live.ts). Every other kind
+// raises the live version. `ready`, and a `changed` whose kinds cannot be read, do both. The Spark listeners hear every
+// such event at once. The live version rises at once on `ready`, and on a `changed` when no load ran in the last 250 ms
+// (LIVE_DEBOUNCE_MS). The `changed` events that come within 250 ms after a load share one more load at the end of that
+// time: a burst of events loads at most every 250 ms, and its last event is always loaded.
 //
 // The stream runs while the wallet is open, and on the pages outside the wallet that follow a submitted payment
 // (passkey-payment-status.ts), while the tab is visible: a hidden tab closes it, a visible one opens it again
@@ -37,6 +39,10 @@ import { isWalletFeatureEnabled } from './passkey-wallet-features';
 // nothing): the `offline` event closes the stream and stops the poll, no retry or load starts, and the `online` event
 // opens the stream again with its first delay and loads once.
 
+// The focus, the tab, the network and the safety poll wait this long before they load: they often come together, and with
+// the `ready` of the new stream, and are then one load. It is also the least time from a load to the next one a `changed`
+// starts. A `changed` after a quiet time, `ready` and a 401 wait for nothing (CONTRIBUTING.md, hard rule on events,
+// point 3).
 export const LIVE_DEBOUNCE_MS = 250;
 export const LIVE_HEARTBEAT_TIMEOUT_MS = 45_000;
 export const LIVE_FALLBACK_POLL_MS = 60_000;
@@ -51,7 +57,7 @@ let liveVersion = 0;
 let pollLoads = 0;
 const liveListeners = new Set<() => void>();
 
-/** Raised by every (debounced) refresh of the open wallet; screens load their data again when it changes. */
+/** Raised by the events and refreshes of the open wallet; screens load their data again when it changes. */
 export function getLiveVersion(): number {
   return liveVersion;
 }
@@ -322,6 +328,8 @@ export function startLiveUpdates(token: string, stream: boolean): () => void {
   return createLiveUpdates(token, stream).stop;
 }
 
+// Only the config's answer or failure opens and closes the stream, and holdLiveUpdates ends the config read (readConfig)
+// before it stops the live updates: neither is called after `stop`.
 interface LiveUpdates {
   stop: () => void;
   /**
@@ -357,12 +365,32 @@ function createLiveUpdates(token: string, stream: boolean): LiveUpdates {
     if (stopped || !online()) return;
     polledOnly = polled && (refreshTimer === undefined || polledOnly);
     if (refreshTimer !== undefined) return;
-    refreshTimer = setTimeout(() => {
-      refreshTimer = undefined;
-      if (online()) publishLiveVersion(polledOnly);
-    }, LIVE_DEBOUNCE_MS);
+    refreshTimer = setTimeout(() => loadNow(polledOnly), LIVE_DEBOUNCE_MS);
   }
   const refresh = () => load(false);
+
+  // Loads at once and takes a waiting load with it. `ready` and a 401 call it directly.
+  let loadedAt = -Infinity;
+  function loadNow(polled = false): void {
+    clearTimeout(refreshTimer);
+    refreshTimer = undefined;
+    if (!online()) return;
+    loadedAt = performance.now();
+    publishLiveVersion(polled);
+  }
+
+  // A `changed` loads at once when the last load is LIVE_DEBOUNCE_MS ago. Before that it loads at the end of this time,
+  // once for all events until then and for a load that waits above. It is never the safety poll's own load.
+  function loadChanged(): void {
+    if (!online()) return;
+    const wait = loadedAt + LIVE_DEBOUNCE_MS - performance.now();
+    if (wait <= 0) {
+      loadNow();
+      return;
+    }
+    clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(loadNow, wait);
+  }
 
   function armInterrupted(): void {
     interruptedTimer ??= setTimeout(() => setInterrupted(true), LIVE_INTERRUPTED_AFTER_MS);
@@ -422,7 +450,7 @@ function createLiveUpdates(token: string, stream: boolean): LiveUpdates {
       disarmInterrupted();
       setInterrupted(true);
       // No event will tell the screens that the session ended: their own reads have to find out now.
-      if (error.status === 401) refresh();
+      if (error.status === 401) loadNow();
       return;
     }
     const stable = openedAt !== undefined && Date.now() - openedAt > LIVE_STABLE_MS;
@@ -468,7 +496,8 @@ function createLiveUpdates(token: string, stream: boolean): LiveUpdates {
         if (event !== 'ready' && event !== 'changed') return;
         const kinds = event === 'changed' ? changedKinds(data) : undefined;
         if (kinds === undefined || kinds.includes(SPARK_KIND)) publishSparkEvent();
-        if (kinds === undefined || kinds.some((kind) => kind !== SPARK_KIND)) refresh();
+        if (event === 'ready') loadNow();
+        else if (kinds === undefined || kinds.some((kind) => kind !== SPARK_KIND)) loadChanged();
       },
     }).then(
       () => ended(current, openedAt, undefined),
@@ -520,13 +549,12 @@ function createLiveUpdates(token: string, stream: boolean): LiveUpdates {
       refreshTimer = undefined;
     },
     openStream: () => {
-      if (stopped || refused || !streamOff) return;
+      if (refused || !streamOff) return;
       streamOff = false;
       failures = 0;
       connect();
     },
     closeStream: () => {
-      if (stopped) return;
       // wallet-api answered that it has no stream: nothing is interrupted, also after a stream that was down or refused.
       setInterrupted(false);
       if (streamOff) return;

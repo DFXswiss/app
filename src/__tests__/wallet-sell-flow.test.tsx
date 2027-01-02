@@ -1933,6 +1933,30 @@ describe('WalletSellFlow for an EVM asset', () => {
     }
   });
 
+  it('shows an older answer while a newer read is on its way, which stays owed when it fails', async () => {
+    const error = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const older = heldRead();
+      show(evmQuote(), done());
+      const newer = heldRead();
+      await act(async () => publishLiveVersion());
+      expect(mockTrade.payments.status).toHaveBeenCalledTimes(2);
+      await older.answer('broadcast');
+      expect(doneTitle()).toHaveTextContent('Sale waits for confirmation');
+      await newer.fail(new Error('down'));
+      expect(doneTitle()).toHaveTextContent('Sale waits for confirmation');
+      // The safety load comes before the repetition: it delivers what the event announced, so nothing was lost.
+      const delivered = heldRead();
+      await act(async () => publishLiveVersion(true));
+      expect(mockTrade.payments.status).toHaveBeenCalledTimes(3);
+      await delivered.answer('confirmed');
+      expect(doneTitle()).toHaveTextContent('Sale confirmed, DFX is processing it');
+      expect(error).not.toHaveBeenCalledWith(LOST_LIVE_EVENT);
+    } finally {
+      error.mockRestore();
+    }
+  });
+
   it('logs a state the safety load finds after a first answer that named no payment', async () => {
     const error = jest.spyOn(console, 'error').mockImplementation(() => undefined);
     try {
@@ -2067,12 +2091,11 @@ describe('WalletSellFlow for an EVM asset', () => {
       });
       expect(streams).toHaveLength(2);
       await opened();
+      expect(mockTrade.payments.status).toHaveBeenCalledTimes(1);
+      // The first event of the stream announces the return at once, and the load of the return itself falls away.
       await ready();
-      expect(mockTrade.payments.status).toHaveBeenCalledTimes(1);
-      await advance(LIVE_DEBOUNCE_MS - 1);
-      expect(mockTrade.payments.status).toHaveBeenCalledTimes(1);
-      // The live updates announce the return at the end of their debounce, well under one second.
-      await advance(1);
+      expect(mockTrade.payments.status).toHaveBeenCalledTimes(2);
+      await advance(LIVE_DEBOUNCE_MS);
       expect(mockTrade.payments.status).toHaveBeenCalledTimes(2);
       expect(doneTitle()).toHaveTextContent('Sale waits for confirmation');
       await returned.answer('confirmed');
@@ -2101,9 +2124,6 @@ describe('WalletSellFlow for an EVM asset', () => {
       // The first event comes late: what the stream missed until then comes with a load of its own.
       const caughtUp = heldRead();
       await ready();
-      await advance(LIVE_DEBOUNCE_MS - 1);
-      expect(mockTrade.payments.status).toHaveBeenCalledTimes(2);
-      await advance(1);
       expect(mockTrade.payments.status).toHaveBeenCalledTimes(3);
       expect(doneTitle()).toHaveTextContent('Sale waits for confirmation');
       await caughtUp.answer('confirmed');

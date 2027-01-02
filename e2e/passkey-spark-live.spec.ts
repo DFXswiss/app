@@ -257,7 +257,7 @@ const live = (page: Page): Promise<Pick<Live, 'reads' | 'streams'>> =>
 async function expectAtRest(page: Page): Promise<void> {
   await expect.poll(async () => (await live(page)).reads).toBeGreaterThan(0);
   await expect.poll(async () => (await live(page)).streams).toBe(1);
-  // The load that `ready` started waits 250 ms (LIVE_DEBOUNCE_MS); an event during it would share it and look too fast.
+  // The load that `ready` started ends first: an event during it would share its reads and look too fast.
   await page.waitForTimeout(1_000);
   await expect(notice(page)).toHaveCount(0);
   await expectNoBalance(page);
