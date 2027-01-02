@@ -118,7 +118,14 @@ export function DataTable<Row>({
   }
 
   return (
-    <div ref={ref} role="region" aria-label={name} tabIndex={0} className="ds-table-region">
+    <div
+      ref={ref}
+      role="region"
+      // Another name than the table's, or a screen reader says the same one twice.
+      aria-label={text('{{name}}, scrollable area', { name })}
+      tabIndex={0}
+      className="ds-table-region"
+    >
       <table className="ds-table" aria-label={name} aria-busy={loading || undefined}>
         <thead>
           <tr>

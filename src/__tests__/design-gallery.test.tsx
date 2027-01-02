@@ -27,10 +27,18 @@ it('has its choices, lists and menus work', () => {
   const part = (name: string) => within(screen.getByTestId(`design-${name}`));
   fireEvent.click(part('segmented').getByRole('tab', { name: 'QR code' }));
   expect(screen.getByText('The payment as a QR code')).toBeVisible();
-  fireEvent.click(part('unfolding').getByRole('button', { name: 'Show all' }));
+  fireEvent.click(part('unfolding').getAllByRole('button', { name: 'Show all' })[0]);
   expect(screen.getByText('Ethereum')).toBeVisible();
   fireEvent.click(part('table').getAllByRole('button', { name: 'Delete ticket 1042' })[0]);
   expect(part('table').getAllByRole('link', { name: '1042' })[0]).toHaveAttribute('href', '/ticket/1042');
+});
+
+it('has what the handbook forces: a table row with its icon button, and a fold line, in each state', () => {
+  const forced = Array.from(document.querySelectorAll('[data-force]'));
+  const withPart = (selector: string) => forced.filter((state) => state.querySelector(selector));
+  expect(withPart('tr.ds-table-row-opens .ds-icon-button')).toHaveLength(3);
+  expect(withPart('.ds-fold-line')).toHaveLength(3);
+  expect(document.querySelector('tr[data-selected] .ds-badge-neutral')).toHaveTextContent('Paused');
 });
 
 it('opens the sheet at rest and while it runs', () => {

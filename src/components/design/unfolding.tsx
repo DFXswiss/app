@@ -84,7 +84,7 @@ export function UnfoldingRow({
           <span className={look.title}>{title}</span>
           {detail && <span className={look.detail}>{detail}</span>}
         </span>
-        <Icon path={ICONS.down} className={look.end} />
+        {!disabled && <Icon path={ICONS.down} className={look.end} />}
       </button>
       <Reveal id={id} open={open} late look={look.reveal}>
         {children}

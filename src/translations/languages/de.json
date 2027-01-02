@@ -3397,6 +3397,7 @@
     "Show less": "Weniger anzeigen",
     "This is taking longer than usual.": "Das dauert länger als üblich.",
     "{{from}}–{{to}} of {{total}}": "{{from}}–{{to}} von {{total}}",
+    "{{name}}, scrollable area": "{{name}}, scrollbarer Bereich",
     "(optional)": "(optional)"
   },
   "components/service-notice": {

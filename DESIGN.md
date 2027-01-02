@@ -24,11 +24,11 @@ colors:
     edge: '#747d8c'
     veil: 'rgba(0, 0, 0, 0.18)'
     danger-ink: '#92334e'
-    danger-tint: '#f4e5e9'
+    danger-tint: '#f3e2e7'
     warning-ink: '#855700'
-    warning-tint: '#fcf6e1'
+    warning-tint: '#f6e5b3'
     success-ink: '#1c6b40'
-    success-tint: '#e9f7ef'
+    success-tint: '#d3ecdd'
     brand: '#124370'
     brand-strong: '#072440'
     on-brand: '#ffffff'
@@ -52,16 +52,16 @@ colors:
     selected: '#17508a'
     control: '#164a7a'
     control-pressed: '#1f5a91'
-    track: '#06203a'
+    track: '#041a30'
     segment: '#1f5a91'
     disabled: '#124370'
     line: '#1f5180'
     edge: '#8fa5c2'
     veil: 'rgba(0, 0, 0, 0.55)'
     danger-ink: '#ffb3c0'
-    danger-tint: '#4a2a44'
+    danger-tint: '#55304c'
     warning-ink: '#f5d06b'
-    warning-tint: '#3d3a2c'
+    warning-tint: '#423f2f'
     success-ink: '#86e3ad'
     success-tint: '#0f4a45'
     brand: '#16508a'
@@ -221,9 +221,19 @@ contrast-pairs:
     chart-6: [surface]
   fill:
     ground: [surface, hover, pressed, control, control-pressed]
-    surface: [hover, pressed, selected]
+    surface: [hover, pressed, selected, disabled]
     control: [surface, selected]
-    control-pressed: [hover, pressed, selected]
+    control-pressed: [surface, hover, pressed, selected]
+    primary: [ground, surface]
+    primary-strong: [ground, surface]
+    track: [ground, surface]
+    segment: [track]
+    disabled: [ground, surface]
+    danger-tint: [ground, surface]
+    warning-tint: [ground, surface]
+    success-tint: [ground, surface]
+    brand: [ground]
+    brand-strong: [ground]
 components:
   page:
     backgroundColor: '{colors.light.ground}'
@@ -364,9 +374,19 @@ are in the handbook.
 
 `node scripts/checks/design-rules.mjs` (`npm run design:check`) reads the shared components and every migrated page with
 what it imports, and names each value outside the tokens, each class of the old looks and each home-made control. What
-is not migrated yet stands in `scripts/checks/design-rules-open.json`. That list only shrinks: take the screen and the
-components of a page off it when you migrate the page. A component that an old page or the widget still shows stays on
-it, and the migrated page gets its own from the shared ones.
+is not migrated yet stands in `scripts/checks/design-rules-open.json`. That list only shrinks, and a page is migrated in
+one of two ways:
+
+- **Every rendering gets the new look:** change the screen, and take it and the components only it shows off the list.
+- **Some renderings keep the old look** (see "Where this design applies"): the old screen stays as it is and on the list.
+  The page gets a new screen file, `….screen.tsx`, which the router and the inventory then name. It holds the new look or
+  imports it, decides which look applies, and loads the old screen on demand:
+  `lazy(() => import('./settings.screen'))`.
+
+A page that is `done` shows nothing else of the list. So its screen may have that one `import()` of one old screen;
+every other import of a listed file, by any file of the page, is an error. A component that an old page or the widget
+still shows stays on the list, and the migrated page gets its own from the shared ones. For a `pilot` the check only
+names what is left.
 
 Each page's state and its turn in the move to this design stand in `docs/page-inventory.csv`.
 
@@ -414,7 +434,8 @@ decision as `usesWalletDesign`; no page or component makes one of its own.
   `usesWalletDesign` **and** not the wallet area.
 - **The glass design** (`src/wallet-glass.css`, `.dfx-wallet-glass`) is the source of this file. It stays in the wallet.
   Where the wallet and the app share a component, as the rows and the unfolding row, the component holds the elements
-  and the behaviour, and the wallet hands it its own class names (`look`). So neither look depends on the other.
+  and the behaviour, and the wallet hands it its own class names (`look`). So neither look depends on the other. Most
+  of the wallet still has markup of its own beside the shared components.
 - **The shell look** (`src/wallet-design.css`, `.dfx-wallet-shell`, `data-dfx-wallet="standalone"`) is what a page has
   until it is migrated. Most of its rules, and those of `src/styles/dark-mode.css`, match exact Tailwind classes such as
   `.text-dfxBlue-800`.
@@ -462,7 +483,9 @@ replace those of the same name. Every card, field and button then gets a 1px `ed
 **Contrast.** `contrast-pairs` lists every permitted pair of text or mark and ground, by its WCAG AA minimum: `text`
 4.5, `mark` 3. `fill` lists the fills that lie on each other; WCAG asks nothing of them, but at least 1.1 keeps a state
 or a block from vanishing in the colour behind it. The check computes each pair in all four modes. A pair that is not
-listed is not used: add it there first.
+listed is not used: add it there first. One case is left out on purpose: the tint of a badge in a row that is pointed at,
+pressed or selected. It may come close to the fill of the row there, because a badge always has words, and these keep
+their 4.5 on the tint.
 
 The look of today fails in these places. A migrated page does not take them over:
 
@@ -759,7 +782,7 @@ below a `line`.
 
 - Opens with `fold`. Opening one does not close another. A page opens with all of them closed, unless a link leads to
   one.
-- **Hover/pressed/disabled:** as the row. **Loading:** open with a loading line. **Error:** open with a notice.
+- **Hover/pressed/disabled:** as the row; disabled it has no chevron. **Loading:** open with a loading line. **Error:** open with a notice.
 - **Fold line:** a list or text too long for its card ends with a centred text button "Show all", which becomes "Show
   less". Use it when the first lines are enough for most people.
 
@@ -791,11 +814,11 @@ words.
 
 For one short task or a confirmation that belongs to the page. What takes several steps is a page.
 
-| It is                                            | Build it as                                                                  |
-| ------------------------------------------------ | ---------------------------------------------------------------------------- |
-| A question or a short form over the page         | The shared `Sheet`, which is `Modal` with the variant `sheet`                |
-| A list or form that takes the whole page's place | `Modal`, variant `fullscreen`, or a page with an address if it can be linked |
-| A list of options or actions at a control        | A menu (Select, Overflow menu), no dialog                                    |
+| It is                                            | Build it as                                                           |
+| ------------------------------------------------ | --------------------------------------------------------------------- |
+| A question or a short form over the page         | The shared `Sheet`, which is `Modal` with the variant `sheet`         |
+| A list or form that takes the whole page's place | A page with an address; `Modal`'s `fullscreen` still has the old look |
+| A list of options or actions at a control        | A menu (Select, Overflow menu), no dialog                             |
 
 Never by hand: `src/__tests__/overlay-contract.test.ts` refuses a layer, a portal or `aria-modal` outside `Modal`.
 "Overlays" in `CONTRIBUTING.md` is binding, with its screenshot of the open overlay on both widths.
@@ -804,8 +827,8 @@ Never by hand: `src/__tests__/overlay-contract.test.ts` refuses a layer, a porta
   before the title, and closing by Escape. The variants `dialog` and `sheet` also close by a press beside the surface.
   `closable={false}` turns all of these ways off.
 - **What only the sheet adds:** the focus starts on the close button, or in a field with `autoFocus`; the Tab key stays
-  inside; on closing, the focus returns to where it was. And the look below. The variant `dialog` has neither: it is
-  what pages that are not migrated show, and a migrated page does not use it.
+  inside; on closing, the focus returns to where it was. And the look below. The other variants have neither: they are
+  what pages that are not migrated show, and a migrated page does not use them.
 - **Look:** on a phone from the bottom, 8px from the edges. From 640px on centred, `column.page` wide. Ground `ground`,
   radius `sheet`, shadow `sheet`, page behind under `veil`. The height follows the content and ends 24px below the top
   edge of the screen; then the content scrolls and the header stays. It comes with `surface-enter` and goes at once:
@@ -836,8 +859,8 @@ filled here. No picture. After a filter it says so and offers "Reset filters". E
 For staff pages, when columns are compared. On customer pages use rows.
 
 - One shared component, no copied class string. Real elements: `table` with a name, `thead`, `tbody`, `th` with `scope`.
-- Container `surface`, radius `inner`, scrolls sideways itself: `overflow-x: auto`, `role="region"`, a name and
-  `tabindex="0"`, so the keyboard can scroll it.
+- Container `surface`, radius `inner`, scrolls sideways itself: `overflow-x: auto`, `role="region"`, `tabindex="0"`, so
+  the keyboard can scroll it, and a name that differs from the table's ("Tickets, scrollable area").
 - Head: `label` in `secondary` on `surface`, 44px, a `line` below. It sticks only where the container has a limited
   height and scrolls itself; otherwise it scrolls with the page. Cells: `detail`, 44px high, 12px at the sides. No zebra
   stripes and no vertical lines; a `line` between rows.

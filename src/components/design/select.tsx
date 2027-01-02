@@ -115,7 +115,7 @@ export function Select(props: SelectProps): JSX.Element {
   const shown = options.filter(({ value }) => chosen.includes(value)).map((option) => option.label);
   const field = { id, label, hint, error, optional, loading, onCard };
   return (
-    <div className="ds-select" onBlur={(event) => hasLeft(event) && setOpen(false)}>
+    <div onBlur={(event) => hasLeft(event) && setOpen(false)}>
       <FieldFrame {...field}>
         <button
           type="button"
@@ -146,76 +146,78 @@ export function Select(props: SelectProps): JSX.Element {
           </span>
           {!loading && <Icon path={ICONS.down} className="ds-icon ds-turn" />}
         </button>
-      </FieldFrame>
-      {open && (
-        <div className="ds-menu">
-          {search && (
-            <input
-              type="search"
-              id={focusId}
-              role="combobox"
-              className="ds-input ds-menu-search"
-              aria-label={text('Search')}
-              aria-expanded="true"
-              aria-autocomplete="list"
-              placeholder={text('Search')}
-              autoComplete="off"
-              value={query}
-              onChange={(event) => {
-                setQuery(event.target.value);
-                setPosition(0);
-              }}
-              {...list}
-            />
-          )}
-          <ul
-            id={`${id}-list`}
-            role="listbox"
-            className="ds-menu-list"
-            tabIndex={search ? -1 : 0}
-            aria-labelledby={`${id}-label`}
-            aria-multiselectable={props.multiple}
-            {...(search ? { onKeyDown: keydown } : list)}
-          >
-            {found.map((option, index) => (
-              <li
-                key={option.value}
-                id={`${id}-${index}`}
-                role="option"
-                className="ds-option"
-                aria-selected={chosen.includes(option.value)}
-                data-active={index === position || undefined}
-                onClick={() => choose(option)}
-              >
-                {props.multiple && <span className="ds-check" data-checked={chosen.includes(option.value)} />}
-                <span className="ds-row-text">
-                  <span className="ds-row-title">{option.label}</span>
-                  {option.detail && <span className="ds-row-detail">{option.detail}</span>}
-                </span>
-                {!props.multiple && chosen.includes(option.value) && <Icon path={ICONS.check} />}
-              </li>
-            ))}
-          </ul>
-          {!found.length && (
-            <p role="status" className="ds-menu-empty">
-              {text('No results')}
-            </p>
-          )}
-          {action && (
-            <button
-              type="button"
-              className="ds-option"
-              onClick={() => {
-                setOpen(false);
-                action.onPress();
-              }}
+        {open && (
+          <div className="ds-menu">
+            {search && (
+              <input
+                type="search"
+                id={focusId}
+                role="combobox"
+                className="ds-input ds-menu-search"
+                aria-label={text('Search')}
+                aria-expanded="true"
+                aria-autocomplete="list"
+                placeholder={text('Search')}
+                autoComplete="off"
+                value={query}
+                onChange={(event) => {
+                  setQuery(event.target.value);
+                  setPosition(0);
+                }}
+                {...list}
+              />
+            )}
+            <ul
+              id={`${id}-list`}
+              role="listbox"
+              className="ds-menu-list"
+              tabIndex={search ? -1 : 0}
+              aria-labelledby={`${id}-label`}
+              aria-multiselectable={props.multiple}
+              {...(search ? { onKeyDown: keydown } : list)}
             >
-              <Icon path={ICONS.add} />
-              <span className="ds-row-text">{action.label}</span>
-            </button>
-          )}
-        </div>
-      )}
+              {found.map((option, index) => (
+                <li
+                  key={option.value}
+                  id={`${id}-${index}`}
+                  role="option"
+                  className="ds-option"
+                  aria-selected={chosen.includes(option.value)}
+                  data-active={index === position || undefined}
+                  onClick={() => choose(option)}
+                >
+                  {props.multiple && <span className="ds-check" data-checked={chosen.includes(option.value)} />}
+                  <span className="ds-row-text">
+                    <span className="ds-row-title">{option.label}</span>
+                    {option.detail && <span className="ds-row-detail">{option.detail}</span>}
+                  </span>
+                  {!props.multiple && chosen.includes(option.value) && <Icon path={ICONS.check} />}
+                </li>
+              ))}
+            </ul>
+            {!found.length && (
+              <p role="status" className="ds-menu-empty">
+                {text('No results')}
+              </p>
+            )}
+            {action && (
+              <button
+                type="button"
+                className="ds-option"
+                // Safari gives a pressed button no focus: the list would lose it to nothing and close before the click.
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => {
+                  setOpen(false);
+                  action.onPress();
+                }}
+              >
+                <Icon path={ICONS.add} />
+                <span className="ds-row-text">{action.label}</span>
+              </button>
+            )}
+          </div>
+        )}
+      </FieldFrame>
     </div>
   );
 }

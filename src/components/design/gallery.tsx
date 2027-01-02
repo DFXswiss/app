@@ -66,17 +66,31 @@ interface Ticket {
   id: number;
   name: string;
   state?: string;
+  // Of its state; absent: a neutral badge.
+  tone?: 'warning';
   date: string;
   amount?: string;
 }
 const TICKETS: Ticket[] = [
-  { id: 1042, name: 'Limit increase', state: 'Needs an answer', date: '30.12.2026', amount: '1,200.00' },
-  { id: 1041, name: 'A question about a transfer that arrived later than expected', date: '29.12.2026' },
+  {
+    id: 1042,
+    name: 'Limit increase',
+    state: 'Needs an answer',
+    tone: 'warning',
+    date: '30.12.2026',
+    amount: '1,200.00',
+  },
+  {
+    id: 1041,
+    name: 'A question about a transfer that arrived later than expected',
+    state: 'Paused',
+    date: '29.12.2026',
+  },
   { id: 1040, name: 'Change of address', date: '28.12.2026', amount: '75.50' },
 ];
 const COLUMNS = [
   { key: 'id', head: 'Ticket', cell: (row: Ticket) => row.id, sortable: true },
-  { key: 'state', head: 'State', cell: (row: Ticket) => row.state && <Badge tone="warning">{row.state}</Badge> },
+  { key: 'state', head: 'State', cell: (row: Ticket) => row.state && <Badge tone={row.tone}>{row.state}</Badge> },
   { key: 'date', head: 'Date', cell: (row: Ticket) => row.date, sortable: true },
   { key: 'amount', head: 'Amount (CHF)', cell: (row: Ticket) => row.amount, numeric: true },
   { key: 'name', head: 'Subject', cell: (row: Ticket) => row.name, wrap: true },
@@ -363,6 +377,12 @@ function RowParts(): JSX.Element {
             <FoldLine expanded={expanded} controls="design-rest" onToggle={() => setExpanded(!expanded)} />
           </Rows>
         </State>
+        {forced(
+          <Rows>
+            <ListRow title="Bitcoin" end="0.0125" />
+            <FoldLine expanded={false} controls="design-rest" onToggle={idle} />
+          </Rows>,
+        )}
       </Part>
     </>
   );
@@ -411,6 +431,15 @@ function StaffParts(): JSX.Element {
           <Pagination from={1} to={50} total={1234} onNext={idle} />
           <Pagination from={51} to={100} total={1234} onPrevious={idle} onNext={idle} loading="next" />
         </State>
+        {forced(
+          <DataTable
+            {...shared}
+            name="Tickets"
+            rows={TICKETS.slice(0, 2)}
+            linkOf={({ id }) => `/ticket/${id}`}
+            actions={({ id }) => <IconButton label={`Delete ticket ${id}`} icon={BIN} onClick={idle} />}
+          />,
+        )}
         <State name="First load">
           <DataTable {...shared} loading name="Tickets" rows={[]} />
         </State>

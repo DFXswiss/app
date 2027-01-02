@@ -31,11 +31,33 @@ const openModals: object[] = [];
 type ModalProps = ModalBaseProps &
   ({ variant: 'dialog' | 'sheet'; label: string } | { variant?: 'fullscreen'; label?: string });
 
-// Every element the Tab key stops at.
-const stopsOf = (surface: HTMLElement) =>
-  Array.from(surface.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, [tabindex]')).filter(
-    (element) => element.tabIndex >= 0 && !element.matches(':disabled'),
+// Whether an element is drawn: `display` counts for all that is inside, `visibility` is inherited.
+function isShown(element: HTMLElement): boolean {
+  if (getComputedStyle(element).visibility === 'hidden') return false;
+  for (let at: HTMLElement | null = element; at; at = at.parentElement) {
+    if (getComputedStyle(at).display === 'none') return false;
+  }
+  return true;
+}
+
+// Every element the Tab key stops at, in their order: what is shown and can be used, and of a radio group only the
+// chosen one, or its first while none is.
+function stopsOf(surface: HTMLElement): HTMLElement[] {
+  const stops = Array.from(
+    surface.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, [tabindex]'),
+  ).filter((element) => element.tabIndex >= 0 && !element.matches(':disabled') && isShown(element));
+  const radios = stops.filter(
+    (element): element is HTMLInputElement => element instanceof HTMLInputElement && element.type === 'radio',
   );
+  const stopOfGroup = ({ name, form }: HTMLInputElement) => {
+    const group = radios.filter((radio) => radio.name === name && radio.form === form);
+    return group.find(({ checked }) => checked) ?? group[0];
+  };
+  return stops.filter((element) => {
+    const radio = radios.find((other) => other === element);
+    return !radio?.name || stopOfGroup(radio) === radio;
+  });
+}
 
 // Puts the focus on the close button when the surface opens, unless a field of it takes the cursor itself, keeps it
 // inside while the surface is the topmost one, and returns it where it was.
@@ -49,13 +71,13 @@ function KeepFocus({ surfaceRef, layer }: { surfaceRef: RefObject<HTMLDivElement
 
     const keepInside = (event: KeyboardEvent) => {
       if (event.key !== 'Tab' || openModals[openModals.length - 1] !== layer) return;
-      const stops = stopsOf(surface);
-      const first = stops[0];
-      const last = stops[stops.length - 1];
-      const [from, to] = event.shiftKey ? [first, last] : [last, first];
-      if (surface.contains(document.activeElement) && document.activeElement !== from) return;
+      const stops = event.shiftKey ? stopsOf(surface).reverse() : stopsOf(surface);
+      const active = document.activeElement as HTMLElement;
+      // While a stop follows in the sheet, the browser moves the focus to it.
+      const ahead = event.shiftKey ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING;
+      if (surface.contains(active) && stops.some((stop) => active.compareDocumentPosition(stop) & ahead)) return;
       event.preventDefault();
-      to?.focus();
+      stops[0]?.focus();
     };
     document.addEventListener('keydown', keepInside);
     return () => {

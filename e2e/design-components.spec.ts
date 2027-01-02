@@ -37,15 +37,14 @@ async function openGallery(page: Page, theme: 'light' | 'dark', viewport = DESKT
   await page.evaluate(() => document.fonts.ready);
 }
 
-// Sets hover, press and focus on every specimen that names them, as the developer tools do.
-async function forceStates(page: Page): Promise<void> {
+// Sets states on elements, as the developer tools do. They last as long as the session that set them, which the page
+// ends.
+async function force(page: Page, states: { selector: string; state: string }[]): Promise<void> {
   const session = await page.context().newCDPSession(page);
   await session.send('DOM.enable');
   await session.send('CSS.enable');
   const { root } = await session.send('DOM.getDocument');
-  for (const state of ['hover', 'hover active', 'focus focus-visible']) {
-    const inside = state.startsWith('focus') ? CONTROLS : ':is(button, a, input, label)';
-    const selector = `[data-force="${state}"] ${inside}`;
+  for (const { selector, state } of states) {
     const { nodeIds } = await session.send('DOM.querySelectorAll', { nodeId: root.nodeId, selector });
     expect(nodeIds.length).toBeGreaterThan(0);
     for (const nodeId of nodeIds) {
@@ -53,6 +52,17 @@ async function forceStates(page: Page): Promise<void> {
     }
   }
 }
+
+// Hover, press and focus on every specimen that names them. A table row that is pointed at has its icon button pointed
+// at too.
+const forceStates = (page: Page): Promise<void> =>
+  force(
+    page,
+    ['hover', 'hover active', 'focus focus-visible'].map((state) => ({
+      state,
+      selector: `[data-force="${state}"] ${state.startsWith('focus') ? CONTROLS : ':is(button, a, input, label, tr)'}`,
+    })),
+  );
 
 for (const theme of ['light', 'dark'] as const) {
   test(`every component, ${theme}`, async ({ page }) => {
@@ -69,6 +79,8 @@ for (const theme of ['light', 'dark'] as const) {
     await page.getByRole('combobox', { name: 'Countries' }).click();
     await expect(page.getByRole('combobox', { name: 'Search' })).toBeFocused();
     await expect(page).toHaveScreenshot(`select-open-${theme}.png`);
+    await force(page, [{ selector: '[role="option"]:nth-child(3)', state: 'hover active' }]);
+    await expect(page).toHaveScreenshot(`select-pressed-${theme}.png`);
     await page.keyboard.press('Escape');
 
     await page.getByRole('button', { name: /^Actions for/ }).click();
@@ -101,16 +113,19 @@ test('on a phone', async ({ page }) => {
   await expect(page).toHaveScreenshot('sheet-phone.png');
 });
 
-test('with more contrast and with the colours of the system', async ({ page }) => {
-  await openGallery(page, 'light');
-  await forceStates(page);
-  const parts = ['buttons', 'fields', 'segmented', 'toggles', 'rows', 'table'];
-  await page.emulateMedia({ contrast: 'more' });
-  for (const part of parts) {
-    await expect(page.getByTestId(`design-${part}`)).toHaveScreenshot(`${part}-contrast.png`);
-  }
-  await page.emulateMedia({ contrast: null, forcedColors: 'active' });
-  for (const part of parts) {
-    await expect(page.getByTestId(`design-${part}`)).toHaveScreenshot(`${part}-forced-colors.png`);
-  }
-});
+for (const theme of ['light', 'dark'] as const) {
+  test(`with more contrast and with the colours of the system, ${theme}`, async ({ page }) => {
+    await openGallery(page, theme);
+    await forceStates(page);
+    const parts = ['buttons', 'fields', 'segmented', 'toggles', 'rows', 'table'];
+    await page.emulateMedia({ contrast: 'more' });
+    for (const part of parts) {
+      await expect(page.getByTestId(`design-${part}`)).toHaveScreenshot(`${part}-contrast-${theme}.png`);
+    }
+    // The colours of the system are dark where the system is.
+    await page.emulateMedia({ contrast: null, forcedColors: 'active', colorScheme: theme });
+    for (const part of parts) {
+      await expect(page.getByTestId(`design-${part}`)).toHaveScreenshot(`${part}-forced-colors-${theme}.png`);
+    }
+  });
+}

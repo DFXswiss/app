@@ -340,6 +340,59 @@ describe('Modal', () => {
     opener.remove();
   });
 
+  it('keeps the focus in the sheet where its last elements take none', () => {
+    const rootRef: MutableRefObject<HTMLDivElement | null> = { current: null };
+    const radio = (name: string, label: string, more = {}) => (
+      <input type="radio" name={name} aria-label={label} onChange={jest.fn()} {...more} />
+    );
+    function Form({ chosen }: { chosen: boolean }): JSX.Element {
+      return (
+        <>
+          <div ref={rootRef} />
+          <LayoutContextProvider modalRootRef={rootRef} scrollRef={rootRef} rootRef={rootRef}>
+            <Modal isOpen onClose={jest.fn()} variant="sheet" label="Form">
+              <input aria-label="Name" />
+              {radio('', 'Alone')}
+              {radio('period', 'Day')}
+              {radio('period', 'Week', { checked: chosen })}
+              {radio('period', 'Month')}
+              <div hidden>
+                <button>In a closed panel</button>
+              </div>
+              <button style={{ visibility: 'hidden' }}>Not visible</button>
+              <button disabled>Off</button>
+              <p tabIndex={-1}>After the last stop</p>
+            </Modal>
+          </LayoutContextProvider>
+        </>
+      );
+    }
+    const view = render(<Form chosen />);
+    view.rerender(<Form chosen />);
+    const close = screen.getByRole('button', { name: 'Close' });
+    const tab = (shiftKey = false) =>
+      fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'Tab', shiftKey });
+    expect(close).toHaveFocus();
+    expect(tab()).toBe(true);
+    expect(tab(true)).toBe(false);
+    expect(screen.getByRole('radio', { name: 'Week' })).toHaveFocus();
+    expect(tab(true)).toBe(true);
+    expect(tab()).toBe(false);
+    expect(close).toHaveFocus();
+    // From behind the last stop the way on leads to the first one, and the way back stays with the browser.
+    const after = screen.getByText('After the last stop');
+    after.focus();
+    expect(tab(true)).toBe(true);
+    expect(tab()).toBe(false);
+    expect(close).toHaveFocus();
+    // A group without a choice is entered at its first one, and a radio without a name is a group of its own.
+    view.rerender(<Form chosen={false} />);
+    tab(true);
+    expect(screen.getByRole('radio', { name: 'Day' })).toHaveFocus();
+    screen.getByRole('radio', { name: 'Alone' }).focus();
+    expect(tab()).toBe(true);
+  });
+
   it('leaves the focus to an overlay that lies over the sheet', () => {
     const rootRef: MutableRefObject<HTMLDivElement | null> = { current: null };
     const empty: MutableRefObject<HTMLDivElement | null> = { current: null };

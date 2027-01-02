@@ -57,17 +57,71 @@ const CLASSES = {
       '!text-white',
       'text-[#fff]',
       'bg-[rgb(1,2,3)]',
+      'bg-[oklch(0.7_0.1_200)]',
+      'bg-[white]',
+      'hover:bg-[white]/50',
+      'bg-[linear-gradient(white,_black)]',
+      'bg-[var(--glass-fill)]',
+      'bg-(--glass-fill)',
+      'text-[color:var(--glass-ink)]',
+      '[color:white]',
+      '[background:var(--glass-fill)]',
+      '[border:1px_solid_black]',
     ],
-    ['bg-ds-surface', 'hover:text-ds-ink', 'bg-transparent', 'text-center', 'border-t', 'bg-[url(#mark)]'],
+    [
+      'bg-ds-surface',
+      'hover:text-ds-ink',
+      'bg-transparent',
+      'text-center',
+      'border-t',
+      'bg-[url(#mark)]',
+      'bg-[url(/white.png)]',
+      'bg-[var(--ds-color-ground)]',
+      'bg-(--ds-color-ground)',
+      'bg-[length:var(--size)]',
+      'border-[3px]',
+      '[color:var(--ds-color-ink)]',
+      '[overflow-wrap:anywhere]',
+    ],
   ],
   radius: [
-    ['rounded', 'rounded-full', 'rounded-t-lg', 'rounded-soft', 'rounded-[7px]', 'sm:rounded-md'],
-    ['rounded-ds-card', 'rounded-t-ds-sheet'],
+    [
+      'rounded',
+      'rounded-full',
+      'rounded-t-lg',
+      'rounded-soft',
+      'rounded-[7px]',
+      'rounded-(--corner)',
+      'sm:rounded-md',
+      '[border-radius:7px]',
+    ],
+    ['rounded-ds-card', 'rounded-t-ds-sheet', 'rounded-none', 'rounded-[0]', 'rounded-[var(--ds-radius-card)]'],
   ],
-  shadow: [['shadow', 'shadow-lg', 'shadow-dfx', 'drop-shadow-md', 'shadow-[0_1px_2px_black]'], ['shadow-ds-menu']],
+  shadow: [
+    [
+      'shadow',
+      'shadow-lg',
+      'shadow-dfx',
+      'drop-shadow-md',
+      'shadow-[0_1px_2px_black]',
+      'text-shadow-sm',
+      'blur-sm',
+      'backdrop-blur-[2px]',
+    ],
+    ['shadow-ds-menu', 'shadow-none', 'shadow-[inset_0_1px_var(--ds-color-line)]'],
+  ],
   'font-size': [
-    ['text-sm', 'text-huge', 'text-lg/7', 'text-[15px]', 'text-[clamp(1rem,2vw,3rem)]'],
-    ['text-ds-label', 'text-right', 'text-ellipsis'],
+    [
+      'text-sm',
+      'text-huge',
+      'text-lg/7',
+      'text-[15px]',
+      'text-[clamp(1rem,2vw,3rem)]',
+      'text-[length:var(--size)]',
+      'text-(length:--size)',
+      '[font-size:15px]',
+    ],
+    ['text-ds-label', 'text-right', 'text-ellipsis', 'text-[length:var(--ds-text-label)]'],
   ],
   opacity: [
     ['text-ds-ink/50', 'bg-ds-surface/[0.3]', 'hover:bg-ds-hover/80'],
@@ -112,6 +166,56 @@ export const A = ({ on }) => (
   );
 });
 
+test('finds a single word in a constant that holds classes, by its use, by its name or beside other classes', () => {
+  assert.deepEqual(
+    code(`const PLAIN = 'rounded';
+const PART = { row: 'shadow' };
+const MORE = \`\${PLAIN} p-4\`;
+const byKind = (kind) => (kind ? 'passkey-row' : '');
+function late() { return 'passkey-fold'; }
+export const ROW_CLASS = 'rounded';
+export const OTHER = 'passkey-card mt-6';
+const props = { className: 'shadow', look: 'passkey-tile' };
+let empty;
+export const A = ({ on }) => (
+  <p className={on && PART.row} titleClass>
+    <B look={on ? MORE : byKind(1)} className={empty} /> <i className={late()} />
+  </p>
+);`),
+    [
+      '1 radius rounded',
+      '2 shadow shadow',
+      '4 old-look passkey-row',
+      '5 old-look passkey-fold',
+      '6 radius rounded',
+      '7 old-look passkey-card',
+      '8 shadow shadow',
+      '8 old-look passkey-tile',
+    ],
+  );
+  assert.deepEqual(
+    code(`const state = 'passkey-refused';
+const error = 'rounded';
+const word = state === 'rounded' ? 'shadow' : 'the value is rounded, with a shadow';
+const Look = () => 'rounded';
+export const A = () => <p className={error ? 'flex' : 'grid'} title={word}>{state}</p>;`),
+    [],
+  );
+});
+
+test('takes a number for no colour, and digits alone as a whole text for one', () => {
+  assert.deepEqual(
+    code(`const a = '#1234';
+const b = 'Ticket #123456, and #42';
+const c = '(#123)';
+const d = '#000';
+const e = <path fill="#123456" />;
+const f = 'Use #fff here';
+const g = <p className="bg-[#123]" />;`),
+    ['4 color #000', '5 color #123456', '6 color #fff', '7 color bg-[#123]'],
+  );
+});
+
 test('home-made: finds raw controls and the styled components of the library', () => {
   for (const tag of ['button', 'input', 'select', 'textarea', 'table']) {
     assert.deepEqual(code(`const a = <${tag} />;\nconst b = <${tag}></${tag}>;`), [
@@ -153,6 +257,10 @@ test('finds the values of an inline style, and lets tokens and sizes pass', () =
   boxShadow: '0 1px 2px black',
   fontSize: '15px',
   backgroundColor: '#ffffff',
+  background: 'white',
+  borderTop: '1px solid black',
+  textShadow: '0 1px 2px',
+  '--tone': 'red',
 }} />;`),
     [
       "2 color color: 'red'",
@@ -160,10 +268,15 @@ test('finds the values of an inline style, and lets tokens and sizes pass', () =
       "4 shadow boxShadow: '0 1px 2px black'",
       "5 font-size fontSize: '15px'",
       '6 color #ffffff',
+      "7 color background: 'white'",
+      "8 color borderTop: '1px solid black'",
+      "9 shadow textShadow: '0 1px 2px'",
+      "10 color '--tone': 'red'",
     ],
   );
   assert.deepEqual(
     code(`const a = <p style={{ width: 12, color: 'var(--ds-color-ink)', background: 'none', height: size, ...rest }} />;
+const d = <p style={{ borderRadius: 0, border: '1px solid var(--ds-color-line)', '--ds-segments': '3' }} />;
 const b = <p style={look} />;
 const c = <p style="" />;`),
     [],
@@ -194,6 +307,47 @@ test('finds the values of a style sheet outside its comments, and lets tokens an
   assert.deepEqual(code(fine, 'src/a.css'), []);
 });
 
+test('finds a colour inside a longer value of a style sheet, a foreign variable, and every shadow and filter', () => {
+  const failing = {
+    'background: white': 'color',
+    'background-image: linear-gradient(var(--ds-color-brand), navy)': 'color',
+    'background: var(--glass-fill)': 'color',
+    'border: 1px solid black': 'color',
+    'border-block-start: 1px solid lab(50% 40 59)': 'color',
+    'outline: 2px solid darkslategrey': 'color',
+    'outline: 2px solid Red !important': 'color',
+    'border-color: var(--ds-color-line) red': 'color',
+    'box-shadow: 0 1px var(--ds-color-line), 0 2px black': 'color',
+    '--tone: red': 'color',
+    'text-shadow: 0 1px 2px': 'shadow',
+    'filter: blur(3px)': 'shadow',
+    '-webkit-backdrop-filter: blur(3px)': 'shadow',
+  };
+  for (const [declaration, rule] of Object.entries(failing)) {
+    // Also as the last declaration, and after a nested rule.
+    assert.deepEqual(
+      code(`.a { .b { top: 0 } ${declaration} }`, 'src/a.css'),
+      [`1 ${rule} ${declaration}`],
+      declaration,
+    );
+  }
+  const passing = [
+    'background: var(--ds-color-ground)',
+    'background: url(white.png) no-repeat',
+    'background: linear-gradient(var(--ds-color-brand), var(--ds-color-brand-strong))',
+    'border: solid transparent',
+    'border-block-end: 2px solid CanvasText',
+    'outline: 2px solid var(--ds-color-ink) !important',
+    'box-shadow: inset 0 -2px var(--ds-color-accent)',
+    'transition: color 90ms',
+    'content: "white"',
+    'text-shadow: none',
+    'filter: none',
+    '--ds-segments: 3',
+  ];
+  for (const declaration of passing) assert.deepEqual(code(`.a { ${declaration}; }`, 'src/a.css'), [], declaration);
+});
+
 test('reads no code that shows nothing', () => {
   assert.deepEqual(code("export const a = 'bg-white';", 'src/util/a.ts'), []);
   assert.deepEqual(code("export const a = 'bg-white';", 'src/components/a.ts'), ['1 color bg-white']);
@@ -209,8 +363,12 @@ import c from 'src/components/c';
 import { type D } from './not-there';
 import React from 'react';
 import '../a.css';
-const Late = lazy(() => import('./late'));`,
-    'src/a.css': "@import './b.css'; .a { top: 0 }",
+const Late = lazy(() => import(/* webpackChunkName: 'late' */ './late'));`,
+    'src/a.css': `/* @import './in-a-comment.css'; */ @import './b.css'; @import url("more/c.css") print;
+@import 'tailwindcss'; .a { top: 0 }`,
+    'src/b.css': '',
+    'src/in-a-comment.css': '',
+    'src/more/c.css': "@import '../b.css';",
     'src/components/b.tsx': "import '../screens/a.screen'; import { routes } from '../App';",
     'src/components/c/index.ts': "export * from './listed';",
     'src/components/c/listed.tsx': "import './behind';",
@@ -219,16 +377,36 @@ const Late = lazy(() => import('./late'));`,
     'src/App.tsx': "import './not-of-the-page';",
   });
   const page = 'src/screens/a.screen.tsx';
+  const listed = 'src/components/c/listed.tsx';
   assert.deepEqual(importsOf(page, at.read(page), at.exists), [
-    'src/components/b.tsx',
-    'src/components/c/index.ts',
-    'src/a.css',
-    'src/screens/late.tsx',
+    { file: 'src/components/b.tsx', late: false },
+    { file: 'src/components/c/index.ts', late: false },
+    { file: 'src/a.css', late: false },
+    { file: 'src/screens/late.tsx', late: true },
   ]);
-  assert.deepEqual(reachedFrom([page], new Set(['src/components/c/listed.tsx']), at), {
-    files: ['src/a.css', 'src/components/b.tsx', 'src/components/c/index.ts', page, 'src/screens/late.tsx'],
-    left: ['src/components/c/listed.tsx'],
+  assert.deepEqual(reachedFrom([page], new Set([listed]), at), {
+    files: [
+      'src/a.css',
+      'src/b.css',
+      'src/components/b.tsx',
+      'src/components/c/index.ts',
+      'src/more/c.css',
+      page,
+      'src/screens/late.tsx',
+    ],
+    left: [{ from: 'src/components/c/index.ts', file: listed, late: false }],
   });
+});
+
+test('only the shared sheet may open the overlay of both looks', () => {
+  const sheet = 'src/components/design/sheet.tsx';
+  const modal = 'src/components/modal.tsx';
+  const page = 'src/screens/a.screen.tsx';
+  const at = (text) => files({ [page]: text, [sheet]: "import { Modal } from '../modal';", [modal]: '' });
+  assert.deepEqual(reachedFrom([page], new Set([modal]), at("import '../components/design/sheet';")).left, []);
+  assert.deepEqual(reachedFrom([page], new Set([modal]), at("import '../components/modal';")).left, [
+    { from: page, file: modal, late: false },
+  ]);
 });
 
 const row = (route, status) => ({ route, status, screen: route === '/old' ? '' : `src/screens${route}.screen.tsx` });
@@ -381,9 +559,66 @@ test('fails on a finding of a migrated page or a shared component, with file, li
   });
 });
 
-test('names the files of the list a migrated page still shows', (t) => {
-  const { run } = repository(t, { [A]: `${PAGE}import '${B.replace('.tsx', '')}';\n` });
-  assert.deepEqual(run(), { code: 0, output: [`migrated pages still show 1 files of ${LIST}: ${B}`, HOLDS] });
+const OLD_A = 'src/screens/a-old.screen.tsx';
+const PARTS = 'src/components/old-parts.tsx';
+const LAZY = "const Old = lazy(() => import('./a-old.screen'));\n";
+const still = (...left) => `migrated pages still show ${left.length} files of ${LIST}: ${left.join(', ')}`;
+const refused = (from, file) =>
+  `${from}: imports ${file} of ${LIST}, but belongs to a page that is done; only the page's screen may load one ` +
+  'old screen, with import()';
+// The migrated page /a with these texts, beside an old screen and an old component that stay in the list.
+const withOldLook = (t, changes, status = 'done') =>
+  repository(t, {
+    [OLD_A]: 'export default () => <button className="bg-white" />;',
+    [PARTS]: 'export const Old = () => <button className="bg-white" />;',
+    [LIST]: JSON.stringify({ open: [B, OLD_A, PARTS] }),
+    [INVENTORY]: inventory({ '/a': status, '/b': 'open' }),
+    ...changes,
+  });
+
+test('lets the screen of a done page load its old screen on demand, and nothing else of the list', (t) => {
+  const picks = withOldLook(t, { [A]: PAGE + LAZY });
+  assert.deepEqual(picks.run(), { code: 0, output: [still(OLD_A), HOLDS] });
+
+  const failing = [
+    // At once, and with it the old look is part of every visit.
+    { [A]: `${PAGE}import './a-old.screen';\n`, expected: [[A, OLD_A]] },
+    { [A]: `${PAGE}${LAZY}import './a-old.screen';\n`, expected: [[A, OLD_A]] },
+    // A component instead of a screen, also on demand.
+    { [A]: `${PAGE}import '../components/old-parts';\n`, expected: [[A, PARTS]] },
+    { [A]: `${PAGE}const Old = lazy(() => import('../components/old-parts'));\n`, expected: [[A, PARTS]] },
+    // A second old screen.
+    {
+      [A]: `${PAGE}${LAZY}const Other = lazy(() => import('./b.screen'));\n`,
+      expected: [
+        [A, OLD_A],
+        [A, B],
+      ],
+    },
+    // From another file than the screen.
+    {
+      [A]: "import './a-part';",
+      'src/screens/a-part.tsx': LAZY,
+      expected: [['src/screens/a-part.tsx', OLD_A]],
+    },
+  ];
+  for (const { expected, ...changes } of failing) {
+    const { code, output } = withOldLook(t, changes).run();
+    assert.equal(code, 1);
+    assert.deepEqual(
+      output.filter((line) => line.includes(': imports ')),
+      expected.map(([from, file]) => refused(from, file)),
+    );
+  }
+});
+
+test('only names the files of the list a pilot still shows', (t) => {
+  const { run } = withOldLook(
+    t,
+    { [A]: `${PAGE}import '../components/old-parts';\nimport './a-old.screen';\n` },
+    'pilot',
+  );
+  assert.deepEqual(run(), { code: 0, output: [still(PARTS, OLD_A), HOLDS] });
 });
 
 test('compares with a base: a longer list fails, a shorter one passes, and a base without a list is named', (t) => {

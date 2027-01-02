@@ -2,9 +2,10 @@
  * The look of the shared components (DESIGN.md, "Components"), built only from the tokens of
  * src/styles/design-tokens.css. Every class starts with `ds-`, and no rule reaches an element of another look.
  *
- * It stands in the components layer, so the utilities win over it. Two parts must win over them: the focus ring, because
- * the shell look (src/wallet-design.css) draws one of its own around every control of a page, and the sheet, because
- * src/components/modal.tsx paints its surface with utilities. `!important` in an earlier layer beats the later ones.
+ * It stands in the components layer, so the utilities win over it. Only the focus ring must win over them, because the
+ * shell look (src/wallet-design.css) draws one of its own around every control of a page: `!important` in an earlier layer
+ * beats the later ones. The sheet needs none, because src/components/modal.tsx gives that variant classes of this file
+ * alone.
  */
 @layer components {
   /* Read by screen readers, not seen. */
@@ -420,7 +421,6 @@
     }
   }
 
-  .ds-select,
   .ds-overflow {
     position: relative;
   }
@@ -724,6 +724,12 @@
   .ds-rows > li > *,
   .ds-unfolding > .ds-row {
     border-radius: inherit;
+  }
+
+  /* Its content then lies at the lower corners. */
+  .ds-unfolding > .ds-row[aria-expanded='true'] {
+    border-end-start-radius: 0;
+    border-end-end-radius: 0;
   }
 
   /* The line starts where the text starts. */

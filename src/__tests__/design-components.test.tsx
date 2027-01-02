@@ -427,6 +427,27 @@ describe('select', () => {
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
   });
 
+  it('acts with its last entry also where a pressed button takes no focus, as in Safari', () => {
+    const add = jest.fn();
+    render(
+      <Select
+        label="Country"
+        hint="Where you live"
+        options={OPTIONS}
+        onChange={jest.fn()}
+        action={{ label: 'Add country', onPress: add }}
+      />,
+    );
+    fireEvent.click(field());
+    // The menu hangs on the box of the field, not below its hint.
+    expect(list().closest('.ds-menu')?.parentElement).toHaveClass('ds-field-box');
+    const action = screen.getByRole('button', { name: 'Add country' });
+    // What Safari does with a press that is not held back: the list loses the focus to nothing.
+    if (fireEvent.mouseDown(action)) fireEvent.blur(list());
+    fireEvent.click(action);
+    expect(add).toHaveBeenCalledTimes(1);
+  });
+
   it('stays open for several choices, each with a check box', () => {
     function Several(): JSX.Element {
       const [value, setValue] = useState(['CH']);
@@ -492,6 +513,18 @@ describe('segmented choice', () => {
     expect(screen.getByRole('tabpanel', { name: 'Month' })).toHaveTextContent('The Month');
     fireEvent.click(tab('Week'));
     expect(screen.getByRole('tabpanel', { name: 'Week' })).toHaveTextContent('The Week');
+  });
+
+  it('shows no panel while the value is none of the options, and the keyboard still reaches the tabs', () => {
+    const change = jest.fn();
+    const options = OPTIONS.map((option) => ({ ...option, content: `The ${option.label}` }));
+    render(<SegmentedTabs label="View" options={options} value="Year" onChange={change} />);
+    expect(screen.getByRole('tabpanel')).toBeEmptyDOMElement();
+    expect(screen.getByRole('tabpanel')).not.toHaveAttribute('aria-labelledby');
+    expect(screen.queryByRole('tab', { selected: true })).not.toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Day' })).toHaveAttribute('tabindex', '0');
+    key(screen.getByRole('tab', { name: 'Day' }), 'ArrowRight');
+    expect(change).toHaveBeenCalledWith('Week');
   });
 });
 
@@ -677,6 +710,8 @@ describe('unfolding row', () => {
       </>,
     );
     expect(screen.getByText('Seen')).toBeVisible();
+    expect(pathOf(screen.getByRole('button', { name: 'Held' }))).toBe(ICONS.down);
+    expect(screen.getByRole('button', { name: 'Off' }).querySelector('svg')).toBeNull();
     press('Off');
     expect(screen.queryByText('Hidden')).not.toBeInTheDocument();
   });
@@ -873,7 +908,7 @@ describe('table', () => {
   it('has a name, heads with a scope, a region the keyboard can scroll, and a dash for no value', () => {
     const ref = createRef<HTMLDivElement>();
     render(<DataTable {...shared} ref={ref} rows={ROWS} />);
-    expect(ref.current).toBe(screen.getByRole('region', { name: 'Entries' }));
+    expect(ref.current).toBe(screen.getByRole('region', { name: 'Entries, scrollable area' }));
     expect(ref.current).toHaveAttribute('tabindex', '0');
     const table = screen.getByRole('table', { name: 'Entries' });
     expect(within(table).getAllByRole('columnheader')).toHaveLength(3);

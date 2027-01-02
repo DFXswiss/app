@@ -65,12 +65,14 @@ export function SegmentedTabs({
 }: SegmentedProps<Segment & { content: ReactNode }>): JSX.Element {
   const id = useId();
   const at = options.findIndex((option) => option.value === value);
+  // Without a chosen tab the keyboard starts at the first one.
+  const reachable = Math.max(at, 0);
 
   function keydown(event: KeyboardEvent) {
     const step = STEPS[event.key];
     if (!step) return;
     event.preventDefault();
-    const next = (at + step + options.length) % options.length;
+    const next = (reachable + step + options.length) % options.length;
     onChange(options[next].value);
     (document.getElementById(`${id}-${next}`) as HTMLElement).focus();
   }
@@ -91,7 +93,7 @@ export function SegmentedTabs({
             id={`${id}-${index}`}
             role="tab"
             className="ds-segment"
-            tabIndex={index === at ? 0 : -1}
+            tabIndex={index === reachable ? 0 : -1}
             aria-selected={index === at}
             aria-controls={`${id}-panel`}
             onClick={() => onChange(option.value)}
@@ -100,8 +102,8 @@ export function SegmentedTabs({
           </button>
         ))}
       </div>
-      <div id={`${id}-panel`} role="tabpanel" aria-labelledby={`${id}-${at}`}>
-        {options[at].content}
+      <div id={`${id}-panel`} role="tabpanel" aria-labelledby={options[at] && `${id}-${at}`}>
+        {options[at]?.content}
       </div>
     </>
   );

@@ -1,5 +1,6 @@
 import type { JSX, ReactNode } from 'react';
 import { Icon } from '../../../design/icon';
+import { Pressable } from '../../../design/pressable';
 import { ListRow, type RowLook } from '../../../design/row';
 import { UnfoldingRow, type UnfoldingLook } from '../../../design/unfolding';
 import { CopyGlyph } from './copy-glyph';
@@ -85,8 +86,8 @@ export function CopyIconButton({
   disabled?: boolean;
 }): JSX.Element {
   return (
-    <button type="button" className="passkey-icon-button" aria-label={name} disabled={disabled} onClick={onCopy}>
+    <Pressable className="passkey-icon-button" aria-label={name} disabled={disabled} onPress={onCopy}>
       <CopyGlyph />
-    </button>
+    </Pressable>
   );
 }

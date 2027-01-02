@@ -1,11 +1,35 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-// The design rules read the inventory, and the light checks run their tests and the check itself with this file.
-import './design-rules.test.mjs';
+import { REPO_ROOT } from '../design/generate.mjs';
 import { LIST, findProblems, main, readRows, screensOfRouter } from './page-inventory.mjs';
+
+// The design rules read the inventory, and the light checks run their tests and the check itself with this file. They run
+// in a process of their own, which alone can ask for their coverage: the workflow names the files of its own minimum.
+const DESIGN_RULES = [
+  '--test',
+  '--experimental-test-coverage',
+  '--test-coverage-lines=100',
+  '--test-coverage-branches=100',
+  '--test-coverage-functions=100',
+  '--test-coverage-include=scripts/checks/design-rules.mjs',
+  'scripts/checks/design-rules.test.mjs',
+];
+test('the design rules hold, and their tests cover them completely', () => {
+  const env = { ...process.env };
+  // Both belong to this run: the one would hide the results of the other, and the other mix their coverage.
+  delete env.NODE_TEST_CONTEXT;
+  delete env.NODE_V8_COVERAGE;
+  const { status, stdout, stderr } = spawnSync(process.execPath, DESIGN_RULES, {
+    cwd: REPO_ROOT,
+    env,
+    encoding: 'utf8',
+  });
+  assert.equal(status, 0, stdout + stderr);
+});
 
 const HEAD =
   'route,screen,audience,states,visual_tests,stack_test,screen_lines,component_lines,contains,risks,status,reason,order';
