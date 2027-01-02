@@ -1213,7 +1213,8 @@ function SellDone({
   // one that does not name the payment, the page keeps what it shows: its general title at first, else the last state
   // it was told.
   const sent = evm ? undefined : payment.sentPayment;
-  const [status, setStatus] = useState<keyof typeof SALE_OUTGOING_TITLES>();
+  // The state wallet-api named, with the payment it named it for: the state of one payment is never shown for another.
+  const [told, setTold] = useState<{ txid: string; status: keyof typeof SALE_OUTGOING_TITLES }>();
   const s = (text: string, values?: Record<string, string | number>) => translate('screens/sell', text, values);
   const version = useLiveVersion();
   const online = useOnline();
@@ -1225,6 +1226,7 @@ function SellDone({
   const reads = useRef(0);
   const shownRead = useRef(0);
   const evmTxId = evm ? payment.sellTxId : undefined;
+  const status = told !== undefined && told.txid === evmTxId ? told.status : undefined;
   // The last state an answer named, the live version and what the last run of the read effect saw, and whether a read
   // other than the safety load's was due and has not succeeded yet.
   const news = useRef<string | undefined>(undefined);
@@ -1274,7 +1276,7 @@ function SellDone({
             return;
           }
           noteNews(news, answer, polled);
-          setStatus(answer);
+          setTold({ txid: evmTxId, status: answer });
         },
         (error: unknown) => {
           // The safety load announced nothing: its next load or the stream's return reads again.
