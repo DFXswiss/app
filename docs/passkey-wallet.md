@@ -1098,7 +1098,12 @@ Eingang nicht hinter den älteren Seiten zurück. Schlägt das Lesen einer älte
 jedes andere nach 1, 2, 4 bis 15 Sekunden, auch bei offenem Stream, bis es antwortet. Eine fällige Wiederholung hält
 zurück, solange die Spark-Sitzung nicht läuft oder die Seite verborgen oder offline ist, und folgt sofort, sobald die
 Sitzung läuft und die Seite wieder sichtbar und online ist. Die Wiederholung endet, sobald ein neueres Lesen derselben
-Seite geantwortet hat oder die Wallet geschlossen ist; bei geschlossener Wallet beginnt auch keine.
+Seite geantwortet hat oder die Wallet geschlossen ist; bei geschlossener Wallet beginnt auch keine. Pause und
+Zurückhalten gelten nur für die Wiederholung nach der Uhr: Liest die Wallet währenddessen neu, etwa auf ein Ereignis,
+fragt sie die ältere Seite sofort wieder an, und diese Anfrage ersetzt die wartende Wiederholung. So wartet ein
+geänderter Status einer älteren Zahlung nie auf die Pause. Nur solange eine Anfrage für die Seite unterwegs ist, beginnt
+keine zweite daneben. Schlägt auch diese Anfrage fehl, folgt die nächste Wiederholung nach der nächsten, verdoppelten
+Pause.
 
 Bekannter Mangel: Dieses Lesen nach Zeitplan verletzt die
 [harte Regel zu Ereignissen](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based).

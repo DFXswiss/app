@@ -143,11 +143,14 @@ export function linkSparkSession(session: SparkWalletSession, eventDriven: () =>
   let ended = false;
   // Counts the reads of the newest page that arrived: each may have moved every older page.
   let newest = 0;
-  // The older pages that are read behind an answer, or wait for the repeat of such a read that failed: one read per
+  // The older pages that are read behind an answer, or wait for the repeat of such a read that failed: one request per
   // page at a time, with what the wallet was answered for it last.
   interface Reread {
     served: WalletSparkPayment[];
     failures: number;
+    // A request for the page is under way.
+    asking: boolean;
+    ask: () => void;
     timer?: ReturnType<typeof setTimeout>;
   }
   const rereads = new Map<string, Reread>();
@@ -214,18 +217,25 @@ export function linkSparkSession(session: SparkWalletSession, eventDriven: () =>
   // would ask again before the next event. Like that one it holds back while the session does not run, and like every
   // read by the clock while the page is hidden or offline, and is made at once when both allow it again. It ends when
   // a newer read of the page answered or the wallet closed; a read that fails with the wallet closed starts none.
+  // The pause and the holding back are those of the repeat by the clock alone: a read of the wallet, which an event
+  // starts, asks for the page at once, so what an event tells never waits for the timer. Only a request under way is
+  // not doubled.
   function reread(offset: number, limit: number, served: WalletSparkPayment[]): void {
     const key = `${offset}:${limit}`;
     const running = rereads.get(key);
     if (running) {
-      // The read under way, or its repeat, answers for what the wallet shows now.
+      // The request under way, or the one that follows now, answers for what the wallet shows now.
       running.served = served;
-      return;
+      if (running.asking) return;
+      // The repeat waits for its pause or holds back: this read of the wallet takes its place, and asks now.
+      clearTimeout(running.timer);
+      held.delete(key);
+      watch();
+      return running.ask();
     }
-    const mine: Reread = { served, failures: 0 };
-    rereads.set(key, mine);
     const ask = (): void => {
       const since = newest;
+      mine.asking = true;
       void bounded(session.payments({ offset, limit })).then(
         (answer) => {
           if (rereads.get(key) !== mine) return;
@@ -239,6 +249,7 @@ export function linkSparkSession(session: SparkWalletSession, eventDriven: () =>
           if (rereads.get(key) !== mine) return;
           // The wallet closed before this read started: nobody is left to repeat it for.
           if (paymentsListeners.size === 0) return endReread(key);
+          mine.asking = false;
           mine.failures += 1;
           mine.timer = setTimeout(
             again,
@@ -247,6 +258,8 @@ export function linkSparkSession(session: SparkWalletSession, eventDriven: () =>
         },
       );
     };
+    const mine: Reread = { served, failures: 0, asking: false, ask };
+    rereads.set(key, mine);
     const again = (): void => {
       if (runs && pageReads()) return ask();
       held.set(key, ask);
