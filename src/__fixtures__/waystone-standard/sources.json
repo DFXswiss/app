@@ -1,0 +1,182 @@
+{
+  "formatVersion": 1,
+  "definition": {
+    "page": "https://waystone.info/standard/",
+    "data": "https://waystone.info/standard/sources.json",
+    "build": "https://waystone.info/standard/build.json",
+    "repository": "waystoneinfo/waystone.info",
+    "file": "harness/sources.json"
+  },
+  "network": "DFX test network v3",
+  "rulesVersion": 3,
+  "verifiedAt": "2026-12-30T22:06:00Z",
+  "chain": {
+    "base": "regtest",
+    "rulesFromHeight": 0,
+    "genesis": {
+      "hash": "4afd0e6341011a3e8157a2d3f29bda85344e8e16a7037236317e07e515b6f87a",
+      "version": 1,
+      "time": 1798675200,
+      "bits": "207fffff",
+      "nonce": 1,
+      "merkleRoot": "4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b"
+    },
+    "messageStart": "d7c1d9b3",
+    "initialSubsidySats": 5000000000,
+    "halvingInterval": 210000,
+    "coinbaseMaturity": 100
+  },
+  "production": {
+    "normative": false,
+    "defaultBlockIntervalSeconds": 30,
+    "burnAddress": "bcrt1qrz05qq6tu7senu06nzgkdrhr4dsyn7pd8rrghec0t9h2ktsc27ms6a76al"
+  },
+  "policy": {
+    "mempool": "Bitcoin Core 31.3, unchanged",
+    "relaysPaymentsToP2mr": true,
+    "relaysSpendsOfP2mr": false
+  },
+  "output": {
+    "type": "P2MR",
+    "witnessVersion": 2,
+    "programBytes": 32,
+    "scriptPubKeyPrefix": "5220",
+    "addressEncoding": "bech32m",
+    "hrp": "bcrt",
+    "addressPrefix": "bcrt1z"
+  },
+  "controlBlock": { "leafVersionBytes": 1, "pathHashBytes": 32, "maxPathHashes": 128 },
+  "merkle": { "leafTag": "TapLeaf", "branchTag": "TapBranch" },
+  "leafVersion": "0xc2",
+  "annexPrefix": "0x50",
+  "components": [
+    { "bit": "0x01", "name": "secp256k1", "publicKeyBytes": 32, "signatureBytes": 64, "cost": 50 },
+    { "bit": "0x02", "name": "secp521r1", "publicKeyBytes": 66, "signatureBytes": 131, "cost": 131 },
+    { "bit": "0x40", "name": "SHRINCS", "publicKeyBytes": 48, "signatureBytes": null, "cost": null }
+  ],
+  "shrincs": {
+    "statelessSignatureBytes": 5777,
+    "statefulSignatureBytes": { "min": 548, "max": 4615 },
+    "context": "bitcoin0"
+  },
+  "keyTypes": [
+    { "id": "0x01", "name": "secp256k1", "publicKeyBytes": 33, "signatureBytes": 65, "cost": 50 },
+    { "id": "0x02", "name": "secp521r1", "publicKeyBytes": 67, "signatureBytes": 132, "cost": 131 },
+    { "id": "0x03", "name": "secp256k1 + secp521r1", "publicKeyBytes": 99, "signatureBytes": 196, "cost": 181 },
+    { "id": "0x40", "name": "SHRINCS", "publicKeyBytes": 49, "signatureBytes": 5778, "cost": 5777 },
+    { "id": "0x41", "name": "secp256k1 + SHRINCS", "publicKeyBytes": 81, "signatureBytes": 5842, "cost": 5827 },
+    { "id": "0x42", "name": "secp521r1 + SHRINCS", "publicKeyBytes": 115, "signatureBytes": 5909, "cost": 5908 },
+    { "id": "0x43", "name": "secp256k1 + secp521r1 + SHRINCS", "publicKeyBytes": 147, "signatureBytes": 5973, "cost": 5958 }
+  ],
+  "hashTypes": ["0x01", "0x02", "0x03", "0x81", "0x82", "0x83"],
+  "signatureMessage": {
+    "tag": "TapSighash",
+    "epoch": "0x01",
+    "leafPathTag": "TapLeafPath",
+    "combineTag": "TapCombine"
+  },
+  "limits": { "initialElementBytes": 6000, "scriptPushBytes": 520 },
+  "budget": { "startsAt": "size of the serialized witness of the input", "added": 0, "unknownKeyTypeCost": 0 },
+  "walletProfile": {
+    "keyType": "0x43",
+    "leaves": 1,
+    "controlBlock": "c2",
+    "scriptPrefix": "4c93",
+    "scriptSuffix": "ac",
+    "scriptBytes": 150,
+    "hashType": "0x01",
+    "shrincsSignatures": "stateless",
+    "witness": ["signature", "script", "controlBlock"],
+    "annex": "none"
+  },
+  "node": {
+    "coreVersion": "31.3",
+    "coreUrl": "https://bitcoincore.org/bin/bitcoin-core-31.3/bitcoin-31.3.tar.gz",
+    "coreSha256": "f8fcd5f3dac6bde0b6de7ea3f4b3b72aa2c302d858e20830757df2201d9b3550",
+    "patch": "harness/regtest-node/waystone-experimental-v31.3.patch",
+    "patchSha256": "ebefdd3c2bb73e92bde5e0f9d74c1240ba1710a8295eaee72c4ba39749436438",
+    "option": "-waystoneexperimental=1",
+    "shrincsRepository": "21Fruits/shrincs-c",
+    "shrincsCommit": "34992dc17533c29c7f61d58eebd37ee740e4ab3a"
+  },
+  "drafts": {
+    "waystone": {
+      "title": "Waystone",
+      "repository": "BitcoinWaystone/bips",
+      "commit": "e656aaba7c9838165a531de302e754f3c4307cac",
+      "file": "bip-waystone.md",
+      "pullRequest": 2,
+      "bip": "?",
+      "status": "Draft",
+      "assigned": "?",
+      "requires": ["141", "350", "363", "BIP-Wayscript", "BIP-schnorr-521"],
+      "replaces": "360"
+    },
+    "wayscript": {
+      "title": "Wayscript",
+      "repository": "BitcoinWaystone/bips",
+      "commit": "411ae09456b249a0410ce0a06d2600cd4137f228",
+      "file": "bip-wayscript.md",
+      "pullRequest": 1,
+      "bip": "?",
+      "status": "Draft",
+      "assigned": "?",
+      "requires": ["340", "341", "342", "363", "BIP-Waystone", "BIP-Schnorr-secp521r1"]
+    },
+    "secp521r1_schnorr": {
+      "title": "Schnorr Signatures for secp521r1",
+      "repository": "BitcoinWaystone/bips",
+      "commit": "32ad551193791e36c4aad572d3f42951129798d9",
+      "file": "bip-schnorr-secp521r1.md",
+      "pullRequest": 3,
+      "bip": "?",
+      "status": "Draft",
+      "assigned": "?",
+      "requires": []
+    },
+    "shrincs": {
+      "title": "SHRINCS: A Compact Hash-Based Signature Scheme",
+      "repository": "bitcoin/bips",
+      "commit": "19e39029f73ff8a1b096ec67798d8d9675955406",
+      "file": "bip-0363.md",
+      "pullRequest": 2407,
+      "bip": "363",
+      "status": "Draft",
+      "assigned": "2026-12-15",
+      "requires": []
+    }
+  },
+  "requiredBips": {
+    "repository": "bitcoin/bips",
+    "commit": "242abfcffd4c15bba17513ef707931063954bebb",
+    "bips": [
+      { "bip": "141", "title": "Segregated Witness (Consensus layer)", "status": "Deployed", "file": "bip-0141.mediawiki" },
+      { "bip": "340", "title": "Schnorr Signatures for secp256k1", "status": "Deployed", "file": "bip-0340.mediawiki" },
+      { "bip": "341", "title": "Taproot: SegWit version 1 spending rules", "status": "Deployed", "file": "bip-0341.mediawiki" },
+      { "bip": "342", "title": "Validation of Taproot Scripts", "status": "Deployed", "file": "bip-0342.mediawiki" },
+      { "bip": "350", "title": "Bech32m format for v1+ witness addresses", "status": "Deployed", "file": "bip-0350.mediawiki" }
+    ]
+  },
+  "comparedBip": {
+    "bip": "360",
+    "title": "Pay-to-Merkle-Root (P2MR)",
+    "status": "Draft",
+    "version": "0.13.0",
+    "repository": "bitcoin/bips",
+    "commit": "242abfcffd4c15bba17513ef707931063954bebb",
+    "file": "bip-0360.mediawiki"
+  },
+  "verification": {
+    "record": "https://github.com/waystoneinfo/waystone.info/pull/5",
+    "commit": "e580aeb9f3b80872efb60e3cb137faeee175f870",
+    "patchSha256": "ebefdd3c2bb73e92bde5e0f9d74c1240ba1710a8295eaee72c4ba39749436438",
+    "platform": "arm64 Linux",
+    "secp521r1Signatures": { "passed": 103, "total": 103 },
+    "secp521r1Points": { "passed": 13, "total": 13 },
+    "secp521r1MoreSignatures": { "passed": 80, "total": 80 },
+    "secp521r1MoreEncodings": { "passed": 1042, "total": 1042 },
+    "shrincs": { "passed": 1490, "total": 1490 },
+    "transactionsRulesOn": { "passed": 314, "total": 314, "valid": 125, "refused": 189 },
+    "transactionsRulesOff": { "passed": 314, "total": 314 }
+  }
+}

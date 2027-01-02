@@ -75,7 +75,7 @@ describe('walletNetworkAvailability of @dfx.swiss/core', () => {
           Lightning: true,
           Waystone: true,
           // Unknown identifiers are ignored and grant nothing.
-          Gnosis: true,
+          Avalanche: true,
           waystone: true,
         },
       }),
@@ -112,10 +112,11 @@ describe('walletNetworkAvailability of @dfx.swiss/core', () => {
 
 describe('isWalletNetworkEnabled and isWalletNetworkId of @dfx.swiss/core', () => {
   it('offers a registry network only where it is known and on', () => {
-    const answer = config({ networks: { Ethereum: true, Spark: false, Gnosis: true } });
+    const answer = config({ networks: { Ethereum: true, Spark: false, Polygon: true, Avalanche: true } });
     expect(isWalletNetworkEnabled(answer, 'Ethereum')).toBe(true);
     expect(isWalletNetworkEnabled(answer, 'Spark')).toBe(false);
-    expect(isWalletNetworkEnabled(answer, 'Gnosis' as never)).toBe(false);
+    expect(isWalletNetworkEnabled(answer, 'Polygon')).toBe(true);
+    expect(isWalletNetworkEnabled(answer, 'Avalanche' as never)).toBe(false);
     expect(isWalletNetworkEnabled(undefined, 'Ethereum')).toBe(false);
     expect(isWalletNetworkId('Waystone')).toBe(true);
     expect(isWalletNetworkId('waystone')).toBe(false);

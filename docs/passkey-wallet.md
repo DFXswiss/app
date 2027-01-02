@@ -2102,36 +2102,53 @@ Im gemeinsamen Verlauf steht vor dem Datum jeder Waystone-Zeile **Bitcoin (Wayst
 Testnet (Mutinynet)** steht. Nur wo die Wallet ein Netz nennt (Netzwahl und Netzname von **Receive** und **Send**, die
 Adresse der aufgeklappten Zeile, die Sätze zum Netz), steht Waystone allein. Die Startseite liest zuerst das Waystone-Konto bei wallet-api.
 Erst wenn die Antwort den gemeinsamen Modus nennt (`mode: 'shared'`), registriert die Wallet ihre feste Waystone-Adresse
-und Waystone ist bereit; in jedem anderen Modus, ohne Modus, gesperrt und ohne Internet ist es nicht verfügbar. Das Wort Regtest steht auf keinem Waystone-Text.
+und Waystone ist bereit; in jedem anderen Modus, ohne Modus, gesperrt und ohne Internet ist es nicht verfügbar. Das Wort
+Regtest steht auf keinem Waystone-Text.
+
+**Regeln:** Den Standard und alle seine Einzelheiten legt allein waystone.info fest: https://waystone.info/standard/,
+maschinenlesbar in `harness/sources.json` von waystoneinfo/waystone.info. Dort stehen die BIP-Entwürfe mit ihren
+Ständen, die Regeln und die Kette. Dieses Repository folgt ihnen und legt selbst nichts davon fest. Die Entwürfe gelten
+auf keinem Bitcoin-Netz als Konsens, und die Test-Coins haben keinen Wert.
+
+**Verfügbarkeit:** wallet-api nennt die Generation in jeder erfolgreichen Antwort des Live-Pfads (`rulesVersion: 3`,
+Vertrag in `docs/waystone-rules.md` von DFXswiss/wallet-api). Fehlt die Angabe oder ist sie eine andere, kennt diese
+wallet-api die Generation noch nicht: Waystone ist dann nicht verfügbar, ohne Fehlermeldung, und nichts wird registriert,
+vorbereitet oder signiert (`ofGeneration` in `src/util/waystone-wallet.ts`). Beim nächsten Öffnen liest die Wallet neu.
+App und wallet-api lassen sich deshalb in jeder Reihenfolge ausliefern; einen eigenen Schalter der App gibt es nicht.
 
 - **Schlüssel:** Die Adresse kommt aus dem Schlüsselbund der entsperrten Wallet (`WaystoneTripleWallet` von
-  `@dfx.swiss/wallet`, DFXswiss/packages#392): drei Schlüssel, secp256k1, P-521 und SHRINCS (zustandslos), in einem
-  einzigen P2MR-Blatt (Schlüsselversion 0xa7), und jede Zahlung trägt alle drei Signaturen (DFX-Testnetz v2). Das
+  `@dfx.swiss/wallet`), der Dreifach-Schlüssel des Wallet-Profils von
+  [waystone.info](https://waystone.info/standard/); jede Zahlung signieren alle drei Schlüssel. Andere Schlüsseltypen des
+  Standards verwendet die Wallet nie. Das
   Paket erzeugt die Schlüssel beim Öffnen, was einen Moment dauern kann; solange lädt Waystone, und wer
   die Sitzung vorher verlässt oder sperrt, bricht die Erzeugung ab, ohne dass eine Adresse oder ein Guthaben einer
   anderen Sitzung erscheint. Die Adresse bleibt nach Navigation, Neuladen und Wiederherstellung gleich. Die App sieht
   keinen Schlüssel und rechnet keine Kryptografie selbst. Es gibt nur diese eine Identität: keine Schlüsselwahl, keine
   Einstellung, keinen Rückfall auf die frühere Ein-Schlüssel-Identität (`WaystoneSharedWallet`) oder auf
   Wegwerf-Schlüssel.
-- **Harter Schnitt (Owner-Entscheid vom 2026-12-20, nur DEV):** Für alle Konten, neue wie bestehende, gilt nur noch die
-  Dreifach-Identität. Coins auf einer früheren Adresse bleiben dort; die Wallet migriert und sammelt sie nicht ein und
-  zeigt sie nicht mehr an. Guthaben, Coins und Empfangenes gelten nur für die Dreifach-Adresse; die Zahlungsliste des
-  Kontos bleibt, wie wallet-api sie führt (DFXswiss/wallet-api#231, README „Triple key“). Ein früherer Schlüssel oder
-  eine frühere Empfangsadresse wird nie angeboten.
+- **Wechsel der Generation (nur DEV):** Mit der Generation 3 beginnt eine neue Kette, und die Adresse der Wallet ändert
+  sich einmal. Guthaben der früheren Kette gehen nicht über: Die Wallet migriert nichts und zeigt sie nicht mehr an.
+  Guthaben, Coins und Empfangenes gelten nur für die heutige Adresse. Zahlungen einer früheren Generation bleiben im
+  Verlauf, wie wallet-api sie führt (`rulesVersion` 2 am Eintrag): mit ihrem Tag und dem Satz, dass sie auf einem früheren
+  Testnetz liegen, ohne Block, nie als ausstehend und ohne Link, weil der Explorer die beendete Kette nicht zeigt. Eine
+  dort abgelehnte Zahlung nennt beides (**Rejected, on an earlier test network**). Ein
+  früherer Schlüssel oder eine frühere Empfangsadresse wird nie angeboten.
 - **Registrierung:** jedes Mal, wenn eine Ansicht von Testnet mit Waystone öffnet (die Startseite auf Testnet, die
   Einzahlungsansicht oder die Send-Schritte von Waystone), in einer entsperrten Sitzung, auch nach Anmeldung,
-  Entsperrung und Neuladen. Ein neues Konto bekommt von
-  wallet-api einmal 10'000 Test-Sats als echte Zahlung auf der Kette (DFXswiss/wallet-api#224); ein Konto, das schon eine
-  Startgutschrift hatte, bekommt keine zweite. Die Wallet zeigt nur ihren Zustand (**Starting test coins**) und zählt
+  Entsperrung und Neuladen. Hat die Seite dieselbe Adresse in der letzten Stunde schon registriert und nennt wallet-api
+  sie im Konto, gilt diese Registrierung weiter. Ein neues Konto bekommt von
+  wallet-api einmal 10'000 Test-Sats als echte Zahlung auf der Kette (DFXswiss/wallet-api#224); auf der neuen Generation
+  bekommt ein berechtigtes Konto sie einmal neu, auch wenn es auf der früheren Kette schon eine hatte. Die Wallet zeigt nur ihren Zustand (**Starting test coins**) und zählt
   sie erst, wenn sie als Coin des Kontos dasteht. Hält das Konto noch eine frühere Adresse (eine Wegwerf-Adresse oder
-  die frühere feste Ein-Schlüssel-Adresse), wird zuerst die Dreifach-Adresse registriert, und wallet-api ersetzt die
-  frühere einmal damit (DFXswiss/wallet-api#231). Führt wallet-api für das Konto eine andere feste Adresse, die es nicht
+  die feste Adresse einer früheren Generation), wird zuerst die heutige Adresse registriert, und wallet-api ersetzt die
+  frühere einmal damit. Führt wallet-api für das Konto eine andere feste Adresse, die es nicht
   ersetzt (409 `WaystoneStableAddressLocked`), hört Waystone mit diesem Satz auf, statt endlos „Try again“ anzubieten.
   Lehnt das Paket den Schlüsseltyp ab oder lehnt wallet-api den Schlüssel der Wallet ab (`WaystoneKeyTypeRetired`,
   `WaystoneStableAddressRequired`), hört Waystone ebenfalls auf; eine andere Identität gibt es nicht. Eine
   Startgutschrift, die wallet-api als die einer früheren Adresse nennt (`welcomeGrant.retired`, unabhängig von ihrem
-  Status), zeigt der Verlauf nur als Zeile mit dem Satz, dass die einmalige Startgutschrift zu einer früheren Adresse gehört und es
-  keine neue gibt, ohne Status, Betrag und Link: Sie ist kein Eingang der Dreifach-Adresse und zählt nie zum Guthaben. Eine
+  Status), solange es keine neue gibt, zeigt der Verlauf nur als Zeile mit dem Satz, dass die einmalige Startgutschrift
+  zu einer früheren Adresse gehört und es keine neue gibt, ohne Status, Betrag und Link: Sie ist kein Eingang der
+  heutigen Adresse und zählt nie zum Guthaben. Eine
   Startgutschrift, die wallet-api nicht senden konnte (`failed`), hat nichts bezahlt: Der Verlauf zeigt sie als Fehler
   mit dem Fehlersymbol statt des Empfangssymbols und dem roten Satz, dass die Start-Test-Coins nicht gesendet werden
   konnten (als Meldung für Screenreader), ohne Betrag, ohne Vorzeichen, ohne Grün und ohne Link. Scheitert ein Lesen oder die Registrierung vorübergehend, auch
@@ -2139,12 +2156,95 @@ und Waystone ist bereit; in jedem anderen Modus, ohne Modus, gesperrt und ohne I
   Registrierung derselben Adresse, Lesen) von selbst erneut aus, solange die Seite sichtbar ist und nicht vor der
   Wartezeit, die wallet-api nennt: nach 15 s, 30 s, 1 min, 2 min und danach alle 5 min, damit die Registrierungen das
   Schreibbudget von wallet-api für Zahlungen nicht aufbrauchen; **Try again** tut dasselbe sofort. Dabei wird nur gelesen und
-  registriert, nie etwas vorbereitet, signiert oder gesendet. Ist Waystone bereit, liest die Wallet das Konto alle paar
-  Sekunden.
-  Bekannter Mangel: Dieses Lesen nach Zeitplan verletzt die
-  [harte Regel zu Ereignissen](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based);
-  Eingänge und neue Zustände müssen als Ereignis in unter einer Sekunde ankommen.
+  registriert, nie etwas vorbereitet, signiert oder gesendet. Ist Waystone bereit, liest die Wallet das Konto
+  bei jedem Ereignis von wallet-api neu (`GET /v1/wallet/events`, Art `chain`, DFXswiss/wallet-api#450): Adresse, Zahlung,
+  Startgutschrift, Coins, Eingänge und Zustand des Knotens kommen so ohne Zeitplan an
+  ([harte Regel zu Ereignissen](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based)).
+  Kommt ein Ereignis oder eine eigene Zahlung während eines Lesens, folgt danach genau ein weiteres. Wurde der
+  Start abgelehnt (neue Wallet oder eine des früheren Netzes), führt ein Ereignis ihn sofort neu aus, auch wenn der Knoten
+  eine Wartezeit nannte: Es kann das Ereignis sein, dass er wieder antwortet. Nur die Wartezeit für zu viele Aufrufe hält
+  die Wallet ein und startet gleich danach. Jedem Ereignis folgt sofort ein Lesen, zwischen zweien liegen mindestens
+  500 ms: Mit dem Sammeln der Ereignisse (250 ms) hält die Wallet keines länger als 750 ms zurück. Scheitert das Lesen
+  oder der Start, den ein Ereignis oder eine eigene Zahlung ausgelöst hat, wiederholt die Wallet ihn von selbst, ohne
+  weiteres Ereignis und ohne auf den Zeitplan zu warten: sobald die Wartezeit von wallet-api (`retryAfter`) vorbei ist,
+  ohne Wartezeit (5xx) nach rund 1 s, 2 s, 4 s und so weiter bis höchstens 30 s, wie die Bitcoin-Ansichten; blieb das
+  Lesen für eine gemeldete Änderung ohne Antwort, nach 1 s.
+  Nach fünf solchen Starts, die die Adresse registriert haben, gelten die Abstände von oben (15 s bis 5 min), damit das
+  Schreibbudget reicht. Eine endgültige Ablehnung (4xx ausser 408 und 429) wiederholt nur noch der Zeitplan. Ereignisse, deren Art
+  Waystone nie betrifft (`history`, `fiat`, `portfolio`, `contacts`, `deuroFrankencoin`, `swapAssets`, `spark`, `evmHead`),
+  lösen kein Lesen aus. wallet-api lässt je Konto in einer gleitenden Stunde 600 Lesungen und 120 Schreibaufrufe zu
+  (`waystone-regtest.limiter.ts` von DFXswiss/wallet-api), über alle Fenster und Geräte zusammen, meldet aber auch jede
+  neue Blockhöhe. Wie die App diese Aufrufe einteilt, sagt genau eine Tabelle (sie steht auch bei `WAYSTONE_CALL_BUDGET`
+  in `src/util/waystone-wallet.ts`). Dort entscheidet `holdOf`, ob Platz für einen Aufruf ist, `repeatDue`, wann ein
+  abgelehnter Start wieder fällig ist, und nur `whenWaystoneRoom` wartet auf das eine oder andere:
+
+  | Aufruf                                                         | Ausgelöst durch | Aufrufe                      | Geht hinaus bis                                  | Versuche und Abstände                                    | Zurückgehalten sieht der Nutzer                     |
+  | -------------------------------------------------------------- | --------------- | ---------------------------- | ------------------------------------------------ | -------------------------------------------------------- | --------------------------------------------------- |
+  | `push`: Lesen für eine gemeldete Änderung                      | Ereignis        | 1 Lesung                     | 590 belegte Lesungen                             | 1 in der Sekunde, solange Lesungen ohne Antwort bleiben  | letzter Stand, Aktualisierung verzögert             |
+  | `pushStart`: Start, solange eine gemeldete Änderung offen ist  | Ereignis        | 3 Lesungen, 1 Schreibaufruf  | 590 belegte Lesungen, 113 belegte Schreibaufrufe | wie `push`, sonst Startabstände                          | Aktualisierung verzögert, **Try again**             |
+  | `open`: Ansicht öffnen, **Send**, **Try again**                | Nutzer          | 3 Lesungen, 1 Schreibaufruf  | 600 belegte Lesungen, 120 belegte Schreibaufrufe | keine Grenze, Startabstände für die eine Wiederholung    | zu oft abgefragt, mit der Wartezeit                 |
+  | `user`: **Try again** der bereiten Wallet                      | Nutzer          | 1 Lesung                     | 600 belegte Lesungen                             | keine Grenze                                             | letzter Stand, Aktualisierung verzögert             |
+  | `payment`: Lesen nach einer Zahlung                            | Nutzer          | 1 Lesung                     | 600 belegte Lesungen                             | keine Grenze                                             | letzter Stand, Aktualisierung verzögert             |
+  | in einer Zahlung: Vorbereiten, 2 Lesungen, Einreichen          | Nutzer          | 2 Lesungen, 2 Schreibaufrufe | von der App nie zurückgehalten                   | keine Grenze                                             | die Ablehnung von wallet-api (429), falls sie kommt |
+  | `startEnd`: letztes Lesen eines Starts                         | wie der Start   | in den 3 Lesungen des Starts | von der App nie zurückgehalten                   | wie der Start                                            | die Ablehnung von wallet-api (429), falls sie kommt |
+  | `focus`: Fokus oder Rückkehr des Tabs                          | App selbst      | 1 Lesung                     | 590 belegte Lesungen                             | 350 belegte eigene Lesungen, 1 in der Sekunde wie `push` | letzter Stand, Aktualisierung verzögert             |
+  | `timer`: Zeitplan (15 s, 60 s)                                 | App selbst      | 1 Lesung                     | 590 belegte Lesungen                             | 350 belegte eigene Lesungen, 1 in der Sekunde wie `push` | letzter Stand, Aktualisierung verzögert             |
+  | `repeat`: die App wiederholt einen Start, ohne offene Änderung | App selbst      | 3 Lesungen, 1 Schreibaufruf  | 590 belegte Lesungen, 113 belegte Schreibaufrufe | Startabstände, 20 in der Stunde, danach alle 5 min       | Aktualisierung verzögert, **Try again**             |
+
+  «Belegt» sind Aufrufe, die wallet-api gezählt haben kann: die beantworteten und die noch laufenden. Ein Aufruf ohne
+  Antwort von wallet-api (kein Netz, Zeitüberschreitung, nur ein Fehler des Gateways) zählt nicht: Ob er ankam, weiss die
+  App nicht; kam er an, gilt die Ablehnung von wallet-api (429), und die App zeigt sie als solche. Auch was wallet-api vor
+  oder mit seiner Zählung ablehnt, zählt nicht: 401, 429, 400 `BadRequest` (falsche JSON-Typen) und jedes 403 ausser
+  `WaystoneRegtestUnavailable`, das wallet-api erst nach dem Zählen antwortet. Läuft ein Aufruf länger als eine Minute,
+  zählt er erst wieder, wenn er beantwortet ist; so lange zählt auch der laufende Aufruf eines geschlossenen Fensters.
+
+  Jeder Aufruf hat genau einen Eintrag mit eigener Kennung und einem Zustand, der nur vorwärts geht: laufend, dann genau
+  einmal gezählt, beantwortet ohne zu zählen oder verloren. Die Fenster desselben Browsers teilen sich jeden Eintrag mit
+  (`BroadcastChannel`); eine späte, doppelte oder vertauschte Nachricht nimmt darum nie etwas zurück, und keine ersetzt
+  den ganzen Stand. Ein Start der App (`pushStart`, `repeat`) belegt seine noch nicht abgeschickten Aufrufe von Anfang an,
+  höchstens eine Minute, und gibt sie frei, sobald er endet, wie auch immer. Das hält nur andere Arbeit der App zurück,
+  nie den Nutzer.
+
+  590 und 113 lassen immer einen Start des Nutzers und eine Zahlung frei (6 Lesungen, 3 Schreibaufrufe) und je vier
+  weitere Lesungen und Schreibaufrufe. Diese vier decken eine Lesung und eine Registrierung in jedem der vier weiteren
+  Fenster, für die wallet-api einen Ereignis-Strom hält: in Fenstern eines anderen Geräts oder Browsers, von denen diese
+  Zählung nichts weiss, und in Fenstern desselben Browsers, deren Nachricht noch unterwegs ist. Nahe der Grenze beginnt
+  ein Fenster darum nur alle 100 ms einen Aufruf oder Start der App, und ein Start prüft vor seinem zweiten Aufruf, ob
+  eine frühere Belegung seinen Platz genommen hat. Fenster, die im selben Moment hinausgehen, überschreiten 590 so um je
+  eine Lesung, zusammen höchstens bis 594.
+
+  Solange Lesungen ohne Antwort bleiben, liest jede Ansicht für eine offene gemeldete Änderung einmal in der Sekunde,
+  gleich wie viele Ereignisse kommen, und die eigenen Lesungen der App halten denselben Abstand. Jede Antwort von
+  wallet-api, auf welchen Aufruf in welchem Fenster auch immer, beendet das sofort: Die Änderung zeigt sich innerhalb
+  einer Sekunde, nachdem wallet-api wieder antwortet. Ohne offene Änderung und ohne Wunsch des Nutzers wird nichts
+  geschickt. Was der Nutzer verlangt, hat keine Grenze der Versuche.
+
+  Startabstände: Ein abgelehnter Start wird 15 s, 30 s, 1, 2 und dann 5 Minuten nach seinem Ende wiederholt. Ist noch eine
+  Antwort offen (eine Änderung, der Fokus, **Try again**), gelten die Abstände jedes Lesens der Live-Updates (1 s bis
+  30 s) und nach fünf Starts, die registriert haben, dieselben Startabstände. Eine Ansicht, in der keine
+  Antwort offen ist, wiederholt so 15 Starts in der ersten Stunde und 12 in jeder weiteren. Über alle Ansichten und Fenster laufen 20 der Zeile `repeat` in der Stunde, weitere
+  5 min nach dem letzten, damit keine Ansicht ohne Start bleibt: höchstens 32. Allein macht die App so höchstens 446
+  Lesungen und 32 Schreibaufrufe in der Stunde und löst nie eine Ablehnung aus. Auch mit Ereignis-Strom ist ein
+  wiederholter Start nur so lange ein `repeat`, wie keine gemeldete Änderung offen ist; ab dem ersten Ereignis ist er ein
+  `pushStart`.
+
+  Was zurückgehalten ist, geht von selbst hinaus, sobald Platz ist (`whenWaystoneRoom`): Jede Änderung der Zählung, hier
+  oder in einem anderen Fenster, prüft alles Wartende neu (`wakeHeld`). Änderungen, die inzwischen kamen, teilen sich
+  dieses eine Lesen. Das Ereignis nennt nur seine Art und keine Daten, darum erspart es kein Lesen. Solange wallet-api
+  seinen Knoten als nicht erreichbar nennt, schickt die App keine Registrierung, die nur abgelehnt und gezählt würde. Ein
+  Start, der mit der behaltenen Registrierung rechnete und doch neu registrieren muss, prüft die Grenze der
+  Schreibaufrufe unmittelbar davor noch einmal. Gezählt wird nur im Speicher der Seite, mit einer Zeit, die
+  eine zurückgestellte Uhr des Geräts ausgleicht (`waystoneNow`); schläft das Gerät gleich nach dem Zurückstellen ein,
+  bevor die App die Zeit wieder gelesen hat, zählen die Aufrufe um diese Zeit länger. Andere Geräte und ein Neuladen ohne
+  zweites Fenster kennt die App nicht; dann gilt die Ablehnung von wallet-api (429) mit ihrer Wartezeit.
+
+  Nach Zeitplan (15 s) liest sie nur, wenn die
+  Sitzung keinen Ereignis-Strom hat (`liveUpdates` aus oder abgelehnt) oder um ein abgelehntes Lesen zu wiederholen; ist der
+  Strom unterbrochen, lädt die Wallet wie überall alle 60 s. Findet nur ein solches Laden nach Zeitplan (15 s oder 60 s)
+  etwas Neues, das kein Ereignis angekündigt hat, schreibt sie das als
+  Fehler des Ereignisweges in die Konsole, ohne Daten der Wallet (`noteNews` von `passkey-live.ts`).
   Eine erneute Registrierung derselben Adresse ändert bei wallet-api nichts und löst keine zweite Startgutschrift aus.
+
 - **Guthaben und Verlauf:** Der Betragsschritt von **Send** nennt das bestätigte Guthaben auf Waystone. Der gemeinsame Verlauf zeigt die Startgutschrift mit ihrem Zustand, die empfangenen Beträge
   (**Received**, auch nach dem Ausgeben) und die eigenen Zahlungen mit ihrem Status. Links gehen nur zum Explorer
   https://waystone.info/.
@@ -2166,18 +2266,36 @@ und Waystone ist bereit; in jedem anderen Modus, ohne Modus, gesperrt und ohne I
   geändert), wird nichts gesendet: Die Wallet vergisst den gemerkten Stand und liest die Konfiguration von wallet-api
   neu; sobald wallet-api sie geliefert hat, öffnet sie Waystone für dieselbe Sitzung an Ort und Stelle damit neu, und
   die offenen Schritte bleiben mit dem Hinweis stehen. Einmal angezeigt, bleiben die Schritte (Prüfung, laufende
-  Bestätigung, Ergebnis) stehen, auch wenn ein Lesen dazwischen das Netz als nicht erreichbar meldet. Scheitert das Lesen, bleibt alles, wie es ist, und die nächste
+  Bestätigung, Ergebnis) stehen, auch wenn ein Lesen dazwischen das Netz als nicht erreichbar meldet. Von der Bestätigung
+  an bleiben sie auch stehen, wenn ein Lesen Waystone beendet (zum Beispiel, weil es ausgeschaltet wurde): Was aus der
+  Zahlung wurde, steht da, bis der Nutzer **Done** wählt. Dass nichts gesendet wurde, sagt die Wallet nur als Antwort auf
+  eine Zahlung, die nicht eingereicht wurde, nie zu einem abgelehnten Lesen oder Start (`WAYSTONE_ERROR_TEXT`). Scheitert
+  das Lesen der Konfiguration, bleibt alles, wie es ist, und die nächste
   Zahlung fragt erneut. Die Zahlung wird nicht von selbst wiederholt, der Nutzer sendet sie erneut.
+- **Offener Ausgang:** Nur eine klare Ablehnung von wallet-api heisst, dass nichts gesendet wurde. Endet das Einreichen
+  der signierten Zahlung anders (keine Antwort, ein Fehler des Servers oder eine andere Transaktions-ID als die
+  signierte, `waystone-live-submit-unknown`), kann die Zahlung gesendet sein. Die Wallet zeigt sie dann als offene Zahlung:
+  **The payment may have been sent.** mit Betrag, Empfänger, dem Status **Not confirmed yet** und der Transaktions-ID,
+  ohne Haken, ohne **Try again** und ohne den Satz, dass nichts gesendet wurde. Sie liest das Konto sofort neu, und der
+  Verlauf klärt den Zustand; **Done** führt zurück.
+- **Knoten nicht bereit:** Meldet wallet-api den Knoten der Kette nicht als `ok` (`node.status` der Kontoantwort), ist
+  Waystone nicht erreichbar; eine Antwort ohne Knoten zählt gleich. Die Wallet prüft das vor der Bestätigung an der
+  neuesten Kontoantwort und danach an einer, die sie erst dann liest (`requireNode` in `src/util/waystone-wallet.ts`); in beiden Fällen wird nichts signiert und nichts
+  gesendet. Ein gescheitertes Lesen des Kontos (503 `WaystoneNodeUnavailable`, kein Netz) zählt gleich, und auf ein noch
+  laufendes Lesen wartet die Prüfung.
 - **Abnahme:** `e2e-stack/specs/waystone-dev.acceptance.ts` prüft das alles mit zwei echten Wallets auf DEV, nur
   auf ausdrücklichen Aufruf (siehe `e2e-stack/README.md`, „The Waystone acceptance on DEV“). Sie liest jede
   Startgutschrift und jede Zahlung zusätzlich aus der API des öffentlichen Explorers und prüft dort, dass jeder Input in
-  beide Richtungen und bei zwei Inputs genau den Dreifach-Witness trägt (Signatur 5973 Bytes mit SIGHASH_ALL, Skript mit
-  Schlüsselversion 0xa7, Kontrollblock `c3`, von der Adresse festgelegt), dass die Gebühr auf der Kette der geprüften
+  beide Richtungen und bei zwei Inputs genau den Witness des Wallet-Profils von
+  [waystone.info](https://waystone.info/standard/) trägt und von der Adresse festgelegt ist, dass die Gebühr auf der Kette der geprüften
   Gebühr entspricht und dass jede Adresse genau eine Startgutschrift hat, auch nach dem Neuladen.
 - **Kein Faucet:** Test-Coins gibt es nur vom Betreiber des Netzes; sie haben keinen Wert.
 
-Die App pinnt die veröffentlichte Version von `@dfx.swiss/wallet` mit `WaystoneTripleWallet` (DFXswiss/packages#392,
-siehe `src/__tests__/waystone-package-pins.test.ts`) und nimmt die Klasse und ihre Typen über den benannten Import.
+Die App pinnt `@dfx.swiss/wallet` 2.0.0-beta.51 mit `WaystoneTripleWallet` und dessen Abhängigkeit
+`@dfx.swiss/waystone` 1.0.0-beta.0 (DFXswiss/packages#459, siehe `src/__tests__/waystone-package-pins.test.ts`) und nimmt
+die Klasse und ihre Typen über den benannten Import. Das Paket nennt die Stände der Entwürfe, denen es folgt, selbst
+(`WAYSTONE_SPECS`). `src/__tests__/waystone-standard.test.ts` hält sie und die Werte, die die App selbst führt, gegen die
+Kopie von `sources.json` in `src/__fixtures__/waystone-standard` (Commit und SHA-256 in `pin.json`).
 
 **Visuelle Abdeckung:** Der visuelle Gate läuft auf localhost, wo Waystone wegen der strengen Prüfung auf den DEV-Host
 nie erscheint; eine Ausnahme für die Baselines gibt es nicht. `e2e/passkey-expert-mode.spec.ts` öffnet die Seite für
@@ -2185,23 +2303,15 @@ Waystone deshalb unter `https://dev-app.dfx.swiss` und beantwortet jede Anfrage 
 Dev-Server des Gates (`e2e/helpers/passkey-waystone.ts`, `serveDevHost`): Die App läuft mit ihrem Test-Build unter dem
 DEV-Hostnamen, die Prüfung bleibt unverändert, und keine Anfrage erreicht eine bereitgestellte Umgebung. Die Antworten
 von wallet-api baut der Test aus der Adresse, die das Gerät registriert; eine Zahlung prüft und signiert das Paket auf
-dem Gerät. Dafür importiert der Test-Helper `@dfx.swiss/waystone` (Dreifach-Blatt, Adresse und Transaktion, wie
-wallet-api sie baut): eine bewusste Ausnahme von der Regel, dass die App dieses Paket nie importiert und nicht in
+dem Gerät. Das Dreifach-Blatt rechnet der Test-Helper selbst nach dem Standard von waystone.info; dafür, für Adresse und
+Transaktion, importiert er `@dfx.swiss/waystone` (Kodierung, wie wallet-api sie baut): eine bewusste Ausnahme von der Regel, dass die App dieses Paket nie importiert und nicht in
 `package.json` führt. Sie gilt nur für Testcode, der an Stelle von wallet-api antwortet, nicht für die App; das Paket
 kommt als Abhängigkeit von `@dfx.swiss/wallet` aus der Lock-Datei und bleibt ausserhalb von `package.json`. Der Katalog
-`e2e/visual/passkey-catalog.json` führt die Zustände des Expertenmodus (Startseite von Testnet mit der Zeile der Testmünzen,
-aufgeklappt, ohne die Münzen auf Waystone, Verlauf, Wahl auf Receive, Einzahlungsansicht, Senden, Prüfung und Ergebnis) mit ihren Baselines, das
+`e2e/visual/passkey-catalog.json` führt die Zustände des Expertenmodus (Startseite von Testnet mit der Zeile der
+Testmünzen, aufgeklappt, mit verzögerter Aktualisierung, ohne die Münzen auf Waystone, Verlauf, Wahl auf Receive, Einzahlungsansicht, Senden, Prüfung,
+Ergebnis und offener Ausgang) mit ihren Baselines, das
 Handbuch die Gruppe «DFX Web Wallet: Expertenmodus mit Mainnet und Testnet». Die Abschnitt-, Fenster- und
 Netzwahl-Zustände der früheren `e2e/passkey-waystone.spec.ts` gibt es mit DFXswiss/app#2315 nicht mehr.
-
-CONTRIBUTING.md beschreibt an drei Stellen noch die alte Seite: die Ausnahme der Zahlungsbestätigung für die
-Live-Wallet mit Wegwerf-Schlüsseln, den Absatz zu Waystone in der Wallet-Client-Regel (Seite, Demo, fünf Aufrufe mit
-Faucet, isolierter Modus) und den Explorer auf 127.0.0.1 bei den Wegen aus der Wallet. Eine vierte Stelle nennt
-`isWalletFeatureEnabled` „von `passkey-wallet-features.ts`“; der eine Leser der Schalter steht jetzt in
-`passkey-wallet-feature-switch.ts` (ohne Importe, damit der Waystone-Adapter ihn laden darf), und
-`passkey-wallet-features.ts` reicht ihn unverändert weiter. Der Owner hat untersagt,
-CONTRIBUTING.md in dieser Änderung anzupassen; massgeblich für Waystone ist der Stand hier und im Code
-(`src/util/waystone-wallet.ts`, `src/components/home/wallet/passkey-waystone.tsx`).
 
 ## Kaufen und Verkaufen in der Wallet
 
@@ -2822,9 +2932,10 @@ bietet nur im anderen Modus Netze an (unten, «Welche Netze angeboten werden»).
   nicht verfügbar, wie bei `WalletFamilyDisabled`: Mutinynet und die Lightning-Adresse zeigen den Zustand «nicht
   verfügbar», jede andere Anfrage den Text, dass es nicht verfügbar ist.
 - **Ein Hinweis auf Testnet:** Auf jedem Bildschirm des Modus Testnet (Startseite, Receive, Send) steht einmal
-  **Testnet: test coins have no value and cannot be exchanged for money.** Mit `walletGlassDesign` steht auf der
-  Startseite statt des Satzes die kurze Marke **Testnet · coins without value** unter der Karte. Kein Netz hat einen
-  Hinweis oder eine Kennzeichnung eigener Art.
+  **Testnet: test coins have no value and cannot be exchanged for money.** Bietet wallet-api Waystone an, sagt derselbe
+  Hinweis auch **The rules of Waystone are drafts and not active Bitcoin consensus.** Mit `walletGlassDesign` steht auf der
+  Startseite statt des ganzen Hinweises die kurze Marke **Testnet · coins without value** unter der Karte. Kein Netz hat
+  einen Hinweis oder eine Kennzeichnung eigener Art.
 - **Ein Empfangsweg für alle fünf Netze:** **Receive** öffnet die Wahl der angebotenen Netze des Modus (bei einem
   einzigen Netz gleich dessen Ansicht, ohne Wahl), danach dieselbe Ansicht für
   jedes Netz außer Spark (dessen Lightning-Empfang von wallet-api, oben): der Name des Netzes, der QR-Code genau des Textes, den

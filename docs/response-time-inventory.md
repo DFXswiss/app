@@ -495,6 +495,17 @@ The Lightning payment of the DFX Web Wallet after a scan (DFXswiss/app#2731):
   Run that delivers the figure: the same full-stack run outside the CI, once the owner releases the heavy runs; cases 7,
   11, 13, 15 and 16 of `e2e-stack/specs/spark-lightning.spec.ts` send the call. Entered by DFXswiss/app#2731.
 
+The payment on Waystone in the DFX Web Wallet (`/wallet/send` on Testnet, DEV only):
+
+- **`GET /v1/wallet/waystone/regtest/live/account` after the confirmation of a payment.** Maximum: 500 ms. Once the user
+  has confirmed, the wallet reads the account again and signs only if this answer names the node of Waystone as
+  answering (`openWaystoneWallet` in `src/util/waystone-wallet.ts`), so the payment waits for it. Reason: only a
+  confirmed payment of a signed-in passkey wallet on the DEV host sends it; the stack of
+  `scripts/response-times/measure.js` and the full-stack harness have no node of Waystone, and the unit tests answer the
+  call themselves, so they give no time. Run that delivers the figure: a full-stack run outside the CI with a node of
+  Waystone at a volume like production's that records this call of a payment, once the owner releases the heavy runs.
+  Entered by DFXswiss/app#2713.
+
 The calls of `/wallet/ultra` with a 2-of-3 wallet of own keys (DFXswiss/app#2686). The figures at wallet-api are one
 request each of its `docs/response-times.csv` of 2026-12-24; its `submit` is in the known violations above, and
 `combine` with that many inputs is not measured there. The figures end to end at front-api are missing. The page asks

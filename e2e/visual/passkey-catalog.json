@@ -6035,6 +6035,12 @@
       "description": "/wallet/send on Testnet: Waystone without a network choice, not available on the local host, with the Testnet notice; no Mainnet send panel (phone)"
     },
     {
+      "id": "expert-desk-testnet-home-waystone-delayed",
+      "source": "src/components/home/wallet/passkey-testnet-assets.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-testnet-home-waystone-delayed",
+      "description": "/wallet on Testnet on the DEV host after wallet-api refused a further read of Waystone (429): the balance and the history stay, and the notice says that updates are delayed, with Try again"
+    },
+    {
       "id": "expert-desk-testnet-home-waystone",
       "source": "src/components/home/wallet/passkey-testnet-assets.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-testnet-home-waystone",
@@ -6057,6 +6063,12 @@
       "source": "src/components/home/wallet/passkey-waystone.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-send-waystone",
       "description": "/wallet/send on Testnet, Waystone: its recipient step on the page itself, no sheet over it"
+    },
+    {
+      "id": "expert-phone-testnet-home-waystone-delayed",
+      "source": "src/components/home/wallet/passkey-testnet-assets.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-testnet-home-waystone-delayed",
+      "description": "/wallet on Testnet on the DEV host after wallet-api refused a further read of Waystone (429): the balance and the history stay, and the notice says that updates are delayed, with Try again (phone)"
     },
     {
       "id": "expert-phone-testnet-home-waystone",
@@ -6165,6 +6177,12 @@
       "source": "src/components/home/wallet/passkey-waystone.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-send-waystone-confirming",
       "description": "/wallet/send on Testnet, Waystone: the payment while it is confirmed, Sending… and Back disabled"
+    },
+    {
+      "id": "expert-desk-send-waystone-unknown",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-send-waystone-unknown",
+      "description": "/wallet/send on Testnet, Waystone: no clear answer to the submitted payment, so it may have been sent: the open payment with its transaction, not confirmed yet, no check mark and no repeat, the history settles it"
     },
     {
       "id": "expert-desk-testnet-history-grant-pending",
@@ -6341,6 +6359,12 @@
       "description": "/wallet/send on Testnet, Waystone: the payment while it is confirmed, Sending… and Back disabled (phone)"
     },
     {
+      "id": "expert-phone-send-waystone-unknown",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-send-waystone-unknown",
+      "description": "/wallet/send on Testnet, Waystone: no clear answer to the submitted payment, so it may have been sent: the open payment with its transaction, not confirmed yet, no check mark and no repeat, the history settles it (phone)"
+    },
+    {
       "id": "expert-phone-testnet-history-grant-pending",
       "source": "src/components/home/wallet/passkey-wallet-history.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-testnet-history-grant-pending",
@@ -6493,13 +6517,13 @@
     {
       "id": "expert-mainnet-unavailable",
       "source": "src/components/home/wallet/passkey-desk.tsx",
-      "unreachable": "Needs a hosted build whose Bitcoin network is a test chain (hostedTestChain in passkey-network-mode.ts): the switch walletExpertMode on, FEATURE_ENVIRONMENT neither loc nor test, and a session network other than mainnet. With the pinned @dfx.swiss/wallet 2.0.0-beta.48 walletApiBitcoinNetwork is mainnet for every environment but loc, which only a loc or test build uses, so no deployed build reaches it; passkey-desk.test.tsx and passkey-offline.test.tsx cover it.",
+      "unreachable": "Needs a hosted build whose Bitcoin network is a test chain (hostedTestChain in passkey-network-mode.ts): the switch walletExpertMode on, FEATURE_ENVIRONMENT neither loc nor test, and a session network other than mainnet. With the pinned @dfx.swiss/wallet 2.0.0-beta.51 walletApiBitcoinNetwork is mainnet for every environment but loc, which only a loc or test build uses, so no deployed build reaches it; passkey-desk.test.tsx and passkey-offline.test.tsx cover it.",
       "description": "/wallet on Mainnet of a hosted build on a test chain: the Bitcoin Onchain row saying it is not available for this wallet right now"
     },
     {
       "id": "expert-trade-unavailable",
       "source": "src/components/home/wallet/passkey-desk.tsx",
-      "unreachable": "Needs a hosted build whose Bitcoin network is a test chain (hostedTestChain in passkey-network-mode.ts): the switch walletExpertMode on, FEATURE_ENVIRONMENT neither loc nor test, and a session network other than mainnet. With the pinned @dfx.swiss/wallet 2.0.0-beta.48 walletApiBitcoinNetwork is mainnet for every environment but loc, which only a loc or test build uses, so no deployed build reaches it; passkey-desk.test.tsx and passkey-offline.test.tsx cover it.",
+      "unreachable": "Needs a hosted build whose Bitcoin network is a test chain (hostedTestChain in passkey-network-mode.ts): the switch walletExpertMode on, FEATURE_ENVIRONMENT neither loc nor test, and a session network other than mainnet. With the pinned @dfx.swiss/wallet 2.0.0-beta.51 walletApiBitcoinNetwork is mainnet for every environment but loc, which only a loc or test build uses, so no deployed build reaches it; passkey-desk.test.tsx and passkey-offline.test.tsx cover it.",
       "description": "/wallet/buy and /wallet/sell of a hosted build on a test chain: Bitcoin Onchain is not available for this wallet right now, no form"
     },
     {

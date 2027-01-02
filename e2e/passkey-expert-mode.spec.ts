@@ -123,6 +123,16 @@ async function shot(page: Page, name: string): Promise<void> {
   await expect(page).toHaveScreenshot(name, { fullPage: false });
 }
 
+/**
+ * Opens the settings over a Mainnet home that no longer moves. The gate reaches no Lightning network: the first attempt
+ * fails, and from then on the home says so above its history. The notice moves the heading "Lightning payments" down,
+ * whose first letter otherwise shows beside the lower left corner of the settings on the desktop.
+ */
+async function openSettingsOverSettledHome(page: Page): Promise<void> {
+  await expect(page.getByText('Lightning is not reachable right now. Trying again…', { exact: true })).toBeAttached();
+  await openSettingsAtRest(page);
+}
+
 /** Unfolds the row Expert mode of the settings and returns its choice, Off and On. */
 async function unfoldExpertMode(sheet: Locator): Promise<Locator> {
   await sheet.getByRole('button', { name: 'Expert mode' }).click();
@@ -275,7 +285,7 @@ for (const size of Object.keys(SIZES) as Size[]) {
     }) => {
       await openExpert(page, size, MAINNET);
       await expect(page.getByText('Received Bitcoin', { exact: true })).toBeAttached();
-      await openSettingsAtRest(page);
+      await openSettingsOverSettledHome(page);
       const sheet = page.getByRole('dialog', { name: 'Settings' });
       const row = sheet.getByRole('button', { name: 'Expert mode' });
       await expect(row).toHaveAttribute('aria-expanded', 'false');
@@ -602,6 +612,26 @@ for (const size of Object.keys(SIZES) as Size[]) {
       await expect(send.getByText('Payment sent', { exact: true })).toBeVisible();
     });
 
+    // The submission ends without a clear answer: the payment is open, never "nothing was sent", and is not sent again.
+    test('Send on Waystone: a payment that may have been sent stays open and is not repeated', async ({ page }) => {
+      const routes = await openDevTestnet(page, size, { submit: 'unknown' });
+      await expectNetwork(page, 'waystone', 'ready');
+      await chooseDeskAction(page, 'Send');
+      const send = page.getByTestId('waystone-send-inline');
+      await send.getByRole('button', { name: 'Enter', exact: true }).click();
+      await send.getByRole('textbox', { name: 'Waystone address' }).fill(WAYSTONE_DESTINATION);
+      await send.getByRole('button', { name: 'Continue', exact: true }).click();
+      await send.getByLabel('Amount in sats (at least 1000)').fill('2000');
+      await send.getByRole('button', { name: 'Continue', exact: true }).click();
+      await send.getByTestId('waystone-confirm').click();
+      await expect(send.getByTestId('waystone-send-unknown')).toBeVisible();
+      await expect(send.getByText('Payment sent', { exact: true })).toHaveCount(0);
+      await expect(send.getByRole('button', { name: 'Done', exact: true })).toBeVisible();
+      await expect(send.getByTestId('waystone-confirm')).toHaveCount(0);
+      expect(routes.requests.filter((request) => request === 'POST submit')).toHaveLength(1);
+      await shot(page, `passkey-expert-${size}-send-waystone-unknown.png`);
+    });
+
     for (const grant of ['pending', 'failed', 'retired'] as const) {
       test(`the welcome grant of Waystone in the common history while it is ${grant}`, async ({ page }) => {
         await openDevTestnet(page, size, { grant });
@@ -623,6 +653,39 @@ for (const size of Object.keys(SIZES) as Size[]) {
         await shot(page, `passkey-expert-${size}-testnet-history-grant-${grant}.png`);
       });
     }
+
+    // A wallet-api that does not offer the app's rules generation yet: Waystone is unavailable without an error, and the
+    // page only read the account. The look is that of every unavailable network, so it needs no picture of its own.
+    test('Waystone is unavailable, not an error, while wallet-api names no rules generation', async ({ page }) => {
+      const routes = await openDevTestnet(page, size, { generation: undefined });
+      await expectNetwork(page, 'waystone', 'unavailable');
+      const notice = networkNotice(page, 'waystone');
+      await expect(notice).toHaveAttribute('data-state', 'unavailable');
+      await expect(notice.getByRole('alert')).toHaveCount(0);
+      await expect(notice.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+      expect(routes.requests.length).toBeGreaterThan(0);
+      expect(routes.requests.every((request) => request === 'GET account')).toBe(true);
+      expect(routes.own()).toBeUndefined();
+    });
+
+    // The calls of the hour are used: the home keeps the balance and the history it has, and says that they are late.
+    test('Testnet keeps the state of Waystone while its updates are delayed', async ({ page }) => {
+      const routes = await openDevTestnet(page, size);
+      await expectNetwork(page, 'waystone', 'ready');
+      const rows = page.locator('[data-testid="passkey-history-link"][data-network="waystone"]');
+      await expect(rows).not.toHaveCount(0);
+      const before = await rows.count();
+      routes.fixture.account = 'limited';
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      const notice = networkNotice(page, 'waystone');
+      await expect(notice).toHaveAttribute('data-state', 'ready');
+      await expect(notice).toContainText('Waystone was read too often in the last hour, so its updates are delayed.');
+      await expect(notice.getByRole('button', { name: 'Try again' })).toBeVisible();
+      await expectNetwork(page, 'waystone', 'ready');
+      await expect(rows).toHaveCount(before);
+      await notice.scrollIntoViewIfNeeded();
+      await shot(page, `passkey-expert-${size}-testnet-home-waystone-delayed.png`);
+    });
 
     for (const account of ['hold', 'error'] as const) {
       test(`Send on Waystone while its account ${account === 'hold' ? 'loads' : 'cannot be read'}`, async ({
@@ -694,7 +757,7 @@ for (const size of Object.keys(SIZES) as Size[]) {
     test('Expert mode in the settings where wallet-api cannot store it', async ({ page }) => {
       // A wallet-api before DFXswiss/wallet-api#232 answers the settings without expertMode.
       await openExpert(page, size, { currency: 'CHF' });
-      await openSettingsAtRest(page);
+      await openSettingsOverSettledHome(page);
       const sheet = page.getByRole('dialog', { name: 'Settings' });
       const features = await unfoldExpertMode(sheet);
       const reason = sheet.getByTestId('passkey-settings-expert-unavailable');
@@ -717,7 +780,7 @@ for (const size of Object.keys(SIZES) as Size[]) {
       await shot(page, `passkey-expert-${size}-mode-loading.png`);
       await expect.poll(() => release()).toBe(true);
       await expect(page.getByTestId('passkey-mode-loading')).toHaveCount(0);
-      await openSettingsAtRest(page);
+      await openSettingsOverSettledHome(page);
       const sheet = page.getByRole('dialog', { name: 'Settings' });
       const expert = sheet.getByTestId('passkey-settings-expert');
       // The closed row already says it.
@@ -744,7 +807,7 @@ for (const size of Object.keys(SIZES) as Size[]) {
             : route.fallback(),
         );
       });
-      await openSettingsAtRest(page);
+      await openSettingsOverSettledHome(page);
       const sheet = page.getByRole('dialog', { name: 'Settings' });
       const expert = sheet.getByTestId('passkey-settings-expert');
       const features = await unfoldExpertMode(sheet);

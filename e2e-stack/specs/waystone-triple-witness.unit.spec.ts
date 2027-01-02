@@ -1,22 +1,31 @@
 /**
  * Unit test of the explorer check of the Waystone DEV acceptance (fixtures/waystone-triple-witness.ts), with which
  * waystone-dev.acceptance.ts proves from the public explorer's answers that each payment of the two wallets is a spend of
- * the triple identity of DFX test network v2 (secp256k1 + P-521 + SHRINCS stateless, key version 0xa7, 5973-byte
- * signature). It needs no stack, no browser, no network and no live transaction, so it runs in the project
- * `coverage-gate` with the light checks (playwright.config.ts) as well as in a full run.
+ * the triple key of the wallet profile of waystone.info (https://waystone.info/standard/). It needs no stack, no browser,
+ * no network and no live transaction, so it runs in the project `coverage-gate` with the light checks
+ * (playwright.config.ts) as well as in a full run.
  *
- * Covered: an exact triple input passes, with one input and with up to eight; every component of a wrong size, another
- * key version (also the earlier single-key P-521 leaf), another sighash, another control block, a witness of another
- * length (an alternative path, an annex), a script the address does not commit to, a spent output of another address or
- * kind, a wrong fee, amount or extra output, and a grant paid twice or from the address itself are refused.
+ * Covered: the values of the check are those of the pinned copy of the standard; an exact triple input passes, with one input and with up to eight; every component of a wrong size, another
+ * key type (also the leaves of the earlier generations), a secp521r1 key or signature without its header byte, another
+ * sighash, another control block, a witness of another length (an alternative path, an annex), a script the address does
+ * not commit to, a spent output of another address or kind, a wrong fee, amount or extra output, and a grant paid twice
+ * or from the address itself are refused.
  */
 
 import { expect, test } from '@playwright/test';
+import { waystoneStandard } from './fixtures/waystone-standard';
 import {
   grantProblems,
+  P2MR_SCRIPT_PUBKEY_PREFIX,
   TRIPLE_CONTROL_BLOCK,
+  TRIPLE_KEY_TYPE,
+  TRIPLE_LEAF_TAG,
+  TRIPLE_LEAF_VERSION,
+  TRIPLE_PUBLIC_KEY_BYTES,
   TRIPLE_SCRIPT_BYTES,
+  TRIPLE_SCRIPT_PREFIX,
   TRIPLE_SIGNATURE_BYTES,
+  TRIPLE_WITNESS,
   tripleInputProblems,
   tripleProgram,
   triplePaymentProblems,
@@ -28,14 +37,14 @@ const TO = 'bcrt1ztoaddress';
 
 const bytes = (count: number, byte: string) => byte.repeat(count);
 
-/** A script of the contract: OP_PUSHDATA1 147, key version a7, k1 (32), P-521 (66), SHRINCS (48), OP_CHECKSIG. */
-function tripleScript(fill = '11'): string {
-  return `4c93a7${bytes(32, fill)}${bytes(66, '22')}${bytes(48, '33')}ac`;
+/** A script of the drafts: OP_PUSHDATA1 147, key type 43, secp256k1 (32), secp521r1 (66), SHRINCS (48), OP_CHECKSIG. */
+function tripleScript(fill = '11', header = '0a'): string {
+  return `4c9343${bytes(32, fill)}${header}${bytes(65, '22')}${bytes(48, '33')}ac`;
 }
 
-/** A signature of the contract: BIP340 (64) || P-521 Schnorr (131) || SHRINCS stateless (5777) || 01. */
-function tripleSignature(): string {
-  return `${bytes(64, '44')}${bytes(131, '55')}${bytes(5777, '66')}01`;
+/** A signature of the drafts: BIP 340 (64) || secp521r1 Schnorr (131) || SHRINCS stateless (5777) || 01. */
+function tripleSignature(header = '1b'): string {
+  return `${bytes(64, '44')}${header}${bytes(130, '55')}${bytes(5777, '66')}01`;
 }
 
 function input(patch: { witness?: string[]; script?: string; address?: string; spk?: string; value?: number } = {}) {
@@ -66,8 +75,37 @@ test.describe('the triple witness of a Waystone payment, read from the explorer'
   test('the contract sizes', () => {
     expect(TRIPLE_SIGNATURE_BYTES).toBe(5973);
     expect(TRIPLE_SCRIPT_BYTES).toBe(150);
+    expect(TRIPLE_PUBLIC_KEY_BYTES).toBe(147);
+    expect(Number.parseInt(tripleScript().slice(4, 6), 16)).toBe(TRIPLE_KEY_TYPE);
     expect(tripleScript().length / 2).toBe(150);
     expect(tripleSignature().length / 2).toBe(5973);
+  });
+
+  test('the values of the check are those of the pinned waystone.info standard', () => {
+    const { output, merkle, leafVersion, components, shrincs, keyTypes, walletProfile } = waystoneStandard();
+    expect(P2MR_SCRIPT_PUBKEY_PREFIX).toBe(output.scriptPubKeyPrefix);
+    expect(TRIPLE_LEAF_TAG).toBe(merkle.leafTag);
+    expect(TRIPLE_WITNESS).toEqual(walletProfile.witness);
+    expect(walletProfile.annex).toBe('none');
+    expect(TRIPLE_KEY_TYPE).toBe(Number(walletProfile.keyType));
+    expect(TRIPLE_LEAF_VERSION).toBe(Number(leafVersion));
+    expect(TRIPLE_CONTROL_BLOCK).toBe(walletProfile.controlBlock);
+    expect(TRIPLE_SCRIPT_BYTES).toBe(walletProfile.scriptBytes);
+    expect(TRIPLE_SCRIPT_PREFIX).toBe(`${walletProfile.scriptPrefix}${walletProfile.keyType.slice(2)}`);
+    const keyType = keyTypes.find(({ id }) => id === walletProfile.keyType);
+    expect(TRIPLE_PUBLIC_KEY_BYTES).toBe(keyType?.publicKeyBytes);
+    expect(TRIPLE_SIGNATURE_BYTES).toBe(keyType?.signatureBytes);
+    // The parts this file builds its keys and signatures of, in their order.
+    expect(components.map(({ publicKeyBytes }) => publicKeyBytes)).toEqual([32, 66, 48]);
+    expect(components.map(({ signatureBytes }) => signatureBytes ?? shrincs.statelessSignatureBytes)).toEqual([
+      64, 131, 5777,
+    ]);
+    // The check itself takes an input built of the standard's own prefix, suffix, control block and hash type.
+    const script = `${walletProfile.scriptPrefix}${tripleScript().slice(4, -2)}${walletProfile.scriptSuffix}`;
+    const signature = `${tripleSignature().slice(0, -2)}${walletProfile.hashType.slice(2)}`;
+    const spk = `${output.scriptPubKeyPrefix}${tripleProgram(script)}`;
+    const witness = [signature, script, walletProfile.controlBlock];
+    expect(tripleInputProblems(input({ witness, spk }), FROM)).toEqual([]);
   });
 
   test('accepts an exact triple input and a payment with its change and a fee of 1000 sats', () => {
@@ -96,35 +134,44 @@ test.describe('the triple witness of a Waystone payment, read from the explorer'
 
   const wrongWitness: [string, string[], string][] = [
     [
-      'BIP340 part one byte short',
-      [`${bytes(63, '44')}${bytes(131, '55')}${bytes(5777, '66')}01`, tripleScript(), 'c3'],
+      'BIP 340 part one byte short',
+      [`${bytes(63, '44')}1b${bytes(130, '55')}${bytes(5777, '66')}01`, tripleScript(), 'c2'],
       'the signature has 5972 bytes',
     ],
     [
-      'P-521 part one byte long',
-      [`${bytes(64, '44')}${bytes(132, '55')}${bytes(5777, '66')}01`, tripleScript(), 'c3'],
+      'secp521r1 part one byte long',
+      [`${bytes(64, '44')}1b${bytes(131, '55')}${bytes(5777, '66')}01`, tripleScript(), 'c2'],
       'the signature has 5974 bytes',
     ],
     [
       'SHRINCS stateful size (no stateless signature)',
-      [`${bytes(64, '44')}${bytes(131, '55')}${bytes(324, '66')}01`, tripleScript(), 'c3'],
-      'the signature has 520 bytes',
+      [`${bytes(64, '44')}1b${bytes(130, '55')}${bytes(548, '66')}01`, tripleScript(), 'c2'],
+      'the signature has 744 bytes',
     ],
     [
       'the SHRINCS part missing',
-      [`${bytes(64, '44')}${bytes(131, '55')}01`, tripleScript(), 'c3'],
+      [`${bytes(64, '44')}1b${bytes(130, '55')}01`, tripleScript(), 'c2'],
       'the signature has 196 bytes',
     ],
-    ['another sighash', [`${tripleSignature().slice(0, -2)}81`, tripleScript(), 'c3'], 'not SIGHASH_ALL'],
-    ['another control block', [tripleSignature(), tripleScript(), 'c2'], 'the control block is c2'],
     [
-      'a control block with a path',
-      [tripleSignature(), tripleScript(), `c3${bytes(32, '77')}`],
+      'a secp521r1 signature without the header byte of the draft',
+      [tripleSignature('01'), tripleScript(), 'c2'],
+      'the secp521r1 signature has no header byte',
+    ],
+    ['another sighash', [`${tripleSignature().slice(0, -2)}81`, tripleScript(), 'c2'], 'not SIGHASH_ALL'],
+    [
+      'the control block of the earlier generations',
+      [tripleSignature(), tripleScript(), 'c3'],
       'the control block is c3',
     ],
+    [
+      'a control block with a path',
+      [tripleSignature(), tripleScript(), `c2${bytes(32, '77')}`],
+      'the control block is c2',
+    ],
     ['two elements', [tripleSignature(), tripleScript()], 'the witness has 2 elements'],
-    ['an annex', [tripleSignature(), tripleScript(), 'c3', '50aa'], 'the witness has 4 elements'],
-    ['upper-case hex', [tripleSignature(), tripleScript().toUpperCase(), 'C3'], 'no lower-case hex'],
+    ['an annex', [tripleSignature(), tripleScript(), 'c2', '50aa'], 'the witness has 4 elements'],
+    ['upper-case hex', [tripleSignature(), tripleScript().toUpperCase(), 'C2'], 'no lower-case hex'],
   ];
   for (const [name, witness, problem] of wrongWitness) {
     test(`refuses a witness with ${name}`, () => {
@@ -132,14 +179,28 @@ test.describe('the triple witness of a Waystone payment, read from the explorer'
     });
   }
 
-  test('refuses another key version, also the earlier single-key P-521 leaf, and a script without OP_CHECKSIG', () => {
-    const otherVersion = `4c93a6${tripleScript().slice(6)}`;
-    expect(tripleInputProblems(input({ script: otherVersion }), FROM).join('; ')).toContain('key version 0xa7');
-    // The earlier stable identity: one x-only P-521 key in its own leaf, far shorter than the triple script.
-    const singleP521 = `4c43${bytes(67, '22')}ac`;
-    const single = tripleInputProblems(input({ script: singleP521 }), FROM).join('; ');
-    expect(single).toContain('the script has 70 bytes');
-    expect(single).toContain('key version 0xa7');
+  for (const header of ['08', '09', '0a', '0b']) {
+    test(`accepts the secp521r1 key header ${header} of the draft`, () => {
+      const script = tripleScript('11', header);
+      expect(tripleInputProblems(input({ script, spk: `5220${tripleProgram(script)}` }), FROM)).toEqual([]);
+    });
+  }
+
+  test('refuses another key type, also the leaves of the earlier generations, and a script without OP_CHECKSIG', () => {
+    // The triple key of the DFX test network v2: the same length, its own key version and an x-only secp521r1 key.
+    const earlierTriple = `4c93a7${bytes(32, '11')}01${bytes(65, '22')}${bytes(48, '33')}ac`;
+    const earlier = tripleInputProblems(input({ script: earlierTriple }), FROM).join('; ');
+    expect(earlier).toContain('key type 0x43');
+    expect(earlier).toContain('the secp521r1 key has no header byte');
+    // A standalone secp521r1 key (key type 0x02) of the drafts, far shorter than the triple script.
+    const singleKey = `43020a${bytes(65, '22')}ac`;
+    const single = tripleInputProblems(input({ script: singleKey }), FROM).join('; ');
+    expect(single).toContain('the script has 69 bytes');
+    expect(single).toContain('key type 0x43');
+    const xOnlyKey = tripleScript('11', '01');
+    expect(tripleInputProblems(input({ script: xOnlyKey, spk: `5220${tripleProgram(xOnlyKey)}` }), FROM)).toEqual([
+      'the secp521r1 key has no header byte of the draft',
+    ]);
     const noChecksig = `${tripleScript().slice(0, -2)}ad`;
     expect(tripleInputProblems(input({ script: noChecksig }), FROM).join('; ')).toContain('OP_CHECKSIG');
   });
@@ -175,8 +236,8 @@ test.describe('the triple witness of a Waystone payment, read from the explorer'
     expect(triplePaymentProblems(extra, base).join('; ')).toContain('neither the destination nor the change');
     expect(triplePaymentProblems({ ...payment(), vin: [] }, base).join('; ')).toContain('no input');
     // One bad input among good ones names its index.
-    const mixed = payment([input(), input({ witness: [tripleSignature(), tripleScript(), 'c2'] })]);
-    expect(triplePaymentProblems(mixed, base).join('; ')).toContain('input 1: the control block is c2');
+    const mixed = payment([input(), input({ witness: [tripleSignature(), tripleScript(), 'c3'] })]);
+    expect(triplePaymentProblems(mixed, base).join('; ')).toContain('input 1: the control block is c3');
   });
 
   test('a welcome grant pays the address exactly 10000 sats once, from the operator', () => {

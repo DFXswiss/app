@@ -496,7 +496,8 @@
         "response-times",
         "security-",
         "waystone-hard-cut",
-        "waystone-package-pins"
+        "waystone-package-pins",
+        "waystone-standard"
       ]
     },
     { "name": "jest/transactions", "tests": ["transaction-"] },

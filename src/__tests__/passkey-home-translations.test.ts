@@ -55,6 +55,15 @@ it('keeps the glass labels separate from Expert mode', () => {
 });
 
 const addedHomeKeys = [
+  // The used up calls of Waystone.
+  'Waystone was read too often in the last hour, so its updates are delayed.',
+  'The DFX server accepts no more Waystone requests from this wallet for now.',
+  // The refusals of Waystone a read can get, and what its Send steps add for a payment.
+  'Waystone is switched off.',
+  'This environment has no Waystone network.',
+  'The Waystone network cannot be reached right now.',
+  'Waystone failed.',
+  'Nothing was sent.',
   // The choice of how to add a wallet in the glass design.
   'Add a wallet you already have.',
   'With the camera',
@@ -87,6 +96,9 @@ const addedHomeKeys = [
   'EVM',
   // A change of a balance without a transaction that explains it (passkey-business.ts).
   'Balance adjustment',
+  // Waystone: what its rules are (passkey-network-receive.tsx) and a payment rejected before they changed.
+  'The rules of Waystone are drafts and not active Bitcoin consensus.',
+  'Rejected, on an earlier test network',
   // The EVM address of Receive with the choice of its network (passkey-evm-receive.tsx).
   'EVM network',
   'Change network',

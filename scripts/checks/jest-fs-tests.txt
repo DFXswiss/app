@@ -32,3 +32,4 @@ src/__tests__/wallet-no-main-app-links.test.ts
 src/__tests__/wallet-sell-styles.test.ts
 src/__tests__/waystone-hard-cut.test.ts
 src/__tests__/waystone-package-pins.test.ts
+src/__tests__/waystone-standard.test.ts

@@ -526,6 +526,8 @@ test.describe('Wallet with e-mail and password', () => {
     await expect(page.getByText('You signed out of your wallet.', { exact: true })).toBeVisible();
     await expect(page.getByLabel('E-mail address')).toHaveValue(ADDRESS);
     await expect(page.getByLabel('Password', { exact: true })).toBeFocused();
+    // White on the gray sheet: a difference too small for the comparison of the pictures.
+    await expect(page.getByTestId('passkey-login-notice')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
     await expect(page).toHaveScreenshot('passkey-email-signed-out.png', { fullPage: true });
     await page.getByLabel('Password', { exact: true }).fill('not the password 0');
     await sheetButton(page, 'Log in').click();

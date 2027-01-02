@@ -668,6 +668,7 @@ test.describe('imported wallets (M-03 part B)', () => {
     state.submit = 'refused';
     await page.getByRole('button', { name: 'Confirm and send' }).click();
     await expect(page.getByText('The payment was refused.')).toBeVisible();
+    await expect(page.getByText('The confirmation of this payment is not valid. Nothing was sent.')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
     await shot(page, 'passkey-imports-kept-refused.png');
   });

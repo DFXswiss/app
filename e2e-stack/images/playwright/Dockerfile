@@ -41,6 +41,9 @@ COPY src/App.tsx src/hooks/guard.hook.ts ./app-source/
 # The feature files, so a case follows the switch set of the run (test.json or prd.json) every app build of the harness
 # uses (specs/fixtures/feature-switches.ts).
 COPY src/config/features ./app-source/features/
+# The pinned copy of the Waystone standard, which the unit test of the explorer check reads
+# (specs/fixtures/waystone-standard.ts).
+COPY src/__fixtures__/waystone-standard ./app-source/waystone-standard/
 # The addresses of dev, stg and prd, which the unit tests of the run mode read (specs/fixtures/test-environments.ts).
 COPY scripts/build.sh ./app-source/build.sh
 # The default maximum response time, by which the run on a real environment marks a request as slow (SLOW_MS there).

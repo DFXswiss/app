@@ -16,7 +16,7 @@ import { isWalletFeatureEnabled } from './passkey-wallet-features';
 // balance, a payment, a send, an invoice, a comparison with the Spark network) does not raise the live version: it tells
 // the listeners of subscribeSparkEvents at once, without the debounce, and they read only the Spark data
 // (passkey-spark-live.ts). Every other kind raises the live version. `ready`, and a `changed` whose kinds cannot be read,
-// do both.
+// do both. Waystone follows a version of its own (useWaystoneVersion), which a kind that never concerns it does not raise.
 //
 // The stream runs while the wallet is open, and on the pages outside the wallet that follow a submitted payment
 // (passkey-payment-status.ts), while the tab is visible: a hidden tab closes it, a visible one opens it again
@@ -68,17 +68,32 @@ let livePolled = false;
 // The live version the safety poll raised alone (no event, no `ready`, no focus stood behind it), if the newest is one.
 let safetyVersion: number | undefined;
 
+// Counts the live versions that may concern Waystone.
+let waystoneVersion = 0;
+// Whether an event of wallet-api asked for the newest of them, not only the focus, the return of the tab or the poll.
+let waystonePushed = false;
+
 /**
- * Raises the live version at once: every screen of the open wallet loads its data again. `polled`: only the safety poll,
- * the 60 s load, asked for it (the stream is down): the screens of `usePushedVersion` leave it out, and a change a
- * screen finds with it is one the event path did not deliver.
+ * Raises the live version at once: every screen of the open wallet loads its data again, Waystone only where the refresh
+ * may concern it (`waystone`). `polled`: only the safety poll, the 60 s load, asked for it (the stream is down): the
+ * screens of `usePushedVersion` leave it out, and a change a screen finds with it is one the event path did not deliver.
+ * `pushed`: an event that may concern Waystone is among what asked for it.
  */
-export function publishLiveVersion(polled = false): void {
+export function publishLiveVersion(polled = false, waystone = true, pushed = !polled): void {
   livePolled = polled;
   liveVersion += 1;
   safetyVersion = polled ? liveVersion : undefined;
+  if (waystone) {
+    waystoneVersion += 1;
+    waystonePushed = pushed;
+  }
   if (polled) pollLoads += 1;
   liveListeners.forEach((listener) => listener());
+}
+
+/** Raised as the live version, except by events whose kinds all never concern Waystone (KINDS_WITHOUT_WAYSTONE). */
+export function getWaystoneVersion(): number {
+  return waystoneVersion;
 }
 
 /**
@@ -95,6 +110,11 @@ export function noteLiveChange(version: number, what: string): void {
 /** Whether the current live version comes from the safety poll alone: news a load finds then was announced by no event. */
 export function liveVersionPolled(): boolean {
   return livePolled;
+}
+
+/** Whether an event of wallet-api raised the current Waystone version (WAYSTONE_CALL_BUDGET, util/waystone-wallet.ts). */
+export function waystoneVersionPushed(): boolean {
+  return waystonePushed;
 }
 
 export const LOST_LIVE_EVENT =
@@ -146,6 +166,37 @@ export function accountNews(answer: object): string {
 /** The live version, for a screen that loads its data again when it changes. */
 export function useLiveVersion(): number {
   return useSyncExternalStore(subscribeLiveVersion, getLiveVersion, getLiveVersion);
+}
+
+/** The version Waystone follows: each of its account reads counts against a limit of wallet-api. */
+export function useWaystoneVersion(): number {
+  return useSyncExternalStore(subscribeLiveVersion, getWaystoneVersion, getWaystoneVersion);
+}
+
+// Whether the open session has an event stream that brings its changes: true from the start of a stream wallet-api
+// offers, also while it is opened again (the safety poll loads then), false once the session has none (not offered,
+// refused with 401 or 403, switched off, or the wallet closed).
+let streamRuns = false;
+const streamRunsListeners = new Set<() => void>();
+
+function setStreamRuns(runs: boolean): void {
+  if (streamRuns === runs) return;
+  streamRuns = runs;
+  streamRunsListeners.forEach((listener) => listener());
+}
+
+function subscribeStreamRuns(listener: () => void): () => void {
+  streamRunsListeners.add(listener);
+  return () => {
+    streamRunsListeners.delete(listener);
+  };
+}
+
+const getStreamRuns = () => streamRuns;
+
+/** Whether the live version follows wallet-api's events, so a screen needs no timer of its own to see a change. */
+export function useLiveStreamRuns(): boolean {
+  return useSyncExternalStore(subscribeStreamRuns, getStreamRuns, getStreamRuns);
 }
 
 const getPushedVersion = () => liveVersion - pollLoads;
@@ -276,6 +327,21 @@ function setStreamOpen(open: boolean): void {
 
 const SPARK_KIND = 'spark';
 
+// The kinds that never stand for a change of Waystone: wallet-api announces each of those, the state of its node included,
+// as `chain` (DFXswiss/wallet-api#450; all kinds: its src/live-events/live-events.channel.ts). `chain` stands for Bitcoin
+// and EVM too, so some of its events bring Waystone nothing. `evmHead`, a new block of an EVM network, goes to every open
+// stream up to twice a second. A kind this list does not name counts as one that may.
+const KINDS_WITHOUT_WAYSTONE: ReadonlySet<string> = new Set([
+  SPARK_KIND,
+  'evmHead',
+  'history',
+  'fiat',
+  'portfolio',
+  'deuroFrankencoin',
+  'swapAssets',
+  'contacts',
+]);
+
 /** The kinds a `changed` event names; undefined when its data names none that can be read. */
 export function changedKinds(data: string): string[] | undefined {
   let kinds: unknown;
@@ -353,16 +419,22 @@ function createLiveUpdates(token: string, stream: boolean): LiveUpdates {
 
   // `polledOnly`: only the safety poll asked for the pending load, no event, focus or return of the tab.
   let polledOnly = false;
-  function load(polled: boolean): void {
+  // Whether anything that asked for the pending load may concern Waystone.
+  let withWaystone = false;
+  // Whether an event that may concern Waystone did.
+  let withPush = false;
+  function load(polled: boolean, waystone: boolean, pushed: boolean): void {
     if (stopped || !online()) return;
     polledOnly = polled && (refreshTimer === undefined || polledOnly);
+    withWaystone = waystone || (refreshTimer !== undefined && withWaystone);
+    withPush = (pushed && waystone) || (refreshTimer !== undefined && withPush);
     if (refreshTimer !== undefined) return;
     refreshTimer = setTimeout(() => {
       refreshTimer = undefined;
-      if (online()) publishLiveVersion(polledOnly);
+      if (online()) publishLiveVersion(polledOnly, withWaystone, withPush);
     }, LIVE_DEBOUNCE_MS);
   }
-  const refresh = () => load(false);
+  const refresh = () => load(false, true, false);
 
   function armInterrupted(): void {
     interruptedTimer ??= setTimeout(() => setInterrupted(true), LIVE_INTERRUPTED_AFTER_MS);
@@ -382,7 +454,7 @@ function createLiveUpdates(token: string, stream: boolean): LiveUpdates {
   // that finds a change with it logs the lost event (noteLiveChange).
   function startPoll(): void {
     if (pollTimer !== undefined) return;
-    pollTimer = setInterval(() => load(true), LIVE_FALLBACK_POLL_MS);
+    pollTimer = setInterval(() => load(true, true, false), LIVE_FALLBACK_POLL_MS);
   }
 
   function armHeartbeat(current: AbortController): void {
@@ -417,6 +489,7 @@ function createLiveUpdates(token: string, stream: boolean): LiveUpdates {
     clearTimeout(heartbeatTimer);
     if (error instanceof WalletStreamRefused && (error.status === 401 || error.status === 403)) {
       streamOff = true;
+      setStreamRuns(false);
       refused = true;
       stopPoll();
       disarmInterrupted();
@@ -468,7 +541,12 @@ function createLiveUpdates(token: string, stream: boolean): LiveUpdates {
         if (event !== 'ready' && event !== 'changed') return;
         const kinds = event === 'changed' ? changedKinds(data) : undefined;
         if (kinds === undefined || kinds.includes(SPARK_KIND)) publishSparkEvent();
-        if (kinds === undefined || kinds.some((kind) => kind !== SPARK_KIND)) refresh();
+        // `ready` stands for whatever changed while no stream ran.
+        if (kinds === undefined) load(false, true, true);
+        else if (kinds.some((kind) => kind !== SPARK_KIND)) {
+          const waystone = kinds.some((kind) => !KINDS_WITHOUT_WAYSTONE.has(kind));
+          load(false, waystone, waystone);
+        }
       },
     }).then(
       () => ended(current, openedAt, undefined),
@@ -504,11 +582,13 @@ function createLiveUpdates(token: string, stream: boolean): LiveUpdates {
   window.addEventListener('focus', refresh);
   window.addEventListener('offline', onOffline);
   window.addEventListener('online', onOnline);
+  setStreamRuns(stream);
   connect();
 
   return {
     stop: () => {
       stopped = true;
+      setStreamRuns(false);
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('focus', refresh);
       window.removeEventListener('offline', onOffline);
@@ -522,6 +602,7 @@ function createLiveUpdates(token: string, stream: boolean): LiveUpdates {
     openStream: () => {
       if (stopped || refused || !streamOff) return;
       streamOff = false;
+      setStreamRuns(true);
       failures = 0;
       connect();
     },
@@ -531,6 +612,7 @@ function createLiveUpdates(token: string, stream: boolean): LiveUpdates {
       setInterrupted(false);
       if (streamOff) return;
       streamOff = true;
+      setStreamRuns(false);
       disconnect();
       stopPoll();
     },

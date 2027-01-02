@@ -14,6 +14,7 @@ import {
   accountNews,
   changedKinds,
   getLiveVersion,
+  getWaystoneVersion,
   isLiveStreamOpen,
   LIVE_BACKOFF_MAX_MS,
   LIVE_BACKOFF_MIN_MS,
@@ -36,9 +37,12 @@ import {
   useAssetVersion,
   useLiveInterrupted,
   useLiveStreamOpen,
+  useLiveStreamRuns,
   useLiveVersion,
   usePasskeyLiveUpdates,
   usePushedVersion,
+  useWaystoneVersion,
+  waystoneVersionPushed,
 } from '../components/home/wallet/passkey-live';
 import { FeatureFlags } from '../config/feature-flags';
 import { WalletStreamRefused, type WalletStreamEvent } from '../util/wallet-event-stream';
@@ -261,6 +265,80 @@ describe('changedKinds', () => {
     ['', undefined],
   ])('reads %s', (data, kinds) => {
     expect(changedKinds(data)).toEqual(kinds);
+  });
+});
+
+// wallet-api counts every account read of Waystone against a limit, so an event that cannot concern it must cost none.
+describe('the version Waystone follows', () => {
+  // The rises of the live version and of Waystone's for what `send` brings.
+  async function rises(send: (onEvent: (event: WalletStreamEvent) => void) => void): Promise<[number, number]> {
+    stop = startLiveUpdates('token', true);
+    lastCall().handlers.onOpen();
+    const live = getLiveVersion();
+    const waystone = getWaystoneVersion();
+    send(lastCall().handlers.onEvent);
+    await advance(LIVE_DEBOUNCE_MS);
+    return [getLiveVersion() - live, getWaystoneVersion() - waystone];
+  }
+  const changed = (...kinds: string[]) => ({ event: 'changed', data: JSON.stringify({ kinds }) });
+
+  it.each(['history', 'fiat', 'portfolio', 'deuroFrankencoin', 'swapAssets', 'contacts', 'evmHead'])(
+    'is not raised by an event of the kind %s alone',
+    async (kind) => {
+      expect(await rises((onEvent) => onEvent(changed(kind, 'spark')))).toEqual([1, 0]);
+    },
+  );
+
+  it.each([
+    ['chain', changed('chain', 'portfolio')],
+    ['a kind this app does not know', changed('later')],
+    ['kinds that cannot be read', { event: 'changed', data: '{}' }],
+    ['ready', { event: 'ready', data: '{}' }],
+  ])('is raised by %s', async (_case, event) => {
+    expect(await rises((onEvent) => onEvent(event))).toEqual([1, 1]);
+  });
+
+  it.each([
+    ['before', [changed('chain'), changed('fiat')]],
+    ['after', [changed('fiat'), changed('chain')]],
+  ])('is raised once by a chain event that comes just %s another one', async (_case, events) => {
+    expect(await rises((onEvent) => events.forEach(onEvent))).toEqual([1, 1]);
+  });
+
+  it('carries nothing of an earlier load over to the next one', async () => {
+    expect(await rises((onEvent) => onEvent(changed('chain')))).toEqual([1, 1]);
+    stop?.();
+    expect(await rises((onEvent) => onEvent(changed('fiat')))).toEqual([1, 0]);
+    lastCall().handlers.onEvent(changed('chain'));
+    await advance(LIVE_DEBOUNCE_MS);
+    const waystone = getWaystoneVersion();
+    lastCall().handlers.onEvent(changed('fiat'));
+    await advance(LIVE_DEBOUNCE_MS);
+    expect(getWaystoneVersion()).toBe(waystone);
+  });
+
+  const focus = () => void window.dispatchEvent(new Event('focus'));
+  it.each([
+    ['a chain event', true, [changed('chain')], false],
+    ['ready', true, [{ event: 'ready', data: '{}' }], false],
+    ['a focus', false, [], true],
+    ['a chain event and a focus in one load', true, [changed('chain')], true],
+    ['a focus with an event that never concerns Waystone', false, [changed('fiat')], true],
+  ])('says whether an event pushed it: %s', async (_case, pushed, events, withFocus) => {
+    await rises((onEvent) => {
+      events.forEach(onEvent);
+      if (withFocus) focus();
+    });
+    expect(waystoneVersionPushed()).toBe(pushed);
+  });
+
+  it('is raised by a focus, and renders a screen again', async () => {
+    const { result } = renderHook(() => useWaystoneVersion());
+    const before = result.current;
+    stop = startLiveUpdates('token', false);
+    window.dispatchEvent(new Event('focus'));
+    await advance(LIVE_DEBOUNCE_MS);
+    expect(result.current).toBe(before + 1);
   });
 });
 
@@ -872,6 +950,40 @@ describe('startLiveUpdates with the stream', () => {
   });
 });
 
+describe('useLiveStreamRuns', () => {
+  const start = (stream: boolean) =>
+    act(() => {
+      stop = startLiveUpdates('token', stream);
+    });
+
+  it('is true from the start of the stream, also while it is opened again, and false after the stop', async () => {
+    const { result } = renderHook(() => useLiveStreamRuns());
+    expect(result.current).toBe(false);
+    start(true);
+    expect(result.current).toBe(true);
+    await act(async () => {
+      lastCall().reject(new Error('network'));
+      await flush();
+    });
+    expect(result.current).toBe(true);
+    act(() => stop?.());
+    expect(result.current).toBe(false);
+  });
+
+  it('is false without a stream and once wallet-api refuses it', async () => {
+    const { result } = renderHook(() => useLiveStreamRuns());
+    start(false);
+    expect(result.current).toBe(false);
+    act(() => stop?.());
+    start(true);
+    await act(async () => {
+      lastCall().reject(new WalletStreamRefused(403, 'WalletFeatureDisabled'));
+      await flush();
+    });
+    expect(result.current).toBe(false);
+  });
+});
+
 // The events of a stream that is alive again beside the safety poll, which still runs.
 describe('a live version the safety poll raises', () => {
   // The stream fails once: the poll runs from then on. The retry is on its way and has not opened yet, so the poll goes
@@ -1207,6 +1319,26 @@ describe('usePasskeyLiveUpdates', () => {
     families: {},
     features: { liveUpdates: true },
   };
+
+  // The fallback timer of Waystone runs only while no stream does (useLiveStreamRuns).
+  it.each([
+    ['offers the stream', offered, true],
+    ['does not offer it', { ...offered, features: {} }, false],
+  ])('says that the stream runs from a failed config on, and after one that %s', async (_case, config, runs) => {
+    const getConfig = jest.fn().mockRejectedValueOnce(new Error('down')).mockResolvedValue(config);
+    mockUseWalletApi.mockReturnValue({ getConfig });
+    const { result } = renderHook(() => useLiveStreamRuns());
+    const view = render(<Probe token="t" />);
+    expect(result.current).toBe(false);
+    await act(flush);
+    expect(result.current).toBe(true);
+    await advance(500);
+    await act(flush);
+    expect(getConfig).toHaveBeenCalledTimes(2);
+    expect(result.current).toBe(runs);
+    view.unmount();
+    expect(result.current).toBe(false);
+  });
 
   // A config that fails must not leave the wallet without its events: what happens meanwhile would stay unseen in a tab
   // that keeps the focus. The stream opens with the first failure, and the config that answers later keeps that one.
