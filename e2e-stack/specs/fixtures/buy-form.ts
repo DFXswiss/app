@@ -1,73 +1,23 @@
 /**
  * The controls of the page /buy in the app's own design (src/components/buy/). Inside other pages and brands the page
- * keeps its earlier look, and /buy/info has that look everywhere; neither is read here.
+ * keeps its earlier look, and /buy/info has that look everywhere; neither is read here. The controls that are only read
+ * stand in test-customer.ts, because the checks on a real environment read them too and may import listed modules only
+ * (ALLOWED_LOCAL_MODULES of test-environments.ts); this file chooses entries and is not listed.
  */
 
 import { expect, type Locator, type Page } from '@playwright/test';
+import { assetSelect, currencyChoice, currencyControls } from './test-customer';
 
-/** The amount the customer pays. */
-export function spendAmountInput(page: Page): Locator {
-  return page.getByRole('spinbutton', { name: 'You spend', exact: true });
-}
+export { assetSelect, offeredAssets, offeredCurrencies, spendAmountInput } from './test-customer';
 
 /** The amount the customer gets; the label ends in "about" while the rate is no fixed one. */
 export function getAmountInput(page: Page): Locator {
   return page.getByRole('spinbutton', { name: /^You get/ });
 }
 
-/** What an amount counts, at the right of its field. */
-export function amountUnit(amount: Locator): Locator {
-  return amount.locator('xpath=ancestor::div[following-sibling::span][1]/following-sibling::span[1]');
-}
-
-/** The asset the customer buys. */
-export function assetSelect(page: Page): Locator {
-  return page.getByRole('combobox', { name: 'Asset', exact: true });
-}
-
 /** The address that receives the asset. */
 export function addressSelect(page: Page): Locator {
   return page.getByRole('combobox', { name: 'Target address', exact: true });
-}
-
-// Two to four currencies are segments side by side, more of them a list that opens.
-function currencyControls(page: Page): { segments: Locator; list: Locator } {
-  return {
-    segments: page.getByRole('radiogroup', { name: 'Currency', exact: true }),
-    list: page.getByRole('combobox', { name: 'Currency', exact: true }),
-  };
-}
-
-/** The choice of the currency, whichever of its two forms the page shows. */
-export function currencyChoice(page: Page): Locator {
-  const { segments, list } = currencyControls(page);
-  return segments.or(list);
-}
-
-/** The names a closed list offers: the first line of each entry. The list is closed again, and nothing is chosen. */
-async function namesOfList(select: Locator): Promise<string[]> {
-  await select.click();
-  const options = select.page().getByRole('option');
-  await expect(options.first()).toBeVisible();
-  const names = await options.evaluateAll((entries) =>
-    entries.map((entry) => (entry as HTMLElement).innerText.trim().split('\n')[0].trim()),
-  );
-  await select.click();
-  await expect(options).toHaveCount(0);
-  return names;
-}
-
-/** The assets the page offers. */
-export function offeredAssets(page: Page): Promise<string[]> {
-  return namesOfList(assetSelect(page));
-}
-
-/** The currencies the page offers. */
-export async function offeredCurrencies(page: Page): Promise<string[]> {
-  const { segments, list } = currencyControls(page);
-  await expect(currencyChoice(page)).toBeVisible();
-  if (await list.isVisible()) return namesOfList(list);
-  return segments.getByRole('radio').evaluateAll((radios) => radios.map((radio) => (radio as HTMLInputElement).value));
 }
 
 async function chooseInList(select: Locator, name: string): Promise<void> {

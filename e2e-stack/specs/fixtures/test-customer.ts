@@ -42,14 +42,6 @@ import { evmSigner, type EvmSigner } from './evm-signer';
 import { ANSWERED_BY_FRONT_API, answerTo, APP_LANGUAGES, ASSET_QUERY, expectFromApi } from './master-data';
 import { waitForNetworkQuiet } from './network-quiet';
 import { readMarkerFile, runId, runIdStart } from './run-wallet';
-import {
-  amountUnit,
-  assetSelect,
-  currencyChoice,
-  offeredAssets,
-  offeredCurrencies,
-  spendAmountInput,
-} from './buy-form';
 
 /** How long a page may take to show what an answer says. */
 const SHOWN_MS = 15_000;
@@ -688,6 +680,64 @@ export async function checkSignedInCountries(page: Page, customer: TestCustomer)
 
   await expectAddressShown(page, customer);
   await opened.onlyReads(featureSwitch('optionalMails') ? [] : ['/v1/mailPreference']);
+}
+
+// The controls of /buy this file reads. They only read, and buy-form.ts, which also chooses and is no listed module,
+// takes them from here.
+
+/** The amount the customer pays. */
+export function spendAmountInput(page: Page): Locator {
+  return page.getByRole('spinbutton', { name: 'You spend', exact: true });
+}
+
+/** What an amount counts, at the right of its field. */
+export function amountUnit(amount: Locator): Locator {
+  return amount.locator('xpath=ancestor::div[following-sibling::span][1]/following-sibling::span[1]');
+}
+
+/** The asset the customer buys. */
+export function assetSelect(page: Page): Locator {
+  return page.getByRole('combobox', { name: 'Asset', exact: true });
+}
+
+/** The two forms of the currency choice: two to four currencies are segments side by side, more of them a list. */
+export function currencyControls(page: Page): { segments: Locator; list: Locator } {
+  return {
+    segments: page.getByRole('radiogroup', { name: 'Currency', exact: true }),
+    list: page.getByRole('combobox', { name: 'Currency', exact: true }),
+  };
+}
+
+/** The choice of the currency, whichever of its two forms the page shows. */
+export function currencyChoice(page: Page): Locator {
+  const { segments, list } = currencyControls(page);
+  return segments.or(list);
+}
+
+/** The names a closed list offers: the first line of each entry. The list is closed again, and nothing is chosen. */
+async function namesOfList(select: Locator): Promise<string[]> {
+  await select.click();
+  const options = select.page().getByRole('option');
+  await expect(options.first()).toBeVisible();
+  const names = await options.evaluateAll((entries) =>
+    entries.map((entry) => (entry as HTMLElement).innerText.trim().split('\n')[0].trim()),
+  );
+  await select.click();
+  await expect(options).toHaveCount(0);
+  return names;
+}
+
+/** The assets the page offers. */
+export function offeredAssets(page: Page): Promise<string[]> {
+  return namesOfList(assetSelect(page));
+}
+
+/** The currencies the page offers. */
+export async function offeredCurrencies(page: Page): Promise<string[]> {
+  const { segments, list } = currencyControls(page);
+  await expect(currencyChoice(page)).toBeVisible();
+  if (await list.isVisible()) return namesOfList(list);
+  return segments.getByRole('radio').evaluateAll((radios) => radios.map((radio) => (radio as HTMLInputElement).value));
 }
 
 /** The blockchain the buy form is opened for: its assets are the ones the asset selection shows. */
