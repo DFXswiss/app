@@ -2,7 +2,7 @@
 
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { listEndpoints, pagesOfSource } = require('./routes');
+const { listEndpoints, pagesOfSource, redirectsOfSource } = require('./routes');
 const { ROOT } = require('./update');
 
 test('gives every route with an element its full path, an index route the path of its parent', () => {
@@ -28,7 +28,10 @@ test('gives every route with an element its full path, an index route the path o
 });
 
 test('leaves out a redirect, which shows no page', () => {
-  assert.deepEqual(pagesOfSource(`const Routes = [{ path: 'old', loader: () => redirect('/new') }];`), []);
+  const source = `const Routes = [{ path: 'old', loader: () => redirect('/new') }];`;
+
+  assert.deepEqual(pagesOfSource(source), []);
+  assert.deepEqual(redirectsOfSource(source), ['/old']);
 });
 
 test('fails on routes it cannot read instead of leaving a page out', () => {
