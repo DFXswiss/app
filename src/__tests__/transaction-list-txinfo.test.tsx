@@ -826,6 +826,28 @@ describe('TransactionList loadTransactions errors', () => {
     expect(view.setError).not.toHaveBeenCalled();
   });
 
+  it('closes an open assignment and asks for the targets again after a switch of the session', async () => {
+    mockGetUnassignedTransactions.mockResolvedValue([makeListTx({ id: 1, uid: 'tx-uid-1', state: 'Unassigned' })]);
+    mockSessionIdentity = 'first session';
+    const view = renderList();
+    await userEvent.click((await screen.findAllByRole('button', { name: 'Assign transaction' }))[0]);
+    await screen.findByText('Remittance info');
+    expect(mockGetTransactionTargets).toHaveBeenCalledTimes(1);
+
+    mockSessionIdentity = 'second session';
+    view.rerender(
+      <MemoryRouter>
+        <TransactionList isSupport={false} setError={view.setError} onSelectTransaction={undefined} />
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(screen.queryByText('Remittance info')).not.toBeInTheDocument());
+    expect(mockGetTransactionTargets).toHaveBeenCalledTimes(1);
+
+    await userEvent.click((await screen.findAllByRole('button', { name: 'Assign transaction' }))[0]);
+    await screen.findByText('Remittance info');
+    expect(mockGetTransactionTargets).toHaveBeenCalledTimes(2);
+  });
+
   it('calls setError with Unknown error when load rejects without message', async () => {
     mockGetDetailTransactions.mockRejectedValue({});
     mockGetUnassignedTransactions.mockResolvedValue([]);

@@ -768,6 +768,43 @@ describe('a switch of the session while a read waits', () => {
     expect(screen.getByRole('button', { name: /SECOND/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /FIRST/ })).toBeNull();
   });
+
+  it('shows nothing of the session before when every read for the session shown now fails', async () => {
+    mockUserState = { user: makeUser(), isUserLoading: false, userAddresses: [ADDRESS_A] };
+    mockGetRef.mockResolvedValue({
+      code: 'REF',
+      commission: 0.25,
+      volume: 12,
+      credit: 1,
+      paidCredit: 2,
+      userCount: 3,
+      activeUserCount: 4,
+    });
+    mockGetProfile.mockResolvedValue({ mail: 'first@example.test' });
+    mockGetDetailTransactions.mockResolvedValue([
+      { id: 1, uid: 'T1', date: '2026-01-03T00:00:00.000Z', inputAsset: 'FIRST', inputAmount: 1, outputAmount: 2 },
+    ]);
+    mockSessionIdentity = 'first session';
+    const view = await renderLoaded();
+    expect(screen.getByText('first@example.test')).toBeInTheDocument();
+    expect(screen.getByText('25.00%')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /FIRST/ })).toBeInTheDocument();
+
+    const refused = { statusCode: 400, message: 'refused' };
+    mockGetRef.mockRejectedValue(refused);
+    mockGetProfile.mockRejectedValue(refused);
+    mockGetDetailTransactions.mockRejectedValue(refused);
+    mockGetUnassignedTransactions.mockRejectedValue(refused);
+    mockSessionIdentity = 'second session';
+    view.rerender(<AccountScreen />);
+    await waitFor(() => expect(mockGetProfile).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByTestId('spinner')).toBeNull());
+
+    expect(screen.queryByText('first@example.test')).toBeNull();
+    expect(screen.queryByText('25.00%')).toBeNull();
+    expect(screen.queryByRole('button', { name: /FIRST/ })).toBeNull();
+    expect(screen.queryByText('Latest transactions')).toBeNull();
+  });
 });
 
 describe('address effects', () => {

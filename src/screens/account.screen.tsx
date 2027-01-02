@@ -116,6 +116,16 @@ export default function AccountScreen(): JSX.Element {
   const [pdfBlockchains, setPdfBlockchains] = useState<Blockchain[]>([]);
   const [confirmEditStep, setConfirmEditStep] = useState<KycStepName>();
 
+  // Another session starts without what was loaded for the session before: the page shows the transactions, the
+  // referral and the profile of the session shown now or none.
+  const [shownSession, setShownSession] = useState(session);
+  if (shownSession !== session) {
+    setShownSession(session);
+    setTransactions(undefined);
+    setReferral(undefined);
+    setProfile(undefined);
+  }
+
   const recommendationsRef = useRef<HTMLHeadingElement>(null);
   useAnchor('recommendation', recommendationsRef, !isUserLoading && !isDataLoading);
 

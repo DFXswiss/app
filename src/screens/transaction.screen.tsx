@@ -64,7 +64,7 @@ import { useUserGuard } from '../hooks/guard.hook';
 import { useLayoutOptions } from '../hooks/layout-config.hook';
 import { useNavigation } from '../hooks/navigation.hook';
 import { useReportDisplayedError } from '../hooks/report-displayed-error.hook';
-import { useBoundRequests, useRetriedRead } from '../hooks/retried-load.hook';
+import { useBoundRequests } from '../hooks/retried-load.hook';
 import { useTransactionGuest } from '../hooks/transaction-guest.hook';
 import {
   BankAccountRejectionCode,
@@ -772,7 +772,7 @@ export function TransactionList({ isSupport, setError, onSelectTransaction }: Tr
   // The reads of the list are bound to the session: the list is asked again for another session, and what was asked
   // for the session before is dropped.
   const { session } = useSessionUser();
-  const retriedRead = useRetriedRead(session);
+  const { read: retriedRead, once } = useBoundRequests(session);
   const { isLoggedIn } = useSessionContext();
   const { user } = useUserContext();
   const { id } = useParams();
@@ -796,6 +796,16 @@ export function TransactionList({ isSupport, setError, onSelectTransaction }: Tr
   // Visible error for invoice/receipt PDF loads (must not be silently swallowed).
   // Keyed by tx.uid (invoice) or String(tx.id) (receipt) so the hint only shows on the row that failed.
   const [documentError, setDocumentError] = useState<{ key: string; message: string }>();
+
+  // Another session starts without the targets and the open assignment of the session before: the targets are asked
+  // again for it.
+  const [shownSession, setShownSession] = useState(session);
+  if (shownSession !== session) {
+    setShownSession(session);
+    setTransactionTargets(undefined);
+    setEditTransaction(undefined);
+    setIsTargetsLoading(false);
+  }
 
   useEffect(() => {
     if (id) setTimeout(() => txRefs.current[id]?.scrollIntoView());
@@ -843,13 +853,22 @@ export function TransactionList({ isSupport, setError, onSelectTransaction }: Tr
     target: Validations.Required,
   });
 
+  // the form of an assignment keeps no target that was chosen for the session before
+  const formSession = useRef(session);
+  useEffect(() => {
+    if (formSession.current === session) return;
+    formSession.current = session;
+    reset();
+  }, [session]);
+
   async function assignTransaction(txId: number) {
     let targets = transactionTargets;
 
     if (!targets) {
       setIsTargetsLoading(true);
       try {
-        targets = await getTransactionTargets();
+        // asked once, and bound to the session like the reads of the list
+        targets = await once(getTransactionTargets());
         setTransactionTargets(targets);
       } catch (error) {
         setError((error as ApiError).message ?? 'Unknown error');
