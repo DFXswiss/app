@@ -355,14 +355,17 @@ export async function settledSparkBalance(wallet: Pick<SparkWalletPage, 'page' |
     );
     return row ? Number(row.balance) : null;
   };
+  // The balance the poll saw last: the one it ended on.
+  const seen: { balance: number | null } = { balance: null };
   await expect
-    .poll(stored, {
+    .poll(async () => (seen.balance = await stored()), {
       message: 'wallet-api stored the Lightning balance with a sync after the newest send',
       timeout: 180_000,
       intervals: [1_000],
     })
     .not.toBeNull();
-  const balance = (await stored()) as number;
+  const { balance } = seen;
+  if (balance === null) throw new Error('wallet-api stored no Lightning balance after the newest send');
   await expectSparkBalance(wallet.page, balance);
   return balance;
 }

@@ -439,6 +439,8 @@ describe('linkSparkSession', () => {
       const link = linked({ payments });
       const changed = jest.fn();
       link.subscribePayments(changed);
+      // The wallet is open and its session runs, as the hook tells the link.
+      link.sessionRuns(true);
       // One read of the wallet as the package's store does it: page after page, each after the answer of the one before.
       const read = async (count: number, size: number): Promise<string[]> => {
         const ids: string[] = [];
@@ -651,6 +653,136 @@ describe('linkSparkSession', () => {
       expect(other).not.toHaveBeenCalled();
       expect(answered.changed).not.toHaveBeenCalled();
       expect((await answered.link.session.payments({ offset: 2, limit: 2 })).payments).toEqual([pay('p3'), pay('p4')]);
+    });
+
+    it('starts no repeat for an older page that is asked for after the wallet closed', async () => {
+      const { server, link, changed } = api(many(4));
+      await settled(link.session.payments({ offset: 0, limit: 2 }), 1);
+      await settled(link.session.payments({ offset: 2, limit: 2 }), 1);
+      link.subscribePayments(changed)();
+      // A read of the wallet that was under way when it closed still asks for the older page, and that read fails.
+      server.lost = true;
+      await link.session.payments({ offset: 2, limit: 2 });
+      expect(server.calls).toEqual(OLDER);
+      await advance(READ_MS);
+      await advance(4 * SPARK_FALLBACK_READ_MS);
+      expect(server.calls).toEqual(OLDER);
+      // Nothing waits for that page any more: a later read of the wallet asks behind its answer again, once.
+      await link.session.payments({ offset: 2, limit: 2 });
+      expect(server.calls).toEqual([...OLDER, '2:2']);
+      await advance(READ_MS);
+      await advance(4 * SPARK_FALLBACK_READ_MS);
+      expect(server.calls).toEqual([...OLDER, '2:2']);
+      expect(changed).not.toHaveBeenCalled();
+    });
+
+    const AWAY: [string, () => jest.SpyInstance, () => boolean][] = [
+      [
+        'offline',
+        () => jest.spyOn(navigator, 'onLine', 'get').mockReturnValue(false),
+        () => window.dispatchEvent(new Event('online')),
+      ],
+      [
+        'hidden',
+        () => jest.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden'),
+        () => document.dispatchEvent(new Event('visibilitychange')),
+      ],
+    ];
+
+    it.each(AWAY)(
+      'holds the repeat of an older page back while the page is %s, and makes it at once after',
+      async (_name, away, back) => {
+        const { server, link, changed } = await olderPageLost();
+        await advance(READ_MS);
+        const spy = away();
+        await advance(4 * SPARK_FALLBACK_READ_MS);
+        // An event that does not bring the page back changes nothing.
+        back();
+        expect(server.calls).toEqual(OLDER);
+        // A read of the wallet meanwhile starts none beside the repeat that holds back.
+        await link.session.payments({ offset: 2, limit: 2 });
+        expect(server.calls).toEqual(OLDER);
+
+        spy.mockRestore();
+        back();
+        back();
+        expect(server.calls).toEqual([...OLDER, '2:2']);
+        // It failed again: the next repeat follows after the doubled pause, as without the time away.
+        await advance(READ_MS);
+        await advance(2 * SPARK_RETRY_READ_MS - 1);
+        expect(server.calls).toHaveLength(OLDER.length + 1);
+        await advance(1);
+        expect(server.calls).toHaveLength(OLDER.length + 2);
+        expect(changed).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each(AWAY)(
+      'makes no repeat that held back while the page was %s once the wallet closed',
+      async (_name, away, back) => {
+        const { server, link, changed } = await olderPageLost();
+        await advance(READ_MS);
+        const spy = away();
+        await advance(SPARK_RETRY_READ_MS);
+        link.subscribePayments(changed)();
+        spy.mockRestore();
+        back();
+        await advance(4 * SPARK_FALLBACK_READ_MS);
+        expect(server.calls).toEqual(OLDER);
+      },
+    );
+
+    it('holds the repeat of an older page back while the session does not run, and makes it at once when it does', async () => {
+      const { server, link, changed } = await olderPageLost();
+      await advance(READ_MS);
+      link.sessionRuns(false);
+      await advance(4 * SPARK_FALLBACK_READ_MS);
+      expect(server.calls).toEqual(OLDER);
+      // The page is there, which is not enough without the session.
+      window.dispatchEvent(new Event('online'));
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(server.calls).toEqual(OLDER);
+
+      // The session runs again and the page is hidden: the repeat waits for the page.
+      const visibility = jest.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+      link.sessionRuns(true);
+      expect(server.calls).toEqual(OLDER);
+      visibility.mockRestore();
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(server.calls).toEqual([...OLDER, '2:2']);
+
+      // A repeat on its way when the session stops is not ended; the one after it holds back.
+      link.sessionRuns(false);
+      await advance(READ_MS);
+      await advance(4 * SPARK_FALLBACK_READ_MS);
+      expect(server.calls).toEqual([...OLDER, '2:2']);
+      server.list = [...many(3), pay('p4', 'failed')];
+      server.lost = false;
+      link.sessionRuns(true);
+      expect(server.calls).toEqual([...OLDER, '2:2', '2:2']);
+      await advance(READ_MS);
+      expect(changed).toHaveBeenCalledTimes(1);
+      await advance(4 * SPARK_FALLBACK_READ_MS);
+      expect(server.calls).toHaveLength(OLDER.length + 2);
+    });
+
+    it('holds the repeat of an older page back until it is told that the session runs', async () => {
+      const lost = Object.assign(new Error('lost'), { statusCode: 0 });
+      const payments = jest
+        .fn()
+        .mockResolvedValueOnce({ payments: [pay('p1')] })
+        .mockResolvedValueOnce({ payments: [pay('p2')] })
+        .mockRejectedValue(lost);
+      const link = linked({ payments });
+      link.subscribePayments(jest.fn());
+      await link.session.payments({ offset: 0, limit: 1 });
+      await link.session.payments({ offset: 1, limit: 1 });
+      await link.session.payments({ offset: 1, limit: 1 });
+      await flush();
+      await advance(4 * SPARK_FALLBACK_READ_MS);
+      expect(payments).toHaveBeenCalledTimes(3);
+      link.sessionRuns(true);
+      expect(payments).toHaveBeenCalledTimes(4);
     });
 
     it('waits for a page that is not known to its end, and keeps none that lies behind a gap', async () => {
@@ -998,6 +1130,34 @@ describe('useSparkLive', () => {
     await link?.session.payments({ offset: 1, limit: 1 });
     await act(flush);
     expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('repeats a failed read of an older page of payments only while the session runs', async () => {
+    const lost = Object.assign(new Error('lost'), { statusCode: 0 });
+    const payments = jest
+      .fn()
+      .mockResolvedValueOnce({ payments: [{ id: 'p1', status: 'completed' }] })
+      .mockResolvedValueOnce({ payments: [{ id: 'p2', status: 'completed' }] })
+      .mockRejectedValue(lost);
+    session = { state, payments } as unknown as SparkWalletSession;
+    wallet = walletWith({ status: 'starting' });
+    const view = show(true);
+    await act(flush);
+    await link?.session.payments({ offset: 0, limit: 1 });
+    await link?.session.payments({ offset: 1, limit: 1 });
+    await link?.session.payments({ offset: 1, limit: 1 });
+    await act(flush);
+    await advance(4 * SPARK_FALLBACK_READ_MS);
+    expect(payments).toHaveBeenCalledTimes(3);
+    // The session runs: the repeat that held back is made at once, and the next one after its pause.
+    await report(view);
+    expect(payments).toHaveBeenCalledTimes(4);
+    await advance(2 * SPARK_RETRY_READ_MS);
+    expect(payments).toHaveBeenCalledTimes(5);
+
+    view.unmount();
+    await advance(4 * SPARK_FALLBACK_READ_MS);
+    expect(payments).toHaveBeenCalledTimes(5);
   });
 
   it('shows what is incoming with the read that names it, and drops it when it is credited', async () => {

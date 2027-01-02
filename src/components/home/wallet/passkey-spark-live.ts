@@ -60,9 +60,14 @@ export interface SparkLink {
   subscribeOlder: (listener: () => void) => () => void;
   /**
    * An older page of payments turned out to be another than the one the wallet was answered with: read it again. While
-   * nobody listens the wallet is closed, and the repeat of a failed read of such a page ends.
+   * nobody listens the wallet is closed: the repeat of a failed read of such a page ends, and none starts.
    */
   subscribePayments: (listener: () => void) => () => void;
+  /**
+   * Whether the session of the wallet runs, which the link takes as not running until it is told. While it does not,
+   * the repeat of a failed read of an older page of payments holds back, as the repeat of a failed read of the wallet.
+   */
+  sessionRuns: (runs: boolean) => void;
 }
 
 function pageReads(): boolean {
@@ -146,6 +151,10 @@ export function linkSparkSession(session: SparkWalletSession, eventDriven: () =>
     timer?: ReturnType<typeof setTimeout>;
   }
   const rereads = new Map<string, Reread>();
+  // The repeats that are due and hold back, by page: the session does not run, or the page is hidden or offline.
+  const held = new Map<string, () => void>();
+  let runs = false;
+  let watching = false;
   const paymentsListeners = new Set<() => void>();
   const paymentsChanged = (): void => [...paymentsListeners].forEach((listener) => listener());
 
@@ -173,11 +182,38 @@ export function linkSparkSession(session: SparkWalletSession, eventDriven: () =>
   function endReread(key: string): void {
     clearTimeout(rereads.get(key)?.timer);
     rereads.delete(key);
+    held.delete(key);
+    watch();
+  }
+
+  // The repeats that held back are made now, where the session runs and the page reads again.
+  function goOn(): void {
+    if (!runs || !pageReads()) return;
+    const asks = [...held.values()];
+    held.clear();
+    watch();
+    asks.forEach((ask) => ask());
+  }
+
+  // Follows the page only while a repeat holds back: it tells when the page shows or is online again.
+  function watch(): void {
+    const wanted = held.size > 0;
+    if (wanted === watching) return;
+    watching = wanted;
+    if (wanted) {
+      window.addEventListener('online', goOn);
+      document.addEventListener('visibilitychange', goOn);
+    } else {
+      window.removeEventListener('online', goOn);
+      document.removeEventListener('visibilitychange', goOn);
+    }
   }
 
   // Reads an older page behind the answer that `served` gave for it. A read that failed is repeated like a failed read
   // of the wallet, after SPARK_RETRY_READ_MS doubled up to SPARK_FALLBACK_READ_MS: with the stream open nothing else
-  // would ask again before the next event. It ends when a newer read of the page answered or the wallet closed.
+  // would ask again before the next event. Like that one it holds back while the session does not run, and like every
+  // read by the clock while the page is hidden or offline, and is made at once when both allow it again. It ends when
+  // a newer read of the page answered or the wallet closed; a read that fails with the wallet closed starts none.
   function reread(offset: number, limit: number, served: WalletSparkPayment[]): void {
     const key = `${offset}:${limit}`;
     const running = rereads.get(key);
@@ -201,13 +237,20 @@ export function linkSparkSession(session: SparkWalletSession, eventDriven: () =>
         },
         () => {
           if (rereads.get(key) !== mine) return;
+          // The wallet closed before this read started: nobody is left to repeat it for.
+          if (paymentsListeners.size === 0) return endReread(key);
           mine.failures += 1;
           mine.timer = setTimeout(
-            ask,
+            again,
             Math.min(SPARK_RETRY_READ_MS * 2 ** (mine.failures - 1), SPARK_FALLBACK_READ_MS),
           );
         },
       );
+    };
+    const again = (): void => {
+      if (runs && pageReads()) return ask();
+      held.set(key, ask);
+      watch();
     };
     ask();
   }
@@ -341,6 +384,10 @@ export function linkSparkSession(session: SparkWalletSession, eventDriven: () =>
         // The wallet closed: nobody is left to read again for, so no older page is asked for any more.
         if (paymentsListeners.size === 0) [...rereads.keys()].forEach(endReread);
       };
+    },
+    sessionRuns: (now) => {
+      runs = now;
+      goOn();
     },
   };
 }
@@ -554,6 +601,7 @@ export function useSparkLive(
 
   const running = wallet.session.status === 'running';
   useEffect(() => comparison?.follow(wallet.session.status), [comparison, wallet.session.status]);
+  useEffect(() => link?.sessionRuns(running), [link, running]);
 
   // The end of a read, whoever started it: the extras show together with the balance and the payments of that read.
   // The failure of an action of the user (useQuietSparkWallet) is no failed read: it changes no balance.

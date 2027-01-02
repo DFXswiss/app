@@ -1095,8 +1095,10 @@ Auf ein Ereignis wartet die Wallet nur auf die neueste Seite der Zahlungen. Ält
 sofort so, wie sie sie zuletzt las, verschoben um das, was die neueste Seite brachte, und liest sie dahinter neu. Sagt
 eine davon etwas anderes, liest die Wallet einmal mehr und zeigt es. So bleibt auch mit vielen geladenen Zahlungen ein
 Eingang nicht hinter den älteren Seiten zurück. Schlägt das Lesen einer älteren Seite fehl, wiederholt die Wallet es wie
-jedes andere nach 1, 2, 4 bis 15 Sekunden, auch bei offenem Stream, bis es antwortet. Die Wiederholung endet, sobald ein
-neueres Lesen derselben Seite geantwortet hat oder die Wallet geschlossen ist.
+jedes andere nach 1, 2, 4 bis 15 Sekunden, auch bei offenem Stream, bis es antwortet. Eine fällige Wiederholung hält
+zurück, solange die Spark-Sitzung nicht läuft oder die Seite verborgen oder offline ist, und folgt sofort, sobald die
+Sitzung läuft und die Seite wieder sichtbar und online ist. Die Wiederholung endet, sobald ein neueres Lesen derselben
+Seite geantwortet hat oder die Wallet geschlossen ist; bei geschlossener Wallet beginnt auch keine.
 
 Bekannter Mangel: Dieses Lesen nach Zeitplan verletzt die
 [harte Regel zu Ereignissen](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based).
