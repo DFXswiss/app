@@ -1,5 +1,7 @@
 import {
   PASSKEY_APP_ERROR_TEXTS,
+  PASSKEY_ERROR_EVM_OTHER_ACCOUNT,
+  PASSKEY_ERROR_FOREIGN_DEVICE,
   PASSKEY_ERROR_NOT_SENT,
   PASSKEY_ERROR_OUTCOME_UNKNOWN,
   passkeyErrorMessage,
@@ -54,6 +56,17 @@ it.each([
   const error = refused(refusal);
   expect(evmErrorText(error, assets)).toEqual({ text: passkeyErrorMessage(error) });
   expect(evmErrorText(error, assets).text).not.toBe(EVM_ERROR_FALLBACK);
+});
+
+// The common list words `account-mismatch` for the device account of /wallet/hardware; an EVM payment has its own text.
+it("words the package's account-mismatch for an EVM payment, in every language", () => {
+  const { text } = evmErrorText({ code: 'account-mismatch' }, assets);
+  expect(text).toBe(PASSKEY_ERROR_EVM_OTHER_ACCOUNT);
+  expect(passkeyErrorMessage({ code: 'account-mismatch' })).toBe(PASSKEY_ERROR_FOREIGN_DEVICE);
+  expect(evmErrorText({ code: 'account-mismatch' }, assets, 'speedUp').text).toBe(PASSKEY_ERROR_EVM_OTHER_ACCOUNT);
+  for (const messages of [de['screens/home'], fr['screens/home'], italian['screens/home']]) {
+    expect((messages as Record<string, string>)[text]).toBeTruthy();
+  }
 });
 
 it('shows the common texts without bitcoin', () => {

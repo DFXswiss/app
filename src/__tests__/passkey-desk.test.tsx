@@ -3907,6 +3907,20 @@ describe('PasskeyDesk', () => {
       expect(screen.getByRole('button', { name: 'Settings' })).toHaveFocus();
     });
 
+    it('starts DFX Ultra anew for another session: no step of the one before stays', async () => {
+      FeatureFlags.ultra = true;
+      open();
+      await renderDesk({}, '/wallet/ultra');
+      await click('Choose your setup');
+      expect(screen.getByTestId('passkey-ultra-setup')).toBeInTheDocument();
+
+      await act(async () => {
+        open(ring(), { token: 'other-token' });
+      });
+      expect(screen.queryByTestId('passkey-ultra-setup')).not.toBeInTheDocument();
+      expect(screen.getByTestId('passkey-ultra-intro')).toBeInTheDocument();
+    });
+
     it('shows no DFX Ultra entry in the settings while the switch is off', async () => {
       FeatureFlags.ultra = false;
       open();

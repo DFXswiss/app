@@ -5,6 +5,7 @@ import {
   PASSKEY_ERROR_CONFIRMATION_NO_PASSKEY,
   PASSKEY_ERROR_EVM_ESTIMATE,
   PASSKEY_ERROR_EVM_FEE_FUNDS,
+  PASSKEY_ERROR_EVM_OTHER_ACCOUNT,
   PASSKEY_ERROR_FALLBACK,
   PASSKEY_ERROR_PASSWORD_CONFIRMATION_UNAVAILABLE,
   PASSKEY_ERROR_UNREACHABLE,
@@ -124,6 +125,9 @@ export function evmErrorText(
   const code = passkeyErrorCode(error);
   if (code === 'AddressNotRegistered') return { text: EVM_ERROR_NOT_REGISTERED };
   if (code === EVM_RECORDS_UNAVAILABLE) return { text: own(EVM_ERROR_RECORDS) };
+  // The package's `account-mismatch` of an EVM payment: wallet-api answered for another address. The common list words
+  // this code for the device account of /wallet/hardware.
+  if (code === 'account-mismatch') return { text: own(PASSKEY_ERROR_EVM_OTHER_ACCOUNT) };
   if (replaces && code !== undefined && Object.prototype.hasOwnProperty.call(EVM_REPLACEMENT_ERROR_TEXTS, code)) {
     return { text: EVM_REPLACEMENT_ERROR_TEXTS[code] };
   }
