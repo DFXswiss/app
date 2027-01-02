@@ -36,6 +36,13 @@ export function movedTo(key: string, position: number, count: number): number | 
 // Whether the focus left an element with all its content: a press or a tab outside closes what it opened.
 export const hasLeft = (event: FocusEvent<HTMLElement>): boolean => !event.currentTarget.contains(event.relatedTarget);
 
+// Escape closes what is open, wherever in the control the focus is. A dialog around it stays open.
+export const onEscape = (open: boolean, close: () => void) => (event: KeyboardEvent) => {
+  if (!open || event.key !== 'Escape') return;
+  event.stopPropagation();
+  close();
+};
+
 export function Select(props: SelectProps): JSX.Element {
   const {
     label,
@@ -94,11 +101,7 @@ export function Select(props: SelectProps): JSX.Element {
 
   function keydown(event: KeyboardEvent) {
     const next = movedTo(event.key, position, found.length);
-    if (event.key === 'Escape') {
-      // A dialog around it stays open.
-      event.stopPropagation();
-      close();
-    } else if (event.key === 'Enter' || (event.key === ' ' && !search)) {
+    if (event.key === 'Enter' || (event.key === ' ' && !search)) {
       event.preventDefault();
       if (found[position]) choose(found[position]);
     } else if (next !== undefined) {
@@ -115,7 +118,7 @@ export function Select(props: SelectProps): JSX.Element {
   const shown = options.filter(({ value }) => chosen.includes(value)).map((option) => option.label);
   const field = { id, label, hint, error, optional, loading, onCard };
   return (
-    <div onBlur={(event) => hasLeft(event) && setOpen(false)}>
+    <div onBlur={(event) => hasLeft(event) && setOpen(false)} onKeyDown={onEscape(open, close)}>
       <FieldFrame {...field}>
         <button
           type="button"

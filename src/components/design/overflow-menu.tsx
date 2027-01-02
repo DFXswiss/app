@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type JSX, type KeyboardEvent } from 'react
 import { IconButton } from './button';
 import { Icon, ICONS } from './icon';
 import { Spinner } from './loading';
-import { hasLeft, movedTo } from './select';
+import { hasLeft, movedTo, onEscape } from './select';
 import { useDesignText } from './text';
 
 export interface MenuAction {
@@ -42,14 +42,9 @@ export function OverflowMenu({
   function keydown(event: KeyboardEvent) {
     const all = items();
     const next = movedTo(event.key, all.indexOf(event.target as HTMLButtonElement), all.length);
-    if (event.key === 'Escape') {
-      // A dialog around it stays open.
-      event.stopPropagation();
-      close();
-    } else if (next !== undefined) {
-      event.preventDefault();
-      all[next].focus();
-    }
+    if (next === undefined) return;
+    event.preventDefault();
+    all[next].focus();
   }
 
   if (loading) {
@@ -61,7 +56,7 @@ export function OverflowMenu({
     );
   }
   return (
-    <div className="ds-overflow" onBlur={(event) => hasLeft(event) && setOpen(false)}>
+    <div className="ds-overflow" onBlur={(event) => hasLeft(event) && setOpen(false)} onKeyDown={onEscape(open, close)}>
       <IconButton
         ref={button}
         label={label}

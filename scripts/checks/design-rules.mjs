@@ -19,7 +19,10 @@
  *
  * A class in a constant is found where the same file puts the constant into a class attribute, where the constant's name
  * says it is one (`...Class`, `...Look`), and where the text reads as a list of classes. A single word such as "rounded"
- * in a constant of any other name that only another file uses is not found.
+ * in a constant of any other name that only another file uses is not found. A style object is found the same way: in the
+ * attribute, in a constant it takes, by the name (`...Style`) and by the type `CSSProperties`. Both branches of a
+ * condition and the fixed parts of a template are judged; what a call returns or another file hands over is not known.
+ * In code without a component outside src/components and src/screens only classes and style objects are judged.
  *
  * `npm run lint` runs the check without a base. In the light checks the base branch is fetched only after that, so there a
  * test of design-rules.test.mjs runs it again with the arguments of argsOfWorkflow. page-inventory.test.mjs runs that file,
@@ -45,8 +48,8 @@ const BLOCK_MODULES = ['react', 'react-router-dom'];
 const WALLET_FOLDER = 'src/components/home/wallet';
 // The router holds every page; what a page takes from it is no part of the page.
 const ROUTER = 'src/App.tsx';
-// The one overlay of both looks. Only the shared sheet may open it: its variant `sheet` has classes of design.css alone,
-// which src/__tests__/modal.test.tsx proves. The classes of its other variants keep it in the list.
+// The one overlay of the app, which has the old look and so stands in the list. Only the shared sheet may open it, because
+// design.css sets every value of that look again there; e2e/design-components.spec.ts compares it within the shell look.
 const OVERLAY = { from: `${SHARED}sheet.tsx`, file: 'src/components/modal.tsx' };
 const SCREEN = /^src\/screens\/.+\.screen\.tsx$/;
 const OLD_LOOKS = ['src/wallet-design.css', 'src/styles/dark-mode.css'];
@@ -61,7 +64,9 @@ export const RULES = {
   dark: '"Colors", dark mode: a token needs no `dark:` variant',
   'old-look': '"Where this design applies": use no class the shell look, the dark mode or the wallet matches',
   'home-made': '"Components": take the shared component of src/components/design',
-  import: 'its first part: the blocks import only React and the router, and only src/components/design imports them',
+  import:
+    'its first part: a page imports src/components/design and no file in it, only that folder imports the blocks, and ' +
+    'these import only React and the router',
 };
 
 const COLOR_UTILITY =
@@ -104,7 +109,12 @@ const WALLET = /^(?:passkey-|wtk-|dfx-wallet-)/;
 const CLASS_NAME = /(?:class(?:es|names?)?|looks?)$/i;
 const CLASS_WORD = /^[a-z0-9![-][\w!:[\]()./%#*,&>'=+-]*$/;
 // A class that is no word of a sentence.
-const UTILITY = /^!?-?(?:flex|grid|.*[:[].+|(?:[mpwh][trblxyse]?|gap|text|bg|border|font|items|justify|size)-.+)$/;
+const UTILITY =
+  /^!?-?(?:flex|grid|.*[:[].+|(?:[mpwh][trblxyse]?|gap|text|bg|border|font|items|justify|size|rounded|shadow|opacity|ring|divide|placeholder|fill|stroke)-.+)$/;
+// A name that says its value is an inline style, as `style` or `contentStyle`. `styles` is none: so PDF tables name theirs.
+const STYLE_NAME = /style$/i;
+// The operators whose value is that of a side, and `+`, which joins both.
+const JOINING = new Set(['&&', '||', '??', '+']);
 const CONTROLS = new Set(['button', 'input', 'select', 'textarea', 'table']);
 const STYLES = {
   color: /^(?:color|fill|stroke|(?:[a-z]+-)+color)$/,
@@ -115,6 +125,7 @@ const STYLES = {
 };
 // Hidden and shown, the two ends of an opacity; 0 as the class `opacity-0` and 1 as `opacity-100`.
 const OPACITY_END = /^(?:0|1|0%|100%)(?:\s*!important)?$/;
+const OPACITY_OF_COLOR = /^(?:bg|text|border|divide|ring|placeholder)-opacity-/;
 const OPACITY_CLASS_END = /^(?:0|100|\[(?:0|1|0%|100%)\])$/;
 // Properties whose value may hold a colour among other things, and variables of any name.
 const WITH_COLOR = /^(?:background(?:-image)?|border(?:-[a-z]+){0,2}|outline|column-rule|text-decoration|--[\w-]+)$/;
@@ -182,7 +193,8 @@ export function ruleOfClass(name, names, inClass = true) {
   const [, property, value] = /^\[([a-z-]+):(.+)\]$/.exec(utility) ?? [];
 
   if (variants.slice(0, -1).includes('dark')) return 'dark';
-  if (/-ds-[\w-]+\/[\d[(]/.test(utility) || (opacity && !OPACITY_CLASS_END.test(opacity))) return 'opacity';
+  if (/-ds-[\w-]+\/[\d[(]/.test(utility) || OPACITY_OF_COLOR.test(utility)) return 'opacity';
+  if (opacity && !OPACITY_CLASS_END.test(opacity)) return 'opacity';
   if (property) return ruleOfStyle(property, value.replace(/_/g, ' '));
   if (radius && (!radius[1] || ownValueOf(radius[1]) || names.borderRadius.has(radius[1]))) return 'radius';
   if (shadow && (!shadow[1] || ownValueOf(shadow[1]) || names.boxShadow.has(shadow[1]))) return 'shadow';
@@ -206,14 +218,17 @@ const WORD = /(?:(?<=[\w-])\((?:[^()]|\([^()]*\))*\)|\S)+/g;
 // "#1234" is a number in a text. As the whole text, digits in the length of a colour are one, as '#000'.
 const isNumber = (word, text) => /^\W*#\d+\W*$/.test(word) && !/^#(?:\d{3}|\d{6}|\d{8})$/.test(text);
 
-// The names whose value an expression takes: not those it only asks about, as `on` in `on ? LOOK.row : other`.
+// What an expression only asks about and does not take as its value, as `on` in `on ? LOOK.row : other`.
+function askedOf(node) {
+  if (ts.isConditionalExpression(node)) return node.condition;
+  if (ts.isPropertyAccessExpression(node)) return node.name;
+  return ts.isBinaryExpression(node) && node.operatorToken.getText() === '&&' ? node.left : undefined;
+}
+
+// The names whose value an expression takes.
 function namesTaken(node, add) {
   if (ts.isIdentifier(node)) add(node.text);
-  const asked = ts.isConditionalExpression(node)
-    ? node.condition
-    : ts.isPropertyAccessExpression(node)
-      ? node.name
-      : ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken && node.left;
+  const asked = askedOf(node);
   ts.forEachChild(node, (child) => {
     if (child !== asked) namesTaken(child, add);
   });
@@ -222,18 +237,32 @@ function namesTaken(node, add) {
 const isClassAttribute = (node, source) =>
   ts.isJsxAttribute(node) && /class|look$/i.test(node.name.getText(source)) && Boolean(node.initializer);
 
-// The declarations of a file whose value ends in a class attribute, also by way of another constant.
-function classDeclarations(source) {
+// Every node of a file.
+function* nodesOf(source) {
+  const nodes = [source];
+  for (const node of nodes) {
+    yield node;
+    ts.forEachChild(node, (child) => void nodes.push(child));
+  }
+}
+
+// The constants and functions of a file by their name.
+function declarationsOf(source) {
   const declared = new Map();
-  const taken = new Set();
-  const collect = (node) => {
+  for (const node of nodesOf(source)) {
     if ((ts.isVariableDeclaration(node) || ts.isFunctionDeclaration(node)) && node.name) {
       declared.set(node.name.getText(source), node);
     }
+  }
+  return declared;
+}
+
+// The declarations whose value ends in a class attribute, also by way of another constant.
+function classDeclarations(source, declared) {
+  const taken = new Set();
+  for (const node of nodesOf(source)) {
     if (isClassAttribute(node, source)) namesTaken(node.initializer, (name) => taken.add(name));
-    ts.forEachChild(node, collect);
-  };
-  collect(source);
+  }
   const found = new Set();
   // A set also visits what is added to it on the way.
   for (const name of taken) {
@@ -245,18 +274,84 @@ function classDeclarations(source) {
   return found;
 }
 
+// Elsewhere code without a component may hold a class or a style of one, and much else that is none.
+const showsSomething = (file) => file.endsWith('.tsx') || /^src\/(?:components|screens)\//.test(file);
+
+const isStyleName = (node, source) => STYLE_NAME.test(node.name.getText(source));
+
+// The objects of a file that are inline styles: in an attribute, in a constant one takes, or by their name or type.
+function styleObjects(source, declared) {
+  const found = new Set();
+  const seen = new Set();
+  const take = (node) => {
+    if (seen.has(node)) return;
+    seen.add(node);
+    if (ts.isIdentifier(node)) {
+      const declaration = declared.get(node.text);
+      if (declaration) take(declaration.initializer ?? declaration);
+    } else if (ts.isObjectLiteralExpression(node)) {
+      found.add(node);
+      // Other values of it are no styles themselves, as the list behind `width: list.length`.
+      for (const { expression, initializer } of node.properties) {
+        if (expression) take(expression);
+        if (initializer && ts.isObjectLiteralExpression(initializer)) take(initializer);
+      }
+    } else {
+      const asked = askedOf(node);
+      ts.forEachChild(node, (child) => {
+        if (child !== asked) take(child);
+      });
+    }
+  };
+  for (const node of nodesOf(source)) {
+    const isNamed = ts.isJsxAttribute(node) || ts.isVariableDeclaration(node) || ts.isPropertyAssignment(node);
+    if (!isNamed || !node.initializer) continue;
+    if (isStyleName(node, source) || /\bCSSProperties\b/.test(node.type?.getText(source))) take(node.initializer);
+  }
+  return found;
+}
+
+// A template with something in place of each hole: a colour behind '#', a number before a unit, else a token, as what
+// the hole holds is not known.
+function textOfTemplate({ head, templateSpans }) {
+  let text = head.text;
+  for (const { literal } of templateSpans) {
+    const unit = /^[a-z%]/i.test(literal.text) ? '9' : 'var(--ds-hole)';
+    text += (text.endsWith('#') ? 'fff' : unit) + literal.text;
+  }
+  return text;
+}
+
+// The values an expression can have, as far as the file says them: each with its node and its text.
+function valuesOf(node, declared, seen = new Set()) {
+  if (ts.isStringLiteralLike(node) || ts.isNumericLiteral(node)) return [{ node, text: node.text }];
+  if (ts.isTemplateExpression(node)) return [{ node, text: textOfTemplate(node) }];
+  let parts = [];
+  if (ts.isIdentifier(node)) parts = [declared.get(node.text)?.initializer];
+  else if (ts.isConditionalExpression(node)) parts = [node.whenTrue, node.whenFalse];
+  else if (ts.isBinaryExpression(node) && JOINING.has(node.operatorToken.getText())) parts = [node.left, node.right];
+  else if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node)) parts = [node.expression];
+  const asked = askedOf(node);
+  return parts
+    .filter((part) => part && part !== asked && !seen.has(part))
+    .flatMap((part) => valuesOf(part, declared, seen.add(part)));
+}
+
 // Whether a file must not name this module, also not for a type alone.
 function isForeignImport(file, module) {
   if (file === BLOCKS) return !BLOCK_MODULES.includes(module);
   const path = (module.startsWith('.') ? posix.join(dirname(file), module) : module).replace(/\.tsx?$/, '');
   const isBlocks = path === BLOCKS.replace('.tsx', '');
-  return file.startsWith(SHARED) ? path.startsWith(WALLET_FOLDER) && !isBlocks : isBlocks;
+  if (file.startsWith(SHARED)) return path.startsWith(WALLET_FOLDER) && !isBlocks;
+  // The folder brings the styles of its components, a file in it does not.
+  return isBlocks || (path.startsWith(SHARED) && path !== SHARED);
 }
 
 /** The findings of one TypeScript file: [{file, line, rule, text}], in the order of the text. */
 export function scanCode(file, text, names) {
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-  const classes = classDeclarations(source);
+  const declared = declarationsOf(source);
+  const classes = classDeclarations(source, declared);
   const findings = [];
   // The values of an inline style that are named with their property, and not once more as a text.
   const named = new Set();
@@ -271,6 +366,7 @@ export function scanCode(file, text, names) {
   function scanText(node, inClass) {
     const isClass = inClass || isClassList(node.text);
     for (const [word] of node.text.matchAll(WORD)) {
+      if (!showsSomething(file) && !UTILITY.test(word)) continue;
       const rule = !isClass && isNumber(word, node.text) ? undefined : ruleOfClass(word, names, isClass);
       if (rule) add(node, rule, word);
     }
@@ -285,15 +381,15 @@ export function scanCode(file, text, names) {
       !ts.isArrowFunction(node.initializer));
 
   function scanStyle(object) {
-    for (const property of object.properties.filter(ts.isPropertyAssignment)) {
-      const value = property.initializer;
-      if (!ts.isStringLiteralLike(value) && !ts.isNumericLiteral(value)) continue;
+    for (const property of object.properties) {
+      const value = ts.isShorthandPropertyAssignment(property) ? property.name : property.initializer;
+      if (!value) continue;
       const name = property.name.getText(source).replace(/['"]/g, '');
       const kebab = name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
-      const rule = ruleOfStyle(kebab, value.text);
-      if (!rule) continue;
-      add(property, rule, property.getText(source));
-      named.add(value);
+      const broken = valuesOf(value, declared).filter(({ text: found }) => ruleOfStyle(kebab, found));
+      if (!broken.length) continue;
+      add(property, ruleOfStyle(kebab, broken[0].text), property.getText(source));
+      for (const { node } of broken) named.add(node);
     }
   }
 
@@ -317,13 +413,10 @@ export function scanCode(file, text, names) {
       const tag = node.tagName.getText(source);
       if (CONTROLS.has(tag) && !file.startsWith(SHARED) && file !== BLOCKS) add(node, 'home-made', `<${tag}>`);
     }
-    if (ts.isJsxAttribute(node) && node.name.getText(source) === 'style') {
-      const value = node.initializer?.expression;
-      if (value && ts.isObjectLiteralExpression(value)) scanStyle(value);
-    }
     const isClass = inClass || isClassAttribute(node, source) || holdsClasses(node);
     return ts.forEachChild(node, (child) => visit(child, isClass));
   }
+  for (const object of styleObjects(source, declared)) scanStyle(object);
   // The blocks take every class name from their caller, so there any text is read as a class.
   visit(source, file === BLOCKS);
   for (const { fileName, pos } of ts.preProcessFile(text, true, true).importedFiles) {
@@ -332,9 +425,6 @@ export function scanCode(file, text, names) {
   }
   return findings.sort((one, other) => one.line - other.line);
 }
-
-// Code without a component shows nothing, except where it holds the classes of one.
-const showsSomething = (file) => /\.(?:tsx|css)$/.test(file) || /^src\/(?:components|screens)\//.test(file);
 
 // A style sheet without its comments, its lines kept.
 const withoutComments = (css) => css.replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\n]/g, ' '));
@@ -354,11 +444,19 @@ export function scanStyles(file, text) {
 
 /** The findings of a file. */
 export function scan(file, text, names) {
-  if (!showsSomething(file)) return [];
   return file.endsWith('.css') ? scanStyles(file, text) : scanCode(file, text, names);
 }
 
-const IMPORT_ON_DEMAND = /\bimport\(\s*(?:\/\*[\s\S]*?\*\/\s*)*['"]([^'"]+)['"]\s*\)/g;
+// The modules code loads with `import()`, where it names them in a text of their own.
+function modulesOnDemand(file, text) {
+  const kind = file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+  return [...nodesOf(ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, kind))]
+    .filter((node) => ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword)
+    .map((node) => node.arguments[0])
+    .filter(ts.isStringLiteralLike)
+    .map((name) => name.text);
+}
+
 const STYLE_IMPORT = /@import\s+(?:url\(\s*)?['"]?([^'")\s;]+)/g;
 
 // The modules a file names. The address in a style sheet is relative to it, also without a dot.
@@ -371,7 +469,7 @@ function modulesOf(file, text) {
   }
   return [
     ...routes.importsOfSource(text).map(({ module }) => ({ module, late: false })),
-    ...Array.from(text.matchAll(IMPORT_ON_DEMAND), ([, module]) => ({ module, late: true })),
+    ...modulesOnDemand(file, text).map((module) => ({ module, late: true })),
   ];
 }
 

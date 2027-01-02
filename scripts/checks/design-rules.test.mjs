@@ -137,6 +137,9 @@ const CLASSES = {
       'opacity-[.5]',
       'opacity-(--half)',
       '[opacity:.5]',
+      'bg-opacity-50',
+      'text-opacity-40',
+      'hover:border-opacity-30',
     ],
     [
       'text-ds-ink',
@@ -322,6 +325,21 @@ import { Icon } from './icon';`;
   ]);
 });
 
+test('a page imports the folder of the shared components, which brings their styles, and no file in it', () => {
+  assert.deepEqual(
+    code(`import { Card } from '../components/design';
+import { Button } from 'src/components/design/';
+import { Row } from '../components/design/row';
+import type { Sort } from 'src/components/design/table.tsx';
+import '../components/design/design.css';`),
+    [
+      '3 import ../components/design/row',
+      '4 import src/components/design/table.tsx',
+      '5 import ../components/design/design.css',
+    ],
+  );
+});
+
 test('finds the values of an inline style, and lets tokens and sizes pass', () => {
   assert.deepEqual(
     code(`const a = <p style={{
@@ -360,6 +378,80 @@ test('finds the values of an inline style, and lets tokens and sizes pass', () =
 const d = <p style={{ borderRadius: 0, border: '1px solid var(--ds-color-line)', '--ds-segments': '3' }} />;
 const b = <p style={look} />; const e = <p style={{ opacity: 0 }}><i style={{ opacity: 1 }} /></p>;
 const c = <p style="" />;`),
+    [],
+  );
+});
+
+test('judges both branches of a condition and the fixed parts of a template in an inline style', () => {
+  assert.deepEqual(
+    code(`const a = <p style={{
+  opacity: off ? 0.5 : 1,
+  color: off ? 'red' : 'blue',
+  background: \`color-mix(in srgb, \${x} 50%, transparent)\`,
+  backgroundColor: \`#\${hex}\`,
+  fontSize: \`\${size}px\`,
+  borderRadius: size + 'px',
+  borderColor: (on && 'white') || (tone as string) ?? 'black',
+}} />;`),
+    [
+      '2 opacity opacity: off ? 0.5 : 1',
+      "3 color color: off ? 'red' : 'blue'",
+      '4 color background: `color-mix(in srgb, ${x} 50%, transparent)`',
+      '5 color backgroundColor: `#${hex}`',
+      '6 font-size fontSize: `${size}px`',
+      "7 radius borderRadius: size + 'px'",
+      "8 color borderColor: (on && 'white') || (tone as string) ?? 'black'",
+    ],
+  );
+  assert.deepEqual(
+    code(`const a = <p style={{
+  opacity: off ? 0 : 1,
+  color: on ? 'var(--ds-color-ink)' : \`var(--ds-color-\${tone})\`,
+  border: \`1px solid \${line}\`,
+  width: \`\${part}%\`,
+  height: count * 4,
+  background: 'red' === tone && 'none',
+}} />;`),
+    [],
+  );
+});
+
+test('finds an inline style in a constant: by its use, its name or its type', () => {
+  assert.deepEqual(
+    code(`const s = { color: 'red', fontSize: 15 };
+const LOOK = { row: { borderRadius: 4 }, list: [{ color: 'var(--ds-color-ink)' }] };
+const base = { ...s, opacity: 0.5 };
+function late(on) { return on ? { boxShadow: '0 1px' } : LOOK.row; }
+const TONE = 'white';
+const color = TONE;
+export const rowStyle = { fontSize: '15px' };
+export const other: CSSProperties = { color: '#fff' };
+const loop = loop;
+let empty;
+export const A = ({ on }) => (
+  <p style={s}>
+    <b style={on ? base : LOOK.row} /> <i style={late(on)} /> <u style={{ color, backgroundColor: loop, ...empty }} />
+    <Chart contentStyle={{ borderColor: 'navy' }} />
+  </p>
+);`),
+    [
+      "1 color color: 'red'",
+      '1 font-size fontSize: 15',
+      '2 radius borderRadius: 4',
+      '3 opacity opacity: 0.5',
+      "4 shadow boxShadow: '0 1px'",
+      "7 font-size fontSize: '15px'",
+      "8 color color: '#fff'",
+      '13 color color',
+      "14 color borderColor: 'navy'",
+    ],
+  );
+  // No styles: the list whose length is a width, the object a page shows, and a text of that name.
+  assert.deepEqual(
+    code(`const SERIES = [{ color: 'red' }];
+const entry = { color: 'red' };
+const format = { style: 'currency' };
+export const A = () => <p style={{ width: SERIES.length, hover() {} }} title={entry.color}>{format.style}</p>;`),
     [],
   );
 });
@@ -438,9 +530,21 @@ test('finds a colour inside a longer value of a style sheet, a foreign variable,
   for (const declaration of passing) assert.deepEqual(code(`.a { ${declaration}; }`, 'src/a.css'), [], declaration);
 });
 
-test('reads no code that shows nothing', () => {
-  assert.deepEqual(code("export const a = 'bg-white';", 'src/util/a.ts'), []);
-  assert.deepEqual(code("export const a = 'bg-white';", 'src/components/a.ts'), ['1 color bg-white']);
+test('finds only classes and styles in code without a component that lies outside the components and screens', () => {
+  const text = `export const a = 'bg-white';
+export const b = '#ffffff';
+export const c = 'mt-2 rounded-lg shadow-dfx opacity-50';
+export const style = { color: 'red' };
+export const d = 'The colour #fff of the code';`;
+  const found = [
+    '1 color bg-white',
+    '3 radius rounded-lg',
+    '3 shadow shadow-dfx',
+    '3 opacity opacity-50',
+    "4 color color: 'red'",
+  ];
+  assert.deepEqual(code(text, 'src/util/a.ts'), found);
+  assert.deepEqual(code(text, 'src/components/a.ts'), [found[0], '2 color #ffffff', ...found.slice(1), '5 color #fff']);
 });
 
 // The files of a small repository, for what follows imports.
@@ -453,7 +557,11 @@ import c from 'src/components/c';
 import { type D } from './not-there';
 import React from 'react';
 import '../a.css';
-const Late = lazy(() => import(/* webpackChunkName: 'late' */ './late'));`,
+const Late = lazy(() => import(/* webpackChunkName: 'late' */ './late'));
+const Plain = lazy(() => import(\`./plain\`));
+const any = (name) => import(name);
+// const Gone = lazy(() => import('./gone'));
+type Module = typeof import('./gone');`,
     'src/a.css': `/* @import './in-a-comment.css'; */ @import './b.css'; @import url("more/c.css") print;
 @import 'tailwindcss'; .a { top: 0 }`,
     'src/b.css': '',
@@ -464,6 +572,8 @@ const Late = lazy(() => import(/* webpackChunkName: 'late' */ './late'));`,
     'src/components/c/listed.tsx': "import './behind';",
     'src/components/c/behind.tsx': '',
     'src/screens/late.tsx': '',
+    'src/screens/plain.ts': "const old = <Old>value; import('./late');",
+    'src/screens/gone.tsx': '',
     'src/App.tsx': "import './not-of-the-page';",
   });
   const page = 'src/screens/a.screen.tsx';
@@ -473,6 +583,7 @@ const Late = lazy(() => import(/* webpackChunkName: 'late' */ './late'));`,
     { file: 'src/components/c/index.ts', late: false },
     { file: 'src/a.css', late: false },
     { file: 'src/screens/late.tsx', late: true },
+    { file: 'src/screens/plain.ts', late: true },
   ]);
   assert.deepEqual(reachedFrom([page], new Set([listed]), at), {
     files: [
@@ -483,12 +594,13 @@ const Late = lazy(() => import(/* webpackChunkName: 'late' */ './late'));`,
       'src/more/c.css',
       page,
       'src/screens/late.tsx',
+      'src/screens/plain.ts',
     ],
     left: [{ from: 'src/components/c/index.ts', file: listed, late: false }],
   });
 });
 
-test('only the shared sheet may open the overlay of both looks', () => {
+test('only the shared sheet may open the overlay of the app', () => {
   const sheet = 'src/components/design/sheet.tsx';
   const modal = 'src/components/modal.tsx';
   const page = 'src/screens/a.screen.tsx';
@@ -553,7 +665,7 @@ const inventory = (pages) =>
       ([route, status]) => `${route},${row(route, '').screen},customer,,,,1,0,,,${status},,1`,
     ),
   ].join('\n') + '\n';
-const PAGE = "import { Card } from '../components/design/card';\nexport const Page = () => <Card />;\n";
+const PAGE = "import { Card } from '../components/design';\nexport const Page = () => <Card />;\n";
 
 // A repository with a migrated page /a and an open page /b.
 function repository(t, changes = {}) {
@@ -569,6 +681,7 @@ function repository(t, changes = {}) {
     'tailwind.config.js': CONFIG,
     'src/wallet-design.css': OLD_SHEET,
     'src/styles/dark-mode.css': '.dark .bg-white { color: #fff }',
+    'src/components/design/index.ts': "export { Card } from './card';",
     'src/components/design/card.tsx': 'export const Card = () => <div className="ds-card" />;',
     'src/components/design/card.css': '.ds-card { color: var(--ds-color-ink) }',
     'src/components/design/readme.txt': 'bg-white',
@@ -628,7 +741,7 @@ test('compares with the commit the branch forked from, where the run of the work
     ],
   });
 });
-const HOLDS = 'design rules: 3 files of 1 migrated pages and the shared components hold';
+const HOLDS = 'design rules: 4 files of 1 migrated pages and the shared components hold';
 
 test('passes on a migrated page and does not read an open one', (t) => {
   assert.deepEqual(repository(t).run(), { code: 0, output: [HOLDS] });
@@ -733,7 +846,7 @@ test('compares with a base: a longer list fails, a shorter one passes, and a bas
   });
 
   write({ [LIST]: '{"open":[]}', [INVENTORY]: inventory({ '/a': 'done', '/b': 'done' }), [B]: PAGE });
-  assert.deepEqual(run('--base-ref', 'HEAD'), { code: 0, output: [HOLDS.replace('3 files of 1', '4 files of 2')] });
+  assert.deepEqual(run('--base-ref', 'HEAD'), { code: 0, output: [HOLDS.replace('4 files of 1', '5 files of 2')] });
   assert.throws(() => run('--base-ref', 'no-such-commit'), /Command failed: git rev-parse/);
 });
 

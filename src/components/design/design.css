@@ -2,10 +2,9 @@
  * The look of the shared components (DESIGN.md, "Components"), built only from the tokens of
  * src/styles/design-tokens.css. Every class starts with `ds-`, and no rule reaches an element of another look.
  *
- * It stands in the components layer, so the utilities win over it. Only the focus ring must win over them, because the
- * shell look (src/wallet-design.css) draws one of its own around every control of a page: `!important` in an earlier layer
- * beats the later ones. The sheet needs none, because src/components/modal.tsx gives that variant classes of this file
- * alone.
+ * It stands in the components layer, so the utilities win over it. Two parts must win over them, and `!important` in an
+ * earlier layer beats the later ones: the focus ring, because the shell look (src/wallet-design.css) draws one of its own
+ * around every control of a page, and the sheet, because src/components/modal.tsx gives its dialog the old look.
  */
 @layer components {
   /* Read by screen readers, not seen. */
@@ -204,7 +203,10 @@
     padding-inline: var(--ds-space-page-top-wide);
   }
 
+  /* A short label stays where the text around it starts. */
   .ds-button-text {
+    justify-content: flex-start;
+    min-inline-size: var(--ds-space-size-touch);
     padding-inline: 0;
     color: var(--ds-color-ink);
   }
@@ -237,13 +239,14 @@
   }
 
   /* The spinner stands in the padding, so the label keeps its place and the button its size. */
-  .ds-button:not(.ds-button-text) > .ds-spinner {
+  .ds-button:not(.ds-button-text, .ds-button-small) > .ds-spinner {
     position: absolute;
     inset-inline-start: var(--ds-space-gutter);
   }
 
-  .ds-button-small:not(.ds-button-text) > .ds-spinner {
-    inset-inline-start: var(--ds-space-hair);
+  /* That of a small one is too narrow: the spinner stands before the label, and its room comes from both sides. */
+  .ds-button-room {
+    padding-inline: calc(var(--ds-space-page-top-wide) - (var(--ds-space-size-icon) + var(--ds-space-close)) / 2);
   }
 
   .ds-icon-button {
@@ -882,6 +885,7 @@
   }
 
   .ds-copy-failed {
+    margin-inline-start: var(--ds-space-close);
     color: var(--ds-color-danger-ink);
     font: var(--ds-weight-detail) var(--ds-text-detail) / var(--ds-leading-detail) var(--ds-font-detail);
   }
@@ -909,6 +913,11 @@
       min-inline-size: 0;
       overflow: clip;
       overflow-clip-margin: 4px;
+    }
+
+    /* A menu that is open in it lies over its edge. */
+    & > div:has(.ds-menu) {
+      overflow: visible;
     }
 
     &[hidden] {
@@ -1055,57 +1064,76 @@
     color: var(--ds-color-ink);
   }
 
-  /* Dialog and sheet: the look of the variant `sheet` of src/components/modal.tsx, which names these classes. */
+  /*
+   * Dialog and sheet. The layer, the place in it and the header are the `dialog` of src/components/modal.tsx. `.ds-sheet`
+   * and `.ds-sheet-surface` are the two class names it takes; every value of the old look is set again here.
+   */
 
   .ds-sheet {
-    position: fixed;
-    inset: 0;
-    z-index: 50;
-    background: var(--ds-color-veil);
-    overflow-y: auto;
+    background: var(--ds-color-veil) !important;
     animation: ds-appear var(--ds-duration-surface-enter) var(--ds-ease-surface-enter);
-  }
 
-  .ds-sheet-place {
-    display: flex;
-    align-items: flex-end;
-    justify-content: center;
-    box-sizing: border-box;
-    min-block-size: 100%;
-    padding: var(--ds-space-page-top-wide) var(--ds-space-close) var(--ds-space-close);
+    /* The place of the surface. */
+    & > div {
+      align-items: flex-end !important;
+      padding: var(--ds-space-page-top-wide) var(--ds-space-close) var(--ds-space-close) !important;
+
+      @media (min-width: 640px) {
+        align-items: center !important;
+      }
+    }
   }
 
   .ds-sheet-surface {
-    display: flex;
-    flex-direction: column;
     box-sizing: border-box;
-    inline-size: 100%;
     max-inline-size: var(--ds-space-column-page);
     max-block-size: calc(100dvh - var(--ds-space-page-top-wide) - var(--ds-space-close));
-    border-radius: var(--ds-radius-sheet);
-    background: var(--ds-color-ground);
-    box-shadow: var(--ds-shadow-sheet);
-    color: var(--ds-color-ink);
+    border-radius: var(--ds-radius-sheet) !important;
+    background: var(--ds-color-ground) !important;
+    box-shadow: var(--ds-shadow-sheet) !important;
+    color: var(--ds-color-ink) !important;
     animation: ds-rise var(--ds-duration-surface-enter) var(--ds-ease-surface-enter);
-  }
 
-  .ds-sheet-header {
-    display: flex;
-    flex-shrink: 0;
-    align-items: center;
-    gap: var(--ds-space-group);
-    padding: var(--ds-space-close) var(--ds-space-gutter) var(--ds-space-close) var(--ds-space-close);
-  }
+    /* The header: the close button, then the title. */
+    & > div:first-child {
+      flex-shrink: 0;
+      padding: var(--ds-space-close) var(--ds-space-gutter) var(--ds-space-close) var(--ds-space-close) !important;
 
-  .ds-sheet-heading {
-    flex: 1;
-    min-inline-size: 0;
-    text-align: start;
-  }
+      & > div {
+        gap: var(--ds-space-group) !important;
+      }
 
-  @media (min-width: 640px) {
-    .ds-sheet-place {
-      align-items: center;
+      /* As .ds-icon-button-raised. */
+      & button {
+        inline-size: var(--ds-space-size-touch) !important;
+        block-size: var(--ds-space-size-touch) !important;
+        border-radius: var(--ds-radius-pill) !important;
+        background: var(--ds-color-surface) !important;
+        box-shadow: var(--ds-shadow-raised);
+        color: var(--ds-color-ink) !important;
+        transition: background-color var(--ds-duration-state-change) var(--ds-ease-state-change);
+
+        @media (hover: hover) {
+          &:enabled:hover {
+            background: var(--ds-color-control) !important;
+          }
+        }
+
+        &:enabled:active {
+          background: var(--ds-color-control-pressed) !important;
+        }
+
+        &:disabled {
+          background: var(--ds-color-disabled) !important;
+          color: var(--ds-color-secondary) !important;
+          opacity: 1 !important;
+        }
+      }
+
+      & svg {
+        inline-size: var(--ds-space-size-icon);
+        block-size: var(--ds-space-size-icon);
+      }
     }
   }
 
@@ -1124,6 +1152,11 @@
     font: var(--ds-weight-body) var(--ds-text-body) / var(--ds-leading-body) var(--ds-font-body);
     text-align: start;
     overflow-y: auto;
+  }
+
+  /* It has the focus only while nothing in the sheet can be used, and no key acts on it. */
+  .ds-sheet-content:focus {
+    outline: none !important;
   }
 
   /* Loading. A spinner shows after 300ms. */
@@ -1241,15 +1274,17 @@
 
   /* The ring inside them keeps its distance from the letters, which stay where the column starts. */
   :is(.ds-table-sort, .ds-table-link) {
+    display: inline-flex;
+    align-items: center;
+    box-sizing: border-box;
+    min-inline-size: var(--ds-space-size-touch);
+    min-block-size: var(--ds-space-size-touch);
     margin-inline: calc(-1 * var(--ds-space-tight));
     padding-inline: var(--ds-space-tight);
   }
 
   .ds-table-sort {
-    display: inline-flex;
-    align-items: center;
     gap: var(--ds-space-tight);
-    min-block-size: var(--ds-space-size-touch);
     font: inherit;
   }
 
@@ -1264,10 +1299,11 @@
   }
 
   .ds-table-link {
-    display: inline-flex;
-    align-items: center;
-    min-block-size: var(--ds-space-size-touch);
     text-decoration: underline;
+  }
+
+  .ds-table-number > :is(.ds-table-sort, .ds-table-link) {
+    justify-content: flex-end;
   }
 
   .ds-table-select {
@@ -1378,6 +1414,9 @@
   .ds-tab {
     display: inline-flex;
     align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    min-inline-size: var(--ds-space-size-touch);
     min-block-size: var(--ds-space-size-touch);
     padding-inline: var(--ds-space-tight);
     color: var(--ds-color-ink);
@@ -1411,6 +1450,7 @@
 
   :is(.ds-button, .ds-icon-button, .ds-input, .ds-switch, .ds-check, .ds-table-region):focus-visible,
   :is(.ds-row, .ds-option, .ds-menu-list, .ds-fold-line, .ds-tab, .ds-table-sort, .ds-table-link):focus-visible,
+  .ds-sheet-surface > div:first-child button:focus-visible,
   .ds-segment:is(:focus-visible, :has(> input:focus-visible)) {
     outline: 2px solid var(--ds-color-ink) !important;
     outline-offset: 2px !important;
@@ -1439,6 +1479,7 @@
   @media (prefers-contrast: more) {
     :is(.ds-button, .ds-icon-button, .ds-input, .ds-switch, .ds-check, .ds-table-region):focus-visible,
     :is(.ds-row, .ds-option, .ds-menu-list, .ds-fold-line, .ds-tab, .ds-table-sort, .ds-table-link):focus-visible,
+    .ds-sheet-surface > div:first-child button:focus-visible,
     .ds-segment:is(:focus-visible, :has(> input:focus-visible)) {
       outline-width: 3px !important;
     }
@@ -1459,6 +1500,7 @@
       .ds-badge
     ),
     .ds-sheet-surface,
+    .ds-sheet-surface > div:first-child button,
     .ds-segmented::before,
     .ds-segmented::after {
       border: 1px solid var(--ds-color-edge);
@@ -1554,6 +1596,11 @@
 
     .ds-segmented[aria-disabled]::after {
       background: GrayText;
+    }
+
+    .ds-sheet-surface > div:first-child button:disabled {
+      border-color: GrayText;
+      color: GrayText !important;
     }
 
     .ds-tab[aria-current] {
