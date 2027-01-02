@@ -356,13 +356,14 @@ test('reads no code that shows nothing', () => {
 // The files of a small repository, for what follows imports.
 const files = (texts) => ({ read: (file) => texts[file], exists: (file) => file in texts });
 
-test('follows the imports of a page, and stops at the list and at the router', () => {
+test('follows the imports of a page, and stops at the list, at the router and at the contexts', () => {
   const at = files({
     'src/screens/a.screen.tsx': `import { B } from '../components/b';
 import c from 'src/components/c';
 import { type D } from './not-there';
 import React from 'react';
 import '../a.css';
+import { useD } from 'src/hooks/d.hook';
 const Late = lazy(() => import(/* webpackChunkName: 'late' */ './late'));`,
     'src/a.css': `/* @import './in-a-comment.css'; */ @import './b.css'; @import url("more/c.css") print;
 @import 'tailwindcss'; .a { top: 0 }`,
@@ -374,6 +375,9 @@ const Late = lazy(() => import(/* webpackChunkName: 'late' */ './late'));`,
     'src/components/c/listed.tsx': "import './behind';",
     'src/components/c/behind.tsx': '',
     'src/screens/late.tsx': '',
+    'src/hooks/d.hook.ts':
+      "import { helper } from '../components/c/listed'; import { E } from '../contexts/e.context';",
+    'src/contexts/e.context.tsx': "import '../components/c/listed'; import './not-of-the-page';",
     'src/App.tsx': "import './not-of-the-page';",
   });
   const page = 'src/screens/a.screen.tsx';
@@ -382,6 +386,7 @@ const Late = lazy(() => import(/* webpackChunkName: 'late' */ './late'));`,
     { file: 'src/components/b.tsx', late: false },
     { file: 'src/components/c/index.ts', late: false },
     { file: 'src/a.css', late: false },
+    { file: 'src/hooks/d.hook.ts', late: false },
     { file: 'src/screens/late.tsx', late: true },
   ]);
   assert.deepEqual(reachedFrom([page], new Set([listed]), at), {
@@ -390,6 +395,7 @@ const Late = lazy(() => import(/* webpackChunkName: 'late' */ './late'));`,
       'src/b.css',
       'src/components/b.tsx',
       'src/components/c/index.ts',
+      'src/hooks/d.hook.ts',
       'src/more/c.css',
       page,
       'src/screens/late.tsx',

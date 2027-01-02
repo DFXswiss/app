@@ -50,8 +50,9 @@
     text-align: start;
   }
 
-  /* The ground reaches every edge of the app, also where the page is narrower or shorter. */
-  .dfx-wallet-scroll:has(.ds-page) {
+  /* The ground reaches every edge of the app, also where the page is narrower or shorter: the box of the layout that
+     scrolls the page takes it. */
+  [data-dfx-wallet] > :has(.ds-page) {
     background: var(--ds-color-ground) !important;
   }
 
@@ -1177,7 +1178,9 @@
 
   /* Table */
 
+  /* Positioned, so the texts only a screen reader reads scroll with the table and do not widen the page. */
   .ds-table-region {
+    position: relative;
     border-radius: var(--ds-radius-inner);
     background: var(--ds-color-surface);
     color: var(--ds-color-ink);

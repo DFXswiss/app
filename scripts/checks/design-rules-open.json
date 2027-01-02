@@ -305,6 +305,7 @@
     "src/screens/download.screen.tsx",
     "src/screens/edit-mail.screen.tsx",
     "src/screens/hardware-key-add.screen.tsx",
+    "src/screens/hardware-key-approve.screen.tsx",
     "src/screens/hardware-key.screen.tsx",
     "src/screens/home.screen.tsx",
     "src/screens/invoice.screen.tsx",

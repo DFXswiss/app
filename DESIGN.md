@@ -384,7 +384,8 @@ one of two ways:
   `lazy(() => import('./settings.screen'))`.
 
 A page that is `done` shows nothing else of the list. So its screen may have that one `import()` of one old screen;
-every other import of a listed file, by any file of the page, is an error. A component that an old page or the widget
+every other import of a listed file, by any file of the page, is an error. What the router and the contexts show belongs
+to no page, and a hook that takes a function of a listed file shows nothing. A component that an old page or the widget
 still shows stays on the list, and the migrated page gets its own from the shared ones. For a `pilot` the check only
 names what is left.
 

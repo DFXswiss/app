@@ -15,7 +15,8 @@
  *
  * A page that is `done` shows no file of the list. One import is allowed: where a page keeps its old look in some
  * renderings, its screen is a new file that picks the look, and that file loads the old screen, which stays in the list,
- * on demand (`import()`). For a `pilot` such files are only named.
+ * on demand (`import()`). For a `pilot` such files are only named. What the router and the contexts show belongs to no
+ * page, and a hook that takes a function of such a file shows nothing.
  *
  * A class in a constant is found where the same file puts the constant into a class attribute, where the constant's name
  * says it is one (`...Class`, `...Look`), and where the text reads as a list of classes. A single word such as "rounded"
@@ -38,8 +39,8 @@ import { LIST as INVENTORY, readRows } from './page-inventory.mjs';
 
 export const LIST = 'scripts/checks/design-rules-open.json';
 export const SHARED = 'src/components/design/';
-// The router holds every page; what a page takes from it is no part of the page.
-const ROUTER = 'src/App.tsx';
+// The router and the contexts hold every page; what they show is no part of a page that takes something from them.
+const FRAME = /^src\/(?:App\.tsx$|contexts\/)/;
 // The one overlay of both looks. Only the shared sheet may open it: its variant `sheet` has classes of design.css alone,
 // which src/__tests__/modal.test.tsx proves. The classes of its other variants keep it in the list.
 const OVERLAY = { from: `${SHARED}sheet.tsx`, file: 'src/components/modal.tsx' };
@@ -357,7 +358,8 @@ export function importsOf(file, text, exists) {
 
 /**
  * What the pages reach by their imports: the files to check, and as `left` each import of a file of the list. Such a file
- * is not read, so what only it imports is in neither.
+ * is not read, so what only it imports is in neither. A hook or a helper shows nothing: it takes functions of such a
+ * file, and no look.
  */
 export function reachedFrom(screens, open, { read, exists }) {
   const reached = new Set();
@@ -365,11 +367,12 @@ export function reachedFrom(screens, open, { read, exists }) {
   const waiting = [...screens];
   while (waiting.length) {
     const from = waiting.pop();
-    if (reached.has(from) || from === ROUTER) continue;
+    if (reached.has(from) || FRAME.test(from)) continue;
     reached.add(from);
     for (const { file, late } of importsOf(from, read(from), exists)) {
       if (!open.has(file)) waiting.push(file);
-      else if (from !== OVERLAY.from || file !== OVERLAY.file) left.push({ from, file, late });
+      else if (showsSomething(from) && (from !== OVERLAY.from || file !== OVERLAY.file))
+        left.push({ from, file, late });
     }
   }
   return { files: [...reached].sort(), left };
