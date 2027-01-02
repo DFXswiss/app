@@ -40,6 +40,7 @@ import {
   signInMessage,
 } from './fixtures/test-customer';
 import {
+  abortOrRejected,
   ALLOWED_LOCAL_MODULES,
   ALLOWED_WRITES,
   allowedEntry,
@@ -1588,6 +1589,29 @@ test.describe('the run and its log', () => {
       outcome: 'aborted',
       reason: 'the browser no longer waited for the answer: Target page, context or browser has been closed',
     });
+  });
+
+  test('only a fulfill or an abort the route took is reported as the end of its request', async () => {
+    const reports: string[] = [];
+    const rejects = async (): Promise<void> => {
+      throw new Error('Route is already handled!');
+    };
+    const report = (what: string) => (): void => void reports.push(what);
+    const codes: Array<string | undefined> = [];
+    const takes = {
+      fulfill: async (): Promise<void> => undefined,
+      abort: async (code?: string) => void codes.push(code),
+    };
+    const refuses = { fulfill: rejects, abort: rejects };
+    await fulfilOrAborted(takes, { status: 200 }, null, report('fulfilled'));
+    await fulfilOrAborted(refuses, { status: 200 }, null, report('fulfill rejected'));
+    expect(await abortOrRejected(takes, 'blockedbyclient', report('aborted'))).toBe(true);
+    expect(await abortOrRejected(refuses, 'failed', report('abort rejected'))).toBe(false);
+    // Without a report to give, the abort still answers and never throws.
+    expect(await abortOrRejected(refuses, 'failed')).toBe(false);
+    expect(await abortOrRejected(takes, 'failed')).toBe(true);
+    expect(codes).toEqual(['blockedbyclient', 'failed']);
+    expect(reports).toEqual(['fulfilled', 'aborted']);
   });
 
   test('a stand-in of the test stack: the list carried onto it, and its app passes on reads only', async () => {
