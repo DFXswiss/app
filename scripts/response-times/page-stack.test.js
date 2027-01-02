@@ -203,11 +203,19 @@ test('a column gets the type of the full type check when its type is imported wi
     // Types no import brings.
     'src/globals.ts': `
       export {};
-      declare global { interface HasId { id: string } type Flag = 1 | 2; }`,
-    'src/script.ts': 'type GlobalText = string;',
+      declare global { interface HasId { id: string } interface Shared { a: string } type Flag = 1 | 2; }`,
+    'src/script.ts': 'type GlobalText = string; interface Shared {}',
+    'src/registry.ts': `
+      export interface Registry {}
+      export type RegistryKey = keyof Registry;
+      export type SharedKey = keyof Shared;`,
+    'src/extension.ts': `
+      import './registry';
+      declare module './registry' { interface Registry { a: string } }`,
     // Columns in a file no entity imports, beside an import the type check is told to pass over.
     'src/ledger.ts': `
       import { Column } from './column';
+      import type { RegistryKey, SharedKey } from './registry';
       import type { Level } from './types';
       import type { Id } from 'virtual:ids';
       // @ts-ignore
@@ -216,6 +224,8 @@ test('a column gets the type of the full type check when its type is imported wi
         @Column() id: Id;
         @Column() flag: Flag;
         @Column() globalText: GlobalText;
+        @Column() registryKey: RegistryKey;
+        @Column() sharedKey: SharedKey;
         @Column() ledgerLevel: Level;
         @Column() get both(): Id { return ''; }
         set both(value: Id) {}
@@ -257,8 +267,9 @@ test('a column gets the type of the full type check when its type is imported wi
     read: String,
     written: Number,
   });
-  const { id, flag, globalText, ledgerLevel, both } = load('ledger.js');
-  assert.deepEqual([id, flag, globalText, ledgerLevel, both], [String, Number, String, Number, String]);
+  const { id, flag, globalText, registryKey, sharedKey, ledgerLevel, both } = load('ledger.js');
+  assert.deepEqual([id, globalText, registryKey, sharedKey, both], Array(5).fill(String));
+  assert.deepEqual([flag, ledgerLevel], [Number, Number]);
 });
 
 test('a column whose type cannot be determined stops the build, which names what is missing', (t) => {
