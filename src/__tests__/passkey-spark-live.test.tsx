@@ -633,6 +633,26 @@ describe('linkSparkSession', () => {
       expect(server.calls).toHaveLength(START.length + 3);
     });
 
+    it('sends no third request when the clock is late: a read sent the second, and the wait by the clock ends with it', async () => {
+      const { server, link, changed } = await twoPages();
+      server.fate = () => ({ wait: NEVER });
+      await link.session.payments({ offset: 2, limit: 2 });
+      // A read 500 ms later sets the wait by the clock for the second request, 500 ms ahead.
+      await advance(500);
+      await link.session.payments({ offset: 2, limit: 2 });
+      expect(server.calls).toHaveLength(START.length + 1);
+      // The task of that timer runs late: 600 ms pass and it has not run when the wallet reads again.
+      jest.setSystemTime(Date.now() + 600);
+      await link.session.payments({ offset: 2, limit: 2 });
+      expect(server.calls).toHaveLength(START.length + 2);
+      // Now the timers run: the one that waited sends nothing beside the two on their way.
+      await advance(600);
+      expect(server.calls).toHaveLength(START.length + 2);
+      await advance(2 * SPARK_SECOND_REQUEST_MS);
+      expect(server.calls).toHaveLength(START.length + 2);
+      expect(changed).not.toHaveBeenCalled();
+    });
+
     it('shows a change that an event brought while a request was on its way, after one more request', async () => {
       const { server, link, changed } = await twoPages();
       // A request that takes 900 ms, with the page as it is now.

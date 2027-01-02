@@ -352,14 +352,17 @@ export function linkSparkSession(session: SparkWalletSession, eventDriven: () =>
       return ask();
     }
     mine.readSince = true;
-    if (mine.flying.size > 1) return;
+    // The second request beside the one on its way, by this read or by the clock: whichever comes first ends the wait
+    // of the other, and with two on their way none is sent.
+    const beside = (): void => {
+      clearTimeout(mine.second);
+      mine.second = undefined;
+      if (mine.flying.size < 2) ask();
+    };
     const [sent] = mine.flying.values();
     const wait = sent + SPARK_SECOND_REQUEST_MS - Date.now();
-    if (wait <= 0) return ask();
-    mine.second ??= setTimeout(() => {
-      mine.second = undefined;
-      ask();
-    }, wait);
+    if (wait <= 0) return beside();
+    mine.second ??= setTimeout(beside, wait);
   }
 
   const payments: SparkWalletSession['payments'] = async (query) => {
