@@ -3,9 +3,9 @@ import type { ConfirmableBitcoinPayment } from '@dfx.swiss/wallet';
 import { PASSKEY_ERROR_PREPARE_ENDED, passkeyErrorCode } from './passkey-error-text';
 import { isWalletFeatureEnabled } from './passkey-wallet-features';
 
-// The passkey confirmation of every transaction of the passkey wallet, the owner's order of 2026-12-15: "wenn ich eine
-// transaktion mache, will ich immer mit passkey bestätigen müssen, bei passkey ohne PRF soll Passkey alleine reichen".
-// Its only switch is wallet-api's feature transactionPasskeyConfirmation (owner rule of 2026-12-15: a feature switch
+// The passkey confirmation of every transaction of the passkey wallet (owner order of 2026-12-15): each transaction is
+// confirmed with the passkey, and with a passkey without PRF the passkey alone is enough, without the password. Its only
+// switch is wallet-api's feature transactionPasskeyConfirmation (owner rule of 2026-12-15: a feature switch
 // never exists twice; the app has no switch of its own for it and follows wallet-api). It is the one gate of the
 // wallet: `@dfx.swiss/wallet`'s BitcoinSend runs it (`confirmTransaction`) after the customer confirmed the final review
 // and before anything is signed, for every payment it signs: a send from the desk or an imported wallet, a sale to DFX,

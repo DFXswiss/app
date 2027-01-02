@@ -19,7 +19,7 @@
  * in the harness, as the password steps of the app do.
  *
  * Needs wallet-api with `POST /v1/wallet/wallets/descriptor` and `POST /v1/wallet/wallets/xpub/candidates` and the
- * package release with `recognizeWalletImport` (task 01a2666a); until they are merged, a run names the wallet-api pull
+ * package release with `recognizeWalletImport`; until they are merged, a run names the wallet-api pull
  * request as its override.
  *
  * What the tests plant: nothing in wallet-api. The keys, words, descriptors and addresses a visitor brings are made
