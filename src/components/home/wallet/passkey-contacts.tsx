@@ -152,6 +152,8 @@ export function PasskeyContactForm({
   const list = useRef(contacts);
   list.current = contacts;
   const listAt = useRef(contacts);
+  // The address the refusal is about, as it was sent.
+  const refused = useRef<string>();
   const mounted = useRef(true);
   const form = useRef<HTMLDivElement>(null);
   const added = useRef(false);
@@ -207,9 +209,13 @@ export function PasskeyContactForm({
     const next = await action();
     if (!mounted.current) return;
     listAt.current = list.current;
+    refused.current = next?.index === undefined ? undefined : typed[next.index]?.text.trim();
     setRefusal(next);
     setWrong(next?.index === undefined ? undefined : typed[next.index]?.key);
     setBusy(false);
+    // Another contact has the address: which one, the list says from now on, so it is read now. Only a reading that
+    // begins after the refusal is sure to be newer than it, and only the newest reading of the place answers.
+    if (next?.owner) onConflict();
   }
 
   const save = () =>
@@ -262,12 +268,22 @@ export function PasskeyContactForm({
     });
 
   const alertId = `${id}-alert`;
-  // The contact a refusal names follows the list: another device may rename or delete it under the open form. A list
-  // newer than the refusal gives the name it has now, and without the contact the refusal holds no longer (set while
-  // rendering, so the name of a contact that is gone is never shown).
+  // The contact a refusal names follows the list: another device may rename or delete it under the open form, or take
+  // the address out of it. A list newer than the refusal says which other contact has the refused address now, compared
+  // as entryRefusal compares it, and gives its name; when none has it, the refusal holds no longer (set while rendering,
+  // so a contact that is gone or has the address no more is never named). A refusal without its address keeps the
+  // contact it names while that exists.
   const named = refusal?.owner;
   const newer = contacts !== undefined && contacts !== listAt.current;
-  const current = named && newer ? contacts.find((item) => item.id === named.id) : undefined;
+  const held = refused.current?.toLowerCase();
+  const current =
+    named && newer
+      ? held === undefined
+        ? contacts.find((item) => item.id === named.id)
+        : contacts.find(
+            (item) => item.id !== contact?.id && item.addresses.some(({ address }) => address.toLowerCase() === held),
+          )
+      : undefined;
   if (named && newer && !current) {
     setRefusal(undefined);
     setWrong(undefined);

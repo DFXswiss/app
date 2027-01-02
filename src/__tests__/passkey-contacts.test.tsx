@@ -789,6 +789,51 @@ describe.each([
     expect(screen.getByLabelText('Name')).toHaveValue('Someone');
   });
 
+  it('names the contact that has the address of a duplicate now, and none once the address is free', async () => {
+    await open();
+    await press('Add contact');
+    type('Name', 'Someone');
+    type('Address', BTC);
+    change.mockRejectedValue(refusal('ContactAddressDuplicate', { statusCode: 409 }));
+    await press('Save');
+    expect(button('Open Anna')).toBeVisible();
+
+    // Another device moves the address to another contact: the one that had it still exists.
+    const other = { ...ANNA, addresses: [address('bc1qother')] };
+    contacts = [other, { ...BEN, addresses: [address(BTC)] }];
+    await act(async () => publishLiveVersion());
+    expect(button('Open Ben')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Open Anna' })).toBeNull();
+
+    // And takes it out of that one too.
+    contacts = [other, BEN];
+    await act(async () => publishLiveVersion());
+    expect(screen.queryByRole('button', { name: /^Open / })).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByLabelText('Address')).toBeValid();
+  });
+
+  it('names the contact of a duplicate as it is now when the list of the refusal answers after a newer one', async () => {
+    await open();
+    await press('Add contact');
+    type('Name', 'Someone');
+    type('Address', BTC);
+    change.mockRejectedValue(refusal('ContactAddressDuplicate', { statusCode: 409 }));
+    // The list the refusal reads for its contact answers late.
+    const lookup = deferred<unknown>();
+    const now = read;
+    read = () => lookup.promise;
+    await press('Save');
+    // Meanwhile another device renames the contact, and the list of that event is here first.
+    contacts = [{ ...ANNA, name: 'Annette' }, BEN];
+    read = now;
+    await act(async () => publishLiveVersion());
+    await act(async () => lookup.resolve({ contacts: [ANNA, BEN], limits }));
+    await act(async () => undefined);
+    expect(button('Open Annette')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Open Anna' })).toBeNull();
+  });
+
   // The reading of the list that follows every change.
   describe.each<[string, () => Promise<unknown>]>([
     ['is not answered yet', () => new Promise(() => undefined)],
@@ -1807,7 +1852,8 @@ describe.each([
         await event();
         expect(button('Open Annette')).toBeVisible();
         expect(screen.queryByRole('button', { name: 'Open Anna' })).toBeNull();
-        answers();
+        // The contact stays, without the address.
+        answers({ ...ANNA, name: 'Annette', addresses: [address(MORE)] });
         await event();
         expect(screen.queryByRole('button', { name: /^Open / })).toBeNull();
         expect(screen.getByLabelText('Name')).toHaveValue('Someone');
