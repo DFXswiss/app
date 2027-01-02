@@ -24,7 +24,7 @@
     "buy": ["asset-input", "buy.", "payment-info", "provisional-approval"],
     "code scanning": [".github/codeql/", "scripts/checks/codeql-scan"],
     "compliance": ["collapsible", "detail-tabs", "mros", "src/components/compliance/"],
-    "design components": ["src/components/design/"],
+    "design components": ["src/components/design/", "src/components/home/wallet/passkey-glass/blocks.tsx"],
     "download": ["download."],
     "e2e stack": [
       "e2e-stack/compose",

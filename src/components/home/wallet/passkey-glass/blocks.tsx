@@ -9,10 +9,8 @@ import {
 } from 'react';
 import { Link } from 'react-router-dom';
 
-// The elements and the behaviour the wallet shares with the components of DESIGN.md, without a look: every class name
-// comes from the caller. The wallet dresses them in page-parts.tsx, fold.tsx, reveal.tsx and copy-glyph.tsx, the app in
-// src/components/design. They live in the wallet folder because wallet code imports only wallet files and a short list of
-// modules (passkey-wallet-api-only.test.ts), which so reads them as well.
+// The blocks the wallet and src/components/design share: no class name, no wallet logic (scripts/checks/design-rules.mjs).
+// They live here because wallet files may not import the app's components (passkey-wallet-api-only.test.ts).
 
 // The signs the blocks draw themselves, each a path on a 24 × 24 grid.
 export const BLOCK_ICONS = {

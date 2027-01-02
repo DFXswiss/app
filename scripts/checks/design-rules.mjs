@@ -38,8 +38,11 @@ import { LIST as INVENTORY, readRows } from './page-inventory.mjs';
 
 export const LIST = 'scripts/checks/design-rules-open.json';
 export const SHARED = 'src/components/design/';
-// The blocks without a look which the shared components and the wallet are built on: read as the shared components are.
+// The blocks without a look which the shared components and the wallet are built on. They hold nothing of the wallet, are
+// the only file of its folder the shared components import, and reach a page only through those.
 export const BLOCKS = 'src/components/home/wallet/passkey-glass/blocks.tsx';
+const BLOCK_MODULES = ['react', 'react-router-dom'];
+const WALLET_FOLDER = 'src/components/home/wallet';
 // The router holds every page; what a page takes from it is no part of the page.
 const ROUTER = 'src/App.tsx';
 // The one overlay of both looks. Only the shared sheet may open it: its variant `sheet` has classes of design.css alone,
@@ -58,6 +61,7 @@ export const RULES = {
   dark: '"Colors", dark mode: a token needs no `dark:` variant',
   'old-look': '"Where this design applies": use no class the shell look, the dark mode or the wallet matches',
   'home-made': '"Components": take the shared component of src/components/design',
+  import: 'its first part: the blocks import only React and the router, and only src/components/design imports them',
 };
 
 const COLOR_UTILITY =
@@ -232,6 +236,14 @@ function classDeclarations(source) {
   return found;
 }
 
+// Whether a file must not name this module, also not for a type alone.
+function isForeignImport(file, module) {
+  if (file === BLOCKS) return !BLOCK_MODULES.includes(module);
+  const path = (module.startsWith('.') ? posix.join(dirname(file), module) : module).replace(/\.tsx?$/, '');
+  const isBlocks = path === BLOCKS.replace('.tsx', '');
+  return file.startsWith(SHARED) ? path.startsWith(WALLET_FOLDER) && !isBlocks : isBlocks;
+}
+
 /** The findings of one TypeScript file: [{file, line, rule, text}], in the order of the text. */
 export function scanCode(file, text, names) {
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
@@ -299,7 +311,12 @@ export function scanCode(file, text, names) {
     const isClass = inClass || isClassAttribute(node, source) || holdsClasses(node);
     return ts.forEachChild(node, (child) => visit(child, isClass));
   }
-  visit(source, false);
+  // The blocks take every class name from their caller, so there any text is read as a class.
+  visit(source, file === BLOCKS);
+  for (const { fileName, pos } of ts.preProcessFile(text, true, true).importedFiles) {
+    if (!isForeignImport(file, fileName)) continue;
+    findings.push({ file, line: source.getLineAndCharacterOfPosition(pos).line + 1, rule: 'import', text: fileName });
+  }
   return findings.sort((one, other) => one.line - other.line);
 }
 

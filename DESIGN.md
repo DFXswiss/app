@@ -372,6 +372,12 @@ components are in `src/components/design`; a page imports them from that folder 
 file in it. A development build shows all of them in every state: see `e2e/design-components.spec.ts`, whose pictures
 are in the handbook.
 
+The blocks without a look which they share with the wallet live in
+`src/components/home/wallet/passkey-glass/blocks.tsx`. The shared components import that file and never the other way
+round, because wallet files may import only what the wallet's import rule allows
+(`src/__tests__/passkey-wallet-api-only.test.ts`). The file holds no wallet logic, and a page never imports it itself;
+the design check enforces both.
+
 `node scripts/checks/design-rules.mjs` (`npm run design:check`) reads the shared components and every migrated page with
 what it imports, and names each value outside the tokens, each class of the old looks and each home-made control. What
 is not migrated yet stands in `scripts/checks/design-rules-open.json`. That list only shrinks, and a page is migrated in
@@ -433,10 +439,9 @@ decision as `usesWalletDesign`; no page or component makes one of its own.
   iframes show it, and so does `/wallet/buy`, where `usesWalletDesign` is true as well. So the condition is
   `usesWalletDesign` **and** not the wallet area.
 - **The glass design** (`src/wallet-glass.css`, `.dfx-wallet-glass`) is the source of this file. It stays in the wallet.
-  Where the wallet and the app share a component, as the rows and the unfolding row, a block without a look holds the
-  elements and the behaviour (`src/components/home/wallet/passkey-glass/blocks.tsx`), and each side hands it its own
-  class names (`look`). So neither look depends on the other. The blocks are in the wallet folder because wallet code
-  may not import the components of the app. Most of the wallet still has markup of its own beside them.
+  Where the wallet and the app share a component, as the rows and the unfolding row, a block of `blocks.tsx` holds the
+  elements and the behaviour, and each side hands it its own class names (`look`). So neither look depends on the other.
+  Most of the wallet still has markup of its own beside them.
 - **The shell look** (`src/wallet-design.css`, `.dfx-wallet-shell`, `data-dfx-wallet="standalone"`) is what a page has
   until it is migrated. Most of its rules, and those of `src/styles/dark-mode.css`, match exact Tailwind classes such as
   `.text-dfxBlue-800`.

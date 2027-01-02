@@ -251,6 +251,46 @@ export const A = () => <div><Button kind="primary">Go on</Button></div>;`),
   assert.deepEqual(code('const a = <button />;', BLOCKS.replace('blocks', 'switch')), ['1 home-made <button>']);
 });
 
+test('the blocks shared with the wallet hold nothing of it: no import and no class', () => {
+  assert.deepEqual(
+    code(
+      `import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { useWalletApi } from '@dfx.swiss/react';
+import type { Look } from './context';
+import { GlassRow } from 'src/components/home/wallet/passkey-glass/page-parts';
+export { Card } from '../../../design/card';
+const late = import('../wallet-client');
+const old = require('./switch');
+const name = 'passkey-row';`,
+      BLOCKS,
+    ),
+    [
+      '3 import @dfx.swiss/react',
+      '4 import ./context',
+      '5 import src/components/home/wallet/passkey-glass/page-parts',
+      '6 import ../../../design/card',
+      '7 import ../wallet-client',
+      '8 import ./switch',
+      '9 old-look passkey-row',
+    ],
+  );
+});
+
+test('only the shared components import the blocks, and nothing else of the wallet', () => {
+  const shared = 'src/components/design/row.tsx';
+  const own = `import { RowBlock } from '../home/wallet/passkey-glass/blocks';
+import type { RowProps } from 'src/components/home/wallet/passkey-glass/blocks.tsx';
+import { Icon } from './icon';`;
+  assert.deepEqual(code(own, shared), []);
+  assert.deepEqual(code("import { GlassRow } from '../home/wallet/passkey-glass/page-parts';", shared), [
+    '1 import ../home/wallet/passkey-glass/page-parts',
+  ]);
+  assert.deepEqual(code("import { RowBlock } from '../components/home/wallet/passkey-glass/blocks';"), [
+    '1 import ../components/home/wallet/passkey-glass/blocks',
+  ]);
+});
+
 test('finds the values of an inline style, and lets tokens and sizes pass', () => {
   assert.deepEqual(
     code(`const a = <p style={{
@@ -667,5 +707,5 @@ test('refuses a wrong call and a list that is none', (t) => {
 });
 
 test('every rule names its section of DESIGN.md', () => {
-  assert.deepEqual(Object.keys(RULES).sort(), [...Object.keys(CLASSES), 'home-made'].sort());
+  assert.deepEqual(Object.keys(RULES).sort(), [...Object.keys(CLASSES), 'home-made', 'import'].sort());
 });
