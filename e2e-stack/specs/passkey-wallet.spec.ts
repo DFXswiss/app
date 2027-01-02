@@ -86,7 +86,7 @@ import {
   trackRow,
   waitForRow,
 } from './fixtures';
-import type { BrowserContext, Page, Request, Route } from '@playwright/test';
+import type { BrowserContext, Locator, Page, Request, Route } from '@playwright/test';
 import { apiGet, apiPut } from './fixtures/api-client';
 import { loginAs } from './fixtures/auth';
 import { runSwitchSet } from './fixtures/feature-switches';
@@ -4784,6 +4784,29 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await page.evaluate((search) => {
       window.history.replaceState(window.history.state, '', `${window.location.pathname}?${search}`);
     }, `asset-in=BTC&asset-out=CHF&amount-in=0.001&bank-account=${TEST_IBAN}&lang=en`);
+    // What decides whether /sell/info offers the payment: the quote, the bank accounts and the assets of the wallet's
+    // chain, as the DFX API answered them from the reload on. A failure of the button below names them with the named
+    // parts of the page (no sign-in answer is read; the IBAN is the synthetic one of the test container).
+    const answers: string[] = [];
+    page.on('response', async (response) => {
+      const { pathname } = new URL(response.url());
+      if (!['/v1/sell/paymentInfos', '/v1/bankAccount', '/v1/asset'].includes(pathname)) return;
+      const method = response.request().method();
+      if (method !== (pathname === '/v1/sell/paymentInfos' ? 'PUT' : 'GET')) return;
+      const text = await response.text().catch(() => '<no body>');
+      let body = text;
+      if (pathname === '/v1/asset') {
+        try {
+          const assets = JSON.parse(text) as { blockchain?: string }[];
+          const own = assets.filter((asset) => asset.blockchain === 'BitcoinRegtest');
+          body = `${assets.length} assets, of BitcoinRegtest: ${JSON.stringify(own)}`;
+        } catch {
+          // not a list: the answer as it came
+        }
+      }
+      const at = new Date().toISOString();
+      answers.push(`${at} ${method} ${pathname} -> ${response.status()} ${body.slice(0, 4000)}`);
+    });
     await makeTradeReady(page, address, [], { sell: true });
     await page.evaluate(() => {
       window.history.pushState({}, '', '/sell/info');
@@ -4791,7 +4814,33 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     });
     await expect(page).toHaveURL(/\/sell\/info(\?|$)/, { timeout: 30_000 });
     const pay = page.getByRole('button', { name: 'Complete transaction in your wallet' });
-    await expect(pay).toBeVisible({ timeout: 60_000 });
+    try {
+      await expect(pay).toBeVisible({ timeout: 60_000 });
+    } catch (error) {
+      // Named parts of /sell/info only, never the text of the page (fixtures/no-recording.ts): this file reads recovery
+      // words. A part that cannot be read is said so, and the failure of the button stays the failure.
+      const texts = (found: Locator): Promise<string> =>
+        found.allInnerTexts().then(
+          (all) => JSON.stringify(all.map((text) => text.slice(0, 300))),
+          () => '<not readable>',
+        );
+      const count = (found: Locator): Promise<number | string> => found.count().catch(() => '<not readable>');
+      const report = [
+        `address: ${new URL(page.url()).pathname}`,
+        `error texts: ${await texts(page.locator('p.text-dfxRed-100, p.text-dfxRed-100 + p'))}`,
+        `alerts and status texts: ${await texts(page.locator('[role="alert"], [role="status"]'))}`,
+        `IBAN confirmation steps: ${await count(page.getByTestId('bank-account-param-iban'))}`,
+        `loading spinners: ${await count(page.locator('[class*="animate-spin"]'))}`,
+        `payment details: ${await count(page.getByText('Transaction Details'))}`,
+        `actions: ${await texts(page.getByRole('button'))}`,
+        'answers of the DFX API since the reload:',
+        ...answers,
+      ].join('\n');
+      // A new failure, so that its text is certain to stand in the output of the run (a reporter prints the stack of a
+      // failure, which keeps the message it was made with).
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new Error(`${reason}\n\n/sell/info without its payment button\n${report}`);
+    }
     await expect.poll(() => quotes.some((quote) => quote.depositAddress === deposit), { timeout: 30_000 }).toBe(true);
 
     // The submit of the signed payment is held: its coin is spent elsewhere with the wallet's own key (from its recovery
