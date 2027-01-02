@@ -280,19 +280,20 @@ jobs:
         run: node --test scripts/checks/ci-scopes.test.mjs
 
       # The test scope of the unit tests fails closed (A38 test and review protocol, stage 1): its script runs on real
-      # git histories. Their parts are together the whole scope (jest-part.mjs).
+      # git histories. Their parts are together the whole scope (jest-part.mjs). The exclude pattern replaces those of Node.js,
+      # which would leave test-weight.js out of the coverage for its name.
       - name: Check the Jest test scope
         run: |
           node --test scripts/checks/jest-scope.test.mjs
-          node --test --experimental-test-coverage --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-coverage-include='scripts/checks/jest-part.mjs' scripts/checks/jest-part.test.mjs
+          node --test --experimental-test-coverage --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-coverage-include='scripts/checks/jest-part.mjs' --test-coverage-include='scripts/jest/test-weight.js' --test-coverage-include='scripts/jest/slowest-first.js' --test-coverage-exclude='scripts/checks/*.test.mjs' scripts/checks/jest-part.test.mjs
 
       # The full-stack harness starts front-api with the switch set its image knows (e2e-stack/scripts/
       # front-api-feature-env.sh); a stand-in docker plays each image, so no container runs here.
       - name: Check the front-api switch set of the full-stack harness
         run: node --test scripts/checks/e2e-stack-front-api-feature-env.test.mjs
 
-      # The CI workflow table (docs/ci-workflows.md) names every workflow file once, when it starts automatically and
-      # its measured mean runtime; a changed trigger or job condition fails until reviewed (scripts/checks/ci-workflows.mjs).
+      # The CI workflow table (docs/ci-workflows.md) names every workflow file once, with the mean time of a run per branch;
+      # a changed trigger or job condition fails until reviewed (scripts/checks/ci-workflows.mjs).
       - name: Check the CI workflow table
         run: node --test --experimental-test-coverage --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-coverage-include='scripts/checks/ci-workflows.mjs' scripts/checks/ci-workflows.test.mjs
 
@@ -429,10 +430,12 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
 
       # This job also saves the packages for the other jobs and the later runs: those of a push of develop serve every
-      # branch, those of another branch only itself. No deployment uses them.
-      - name: Restore or save the installed packages
+      # branch, those of another branch only itself. Of the deploy workflows only the job `lint` uses them; nothing that is
+      # deployed is built from them. It saves them right after the installation, before the type check and the tests below
+      # run code of the repository, which could change them.
+      - name: Restore the installed packages
         id: packages
-        uses: actions/cache@v6
+        uses: actions/cache/restore@v6
         with:
           path: |
             node_modules
@@ -440,9 +443,10 @@ jobs:
           key: packages-${{ runner.os }}-${{ runner.arch }}-node-${{ env.NODE_VERSION }}-${{ hashFiles('package.json', 'package-lock.json', '.npmrc', 'e2e-stack/package.json', 'e2e-stack/package-lock.json') }}
 
       # After a change of a package file: the downloads of an earlier run, saved again with the new ones.
-      - name: Restore or save the downloaded packages
+      - name: Restore the downloaded packages
+        id: downloads
         if: steps.packages.outputs.cache-hit != 'true'
-        uses: actions/cache@v6
+        uses: actions/cache/restore@v6
         with:
           path: ~/.npm
           key: downloads-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json', 'e2e-stack/package-lock.json') }}
@@ -450,9 +454,30 @@ jobs:
 
       - name: Install packages
         if: steps.packages.outputs.cache-hit != 'true'
-        run: npm ci --no-audit --no-fund
+        run: |
+          npm ci --no-audit --no-fund
+          cd e2e-stack
+          npm ci --no-audit --no-fund
 
-      # The light checks build nothing; the type check of the app build, without the build.
+      - name: Save the installed packages
+        if: steps.packages.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            node_modules
+            e2e-stack/node_modules
+          key: ${{ steps.packages.outputs.cache-primary-key }}
+
+      - name: Save the downloaded packages
+        if: steps.packages.outputs.cache-hit != 'true' && steps.downloads.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.npm
+          key: ${{ steps.downloads.outputs.cache-primary-key }}
+
+      # The light checks build nothing; the type check of the app build, without the build. A push of develop runs it too,
+      # though the app build of dev.yml checks the types of the same commit: that is another workflow, whose result
+      # `Build and test` cannot name, and `Build and test` is what last-tested.sh and the release pull request go by.
       - name: Check types
         if: steps.mode.outputs.evidence == 'false'
         run: bash scripts/checks/type-check.sh
@@ -467,10 +492,7 @@ jobs:
         env:
           # Ownership only: with E2E_FULL_RUN=1 the gate would also require a navigation log.
           E2E_FULL_RUN: ''
-          HAS_PACKAGES: ${{ steps.packages.outputs.cache-hit }}
-        run: |
-          [ "$HAS_PACKAGES" = true ] || npm ci --no-audit --no-fund
-          npx playwright test --project=coverage-gate --no-deps --reporter=list --fully-parallel --workers=4
+        run: npx playwright test --project=coverage-gate --no-deps --reporter=list --fully-parallel --workers=4
 
   tests-1:
     name: Unit tests, part 1 of 3

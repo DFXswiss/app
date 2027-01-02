@@ -19,18 +19,63 @@ concurrency:
 env:
   NODE_VERSION: '24.x'
 
-# Default CI budget (CONTRIBUTING.md, "Default CI budget"): one job lints and builds the push, so the packages are
-# installed once (without install scripts, which a browser build and eslint do not need), and the deploy job publishes
-# its two builds only when both builds and eslint passed. Beside it the push of develop starts auto-release-pr.yaml, the
-# release pull request's `Release source branch` and the light checks of PR CI (pr.yml), which run Jest in its scope and
-# leave the type check to the app build here. The release pull request shows the checks of both runs. Measured on GitHub-hosted runners (job pages of 25 PR CI and 10 DEV CI/CD runs of
-# 2026-12-18/19): checkout up to 19 s, npm ci without scripts up to 34 s, eslint up to 33 s, the app build up to 129 s,
-# the widget build up to 115 s, the DEV deploy job up to 37 s. The limits are guards, not targets.
+# The check and the deployment are jobs of their own, so the time of each can be read from the run: `lint` checks, `build`
+# and `deploy` carry out the deployment.
+#
+# Default CI budget (CONTRIBUTING.md, "Default CI budget"): one job makes both builds, and the deploy job publishes them
+# only when both builds and eslint passed. PR CI (pr.yml) runs eslint on the same commit as well, but it is another
+# workflow, so its result cannot hold this deploy back. Packages are installed without install scripts, which a browser
+# build and eslint do not need. Beside it the push of develop starts auto-release-pr.yaml, the release pull request's
+# `Release source branch` and the light checks of PR CI, whose Jest runs in its scope; the release pull request shows the
+# checks of both runs. Measured on GitHub-hosted runners (job pages of 25 PR CI and 10 DEV CI/CD runs of 2026-12-18/19):
+# checkout up to 19 s, npm ci without scripts up to 34 s, eslint up to 33 s, the app build up to 129 s, the widget build
+# up to 115 s, the DEV deploy job up to 37 s. The limits are guards, not targets.
 jobs:
-  build:
-    name: Lint and build
+  lint:
+    name: Lint
     runs-on: ubuntu-latest
-    timeout-minutes: 9
+    timeout-minutes: 3
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Use Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      # The installed packages the job types of PR CI saved (pr.yml), with the same key. Only this job takes them: `build`
+      # makes what is deployed, so it installs its own.
+      - name: Restore the installed packages
+        id: packages
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            node_modules
+            e2e-stack/node_modules
+          key: packages-${{ runner.os }}-${{ runner.arch }}-node-${{ env.NODE_VERSION }}-${{ hashFiles('package.json', 'package-lock.json', '.npmrc', 'e2e-stack/package.json', 'e2e-stack/package-lock.json') }}
+
+      # After a change of a package file: the downloads PR CI saved last, as in its job `lint`.
+      - name: Restore the downloaded packages
+        if: steps.packages.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.npm
+          key: downloads-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json', 'e2e-stack/package-lock.json') }}
+          restore-keys: downloads-${{ runner.os }}-${{ runner.arch }}-
+
+      # No install scripts: eslint uses no native module.
+      - name: Install packages
+        if: steps.packages.outputs.cache-hit != 'true'
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Run linter
+        run: npm run lint
+
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -41,12 +86,9 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: 'npm'
 
-      # No install scripts: eslint and the browser builds use no native module.
+      # No install scripts: the browser builds use no native module.
       - name: Install packages
         run: npm ci --ignore-scripts --no-audit --no-fund
-
-      - name: Run linter
-        run: npm run lint
 
       - name: Build code
         env:
@@ -76,7 +118,7 @@ jobs:
 
   deploy:
     name: Deploy to DEV
-    needs: [build]
+    needs: [lint, build]
     # Deploy only develop (also on workflow_dispatch); the deploy secrets live in the environment.
     if: github.ref == 'refs/heads/develop'
     environment: development

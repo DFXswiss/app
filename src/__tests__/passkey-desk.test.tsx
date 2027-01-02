@@ -97,6 +97,8 @@ const mockSessionEnded = jest.fn();
 // session of another account is live, and only the cases of the support's renewal set it (passkey-replace-session.test.tsx
 // covers the question of the other sign-ins with the real hook).
 const mockReplacesSession = jest.fn();
+// The order of a swap, the one swap route of the DFX API (passkey-dfx-account.test.tsx covers the call).
+const mockSwapOrder = jest.fn();
 jest.mock('../components/home/wallet/passkey-dfx-account', () => ({
   DfxReplaceNotConfirmed: class DfxReplaceNotConfirmed extends Error {},
   DfxAddRefused: class DfxAddRefused extends Error {},
@@ -106,6 +108,7 @@ jest.mock('../components/home/wallet/passkey-dfx-account', () => ({
     return {
       connect: mockConnect,
       replacesSession: (keys: unknown, renew?: boolean) => mockReplacesSession(keys, renew) === true,
+      swapOrder: (keys: unknown, request: unknown) => mockSwapOrder(keys, request),
       // passkey-replace-session.test.tsx covers the choice of the account with the real hook
       accountToAddTo: () => undefined,
       accountLoaded: () => Promise.resolve(),
@@ -155,8 +158,16 @@ jest.mock('../components/home/wallet/passkey-asset-list', () => {
   return { ...actual, __esModule: true, default: AssetList };
 });
 const mockForgetSparkPayments = jest.fn(async () => undefined);
+// wallet-api's list of what DFX can swap, and its asset registry, as the swap reads them.
+const mockSwapRoutes = jest.fn();
+const mockSwapAssets = jest.fn();
+const mockSwapRegistry = jest.fn();
 jest.mock('../components/home/wallet/wallet-client', () => ({
   createWalletClient: () => mockClient,
+  createWalletApi: () => {
+    mockSwapRoutes();
+    return { swapAssets: () => mockSwapAssets(), assets: () => mockSwapRegistry() };
+  },
   forgetSparkPayments: () => mockForgetSparkPayments(),
 }));
 // The Spark scope, balance and receive view have their own tests (passkey-spark.test.tsx,
@@ -338,6 +349,7 @@ import PasskeyDesk, {
   type SupportPage,
   type WalletKycActions,
   type WalletSupportActions,
+  type WalletSwapActions,
   type WalletTradeFrameSlot,
 } from '../components/home/wallet/passkey-desk';
 import { EVM_REGISTRATION_FAILED } from '../components/home/wallet/passkey-evm-receive';
@@ -352,10 +364,12 @@ import { LOST_LIVE_EVENT, publishLiveVersion } from '../components/home/wallet/p
 import { followWalletConfig, speedUpEnabled } from '../components/home/wallet/passkey-speed-up-state';
 import { walletSupportEntryOn } from '../components/home/wallet/passkey-support-switch';
 import {
+  dropKeptSwapPayment,
   dropSubmittedPayment,
   getDeskSend,
   getOpenPasskey,
   keepSubmittedPayment,
+  keepSwapPayment,
   reserveDeskSend,
   reserveSellPayment,
   setOpenPasskey,
@@ -3593,7 +3607,7 @@ describe('PasskeyDesk', () => {
     open();
     await renderDesk({
       balance: { chf: 1234.5, eur: 1000 },
-      assets: [{ name: 'Ether', amount: '1 ETH', chf: 3000, eur: 2900 }],
+      assets: [{ name: 'Ether', amount: '1 ETH', chf: 3000, eur: 2900, network: 'Ethereum' }],
       history: { items: [], hasMore: false },
     });
     expect(screen.getByText('No transactions yet.')).toBeInTheDocument();
@@ -3601,6 +3615,7 @@ describe('PasskeyDesk', () => {
     expect(total).toHaveTextContent('1,234.50 CHF');
     await click('Show wallet');
     expect(screen.getByText('1 ETH')).toBeInTheDocument();
+    expect(screen.getByText('Ether').nextElementSibling).toHaveTextContent('Ethereum');
     expect(screen.getByText('CHF 3,000.00')).toBeInTheDocument();
     await click('Settings');
     await click('EUR');
@@ -5653,6 +5668,270 @@ describe('PasskeyDesk', () => {
     });
   });
 
+  // /wallet/swap: the swap through DFX. It has no switch of the app: only wallet-api's feature `dfxSwap` and its pairs
+  // decide whether the entry and the page exist; without them nothing is asked, neither of wallet-api nor of the DFX API.
+  describe('the swap page (feature dfxSwap of wallet-api)', () => {
+    const REGISTRY = {
+      networks: [
+        { id: 'Bitcoin', name: 'Bitcoin' },
+        { id: 'Spark', name: 'Spark' },
+      ],
+      assets: [
+        { id: 'Bitcoin:BTC', symbol: 'BTC', decimals: 8 },
+        { id: 'Spark:BTC', symbol: 'BTC', decimals: 8 },
+      ],
+    };
+    // The wallet pays a swap from its Bitcoin; DFX pays out to its Spark address (the Lightning balance).
+    const PAIRS = {
+      sources: [{ assetId: 'Bitcoin:BTC', networkId: 'Bitcoin', dfxAssetId: 1, payment: 'bitcoin' }],
+      targets: [{ assetId: 'Spark:BTC', networkId: 'Spark', dfxAssetId: 3, login: 'spark' }],
+    };
+    const PAIR = {
+      source: { id: 'Bitcoin:BTC@Bitcoin', symbol: 'BTC', network: 'Bitcoin', decimals: 8, dfxAssetId: 1 },
+      target: { id: 'Spark:BTC@Spark', symbol: 'BTC', network: 'Spark', decimals: 8, dfxAssetId: 3 },
+      payment: 'bitcoin',
+      login: 'spark',
+    };
+    const REQUEST = { sourceAssetId: 2, targetAssetId: 1, amount: 0.01, login: 'bitcoin' as const };
+    const PASSWORD_LOCK = { lock: jest.fn() } as unknown as NonNullable<OpenPasskey['password']>;
+    const KINDS: [string, Partial<OpenPasskey>][] = [
+      ['a PRF wallet', {}],
+      ['a password wallet', { password: PASSWORD_LOCK }],
+      [
+        'an e-mail and password account',
+        { credentialId: undefined, password: PASSWORD_LOCK, email: { address: 'person@example.com' } },
+      ],
+    ];
+    const swapCode = jest.fn();
+    const mockSwapCalls = jest.fn();
+    function mockSwap(actions: WalletSwapActions): JSX.Element {
+      mockSwapCalls(actions);
+      return (
+        <div data-testid="wallet-swap">
+          <button type="button" onClick={() => void actions.order(REQUEST)}>
+            Place order
+          </button>
+          <button type="button" onClick={actions.onDone}>
+            Swap done
+          </button>
+          <button type="button" disabled={!actions.onVerify} onClick={actions.onVerify}>
+            Verify
+          </button>
+          <button type="button" onClick={() => actions.onBusy(true)}>
+            Start payment
+          </button>
+          <button type="button" onClick={() => actions.onBusy(false)}>
+            End payment
+          </button>
+        </div>
+      );
+    }
+    const offer = (features: unknown) =>
+      mockGetConfig.mockResolvedValue({
+        networks: NETWORKS_ALL,
+        families: { bitcoin: true, evm: false, spark: true },
+        ...(features === undefined ? {} : { features }),
+      });
+    const mainnet = (patch: Partial<OpenPasskey> = {}) => open(ring(), { bitcoinNetwork: 'mainnet', ...patch });
+    const show = async (path = '/wallet/swap') => {
+      const view = await renderDesk({ swap: mockSwap, swapCode }, path);
+      await act(async () => undefined);
+      return view;
+    };
+    const entry = () => screen.queryByTestId('passkey-swap-entry');
+    const kycPage = FeatureFlags.walletKyc;
+
+    beforeEach(() => {
+      FeatureFlags.walletKyc = true;
+      swapCode.mockReset();
+      mockSwapCalls.mockReset();
+      mockSwapOrder.mockReset().mockResolvedValue({ id: 5 });
+      mockSwapRoutes.mockReset();
+      mockSwapAssets.mockReset().mockResolvedValue(PAIRS);
+      mockSwapRegistry.mockReset().mockResolvedValue(REGISTRY);
+      offer({ dfxSwap: true, assetList: true });
+    });
+    afterEach(() => {
+      FeatureFlags.walletKyc = kycPage;
+    });
+
+    // No entry, the route leads to the wallet home, and the DFX API hears nothing. `code`: how often the code of the page
+    // was requested: once where the wallet asked wallet-api for the pairs (the code loads beside that request), never
+    // where it did not ask.
+    async function expectNoSwap(code = 0): Promise<void> {
+      const home = await show('/wallet');
+      expect(totalButton()).toBeInTheDocument();
+      expect(entry()).not.toBeInTheDocument();
+      home.unmount();
+      await show();
+      expect(pathname()).toBe('/wallet');
+      expect(mockNavigate).toHaveBeenLastCalledWith('/wallet', { replace: true });
+      expect(entry()).not.toBeInTheDocument();
+      expect(mockSwapCalls).not.toHaveBeenCalled();
+      expect(swapCode).toHaveBeenCalledTimes(code);
+      expect(mockConnect).not.toHaveBeenCalled();
+      expect(mockSwapOrder).not.toHaveBeenCalled();
+    }
+
+    it.each([
+      ['the feature is off', { dfxSwap: false, assetList: true }],
+      ['the feature is absent', { history: true, assetList: true }],
+      ['the feature is no switch', { dfxSwap: 'true', assetList: true }],
+      ['wallet-api names no feature', undefined],
+      // The swap does not depend on `assetList` silently: without the asset registry no pair has a name, so there is none.
+      ['the feature is on and assetList is off', { dfxSwap: true, assetList: false }],
+      ['the feature is on and assetList is absent', { dfxSwap: true }],
+    ])('does not exist and asks nothing while %s', async (_, features) => {
+      offer(features);
+      mainnet();
+      await expectNoSwap();
+      expect(mockSwapRoutes).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['names no pair', () => mockSwapAssets.mockResolvedValue({ sources: [], targets: [] })],
+      [
+        'names only a way this wallet cannot pay',
+        () => mockSwapAssets.mockResolvedValue({ ...PAIRS, sources: [{ ...PAIRS.sources[0], payment: 'evm' }] }),
+      ],
+      ['gives no answer', () => mockSwapAssets.mockRejectedValue(new Error('offline'))],
+      ['has no asset registry', () => mockSwapRegistry.mockRejectedValue(new Error('WalletFeatureDisabled'))],
+    ])('does not exist while the feature is on and wallet-api %s', async (_, answer) => {
+      answer();
+      mainnet();
+      await expectNoSwap(1);
+    });
+
+    // The one pair the wallet pays goes from Bitcoin into the Lightning balance, which the wallet receives over Spark.
+    it('does not exist while Spark is not offered', async () => {
+      mockGetConfig.mockResolvedValue({
+        networks: { ...NETWORKS_ALL, Spark: false },
+        families: { bitcoin: true, evm: false, spark: true },
+        features: { dfxSwap: true, assetList: true },
+      });
+      mainnet();
+      await expectNoSwap(1);
+    });
+
+    it.each(KINDS)('opens from the home and shows the swap over the own DFX sign-in with %s', async (_, patch) => {
+      const session = mainnet(patch);
+      await show('/wallet');
+      expect(entry()).toHaveTextContent('Exchange one asset for another');
+      // The home alone signs in nowhere and requests no code of the page.
+      expect(mockConnect).not.toHaveBeenCalled();
+      expect(swapCode).not.toHaveBeenCalled();
+      expect(mockSwapAssets).toHaveBeenCalledTimes(1);
+
+      await click(/^Swap/, entry() as HTMLElement);
+      expect(pathname()).toBe('/wallet/swap');
+      await act(async () => undefined);
+      expect(mockConnect).toHaveBeenCalledTimes(1);
+      expect(swapCode).toHaveBeenCalledTimes(1);
+      expect(within(page('Swap')).getByTestId('wallet-swap')).toBeInTheDocument();
+      expect(mockSwapCalls).toHaveBeenLastCalledWith(expect.objectContaining({ pairs: [PAIR] }));
+
+      // The one call to the DFX API goes over the keys of this wallet.
+      expect(mockSwapOrder).not.toHaveBeenCalled();
+      await click('Place order');
+      expect(mockSwapOrder.mock.calls).toEqual([[session.keys, REQUEST]]);
+      await click('Swap done');
+      expect(pathname()).toBe('/wallet');
+    });
+
+    it('requests its code beside the request for the pairs on a direct visit, and signs in only for a pair', async () => {
+      let answer: (value: unknown) => void = () => undefined;
+      mockSwapAssets.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+      let signedIn: () => void = () => undefined;
+      mockConnect.mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            signedIn = () => {
+              mockOwnSession = true;
+              resolve();
+            };
+          }),
+      );
+      mainnet();
+      await show();
+      expect(pathname()).toBe('/wallet/swap');
+      expect(page('Swap')).toBeInTheDocument();
+      expect(mockConnect).not.toHaveBeenCalled();
+      // The pairs are not answered yet: the code is on its way beside them, the sign-in and the page are not.
+      expect(mockSwapAssets).toHaveBeenCalledTimes(1);
+      expect(swapCode).toHaveBeenCalledTimes(1);
+      expect(mockSwapCalls).not.toHaveBeenCalled();
+
+      await act(async () => answer(PAIRS));
+      expect(mockConnect).toHaveBeenCalledTimes(1);
+      expect(swapCode).toHaveBeenCalledTimes(1);
+      expect(mockSwapCalls).not.toHaveBeenCalled();
+      await act(async () => signedIn());
+      expect(within(page('Swap')).getByTestId('wallet-swap')).toBeInTheDocument();
+    });
+
+    it('shows a failed sign-in in place, with Try again', async () => {
+      mockConnect.mockRejectedValueOnce(new Error('Signature rejected'));
+      mainnet();
+      await show();
+      expect(within(page('Swap')).getByRole('alert')).toHaveTextContent('DFX could not be reached');
+      expect(pathname()).toBe('/wallet/swap');
+      await click('Try again', page('Swap'));
+      expect(mockConnect).toHaveBeenCalledTimes(2);
+      expect(within(page('Swap')).getByTestId('wallet-swap')).toBeInTheDocument();
+    });
+
+    it('opens the verification with the swap as its return target, unless the KYC page is switched off', async () => {
+      mockOwnSession = true;
+      mainnet();
+      const view = await show();
+      await click('Verify');
+      expect(mockNavigate).toHaveBeenLastCalledWith(
+        { pathname: '/wallet/kyc', search: '?return=swap' },
+        { state: { walletParent: '/wallet/swap' } },
+      );
+      view.unmount();
+
+      FeatureFlags.walletKyc = false;
+      await show();
+      expect(screen.getByRole('button', { name: 'Verify' })).toBeDisabled();
+    });
+
+    it('holds Back while the swap runs a payment, and keeps the page when its pairs go away meanwhile', async () => {
+      mockOwnSession = true;
+      mainnet();
+      await show();
+      await click('Start payment');
+      expect(within(page('Swap')).getByRole('button', { name: 'Back' })).toBeDisabled();
+      await click('End payment');
+      expect(within(page('Swap')).getByRole('button', { name: 'Back' })).toBeEnabled();
+      expect(pathname()).toBe('/wallet/swap');
+    });
+
+    it('shows a signed payment that still has to be submitted also without a pair', async () => {
+      offer({ dfxSwap: false });
+      const session = mainnet({ token: 'kept-swap' });
+      keepSwapPayment(session, { failure: new Error('submit') });
+      try {
+        await show();
+        expect(pathname()).toBe('/wallet/swap');
+        expect(mockConnect).toHaveBeenCalledTimes(1);
+        expect(mockSwapCalls).toHaveBeenLastCalledWith(expect.objectContaining({ pairs: [] }));
+        expect(mockSwapRoutes).not.toHaveBeenCalled();
+      } finally {
+        dropKeptSwapPayment(session);
+      }
+    });
+
+    it('frames nothing on a page that got no swap', async () => {
+      mockOwnSession = true;
+      mainnet();
+      await renderDesk({}, '/wallet/swap');
+      await act(async () => undefined);
+      expect(page('Swap')).toBeInTheDocument();
+      expect(screen.queryByTestId('wallet-swap')).not.toBeInTheDocument();
+    });
+  });
+
   it('omits the send balance until the Bitcoin account has loaded', async () => {
     let release: () => void = () => undefined;
     mockGetAccount.mockImplementation(
@@ -6420,6 +6699,23 @@ describe('PasskeyDesk', () => {
       input: { destination: PAY, amount: '1', feeRate: 'normal' },
       error: 'The payment was not sent. Please start it again.',
     });
+  });
+
+  it('tells the send page that a confirmed payment ended before it was sent, so the page prepares it again', async () => {
+    const ended = Object.assign(new Error('PrepareExpired'), { statusCode: 410, code: 'PrepareExpired' });
+    mockPasskeySend.mockImplementation(async (_input: unknown, check: ReviewCheck) => {
+      await check(preparedPayment(), CHANGE);
+      throw ended;
+    });
+    open();
+    await renderDesk({}, '/wallet/send/address');
+    const props = mockSendPanel.mock.calls.at(-1)?.[0] as SendPanelProps;
+    await act(async () => {
+      await expect(props.send({ destination: PAY, amount: '1', feeRate: 'normal' }, async () => true)).rejects.toBe(
+        ended,
+      );
+    });
+    expect(getDeskSend()).toMatchObject({ progress: { status: 'failed', ended: true } });
   });
 
   it('submits a kept signed payment again through the send slot and never prepares a second one', async () => {
@@ -12069,6 +12365,29 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
     expect(screen.queryByTestId('send-panel')).toBeNull();
   });
 
+  // The swap through DFX is one of Mainnet: Testnet has no entry and asks wallet-api for no pair.
+  it('asks for the pairs of a swap in Mainnet only', async () => {
+    mockSwapRoutes.mockReset();
+    mockSwapAssets.mockReset().mockResolvedValue({ sources: [], targets: [] });
+    mockSwapRegistry.mockReset().mockResolvedValue({ networks: [], assets: [] });
+    // The networks of this block: NETWORKS_ALL offers no network of Testnet, so Testnet would not open with it.
+    mockGetConfig.mockResolvedValue({
+      networks: { ...NETWORKS_ALL, BitcoinMutinynet: true, Waystone: true },
+      families: { bitcoin: true, evm: true, spark: true },
+      features: { dfxSwap: true, assetList: true },
+    });
+    const view = await home(TESTNET);
+    expect(screen.getByTestId('passkey-testnet')).toBeInTheDocument();
+    expect(mockSwapRoutes).not.toHaveBeenCalled();
+    await browse('/wallet/swap');
+    expect(pathname()).toBe('/wallet');
+    expect(mockSwapRoutes).not.toHaveBeenCalled();
+    view.unmount();
+    resetModeState();
+    await home(MAINNET);
+    expect(mockSwapRoutes).toHaveBeenCalledTimes(1);
+  });
+
   it('shows the loading state on Receive and Send while the mode is read', async () => {
     mockGetWalletSettings.mockReturnValue(new Promise(() => undefined));
     open(ring(), { bitcoinNetwork: 'mainnet' });
@@ -13480,9 +13799,14 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       await renderDesk({}, '/wallet/receive', true);
       expect(await screen.findByTestId('passkey-receive-address')).toBeInTheDocument();
       expect(screen.queryByText('Payment on its way')).toBeNull();
+      await click('Set an amount');
+      fireEvent.change(screen.getByLabelText('Amount', { selector: 'input' }), { target: { value: '0.00005' } });
+      fireEvent.change(screen.getByLabelText(/^Note for the payer/), { target: { value: 'Tea' } });
+      await click('Apply');
       const answerWithPayment = (complete: boolean) =>
         mockGetAccount.mockImplementation(async (_blockchain: string, body: { receiveAddresses?: string[] }) => {
-          const answer = await account(2)(body);
+          // The payment used the address on screen, so wallet-api names the next one in the same answer.
+          const answer = await account(3)(body);
           const incoming = { txid: 't2', confirmed: false, time: null, netAmount: 5000, direction: 'incoming' };
           return { ...answer, complete, history: [incoming, ...answer.history] };
         });
@@ -13496,6 +13820,7 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       answerWithPayment(true);
       await act(async () => publishLiveVersion());
       expect(await screen.findByText('Payment on its way')).toBeInTheDocument();
+      expect(screen.getByTestId('passkey-send-done')).toHaveTextContent('Tea');
       expect(screen.queryByTestId('passkey-receive-address')).toBeNull();
       await click('Done');
       expect(pathname()).toBe('/wallet');
@@ -14044,6 +14369,14 @@ describe('followPortfolio', () => {
     await act(async () => undefined);
     expect(show).not.toHaveBeenCalled();
     expect(cache).toHaveBeenCalledWith('answer');
+  });
+
+  it('hands an answer to its effect also without a cache', async () => {
+    open();
+    const show = jest.fn();
+    followPortfolio(Promise.resolve('answer'), 'wallet-token', show, jest.fn());
+    await act(async () => undefined);
+    expect(show).toHaveBeenCalledWith('answer');
   });
 
   it('hands a failure to its effect while it is current', async () => {

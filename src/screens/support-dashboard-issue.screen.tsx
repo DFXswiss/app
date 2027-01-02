@@ -8,6 +8,7 @@ import { ErrorHint } from 'src/components/error-hint';
 import { InfoPanel, InfoRow, SupportMessageList } from 'src/components/support/info-panel';
 import { ReplySuggestionPanel } from 'src/components/support/reply-suggestion-panel';
 import { TicketNotePanel } from 'src/components/support/ticket-note-panel';
+import { VipStar } from 'src/components/support/vip-star';
 import { TemplateArrayPickerModal } from 'src/components/support-templates/template-array-picker-modal';
 import { TemplatePickerModal } from 'src/components/support-templates/template-picker-modal';
 import { useSessionUser } from 'src/contexts/session-user.context';
@@ -692,7 +693,15 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
             />
             <InfoRow label="Status" value={statusBadge(issueData.account.status)} />
             <InfoRow label="Verified Name" value={issueData.account.verifiedName ?? '-'} />
-            <InfoRow label="DFX Name" value={issueData.account.completeName ?? '-'} />
+            <InfoRow
+              label="DFX Name"
+              value={
+                <>
+                  <VipStar isVipCustomer={issueData.account.isVipCustomer} />
+                  {issueData.account.completeName ?? '-'}
+                </>
+              }
+            />
             <InfoRow label="Account Type" value={issueData.account.accountType ?? '-'} />
             <InfoRow label="KYC Level" value={String(issueData.account.kycLevel)} />
             <InfoRow
@@ -712,6 +721,12 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
                   : '-'
               }
             />
+            {!!issueData.account.customerOrigins?.length && (
+              <InfoRow
+                label={translate('screens/support', 'Origin')}
+                value={issueData.account.customerOrigins.join(', ')}
+              />
+            )}
             {isComplianceDept && (
               <tr>
                 <td className="pr-4 py-1 font-medium whitespace-nowrap text-sm">Compliance:</td>
