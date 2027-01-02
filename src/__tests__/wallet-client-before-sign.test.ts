@@ -284,6 +284,59 @@ describe('the check before the signature of every send of the wallet client', ()
     expect(passkeyErrorMessage(refused)).toBe(REFUSED);
   });
 
+  // The check of a caller for the same moment (the order of a swap, wallet-swap-bitcoin.ts): it is asked after the
+  // passkey ceremony, however long that took, and only exactly `true` signs.
+  it.each([
+    ['answers false', () => false],
+    ['answers something that is not true', () => 'yes' as unknown as boolean],
+    [
+      'throws',
+      () => {
+        throw new Error('the order ran out');
+      },
+    ],
+  ])("signs nothing when the caller's own check %s after the ceremony", async (_name, further) => {
+    const keys = ring();
+    const session = passkeySession(keys);
+    setOpenPasskey(session);
+    const asked: string[] = [];
+    mockCeremony.mockImplementationOnce(async () => void asked.push('ceremony'));
+    const check = jest.fn(() => {
+      asked.push('check');
+      return further();
+    });
+    const send = createWalletClient().bitcoinSend(session, keys, check) as unknown as Send;
+    const refused = await send.send({}, async () => true).catch((error: unknown) => error);
+    expect(asked).toEqual(['ceremony', 'check']);
+    expect(check).toHaveBeenCalledWith(PREPARED);
+    expect(mockSign).not.toHaveBeenCalled();
+    expect(mockRelease).toHaveBeenCalledWith('prep-1');
+    expect((refused as { code?: string }).code).toBe('sign-check-refused');
+  });
+
+  it("signs when the session is open and the caller's own check answers true", async () => {
+    const keys = ring();
+    const session = passkeySession(keys);
+    setOpenPasskey(session);
+    const check = jest.fn(async () => true);
+    const send = createWalletClient().bitcoinSend(session, keys, check) as unknown as Send;
+    await expect(send.send({}, async () => true)).resolves.toEqual({ txid: 'a'.repeat(64) });
+    expect(check).toHaveBeenCalledTimes(1);
+    expect(mockSign).toHaveBeenCalledWith(PREPARED);
+  });
+
+  it("does not ask the caller's own check once the session check refused", async () => {
+    const keys = ring();
+    const session = passkeySession(keys);
+    setOpenPasskey(session);
+    const check = jest.fn(() => true);
+    const send = createWalletClient().bitcoinSend(session, keys, check) as unknown as Send;
+    mockCeremony.mockImplementationOnce(async () => setOpenPasskey(undefined));
+    await send.send({}, async () => true).catch(() => undefined);
+    expect(check).not.toHaveBeenCalled();
+    expect(mockSign).not.toHaveBeenCalled();
+  });
+
   it('signs when the session is still open after the ceremony', async () => {
     const keys = ring();
     const session = passkeySession(keys);

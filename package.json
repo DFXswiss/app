@@ -102,6 +102,10 @@
     "lint:fix": "eslint \"{src,apps,libs,test}/**/*.{ts,tsx}\" --fix",
     "format:md": "prettier --write \"**/*.md\"",
     "format:md:check": "prettier --check \"**/*.md\"",
+    "design:tokens": "node scripts/design/generate.mjs",
+    "design:tokens:check": "node scripts/design/generate.mjs --check",
+    "design:lint": "node scripts/checks/design-md.mjs",
+    "design:pages": "node scripts/checks/page-inventory.mjs",
     "test": "react-app-rewired test --watchAll=false",
     "test:e2e": "./scripts/e2e-test.sh",
     "test:e2e:local": "npx playwright test --project=local",
@@ -240,6 +244,7 @@
   "devDependencies": {
     "@babel/core": "^7.28.5",
     "@babel/plugin-transform-modules-commonjs": "^7.24.7",
+    "@google/design.md": "0.5.0",
     "@playwright/test": "^1.57.0",
     "@tailwindcss/postcss": "^4.3.5",
     "@testing-library/dom": "^10.4.2",
@@ -284,7 +289,8 @@
       "node_modules/(?!(@dfx.swiss|@scure|@noble|@solana|@trezor|bitcoinjs-lib|bitcoinjs-message|tronweb|tweetnacl)/)"
     ],
     "testPathIgnorePatterns": [
-      "/node_modules/"
+      "/node_modules/",
+      "<rootDir>/src/__tests__/passkey-reload-cases.ts"
     ],
     "setupFilesAfterEnv": [
       "<rootDir>/src/setupTests.ts"

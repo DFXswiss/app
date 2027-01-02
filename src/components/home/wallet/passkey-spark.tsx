@@ -19,7 +19,7 @@ import { PASSKEY_ERROR_CLAIM_PENDING, PASSKEY_ERROR_CLAIM_TOO_LARGE } from './pa
 import { currencySymbol, fiatKey, type WalletCurrency } from './passkey-price';
 import type { OpenPasskey } from './passkey-session';
 import type { SparkLnurlDevice } from './passkey-spark-device-lnurl';
-import { useQuietSparkWallet, useSparkLink, useSparkLive } from './passkey-spark-live';
+import { useKeptShowMore, useQuietSparkWallet, useSparkLink, useSparkLive } from './passkey-spark-live';
 import type { SparkLookups } from './passkey-spark-lookup';
 import {
   SPARK_COMPARING,
@@ -219,7 +219,7 @@ function SparkLink({
   const { comparing, incoming, compare } = useSparkLive(link, wallet, refreshOffered, accountId ?? token, () =>
     requestSparkRefresh(token),
   );
-  const shown = useQuietSparkWallet(wallet);
+  const shown = useKeptShowMore(useQuietSparkWallet(wallet));
   useEffect(() => {
     if (!compareRef) return undefined;
     compareRef.current = compare;

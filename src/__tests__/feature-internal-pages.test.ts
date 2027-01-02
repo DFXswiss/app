@@ -75,6 +75,7 @@ const OTHER_PAGES = [
   '/kyc?step=/kyc/log',
   '/hardware-key',
   '/hardware-key/add',
+  '/hardware-key/approve',
   '/staff-kyc-required',
   '/partner-dashboard',
   '/partner/onboarding-fee',

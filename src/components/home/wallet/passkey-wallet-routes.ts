@@ -13,6 +13,7 @@ export type WalletPage =
   | 'send-address'
   | 'send-choice'
   | 'sell'
+  | 'swap'
   | 'ultra'
   | 'wallets'
   | 'words'
@@ -40,6 +41,9 @@ export const WALLET_PATHS: Record<WalletPage, string> = {
   send: `${WALLET_ROOT}/send`,
   'send-address': `${WALLET_ROOT}/send/address`,
   sell: `${WALLET_ROOT}/sell`,
+  // The swap through DFX. Whether the page exists says wallet-api alone (feature `dfxSwap` of its config and the pairs
+  // it names, passkey-swap.ts): without a pair the desk leads to /wallet.
+  swap: `${WALLET_ROOT}/swap`,
   // DFX Ultra, behind the switch `ultra` (src/config/features/): App.tsx answers 404 for it when the switch is off.
   ultra: `${WALLET_ROOT}/ultra`,
   // The entries of the settings that are pages of their own in the glass design (switch `walletGlassDesign`, App.tsx
@@ -75,6 +79,7 @@ export const WALLET_PARENT: Record<WalletSubpage, WalletPage> = {
   'send-address': 'send',
   'send-choice': 'home',
   sell: 'send',
+  swap: 'home',
   ultra: 'home',
   wallets: 'home',
   words: 'home',
@@ -97,6 +102,7 @@ export const WALLET_TITLES: Record<WalletSubpage, string> = {
   'send-address': 'Send Bitcoin to an address',
   'send-choice': 'Send',
   sell: 'Sell',
+  swap: 'Swap',
   ultra: 'DFX Ultra',
   wallets: 'Wallets',
   words: 'Recovery words',
@@ -202,6 +208,16 @@ export function walletParent(
 const WALLET_TX_PREFIX = `${WALLET_ROOT}/tx/`;
 export const WALLET_TX_ROUTE = `${WALLET_TX_PREFIX}:txid`;
 
+// The details page of one asset: its price, chart and position (passkey-asset-details.tsx). HomeScreen keeps the wallet
+// unlock flow on this URL. The parameter is wallet-api's asset key (`BTC`, `test:BTC`, `USDC.e`): opaque, upper and lower
+// case included.
+const WALLET_ASSET_PREFIX = `${WALLET_ROOT}/asset/`;
+export const WALLET_ASSET_ROUTE = `${WALLET_ASSET_PREFIX}:asset`;
+
+export function walletAssetPath(asset: string): string {
+  return `${WALLET_ASSET_PREFIX}${encodeURIComponent(asset)}`;
+}
+
 // The direct entry for a new wallet (switch walletNewEntry, App.tsx answers 404 for it while the switch is off): it
 // opens the welcome step of a new wallet at once, with or without ?invite=, and asks for no passkey before the
 // customer creates the wallet. It is no page of the desk: walletPage() gives the wallet home for it.
@@ -210,7 +226,12 @@ export const WALLET_NEW = `${WALLET_ROOT}/new`;
 // Every route of the passkey wallet. App.tsx declares each of these paths literally (the full-stack
 // route-coverage gate reads it statically); app-routes.test.tsx checks that both lists stay equal, and
 // isWalletPath (and with it getMode) accepts exactly these routes.
-export const WALLET_ROUTES: string[] = [...Object.values(WALLET_PATHS), WALLET_NEW, WALLET_TX_ROUTE];
+export const WALLET_ROUTES: string[] = [
+  ...Object.values(WALLET_PATHS),
+  WALLET_NEW,
+  WALLET_TX_ROUTE,
+  WALLET_ASSET_ROUTE,
+];
 
 // The order page of the EUR and CHF balances (fiat-balance.screen.tsx, no app switch): a wallet page with a
 // screen of its own, so the wallet's orders never leave /wallet. It is no page of the desk: App.tsx declares it with
@@ -230,13 +251,23 @@ function findPage(path: string): WalletPage | undefined {
   return (Object.keys(WALLET_PATHS) as WalletPage[]).find((page) => WALLET_PATHS[page] === lower);
 }
 
-// /wallet/tx/:txid with a non-empty single-segment txid and an optional trailing slash. The prefix matches in any
-// case, like the router; the txid keeps its own.
-export function isWalletTxPath(pathname: string): boolean {
+// A path below `prefix` with one non-empty segment and an optional trailing slash. The prefix matches in any case, like
+// the router; the segment keeps its own.
+function hasOneSegment(pathname: string, prefix: string): boolean {
   const path = trimSlash(pathname);
-  if (!path.toLowerCase().startsWith(WALLET_TX_PREFIX)) return false;
-  const txid = path.slice(WALLET_TX_PREFIX.length);
-  return txid.length > 0 && !txid.includes('/');
+  if (!path.toLowerCase().startsWith(prefix)) return false;
+  const segment = path.slice(prefix.length);
+  return segment.length > 0 && !segment.includes('/');
+}
+
+// /wallet/tx/:txid
+export function isWalletTxPath(pathname: string): boolean {
+  return hasOneSegment(pathname, WALLET_TX_PREFIX);
+}
+
+// /wallet/asset/:asset
+export function isWalletAssetPath(pathname: string): boolean {
+  return hasOneSegment(pathname, WALLET_ASSET_PREFIX);
 }
 
 // /wallet/new, with or without a trailing slash and in any letter case, like the router.
@@ -251,7 +282,12 @@ export function isWalletRootPath(pathname: string): boolean {
 
 // True exactly for the routes in WALLET_ROUTES (each with or without a trailing slash).
 export function isWalletPath(pathname: string): boolean {
-  return findPage(trimSlash(pathname)) !== undefined || isWalletNewPath(pathname) || isWalletTxPath(pathname);
+  return (
+    findPage(trimSlash(pathname)) !== undefined ||
+    isWalletNewPath(pathname) ||
+    isWalletTxPath(pathname) ||
+    isWalletAssetPath(pathname)
+  );
 }
 
 // Every path at or below /wallet, known route or not, matched like the router (case-insensitive). The wallet is a
@@ -261,7 +297,7 @@ export function isWalletArea(pathname: string): boolean {
   return path === WALLET_ROOT || path.startsWith(`${WALLET_ROOT}/`);
 }
 
-// The page a wallet path shows; a path this table does not know (a transaction page) is the wallet home.
+// The page a wallet path shows; a path this table does not know (a transaction or asset page) is the wallet home.
 export function walletPage(pathname: string): WalletPage {
   return findPage(trimSlash(pathname)) ?? 'home';
 }
