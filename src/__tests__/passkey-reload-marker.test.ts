@@ -2,14 +2,14 @@
 // and every path that clears the marker clears the time in the same step (Review 2 on e5172808). The rule holds because
 // web storage is touched only by a few accessor functions, each with its own key and method: the marker has one writer
 // (setMarker) and one remover (clearMarker), the time is removed only in clearMarker and written only at the sign-in
-// (keepOpenPasskey), on activity (noteActivity) and where an entry gets its marker and its own time back after a newer
-// sign-in that wrote none (forget), and only keepOpenPasskey may clear the marker and leave the time
-// (clearMarker('keep')). This test parses passkey-reload.ts and passkey-opening.ts with the TypeScript compiler and
+// (keepOpenPasskey, and again with its entry in keepTask where another tab took it meanwhile), on activity (noteActivity)
+// and where an entry gets its marker and its own time back after a newer sign-in that wrote none (forget), and only
+// keepOpenPasskey may clear the marker and leave the time (clearMarker('keep')). This test parses passkey-reload.ts and passkey-opening.ts with the TypeScript compiler and
 // fails on: any node whose text is `localStorage` or `sessionStorage` (an identifier, a string literal or a template
 // without substitutions) other than the storage of a direct call `….localStorage.method(KEY, …)` in an accessor
 // function with its own key and method; any computed access (`[…]`) on `window`, `globalThis` or `self`; a `writeActive`
-// that removes the time outside clearMarker or writes it outside keepOpenPasskey, noteActivity and forget, or any other
-// use of writeActive; a clearMarker('keep') outside keepOpenPasskey, an argument of clearMarker that is no literal choice, or
+// that removes the time outside clearMarker or writes it outside keepOpenPasskey, keepTask, noteActivity and forget, or
+// any other use of writeActive; a clearMarker('keep') outside keepOpenPasskey, an argument of clearMarker that is no literal choice, or
 // any other use of clearMarker or setMarker than a call.
 import { readFileSync } from 'fs';
 import { join } from 'path';
@@ -172,7 +172,13 @@ describe('passkey-reload.ts: the one writer and the one remover of the reload ma
     expect(other).toEqual([]);
     const judged = calls.map(({ inside, args }) => `${inside}: ${removes(args[0]) ? 'removes' : 'writes'}`);
     expect(judged.sort()).toEqual(
-      ['clearMarker: removes', 'forget: writes', 'keepOpenPasskey: writes', 'noteActivity: writes'].sort(),
+      [
+        'clearMarker: removes',
+        'forget: writes',
+        'keepOpenPasskey: writes',
+        'keepTask: writes',
+        'noteActivity: writes',
+      ].sort(),
     );
   });
 
