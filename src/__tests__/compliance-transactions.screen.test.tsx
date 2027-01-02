@@ -61,9 +61,9 @@ function Address(): JSX.Element {
   return <p data-testid="address">{`${pathname}${search}`}</p>;
 }
 
-function show(isStandalone = true): void {
+function show(isStandalone = true, address = '/compliance/transactions?lang=de'): void {
   render(
-    <MemoryRouter initialEntries={['/compliance/transactions?lang=de']}>
+    <MemoryRouter initialEntries={[address]}>
       <WalletDesignProvider enabled={isStandalone}>
         <Suspense fallback={null}>
           <ComplianceTransactionsScreen />
@@ -85,8 +85,11 @@ const results = () => document.querySelector('.ds-filters-results');
 
 beforeEach(() => jest.clearAllMocks());
 
-it('leaves every other rendering to the old screen, which loads the list itself', async () => {
-  await act(async () => show(false));
+it.each([
+  ['outside the standalone app', false, '/compliance/transactions'],
+  ['in the wallet area', true, '/wallet'],
+])('leaves the rendering %s to the old screen, which loads the list itself', async (_name, isStandalone, address) => {
+  await act(async () => show(isStandalone, address));
 
   expect(await screen.findByText('the old look')).toBeInTheDocument();
   expect(screen.queryByRole('heading')).not.toBeInTheDocument();

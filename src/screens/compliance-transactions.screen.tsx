@@ -2,6 +2,7 @@ import { lazy } from 'react';
 import { useLocation } from 'react-router-dom';
 import { Button, CheckBox, Column, DataTable, FilterBar, ICONS, Page, TextField } from 'src/components/design';
 import { ErrorNotice } from 'src/components/error-notice';
+import { isWalletArea } from 'src/components/home/wallet/passkey-wallet-routes';
 import { openPageOrAccount } from 'src/config/internal-pages';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { useWalletDesign } from 'src/contexts/wallet-design.context';
@@ -14,7 +15,9 @@ import { relativeUrl } from 'src/util/utils';
 const OldTransactionListScreen = lazy(() => import('./compliance-transaction-list.screen'));
 
 export default function ComplianceTransactionsScreen(): JSX.Element {
-  return useWalletDesign() ? <TransactionListPage /> : <OldTransactionListScreen />;
+  const isStandalone = useWalletDesign();
+  const { pathname } = useLocation();
+  return isStandalone && !isWalletArea(pathname) ? <TransactionListPage /> : <OldTransactionListScreen />;
 }
 
 // The look of the standalone app (DESIGN.md, "Staff list"). The way back and the menu are in the header of the app.
