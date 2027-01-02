@@ -6,6 +6,8 @@ const { applyTailwind4 } = require('./scripts/tailwind-postcss');
 const { applyMapLibreUrlRule } = require('./scripts/maplibre-url');
 const version = require('./package.json').version;
 const widgetVersion = version.split('.').slice(0, 2).join('.');
+// The heap of the type check's own process, in MB (see `override`).
+const TYPE_CHECK_MEMORY_MB = 4096;
 
 function publishMapWorker() {
   const source = path.join(__dirname, 'node_modules/maplibre-gl/dist/maplibre-gl-worker.mjs');
@@ -57,6 +59,13 @@ function override(config, env) {
       );
     }
   }
+
+  // The type check of a build and of the dev server runs in a process of its own, whose heap the plugin limits to
+  // 2048 MB by default; NODE_OPTIONS of the build does not reach it. The app's types have outgrown that limit: the
+  // process ended with "JavaScript heap out of memory", and with it the build of the full-stack harness and the dev
+  // server of the visual runs.
+  const typeCheck = config.plugins.find((plugin) => plugin.constructor.name === 'ForkTsCheckerWebpackPlugin');
+  if (typeCheck) typeCheck.options.typescript = { ...typeCheck.options.typescript, memoryLimit: TYPE_CHECK_MEMORY_MB };
 
   // Tailwind CSS 4 instead of the PostCSS plugin react-scripts hard-wires (scripts/tailwind-postcss.js)
   applyTailwind4(config);
