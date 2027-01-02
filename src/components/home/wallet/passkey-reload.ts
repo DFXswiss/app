@@ -592,8 +592,18 @@ async function keepTask(session: OpenPasskey, onOpen: boolean): Promise<boolean>
     return true;
   }
   await store.delete(RELOAD_NAMESPACE, RELOAD_ENTRY);
-  clearMarker('with');
+  // A sign-in during the removal wrote its marker and its time already: they stay, its own keep runs next.
+  if (keptToken === session.token || !newerSignInWaits()) clearMarker('with');
   return false;
+}
+
+// Whether the marker is that of a session this page keeps now. A sign-in writes its marker and its time of activity at
+// once and its entry only in the queue, so a queued step that began for an earlier session finds them before the entry
+// exists: clearing them would lose the time, since the keep that follows writes only the marker again. A lock of this
+// page unsets `keptToken` before it queues its removal, so its own marker never counts here.
+function newerSignInWaits(): boolean {
+  const marker = readMarker();
+  return keptToken !== undefined && marker !== undefined && marker === keptEnd && marker > Date.now();
 }
 
 // Removes the entry and ends its session on wallet-api (best effort): the next load of this browser asks for the
@@ -653,7 +663,7 @@ function forget(token: string | undefined, held: boolean): Promise<void> {
     if (token === undefined || storedToken === token) {
       await device.store.delete(RELOAD_NAMESPACE, RELOAD_ENTRY);
       await deleteDisplay(device.store);
-      clearMarker('with');
+      if (!newerSignInWaits()) clearMarker('with');
     } else {
       if (cleared && storedToken !== undefined && typeof stored?.expiresAt === 'number') {
         // The marker cleared above belonged to this page's session, but the store still holds another session's entry
@@ -800,9 +810,13 @@ function removeQueued(
 // (`removedEnd` undefined): the device keeps no
 // time of the user's last activity for it (SEC-260) and no marker of it. Both go unless a marker in the future names
 // another entry that is still kept, another tab's or the one this page keeps; the marker of this document's reload
-// proof names the entry the reload left, which is no other tab's.
+// proof names the entry the reload left, which is no other tab's. The marker of the session this page keeps stays also
+// when it is equal to `removedEnd`: two sessions can end at the same time (a token ends at a whole second), and a removal
+// that was queued before the sign-in runs after it set its marker and its time. A lock of that session unsets `keptToken`
+// before its removal is queued, so its own marker still goes.
 function clearAfterRemoval(removedEnd: unknown): void {
   const marker = readMarker();
+  if (keptToken !== undefined && marker !== undefined && marker === keptEnd && marker > Date.now()) return;
   const keptElsewhere = (marker ?? 0) > Date.now() && !Object.is(marker, removedEnd) && marker !== reloadedEntry();
   if (keptElsewhere) return;
   clearMarker('with');
@@ -942,7 +956,7 @@ function dropEntry(target: RemovalTarget, heldHere = false): Promise<void> {
     const { store } = await loadDevice();
     await store.delete(RELOAD_NAMESPACE, RELOAD_ENTRY);
     await deleteDisplay(store);
-    clearMarker('with');
+    if (!newerSignInWaits()) clearMarker('with');
   });
 }
 

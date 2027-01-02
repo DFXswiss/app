@@ -191,6 +191,10 @@ export const HARDWARE_KEY_STAFF_WALLETS = {
   9442: 'Compliance',
   9443: 'Compliance',
   9444: 'Compliance',
+  // 9445: the approval there after "Check again"
+  9445: 'Compliance',
+  // 9446: a key for the helper only, whose page registers in the browser at the api service, which refuses its origin
+  9446: 'Compliance',
 } as const;
 
 export type HardwareKeyStaffWallet = keyof typeof HARDWARE_KEY_STAFF_WALLETS;

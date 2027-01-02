@@ -18,19 +18,22 @@ concurrency:
 env:
   NODE_VERSION: '24.x'
 
-# Default CI budget (CONTRIBUTING.md, "Default CI budget"): one job lints and builds the push, so the packages are
-# installed once (without install scripts, which a browser build and eslint do not need), and the deploy job publishes
-# its two builds only when both builds and eslint passed. The push of staging is the only automatic run of its commit
+# The checks and the deployment are jobs of their own, so the time of each can be read from the run: `lint` and `verify`
+# check, `build` and `deploy` carry out the deployment.
+#
+# Default CI budget (CONTRIBUTING.md, "Default CI budget"): one job makes both builds, and the deploy job publishes them
+# only when both builds and eslint passed. Packages are installed without install scripts, which a browser build and
+# eslint do not need. The push of staging is the only automatic run of its commit
 # besides auto-release-pr.yaml and the release pull request's `Release source branch`: PR CI does not run on it, and the
 # release pull request shows the checks of this run. Jest does not run here: the change passed Jest in its scope on its
 # pull request's head. Measured on GitHub-hosted runners (job pages of 25 PR CI and 10 DEV CI/CD runs of
 # 2026-12-18/19): checkout up to 19 s, npm ci without scripts up to 34 s, eslint up to 33 s, the app build up to 129 s,
 # the widget build up to 115 s, the DEV deploy job up to 37 s. The limits are guards, not targets.
 jobs:
-  build:
-    name: Lint and build
+  lint:
+    name: Lint
     runs-on: ubuntu-latest
-    timeout-minutes: 9
+    timeout-minutes: 3
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -41,12 +44,30 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: 'npm'
 
-      # No install scripts: eslint and the browser builds use no native module.
+      # No install scripts: eslint uses no native module.
       - name: Install packages
         run: npm ci --ignore-scripts --no-audit --no-fund
 
       - name: Run linter
         run: npm run lint
+
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Use Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      # No install scripts: the browser builds use no native module.
+      - name: Install packages
+        run: npm ci --ignore-scripts --no-audit --no-fund
 
       - name: Build code
         env:
@@ -78,15 +99,17 @@ jobs:
 
   deploy:
     name: Deploy to STG
-    needs: [build]
+    needs: [lint, build]
     # Deploy only staging (also on workflow_dispatch); the deploy secrets live in the environment.
     if: github.ref == 'refs/heads/staging'
     environment: staging
     runs-on: ubuntu-latest
-    # Download, wrangler and the upload take under 1 minute (as in dev.yml); the smoke test waits
-    # at most 75 s (45 s for the deploy marker to propagate, with the last poll ending at most
-    # 10 s later, then at most 2 attempts of 10 s for the 404 check). That leaves 45 s of the limit.
+    # Download, wrangler and the upload take under 1 minute (as in dev.yml).
     timeout-minutes: 3
+    # The marker of this deploy, for the job `verify`: a re-run of that job alone has a higher run_attempt than the
+    # deploy it checks, so it must not build the marker itself.
+    outputs:
+      deploy-id: ${{ steps.marker.outputs.deploy-id }}
     steps:
       # functions/ (the Pages Functions) is deployed from the checkout.
       - name: Checkout
@@ -129,13 +152,17 @@ jobs:
       - name: Install Wrangler
         run: npm install -g --no-audit --no-fund wrangler@4
 
-      # Marker file the verify step polls before checking the 404 response. Seeing this
+      # Marker file the job `verify` polls before checking the 404 response. Seeing this
       # deploy's marker at least once shows the new version is live somewhere at the edge --
-      # it does not prove the 404 check below was answered by that same edge node (see that
-      # step's comment). Includes run_attempt so a re-run of the same workflow run writes a
+      # it does not prove the 404 check was answered by that same edge node (see the comment
+      # of its step). Includes run_attempt so a re-run of the same workflow run writes a
       # distinct marker.
       - name: Write deploy marker
-        run: printf '%s' '${{ github.run_id }}-${{ github.run_attempt }}' > build/deploy-id.txt
+        id: marker
+        run: |
+          deploy_id='${{ github.run_id }}-${{ github.run_attempt }}'
+          printf '%s' "$deploy_id" > build/deploy-id.txt
+          echo "deploy-id=$deploy_id" >> "$GITHUB_OUTPUT"
 
       - name: Deploy to Cloudflare Pages (STG)
         env:
@@ -143,7 +170,18 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: wrangler pages deploy build --project-name=dfx-app-stg --branch=staging
 
+  # The check of the deployment, without its secrets. It runs only after a deploy that succeeded, and a red one fails the run.
+  verify:
+    name: Verify STG
+    needs: [deploy]
+    runs-on: ubuntu-latest
+    # The smoke test waits at most 75 s (45 s for the deploy marker to propagate, with the last
+    # poll ending at most 10 s later, then at most 2 attempts of 10 s for the 404 check).
+    timeout-minutes: 2
+    steps:
       - name: Verify missing assets return 404 (not the SPA fallback)
+        env:
+          EXPECTED_DEPLOY_ID: ${{ needs.deploy.outputs.deploy-id }}
         run: |
           # functions/[[path]].js + public/_routes.json turn a missing /static/* asset into a
           # plain 404 instead of the SPA fallback (index.html, status 200) that used to be
@@ -153,7 +191,7 @@ jobs:
           # not.
           #
           # First wait until THIS deploy is live at the custom domain (build/deploy-id.txt
-          # carries this run's id and attempt). Only then is the 404 check meaningful — an
+          # carries this run's id and the attempt that deployed). Only then is the 404 check meaningful — an
           # older deploy that already had the 404 fix would pass a path-only check without
           # ever validating the version just uploaded.
           #
@@ -170,9 +208,10 @@ jobs:
           # attempt then hits it regardless of which node answers; it gives no guarantee about
           # a regression still confined to a single node.
 
-          expected_deploy_id='${{ github.run_id }}-${{ github.run_attempt }}'
+          # Without a marker every answer would match an empty body, so the check fails (fail closed).
+          expected_deploy_id=${EXPECTED_DEPLOY_ID:?the deploy job gave no marker}
           marker_url='https://stg-app.dfx.swiss/deploy-id.txt'
-          # Budget inside the deploy job's 3 minutes: the marker may take up to 45 s to appear
+          # Budget inside this job's 2 minutes: the marker may take up to 45 s to appear
           # (propagation; the last poll ends at most 10 s later), then the 404 check gets
           # 2 attempts (at most 20 s). Together at most 75 s.
           marker_budget_seconds=45

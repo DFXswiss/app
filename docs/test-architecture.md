@@ -485,9 +485,10 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   `GET /v1/paymentLink/recipient` and the sticker links show a Lightning payment route to an anonymous caller only
   while its owner's `user_data.paymentLinksConfig` has `allowAnonymousInvoices: true`, a setting DFX staff store and no
   customer endpoint writes; `GET /v1/paymentLink/payment` with invoice parameters answers `403` without it. The
-  `/invoice` valid-recipient case, the `/invoice` case of a printed payer code that leads to `/pl` and the `/pl`
-  valid-lightning-parameter case of `e2e-stack/specs/payment-links.spec.ts` and the `/stickers` valid-route case of
-  `e2e-stack/specs/sepa-misc.spec.ts` set it with `openToAnonymousInvoices` (`e2e-stack/specs/fixtures/factories.ts`);
+  `/invoice` valid-recipient case, the `/invoice` case of a printed payer code that leads to `/pl`, the late-answer and
+  the recipient-and-back case of the merchant's `/invoice` and the `/pl` valid-lightning-parameter case of
+  `e2e-stack/specs/payment-links.spec.ts` and the `/stickers` valid-route case of `e2e-stack/specs/sepa-misc.spec.ts`
+  set it with `openToAnonymousInvoices` (`e2e-stack/specs/fixtures/factories.ts`);
   the `/invoice` valid-recipient case also checks that another owner's Lightning route without it is not recognized. The
   payer case lets the API create the invoice and its pending payment, then sets that payment to `Completed` with SQL,
   because the stack settles none, and expects the API's refusal; it does not prove that a real payment completes the
@@ -1643,6 +1644,15 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   `GET /v1/paymentLink/recipient` with a CHF merchant, a `404` or a `503`, `GET /v1/paymentLink/payment` with a quote or
   a `409`, and every other `**/v1/**` and `**/v2/**` call so the page renders without a live DFX API. A green run proves
   how the page looks for these answers; it does not prove that the API gives them.
+- **The late-answer case of the merchant's invoice page holds a real answer of the API.**
+  `e2e-stack/specs/payment-links.spec.ts` sends the `GET /v1/paymentLink/payment` of the first invoice to the real API
+  (`route.fetch()`) and delivers that same answer only after the one of the second invoice. A green run proves that the
+  page keeps the link of the invoice shown; it does not prove that the API ever answers in this order.
+- **The recipient-and-back case of the same page holds two real answers of the API.**
+  `e2e-stack/specs/payment-links.spec.ts` sends both `GET /v1/paymentLink/payment` of the same entries, before and after
+  the recipient was changed and changed back, to the real API and delivers each answer when the test says so. A green run
+  proves that the page asks again and shows a link only after the second answer; the currency of the recipient does not
+  change in it.
 - **The payment-link stack spec answers the place API itself for the SPAR merchant.**
   `e2e-stack/specs/payment-links.spec.ts` fulfils that same SPAR-Switzerland place URL with one
   synthetic SPAR shop, and answers every other place URL with HTTP 500, while the rest of that
@@ -4446,7 +4456,8 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   `src/__tests__/hardware-key-approve-screen.test.tsx` does so for the page that approves a YubiKey registered on the
   dashboard, with a stubbed signal `keySelfApproval`, stubbed approval routes, helper, browser prompt and open connection
   of the list; a green run proves which screen each answer, refusal code and new list leads to and that nothing of a
-  session stays or arrives late once the test's auth state holds another token. The other tab of its cases is a token
+  session stays or arrives late once the test's auth state holds another token. The signed-in account beside the list
+  comes from the real `SessionUserProvider` over a stubbed `getUser`. The other tab of its cases is a token
   written to or removed from `localStorage` by the test: they prove that the page's own sign-in and "Sign in again" leave
   that change as it is, not how a real second tab behaves. They do not prove that the API offers the routes, that
   a helper signs the namespace of the approval or that the approved key opens the dashboard.
@@ -4478,9 +4489,10 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
     P-256 public key and fingerprint, `signCount` 0, the YubiKey 5 AAGUID, placeholder attestation). The API verifies
     every assertion against that key.
 
-  **The WebAuthn ceremonies run against a second API process.** The API takes its WebAuthn origin from the first entry
-  of `SERVICES_URL`, which also builds every link the API writes (mail login, KYC, transaction status). The `api`
-  service keeps `http://frontend.e2e.test` there, so it has no WebAuthn origin. `api-webauthn` (`e2e-stack/compose.yml`)
+  **The WebAuthn ceremonies run against a second API process.** The API takes WebAuthn from the first entry
+  of `SERVICES_URL`, where that is https or localhost, and from the staff dashboard. That entry also builds every link
+  the API writes (mail login, KYC, transaction status). The `api` service keeps `http://frontend.e2e.test` there, so it
+  takes WebAuthn from the dashboard only (`http://localhost:3002`). `api-webauthn` (`e2e-stack/compose.yml`)
   is the same image on the same database with `SERVICES_URL=http://localhost:3001;http://frontend.e2e.test`, so its
   origin is the page the WebAuthn cases open and its RP ID `localhost`, with `CRON_ROLE=api` and
   `SQL_SYNCHRONIZE=false`. It trusts the root of a FIDO attestation test chain that every `scripts/up.sh` generates in
@@ -4517,7 +4529,8 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   when `proofFor` changes; `hardware-key-gate.test.tsx` re-renders one gate with another `proofFor` and
   `app-routes.test.tsx` checks the admin route's key.
 
-  No case of the spec skips. Outside describe 'approval by an admin' the cases run on processes that force the API
+  No case of the spec skips but the four approvals of a key registered on the dashboard (see `/hardware-key/approve`
+  below). Outside describe 'approval by an admin' the cases run on processes that force the API
   switch `hardwareKeyAdminApproval` off (`LOC_HARDWARE_KEY_ADMIN_APPROVAL=off` in `e2e-stack/env/api.env`), so no
   registration there waits for an approval;
   an Active key the harness plants is approved by default (`approvedAt` set, no admin of the run gave it), so it counts
@@ -4777,9 +4790,14 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
       once the page is in front its prompt starts by itself and the touch writes a second `hardware_key_login` row
       while the page stays loaded.
 
-    One case keeps the `api` service behind the page (a helper key, no WebAuthn credential): its registration options
-    answer `HardwareKeyWebAuthnUnavailable` (503), the explanation stays past the re-check of that screen without
-    offering the touch again, and the gate signs in by itself once the helper answers.
+    Two cases cover a key set up for the helper only (no WebAuthn credential) while the helper is down:
+    - in a browser without WebAuthn (the plain http app host, no stand-in), the explanation stays past the re-check of
+      that screen without offering a touch or asking a WebAuthn route, and the gate signs in by itself once the helper
+      answers;
+    - with the `api` service behind the page, the registration options answer, the registration from this page's origin
+      is refused with `HardwareKeyClientDataInvalid` (401) and stores nothing, the page says that it did not go through,
+      and the page opened again signs in through the helper once it runs. "Try again" on that screen offers the touch
+      again and does not ask the helper; the case does not press it.
 
   A pending session goes to the staff sign-in by itself (describe "pending session"): from the home page to the
   staff home, from `/buy` and from `/account` back to that page after the proof, with no `POST /v1/user/change` sent
@@ -4789,12 +4807,14 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   `/hardware-key` before the menu can be opened (`navigation.test.tsx` covers it).
   `/hardware-key/approve` (wallet 9440) proves the session through the helper, stays on the page and follows the signal
   `keySelfApproval` the run's API answers: without it the page says it is not available and calls no approval route,
-  with it the list is empty. Three cases on `api-approval` (wallets 9441 to 9443) register a YubiKey with the requests
-  the dashboard sends (`fixtures/hardware-key-dashboard.ts`, origin `http://localhost:3002`) and approve it on the page:
-  with two touches after a helper that cannot sign the approval, with one touch in a session proven in the browser and
-  through a helper that signs it; the database then names the owner as the approver, the list is empty and the key signs
-  in. In the second one the key is registered while the page is open and appears there without a reload, over the open
-  connection of the list. They skip while the API of the run does not send `keySelfApproval: true`, so such a run does not prove an
+  with it the list is empty. Four cases on `api-approval` (wallets 9441 to 9443 and 9445) register a YubiKey with the
+  requests the dashboard sends (`fixtures/hardware-key-dashboard.ts`, origin `http://localhost:3002`) and approve it on
+  the page: with two touches after a helper that cannot sign the approval, with one touch in a session proven in the
+  browser, and twice through a helper that signs it; the database then names the owner as the approver with the method
+  `Self`, the list is empty and the key signs in. In the second one the key is registered while the page is open and
+  appears there without a reload, over the open connection of the list. In the fourth one "Check again" follows the
+  choice: one read of the list, no approval request, no choice and no approval in the database; the key chosen again is
+  approved. They skip while the API of the run does not send `keySelfApproval: true`, so such a run does not prove an
   approval; every case records the position as `api:keySelfApproval=on|off`, and the others run in both. The case of the
   unproven role token (`api-switch-off`, wallet 9444) proves the way to the staff sign-in and back, or without the
   signal that nothing is offered. No case opens the real dashboard.
