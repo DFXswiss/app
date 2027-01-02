@@ -156,14 +156,15 @@ export function reviewFiat(
 // The value of `sats` (the whole sats of the typed amount) in the display currency for the amount step: asked
 // FIAT_VALUE_DEBOUNCE_MS after the amount last changed. Which amounts can be valued (format, at most 21 million BTC)
 // is wallet-api's decision: its refusal, like any failure, shows nothing. An answer for an older amount, currency or
-// blockchain is dropped. While `sats` is undefined (empty, invalid, Send everything) nothing is asked. A new `version`
-// (the live version, passkey-live.ts) asks again for the same amount at once: only a change of the amount waits. The value
-// before shows until an answer is in, and of answers that overtake each other the one asked last counts; a read that
-// still runs drops none, so events that never rest do not hold the value back.
+// blockchain is dropped. While `sats` is undefined (empty, invalid, Send everything) nothing is asked.
+// `live` (the live version of wallet-api's events, passkey-live.ts) asks for the value of the same amount again each
+// time it changes, so an open form never keeps the value of an old price: at once, because only a change of the amount
+// waits. The value before shows until an answer is in, also when it fails, and of answers that overtake each other the
+// one asked last counts; a read that still runs drops none, so events that never rest do not hold the value back.
 export function useFiatValue(
   fiat: SendFiat | undefined,
   sats: string | undefined,
-  version = 0,
+  live?: number,
 ): ShownFiatValue | undefined {
   const [shown, setShown] = useState<{ key: string; value: ShownFiatValue }>();
   // The page builds `load` anew on every render; only the amount, the currency and the blockchain start a request.
@@ -210,7 +211,7 @@ export function useFiatValue(
       clearTimeout(timer);
     };
   }, [key]);
-  useEffect(() => askRef.current?.(), [version]);
+  useEffect(() => askRef.current?.(), [live]);
 
   return shown !== undefined && shown.key === key ? shown.value : undefined;
 }

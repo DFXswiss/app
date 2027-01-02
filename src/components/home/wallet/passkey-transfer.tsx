@@ -78,6 +78,7 @@ import {
   PAYMENT_NOT_FINAL,
   PAYMENT_NOT_FINAL_HINT,
   PAYMENT_NOT_FINAL_STATUS,
+  PAYMENT_OPEN_HINT,
   PAYMENT_REFUSED,
   PAYMENT_RESUBMIT_HINT,
   keptPaymentTxid,
@@ -122,6 +123,7 @@ import {
   type EntryUnit,
 } from './passkey-fiat-amount';
 import { PASSKEY_ERROR_FUNDS } from './passkey-error-text';
+import { liveVersionPolled, noteNews } from './passkey-live';
 import type { WalletCurrency } from './passkey-price';
 
 export type ReceiveFamily = 'evm' | 'bitcoin' | 'spark';
@@ -174,6 +176,15 @@ export function refusalRemedy(error: unknown): RefusalRemedy | undefined {
   if (FEE_REFUSALS.includes(code)) return 'fee';
   if (RATE_REFUSALS.includes(code)) return 'rate';
   return AMOUNT_REFUSALS.includes(code) ? 'amount' : undefined;
+}
+
+// `max` of wallet-api's refusal of an amount that needs more inputs than one payment takes (TooManyInputs): the highest
+// amount one payment can send, in sats.
+export function highestAmountOf(error: unknown): string | undefined {
+  const max = (error as { max?: unknown } | null | undefined)?.max;
+  return passkeyErrorCode(error) === 'TooManyInputs' && Number.isSafeInteger(max) && (max as number) > 0
+    ? String(max)
+    : undefined;
 }
 
 export function isLowerFeeRefusal(error: unknown): boolean {
@@ -471,6 +482,7 @@ export const FEE_FALLBACK_NOTE = '{{from}} is not possible for this amount, so {
 export const FEE_ESTIMATE_CHANGED_NOTE =
   'The estimate for {{option}} is now {{rate}} sat/vB. Choose {{option}} again to use it.';
 export const CHANGE_AMOUNT = 'Change amount';
+export const SEND_HIGHEST = 'Send the highest possible amount: {{amount}}';
 // Under the Custom field while the payment on the review does not have the rate in the field yet (switch
 // walletCustomFee); it describes the disabled Confirm and send.
 export const CUSTOM_APPLY_HINT = 'Apply the fee rate to update the payment.';
@@ -578,7 +590,7 @@ function BankMark(): JSX.Element {
 const CAMERA_DESK_INSET = 24;
 const CAMERA_PHONE_MAX_WIDTH = 640;
 const CAMERA_SURFACE =
-  'passkey-camera-surface relative flex min-h-0 w-full flex-col overflow-hidden text-dfxBlue-800 max-sm:rounded-none sm:rounded-[20px]';
+  'relative flex min-h-0 w-full flex-col overflow-hidden text-dfxBlue-800 max-sm:rounded-none sm:rounded-[20px]';
 // Inside a sheet no scrollport is measured: the surface takes this height, so the stage (a size container) has one.
 const CAMERA_CONTAINED = 'h-[min(560px,70dvh)] rounded-[20px]';
 
@@ -909,18 +921,22 @@ function CameraSurface({
   children,
   scrollRef,
   className,
+  inline,
 }: {
   children: ReactNode;
   scrollRef?: RefObject<HTMLDivElement | null>;
   className?: string;
+  inline: boolean;
 }): JSX.Element {
+  // The styles make a `passkey-camera-surface` outside a sheet the whole page in the glass design.
+  const kind = inline ? 'passkey-camera-panel' : 'passkey-camera-surface';
   const panelRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => bindCameraSurface(scrollRef?.current, panelRef.current), [scrollRef]);
   return (
     <div
       data-testid="passkey-send-camera"
       ref={panelRef}
-      className={className ? `${CAMERA_SURFACE} ${className}` : CAMERA_SURFACE}
+      className={`${kind} ${CAMERA_SURFACE}${className ? ` ${className}` : ''}`}
     >
       {children}
     </div>
@@ -1701,6 +1717,7 @@ export function PasskeyRecipientCapture({
   onSelect,
   busy = false,
   contained = false,
+  inline = false,
   texts = SEND_RECIPIENT_TEXTS,
   notices,
   tiles,
@@ -1714,6 +1731,8 @@ export function PasskeyRecipientCapture({
   onSelect: (value: string) => void;
   busy?: boolean;
   contained?: boolean;
+  // With `contained`: one part of a page that goes on around it, so the camera never becomes the page itself.
+  inline?: boolean;
   texts?: RecipientCaptureTexts;
   notices?: ReactNode;
   tiles?: ReactNode;
@@ -2009,7 +2028,7 @@ export function PasskeyRecipientCapture({
   const cameraOff = cameraState !== 'live';
 
   return (
-    <CameraSurface scrollRef={scrollRef} className={contained ? CAMERA_CONTAINED : undefined}>
+    <CameraSurface scrollRef={scrollRef} className={contained ? CAMERA_CONTAINED : undefined} inline={inline}>
       <div className={CAMERA_STAGE}>
         {!cameraOff ? (
           <div
@@ -2167,8 +2186,13 @@ export function PasskeySendPanel({
   sellBusy = false,
   network,
   availableSats,
+  availableOnly = false,
+  reviewStatus,
+  reviewDetails,
+  settled,
+  sentStatus,
   dfxUnreachable = false,
-  fiat,
+  fiat: fiatNow,
   checkDestination,
   lightning,
   lightningResume = false,
@@ -2178,12 +2202,18 @@ export function PasskeySendPanel({
   form = false,
   onFit,
   onReceive,
-  live = 0,
+  live,
+  estimatesInReview = false,
 }: {
-  // The live version of the open wallet (passkey-live.ts). wallet-api sends no event for new fees and prices, but asks
-  // its clients to load everything again on every `ready`: each new version reads both again. An amount typed in a
-  // currency keeps its price, and a prepared payment keeps its fee.
+  // The live version of wallet-api's events (useLiveVersion of passkey-live.ts). wallet-api sends no event for new fees
+  // and prices: a view that passes it has its fees, its prices and the value of the typed amount read again each time it
+  // changes; without it they are read once. An amount typed in a currency keeps its price, and a prepared payment keeps
+  // its fee and its currency.
   live?: number;
+  // The fees are read with each live version also while a payment is prepared, reviewed or sent: its review offers the
+  // newest estimates beside the rate the payment pays, and says when the one of its option moved. Without it a prepared
+  // payment is left alone: nothing is read and no answer is taken until the form shows again.
+  estimatesInReview?: boolean;
   // A payment a hardware wallet signs: what the review shows while the payment is confirmed, signed and sent, and the
   // Back of that step, which ends the payment instead of leaving it to run behind the page. `onForm`: Back led from the
   // review, or from the outcome of the payment, to the amount form.
@@ -2224,6 +2254,16 @@ export function PasskeySendPanel({
   sellBusy?: boolean;
   network?: PasskeyBitcoinNetwork;
   availableSats?: string;
+  // `availableSats` is what one payment can send at most, not the balance: the form refuses more in every unit.
+  availableOnly?: boolean;
+  // A payment that is signed step by step on the review: what the review says of it, above the payment and below it.
+  reviewStatus?: ReactNode;
+  reviewDetails?: ReactNode;
+  // The payment whose submit failed here, once wallet-api lists it as sent: its outcome takes the place of the failure.
+  settled?: SendResult;
+  // What a view that follows its payment itself knows of it now, for the outcome; null where nothing can be said of it.
+  // Undefined: the panel follows the payment in the account of the open wallet (useSubmittedPayment).
+  sentStatus?: string | null;
   dfxUnreachable?: boolean;
   // Switch walletFiatValues: the display currency and wallet-api's value route. Without it no fiat value shows.
   fiat?: SendFiat;
@@ -2260,7 +2300,7 @@ export function PasskeySendPanel({
   // currencies. `fiatUnit` is the currency the amount is typed in (`unit` then stays BTC, so review and result show
   // BTC), `keptSats` the sats a unit switch converted while the field still holds its text, `frozenSats` the sats
   // Continue asked the review for. Off, none of them is set and the amount step works as before.
-  const fiatAmount = FeatureFlags.walletFiatAmount && btcAmount && fiat !== undefined;
+  const fiatAmount = FeatureFlags.walletFiatAmount && btcAmount && fiatNow !== undefined;
   const [fiatUnit, setFiatUnit] = useState<WalletCurrency>();
   const [keptSats, setKeptSats] = useState<{ text: string; sats: string }>();
   const [frozenSats, setFrozenSats] = useState<string>();
@@ -2309,6 +2349,17 @@ export function PasskeySendPanel({
     if (progress?.status === 'failed') return 'send-failed';
     return formFirst ? 'amount' : 'camera';
   });
+  // A view that passes `live` reads its display currency again on each live version. The form follows it at once; a
+  // payment that is prepared, reviewed, being sent or shown with its outcome keeps the currency it was prepared in, so
+  // its values never change under the review. Without `live` the currency is the one passed, as before.
+  const formShown = stage === 'camera' || stage === 'amount';
+  const heldCurrencyRef = useRef(fiatNow?.currency);
+  if (live === undefined || formShown || fiatNow === undefined) heldCurrencyRef.current = fiatNow?.currency;
+  const heldCurrency = heldCurrencyRef.current;
+  const fiat =
+    fiatNow !== undefined && heldCurrency !== undefined && heldCurrency !== fiatNow.currency
+      ? { ...fiatNow, currency: heldCurrency }
+      : fiatNow;
   // What wallet-api answered for the text that is paid over Lightning; undefined for a payment of before.
   const [handover, setHandover] = useState<WalletDestination>();
   const [payLink, setPayLink] = useState<OpenCryptoPayLink>();
@@ -2345,6 +2396,8 @@ export function PasskeySendPanel({
   // amount for 'fee' and 'amount', so the screen is never a dead end. 'sent' keeps neither, and no Try again: the payment
   // is out, and every one of them would prepare a second one.
   const [prepareRemedy, setPrepareRemedy] = useState<RefusalRemedy>();
+  // The highest amount one payment can send, in sats, where wallet-api names it with its refusal (highestAmountOf).
+  const [highestSats, setHighestSats] = useState<string>();
   // The preselected fee that could not pay the amount and the lower option the payment was prepared at instead.
   const [feeFallback, setFeeFallback] = useState<{ from: FeeChoice; to: FeeChoice }>();
   // Whether the person chose the fee (a fee option, Custom, or a restored payment): only the preselected fee falls back.
@@ -2408,15 +2461,29 @@ export function PasskeySendPanel({
     progressStatusRef.current = progress?.status;
   }, [progress]);
 
-  // The fees on opening the panel and with every live version. Of reads that overtake each other the one asked last
-  // counts; a failed one keeps the fees already shown. Answers the fees that count then, so a read that a later one
-  // overtook hands on the later fees, never its own; it fails only while nothing newer is in. `during`: the fees that
-  // counted since the running prepare started, kept only until that prepare is settled or given up.
-  const feeReads = useRef<{ asked: number; shown: number; fees?: SendFees; during?: SendFees[] }>({
+  useEffect(() => {
+    if (settled === undefined || stage !== 'send-failed') return;
+    setSendError(undefined);
+    setSubmitFailure(undefined);
+    setResult(settled);
+    setStage('done');
+  }, [settled?.txid, stage]);
+
+  // Every read of the fees: the one of opening the panel, the one of each live version, the one before a prepare and the
+  // one before the confirmation of a payment a device signs. Of reads that overtake each other the one asked last counts;
+  // a failed one keeps the fees already shown. Answers the fees that count then, so a read that a later one overtook
+  // hands on the later fees, never its own; it fails only while nothing newer is in. `during`: the fees that counted
+  // since the running prepare started, kept only until that prepare is settled or given up. `owed`: a live read that
+  // failed, or one that was ended on its way, is asked again when the form shows next.
+  const feeReads = useRef<{ asked: number; shown: number; owed: boolean; fees?: SendFees; during?: SendFees[] }>({
     asked: 0,
     shown: 0,
+    owed: false,
   });
-  async function readFees(): Promise<SendFees | undefined> {
+  // The fees as they were last answered: fees that only the safety poll brought, in place of others shown, are logged as
+  // a defect of the event path (noteNews; CONTRIBUTING.md, hard rule on events, point 6).
+  const feeNews = useRef<string | undefined>(undefined);
+  async function readFees(polled = false): Promise<SendFees | undefined> {
     const reads = feeReads.current;
     const own = ++reads.asked;
     try {
@@ -2424,6 +2491,7 @@ export function PasskeySendPanel({
       if (own > reads.shown) {
         Object.assign(reads, { shown: own, fees: next });
         reads.during?.push(next);
+        noteNews(feeNews, JSON.stringify(next), polled);
         setFees(next);
         setFeesFailed(false);
       }
@@ -2432,21 +2500,48 @@ export function PasskeySendPanel({
     }
     return reads.fees;
   }
-  useEffect(() => {
-    readFees().catch(() => {
-      if (feeReads.current.shown === 0) setFeesFailed(true);
-    });
-  }, [live]);
+  // Ends every read on its way: none of their answers counts.
+  function dropFeeReads(): void {
+    const reads = feeReads.current;
+    if (reads.shown < reads.asked) reads.owed = true;
+    reads.shown = reads.asked;
+  }
+  function feesUnread(): void {
+    if (feeReads.current.fees === undefined) setFeesFailed(true);
+  }
 
-  useEffect(
-    () => () => {
-      sendGenerationRef.current += 1;
+  useEffect(() => {
+    readFees().catch(feesUnread);
+    return () => {
+      dropFeeReads();
       feeReads.current.during = undefined;
+      sendGenerationRef.current += 1;
       decideRef.current?.(false);
       decideRef.current = undefined;
-    },
-    [],
-  );
+    };
+  }, []);
+
+  // The fees with each new live version (`live`, `estimatesInReview`): the version they were asked for last, and the one
+  // whose fees are in.
+  const feesVersion = useRef({ asked: live, shown: live });
+  useEffect(() => {
+    const reads = feeReads.current;
+    const version = feesVersion.current;
+    if (live === undefined || (version.asked === live && !(reads.owed && formShown))) return;
+    if (!formShown && !estimatesInReview) return;
+    const polled = version.shown !== live && liveVersionPolled();
+    version.asked = live;
+    reads.owed = false;
+    readFees(polled).then(
+      () => {
+        if (version.asked === live && !reads.owed) version.shown = live;
+      },
+      () => {
+        reads.owed = true;
+        feesUnread();
+      },
+    );
+  }, [live, stage]);
 
   // The prices of one bitcoin in the display currencies (switch walletFiatAmount), asked on the amount step only. An
   // amount that stands in a currency holds them: its BTC never move under the user's hands.
@@ -2472,7 +2567,7 @@ export function PasskeySendPanel({
   // new conversion at a later price.
   const satsAmount = frozenSats !== undefined && stage !== 'amount' ? frozenSats : liveSats;
   // With the switch the amount step refuses more than the balance in every unit (wallet-api still decides the rest).
-  const overBalance = fiatAmount && stage === 'amount' && exceedsBalance(liveSats, availableSats);
+  const overBalance = (fiatAmount || availableOnly) && stage === 'amount' && exceedsBalance(liveSats, availableSats);
   // An amount below the dust limit of the recipient's output type cannot be sent: it is refused here, not at prepare,
   // in every unit (the sats the typed amount names).
   const dustLimit = destination.trim() === '' ? undefined : recipientDustLimit(destination.trim(), network);
@@ -2727,6 +2822,9 @@ export function PasskeySendPanel({
     feeReads.current.during = undefined;
     let shown: SendReview | undefined;
     confirmedRef.current = false;
+    // A view that follows the live version on the form only leaves a prepared payment alone: no read of the fees that is
+    // still on its way, the one of opening the panel either, may change the options under its review.
+    if (live !== undefined && !estimatesInReview) dropFeeReads();
     setSendError(undefined);
     setSubmitFailure(undefined);
     setFeeFallback(undefined);
@@ -2825,6 +2923,7 @@ export function PasskeySendPanel({
         settleEstimate(rate);
         setPrepareFinal(paymentRefusal(caught)?.retryable === false);
         setPrepareRemedy(refusalRemedy(caught));
+        setHighestSats(highestAmountOf(caught));
         setStage('review-error');
       }
     }
@@ -2940,6 +3039,16 @@ export function PasskeySendPanel({
     );
   }
   const estimateChanged = estimateMoved(newEstimate);
+
+  // The amount wallet-api named as the highest one payment can send, in place of the refused one.
+  function sendHighest(sats: string): void {
+    setSendMax(false);
+    setFiatUnit(undefined);
+    setKeptSats(undefined);
+    setAmount(amountText(sats, unit, separator));
+    if (fiatAmount) setFrozenSats(sats);
+    void prepareSend(startFeeRate(), sats);
+  }
 
   function changeFee(choice: SendFeeRate): void {
     // The rate of a review that can no longer be confirmed (reviewStale) prepares again, and so does the chosen option
@@ -3211,9 +3320,12 @@ export function PasskeySendPanel({
   // A kept payment whose outcome is not known is followed too, from the moment it is kept, by the transaction it was
   // prepared as (keptPaymentTxid): wallet-api's row of it says that the payment was sent, and the page shows it as sent
   // without Try again. The hook repeats a failed read of that row and reads it on every live event. The page of a device
-  // account reads that account itself and hands its row in (submittedRow): the hook then reads nothing.
-  const keptTxid = stage === 'send-failed' ? keptPaymentTxid(submitFailure) : undefined;
-  const followedTxid = stage === 'done' ? result?.txid : keptTxid;
+  // account reads that account itself and hands its row in (submittedRow): the hook then reads nothing. A view that
+  // follows its payment itself says what became of it (`sentStatus`, `settled`): the account of the open wallet, which
+  // the hook reads, does not list it.
+  const followsItself = sentStatus !== undefined;
+  const keptTxid = stage === 'send-failed' && !followsItself ? keptPaymentTxid(submitFailure) : undefined;
+  const followedTxid = stage === 'done' && !followsItself ? result?.txid : keptTxid;
   const ownRow = useSubmittedPayment(submittedRow ? undefined : followedTxid);
   const followed = submittedRow && followedTxid !== undefined ? submittedRow(followedTxid) : ownRow;
   const arrivedTxid = keptTxid === undefined ? undefined : followed?.txid;
@@ -3237,13 +3349,14 @@ export function PasskeySendPanel({
     // a refusal by the network (outcomeOpen): the payment does not reach its recipient.
     const cancel = followed?.cancellation?.state;
     const cancelling = cancel === 'pending' || cancel === 'cancelled';
-    const notFinal = !cancelling && sentNotFinal(followed);
+    const notFinal = followsItself ? sentStatus === PAYMENT_NOT_FINAL_STATUS : !cancelling && sentNotFinal(followed);
+    const openHint = t(followsItself ? PAYMENT_OPEN_HINT : PAYMENT_NOT_FINAL_HINT);
     // Once a block holds the payment, or a version that took its place, or the payment is being or was cancelled, the
     // page names that state as the history does.
     const settled =
       followed && (cancelling || ['confirmed', 'replaced'].includes(followed.status)) ? followed : undefined;
     const waiting = settled ? outgoingTitle(settled) : 'Waiting for confirmation';
-    const state = t(notFinal ? PAYMENT_NOT_FINAL_STATUS : waiting);
+    const state = t(sentStatus ?? (notFinal ? PAYMENT_NOT_FINAL_STATUS : waiting));
     // The heading and the check mark follow the same state as the status: a payment that is being or was cancelled is
     // named by its cancellation, without the check mark, never as «Payment sent». A payment whose faster version is in
     // a block (`replaced` without a cancellation that is done) reached its recipient and keeps heading and check.
@@ -3268,7 +3381,7 @@ export function PasskeySendPanel({
           }
           notice={
             notFinal ? (
-              <p role="alert">{t(PAYMENT_NOT_FINAL_HINT)}</p>
+              <p role="alert">{openHint}</p>
             ) : result.alreadySubmitted ? (
               <p>{t('This payment was already submitted.')}</p>
             ) : null
@@ -3288,7 +3401,7 @@ export function PasskeySendPanel({
               value: shownAmount(review.fee),
               sub: doneFiat && feeFiat(doneFiat),
             },
-            { label: t('Status'), value: state },
+            ...(sentStatus === null ? [] : [{ label: t('Status'), value: state }]),
             {
               label: t('Transaction ID'),
               value: result.txid,
@@ -3317,7 +3430,7 @@ export function PasskeySendPanel({
         notice={
           notFinal ? (
             <p role="alert" className="text-sm leading-[1.43] text-dfxBlue-800">
-              {t(PAYMENT_NOT_FINAL_HINT)}
+              {openHint}
             </p>
           ) : result.alreadySubmitted ? (
             <p className="text-sm leading-[1.43] text-dfxBlue-800">{t('This payment was already submitted.')}</p>
@@ -3328,10 +3441,7 @@ export function PasskeySendPanel({
             label: t('To'),
             value: <SendDoneAddress address={review.destination} />,
           },
-          {
-            label: t('Status'),
-            value: <span>{state}</span>,
-          },
+          ...(sentStatus === null ? [] : [{ label: t('Status'), value: <span>{state}</span> }]),
           {
             label: t('Transaction'),
             value: (
@@ -3436,16 +3546,29 @@ export function PasskeySendPanel({
       />
     );
     const changeAmount = (
-      // The amount step with the amount kept, as Back does; named for what it is for on this screen.
-      <button
-        type="button"
-        className={quiet}
-        disabled={refreshingReview}
-        data-testid="passkey-send-change-amount"
-        onClick={backToAmount}
-      >
-        {t(CHANGE_AMOUNT)}
-      </button>
+      <>
+        {highestSats !== undefined ? (
+          <button
+            type="button"
+            className={primary}
+            disabled={refreshingReview}
+            data-testid="passkey-send-highest"
+            onClick={() => sendHighest(highestSats)}
+          >
+            {t(SEND_HIGHEST, { amount: shownAmount(highestSats) })}
+          </button>
+        ) : null}
+        {/* The amount step with the amount kept, as Back does; named for what it is for on this screen. */}
+        <button
+          type="button"
+          className={quiet}
+          disabled={refreshingReview}
+          data-testid="passkey-send-change-amount"
+          onClick={backToAmount}
+        >
+          {t(CHANGE_AMOUNT)}
+        </button>
+      </>
     );
     return (
       <ReviewFrame
@@ -3564,6 +3687,7 @@ export function PasskeySendPanel({
             <b className="font-semibold">{t(SEND_FALLBACK_TITLE)}</b> {t(SEND_FALLBACK_REASONS[onChainFallback])}
           </p>
         ) : null}
+        {review ? reviewStatus : null}
         {stage === 'review' && feeFallback ? (
           <p role="status" data-testid="passkey-send-fee-fallback" className="text-sm leading-[1.43] text-dfxBlue-800">
             {t(FEE_FALLBACK_NOTE, { from: t(FEE_LABELS[feeFallback.from]), to: t(FEE_LABELS[feeFallback.to]) })}
@@ -3810,6 +3934,7 @@ export function PasskeySendPanel({
             ) : (
               <SendLines lines={rows.map(([label, value]) => ({ label, value }))} />
             )}
+            {reviewDetails}
             {highFee.length > 0 ? (
               // A warning, not a refusal: the payment can be sent once the user confirms the fee explicitly.
               <div

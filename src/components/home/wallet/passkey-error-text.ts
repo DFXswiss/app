@@ -365,6 +365,33 @@ export const PASSKEY_ERROR_PROOF_INVALID =
 export const PASSKEY_ERROR_PROOF_REQUIRED =
   'This wallet is not confirmed for this account. Confirm it with its key to send.';
 export const PASSKEY_ERROR_WALLET_NOT_LOADED = 'This wallet could not be loaded. Please try again.';
+// The sentences of the 2-of-3 multisig wallets of own keys (/wallet/ultra, docs/multisig-wallets.md).
+export const PASSKEY_ERROR_NOT_IN_WALLET = 'This BitBox02 is not part of this wallet.';
+export const PASSKEY_ERROR_DEVICE_REPEATED =
+  'This BitBox02 is already part of the wallet. Unplug it and connect another one.';
+export const PASSKEY_ERROR_DEVICE_SIGNED = 'This BitBox02 has already signed. Unplug it and connect another one.';
+export const PASSKEY_ERROR_KEYS_OF_ONE_DEVICE = 'Two keys of this wallet belong to the same device.';
+export const PASSKEY_ERROR_MULTISIG_ONLY = 'Only a 2-of-3 native segwit multisig can be added: wsh(sortedmulti(2, …)).';
+export const PASSKEY_ERROR_KEY_ORIGIN =
+  'Each key of the wallet needs its origin, for example [fingerprint/48h/0h/0h/2h].';
+export const PASSKEY_ERROR_KEY_ORIGIN_TEST =
+  'Each key of the wallet needs its origin, for example [fingerprint/48h/1h/0h/2h].';
+export const PASSKEY_ERROR_SECOND_PROOF =
+  'Another wallet account uses this wallet. Confirm with a second key to move it.';
+export const PASSKEY_ERROR_MULTISIG_LIMIT =
+  'This account already has the most multisig wallets. Remove one to add another.';
+export const PASSKEY_ERROR_PAYMENT_NOT_ENTERED = 'This payment does not match what you entered. Nothing was signed.';
+export const PASSKEY_ERROR_PAYMENT_PREPARED =
+  'Another payment of this wallet is prepared. Discard it before you start a new one.';
+export const PASSKEY_ERROR_PAYMENT_OPEN =
+  'An earlier payment of this wallet was not accepted by the Bitcoin network and can still be confirmed. No new payment can be started until it is confirmed or replaced.';
+// Those the pages throw themselves; the others come from the codes below.
+export const PASSKEY_MULTISIG_ERROR_TEXTS: readonly string[] = [
+  PASSKEY_ERROR_DEVICE_REPEATED,
+  PASSKEY_ERROR_PAYMENT_NOT_ENTERED,
+  PASSKEY_ERROR_PAYMENT_PREPARED,
+  PASSKEY_ERROR_PAYMENT_OPEN,
+];
 export const PASSKEY_DEVICE_ERROR_TEXTS: readonly string[] = [
   'No device was selected. Connect your device and try again.',
   'You declined on the BitBox02. Nothing was signed or stored.',
@@ -381,6 +408,7 @@ export const PASSKEY_DEVICE_ERROR_TEXTS: readonly string[] = [
 // Texts the wallet modules throw as `new Error(text)` themselves. Only these messages reach the screen as they are.
 export const PASSKEY_APP_ERROR_TEXTS: readonly string[] = [
   ...PASSKEY_DEVICE_ERROR_TEXTS,
+  ...PASSKEY_MULTISIG_ERROR_TEXTS,
   PASSKEY_ERROR_FOREIGN_DEVICE,
   PASSKEY_ERROR_SEED_MISMATCH,
   PASSKEY_ERROR_PAYMENT_MISMATCH,
@@ -439,7 +467,7 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   NetworkModeRequiresExpertMode: null,
   SettingsEmpty: null,
   DescriptorInvalid: null,
-  DescriptorNotRegistered: null,
+  DescriptorNotRegistered: PASSKEY_ERROR_WALLET_NOT_LOADED,
   // The addresses of a request do not come from one registered descriptor of the account (422): the app has to fix
   // the request, waiting does not help.
   DerivationUnknown: null,
@@ -511,7 +539,7 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   // Too many submits in a short time (429); BitcoinSend retries it and then reports submit-unknown.
   SubmitRateLimited: PASSKEY_ERROR_RATE_LIMITED,
   TooManyAddresses: PASSKEY_ERROR_TOO_MANY_ADDRESSES,
-  TooManyDescriptors: null,
+  TooManyDescriptors: PASSKEY_ERROR_MULTISIG_LIMIT,
   TooManyInputs: PASSKEY_ERROR_TOO_MANY_INPUTS,
   TooManyUnconfirmedAncestors: PASSKEY_ERROR_UNCONFIRMED_CHAIN,
   TransactionInvalid: null,
@@ -603,6 +631,9 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   ProofInvalid: PASSKEY_ERROR_PROOF_INVALID,
   ProofRateLimited: PASSKEY_ERROR_RATE_LIMITED,
   ProofRequired: PASSKEY_ERROR_PROOF_REQUIRED,
+  // Listed by @dfx.swiss/core 2.0.0-beta.18 (DFXswiss/packages#440): the key sets of /wallet/ultra.
+  KeyFingerprintRepeated: PASSKEY_ERROR_KEYS_OF_ONE_DEVICE,
+  SecondProofRequired: PASSKEY_ERROR_SECOND_PROOF,
   WalletSeedExists: null,
   // Listed by @dfx.swiss/core of DFXswiss/packages#325: wallet-api's refusals of a descriptor wallet.
   DescriptorChecksumInvalid: PASSKEY_ERROR_DESCRIPTOR_CHECKSUM,
@@ -726,11 +757,8 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   AssetWithoutPrice: null,
   // A `swap` of a prepare that wallet-api refuses, as SaleInvalid for a `sale`.
   SwapInvalid: null,
-  // The key proofs of a wallet of several own keys (docs/own-key-wallets.md), which the app does not offer yet. Their own
-  // texts come with it; until then the general sentence shows and the code goes to the diagnostic. The codes of the proof
-  // of a device account (ProofInvalid, ProofRateLimited, ProofRequired) stand above.
-  KeyFingerprintRepeated: null,
-  SecondProofRequired: null,
+  // The key proofs of a wallet of own keys (ProofRequired, SecondProofRequired, KeyFingerprintRepeated, ProofInvalid,
+  // ProofRateLimited) have their own texts above, with the wallets of own keys.
 };
 
 // Every `WalletError.code` of @dfx.swiss/wallet (DFXswiss/packages, packages/wallet/src/util/errors.ts and its
@@ -962,14 +990,9 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   // (DEFERRING_CODES, and the gate's own texts in passkeyErrorText).
   'spark-send-cancelled': PASSKEY_ERROR_CANCELLED,
   'confirmation-failed': PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED,
-  // The same versions, for functions the app does not offer yet: the 2-of-3 wallet of own keys and the EVM signer.
-  'combine-mismatch': null,
-  'multisig-already-signed': null,
-  'multisig-key-origin-missing': null,
-  'multisig-key-repeated': null,
-  'multisig-not-supported': null,
-  'multisig-signer-unknown': null,
-  'multisig-wallet-key-missing': null,
+  // The same versions, for a function the app does not offer yet: the EVM signer. The codes of the device account, of
+  // its receive address and of the 2-of-3 wallet of own keys have their texts below; the hardware page words the codes
+  // of a device itself (device-transport.ts).
   'evm-access-list': null,
   'evm-call-data-length': null,
   'evm-contract-creation': null,
@@ -1069,10 +1092,20 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   'sign-check-refused': PASSKEY_ERROR_SIGN_CHECK_REFUSED,
   // Added in @dfx.swiss/wallet 2.0.0-beta.25 (DFXswiss/packages#439), the device account. The connected BitBox02 is not
   // the account of the wallet; the receive address wallet-api names is not the one this device derives, or is used
-  // already. `confirmation-failed` of a signed payment stands above: the send offers the confirmation again.
+  // already. The failed second confirmation of a signed payment (`confirmation-failed`) has its text above.
   'account-mismatch': PASSKEY_ERROR_FOREIGN_DEVICE,
   'receive-address-mismatch': PASSKEY_ERROR_WALLET_NOT_LOADED,
   'receive-address-used': PASSKEY_ERROR_WALLET_NOT_LOADED,
+  // Added in @dfx.swiss/wallet 2.0.0-beta.28 (DFXswiss/packages#440), the 2-of-3 multisig wallets of own keys: what the
+  // package reads of a descriptor or of the keys of a setup, a signer that is no key of the wallet or has signed already,
+  // and a combine answer that counts other signatures than this device verified (nothing is submitted then).
+  'multisig-not-supported': PASSKEY_ERROR_MULTISIG_ONLY,
+  'multisig-key-origin-missing': PASSKEY_ERROR_KEY_ORIGIN,
+  'multisig-key-repeated': PASSKEY_ERROR_KEYS_OF_ONE_DEVICE,
+  'multisig-wallet-key-missing': null,
+  'multisig-signer-unknown': PASSKEY_ERROR_NOT_IN_WALLET,
+  'multisig-already-signed': PASSKEY_ERROR_DEVICE_SIGNED,
+  'combine-mismatch': PASSKEY_ERROR_NOT_SENT,
   // Added between @dfx.swiss/wallet 2.0.0-beta.37 and 2.0.0-beta.48, for EVM payments, which the app does not offer yet:
   // the general sentence shows and the code goes to the diagnostic.
   'evm-estimate-timeout': null,

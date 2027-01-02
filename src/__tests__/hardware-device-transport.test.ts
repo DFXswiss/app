@@ -208,6 +208,7 @@ describe('hardware device transport', () => {
     [walletError('hardware-sdk-unavailable'), 'unavailable'],
     [walletError('hardware-firmware-outdated'), 'firmware'],
     [walletError('hardware-invalid-message'), 'message'],
+    [walletError('hardware-not-selected'), 'cancelled'],
     // Only the BitBox02 tells a refusal typed on the device from a closed chooser.
     [Object.assign(walletError('hardware-cancelled'), { device: 'bitbox02' }), 'declined'],
     [Object.assign(walletError('hardware-cancelled'), { device: 'ledger' }), 'cancelled'],

@@ -4,6 +4,7 @@ Ledger, Trezor and BitBox02 accounts sit beside the DFX Web Wallet under `/walle
 account**: it receives and sends. An account of a Ledger or a Trezor, and an account key pasted in the wallet list, is
 watch-only: it shows its balance, its history and its receive address. IDs without a file (SWI, PLT, POP, RCV, API, PKG)
 are items of `docs/own-key-wallets.md`, which specifies the rules the multisig wallets share with this page.
+The 2-of-3 multisig wallets of the user's own keys are in `docs/multisig-wallets.md`.
 
 ## When the page offers what
 

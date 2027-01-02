@@ -102,6 +102,7 @@ describe.each([
     const tree = (live: number) => (
       <PasskeySendPanel
         live={live}
+        estimatesInReview
         loadFees={fees}
         send={send}
         resubmit={() => resubmits.wait}
@@ -310,7 +311,7 @@ describe('the fee answers of a long stream of live updates', () => {
     const step = { report: jest.fn(), setBack: (handler?: () => void) => (back = handler), setBusy: jest.fn() };
     const tree = (live: number) => (
       <SendPageStepContext.Provider value={step as never}>
-        <PasskeySendPanel live={live} loadFees={fees} send={send} onDone={jest.fn()} network="regtest" />
+        <PasskeySendPanel live={live} estimatesInReview loadFees={fees} send={send} onDone={jest.fn()} network="regtest" />
       </SendPageStepContext.Provider>
     );
     const { rerender } = render(tree(0));

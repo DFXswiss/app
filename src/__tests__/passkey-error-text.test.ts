@@ -8,6 +8,7 @@ import {
   lastUnshownErrorCode,
   markPasswordConfirmation,
   PASSKEY_APP_ERROR_TEXTS,
+  PASSKEY_MULTISIG_ERROR_TEXTS,
   PASSKEY_DEVICE_ERROR_TEXTS,
   PASSKEY_ERROR_CONFIRMATION_REQUIRED,
   PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED,
@@ -872,7 +873,12 @@ describe('texts', () => {
   it('lists every text the wallet modules throw themselves', () => {
     const thrown = SOURCES.filter(([file]) => !['../passkey-frame-note.tsx', 'connect-passkey.tsx'].includes(file))
       .flatMap(([, texts]) => texts)
-      .concat(PASSKEY_SEED_MISMATCH, PASSKEY_ERROR_FOREIGN_DEVICE, Object.values(DEVICE_ERROR_TEXT));
+      .concat(
+        PASSKEY_SEED_MISMATCH,
+        PASSKEY_ERROR_FOREIGN_DEVICE,
+        PASSKEY_MULTISIG_ERROR_TEXTS,
+        Object.values(DEVICE_ERROR_TEXT),
+      );
     expect([...PASSKEY_APP_ERROR_TEXTS].sort()).toEqual(thrown.sort());
   });
 

@@ -16,6 +16,7 @@ import {
   getLiveVersion,
   isLiveStreamOpen,
   LIVE_BACKOFF_MAX_MS,
+  LIVE_BACKOFF_MIN_MS,
   LIVE_DEBOUNCE_MS,
   LIVE_FALLBACK_POLL_MS,
   LIVE_HEARTBEAT_TIMEOUT_MS,
@@ -645,6 +646,63 @@ describe('startLiveUpdates with the stream', () => {
     await advance(LIVE_BACKOFF_MAX_MS + LIVE_FALLBACK_POLL_MS);
     expect(calls).toHaveLength(1);
     expect(refreshes).not.toHaveBeenCalled();
+  });
+});
+
+// The events of a stream that is alive again beside the safety poll, which still runs.
+describe('a live version the safety poll raises', () => {
+  // The stream fails once: the poll runs from then on. The retry is on its way and has not opened yet, so the poll goes
+  // on, and an event of it counts: one of a stream that has ended is dropped.
+  async function streamDown(): Promise<void> {
+    stop = startLiveUpdates('token', true);
+    await act(async () => {
+      lastCall().reject(new WalletStreamRefused(502, undefined));
+      await flush();
+    });
+    await advance(LIVE_BACKOFF_MIN_MS);
+    expect(calls).toHaveLength(2);
+  }
+
+  // Up to the first tick of the poll and `after` beyond it. A byte on the way keeps the retried stream from counting as
+  // dead before the tick.
+  async function untilPoll(after = 0): Promise<void> {
+    await advance(LIVE_FALLBACK_POLL_MS / 2);
+    lastCall().handlers.onActivity();
+    await advance(LIVE_FALLBACK_POLL_MS / 2 - LIVE_BACKOFF_MIN_MS + after);
+    expect(calls).toHaveLength(2);
+  }
+
+  it('is marked as its own, and the version of the next event is not', async () => {
+    publishLiveVersion();
+    expect(liveVersionPolled()).toBe(false);
+    await streamDown();
+    await untilPoll(LIVE_DEBOUNCE_MS);
+    expect(refreshes).toHaveBeenCalledTimes(2);
+    expect(liveVersionPolled()).toBe(true);
+    lastCall().handlers.onEvent({ event: 'changed' } as WalletStreamEvent);
+    await advance(LIVE_DEBOUNCE_MS);
+    expect(refreshes).toHaveBeenCalledTimes(3);
+    expect(liveVersionPolled()).toBe(false);
+  });
+
+  it('is not marked when an event asks for the same load', async () => {
+    await streamDown();
+    await untilPoll();
+    expect(refreshes).not.toHaveBeenCalled();
+    lastCall().handlers.onEvent({ event: 'changed' } as WalletStreamEvent);
+    await advance(LIVE_DEBOUNCE_MS);
+    expect(refreshes).toHaveBeenCalledTimes(1);
+    expect(liveVersionPolled()).toBe(false);
+  });
+
+  it('is marked after the load of a focus that came before it', async () => {
+    await streamDown();
+    window.dispatchEvent(new Event('focus'));
+    await advance(LIVE_DEBOUNCE_MS);
+    expect(liveVersionPolled()).toBe(false);
+    await advance(LIVE_FALLBACK_POLL_MS);
+    expect(refreshes).toHaveBeenCalledTimes(2);
+    expect(liveVersionPolled()).toBe(true);
   });
 });
 

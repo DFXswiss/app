@@ -2,7 +2,7 @@ import BigNumber from 'bignumber.js';
 import { useEffect, useRef, useState } from 'react';
 import { amountSats, amountText, type AmountUnit } from './passkey-bitcoin';
 import type { SendFiat } from './passkey-fiat-value';
-import { newestAnswers, type TakeTurn } from './passkey-newest';
+import { liveVersionPolled, LOST_LIVE_EVENT } from './passkey-live';
 import { fiatKey, WALLET_CURRENCIES, type WalletCurrency } from './passkey-price';
 
 // The send amount in the display currency (switch walletFiatAmount, with walletBtcAmount and walletFiatValues). The
@@ -126,30 +126,34 @@ export interface BtcPrice {
 // A currency whose answer failed has no price and is not offered. An answer that arrives after the amount step was left
 // is kept as well (only an unmount drops it), so leaving and re-entering the step before the answers never loses a
 // currency: a request still on its way is not asked again, and its answer counts when it comes.
-// wallet-api sends no event for a new price. `version` is the live version (passkey-live.ts): each new one asks again, so
-// a price missed while the stream was down is caught up; the price before shows until an answer is in. Of answers that
-// overtake each other the one asked last counts; a read that still runs drops none, so events that never rest do not hold
-// a price back. While `held` (an amount stands in a currency) no price changes; the prices are asked again once it is
-// released.
+// `live` (the live version of wallet-api's events, passkey-live.ts), where a view passes it, asks for every price again
+// each time it changes while `active`, and once on the next entry when it changed meanwhile: wallet-api sends no event
+// for a new price, and an open form follows the price it has. The price before shows until an answer is in, also when
+// that answer fails. One request per currency runs at a time: its answer counts also when the version changed meanwhile,
+// so events that never rest do not hold a price back, and the currency is then asked once more. While `held` (an amount
+// stands in a currency) no price changes; the prices are asked again once it is released. The sats of a payment are fixed
+// when Continue asks for its review, so a later price never moves a prepared payment.
 export function useBtcPrices(
   fiat: SendFiat | undefined,
   active: boolean,
-  version = 0,
+  live?: number,
   held = false,
 ): Partial<Record<WalletCurrency, BtcPrice>> {
   // Keyed by currency and blockchain, so an answer for another blockchain is never a price of this one.
   const [prices, setPrices] = useState<Record<string, BtcPrice>>({});
-  // The version each price was asked for last, and the prices that are in.
-  const askedRef = useRef(new Map<string, number>());
-  const pricedRef = useRef(new Set<string>());
-  const turnsRef = useRef(new Map<string, TakeTurn>());
-  const heldRef = useRef(held);
-  heldRef.current = held;
+  // The prices as they were last answered, to tell another price from the same one once more.
+  const shownRef = useRef<Record<string, BtcPrice>>({});
+  // The version each price was asked for last, and the requests on their way.
+  const askedRef = useRef(new Map<string, number | undefined>());
+  const flyingRef = useRef(new Set<string>());
+  const loggedRef = useRef<number | undefined>(undefined);
   const mountedRef = useRef(true);
   const loadRef = useRef(fiat?.load);
   loadRef.current = fiat?.load;
   const blockchain = fiat?.blockchain;
   const on = active && fiat !== undefined;
+  const wantedRef = useRef({ on, blockchain, live, held });
+  wantedRef.current = { on, blockchain, live, held };
   const keyOf = (currency: WalletCurrency): string => `${currency}:${blockchain ?? ''}`;
 
   useEffect(() => {
@@ -161,35 +165,51 @@ export function useBtcPrices(
 
   useEffect(() => {
     if (!on || held) return;
-    for (const currency of WALLET_CURRENCIES) {
-      const key = `${currency}:${blockchain ?? ''}`;
-      if (askedRef.current.get(key) === version) continue;
+    const ask = (currency: WalletCurrency, key: string): void => {
+      const version = wantedRef.current.live;
+      const asked = askedRef.current.has(key) && askedRef.current.get(key) === version;
+      if (asked || flyingRef.current.has(key)) return;
+      const polled = version !== undefined && liveVersionPolled();
       askedRef.current.set(key, version);
-      const takeTurn = turnsRef.current.get(key) ?? newestAnswers();
-      turnsRef.current.set(key, takeTurn);
-      const newest = takeTurn();
-      // The read of this version brought no price: a later entry or the release of the amount asks again.
-      const askAgain = () => {
-        if (askedRef.current.get(key) === version) askedRef.current.delete(key);
+      flyingRef.current.add(key);
+      const landed = (next: BtcPrice | undefined): void => {
+        flyingRef.current.delete(key);
+        if (!mountedRef.current) return;
+        const before = shownRef.current[key];
+        if (next === undefined || (wantedRef.current.held && before !== undefined)) {
+          // No price now, or one that would move the amount: a later entry or the release of the amount asks again.
+          askedRef.current.delete(key);
+        } else {
+          // A price that only the safety poll brought, in place of another one shown, is logged once per version as a
+          // defect of the event path (CONTRIBUTING.md, hard rule on events, point 6).
+          const other =
+            before !== undefined &&
+            (before.price !== next.price || before.testValue !== next.testValue || before.stale !== next.stale);
+          if (polled && other && loggedRef.current !== version) {
+            loggedRef.current = version;
+            console.error(LOST_LIVE_EVENT);
+          }
+          shownRef.current = { ...shownRef.current, [key]: next };
+          setPrices((current) => ({ ...current, [key]: next }));
+        }
+        // The answer may be from before the event that changed the version meanwhile.
+        const wanted = wantedRef.current;
+        if (wanted.on && !wanted.held && wanted.blockchain === blockchain && wanted.live !== version) {
+          ask(currency, key);
+        }
       };
       (loadRef.current as NonNullable<typeof loadRef.current>)(SATS_PER_BTC, fiatKey(currency), blockchain).then(
-        (answer) => {
-          // No price now, or one that would move the amount.
-          if (usablePrice(answer?.value) === undefined || (heldRef.current && pricedRef.current.has(key))) {
-            askAgain();
-            return;
-          }
-          if (!mountedRef.current || !newest()) return;
-          pricedRef.current.add(key);
-          setPrices((current) => ({
-            ...current,
-            [key]: { price: answer.value, testValue: answer.testValue === true, stale: answer.stale === true },
-          }));
-        },
-        askAgain,
+        (answer) =>
+          landed(
+            usablePrice(answer?.value) === undefined
+              ? undefined
+              : { price: answer.value, testValue: answer.testValue === true, stale: answer.stale === true },
+          ),
+        () => landed(undefined),
       );
-    }
-  }, [on, blockchain, version, held]);
+    };
+    for (const currency of WALLET_CURRENCIES) ask(currency, `${currency}:${blockchain ?? ''}`);
+  }, [on, blockchain, live, held]);
 
   const shown: Partial<Record<WalletCurrency, BtcPrice>> = {};
   for (const currency of WALLET_CURRENCIES) {

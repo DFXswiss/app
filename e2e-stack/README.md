@@ -673,16 +673,17 @@ the running stack has no route to the download.
   the user who has not confirmed yet. One instance is connected at a time.
 - A simulator confirms every prompt by itself. `new Display('a')` (`specs/fixtures/bitbox02-simulators.ts`) reads the
   screens it showed.
-- `BitBox02Page` (`specs/fixtures/bitbox02-page.ts`) runs a library of the maker alone, without the app's signer:
-  `@bitboxswiss/bitbox-api`, the one of `/wallet/hardware`, which `esbuild` bundles in the test process, or with
-  `BitBox02Page.open(page, 'bitbox-api')` the older one of the main app's BitBox02 sign-in. `package.json` pins both at
-  the app's versions, so change them together with the app's.
+- `BitBox02Page` (`specs/fixtures/bitbox02-page.ts`) runs a library of the maker alone, without the app's code:
+  `@bitboxswiss/bitbox-api`, which the app's signers under `/wallet/hardware` and `/wallet/ultra` use and `esbuild`
+  bundles in the test process, or with `BitBox02Page.open(page, 'bitbox-api')` its predecessor, which the BitBox02
+  sign-in of the main app still uses. `package.json` pins both at the app's versions, so change them together with the
+  app's.
 - `@bitboxswiss/bitbox-api` 0.4.0 pins `bitcoinjs-lib` 7.0.1 exactly. npm lists the advisory GHSA-8vv3-6qpc-gpw6 for it,
   rated critical and fixed in 7.0.2: the check of the merkle root of a whole block can accept a forged list of
-  transactions. It stays as published, without an `overrides` entry, because the proofs have to run the maker's library
-  exactly as the maker publishes it. The library does not import that part (`Block`), and the package is used by these
-  tests only and reaches no build of the product. The app, whose `/wallet/hardware` uses the library, lifts
-  `bitcoinjs-lib` with an `overrides` entry of its own `package.json`.
+  transactions. It stays as published here, without an `overrides` entry, because the proofs have to run the maker's
+  library exactly as the maker publishes it. The library does not import that part (`Block`), and this installation is
+  used by these tests only and reaches no build of the product: the app's own `package.json` overrides the version
+  (`docs/hardware-wallets.md`).
 
 `specs/bitbox02-simulator.spec.ts` holds the proofs of `docs/own-key-wallets.md`, section 8.2, on
 `@bitboxswiss/bitbox-api`, and proof 1 is in `specs/hardware-wallet.spec.ts`, whose second BitBox02 case connects `bitbox02-old` and whose third leaves the page while a request waits at `bitbox02-a` and connects it again. All proofs have passed but proof 6, a refusal on

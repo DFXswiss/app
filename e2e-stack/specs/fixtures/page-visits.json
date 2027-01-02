@@ -650,7 +650,8 @@
   },
   "/wallet/ultra": {
     "as": "wallet",
-    "text": "Choose your setup"
+    "text": "Choose your setup",
+    "refused": 404
   },
   "/wallet/wallets": {
     "as": "wallet",

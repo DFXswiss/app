@@ -18,7 +18,7 @@ import {
   type KeptPayment,
 } from './passkey-hardware-kept';
 import { resubmitFromDevice, sendFromDevice } from './passkey-hardware-payment';
-import { HARDWARE_PRIMARY, HARDWARE_SECONDARY } from './passkey-hardware-style';
+import { CONFIRM_AGAIN, CONFIRM_ON_BITBOX, HARDWARE_PRIMARY, HARDWARE_SECONDARY } from './passkey-hardware-style';
 import { useLiveVersion } from './passkey-live';
 import { newestAnswers } from './passkey-newest';
 import { useOnline } from './passkey-offline';
@@ -39,8 +39,7 @@ import {
 import { useWalletFeature } from './passkey-wallet-features';
 import { createWalletClient, type BitcoinAccountKeys, type DeviceSend } from './wallet-client';
 
-export const CONFIRM_ON_BITBOX = 'Check the recipient, the amount and the fee on your BitBox02 and confirm there.';
-export const CONFIRM_AGAIN = 'Confirm again';
+export { CONFIRM_AGAIN, CONFIRM_ON_BITBOX };
 
 interface PasskeyHardwareSendProps {
   session: OpenPasskey;
@@ -332,6 +331,7 @@ export default function PasskeyHardwareSend({
       onFit={onFit}
       sellDisabled
       live={live}
+      estimatesInReview
       network={network}
       availableSats={availableSats}
       fiat={FeatureFlags.walletFiatValues ? { currency, load: walletApi.getBtcValue, blockchain } : undefined}

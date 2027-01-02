@@ -60,6 +60,7 @@ export const DEVICE_ERROR_TEXT: Record<DeviceErrorCode, string> = {
   'earlier-request':
     'The BitBox02 still shows an earlier request. End it on the device or unplug it, then connect again.',
   'pairing-rejected': 'The pairing was not confirmed on the device. Try again and confirm the code.',
+  // The one code of a firmware below the lowest one; the sentence is the one docs/own-key-wallets.md (PLT-2) gives.
   firmware: 'Update the firmware of your BitBox02 in the BitBoxApp.',
   message: 'This request could not be checked. Nothing was signed.',
   unavailable: 'The device connection could not be started. Reload the page and try again.',
@@ -186,8 +187,23 @@ async function openSigner(
   options: OpenDeviceOptions,
   trezorSettings: Record<string, unknown>,
 ): Promise<DeviceSigner> {
-  const { signal } = options;
-  let signer: DeviceSigner | undefined;
+  const signer = await connectSigner(device, options.signal, () =>
+    createSigner(device, transport, options, trezorSettings),
+  );
+  if (!signer) throw new DeviceTransportError('unavailable', `${device} does not connect over ${transport}`);
+  return signer;
+}
+
+/**
+ * Connects the signer `create` builds and hands it over connected. One that fails, or is given up by `signal`, is closed.
+ * The connect of a device account and the one of a key of a 2-of-3 wallet (multisig-transport.ts) are both this one.
+ */
+export async function connectSigner<T extends ConnectedSigner>(
+  device: HardwareDevice,
+  signal: AbortSignal | undefined,
+  create: () => Promise<T | undefined>,
+): Promise<T | undefined> {
+  let signer: T | undefined;
   // A BitBox02 signer ends its running connect with this; one of another device may still open and is closed below.
   const stop = () => {
     if (signer) void closeDeviceTransport(signer);
@@ -197,22 +213,26 @@ async function openSigner(
   };
   signal?.addEventListener('abort', stop);
   try {
-    signer = await createSigner(device, transport, options, trezorSettings);
+    signer = await create();
     goOn();
     if (signer) await signer.connect();
     goOn();
+    return signer;
   } catch (error) {
     if (signer) await closeDeviceTransport(signer);
     throw error;
   } finally {
     signal?.removeEventListener('abort', stop);
   }
-  if (!signer) throw new DeviceTransportError('unavailable', `${device} does not connect over ${transport}`);
-  return signer;
+}
+
+interface ConnectedSigner {
+  connect: () => Promise<unknown>;
+  disconnect: () => Promise<unknown>;
 }
 
 // Closing never throws: a device that was unplugged is closed already.
-export async function closeDeviceTransport(signer: DeviceSigner): Promise<void> {
+export async function closeDeviceTransport(signer: Pick<ConnectedSigner, 'disconnect'>): Promise<void> {
   try {
     await signer.disconnect();
   } catch {

@@ -36,7 +36,12 @@ import {
   type SendFiat,
 } from '../components/home/wallet/passkey-fiat-value';
 import type { WalletCurrency } from '../components/home/wallet/passkey-price';
-import { PasskeySendPanel, type SendPayment, type SendReview } from '../components/home/wallet/passkey-transfer';
+import {
+  PasskeySendPanel,
+  SEND_HIGHEST,
+  type SendPayment,
+  type SendReview,
+} from '../components/home/wallet/passkey-transfer';
 import { FeatureFlags } from '../config/feature-flags';
 
 // A valid regtest address: the panel checks the recipient against the wallet's network as it is entered.
@@ -313,16 +318,20 @@ describe('the prices of one bitcoin', () => {
     expect(result.current.CHF?.price).toBe('90000');
   });
 
-  it('drops an answer that a later version overtook', async () => {
+  it('shows the answer that was on its way when the version changed, and asks once more', async () => {
     const { load, pending } = deferredLoad();
     const { result, rerender } = versioned(load);
     rerender({ version: 1, held: false });
-    await act(async () => pending.slice(3).forEach(({ resolve }) => resolve({ value: '90000' })));
+    expect(load).toHaveBeenCalledTimes(3);
     await act(async () => pending.slice(0, 3).forEach(({ resolve }) => resolve({ value: '80000' })));
+    expect(result.current.CHF?.price).toBe('80000');
+    expect(load).toHaveBeenCalledTimes(6);
+    await act(async () => pending.slice(3).forEach(({ resolve }) => resolve({ value: '90000' })));
     expect(result.current.CHF?.price).toBe('90000');
+    expect(load).toHaveBeenCalledTimes(6);
   });
 
-  // Events every 260 ms, answers after 350 ms: a newer request is always on its way when an answer arrives.
+  // Events every 260 ms, answers after 350 ms: the version has always changed again when an answer arrives.
   it('moves the price on with every answer while events never rest', async () => {
     jest.useFakeTimers();
     try {
@@ -340,8 +349,9 @@ describe('the prices of one bitcoin', () => {
         rerender({ version, held: false });
         shown.push(result.current.CHF?.price);
       }
-      // Three currencies a version: the CHF of version 0 is 81000, of version 1 84000, and so on.
-      expect(shown).toEqual([undefined, '81000', '84000', '87000', '90000', '93000']);
+      // Three currencies a round: the CHF of the first is 81000, of the second 84000, and so on. A round starts when the
+      // one before has answered, so every second step brings a new price.
+      expect(shown).toEqual([undefined, '81000', '81000', '84000', '84000', '87000']);
     } finally {
       jest.useRealTimers();
     }
@@ -351,7 +361,7 @@ describe('the prices of one bitcoin', () => {
     const { load, pending } = deferredLoad();
     const { result, rerender } = versioned(load);
     rerender({ version: 1, held: false });
-    // The request of version 0 fails to name a price while the one of version 1 runs: that one is not asked again.
+    // The request of version 0 names no price, so the one of version 1 starts: while it runs it is not asked again.
     await act(async () => pending.slice(0, 3).forEach(({ resolve }) => resolve({ value: '0' })));
     rerender({ version: 1, held: true });
     rerender({ version: 1, held: false });
@@ -586,6 +596,26 @@ describe('the send amount in fiat', () => {
     expect(within(done).getByText('0.00012513 BTC')).toBeInTheDocument();
   });
 
+  it('sends the highest amount wallet-api names in place of a fiat amount that needs too many coins', async () => {
+    const send = jest.fn<ReturnType<SendPayment>, Parameters<SendPayment>>(async (input, confirm) => {
+      if (Number(input.amount) > 20_000) throw Object.assign(new Error('x'), { code: 'TooManyInputs', max: 20_000 });
+      await confirm({ ...REVIEW, amount: input.amount });
+      return new Promise(() => undefined);
+    });
+    await renderPanel({ currency: 'CHF', load: valueRoute(), blockchain: 'BitcoinRegtest' }, send);
+    await openAmount();
+    fireEvent.click(chip('BTC, switch to sats'));
+    fireEvent.click(chip('sats, switch to CHF'));
+    type('Amount (CHF)', '60');
+    await act(async () => fireEvent.click(continueButton()));
+    expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ amount: '75000' }), expect.any(Function));
+    await act(async () => fireEvent.click(chip(SEND_HIGHEST.replace('{{amount}}', '0.0002 BTC'))));
+    // Exactly those sats, not what the fiat text would convert to.
+    expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ amount: '20000' }), expect.any(Function));
+    expect(screen.getByTestId('passkey-send-review')).toHaveTextContent('0.0002 BTC');
+    expect(chip('Confirm and send')).toBeEnabled();
+  });
+
   it('marks the BTC and the balance of a fiat entry whose price is not current, and only in that currency', async () => {
     // CHF's price is stale, EUR's is current (DFXswiss/app#2106).
     const load = jest.fn(async (sats: string, currency: string): Promise<FiatValueAnswer> => {
@@ -721,6 +751,7 @@ describe('the send amount in fiat', () => {
     const panel = (live: number, send: SendPayment) => (
       <PasskeySendPanel
         live={live}
+        estimatesInReview
         loadFees={async () => {
           if (feesRefused) throw new Error('FeeEstimatesStale');
           return fees;
@@ -874,7 +905,7 @@ describe('the send amount in fiat', () => {
       const answers: ((next: typeof FEES) => void)[] = [];
       const loadFees = () => new Promise<typeof FEES>((resolve) => answers.push(resolve));
       const view = (live: number) => (
-        <PasskeySendPanel live={live} loadFees={loadFees} send={send} onDone={jest.fn()} network="regtest" />
+        <PasskeySendPanel live={live} estimatesInReview loadFees={loadFees} send={send} onDone={jest.fn()} network="regtest" />
       );
       const send = reviewingSend();
       const { rerender } = render(view(0));
