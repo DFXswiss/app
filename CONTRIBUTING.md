@@ -2590,9 +2590,11 @@ a function strictly requires, each place with its reason.** This is binding:
        cannot be read or changed, nothing is submitted either, and the payment stays as it was.
      - A payment is shown as refused, and the form comes back, only with proof that it was not sent and cannot be: this
        view removed the record as the last view in it, in a transaction that completed; or it never wrote the record; or
-       wallet-api answers that it never takes the payment. A record that is gone, does not name this view or cannot be
-       changed is no proof, as another tab may have removed it because a block holds the payment. wallet-api is asked for
-       the outcome then, and while it does not say, the view says "The payment may have been sent." and follows the
+       wallet-api answers that it never takes the payment. A record that is gone, names no view or cannot be changed is
+       no proof, as another tab may have removed it because a block holds the payment. wallet-api is asked for the
+       outcome then, and while it does not say, the view says "The payment may have been sent." and follows the account.
+       A record that still names another view is no proof either, whether it named this view or not: nothing is asked
+       then, the record stays with that view, and this view says "The payment may have been sent." and follows the
        account.
      - A payment that stays open and whose record is gone is written back before wallet-api is asked, only for its
        outcome: it holds the next payment off and is never submitted again, "Try again" asks for the outcome. A record
