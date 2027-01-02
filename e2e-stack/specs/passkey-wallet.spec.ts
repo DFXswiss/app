@@ -4761,7 +4761,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
   // outcome: no success, no new payment.
   it('/sell/info shows the open outcome of a payment whose submit answer was lost and that the Bitcoin network refuses', async ({
     page,
-  }) => {
+  }, testInfo) => {
     test.setTimeout(480_000);
     await setWalletApiReachable(true);
     const device = await installPrfAuthenticator(page);
@@ -4784,6 +4784,29 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await page.evaluate((search) => {
       window.history.replaceState(window.history.state, '', `${window.location.pathname}?${search}`);
     }, `asset-in=BTC&asset-out=CHF&amount-in=0.001&bank-account=${TEST_IBAN}&lang=en`);
+    // What decides whether /sell/info offers the payment: the quote, the bank accounts and the assets of the wallet's
+    // chain, as the DFX API answered them from the reload on. A failure of the button below attaches them with the text
+    // of the page (no sign-in answer is read; the IBAN is the synthetic one of the test container).
+    const answers: string[] = [];
+    page.on('response', async (response) => {
+      const { pathname } = new URL(response.url());
+      if (!['/v1/sell/paymentInfos', '/v1/bankAccount', '/v1/asset'].includes(pathname)) return;
+      const method = response.request().method();
+      if (method !== (pathname === '/v1/sell/paymentInfos' ? 'PUT' : 'GET')) return;
+      const text = await response.text().catch(() => '<no body>');
+      let body = text;
+      if (pathname === '/v1/asset') {
+        try {
+          const assets = JSON.parse(text) as { blockchain?: string }[];
+          const own = assets.filter((asset) => asset.blockchain === 'BitcoinRegtest');
+          body = `${assets.length} assets, of BitcoinRegtest: ${JSON.stringify(own)}`;
+        } catch {
+          // not a list: the answer as it came
+        }
+      }
+      const at = new Date().toISOString();
+      answers.push(`${at} ${method} ${pathname} -> ${response.status()} ${body.slice(0, 4000)}`);
+    });
     await makeTradeReady(page, address, [], { sell: true });
     await page.evaluate(() => {
       window.history.pushState({}, '', '/sell/info');
@@ -4791,7 +4814,23 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     });
     await expect(page).toHaveURL(/\/sell\/info(\?|$)/, { timeout: 30_000 });
     const pay = page.getByRole('button', { name: 'Complete transaction in your wallet' });
-    await expect(pay).toBeVisible({ timeout: 60_000 });
+    try {
+      await expect(pay).toBeVisible({ timeout: 60_000 });
+    } catch (error) {
+      const shown = await page.innerText('body').catch(() => '<the page gave no text>');
+      const report = [
+        `address: ${new URL(page.url()).pathname}`,
+        'text of the page:',
+        shown.slice(0, 6000),
+        'answers of the DFX API since the reload:',
+        ...answers,
+      ].join('\n');
+      await testInfo.attach('sell-info-without-payment-button', { body: report, contentType: 'text/plain' });
+      // The attachment stays in the report of the run; the failure itself carries the same text into the run's output.
+      const failure = `/sell/info without its payment button\n${report}`;
+      if (error instanceof Error) error.message = `${error.message}\n\n${failure}`;
+      throw error;
+    }
     await expect.poll(() => quotes.some((quote) => quote.depositAddress === deposit), { timeout: 30_000 }).toBe(true);
 
     // The submit of the signed payment is held: its coin is spent elsewhere with the wallet's own key (from its recovery
