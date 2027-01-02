@@ -691,8 +691,9 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     await backToDesk(page);
 
     // The Spark address of R: R's balance grows by exactly the amount, A's falls by the total of the offer. A desk reads
-    // its balance with a live event while the Spark session runs, else every 15 seconds, so both first show the two
-    // payments above, and only the desk shows it: A leaves the send page before its balance is read.
+    // its balance with a live event, and every 15 seconds while the stream is down or wallet-api sends no such event, so
+    // both first show the two payments above, and only the desk shows it: A leaves the send page before its balance is
+    // read.
     const rBefore = rStart + 1_000 + 1_300;
     const aBefore = aStart + 20_000 - b.offer.total - bipOffer.total;
     await expectSparkBalance(r.page, rBefore);

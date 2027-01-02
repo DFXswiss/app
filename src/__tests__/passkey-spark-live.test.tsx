@@ -624,6 +624,8 @@ describe('useKeptShowMore', () => {
     const asked: number[] = [];
     let held: (() => void)[] | undefined;
     let failing = false;
+    let hanging = false;
+    let delay = 0;
     const session = {
       sessionState: { status: 'running', attempt: 0 },
       on: () => () => undefined,
@@ -631,16 +633,20 @@ describe('useKeptShowMore', () => {
       sends: () => Promise.resolve({ sends: [] }),
       payments: ({ offset, limit }: { offset: number; limit: number }) => {
         asked.push(offset);
+        if (hanging && offset > 0) return new Promise(() => undefined);
         return new Promise((resolve, reject) => {
           const page = ids.slice(offset, offset + limit).map((id) => ({ id }));
           const answer = () => (failing ? reject({ code: 'lost' }) : resolve({ payments: page }));
           if (held) held.push(answer);
+          else if (delay) setTimeout(answer, delay);
           else answer();
         });
       },
     } as unknown as SparkWalletSession;
+    // The state names no comparison, so the wallet is read by the clock.
+    const link = linkSparkSession(session, () => false);
     const store = new SparkWalletStore({
-      session,
+      session: link.session,
       checkDestination: () => Promise.reject(new Error()),
       refreshMs: 0,
     });
@@ -652,6 +658,7 @@ describe('useKeptShowMore', () => {
         () => ({ ...state, refresh, loadMorePayments, declineOpenSend }) as unknown as SparkWalletInterface,
         [state],
       );
+      useSparkLive(link, wallet, false, 'a1', () => Promise.resolve());
       return useKeptShowMore(useQuietSparkWallet(wallet));
     });
     await act(flush);
@@ -662,9 +669,12 @@ describe('useKeptShowMore', () => {
       asked,
       payments,
       click: () => act(() => void view.result.current.loadMorePayments()),
+      retry: () => act(() => void view.result.current.refresh()),
       read: () => act(() => void store.refresh()),
+      slow: (ms: number) => void (delay = ms),
       hold: () => void (held = []),
       fail: (now: boolean) => void (failing = now),
+      hang: (now: boolean) => void (hanging = now),
       release: async () => {
         const waiting = held ?? [];
         held = undefined;
@@ -705,6 +715,62 @@ describe('useKeptShowMore', () => {
     expect(list.asked).toEqual([20, 0, 20]);
     expect(list.payments().items.map(({ id }) => id)).toEqual(ids);
     expect(list.payments().loadingMore).toBe(false);
+  });
+
+  // The timers run as in the app: the wallet is read by the clock every 15 s, each read takes 100 ms, and the page that
+  // does not answer has its own deadline of 15 s, which each read comes just before.
+  it.each([
+    ['Show more', 'click'],
+    ['Try again', 'retry'],
+  ] as const)(
+    'gives up a page that never answers although every read by the clock overtakes it, says so, and loads it on %s',
+    async (_button, again) => {
+      const list = await show();
+      const says = () => [list.payments().loadingMore, list.payments().errorCode];
+      list.slow(100);
+      list.hang(true);
+      await advance(5_000);
+      list.click();
+      await act(flush);
+      expect(list.asked).toEqual([20]);
+      await advance(SPARK_FALLBACK_READ_MS - 5_000);
+      await advance(100);
+      expect(list.asked).toEqual([20, 0, 20]);
+      await advance(SPARK_FALLBACK_READ_MS - 1);
+      expect(says()).toEqual([true, undefined]);
+
+      // The next read and the deadline of the page asked for again fall on the same moment.
+      await advance(1);
+      await advance(100);
+      expect(says()).toEqual([false, 'page_timeout']);
+      // Reads that succeed bring no page, so the failure stays, and nothing asks for the page again.
+      for (let read = 0; read < 3; read += 1) {
+        await advance(SPARK_FALLBACK_READ_MS);
+        await advance(100);
+      }
+      expect(list.asked).toEqual([20, 0, 20, 0, 0, 0, 0]);
+      expect(says()).toEqual([false, 'page_timeout']);
+      expect(list.payments().items).toHaveLength(20);
+
+      list.hang(false);
+      list[again]();
+      expect(says()).toEqual([true, undefined]);
+      await advance(100);
+      await advance(100);
+      expect(says()).toEqual([false, undefined]);
+      expect(list.payments().items.map(({ id }) => id)).toEqual(ids);
+    },
+  );
+
+  it('drops the failure with the wallet it belongs to', () => {
+    const walletWith = (loadedAt: number | null, loadingMore: boolean) =>
+      ({ payments: { items: [], loadedAt, loading: true, loadingMore } }) as unknown as SparkWalletInterface;
+    const view = renderHook((props: { wallet: SparkWalletInterface }) => useKeptShowMore(props.wallet), {
+      initialProps: { wallet: walletWith(1, true) },
+    });
+    expect(view.result.current.payments.errorCode).toBe('page_timeout');
+    view.rerender({ wallet: walletWith(null, false) });
+    expect(view.result.current.payments.errorCode).toBeUndefined();
   });
 
   it('asks once for a page without a read, and says that it failed without asking again', async () => {
