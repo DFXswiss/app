@@ -1440,6 +1440,18 @@ describe('FiatBalanceScreen', () => {
       expect(screen.getByTestId('fiat-order')).toHaveTextContent('Processing');
     });
 
+    it('shows the whole IBAN of the chosen bank account below the field, which can cut it off', () => {
+      renderAt('?action=payout&currency=CHF');
+      expect(screen.queryByTestId('fiat-payout-account')).not.toBeInTheDocument();
+
+      fireEvent.change(screen.getByLabelText('Bank account'), { target: { value: '3' } });
+      expect(screen.getByTestId('fiat-payout-account')).toHaveTextContent('IBANCH9300762011623852957');
+      fireEvent.change(screen.getByLabelText('Bank account'), { target: { value: '4' } });
+      expect(screen.getByTestId('fiat-payout-account')).toHaveTextContent('IBANDE89370400440532013000');
+      fireEvent.change(screen.getByLabelText('Bank account'), { target: { value: '' } });
+      expect(screen.queryByTestId('fiat-payout-account')).not.toBeInTheDocument();
+    });
+
     it('sends a retry of the same payout with its key and a payout to another account with a new one', async () => {
       mockPayout.mockRejectedValueOnce(new Error('Network error: Failed to fetch'));
       mockPayout.mockRejectedValueOnce(apiError('BANK_ACCOUNT_NOT_VERIFIED'));

@@ -526,7 +526,16 @@ test.describe('Wallet with e-mail and password', () => {
     await expect(page.getByText('You signed out of your wallet.', { exact: true })).toBeVisible();
     await expect(page.getByLabel('E-mail address')).toHaveValue(ADDRESS);
     await expect(page.getByLabel('Password', { exact: true })).toBeFocused();
+    // The picture comparison takes the light gray of the sheet for white, so the white card of the notice is checked here.
+    await expect(page.getByRole('dialog').getByTestId('passkey-login-notice')).toHaveCSS(
+      'background-color',
+      'rgb(255, 255, 255)',
+    );
     await expect(page).toHaveScreenshot('passkey-email-signed-out.png', { fullPage: true });
+    const desktop = page.viewportSize() ?? { width: 1280, height: 720 };
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page).toHaveScreenshot('passkey-email-signed-out-390.png', { fullPage: true });
+    await page.setViewportSize(desktop);
     await page.getByLabel('Password', { exact: true }).fill('not the password 0');
     await sheetButton(page, 'Log in').click();
     await expect(page.getByRole('alert')).toHaveText('The e-mail address or the password is not correct.', {
