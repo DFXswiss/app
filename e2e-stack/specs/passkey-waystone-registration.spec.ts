@@ -228,7 +228,9 @@ async function createWallet(
     return { accountId: await accountOfDevice(device, 'dev') };
   }
   await page.getByRole('button', { name: USE_EMAIL }).click({ timeout: 30_000 });
-  await page.getByRole('button', { name: 'Create a new wallet' }).click();
+  // The glass design shows the e-mail login on a sheet over the choice or the login card, whose buttons "Create a new
+  // wallet" and "Log in" stay behind it: the button of the sheet is the last of its name (as in passkey-email.spec.ts).
+  await page.getByRole('button', { name: 'Create a new wallet' }).last().click();
   const email = newAddress();
   await page.getByLabel('E-mail address').fill(email);
   await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
@@ -270,7 +272,8 @@ async function reopen(page: Page, kind: Kind, email: string | undefined): Promis
     await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
     await setKeepUnlocked(page, false);
     await expect(page.getByLabel(KEEP_UNLOCKED)).not.toBeChecked();
-    await page.getByRole('button', { name: 'Log in', exact: true }).click();
+    // The sheet's button, not the one of the login card behind it (createWallet).
+    await page.getByRole('button', { name: 'Log in', exact: true }).last().click();
     await expectDesk(page);
     return;
   }
