@@ -24,6 +24,10 @@
  * condition and the fixed parts of a template are judged; what a call returns or another file hands over is not known.
  * In code without a component outside src/components and src/screens only classes and style objects are judged.
  *
+ * A token counts only where DESIGN.md has it and where its kind belongs: `var(--ds-...)` with an invented name, of a file's
+ * own variable or of another kind, as a distance for a colour, breaks the rule of the property. Home-made is also what
+ * only looks or sounds like a shared component: a class of design.css on an element of a page, and a `role` of a control.
+ *
  * `npm run lint` runs the check without a base. In the light checks the base branch is fetched only after that, so there a
  * test of design-rules.test.mjs runs it again with the arguments of argsOfWorkflow. page-inventory.test.mjs runs that file,
  * and asks that it covers every line, branch and function of this one.
@@ -53,7 +57,8 @@ const ROUTER = 'src/App.tsx';
 const OVERLAY = { from: `${SHARED}sheet.tsx`, file: 'src/components/modal.tsx' };
 const SCREEN = /^src\/screens\/.+\.screen\.tsx$/;
 const OLD_LOOKS = ['src/wallet-design.css', 'src/styles/dark-mode.css'];
-const ENDINGS = ['', '.tsx', '.ts', '.css', '/index.tsx', '/index.ts'];
+const CODE_ENDINGS = ['.tsx', '.ts', '.jsx', '.js'];
+const ENDINGS = ['', ...CODE_ENDINGS, '.css', ...CODE_ENDINGS.map((ending) => `/index${ending}`)];
 
 export const RULES = {
   color: '"Colors": use a colour by its role, as a `ds-` token',
@@ -92,6 +97,9 @@ const COLOR_NAME = new RegExp(
   'i',
 );
 const TOKEN = /var\(\s*--ds-[\w-]+\s*\)/g;
+// A token by its name. `_` in one stands for what a template puts there, and this one for a value that is all unknown.
+const TOKEN_NAME = /(?<![\w-])--ds-[\w-]+/g;
+const UNKNOWN_TOKEN = '--ds-_';
 const FOREIGN_VARIABLE = /(?<![\w-])--(?!ds-)[\w-]+/;
 const LENGTH = /^\[(?:length:)?-?[\d.]+(?:px|rem|em|pt|%|vw|cqi)?\]$|^\[(?:length:)?(?:clamp|calc|min|max)\(/;
 // A class with a value of its own, `bg-[value]` or `bg-(--variable)`, without the type such a value may name.
@@ -116,6 +124,13 @@ const STYLE_NAME = /style$/i;
 // The operators whose value is that of a side, and `+`, which joins both.
 const JOINING = new Set(['&&', '||', '??', '+']);
 const CONTROLS = new Set(['button', 'input', 'select', 'textarea', 'table']);
+// The roles of what a shared component is.
+const CONTROL_ROLES = new Set(
+  [
+    'button checkbox switch radio radiogroup tab tablist textbox searchbox combobox listbox option menu menuitem',
+    'menuitemcheckbox menuitemradio dialog alertdialog table grid',
+  ].flatMap((roles) => roles.split(' ')),
+);
 const STYLES = {
   color: /^(?:color|fill|stroke|(?:[a-z]+-)+color)$/,
   radius: /^border-(?:[a-z]+-){0,2}radius$/,
@@ -129,11 +144,24 @@ const OPACITY_OF_COLOR = /^(?:bg|text|border|divide|ring|placeholder)-opacity-/;
 const OPACITY_CLASS_END = /^(?:0|100|\[(?:0|1|0%|100%)\])$/;
 // Properties whose value may hold a colour among other things, and variables of any name.
 const WITH_COLOR = /^(?:background(?:-image)?|border(?:-[a-z]+){0,2}|outline|column-rule|text-decoration|--[\w-]+)$/;
+// The kinds of tokens each of these properties takes, the first match counts. No token is an opacity. A variable of a file
+// takes any: what it holds is judged where a property uses it.
+const KINDS = [
+  [/^--/, undefined],
+  [/^font$/, 'font|weight|text|leading'],
+  [STYLES['font-size'], 'text'],
+  [STYLES.radius, 'radius'],
+  [STYLES.shadow, 'shadow|color'],
+  [STYLES.opacity, 'opacity'],
+  [STYLES.color, 'color'],
+  [/^background/, 'color'],
+  [WITH_COLOR, 'color|space'],
+];
 // No value of its own, or a system colour DESIGN.md names for forced colours.
 const NO_VALUE =
   /^(?:0(?:px)?|none|inherit|initial|unset|transparent|currentcolor|highlight(?:text)?|graytext)(?:\s*!important)?$/i;
 
-/** The names the check compares with: the keys of the Tailwind theme and the classes of the old style sheets. */
+/** The names the check compares with: the keys and tokens of the Tailwind theme and the classes of the old style sheets. */
 export function readNames(theme, sheets) {
   const keys = (name) =>
     Object.keys({ ...theme[name], ...theme.extend[name] }).filter(
@@ -150,7 +178,21 @@ export function readNames(theme, sheets) {
     borderRadius: new Set([...keys('borderRadius'), ...SCALES.borderRadius]),
     boxShadow: new Set([...keys('boxShadow'), ...SCALES.boxShadow]),
     oldLook: new Set(classes.filter((name) => !LAYOUT.has(name))),
+    tokens: [...new Set(JSON.stringify(theme.extend).match(TOKEN_NAME))],
   };
+}
+
+// Whether a token of one of the kinds has this name, whatever a template puts into it.
+function isToken(name, kinds, tokens) {
+  const pattern = new RegExp(`^(?=--ds-(?:${kinds})-)${name.replace(/_/g, '[\\w-]+')}$`);
+  return tokens.some((token) => pattern.test(token));
+}
+
+// Whether a value names a token that is none, or none for this property.
+function hasWrongToken(property, value, tokens) {
+  const [, kinds] = KINDS.find(([properties]) => properties.test(property)) ?? [];
+  const names = kinds ? (value.match(TOKEN_NAME) ?? []) : [];
+  return names.some((name) => name !== UNKNOWN_TOKEN && !isToken(name, kinds, tokens));
 }
 
 // Whether a value names a colour, or a variable that is no token. An address or a quoted text is neither.
@@ -159,22 +201,39 @@ function namesColor(value) {
   return COLOR_NAME.test(words) || FOREIGN_VARIABLE.test(words);
 }
 
-/** The rule a declaration breaks, or undefined: its value is neither made of tokens nor no value at all. */
-export function ruleOfStyle(property, value) {
+/** The rule a declaration breaks, or undefined: its value is neither made of its tokens nor no value at all. */
+export function ruleOfStyle(property, value, tokens) {
   if (NO_VALUE.test(value)) return undefined;
   const rest = value.replace(TOKEN, ' ');
   if (COLOR_VALUE.test(rest)) return 'color';
   const rule = Object.keys(STYLES).find((name) => STYLES[name].test(property));
   if (rule === 'opacity' && OPACITY_END.test(value)) return undefined;
   if (rule && rest === value) return rule;
+  if (hasWrongToken(property, value, tokens)) return rule ?? 'color';
   return (['color', 'shadow'].includes(rule) || WITH_COLOR.test(property)) && namesColor(rest) ? 'color' : undefined;
 }
 
-// The value a class brings itself, as `7px` of `rounded-[7px]`, where it is no token; else undefined.
+// The value a class brings itself, as `7px` of `rounded-[7px]`, written as in a style sheet; else undefined.
 function ownValueOf(text) {
   const { type, value } = OWN_VALUE.exec(text.replace(/\/(?:\d+|\[[^\]]*\])$/, ''))?.groups ?? {};
-  return value === undefined || NO_VALUE.test(value) || /--ds-/.test(value) ? undefined : { type, value };
+  return value && { type, value: value.replace(/_/g, ' ').replace(/^--[\w-]+$/, 'var($&)') };
 }
+
+// Whether the value of a class, as `soft` of `rounded-soft`, breaks the rule of its property: with a value of its own, by a
+// name outside the tokens, or by one that only looks like a token.
+function breaksRule(text, property, scale, kind, tokens) {
+  const own = ownValueOf(text);
+  if (own) return Boolean(ruleOfStyle(property, own.value, tokens));
+  return scale.has(text) || isInvented(text, kind, tokens);
+}
+
+// A name such as `ds-blue` that no token of these kinds has. `ds-` and `ds-danger-` go on in the hole of a template.
+const isInvented = (text, kinds, tokens) =>
+  /^ds-.*[^-]$/.test(text) && !tokens.some((token) => kinds.some((kind) => token === `--ds-${kind}-${text.slice(3)}`));
+
+// A class without its variants, its sign and its `!`.
+const variantsOf = (name) => name.match(/(?:\[[^\]]*\]|\([^)]*\)|[^:[(])+/g) ?? [];
+const utilityOf = (name) => (variantsOf(name).pop() ?? '').replace(/^[!-]+|!$/g, '');
 
 /**
  * The rule a class breaks, or undefined. Outside a class a text may be a sentence or a code, so a single plain word such
@@ -182,8 +241,8 @@ function ownValueOf(text) {
  */
 export function ruleOfClass(name, names, inClass = true) {
   if (!inClass && (/^[a-z]+$/.test(name) || WALLET.test(name))) return undefined;
-  const variants = name.match(/(?:\[[^\]]*\]|\([^)]*\)|[^:[(])+/g) ?? [];
-  const utility = (variants[variants.length - 1] ?? '').replace(/^[!-]+|!$/g, '');
+  const { tokens } = names;
+  const utility = utilityOf(name);
   const [, color = ''] = COLOR_UTILITY.exec(utility) ?? [];
   const textValue = /^text-(.+)$/.exec(utility)?.[1].replace(/\/[^/]*$/, '');
   const radius = /^rounded(?:-(?:[trblse]|[trblse]{2}))?(?:-(.+))?$/.exec(utility);
@@ -192,17 +251,23 @@ export function ruleOfClass(name, names, inClass = true) {
   const own = ownValueOf(color);
   const [, property, value] = /^\[([a-z-]+):(.+)\]$/.exec(utility) ?? [];
 
-  if (variants.slice(0, -1).includes('dark')) return 'dark';
+  if (variantsOf(name).slice(0, -1).includes('dark')) return 'dark';
   if (/-ds-[\w-]+\/[\d[(]/.test(utility) || OPACITY_OF_COLOR.test(utility)) return 'opacity';
   if (opacity && !OPACITY_CLASS_END.test(opacity)) return 'opacity';
-  if (property) return ruleOfStyle(property, value.replace(/_/g, ' '));
-  if (radius && (!radius[1] || ownValueOf(radius[1]) || names.borderRadius.has(radius[1]))) return 'radius';
-  if (shadow && (!shadow[1] || ownValueOf(shadow[1]) || names.boxShadow.has(shadow[1]))) return 'shadow';
-  if (textValue && (names.fontSize.has(textValue) || LENGTH.test(textValue) || own?.type === 'length')) {
-    return 'font-size';
+  if (property) return ruleOfStyle(property, value.replace(/_/g, ' '), tokens);
+  if (radius && (!radius[1] || breaksRule(radius[1], 'border-radius', names.borderRadius, ['radius'], tokens))) {
+    return 'radius';
   }
+  if (shadow && (!shadow[1] || breaksRule(shadow[1], 'box-shadow', names.boxShadow, ['shadow', 'color'], tokens))) {
+    return 'shadow';
+  }
+  if (textValue && (names.fontSize.has(textValue) || LENGTH.test(textValue))) return 'font-size';
+  if (own?.type === 'length') return textValue ? ruleOfStyle('font-size', own.value, tokens) : undefined;
   if (COLOR_VALUE.test(utility) || names.colors.has(color.split(/[-/]/)[0])) return 'color';
-  if (own && own.type !== 'length' && namesColor(own.value.replace(/_/g, ' '))) return 'color';
+  // A width or an offset may be a distance, the value of the others is a colour or a picture.
+  const colored = /^(?:border|ring|outline|divide|stroke|decoration)/.test(utility) ? 'border' : 'background';
+  if (own && !shadow) return ruleOfStyle(colored, own.value, tokens);
+  if (!shadow && isInvented(color, textValue ? ['color', 'text'] : ['color'], tokens)) return 'color';
   if (names.oldLook.has(name) || names.oldLook.has(utility) || WALLET.test(utility)) return 'old-look';
   return undefined;
 }
@@ -275,7 +340,7 @@ function classDeclarations(source, declared) {
 }
 
 // Elsewhere code without a component may hold a class or a style of one, and much else that is none.
-const showsSomething = (file) => file.endsWith('.tsx') || /^src\/(?:components|screens)\//.test(file);
+const showsSomething = (file) => /\.[jt]sx$/.test(file) || /^src\/(?:components|screens)\//.test(file);
 
 const isStyleName = (node, source) => STYLE_NAME.test(node.name.getText(source));
 
@@ -311,16 +376,16 @@ function styleObjects(source, declared) {
   return found;
 }
 
-// A template with something in place of each hole: a colour behind '#', a number before a unit, else a token, as what
-// the hole holds is not known.
-function textOfTemplate({ head, templateSpans }) {
-  let text = head.text;
-  for (const { literal } of templateSpans) {
-    const unit = /^[a-z%]/i.test(literal.text) ? '9' : 'var(--ds-hole)';
-    text += (text.endsWith('#') ? 'fff' : unit) + literal.text;
-  }
-  return text;
+// What stands for a hole of a template between these texts: a part of a token's name, a colour behind '#', a number before
+// a unit, else a token, as what the hole holds is not known.
+function fillerBetween(before, after) {
+  if (/--ds-[\w-]*$/.test(before)) return '_';
+  if (before.endsWith('#')) return 'fff';
+  return /^[a-z%]/i.test(after) ? '9' : `var(${UNKNOWN_TOKEN})`;
 }
+
+const textOfTemplate = ({ head, templateSpans }) =>
+  templateSpans.reduce((text, { literal }) => text + fillerBetween(text, literal.text) + literal.text, head.text);
 
 // The values an expression can have, as far as the file says them: each with its node and its text.
 function valuesOf(node, declared, seen = new Set()) {
@@ -340,7 +405,7 @@ function valuesOf(node, declared, seen = new Set()) {
 // Whether a file must not name this module, also not for a type alone.
 function isForeignImport(file, module) {
   if (file === BLOCKS) return !BLOCK_MODULES.includes(module);
-  const path = (module.startsWith('.') ? posix.join(dirname(file), module) : module).replace(/\.tsx?$/, '');
+  const path = (module.startsWith('.') ? posix.join(dirname(file), module) : module).replace(/\.[jt]sx?$/, '');
   const isBlocks = path === BLOCKS.replace('.tsx', '');
   if (file.startsWith(SHARED)) return path.startsWith(WALLET_FOLDER) && !isBlocks;
   // The folder brings the styles of its components, a file in it does not.
@@ -353,6 +418,8 @@ export function scanCode(file, text, names) {
   const declared = declarationsOf(source);
   const classes = classDeclarations(source, declared);
   const findings = [];
+  // Where a control is built, and where one is only used.
+  const isBuilt = file.startsWith(SHARED) || file === BLOCKS;
   // The values of an inline style that are named with their property, and not once more as a text.
   const named = new Set();
   const add = (node, rule, found) =>
@@ -366,6 +433,7 @@ export function scanCode(file, text, names) {
   function scanText(node, inClass) {
     const isClass = inClass || isClassList(node.text);
     for (const [word] of node.text.matchAll(WORD)) {
+      if (isClass && !isBuilt && utilityOf(word).startsWith('ds-')) add(node, 'home-made', word);
       if (!showsSomething(file) && !UTILITY.test(word)) continue;
       const rule = !isClass && isNumber(word, node.text) ? undefined : ruleOfClass(word, names, isClass);
       if (rule) add(node, rule, word);
@@ -386,9 +454,9 @@ export function scanCode(file, text, names) {
       if (!value) continue;
       const name = property.name.getText(source).replace(/['"]/g, '');
       const kebab = name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
-      const broken = valuesOf(value, declared).filter(({ text: found }) => ruleOfStyle(kebab, found));
+      const broken = valuesOf(value, declared).filter(({ text: found }) => ruleOfStyle(kebab, found, names.tokens));
       if (!broken.length) continue;
-      add(property, ruleOfStyle(kebab, broken[0].text), property.getText(source));
+      add(property, ruleOfStyle(kebab, broken[0].text, names.tokens), property.getText(source));
       for (const { node } of broken) named.add(node);
     }
   }
@@ -403,6 +471,15 @@ export function scanCode(file, text, names) {
     if (bindings && ts.isNamespaceImport(bindings)) add(bindings, 'home-made', bindings.getText(source));
   }
 
+  // `role="button"` on an element of a page makes a control as `<button>` does.
+  function scanRole(attribute) {
+    const { initializer } = attribute;
+    const value = ts.isJsxExpression(initializer) ? initializer.expression : initializer;
+    const roles = valuesOf(value, declared).flatMap(({ text: found }) => found.split(/\s+/));
+    const role = roles.find((found) => CONTROL_ROLES.has(found));
+    if (role) add(attribute, 'home-made', `role="${role}"`);
+  }
+
   function visit(node, inClass) {
     if (ts.isImportDeclaration(node)) return scanImport(node);
     if (named.has(node)) return undefined;
@@ -411,8 +488,9 @@ export function scanCode(file, text, names) {
     }
     if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
       const tag = node.tagName.getText(source);
-      if (CONTROLS.has(tag) && !file.startsWith(SHARED) && file !== BLOCKS) add(node, 'home-made', `<${tag}>`);
+      if (CONTROLS.has(tag) && !isBuilt) add(node, 'home-made', `<${tag}>`);
     }
+    if (!isBuilt && ts.isJsxAttribute(node) && node.name.getText(source) === 'role' && node.initializer) scanRole(node);
     const isClass = inClass || isClassAttribute(node, source) || holdsClasses(node);
     return ts.forEachChild(node, (child) => visit(child, isClass));
   }
@@ -430,12 +508,12 @@ export function scanCode(file, text, names) {
 const withoutComments = (css) => css.replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\n]/g, ' '));
 
 /** The findings of one style sheet. */
-export function scanStyles(file, text) {
+export function scanStyles(file, text, { tokens }) {
   const findings = [];
   const code = withoutComments(text);
   for (const match of code.matchAll(/(?<=[{};]\s*)([\w-]+)\s*:\s*([^;{}]+)(?=[;}])/g)) {
     const [found, property, value] = match;
-    const rule = ruleOfStyle(property, value.trim());
+    const rule = ruleOfStyle(property, value.trim(), tokens);
     const line = code.slice(0, match.index).split('\n').length;
     if (rule) findings.push({ file, line, rule, text: found.trim().replace(/\s+/g, ' ') });
   }
@@ -444,12 +522,12 @@ export function scanStyles(file, text) {
 
 /** The findings of a file. */
 export function scan(file, text, names) {
-  return file.endsWith('.css') ? scanStyles(file, text) : scanCode(file, text, names);
+  return file.endsWith('.css') ? scanStyles(file, text, names) : scanCode(file, text, names);
 }
 
 // The modules code loads with `import()`, where it names them in a text of their own.
 function modulesOnDemand(file, text) {
-  const kind = file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+  const kind = file.endsWith('.ts') ? ts.ScriptKind.TS : ts.ScriptKind.TSX;
   return [...nodesOf(ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, kind))]
     .filter((node) => ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword)
     .map((node) => node.arguments[0])
@@ -480,7 +558,7 @@ export function importsOf(file, text, exists) {
     .map(({ module, late }) => {
       const base = module.startsWith('.') ? posix.join(dirname(file), module) : module;
       const names = ENDINGS.map((ending) => base + ending);
-      return { file: names.find((name) => /\.(?:tsx?|css)$/.test(name) && exists(name)), late };
+      return { file: names.find((name) => /\.(?:[jt]sx?|css)$/.test(name) && exists(name)), late };
     })
     .filter((found) => found.file);
 }
