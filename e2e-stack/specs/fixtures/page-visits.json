@@ -637,7 +637,8 @@
   },
   "/wallet/send/evm": {
     "as": "wallet",
-    "text": "Sending is not available for this wallet yet."
+    "text": "Sending is not available for this wallet yet.",
+    "keeps": "Sending is not available for this wallet yet."
   },
   "/wallet/swap": {
     "as": "wallet",
@@ -650,7 +651,8 @@
   },
   "/wallet/asset/{asset}": {
     "as": "wallet",
-    "text": "Your position"
+    "text": "Your position",
+    "keeps": "Checking the "
   },
   "/wallet/support": {
     "as": "wallet",
