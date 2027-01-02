@@ -59,6 +59,14 @@ test('the API is built with its assets and the types its decorated fields need',
       export class Other {}`,
     'src/thing.entity.ts': source,
     'src/thing.dto.ts': source,
+    'src/thing.controller.ts': `
+      import { Kind, Name, Other } from './types';
+      export const types: Record<string, unknown> = {};
+      (Reflect as any).metadata = (key: string, type: unknown) => () => { types[key] = type; };
+      const part = (_: object, __: string, ___: number) => undefined;
+      export class Things {
+        find(@part kind: Kind, @part name: Name, @part other: Other) {}
+      }`,
     'src/plain.ts': 'export const plain = 1;',
     'src/plain.spec.ts': '',
     'src/global.d.ts': '',
@@ -69,24 +77,280 @@ test('the API is built with its assets and the types its decorated fields need',
   build(root);
 
   const dist = path.join(root, 'dist', 'src');
-  const { types } = require(path.join(dist, 'thing.entity.js'));
   const { Other } = require(path.join(dist, 'types.js'));
-  assert.deepEqual(types, { kind: String, level: Number, mixed: Object, name: String, other: Other, text: String });
-  // Outside an entity a type alias stays what it is without the type check.
-  assert.equal(require(path.join(dist, 'thing.dto.js')).types.name, Object);
+  for (const name of ['thing.entity.js', 'thing.dto.js']) {
+    const { types } = require(path.join(dist, name));
+    assert.deepEqual(types, { kind: String, level: Number, mixed: Object, name: String, other: Other, text: String });
+  }
+  // In a file without a decorated field a type alias stays what it is without the type check.
+  const { types } = require(path.join(dist, 'thing.controller.js'));
+  assert.deepEqual(types['design:paramtypes'], [String, Object, Other]);
   assert.equal(fs.readFileSync(path.join(dist, 'mail/a/b.hbs'), 'utf8'), 'mail');
   assert.equal(fs.readFileSync(path.join(dist, 'abi/a.json'), 'utf8'), '[]');
   assert.doesNotMatch(fs.readFileSync(path.join(dist, 'plain.js'), 'utf8'), /typeOf/);
   assert.ok(!fs.existsSync(path.join(dist, 'plain.spec.js')));
 });
 
+// A backend whose classes note the types of their columns; `files` come in addition.
+function buildColumns(t, files, options = {}) {
+  const compilerOptions = {
+    module: 'commonjs',
+    moduleResolution: 'node10',
+    target: 'es2023',
+    outDir: './dist',
+    emitDecoratorMetadata: true,
+    experimentalDecorators: true,
+    isolatedModules: true,
+    strict: false,
+    skipLibCheck: true,
+    ...options,
+  };
+  const root = directoryWith(t, {
+    'package.json': '{}',
+    'nest-cli.json': '{"compilerOptions":{"assets":[]}}',
+    'tsconfig.build.json': JSON.stringify({ compilerOptions, exclude: ['dist'] }),
+    'src/column.ts': `
+      export const types: Record<string, unknown> = {};
+      (Reflect as any).metadata = (key: string, type: unknown) => (_: object, name: string) => {
+        if (key === 'design:type') types[name] = type;
+      };
+      export const Column = () => (_: object, __: string) => undefined;`,
+    'src/types.ts': `
+      import { Kind } from './kind';
+      export { Kind };
+      export enum Level { LOW, HIGH = 5 }
+      export enum Mixed { A = 'a', ONE = 1 }
+      export type Text = string;
+      export type Name = 'x' | 'y';
+      export type OneKind = Exclude<Kind, Kind.B>;
+      export type Count = 1 | 2;
+      export type Shape = { a: string };`,
+    'src/kind.ts': "export enum Kind { A = 'a', B = 'b' }",
+    ...files,
+  });
+  fs.mkdirSync(path.join(root, 'node_modules'), { recursive: true });
+  fs.symlinkSync(path.join(ROOT, 'node_modules', 'typescript'), path.join(root, 'node_modules', 'typescript'));
+  build(root);
+  const load = (name) => {
+    require(path.join(root, 'dist', 'src', name));
+    return require(path.join(root, 'dist', 'src', 'column.js')).types;
+  };
+  return { load, root };
+}
+
+// The lines that name the type of a field, in the build and as the full type check of TypeScript writes them.
+function fieldTypes(root, name) {
+  const ts = require('typescript');
+  const typesIn = (code) => code.split('\n').filter((line) => line.includes('"design:type"'));
+  const { fileNames, options } = ts.getParsedCommandLineOfConfigFile(
+    path.join(root, 'tsconfig.build.json'),
+    {},
+    ts.sys,
+  );
+  const program = ts.createProgram(fileNames, options);
+  let full;
+  program.emit(program.getSourceFile(path.join(root, 'src', `${name}.ts`)), (_, text) => (full = text));
+  return [fs.readFileSync(path.join(root, 'dist', 'src', `${name}.js`), 'utf8'), full].map(typesIn);
+}
+
+test('a column gets the type of the full type check when its type is imported with `import type`', (t) => {
+  const { load, root } = buildColumns(t, {
+    'src/thing.entity.ts': `
+      import { Address } from './address';
+      import { Column } from './column';
+      import type { Key, Passed } from './keys';
+      import type { Count, Kind, Level, Mixed, Name, OneKind, Shape, Text } from './types';
+      import { type Name as Inline } from './types';
+      import type { Foreign } from 'foreign';
+      export class Thing {
+        @Column() kind: Kind;
+        @Column() level?: Level;
+        @Column() mixed: Mixed;
+        @Column() text: Text;
+        @Column() name: Name | null;
+        @Column() inline: Inline;
+        @Column() oneKind: OneKind;
+        @Column() count: Count;
+        @Column() shape: Shape;
+        @Column() names: Name[];
+        @Column() foreign: Foreign;
+        @Column() key: Key;
+        @Column() passed: Passed;
+        @Column() inPlace: import('./keys').Key;
+        @Column() whatever: Whatever;
+        @Column() get read(): Name { return 'x'; }
+        @Column() set written(value: Level) {}
+        @Column() address: Address;
+      }
+      type Whatever = any;`,
+    // Columns an entity embeds, in a file of another name and with the decorator written in other ways.
+    'src/address.ts': `
+      import * as orm from './column';
+      import { Column as Stored } from './column';
+      import type { Text } from './types';
+      export class Address {
+        @orm.Column() qualified: Text;
+        @Stored() renamed: Text;
+      }`,
+    // A type of a package that reaches the column through a file of the backend.
+    'src/keys.ts': `
+      import type { Names } from 'foreign';
+      import 'declared';
+      export type Key = keyof Names;
+      export type { Foreign as Passed } from 'foreign';`,
+    'src/declared.d.ts': `
+      declare module 'declared';
+      declare module 'virtual:*' { export type Id = string; }`,
+    // Types no import brings.
+    'src/globals.ts': `
+      export {};
+      declare global { interface HasId { id: string } interface Shared { a: string } type Flag = 1 | 2; }`,
+    'src/main.ts': "import 'extension';",
+    'node_modules/extension/index.d.ts': `
+      export {};
+      declare global { type PackageText = string; interface PackageShared { a: string } }`,
+    'src/reference.ts': '/// <reference types="referenced" />\nexport {};',
+    'node_modules/referenced/index.d.ts': 'type Referenced = string;',
+    'src/lib.d.ts': 'export as namespace Lib; export type Kind = string;',
+    'src/script.ts': 'type GlobalText = string; interface Shared {} interface PackageShared {}',
+    'src/registry.ts': `
+      export interface Registry {}
+      export type PackageKey = keyof PackageShared;
+      export type RegistryKey = keyof Registry;
+      export type SharedKey = keyof Shared;`,
+    'src/extension.ts': `
+      import './registry';
+      declare module './registry' { interface Registry { a: string } }`,
+    // Columns in a file no entity imports, beside an import the type check is told to pass over.
+    'src/ledger.ts': `
+      import { Column } from './column';
+      import type { PackageKey, RegistryKey, SharedKey } from './registry';
+      import type { Level } from './types';
+      import type { Id } from 'virtual:ids';
+      // @ts-ignore
+      import type { Extra } from 'optional';
+      export class Ledger implements HasId {
+        @Column() id: Id;
+        @Column() flag: Flag;
+        @Column() globalText: GlobalText;
+        @Column() packageText: PackageText;
+        @Column() packageKey: PackageKey;
+        @Column() referenced: Referenced;
+        @Column() namespaced: Lib.Kind;
+        @Column() registryKey: RegistryKey;
+        @Column() sharedKey: SharedKey;
+        @Column() ledgerLevel: Level;
+        @Column() get both(): Id { return ''; }
+        set both(value: Id) {}
+        extra: Extra;
+      }`,
+    'node_modules/foreign/package.json': '{"name":"foreign","version":"1.0.0","types":"index.d.ts"}',
+    'node_modules/foreign/index.d.ts': "export * from './kinds';",
+    'node_modules/foreign/kinds.d.ts': `
+      export declare enum Foreign { A = 'a' }
+      export interface Names { first: string; last: string }`,
+  });
+
+  for (const name of ['thing.entity', 'address', 'ledger']) {
+    const [built, full] = fieldTypes(root, name);
+    assert.ok(full.length);
+    assert.deepEqual(built, full);
+  }
+  const { address, ...types } = load('thing.entity.js');
+  assert.equal(address.name, 'Address');
+  assert.deepEqual(types, {
+    qualified: String,
+    renamed: String,
+    kind: String,
+    level: Number,
+    mixed: Object,
+    text: String,
+    name: String,
+    inline: String,
+    oneKind: String,
+    count: Number,
+    shape: Object,
+    names: Array,
+    foreign: String,
+    key: String,
+    passed: String,
+    // TypeScript names no type for one imported in place.
+    inPlace: Object,
+    whatever: Object,
+    read: String,
+    written: Number,
+  });
+  const all = load('ledger.js');
+  const added = Object.fromEntries(Object.entries(all).filter(([name]) => name !== 'address' && !(name in types)));
+  assert.deepEqual(added, {
+    id: String,
+    flag: Number,
+    globalText: String,
+    packageText: String,
+    packageKey: String,
+    referenced: String,
+    namespaced: String,
+    registryKey: String,
+    sharedKey: String,
+    ledgerLevel: Number,
+    both: String,
+  });
+});
+
+test('a column whose type cannot be determined stops the build, which names what is missing', (t) => {
+  const buildWith = (field, lost, name = 'lost.ts', broken = '', options = {}) => {
+    const files = {
+      'node_modules/broken/index.d.ts': broken,
+      [`src/${name}`]: lost,
+      'src/thing.entity.ts': `
+        import { Column } from './column';
+        import type { Lost } from './lost';
+        type Keys = keyof Lost;
+        export class Thing {
+          @Column() ${field}
+        }`,
+    };
+    return buildColumns(t, files, options);
+  };
+
+  const fields = [
+    'lost: Lost;',
+    'lost: Lost | null;',
+    'lost: Keys;',
+    'set lost(value: Lost) {}',
+    "get lost(): string { return ''; } set lost(value: Lost) {}",
+  ];
+  for (const field of fields) {
+    assert.throws(() => buildWith(field, 'export type Other = string;'), /thing\.entity\.ts.*no exported member.*Lost/);
+  }
+  // The name is there, but leads nowhere in the file it comes from.
+  for (const [lost, message] of [
+    ["export type { Lost } from './missing';", /lost\.ts.*Cannot find module '\.\/missing'/],
+    ["export type { Lost } from 'missing';", /lost\.ts.*Cannot find module 'missing'/],
+    ['export type Lost = keyof Nowhere;', /lost\.ts.*Cannot find name 'Nowhere'/],
+  ]) {
+    assert.throws(() => buildWith('lost: Lost;', lost), message);
+  }
+  const declared = 'export type Lost = Nowhere;';
+  assert.throws(() => buildWith('lost: Lost;', declared, 'lost.d.ts'), /lost\.d\.ts.*Cannot find name 'Nowhere'/);
+  assert.throws(
+    () => buildWith('lost: Lost;', "export type { Lost } from 'broken';", 'lost.ts', declared),
+    /thing\.entity\.ts: cannot determine the type of lost/,
+  );
+  const found = 'export type Lost = string;';
+  assert.throws(() => buildWith('lost: ;', found), /thing\.entity\.ts.*Type expected/);
+  assert.throws(
+    () => buildWith('lost: Lost;', found, 'lost.ts', '', { types: ['absent'], noEmitOnError: true }),
+    /Cannot find type definition file for 'absent'/,
+  );
+});
+
 test('the type of an imported name is read from what is there at run time', () => {
-  assert.equal(typeOf(Map, true), Map);
-  assert.equal(typeOf({ A: 'a' }, true), String);
-  assert.equal(typeOf({ 0: 'LOW', LOW: 0 }, true), Number);
-  assert.equal(typeOf({ A: 'a', ONE: 1 }, true), Object);
-  assert.equal(typeOf(false, true), String);
-  assert.equal(typeOf(false, false), Object);
+  assert.equal(typeOf(Map), Map);
+  assert.equal(typeOf({ A: 'a' }), String);
+  assert.equal(typeOf({ 0: 'LOW', LOW: 0 }), Number);
+  assert.equal(typeOf({ A: 'a', ONE: 1 }), Object);
+  assert.equal(typeOf(false), Object);
 });
 
 test('an API whose configuration cannot be read is not built', (t) => {

@@ -513,6 +513,7 @@ export default function SupportDashboardScreen(): JSX.Element {
           groups={activeTab === 'open' ? openIssueGroups : limitIssueGroups}
           showDepartment={canFilterDepartment}
           showSource
+          showCustomerOrigins
           onRowClick={(issue) => navigate(`/support/dashboard/issue/${issue.id}`)}
         />
       ) : (
@@ -521,6 +522,7 @@ export default function SupportDashboardScreen(): JSX.Element {
             issues={displayedIssues}
             showDepartment={canFilterDepartment}
             showSource
+            showCustomerOrigins
             onRowClick={(issue) => navigate(`/support/dashboard/issue/${issue.id}`)}
           />
           {hasMore && (

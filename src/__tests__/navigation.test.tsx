@@ -9,6 +9,8 @@ let mockUser: object | undefined;
 // The implementation is set in beforeEach: the Jest setup resets mock implementations before each test.
 const mockFetches: { resolve: (user: object) => void; reject?: (error: Error) => void }[] = [];
 const mockGetUser = jest.fn();
+// the API client of the hardware-key status the menu asks for
+const mockApiCall = jest.fn();
 let mockIsLoggedIn = false;
 let mockSession: { role?: string; address?: string; account?: number; user?: number } | undefined;
 let mockToken: string | undefined;
@@ -28,6 +30,8 @@ jest.mock('@dfx.swiss/react', () => ({
   useSessionContext: () => ({ isLoggedIn: mockIsLoggedIn, logout: mockLogout }),
   useUserContext: () => ({ hasCustody: mockHasCustody, user: mockUser }),
   useUser: () => ({ getUser: mockGetUser }),
+  // a new client in every render, as the SDK may give
+  useApi: () => ({ call: (config: unknown) => mockApiCall(config) }),
 }));
 
 jest.mock('@dfx.swiss/react-components', () => ({
@@ -202,6 +206,7 @@ describe('Navigation', () => {
         mockFetches.push({ resolve: (user) => resolve({ accountId, ...user }), reject });
       });
     });
+    mockApiCall.mockReset().mockReturnValue(new Promise(() => undefined));
     mockIsLoggedIn = false;
     mockSession = undefined;
     mockLogout.mockReset().mockResolvedValue(undefined);
@@ -665,11 +670,13 @@ describe('Navigation', () => {
     });
 
     // the page for a further YubiKey (owner decision 2026-12-12): for every staff session, also a pending one whose
-    // person lost the YubiKey, never for a customer
-    describe('link to a further YubiKey', () => {
+    // person lost the YubiKey, never for a customer. It does not depend on the capabilities of GET /v2/user that open
+    // the staff areas
+    describe('link "Add a further YubiKey"', () => {
+      const LABEL = 'Add a further YubiKey';
+      const url = '/hardware-key/add';
       const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
       const jwt = (claims: Record<string, unknown>) => `${encode({ alg: 'HS256' })}.${encode(claims)}.sig`;
-      const LABEL = 'Add a further YubiKey';
 
       afterEach(() => {
         mockToken = undefined;
@@ -679,14 +686,14 @@ describe('Navigation', () => {
         ['a pending staff session', { role: 'Account' }, { role: 'Account', hardwareKeyUser: 4 }],
         ['a proven staff session', { role: 'Compliance' }, { role: 'Compliance', hardwareKey: 2 }],
         ['a staff role token without a proof', { role: 'Support' }, { role: 'Support' }],
-      ])('leads %s to /hardware-key/add', (_, session, claims) => {
+      ])('leads %s there', (_, session, claims) => {
         mockSession = session;
         mockToken = jwt(claims);
         renderNavigation({ title: 'Login' });
         openMenu();
 
         const link = screen.getAllByTestId('nav-link').find((item) => item.textContent === LABEL);
-        expect(link).toHaveAttribute('data-url', '/hardware-key/add');
+        expect(link).toHaveAttribute('data-url', url);
         fireEvent.click(link as HTMLElement);
         expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
       });
@@ -709,6 +716,78 @@ describe('Navigation', () => {
         renderNavigation({ title: 'Login' });
         openMenu();
 
+        expect(linkLabels()).not.toContain(LABEL);
+      });
+    });
+
+    // The approval of a YubiKey registered on the dashboard follows the API's status (keySelfApproval), not a role.
+    describe('link "Approve your YubiKey for the dashboard"', () => {
+      const LABEL = 'Approve your YubiKey for the dashboard';
+      const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
+      const jwt = (claims: Record<string, unknown>) => `${encode({ alg: 'HS256' })}.${encode(claims)}.sig`;
+
+      afterEach(() => {
+        mockToken = undefined;
+      });
+
+      async function openMenuOf(claims: { role: string } & Record<string, unknown>, small = false): Promise<void> {
+        mockSession = { role: claims.role };
+        mockToken = jwt(claims);
+        renderNavigation({ title: 'Login', small });
+        expect(mockApiCall).not.toHaveBeenCalled();
+        openMenu();
+        await act(async () => undefined);
+      }
+
+      it.each([
+        ['a proven session', { role: 'Compliance', hardwareKey: 2 }],
+        ['a pending session', { role: 'Account', hardwareKeyUser: 4 }],
+        ['a proven session of a role this app does not know', { role: 'RoleOfTheFuture', hardwareKey: 2 }],
+      ])('leads %s there once the API offers the approval, asked when the menu opens', async (_, claims) => {
+        mockApiCall.mockResolvedValue({ keySelfApproval: true });
+        await openMenuOf(claims);
+
+        expect(mockApiCall.mock.calls).toEqual([
+          [{ url: 'auth/hardwareKey/status', method: 'GET', skipAuthHandling: true }],
+        ]);
+        const link = screen.getAllByTestId('nav-link').find((item) => item.textContent === LABEL);
+        expect(link).toHaveAttribute('data-url', '/hardware-key/approve');
+        fireEvent.click(link as HTMLElement);
+        expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+      });
+
+      it.each([
+        ['answers without the signal', () => mockApiCall.mockResolvedValue({ required: true, proven: true })],
+        ['does not offer it', () => mockApiCall.mockResolvedValue({ keySelfApproval: false })],
+        ['fails', () => mockApiCall.mockRejectedValue(new Error('offline'))],
+        ['has not answered yet', () => mockApiCall.mockReturnValue(new Promise(() => undefined))],
+      ])('is not shown while the status %s', async (_, arrange) => {
+        arrange();
+        await openMenuOf({ role: 'Admin', hardwareKey: 2 });
+
+        expect(mockApiCall).toHaveBeenCalledTimes(1);
+        expect(linkLabels()).not.toContain(LABEL);
+      });
+
+      it.each([
+        ['a customer', { role: 'User' }, false],
+        ['a staff role token without a key', { role: 'Support' }, false],
+        ['the small menu', { role: 'Compliance', hardwareKey: 2 }, true],
+      ])('is not shown to %s, without a request', async (_, claims, small) => {
+        mockApiCall.mockResolvedValue({ keySelfApproval: true });
+        await openMenuOf(claims, small);
+
+        expect(mockApiCall).not.toHaveBeenCalled();
+        expect(linkLabels()).not.toContain(LABEL);
+      });
+
+      it('is not shown without a session, without a request', async () => {
+        mockToken = jwt({ role: 'Compliance', hardwareKey: 2 });
+        renderNavigation({ title: 'Login' });
+        openMenu();
+        await act(async () => undefined);
+
+        expect(mockApiCall).not.toHaveBeenCalled();
         expect(linkLabels()).not.toContain(LABEL);
       });
     });
@@ -772,7 +851,9 @@ describe('Navigation', () => {
         openMenu();
 
         expect(linkLabels()).not.toEqual(
-          expect.arrayContaining([expect.stringMatching(/^(Hardware keys|Staff sign-in|Add a further YubiKey)$/)]),
+          expect.arrayContaining([
+            expect.stringMatching(/^(Hardware keys|Staff sign-in|Add a further YubiKey|Approve your YubiKey.*)$/),
+          ]),
         );
       });
     });

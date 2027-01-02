@@ -182,6 +182,19 @@ export const HARDWARE_KEY_STAFF_WALLETS = {
   9438: 'Compliance',
   // 9439: the prompt of the WebAuthn path that starts by itself, on a page in the background that comes to the front
   9439: 'Compliance',
+  // 9440: the page that approves a YubiKey registered on the dashboard (/hardware-key/approve)
+  9440: 'Compliance',
+  // 9441 to 9443: the approval there of a key registered on the dashboard, with two touches in the browser (9441), with
+  // one in a session proven in the browser (9442) and with a helper that signs it (9443); 9444: the unproven role token
+  // of api-switch-off, which that page leads to the staff sign-in
+  9441: 'Compliance',
+  9442: 'Compliance',
+  9443: 'Compliance',
+  9444: 'Compliance',
+  // 9445: the approval there after "Check again"
+  9445: 'Compliance',
+  // 9446: a key for the helper only, whose page registers in the browser at the api service, which refuses its origin
+  9446: 'Compliance',
 } as const;
 
 export type HardwareKeyStaffWallet = keyof typeof HARDWARE_KEY_STAFF_WALLETS;

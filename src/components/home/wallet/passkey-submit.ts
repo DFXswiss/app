@@ -190,6 +190,12 @@ function refusalCode(error: unknown): string | undefined {
   return typeof code === 'string' ? code : undefined;
 }
 
+// Whether a submit failure has an unknown outcome and wallet-api refused the confirmation of the last attempt: submitting
+// it again is refused the same way, so only wallet-api's record of the payment says how it stands.
+export function confirmationRefused(error: unknown): boolean {
+  return submitFailureCode(error) === 'submit-unknown' && CONFIRMATION_REFUSALS.has(refusalCode(error) ?? '');
+}
+
 // What a retry needs of the BitcoinSend that kept the payment.
 export interface KeptPaymentSender<P, S> {
   submit(
@@ -215,9 +221,28 @@ export interface KeptSubmitFailure<P, S> {
 // 410 PrepareExpired (it ended without a submit) and 404 PrepareNotFound (no such payment, cleaned up after it ended). Only
 // wallet-api broadcasts, so nothing was sent, and none of them can turn into a sent payment later.
 const NOT_SENT_OUTCOMES = new Set(['PaymentNotSubmitted', 'PrepareExpired', 'PrepareNotFound']);
+// wallet-api's answer that the payment reached its recipient as its faster version, which is in a block (409
+// PaymentSpedUp, with that version's txid as `replacedBy`): a paid payment, never a refusal of it.
+const PAID_OUTCOME = 'PaymentSpedUp';
 
-// The final refusal of a kept payment whose outcome says nothing was sent: `submit-refused` with wallet-api's refusal
-// (its sentence, never retryable) and the answer as its cause, as BitcoinSend reports a final refusal, so every page
+const TXID = /^[0-9a-fA-F]{64}$/;
+
+// The txid under which a payment that was paid as its faster version stands in the chain: `replacedBy` of wallet-api's
+// answer (on the answer itself, or on the refusal or the cause the package attaches), else the payment's own txid.
+function paidTxid(answer: unknown, prepare: { txid?: unknown }): string {
+  const parts = answer as {
+    replacedBy?: unknown;
+    refusal?: { replacedBy?: unknown };
+    cause?: { replacedBy?: unknown };
+  };
+  const named = [parts, parts?.refusal, parts?.cause].find(
+    (part) => typeof part?.replacedBy === 'string' && TXID.test(part.replacedBy),
+  );
+  return (named?.replacedBy as string | undefined) ?? (typeof prepare.txid === 'string' ? prepare.txid : '');
+}
+
+// The final refusal of a kept payment whose outcome names its end: `submit-refused` with wallet-api's refusal (its code,
+// its sentence, never retryable) and the answer as its cause, as BitcoinSend reports a final refusal, so every page
 // ends the payment. A wallet-api that sends no sentence gets the app's "The payment was not sent. Please start it
 // again."
 function notSentFailure<P, S>(
@@ -347,16 +372,21 @@ export async function checkedSubmit(
 // that was cancelled (PAYMENT_CANCELLED, takenFailure). An outcome that cannot be read keeps the failure as it was (the
 // payment may have been sent; Try again asks again). Every other failure submits the same signed payment again with its
 // confirmation.
-export async function retryKeptPayment<P extends { prepare: { prepareId: string } }, S>(
+// A payment that was paid as its faster version (PAID_OUTCOME, from the outcome or from the repeated submit itself) is
+// answered like an accepted repeat, under the txid of that version: the recipient has the money, so no page may take it
+// for a refusal and offer the order for a second payment.
+export async function retryKeptPayment<P extends { prepare: { prepareId: string; txid?: unknown } }, S>(
   sender: KeptPaymentSender<P, S>,
   failure: KeptSubmitFailure<P, S>,
 ): Promise<{ txid: string; alreadySubmitted?: boolean }> {
-  if (failure.code === 'submit-unknown' && CONFIRMATION_REFUSALS.has(refusalCode(failure) ?? '')) {
+  const { prepare } = failure.prepared;
+  if (confirmationRefused(failure)) {
     let answer: { txid: string };
     try {
-      answer = await sender.outcome(failure.prepared.prepare.prepareId);
+      answer = await sender.outcome(prepare.prepareId);
     } catch (error) {
       const code = (error as { code?: unknown } | null)?.code;
+      if (code === PAID_OUTCOME) return { txid: paidTxid(error, prepare), alreadySubmitted: true };
       if (typeof code === 'string' && NOT_SENT_OUTCOMES.has(code)) throw notSentFailure(failure, error, code);
       // wallet-api took the lost submit and answers the outcome from the payment's row: that answer is known now and is
       // reported as the refusal of a submit. checkedSubmit reads TAKEN_PAYMENT_CODES against the row; PAYMENT_CANCELLED
@@ -369,17 +399,31 @@ export async function retryKeptPayment<P extends { prepare: { prepareId: string 
     }
     return { txid: answer.txid, alreadySubmitted: true };
   }
-  return sender.submit(failure.prepared, failure.signed, {
-    outcomeUnknown: failure.code === 'submit-unknown',
-    ...(failure.confirmation ? { confirmation: failure.confirmation } : {}),
-  });
+  try {
+    return await sender.submit(failure.prepared, failure.signed, {
+      outcomeUnknown: failure.code === 'submit-unknown',
+      ...(failure.confirmation ? { confirmation: failure.confirmation } : {}),
+    });
+  } catch (error) {
+    if (submitFailureCode(error) === 'submit-refused' && paidCode(error) === PAID_OUTCOME) {
+      return { txid: paidTxid(error, prepare), alreadySubmitted: true };
+    }
+    throw error;
+  }
+}
+
+// wallet-api's code of a refused submit, on its refusal or on the answer the package keeps as the cause.
+function paidCode(error: unknown): string | undefined {
+  const { refusal, cause } = error as { refusal?: { code?: unknown } | null; cause?: { code?: unknown } | null };
+  const code = refusal?.code ?? cause?.code;
+  return typeof code === 'string' ? code : undefined;
 }
 
 export function paymentFailure(error: unknown): PaymentFailure {
   const code = submitFailureCode(error);
   const refusal = paymentRefusal(error);
   if (code === 'submit-unknown') {
-    const sentence = CONFIRMATION_REFUSALS.has(refusalCode(error) ?? '') ? undefined : refusal?.userMessage;
+    const sentence = confirmationRefused(error) ? undefined : refusal?.userMessage;
     return { text: sentence ?? staleChainSentence(error) ?? PAYMENT_MAY_HAVE_BEEN_SENT, retry: true };
   }
   if (refusal) return { text: refusal.userMessage, retry: code === 'submit-refused' && refusal.retryable };

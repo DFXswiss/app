@@ -2,6 +2,7 @@
 jest.mock('@dfx.swiss/wallet', () => ({ RP_IDS: {} }));
 
 import {
+  confirmationRefused,
   ENDED_FEE_TOO_LOW_NOTE,
   ENDED_INPUTS_SPENT_NOTE,
   ENDED_SUPERSEDED_NOTE,
@@ -403,12 +404,97 @@ describe('passkey submit failure', () => {
       });
     });
 
+    // The lost attempt was queued and wallet-api answers the outcome from the payment's row: that answer is known, so
+    // the old failure is not thrown again (Try again would ask for ever). The refusal carries wallet-api's code and its
+    // sentence; what the page makes of BroadcastRejected and BroadcastFailed is decided against the row (checkedSubmit,
+    // below).
+    it.each([
+      [409, 'PaymentCancelled', 'This payment was cancelled.'],
+      [422, 'BroadcastRejected', 'The Bitcoin network refused this payment. Nothing left your wallet.'],
+      [502, 'BroadcastFailed', 'This payment could not be sent within 24 hours. Nothing left your wallet.'],
+    ])('reports a refusal that is not retried when the outcome answers %s %s', async (statusCode, code, text) => {
+      const failure = kept('submit-unknown', { code: 'TransactionConfirmationInvalid' }, true);
+      const answer = apiAnswer({ statusCode, code, userMessage: text, retryable: false });
+      const send = sender();
+      send.outcome.mockRejectedValue(answer);
+      const thrown = await retryKeptPayment(send, failure).catch((error: unknown) => error);
+      expect(thrown).not.toBe(failure);
+      expect(thrown).toMatchObject({
+        code: 'submit-refused',
+        prepared,
+        signed,
+        refusal: { code, userMessage: text, retryable: false },
+        cause: answer,
+      });
+      expect(paymentFailure(thrown)).toEqual({ text, retry: false });
+      expect(send.submit).not.toHaveBeenCalled();
+    });
+
+    // wallet-api's 409 PaymentSpedUp: the payment's faster version is in a block and paid the recipient. That is a paid
+    // payment: it resolves like an accepted repeat, under the txid of the faster version, and no page can take it for
+    // a refusal and offer its order for a second payment.
+    describe('a payment that paid as its faster version', () => {
+      const FASTER = 'ab'.repeat(32);
+      const OWN = 'cd'.repeat(32);
+      const paid = (extra: Record<string, unknown> = {}) =>
+        apiAnswer({ statusCode: 409, code: 'PaymentSpedUp', userMessage: 'Paid as its faster version.', ...extra });
+      const keptWithTxid = (code: 'submit-unknown' | 'submit-refused', refusal?: unknown) =>
+        Object.assign(kept(code, refusal), { prepared: { prepare: { prepareId: 'p-1', txid: OWN } } });
+
+      it('resolves as sent when the outcome answers PaymentSpedUp, under the txid wallet-api names', async () => {
+        const send = sender();
+        send.outcome.mockRejectedValueOnce(paid({ replacedBy: FASTER }));
+        await expect(
+          retryKeptPayment(send, keptWithTxid('submit-unknown', { code: 'TransactionConfirmationInvalid' })),
+        ).resolves.toEqual({ txid: FASTER, alreadySubmitted: true });
+        expect(send.submit).not.toHaveBeenCalled();
+      });
+
+      it('resolves under the payment`s own txid when wallet-api names no faster version', async () => {
+        const send = sender();
+        send.outcome.mockRejectedValueOnce(paid({ replacedBy: 'not-a-txid' }));
+        await expect(
+          retryKeptPayment(send, keptWithTxid('submit-unknown', { code: 'TransactionConfirmationRequired' })),
+        ).resolves.toEqual({ txid: OWN, alreadySubmitted: true });
+      });
+
+      it('resolves as sent when the repeated submit itself is refused with PaymentSpedUp', async () => {
+        for (const refused of [
+          // The package's refusal, with wallet-api's answer as the cause.
+          Object.assign(kept('submit-refused', { code: 'PaymentSpedUp', userMessage: 'x', retryable: false }), {
+            cause: paid({ replacedBy: FASTER }),
+          }),
+          Object.assign(kept('submit-refused'), { cause: paid({ replacedBy: FASTER }) }),
+        ]) {
+          const send = sender();
+          send.submit.mockRejectedValueOnce(refused);
+          await expect(retryKeptPayment(send, keptWithTxid('submit-unknown'))).resolves.toEqual({
+            txid: FASTER,
+            alreadySubmitted: true,
+          });
+        }
+      });
+
+      it('passes every other failure of the repeated submit on as it is', async () => {
+        for (const refused of [
+          kept('submit-refused', { code: 'PaymentCancelled', userMessage: 'x', retryable: false }),
+          // An outcome that is not known says nothing, whatever the last answer was.
+          kept('submit-unknown', { code: 'PaymentSpedUp', userMessage: 'x', retryable: false }),
+          new Error('offline'),
+        ]) {
+          const send = sender();
+          send.submit.mockRejectedValueOnce(refused);
+          await expect(retryKeptPayment(send, keptWithTxid('submit-unknown'))).rejects.toBe(refused);
+        }
+      });
+    });
+
     // wallet-api took the lost submit and answers the outcome from the payment's row: the answer is known, so Try again
     // does not ask it again without end, and checkedSubmit reads it against the row as the same answer of a submit.
+    // (PaymentSpedUp is a paid payment and resolves, above.)
     it.each([
       [422, 'BroadcastRejected'],
       [502, 'BroadcastFailed'],
-      [409, 'PaymentSpedUp'],
     ])('reports the outcome %s %s of a taken payment as the refusal of a submit', async (statusCode, code) => {
       const failure = kept('submit-unknown', { code: 'TransactionConfirmationInvalid' }, true);
       const answer = apiAnswer({ statusCode, code, userMessage: 'Nothing left your wallet.', retryable: false });
@@ -505,6 +591,16 @@ describe('passkey submit failure', () => {
         expect(send.outcome).not.toHaveBeenCalled();
       }
     });
+  });
+
+  it('tells a confirmation refused after a lost answer from every other failure', () => {
+    for (const code of ['TransactionConfirmationRequired', 'TransactionConfirmationInvalid']) {
+      expect(confirmationRefused(submitError('submit-unknown', { code }))).toBe(true);
+      expect(confirmationRefused(submitError('submit-refused', { code }))).toBe(false);
+    }
+    expect(confirmationRefused(submitError('submit-unknown', { code: 'SpendLockBusy' }))).toBe(false);
+    expect(confirmationRefused(submitError('submit-unknown'))).toBe(false);
+    expect(confirmationRefused(undefined)).toBe(false);
   });
 
   // A null broadcastAt says only that no accepted answer was stored: an attempt before the refusal may have lost its

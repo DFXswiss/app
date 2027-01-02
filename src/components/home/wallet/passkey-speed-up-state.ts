@@ -411,3 +411,9 @@ export function childState(child: Pick<WalletBitcoinOutgoing, 'status'>): ChildS
 export function speedingUp(row: Pick<WalletBitcoinOutgoing, 'txid' | 'currentTxid' | 'status'>): boolean {
   return typeof row.currentTxid === 'string' && row.currentTxid !== row.txid && OPEN.includes(row.status);
 }
+
+// Whether a payment wallet-api names `replaced` was replaced by its faster version and not by a cancellation: its live
+// version (`currentTxid`) is another transaction, which is in a block and pays the same recipient.
+export function spedUp(row: Pick<WalletBitcoinOutgoing, 'txid' | 'currentTxid'>): boolean {
+  return typeof row.currentTxid === 'string' && row.currentTxid !== row.txid;
+}

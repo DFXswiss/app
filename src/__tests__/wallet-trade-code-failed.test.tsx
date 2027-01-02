@@ -23,9 +23,25 @@ jest.mock('../components/home/wallet-sell/wallet-sell-flow', () => ({
   default: () => <div data-testid="wallet-sell-flow" />,
   TradeSignInFrame: jest.requireActual('../components/home/wallet-trade-kit/sign-in-frame').TradeSignInFrame,
 }));
+const mockSwapProps = jest.fn();
+jest.mock('../components/home/wallet-swap/wallet-swap-page', () => ({
+  __esModule: true,
+  default: (props: unknown) => {
+    mockSwapProps(props);
+    return <div data-testid="wallet-swap-page" />;
+  },
+  TradeSignInFrame: jest.requireActual('../components/home/wallet-trade-kit/sign-in-frame').TradeSignInFrame,
+}));
 
 import { fireEvent, render, screen } from '@testing-library/react';
-import { walletBuyFlowCode, walletSellFlowCode, WalletTrade, walletTradeFrame } from '../components/home/wallet-trade';
+import {
+  walletBuyFlowCode,
+  walletSellFlowCode,
+  WalletSwap,
+  walletSwapPageCode,
+  WalletTrade,
+  walletTradeFrame,
+} from '../components/home/wallet-trade';
 import { FeatureFlags } from '../config/feature-flags';
 
 // A failed load of a flow's code (the chunk of wallet-buy-flow or wallet-sell-flow) stays in the wallet's page: React
@@ -133,5 +149,24 @@ describe('WalletTrade when the code of the flow cannot be loaded', () => {
     } finally {
       mockFlowProps.mockReset();
     }
+  });
+
+  // After the case above, which needs the code of the buy: a failed load replaces the lazy components of every page.
+  it('stays in the page on the swap page too, for its sign-in state and for the page itself', async () => {
+    const load = jest.spyOn(walletSwapPageCode, 'load').mockRejectedValueOnce(new Error('offline'));
+    const state = render(<>{walletTradeFrame('swap', { content: <p>Connecting</p>, testId: 'pending' })}</>);
+    expect(await screen.findByTestId('pending')).not.toHaveClass('wtk-fit');
+    state.unmount();
+
+    load.mockRejectedValueOnce(new Error('offline'));
+    const actions = { pairs: [], order: jest.fn(), onDone: jest.fn(), onBusy: jest.fn() };
+    render(<WalletSwap {...actions} />);
+    const failed = await screen.findByTestId('wallet-trade-code-failed');
+    expect(mockSwapProps).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByTestId('wallet-swap-page')).toBeInTheDocument();
+    expect(failed).not.toBeInTheDocument();
+    expect(mockSwapProps).toHaveBeenLastCalledWith(actions);
+    load.mockRestore();
   });
 });

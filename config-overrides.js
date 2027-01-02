@@ -58,6 +58,13 @@ function override(config, env) {
     }
   }
 
+  // The type check runs in a process of its own, which NODE_OPTIONS does not reach: the plugin starts it with its own
+  // `memoryLimit` (MB). react-scripts sets none, and the default of 2048 is too small for this app: the process ran out
+  // of memory and took the dev server of the visual runs down with it.
+  const typeChecker = config.plugins.find((plugin) => plugin.constructor.name === 'ForkTsCheckerWebpackPlugin');
+  if (!typeChecker) throw new Error('ForkTsCheckerWebpackPlugin is missing from the build');
+  typeChecker.options.typescript.memoryLimit = 4096;
+
   // Tailwind CSS 4 instead of the PostCSS plugin react-scripts hard-wires (scripts/tailwind-postcss.js)
   applyTailwind4(config);
 

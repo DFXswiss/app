@@ -12,8 +12,14 @@
  * the assets without a session, so for these two this file checks the answer only, which is no full coverage; the signed-in
  * half is in test-customer.spec.ts (docs/test-environments.md, "What counts as live coverage of an endpoint").
  *
+ * The info banner is the one setting the app loads at its start. Its answer is empty while no banner is set, so its test
+ * demands the status and one of the two forms of the answer, and that a support page shows the banner exactly when the
+ * answer has one. front-api forwards that request to the DFX API today, so no header is demanded yet
+ * (INFO_BANNER_FROM_FRONT_API of fixtures/master-data.ts).
+ *
  * The checks are functions of fixtures/master-data.ts, because master-data-proof.spec.ts (ci only) proves on the same
- * functions that a 503, an empty list, a missing header and a request for the assets without its query fail them.
+ * functions that a 503, an empty list, a missing header, a request for the assets without its query and an info banner
+ * of another form fail them.
  *
  * A shared test (docs/test-environments.md, "Shared and ci-only spec files"): where it runs is the line of this file in
  * e2e-stack/test-environments.json.
@@ -25,7 +31,7 @@
  */
 
 import { expect, test } from '../fixtures/environment';
-import { checkAssets, checkCountries, checkCurrencies, checkLanguages } from '../fixtures/master-data';
+import { checkAssets, checkCountries, checkCurrencies, checkInfoBanner, checkLanguages } from '../fixtures/master-data';
 import { trackRequests, waitForNetworkQuiet } from '../fixtures/network-quiet';
 import { normPath } from '../fixtures/routes';
 
@@ -88,6 +94,19 @@ test.describe('Master data without a session', () => {
     async ({ page }) => {
       await checkAssets(page);
       await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/login');
+    },
+  );
+
+  test(
+    'the API answers the info banner, and a support page shows it exactly when there is one',
+    {
+      annotation: [
+        { type: 'topic-group', description: 'API / Master data' },
+        { type: 'topic-label', description: 'Info banner loads and shows when one is set' },
+      ],
+    },
+    async ({ page }) => {
+      await checkInfoBanner(page);
     },
   );
 });

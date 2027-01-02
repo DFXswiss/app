@@ -23,8 +23,10 @@
  * Every read of a signed-in page is answered by the DFX API behind front-api: a request with an Authorization header is
  * forwarded, also one for the languages or the currencies; GET /v1/asset, sent without that header, is forwarded for its
  * query `includePrivate=true`; and GET /v2/kyc, which carries the KYC code instead, is a path front-api does not serve.
- * So no check here demands the header `x-front-api`. What the pages show of the lists is shown from the forwarded
- * answers; the answers front-api gives itself are checked without a session (master-data.ts).
+ * So no check here demands the header `x-front-api` today. What the pages show of the lists is shown from the forwarded
+ * answers; the answers front-api gives itself are checked without a session (master-data.ts). For the three lists
+ * front-api may one day answer signed in as well, SIGNED_IN_FROM_FRONT_API below holds one line each: turned to true, the
+ * read of that path demands the header.
  *
  * A listed module (ALLOWED_LOCAL_MODULES of test-environments.ts): its own requests are the two of the sign-in, through
  * the guarded `request` fixture; on the pages it opens it only opens and closes selections to read their entries. It
@@ -37,7 +39,7 @@ import * as path from 'path';
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
 import { expect, featureSwitch, runEnvironment, sendClaimedWrite, test } from './environment';
 import { evmSigner, type EvmSigner } from './evm-signer';
-import { answerTo, APP_LANGUAGES, ASSET_QUERY, expectFromApi } from './master-data';
+import { ANSWERED_BY_FRONT_API, answerTo, APP_LANGUAGES, ASSET_QUERY, expectFromApi } from './master-data';
 import { waitForNetworkQuiet } from './network-quiet';
 import { readMarkerFile, runId, runIdStart } from './run-wallet';
 
@@ -249,12 +251,27 @@ function isFields(value: unknown): value is Fields {
 /** The query the page's own request of a path must carry, where the query decides who answers it. */
 const REQUIRED_QUERY: Record<string, string | undefined> = { '/v1/asset': ASSET_QUERY };
 
+/**
+ * Whether front-api answers the signed-in GET of a list itself, one line per path. Today it forwards every request with
+ * an Authorization header to the DFX API, so these answers have no header `x-front-api` and no read demands one. Once
+ * front-api answers the signed-in request of a path itself, its line turns true and every read of that path on a
+ * signed-in page demands the header (docs/test-environments.md, "Who answers, and the one step that demands it"). While
+ * a line is false the header is neither demanded nor refused, so the tests pass before and after front-api changes.
+ */
+export const SIGNED_IN_FROM_FRONT_API: Record<string, boolean | undefined> = {
+  '/v1/fiat': false,
+  '/v1/country': false,
+  '/v1/language': false,
+};
+
 interface OpenedPage {
   /**
    * The JSON of the answer to the page's own GET of `path`, after it was checked that the tested API gave it directly, to
-   * a request with its query (expectFromApi), and its status.
+   * a request with its query (expectFromApi), its status and, where SIGNED_IN_FROM_FRONT_API says so, its header.
    */
   read(path: string): Promise<unknown>;
+  /** Demands that the page sent its GET of `path` with the session of the customer, as a signed-in browser does. */
+  sentWithSession(path: string): Promise<void>;
   /** Waits until the page is quiet and demands that it sent nothing but reads, and none of the paths in `never`. */
   onlyReads(never?: readonly string[]): Promise<void>;
 }
@@ -295,7 +312,17 @@ async function openSignedIn(
       const response = await answer;
       expectFromApi(response, `GET ${path},`, REQUIRED_QUERY[path]);
       expect(response.status(), `GET ${path}, status`).toBe(200);
+      if (SIGNED_IN_FROM_FRONT_API[path] === true) {
+        expect(ANSWERED_BY_FRONT_API, `GET ${path}, header x-front-api`).toContain(response.headers()['x-front-api']);
+      }
       return response.json().catch(() => undefined);
+    },
+    sentWithSession: async (path) => {
+      const answer = answers.get(path);
+      if (answer === undefined) throw new Error(`GET ${path} is not followed on this page`);
+      const sent = await (await answer).request().allHeaders();
+      // A boolean, so no message prints the session.
+      expect(sent['authorization'] === `Bearer ${customer.token}`, `GET ${path}, sent with the session`).toBe(true);
     },
     onlyReads: async (never = []) => {
       await waitForNetworkQuiet(page);
@@ -627,6 +654,32 @@ export async function checkSettings(page: Page, customer: TestCustomer): Promise
     'the language selection',
   );
   await opened.onlyReads(mails ? [] : ['/v1/mailPreference']);
+}
+
+/**
+ * A signed-in page asks for the countries with the customer's session, and the DFX API answers the list. The app loads
+ * the countries at every start (SettingsContextProvider); signed in, the request carries the Authorization header, which
+ * decides who answers it: front-api forwards it today. The check follows that request on /settings, the page of the
+ * account: that it was sent with the session, its status, and the list with its fields, with Switzerland open for KYC as
+ * the app needs it for an IBAN. The page must be the customer's own (GET /v2/user, the address on the page).
+ *
+ * The answer alone is no proof that a page works with the list. Signed in, the countries are used in forms that lead to
+ * a write (a new bank account, the KYC steps), which no test opens; what a page does with the list is checked without a
+ * session (checkCountries of master-data.ts), with the same code of the app.
+ */
+export async function checkSignedInCountries(page: Page, customer: TestCustomer): Promise<void> {
+  const path = '/v1/country';
+  const opened = await openSignedIn(page, customer, '/settings?lang=en', ['/v2/user', path]);
+  await readCustomer(opened, customer);
+  await opened.sentWithSession(path);
+  const countries = await readFilledList(opened, path, ['id', 'symbol', 'name']);
+  const unnamed = countries.filter((country) => !/^[A-Z]{2}$/.test(String(country.symbol)));
+  expect(unnamed.length, `GET ${path}, entries without a country code`).toBe(0);
+  const open = countries.some((country) => country.symbol === 'CH' && country.kycAllowed === true);
+  expect(open, `GET ${path}, Switzerland is open for KYC`).toBe(true);
+
+  await expectAddressShown(page, customer);
+  await opened.onlyReads(featureSwitch('optionalMails') ? [] : ['/v1/mailPreference']);
 }
 
 /** The blockchain the buy form is opened for: its assets are the ones the asset selection shows. */
