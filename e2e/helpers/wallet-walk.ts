@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page, type Route } from '@playwright/test';
 import { BTC, CHF, EUR } from './handbook-api-fixtures';
+import { installAssetRoutes } from './passkey-asset';
 import {
   ADD_WALLET_PAGE,
   backToSettings,
@@ -111,7 +112,7 @@ function token(address: string): string {
 }
 
 // The DFX sign-in of the wallet, the support and the recommendations; every other DFX API call is answered 404.
-async function installDfx(page: Page): Promise<void> {
+export async function installDfx(page: Page): Promise<void> {
   let address = '';
   await page.route(/\/v[12]\//, async (route: Route) => {
     const request = route.request();
@@ -165,7 +166,7 @@ async function openWallet(page: Page, options: DeskRouteOptions = {}): Promise<v
 }
 
 // An in-app navigation, as a click on a link inside the app makes it: the wallet stays unlocked.
-async function goTo(page: Page, path: string): Promise<void> {
+export async function goTo(page: Page, path: string): Promise<void> {
   await page.evaluate((target) => {
     window.history.pushState({}, '', target);
     window.dispatchEvent(new PopStateEvent('popstate'));
@@ -189,15 +190,18 @@ const PAYMENT = {
   parentTxid: null,
 };
 
-// Pages with a frame of their own each: a trade, a page of the settings, a selection, a transaction and a DFX page.
+// Pages with a frame of their own each: a trade, a page of the settings, a selection, a transaction, an asset and a DFX
+// page.
 export async function walkBackButtons(page: Page, look: Look): Promise<void> {
   await openWalletBuy(page, 'ok');
   await look('/wallet/buy');
   await installDfx(page);
+  await installAssetRoutes(page, 'known');
   for (const [path, title] of [
     ['/wallet/words', 'Recovery words'],
     ['/wallet/receive/choice', 'Receive'],
     [`/wallet/tx/${DESK_RECEIVED.txid}`, 'Received Bitcoin'],
+    ['/wallet/asset/BTC', 'Bitcoin'],
     ['/wallet/referral', 'Recommendations'],
   ]) {
     await goTo(page, path);
@@ -304,6 +308,15 @@ export const WALLET_WALKS: Record<string, (page: Page, look: Look) => Promise<vo
     await page.getByRole('button', { name: 'Cancel payment', exact: true }).click();
     await expect(page.getByTestId('passkey-cancel-payment').getByText('Refund to your wallet')).toBeVisible();
     await look('cancel payment');
+  },
+
+  'the page of an asset': async (page, look) => {
+    await openWallet(page);
+    await installAssetRoutes(page, 'known');
+    await goTo(page, '/wallet/asset/BTC?feature=Passkey');
+    await expect(page.getByTestId('passkey-asset-chart')).toBeVisible();
+    await expect(page.getByTestId('passkey-asset-network')).toHaveCount(2);
+    await look('asset');
   },
 
   Receive: async (page, look) => {

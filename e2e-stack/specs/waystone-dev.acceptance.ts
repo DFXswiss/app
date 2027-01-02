@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
-import { expandHistory } from './fixtures/expert-mode';
+import { expandHistory, expertModeChoice } from './fixtures/expert-mode';
 import {
   chooseDeskAction,
   expectDesk,
@@ -17,7 +17,7 @@ import { grantProblems, triplePaymentProblems, type ExplorerTx } from './fixture
  * wallet of @dfx.swiss/wallet (DFXswiss/packages#392: secp256k1 + P-521 + SHRINCS stateless, key version 0xa7, the only
  * identity since the hard cut of 2026-12-20). Nothing is stubbed: the browser registers two new passkey wallets with real
  * WebAuthn ceremonies, wallet-api pays each its welcome grant on the chain, and the two wallets pay each other through
- * the wallet's own screens (the Waystone row of the one asset list of /wallet, the Network choice of /wallet/receive, the one
+ * the wallet's own screens (the Testnet home of /wallet, the Network choice of /wallet/receive, the one
  * Send of /wallet/send and the common history of Testnet) with the established payment confirmation.
  *
  * The chain's own record: each grant and each payment is read back from the public explorer's API
@@ -32,8 +32,8 @@ import { grantProblems, triplePaymentProblems, type ExplorerTx } from './fixture
  * Expert mode (switch walletExpertMode, DFXswiss/app#2315): Waystone is a network of Testnet. Each new wallet turns on
  * Settings -> Expert mode and chooses Testnet, as a visitor does; wallet-api stores the choice (GET and POST
  * /v1/wallet/settings), and each reload checks that the wallet opens on Testnet again. Testnet is the wallet's one desk
- * (DFXswiss/app#2315, owner feedback of 2026-12-20): Waystone is a row of the same asset list as every network, Receive
- * and Send are the desk's own buttons; Receive is followed by the standard Network choice of Testnet (Bitcoin Testnet
+ * (DFXswiss/app#2315, owner feedback of 2026-12-20): the same asset list, which names assets and no network,
+ * Receive and Send are the desk's own buttons; Receive is followed by the standard Network choice of Testnet (Bitcoin Testnet
  * (Mutinynet), Waystone), or, where DEV's wallet-api offers Waystone as Testnet's one network (`networks`), no choice,
  * and the same deposit view; Send opens Waystone at once, without a choice, and Waystone's grant, transfers and payments are rows of the one
  * common history with their links to waystone.info. There is no Waystone section of its own. The coins a payment needs
@@ -57,9 +57,9 @@ import { grantProblems, triplePaymentProblems, type ExplorerTx } from './fixture
  *
  * What it leaves: nothing but the result and, once each is confirmed on the chain, the five public transaction IDs (the
  * two welcome grants and the three payments), named in the test's annotations and printed once, for an independent check
- * on the public explorer. The project records no trace, video or screenshot, writes no HTML report, copies no failure
- * prompt, and its output directory (where Playwright may still write a failure's page snapshot) lies in the run's own
- * fresh temporary directory, which the script removes when Playwright ends. No session, key, recovery word or token is read into the
+ * on the public explorer. The project records no trace, video, screenshot or page snapshot of a failure, writes no HTML
+ * report, and its output directory lies in the run's own fresh temporary directory, which the script removes when
+ * Playwright ends. No session, key, recovery word or token is read into the
  * test, written or logged; the passkeys live in the virtual authenticators of two browser contexts closed at the end.
  *
  * Until the deployment it is unexecuted; a green run of it is the acceptance, a skipped or absent run proves nothing.
@@ -118,11 +118,6 @@ function onDev(page: Page): void {
   expect(new URL(page.url()).hostname, 'the run stays on the DEV host').toBe(DEV_HOST);
 }
 
-/** The Waystone row of the wallet's one asset list. */
-function waystoneRow(page: Page): Locator {
-  return page.locator('[data-testid="passkey-asset-row"][data-network="waystone"]');
-}
-
 /**
  * The rows of Waystone in the common history of Testnet, each a link of its transaction on waystone.info: `kind` is
  * welcomeGrant, received, change or payment; `status` queued or confirmed (rejected for a payment).
@@ -137,8 +132,8 @@ async function historyRows(page: Page, kind?: string, status?: string): Promise<
 }
 
 /**
- * Back from a page of the desk to /wallet: the page was opened from the desk, so history leads back to it. The Waystone
- * row opens anew there; this waits until it is ready in the shared mode again.
+ * Back from a page of the desk to /wallet: the page was opened from the desk, so history leads back to it. Waystone
+ * opens anew there; this waits until it is ready in the shared mode again.
  */
 async function backToDesk(page: Page): Promise<void> {
   await page.goBack();
@@ -158,11 +153,8 @@ async function onHome(page: Page): Promise<void> {
 async function enterTestnet(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Settings' }).click();
   const sheet = page.getByRole('dialog', { name: 'Settings' });
-  await sheet.getByRole('button', { name: 'Expert mode' }).click();
-  await sheet
-    .getByRole('group', { name: 'Additional features' })
-    .getByRole('button', { name: 'On', exact: true })
-    .click({ timeout: 60_000 });
+  const mode = await expertModeChoice(sheet);
+  await mode.getByRole('button', { name: 'On', exact: true }).click({ timeout: 60_000 });
   const network = sheet.getByRole('group', { name: 'Network' });
   await network.getByRole('button', { name: 'Testnet', exact: true }).click({ timeout: 60_000 });
   await expect(network.getByRole('button', { name: 'Testnet', exact: true })).toHaveAttribute('aria-pressed', 'true', {
@@ -174,16 +166,16 @@ async function enterTestnet(page: Page): Promise<void> {
 }
 
 /**
- * The desk on Testnet: the account's mode as wallet-api stores it. The one asset list names exactly Testnet's networks,
- * the one Testnet notice shows once, and there is no Waystone section of its own.
+ * The desk on Testnet: the account's mode as wallet-api stores it. The home reads exactly Testnet's networks, its
+ * asset list names none of them, the one Testnet notice shows once, and there is no Waystone section of its own.
  */
 async function expectTestnet(page: Page): Promise<void> {
   await expect(page.getByTestId('passkey-testnet-notice')).toHaveCount(1, { timeout: 60_000 });
-  const rows = page.getByRole('region', { name: 'Your assets' }).getByTestId('passkey-asset-row');
-  await expect(rows).toHaveCount(TESTNET_NETWORKS.length);
-  expect(await rows.evaluateAll((items) => items.map((item) => item.getAttribute('data-network')))).toEqual(
-    TESTNET_NETWORKS,
+  await expect(page.getByTestId('passkey-testnet')).toHaveAttribute(
+    'data-networks',
+    new RegExp(`^${TESTNET_NETWORKS.map((network) => `${network}=[a-z]+`).join(' ')}$`),
   );
+  await expect(page.getByRole('region', { name: 'Your assets' }).locator('[data-network]')).toHaveCount(0);
   await expect(page.getByTestId('waystone')).toHaveCount(0);
 }
 
@@ -214,13 +206,13 @@ async function front(wallet: Wallet): Promise<Page> {
   return wallet.page;
 }
 
-/** Waystone's row in the shared mode: ready, before anything else is asserted. */
+/** Waystone in the shared mode: ready, without a notice, before anything else is asserted. */
 async function expectShared(page: Page): Promise<void> {
   onDev(page);
-  await expect(waystoneRow(page)).toHaveAttribute('data-state', 'ready', { timeout: 120_000 });
-  // The row names its asset and network as every row does: the asset Bitcoin, Waystone only as its network caption, no
-  // promotional subtitle.
-  await expect(waystoneRow(page).getByTestId('passkey-asset-name')).toHaveText(/^BitcoinWaystone$/);
+  await expect(page.locator('[data-testid="passkey-testnet"][data-networks~="waystone=ready"]')).toHaveCount(1, {
+    timeout: 120_000,
+  });
+  await expect(page.locator('[data-testid="passkey-testnet-network-notice"][data-network="waystone"]')).toHaveCount(0);
 }
 
 /** A new wallet on its own device (browser context and virtual authenticator with PRF), registered as a visitor does. */
@@ -258,12 +250,16 @@ async function afterReload(page: Page): Promise<void> {
   await expectTestnet(page);
 }
 
-async function confirmedBalance(wallet: Wallet, sats: number): Promise<void> {
-  const page = await front(wallet);
-  await expect(waystoneRow(page).getByTestId('passkey-asset-balance')).toHaveText(`${sats} sats`, {
+/**
+ * The confirmed balance on Waystone as the amount step of its Send names it (to the other wallet's address), then back to
+ * /wallet: the home lists balances by asset only, as wallet-api's holdings state them.
+ */
+async function balanceOnSend(wallet: Wallet, other: string, sats: number): Promise<void> {
+  const sheet = await sendTo(wallet, other);
+  await expect(sheet.getByText(`Confirmed balance: ${sats} sats`, { exact: true })).toBeVisible({
     timeout: CHAIN_WAIT_MS,
   });
-  await expect(waystoneRow(page)).not.toContainText('not confirmed yet');
+  await backToDesk(wallet.page);
 }
 
 /**
@@ -466,6 +462,9 @@ test.describe('Waystone on DEV: two wallets on the official public test network 
   // The confirmed balances after the first two payments: the grant, less what each sent and its fee, plus what it got.
   const balanceA = () => GRANT_SATS - TO_B_SATS - feeAtoB + TO_A_SATS;
   const balanceB = () => GRANT_SATS + TO_B_SATS - TO_A_SATS - feeBtoA;
+
+  const confirmedBalance = (wallet: Wallet, sats: number) =>
+    balanceOnSend(wallet, wallet === a ? addressB : addressA, sats);
 
   test.beforeAll(() => {
     optedIn();

@@ -3,8 +3,11 @@ let mockToken: string | undefined;
 let mockUser: Record<string, unknown> | undefined;
 let mockLoading = false;
 
+// The SDK's own sign-in calls (`useAuth`) run as published; only the request function below them is replaced.
+jest.mock('@dfx.swiss/react/dist/hooks/api.hook', () => ({ useApi: () => ({ call: mockCall }) }));
 jest.mock('@dfx.swiss/react', () => ({
   useApi: () => ({ call: mockCall }),
+  useAuth: jest.requireActual('@dfx.swiss/react/dist/hooks/auth.hook').useAuth,
   useAuthContext: () => ({ getAuthToken: () => mockToken }),
   useSessionContext: () => ({ isLoggedIn: mockToken !== undefined }),
   useUserContext: () => ({ user: mockUser, isUserLoading: mockLoading }),
@@ -172,7 +175,7 @@ describe('useLoginAddress', () => {
             url: 'auth/addressStatus',
             method: 'POST',
             data: { address: 'bc1 q&x', signature: 'signature' },
-            ...without,
+            token: false,
           },
         ],
       ]);

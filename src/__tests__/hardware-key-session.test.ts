@@ -3,6 +3,7 @@
 import { FeatureFlags } from 'src/config/feature-flags';
 import {
   ADMIN_HARDWARE_KEY_PROOF_ROLES,
+  HARDWARE_KEY_APPROVE_ROUTE,
   HARDWARE_KEY_ROLES,
   HARDWARE_KEY_ROUTE,
   hardwareKeyTarget,
@@ -34,6 +35,23 @@ describe('hardwareKeyTarget', () => {
     expect(hardwareKeyTarget(state)).toBeUndefined();
   });
 
+  // the approval of a YubiKey registered on the dashboard needs a proven session: the one page under the staff sign-in
+  // that it returns to
+  it.each([HARDWARE_KEY_APPROVE_ROUTE, '/Hardware-Key/Approve/', '/hardware-key/approve?lang=en'])(
+    'returns to the approval page (%s)',
+    (target) => {
+      expect(hardwareKeyTarget({ hardwareKeyTarget: target })).toBe(target);
+      expect(isHardwareKeyPath(target)).toBe(true);
+    },
+  );
+
+  it.each(['//hardware-key/approve', '/hardware-key/approve/step', '/hardware-key/approved'])(
+    'does not return to a look-alike of the approval page (%s)',
+    (target) => {
+      expect(hardwareKeyTarget({ hardwareKeyTarget: target })).toBeUndefined();
+    },
+  );
+
   describe('switch internalPages', () => {
     const shipped = FeatureFlags.internalPages;
 
@@ -51,6 +69,42 @@ describe('hardwareKeyTarget', () => {
       expect(hardwareKeyTarget({ hardwareKeyTarget: '/admin/hardware-keys' })).toBeUndefined();
       expect(hardwareKeyTarget({ hardwareKeyTarget: '/compliance/user/7?tab=kyc' })).toBeUndefined();
       expect(hardwareKeyTarget({ hardwareKeyTarget: '/buy?asset-out=BTC' })).toBe('/buy?asset-out=BTC');
+    });
+
+    // the one exception of the switch: staff need the page to move to the dashboard
+    it('returns to the approval page while the staff pages are off', () => {
+      FeatureFlags.internalPages = false;
+      expect(hardwareKeyTarget({ hardwareKeyTarget: HARDWARE_KEY_APPROVE_ROUTE })).toBe(HARDWARE_KEY_APPROVE_ROUTE);
+    });
+
+    it.each([
+      '/%63ompliance',
+      '/%43ompliance/?tab=kyc#files',
+      '/support//%64ashboard',
+      '/buy/../compliance',
+      '/compliance/%2e/..',
+      '/compliance/%2E%2e/..?tab=kyc',
+      '/buy/.%2e/compliance',
+      '/compliance/%2e.',
+    ])('has the staff page %s, which a router opens, as target only while the switch is on', (target) => {
+      FeatureFlags.internalPages = true;
+      expect(hardwareKeyTarget({ hardwareKeyTarget: target })).toBe(target);
+      FeatureFlags.internalPages = false;
+      expect(hardwareKeyTarget({ hardwareKeyTarget: target })).toBeUndefined();
+    });
+
+    it.each([
+      '/compliance%2Fuser',
+      '/%2563ompliance',
+      '/%zz',
+      '/buy?next=/%63ompliance',
+      '/sell/%2e/..',
+      '/buy/%2e%2e/../compliance',
+    ])('keeps %s, which is no staff page to the router, in both positions', (target) => {
+      for (const on of [true, false]) {
+        FeatureFlags.internalPages = on;
+        expect(hardwareKeyTarget({ hardwareKeyTarget: target })).toBe(target);
+      }
     });
   });
 });
@@ -111,6 +165,7 @@ describe('readHardwareKeySession', () => {
       role: 'Compliance',
       pending: false,
       proven: true,
+      provenKeyId: 3,
       coveredRole: true,
       expiresAt: 2_000_000,
     });

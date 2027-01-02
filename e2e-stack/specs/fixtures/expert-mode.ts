@@ -30,6 +30,16 @@ export async function switchExpertModeOn(page: Page): Promise<void> {
 }
 
 /**
+ * The choice Off and On of Expert mode in the open settings: the glass design unfolds it below a row of that name, without
+ * it the choice stands in the group Display.
+ */
+export async function expertModeChoice(sheet: Locator): Promise<Locator> {
+  if (!glassOn()) return sheet.getByRole('group', { name: 'Expert mode', exact: true });
+  await sheet.getByRole('button', { name: 'Expert mode' }).click();
+  return sheet.getByRole('group', { name: 'Additional features' });
+}
+
+/**
  * Settings -> Expert mode -> Testnet, as a visitor does (DFXswiss/app#2315): each choice shows as made only once
  * wallet-api stored it (POST /v1/wallet/settings, DFXswiss/wallet-api#232); the desk then shows Testnet's one notice and
  * the asset list of Testnet's networks. Returns those networks, as wallet-api in DEV offers them.
@@ -37,8 +47,7 @@ export async function switchExpertModeOn(page: Page): Promise<void> {
 export async function enterTestnet(page: Page): Promise<readonly TestnetNetwork[]> {
   await page.getByRole('button', { name: 'Settings' }).click();
   const sheet = page.getByRole('dialog', { name: 'Settings' });
-  await sheet.getByRole('button', { name: 'Expert mode' }).click();
-  const on = sheet.getByRole('group', { name: 'Additional features' }).getByRole('button', { name: 'On', exact: true });
+  const on = (await expertModeChoice(sheet)).getByRole('button', { name: 'On', exact: true });
   await on.click({ timeout: 60_000 });
   await expect(on).toHaveAttribute('aria-pressed', 'true', { timeout: 60_000 });
   const network = sheet.getByRole('group', { name: 'Network' });
@@ -80,30 +89,49 @@ export async function opensOnTestnet(): Promise<boolean> {
 }
 
 /**
- * The desk of an account that chose Testnet: the one Testnet notice and the one asset list with exactly the `offered` test
- * networks, in their order; no Waystone section of its own. Where wallet-api offers no test network, the wallet shows
- * Mainnet (offeredMode of passkey-network-mode.ts): no notice and no row of a test network.
+ * The desk of an account that chose Testnet: the one Testnet notice and exactly the `offered` test networks, in their
+ * order; no row names a network, and there is no Waystone section of its own. Where wallet-api offers no test network, the
+ * wallet shows Mainnet (offeredMode of passkey-network-mode.ts): no notice and no test network.
  */
 export async function expectTestnet(page: Page, offered: readonly TestnetNetwork[]): Promise<void> {
   if (offered.length === 0) {
     await expectDesk(page);
     await expect(page.getByTestId('passkey-testnet-notice')).toHaveCount(0);
-    for (const network of ['mutinynet', 'waystone'] as const) await expect(testnetRow(page, network)).toHaveCount(0);
+    for (const network of ['mutinynet', 'waystone'] as const) await expectNoTestnetNetwork(page, network);
     return;
   }
   await expect(page.getByTestId('passkey-testnet-notice')).toHaveCount(1, { timeout: 60_000 });
-  const rows = page.getByRole('region', { name: 'Your assets' }).getByTestId('passkey-asset-row');
-  await expect
-    .poll(() => rows.evaluateAll((items) => items.map((item) => item.getAttribute('data-network'))), {
-      timeout: 60_000,
-    })
-    .toEqual(offered);
+  await expect(page.getByTestId('passkey-testnet')).toHaveAttribute(
+    'data-networks',
+    new RegExp(`^${offered.map((network) => `${network}=[a-z]+`).join(' ')}$`),
+    { timeout: 60_000 },
+  );
+  await expect(page.getByRole('region', { name: 'Your assets' }).locator('[data-network]')).toHaveCount(0);
   await expect(page.getByTestId('waystone')).toHaveCount(0);
 }
 
-/** The row of a network in the one asset list of Testnet (data-state: loading, ready, unavailable or error). */
-export function testnetRow(page: Page, network: TestnetNetwork): Locator {
-  return page.locator(`[data-testid="passkey-asset-row"][data-network="${network}"]`);
+/** Waits until a test network of the home page has the state: the asset list names assets, never a network. */
+export async function expectTestnetNetwork(
+  page: Page,
+  network: TestnetNetwork,
+  state: 'loading' | 'ready' | 'unavailable' | 'error',
+  options: { timeout?: number } = {},
+): Promise<void> {
+  await expect(page.locator(`[data-testid="passkey-testnet"][data-networks~="${network}=${state}"]`)).toHaveCount(
+    1,
+    options,
+  );
+}
+
+/** The home page has no such test network: no state, no notice. */
+export async function expectNoTestnetNetwork(page: Page, network: TestnetNetwork): Promise<void> {
+  await expect(page.locator(`[data-testid="passkey-testnet"][data-networks*="${network}="]`)).toHaveCount(0);
+  await expect(testnetNotice(page, network)).toHaveCount(0);
+}
+
+/** The notice of a test network that is not available or failed (its sentence, Try again), beside the asset list. */
+export function testnetNotice(page: Page, network: TestnetNetwork): Locator {
+  return page.locator(`[data-testid="passkey-testnet-network-notice"][data-network="${network}"]`);
 }
 
 /** Shows every loaded entry of the desk's history: unfolds it (glass design) or asks for more than its preview. */

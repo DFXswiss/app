@@ -206,6 +206,17 @@ describe('the recipient field inside a sheet (Add wallet)', () => {
     expect(onSelect).toHaveBeenCalledWith('taken words');
   });
 
+  it.each([
+    [true, 'passkey-camera-panel', 'passkey-camera-surface'],
+    [false, 'passkey-camera-surface', 'passkey-camera-panel'],
+  ])('is a panel of its page only where it is inline (%s)', async (inline, kind, other) => {
+    Reflect.deleteProperty(navigator, 'mediaDevices');
+    render(<PasskeyRecipientCapture contained inline={inline} texts={ADD_WALLET_TEXTS} onSelect={jest.fn()} />);
+    const surface = await screen.findByTestId('passkey-send-camera');
+    expect(surface).toHaveClass(kind, 'h-[min(560px,70dvh)]');
+    expect(surface).not.toHaveClass(other);
+  });
+
   it("keeps Send's texts and its Enter sheet without contained", async () => {
     Reflect.deleteProperty(navigator, 'mediaDevices');
     render(<PasskeyRecipientCapture onSelect={jest.fn()} />);

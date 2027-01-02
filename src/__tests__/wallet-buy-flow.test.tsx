@@ -72,7 +72,7 @@ jest.mock('../contexts/settings.context', () => ({
 
 jest.mock('../hooks/kyc-helper.hook', () => ({
   useKycHelper: () => ({
-    isComplete: mockIsComplete,
+    canRequestLimitIncrease: mockIsComplete,
     limit: '50 000 CHF',
     defaultLimit: '1 000 CHF',
     limitToString: (limit: string) => limit,
@@ -510,7 +510,11 @@ describe('WalletBuyFlow', () => {
     expect(within(frame).getByRole('button', { name: 'Continue to transfer' })).toBeDisabled();
     expect(screen.queryByText('note')).not.toBeInTheDocument();
 
-    rerender(<TradeSignInFrame content={<p>note</p>} action={{ label: 'Try again', disabled: false, onClick }} />);
+    rerender(
+      <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+        <TradeSignInFrame content={<p>note</p>} action={{ label: 'Try again', disabled: false, onClick }} />
+      </GlassDesignContext.Provider>,
+    );
     expect(screen.getByText('note')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(onClick).toHaveBeenCalledTimes(1);

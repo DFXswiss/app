@@ -19,7 +19,8 @@ const SUPPORT_DIR = join(__dirname, '..', 'components', 'wallet-support');
 const SUPPORT_UI_FILE = /^[\w-]+\.(ts|tsx)$/;
 
 // Expressions that name a wallet route: the route table of passkey-wallet-routes.ts and its helpers.
-const WALLET_TARGET = /^(WALLET_ROOT|WALLET_FIAT_BALANCE|WALLET_PATHS(\.\w+|\[.+\])|walletTxPath\([^)]*\))$/;
+const WALLET_TARGET =
+  /^(WALLET_ROOT|WALLET_FIAT_BALANCE|WALLET_PATHS(\.\w+|\[.+\])|walletTxPath\([^)]*\)|walletAssetPath\([^)]*\))$/;
 
 // The only targets outside /wallet that stay, each with its reason. A new exit into the main app needs the owner's
 // decision; another site the check cannot read from a variable is declared here with the site it goes to.
@@ -360,6 +361,7 @@ describe('the passkey wallet has no way into the main app', () => {
     ['a wallet page', 'navigate(WALLET_PATHS.receive)'],
     ['a wallet page by key', 'navigate(WALLET_PATHS[next], { state })'],
     ['a transaction page', 'navigate(walletTxPath(txid))'],
+    ['the page of an asset', 'navigate(walletAssetPath(asset))'],
     ['a literal wallet page with a query', "navigate('/wallet/send?x=1')"],
     ['a history step', 'navigate(-1)'],
     ['the navigation hook', 'const { navigate } = useNavigation()'],
@@ -470,6 +472,7 @@ describe('isWalletArea', () => {
       `${WALLET_ROOT}/`,
       ...Object.values(WALLET_PATHS),
       '/wallet/tx/abc',
+      '/wallet/asset/BTC',
       '/Wallet/xyz',
     ]) {
       expect(isWalletArea(path)).toBe(true);

@@ -15,6 +15,8 @@ describe('customerKycCapabilities', () => {
         canRecommend: true,
         createSupportTicket: { available: true },
         requestLimitIncrease: { available: true },
+        canLinkVerifiedAccount: true,
+        canCreateSecurityIssue: true,
       },
     };
 
@@ -23,6 +25,8 @@ describe('customerKycCapabilities', () => {
       canRecommend: true,
       createSupportTicket: { available: true },
       requestLimitIncrease: { available: true },
+      canLinkVerifiedAccount: true,
+      canCreateSecurityIssue: true,
     });
   });
 
@@ -33,6 +37,7 @@ describe('customerKycCapabilities', () => {
         canRecommend: false,
         createSupportTicket: { available: false, missingPrerequisite: 'Email' },
         requestLimitIncrease: { available: false, missingPrerequisite: 'Kyc' },
+        canLinkVerifiedAccount: false,
       },
     };
 
@@ -41,6 +46,8 @@ describe('customerKycCapabilities', () => {
       canRecommend: false,
       createSupportTicket: { available: false, missingPrerequisite: MissingPrerequisite.EMAIL },
       requestLimitIncrease: { available: false, missingPrerequisite: MissingPrerequisite.KYC },
+      canLinkVerifiedAccount: false,
+      canCreateSecurityIssue: false,
     });
   });
 
@@ -51,31 +58,44 @@ describe('customerKycCapabilities', () => {
   });
 
   // An API without the fields (rolled back) or a user not loaded yet: no notice, no recommendation section, neither
-  // the ticket nor the limit request available, and no prerequisite the API did not name. None of them derives
-  // anything from the KYC level.
+  // the ticket nor the limit request available, no prerequisite the API did not name, and no link to a verified
+  // account. None of them derives anything from the KYC level.
   it.each([
     ['no user', undefined],
     ['no capabilities', { kyc: { level: 50 } }],
+    ['no capabilities at level 0', { kyc: { level: 0 } }],
     ['empty capabilities', { kyc: { level: 50 }, capabilities: {} }],
   ])('answers the safe defaults for %s', (_, user) => {
-    expect(customerKycCapabilities(user)).toEqual({
+    expect(customerKycCapabilities(user)).toStrictEqual({
       screeningNoticeRequired: false,
       canRecommend: false,
       createSupportTicket: { available: false },
       requestLimitIncrease: { available: false },
+      canLinkVerifiedAccount: false,
+      canCreateSecurityIssue: false,
     });
   });
 
   it.each([
-    ['a string flag', { screeningNoticeRequired: 'true', canRecommend: 1 }],
-    ['null discoverables', { createSupportTicket: null, requestLimitIncrease: null }],
+    [
+      'a string flag',
+      {
+        screeningNoticeRequired: 'true',
+        canRecommend: 1,
+        canLinkVerifiedAccount: 'true',
+        canCreateSecurityIssue: 'true',
+      },
+    ],
+    ['null discoverables', { createSupportTicket: null, requestLimitIncrease: null, canLinkVerifiedAccount: null }],
     ['non-boolean availability', { createSupportTicket: { available: 'yes' }, requestLimitIncrease: { available: 1 } }],
   ])('treats %s as missing', (_, capabilities) => {
-    expect(customerKycCapabilities({ capabilities })).toEqual({
+    expect(customerKycCapabilities({ capabilities })).toStrictEqual({
       screeningNoticeRequired: false,
       canRecommend: false,
       createSupportTicket: { available: false },
       requestLimitIncrease: { available: false },
+      canLinkVerifiedAccount: false,
+      canCreateSecurityIssue: false,
     });
   });
 

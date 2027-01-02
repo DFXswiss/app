@@ -109,10 +109,22 @@ describe('hardware device transport', () => {
     expect(mockLedger).toHaveBeenCalledTimes(1);
   });
 
-  it('pairs a BitBox02 and hands its pairing code to the screen', async () => {
+  it.each([null, undefined, 'bare text', walletError('hardware-device-error')])(
+    'starts no Suite Web for a Trezor failure that names no cause (%p)',
+    async (thrown) => {
+      mockSigner.connect.mockRejectedValueOnce(thrown);
+      expect((await failure(openDeviceTransport('trezor', 'webusb', MAINNET))).code).toBe('failed');
+      expect(mockTrezor).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('pairs a BitBox02, hands its pairing code to the screen and tells the page when the device goes', async () => {
     const onPairingCode = jest.fn();
-    await expect(openDeviceTransport('bitbox02', 'webhid', { ...MAINNET, onPairingCode })).resolves.toBe(mockSigner);
-    expect(mockBitBox).toHaveBeenCalledWith({ bitcoinNetwork: 'mainnet', gate: undefined, onPairingCode });
+    const onClose = jest.fn();
+    await expect(openDeviceTransport('bitbox02', 'webhid', { ...MAINNET, onPairingCode, onClose })).resolves.toBe(
+      mockSigner,
+    );
+    expect(mockBitBox).toHaveBeenCalledWith({ bitcoinNetwork: 'mainnet', gate: undefined, onPairingCode, onClose });
   });
 
   it.each([
@@ -144,11 +156,26 @@ describe('hardware device transport', () => {
 
   it.each([
     // The signer's own codes, and the SDK errors it keeps as cause: Ledger an Error with its own name, WebHID/WebUSB
-    // a DOMException, bitbox-api a plain { code, message }.
+    // a DOMException, @bitboxswiss/bitbox-api an Error with a code.
     [walletError('hardware-cancelled'), 'cancelled'],
+    [walletError('hardware-not-selected'), 'cancelled'],
+    [walletError('hardware-firmware-outdated', { code: 'version', message: 'Unsupported version' }), 'firmware'],
+    [walletError('hardware-cancelled', { code: 'pairing-rejected', message: 'Pairing rejected' }), 'pairing-rejected'],
     [walletError('hardware-address-mismatch'), 'mismatch'],
     [walletError('hardware-account-mismatch'), 'mismatch'],
     [walletError('hardware-sdk-unavailable'), 'unavailable'],
+    [walletError('hardware-firmware-outdated'), 'firmware'],
+    [walletError('hardware-invalid-message'), 'message'],
+    [walletError('hardware-not-selected'), 'cancelled'],
+    // Only the BitBox02 tells a refusal typed on the device from a closed chooser.
+    [Object.assign(walletError('hardware-cancelled'), { device: 'bitbox02' }), 'declined'],
+    [Object.assign(walletError('hardware-cancelled'), { device: 'ledger' }), 'cancelled'],
+    // A BitBox02 that still holds an earlier request on its screen.
+    [
+      walletError('hardware-device-error', { code: 'bitbox-invalid-state', message: 'invalid state' }),
+      'earlier-request',
+    ],
+    [walletError('hardware-device-error', new Error('HWW response opcode 2')), 'earlier-request'],
     [
       walletError(
         'hardware-device-error',
@@ -158,6 +185,13 @@ describe('hardware device transport', () => {
     ],
     [walletError('hardware-device-error', new DOMException('No device selected.', 'NotFoundError')), 'cancelled'],
     [walletError('hardware-device-error', { code: 'could-not-open', message: 'Could not open device' }), 'busy'],
+    [
+      walletError(
+        'hardware-device-error',
+        Object.assign(new Error('Could not open device'), { code: 'could-not-open' }),
+      ),
+      'busy',
+    ],
     [
       walletError('hardware-device-error', new DOMException('The device is already open.', 'InvalidStateError')),
       'busy',

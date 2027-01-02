@@ -1,18 +1,21 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 // A load of the app start from the DFX API (countries, languages, the info banner) that failed is tried again by
 // itself, so an offline start recovers without a manual reload: at once when the browser reports that it is online
-// again, and otherwise after each of these delays, then only on the online event. A load that succeeded runs no more.
-// The answers are never kept on the device: the service worker answers no API request (CONTRIBUTING.md, "Installable
-// app"), and this hook only holds them in memory.
+// again, and otherwise after each of these delays, then only on the online event. `retry` tries it again by hand at any
+// time after a failure. Each failed try, also one by hand or on the online event, uses up one of the delays. A load that
+// succeeded runs no more. The answers are never kept on the device: the service worker answers no API request
+// (CONTRIBUTING.md, "Installable app"), and this hook only holds them in memory.
 export const RETRY_DELAYS_MS: readonly number[] = [5_000, 15_000, 30_000, 60_000];
 
 export interface RetriedLoad<T> {
   // true once a load succeeded; `value` is its answer
   loaded: boolean;
   value?: T;
-  // true from the first failure until a load succeeds
+  // true from the first failure until a load succeeds or `retry` starts a new one
   failed: boolean;
+  // tries again at once, for a button beside the error; it does nothing while a load runs or after one succeeded
+  retry: () => void;
 }
 
 // The browser's online state, followed through its online and offline events.
@@ -36,10 +39,12 @@ export function useBrowserOnline(): boolean {
 // Runs `load` once `start` is true (it stays started when `start` turns false again) and repeats it after a failure as
 // described above, until it succeeds or the component unmounts.
 export function useRetriedLoad<T>(load: () => Promise<T>, start = true): RetriedLoad<T> {
-  const [state, setState] = useState<RetriedLoad<T>>({ loaded: false, failed: false });
+  const [state, setState] = useState<Omit<RetriedLoad<T>, 'retry'>>({ loaded: false, failed: false });
   const [started, setStarted] = useState(start);
   const loadRef = useRef(load);
   loadRef.current = load;
+  // the run function of the current effect; undefined before the start
+  const runRef = useRef<() => void>();
 
   if (start && !started) setStarted(true);
 
@@ -84,6 +89,7 @@ export function useRetriedLoad<T>(load: () => Promise<T>, start = true): Retried
       );
     }
 
+    runRef.current = run;
     window.addEventListener('online', run);
     run();
 
@@ -94,5 +100,11 @@ export function useRetriedLoad<T>(load: () => Promise<T>, start = true): Retried
     };
   }, [started]);
 
-  return state;
+  const retry = useCallback(() => {
+    // the error goes while the new load runs and comes back when it fails too
+    setState((current) => (current.failed ? { ...current, failed: false } : current));
+    runRef.current?.();
+  }, []);
+
+  return { ...state, retry };
 }

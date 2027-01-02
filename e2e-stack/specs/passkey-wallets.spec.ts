@@ -57,6 +57,7 @@ import {
   accountSeedImports,
   accountWallets,
   chooseKind,
+  expectNotSent,
   FURTHER_WALLETS_BROWSER_ARGS,
   FURTHER_WALLETS_ENV as ENV,
   leaveWallets,
@@ -90,10 +91,12 @@ import {
   walletApiGet,
   walletDb,
 } from './fixtures/wallet-api';
+import { fillSecret, NO_RECORDING } from './fixtures/no-recording';
 
 // The launch arguments of the further-wallets specs (fixtures/further-wallets.ts); the isolated loc build calls its
 // local API http://localhost:3015.
 test.use({ launchOptions: { args: [...FURTHER_WALLETS_BROWSER_ARGS] } });
+test.use(NO_RECORDING);
 
 /** The name wallet-api stores for one wallet (`account_wallet.name`, feature walletNames). */
 async function storedName(walletId: string): Promise<string | null> {
@@ -123,12 +126,21 @@ async function deviceWalletData(page: Page): Promise<{ labels: string | null; cu
   }));
 }
 
+/**
+ * Whether the device keeps neither a name nor the currency. A failed check prints what it got, and a name could be a key
+ * that was typed into its field: the checks get a boolean (fixtures/no-recording.ts).
+ */
+async function keepsNoWalletData(page: Page): Promise<boolean> {
+  const { labels, currency } = await deviceWalletData(page);
+  return labels === null && currency === null;
+}
+
 /** Add wallet, the kind, then its name and its value as a visitor pastes them. */
 async function fillAdd(page: Page, kind: WalletKind, name: string, value: string): Promise<void> {
   const step = await openKinds(page);
   await chooseKind(step, kind);
   await step.getByLabel('Name').fill(name);
-  await step.getByLabel(/^(Addresses, one per line|Extended public key|Private key \(WIF\))$/).fill(value);
+  await fillSecret(step.getByLabel(/^(Addresses, one per line|Extended public key|Private key \(WIF\))$/), value);
 }
 
 /** Closes and opens the list again until the row shows `text` (the balance of a wallet the sync service reads). */
@@ -204,10 +216,10 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
     expect((await walletAddresses(stored.id)).sort()).toEqual([first, second].sort());
     // Its name lies on wallet-api while walletDataCentral is on, else on the device, keyed by the wallet's id.
     if (followSwitch('walletDataCentral')) {
-      expect(await storedName(stored.id)).toBe('Savings watch');
-      expect(await deviceWalletData(page)).toEqual({ labels: null, currency: null });
+      expect((await storedName(stored.id)) === 'Savings watch', 'wallet-api stores the name').toBe(true);
+      expect(await keepsNoWalletData(page), 'the device keeps neither a name nor the currency').toBe(true);
     } else {
-      expect(await storedName(stored.id)).toBeNull();
+      expect((await storedName(stored.id)) === null, 'wallet-api stores no name').toBe(true);
       expect(JSON.parse((await deviceWalletData(page)).labels ?? '{}')).toEqual({ [stored.id]: 'Savings watch' });
     }
 
@@ -225,7 +237,7 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
     await page.getByRole('button', { name: 'Remove', exact: true }).click();
     await expect(page.getByRole('list', { name: 'Wallets' })).toBeVisible({ timeout: 30_000 });
     await expect(walletRow(page, 'Savings watch')).toHaveCount(0);
-    expect(await accountWallets(walletAccountId)).toEqual([]);
+    expect((await accountWallets(walletAccountId)).length).toBe(0);
   });
 
   test('an extended public key: its addresses are derived by wallet-api and its coins are shown', async ({ page }) => {
@@ -242,8 +254,8 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
     await fillAdd(page, 'Extended public key', 'Cold storage', vprv);
     await walletsStep(page, 'Add wallet').getByRole('button', { name: 'Add wallet' }).click();
     await expect(page.getByRole('alert')).toContainText('It was not sent.');
-    expect(sent.filter((request) => request.includes(vprv))).toEqual([]);
-    expect(await accountWallets(walletAccountId)).toEqual([]);
+    expectNotSent(sent, [vprv]);
+    expect((await accountWallets(walletAccountId)).length).toBe(0);
 
     await walletsStep(page, 'Add wallet').getByLabel('Extended public key').fill(vpub);
     await submitAdd(page);
@@ -291,7 +303,7 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
     );
     expect(stored.descriptor).toMatch(/^wpkh\(/);
     expect(await walletAddresses(stored.id)).toContain(regtestReceiveAddress(mnemonic, 0));
-    expect(await page.evaluate(() => window.localStorage.getItem('dfx.wallet.labels.v1'))).toBeNull();
+    expect((await deviceWalletData(page)).labels === null, 'the device keeps no name').toBe(true);
   });
 
   test('Choose type › Recovery words: a wrong word count is refused on the device; the words are added, never sent', async ({
@@ -309,13 +321,13 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
 
     // Eleven words: the package refuses them on this device (mnemonic-word-count), nothing goes to wallet-api.
     const eleven = mnemonic.split(' ').slice(0, 11).join(' ');
-    await sheet.getByLabel('Recovery words').fill(eleven);
+    await fillSecret(sheet.getByLabel('Recovery words'), eleven);
     await sheet.getByRole('button', { name: 'Add wallet' }).click();
     await expect(sheet.getByRole('alert')).toHaveText('Enter 12, 15, 18, 21 or 24 recovery words.');
-    expect(await accountWallets(walletAccountId)).toEqual([]);
+    expect((await accountWallets(walletAccountId)).length).toBe(0);
     expect(await accountSeedImports(walletAccountId)).toEqual([]);
 
-    await sheet.getByLabel('Recovery words').fill(mnemonic);
+    await fillSecret(sheet.getByLabel('Recovery words'), mnemonic);
     await submitAdd(page);
     await expect(walletRow(page, 'Paper wallet')).toBeVisible();
 
@@ -326,17 +338,16 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
       (r) => r.length === 1 && r[0].descriptors === 4,
     );
     expect(stored.purpose).toBe('imported-seed');
-    expect(await accountWallets(walletAccountId)).toEqual([]);
+    expect((await accountWallets(walletAccountId)).length).toBe(0);
     const firstAddress = regtestReceiveAddress(mnemonic, 0);
     await waitFor(
       "the words' first receive address to be watched",
       () => seedImportAddresses(stored.id),
       (addresses) => addresses.includes(firstAddress),
     );
-    expect(sent.filter((request) => request.includes(mnemonic))).toEqual([]);
-    expect(sent.filter((request) => request.includes(eleven))).toEqual([]);
+    expectNotSent(sent, [mnemonic, eleven]);
     // The name of recovery words is encrypted with them on wallet-api, never kept on this device.
-    expect(await page.evaluate(() => window.localStorage.getItem('dfx.wallet.labels.v1'))).toBeNull();
+    expect((await deviceWalletData(page)).labels === null, 'the device keeps no name').toBe(true);
   });
 
   test('a secret typed into a watch-only field or as its name is refused on the device and never sent', async ({
@@ -367,7 +378,7 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
     ] as const) {
       for (const secret of secrets) {
         await chooseKind(sheet, choice);
-        await sheet.getByLabel(label).fill(secret);
+        await fillSecret(sheet.getByLabel(label), secret);
         await sheet.getByRole('button', { name: 'Add wallet' }).click();
         await expect(sheet.getByRole('alert')).toContainText('It was not sent.');
         await sheet.getByRole('button', { name: 'Back' }).click();
@@ -376,7 +387,7 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
       // name field takes 64 characters: a key fits, recovery words do not).
       await chooseKind(sheet, choice);
       await sheet.getByLabel(label).fill(value);
-      await sheet.getByLabel('Name').fill(key.wif);
+      await fillSecret(sheet.getByLabel('Name'), key.wif);
       await sheet.getByRole('button', { name: 'Add wallet' }).click();
       await expect(sheet.getByRole('alert')).toHaveText(
         'The name looks like a key or recovery words. It was not saved. Choose another name.',
@@ -385,24 +396,11 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
       await sheet.getByRole('button', { name: 'Back' }).click();
     }
 
-    // Nothing reached wallet-api, no request carried a secret and no name was kept on the device. Request and secret
-    // are compared as their runs of letters and digits, so a secret is found in whatever form it would travel: split
-    // into a JSON list of addresses, with escaped line breaks or URL-encoded spaces, or in another case.
-    expect(await accountWallets(walletAccountId)).toEqual([]);
-    const runs = (text: string) =>
-      (
-        text
-          .replace(/\\[nrt]|%[0-9a-f]{2}/gi, ' ')
-          .toLowerCase()
-          .match(/[a-z0-9]+/g) ?? []
-      ).join(' ');
-    for (const secret of secrets) {
-      expect(
-        sent.filter((request) => runs(request).includes(runs(secret))),
-        `a request carried ${secret.slice(0, 6)}…`,
-      ).toEqual([]);
-    }
-    expect(await page.evaluate(() => window.localStorage.getItem('dfx.wallet.labels.v1'))).toBeNull();
+    // Nothing reached wallet-api, no request carried a secret, in whatever form it would travel (`carries`), and no name
+    // was kept on the device.
+    expect((await accountWallets(walletAccountId)).length).toBe(0);
+    expectNotSent(sent, secrets);
+    expect((await deviceWalletData(page)).labels === null, 'the device keeps no name').toBe(true);
   });
 
   test('the name of a watch-only wallet lies where walletDataCentral puts it, and on wallet-api it is renamed and cleared', async ({
@@ -424,7 +422,7 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
     // no request for its name route.
     if (!dataCentral) {
       await expect(walletRow(page, 'Till')).toBeVisible({ timeout: 30_000 });
-      expect(await storedName(stored.id)).toBeNull();
+      expect((await storedName(stored.id)) === null, 'wallet-api stores no name').toBe(true);
       expect(JSON.parse((await deviceWalletData(page)).labels ?? '{}')).toEqual({ [stored.id]: 'Till' });
       expect(sent.filter((request) => /\/v1\/wallet\/wallets\/[^/\s]+\/name/.test(request))).toEqual([]);
       // Its detail offers no rename, which only wallet-api does.
@@ -447,25 +445,25 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
     await sheet.getByLabel('Name').fill('Shop till');
     await sheet.getByRole('button', { name: 'Save' }).click();
     await expect(walletRow(page, 'Shop till')).toBeVisible({ timeout: 30_000 });
-    expect(await storedName(stored.id)).toBe('Shop till');
+    expect((await storedName(stored.id)) === 'Shop till', 'wallet-api stores the name').toBe(true);
 
     // A key as the name is refused on the device: nothing is sent, the name on wallet-api stays.
     await walletRow(page, 'Shop till').click();
     await page.getByRole('button', { name: 'Rename wallet' }).click();
-    await sheet.getByLabel('Name').fill(randomRegtestWif().wif);
+    await fillSecret(sheet.getByLabel('Name'), randomRegtestWif().wif);
     await sheet.getByRole('button', { name: 'Save' }).click();
     await expect(sheet.getByRole('alert')).toHaveText(
       'The name looks like a key or recovery words. It was not saved. Choose another name.',
     );
-    expect(await storedName(stored.id)).toBe('Shop till');
+    expect((await storedName(stored.id)) === 'Shop till', 'wallet-api stores the name').toBe(true);
 
     // An empty field clears the name: wallet-api stores none and the list shows the kind.
     await sheet.getByLabel('Name').fill('');
     await sheet.getByRole('button', { name: 'Save' }).click();
     await expect(page.getByRole('list', { name: 'Wallets' })).toBeVisible({ timeout: 30_000 });
     await expect(walletRow(page, 'Shop till')).toHaveCount(0);
-    expect(await storedName(stored.id)).toBeNull();
-    expect(await deviceWalletData(page)).toEqual({ labels: null, currency: null });
+    expect((await storedName(stored.id)) === null, 'wallet-api stores no name').toBe(true);
+    expect(await keepsNoWalletData(page), 'the device keeps neither a name nor the currency').toBe(true);
   });
 
   test('the display currency is stored where walletDataCentral puts it and comes back after the wallet is opened again', async ({
@@ -516,7 +514,7 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
     expect((await saved).status()).toBe(200);
     expect(await storedCurrency(walletAccountId)).toBe('EUR');
     await page.keyboard.press('Escape');
-    expect(await deviceWalletData(page)).toEqual({ labels: null, currency: null });
+    expect(await keepsNoWalletData(page), 'the device keeps neither a name nor the currency').toBe(true);
 
     // Use another passkey, then a new passkey sign-in: the currency comes from GET /v1/wallet/settings.
     await signOutWallet(page);
@@ -533,7 +531,7 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
     await page.getByRole('button', { name: 'Settings' }).click();
     await openSettingsGroup(page, 'Display');
     await expect(currency.getByRole('button', { name: 'EUR', exact: true })).toHaveAttribute('aria-pressed', 'true');
-    expect(await deviceWalletData(page)).toEqual({ labels: null, currency: null });
+    expect(await keepsNoWalletData(page), 'the device keeps neither a name nor the currency').toBe(true);
   });
 
   test('a private key is encrypted on the device: wallet-api and every request see only its ciphertext', async ({
@@ -577,17 +575,12 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
     );
     expect(secrets).toHaveLength(1);
     expect(secrets[0].purpose).toBe('private-key');
-    const ciphertext = secrets[0].ciphertext.toString('latin1');
-    expect(ciphertext).not.toContain(key.wif);
-    expect(secrets[0].ciphertext.toString('hex')).not.toContain(key.privateKeyHex);
+    const { ciphertext } = secrets[0];
+    expect(ciphertext.toString('latin1').includes(key.wif), 'the ciphertext holds the key').toBe(false);
+    expect(ciphertext.toString('hex').includes(key.privateKeyHex), 'the ciphertext holds its raw bytes').toBe(false);
 
     // No request of the page carried the key, its raw bytes or the wallet's name in plaintext.
-    for (const secret of [key.wif, key.privateKeyHex, name]) {
-      expect(
-        sent.filter((request) => request.includes(secret)),
-        `a request carried ${secret.slice(0, 6)}…`,
-      ).toEqual([]);
-    }
+    expectNotSent(sent, [key.wif, key.privateKeyHex, name]);
 
     // A reload keeps the open wallet without a passkey sign-in (switch walletReload, and wallet-api in
     // DEV hands out the session's reload secret; passkey-reload.spec.ts). The further wallets are not kept: they need

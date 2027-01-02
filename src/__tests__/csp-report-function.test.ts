@@ -215,7 +215,8 @@ describe('csp report function', () => {
     ['/wallet/send/address', '/wallet/send/address'],
     ['/wallet/buy', '/wallet/buy'],
     ['/wallet/tx/abcdef0123', '/wallet/tx/:id'],
-  ])('keeps the passkey wallet page %s apart and drops its transaction id', async (path, expected) => {
+    ['/wallet/asset/BTC', '/wallet/asset/:id'],
+  ])('keeps the passkey wallet page %s apart and drops its transaction id or asset key', async (path, expected) => {
     await onRequest(
       post(
         cspReport({ 'document-uri': `https://app.dfx.swiss${path}`, 'effective-directive': 'img-src' }),

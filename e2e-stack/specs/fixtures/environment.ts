@@ -10,18 +10,22 @@
  *   checked against the environment's list of e2e-stack/allowed-requests.json before it leaves. A request that is
  *   not on it is aborted (browser) or refused (the others), logged as blocked, and fails the test when the test ends,
  *   also when the test caught the error.
+ * - On stg and prd (`readsOnly`) a write is refused although the list names it, from a page as from the test: the one
+ *   sign-in of the test customer leaves only through sendClaimedWrite below, which fixtures/test-customer.ts alone calls.
  * - Every other way out of the worker process is closed below that, by node-guard.cjs, which the run loads into each
  *   worker before any spec module: TCP and TLS connections (so also a fetch or WebSocket a spec saved before this
  *   file loaded, and a network module it loaded without an import), UDP, child processes, worker threads and native
  *   bindings. Only this file's own HTTP client (through the access it claims once, when it loads) and Playwright's own
  *   code pass. A refused attempt is logged as blocked and fails the test, also when it was made at module level.
  * - The browser's allowed requests go out through the guard's own HTTP client (passOn), not through the browser. The
- *   guard follows a redirect itself: it checks each hop against the list before it sends it, blocks the request when a
- *   hop is not on it, and gives the browser the final answer, so no redirect reaches the browser; after any redirect
- *   that answer names its own address in the header of fixtures/guard-final-url.ts, because the browser sees it under
- *   the first, and a direct answer never carries that header. Each hop is logged with the times the guard measured
- *   (`timing: "guard"`); `fetch` goes through the same client. The request fixtures give only the total time
- *   (`timing: "total-only"`) and follow no redirect. A time nobody measured is null.
+ *   guard follows a redirect itself: it refuses every redirect of a request that carries a credential
+ *   (CREDENTIAL_HEADERS of test-environments.ts), checks each other hop against the list before it sends it, blocks the
+ *   request when a hop is not on it, and gives the browser the final answer, so no redirect reaches the browser; after
+ *   any redirect that answer names its own address in the header of fixtures/guard-final-url.ts, because the browser
+ *   sees it under the first, and a direct answer never carries that header. Each hop is logged with the times the
+ *   guard measured (`timing: "guard"`); `fetch` goes through the same client and follows no redirect. The request
+ *   fixtures give only the total time (`timing: "total-only"`) and follow no redirect either. A time nobody measured is
+ *   null.
  * - A spec reaches only the listed members of the objects it gets here (SURFACE below): `playwright`, `browser`,
  *   `context`, `page`, `request` and every object of a class named in SURFACE that their listed members return
  *   (pages, frames, locators, responses, `page.request`, ...) are handed out behind a shield; an object of another
@@ -66,8 +70,25 @@ import {
   type TestInfo,
 } from '@playwright/test';
 import { isolateFromExternalHosts } from './external-hosts';
+import {
+  EVIDENCE_FILE,
+  evidenceRecords,
+  evidenceStatus,
+  evidenceTest,
+  fitEvidence,
+  HISTORY_BINDING,
+  historyRecorderSource,
+  known,
+  MAX_PAGES,
+  NavigationRecorder,
+  notKeptNote,
+  pageEvidence,
+  watchNavigations,
+  type PageEvidence,
+} from './failure-evidence';
 import { runSwitchSet, switchSet } from './feature-switches';
 import { GUARD_FINAL_URL_HEADER } from './guard-final-url';
+import { requestEndedByGuard } from './network-quiet';
 import { recordVisitedRoute } from './routes';
 import {
   budgetSkipReason,
@@ -85,11 +106,13 @@ import {
   type RunWalletMarker,
 } from './run-wallet';
 import {
+  abortOrRejected,
   allowedEntry,
   answerBegun,
   blockedReason,
   CONNECT_ATTEMPT_MS,
   CONNECTIONS_PER_HOST,
+  credentialRedirect,
   ENVIRONMENT_LOG,
   fulfilOrAborted,
   GuardTimeout,
@@ -100,6 +123,7 @@ import {
   keptConnectionClosed,
   redactText,
   redactUrl,
+  refusal,
   REFUSED_AFTER_TESTS,
   requestRecord,
   resolveEnvironmentRun,
@@ -411,7 +435,8 @@ function requestLimitMs(): number {
 
 /**
  * Logs a routed browser request the guard could not answer and aborts it in the browser (unansweredRecord), with how
- * far it got: when the handler took it, how long it ran, and what the guard's own client had done (`pass`).
+ * far it got: when the handler took it, how long it ran, and what the guard's own client had done (`pass`). `ended`
+ * reports the request as ended, and runs only when the route took the abort (abortOrRejected).
  */
 async function endUnanswered(
   route: Route,
@@ -421,6 +446,7 @@ async function endUnanswered(
   error: unknown,
   taken: { at: number; t0: number },
   pass: PassState & { hop?: number },
+  ended: () => void,
 ): Promise<void> {
   const { record, abort } = unansweredRecord(method, url, error, {
     taken: taken.at,
@@ -428,7 +454,7 @@ async function endUnanswered(
     ...pass,
   });
   log.add(record);
-  await route.abort(abort).catch(() => undefined);
+  await abortOrRejected(route, abort, ended);
 }
 
 /** The path of the app's error report (reportClientError, src/util/client-error.ts); it is a write and stays blocked. */
@@ -753,17 +779,10 @@ function nextMethod(status: number, method: string): string {
   return method;
 }
 
-/** Headers for the next hop: no cookie and no authorization to another origin, no body headers after a change to GET. */
-function nextHeaders(
-  headers: Record<string, string>,
-  from: string,
-  to: string,
-  keepBody: boolean,
-): Record<string, string> {
+/** Headers for the next hop of a request without a credential: no body headers after a change to GET. */
+function nextHeaders(headers: Record<string, string>, keepBody: boolean): Record<string, string> {
   const next: Record<string, string> = {};
-  const sameOrigin = new URL(from).origin === new URL(to).origin;
   for (const [name, value] of Object.entries(headers)) {
-    if (!sameOrigin && (name === 'cookie' || name === 'authorization')) continue;
     if (!keepBody && (name === 'content-type' || name === 'content-length')) continue;
     next[name] = value;
   }
@@ -815,6 +834,65 @@ let contextsOfThisTest: BrowserContext[] = [];
 /** Opens a DevTools session of a guarded context for the guard's own fixtures (set before `newCDPSession` is locked). */
 const devToolsOf = new WeakMap<BrowserContext, (page: Page) => Promise<CDPSession>>();
 
+/** The navigations of each page of a guarded context, kept in memory while its test runs (failure-evidence.ts). */
+const navigationsOf = new WeakMap<Page, NavigationRecorder>();
+/** The evidence this test kept so far, and the pages it is of: a page is read once per test. */
+let evidenceOfThisTest: PageEvidence[] = [];
+let evidencePagesOfThisTest = new WeakSet<Page>();
+
+/**
+ * For a failed test, before its pages close: what each of `pages` shows and where it went (failure-evidence.ts), as
+ * lines of the test's log and as EVIDENCE_FILE with a picture per page in the test's output directory. A test that
+ * passed, or was skipped, keeps nothing: its recording is dropped with its pages. Never throws, so a page that no longer
+ * answers changes nothing about the failure the test already has.
+ */
+async function keepFailureEvidence(testInfo: TestInfo, log: TestLog | undefined, pages: Page[]): Promise<void> {
+  const failed =
+    testInfo.status === 'failed' || testInfo.status === 'timedOut' || (log !== undefined && log.violations.length > 0);
+  if (!failed) return;
+  try {
+    const added: PageEvidence[] = [];
+    // What the repository knows (the app's fixed texts and route segments) and the run's own origins: only what is one
+    // of them is written, everything else of the page leaves a marker or a count (failure-evidence.ts).
+    const run = CURRENT.run;
+    const knows = known(run ? [run.appUrl, run.apiUrl] : []);
+    for (const page of pages) {
+      if (evidencePagesOfThisTest.has(page) || evidenceOfThisTest.length >= MAX_PAGES) continue;
+      evidencePagesOfThisTest.add(page);
+      const index = evidenceOfThisTest.length + 1;
+      const picture = testInfo.outputPath(`failure-evidence-page-${index}.png`);
+      const evidence = await pageEvidence(page, navigationsOf.get(page), index, picture, knows);
+      evidenceOfThisTest.push(evidence);
+      added.push(evidence);
+    }
+    if (added.length === 0) return;
+    // The name of the test: its spec file, when the runner's title path names the file it read, and each title that
+    // stands in that file as it is written; a title made at run time leaves a marker (evidenceTest).
+    const titles = testInfo.titlePath.filter(Boolean);
+    const namesTheFile = [testInfo.project.testDir, testInfo.config.rootDir].some(
+      (dir) => titles.length > 0 && path.resolve(dir, titles[0]) === testInfo.file,
+    );
+    let source: string | null = null;
+    try {
+      source = fs.readFileSync(testInfo.file, 'utf8');
+    } catch {
+      // No spec file to compare with: no title is written.
+    }
+    const header = {
+      test: evidenceTest(titles, namesTheFile ? titles[0] : null, source),
+      status: evidenceStatus(testInfo.status),
+      time: new Date().toISOString(),
+    };
+    const file = testInfo.outputPath(EVIDENCE_FILE);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, fitEvidence({ ...header, pages: evidenceOfThisTest }));
+    for (const record of evidenceRecords({ ...header, pages: added })) log?.add(record);
+  } catch (error) {
+    // Neither the error's own text nor the name of the test is written: both can name what the page showed.
+    process.stderr.write(notKeptNote(error));
+  }
+}
+
 /**
  * Guards a context: every request, WebSocket, console line and page error of it goes to the log `logOf` names when it
  * happens. A context of one test names that test's log: a request writes its line there, and the end of the test waits
@@ -840,6 +918,11 @@ async function guardContext(
     const taken = { at: Date.now(), t0: performance.now() };
     const request = route.request();
     routeWatch.routed(request);
+    // The handler ends the browser's request by a fulfill or an abort of the route. Only one the route took ends it:
+    // then the wait for a quiet page of the shared spec files learns it from the guard (requestEndedByGuard), because
+    // the browser's own report of that end can stay away. A fulfill or an abort the route rejected, and a handler that
+    // failed, report nothing: the request stays open for that wait unless the browser reports its end.
+    const ended = (): void => reportEndedByGuard(request);
     // Each line goes to the log current when it is written: for a context of one test always that test's log.
     const log: Pick<TestLog, 'add' | 'violation'> = {
       add: (record) => logNow().add(record),
@@ -855,20 +938,23 @@ async function guardContext(
         route,
         { status: 200, contentType: 'text/plain', body: '' },
         'answered by the guard with an empty 200 (test-only configuration); never sent',
+        ended,
       );
       log.add(requestRecord({ source: 'browser', method, url, status: 200, size: 0, timing: 'none', outcome, reason }));
       return;
     }
-    if (!allowedEntry(run.allowed, method, url, run.requireHttps)) {
-      const reason = blockedReason(run) + clientErrorReport(request);
+    const refused = refusal(run, method, url);
+    if (refused) {
+      const report = clientErrorReport(request);
+      const reason = refused.reason + report;
       log.add(requestRecord({ source: 'browser', method, url, timing: 'none', outcome: 'blocked', reason }));
-      log.violation(`blocked ${method} ${redactUrl(url)}: ${reason}`);
-      await route.abort('blockedbyclient').catch(() => undefined);
+      log.violation(`blocked ${refused.text}${report}`);
+      await abortOrRejected(route, 'blockedbyclient', ended);
       return;
     }
 
-    // The guard sends the request and follows every redirect itself, each hop checked before it is sent; the browser
-    // gets only the final answer.
+    // The guard sends the request and follows the redirects itself, each hop checked before it is sent and none of a
+    // request that carries a credential; the browser gets only the final answer.
     // The headers come from the browser (request.allHeaders); they too get a limit, so a request whose headers never
     // come is logged and ended instead of keeping the browser's request open until the test times out.
     let headers: Record<string, string>;
@@ -879,7 +965,7 @@ async function guardContext(
         `the browser gave no headers of the request within ${HEADERS_TIMEOUT_MS} ms`,
       );
     } catch (error) {
-      await endUnanswered(route, log, method, url, error, taken, newPassState());
+      await endUnanswered(route, log, method, url, error, taken, newPassState(), ended);
       return;
     }
     let body: Buffer | null = request.postDataBuffer();
@@ -890,29 +976,39 @@ async function guardContext(
       try {
         passed = await passOn(method, url, headers, body, state);
       } catch (error) {
-        await endUnanswered(route, log, method, url, error, taken, { ...state, hop });
+        await endUnanswered(route, log, method, url, error, taken, { ...state, hop }, ended);
         return;
       }
       const location = passed.headers.location;
       if (passed.status < 300 || passed.status >= 400 || location === undefined) break;
 
+      // Before anything of the target is read: the guard refuses every redirect of a request that carries a credential.
+      const withCredential = credentialRedirect(passed.status, headers);
+      if (withCredential) {
+        log.add(hopRecord(method, url, passed, 'blocked', withCredential));
+        log.violation(`blocked ${method} ${redactUrl(url)}, ${withCredential}`);
+        await abortOrRejected(route, 'blockedbyclient', ended);
+        return;
+      }
+
       const next = new URL(location, url).toString();
       const method2 = nextMethod(passed.status, method);
+      const refusedHop = refusal(run, method2, next);
       const stop =
         hop + 1 > MAX_REDIRECTS
           ? `redirect ${hop + 1} of ${firstMethod} ${redactUrl(firstUrl)}: more than ${MAX_REDIRECTS} redirects; the guard did not send it`
-          : !allowedEntry(run.allowed, method2, next, run.requireHttps)
-            ? `redirect ${hop + 1} of ${firstMethod} ${redactUrl(firstUrl)}, from ${redactUrl(url)} to ${method2} ${redactUrl(next)}, which is ${blockedReason(run)}; the guard did not send it`
+          : refusedHop
+            ? `redirect ${hop + 1} of ${firstMethod} ${redactUrl(firstUrl)}, from ${redactUrl(url)} to ${method2} ${redactUrl(next)}, which is ${refusedHop.reason}; the guard did not send it`
             : null;
       if (stop) {
         log.add(hopRecord(method, url, passed, 'blocked', stop));
         log.violation(`blocked ${firstMethod} ${redactUrl(firstUrl)}: ${stop}`);
-        await route.abort('blockedbyclient').catch(() => undefined);
+        await abortOrRejected(route, 'blockedbyclient', ended);
         return;
       }
       log.add(hopRecord(method, url, passed, 'finished', `redirect to ${redactUrl(next)}, followed by the guard`));
       const keepBody = method2 === method;
-      headers = nextHeaders(headers, url, next, keepBody);
+      headers = nextHeaders(headers, keepBody);
       body = keepBody ? body : null;
       method = method2;
       url = next;
@@ -928,6 +1024,7 @@ async function guardContext(
       route,
       { status: passed.status, headers: answerHeaders, body: passed.body },
       null,
+      ended,
     );
     log.add(hopRecord(method, url, passed, outcome, reason ?? (passed.streamCut ? eventStreamReason(passed) : null)));
   };
@@ -969,8 +1066,17 @@ async function guardContext(
   context.on('requestfinished', (request) => routeWatch.ended(request));
   context.on('requestfailed', (request) => routeWatch.ended(request));
 
+  // Where the main frame of each page goes, kept in memory for the evidence of a failed test (failure-evidence.ts): the
+  // page reports its own history calls and popstate through this function, from a script that runs before its own.
+  await context.exposeBinding(HISTORY_BINDING, ({ page, frame }, payload: unknown) => {
+    if (frame !== page.mainFrame()) return;
+    navigationsOf.get(page)?.fromPage(payload);
+  });
+  await context.addInitScript(historyRecorderSource());
+
   // Console errors and warnings, and uncaught page errors, of every page of the context.
   const watch = (page: Page): void => {
+    navigationsOf.set(page, watchNavigations(page));
     lock(page, ROUTING, run, 'page');
     Object.defineProperty(page, 'request', {
       value: guardApi(page.request, run, logOf, 'request', contextBaseURL(context)),
@@ -1155,6 +1261,32 @@ function guardPlaywright(playwright: unknown, run: EnvironmentRun): void {
 const API_METHODS = ['fetch', 'get', 'post', 'put', 'patch', 'delete', 'head'];
 const guardedApis = new WeakSet<APIRequestContext>();
 
+/** The write sendClaimedWrite starts right now; it never outlives the synchronous start of that one request. */
+let claimedWrite: { method: string; url: string } | undefined;
+
+/**
+ * Starts the one write a run that only reads may send (EnvironmentRun.readsOnly, stg and prd): `send` is called at once
+ * and may start exactly one request of a request fixture, with this method and this whole address. The list must name it
+ * all the same. Every other request of such a run, a second one of `send` and each request of a page is still refused.
+ * Only fixtures/test-customer.ts calls it, after claimSignIn took the run's one sign-in; a spec file may not import it
+ * (checkEnvironmentSpecs). Where writes are allowed by the list alone (dev, ci) it changes nothing.
+ */
+export function sendClaimedWrite<T>(method: string, url: string, send: () => Promise<T>): Promise<T> {
+  claimedWrite = { method: method.toUpperCase(), url: new URL(url).toString() };
+  try {
+    return send();
+  } finally {
+    claimedWrite = undefined;
+  }
+}
+
+/** Whether this request is the claimed write being started; it can be taken once. */
+function takeClaimedWrite(method: string, url: string): boolean {
+  if (claimedWrite?.method !== method || claimedWrite.url !== url) return false;
+  claimedWrite = undefined;
+  return true;
+}
+
 /**
  * The address Playwright sends a request to: a relative URL resolved against the baseURL of that request context
  * (constructURLBasedOnBaseURL in playwright-core), the URL unchanged where that fails. The guard checks and logs this
@@ -1234,16 +1366,16 @@ function guardApi(
       ): Promise<APIResponse> {
         // Playwright repeats a request with maxRetries on a reset connection; the log would show one request for two.
         const retries = options.maxRetries;
-        const reason =
+        const retried = `maxRetries ${String(retries)} is not allowed in a run on ${run.name}: each attempt would be a request the log does not show`;
+        const refused =
           retries !== undefined && retries !== 0
-            ? `maxRetries ${String(retries)} is not allowed in a run on ${run.name}: each attempt would be a request the log does not show`
-            : !allowedEntry(run.allowed, method, url, run.requireHttps)
-              ? blockedReason(run)
-              : null;
-        if (reason) {
+            ? { reason: retried, text: `${method} ${redactUrl(url)}: ${retried}` }
+            : refusal(run, method, url, takeClaimedWrite(method, url));
+        if (refused) {
+          const { reason, text } = refused;
           log.add(requestRecord({ source, method, url, timing: 'none', outcome: 'blocked', reason }));
-          log.violation(`blocked ${method} ${redactUrl(url)}: ${reason}`);
-          throw new Error(`Blocked ${method} ${redactUrl(url)}: ${reason}`);
+          log.violation(`blocked ${text}`);
+          throw new Error(`Blocked ${text}`);
         }
         const start = Date.now();
         const t0 = performance.now();
@@ -1515,6 +1647,18 @@ function unshield(value: unknown): unknown {
   return value;
 }
 
+/**
+ * Tells the wait for a quiet page (fixtures/network-quiet.ts) that the guard ended a request: the route took its
+ * fulfill or its abort (fulfilOrAborted, abortOrRejected of test-environments.ts). A spec follows the
+ * requests of its shielded page, so its `request` event gave it the request's stand-in; the guard's own fixtures follow
+ * the object itself. Both are reported; the one nobody follows changes nothing there.
+ */
+function reportEndedByGuard(request: Request): void {
+  requestEndedByGuard(request);
+  const standIn = shields.get(request);
+  if (standIn) requestEndedByGuard(standIn as Request);
+}
+
 function shieldCallback(
   callback: (...args: unknown[]) => unknown,
   run: EnvironmentRun,
@@ -1676,12 +1820,12 @@ function guardFetch(run: EnvironmentRun): typeof fetch {
     method: string,
     url: string,
   ): Promise<Response> {
-    if (!allowedEntry(run.allowed, method, url, run.requireHttps)) {
-      log.add(
-        requestRecord({ source: 'fetch', method, url, timing: 'none', outcome: 'blocked', reason: blockedReason(run) }),
-      );
-      log.violation(`blocked ${method} ${redactUrl(url)}: ${blockedReason(run)}`);
-      throw new Error(`Blocked ${method} ${redactUrl(url)}: ${blockedReason(run)}`);
+    const refused = refusal(run, method, url);
+    if (refused) {
+      const { reason, text } = refused;
+      log.add(requestRecord({ source: 'fetch', method, url, timing: 'none', outcome: 'blocked', reason }));
+      log.violation(`blocked ${text}`);
+      throw new Error(`Blocked ${text}`);
     }
     let passed: Passed;
     try {
@@ -2261,6 +2405,8 @@ export const test = base.extend<EnvironmentFixtures, EnvironmentWorkerFixtures>(
       const log = new TestLog();
       currentLog = log;
       contextsOfThisTest = [];
+      evidenceOfThisTest = [];
+      evidencePagesOfThisTest = new WeakSet<Page>();
       takeNodeRefusals(log);
       takeBetweenTests(log);
       logUncheckedBetweenTests(run, log);
@@ -2296,6 +2442,21 @@ export const test = base.extend<EnvironmentFixtures, EnvironmentWorkerFixtures>(
     // The worker's browser guards every new context (guardWorker); this covers a context made before it was guarded.
     if (run && environmentLog) await guardContext(context, run, () => environmentLog);
     await use(run ? shield(context, run) : context);
+    // Before anything closes: a failed test keeps what its pages show and where they went (keepFailureEvidence), those of
+    // this context and of every other context the test opened; the page of the run's wallet is its own fixture's.
+    if (run) {
+      const shared = runWalletState?.context;
+      const pages = [context, ...contextsOfThisTest.filter((other) => other !== context && other !== shared)].flatMap(
+        (open) => {
+          try {
+            return open.pages();
+          } catch {
+            return [];
+          }
+        },
+      );
+      await keepFailureEvidence(testInfo, environmentLog, pages);
+    }
     // Before Playwright closes the context: a request the browser announced as the test ended reaches the route now,
     // instead of being counted unchecked (untilRouted).
     const watch = routeWatches.get(context);
@@ -2350,6 +2511,8 @@ export const test = base.extend<EnvironmentFixtures, EnvironmentWorkerFixtures>(
       runWalletFile = testInfo.file;
       const wallet = await takeRunWallet(unshield(browser) as Browser, testInfo, environmentLog);
       await use({ page: CURRENT.run ? shield(wallet.page, CURRENT.run) : wallet.page, app: wallet.app });
+      // A failed wallet test keeps what the wallet page shows and where it went, before the failure ends the worker.
+      if (CURRENT.run) await keepFailureEvidence(testInfo, environmentLog, [wallet.page]);
     },
     { timeout: RUN_WALLET_CREATION_MS },
   ],

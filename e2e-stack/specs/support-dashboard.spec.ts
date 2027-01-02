@@ -33,8 +33,11 @@ import {
   createSupportIssue,
   createTransaction,
   createUser,
+  trackRow,
 } from './fixtures/factories';
-import { followSwitch } from './fixtures/follow-switch';
+import { testSwitch } from './fixtures/feature-switches';
+import { followSecurityIssue, followSwitch } from './fixtures/follow-switch';
+import { expectStaffPagesClosed } from './fixtures/staff-pages';
 import { recordCopiedTexts } from './fixtures/wallet-connect';
 
 const STAFF_ROUTES = [
@@ -186,6 +189,32 @@ test.describe('Support dashboard (staff)', () => {
     await cleanupCreatedData();
   });
 
+  // Every page of this file is a staff page: each case is a function of the switch internalPages in the switch set of the
+  // run, recorded on it. The API case holds in both positions.
+  test.beforeEach(() => void followSwitch('internalPages'));
+
+  // Redirect-only coverage (below) proves the FRONTEND guard (useSupportDashboardGuard) reacts
+  // to the role claim it decodes from the JWT itself; it says nothing about the server. This
+  // call proves the server's own RoleGuard(Support) also rejects a plain, logged-in User for the
+  // same area, independently of whatever the frontend does.
+  test('plain User role is denied the underlying support API, not just the frontend route', async () => {
+    const { jwt } = await loginAs('User');
+    let status: number | undefined;
+    await apiGet('support', { jwt, expectOk: false, onStatus: (s) => (status = s) });
+    expect(status, 'GET /v1/support must reject a plain User role').toBe(403);
+  });
+
+  // While the switch is off, these cases prove the pages closed in place of the ones below, which are then not declared,
+  // never skipped.
+  if (!testSwitch('internalPages')) {
+    for (const path of STAFF_ROUTES) {
+      test(`${path} is no page of the app while the switch internalPages is off`, async ({ page }) => {
+        await expectStaffPagesClosed(page, 'Support', [path]);
+      });
+    }
+    return;
+  }
+
   test('plain customer is denied all staff support routes', async ({ page }) => {
     const customer = await createUser({ tag: 'supdash-deny', language: 'EN' });
 
@@ -229,17 +258,6 @@ test.describe('Support dashboard (staff)', () => {
           .toBe('/');
       }
     }
-  });
-
-  // Redirect-only coverage (above) proves the FRONTEND guard (useSupportDashboardGuard) reacts
-  // to the role claim it decodes from the JWT itself; it says nothing about the server. This
-  // call proves the server's own RoleGuard(Support) also rejects a plain, logged-in User for the
-  // same area, independently of whatever the frontend does.
-  test('plain User role is denied the underlying support API, not just the frontend route', async () => {
-    const { jwt } = await loginAs('User');
-    let status: number | undefined;
-    await apiGet('support', { jwt, expectOk: false, onStatus: (s) => (status = s) });
-    expect(status, 'GET /v1/support must reject a plain User role').toBe(403);
   });
 
   test('/support/dashboard overview renders and navigates to all tickets', async ({ page }) => {
@@ -358,6 +376,109 @@ test.describe('Support dashboard (staff)', () => {
     await expectAppCell(page, name, source, 'RealUnit');
   });
 
+  // The origin of a customer follows the harness's DFX API as the App column does: the API signals the feature through the
+  // field `customerOrigins` of the row itself (DFXswiss/backend#7504).
+  test('/support/dashboard/all and the ticket show the wallet the customer came through while the API names it', async ({
+    page,
+  }) => {
+    const customer = await createUser({ tag: 'supdash-origin', language: 'EN' });
+    const origin = `E2E Orchid ${customer.userDataId}`;
+    const wallet = required(
+      await queryOne<{ id: number }>(
+        `INSERT INTO wallet (name, "displayName", "autoTradeApproval") VALUES ($1, $2, false) RETURNING id`,
+        [`e2e-origin-${customer.userDataId}`, origin],
+      ),
+      'the wallet must be written',
+    );
+    trackRow('wallet', wallet.id);
+    await queryOne(`UPDATE "user" SET "walletId" = $1 WHERE id = $2 RETURNING id`, [wallet.id, customer.userId]);
+    const name = `E2E origin ticket ${customer.userDataId}`;
+    const { supportIssueId } = await createSupportIssue(customer.jwt, { type: 'GenericIssue', name });
+
+    const { jwt } = await loginAs('Support');
+    const listed = await apiGet<{ data: { id: number; customerOrigins?: string[] }[] }>(
+      `support/issue/list?query=${supportIssueId}`,
+      { jwt },
+    );
+    const answered = required(
+      listed.data.find((item) => item.id === supportIssueId),
+      `GET support/issue/list must list ticket ${supportIssueId}`,
+    );
+    const on = answered.customerOrigins != null;
+    test.info().annotations.push({ type: 'switch', description: `api:customerOrigins=${on ? 'on' : 'off'}` });
+    if (on) expect(answered.customerOrigins).toEqual([origin]);
+
+    await openScreen(page, '/support/dashboard/all', jwt);
+    await page.getByPlaceholder('Search by ID, UID, name, clerk, message...').fill(name);
+    const row = page.getByRole('row').filter({ has: page.getByText(name, { exact: true }) });
+    await expect(row).toBeVisible({ timeout: 15000 });
+    await expect(row.getByRole('img', { name: `Origin: ${origin}`, exact: true })).toHaveCount(on ? 1 : 0);
+
+    await openScreen(page, `/support/dashboard/issue/${supportIssueId}`, jwt);
+    await expect(page.getByText('Account Data', { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText('Origin:', { exact: true })).toHaveCount(on ? 1 : 0);
+    await expect(page.getByText(origin, { exact: true })).toHaveCount(on ? 1 : 0);
+  });
+
+  // The API decides who is a VIP customer (`isVipCustomer`) and leaves the field out until it knows it (CONTRIBUTING.md,
+  // "No app pull request waits for the backend"): the screens show the star exactly for an answer of true. The volume is
+  // a starting row, because the payment chain does not run in the harness.
+  test('/support/dashboard marks the ticket of a VIP customer as the API answers it', async ({ page }) => {
+    const { jwt } = await loginAs('Support');
+    const position = new Set<boolean>();
+
+    for (const { tag, buyVolume } of [
+      { tag: 'vip', buyVolume: 100000.01 },
+      { tag: 'novip', buyVolume: 100000 },
+    ]) {
+      const customer = await createUser({ tag: `supdash-${tag}`, language: 'EN' });
+      await queryOne(`UPDATE user_data SET "buyVolume" = $1 WHERE id = $2`, [buyVolume, customer.userDataId]);
+      const name = `E2E ${tag} ticket ${customer.userDataId}`;
+      const { supportIssueId } = await createSupportIssue(customer.jwt, { type: 'GenericIssue', name });
+
+      const listed = await apiGet<{ data: { id: number; isVipCustomer?: boolean }[] }>(
+        `support/issue/list?query=${supportIssueId}`,
+        { jwt },
+      );
+      const answered = required(
+        listed.data.find((item) => item.id === supportIssueId),
+        `GET support/issue/list must list ticket ${supportIssueId}`,
+      ).isVipCustomer;
+      position.add(answered !== undefined);
+      if (answered !== undefined) expect(answered, `isVipCustomer at a volume of ${buyVolume}`).toBe(tag === 'vip');
+      const stars = answered ? 1 : 0;
+
+      await openScreen(page, '/support/dashboard/all', jwt);
+      await page.getByPlaceholder('Search by ID, UID, name, clerk, message...').fill(name);
+      const row = page.getByRole('row').filter({ hasText: name });
+      await expect(row).toBeVisible({ timeout: 15000 });
+      await expect(row.getByRole('img', { name: 'VIP customer', exact: true })).toHaveCount(stars);
+
+      await openScreen(page, `/support/dashboard/issue/${supportIssueId}`, jwt);
+      const nameRow = page.getByRole('row').filter({ has: page.getByText('DFX Name:', { exact: true }) });
+      await expect(nameRow).toBeVisible({ timeout: 15000 });
+      await expect(nameRow.getByRole('img', { name: 'VIP customer', exact: true })).toHaveCount(stars);
+
+      // A ticket opened a moment ago stands in the overview's list of the wait tier New.
+      await openScreen(page, '/support/dashboard', jwt);
+      await page
+        .getByText('Waiting longer than', { exact: true })
+        .locator('xpath=following-sibling::div[1]')
+        .getByRole('button')
+        .filter({ has: page.locator('span', { hasText: /^New$/ }) })
+        .click();
+      const item = page.locator('#waiting').getByRole('listitem').filter({ hasText: name });
+      await expect(item).toBeVisible({ timeout: 15000 });
+      await expect(item.getByRole('img', { name: 'VIP customer', exact: true })).toHaveCount(stars);
+    }
+
+    expect(position.size, 'the API answers the field for both tickets or for none').toBe(1);
+    test.info().annotations.push({
+      type: 'switch',
+      description: `api:supportIssueVipCustomer=${position.has(true) ? 'on' : 'off'}`,
+    });
+  });
+
   // The internal limit-request mail no longer carries the customer's source of funds (DFXswiss/backend#6279);
   // compliance reads it on the issue screen.
   test("/support/dashboard/issue/:id shows the source of funds of a limit request in the customer's words", async ({
@@ -452,6 +573,53 @@ test.describe('Support dashboard (staff)', () => {
       15000,
     );
     expect(msg.message).toBe(issueMessage);
+  });
+
+  // The staff screens offer the ticket type SecurityIssue exactly when the API signals it, as the customer form does.
+  test('staff creates a SecurityIssue and filters by it exactly when the API signals the type', async ({ page }) => {
+    const { jwt } = await loginAs('Support');
+    const isOffered = await followSecurityIssue(jwt);
+    const customer = await createUser({ tag: 'supdash-security', language: 'EN' });
+    const title = `E2E staff security issue ${customer.userDataId}`;
+    const otherTitle = `E2E staff other issue ${customer.userDataId}`;
+    await createSupportIssue(customer.jwt, { type: 'GenericIssue', name: otherTitle });
+    const typeSelect = page.locator('select').filter({ has: page.locator('option[value="GenericIssue"]') });
+    const option = typeSelect.locator('option[value="SecurityIssue"]');
+
+    await openScreen(page, '/support/dashboard/create', jwt);
+    await expect(typeSelect).toBeVisible();
+    await expect(option).toHaveCount(isOffered ? 1 : 0);
+    if (isOffered) {
+      await page
+        .getByPlaceholder('Search by name, email, ID, IBAN...')
+        .fill(required(customer.mail, 'created customer must have a mail address'));
+      await page
+        .getByRole('button')
+        .filter({ hasText: `ID: ${customer.userDataId}` })
+        .first()
+        .click({ timeout: 15000 });
+      await typeSelect.selectOption({ label: 'Security' });
+      await page.getByPlaceholder('Issue title').fill(title);
+      await page.getByPlaceholder('Describe the issue...').fill('Created by staff as a security issue');
+      await page.getByRole('button', { name: 'Create', exact: true }).click();
+      await waitForPath(page, '/support/dashboard', 'create should navigate to dashboard overview', 20000);
+
+      const row = await waitForRow<{ type: string }>(
+        `SELECT type FROM support_issue WHERE name = $1 AND "userDataId" = $2 ORDER BY id DESC LIMIT 1`,
+        [title, customer.userDataId],
+        20000,
+      );
+      expect(row.type).toBe('SecurityIssue');
+    }
+
+    await openScreen(page, '/support/dashboard/all', jwt);
+    await expect(typeSelect).toBeVisible();
+    await expect(option).toHaveCount(isOffered ? 1 : 0);
+    if (isOffered) {
+      await typeSelect.selectOption({ label: 'Security' });
+      await expect(page.getByText(title, { exact: true })).toBeVisible({ timeout: 15000 });
+      await expect(page.getByText(otherTitle, { exact: true })).toHaveCount(0);
+    }
   });
 
   test('/support/dashboard/issue/:id updates state and sends a staff reply', async ({ page }) => {

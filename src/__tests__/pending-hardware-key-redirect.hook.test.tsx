@@ -162,6 +162,27 @@ describe('usePendingHardwareKeyRedirect', () => {
     expect(mockNavigate).toHaveBeenCalledWith('/hardware-key', { replace: true, state: undefined });
   });
 
+  // signed out on the approval page, the person signs in, proves the YubiKey and lands on that page
+  it('returns to the approval page that sent the person to sign in', () => {
+    mockLocation = { pathname: '/login', search: '' };
+    mockRedirectPath = '/hardware-key/approve';
+
+    renderHook(() => usePendingHardwareKeyRedirect());
+
+    expect(mockNavigate).toHaveBeenCalledWith('/hardware-key', {
+      replace: true,
+      state: { hardwareKeyTarget: '/hardware-key/approve' },
+    });
+  });
+
+  it('stays on the approval page, whose own gate asks for the proof', () => {
+    mockLocation = { pathname: '/hardware-key/approve', search: '' };
+
+    renderHook(() => usePendingHardwareKeyRedirect());
+
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['a customer account token', jwt({ role: 'Account', account: 7 })],
     ['a customer user token', jwt({ role: 'User', address: '0xA' })],
@@ -227,13 +248,17 @@ describe('pendingProofTarget', () => {
 
   it('is no staff page while the switch internalPages is off', () => {
     expect(pendingProofTarget('/login', '', '/compliance')).toBe('/compliance');
+    expect(pendingProofTarget('/%63ompliance', '?x=1', undefined)).toBe('/%63ompliance?x=1');
 
     FeatureFlags.internalPages = false;
     expect(pendingProofTarget('/login', '', '/compliance')).toBeUndefined();
+    expect(pendingProofTarget('/login', '', '/%63ompliance')).toBeUndefined();
+    expect(pendingProofTarget('/%63ompliance', '?x=1', undefined)).toBeUndefined();
     expect(pendingProofTarget('/login', '', '/buy')).toBe('/buy');
   });
 
-  it('is never a page of the staff sign-in', () => {
+  it('is never a page of the staff sign-in but the approval page', () => {
+    expect(pendingProofTarget('/login', '', '/hardware-key/approve')).toBe('/hardware-key/approve');
     expect(pendingProofTarget('/login', '', '/hardware-key')).toBeUndefined();
     expect(pendingProofTarget('/login', '', '/hardware-key/add?x=1')).toBeUndefined();
     expect(pendingProofTarget('/hardware-key/add', '?x=1', '/buy')).toBeUndefined();

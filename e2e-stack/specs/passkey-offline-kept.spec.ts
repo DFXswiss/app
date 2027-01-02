@@ -19,7 +19,7 @@
  *   reload entry and marker, and the offline view in this tab ends at once (the storage event of the marker), without
  *   a reload of this tab;
  * - PW-OF-011: a reload without wallet-api shows the confirmed payment with its stored title even when the merged
- *   history of the version 2 display copy has no `ownTitle` flags. The Bitcoin history keeps its own row instead;
+ *   history of an earlier display copy (version 2) has no `ownTitle` flags. The Bitcoin history keeps its own row instead;
  * - PW-XI-003: the app started under its app-shell worker with the browser offline: the worker serves the document and
  *   the app starts. Such a start is an opening (a new load, no reload of the tab), so it follows the switch
  *   `walletPasskeyOnOpen` (CONTRIBUTING.md, "Passkey on every opening"): while it is on, the start shows the passkey
@@ -44,7 +44,8 @@
  *
  * What the tests plant: the outage of front-api-locdev's link to its wallet-api (fixtures/wallet-api.ts), and for
  * PW-OF-005 a DFX session of a new EVM account in the second tab (a signature login, fixtures/auth.ts). PW-OF-011
- * funds the wallet on regtest and removes only `ownTitle` from the merged rows in IndexedDB to match the earlier copy.
+ * funds the wallet on regtest and turns the kept copy in IndexedDB into an earlier one: version 2, and no `ownTitle` in the
+ * merged rows.
  * It follows `walletBusinessHistory` and wallet-api's `dfxHistory` for the list and `walletGlassDesign` for its labels.
  * Outcomes are checked on the screen first, then in the browser's storage (fixtures/wallet-device.ts).
  * PW-OF-011 also reads the display copy before the reload to check that it holds the payment.
@@ -147,8 +148,12 @@ async function reloadIntoOfflineView(page: Page): Promise<void> {
   await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
 }
 
-/** Restore the shape of the earlier merged rows in place, keeping the store key and the rest of the copy intact. */
-async function removeOwnTitleFlags(page: Page): Promise<void> {
+/**
+ * Turns the kept copy into one of version 2 (EARLIER_VERSION of passkey-offline.ts) from before the `ownTitle` flag, in
+ * place, keeping the store key and the rest of the copy intact. What else such a copy could hold, the Bitcoin row and the
+ * total of an account with Lightning on, is no part of this case (passkey-offline.test.tsx).
+ */
+async function makeEarlierCopy(page: Page): Promise<void> {
   await page.evaluate(
     () =>
       new Promise<void>((resolve, reject) => {
@@ -169,7 +174,9 @@ async function removeOwnTitleFlags(page: Page): Promise<void> {
               const record = cursor.value;
               const copy = record?.value ?? record;
               if (typeof copy?.syncedAt !== 'number' || typeof copy.accountId !== 'string') return cursor.continue();
-              if (copy.v !== 2 || copy.history?.list !== 'merged') return transaction.abort();
+              // The version the desk writes today (DISPLAY_VERSION, as the wait before this call expects).
+              if (copy.v !== 3 || copy.history?.list !== 'merged') return transaction.abort();
+              copy.v = 2;
               for (const row of copy.history.rows) delete row.ownTitle;
               cursor.update(record);
             };
@@ -322,10 +329,10 @@ test.describe('Offline view of a kept passkey wallet', () => {
       ? { title, amount: expect.stringContaining(amount), pending: false }
       : { netAmount: sats, confirmed: true };
     const rows = expect.arrayContaining([expect.objectContaining(payment)]);
-    const expected = { v: 2, history: { list: merged ? 'merged' : 'bitcoin', rows } };
+    const expected = { v: 3, history: { list: merged ? 'merged' : 'bitcoin', rows } };
     const readCopy = async () => JSON.parse((await keptDisplayCopy(page))?.text ?? 'null');
     await expect.poll(readCopy, { timeout: 30_000 }).toMatchObject(expected);
-    if (merged) await removeOwnTitleFlags(page);
+    if (merged) await makeEarlierCopy(page);
     await reloadIntoOfflineView(page);
 
     await openHistory(page);
@@ -339,7 +346,7 @@ test.describe('Offline view of a kept passkey wallet', () => {
 
     // A late sync of the open desk must not have replaced the older copy before the reload.
     const copy = await readCopy();
-    expect(copy).toMatchObject(expected);
+    expect(copy).toMatchObject({ ...expected, v: 2 });
     for (const item of copy.history.rows) expect(item).not.toHaveProperty('ownTitle');
 
     const label = row.getByText('Received', { exact: true });

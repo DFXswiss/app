@@ -802,6 +802,20 @@ export function sendRecipientLabel(config: unknown): string {
 }
 
 /**
+ * Whether the Bitcoin account of a Regtest session is only a part of its asset for a wallet-api answering `config`
+ * (partOfAsset of src/components/home/wallet/passkey-desk.tsx): Lightning is on (as in sendRecipientLabel), or wallet-api
+ * offers another network of the test asset (sharesTestAsset of passkey-network-mode.ts). Without wallet-api's portfolio
+ * the home then shows neither the total nor the chart of that account.
+ */
+export function regtestAccountPartial(config: unknown): boolean {
+  const { networks } = (config ?? {}) as { networks?: unknown };
+  return (
+    sendRecipientLabel(config) === SEND_RECIPIENT_LABEL.any ||
+    ['BitcoinTestnet4', 'BitcoinMutinynet', 'Waystone'].some((id) => ownTrue(networks, id))
+  );
+}
+
+/**
  * The way from the camera of Send to an address by hand: its tile Enter or, in the glass design, the button Enter address,
  * which shows while there is no camera picture (the browsers of the harness have no camera, fixtures/qr-camera.ts aside).
  */
@@ -831,6 +845,25 @@ export async function openManualRecipient(
   await expect(field).toBeVisible();
   await expect(dialog.getByRole('textbox')).toHaveCount(1);
   return { dialog, field };
+}
+
+/**
+ * Glass design, from the desk: the form of Send with the amount and the address, over the row Send of the selection. The
+ * welcome view of an empty wallet offers no Send, so there the form opens by its address.
+ */
+export async function openSendForm(page: Page): Promise<Locator> {
+  const form = walletPage(page, 'Send').getByTestId('passkey-send-form');
+  const row = page.locator('.passkey-action-choice').getByRole('button', { name: /^Send Enter/ });
+  const send = page.getByRole('navigation', { name: 'Actions' }).getByRole('button', { name: /^Send( or sell)?$/ });
+  await expect(async () => {
+    if (await form.or(row).first().isVisible()) return;
+    if (await page.getByTestId('passkey-welcome').isVisible()) await followAppLink(page, '/wallet/send/address');
+    else await send.click({ timeout: 2_000 });
+    await expect(form.or(row).first()).toBeVisible({ timeout: 10_000 });
+  }).toPass({ timeout: 60_000 });
+  if (await row.isVisible()) await row.click();
+  await expect(form).toBeVisible({ timeout: 30_000 });
+  return form;
 }
 
 /** The step of Send with the amount: in the glass design the form, which also holds the recipient. */

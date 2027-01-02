@@ -12,10 +12,11 @@
     "access": "public"
   },
   "dependencies": {
-    "@dfx.swiss/core": "2.0.0-beta.19",
-    "@dfx.swiss/react": "2.0.0-beta.22",
+    "@bitboxswiss/bitbox-api": "0.4.0",
+    "@dfx.swiss/core": "2.0.0-beta.63",
+    "@dfx.swiss/react": "2.0.0-beta.63",
     "@dfx.swiss/react-components": "1.3.4-beta.1",
-    "@dfx.swiss/wallet": "2.0.0-beta.14",
+    "@dfx.swiss/wallet": "2.0.0-beta.48",
     "@fontsource-variable/inter": "^5.3.0",
     "@ledgerhq/hw-app-eth": "^6.33.7",
     "@ledgerhq/hw-transport": "^6.31.13",
@@ -97,10 +98,15 @@
     "widget:dev": "./scripts/build-widget.sh dev",
     "widget:loc": "./scripts/build-widget.sh loc",
     "widget:stg": "./scripts/build-widget.sh stg",
-    "lint": "eslint \"{src,apps,libs,test}/**/*.{ts,tsx}\" \"functions/**/*.js\" --no-fix --max-warnings 0",
+    "lint": "npm run design:check && eslint \"{src,apps,libs,test}/**/*.{ts,tsx}\" \"functions/**/*.js\" --no-fix --max-warnings 0",
     "lint:fix": "eslint \"{src,apps,libs,test}/**/*.{ts,tsx}\" --fix",
     "format:md": "prettier --write \"**/*.md\"",
     "format:md:check": "prettier --check \"**/*.md\"",
+    "design:tokens": "node scripts/design/generate.mjs",
+    "design:tokens:check": "node scripts/design/generate.mjs --check",
+    "design:lint": "node scripts/checks/design-md.mjs",
+    "design:pages": "node scripts/checks/page-inventory.mjs",
+    "design:check": "node scripts/checks/design-rules.mjs",
     "test": "react-app-rewired test --watchAll=false",
     "test:e2e": "./scripts/e2e-test.sh",
     "test:e2e:local": "npx playwright test --project=local",
@@ -137,12 +143,12 @@
     "shell-quote": "^1.11.0",
     "tar": "^8.1.7",
     "websocket-driver": "^0.8.3",
-    "@dfx.swiss/wallet": {
-      "bitbox-api": "$bitbox-api"
+    "@bitboxswiss/bitbox-api": {
+      "bitcoinjs-lib": "$bitcoinjs-lib"
     },
     "use-sync-external-store": "^1.7.0",
-    "ws@^8": "^8.23.1",
-    "ws@^7": "^7.5.15",
+    "ws@^8": "^8.23.4",
+    "ws@^7": "^7.5.16",
     "ws@^3": "^5.2.9",
     "underscore": "^1.13.8",
     "serialize-javascript": "^7.1.5",
@@ -163,6 +169,7 @@
     "browserslist": "^4.29.6",
     "compression": "^1.8.2",
     "defu": "^6.1.7",
+    "es-toolkit": "^1.53.1",
     "flatted": "^3.6.1",
     "form-data@^3": "^3.0.6",
     "form-data@^4": "^4.0.7",
@@ -178,7 +185,7 @@
     "minimatch@^3": "^3.1.5",
     "minimatch@^5": "^5.1.9",
     "minimatch@^9": "^9.0.9",
-    "node-forge": "^1.4.4",
+    "node-forge": "^1.5.0",
     "path-to-regexp@^0.1": "^0.1.13",
     "picomatch@^2": "^2.3.2",
     "rollup@^2": "^2.80.0",
@@ -238,6 +245,7 @@
   "devDependencies": {
     "@babel/core": "^7.28.5",
     "@babel/plugin-transform-modules-commonjs": "^7.24.7",
+    "@google/design.md": "0.5.0",
     "@playwright/test": "^1.57.0",
     "@tailwindcss/postcss": "^4.3.5",
     "@testing-library/dom": "^10.4.2",
@@ -282,7 +290,8 @@
       "node_modules/(?!(@dfx.swiss|@scure|@noble|@solana|@trezor|bitcoinjs-lib|bitcoinjs-message|tronweb|tweetnacl)/)"
     ],
     "testPathIgnorePatterns": [
-      "/node_modules/"
+      "/node_modules/",
+      "<rootDir>/src/__tests__/passkey-reload-cases.ts"
     ],
     "setupFilesAfterEnv": [
       "<rootDir>/src/setupTests.ts"

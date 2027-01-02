@@ -39,6 +39,7 @@ import {
   setOpenPasskey,
   settleDeskSend,
   settleSellPayment,
+  submittedPayment,
   subscribeDeskSend,
   withDeskRevocation,
   type OpenPasskey,
@@ -208,6 +209,79 @@ describe('passkey payment', () => {
     expect(mockSend.mock.calls[0][0]).not.toHaveProperty('sale');
     await passkeySend({ destination: 'x', amount: '1', feeRate: 'fast' }, async () => true);
     expect(mockSend.mock.calls[1][0]).not.toHaveProperty('sale');
+  });
+
+  // The order of a swap goes into the request the same way.
+  it('names the order of a swap in the payment request, and none without one', async () => {
+    setOpenPasskey(session);
+    const swap = { orderUid: 'Q1', targetAssetId: 'Spark:BTC', targetAmount: '0.0099' };
+    const loadFees = jest.fn(async () => ({ rates: { fast: 5, normal: 3, slow: 1 } }));
+    mockSend.mockImplementation(async (_params: unknown, confirm: Confirm) => {
+      await confirm(prepared([20000], 141, 3));
+      return { txid: 'txid-swap' };
+    });
+    await sendPasskeyPayment(DEPOSIT, 0.00012345, loadFees, undefined, undefined, swap);
+    expect(mockSend.mock.calls[0][0]).toMatchObject({ destination: DEPOSIT, amount: BigInt(12345), swap });
+    await sendPasskeyPayment(DEPOSIT, 0.00012345, loadFees);
+    expect(mockSend.mock.calls[1][0]).not.toHaveProperty('swap');
+  });
+
+  // The check of a caller for the moment between the confirmation and the signature (the order of a swap can run out
+  // while the passkey prompt is open): it goes to the send of the wallet client, which asks it there. A payment
+  // without one builds its send as before.
+  it('hands the check before the signature to the send, and none for a payment without one', async () => {
+    setOpenPasskey(session);
+    const loadFees = jest.fn(async () => ({ rates: { fast: 5, normal: 3, slow: 1 } }));
+    mockSend.mockImplementation(async (_params: unknown, confirm: Confirm) => {
+      await confirm(prepared([20000], 141, 3));
+      return { txid: 'txid-1' };
+    });
+    const beforeSign = jest.fn(() => true);
+    await sendPasskeyPayment(DEPOSIT, 0.00012345, loadFees, undefined, undefined, undefined, beforeSign);
+    expect(mockBitcoinSend).toHaveBeenLastCalledWith(session, keys, beforeSign);
+    // Asking it is the send's part, after the confirmation: the payment way itself never calls it.
+    expect(beforeSign).not.toHaveBeenCalled();
+    expect(mockSend.mock.calls[0][0]).not.toHaveProperty('beforeSign');
+
+    await sendPasskeyPayment(DEPOSIT, 0.00012345, loadFees);
+    expect(mockBitcoinSend).toHaveBeenLastCalledWith(session, keys);
+  });
+
+  // The further check of a caller (the deposit of a swap): it reads what the device read from the PSBT, before the slot
+  // is taken; when it throws, nothing is confirmed, so nothing is signed or submitted.
+  it.each([
+    ['a PRF session', session],
+    ['a password session', { ...session, password: {} as NonNullable<OpenPasskey['password']> }],
+  ])('hands the check what the payment pays, and signs nothing when it throws, with %s', async (_, open) => {
+    setOpenPasskey(open);
+    const loadFees = jest.fn(async () => ({ rates: { fast: 5, normal: 3, slow: 1 } }));
+    const signed = jest.fn();
+    mockSend.mockImplementation(async (_params: unknown, confirm: Confirm) => {
+      await confirm(prepared([20000], 141, 3));
+      signed(getDeskSend()?.kind);
+      return { txid: 'txid-checked' };
+    });
+    const check = jest.fn(() => expect(getDeskSend()).toBeUndefined());
+    await expect(sendPasskeyPayment(DEPOSIT, 0.00012345, loadFees, undefined, check)).resolves.toBe('txid-checked');
+    expect(check).toHaveBeenCalledTimes(1);
+    const [read] = check.mock.calls[0] as unknown as [{ destination: string; amount: unknown }];
+    expect(read.destination).toBe(DEPOSIT);
+    expect(Number(read.amount)).toBe(12345);
+    // With it the prepared payment itself: its id is what a caller keeps to ask for the outcome after a reload.
+    expect((check.mock.calls[0] as unknown[])[1]).toEqual(prepared([20000], 141, 3));
+    expect(signed).toHaveBeenCalledWith('sell');
+    // The check stays on the device: it is no part of the request.
+    expect(mockSend.mock.calls[0][0]).not.toHaveProperty('check');
+
+    signed.mockClear();
+    const refused = new Error('not the order');
+    const refuse = () => {
+      throw refused;
+    };
+    await expect(sendPasskeyPayment(DEPOSIT, 0.00012345, loadFees, undefined, refuse)).rejects.toBe(refused);
+    expect(signed).not.toHaveBeenCalled();
+    expect(mockHold).toHaveBeenCalledTimes(1);
+    expect(getDeskSend()).toBeUndefined();
   });
 
   it('signs a sell that pays for an unconfirmed parent within the fast rate, and refuses more', async () => {
@@ -584,6 +658,63 @@ describe('passkey payment', () => {
       setOpenPasskey({ ...session, keys: undefined });
       await expect(passkeyResubmit(failure('submit-unknown'))).rejects.toThrow(PASSKEY_LOCKED);
       expect(mockBitcoinSend).not.toHaveBeenCalled();
+    });
+  });
+
+  // wallet-api answers a submit and its repeats with the refusal of the last attempt. An attempt before it may have
+  // reached the network, so the payment counts as sent, for each way an account keeps its seed.
+  describe.each<[string, OpenPasskey]>([
+    ['a PRF session', session],
+    ['a password session', { ...session, password: { lock: jest.fn() } as never }],
+    ['an e-mail session', { ...session, credentialId: undefined, password: { lock: jest.fn() } as never, email: {} }],
+  ])('a payment the network refused, in %s', (_kind, wallet) => {
+    const txid = 'd'.repeat(64);
+    const refusal = Object.assign(new Error('refused'), {
+      code: 'submit-refused',
+      prepared: { prepare: { prepareId: 'prep-3', txid } },
+      signed: { txid, hex: '02ef' },
+      refusal: { code: 'BroadcastRejected', userMessage: 'Nothing left your wallet.', retryable: false },
+    });
+    const answerRow = (broadcastAt: string | null) =>
+      mockReceiveAccount.mockImplementation(async () =>
+        receiveAnswer(0, { outgoing: [{ txid, status: 'rejected', broadcastAt }] }),
+      );
+    const attempts: [string, () => Promise<unknown>][] = [
+      ['Try again', () => passkeyResubmit(refusal)],
+      ['the first submit', () => passkeySend({ destination: 'x', amount: '1', feeRate: 'fast' }, async () => true)],
+    ];
+
+    beforeEach(() => {
+      setOpenPasskey(wallet);
+      mockSubmit.mockRejectedValue(refusal);
+      mockSend.mockRejectedValue(refusal);
+    });
+
+    it.each(attempts)('answers %s as sent, whatever the row says of the network', async (_name, attempt) => {
+      for (const broadcastAt of [null, '2026-12-30T10:00:00.000Z']) {
+        answerRow(broadcastAt);
+        await expect(attempt()).resolves.toEqual({ txid, alreadySubmitted: true });
+      }
+    });
+
+    // The page that shows the payment as sent starts from this row (useSubmittedPayment).
+    const loadFees = async () => ({ rates: { fast: 5, normal: 3, slow: 1 } });
+    it.each<[string, () => Promise<unknown>]>([
+      ...attempts,
+      ['a sale', () => sendPasskeyPayment(DEPOSIT, 0.00012345, loadFees)],
+      ['Try again of a sale', () => resubmitSellPayment(refusal)],
+    ])('keeps the row %s was answered with, until the payment is accepted', async (_name, attempt) => {
+      answerRow(null);
+      await attempt();
+      expect(submittedPayment(txid)).toMatchObject({ txid, status: 'rejected' });
+      mockSubmit.mockResolvedValue({ txid });
+      mockSend.mockResolvedValue({ txid });
+      await attempt();
+      expect(submittedPayment(txid)).toBeUndefined();
+    });
+
+    it.each(attempts)('leaves the outcome of %s open when no row names the payment', async (_name, attempt) => {
+      await expect(attempt()).rejects.toMatchObject({ code: 'submit-unknown', signed: refusal.signed });
     });
   });
 

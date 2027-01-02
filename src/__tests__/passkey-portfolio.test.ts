@@ -22,8 +22,11 @@ import {
   loadPortfolioHistory,
   readHistoryCache,
   readPortfolioCache,
+  readRegistryCache,
+  testHoldingRows,
   writeHistoryCache,
   writePortfolioCache,
+  writeRegistryCache,
 } from '../components/home/wallet/passkey-portfolio';
 import { formatMoney } from '../components/home/wallet/passkey-price';
 
@@ -234,6 +237,15 @@ describe('passkey portfolio', () => {
       expect(portfolio.assets).not.toHaveLength(0);
       expect(holdingRows(portfolio, registry)).toBeUndefined();
     });
+
+    it('lists on Testnet only the holdings wallet-api marks as test coins, by its mark and not by a symbol', () => {
+      const test = holding('test:BTC', { testValue: true });
+      const other = holding('XYZ', { testValue: true });
+      const rows = testHoldingRows(answer([holding('BTC'), other, holding('fiat:EUR'), test]), registry);
+      expect(rows?.map((row) => row.holding)).toEqual([other, test]);
+      expect(testHoldingRows(answer([holding('BTC')]), registry)).toEqual([]);
+      expect(testHoldingRows(portfolio, registry)).toBeUndefined();
+    });
   });
 
   it('shows a fiat balance in cents as money of its own currency', () => {
@@ -312,13 +324,17 @@ describe('passkey portfolio', () => {
     expect(key).toBe('CHF:1m');
     expect(readPortfolioCache('CHF')).toBeUndefined();
     expect(readHistoryCache(key)).toBeUndefined();
+    expect(readRegistryCache()).toBeUndefined();
     writePortfolioCache('CHF', portfolio);
     writeHistoryCache(key, history);
+    writeRegistryCache(registry);
+    expect(readRegistryCache()).toBe(registry);
     expect(readPortfolioCache('CHF')).toBe(portfolio);
     expect(readPortfolioCache('EUR')).toBeUndefined();
     expect(readHistoryCache(key)).toBe(history);
     clearPortfolioCache();
     expect(readPortfolioCache('CHF')).toBeUndefined();
     expect(readHistoryCache(key)).toBeUndefined();
+    expect(readRegistryCache()).toBeUndefined();
   });
 });

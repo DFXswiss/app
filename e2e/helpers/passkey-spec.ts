@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page, type Route } from '@playwright/t
 import { DESK_CREDENTIAL_BYTES, deskBase64Url, installDeskAuthenticator } from '../passkey-desk-authenticator';
 import { installPasskeyBrandAssets } from './passkey-brand-assets';
 import { portfolioRoute } from './passkey-portfolio';
-import { openSettingsGroup, receiveScan } from './passkey-wallet';
+import { openSettingsGroup, receiveScan, waitForFolds } from './passkey-wallet';
 
 // The desk runs against wallet-api (front-api /v1/wallet/*). On localhost walletApiBitcoinNetwork()
 // answers regtest, so every Bitcoin address the device derives from DESK_PRF_BYTES starts with bcrt1q.
@@ -200,16 +200,18 @@ export const DESK_CHALLENGE = {
 
 // The launch configuration: Bitcoin on-chain only. The app renders what GET /v1/wallet/config enables.
 // wallet-api's feature portfolioHistory on, as the portfolio routes answer (portfolioRoute).
+// Testnet4, Mutinynet and Waystone are off: they carry Regtest's test asset too, and while wallet-api offers one of them
+// beside Regtest, the home shows no amount of the Regtest account alone (sharesTestAsset in passkey-network-mode.ts).
 const BITCOIN_ONLY = {
   networks: {
     Bitcoin: true,
-    BitcoinMutinynet: true,
-    BitcoinTestnet4: true,
+    BitcoinMutinynet: false,
+    BitcoinTestnet4: false,
     BitcoinRegtest: true,
     Spark: true,
     Lightning: true,
     Ethereum: true,
-    Waystone: true,
+    Waystone: false,
   },
   families: { bitcoin: true, evm: false, spark: false },
   features: { portfolioHistory: true },
@@ -623,8 +625,9 @@ export async function openSettingsAtRest(page: Page): Promise<void> {
 }
 
 export async function openRevoke(page: Page): Promise<void> {
-  await openSettings(page);
+  await openSettingsAtRest(page);
   await page.getByRole('button', { name: 'Danger zone' }).click();
+  await waitForFolds(page);
   await page.getByRole('button', { name: 'Block passkey' }).click();
 }
 
@@ -1029,10 +1032,10 @@ export async function installHandbookSend(page: Page, mode: HandbookSendMode): P
       }
       if (next === 'submit-refused-reason') {
         // A refusal without wallet-api's sentence: the BitcoinSubmitError keeps wallet-api's ApiException as the
-        // cause, here PrepareExpired (410), whose text the notice shows as the reason line (M-14).
+        // cause, here BroadcastRejected (422), whose text the notice shows as the reason line (M-14).
         throw Object.assign(new Error('wallet-api refused the transaction'), {
           code: 'submit-refused',
-          cause: Object.assign(new Error('PrepareExpired'), { statusCode: 410, code: 'PrepareExpired' }),
+          cause: Object.assign(new Error('BroadcastRejected'), { statusCode: 422, code: 'BroadcastRejected' }),
         });
       }
       if (next === 'sending') return new Promise(() => undefined);
@@ -1237,14 +1240,8 @@ async function expectFitsViewport(page: Page, panel: Locator, dfx?: Locator): Pr
 
 // The lens keeps a copy of the label until it lands. A screenshot can otherwise capture both copies.
 export async function waitForGlassRest(page: Page): Promise<void> {
-  // The settings slide up from below.
-  await page.evaluate(() =>
-    Promise.all(
-      Array.from(document.querySelectorAll('[role="dialog"]')).flatMap((sheet) =>
-        sheet.getAnimations().map((animation) => animation.finished.catch(() => undefined)),
-      ),
-    ),
-  );
+  // The settings slide up from below, and their rows unfold.
+  await waitForFolds(page);
   await expect(page.locator('[data-glass-lifted], [data-glass-sliding], [data-glass-pressed]')).toHaveCount(0);
 }
 

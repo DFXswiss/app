@@ -23,6 +23,15 @@ jest.mock('@dfx.swiss/wallet', () => ({
   RP_IDS: { prd: 'app.dfx.swiss', dev: 'dev.app.dfx.swiss', stg: 'stg.app.dfx.swiss', loc: 'localhost' },
   bitcoinOutputScript: jest.requireActual('@dfx.swiss/wallet').bitcoinOutputScript,
 }));
+// The payment the page follows after its submit (passkey-payment-status.ts, with its own test).
+let mockFollowed: { txid?: string };
+let mockRow: Record<string, unknown> | undefined;
+jest.mock('../components/home/wallet/passkey-payment-status', () => ({
+  useSubmittedPayment: (txid: string | undefined) => {
+    mockFollowed = { txid };
+    return txid && mockRow;
+  },
+}));
 jest.mock('react-qr-code', () => ({
   __esModule: true,
   default: ({ value, fgColor, bgColor }: { value: string; fgColor?: string; bgColor?: string }) => {
@@ -51,6 +60,8 @@ import {
   cameraSupport,
   clearReceiveMainFrame,
   clearSendStageFrame,
+  keepsPayment,
+  keptFailure,
   readySendDone,
   receiveAddress,
   receiveMainStyle,
@@ -60,6 +71,7 @@ import {
   type SendFees,
   type SendInput,
   type SendPayment,
+  type SendProgress,
   type SendResult,
   type SendReview,
 } from '../components/home/wallet/passkey-transfer';
@@ -105,7 +117,19 @@ async function renderSend(
   send: SendPayment,
   loadFees: () => Promise<SendFees> = async () => FEES,
   onDone: () => void = jest.fn(),
-  extra?: Pick<Parameters<typeof PasskeySendPanel>[0], 'onSell' | 'sellDisabled' | 'resubmit'>,
+  extra?: Pick<
+    Parameters<typeof PasskeySendPanel>[0],
+    | 'onSell'
+    | 'sellDisabled'
+    | 'resubmit'
+    | 'onLeave'
+    | 'availableSats'
+    | 'availableOnly'
+    | 'reviewStatus'
+    | 'reviewDetails'
+    | 'settled'
+    | 'sentStatus'
+  >,
 ) {
   const view = render(
     <PasskeySendPanel loadFees={loadFees} send={send} onDone={onDone} network="regtest" {...extra} />,
@@ -284,13 +308,13 @@ describe('PasskeyReceivePanel', () => {
   it('shows no Bank purchase without a purchase to start (Bitcoin Onchain not offered)', () => {
     render(
       <PasskeyReceivePanel
-        families={['evm']}
+        families={['bitcoin']}
         bitcoinLabel="Bitcoin"
-        readReceive={() => '0xaddress'}
+        readReceive={() => 'bc1address'}
         onReceiveError={jest.fn()}
       />,
     );
-    expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', '0xaddress');
+    expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', 'bc1address');
     expect(screen.queryByRole('button', { name: 'Bank purchase' })).not.toBeInTheDocument();
   });
 
@@ -356,13 +380,14 @@ describe('PasskeyReceivePanel', () => {
 
   it('lets the user choose among several families and reports a failed derivation', () => {
     const onReceiveError = jest.fn();
-    const readReceive = jest.fn((family: string) => {
-      if (family === 'bitcoin') throw new Error('No bitcoin');
-      return `${family}-address`;
+    const readReceive = jest.fn().mockReturnValueOnce('bitcoin-address');
+    readReceive.mockImplementation(() => {
+      throw new Error('No bitcoin');
     });
     render(
       <PasskeyReceivePanel
-        families={['evm', 'bitcoin']}
+        families={['bitcoin', 'spark']}
+        spark={<p>Spark receive</p>}
         bitcoinLabel="Bitcoin"
         readReceive={readReceive}
         onReceiveError={onReceiveError}
@@ -370,10 +395,10 @@ describe('PasskeyReceivePanel', () => {
         onBuy={jest.fn()}
       />,
     );
-    fireEvent.click(screen.getByRole('button', { name: 'EVM' }));
-    expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', 'evm-address');
+    fireEvent.click(screen.getByRole('button', { name: 'Bitcoin' }));
+    expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', 'bitcoin-address');
     expect(onReceiveError).toHaveBeenLastCalledWith(undefined);
-    fireEvent.click(screen.getByRole('button', { name: 'EVM' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Bitcoin' }));
     expect(readReceive).toHaveBeenCalledTimes(1);
     const reached = screen.getByTestId('passkey-receive-dfx');
     expect(reached).toHaveTextContent('DFX could not be reached');
@@ -381,6 +406,7 @@ describe('PasskeyReceivePanel', () => {
       screen.getByTestId('passkey-receive-card').compareDocumentPosition(reached) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(screen.getByRole('button', { name: 'Bank purchase' })).toHaveTextContent('Bank purchase');
+    fireEvent.click(screen.getByRole('button', { name: 'Lightning' }));
     fireEvent.click(screen.getByRole('button', { name: 'Bitcoin' }));
     expect(onReceiveError).toHaveBeenLastCalledWith('Something went wrong. Your bitcoin is safe. Please try again.');
     expect(screen.queryByTestId('passkey-receive-address')).not.toBeInTheDocument();
@@ -466,15 +492,15 @@ describe('PasskeyReceivePanel', () => {
       readReceive: (family: string) => `${family}-address`,
       onReceiveError: jest.fn(),
     };
-    const view = render(<PasskeyReceivePanel {...props} families={['evm']} />);
-    expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', 'evm-address');
-
-    view.rerender(<PasskeyReceivePanel {...props} families={['evm', 'bitcoin']} />);
-
-    expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', 'evm-address');
-    expect(screen.getByTestId('passkey-receive-qr')).toBeInTheDocument();
+    const view = render(<PasskeyReceivePanel {...props} families={['bitcoin']} />);
+    expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', 'bitcoin-address');
 
     view.rerender(<PasskeyReceivePanel {...props} families={['bitcoin', 'spark']} />);
+
+    expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', 'bitcoin-address');
+    expect(screen.getByTestId('passkey-receive-qr')).toBeInTheDocument();
+
+    view.rerender(<PasskeyReceivePanel {...props} families={['spark']} />);
 
     expect(screen.queryByTestId('passkey-receive-address')).not.toBeInTheDocument();
     expect(screen.queryByTestId('passkey-receive-qr')).not.toBeInTheDocument();
@@ -1973,6 +1999,62 @@ describe('PasskeySendPanel', () => {
     expect(screen.getByText('Waiting for confirmation')).toBeInTheDocument();
   });
 
+  // A payment of a 2-of-3 wallet is signed step by step on the review, which says above and below it how it stands.
+  it('shows what is said of a payment that is signed on the review, and only there', async () => {
+    await renderSend(
+      async (_input, confirm) => {
+        await confirm(REVIEW);
+        return new Promise<SendResult>(() => undefined);
+      },
+      undefined,
+      undefined,
+      { reviewStatus: <p>1 of 2 signatures</p>, reviewDetails: <p>Fee rate</p> },
+    );
+    enterAmount(ADDR, '15000');
+    expect(screen.queryByText('1 of 2 signatures')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByTestId('passkey-send-review');
+    expect(screen.getByText('1 of 2 signatures')).toBeInTheDocument();
+    expect(screen.getByText('Fee rate')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+    expect(screen.getByText('1 of 2 signatures')).toBeInTheDocument();
+  });
+
+  it.each(['Confirmed', null])(
+    'says of the sent payment what the view that follows it knows: %s',
+    async (sentStatus) => {
+      await renderSend(
+        async (_input, confirm) => {
+          await confirm(REVIEW);
+          return { txid: 'abc123' };
+        },
+        undefined,
+        undefined,
+        { sentStatus },
+      );
+      enterAmount(ADDR, '15000');
+      fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+      await screen.findByTestId('passkey-send-review');
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' })));
+      expect(screen.getByTestId('passkey-send-txid')).toHaveTextContent('abc123');
+      expect(screen.queryByText('Waiting for confirmation')).not.toBeInTheDocument();
+      expect(screen.queryByText('Status') !== null).toBe(sentStatus !== null);
+      expect(screen.queryByText('Confirmed') !== null).toBe(sentStatus !== null);
+    },
+  );
+
+  // What one payment can send is less than the balance of a 2-of-3 wallet: more is refused before wallet-api is asked.
+  it.each([
+    [true, true],
+    [false, false],
+    [undefined, false],
+  ])('refuses more than one payment can send where that is what is available (%s)', async (availableOnly, refused) => {
+    await renderSend(jest.fn(), undefined, undefined, { availableOnly, availableSats: '14999' });
+    enterAmount(ADDR, '15000');
+    expect(screen.queryByTestId('passkey-amount-over-balance') !== null).toBe(refused);
+    expect((screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement).disabled).toBe(refused);
+  });
+
   it('restores a confirmed payment while it submits and after it succeeds or fails', async () => {
     const fastInput: SendInput = { ...INPUT, feeRate: 'fast' };
     const pending = render(
@@ -2018,6 +2100,136 @@ describe('PasskeySendPanel', () => {
     expect(screen.getByLabelText('Amount (sats)')).toHaveValue(INPUT.amount);
     expect(screen.queryByTestId('passkey-send-confirmed-error')).not.toBeInTheDocument();
   });
+
+  it.each([
+    ['the network had taken', '2026-12-30T10:00:00.000Z'],
+    ['without a known answer of the network', null],
+  ])('shows a payment %s and refused later with an open outcome, and offers no new one', (_name, broadcastAt) => {
+    const onDone = jest.fn();
+    const panel = () => (
+      <PasskeySendPanel
+        loadFees={async () => FEES}
+        send={jest.fn()}
+        onDone={onDone}
+        progress={{
+          status: 'done',
+          input: INPUT,
+          review: REVIEW,
+          result: { txid: 'taken-tx', alreadySubmitted: true },
+        }}
+      />
+    );
+    mockRow = { txid: 'taken-tx', status: broadcastAt ? 'broadcast' : 'queued', broadcastAt };
+    const { rerender, unmount } = render(panel());
+    try {
+      expect(mockFollowed.txid).toBe('taken-tx');
+      expect(screen.getByRole('heading', { level: 2, name: 'Payment sent' })).toBeInTheDocument();
+      expect(screen.getByText('This payment was already submitted.')).toBeInTheDocument();
+
+      mockRow = { ...mockRow, status: 'rejected' };
+      rerender(panel());
+      expect(screen.getByRole('heading', { level: 2, name: 'Payment sent, outcome open' })).toBeInTheDocument();
+      expect(screen.getByRole('alert')).toHaveTextContent(/It can still be confirmed, so please do not pay again/);
+      expect(screen.getByText('Outcome open')).toBeInTheDocument();
+      expect(screen.queryByText('Refused by the Bitcoin network')).not.toBeInTheDocument();
+      expect(screen.getByTestId('passkey-send-txid')).toHaveTextContent('taken-tx');
+      expect(document.querySelector('.passkey-send-done-check')).toBeNull();
+      expect(screen.queryByText('This payment was already submitted.')).not.toBeInTheDocument();
+      expect(screen.queryByText(/Nothing left your wallet/)).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Back' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+      expect(onDone).toHaveBeenCalledTimes(1);
+    } finally {
+      mockRow = undefined;
+      unmount();
+    }
+  });
+
+  it.each([
+    ['confirmed', undefined, 'Confirmed'],
+    ['replaced', { state: 'cancelled' }, 'Cancelled'],
+    // Replaced by its faster version; wallet-api names no `currentTxid` while its bitcoinSpeedUp is off.
+    ['replaced', undefined, 'Confirmed'],
+    ['replaced', { state: 'confirmedFirst' }, 'Confirmed'],
+    // Review 2 at b82aa665: the cancellation decides while wallet-api still names the payment `broadcast`, and over a
+    // refusal by the network.
+    ['broadcast', { state: 'cancelled' }, 'Cancelled'],
+    ['broadcast', { state: 'pending' }, 'Cancelling…'],
+    ['rejected', { state: 'cancelled' }, 'Cancelled'],
+    ['rejected', { state: 'pending' }, 'Cancelling…'],
+  ])('names a followed payment that is %s (cancellation %j), no longer as waiting', (status, cancellation, shown) => {
+    const panel = () => (
+      <PasskeySendPanel
+        loadFees={async () => FEES}
+        send={jest.fn()}
+        onDone={jest.fn()}
+        progress={{ status: 'done', input: INPUT, review: REVIEW, result: { txid: 'taken-tx' } }}
+      />
+    );
+    mockRow = { txid: 'taken-tx', status: 'broadcast', broadcastAt: '2026-12-30T10:00:00.000Z' };
+    const { rerender, unmount } = render(panel());
+    try {
+      expect(screen.getByText('Waiting for confirmation')).toBeInTheDocument();
+      mockRow = { ...mockRow, status, cancellation };
+      rerender(panel());
+      // Review 2 at 292cb89e: heading, check mark and status name the same state. A cancellation is the heading itself,
+      // without the check mark; a payment whose faster version is in a block stays «Payment sent».
+      const cancelled = shown !== 'Confirmed';
+      expect(screen.getAllByText(shown)).toHaveLength(cancelled ? 2 : 1);
+      expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent(cancelled ? shown : 'Payment sent');
+      expect(screen.queryAllByText('Payment sent')).toHaveLength(cancelled ? 0 : 1);
+      expect(document.querySelectorAll('.passkey-send-done-check')).toHaveLength(cancelled ? 0 : 1);
+      expect(screen.queryByText(shown === 'Cancelled' ? 'Confirmed' : 'Cancelled')).not.toBeInTheDocument();
+      expect(screen.queryByText('Waiting for confirmation')).not.toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    } finally {
+      mockRow = undefined;
+      unmount();
+    }
+  });
+
+  // The page has no bar on this step, so its heading is the name of the page: the document title follows it and never
+  // keeps «Payment sent» over an open outcome or a cancellation.
+  it.each([
+    ['rejected', undefined, 'Payment sent, outcome open'],
+    ['failed', undefined, 'Payment sent, outcome open'],
+    ['broadcast', { state: 'pending' }, 'Cancelling…'],
+    ['broadcast', { state: 'cancelled' }, 'Cancelled'],
+    ['replaced', { state: 'cancelled' }, 'Cancelled'],
+    ['confirmed', undefined, 'Payment sent'],
+    ['replaced', { state: 'confirmedFirst' }, 'Payment sent'],
+  ])(
+    'names the document after the heading of a followed payment that is %s (cancellation %j)',
+    (status, cancellation, title) => {
+      const page = () => (
+        <PasskeyWalletPage title="Send" onBack={jest.fn()}>
+          <PasskeySendPanel
+            loadFees={async () => FEES}
+            send={jest.fn()}
+            onDone={jest.fn()}
+            progress={{ status: 'done', input: INPUT, review: REVIEW, result: { txid: 'taken-tx' } }}
+          />
+        </PasskeyWalletPage>
+      );
+      mockRow = { txid: 'taken-tx', status: 'broadcast', broadcastAt: '2026-12-30T10:00:00.000Z' };
+      const { rerender, unmount } = render(page());
+      try {
+        expect(document.title).toBe('Payment sent · DFX Web Wallet');
+        mockRow = { ...mockRow, status, cancellation };
+        rerender(page());
+        expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent(title);
+        expect(document.title).toBe(`${title} · DFX Web Wallet`);
+        // A payment that is confirmed after all is named as sent again.
+        mockRow = { ...mockRow, status: 'confirmed', cancellation: undefined };
+        rerender(page());
+        expect(document.title).toBe('Payment sent · DFX Web Wallet');
+      } finally {
+        mockRow = undefined;
+        unmount();
+      }
+    },
+  );
 
   it('shows a restored send-everything failure after confirm without another payment', () => {
     const send = jest.fn();
@@ -2747,7 +2959,6 @@ describe('PasskeySendPanel', () => {
   // signed nothing and released the payment. The send shows its text, never the general sentence, and offers no Try again
   // of a payment that was never signed.
   it.each<[string, string]>([
-    ['prepare-expired', 'This payment has expired. Nothing was sent. Please start it again.'],
     [
       'prepare-changed',
       'The payment no longer matches what you confirmed. Nothing was sent. Please start the payment again.',
@@ -2988,12 +3199,12 @@ describe('PasskeySendPanel after a failed submit', () => {
     });
   type Resubmit = jest.Mock<ReturnType<ResubmitPayment>, Parameters<ResubmitPayment>>;
 
-  async function failAfterConfirm(error: unknown, resubmit?: Resubmit, everything = false) {
+  async function failAfterConfirm(error: unknown, resubmit?: Resubmit, everything = false, onLeave?: () => void) {
     const send = jest.fn<ReturnType<SendPayment>, Parameters<SendPayment>>(async (_input, confirm) => {
       await confirm(REVIEW);
       throw error;
     });
-    const view = await renderSend(send, undefined, undefined, resubmit ? { resubmit } : undefined);
+    const view = await renderSend(send, undefined, undefined, resubmit ? { resubmit, onLeave } : undefined);
     enterAmount(ADDR, everything ? '' : '15000');
     if (everything) fireEvent.click(screen.getByRole('button', { name: 'Send everything' }));
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
@@ -3017,6 +3228,84 @@ describe('PasskeySendPanel after a failed submit', () => {
     expect(resubmit).toHaveBeenCalledTimes(1);
     expect(resubmit).toHaveBeenCalledWith(failure, INPUT, REVIEW);
     expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the outcome in place of the failure once the caller knows that the payment was sent', async () => {
+    const settled = { txid: 'b'.repeat(64), alreadySubmitted: true };
+    const { send, view } = await failAfterConfirm(submitError('submit-unknown'), jest.fn());
+    const panel = (outcome?: typeof settled) => (
+      <PasskeySendPanel
+        loadFees={async () => FEES}
+        send={send}
+        onDone={jest.fn()}
+        network="regtest"
+        resubmit={jest.fn()}
+        settled={outcome}
+      />
+    );
+    view.rerender(panel());
+    expect(screen.getByTestId('passkey-send-confirmed-error')).toBeInTheDocument();
+    view.rerender(panel(settled));
+    expect(await screen.findByText('This payment was already submitted.')).toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-send-confirmed-error')).not.toBeInTheDocument();
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the form alone where a settled payment is named before any submit failed', async () => {
+    await renderSend(jest.fn(), undefined, undefined, { settled: { txid: 'b'.repeat(64), alreadySubmitted: true } });
+    expect(screen.getByRole('button', { name: 'Enter' })).toBeInTheDocument();
+    expect(screen.queryByText('This payment was already submitted.')).not.toBeInTheDocument();
+  });
+
+  // The view names what became of the payment (`settled`); the account of the open wallet does not list it.
+  it('does not follow a kept payment whose view follows it itself', async () => {
+    const txid = 'd'.repeat(64);
+    const failure = Object.assign(submitError('submit-unknown'), {
+      prepared: { prepare: { prepareId: 'prep-1', txid } },
+    });
+    const send = jest.fn<ReturnType<SendPayment>, Parameters<SendPayment>>(async (_input, confirm) => {
+      await confirm(REVIEW);
+      throw failure;
+    });
+    await renderSend(send, undefined, undefined, { resubmit: jest.fn(), sentStatus: 'Waiting for confirmation' });
+    enterAmount(ADDR, '15000');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByTestId('passkey-send-review');
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+    expect(await screen.findByTestId('passkey-send-confirmed-error')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    expect(mockFollowed.txid).toBeUndefined();
+  });
+
+  // The kept payment is followed by the transaction it was prepared as: once wallet-api names it, it was sent.
+  it('shows a kept payment as sent once wallet-api names its prepared transaction, without Try again', async () => {
+    const txid = 'd'.repeat(64);
+    const failure = Object.assign(submitError('submit-unknown'), {
+      prepared: { prepare: { prepareId: 'prep-1', txid } },
+    });
+    const resubmit: Resubmit = jest.fn();
+    const send = jest.fn<ReturnType<SendPayment>, Parameters<SendPayment>>(async (_input, confirm) => {
+      await confirm(REVIEW);
+      throw failure;
+    });
+    mockRow = { txid, status: 'broadcast', broadcastAt: '2026-12-30T10:00:00.000Z' };
+    try {
+      await renderSend(send, undefined, undefined, { resubmit });
+      enterAmount(ADDR, '15000');
+      fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+      await screen.findByTestId('passkey-send-review');
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+      expect(await screen.findByText('This payment was already submitted.')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 2, name: 'Payment sent' })).toBeInTheDocument();
+      expect(screen.getByTestId('passkey-send-txid')).toHaveTextContent(txid);
+      expect(mockFollowed.txid).toBe(txid);
+      expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-send-confirmed-error')).not.toBeInTheDocument();
+      expect(resubmit).not.toHaveBeenCalled();
+      expect(send).toHaveBeenCalledTimes(1);
+    } finally {
+      mockRow = undefined;
+    }
   });
 
   it("shows wallet-api's refusal and offers Try again only while wallet-api says it can succeed", async () => {
@@ -3047,18 +3336,284 @@ describe('PasskeySendPanel after a failed submit', () => {
   });
 
   it('names the reason of a refused submit without wallet-api sentence by its code, translated', async () => {
-    const expired = 'This payment has expired. Nothing was sent. Please start it again.';
-    mockTranslations.set(expired, 'Diese Zahlung ist abgelaufen. Es wurde nichts gesendet. Bitte starte sie neu.');
+    const reason = 'The payment was not sent. Please start it again.';
+    mockTranslations.set(reason, 'Die Zahlung wurde nicht gesendet. Bitte starte sie neu.');
     try {
-      const refused = Object.assign(submitError('submit-refused'), { cause: coded('PrepareExpired', 410) });
+      const refused = Object.assign(submitError('submit-refused'), { cause: coded('BroadcastRejected', 422) });
       const { notice } = await failAfterConfirm(refused, jest.fn());
       expect(notice).toHaveTextContent('The payment was refused.');
-      expect(notice).toHaveTextContent('Diese Zahlung ist abgelaufen. Es wurde nichts gesendet. Bitte starte sie neu.');
-      expect(notice).not.toHaveTextContent(expired);
-      expect(notice).not.toHaveTextContent('PrepareExpired');
+      expect(notice).toHaveTextContent('Die Zahlung wurde nicht gesendet. Bitte starte sie neu.');
+      expect(notice).not.toHaveTextContent(reason);
+      expect(notice).not.toHaveTextContent('BroadcastRejected');
     } finally {
       mockTranslations.clear();
     }
+  });
+
+  // A prepared payment has no time limit (no clock is read for it); only an answer that it can no longer be sent ends it:
+  // a newer prepare on another device or after a closed page, a spent input, a fee that is too low, or the time limit of
+  // an older wallet-api. Nothing was sent then, and the panel prepares the same payment again, once.
+  describe('a prepared payment that can no longer be sent', () => {
+    // Each call of the send answers one run: its review and how it ends after the confirmation.
+    type Run = { review: SendReview; end?: unknown };
+    async function startRuns(runs: Run[], amount = '15000', resubmit?: Resubmit) {
+      const confirmed: SendReview[] = [];
+      const send = jest.fn<ReturnType<SendPayment>, Parameters<SendPayment>>(async (_input, confirm) => {
+        const run = runs[send.mock.calls.length - 1];
+        if (!(await confirm(run.review))) throw coded('send-cancelled');
+        confirmed.push(run.review);
+        if (run.end !== undefined) throw run.end;
+        return { txid: 'c'.repeat(64) };
+      });
+      const view = await renderSend(send, undefined, undefined, resubmit ? { resubmit } : undefined);
+      enterAmount(ADDR, amount === 'max' ? '' : amount);
+      if (amount === 'max') fireEvent.click(screen.getByRole('button', { name: 'Send everything' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+      await screen.findByTestId('passkey-send-review');
+      return { send, confirmed, view };
+    }
+    const confirmReview = () => fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+    const settled = () => act(async () => undefined);
+
+    it.each<[string, unknown]>([
+      ['before the signature (410)', coded('PrepareExpired', 410)],
+      ['before the signature (404)', coded('PrepareNotFound', 404)],
+      ['by the wallet package on this device', coded('prepare-expired')],
+      ['at the submit', Object.assign(submitError('submit-refused'), { cause: coded('PrepareExpired', 410) })],
+      [
+        'in the confirmation with a hardware key',
+        Object.assign(coded('confirmation-failed'), { cause: coded('PrepareExpired', 410) }),
+      ],
+    ])('is prepared again with its new fee and sent only after a new confirmation: %s', async (_when, end) => {
+      const risen = { ...REVIEW, fee: 300 };
+      const { send, confirmed } = await startRuns([{ review: REVIEW, end }, { review: risen }]);
+      confirmReview();
+      const note = await screen.findByTestId('passkey-send-prepared-again');
+      expect(note).toHaveTextContent('This payment had to be prepared again. Nothing was sent.');
+      expect(note).toHaveTextContent('The network fee changed from');
+      expect(note).not.toHaveTextContent('The amount changed');
+      await settled();
+      // The same amount, destination and fee choice; the new payment waits for its own confirmation.
+      expect(send).toHaveBeenCalledTimes(2);
+      expect(send.mock.calls[1][0]).toEqual(send.mock.calls[0][0]);
+      expect(confirmed).toEqual([REVIEW]);
+      expect(screen.queryByTestId('passkey-send-confirmed-error')).not.toBeInTheDocument();
+
+      confirmReview();
+      expect(await screen.findByTestId('passkey-send-done')).toBeInTheDocument();
+      expect(confirmed).toEqual([REVIEW, risen]);
+      expect(send).toHaveBeenCalledTimes(2);
+    });
+
+    it.each<[string, unknown, string]>([
+      [
+        'a newer payment, before the signature',
+        Object.assign(coded('PrepareExpired', 410), { reason: 'superseded' }),
+        'A newer payment was prepared in this wallet, for example on another device.',
+      ],
+      [
+        'spent Bitcoin, by the wallet package',
+        Object.assign(coded('prepare-expired'), {
+          cause: Object.assign(coded('PrepareExpired', 410), { reason: 'inputsSpent' }),
+        }),
+        'Another payment already used the Bitcoin chosen for it.',
+      ],
+      [
+        'a fee that is too low, at the submit',
+        submitError('submit-refused', {
+          code: 'PrepareExpired',
+          userMessage: 'x',
+          retryable: false,
+          reason: 'feeTooLow',
+        }),
+        'The Bitcoin network no longer accepts the previous network fee.',
+      ],
+    ])('names the cause beside the new fee: %s', async (_cause, end, sentence) => {
+      const { send, confirmed } = await startRuns([{ review: REVIEW, end }, { review: { ...REVIEW, fee: 300 } }]);
+      confirmReview();
+      const note = await screen.findByTestId('passkey-send-prepared-again');
+      expect(note).toHaveTextContent(`Check it and confirm again. ${sentence} The network fee changed from`);
+      await settled();
+      expect(send).toHaveBeenCalledTimes(2);
+      expect(confirmed).toEqual([REVIEW]);
+    });
+
+    // A refusal of the node does not prove that no node has the payment: one prepared again could pay twice.
+    it.each(['feeTooLow', 'inputsSpent'])(
+      'is not prepared again when the node refuses its submit: %s',
+      async (reason) => {
+        const end = submitError('submit-refused', {
+          code: 'BroadcastRejected',
+          userMessage: 'The Bitcoin network refused this payment.',
+          retryable: false,
+          reason,
+        });
+        const { send } = await startRuns([{ review: REVIEW, end }]);
+        confirmReview();
+        await screen.findByTestId('passkey-send-confirmed-error');
+        await settled();
+        expect(send).toHaveBeenCalledTimes(1);
+        expect(screen.queryByTestId('passkey-send-prepared-again')).not.toBeInTheDocument();
+      },
+    );
+
+    it.each(['feeTooLow', 'inputsSpent'])('is not prepared again when Try again is refused: %s', async (reason) => {
+      const refused = submitError('submit-refused', {
+        code: 'BroadcastRejected',
+        userMessage: 'The Bitcoin network refused this payment.',
+        retryable: false,
+        reason,
+      });
+      const resubmit: Resubmit = jest.fn().mockRejectedValueOnce(refused);
+      const { send } = await startRuns([{ review: REVIEW, end: submitError('submit-unknown') }], '15000', resubmit);
+      confirmReview();
+      await screen.findByTestId('passkey-send-confirmed-error');
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      await waitFor(() =>
+        expect(screen.getByTestId('passkey-send-confirmed-error')).toHaveTextContent(
+          'The Bitcoin network refused this payment.',
+        ),
+      );
+      await settled();
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(screen.queryByTestId('passkey-send-prepared-again')).not.toBeInTheDocument();
+    });
+
+    it('is not prepared again when the quote of its payment request ended', async () => {
+      const end = Object.assign(coded('prepare-expired'), { cause: coded('OpenCryptoPayExpired', 410) });
+      const { send } = await startRuns([{ review: REVIEW, end }]);
+      confirmReview();
+      expect(await screen.findByTestId('passkey-send-confirmed-error')).toHaveTextContent('Please start it again.');
+      await settled();
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(screen.queryByTestId('passkey-send-prepared-again')).not.toBeInTheDocument();
+    });
+
+    // Another payment of the account, another payment of the same payment request, or an address that is not synced.
+    it.each([
+      'PaymentUnresolved',
+      'OpenCryptoPayUnresolved',
+      'OpenCryptoPayNotRecoverable',
+      'AccountSyncPending',
+      'TooManyAddresses',
+    ])('is not prepared again for a refusal that does not end it (%s)', async (code) => {
+      const { send } = await startRuns([{ review: REVIEW, end: coded(code, 409) }]);
+      confirmReview();
+      expect(await screen.findByTestId('passkey-send-confirmed-error')).not.toHaveTextContent(/passkey/i);
+      await settled();
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(screen.queryByTestId('passkey-send-prepared-again')).not.toBeInTheDocument();
+    });
+
+    it('names the changed amount of a payment that sends everything', async () => {
+      const less = { ...REVIEW, amount: 14_800, fee: 341 };
+      const { send } = await startRuns(
+        [{ review: REVIEW, end: coded('PrepareExpired', 410) }, { review: less }],
+        'max',
+      );
+      confirmReview();
+      const note = await screen.findByTestId('passkey-send-prepared-again');
+      expect(note).toHaveTextContent('The amount changed from');
+      expect(note).toHaveTextContent('The network fee changed from');
+      expect(send.mock.calls[1][0].amount).toBe('max');
+    });
+
+    it('names no change when the new payment has the same figures', async () => {
+      await startRuns([{ review: REVIEW, end: coded('PrepareExpired', 410) }, { review: REVIEW }]);
+      confirmReview();
+      expect(await screen.findByTestId('passkey-send-prepared-again')).not.toHaveTextContent('changed');
+    });
+
+    const expired = { code: 'PrepareExpired', userMessage: 'This payment has expired.', retryable: false };
+    it.each<[string, unknown]>([
+      ['before the signature', coded('PrepareExpired', 410)],
+      ["at the submit, with wallet-api's own sentence", submitError('submit-refused', expired)],
+    ])(
+      'is not prepared a third time by itself: a second end %s shows the message and Try again',
+      async (_when, end) => {
+        const { send } = await startRuns([{ review: REVIEW, end }, { review: REVIEW, end }, { review: REVIEW }]);
+        confirmReview();
+        await screen.findByTestId('passkey-send-prepared-again');
+        confirmReview();
+        const failed = await screen.findByTestId('passkey-send-review-error');
+        // One message with one instruction, and nothing of a payment that could not be prepared.
+        expect(failed.textContent).toBe('This payment can no longer be sent. Nothing was sent. Please start it again.');
+        await settled();
+        expect(send).toHaveBeenCalledTimes(2);
+
+        // Try again is the person's own choice and shows a new review.
+        fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+        await screen.findByTestId('passkey-send-review');
+        expect(send).toHaveBeenCalledTimes(3);
+      },
+    );
+
+    it('shows why the payment cannot be prepared again when its input was spent elsewhere', async () => {
+      const send = jest
+        .fn<ReturnType<SendPayment>, Parameters<SendPayment>>()
+        .mockImplementationOnce(async (_input, confirm) => {
+          await confirm(REVIEW);
+          throw coded('PrepareExpired', 410);
+        })
+        .mockRejectedValueOnce(coded('InsufficientFunds'));
+      await renderSend(send);
+      enterAmount(ADDR, '15000');
+      fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+      await screen.findByTestId('passkey-send-review');
+      confirmReview();
+      expect(await screen.findByTestId('passkey-send-review-error')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Confirm and send' })).not.toBeInTheDocument();
+      expect(send).toHaveBeenCalledTimes(2);
+    });
+
+    it('never prepares again while the outcome of the submit is unknown, only after the answer that it was not sent', async () => {
+      const unknown = submitError('submit-unknown');
+      const notSent = Object.assign(submitError('submit-refused'), { cause: coded('PrepareExpired', 410) });
+      const resubmit: Resubmit = jest.fn().mockRejectedValueOnce(unknown).mockRejectedValueOnce(notSent);
+      const { send } = await startRuns([{ review: REVIEW, end: unknown }, { review: REVIEW }], '15000', resubmit);
+      confirmReview();
+      await screen.findByTestId('passkey-send-confirmed-error');
+      expect(send).toHaveBeenCalledTimes(1);
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      await waitFor(() => expect(resubmit).toHaveBeenCalledTimes(1));
+      await screen.findByTestId('passkey-send-confirmed-error');
+      expect(send).toHaveBeenCalledTimes(1);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      await screen.findByTestId('passkey-send-prepared-again');
+      expect(send).toHaveBeenCalledTimes(2);
+    });
+
+    it('is sent however long the review stood open, whatever time the device shows', async () => {
+      const now = Date.now();
+      const clock = jest.spyOn(Date, 'now');
+      try {
+        for (const hours of [30, -30]) {
+          clock.mockReturnValue(now);
+          const { send, view } = await startRuns([{ review: REVIEW }]);
+          clock.mockReturnValue(now + hours * 60 * 60 * 1000);
+          await settled();
+          expect(screen.getByRole('button', { name: 'Confirm and send' })).toBeEnabled();
+          confirmReview();
+          expect(await screen.findByTestId('passkey-send-done')).toBeInTheDocument();
+          expect(send).toHaveBeenCalledTimes(1);
+          view.unmount();
+        }
+      } finally {
+        clock.mockRestore();
+      }
+    });
+
+    it('does not hold up a new payment: a left review is over at once and the page can prepare anew', async () => {
+      const first = await startRuns([{ review: REVIEW }]);
+      first.view.unmount();
+      await settled();
+      expect(first.confirmed).toEqual([]);
+      const second = await startRuns([{ review: REVIEW }]);
+      confirmReview();
+      expect(await screen.findByTestId('passkey-send-done')).toBeInTheDocument();
+      expect(second.confirmed).toEqual([REVIEW]);
+    });
   });
 
   it('shows no reason line for a refused submit whose code has no text of its own', async () => {
@@ -3105,19 +3660,121 @@ describe('PasskeySendPanel after a failed submit', () => {
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
   });
 
-  it('drops the kept payment when the resubmit fails on this device, so Try again is gone', async () => {
-    const resubmit: Resubmit = jest.fn().mockRejectedValueOnce(new Error('Open your DFX Web Wallet first.'));
-    const { send } = await failAfterConfirm(submitError('submit-unknown'), resubmit);
+  it('keeps the payment when the resubmit fails on this device, so Try again submits the same one', async () => {
+    const failure = submitError('submit-unknown');
+    const resubmit: Resubmit = jest
+      .fn()
+      .mockRejectedValueOnce(new Error('Open your DFX Web Wallet first.'))
+      .mockResolvedValueOnce({ txid: 'c'.repeat(64) });
+    const { send } = await failAfterConfirm(failure, resubmit);
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() =>
       expect(screen.getByTestId('passkey-send-confirmed-error')).toHaveTextContent('Open your DFX Web Wallet first.'),
     );
-    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
-    expect(screen.getByTestId('passkey-send-confirmed-error')).not.toHaveTextContent(
-      'Try again submits this same payment again.',
-    );
-    expect(resubmit).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('Payment sent');
+    expect(resubmit).toHaveBeenCalledTimes(2);
+    expect(resubmit).toHaveBeenLastCalledWith(failure, INPUT, REVIEW);
     expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the page with Back while the payment may have been sent, and never shows the filled form', async () => {
+    const onLeave = jest.fn();
+    const { send } = await failAfterConfirm(submitError('submit-unknown'), jest.fn(), false, onLeave);
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(onLeave).toHaveBeenCalledTimes(1);
+    expect(screen.queryByLabelText('Amount (sats)')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled();
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the kept payment with Try again when the page opens again, and Back of its header leaves it', async () => {
+    const failure = submitError('submit-unknown');
+    const resubmit: Resubmit = jest.fn(async () => ({ txid: 'c'.repeat(64) }));
+    const onBack = jest.fn();
+    const failed = {
+      status: 'failed',
+      input: INPUT,
+      review: REVIEW,
+      error: 'The payment may have been sent.',
+    } as const;
+    const panel = (progress: SendProgress) => (
+      <PasskeyWalletPage title="Send" onBack={onBack}>
+        <PasskeySendPanel
+          loadFees={async () => FEES}
+          send={jest.fn()}
+          resubmit={resubmit}
+          onDone={jest.fn()}
+          onLeave={onBack}
+          progress={progress}
+        />
+      </PasskeyWalletPage>
+    );
+    const { rerender } = render(panel({ ...failed, failure }));
+    const backs = screen.getAllByRole('button', { name: 'Back' });
+    for (const back of backs) fireEvent.click(back);
+    expect(onBack).toHaveBeenCalledTimes(backs.length);
+    expect(screen.queryByLabelText('Amount (sats)')).not.toBeInTheDocument();
+
+    // The page mounted during the attempt takes the kept payment from the progress as well.
+    rerender(panel({ status: 'submitting', input: INPUT, review: REVIEW }));
+    rerender(panel({ ...failed, failure }));
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('Payment sent');
+    expect(resubmit).toHaveBeenCalledWith(failure, INPUT, REVIEW);
+  });
+
+  // The page opened after the first attempt submits it itself, so the desk's report of that end is no failure to show.
+  it('prepares the kept payment again when Try again on a page opened later learns that it was never sent', async () => {
+    const attempt = deferred<SendResult>();
+    const prepared = deferred<void>();
+    const send = jest.fn<ReturnType<SendPayment>, Parameters<SendPayment>>(async (_input, confirm) => {
+      await prepared.promise;
+      if (!(await confirm(REVIEW))) throw coded('send-cancelled');
+      return { txid: 'c'.repeat(64) };
+    });
+    const failed = {
+      status: 'failed',
+      input: INPUT,
+      review: REVIEW,
+      error: 'The payment may have been sent.',
+    } as const;
+    const panel = (progress: SendProgress) => (
+      <PasskeySendPanel
+        loadFees={async () => FEES}
+        send={send}
+        resubmit={() => attempt.promise}
+        onDone={jest.fn()}
+        progress={progress}
+      />
+    );
+    const { rerender } = render(panel({ ...failed, failure: submitError('submit-unknown') }));
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    rerender(panel({ status: 'submitting', input: INPUT, review: REVIEW }));
+    await act(async () =>
+      attempt.reject(Object.assign(submitError('submit-refused'), { cause: coded('PrepareExpired', 410) })),
+    );
+    rerender(panel({ ...failed, ended: true }));
+    await act(async () => undefined);
+    expect(screen.queryByTestId('passkey-send-confirmed-error')).not.toBeInTheDocument();
+
+    await act(async () => prepared.resolve());
+    expect(await screen.findByTestId('passkey-send-prepared-again')).toBeInTheDocument();
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps only a payment with an unknown outcome beyond the page', () => {
+    const unknown = submitError('submit-unknown');
+    const refused = submitError('submit-refused');
+    expect(keptFailure(unknown)).toEqual({ failure: unknown });
+    expect(keptFailure(new Error('offline'), unknown)).toEqual({ failure: unknown });
+    expect(keptFailure(refused, unknown)).toEqual({});
+    expect(keptFailure(new Error('offline'))).toEqual({});
+    const failed = { status: 'failed', input: INPUT, review: REVIEW, error: '' } as const;
+    expect(keepsPayment({ ...failed, failure: unknown })).toBe(true);
+    expect(keepsPayment(failed)).toBe(false);
+    expect(keepsPayment({ status: 'submitting', input: INPUT, review: REVIEW })).toBe(false);
+    expect(keepsPayment(undefined)).toBe(false);
   });
 
   it("shows wallet-api's sentence of the last attempt when the outcome stays unknown", async () => {

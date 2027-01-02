@@ -1,4 +1,4 @@
-import { BankAccount, Blockchain, Sell, TransactionError, TransactionType, Utils } from '@dfx.swiss/react';
+import { ApiError, BankAccount, Blockchain, Sell, TransactionError, TransactionType, Utils } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
 import {
   Fragment,
@@ -11,29 +11,46 @@ import {
   type JSX,
   type ReactNode,
 } from 'react';
+import { FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { useBlockchain } from '../../../hooks/blockchain.hook';
 import { SELL_ADDRESS_CHECK_WARNING, useSellAddressCheck } from '../../../hooks/sell-address-check.hook';
 import {
   SELL_FORM_LOAD_FAILED,
   WALLET_SELL_UNAVAILABLE,
+  sellQuoteFailure,
   useSellPayment,
   type KeptSellPayment,
   type SellPayment,
 } from '../../../hooks/sell-shared.hook';
+import { SALE_QUOTE_CHANGED, type SaleAnswer, salePaysTo, shownSale } from '../../../util/sell-failure';
 import { Modal } from '../../modal';
 import { AddBankAccount } from '../../payment/add-bank-account';
 import { walletFeeRows } from '../../exchange-rate';
 import { quoteErrorAction, useQuoteErrorText, type QuoteErrorAction } from '../../quote-error-hint';
 import { GlassDesignContext } from '../wallet/passkey-glass/context';
-import { PAYMENT_RESUBMIT_HINT, paymentFailure, submitFailureCode } from '../wallet/passkey-submit';
-import { maskedPayoutAccount, SALE_OUTGOING_TITLES, SALE_PAYOUT_ACCOUNT, SALE_TITLE } from '../wallet/passkey-sale';
+import { liveReadRefused, liveRetryDelay, liveVersionPolled, noteNews, useLiveVersion } from '../wallet/passkey-live';
+import { useOnline } from '../wallet/passkey-offline';
+import { saleCancellationTitle, saleOutgoingTitle } from '../wallet/passkey-outgoing';
+import {
+  PAYMENT_NOT_FINAL_HINT,
+  PAYMENT_RESUBMIT_HINT,
+  paymentFailure,
+  sentNotFinal,
+  submitFailureCode,
+} from '../wallet/passkey-submit';
+import {
+  maskedPayoutAccount,
+  SALE_NOT_FINAL,
+  SALE_OUTGOING_TITLES,
+  SALE_PAYOUT_ACCOUNT,
+  SALE_TITLE,
+} from '../wallet/passkey-sale';
 import { getOpenPasskey } from '../wallet/passkey-session';
-import { loadPasskeyPaymentStatus } from '../wallet/passkey-spendable';
 import { useSendPageStep } from '../wallet/passkey-wallet-page';
 import { cryptoAmount, fiatAmount } from '../wallet-buy/wallet-buy-texts';
 import type { WalletEvmPayments, WalletTradeEvm, WalletTradeFrame } from '../wallet/passkey-desk';
-import { useEvmTrade } from '../wallet-trade-kit/evm-orders.hook';
+import { EvmLoginError, useEvmTrade } from '../wallet-trade-kit/evm-orders.hook';
 import { assetChoices, chooseAsset, EVM_LOGIN_TEXTS, EVM_LOGIN_WAYS, isEvmAsset } from '../wallet-trade-kit/evm-trade';
 import { FitScreen } from '../wallet-trade-kit/fit-screen';
 import { SegmentFrame, TradeFormFrame } from '../wallet-trade-kit/form-frame';
@@ -51,7 +68,12 @@ import {
   TradeUnit,
 } from '../wallet-trade-kit/trade-parts';
 import { useMenuDismiss, useMenuPlacement } from './wallet-sell-menu.hook';
-import { useWalletSellQuote, type WalletSellQuote } from './wallet-sell-quote.hook';
+import {
+  judgeEvmSellAnswer,
+  judgeSellAnswer,
+  useWalletSellQuote,
+  type WalletSellQuote,
+} from './wallet-sell-quote.hook';
 import { quotableAmount, sellRate, sellRateQuote, shortIban } from './wallet-sell-texts';
 import './wallet-sell.css';
 
@@ -90,12 +112,6 @@ export function saleQuoteErrorAction(error: TransactionError): QuoteErrorAction 
   return error === TransactionError.LIMIT_EXCEEDED ? 'limit' : quoteErrorAction(error, false);
 }
 
-// Two spellings of one IBAN: spaces and case do not count.
-export function sameIban(a: string, b: string): boolean {
-  const plain = (iban: string) => iban.replace(/\s+/g, '').toUpperCase();
-  return plain(a) === plain(b);
-}
-
 type Step = 'form' | 'review';
 
 export interface WalletSellFlowProps {
@@ -114,13 +130,16 @@ export interface WalletSellFlowProps {
 // (sell-shared.hook.ts); this screen shows them in the wallet's design and never scrolls (FitScreen). It has no way
 // into the main app (owner decision of 2026-12-17): the KYC path and missing data show a notice without a button.
 export default function WalletSellFlow({ blockchain, onDone, onBusy, evm }: WalletSellFlowProps): JSX.Element {
+  const { translate } = useSettingsContext();
   const [payError, setPayError] = useState<string>();
   const trade = useEvmTrade(evm);
   const payment = useSellPayment({
     wallet: true,
     onBusy,
     setErrorMessage: setPayError,
-    evm: { pay: payEvm, resubmit: trade.resubmit },
+    onRequote: showRequote,
+    onQuoteFailed: showQuoteFailure,
+    evm: { receive: trade.receiveSell, pay: payEvm, resubmit: trade.resubmit },
   });
   // While a payment is kept or went through, the page shows no offer: none is asked for behind that view.
   const settled = payment.keptPayment !== undefined || (payment.isTxDone && payment.confirmedPaymentInfo !== undefined);
@@ -133,6 +152,7 @@ export default function WalletSellFlow({ blockchain, onDone, onBusy, evm }: Wall
     account: WalletSellQuote['account'];
     currency: WalletSellQuote['currency'];
     asset: WalletSellQuote['asset'];
+    // The amount as entered: the DFX API may answer it rounded, and the confirmation asks for the quote with it again.
     amount: number | undefined;
   }>();
   // The payment of an EVM order: checked once more against the asset and the amount of the review, then sent.
@@ -150,7 +170,8 @@ export default function WalletSellFlow({ blockchain, onDone, onBusy, evm }: Wall
   const busy = payment.isProcessing;
 
   // The title bar names the step; Back of the review returns to the amount (not while the payment runs), Back of the
-  // confirmation leaves the page. One way back only, at the top left.
+  // confirmation leaves the page. One way back only, at the top left. The sentence of a payment that is out already goes
+  // back with the person.
   useEffect(() => {
     const reviewing = step === 'review' && !done && !payment.keptPayment;
     pageStep?.report(reviewing ? 'Check the sale' : undefined);
@@ -161,11 +182,17 @@ export default function WalletSellFlow({ blockchain, onDone, onBusy, evm }: Wall
           ? () => {
               setStep('form');
               setPayError(undefined);
-              payment.setWalletError(undefined);
+              if (!payment.alreadyOut) payment.setWalletError(undefined);
             }
           : undefined,
     );
-  }, [step, done, busy, payment.keptPayment]);
+  }, [step, done, busy, payment.keptPayment, payment.alreadyOut]);
+  // A sale whose payment is out already leaves the form without its amount: Continue would take the same sale to the
+  // review again, by its offer or a new one of the same amount. A new amount is a new sale and takes the sentence away.
+  const soldAlready = step === 'form' && payment.alreadyOut;
+  useEffect(() => {
+    if (soldAlready) quote.setAmount('');
+  }, [soldAlready]);
   useEffect(
     () => () => {
       pageStep?.report(undefined);
@@ -174,17 +201,54 @@ export default function WalletSellFlow({ blockchain, onDone, onBusy, evm }: Wall
     [],
   );
 
-  async function sell({ order, account, currency }: NonNullable<typeof reviewed>): Promise<void> {
+  // The newest offer is not what the review showed, and nothing was sent. One of the same sale with another amount or
+  // payout shows in the review for a new confirmation. An offer of another sale, which the review would not name in full,
+  // and one that may not be sold (a limit, verification) lead back to the form, which asks again and names the reason.
+  // An EVM order must still match the asset and the amount of the review, as payEvm checks it.
+  function showRequote(order: Sell, answer: Exclude<SaleAnswer, 'same'>): void {
+    if (answer !== 'refused') setPayError(translate('screens/sell', SALE_QUOTE_CHANGED));
+    const problem =
+      reviewed?.asset && isEvmAsset(reviewed.asset)
+        ? judgeEvmSellAnswer(order, reviewed.amount as number, reviewed.asset, trade.address as string)
+        : judgeSellAnswer(order, order.amount);
+    if (answer === 'changed' && problem === undefined) {
+      setReviewed((shown) => shown && { ...shown, order });
+    } else {
+      setStep('form');
+      quote.retry();
+    }
+  }
+
+  // The offer could not be asked for again at the confirmation and nothing was sent: the review says why, in the words
+  // the form has for its own offer request.
+  function showQuoteFailure(error: ApiError): void {
+    if (error instanceof EvmLoginError) {
+      setPayError(translate('screens/buy', EVM_LOGIN_TEXTS[error.fault]));
+      return;
+    }
+    const failure = sellQuoteFailure(error);
+    if (failure.kind === 'expired') {
+      setPayError(translate('general/errors', 'Your login has expired. Please sign in again.'));
+    } else if (failure.unreachable) {
+      setPayError(translate('screens/home', 'DFX cannot be reached right now. Please try again in a moment.'));
+    } else {
+      setPayError(translate('screens/sell', failure.message));
+    }
+  }
+
+  async function sell({ order, account, currency, amount }: NonNullable<typeof reviewed>): Promise<void> {
     if (started.current !== undefined) return;
     started.current = order.id;
-    const result = await payment.pay(order, account, currency);
+    // What the review shows: its order, and the account it was opened for.
+    const shown = shownSale(order, { account: account?.iban });
+    const result = await payment.pay(order, account, currency, amount === undefined ? undefined : { amount }, shown);
     // A payment that sent nothing may be tried again for the same quote; one that went through or is kept may not.
-    if (result === 'failed') started.current = undefined;
+    if (result === 'failed' || result === 'requoted') started.current = undefined;
   }
 
   // Try again of a kept payment submits exactly it again. When wallet-api then refuses it for good, nothing was sent
   // and the step the person was on comes back with wallet-api's sentence (the review, or the form after the page was
-  // opened anew with the kept payment): that quote may be paid again.
+  // opened anew with the kept payment): that quote may be paid again, unless the payment is out already (alreadyOut).
   async function resubmit(kept: KeptSellPayment): Promise<void> {
     const result = await payment.resubmitKept(kept);
     if (result === 'failed') started.current = undefined;
@@ -218,6 +282,7 @@ export default function WalletSellFlow({ blockchain, onDone, onBusy, evm }: Wall
         busy={busy}
         screeningNotice={quote.screeningNotice}
         error={payment.walletError ?? payError}
+        alreadyOut={payment.alreadyOut}
         onSell={() => void sell(reviewed)}
       />
     );
@@ -370,15 +435,14 @@ function SellForm({
     state.final &&
     state.sell.amount === quotableAmount(quote.amount) &&
     currency !== undefined &&
-    state.sell.currency.name === currency.name &&
+    account !== undefined &&
+    salePaysTo(state.sell, currency.name, account.iban) &&
     !quote.overBalance &&
     // Whether the wallet can pay the network fee is known, and it can: a sale never fails for that after the review.
     quote.feeCheck === 'known' &&
     !quote.feeCoinMissing &&
     // The asset was changed and its own offer is still to come.
-    (state.sell.asset.id === asset?.id || !(isEvmAsset(state.sell.asset) || isEvmAsset(asset))) &&
-    account !== undefined &&
-    (state.sell.beneficiary?.iban === undefined || sameIban(state.sell.beneficiary.iban, account.iban));
+    (state.sell.asset.id === asset?.id || !(isEvmAsset(state.sell.asset) || isEvmAsset(asset)));
   const noAccount = (quote.accounts as BankAccount[]).length === 0;
 
   let side: ReactNode;
@@ -917,11 +981,14 @@ function SellReview({
   busy,
   screeningNotice,
   error,
+  alreadyOut,
   onSell,
 }: {
   order: Sell;
   account: BankAccount;
   busy: boolean;
+  // `error` says that the payment of this order is out already: it is not paid a second time (SellPayment).
+  alreadyOut: boolean;
   // The notice of the name screening, where the DFX API asks for it (WalletSellQuote).
   screeningNotice: boolean;
   error?: string;
@@ -938,7 +1005,7 @@ function SellReview({
   // An e-mail account confirms with its password, never with a passkey (CONTRIBUTING.md, e-mail and password account).
   const emailAccount = getOpenPasskey()?.email !== undefined;
 
-  const row = (key: string, label: string, value: ReactNode, sub?: ReactNode, mono = false) => (
+  const row = (key: string, label: ReactNode, value: ReactNode, sub?: ReactNode, mono = false) => (
     <div className="wtk-list-row" key={key} data-testid={`wallet-sell-${key}`}>
       <div className="wtk-list-text">
         <dt>{label}</dt>
@@ -977,7 +1044,13 @@ function SellReview({
             )}
             {row(
               'payout',
-              s('Payout to'),
+              // Where the screen is too low for the summary, the proceeds stand here: the review always shows them.
+              <>
+                {s('Payout to')}
+                <span className="wtk-dense-only">
+                  {` · ≈ ${fiatAmount(order.estimatedAmount)} ${order.currency.name}`}
+                </span>
+              </>,
               // As the purchase shows an IBAN: on one line, shrunk by the screen not below 12px, and where it is still
               // too long broken only between its groups.
               <span className="wtk-iban" data-fit-text data-fit-min="12" data-fit-wrap>
@@ -1041,7 +1114,7 @@ function SellReview({
           <button
             type="button"
             className="wtk-primary"
-            disabled={busy}
+            disabled={busy || alreadyOut}
             aria-busy={busy || undefined}
             onClick={onSell}
             data-testid="wallet-sell-confirm"
@@ -1129,31 +1202,122 @@ function SellDone({
   const glass = useContext(GlassDesignContext) !== null;
   const order = payment.confirmedPaymentInfo as Sell;
   const evm = isEvmAsset(order.asset);
-  const [status, setStatus] = useState<keyof typeof SALE_OUTGOING_TITLES>();
+  // A Bitcoin payment is followed by its row at wallet-api (useSubmittedPayment). An EVM payment is followed here, by
+  // the same rules: its state is asked for at once, with every live update of the wallet and when the browser is online
+  // again (the live updates of an open wallet announce that return, so it is one read), never on a timer of its own.
+  // wallet-api announces an EVM transaction as `chain` when it enters or leaves a block and when its result or fee is
+  // known; an event for a payment the network refused is not proven, so that state may come with a later read only. A
+  // read that fails is repeated until wallet-api answers it, because its event does not come again (liveRetryDelay),
+  // unless wallet-api refuses it for good (liveReadRefused) or the 60 s safety load alone asked for it: that one
+  // announced nothing, and a changed state it finds is logged as a lost event (noteNews). Without an answer, and with
+  // one that does not name the payment, the page keeps what it shows: its general title at first, else the last state
+  // it was told.
+  const sent = evm ? undefined : payment.sentPayment;
+  // The state wallet-api named, with the payment it named it for: the state of one payment is never shown for another.
+  const [told, setTold] = useState<{ txid: string; status: keyof typeof SALE_OUTGOING_TITLES }>();
   const s = (text: string, values?: Record<string, string | number>) => translate('screens/sell', text, values);
+  const version = useLiveVersion();
+  const online = useOnline();
+  const askStatus = useRef(evmStatus);
+  askStatus.current = evmStatus;
+  // The payment that is followed, the reads started and the newest of them whose answer was shown: events that follow
+  // each other faster than a read answers must not drop every answer, so only an answer older than the shown one is.
+  const following = useRef(0);
+  const reads = useRef(0);
+  const shownRead = useRef(0);
+  const evmTxId = evm ? payment.sellTxId : undefined;
+  const status = told !== undefined && told.txid === evmTxId ? told.status : undefined;
+  // The last state an answer named, the live version and what the last run of the read effect saw, and whether a read
+  // other than the safety load's was due and has not succeeded yet.
+  const news = useRef<string | undefined>(undefined);
+  const versionSeen = useRef(version);
+  const last = useRef({ evmTxId, online });
+  const undelivered = useRef(false);
+
+  useEffect(
+    () => () => {
+      following.current += 1;
+      news.current = undefined;
+    },
+    [evmTxId],
+  );
 
   useEffect(() => {
-    if (!payment.sellTxId) return;
-    let current = true;
-    const load = evm ? evmStatus : loadPasskeyPaymentStatus;
-    // Without an answer the page keeps its general title.
-    load?.(payment.sellTxId).then(
-      (answer) => {
-        if (current) setStatus(answer);
-      },
-      () => undefined,
-    );
-    return () => {
-      current = false;
+    // Only a new version of the safety load makes this its read, not an older one still named when the browser is
+    // online again, and not while a read an event asked for is still to be repeated.
+    const announced = versionSeen.current !== version;
+    const polled = announced && liveVersionPolled() && !undelivered.current;
+    const returned = online && !last.current.online && last.current.evmTxId === evmTxId;
+    versionSeen.current = version;
+    last.current = { evmTxId, online };
+    if (!evmTxId || !online) return undefined;
+    if (!polled) undelivered.current = true;
+    // The network is back: the live updates of the open wallet raise the version for it within their debounce, and
+    // that is the one read of this return. Without them it is read here.
+    if (returned && !announced && getOpenPasskey()?.token !== undefined && FeatureFlags.walletLiveUpdates) {
+      return undefined;
+    }
+    let stopped = false;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const followed = following.current;
+    const read = (failures: number): void => {
+      const asking = askStatus.current?.(evmTxId);
+      if (!asking) return;
+      const started = ++reads.current;
+      asking.then(
+        (answer) => {
+          if (followed !== following.current || started < shownRead.current) return;
+          shownRead.current = started;
+          // The newest read alone says that nothing is owed: an older answer may be from before the last event.
+          if (started === reads.current) undelivered.current = false;
+          if (answer === undefined) {
+            // An answer all the same: a state the safety load finds after it was announced by no event.
+            news.current ??= '';
+            return;
+          }
+          noteNews(news, answer, polled);
+          setTold({ txid: evmTxId, status: answer });
+        },
+        (error: unknown) => {
+          // The safety load announced nothing: its next load or the stream's return reads again.
+          if (stopped || polled) return;
+          // A refusal that no repetition changes ends the delivery of what was announced: nothing is owed any more.
+          if (liveReadRefused(error)) {
+            undelivered.current = false;
+            return;
+          }
+          retry = setTimeout(() => read(failures + 1), liveRetryDelay(failures));
+        },
+      );
     };
-  }, [payment.sellTxId]);
+    read(0);
+    // Left, offline, or replaced by the read of a newer event.
+    return () => {
+      stopped = true;
+      clearTimeout(retry);
+    };
+  }, [evmTxId, version, online]);
 
   const iban = order.beneficiary?.iban ?? account?.iban;
   const payoutAccount = maskedPayoutAccount(iban) ?? Utils.formatIban(iban) ?? '';
-  // Glass design: a sale just sent says where its coins are.
-  const justSent = glass && status === 'broadcast';
-  // wallet-api's states of a payment that did not go to DFX: refused by the network, not sent, or cancelled.
+  // A payment that is being or was cancelled pays out nothing. A `replaced` one without a cancellation was sped up: its
+  // faster version is in a block and reached DFX (saleOutgoingTitle). One the network refused after its submit stays
+  // with its open outcome: no payout is promised and no new sale is offered. A cancellation that waits or is done
+  // decides over that refusal, as on /sell, /sell/info and the fiat balance page (saleCancellationTitle).
+  const cancelled = saleCancellationTitle(sent) !== undefined;
+  const notFinal = !cancelled && sentNotFinal(sent);
+  // wallet-api's states of an EVM payment that did not go to DFX: refused by the network, not sent, or cancelled.
   const notSent = status === 'rejected' || status === 'failed' || status === 'replaced';
+  const noPayout = cancelled || notFinal || notSent;
+  const state = notFinal
+    ? SALE_NOT_FINAL
+    : sent
+      ? saleOutgoingTitle(sent)
+      : status
+        ? SALE_OUTGOING_TITLES[status]
+        : SALE_TITLE;
+  // Glass design: a sale just sent says where its coins are. One that is being sped up or cancelled keeps its title.
+  const justSent = glass && state === SALE_OUTGOING_TITLES.broadcast;
   // The wallet's texts of a sale name Bitcoin where they name a coin or a network: another asset has its own there.
   const network = evm ? toString(order.asset.blockchain) : '';
   const title = justSent
@@ -1164,7 +1328,7 @@ function SellDone({
       ? s('Sale of {{asset}}', { asset: order.asset.name })
       : evm && status === 'rejected'
         ? s('Sale refused by the {{network}} network', { network })
-        : translate('screens/home', status ? SALE_OUTGOING_TITLES[status] : SALE_TITLE);
+        : translate('screens/home', state);
   const waiting = evm ? s('Waiting for the {{network}} network', { network }) : s('Waiting for the Bitcoin network');
 
   return (
@@ -1172,7 +1336,7 @@ function SellDone({
       testId="wallet-sell-done"
       main={
         <div className="wtk-done" role="status">
-          {notSent ? null : (
+          {noPayout ? null : (
             <div className="wtk-done-check">
               <CheckIcon size={24} strokeWidth={2.4} />
             </div>
@@ -1180,8 +1344,11 @@ function SellDone({
           <h2 className="wtk-done-title" data-testid="wallet-sell-done-title">
             {title}
           </h2>
-          {/* A payment wallet-api names as not gone out pays out nothing: only its state, no check and no promise. */}
-          {notSent ? null : (
+          {notFinal ? (
+            <p className="wtk-done-text wsf-done-text">{translate('screens/home', PAYMENT_NOT_FINAL_HINT)}</p>
+          ) : null}
+          {/* Without a certain payout only the payment's state: no check and no promise. */}
+          {noPayout ? null : (
             <>
               <div className="wtk-done-amount" data-fit-text>
                 ≈ {fiatAmount(order.estimatedAmount)} {order.currency.name}

@@ -1,3 +1,4 @@
+import type { WalletPaymentSwap } from '@dfx.swiss/core';
 import {
   answeredReceiveIndex,
   bitcoinBlockchain,
@@ -10,11 +11,13 @@ import { holdWalletLock } from './passkey-guard';
 import type { PasskeySale } from './passkey-sale';
 import { checkPaymentFee } from './passkey-send-review';
 import { getDeskSend, getOpenPasskey, reserveSellPayment, settleSellPayment } from './passkey-session';
-import { retryKeptPayment, submitFailureCode } from './passkey-submit';
-import type { SendFees, SendInput } from './passkey-transfer';
+import { loadPasskeyPayment } from './passkey-spendable';
+import { checkedSubmit, retryKeptPayment, submitFailureCode } from './passkey-submit';
+import type { SendFees, SendInput, SendReview } from './passkey-transfer';
 import {
   createWalletClient,
   type BitcoinSendParams,
+  type BitcoinSignCheck,
   type BitcoinSubmitFailure,
   type PreparedBitcoinSend,
 } from './wallet-client';
@@ -40,9 +43,10 @@ export async function passkeyResubmit(failure: unknown): Promise<{ txid: string;
   try {
     // After a refused confirmation that followed a lost answer, wallet-api is asked for the outcome first
     // (retryKeptPayment): the lost attempt may have been queued.
-    return await retryKeptPayment(
-      createWalletClient().bitcoinSend(session, session.keys),
-      failure as BitcoinSubmitFailure,
+    // A refusal by the network is checked against the payment's row (checkedSubmit): it can still be confirmed.
+    return await checkedSubmit(
+      retryKeptPayment(createWalletClient().bitcoinSend(session, session.keys), failure as BitcoinSubmitFailure),
+      loadPasskeyPayment,
     );
   } finally {
     release();
@@ -87,11 +91,21 @@ export type LoadBitcoinFees = (blockchain: PasskeyBitcoinBlockchain) => Promise<
 // `sale`: the DFX sale the payment pays (passkey-sale.ts, saleRequest). wallet-api keeps it with the payment, so the
 // wallet shows it as a sale from the first second on every screen and device, never as a payment to the deposit
 // address. Without one (a quote without currency or proceeds) the payment is made as before.
+// `check`: a further check of the caller, given what the device read from the PSBT itself (destination, amount and
+// fee) and wallet-api's prepared payment (its ids), before the payment slot is taken and anything is signed; it throws
+// to sign nothing. The deposit of a swap through DFX compares it with its order there (wallet-swap-bitcoin.ts).
+// `swap`: the order of a swap the payment pays (paymentSwap of wallet-swap-deposit.ts); wallet-api keeps it like a sale.
+// `beforeSign`: a check of the caller after the confirmation (the passkey prompt or the password sheet, which can stay
+// open for any time) and directly before the signature; anything but `true` signs nothing and releases the prepared
+// payment (`sign-check-refused` of BitcoinSend). `check` runs before the confirmation and cannot know how long it takes.
 export async function sendPasskeyPayment(
   depositAddress: string,
   amountBtc: number | string,
   loadFees: LoadBitcoinFees,
   sale?: PasskeySale,
+  check?: (read: SendReview, prepared: PreparedBitcoinSend) => void,
+  swap?: WalletPaymentSwap,
+  beforeSign?: BitcoinSignCheck,
 ): Promise<string> {
   const session = getOpenPasskey();
   if (!session?.keys) throw new Error(PASSKEY_LOCKED);
@@ -100,16 +114,21 @@ export async function sendPasskeyPayment(
   const input: SendInput = { destination: depositAddress, amount: satsFromBtc(amountBtc), feeRate: 'normal' };
   let held = false;
   const slot: { operation?: Promise<{ txid: string; alreadySubmitted?: boolean }> } = {};
-  const operation = passkeySend({ ...input, ...(sale && { sale }) }, async (prepared, changeAddress) => {
-    checkPaymentFee(prepared, { ...input, changeAddress }, fees);
-    // Let sendPasskeyPayment store the promise before the confirmation reserves it. No signing or
-    // submission follows when another payment or a revoke took the slot in the meantime.
-    await Promise.resolve();
-    const reserved = slot.operation as Promise<{ txid: string; alreadySubmitted?: boolean }>;
-    if (!reserveSellPayment(session, reserved)) throw new Error(PASSKEY_PAYMENT_IN_FLIGHT);
-    held = true;
-    return true;
-  });
+  const operation = passkeySend(
+    { ...input, ...(sale && { sale }), swap },
+    async (prepared, changeAddress) => {
+      const read = checkPaymentFee(prepared, { ...input, changeAddress }, fees);
+      check?.(read, prepared);
+      // Let sendPasskeyPayment store the promise before the confirmation reserves it. No signing or
+      // submission follows when another payment or a revoke took the slot in the meantime.
+      await Promise.resolve();
+      const reserved = slot.operation as Promise<{ txid: string; alreadySubmitted?: boolean }>;
+      if (!reserveSellPayment(session, reserved)) throw new Error(PASSKEY_PAYMENT_IN_FLIGHT);
+      held = true;
+      return true;
+    },
+    beforeSign,
+  );
   slot.operation = operation;
   try {
     const result = await operation;
@@ -140,13 +159,16 @@ export function sendAmount(amount: string): bigint | 'max' {
 // decides its bounds. The Ultra rate (switch walletUltraFee) is wallet-api's own next-block rate and goes the same way.
 // A sell always sends `normal`.
 export async function passkeySend(
-  input: Pick<SendInput, 'destination' | 'amount' | 'feeRate'> & { sale?: PasskeySale },
+  input: Pick<SendInput, 'destination' | 'amount' | 'feeRate'> & { sale?: PasskeySale; swap?: WalletPaymentSwap },
   confirm: PasskeySendConfirm,
+  beforeSign?: BitcoinSignCheck,
 ): Promise<{ txid: string; alreadySubmitted?: boolean }> {
   const session = getOpenPasskey();
   if (!session?.keys) throw new Error(PASSKEY_LOCKED);
   const keys = session.keys;
-  const sender = createWalletClient().bitcoinSend(session, keys);
+  // The caller's check before the signature goes to the send only when there is one (sendPasskeyPayment).
+  const client = createWalletClient();
+  const sender = beforeSign ? client.bitcoinSend(session, keys, beforeSign) : client.bitcoinSend(session, keys);
   const answer = await sender.receiveAccount();
   const receiveIndex = answeredReceiveIndex(keys, answer) ?? session.receiveIndex;
   if (receiveIndex === undefined) throw new Error(RECEIVE_PENDING);
@@ -164,17 +186,19 @@ export async function passkeySend(
     ...(typeof input.feeRate !== 'object'
       ? { feeRate: input.feeRate }
       : { feeRateSatPerVb: 'custom' in input.feeRate ? input.feeRate.custom : input.feeRate.ultra }),
-    // A sale names itself to wallet-api (sendPasskeyPayment); a send of the desk names none.
+    // A sale or a swap names itself to wallet-api (sendPasskeyPayment); a send of the desk names none.
     ...(input.sale && { sale: input.sale }),
+    ...(input.swap && { swap: input.swap }),
   };
   // From the confirmed review to the end of the payment no lock wipes the key ring (passkey-guard.ts).
   let release: (() => void) | undefined;
   try {
-    return await sender.send(params, async (prepared) => {
+    const sending = sender.send(params, async (prepared) => {
       const confirmed = await confirm(prepared, own.changeAddress);
       if (confirmed) release = holdWalletLock();
       return confirmed;
     });
+    return await checkedSubmit(sending, loadPasskeyPayment);
   } finally {
     release?.();
   }
