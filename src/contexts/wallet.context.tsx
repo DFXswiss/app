@@ -5,6 +5,7 @@ import browserLang from 'browser-lang';
 import { jwtDecode } from 'jwt-decode';
 import { PropsWithChildren, createContext, useContext, useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { lockOpenPasskey } from '../components/home/wallet/passkey-lock';
+import { loginProof } from '../components/home/wallet/passkey-login-proof';
 import { openPageOrAccount } from '../config/internal-pages';
 import { SignInfo, signsStaticMessage, useSignInChallenge } from '../hooks/sign-in-challenge.hook';
 import { UrlLoginGate } from '../components/url-login-gate';
@@ -17,10 +18,10 @@ import { markInviteDelivered } from '../util/invite-delivery';
 import { isPendingInviteOn } from '../util/invite-switches';
 import { AddToAccount } from '../util/login-address.util';
 import { storageGet } from '../util/safe-storage';
-import { storedSessionReplacedBy } from '../util/stored-session';
+import { keepsStoredSession, storedSessionReplacedBy, storedSessionToken } from '../util/stored-session';
 import { ReplacedSession, checkLinkSession, installLinkSessionCheck, takeReplacedSession } from '../util/url-login';
-import { webWalletType } from '../util/wallet-type-capability.util';
-import { useAppHandlingContext } from './app-handling.context';
+import { takesWalletProof, webWalletType } from '../util/wallet-type-capability.util';
+import { type SignInParams, useAppHandlingContext } from './app-handling.context';
 import { useBalanceContext } from './balance.context';
 
 export enum WalletType {
@@ -199,6 +200,10 @@ const WalletTypeMap: { [k in WalletType]: AuthWalletType | undefined } = {
 // only together with the wallet type (webWalletType): an API that does not name the type may still have a wallet of this
 // name, and would store it with the address. Without the name it takes its default wallet, as before.
 const WEB_WALLET_NAME = 'WebWallet';
+
+function signInWallet(sent: SignInParams, webWallet?: AuthWalletType): string | undefined {
+  return walletParam(sent) || (webWallet ? WEB_WALLET_NAME : undefined);
+}
 
 /**
  * How the browser wallet screen bounds and guards the steps of its login (switch walletLoginResilience): each step runs
@@ -435,7 +440,11 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
     withoutSession?: boolean,
     addTo?: AddToAccount,
   ): Promise<void> {
-    const previousSession = wallet === WalletType.PASSKEY ? storageGet('localStorage', SESSION_KEY) : undefined;
+    const previousSession = wallet === WalletType.PASSKEY ? storedSessionToken() : undefined;
+    // The passkey wallet asked the customer about the session stored at this moment: its request goes out only while no
+    // other account signed in on this device since. A sign-in with `addTo` checks its account itself at that point.
+    const checkSession =
+      wallet === WalletType.PASSKEY && !addTo ? () => keepsStoredSession(previousSession, wallet, address) : undefined;
     const step = <T,>(phase: WalletLoginPhase, task: () => Promise<T>): Promise<T> =>
       steps ? steps.run(phase, task) : task();
     try {
@@ -447,8 +456,13 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
       // the challenge. A custodial Lightning address is checked against its stored signature over the static message,
       // so it signs that message and sends no challenge either.
       const challenge = wallet === WalletType.PASSKEY || signsStaticMessage(address) ? undefined : info.challenge;
-      const signature = await step(WalletLoginPhase.SIGNING, () => onSignMessage(address, challenge ?? info.message));
       const webWallet = wallet === WalletType.PASSKEY ? webWalletType(info) : undefined;
+      // Every sign-in that names the web wallet and its type carries wallet-api's confirmation that the address belongs
+      // to the open wallet account, while the DFX API says that it takes it. It is asked for before the signature, which
+      // the passkey wallet makes on this device at once: a wallet locked during the wait signs nothing.
+      const namesWebWallet = webWallet && signInWallet(signInParams(replacesSession), webWallet) === WEB_WALLET_NAME;
+      const walletSignature = namesWebWallet && takesWalletProof(info) ? await loginProof(address) : undefined;
+      const signature = await step(WalletLoginPhase.SIGNING, () => onSignMessage(address, challenge ?? info.message));
       await step(WalletLoginPhase.AUTH, () =>
         createSession(
           address,
@@ -461,6 +475,8 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
           withoutSession,
           addTo,
           webWallet,
+          walletSignature,
+          checkSession,
         ),
       );
     } catch (e) {
@@ -474,11 +490,11 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
       // The SDK drops the current token itself when /auth answers 401 for it; restoring it in the same tick
       // keeps the session (React applies both updates together), so the wallet does not lock either.
       // A sign-in with `addTo` never drops the session, and it may have failed because the customer changed it: nothing
-      // is restored over the newer state.
+      // is restored over the newer state, nor over a session another tab stored since the sign-in started.
       if (wallet !== WalletType.PASSKEY) {
         api.logout();
         setWallet();
-      } else if (previousSession && !addTo) {
+      } else if (previousSession && !addTo && (storedSessionToken() ?? previousSession) === previousSession) {
         updateSession(previousSession);
       }
 
@@ -511,6 +527,8 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
     withoutSession?: boolean,
     addTo?: AddToAccount,
     webWallet?: AuthWalletType,
+    walletSignature?: string,
+    checkSession?: () => void,
   ): Promise<string> {
     let authWallet = webWallet ?? (wallet && WalletTypeMap[wallet]);
 
@@ -545,7 +563,9 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
     const sent = signInParams(replacesSession);
     // Next to the key of a pending invite the name of the web wallet is only the fallback: the API replaces it with the
     // invitation's wallet, and uses it when the invite can no longer be redeemed.
-    const sentWallet = walletParam(sent) || (webWallet ? WEB_WALLET_NAME : undefined);
+    const sentWallet = signInWallet(sent, webWallet);
+    // An invitation that came in since the confirmation was asked for names its own wallet: the confirmation stays out.
+    const sentSignature = sentWallet === WEB_WALLET_NAME ? walletSignature : undefined;
 
     // The API adds a special code sent with the login to the account, also to an existing one: the special code of
     // a link waits for the customer's confirmation after the login instead (special-code-confirmation.tsx, SEC-082).
@@ -553,6 +573,8 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
     // that ended before the API answered is never written. A sign-in `withoutSession` takes it too: the SDK's sign-in
     // always sends the current session. One with `addTo` takes it as well: the SDK's sign-in cannot name the account.
     let session: string;
+    // After the last wait: both calls below read the session they send in the same turn, so none can come in between.
+    checkSession?.();
     if (!challenge && !sentInviteKey && !steps && !withoutSession && !addTo) {
       session = await api.authenticate(
         address,
@@ -564,6 +586,7 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
         authWallet,
         sent.recommendationCode,
         browserLanguage,
+        ...((sentSignature ? [sentSignature] : []) as [string?]),
       );
     } else {
       session = await authenticateWithChallenge(
@@ -579,7 +602,7 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
         challenge,
         sentInviteKey,
         withoutSession,
-        ...((addTo ? [addTo] : []) as [AddToAccount?]),
+        ...((sentSignature ? [addTo, sentSignature] : addTo ? [addTo] : []) as [AddToAccount?, string?]),
       );
       if (!steps || steps.isCurrent()) updateSession(session);
     }

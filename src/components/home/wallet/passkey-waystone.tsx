@@ -125,8 +125,8 @@ export const WAYSTONE_ERROR_TEXT: Record<WaystoneErrorCode, string> = {
   'waystone-live-utxo-locked':
     'Coins of this wallet are held by a payment that is prepared (for up to 10 minutes) or waiting for its block. Nothing was sent. Please try again later.',
   'waystone-live-prepare-expired': 'The prepared payment expired. Nothing was sent. Please check it again.',
-  'waystone-live-prepare-used': 'This payment was already sent once. Nothing was sent again.',
   'waystone-live-submit-refused': 'The DFX server refused the signed payment. Nothing was sent.',
+  'waystone-live-submit-unknown': 'The payment may have been sent. Check the payments before you send again.',
   'waystone-live-prepare-mismatch': 'The prepared payment did not match your input, so nothing was signed.',
   'waystone-request-failed': 'The DFX server did not answer. Please try again in a moment.',
   'waystone-triple-unavailable': 'Waystone is not available in this environment.',
@@ -137,8 +137,6 @@ export const WAYSTONE_ERROR_TEXT: Record<WaystoneErrorCode, string> = {
   'waystone-triple-confirmation-refused': WAYSTONE_REVIEW_CANCELLED,
   'waystone-triple-confirmation-rejected':
     'The DFX server did not accept the confirmation of this payment. Nothing was sent. Please send it again.',
-  'waystone-triple-txid-mismatch':
-    'The DFX server answered another transaction than the one you confirmed. Check the payments before you send again.',
   'waystone-stable-address-locked':
     'The DFX server keeps another stable Waystone address for this wallet and does not replace it. Waystone stopped.',
   'waystone-prepare-stale':
@@ -387,7 +385,8 @@ function SendSheet({
     if (!alive.current) return;
     if (result.kind === 'error') {
       const { code } = result;
-      if (code === 'waystone-triple-txid-mismatch') onSent();
+      // The payment may be queued: the account is read again, as after a sent one, and its payments show it.
+      if (code === 'waystone-live-submit-unknown') onSent();
       setStage(code === 'waystone-live-destination-invalid' ? { step: 'recipient' } : { step: 'amount', destination });
       if (code === 'waystone-live-amount-invalid') setInvalidAmount(true);
       const text =

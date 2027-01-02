@@ -169,6 +169,8 @@ import {
   createWalletClient,
   forgetSparkPayments,
   reloadDevice,
+  requestLoginProof,
+  requestLoginProofChallenge,
   requestSparkRefresh,
   walletDataRoutes,
 } from '../components/home/wallet/wallet-client';
@@ -1885,6 +1887,23 @@ describe('createWalletClient', () => {
       method: 'POST',
       token: 'kept-token',
     });
+    expect(mockAuthCreated).not.toHaveBeenCalled();
+  });
+
+  it("asks wallet-api to confirm the address of the DFX sign-in with the session's token", async () => {
+    const challenge = { challenge: 'ab', message: 'text', expiresAt: '2027-01-02T12:05:00.000Z' };
+    const answer = { signature: '0x1af9' };
+    const signed = { address: 'bc1q-login', challenge: 'ab', signature: 'c2ln' };
+    const { signal } = new AbortController();
+    mockHttpRequest.mockResolvedValueOnce(challenge).mockResolvedValueOnce(answer);
+    await expect(requestLoginProofChallenge('kept-token', 'bc1q-login', signal)).resolves.toBe(challenge);
+    await expect(requestLoginProof('kept-token', signed, signal)).resolves.toBe(answer);
+    const call = { method: 'POST', token: 'kept-token', signal };
+    expect(mockHttpRequest.mock.calls).toEqual([
+      [{ ...call, url: 'wallet/dfx-proof/challenge', data: { address: 'bc1q-login' } }],
+      [{ ...call, url: 'wallet/dfx-proof', data: signed }],
+    ]);
+    expect(mockHttpCreated.mock.calls[0][0]).toEqual({ apiUrl: `${Api.url.replace(/\/$/, '')}/${Api.version}` });
     expect(mockAuthCreated).not.toHaveBeenCalled();
   });
 

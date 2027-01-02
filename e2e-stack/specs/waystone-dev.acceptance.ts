@@ -14,7 +14,7 @@ import { grantProblems, triplePaymentProblems, type ExplorerTx } from './fixture
  * Acceptance of the Waystone network of the passkey wallet (DFXswiss/app#2283, triple identity DFXswiss/app#2314) with
  * two real wallets on the official public test network of waystone.info, as DEV runs it: the deployed app on
  * https://dev-app.dfx.swiss, wallet-api of DEV in the shared mode (DFXswiss/wallet-api#224, #231) and the triple Waystone
- * wallet of @dfx.swiss/wallet (DFXswiss/packages#392: secp256k1 + P-521 + SHRINCS stateless, key version 0xa7, the only
+ * wallet of @dfx.swiss/wallet (DFXswiss/packages#392: secp256k1 + P-521 + SHRINCS stateless, key type 0x43, the only
  * identity since the hard cut of 2026-12-20). Nothing is stubbed: the browser registers two new passkey wallets with real
  * WebAuthn ceremonies, wallet-api pays each its welcome grant on the chain, and the two wallets pay each other through
  * the wallet's own screens (the Testnet home of /wallet, the Network choice of /wallet/receive, the one
@@ -23,7 +23,7 @@ import { grantProblems, triplePaymentProblems, type ExplorerTx } from './fixture
  * The chain's own record: each grant and each payment is read back from the public explorer's API
  * (https://waystone.info/api/tx/<txid>), not from the app, and checked by fixtures/waystone-triple-witness.ts: every
  * input of a payment (A to B, B to A, and one with two inputs) carries exactly the triple witness (5973-byte signature
- * ending in SIGHASH_ALL, the 150-byte leaf script with key version 0xa7, control block c3, committed to by the address),
+ * ending in SIGHASH_ALL, the 150-byte leaf script with key type 0x43, control block c2, committed to by the address),
  * the fee on the chain is exactly the fee the device showed in its review, the change returns to the sender's own
  * address, and every amount is derived from the wallet's own coins and reviewed fees; each address received exactly one
  * grant of

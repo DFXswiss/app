@@ -132,12 +132,28 @@ jest.mock('../components/url-login-gate', () => ({
   UrlLoginGate: ({ children }: { children?: unknown }) => children,
 }));
 
+// wallet-api's confirmation of the address; the wait for it has its own tests (passkey-login-proof.test.ts).
+const mockRequestChallenge = jest.fn();
+const mockRequestLoginProof = jest.fn();
+jest.mock('../components/home/wallet/wallet-client', () => ({
+  requestLoginProofChallenge: (...args: unknown[]) => mockRequestChallenge(...args),
+  requestLoginProof: (...args: unknown[]) => mockRequestLoginProof(...args),
+}));
+// The signer of the address; the real one signs in passkey-login-proof.test.ts.
+const mockSignAddressProof = jest.fn();
+jest.mock('@dfx.swiss/wallet', () => ({
+  ADDRESS_PROOF_TITLE: 'DFX wallet: prove address',
+  signAddressProof: (...args: unknown[]) => mockSignAddressProof(...args),
+}));
+
 import { Blockchain } from '@dfx.swiss/react';
 import { createBrowserRouter, createMemoryRouter } from 'react-router-dom';
 import type { DataRouter as Router, RouteObject } from 'react-router-dom';
+import { setOpenPasskey } from '../components/home/wallet/passkey-session';
 import { FeatureFlags } from '../config/feature-flags';
 import { setInviteSwitches } from '../util/invite-switches';
 import { supportsBlockchain, useWalletContext, WalletContextProvider, WalletType } from '../contexts/wallet.context';
+import { StoredSessionChanged } from '../util/stored-session';
 import { prepareUrlLogin, takeReplacedSession } from '../util/url-login';
 
 const router = { navigate: mockNavigate } as unknown as Router;
@@ -1470,6 +1486,246 @@ describe('WalletContextProvider public API', () => {
       ])('a sign-in of %s names no wallet without a link', async (type, walletType) => {
         const login = (walletLogin: Login) => walletLogin(type, 'address', Blockchain.BITCOIN, sign());
         await expect(sent(login)).resolves.toEqual({ wallet: undefined, walletType });
+      });
+    });
+
+    describe("wallet-api's confirmation of the address", () => {
+      const SIGNATURE = '0x1af9c3';
+      const SIGNAL = { message: 'sign this', walletTypes: ['WebWallet'], webWalletProof: true };
+      // the last argument of the SDK's sign-in, or of the app's own call
+      const sentSignature = () =>
+        mockAuthenticate.mock.calls[0]?.[9] ?? mockAuthenticateWithChallenge.mock.calls[0]?.[13];
+      // the sign-ins of the passkey wallet, with the number of arguments of each without the confirmation
+      const SIGN_INS: [string, typeof passkey, jest.Mock, number][] = [
+        ['with the session or as the first one', passkey, mockAuthenticate, 9],
+        ['that replaces or renews a session', passkeyWithoutSession, mockAuthenticateWithChallenge, 12],
+        ['into a chosen account', passkeyAddTo, mockAuthenticateWithChallenge, 13],
+      ];
+
+      const CHALLENGE = 'ab'.repeat(32);
+
+      beforeEach(() => {
+        mockSignAddressProof.mockReset();
+        mockSignAddressProof.mockReturnValue('address-signature');
+        setOpenPasskey({
+          token: 'wallet-token',
+          accountId: 'account-1',
+          keys: {} as never,
+          bitcoinNetwork: 'regtest',
+        });
+        mockGetSignInfo.mockResolvedValue(SIGNAL);
+        mockRequestChallenge.mockReset();
+        mockRequestChallenge.mockResolvedValue({
+          challenge: CHALLENGE,
+          message: `DFX wallet: prove address\npurpose: dfx-proof\naccount: account-1\naddress: bc1q-login\nchallenge: ${CHALLENGE}`,
+        });
+        mockRequestLoginProof.mockReset();
+        mockRequestLoginProof.mockResolvedValue({ signature: SIGNATURE });
+      });
+
+      afterEach(() => setOpenPasskey(undefined));
+
+      describe.each(SIGN_INS)('with the sign-in %s', (_name, login, request, plainArguments) => {
+        it('is asked for and sent', async () => {
+          await expect(sent(login)).resolves.toEqual({ wallet: 'WebWallet', walletType: 'WebWallet' });
+
+          expect(mockRequestChallenge.mock.calls).toEqual([['wallet-token', 'bc1q-login', expect.any(AbortSignal)]]);
+          const signed = { address: 'bc1q-login', challenge: CHALLENGE, signature: 'address-signature' };
+          expect(mockRequestLoginProof.mock.calls).toEqual([['wallet-token', signed, expect.any(AbortSignal)]]);
+          expect(request).toHaveBeenCalledTimes(1);
+          expect(request.mock.calls[0].slice(0, 2)).toEqual(['bc1q-login', 'signature']);
+          expect(sentSignature()).toBe(SIGNATURE);
+        });
+
+        it('is neither asked for nor sent without the signal', async () => {
+          mockGetSignInfo.mockResolvedValue({ ...SIGNAL, webWalletProof: undefined });
+          await expect(sent(login)).resolves.toEqual({ wallet: 'WebWallet', walletType: 'WebWallet' });
+
+          expect(mockRequestChallenge).not.toHaveBeenCalled();
+          expect(mockRequestLoginProof).not.toHaveBeenCalled();
+          expect(request.mock.calls[0]).toHaveLength(plainArguments);
+        });
+
+        it('leaves the sign-in as it was when wallet-api refuses it', async () => {
+          mockRequestLoginProof.mockRejectedValue({ statusCode: 403 });
+          await expect(sent(login)).resolves.toEqual({ wallet: 'WebWallet', walletType: 'WebWallet' });
+          expect(request.mock.calls[0]).toHaveLength(plainArguments);
+        });
+      });
+
+      it('is asked for before the signature and kept nowhere', async () => {
+        const signature = jest.fn().mockResolvedValue('signature');
+        mockRequestLoginProof.mockImplementation(async () => {
+          expect(signature).not.toHaveBeenCalled();
+          return { signature: SIGNATURE };
+        });
+        await sent((login) =>
+          login(
+            WalletType.PASSKEY,
+            'bc1q-login',
+            Blockchain.BITCOIN,
+            signature,
+            undefined,
+            undefined,
+            true,
+            undefined,
+            true,
+          ),
+        );
+
+        expect(sentSignature()).toBe(SIGNATURE);
+        expect(JSON.stringify([{ ...localStorage }, { ...sessionStorage }])).not.toContain(SIGNATURE);
+        expect(JSON.stringify(mockStoredWalletSet.mock.calls)).not.toContain(SIGNATURE);
+
+        // the next sign-in asks anew
+        mockAuthenticateWithChallenge.mockClear();
+        await sent(passkeyWithoutSession);
+        expect(mockRequestLoginProof).toHaveBeenCalledTimes(2);
+      });
+
+      it.each([
+        ['no signal', { webWalletProof: undefined }],
+        ['a signal that is off', { webWalletProof: false }],
+        ['a text as the signal', { webWalletProof: 'true' }],
+        ['a number as the signal', { webWalletProof: 1 }],
+        ['an API that does not name the wallet type', { walletTypes: ['MetaMask'] }],
+      ])('is not asked for with %s', async (_name, change) => {
+        mockGetSignInfo.mockResolvedValue({ ...SIGNAL, ...change });
+        await sent(passkeyWithoutSession);
+
+        expect(mockRequestChallenge).not.toHaveBeenCalled();
+        expect(sentSignature()).toBeUndefined();
+      });
+
+      it.each([
+        ['a wallet link', { wallet: 'partner-wallet' }],
+        ['an invitation link', { invite: 'Partner' }],
+      ])('is not asked for with %s', async (_name, params) => {
+        mockAppParams = params;
+        await sent(passkeyWithoutSession);
+
+        expect(mockRequestChallenge).not.toHaveBeenCalled();
+        expect(sentSignature()).toBeUndefined();
+      });
+
+      it.each([WalletType.LEDGER_BTC, WalletType.DFX_TARO, WalletType.MAIL])(
+        'is not asked for with a sign-in of %s',
+        async (type) => {
+          await sent((login) =>
+            login(type, 'address', Blockchain.BITCOIN, sign(), undefined, undefined, true, undefined, true),
+          );
+          expect(mockRequestChallenge).not.toHaveBeenCalled();
+          expect(sentSignature()).toBeUndefined();
+        },
+      );
+
+      it('stays out when an invitation came in while the sign-in waited for its key', async () => {
+        setInviteSwitches({ invitation: true, pendingInvite: true });
+        mockInviteKeyForSignIn.mockImplementation(async () => {
+          mockAppParams = { invite: 'Partner' };
+          return 'invite-key';
+        });
+
+        await expect(sent(passkeyWithoutSession)).resolves.toEqual({ wallet: 'Partner', walletType: 'WebWallet' });
+        expect(mockRequestLoginProof).toHaveBeenCalledTimes(1);
+        expect(sentSignature()).toBeUndefined();
+      });
+
+      describe('while another tab signs in', () => {
+        const ACTIVE_WALLET_KEY = 'dfx.srv.activeWallet';
+        const store = (token: string, wallet: string) => {
+          localStorage.setItem(SESSION_KEY, token);
+          localStorage.setItem(ACTIVE_WALLET_KEY, wallet);
+        };
+        // the waits of a sign-in before its request: each runs `change` and then answers as before
+        const WAITS: [string, (change: () => void) => void][] = [
+          ['the login text', (change) => mockGetSignInfo.mockImplementation(async () => (change(), SIGNAL))],
+          [
+            'the confirmation',
+            (change) => mockRequestLoginProof.mockImplementation(async () => (change(), { signature: SIGNATURE })),
+          ],
+          [
+            'the key of an invite',
+            (change) => {
+              setInviteSwitches({ invitation: true, pendingInvite: true });
+              mockInviteKeyForSignIn.mockImplementation(async () => (change(), undefined));
+            },
+          ],
+        ];
+
+        beforeEach(() => {
+          mockJwtDecode.mockImplementation((token: string) =>
+            token.startsWith('own') ? { address: 'bc1q-login' } : { account: 7 },
+          );
+        });
+
+        afterEach(() => {
+          localStorage.removeItem(SESSION_KEY);
+          localStorage.removeItem(ACTIVE_WALLET_KEY);
+        });
+
+        describe.each(WAITS)('during the wait for %s', (_wait, during) => {
+          it.each([
+            ['the first sign-in', passkey, undefined],
+            ['a sign-in that replaces a session', passkeyWithoutSession, 'replaced-session'],
+          ])("%s sends nothing and leaves the other account's session", async (_login, login, started) => {
+            if (started) store(started, 'Mail');
+            during(() => store('other-session', 'Mail'));
+            const { result } = await ready();
+            mockStoredWalletRemove.mockClear();
+
+            await act(async () => {
+              await expect(login(result.current.login)).rejects.toBeInstanceOf(StoredSessionChanged);
+            });
+
+            expect(mockAuthenticate).not.toHaveBeenCalled();
+            expect(mockAuthenticateWithChallenge).not.toHaveBeenCalled();
+            expect(mockUpdateSession).not.toHaveBeenCalled();
+            expect(mockLogout).not.toHaveBeenCalled();
+            expect(mockStoredWalletSet).not.toHaveBeenCalled();
+            expect(mockStoredWalletRemove).not.toHaveBeenCalled();
+            expect(localStorage.getItem(SESSION_KEY)).toBe('other-session');
+          });
+
+          it("goes on over the wallet's own session", async () => {
+            during(() => store('own-session', 'Passkey'));
+            await sent(passkey);
+            expect(mockAuthenticate).toHaveBeenCalledTimes(1);
+          });
+        });
+
+        it('a request that fails restores no older session over the newer one', async () => {
+          store('own-session', 'Passkey');
+          mockAuthenticate.mockImplementation(async () => {
+            store('other-session', 'Mail');
+            throw new Error('offline');
+          });
+          const { result } = await ready();
+
+          await act(async () => {
+            await expect(passkey(result.current.login)).rejects.toThrow('offline');
+          });
+          expect(mockUpdateSession).not.toHaveBeenCalled();
+        });
+      });
+
+      it.each([
+        [
+          'the wallet does not sign for it',
+          () =>
+            mockSignAddressProof.mockImplementation(() => {
+              throw new Error('unknown-address');
+            }),
+        ],
+        ['wallet-api gives no challenge', () => mockRequestChallenge.mockRejectedValue({ statusCode: 404 })],
+        ['wallet-api answers none', () => mockRequestLoginProof.mockResolvedValue({})],
+        ['no wallet session is open', () => setOpenPasskey(undefined)],
+      ])('leaves the sign-in as it was when %s', async (_name, arrange) => {
+        arrange();
+
+        await expect(sent(passkeyWithoutSession)).resolves.toEqual({ wallet: 'WebWallet', walletType: 'WebWallet' });
+        // the arguments end with `withoutSession`, as without the signal
+        expect(mockAuthenticateWithChallenge.mock.calls[0]).toHaveLength(12);
       });
     });
   });

@@ -1,4 +1,9 @@
-import { storedSessionReplacedBy, storedSessionToken } from '../util/stored-session';
+import {
+  keepsStoredSession,
+  StoredSessionChanged,
+  storedSessionReplacedBy,
+  storedSessionToken,
+} from '../util/stored-session';
 
 const SESSION_KEY = 'dfx.authenticationToken';
 const ACTIVE_WALLET_KEY = 'dfx.srv.activeWallet';
@@ -18,6 +23,34 @@ describe('storedSessionToken', () => {
     expect(storedSessionToken()).toBeUndefined();
     localStorage.setItem(SESSION_KEY, 'session');
     expect(storedSessionToken()).toBe('session');
+  });
+});
+
+describe('keepsStoredSession', () => {
+  const OTHER = jwt({ account: 7, exp: IN_AN_HOUR });
+  const OWN = jwt({ address: LOGIN_ADDRESS, exp: IN_AN_HOUR });
+  const check = (started?: string) => () => keepsStoredSession(started, 'Passkey', LOGIN_ADDRESS);
+
+  beforeEach(() => {
+    localStorage.clear();
+    localStorage.setItem(ACTIVE_WALLET_KEY, 'Passkey');
+  });
+
+  it("refuses once another account's session is stored since the sign-in started", () => {
+    localStorage.setItem(SESSION_KEY, OTHER);
+    expect(check()).toThrow(StoredSessionChanged);
+    expect(check(OWN)).toThrow(StoredSessionChanged);
+    expect(check(jwt({ account: 8, exp: IN_AN_HOUR }))).toThrow(StoredSessionChanged);
+  });
+
+  it("passes with the session it started with, without one, and with the wallet's own", () => {
+    expect(check()).not.toThrow();
+    expect(check(OTHER)).not.toThrow();
+    localStorage.setItem(SESSION_KEY, OTHER);
+    expect(check(OTHER)).not.toThrow();
+    localStorage.setItem(SESSION_KEY, OWN);
+    expect(check()).not.toThrow();
+    expect(check(OTHER)).not.toThrow();
   });
 });
 

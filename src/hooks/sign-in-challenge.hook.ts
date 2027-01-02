@@ -44,6 +44,7 @@ interface SignInRequest {
   challenge?: string;
   inviteKey?: string;
   accountId?: number;
+  walletSignature?: string;
 }
 
 export interface SignInChallengeInterface {
@@ -68,6 +69,8 @@ export interface SignInChallengeInterface {
     inviteKey?: string,
     withoutSession?: boolean,
     addTo?: AddToAccount,
+    /** wallet-api's confirmation of the address (passkey-login-proof.ts), only for an API that takes it. */
+    walletSignature?: string,
   ) => Promise<string>;
 }
 
@@ -141,6 +144,7 @@ export function useSignInChallenge(): SignInChallengeInterface {
       inviteKey?: string,
       withoutSession?: boolean,
       addTo?: AddToAccount,
+      walletSignature?: string,
     ): Promise<string> => {
       if (!inviteKey && (addTo || !withoutSession)) {
         const signIn = () =>
@@ -157,6 +161,7 @@ export function useSignInChallenge(): SignInChallengeInterface {
             challenge,
             addTo?.accountId,
             addTo?.token,
+            ...((walletSignature ? [walletSignature] : []) as [string?]),
           );
         return addTo ? addToAccount(signIn, addTo) : signIn().then(({ accessToken }) => accessToken);
       }
@@ -173,6 +178,7 @@ export function useSignInChallenge(): SignInChallengeInterface {
         challenge,
       };
       if (inviteKey) data.inviteKey = inviteKey;
+      if (walletSignature) data.walletSignature = walletSignature;
 
       // a numeric wallet is the wallet's id, any other one its name (as in the SDK)
       if (wallet) {

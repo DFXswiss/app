@@ -28,7 +28,7 @@ import { FEATURE_ENVIRONMENT } from '../config/feature-flags';
 // the shared mode (`mode: 'shared'`), the official public test network of waystone.info. The section decides the mode.
 //
 // Whose keys: the wallet's own, from its unlocked key ring, through `WaystoneTripleWallet` of @dfx.swiss/wallet
-// (DFXswiss/packages#392, DFX test network v2): one identity of three keys, secp256k1 + P-521 + SHRINCS (stateless), in
+// (DFXswiss/packages#392; it follows https://waystone.info/standard/): one identity of three keys, secp256k1 + P-521 + SHRINCS (stateless), in
 // one P2MR leaf, and every payment signed by all three. The package derives the keys from the ring's seed, may take its
 // time for it (`WaystoneTripleWallet.open`, cancelled when the session ends), and wipes them; the app never sees a key
 // or a secret and does no cryptography of its own.
@@ -107,8 +107,9 @@ export const WAYSTONE_ERROR_CODES: readonly WaystoneErrorCode[] = [
   'waystone-live-insufficient-funds',
   'waystone-live-utxo-locked',
   'waystone-live-prepare-expired',
-  'waystone-live-prepare-used',
   'waystone-live-submit-refused',
+  // The payment was handed over and its outcome is open: it may be queued (an answer that is no clear refusal).
+  'waystone-live-submit-unknown',
   'waystone-live-prepare-mismatch',
   'waystone-request-failed',
   'waystone-triple-unavailable',
@@ -121,7 +122,6 @@ export const WAYSTONE_ERROR_CODES: readonly WaystoneErrorCode[] = [
   'waystone-triple-confirmation-refused',
   // wallet-api refused the submit for its confirmation (TransactionConfirmationRequired or ...Invalid); nothing queued.
   'waystone-triple-confirmation-rejected',
-  'waystone-triple-txid-mismatch',
 ];
 
 /** One call of the Waystone wallet: its answer, or the code of its refusal (with wallet-api's `retryAfter`). */
@@ -221,9 +221,11 @@ const CAUSE_CODES: Readonly<Record<string, WaystoneErrorCode>> = {
 };
 
 // The app's code for wallet-api's refusal named in the cause, else the code of a package error when it is one of
-// WAYSTONE_ERROR_CODES, otherwise `failed`.
+// WAYSTONE_ERROR_CODES, otherwise `failed`. An open outcome stays one whatever its cause names: each code of the cause
+// would say that nothing was sent.
 function errorCode(error: unknown): WaystoneErrorCode {
   const code = typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : undefined;
+  if (code === 'waystone-live-submit-unknown') return code;
   const cause = typeof error === 'object' && error !== null ? (error as { cause?: unknown }).cause : undefined;
   const causeCode = typeof cause === 'object' && cause !== null ? (cause as { code?: unknown }).code : undefined;
   if (typeof causeCode === 'string' && Object.prototype.hasOwnProperty.call(CAUSE_CODES, causeCode)) {

@@ -1,12 +1,12 @@
 /**
  * Unit test of the explorer check of the Waystone DEV acceptance (fixtures/waystone-triple-witness.ts), with which
  * waystone-dev.acceptance.ts proves from the public explorer's answers that each payment of the two wallets is a spend of
- * the triple identity of DFX test network v2 (secp256k1 + P-521 + SHRINCS stateless, key version 0xa7, 5973-byte
+ * the triple identity of the Waystone test network (secp256k1 + P-521 + SHRINCS stateless, key type 0x43, 5973-byte
  * signature). It needs no stack, no browser, no network and no live transaction, so it runs in the project
  * `coverage-gate` with the light checks (playwright.config.ts) as well as in a full run.
  *
  * Covered: an exact triple input passes, with one input and with up to eight; every component of a wrong size, another
- * key version (also the earlier single-key P-521 leaf), another sighash, another control block, a witness of another
+ * key type (also the earlier single-key P-521 leaf), another sighash, another control block, a witness of another
  * length (an alternative path, an annex), a script the address does not commit to, a spent output of another address or
  * kind, a wrong fee, amount or extra output, and a grant paid twice or from the address itself are refused.
  */
@@ -28,9 +28,9 @@ const TO = 'bcrt1ztoaddress';
 
 const bytes = (count: number, byte: string) => byte.repeat(count);
 
-/** A script of the contract: OP_PUSHDATA1 147, key version a7, k1 (32), P-521 (66), SHRINCS (48), OP_CHECKSIG. */
+/** A script of the contract: OP_PUSHDATA1 147, key type 43, k1 (32), P-521 (66), SHRINCS (48), OP_CHECKSIG. */
 function tripleScript(fill = '11'): string {
-  return `4c93a7${bytes(32, fill)}${bytes(66, '22')}${bytes(48, '33')}ac`;
+  return `4c9343${bytes(32, fill)}${bytes(66, '22')}${bytes(48, '33')}ac`;
 }
 
 /** A signature of the contract: BIP340 (64) || P-521 Schnorr (131) || SHRINCS stateless (5777) || 01. */
@@ -97,33 +97,33 @@ test.describe('the triple witness of a Waystone payment, read from the explorer'
   const wrongWitness: [string, string[], string][] = [
     [
       'BIP340 part one byte short',
-      [`${bytes(63, '44')}${bytes(131, '55')}${bytes(5777, '66')}01`, tripleScript(), 'c3'],
+      [`${bytes(63, '44')}${bytes(131, '55')}${bytes(5777, '66')}01`, tripleScript(), 'c2'],
       'the signature has 5972 bytes',
     ],
     [
       'P-521 part one byte long',
-      [`${bytes(64, '44')}${bytes(132, '55')}${bytes(5777, '66')}01`, tripleScript(), 'c3'],
+      [`${bytes(64, '44')}${bytes(132, '55')}${bytes(5777, '66')}01`, tripleScript(), 'c2'],
       'the signature has 5974 bytes',
     ],
     [
       'SHRINCS stateful size (no stateless signature)',
-      [`${bytes(64, '44')}${bytes(131, '55')}${bytes(324, '66')}01`, tripleScript(), 'c3'],
+      [`${bytes(64, '44')}${bytes(131, '55')}${bytes(324, '66')}01`, tripleScript(), 'c2'],
       'the signature has 520 bytes',
     ],
     [
       'the SHRINCS part missing',
-      [`${bytes(64, '44')}${bytes(131, '55')}01`, tripleScript(), 'c3'],
+      [`${bytes(64, '44')}${bytes(131, '55')}01`, tripleScript(), 'c2'],
       'the signature has 196 bytes',
     ],
-    ['another sighash', [`${tripleSignature().slice(0, -2)}81`, tripleScript(), 'c3'], 'not SIGHASH_ALL'],
-    ['another control block', [tripleSignature(), tripleScript(), 'c2'], 'the control block is c2'],
+    ['another sighash', [`${tripleSignature().slice(0, -2)}81`, tripleScript(), 'c2'], 'not SIGHASH_ALL'],
+    ['another control block', [tripleSignature(), tripleScript(), 'c3'], 'the control block is c3'],
     [
       'a control block with a path',
-      [tripleSignature(), tripleScript(), `c3${bytes(32, '77')}`],
-      'the control block is c3',
+      [tripleSignature(), tripleScript(), `c2${bytes(32, '77')}`],
+      'the control block is c2',
     ],
     ['two elements', [tripleSignature(), tripleScript()], 'the witness has 2 elements'],
-    ['an annex', [tripleSignature(), tripleScript(), 'c3', '50aa'], 'the witness has 4 elements'],
+    ['an annex', [tripleSignature(), tripleScript(), 'c2', '50aa'], 'the witness has 4 elements'],
     ['upper-case hex', [tripleSignature(), tripleScript().toUpperCase(), 'C3'], 'no lower-case hex'],
   ];
   for (const [name, witness, problem] of wrongWitness) {
@@ -132,14 +132,14 @@ test.describe('the triple witness of a Waystone payment, read from the explorer'
     });
   }
 
-  test('refuses another key version, also the earlier single-key P-521 leaf, and a script without OP_CHECKSIG', () => {
-    const otherVersion = `4c93a6${tripleScript().slice(6)}`;
-    expect(tripleInputProblems(input({ script: otherVersion }), FROM).join('; ')).toContain('key version 0xa7');
+  test('refuses another key type, also the earlier single-key P-521 leaf, and a script without OP_CHECKSIG', () => {
+    const otherType = `4c93a7${tripleScript().slice(6)}`;
+    expect(tripleInputProblems(input({ script: otherType }), FROM).join('; ')).toContain('key type 0x43');
     // The earlier stable identity: one x-only P-521 key in its own leaf, far shorter than the triple script.
     const singleP521 = `4c43${bytes(67, '22')}ac`;
     const single = tripleInputProblems(input({ script: singleP521 }), FROM).join('; ');
     expect(single).toContain('the script has 70 bytes');
-    expect(single).toContain('key version 0xa7');
+    expect(single).toContain('key type 0x43');
     const noChecksig = `${tripleScript().slice(0, -2)}ad`;
     expect(tripleInputProblems(input({ script: noChecksig }), FROM).join('; ')).toContain('OP_CHECKSIG');
   });
@@ -175,8 +175,8 @@ test.describe('the triple witness of a Waystone payment, read from the explorer'
     expect(triplePaymentProblems(extra, base).join('; ')).toContain('neither the destination nor the change');
     expect(triplePaymentProblems({ ...payment(), vin: [] }, base).join('; ')).toContain('no input');
     // One bad input among good ones names its index.
-    const mixed = payment([input(), input({ witness: [tripleSignature(), tripleScript(), 'c2'] })]);
-    expect(triplePaymentProblems(mixed, base).join('; ')).toContain('input 1: the control block is c2');
+    const mixed = payment([input(), input({ witness: [tripleSignature(), tripleScript(), 'c3'] })]);
+    expect(triplePaymentProblems(mixed, base).join('; ')).toContain('input 1: the control block is c3');
   });
 
   test('a welcome grant pays the address exactly 10000 sats once, from the operator', () => {

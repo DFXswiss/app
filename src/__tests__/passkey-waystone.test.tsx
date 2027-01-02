@@ -1039,11 +1039,10 @@ describe('Send', () => {
     ['waystone-live-insufficient-funds', 'amount'],
     ['waystone-live-amount-invalid', 'amount'],
     ['waystone-live-destination-invalid', 'recipient'],
-    ['waystone-triple-txid-mismatch', 'amount'],
+    ['waystone-live-submit-unknown', 'amount'],
     ['waystone-live-submit-refused', 'amount'],
     ['waystone-live-utxo-locked', 'amount'],
     ['waystone-live-prepare-expired', 'amount'],
-    ['waystone-live-prepare-used', 'amount'],
     ['waystone-live-prepare-mismatch', 'amount'],
     ['waystone-request-failed', 'amount'],
     ['waystone-prepare-stale', 'amount'],
@@ -1057,6 +1056,16 @@ describe('Send', () => {
     await flush();
     expect(within(sheet).getByTestId('waystone-send')).toHaveAttribute('data-stage', step);
     expect(within(sheet).getByRole('alert')).toHaveTextContent(WAYSTONE_ERROR_TEXT[code]);
+  });
+
+  it('reads the account again after a payment that may have been sent', async () => {
+    wallet.send.mockResolvedValue(refused('waystone-live-submit-unknown'));
+    const sheet = await toAmount();
+    const reads = wallet.account.mock.calls.length;
+    amount(sheet, '2000');
+    await flush();
+    expect(within(sheet).getByRole('alert')).toHaveTextContent('The payment may have been sent.');
+    expect(wallet.account.mock.calls.length).toBe(reads + 1);
   });
 
   it("names wallet-api's wait with a refused payment, under the refusal on the amount step", async () => {

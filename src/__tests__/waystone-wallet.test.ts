@@ -441,6 +441,13 @@ describe('openWaystoneWallet', () => {
       .mockRejectedValueOnce(Object.assign(new Error('x'), { code: 'waystone-request-failed', cause: { code: 409 } }))
       .mockRejectedValueOnce(
         Object.assign(new Error('x'), { code: 'waystone-request-failed', cause: { code: 'toString' } }),
+      )
+      // an open outcome stays one, whatever the cause names
+      .mockRejectedValueOnce(
+        Object.assign(new Error('x'), {
+          code: 'waystone-live-submit-unknown',
+          cause: { code: 'WaystonePrepareStale' },
+        }),
       );
     packageWith({ send: send409 });
     const hardCut = openWallet(confirm);
@@ -449,6 +456,7 @@ describe('openWaystoneWallet', () => {
     await expect(hardCut.send(request)).resolves.toEqual({ kind: 'error', code: 'waystone-key-refused' });
     await expect(hardCut.send(request)).resolves.toEqual({ kind: 'error', code: 'waystone-request-failed' });
     await expect(hardCut.send(request)).resolves.toEqual({ kind: 'error', code: 'waystone-request-failed' });
+    await expect(hardCut.send(request)).resolves.toEqual({ kind: 'error', code: 'waystone-live-submit-unknown' });
 
     // Leaving never throws, also where the package's dispose does.
     expect(() => wallet.dispose()).not.toThrow();

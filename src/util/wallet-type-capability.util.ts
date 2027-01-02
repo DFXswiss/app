@@ -10,3 +10,9 @@ export function webWalletType(signInfo: object | undefined): AuthWalletType | un
     ? AuthWalletType.WEB_WALLET
     : undefined;
 }
+
+// Whether the DFX API takes wallet-api's confirmation of the address with the sign-in of the web wallet (`walletSignature`
+// of `POST auth`): `webWalletProof` of the same answer. Only a literal true counts; an API without the field does not.
+export function takesWalletProof(signInfo: object | undefined): boolean {
+  return (signInfo as { webWalletProof?: unknown } | undefined)?.webWalletProof === true;
+}

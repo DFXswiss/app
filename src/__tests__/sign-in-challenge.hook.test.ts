@@ -190,12 +190,100 @@ describe('useSignInChallenge', () => {
     });
   });
 
-  it('sends no invite key without one', async () => {
+  // The requests the app builds itself and those of the SDK's sign-in carry it alike.
+  describe("with wallet-api's confirmation of the address", () => {
+    const confirmed = (withoutSession: boolean, addTo?: AddToAccount, inviteKey?: string) =>
+      hook().authenticate(
+        'bc1qlogin',
+        'sig',
+        undefined,
+        undefined,
+        'WebWallet',
+        undefined,
+        'WebWallet' as AuthWalletType,
+        undefined,
+        'EN',
+        undefined,
+        inviteKey,
+        withoutSession,
+        addTo,
+        '0x1af9',
+      );
+    const body = {
+      address: 'bc1qlogin',
+      signature: 'sig',
+      wallet: 'WebWallet',
+      walletType: 'WebWallet',
+      language: 'EN',
+    };
+    const walletSignature = '0x1af9';
+    // what leaves the device: JSON drops the fields without a value
+    const requests = () => mockCall.mock.calls.map(([config]) => JSON.parse(JSON.stringify(config)));
+
+    it('sends it in the body of the sign-in without the session', async () => {
+      mockCall.mockResolvedValue({ accessToken: 'session' });
+
+      await expect(confirmed(true)).resolves.toBe('session');
+      expect(requests()).toEqual([{ url: 'auth', method: 'POST', data: { ...body, walletSignature }, token: false }]);
+    });
+
+    it('sends it beside the key of a pending invite', async () => {
+      mockCall.mockResolvedValue({ accessToken: 'session' });
+      await confirmed(false, undefined, 'invite-key');
+      expect(requests()).toEqual([
+        { url: 'auth', method: 'POST', data: { ...body, walletSignature, inviteKey: 'invite-key' } },
+      ]);
+    });
+
+    it('sends it with the session, and again without the session after a 409', async () => {
+      mockCall.mockRejectedValueOnce({ statusCode: 409 }).mockResolvedValueOnce({ accessToken: 'session' });
+      await expect(confirmed(false)).resolves.toBe('session');
+      const request = { url: 'auth', method: 'POST', data: { ...body, walletSignature } };
+      expect(requests()).toEqual([request, { ...request, token: false }]);
+    });
+
+    it('sends it with the account the address is added to', async () => {
+      const accessToken = `x.${Buffer.from(JSON.stringify({ account: 7 })).toString('base64url')}.x`;
+      mockCall.mockResolvedValue({ accessToken });
+      const addTo = { accountId: 7, token: 'shown-session', isCurrent: () => true };
+
+      await expect(confirmed(false, addTo)).resolves.toBe(accessToken);
+      expect(requests()).toEqual([
+        {
+          url: 'auth',
+          method: 'POST',
+          data: { ...body, walletSignature, accountId: 7 },
+          token: 'shown-session',
+          skipAuthHandling: true,
+        },
+      ]);
+    });
+  });
+
+  it('sends no invite key and no confirmation without one', async () => {
     mockCall.mockResolvedValue({ accessToken: 'session' });
 
     await signIn('Partner');
+    await hook().authenticate(
+      'bc1qlogin',
+      'sig',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      'EN',
+      undefined,
+      undefined,
+      true,
+    );
 
-    expect(mockCall.mock.calls[0][0].data).not.toHaveProperty('inviteKey');
+    expect(mockCall).toHaveBeenCalledTimes(2);
+    for (const [{ data }] of mockCall.mock.calls) {
+      expect(data).not.toHaveProperty('inviteKey');
+      expect(data).not.toHaveProperty('walletSignature');
+    }
   });
 
   it('sends a numeric wallet as the wallet id', async () => {

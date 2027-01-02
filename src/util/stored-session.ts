@@ -33,3 +33,20 @@ export function storedSessionReplacedBy(wallet: string, address: string): boolea
   if (typeof claims.exp === 'number' && claims.exp * 1000 <= Date.now()) return false;
   return !(claims.address === address && storageGet('localStorage', ACTIVE_WALLET_KEY) === wallet);
 }
+
+/** A sign-in ended before its request: the DFX session stored on this device is no longer the one it started with. */
+export class StoredSessionChanged extends Error {
+  constructor() {
+    super('The DFX session on this device changed during the sign-in. Nothing was sent.');
+    this.name = 'StoredSessionChanged';
+  }
+}
+
+/**
+ * Called right before the request of a sign-in of `wallet` with `address` that started while `started` was the stored
+ * session: throws StoredSessionChanged when another account's session is stored by now, so the customer decides about
+ * that one first. The wallet's own session, from another tab, ends no sign-in.
+ */
+export function keepsStoredSession(started: string | undefined, wallet: string, address: string): void {
+  if (storedSessionToken() !== started && storedSessionReplacedBy(wallet, address)) throw new StoredSessionChanged();
+}

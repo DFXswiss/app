@@ -2,29 +2,29 @@ import { createHash } from 'node:crypto';
 
 /**
  * The check of the opt-in Waystone acceptance on DEV (waystone-dev.acceptance.ts) that a payment of the wallet is a
- * spend of the triple identity of DFX test network v2, read from the public explorer's own answer (the esplora API of
- * waystone.info, `GET /api/tx/<txid>`), not from the app. Inter-repo contract (DFXswiss/packages#392, experimental
- * encoding, not Bitcoin consensus):
+ * spend of the triple identity of the Waystone test network, read from the public explorer's own answer (the esplora API
+ * of waystone.info, `GET /api/tx/<txid>`), not from the app. Its form is version 3 of the rules of
+ * https://waystone.info/standard/, as @dfx.swiss/waystone 1.0.0 applies them (drafts, not Bitcoin consensus):
  *
  * - The spent output is P2MR (`bcrt1z`, witness version 2): `OP_2 OP_PUSHBYTES_32 <program>`, the program the merkle
  *   root of exactly one leaf, the leaf hash `TaggedHash("TapLeaf", 0xc2 || compact_size(len) || script)`.
  * - Witness: exactly three elements, no annex and no other path:
  *   1. the signature, 5973 bytes: BIP340 secp256k1 (64) || P-521 Schnorr (131) || BIP363 SHRINCS stateless (5777)
  *      || SIGHASH_ALL 0x01;
- *   2. the leaf script, 150 bytes: `4c 93 a7` (OP_PUSHDATA1 of 147 bytes, the key version 0xa7) || x-only secp256k1
- *      key (32) || x-only P-521 key (66) || SHRINCS public key (48) || `ac`;
- *   3. the control block, exactly `c3` (leaf version 0xc2, one leaf, no path).
+ *   2. the leaf script, 150 bytes: `4c 93 43` (OP_PUSHDATA1 of 147 bytes, the key type 0x43) || x-only secp256k1
+ *      key (32) || secp521r1 key (66) || SHRINCS public key (48) || `ac`;
+ *   3. the control block, exactly `c2` (leaf version 0xc2, one leaf, no path).
  *
  * The node checks the three signatures; this check proves what the chain carries: the type, its sizes and that the
  * script is the one the address commits to. It runs no cryptography of the wallet and holds no key.
  */
 
-export const TRIPLE_KEY_VERSION = 0xa7;
+export const TRIPLE_KEY_TYPE_BYTE = 0x43;
 export const TRIPLE_LEAF_VERSION = 0xc2;
-export const TRIPLE_CONTROL_BLOCK = 'c3';
+export const TRIPLE_CONTROL_BLOCK = 'c2';
 export const TRIPLE_SIGNATURE_BYTES = 64 + 131 + 5777 + 1;
 export const TRIPLE_SCRIPT_BYTES = 3 + 32 + 66 + 48 + 1;
-export const TRIPLE_SCRIPT_PREFIX = '4c93a7';
+export const TRIPLE_SCRIPT_PREFIX = '4c9343';
 
 /** The parts of an esplora transaction the check reads. */
 export interface ExplorerTx {
@@ -76,7 +76,7 @@ export function tripleInputProblems(input: ExplorerTx['vin'][number], address: s
   if (script.length / 2 !== TRIPLE_SCRIPT_BYTES) {
     problems.push(`the script has ${script.length / 2} bytes, not ${TRIPLE_SCRIPT_BYTES}`);
   }
-  if (!script.startsWith(TRIPLE_SCRIPT_PREFIX)) problems.push('the script does not push the key version 0xa7');
+  if (!script.startsWith(TRIPLE_SCRIPT_PREFIX)) problems.push('the script does not push the key type 0x43');
   if (!script.endsWith('ac')) problems.push('the script does not end in OP_CHECKSIG');
   if (control !== TRIPLE_CONTROL_BLOCK) problems.push(`the control block is ${control}, not ${TRIPLE_CONTROL_BLOCK}`);
   if (/^5220[0-9a-f]{64}$/.test(spk) && tripleProgram(script) !== spk.slice(4)) {
