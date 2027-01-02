@@ -2496,7 +2496,9 @@ a function strictly requires, each place with its reason.** This is binding:
      page load and only the device can hold its access credential; it holds no wallet datum, and a logout or a launch
      removes it.
    - The time of the last reload after a chunk-load error (`localStorage` key `dfx.chunkReloadAt`). Required, because
-     the guard against an endless reload must outlive the reload it starts; it holds only that time.
+     the guard against an endless reload must outlive the reload it starts; it holds only that time. The reload after
+     the main script of the build did not load (`public/boot-recovery.js`) is the same function at the start of the
+     page: it reads and writes the same time in the same form, and keeps nothing else.
    - The link parameters of the app (`localStorage` key `dfx.srv.queryParams`) other than `invite`: the parameters of
      a link or partner integration (for example `wallet`, `refcode`, `blockchain` or the asset of a flow). Required,
      because the flow a link configures must outlive a reload and the sign-in, which may leave the page (a mail link, a
@@ -4771,6 +4773,35 @@ Enforced by tests:
   (with `walletReload` and `passwordWallet` on, `walletPasskeyOnOpen` off), and the unlock step of a fresh sign-in and the set
   step after a registration do not.
 
+## DESIGN.md is binding for every UI change
+
+[DESIGN.md](DESIGN.md) is the one source of the app's design: its values, its
+components with their states, its page patterns and its wording. This section
+says only what it binds; the design rules themselves stand there.
+
+- **A migrated page or component** follows it entirely. Which pages are migrated
+  says the column `status` of `docs/page-inventory.csv`: `done`, and `pilot` from
+  the pull request on that moves the page.
+- **Every other UI change** follows it for what it adds or changes, as far as the
+  present look of the page allows. It need not move the page, and it never takes
+  a migrated page or a shared component away from `DESIGN.md`.
+- **Renderings and pages with a look of their own** keep it: the widget, iframes,
+  RealUnit, the VipPartner and the WalletPartner dashboard and the others in
+  "Where this design applies" of `DESIGN.md`.
+- **A rule that is missing or does not fit** is changed in `DESIGN.md` first, in
+  the same pull request or an earlier one, and never solved in the page alone.
+- **Tokens are generated.** Change the value in `DESIGN.md`, run
+  `npm run design:tokens` and commit the result; never edit
+  `src/styles/design-tokens.css` or `tailwind.design-tokens.js` by hand.
+- **A new, moved or removed route** changes its row in
+  `docs/page-inventory.csv`, and a pull request that migrates a page changes its
+  status.
+
+The lint job enforces what a script can see: `npm run design:lint` (the format of
+`DESIGN.md` and the contrast of its colours), `npm run design:tokens:check` (the
+generated files are current) and `npm run design:pages` (every route has its
+row). Whether a page follows `DESIGN.md` is checked in review.
+
 ## Colours come from the Tailwind theme
 
 `tailwind.config.js` sets `theme.colors`, not `theme.extend.colors`, so it
@@ -4809,6 +4840,10 @@ its own.
   component `/wallet` shows as well takes a rule in that file instead, because a
   `dark:` variant would reach the light wallet.
 - A new light surface, dark text or line class needs its rule in that file.
+- Exception: a migrated page (see
+  [DESIGN.md is binding for every UI change](#designmd-is-binding-for-every-ui-change))
+  uses the generated tokens, whose dark values come from `DESIGN.md`. It needs
+  and gets no rule in that file and no `dark:` variant.
 - A design that stays light carries `data-dfx-theme="light"` on its root, as
   `/wallet` and the WalletPartner dashboard do; a chart there takes `alwaysLight`.
 - The widget is always light. Light mode never changes through these rules.

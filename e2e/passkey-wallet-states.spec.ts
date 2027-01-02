@@ -3638,10 +3638,11 @@ test.describe('Passkey sale', () => {
     const cancelling = paid({ cancellable: false, cancellation: cancellation('pending') });
     await openLoadedWallet(page, { account: { outgoing: [cancelling], history: [row(false), DESK_RECEIVED] } });
     await navigateInApp(page, `/wallet/tx/${TXID}?feature=Passkey`);
-    await expect(page.getByTestId('passkey-cancellation')).toHaveText(
-      'A cancellation of this sale is being sent. It waits for confirmation.',
-    );
+    const note = page.getByTestId('passkey-cancellation');
+    await expect(note).toHaveText('A cancellation of this sale is being sent. It waits for confirmation.');
     await expect(page.getByTestId('passkey-tx-original-status')).toHaveText('Sale is being cancelled…');
+    await note.evaluate((node) => node.scrollIntoView({ block: 'center' }));
+    await expect(note).toBeInViewport({ ratio: 1 });
     await shot(page, 'passkey-tx-sale-cancelling.png');
   });
 });
@@ -5831,8 +5832,12 @@ test.describe('Passkey Lightning payment states', () => {
     await expect(swap.getByText('32768 sats', { exact: true })).toBeVisible();
     await expect(page.getByTestId('passkey-spark-send-swap-limit')).toContainText('1,000,000 sats');
     await expect(page.getByTestId('passkey-spark-send-fee-binding')).toBeVisible();
+    // The button stands below the figures of the swap: the picture shows it whole.
+    const confirm = view.getByRole('button', { name: 'Confirm and send', exact: true });
+    await confirm.evaluate((node) => node.scrollIntoView({ block: 'center' }));
+    await expect(confirm).toBeInViewport({ ratio: 1 });
     await shot(page, 'passkey-lightning-confirm-swap.png');
-    await view.getByRole('button', { name: 'Confirm and send', exact: true }).click();
+    await confirm.click();
     await expect(page.getByTestId('passkey-spark-send-swapping')).toHaveText(
       'Exchanging sats with the service provider…',
     );
@@ -6760,6 +6765,7 @@ test.describe('Passkey OpenCryptoPay states', () => {
     await enterDestination(page, SCAN_LINK);
     const view = page.getByTestId('passkey-send-ocp');
     await expect(view).toBeVisible();
+    await expectBarTop(page);
     return view;
   }
 
@@ -6805,6 +6811,20 @@ test.describe('Passkey OpenCryptoPay states', () => {
     await expect(view.getByTestId('passkey-ocp-review')).toContainText(SEND_DESTINATION);
     await expect(view.getByRole('button', { name: 'Confirm and send', exact: true })).toBeEnabled();
     await shot(page, 'passkey-ocp-review.png');
+  });
+
+  // As for a Lightning payment: the page scrolls to the last button, nothing of the payment is cut off.
+  test('scrolls to the end of the review after the window got smaller', async ({ page }) => {
+    const view = await openOcp(page, onChain('ready'));
+    await expect(view.getByRole('button', { name: 'Confirm and send', exact: true })).toBeEnabled();
+    const last = view.getByRole('button', { name: 'Back', exact: true });
+    await page.setViewportSize({ width: 390, height: 400 });
+    await expect(last).not.toBeInViewport();
+    await page.mouse.move(195, 200);
+    await expect(async () => {
+      await page.mouse.wheel(0, 2000);
+      await expect(last).toBeInViewport({ ratio: 1, timeout: 500 });
+    }).toPass({ timeout: 10_000 });
   });
 
   test('offers only a new offer once it ran out during the review', async ({ page }) => {
