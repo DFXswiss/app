@@ -818,7 +818,6 @@ describe('sheet', () => {
   });
 
   it('leaves the focus in a field that has it, and nothing behind when its opener is gone', () => {
-    // eslint-disable-next-line jsx-a11y/no-autofocus
     const { unmount } = render(<Around>{<input autoFocus aria-label="Code" />}</Around>);
     const opener = open();
     expect(screen.getByRole('textbox', { name: 'Code' })).toHaveFocus();

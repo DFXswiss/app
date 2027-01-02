@@ -283,7 +283,7 @@ export function readBase(root, ref) {
   return { list: parseList(git('show', `${ref}:${LIST}`)), rows: readRows(git('show', `${ref}:${INVENTORY}`)) };
 }
 
-export function main(args = [], { root = REPO_ROOT, log = console.log, error = console.error } = {}) {
+export function main(args = process.argv.slice(2), { root = REPO_ROOT, log = console.log, error = console.error } = {}) {
   const [option, ref] = args;
   if (args.length && (option !== '--base-ref' || !ref || args.length > 2)) {
     throw new Error('usage: node scripts/checks/design-rules.mjs [--base-ref <commit>]');
@@ -330,4 +330,4 @@ export function main(args = [], { root = REPO_ROOT, log = console.log, error = c
   return problems.length ? 1 : 0;
 }
 
-runEntry(import.meta.url, process.argv[1], () => main(process.argv.slice(2)));
+runEntry(import.meta.url, process.argv[1], main);
