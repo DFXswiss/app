@@ -7,7 +7,7 @@ const mockSetBack = jest.fn();
 let mockPageStep: { report: jest.Mock; setBack: jest.Mock } | undefined;
 let mockIsComplete = false;
 let mockLikelyReturn = false;
-let mockOpenPasskey: { email?: { address?: string } } | undefined;
+let mockOpenPasskey: { email?: { address?: string }; token?: string } | undefined;
 
 jest.mock('@dfx.swiss/react', () => ({
   Blockchain: { BITCOIN: 'Bitcoin', ETHEREUM: 'Ethereum', BASE: 'Base' },
@@ -44,7 +44,7 @@ jest.mock('@dfx.swiss/react', () => ({
 // account or not (mockIsComplete): the sale's notice must not follow it.
 jest.mock('../hooks/kyc-helper.hook', () => ({
   useKycHelper: () => ({
-    isComplete: mockIsComplete,
+    canRequestLimitIncrease: mockIsComplete,
     limit: '50 000 CHF',
     defaultLimit: '1 000 CHF',
     limitToString: (limit: string) => limit,
@@ -77,6 +77,15 @@ jest.mock('../hooks/sell-shared.hook', () => ({
   SELL_FORM_LOAD_FAILED: 'The sell form could not be loaded. Please try again.',
   WALLET_SELL_UNAVAILABLE: 'Selling from this wallet is not available yet.',
   useSellPayment: (...args: unknown[]) => mockPayment(...args),
+  // Its cases are in sell-shared.test.tsx.
+  sellQuoteFailure: (error: { statusCode?: number; message: string }) =>
+    error.statusCode === 401
+      ? { kind: 'expired' }
+      : {
+          kind: 'error',
+          message: error.message,
+          unreachable: error.statusCode === undefined || error.statusCode >= 500,
+        },
 }));
 jest.mock('../hooks/sell-address-check.hook', () => ({
   ...jest.requireActual('../hooks/sell-address-check.hook'),
@@ -107,12 +116,29 @@ jest.mock('../components/payment/add-bank-account', () => ({
   ),
 }));
 jest.mock('../components/home/wallet-sell/wallet-sell-quote.hook', () => ({
+  judgeSellAnswer: (sell: { error?: string }) => (sell.error ? { kind: 'kyc', error: sell.error } : undefined),
+  judgeEvmSellAnswer: (...args: unknown[]) => mockJudgeEvm(...args),
   useWalletSellQuote: (...args: unknown[]) => mockQuote(...args),
 }));
 // The wallet's EVM side has its own test (evm-orders.hook.test.tsx).
-const mockTrade = { networks: [], payments: { status: jest.fn() }, pay: jest.fn(), resubmit: jest.fn() };
+const mockTrade = {
+  networks: [],
+  address: '0xown',
+  payments: { status: jest.fn() },
+  receiveSell: jest.fn(),
+  pay: jest.fn(),
+  resubmit: jest.fn(),
+};
 const mockUseEvmTrade = jest.fn();
+const mockJudgeEvm = jest.fn();
 jest.mock('../components/home/wallet-trade-kit/evm-orders.hook', () => ({
+  EvmLoginError: class extends Error {
+    fault: string;
+    constructor(mockFault: string) {
+      super(mockFault);
+      this.fault = mockFault;
+    }
+  },
   useEvmTrade: (evm: unknown) => {
     mockUseEvmTrade(evm);
     return mockTrade;
@@ -122,12 +148,23 @@ jest.mock('../components/home/wallet-trade-kit/evm-orders.hook', () => ({
 import WalletSellFlow, {
   ibanFit,
   saleQuoteErrorAction,
-  sameIban,
   textWidth,
   TradeSignInFrame,
   WALLET_SALE_KYC_TEXTS,
 } from '../components/home/wallet-sell/wallet-sell-flow';
 import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
+import {
+  LIVE_BACKOFF_MAX_MS,
+  LIVE_BACKOFF_MIN_MS,
+  LOST_LIVE_EVENT,
+  publishLiveVersion,
+  startLiveUpdates,
+} from '../components/home/wallet/passkey-live';
+import { FeatureFlags } from '../config/feature-flags';
+import { EvmLoginError } from '../components/home/wallet-trade-kit/evm-orders.hook';
+import { EVM_LOGIN_TEXTS } from '../components/home/wallet-trade-kit/evm-trade';
+import { SALE_CHANGES } from '../__fixtures__/sale-changes';
+import { compareSale, shownSale, type ShownSale } from '../util/sell-failure';
 
 const CHF = { name: 'CHF' };
 const EUR = { name: 'EUR' };
@@ -203,6 +240,7 @@ function payment(overrides: Record<string, unknown> = {}) {
     keptPayment: undefined,
     keptError: undefined,
     walletError: undefined,
+    alreadyOut: false,
     setWalletError: jest.fn(),
     isTxDone: false,
     confirmedPaymentInfo: undefined,
@@ -716,7 +754,8 @@ describe('WalletSellFlow', () => {
     fireEvent.click(screen.getByTestId('wallet-sell-confirm'));
     fireEvent.click(screen.getByTestId('wallet-sell-confirm'));
     expect(pay.pay).toHaveBeenCalledTimes(1);
-    expect(pay.pay).toHaveBeenCalledWith(sale(), ACCOUNT, CHF);
+    const shown = shownSale(sale(), { account: ACCOUNT.iban });
+    expect(pay.pay).toHaveBeenCalledWith(sale(), ACCOUNT, CHF, { amount: 0.001 }, shown);
     await act(async () => finish('failed'));
     fireEvent.click(screen.getByTestId('wallet-sell-confirm'));
     expect(pay.pay).toHaveBeenCalledTimes(2);
@@ -734,7 +773,8 @@ describe('WalletSellFlow', () => {
     expect(screen.getByTestId('wallet-sell-payout')).toHaveTextContent('CH00 0000 0000 0000 0000 1Main account');
     fireEvent.click(screen.getByTestId('wallet-sell-confirm'));
     expect(pay.pay).toHaveBeenCalledTimes(1);
-    expect(pay.pay).toHaveBeenCalledWith(sale(), ACCOUNT, CHF);
+    const shown = shownSale(sale(), { account: ACCOUNT.iban });
+    expect(pay.pay).toHaveBeenCalledWith(sale(), ACCOUNT, CHF, { amount: 0.001 }, shown);
   });
 
   it('opens no review for an offer in another currency than the chosen one', () => {
@@ -761,8 +801,6 @@ describe('WalletSellFlow', () => {
   });
 
   it('opens the review for an offer whose IBAN is the chosen account in another spelling, or that names none', () => {
-    expect(sameIban('ch00 0000 0000 0000 0000 1', 'CH0000000000000000001')).toBe(true);
-    expect(sameIban('CH0000000000000000001', 'DE00000000000000000002')).toBe(false);
     const spelled = sale({ beneficiary: { iban: 'ch00 0000 0000 0000 0000 1', name: 'Test' } });
     const first = show(quote({ state: { kind: 'quote', sell: spelled, final: true } }));
     expect(primary()).toBeEnabled();
@@ -798,6 +836,49 @@ describe('WalletSellFlow', () => {
     expect(screen.getByTestId('wallet-sell-send-error')).toHaveTextContent('The payment was refused.');
     await act(async () => fireEvent.click(screen.getByTestId('wallet-sell-confirm')));
     expect(pay.pay).toHaveBeenCalledTimes(2);
+  });
+
+  it('pays no order a second time whose payment is out already', () => {
+    const pay = payment();
+    mockQuote.mockReturnValue(quote());
+    mockPayment.mockReturnValue(pay);
+    const flow = () => <WalletSellFlow blockchain={'BitcoinRegtest' as never} onDone={jest.fn()} onBusy={jest.fn()} />;
+    const { rerender } = render(flow());
+    fireEvent.click(primary());
+    expect(screen.getByTestId('wallet-sell-confirm')).toBeEnabled();
+    const walletError = 'Another version of this payment takes its place.';
+    mockPayment.mockReturnValue({ ...pay, walletError, alreadyOut: true });
+    rerender(flow());
+    expect(screen.getByTestId('wallet-sell-send-error')).toHaveTextContent(walletError);
+    expect(screen.getByTestId('wallet-sell-confirm')).toBeDisabled();
+  });
+
+  it('keeps the sale that is out already unpayable after Back: the sentence stays and the amount goes', () => {
+    const pay = payment();
+    const value = quote();
+    mockQuote.mockReturnValue(value);
+    mockPayment.mockReturnValue(pay);
+    const flow = () => <WalletSellFlow blockchain={'BitcoinRegtest' as never} onDone={jest.fn()} onBusy={jest.fn()} />;
+    const { rerender } = render(flow());
+    fireEvent.click(primary());
+    const walletError = 'Another version of this payment takes its place.';
+    mockPayment.mockReturnValue({ ...pay, walletError, alreadyOut: true });
+    rerender(flow());
+    pay.setWalletError.mockClear();
+    expect(value.setAmount).not.toHaveBeenCalled();
+
+    act(() => lastBack()?.());
+    expect(pay.setWalletError).not.toHaveBeenCalled();
+    expect(value.setAmount).toHaveBeenCalledTimes(1);
+    expect(value.setAmount).toHaveBeenCalledWith('');
+    mockQuote.mockReturnValue({ ...value, amount: '', state: { kind: 'idle' } });
+    rerender(flow());
+    expect(screen.getByTestId('wallet-sell-send-error')).toHaveTextContent(walletError);
+    expect(primary()).toBeDisabled();
+
+    // A new amount is a new sale.
+    fireEvent.change(screen.getByRole('textbox', { name: 'You sell' }), { target: { value: '0.002' } });
+    expect(pay.setWalletError).toHaveBeenCalledWith(undefined);
   });
 
   it('keeps the quote unpayable after a kept payment went through on Try again', async () => {
@@ -869,6 +950,135 @@ describe('WalletSellFlow', () => {
     return waitFor(() =>
       expect(screen.getByTestId('wallet-sell-send-error')).toHaveTextContent('The payment from your wallet failed.'),
     );
+  });
+
+  it.each([
+    ['refused the login', () => ({ statusCode: 401, message: 'x' }), 'Your login has expired. Please sign in again.'],
+    [
+      'could not be reached',
+      () => ({ statusCode: 503, message: 'x' }),
+      'DFX cannot be reached right now. Please try again in a moment.',
+    ],
+    ['refused the request', () => ({ statusCode: 400, message: 'Asset not sellable' }), 'Asset not sellable'],
+    ['did not take the EVM address', () => new EvmLoginError('taken'), EVM_LOGIN_TEXTS.taken],
+  ])('names why on the review when DFX %s at the confirmation, and can be tried again', async (_case, error, text) => {
+    mockQuote.mockReturnValue(quote());
+    const pay = jest.fn();
+    mockPayment.mockImplementation(({ onQuoteFailed }: { onQuoteFailed: (error: unknown) => void }) => ({
+      ...payment(),
+      pay: pay.mockImplementation(async () => {
+        onQuoteFailed(error());
+        return 'failed';
+      }),
+    }));
+    render(<WalletSellFlow blockchain={'BitcoinRegtest' as never} onDone={jest.fn()} onBusy={jest.fn()} />);
+    fireEvent.click(primary());
+    await act(async () => fireEvent.click(screen.getByTestId('wallet-sell-confirm')));
+    expect(screen.getByTestId('wallet-sell-send-error')).toHaveTextContent(text);
+    await act(async () => fireEvent.click(screen.getByTestId('wallet-sell-confirm')));
+    expect(pay).toHaveBeenCalledTimes(2);
+  });
+
+  // The payment as useSellPayment makes it, with the DFX API answering `newest` at every confirmation: `sent` gets the
+  // order only when it is what the page showed.
+  function requote(newest: ReturnType<typeof sale>, sent = jest.fn()): jest.Mock {
+    const pay = jest.fn();
+    mockPayment.mockImplementation(({ onRequote }: { onRequote: (order: unknown, answer: string) => void }) => ({
+      ...payment(),
+      pay: pay.mockImplementation(async (...args: unknown[]) => {
+        const answer = compareSale(newest, args[4] as ShownSale);
+        if (answer === 'same') {
+          sent(newest);
+          return 'done';
+        }
+        onRequote(newest, answer);
+        return 'requoted';
+      }),
+    }));
+    return pay;
+  }
+
+  it.each(SALE_CHANGES)('sends no offer with %s (%s) before the review shows it', async (_name, kind, change) => {
+    const value = quote();
+    mockQuote.mockReturnValue(value);
+    const newest = sale({ id: 816, ...change(sale()) });
+    const sent = jest.fn();
+    requote(newest, sent);
+    render(<WalletSellFlow blockchain={'BitcoinRegtest' as never} onDone={jest.fn()} onBusy={jest.fn()} />);
+    fireEvent.click(primary());
+    await act(async () => fireEvent.click(screen.getByTestId('wallet-sell-confirm')));
+    expect(sent).not.toHaveBeenCalled();
+    if (kind === 'changed') {
+      // Both the summary and, where a low screen hides it, the rows name the amount to sell and the payout.
+      const payout = `≈ ${newest.estimatedAmount.toFixed(2)} CHF`;
+      expect(screen.getByTestId('wallet-sell-summary')).toHaveTextContent(`${newest.amount} BTCfor ${payout}`);
+      expect(screen.getByTestId('wallet-sell-send')).toHaveTextContent(`${newest.amount} BTC`);
+      expect(screen.getByTestId('wallet-sell-payout')).toHaveTextContent(payout);
+      await act(async () => fireEvent.click(screen.getByTestId('wallet-sell-confirm')));
+      expect(sent).toHaveBeenCalledTimes(1);
+      expect(sent).toHaveBeenCalledWith(newest);
+      return;
+    }
+    expect(screen.getByTestId('wallet-sell-form')).toBeInTheDocument();
+    expect(value.retry).toHaveBeenCalledTimes(1);
+    // The form still has its own offer here: reviewed and confirmed again, the same answer sends nothing either.
+    fireEvent.click(primary());
+    await act(async () => fireEvent.click(screen.getByTestId('wallet-sell-confirm')));
+    expect(sent).not.toHaveBeenCalled();
+    expect(screen.getByTestId('wallet-sell-form')).toBeInTheDocument();
+  });
+
+  it('shows the new offer when the confirmed one no longer holds, and pays it only after a new confirmation', async () => {
+    mockQuote.mockReturnValue(quote());
+    const newest = sale({ id: 816, estimatedAmount: 83.1 });
+    const pay = requote(newest);
+    render(<WalletSellFlow blockchain={'BitcoinRegtest' as never} onDone={jest.fn()} onBusy={jest.fn()} />);
+    fireEvent.click(primary());
+    await act(async () => fireEvent.click(screen.getByTestId('wallet-sell-confirm')));
+    expect(pay).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('wallet-sell-summary')).toHaveTextContent('for ≈ 83.10 CHF to your account');
+    expect(screen.getByTestId('wallet-sell-send-error')).toHaveTextContent(
+      'The offer for this sale changed. Nothing was sent. Check it and confirm again.',
+    );
+    await act(async () => fireEvent.click(screen.getByTestId('wallet-sell-confirm')));
+    expect(pay).toHaveBeenCalledTimes(2);
+    const shown = shownSale(newest, { account: ACCOUNT.iban });
+    expect(pay).toHaveBeenLastCalledWith(newest, ACCOUNT, CHF, { amount: 0.001 }, shown);
+  });
+
+  it('asks by the entered amount at each confirmation, never by the rounded one of the new offer', async () => {
+    const entered = 0.00123456;
+    mockQuote.mockReturnValue(
+      quote({ amount: String(entered), state: { kind: 'quote', sell: sale({ amount: entered }), final: true } }),
+    );
+    const newest = sale({ id: 816, amount: 0.0012345 });
+    const pay = requote(newest);
+    render(<WalletSellFlow blockchain={'BitcoinRegtest' as never} onDone={jest.fn()} onBusy={jest.fn()} />);
+    fireEvent.click(primary());
+    await act(async () => fireEvent.click(screen.getByTestId('wallet-sell-confirm')));
+    const asked = { amount: entered };
+    expect(pay).toHaveBeenLastCalledWith(sale(asked), ACCOUNT, CHF, asked, expect.objectContaining(asked));
+    await act(async () => fireEvent.click(screen.getByTestId('wallet-sell-confirm')));
+    expect(pay).toHaveBeenCalledTimes(2);
+    const shown = expect.objectContaining({ amount: 0.0012345 });
+    expect(pay).toHaveBeenLastCalledWith(newest, ACCOUNT, CHF, asked, shown);
+  });
+
+  it.each([
+    ['may not be sold', { isValid: false, error: 'KycRequired' }],
+    ['is for another asset', { asset: { ...BTC, id: 335, name: 'OTHER' } }],
+    ['pays out in another currency', { currency: EUR, estimatedAmount: 90 }],
+    ['pays out to another account', { beneficiary: { iban: SECOND.iban, name: 'Test' } }],
+  ])('leads back to the form, which asks again, when the new offer %s', async (_case, change) => {
+    const value = quote();
+    mockQuote.mockReturnValue(value);
+    const pay = requote(sale({ id: 816, ...change }));
+    render(<WalletSellFlow blockchain={'BitcoinRegtest' as never} onDone={jest.fn()} onBusy={jest.fn()} />);
+    fireEvent.click(primary());
+    await act(async () => fireEvent.click(screen.getByTestId('wallet-sell-confirm')));
+    expect(pay).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('wallet-sell-form')).toBeInTheDocument();
+    expect(value.retry).toHaveBeenCalledTimes(1);
   });
 
   it('shows only a kept payment and its Try again, which submits exactly it again', () => {
@@ -1340,6 +1550,36 @@ describe('WalletSellFlow for an EVM asset', () => {
     await expect(route().pay(order())).resolves.toBe('0xhash');
     expect(mockTrade.pay).toHaveBeenLastCalledWith(order(), USDC, 300);
     expect(route().resubmit).toBe(mockTrade.resubmit);
+    // The quote asked for again at the confirmation comes with the wallet's EVM address too.
+    expect(route().receive).toBe(mockTrade.receiveSell);
+  });
+
+  it.each([
+    ['shows a new offer that may be paid for a new confirmation', undefined],
+    ['leads back to the form for one that may not', { kind: 'rounded', amount: '299' }],
+  ])('%s, judged against the asset and amount reviewed', async (_case, problem) => {
+    const newest = order({ id: 816, estimatedAmount: 80 });
+    mockJudgeEvm.mockReturnValue(problem);
+    mockPayment.mockImplementation(({ onRequote }: { onRequote: (next: unknown, answer: string) => void }) => ({
+      ...payment(),
+      pay: async () => {
+        onRequote(newest, 'changed');
+        return 'requoted';
+      },
+    }));
+    const value = evmQuote();
+    mockQuote.mockReturnValue(value);
+    render(<WalletSellFlow blockchain={'BitcoinRegtest' as never} onDone={jest.fn()} onBusy={jest.fn()} />);
+    fireEvent.click(primary());
+    await act(async () => fireEvent.click(screen.getByTestId('wallet-sell-confirm')));
+    expect(mockJudgeEvm).toHaveBeenLastCalledWith(newest, 300, USDC, '0xown');
+    if (problem) {
+      expect(screen.getByTestId('wallet-sell-form')).toBeInTheDocument();
+      expect(value.retry).toHaveBeenCalledTimes(1);
+    } else {
+      expect(screen.getByTestId('wallet-sell-summary')).toHaveTextContent('80');
+      expect(screen.getByTestId('wallet-sell-send-error')).toHaveTextContent('The offer for this sale changed.');
+    }
   });
 
   it('checks the order against the amount entered, not against the amount the order names', async () => {
@@ -1386,6 +1626,333 @@ describe('WalletSellFlow for an EVM asset', () => {
     unmount();
     await act(async () => answer('broadcast'));
     expect(screen.queryByText('Sale waits for confirmation')).not.toBeInTheDocument();
+  });
+
+  // wallet-api hands the payment to the network on its own: a refusal or a block comes after the confirmation shows.
+  it('follows the payment on the open confirmation: a live update reads its state again', async () => {
+    mockTrade.payments.status.mockResolvedValue('broadcast');
+    show(evmQuote(), done());
+    expect(await screen.findByText('Sale waits for confirmation')).toBeInTheDocument();
+    expect(mockTrade.payments.status).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('.wtk-done-check')).not.toBeNull();
+
+    mockTrade.payments.status.mockResolvedValue('rejected');
+    await act(async () => publishLiveVersion());
+    expect(mockTrade.payments.status).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('wallet-sell-done-title')).toHaveTextContent('Sale refused by the Ethereum network');
+    expect(document.querySelector('.wtk-done-check')).toBeNull();
+
+    mockTrade.payments.status.mockResolvedValue('confirmed');
+    await act(async () => publishLiveVersion());
+    expect(mockTrade.payments.status).toHaveBeenCalledTimes(3);
+    expect(screen.getByTestId('wallet-sell-done-title')).toHaveTextContent('Sale confirmed, DFX is processing it');
+    expect(document.querySelector('.wtk-done-check')).not.toBeNull();
+  });
+
+  it('keeps the last state when an answer does not name the payment', async () => {
+    mockTrade.payments.status.mockResolvedValue('broadcast');
+    show(evmQuote(), done());
+    expect(await screen.findByText('Sale waits for confirmation')).toBeInTheDocument();
+    mockTrade.payments.status.mockResolvedValue(undefined);
+    await act(async () => publishLiveVersion());
+    expect(mockTrade.payments.status).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('wallet-sell-done-title')).toHaveTextContent('Sale waits for confirmation');
+  });
+
+  // The event that asked for the read comes only once: a failed read is repeated until wallet-api answers it.
+  it('repeats a read that failed after a live update until it is answered, and then asks no more', async () => {
+    jest.useFakeTimers();
+    try {
+      mockTrade.payments.status.mockResolvedValue('broadcast');
+      show(evmQuote(), done());
+      await act(async () => undefined);
+      expect(screen.getByTestId('wallet-sell-done-title')).toHaveTextContent('Sale waits for confirmation');
+
+      mockTrade.payments.status
+        .mockReset()
+        .mockRejectedValueOnce(new Error('down'))
+        .mockRejectedValueOnce(new Error('down'))
+        .mockResolvedValue('rejected');
+      await act(async () => publishLiveVersion());
+      expect(mockTrade.payments.status).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('wallet-sell-done-title')).toHaveTextContent('Sale waits for confirmation');
+      // The first repetition comes within 1 s and fails as well.
+      await act(async () => {
+        jest.advanceTimersByTime(LIVE_BACKOFF_MIN_MS);
+      });
+      expect(mockTrade.payments.status).toHaveBeenCalledTimes(2);
+      expect(screen.getByTestId('wallet-sell-done-title')).toHaveTextContent('Sale waits for confirmation');
+      // The second one, within 2 s more, is answered.
+      await act(async () => {
+        jest.advanceTimersByTime(LIVE_BACKOFF_MIN_MS * 2);
+      });
+      expect(mockTrade.payments.status).toHaveBeenCalledTimes(3);
+      expect(screen.getByTestId('wallet-sell-done-title')).toHaveTextContent('Sale refused by the Ethereum network');
+      await act(async () => {
+        jest.advanceTimersByTime(LIVE_BACKOFF_MAX_MS * 2);
+      });
+      expect(mockTrade.payments.status).toHaveBeenCalledTimes(3);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('does not repeat a read wallet-api refuses for good, and drops the repetition when the page is left', async () => {
+    jest.useFakeTimers();
+    try {
+      mockTrade.payments.status.mockRejectedValue(Object.assign(new Error('gone'), { statusCode: 404 }));
+      const refused = show(evmQuote(), done());
+      await act(async () => undefined);
+      await act(async () => {
+        jest.advanceTimersByTime(LIVE_BACKOFF_MAX_MS * 2);
+      });
+      expect(mockTrade.payments.status).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('wallet-sell-done-title')).toHaveTextContent('Sale of USDC');
+      refused.unmount();
+
+      mockTrade.payments.status.mockReset().mockRejectedValue(new Error('down'));
+      const left = show(evmQuote(), done());
+      await act(async () => undefined);
+      expect(mockTrade.payments.status).toHaveBeenCalledTimes(1);
+      left.unmount();
+      await act(async () => {
+        jest.advanceTimersByTime(LIVE_BACKOFF_MAX_MS * 2);
+      });
+      expect(mockTrade.payments.status).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('asks nothing while the browser is offline, and reads once it is online again', async () => {
+    const onLine = Object.getOwnPropertyDescriptor(navigator, 'onLine');
+    Object.defineProperty(navigator, 'onLine', { value: false, configurable: true });
+    try {
+      mockTrade.payments.status.mockResolvedValue('broadcast');
+      show(evmQuote(), done());
+      await act(async () => undefined);
+      expect(mockTrade.payments.status).not.toHaveBeenCalled();
+      expect(screen.getByTestId('wallet-sell-done-title')).toHaveTextContent('Sale of USDC');
+      Object.defineProperty(navigator, 'onLine', { value: true, configurable: true });
+      await act(async () => {
+        window.dispatchEvent(new Event('online'));
+      });
+      expect(mockTrade.payments.status).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('wallet-sell-done-title')).toHaveTextContent('Sale waits for confirmation');
+    } finally {
+      if (onLine) Object.defineProperty(navigator, 'onLine', onLine);
+      else Reflect.deleteProperty(navigator, 'onLine');
+    }
+  });
+
+  // The live updates of an open wallet announce the return of the network themselves: that is the one read of it.
+  it('leaves the read of the return to the live updates of an open wallet', async () => {
+    const onLine = Object.getOwnPropertyDescriptor(navigator, 'onLine');
+    const liveUpdates = FeatureFlags.walletLiveUpdates;
+    FeatureFlags.walletLiveUpdates = true;
+    mockOpenPasskey = { token: 'session' };
+    try {
+      mockTrade.payments.status.mockResolvedValue('broadcast');
+      show(evmQuote(), done());
+      await act(async () => undefined);
+      expect(mockTrade.payments.status).toHaveBeenCalledTimes(1);
+      Object.defineProperty(navigator, 'onLine', { value: false, configurable: true });
+      await act(async () => {
+        window.dispatchEvent(new Event('offline'));
+      });
+      Object.defineProperty(navigator, 'onLine', { value: true, configurable: true });
+      mockTrade.payments.status.mockResolvedValue('confirmed');
+      await act(async () => {
+        window.dispatchEvent(new Event('online'));
+      });
+      expect(mockTrade.payments.status).toHaveBeenCalledTimes(1);
+      await act(async () => publishLiveVersion());
+      expect(mockTrade.payments.status).toHaveBeenCalledTimes(2);
+      expect(screen.getByTestId('wallet-sell-done-title')).toHaveTextContent('Sale confirmed, DFX is processing it');
+    } finally {
+      FeatureFlags.walletLiveUpdates = liveUpdates;
+      if (onLine) Object.defineProperty(navigator, 'onLine', onLine);
+      else Reflect.deleteProperty(navigator, 'onLine');
+    }
+  });
+
+  it('drops an older answer that arrives after a newer one was shown', async () => {
+    let older: (status: string) => void = () => undefined;
+    mockTrade.payments.status.mockReturnValueOnce(new Promise((resolve) => (older = resolve)));
+    show(evmQuote(), done());
+    mockTrade.payments.status.mockResolvedValue('confirmed');
+    await act(async () => publishLiveVersion());
+    expect(mockTrade.payments.status).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('wallet-sell-done-title')).toHaveTextContent('Sale confirmed, DFX is processing it');
+    await act(async () => older('broadcast'));
+    expect(screen.getByTestId('wallet-sell-done-title')).toHaveTextContent('Sale confirmed, DFX is processing it');
+  });
+
+  it('ends the repetition of a failed read with the read of a newer live update', async () => {
+    jest.useFakeTimers();
+    try {
+      mockTrade.payments.status.mockResolvedValue('broadcast');
+      show(evmQuote(), done());
+      await act(async () => undefined);
+      mockTrade.payments.status.mockReset().mockRejectedValueOnce(new Error('down')).mockResolvedValue('rejected');
+      await act(async () => publishLiveVersion());
+      expect(mockTrade.payments.status).toHaveBeenCalledTimes(1);
+      // The next event reads at once; the repetition that waited is gone.
+      await act(async () => publishLiveVersion());
+      expect(mockTrade.payments.status).toHaveBeenCalledTimes(2);
+      expect(screen.getByTestId('wallet-sell-done-title')).toHaveTextContent('Sale refused by the Ethereum network');
+      await act(async () => {
+        jest.advanceTimersByTime(LIVE_BACKOFF_MAX_MS * 2);
+      });
+      expect(mockTrade.payments.status).toHaveBeenCalledTimes(2);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('drops the read of a payment once the confirmation follows another one', async () => {
+    let first: (status: string) => void = () => undefined;
+    mockTrade.payments.status.mockReturnValueOnce(new Promise((resolve) => (first = resolve)));
+    const view = show(evmQuote(), done());
+    expect(mockTrade.payments.status).toHaveBeenLastCalledWith('0xhash');
+    mockTrade.payments.status.mockResolvedValue('confirmed');
+    mockPayment.mockReturnValue(done({ sellTxId: '0xother' }));
+    const { onDone, onBusy } = view;
+    const next = <WalletSellFlow blockchain={'BitcoinRegtest' as never} onDone={onDone} onBusy={onBusy} />;
+    await act(async () => view.rerender(next));
+    expect(mockTrade.payments.status).toHaveBeenLastCalledWith('0xother');
+    expect(screen.getByTestId('wallet-sell-done-title')).toHaveTextContent('Sale confirmed, DFX is processing it');
+    await act(async () => first('rejected'));
+    expect(screen.getByTestId('wallet-sell-done-title')).toHaveTextContent('Sale confirmed, DFX is processing it');
+  });
+
+  // CONTRIBUTING.md, hard rule on events, point 6: the 60 s safety load is no way of delivery.
+  it('logs a change only the safety load finds as a lost event, and none an event announced', async () => {
+    const error = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      mockTrade.payments.status.mockResolvedValue('broadcast');
+      show(evmQuote(), done());
+      await act(async () => undefined);
+      // The same state again, found by the safety load: nothing was lost.
+      await act(async () => publishLiveVersion(true));
+      expect(mockTrade.payments.status).toHaveBeenCalledTimes(2);
+      expect(error).not.toHaveBeenCalledWith(LOST_LIVE_EVENT);
+      // A change an event announced.
+      mockTrade.payments.status.mockResolvedValue('confirmed');
+      await act(async () => publishLiveVersion());
+      expect(screen.getByTestId('wallet-sell-done-title')).toHaveTextContent('Sale confirmed, DFX is processing it');
+      expect(error).not.toHaveBeenCalledWith(LOST_LIVE_EVENT);
+      // A change the safety load finds.
+      mockTrade.payments.status.mockResolvedValue('rejected');
+      await act(async () => publishLiveVersion(true));
+      expect(screen.getByTestId('wallet-sell-done-title')).toHaveTextContent('Sale refused by the Ethereum network');
+      expect(error).toHaveBeenCalledWith(LOST_LIVE_EVENT);
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  it('does not repeat a failed read of the safety load, and logs nothing while an event read is owed', async () => {
+    jest.useFakeTimers();
+    const error = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      mockTrade.payments.status.mockResolvedValue('broadcast');
+      show(evmQuote(), done());
+      await act(async () => undefined);
+      mockTrade.payments.status.mockReset().mockRejectedValue(new Error('down'));
+      await act(async () => publishLiveVersion(true));
+      await act(async () => {
+        jest.advanceTimersByTime(LIVE_BACKOFF_MAX_MS * 2);
+      });
+      expect(mockTrade.payments.status).toHaveBeenCalledTimes(1);
+      // An event read that fails stays owed: the safety load that comes before its repetition delivers it.
+      await act(async () => publishLiveVersion());
+      expect(mockTrade.payments.status).toHaveBeenCalledTimes(2);
+      mockTrade.payments.status.mockResolvedValue('confirmed');
+      await act(async () => publishLiveVersion(true));
+      expect(screen.getByTestId('wallet-sell-done-title')).toHaveTextContent('Sale confirmed, DFX is processing it');
+      expect(error).not.toHaveBeenCalledWith(LOST_LIVE_EVENT);
+    } finally {
+      error.mockRestore();
+      jest.useRealTimers();
+    }
+  });
+
+  it('logs a change the safety load finds after an event read was refused for good', async () => {
+    const error = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      mockTrade.payments.status.mockResolvedValue('broadcast');
+      show(evmQuote(), done());
+      await act(async () => undefined);
+      // The refusal ends what the event owed: the next safety load is a read of its own again.
+      mockTrade.payments.status.mockRejectedValueOnce(Object.assign(new Error('gone'), { statusCode: 404 }));
+      await act(async () => publishLiveVersion());
+      expect(mockTrade.payments.status).toHaveBeenCalledTimes(2);
+      mockTrade.payments.status.mockResolvedValue('confirmed');
+      await act(async () => publishLiveVersion(true));
+      expect(screen.getByTestId('wallet-sell-done-title')).toHaveTextContent('Sale confirmed, DFX is processing it');
+      expect(error).toHaveBeenCalledWith(LOST_LIVE_EVENT);
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  it('logs a state the safety load finds after a first answer that named no payment', async () => {
+    const error = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      mockTrade.payments.status.mockResolvedValue(undefined);
+      show(evmQuote(), done());
+      await act(async () => undefined);
+      expect(screen.getByTestId('wallet-sell-done-title')).toHaveTextContent('Sale of USDC');
+      mockTrade.payments.status.mockResolvedValue('broadcast');
+      await act(async () => publishLiveVersion(true));
+      expect(screen.getByTestId('wallet-sell-done-title')).toHaveTextContent('Sale waits for confirmation');
+      expect(error).toHaveBeenCalledWith(LOST_LIVE_EVENT);
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  // The same return with the live updates of the open wallet running beside the confirmation, as in the wallet.
+  it('reads once on the return of the network while the live updates of the open wallet run', async () => {
+    jest.useFakeTimers();
+    const onLine = Object.getOwnPropertyDescriptor(navigator, 'onLine');
+    const liveUpdates = FeatureFlags.walletLiveUpdates;
+    FeatureFlags.walletLiveUpdates = true;
+    mockOpenPasskey = { token: 'session' };
+    const stop = startLiveUpdates('session', false);
+    try {
+      mockTrade.payments.status.mockResolvedValue('broadcast');
+      show(evmQuote(), done());
+      await act(async () => undefined);
+      expect(mockTrade.payments.status).toHaveBeenCalledTimes(1);
+      Object.defineProperty(navigator, 'onLine', { value: false, configurable: true });
+      await act(async () => {
+        window.dispatchEvent(new Event('offline'));
+      });
+      Object.defineProperty(navigator, 'onLine', { value: true, configurable: true });
+      mockTrade.payments.status.mockResolvedValue('confirmed');
+      await act(async () => {
+        window.dispatchEvent(new Event('online'));
+      });
+      expect(mockTrade.payments.status).toHaveBeenCalledTimes(1);
+      // The live updates announce the return within their debounce, well under one second.
+      await act(async () => {
+        jest.advanceTimersByTime(LIVE_BACKOFF_MIN_MS);
+      });
+      expect(mockTrade.payments.status).toHaveBeenCalledTimes(2);
+      expect(screen.getByTestId('wallet-sell-done-title')).toHaveTextContent('Sale confirmed, DFX is processing it');
+      await act(async () => {
+        jest.advanceTimersByTime(LIVE_BACKOFF_MIN_MS * 10);
+      });
+      expect(mockTrade.payments.status).toHaveBeenCalledTimes(2);
+    } finally {
+      stop();
+      FeatureFlags.walletLiveUpdates = liveUpdates;
+      if (onLine) Object.defineProperty(navigator, 'onLine', onLine);
+      else Reflect.deleteProperty(navigator, 'onLine');
+      jest.useRealTimers();
+    }
   });
 });
 

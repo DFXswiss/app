@@ -6,10 +6,13 @@
  * (docs/test-environments.md, "What counts as live coverage of an endpoint"). For the languages and the countries it
  * also demands that the page works with the list.
  *
+ * The info banner is loaded at the start too (checkInfoBanner): its answer is a banner or nothing at all, and a support
+ * page shows it exactly when there is one.
+ *
  * They live here and not in the spec, because master-data-proof.spec.ts (ci only) runs the same functions against a
- * planted 503, an empty list, a missing header and a request for the assets without its query, and demands that they
- * fail. That an answer of another origin or behind a redirect fails them is proven against the local stand-in
- * (environment-checks/answer-origin.check.ts).
+ * planted 503, an empty list, a missing header, a request for the assets without its query and an info banner of
+ * another form, and demands that they fail. That an answer of another origin or behind a redirect fails them is proven
+ * against the local stand-in (environment-checks/answer-origin.check.ts).
  *
  * What the app does with each list without a session (src/, @dfx.swiss/react):
  * - languages (SettingsContextProvider): a page is shown in a language only when the list offers it;
@@ -33,7 +36,7 @@ const ANSWER_MS = 20_000;
 const SHOWN_MS = 15_000;
 
 /** The headers of an answer front-api gave itself: from its cache, or from the database (its database routes). */
-const ANSWERED_BY_FRONT_API = ['hit', 'db'];
+export const ANSWERED_BY_FRONT_API = ['hit', 'db'];
 
 /** The languages of the app (settings.context.tsx, appLanguages). */
 export const APP_LANGUAGES = ['DE', 'EN', 'FR', 'IT'];
@@ -182,6 +185,94 @@ export async function checkCountries(page: Page): Promise<void> {
 
   expectFromApi(await order, 'GET /v1/support/issue/<order>:');
   await expectIbanCheckedByCountry(page);
+}
+
+const INFO_BANNER = '/v1/setting/infoBanner';
+
+/**
+ * Whether front-api answers the app's GET of the info banner itself. Today it forwards the request to the DFX API, so
+ * the answer has no header `x-front-api` and the check demands none. Once front-api answers it from its cache, this
+ * turns true and the check demands the header (docs/test-environments.md, "Who answers, and the one step that demands it"). While it is false the
+ * header is neither demanded nor refused, so the test passes before and after front-api changes.
+ */
+export const INFO_BANNER_FROM_FRONT_API = false;
+
+/** The languages a banner has a text in (InfoBannerDto of the DFX API): the app shows the one of the page's language. */
+const BANNER_LANGUAGES = ['de', 'en', 'fr', 'it'];
+
+/**
+ * What GET /v1/setting/infoBanner answered: a banner with its texts, or undefined for the empty answer of a time without
+ * a banner. The DFX API answers 200 both times (SettingController.getInfoBanner): with a banner set for now, or on a bank
+ * holiday, the object `{ id, de, en, fr, it }`; otherwise nothing at all, a 200 without a body. Every other body fails:
+ * text that is no JSON, a list, `null`, and an object without its `id` or without one of its four texts.
+ */
+export function infoBannerOf(body: string): Record<string, string> | undefined {
+  if (body.trim() === '') return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    parsed = undefined;
+  }
+  const banner = parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Entry) : {};
+  const missing = ['id', ...BANNER_LANGUAGES].filter(
+    (name) => typeof banner[name] !== 'string' || (banner[name] as string).trim() === '',
+  );
+  expect(
+    missing,
+    `GET ${INFO_BANNER}: a banner without its fields, or an answer that is neither a banner nor empty`,
+  ).toEqual([]);
+  return banner as Record<string, string>;
+}
+
+/** The banner of the app (info-banner.tsx), which the layout shows on the support pages only. */
+function shownBanner(page: Page) {
+  return page.getByTestId('info-banner');
+}
+
+/**
+ * The support page shows the banner exactly when the API answered one, with its English text. `banner` is what
+ * infoBannerOf read of the answer the page received.
+ */
+export async function expectInfoBannerShown(page: Page, banner: Record<string, string> | undefined): Promise<void> {
+  // The ticket form stands below the banner's place, and only a page that finished loading shows it.
+  await expect(page.getByText('Reason', { exact: true }).first(), 'the ticket form').toBeVisible({ timeout: SHOWN_MS });
+  if (banner === undefined) {
+    await expect(shownBanner(page), 'no banner on the page while the API answers none').toHaveCount(0);
+    return;
+  }
+  await expect(shownBanner(page), 'the banner on the page').toBeVisible({ timeout: SHOWN_MS });
+  await expect(shownBanner(page).locator('p'), 'the text of the banner in English').toHaveText(banner.en, {
+    timeout: SHOWN_MS,
+  });
+}
+
+/**
+ * A quote link opens the ticket form in English, a support page, which shows the info banner the app loaded at its
+ * start. The answer is the one to the app's own request: its status, its content in both of its forms (infoBannerOf)
+ * and, once front-api answers it, its header. Then the page must show the banner's English text, or no banner where the
+ * answer has none. Nothing is closed, filled in or sent; the order does not exist.
+ *
+ * An empty answer is a correct one, so a banner that is wrongly missing is not noticed here; a 503, a body of another
+ * form and a banner the page does not show are.
+ */
+export async function checkInfoBanner(page: Page): Promise<void> {
+  const order = answerTo(page, `/v1/support/issue/${UNKNOWN_ORDER}`);
+  // Reported by the `await` below; without it a banner that fails first would leave this wait unhandled.
+  order.catch(() => undefined);
+  const [answer] = await Promise.all([
+    answerTo(page, INFO_BANNER),
+    page.goto(`/support/issue?quote=${UNKNOWN_ORDER}&lang=en`),
+  ]);
+  expectFromApi(answer, `GET ${INFO_BANNER}:`);
+  expect(answer.status(), `GET ${INFO_BANNER}: status`).toBe(200);
+  if (INFO_BANNER_FROM_FRONT_API) {
+    expect(ANSWERED_BY_FRONT_API, `GET ${INFO_BANNER}: header x-front-api`).toContain(answer.headers()['x-front-api']);
+  }
+  const banner = infoBannerOf(await answer.text());
+
+  expectFromApi(await order, 'GET /v1/support/issue/<order>:');
+  await expectInfoBannerShown(page, banner);
 }
 
 /** Opening Buy loads the currencies: EUR and CHF are offered. The page then leads a visitor to the login. */

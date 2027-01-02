@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The commit a push of develop compares itself with for its Jest scope (.github/workflows/pr.yml, job build): the newest
+# The commit a push of develop compares itself with for its Jest scope (.github/workflows/pr.yml, jobs tests-*): the newest
 # earlier commit of develop whose check `Build and test` GitHub Actions ended with success. Not simply the commit before
 # the push: a newer push cancels the run of the older one, and the changes of a cancelled or red run stay in the scope
 # until a run passed on them.

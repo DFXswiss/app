@@ -14,43 +14,61 @@
  * 2. The same pair: the link paid over Lightning to its end.
  * 3. The isolated loc build on DEV's profile (BitcoinRegtest): the link paid on-chain to its end, the transaction in the
  *    node and on the quote of the DFX API.
- * 4. The isolated loc build on STG's profile, the feature off: wallet-api refuses the routes, the scanned link opens no
+ * 4. The same build: after a reload the paid link is opened again from the page of its transaction, and left back to it.
+ * 5. The same build: a payment whose outcome stays unknown, its bitcoin taken back from there.
+ * 6. The isolated loc build on STG's profile, the feature off: wallet-api refuses the routes, the scanned link opens no
  *    OpenCryptoPay view and asks for no payment, and a scanned Bitcoin address is paid as before.
  *
- * Cases 2 and 3 run as soon as the services of the harness offer their method, and are skipped with that reason until
+ * Cases 2 to 5 run as soon as the services of the harness offer their method, and are skipped with that reason until
  * then. They need no change here, but these in other repositories:
  * - Lightning (2): the DFX API's `loc` environment (src/config/environments/loc.ts) has no Lightning for a payment link
  *   on a sell route (`sellBlockchains`), and `loc` has no stand-in for the wallet that issues the invoice.
- * - Bitcoin (3), the DFX API: src/subdomains/core/payment-link/services/payment-link-fee.service.ts gives Bitcoin no fee
- *   on `loc`, so no link offers it. With one, compose.yml has to give `api-dev-login` the regtest node of the payments
- *   and an address for them (`NODE_BTC_OUT_URL_ACTIVE`, `PAYMENT_BITCOIN_ADDRESS`).
- * - Bitcoin (3), wallet-api: src/open-crypto-pay/open-crypto-pay.ts, src/open-crypto-pay/open-crypto-pay.service.ts and
+ * - Bitcoin (3 to 5), the DFX API: src/subdomains/core/payment-link/services/payment-link-fee.service.ts gives Bitcoin
+ *   no fee on `loc`, so no link offers it. With one, compose.yml has to give `api-dev-login` the regtest node of the
+ *   payments and an address for them (`NODE_BTC_OUT_URL_ACTIVE`, `PAYMENT_BITCOIN_ADDRESS`).
+ * - Bitcoin (3 to 5), wallet-api: src/open-crypto-pay/open-crypto-pay.ts, open-crypto-pay.service.ts beside it and
  *   src/sync/open-crypto-pay/open-crypto-pay-resolver.ts serve it on Bitcoin mainnet only; `loc` needs BitcoinRegtest.
  *
  * What the cases plant: a DFX account with a payment link and its pending payment (createUser, createPaymentLink), the
- * play money of the Spark simulator's faucet, and coins of the regtest chain. The wallets, the scans, the offers and the
- * payments are the services' own. docs/test-architecture.md says what a green run does not prove.
+ * play money of the Spark simulator's faucet, and coins of the regtest chain. Case 5 also makes the regtest node refuse
+ * the payment's transaction and moves the time of its hand-over back, because wallet-api lets the bitcoin be taken back
+ * only an hour after it. The wallets, the scans, the offers, the payments and the recovery are the services' own.
+ * docs/test-architecture.md says what a green run does not prove.
  *
  * Owns no route: everything happens on /wallet, which auth.spec.ts claims (registry/auth-account.ts).
  */
 
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { cleanupCreatedData, createPaymentLink, createUser, expect, test } from './fixtures';
 import { queryRows } from './fixtures/db';
 import { runSwitchSet } from './fixtures/feature-switches';
 import { followWalletApiFeature } from './fixtures/follow-switch';
+import { historyForm, paymentPageUrl } from './fixtures/history-form';
 import { allowHostedNames, ensureLocalBuildPage, HOSTED, openWalletAt } from './fixtures/hosted-wallet';
-import { fillSats, fundedWallet, recordRequests } from './fixtures/passkey-send-flow';
+import {
+  ENV,
+  fillSats,
+  followAppSwitch,
+  fundedWallet,
+  outbox,
+  paymentRow,
+  preparedPayments,
+  recordRequests,
+  walletApiFeatureOn,
+} from './fixtures/passkey-send-flow';
 import {
   backToDesk as leavePage,
+  expectDesk,
+  glassOn,
   installPrfAuthenticator,
+  loginWallet,
   openReceiveAddress,
   registerWallet,
   reloadUntilShown,
   sendAmountStep,
   sendContinue,
 } from './fixtures/passkey-wallet';
-import { mempoolTxids, mineBlocks, payTo, receivedSats, receiverAddress } from './fixtures/regtest';
+import { bitcoinRpc, mempoolTxids, mineBlocks, payTo, receivedSats, receiverAddress } from './fixtures/regtest';
 import {
   backToDesk,
   confirmOffer,
@@ -71,6 +89,7 @@ import {
 } from './fixtures/spark';
 import { lnurlEncode } from './fixtures/third-party';
 import { waitFor, walletApiConfig, walletApiFeatures, walletDb } from './fixtures/wallet-api';
+import { SIGN_IN } from './passkey-virtual-authenticator';
 
 test.use({ launchOptions: { args: sparkBrowserArgs() } });
 
@@ -266,30 +285,57 @@ test.describe('OpenCryptoPay of the passkey wallet on the DEV pair', () => {
 });
 
 test.describe('OpenCryptoPay of the passkey wallet on the regtest chain', () => {
-  test('3. a scanned payment link paid on the Bitcoin network', async ({ page }) => {
-    test.setTimeout(600_000);
+  const confirm = (review: Locator) => review.getByRole('button', { name: 'Confirm and send', exact: true }).click();
+
+  /**
+   * A funded wallet that scanned a payment link and chose Bitcoin: its review, not confirmed. Skips the case, with the
+   * reason, while a service of the harness does not offer that method.
+   */
+  async function reviewOnChain(page: Page, tag: string) {
     test.skip(!followWalletApiFeature(await walletApiFeatures('locdev'), FEATURE), `wallet-api has ${FEATURE} off`);
-    const link = await newPaymentLink('ocp-bitcoin', 'loc');
+    const link = await newPaymentLink(tag, 'loc');
     test.skip(!canPay(link, 'Bitcoin'), 'the DFX API of the harness offers no Bitcoin for a payment link');
-    await fundedWallet(page, 'OpenCryptoPay on-chain');
+    const { accountId } = await fundedWallet(page, 'OpenCryptoPay on-chain');
     const payment = followPayment(page);
 
-    await showOnCamera(link.code);
-    await scan(page);
-    await expect.poll(() => payment()?.status, { timeout: 120_000 }).toBe('offered');
+    const offer = await scanOffer(page, link);
+    await expect.poll(() => payment()?.status).toBe('offered');
     const method = payment()?.methods.find(({ family }) => family === 'bitcoin');
     test.skip(method?.network !== 'BitcoinRegtest', 'wallet-api serves the Bitcoin method on Bitcoin mainnet only');
-    await view(page).getByTestId('passkey-ocp-method').filter({ hasText: LABELS.Bitcoin }).click();
+    await offer.getByTestId('passkey-ocp-method').filter({ hasText: LABELS.Bitcoin }).click();
     const review = view(page).getByTestId('passkey-ocp-review');
     await expect(review).toContainText(`${method?.amount} sats`, { timeout: 60_000 });
     await expect(review.getByRole('timer')).toHaveText(/^Valid for \d+:\d{2}$/);
-    await review.getByRole('button', { name: 'Confirm and send', exact: true }).click();
+    return { accountId, link, review };
+  }
 
-    // The DFX API took the signed transaction and broadcast it: the page says paid, with its ID.
+  /** The DFX API took the signed transaction and broadcast it: the page says paid, with its ID. */
+  async function paidTxid(page: Page): Promise<string> {
     const paid = view(page).getByTestId('passkey-ocp-paid');
     await expect(paid).toBeVisible({ timeout: 120_000 });
     const [txid] = /[0-9a-f]{64}/.exec(await paid.innerText()) ?? [];
     expect(await mempoolTxids()).toContain(txid);
+    return txid as string;
+  }
+
+  /** From the desk through the history to the page of the one payment on its way, and there to its state. */
+  async function reopenFromTransaction(page: Page, txid: string): Promise<void> {
+    const row = paymentRow(page);
+    await reloadUntilShown(page, row);
+    await row.click();
+    const reopen = page.getByRole('button', { name: 'Show the state of this payment', exact: true });
+    await expect(reopen).toBeVisible({ timeout: 30_000 });
+    // With opaque links the address names no txid; the page does in either form.
+    await expect(page).toHaveURL(paymentPageUrl(await historyForm(ENV), txid));
+    await expect(page.getByText(txid, { exact: true })).toBeVisible();
+    await reopen.click();
+  }
+
+  test('3. a scanned payment link paid on the Bitcoin network', async ({ page }) => {
+    test.setTimeout(600_000);
+    const { link, review } = await reviewOnChain(page, 'ocp-bitcoin');
+    await confirm(review);
+    const txid = await paidTxid(page);
     const quotes = await waitFor(
       'the DFX API to keep the transaction on the quote',
       () => queryRows<{ txId: string }>(`SELECT "txId" FROM payment_quote WHERE "paymentId" = $1`, [link.paymentId]),
@@ -298,10 +344,89 @@ test.describe('OpenCryptoPay of the passkey wallet on the regtest chain', () => 
     expect(quotes.map((row) => row.txId)).toContain(txid);
   });
 
+  test('4. a paid link opened again from the page of its transaction after a reload', async ({ page }) => {
+    test.setTimeout(600_000);
+    const { accountId, review } = await reviewOnChain(page, 'ocp-reopened');
+    await confirm(review);
+    const txid = await paidTxid(page);
+    await view(page).getByRole('button', { name: 'Done', exact: true }).click();
+    await expectDesk(page);
+
+    // The text of the link is gone with the page. The wallet stays open only with both switches of the reload.
+    const reloadOn = followAppSwitch('walletReload') && (await walletApiFeatureOn('sessionReloadSecret'));
+    await page.reload();
+    if (!reloadOn) {
+      await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 60_000 });
+      await loginWallet(page);
+    }
+    await expectDesk(page);
+    await reopenFromTransaction(page, txid);
+    await expect(page.getByTestId('passkey-ocp-paid')).toContainText(txid, { timeout: 30_000 });
+    // It is only shown: nothing is paid a second time.
+    await expect(page.getByRole('button', { name: 'Get a new offer', exact: true })).toHaveCount(0);
+
+    // The way back leads to the transaction it was opened from: the arrow of the glass design, Done without it.
+    await page.getByRole('button', { name: glassOn() ? 'Back' : 'Done', exact: true }).click();
+    await expect(page.getByTestId('passkey-ocp-paid')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Show the state of this payment', exact: true })).toBeVisible();
+    await expect(page).toHaveURL(paymentPageUrl(await historyForm(ENV), txid));
+    await expect(page.getByText(txid, { exact: true })).toBeVisible();
+    expect((await outbox(accountId)).map((row) => row.txid)).toEqual([txid]);
+  });
+
+  test('5. the bitcoin of a payment taken back after its outcome stayed unknown', async ({ page }) => {
+    test.setTimeout(600_000);
+    const { accountId, review } = await reviewOnChain(page, 'ocp-recovered');
+    // The node takes this one transaction for one that pays too little: the DFX API's broadcast fails after it claimed
+    // the quote, and its answer does not say whether the transaction is out (DFX_REFUSED_BEFORE_BROADCAST of wallet-api).
+    const txid = (await preparedPayments(accountId)).at(-1)?.txid as string;
+    await bitcoinRpc('prioritisetransaction', [txid, 0, -1_000_000]);
+    await confirm(review);
+    await expect(view(page).getByTestId('passkey-ocp-unknown')).toBeVisible({ timeout: 120_000 });
+    await expect(view(page).getByRole('button', { name: 'Get a new offer', exact: true })).toHaveCount(0);
+    await expect(view(page).getByRole('button', { name: 'Take the bitcoin back', exact: true })).toHaveCount(0);
+    expect(await mempoolTxids()).not.toContain(txid);
+
+    // An hour without a hand-over later (HANDOVER_SETTLE_SQL of wallet-api) the bitcoin may be taken back.
+    const moved = await walletDb(
+      `UPDATE btc_outgoing_transaction
+          SET handover_sent_at = handover_sent_at - interval '2 hours', handover_until = LEAST(handover_until, now())
+        WHERE wallet_account_id = $1 AND txid = $2 AND status = 'queued' AND handover_sent_at IS NOT NULL
+        RETURNING txid`,
+      [accountId, txid],
+      ENV,
+    );
+    expect(moved).toEqual([{ txid }]);
+    await view(page).getByRole('button', { name: 'Done', exact: true }).click();
+    await expectDesk(page);
+    await reopenFromTransaction(page, txid);
+    await page.getByRole('button', { name: 'Take the bitcoin back', exact: true }).click();
+    const recovery = page.getByTestId('passkey-ocp-review');
+    await expect(recovery).toContainText('Your bitcoin goes back to an address of your own wallet.', {
+      timeout: 60_000,
+    });
+    await confirm(recovery);
+    const progress = page.getByTestId('passkey-ocp-progress');
+    await expect(progress).toHaveText('Your bitcoin is on its way back to your wallet…', { timeout: 60_000 });
+    const sent = await waitFor(
+      'the transaction that takes the bitcoin back to be broadcast',
+      () => outbox(accountId),
+      (rows) => rows.some((row) => row.replaces_txid === txid && row.status === 'broadcast'),
+    );
+    const back = sent.find((row) => row.replaces_txid === txid)?.txid;
+    expect(await mempoolTxids()).toContain(back);
+    await mineBlocks(1);
+    await expect(page.getByTestId('passkey-ocp-recovered')).toContainText(
+      'Your bitcoin is back in your wallet. The merchant was not paid.',
+      { timeout: 120_000 },
+    );
+    expect(await mempoolTxids()).not.toContain(txid);
+  });
+
   // STG's profile offers one network, BitcoinRegtest, which only a build of the test switch set pays on
   // (CONTRIBUTING.md, "The switch set of a run"); elsewhere the case is not declared.
   if (runSwitchSet() === 'test') {
-    test('4. with the feature off no payment link is read, and a scanned Bitcoin address is paid as before', async ({
+    test('6. with the feature off no payment link is read, and a scanned Bitcoin address is paid as before', async ({
       page,
     }) => {
       test.setTimeout(600_000);

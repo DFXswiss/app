@@ -7,9 +7,10 @@ import { isWalletFeatureEnabled } from './passkey-wallet-features';
 // Live updates of the open passkey wallet (switch walletLiveUpdates, src/config/features/). wallet-api pushes an event
 // whenever the data of the session changes (GET /v1/wallet/events, its feature liveUpdates): a payment in the mempool,
 // a confirmation, a replacement, a dropped payment, a new entry of the DFX account history, the state of an outgoing
-// payment. Every event raises the live version below, and every screen of the open wallet that shows wallet-api data
+// payment. Each of these raises the live version below, and every screen of the open wallet that shows wallet-api data
 // (the desk with its account, outgoing payments, history and portfolio, and the transaction pages) loads its data again
-// in the background when it changes, keeping what it shows until the answer is in.
+// in the background when it changes, keeping what it shows until the answer is in. The event `assets`, a new price or
+// history of assets, loads only the page of such an asset (publishAssetChange below).
 //
 // An event names what changed (`{"kinds":["spark"]}`). The kind `spark` (the Spark wallet: an incoming transfer, the
 // balance, a payment, a send, an invoice, a comparison with the Spark network) does not raise the live version: it tells
@@ -25,9 +26,14 @@ import { isWalletFeatureEnabled } from './passkey-wallet-features';
 // sends a heartbeat every 15 s) count as a dead stream. Only while the stream is down does the wallet load every 60 s:
 // a safety net that no page depends on (the reconnect delivers what was missed), and news it finds before an event did
 // is logged as a defect of the event path (noteNews).
-// 401 (the session ended) and 403 (wallet-api has the feature off) end the stream for this session. Without wallet-api's
-// feature liveUpdates there is no stream and no poll. With the switch on, the wallet also loads when the window gets the
-// focus and when the tab becomes visible. While the browser is offline nothing of this runs (the offline view sends
+// The page of an asset takes no part in that load (usePushedVersion below): it loads with the events, with `ready` after
+// a reconnect, on focus and when the tab shows or is online again, and says while the stream is down that live updates
+// are interrupted (useLiveInterrupted).
+// 401 (the session ended) and 403 (wallet-api has the feature off) end the stream for this session. After a 401 the
+// screens load once, so their own reads find the end of the session at once and not with the next focus. Where
+// wallet-api's config says that it does not offer liveUpdates there is no stream and no poll; a config that cannot be
+// read opens the stream all the same and is read again. With the switch on, the wallet also loads when the window gets
+// the focus and when the tab becomes visible. While the browser is offline nothing of this runs (the offline view sends
 // nothing): the `offline` event closes the stream and stops the poll, no retry or load starts, and the `online` event
 // opens the stream again with its first delay and loads once.
 
@@ -37,8 +43,12 @@ export const LIVE_FALLBACK_POLL_MS = 60_000;
 export const LIVE_BACKOFF_MIN_MS = 1_000;
 export const LIVE_BACKOFF_MAX_MS = 30_000;
 export const LIVE_STABLE_MS = 30_000;
+// A stream wallet-api ends at its age limit is open again within about a second: only a longer gap is an interruption.
+export const LIVE_INTERRUPTED_AFTER_MS = 3_000;
 
 let liveVersion = 0;
+// How many of these versions only the 60 s load raised.
+let pollLoads = 0;
 const liveListeners = new Set<() => void>();
 
 /** Raised by every (debounced) refresh of the open wallet; screens load their data again when it changes. */
@@ -56,10 +66,14 @@ export function subscribeLiveVersion(listener: () => void): () => void {
 // Whether the current live version comes from the safety poll alone.
 let livePolled = false;
 
-/** Raises the live version at once: every screen of the open wallet loads its data again. */
+/**
+ * Raises the live version at once: every screen of the open wallet loads its data again. `polled`: only the 60 s load
+ * asked for it, which the screens of `usePushedVersion` leave out.
+ */
 export function publishLiveVersion(polled = false): void {
   livePolled = polled;
   liveVersion += 1;
+  if (polled) pollLoads += 1;
   liveListeners.forEach((listener) => listener());
 }
 
@@ -117,6 +131,90 @@ export function accountNews(answer: object): string {
 /** The live version, for a screen that loads its data again when it changes. */
 export function useLiveVersion(): number {
   return useSyncExternalStore(subscribeLiveVersion, getLiveVersion, getLiveVersion);
+}
+
+const getPushedVersion = () => liveVersion - pollLoads;
+
+/**
+ * The live version without the 60 s load, for a screen that must not depend on a timer (CONTRIBUTING.md, hard rule on
+ * events, points 3 and 6). Such a screen shows `useLiveInterrupted`.
+ */
+export function usePushedVersion(): number {
+  return useSyncExternalStore(subscribeLiveVersion, getPushedVersion, getPushedVersion);
+}
+
+// Whether the event stream of the open wallet is down although it should run: no connection for longer than
+// LIVE_INTERRUPTED_AFTER_MS, or refused for this session. A config of wallet-api that cannot be read starts the stream
+// all the same (holdLiveUpdates), so it is judged like any other. The next open stream ends it. A wallet-api that does not offer the stream interrupts nothing.
+let interrupted = false;
+const interruptedListeners = new Set<() => void>();
+
+function setInterrupted(value: boolean): void {
+  if (interrupted === value) return;
+  interrupted = value;
+  interruptedListeners.forEach((listener) => listener());
+}
+
+function subscribeInterrupted(listener: () => void): () => void {
+  interruptedListeners.add(listener);
+  return () => {
+    interruptedListeners.delete(listener);
+  };
+}
+
+const getInterrupted = () => interrupted;
+
+/** Whether live updates are interrupted at the moment, for a screen that says so. */
+export function useLiveInterrupted(): boolean {
+  return useSyncExternalStore(subscribeInterrupted, getInterrupted, getInterrupted);
+}
+
+// News of one asset, beside the live version: a new price or a new history of an asset loads only what shows it, on the
+// page of that asset (passkey-asset-details.tsx), and no other screen. The event `assets` of the stream names them by
+// asset key: {"price":["BTC","ETH"],"history":["ETH"]} (DFXswiss/wallet-api#422, docs/asset-prices.md, "Live event"). It
+// goes to every open wallet about once a minute and carries no price. A wallet-api without it sends none; what a broken
+// stream missed comes with the load after its next `ready`.
+export type AssetPart = 'price' | 'history';
+const ASSET_PARTS: readonly AssetPart[] = ['price', 'history'];
+
+const assetVersions = new Map<string, number>();
+const assetListeners = new Set<() => void>();
+const assetPartKey = (asset: string, part: AssetPart) => `${part}:${asset}`;
+
+/** Tells the page of `asset` (wallet-api's asset key) that this part of its data changed: it loads the part again. */
+export function publishAssetChange(asset: string, part: AssetPart): void {
+  const key = assetPartKey(asset, part);
+  assetVersions.set(key, (assetVersions.get(key) ?? 0) + 1);
+  assetListeners.forEach((listener) => listener());
+}
+
+// Hands on the data of one event `assets`. Data of another form names no asset.
+function publishAssetNews(data: string): void {
+  let news: unknown;
+  try {
+    news = JSON.parse(data);
+  } catch {
+    return;
+  }
+  for (const part of ASSET_PARTS) {
+    const assets = (news as Partial<Record<AssetPart, unknown>> | null)?.[part];
+    if (!Array.isArray(assets)) continue;
+    assets.forEach((asset: unknown) => {
+      if (typeof asset === 'string') publishAssetChange(asset, part);
+    });
+  }
+}
+
+function subscribeAssetVersions(listener: () => void): () => void {
+  assetListeners.add(listener);
+  return () => {
+    assetListeners.delete(listener);
+  };
+}
+
+/** The version of one part of an asset, for the page that loads the part again when it changes. */
+export function useAssetVersion(asset: string, part: AssetPart): number {
+  return useSyncExternalStore(subscribeAssetVersions, () => assetVersions.get(assetPartKey(asset, part)) ?? 0);
 }
 
 const sparkListeners = new Set<() => void>();
@@ -206,12 +304,29 @@ type Timer = ReturnType<typeof setTimeout>;
  * on focus and visibility. Returns the stop, which ends everything it started.
  */
 export function startLiveUpdates(token: string, stream: boolean): () => void {
+  return createLiveUpdates(token, stream).stop;
+}
+
+interface LiveUpdates {
+  stop: () => void;
+  /**
+   * Opens the stream of live updates that started without it; a load that is pending stays pending. Does nothing while
+   * the stream is on, and after wallet-api refused it for this session (401, 403).
+   */
+  openStream: () => void;
+  /** Ends the stream and its safety poll: wallet-api does not offer it. A load that is pending stays pending. */
+  closeStream: () => void;
+}
+
+function createLiveUpdates(token: string, stream: boolean): LiveUpdates {
   let stopped = false;
   // No stream: wallet-api does not offer it, or refused it for this session (401, 403).
   let streamOff = !stream;
+  let refused = false;
   let connection: AbortController | undefined;
   let failures = 0;
   let refreshTimer: Timer | undefined;
+  let interruptedTimer: Timer | undefined;
   let retryTimer: Timer | undefined;
   let heartbeatTimer: Timer | undefined;
   let pollTimer: ReturnType<typeof setInterval> | undefined;
@@ -234,6 +349,15 @@ export function startLiveUpdates(token: string, stream: boolean): () => void {
   }
   const refresh = () => load(false);
 
+  function armInterrupted(): void {
+    interruptedTimer ??= setTimeout(() => setInterrupted(true), LIVE_INTERRUPTED_AFTER_MS);
+  }
+
+  function disarmInterrupted(): void {
+    clearTimeout(interruptedTimer);
+    interruptedTimer = undefined;
+  }
+
   function stopPoll(): void {
     clearInterval(pollTimer);
     pollTimer = undefined;
@@ -254,6 +378,7 @@ export function startLiveUpdates(token: string, stream: boolean): () => void {
     clearTimeout(retryTimer);
     retryTimer = undefined;
     clearTimeout(heartbeatTimer);
+    disarmInterrupted();
     const current = connection;
     connection = undefined;
     setStreamOpen(false);
@@ -276,13 +401,22 @@ export function startLiveUpdates(token: string, stream: boolean): () => void {
     clearTimeout(heartbeatTimer);
     if (error instanceof WalletStreamRefused && (error.status === 401 || error.status === 403)) {
       streamOff = true;
+      refused = true;
       stopPoll();
+      disarmInterrupted();
+      setInterrupted(true);
+      // No event will tell the screens that the session ended: their own reads have to find out now.
+      if (error.status === 401) refresh();
       return;
     }
     const stable = openedAt !== undefined && Date.now() - openedAt > LIVE_STABLE_MS;
     if (stable) failures = 0;
     // A stream the lost network broke: the `online` event opens it again.
-    if (!online()) return;
+    if (!online()) {
+      disarmInterrupted();
+      return;
+    }
+    armInterrupted();
     startPoll();
     // A stable stream (wallet-api ends each after a while) is opened again at once; only a stream that did not last
     // waits, so streams that end each other, such as those of too many devices, never spin.
@@ -296,17 +430,26 @@ export function startLiveUpdates(token: string, stream: boolean): () => void {
     connection = current;
     let openedAt: number | undefined;
     armHeartbeat(current);
+    armInterrupted();
     openWalletEventStream(token, {
       signal: current.signal,
       onOpen: () => {
         if (connection !== current) return;
         openedAt = Date.now();
         stopPoll();
+        disarmInterrupted();
+        setInterrupted(false);
         setStreamOpen(true);
       },
       onActivity: () => armHeartbeat(current),
       onEvent: ({ event, data }) => {
-        if (connection !== current || (event !== 'ready' && event !== 'changed')) return;
+        if (connection !== current) return;
+        if (event === 'assets') {
+          // At once: wallet-api has already merged the news of 100 ms.
+          publishAssetNews(data);
+          return;
+        }
+        if (event !== 'ready' && event !== 'changed') return;
         const kinds = event === 'changed' ? changedKinds(data) : undefined;
         if (kinds === undefined || kinds.includes(SPARK_KIND)) publishSparkEvent();
         if (kinds === undefined || kinds.some((kind) => kind !== SPARK_KIND)) refresh();
@@ -347,41 +490,129 @@ export function startLiveUpdates(token: string, stream: boolean): () => void {
   window.addEventListener('online', onOnline);
   connect();
 
+  return {
+    stop: () => {
+      stopped = true;
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('focus', refresh);
+      window.removeEventListener('offline', onOffline);
+      window.removeEventListener('online', onOnline);
+      disconnect();
+      setInterrupted(false);
+      stopPoll();
+      clearTimeout(refreshTimer);
+      refreshTimer = undefined;
+    },
+    openStream: () => {
+      if (stopped || refused || !streamOff) return;
+      streamOff = false;
+      failures = 0;
+      connect();
+    },
+    closeStream: () => {
+      if (stopped) return;
+      // wallet-api answered that it has no stream: nothing is interrupted, also after a stream that was down or refused.
+      setInterrupted(false);
+      if (streamOff) return;
+      streamOff = true;
+      disconnect();
+      stopPoll();
+    },
+  };
+}
+
+// wallet-api's config as the caller reads it; undefined where the client has no such call.
+type LoadConfig = () => Promise<object> | undefined;
+
+/**
+ * Reads wallet-api's config until it answers and hands the answer over once. A read that failed calls `onFailure` and is
+ * repeated like a stream that failed (liveRetryDelay), only while the tab is visible and the browser online; the tab that
+ * shows again and the `online` event read at once, with the first delay after it. A config refused with 401 or 403 (the
+ * session ended) and a client without the call are no such failure and are not read again. Returns the stop.
+ */
+function readConfig(load: LoadConfig, onConfig: (config: object) => void, onFailure: () => void): () => void {
+  // The config answered, or will not, or nobody waits for it any more: nothing reads it again.
+  let settled = false;
+  let reading = false;
+  let failures = 0;
+  let retryTimer: Timer | undefined;
+
+  const idle = () => document.visibilityState === 'hidden' || navigator.onLine === false;
+
+  function read(): void {
+    if (settled || reading || retryTimer !== undefined) return;
+    reading = true;
+    Promise.resolve()
+      .then(load)
+      .then(
+        (config) => {
+          reading = false;
+          if (settled) return;
+          settled = true;
+          if (config !== undefined) onConfig(config);
+        },
+        (error: unknown) => {
+          reading = false;
+          const status = (error as { statusCode?: unknown } | undefined)?.statusCode;
+          if (status === 401 || status === 403) settled = true;
+          if (settled) return;
+          onFailure();
+          // A hidden tab and a browser without network send nothing: their events below read again.
+          if (idle()) return;
+          retryTimer = setTimeout(() => {
+            retryTimer = undefined;
+            read();
+          }, liveRetryDelay(failures));
+          failures += 1;
+        },
+      );
+  }
+
+  // The tab shows again or the network is back. A tab that hides and a browser that goes offline drop the pending read.
+  function wake(): void {
+    clearTimeout(retryTimer);
+    retryTimer = undefined;
+    if (idle()) return;
+    failures = 0;
+    read();
+  }
+
+  document.addEventListener('visibilitychange', wake);
+  window.addEventListener('online', wake);
+  window.addEventListener('offline', wake);
+  read();
   return () => {
-    stopped = true;
-    document.removeEventListener('visibilitychange', onVisibility);
-    window.removeEventListener('focus', refresh);
-    window.removeEventListener('offline', onOffline);
-    window.removeEventListener('online', onOnline);
-    disconnect();
-    stopPoll();
-    clearTimeout(refreshTimer);
-    refreshTimer = undefined;
+    settled = true;
+    document.removeEventListener('visibilitychange', wake);
+    window.removeEventListener('online', wake);
+    window.removeEventListener('offline', wake);
+    clearTimeout(retryTimer);
   };
 }
 
 // The running live updates by session token, with the number of screens that hold them: the open wallet and a page that
-// follows a payment share one stream (wallet-api keeps five per account).
+// follows a payment share one stream (wallet-api keeps five per account) and one read of the config.
 const running = new Map<string, { users: number; stop: () => void }>();
 
-function holdLiveUpdates(token: string, loadConfig: () => Promise<object>): () => void {
+function holdLiveUpdates(token: string, loadConfig: LoadConfig): () => void {
   let entry = running.get(token);
   if (entry === undefined) {
-    let stop: (() => void) | undefined;
-    let cancelled = false;
-    Promise.resolve()
-      .then(loadConfig)
-      // Without an answer the stream itself is asked: it is opened again until wallet-api answers, and a wallet-api with
-      // the feature off refuses it with 403. A failed read of the config never leaves a page without events.
-      .then(liveUpdatesOffered, () => true)
-      .then((stream) => {
-        if (!cancelled) stop = startLiveUpdates(token, stream);
-      });
+    // Started before the config is asked for: a return to the page while the config has not answered yet is not lost. Its
+    // answer never replaces these live updates (a load they have pending is not dropped); it only opens or closes the
+    // stream in them. After a config that failed the stream itself is asked at once: it is opened again until wallet-api
+    // answers, and a wallet-api with the feature off refuses it with 403. So a failed read of the config never leaves a
+    // page without events; the config is read on, and its answer decides.
+    const live = createLiveUpdates(token, false);
+    const stopConfig = readConfig(
+      loadConfig,
+      (config) => (liveUpdatesOffered(config) ? live.openStream() : live.closeStream()),
+      live.openStream,
+    );
     entry = {
       users: 0,
       stop: () => {
-        cancelled = true;
-        stop?.();
+        stopConfig();
+        live.stop();
       },
     };
     running.set(token, entry);
@@ -398,7 +629,11 @@ function holdLiveUpdates(token: string, loadConfig: () => Promise<object>): () =
 
 /**
  * Runs the live updates while the wallet session `token` is open (unlocked) and the switch walletLiveUpdates is on. The
- * stream runs unless wallet-api's config says that it does not offer it. Several screens of one session share it.
+ * refresh on focus, visibility and network runs from the start, before the config answers; the stream runs when
+ * wallet-api's config offers it, and from the moment a read of the config failed, unless a later answer of the config says
+ * that wallet-api does not offer it (readConfig reads it again until it answers). The `ready` of the stream loads once, so
+ * that what happened meanwhile is not missed. Several screens of one session share all of it. A config that cannot be
+ * read therefore interrupts nothing by itself: the stream it starts says whether live updates run.
  */
 export function usePasskeyLiveUpdates(token: string | undefined): void {
   const walletApi = useWalletApi(token);
@@ -407,6 +642,9 @@ export function usePasskeyLiveUpdates(token: string | undefined): void {
 
   useEffect(() => {
     if (token === undefined || !FeatureFlags.walletLiveUpdates) return undefined;
-    return holdLiveUpdates(token, () => walletApiRef.current.getConfig());
+    return holdLiveUpdates(token, () => {
+      const api = walletApiRef.current as Partial<typeof walletApi> | undefined;
+      return api?.getConfig?.();
+    });
   }, [token]);
 }
