@@ -133,9 +133,17 @@ jest.mock('../components/url-login-gate', () => ({
 }));
 
 // wallet-api's confirmation of the address; the wait for it has its own tests (passkey-login-proof.test.ts).
+const mockRequestChallenge = jest.fn();
 const mockRequestLoginProof = jest.fn();
 jest.mock('../components/home/wallet/wallet-client', () => ({
+  requestLoginProofChallenge: (...args: unknown[]) => mockRequestChallenge(...args),
   requestLoginProof: (...args: unknown[]) => mockRequestLoginProof(...args),
+}));
+// The signer of the address, which @dfx.swiss/wallet does not export yet.
+let mockHasSigner = true;
+jest.mock('../components/home/wallet/passkey-address-proof', () => ({
+  ...jest.requireActual('../components/home/wallet/passkey-address-proof'),
+  addressProofSigner: () => (mockHasSigner ? () => 'address-signature' : undefined),
 }));
 
 import { Blockchain } from '@dfx.swiss/react';
@@ -1486,9 +1494,23 @@ describe('WalletContextProvider public API', () => {
       // the last argument of the app's own sign-in call
       const sentSignature = () => mockAuthenticateWithChallenge.mock.calls[0]?.[13];
 
+      const CHALLENGE = 'ab'.repeat(32);
+
       beforeEach(() => {
-        setOpenPasskey({ token: 'wallet-token', bitcoinNetwork: 'regtest' });
+        mockHasSigner = true;
+        setOpenPasskey({
+          token: 'wallet-token',
+          accountId: 'account-1',
+          keys: {} as never,
+          bitcoinNetwork: 'regtest',
+        });
         mockGetSignInfo.mockResolvedValue(SIGNAL);
+        mockRequestChallenge.mockReset();
+        mockRequestChallenge.mockResolvedValue({
+          challenge: CHALLENGE,
+          message: `DFX wallet: prove address\npurpose: dfx-proof\naccount: account-1\naddress: bc1q-login\nchallenge: ${CHALLENGE}`,
+        });
+        mockRequestLoginProof.mockReset();
         mockRequestLoginProof.mockResolvedValue({ signature: SIGNATURE });
       });
 
@@ -1497,7 +1519,9 @@ describe('WalletContextProvider public API', () => {
       it('goes with the sign-in of the passkey wallet without the session', async () => {
         await expect(sent(passkeyWithoutSession)).resolves.toEqual({ wallet: 'WebWallet', walletType: 'WebWallet' });
 
-        expect(mockRequestLoginProof.mock.calls).toEqual([['wallet-token', 'bc1q-login', expect.any(AbortSignal)]]);
+        expect(mockRequestChallenge.mock.calls).toEqual([['wallet-token', 'bc1q-login', expect.any(AbortSignal)]]);
+        const signed = { address: 'bc1q-login', challenge: CHALLENGE, signature: 'address-signature' };
+        expect(mockRequestLoginProof.mock.calls).toEqual([['wallet-token', signed, expect.any(AbortSignal)]]);
         const [address, signature] = mockAuthenticateWithChallenge.mock.calls[0];
         expect([address, signature]).toEqual(['bc1q-login', 'signature']);
         expect(mockAuthenticateWithChallenge.mock.calls[0].slice(11)).toEqual([true, undefined, SIGNATURE]);
@@ -1511,7 +1535,7 @@ describe('WalletContextProvider public API', () => {
       ])('is not asked for with the sign-in %s', async (_name, login, sdkSignIns) => {
         await expect(sent(login)).resolves.toEqual({ wallet: 'WebWallet', walletType: 'WebWallet' });
 
-        expect(mockRequestLoginProof).not.toHaveBeenCalled();
+        expect(mockRequestChallenge).not.toHaveBeenCalled();
         expect(mockAuthenticate).toHaveBeenCalledTimes(sdkSignIns);
         expect(sentSignature()).toBeUndefined();
       });
@@ -1556,7 +1580,7 @@ describe('WalletContextProvider public API', () => {
         mockGetSignInfo.mockResolvedValue({ ...SIGNAL, ...change });
         await sent(passkeyWithoutSession);
 
-        expect(mockRequestLoginProof).not.toHaveBeenCalled();
+        expect(mockRequestChallenge).not.toHaveBeenCalled();
         expect(sentSignature()).toBeUndefined();
       });
 
@@ -1567,7 +1591,7 @@ describe('WalletContextProvider public API', () => {
         mockAppParams = params;
         await sent(passkeyWithoutSession);
 
-        expect(mockRequestLoginProof).not.toHaveBeenCalled();
+        expect(mockRequestChallenge).not.toHaveBeenCalled();
         expect(sentSignature()).toBeUndefined();
       });
 
@@ -1577,7 +1601,7 @@ describe('WalletContextProvider public API', () => {
           await sent((login) =>
             login(type, 'address', Blockchain.BITCOIN, sign(), undefined, undefined, true, undefined, true),
           );
-          expect(mockRequestLoginProof).not.toHaveBeenCalled();
+          expect(mockRequestChallenge).not.toHaveBeenCalled();
           expect(sentSignature()).toBeUndefined();
         },
       );
@@ -1595,7 +1619,9 @@ describe('WalletContextProvider public API', () => {
       });
 
       it.each([
-        ['wallet-api refuses it', () => mockRequestLoginProof.mockRejectedValue({ statusCode: 404 })],
+        ['the wallet has no signer for it', () => (mockHasSigner = false)],
+        ['wallet-api gives no challenge', () => mockRequestChallenge.mockRejectedValue({ statusCode: 404 })],
+        ['wallet-api refuses it', () => mockRequestLoginProof.mockRejectedValue({ statusCode: 403 })],
         ['wallet-api answers none', () => mockRequestLoginProof.mockResolvedValue({})],
         ['no wallet session is open', () => setOpenPasskey(undefined)],
       ])('leaves the sign-in as it was when %s', async (_name, arrange) => {

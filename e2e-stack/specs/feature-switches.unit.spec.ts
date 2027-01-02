@@ -14,7 +14,6 @@ import {
   followInviteSwitches,
   followSwitch,
   followWalletApiFeature,
-  followWebWalletProof,
   followWebWalletType,
   switchEntryPointsOff,
 } from './fixtures/follow-switch';
@@ -195,28 +194,6 @@ test('the wallet type of the passkey sign-in is read from the DFX API, and an an
     'api:webWalletType=on',
     'api:webWalletType=off',
     'api:webWalletType=off',
-  ]);
-  await expect(ask(503, '{}')).rejects.toThrow('GET /v1/auth/signMessage of the DFX API: HTTP 503');
-});
-
-test('whether the DFX API takes the confirmation of wallet-api is read from it, and only a literal true counts', async () => {
-  const ask = (status: number, body: string) =>
-    withServer({ 'GET /v1/auth/signMessage?address=bc1qtest': [status, body] }, async (base) => {
-      process.env.E2E_API_URL = `${base}/`;
-      answer = await followWebWalletProof('bc1qtest');
-    });
-  let answer: boolean | undefined;
-  await ask(200, '{"message":"m","webWalletProof":true}');
-  expect(answer).toBe(true);
-  for (const body of ['{"message":"m","webWalletProof":false}', '{"webWalletProof":"true"}', '{"message":"m"}']) {
-    await ask(200, body);
-    expect(answer).toBe(false);
-  }
-  expect(recorded().map(({ description }) => description)).toEqual([
-    'api:webWalletProof=on',
-    'api:webWalletProof=off',
-    'api:webWalletProof=off',
-    'api:webWalletProof=off',
   ]);
   await expect(ask(503, '{}')).rejects.toThrow('GET /v1/auth/signMessage of the DFX API: HTTP 503');
 });

@@ -1,19 +1,24 @@
+import { addressProofSigner, addressProofText, type AddressProofSigner } from './passkey-address-proof';
 import { getOpenPasskey } from './passkey-session';
 
-// How long the DFX sign-in of the wallet waits for wallet-api's confirmation at most; after that it goes on without it.
+// How long the DFX sign-in of the wallet waits for wallet-api's confirmation at most, over both requests; after that it
+// goes on without it.
 export const LOGIN_PROOF_TIMEOUT_MS = 5_000;
 
+const CHALLENGE_FORMAT = /^[0-9a-f]{64}$/;
 const SIGNATURE_FORMAT = /^0x[0-9a-f]+$/i;
 
 /**
- * wallet-api's confirmation that `address` belongs to the open wallet account, a signature as hex with 0x
- * (requestLoginProof of wallet-client.ts), for the one DFX sign-in that follows. It is only handed on: never kept and
- * never logged. Undefined without an open wallet session, after any failure, for an answer without such a signature and
- * after LOGIN_PROOF_TIMEOUT_MS; it never rejects, so the sign-in goes on without it.
+ * wallet-api's confirmation that `address` belongs to the open wallet account, a signature as hex with 0x, for the one
+ * DFX sign-in that follows: wallet-api answers a challenge, the key of the address signs the text with it on this device,
+ * and wallet-api answers the confirmation for that signature. It is only handed on: never kept and never logged.
+ * Undefined without a signer, without an open wallet session that names its account, after any failure and after
+ * LOGIN_PROOF_TIMEOUT_MS; it never rejects and never repeats a request, so the sign-in goes on without it.
  */
 export async function loginProof(address: string): Promise<string | undefined> {
-  const token = getOpenPasskey()?.token;
-  if (!token) return undefined;
+  const sign = addressProofSigner();
+  const { token, accountId } = getOpenPasskey() ?? {};
+  if (!sign || !token || !accountId) return undefined;
 
   const end = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -23,12 +28,34 @@ export async function loginProof(address: string): Promise<string | undefined> {
       resolve(undefined);
     }, LOGIN_PROOF_TIMEOUT_MS);
   });
-  const asked = import('./wallet-client')
-    .then(({ requestLoginProof }) => requestLoginProof(token, address, end.signal))
-    .then((answer) => {
-      const signature = (answer as { signature?: unknown } | null | undefined)?.signature;
-      return typeof signature === 'string' && SIGNATURE_FORMAT.test(signature) ? signature : undefined;
-    })
-    .catch(() => undefined);
+  const asked = confirmedAddress(sign, token, accountId, address, end.signal).catch(() => undefined);
   return Promise.race([asked, late]).finally(() => clearTimeout(timer));
+}
+
+async function confirmedAddress(
+  sign: AddressProofSigner,
+  token: string,
+  accountId: string,
+  address: string,
+  signal: AbortSignal,
+): Promise<string | undefined> {
+  const { requestLoginProof, requestLoginProofChallenge } = await import('./wallet-client');
+  const asked = (await requestLoginProofChallenge(token, address, signal)) as
+    { challenge?: unknown; message?: unknown } | null | undefined;
+  const challenge = asked?.challenge;
+  if (typeof challenge !== 'string' || !CHALLENGE_FORMAT.test(challenge)) return undefined;
+
+  // The wallet signs only the text it built itself, and only while wallet-api names the very same one.
+  const text = addressProofText(accountId, address, challenge);
+  if (asked?.message !== text) return undefined;
+
+  // A wallet that was locked or changed meanwhile, or a sign-in that no longer waits, signs nothing.
+  const open = getOpenPasskey();
+  if (signal.aborted || open?.token !== token || !open.keys) return undefined;
+  const signature = await sign(open.keys, address, text);
+
+  const answer = (await requestLoginProof(token, { address, challenge, signature }, signal)) as
+    { signature?: unknown } | null | undefined;
+  const confirmation = answer?.signature;
+  return typeof confirmation === 'string' && SIGNATURE_FORMAT.test(confirmation) ? confirmation : undefined;
 }

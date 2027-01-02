@@ -11,6 +11,7 @@ import {
   rememberFailedAdd,
   type FailedAdd,
 } from './passkey-account-question';
+import { isWalletProofText } from './passkey-address-proof';
 import { SWAP_ADDRESS_TAKEN } from './passkey-error-text';
 import { walletEnvForHost } from './passkey-host';
 import type { SwapLogin, SwapOrder, SwapOrderRequest } from './passkey-swap';
@@ -157,9 +158,16 @@ export function dfxSparkAddress(keys: KeyRing): string {
   return encodeSparkAddress(keys.sparkIdentity().publicKey);
 }
 
+// A text with a title the wallet signs for wallet-api alone (passkey-address-proof.ts) is no login text: the DFX login
+// hands it to no signer.
+function refuseWalletProofText(message: string): void {
+  if (isWalletProofText(message)) throw new Error(DFX_LOGIN_MISMATCH);
+}
+
 // The SDK signs only the DFX login text of this very address, on this device; the key stays in the ring. The env is the
 // one the ring was opened with (same host mapping as wallet-client).
 async function signLogin(keys: KeyRing, family: SwapLogin, address: string, message: string): Promise<string> {
+  refuseWalletProofText(message);
   const signer = new LoginAutoSigner(keys, walletEnvForHost(window.location.hostname));
   try {
     return await signer.sign(family, address, message);
@@ -212,6 +220,7 @@ export function evmLogin(keys: KeyRing): EvmLogin {
     address,
     loginAddress: dfxLoginAddress(keys),
     signLogin: (message) => {
+      refuseWalletProofText(message);
       try {
         return new LoginAutoSigner(keys, walletEnvForHost(window.location.hostname)).sign('evm', address, message);
       } catch (error) {

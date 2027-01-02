@@ -442,6 +442,21 @@ describe('usePasskeyDfxAccount', () => {
     expect(mockSign).toHaveBeenCalledWith('bitcoin', LOGIN_ADDRESS, 'some other text');
   });
 
+  // The texts a key of the wallet signs for wallet-api alone (passkey-address-proof.ts).
+  it.each(['DFX wallet: prove address\npurpose: dfx-proof', 'DFX wallet: prove Spark identity\naccount: 1'])(
+    'hands no signer a login text with the title of a wallet proof: %j',
+    async (text) => {
+      mockSign.mockReturnValue('signature');
+      loginSigning(text);
+      const { result } = renderHook(() => usePasskeyDfxAccount());
+      const ring = { evm: () => ({ address: '0xevm' }), bitcoinAddress } as never;
+
+      await expect(result.current.connect(keys, false)).rejects.toThrow(DFX_LOGIN_MISMATCH);
+      expect(() => evmLogin(ring).signLogin(text)).toThrow(DFX_LOGIN_MISMATCH);
+      expect(mockSign).not.toHaveBeenCalled();
+    },
+  );
+
   it('passes any other signer error through unchanged', async () => {
     const other = new Error('ring wiped');
     mockSign.mockRejectedValue(other);

@@ -457,6 +457,7 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
       // the open wallet account, while the DFX API says that it takes it. Only the app's own request can carry it, the one
       // `withoutSession`; the SDK's sign-in has no field for it, so nothing is asked for there. It is asked for before the
       // signature, which the passkey wallet makes on this device at once: a wallet locked during the wait signs nothing.
+      // While @dfx.swiss/wallet has no signer for it (passkey-address-proof.ts), there is none and nothing is asked for.
       const namesWebWallet = webWallet && signInWallet(signInParams(replacesSession), webWallet) === WEB_WALLET_NAME;
       const carriesSignature = namesWebWallet && withoutSession && !addTo;
       const walletSignature = carriesSignature && takesWalletProof(info) ? await loginProof(address) : undefined;

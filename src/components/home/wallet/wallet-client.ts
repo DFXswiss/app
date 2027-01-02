@@ -347,9 +347,26 @@ export function requestSparkRefresh(token: string): Promise<unknown> {
 // wallet-api's confirmation that `address` belongs to the account of the wallet session, which the wallet's DFX sign-in
 // hands to the DFX API (passkey-login-proof.ts). @dfx.swiss/core has no WalletApi method for it, so it goes through the
 // same DfxHttpClient on the same versioned URL, with the session token and below `wallet/`, like walletDataRoutes.
-//   POST wallet/dfx-proof { address } -> { signature }   hex with 0x
-export function requestLoginProof(token: string, address: string, signal: AbortSignal): Promise<unknown> {
-  return walletHttp().request<unknown>({ url: 'wallet/dfx-proof', method: 'POST', data: { address }, token, signal });
+//   POST wallet/dfx-proof/challenge { address } -> { challenge, message, expiresAt }   for one use within 5 minutes
+//   POST wallet/dfx-proof { address, challenge, signature } -> { signature }   sent: the signature of `message` with the
+//        key of the address; answered: the confirmation, hex with 0x
+// Both: 403, 404 (also for a kind of address wallet-api does not confirm), 429, 503.
+export function requestLoginProofChallenge(token: string, address: string, signal: AbortSignal): Promise<unknown> {
+  return walletHttp().request<unknown>({
+    url: 'wallet/dfx-proof/challenge',
+    method: 'POST',
+    data: { address },
+    token,
+    signal,
+  });
+}
+
+export function requestLoginProof(
+  token: string,
+  data: { address: string; challenge: string; signature: string },
+  signal: AbortSignal,
+): Promise<unknown> {
+  return walletHttp().request<unknown>({ url: 'wallet/dfx-proof', method: 'POST', data, token, signal });
 }
 
 // What the reload entry (passkey-reload.ts) needs to be written and removed, without the whole client: the device store,

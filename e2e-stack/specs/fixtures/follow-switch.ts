@@ -103,19 +103,6 @@ export async function followWebWalletType(address: string): Promise<'WebWallet' 
 }
 
 /**
- * Whether the DFX API takes wallet-api's confirmation of the address with the sign-in of the passkey wallet:
- * `webWalletProof` of GET /v1/auth/signMessage, read as the app reads it (src/util/wallet-type-capability.util.ts: only a
- * literal true counts, an API without the field is off). Recorded as `api:webWalletProof=on|off`.
- */
-export async function followWebWalletProof(address: string): Promise<boolean> {
-  const base = (process.env.E2E_API_URL ?? 'http://api:3000').replace(/\/$/, '');
-  const response = await fetch(`${base}/v1/auth/signMessage?address=${encodeURIComponent(address)}`);
-  if (response.status !== 200) throw new Error(`GET /v1/auth/signMessage of the DFX API: HTTP ${response.status}`);
-  const { webWalletProof } = (await response.json()) as { webWalletProof?: unknown };
-  return record('api:webWalletProof', webWalletProof === true);
-}
-
-/**
  * Whether the DFX API takes support tickets of the type SecurityIssue: `capabilities.canCreateSecurityIssue` of its
  * GET /v2/user, read as the app reads it (src/util/customer-kyc-capability.util.ts: only a literal true counts, a DFX API
  * without the field is off). Recorded as `api:canCreateSecurityIssue=on|off`.
