@@ -603,6 +603,49 @@ test.describe('Run mode in the browser (local stand-in)', () => {
     }
   });
 
+  test('a failed test whose page no longer answers keeps the stack of its script, the processor time and the read without an end', async () => {
+    test.setTimeout(180_000);
+    const result = await runStandIn({
+      standIn,
+      specs: { 'silent-page.check.ts': true },
+      allowed: [
+        ...standInReads(standIn.host),
+        { method: 'GET', host: standIn.host, path: '/static/js/*', why: 'the script files of the stand-in build' },
+      ],
+    });
+    expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(1);
+    const evidenceFiles = pathsBelow(result.outputDir).filter((file) => path.basename(file) === EVIDENCE_FILE);
+    expect(evidenceFiles, `evidence files in ${result.outputDir}`).toHaveLength(1);
+    const evidence = JSON.parse(fs.readFileSync(evidenceFiles[0], 'utf8')) as FailureEvidence;
+    expect(evidence.pages).toHaveLength(1);
+    const [page] = evidence.pages;
+    // The page gave no answer, so nothing could be read in it.
+    expect(page).toMatchObject({ state_error: 'no answer within 3000 ms', in_page_url: null, headings: null });
+    // Each stop of its script found it in the function that never returns: the script file of the build the run
+    // delivered, the function's line there, and its name.
+    const spinning = new RegExp(
+      `^${standIn.url.replace(/\./g, '\\.')}/static/js/main\\.0a1b2c3d\\.js:2:\\d+ spinForEver$`,
+    );
+    expect(page.silent?.stacks).toHaveLength(3);
+    for (const stack of page.silent?.stacks ?? []) expect(stack?.[0], JSON.stringify(stack)).toMatch(spinning);
+    // Its renderer computes: most of the measured second is processor time.
+    expect(page.silent?.cpu_sample_ms).toBe(1000);
+    expect(page.silent?.renderer_cpu_ms?.[0], JSON.stringify(page.silent)).toBeGreaterThan(300);
+    // The read the page started and never took the answer of: the browser reported its start and no end.
+    const read = `${standIn.url}/[removed]/[removed]?feature=[removed]`;
+    const open = (page.requests_without_end ?? []).filter((request) => request.url === read);
+    expect(open, JSON.stringify(page.requests_without_end)).toHaveLength(1);
+    expect(open[0].method).toBe('GET');
+    expect(open[0].events[0].event).toBe('requestWillBeSent');
+    expect(open[0].events.map((event) => event.event)).not.toContain('loadingFinished');
+    // The guard answered every request and the browser refused none; the refusals were watched.
+    expect(evidence.fulfils_refused).toBeUndefined();
+    expect(evidence.fulfils_unwatched).toBeUndefined();
+    // The log carries the same on the page's line.
+    const line = result.lines.find((entry) => entry.type === 'failure-evidence');
+    expect(line?.silent).toEqual(page.silent);
+  });
+
   test('a spec reaches only the listed members of its fixtures: _innerFetch is refused and its write never leaves', async () => {
     test.setTimeout(180_000);
     standIn.hits.length = 0;

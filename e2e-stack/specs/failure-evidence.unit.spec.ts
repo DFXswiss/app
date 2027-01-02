@@ -15,7 +15,11 @@
  * what it knows from the page, keeps the first and the newest navigations within its limit and counts the rest; the
  * evidence of a page names the address Playwright holds and the one the page reads, also when they differ, and its
  * picture, and says why for a page that is closed or does not answer; the file stays within its limit; and the log
- * lines carry the same.
+ * lines carry the same. And of the probe of a page (a stand-in DevTools session): a request without an end is listed
+ * with the browser's events and nothing else of them, one that ended is not; a page that does not answer gets the
+ * stack of its script (address, line, column, and a name only for a delivered file of the build) and the processor
+ * time of the renderers, an answering page neither; a stop nobody asked for is resumed; and an answer the browser
+ * refused is kept with a fixed reason while the command, its result and its error pass unchanged.
  */
 
 import { EventEmitter } from 'events';
@@ -44,12 +48,19 @@ import {
   OTHER_ORIGIN,
   OTHER_SCRIPT,
   pageEvidence,
+  PageProbe,
+  RefusedFulfils,
+  rendererCpu,
+  REQUESTS_WRITTEN,
   routeWords,
   scriptAddress,
   stackFrames,
   TEST_STATUSES,
   UNKNOWN_TITLE,
   UNREADABLE_ADDRESS,
+  fulfilRefusal,
+  MAX_REFUSALS,
+  watchFulfils,
   watchNavigations,
   type EvidencePage,
   type FailureEvidence,
@@ -571,7 +582,11 @@ test.describe('the recording in memory', () => {
     // Another recorder (another page) was delivered nothing: it writes no script address at all.
     const other = new NavigationRecorder();
     other.fromPage({ kind: 'pushState', href: `${APP}/buy`, stack: recorder.recorded[0].stack }, NOW);
-    expect(other.reduced(KNOWS)[0].stack).toEqual([`${OTHER_SCRIPT}:1:2345`, `${OTHER_SCRIPT}:9:87`, `${OTHER_SCRIPT}:2:3`]);
+    expect(other.reduced(KNOWS)[0].stack).toEqual([
+      `${OTHER_SCRIPT}:1:2345`,
+      `${OTHER_SCRIPT}:9:87`,
+      `${OTHER_SCRIPT}:2:3`,
+    ]);
     expect(JSON.stringify(recorder.reduced(KNOWS))).not.toContain(SECRET);
     expect(JSON.stringify(recorder.reduced())).not.toContain(SECRET);
   });
@@ -682,7 +697,11 @@ test.describe('the recording in memory', () => {
     page.emit('response', { url: () => main, status: () => 200 });
     page.emit('response', null);
     expect([...recorder.scripts]).toEqual([main]);
-    recorder.fromPage({ kind: 'pushState', href: `${APP}/buy`, stack: `Error\n at w (x:1:1)\n at a (${main}:1:2)\n at b (${missing}:3:4)` });
+    recorder.fromPage({
+      kind: 'pushState',
+      href: `${APP}/buy`,
+      stack: `Error\n at w (x:1:1)\n at a (${main}:1:2)\n at b (${missing}:3:4)`,
+    });
     expect(recorder.reduced(KNOWS)[0].stack).toEqual([`${main}:1:2`, `${OTHER_SCRIPT}:3:4`]);
   });
 
@@ -780,7 +799,18 @@ test.describe('the evidence of a page', () => {
     expect(evidence.headings_unknown).toBe(DATA_HEADINGS.length + 2);
     const lines = evidenceRecords({ test: 't', status: 'failed', time: 'now', pages: [evidence] });
     const written = JSON.stringify(evidence) + JSON.stringify(lines);
-    for (const word of ['Erika', 'Mustermann', SECRET, 'statement', "12'500", 'CH93', '0076', 'Hello', 'someone', 'xxx']) {
+    for (const word of [
+      'Erika',
+      'Mustermann',
+      SECRET,
+      'statement',
+      "12'500",
+      'CH93',
+      '0076',
+      'Hello',
+      'someone',
+      'xxx',
+    ]) {
       expect(written, word).not.toContain(word);
     }
     // With no translation file known, every heading is unknown.
@@ -982,5 +1012,310 @@ test.describe('the evidence file and the log lines', () => {
         time: '2027-01-01T18:23:03.000Z',
       },
     ]);
+  });
+
+  test('a refused answer is a line of its own, and stays in the file', () => {
+    const refused = [{ time: '2027-01-01T18:23:02.000Z', reason: 'invalid header' }];
+    const kept = { ...evidence(1), fulfils_refused: refused };
+    expect(evidenceRecords(kept).pop()).toEqual({ type: 'fulfil-refused', ...refused[0] });
+    expect(JSON.parse(fitEvidence(kept)).fulfils_refused).toEqual(refused);
+    expect(evidenceRecords(evidence(1)).some((line) => line.type === 'fulfil-refused')).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// A stand-in DevTools session: the probe of a page, the processor time of the renderers, and a refused answer
+// ---------------------------------------------------------------------------------------------------------------------
+
+const MAIN = `${APP}/static/js/main.0a1b2c3d.js`;
+
+/** A call frame as the debugger reports it, with what the probe must never read: the scopes and their values. */
+function frame(functionName: string, scriptId: string, lineNumber: number, columnNumber: number): unknown {
+  return {
+    callFrameId: `frame-${SECRET}`,
+    functionName,
+    url: `${APP}/?session=${SECRET}`,
+    location: { scriptId, lineNumber, columnNumber },
+    scopeChain: [{ type: 'local', object: { description: `Erika ${SECRET}` } }],
+    this: { type: 'object', description: `Erika ${SECRET}` },
+  };
+}
+
+class StandInSession extends EventEmitter {
+  sent: string[] = [];
+  /** What `Debugger.pause` does: report a stop with these frames, or nothing (a page that runs no script). */
+  frames: unknown[] | null = null;
+  refuse: string | null = null;
+
+  send(method: string): Promise<unknown> {
+    this.sent.push(method);
+    if (method === this.refuse) return Promise.reject(new Error(`refused ${SECRET}`));
+    if (method === 'Debugger.pause' && this.frames) {
+      const callFrames = this.frames;
+      setTimeout(() => this.emit('Debugger.paused', { reason: 'other', callFrames }), 5);
+    }
+    return Promise.resolve({});
+  }
+}
+
+async function probed(): Promise<{ probe: PageProbe; session: StandInSession }> {
+  const session = new StandInSession();
+  const probe = new PageProbe();
+  expect(await probe.start(session)).toBe(true);
+  expect(session.sent).toEqual(['Debugger.enable', 'Network.enable']);
+  return { probe, session };
+}
+
+/** What the browser reports about a request, with the parts the probe must never keep. */
+function willBeSent(requestId: string, url: string, method = 'GET', redirectStatus?: number): unknown {
+  return {
+    requestId,
+    request: { url, method, headers: { Authorization: `Bearer ${SECRET}`, Cookie: SECRET }, postData: SECRET },
+    initiator: { type: 'script', url: `${APP}/?session=${SECRET}` },
+    ...(redirectStatus === undefined
+      ? {}
+      : { redirectResponse: { status: redirectStatus, headers: { 'set-cookie': SECRET } } }),
+  };
+}
+
+test.describe('the probe of a page', () => {
+  test('lists a request without an end with the events of the browser, and nothing else of them', async () => {
+    const { probe, session } = await probed();
+    // One that ended, one that failed, one that got its answer but no end, one that was only sent, one redirected.
+    session.emit('Network.requestWillBeSent', willBeSent('1', `${APP}/static/js/main.0a1b2c3d.js`));
+    session.emit('Network.responseReceived', { requestId: '1', response: { status: 200, headers: { a: SECRET } } });
+    session.emit('Network.loadingFinished', { requestId: '1' });
+    session.emit('Network.requestWillBeSent', willBeSent('2', `https://api.example/v1/user/${SECRET}`));
+    session.emit('Network.loadingFailed', { requestId: '2', errorText: 'net::ERR_ABORTED', canceled: true });
+    session.emit(
+      'Network.requestWillBeSent',
+      willBeSent('3', `https://api.example/v1/kyc/${SECRET}?session=${SECRET}`),
+    );
+    session.emit('Network.responseReceivedExtraInfo', {
+      requestId: '3',
+      statusCode: 404,
+      headers: { 'set-cookie': SECRET },
+    });
+    session.emit('Network.responseReceived', { requestId: '3', response: { status: 404, headers: { a: SECRET } } });
+    session.emit('Network.requestWillBeSent', willBeSent('4', `https://other.example/${SECRET}.svg`, 'PROPFIND'));
+    session.emit('Network.requestWillBeSent', willBeSent('5', `${APP}/buy`, 'POST'));
+    session.emit('Network.requestWillBeSent', willBeSent('5', `${APP}/connect?session=${SECRET}`, 'GET', 302));
+    session.emit('Network.loadingFailed', { requestId: '6', errorText: `Erika ${SECRET}` });
+    // An event about a request that ended, or that nobody saw start, opens nothing.
+    session.emit('Network.responseReceivedExtraInfo', { requestId: '1', statusCode: 200 });
+    session.emit('Network.responseReceived', { requestId: '9', response: { status: 200 } });
+
+    const { requests, count } = probe.withoutEnd(KNOWS);
+    expect(count).toBe(3);
+    expect(
+      requests.map((request) => [request.method, request.url, request.events.map((e) => [e.event, e.status])]),
+    ).toEqual([
+      [
+        'GET',
+        `https://api.example/${R}/kyc/${R}?session=${R}`,
+        [
+          ['requestWillBeSent', null],
+          ['responseReceivedExtraInfo', 404],
+          ['responseReceived', 404],
+        ],
+      ],
+      ['OTHER', `${OTHER_ORIGIN}/${R}`, [['requestWillBeSent', null]]],
+      [
+        'GET',
+        `${APP}/connect?session=${R}`,
+        [
+          ['requestWillBeSent', null],
+          ['redirect', 302],
+          ['requestWillBeSent', null],
+        ],
+      ],
+    ]);
+    for (const request of requests)
+      for (const e of request.events) expect(Number.isNaN(Date.parse(e.time))).toBe(false);
+    const failed = probe.failedRequests(KNOWS);
+    const last = (request: { events: Array<{ event: string; error: string | null }> }) => request.events.slice(-1)[0];
+    expect(failed.map((request) => [request.url, last(request).event, last(request).error])).toEqual([
+      [`https://api.example/${R}/${R}/${R}`, 'loadingFailed', 'net::ERR_ABORTED'],
+    ]);
+    expect(JSON.stringify([requests, failed])).not.toContain(SECRET);
+    expect(JSON.stringify([requests, failed])).not.toContain('Erika');
+
+    // An error text that is no name of the browser's list leaves the fixed marker.
+    session.emit('Network.requestWillBeSent', willBeSent('7', `${APP}/buy`));
+    session.emit('Network.loadingFailed', { requestId: '7', errorText: `Erika ${SECRET}` });
+    expect(last(probe.failedRequests(KNOWS).slice(-1)[0]).error).toBe(OTHER_ERROR);
+  });
+
+  test('writes at most its limit of requests and counts the rest', async () => {
+    const { probe, session } = await probed();
+    for (let index = 0; index < REQUESTS_WRITTEN + 5; index += 1) {
+      session.emit('Network.requestWillBeSent', willBeSent(`r${index}`, `${APP}/buy`));
+    }
+    const { requests, count } = probe.withoutEnd(KNOWS);
+    expect(requests).toHaveLength(REQUESTS_WRITTEN);
+    expect(count).toBe(REQUESTS_WRITTEN + 5);
+  });
+
+  test('stops the script of the page for its stack and lets it go on', async () => {
+    const { probe, session } = await probed();
+    session.emit('Debugger.scriptParsed', { scriptId: '7', url: MAIN });
+    session.emit('Debugger.scriptParsed', { scriptId: '8', url: `https://other.example/static/js/main.0a1b2c3d.js` });
+    session.emit('Debugger.scriptParsed', { scriptId: '9', url: `${APP}/?session=${SECRET}` });
+    session.frames = [
+      frame('resolveNested', '7', 1, 649104),
+      frame(`Erika ${SECRET}`, '7', 1, 12),
+      frame('theirs', '8', 4, 2),
+      frame('inline', '9', 0, 0),
+      frame('unknownScript', '77', 3, 3),
+    ];
+    const stacks = await probe.stacks(APP, new Set([MAIN]), 2, 200);
+    const expected = [
+      `${MAIN}:2:649105 resolveNested`,
+      `${MAIN}:2:13`,
+      `${OTHER_SCRIPT}:5:3`,
+      `${OTHER_SCRIPT}:1:1`,
+      `${OTHER_SCRIPT}:4:4`,
+    ];
+    expect(stacks).toEqual([expected, expected]);
+    expect(JSON.stringify(stacks)).not.toContain(SECRET);
+    expect(session.sent.slice(2)).toEqual(['Debugger.pause', 'Debugger.resume', 'Debugger.pause', 'Debugger.resume']);
+
+    // A script the run did not deliver to the page is no script of the build, whatever its address looks like.
+    expect((await probe.stacks(APP, new Set(), 1, 200))[0]?.[0]).toBe(`${OTHER_SCRIPT}:2:649105`);
+  });
+
+  test('a stop without an answer is no stack, and a stop nobody asked for is resumed', async () => {
+    const { probe, session } = await probed();
+    const started = Date.now();
+    expect(await probe.stacks(APP, new Set([MAIN]), 2, 40)).toEqual([null, null]);
+    expect(Date.now() - started).toBeLessThan(2_000);
+    // The stop arrives after the limit, or a page stops itself: nobody waits, so the page goes on at once.
+    const before = session.sent.length;
+    session.emit('Debugger.paused', { reason: 'other', callFrames: [] });
+    expect(session.sent.slice(before)).toEqual(['Debugger.resume']);
+    // Unless the guard stops the page itself.
+    probe.keepPauses();
+    session.emit('Debugger.paused', { reason: 'other', callFrames: [] });
+    expect(session.sent.slice(before)).toEqual(['Debugger.resume']);
+  });
+
+  test('a session that cannot be enabled leaves a probe that knows nothing and never throws', async () => {
+    const session = new StandInSession();
+    session.refuse = 'Debugger.enable';
+    const probe = new PageProbe();
+    expect(await probe.start(session)).toBe(false);
+    expect(await probe.stacks(APP, new Set([MAIN]), 2, 40)).toEqual([null, null]);
+    expect(probe.withoutEnd(KNOWS)).toEqual({ requests: [], count: 0 });
+  });
+
+  test('the processor time of the renderers over the sample, the busiest first', async () => {
+    const readings = [
+      [
+        { type: 'browser', id: 1, cpuTime: 5 },
+        { type: 'renderer', id: 2, cpuTime: 1.5 },
+        { type: 'renderer', id: 3, cpuTime: 0.25 },
+      ],
+      [
+        { type: 'browser', id: 1, cpuTime: 9 },
+        { type: 'renderer', id: 2, cpuTime: 1.502 },
+        { type: 'renderer', id: 3, cpuTime: 1.23 },
+        { type: 'renderer', id: 4, cpuTime: 7 },
+      ],
+    ];
+    const browser = { on: () => undefined, send: () => Promise.resolve({ processInfo: readings.shift() }) };
+    expect(await rendererCpu(browser, 20)).toEqual([980, 2]);
+    expect(await rendererCpu(undefined, 20)).toBeNull();
+    const failing = { on: () => undefined, send: () => Promise.reject(new Error(SECRET)) };
+    expect(await rendererCpu(failing, 20)).toBeNull();
+  });
+
+  test('a page that does not answer gets its stack and the processor time; an answering page gets neither', async () => {
+    const { probe, session } = await probed();
+    session.emit('Debugger.scriptParsed', { scriptId: '7', url: MAIN });
+    session.emit('Network.requestWillBeSent', willBeSent('3', `https://api.example/v1/kyc/${SECRET}`));
+    session.frames = [frame('resolveNested', '7', 1, 649104)];
+    const recorder = new NavigationRecorder();
+    expect(recorder.delivered(MAIN, 200, 'application/javascript')).toBe(true);
+    const cpu = [[{ type: 'renderer', id: 2, cpuTime: 1 }], [{ type: 'renderer', id: 2, cpuTime: 1.03 }]];
+    const probes = {
+      page: probe,
+      browser: () =>
+        Promise.resolve({ on: () => undefined, send: () => Promise.resolve({ processInfo: cpu.shift() }) }),
+    };
+    const limits = { stateMs: 50, screenshotMs: 70, cpuMs: 30, pauseMs: 200 };
+    const silent = standInPage({ evaluate: () => new Promise(() => undefined) });
+    const evidence = await pageEvidence(silent.page, recorder, 1, '/tmp/out/p.png', KNOWS, limits, probes);
+    const stack = [`${MAIN}:2:649105 resolveNested`];
+    expect(evidence.state_error).toBe('no answer within 50 ms');
+    expect(evidence.silent).toEqual({ stacks: [stack, stack, stack], renderer_cpu_ms: [30], cpu_sample_ms: 30 });
+    expect(evidence.requests_without_end?.map((request) => request.url)).toEqual([`https://api.example/${R}/kyc/${R}`]);
+    expect(JSON.stringify(evidence)).not.toContain(SECRET);
+
+    // A page that answers is not stopped, and one that failed for another reason is not either.
+    const before = session.sent.length;
+    const answering = await pageEvidence(
+      standInPage({ state: null }).page,
+      recorder,
+      1,
+      '/tmp/out/p.png',
+      KNOWS,
+      limits,
+      probes,
+    );
+    const broken = standInPage({ evaluate: () => Promise.reject(new Error('is not a function')) });
+    const failed = await pageEvidence(broken.page, recorder, 1, '/tmp/out/p.png', KNOWS, limits, probes);
+    expect([answering.silent, failed.silent]).toEqual([undefined, undefined]);
+    expect(session.sent.slice(before)).toEqual([]);
+    expect(answering.requests_without_end).toHaveLength(1);
+  });
+});
+
+test.describe('an answer the browser refused', () => {
+  test('is one of the fixed reasons, and an answer to a page that went away is none', () => {
+    expect(fulfilRefusal(`Protocol error (Fetch.fulfillRequest): Invalid header: x-${SECRET}`)).toBe('invalid header');
+    expect(fulfilRefusal('Protocol error (Fetch.fulfillRequest): Invalid InterceptionId.')).toBe('unknown request');
+    expect(fulfilRefusal(`Protocol error (Fetch.fulfillRequest): ${SECRET}`)).toBe('other');
+    expect(fulfilRefusal('Target page, context or browser has been closed')).toBeNull();
+    expect(fulfilRefusal('Protocol error (Fetch.fulfillRequest): Session closed.')).toBeNull();
+  });
+
+  test('is kept although the command passes its result and its error on unchanged', async () => {
+    class Sessions {
+      calls: unknown[][] = [];
+      send(method: string, params: unknown): Promise<unknown> {
+        this.calls.push([method, params]);
+        if (method === 'Fetch.fulfillRequest' && (params as { requestId: string }).requestId === 'refused') {
+          return Promise.reject(new Error(`Protocol error (Fetch.fulfillRequest): Invalid header: x-${SECRET}`));
+        }
+        return Promise.resolve({ method });
+      }
+    }
+    const refused = new RefusedFulfils();
+    expect(refused.watched).toBe(false);
+    expect(watchFulfils(undefined, refused)).toBe(false);
+    expect(watchFulfils({}, refused)).toBe(false);
+    expect(refused.watched).toBe(false);
+    expect(watchFulfils(Sessions.prototype, refused)).toBe(true);
+    // A second call wraps nothing twice.
+    expect(watchFulfils(Sessions.prototype, refused)).toBe(true);
+    expect(refused.watched).toBe(true);
+
+    const session = new Sessions();
+    const from = Date.now();
+    await expect(session.send('Fetch.fulfillRequest', { requestId: 'taken' })).resolves.toEqual({
+      method: 'Fetch.fulfillRequest',
+    });
+    await expect(session.send('Fetch.fulfillRequest', { requestId: 'refused' })).rejects.toThrow('Invalid header');
+    await expect(session.send('Network.enable', { requestId: 'refused' })).resolves.toEqual({
+      method: 'Network.enable',
+    });
+    expect(session.calls).toHaveLength(3);
+    const kept = refused.since(from);
+    expect(kept.map((entry) => entry.reason)).toEqual(['invalid header']);
+    expect(JSON.stringify(kept)).not.toContain(SECRET);
+    expect(refused.since(Date.now() + 60_000)).toEqual([]);
+
+    for (let index = 0; index < MAX_REFUSALS + 10; index += 1) refused.add('Invalid InterceptionId.', from + index);
+    expect(refused.since(0)).toHaveLength(MAX_REFUSALS);
   });
 });

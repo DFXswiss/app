@@ -301,7 +301,11 @@ export async function startStandIn(): Promise<StandIn> {
     } else if (url.pathname === '/static/js/main.0a1b2c3d.js') {
       // A script file of a build, delivered as a script (environment-checks/failure-evidence.check.ts).
       response.writeHead(200, { 'content-type': 'application/javascript' });
-      response.end("window.__standInPush = function (to) { window.history.pushState({ idx: 1 }, '', to); };\n");
+      // Its second line is a function that never returns (environment-checks/silent-page.check.ts).
+      response.end(
+        "window.__standInPush = function (to) { window.history.pushState({ idx: 1 }, '', to); };\n" +
+          'window.__standInSpin = function spinForEver() { for (;;) {} };\n',
+      );
     } else if (url.pathname === '/static/js/7.0a1b2c3d.chunk.js') {
       // The same form of address answered as a page, as an app's host answers a file it does not have.
       response.writeHead(200, { 'content-type': 'text/html' });
