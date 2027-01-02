@@ -7,15 +7,19 @@ let mockSessionUser: unknown;
 
 jest.mock('../contexts/session-user.context', () => ({ useSessionUser: () => ({ user: mockSessionUser }) }));
 
+// The SDK's own hooks run as published; only the request function below them is replaced (evm-orders-requests.test.ts
+// checks what leaves the device).
+jest.mock('@dfx.swiss/react/dist/hooks/api.hook', () => ({ useApi: () => ({ call: mockCall }) }));
+jest.mock('@dfx.swiss/react/dist/contexts/fiat.context', () => ({ useFiatContext: () => ({}) }));
 jest.mock('@dfx.swiss/react', () => ({
   AssetType: { COIN: 'Coin', TOKEN: 'Token' },
   Blockchain: { ETHEREUM: 'Ethereum', BASE: 'Base' },
-  AuthUrl: { auth: 'auth', signMessage: 'auth/signMessage' },
-  UserUrl: { get: 'user' },
-  BuyUrl: { receive: 'buy/paymentInfos', confirm: (id: number) => `buy/paymentInfos/${id}/confirm` },
-  SellUrl: { receive: 'sell/paymentInfos' },
   useApi: () => ({ call: mockCall }),
+  useAuth: jest.requireActual('@dfx.swiss/react/dist/hooks/auth.hook').useAuth,
   useAuthContext: () => ({ getAuthToken: () => mockToken }),
+  useBuy: jest.requireActual('@dfx.swiss/react/dist/hooks/buy.hook').useBuy,
+  useSell: jest.requireActual('@dfx.swiss/react/dist/hooks/sell.hook').useSell,
+  useUser: jest.requireActual('@dfx.swiss/react/dist/hooks/user.hook').useUser,
 }));
 
 import {
@@ -89,7 +93,8 @@ describe('the EVM address in the DFX account of the wallet', () => {
     expect(mockCall).not.toHaveBeenCalled();
 
     await expect(result.current.receiveBuy({ amount: 100 } as never)).resolves.toEqual({ id: 1 });
-    expect(calls('user')).toEqual([{ url: 'user', version: 'v2', method: 'GET', token: SESSION }]);
+    // Without a token of its own the request carries the session of the page.
+    expect(calls('user')).toEqual([{ url: 'user', version: 'v2', method: 'GET' }]);
     expect(calls(`auth/signMessage?address=${ADDRESS}`)[0].token).toBe(false);
     expect(signLogin).toHaveBeenCalledWith('login text');
     // The session is proven with the last request before the one that adds the address.
@@ -116,8 +121,9 @@ describe('the EVM address in the DFX account of the wallet', () => {
     await result.current.confirmBuy(1);
     await result.current.receiveSell({ amount: 5 } as never);
     expect(calls('auth')).toHaveLength(1);
-    expect(calls('buy/paymentInfos/1/confirm')[0]).toMatchObject({ method: 'PUT', token: EVM_TOKEN });
-    expect(calls('sell/paymentInfos')[0]).toMatchObject({ data: { amount: 5 }, token: EVM_TOKEN });
+    const own = { method: 'PUT', token: EVM_TOKEN, skipAuthHandling: true };
+    expect(calls('buy/paymentInfos/1/confirm')).toEqual([{ url: 'buy/paymentInfos/1/confirm', ...own }]);
+    expect(calls('sell/paymentInfos')).toEqual([{ url: 'sell/paymentInfos', data: { amount: 5 }, ...own }]);
   });
 
   // The API finds a wallet by its id or its name, and gives an address with an unknown name to the default wallet.
@@ -484,7 +490,7 @@ describe('the EVM address with a DFX API that adds it to a named account', () =>
   it('signs in with an address the account already has, also where the session may add none', async () => {
     answers.user = () => user(false, { addresses: [{ address: 'bc1qlogin' }, { address: ADDRESS.toLowerCase() }] });
     await expect(buy()).resolves.toEqual({ id: 1 });
-    expect(calls('auth')[0].data).not.toHaveProperty('accountId');
+    expect((calls('auth')[0].data as { accountId?: number }).accountId).toBeUndefined();
     expect(calls('auth')[0].token).toBe(SESSION);
   });
 

@@ -1,23 +1,22 @@
 import {
   ApiError,
   Asset,
-  AuthUrl,
   Blockchain,
   Buy,
   BuyPaymentInfo,
-  BuyUrl,
   Jwt,
   Sell,
   SellPaymentInfo,
-  SellUrl,
-  useApi,
+  useAuth,
   useAuthContext,
-  User,
-  UserUrl,
+  useBuy,
+  useSell,
+  useUser,
 } from '@dfx.swiss/react';
 import { jwtDecode } from 'jwt-decode';
 import { useEffect, useMemo, useRef } from 'react';
 import { useSessionUser } from '../../../contexts/session-user.context';
+import { useSignInChallenge } from '../../../hooks/sign-in-challenge.hook';
 import { webWalletType } from '../../../util/wallet-type-capability.util';
 import type { WalletEvmPayments, WalletTradeEvm } from '../wallet/passkey-desk';
 import { saleRequest } from '../wallet/passkey-sale';
@@ -83,7 +82,11 @@ function mayAddAddress(user: unknown): boolean | undefined {
 //
 // The token is asked for with the first EVM order, lives in this page's memory only, and never becomes the app's session.
 export function useEvmTrade(evm: WalletTradeEvm | undefined): EvmTrade {
-  const { call } = useApi();
+  const { getSignInfo } = useSignInChallenge();
+  const { getUser } = useUser();
+  const { authenticate } = useAuth();
+  const { receiveFor: receiveBuyFor, confirmFor: confirmBuyFor } = useBuy();
+  const { receiveFor: receiveSellFor } = useSell();
   const { getAuthToken } = useAuthContext();
   const { user: sessionUser } = useSessionUser();
   // The last EVM side the wallet named: an order that is open stays usable while the wallet reads its configuration again.
@@ -124,11 +127,7 @@ export function useEvmTrade(evm: WalletTradeEvm | undefined): EvmTrade {
     if (!addsByAccount.current && !lasts())
       throw Object.assign(new Error('The DFX session is about to end.'), { statusCode: 401 });
 
-    const signInfo = await call<{ message: string }>({
-      url: `${AuthUrl.signMessage}?address=${encodeURIComponent(address)}`,
-      method: 'GET',
-      token: false,
-    });
+    const signInfo = await getSignInfo(address, true);
     if (!unchanged(session, side)) throw new EvmLoginError('failed');
     let signature: string;
     try {
@@ -140,9 +139,11 @@ export function useEvmTrade(evm: WalletTradeEvm | undefined): EvmTrade {
 
     // Without `accountId` the API takes a request whose token it does not accept as one without a session, and would then
     // open a second account for a new address. So the session is proven with the last request before the one that adds
-    // the address, and only a fresh proof of a session that does not end meanwhile counts.
+    // the address, and only a fresh proof of a session that does not end meanwhile counts. getUser() sends the token of
+    // the page at this moment: nothing ran since unchanged() found it to be `session`, and the answer counts only while
+    // it still is.
     const asked = Date.now();
-    const user = await call<User>({ url: UserUrl.get, version: 'v2', method: 'GET', token: session });
+    const user = await getUser();
     const fresh = Date.now() - asked <= SESSION_PROOF_MS && lasts();
     if (user?.accountId !== account || !unchanged(session, side)) throw new EvmLoginError('failed');
 
@@ -154,25 +155,25 @@ export function useEvmTrade(evm: WalletTradeEvm | undefined): EvmTrade {
     const named = allowed === true;
     if (!named && !fresh) throw new EvmLoginError('failed');
 
-    // Never the SDK's authenticate(): it answers a 409 by signing in without the session, as the other account. No
-    // refusal is followed by a request without the session either.
-    const answer = await call<{ accessToken?: string } | undefined>({
-      url: AuthUrl.auth,
-      method: 'POST',
+    // With the token named, the SDK sends exactly one request: no refusal is followed by one without the session.
+    const answer = await authenticate(
+      address,
+      signature,
+      undefined,
+      undefined,
       // The address gets the wallet (partner) of the wallet's own login address, so both have the same terms. It goes by
-      // the id: `GET user` answers a wallet's display name, which the API does not find as a name, and an unknown name
-      // gets the default wallet. The type is that of the passkey wallet's own sign-in, and like there
-      // it goes only to an API that names it (webWalletType).
-      data: {
-        address,
-        signature,
-        walletId: wallet,
-        walletType: webWalletType(signInfo),
-        ...(named ? { accountId: account } : {}),
-      },
-      token: session,
-      skipAuthHandling: true,
-    }).catch((error: ApiError) => {
+      // the id, which the SDK tells from a name by its digits: `GET user` answers a wallet's display name, which the API
+      // does not find as a name, and an unknown name gets the default wallet.
+      wallet?.toString(),
+      undefined,
+      // The type is that of the passkey wallet's own sign-in, and like there it goes only to an API that names it.
+      webWalletType(signInfo),
+      undefined,
+      undefined,
+      undefined,
+      named ? account : undefined,
+      session,
+    ).catch((error: ApiError) => {
       // A refusal of the address says nothing about the order that asked for it nor, as a 401, about the wallet's own
       // login: it never reads as either.
       const fault = evmLinkFault(error, named);
@@ -211,8 +212,9 @@ export function useEvmTrade(evm: WalletTradeEvm | undefined): EvmTrade {
   // is signed, added or ordered any more. A token from before that DFX refuses is dropped and asked for once more; the
   // refusal of a new one is the EVM address's own ('refused'). Where the proof of the wallet's DFX session is refused,
   // the sign-in ends with that 401 and the page says that the login has expired.
+  // `request` sends the order with the token it is given; the SDK repeats no such request with the session of the page.
   // `confirms`: a sign-in that failed for any reason is an EvmLoginError, so it never reads as an unknown confirmation.
-  async function ordered<T>(config: { url: string; data?: unknown }, confirms = false): Promise<T> {
+  async function ordered<T>(request: (token: string) => Promise<T>, confirms = false): Promise<T> {
     const session = authToken.current();
     const side = last.current;
     // The session of another account, which another tab may have signed in, never gets this wallet's address.
@@ -223,7 +225,7 @@ export function useEvmTrade(evm: WalletTradeEvm | undefined): EvmTrade {
         throw confirms && !(error instanceof EvmLoginError) ? new EvmLoginError('failed') : error;
       });
       if (!unchanged(session, side)) throw new EvmLoginError('failed');
-      return call<T>({ ...config, method: 'PUT', token, skipAuthHandling: true }).catch((error: ApiError) => {
+      return request(token).catch((error: ApiError) => {
         throw error.statusCode === 401 ? new EvmLoginError('refused') : error;
       });
     };
@@ -249,9 +251,9 @@ export function useEvmTrade(evm: WalletTradeEvm | undefined): EvmTrade {
     networks,
     address: evm?.address,
     payments: evm?.payments,
-    receiveBuy: (data) => ordered<Buy>({ url: BuyUrl.receive, data }),
-    confirmBuy: (id) => ordered<void>({ url: BuyUrl.confirm(id) }, true),
-    receiveSell: (data) => ordered<Sell>({ url: SellUrl.receive, data }),
+    receiveBuy: (info) => ordered((token) => receiveBuyFor(info, token)),
+    confirmBuy: (id) => ordered((token) => confirmBuyFor(id, token), true),
+    receiveSell: (info) => ordered((token) => receiveSellFor(info, false, token)),
     pay: async (order, asset, amount) => {
       const own = payments();
       const check = asset && checkEvmSale({ order, asset, amount, ownAddress: last.current?.address as string });
