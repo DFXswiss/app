@@ -1017,7 +1017,7 @@ describe('filters, tabs and pagination', () => {
 
     rerender(inRouter(<TabLine label="Ticket" tabs={tabs} />));
     expect(screen.getByRole('navigation', { name: 'Ticket' })).toHaveClass('ds-tabs');
-    expect(screen.getByRole('navigation', { name: 'Ticket' })).not.toHaveAttribute('style');
+    expect(screen.getByRole('navigation', { name: 'Ticket' }).style).toHaveLength(0);
     expect(screen.getByRole('link', { name: 'b' })).toHaveClass('ds-tab');
   });
 
