@@ -91,7 +91,7 @@ function mergeHeaders(rules: Rule[], path: string): Map<string, string> {
 const effectiveHeaders = (path: string) => mergeHeaders(RULES, path);
 
 const WALLET_PATTERNS = ['/wallet', '/wallet/*'];
-const WALLET_ROUTES = WALLET_ROUTE_TEMPLATES.map((route) => route.replace(':txid', 'f00d'));
+const WALLET_ROUTES = WALLET_ROUTE_TEMPLATES.map((route) => route.replace(':txid', 'f00d').replace(':asset', 'BTC'));
 
 function cspDirectives(policy: string): Record<string, string[]> {
   return Object.fromEntries(
@@ -355,10 +355,13 @@ describe('inputs the report-only Content Security Policy relies on', () => {
     expect(read('scripts/build.sh')).toMatch(/^INLINE_RUNTIME_CHUNK=false CI=false react-app-rewired build$/m);
   });
 
-  it('keeps scripts and third-party stylesheets out of the app shell', () => {
+  // The one script of the shell is a file of the app's own origin (public/boot-recovery.js), never an inline one.
+  it('keeps inline scripts, scripts of other origins and third-party stylesheets out of the app shell', () => {
     const shell = read('public/index.html');
 
-    expect(shell).not.toMatch(/<script/i);
+    expect(shell.match(/<script\b[^>]*>[^<]*<\/script>/gi)).toEqual(['<script src="/boot-recovery.js"></script>']);
+    expect(shell.match(/<script/gi)).toHaveLength(1);
+    expect(shell).not.toMatch(/\son[a-z]+\s*=/i);
     expect(shell).not.toContain('fonts.googleapis.com');
   });
 

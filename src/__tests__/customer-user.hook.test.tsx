@@ -125,6 +125,22 @@ describe('useFreshUserForKyc', () => {
     expect(result.current).toBe(true);
   });
 
+  // The provider changes askAgain when the handed-out user changed or the load of the reason failed and its wait is over:
+  // the same mounted KYC answer asks again, without a new visit.
+  it('asks again for the same KYC answer when askAgain changes', () => {
+    const answer = info(50);
+    mockSessionUser = { refreshUser, askAgain: 0 };
+    const { rerender } = renderHook(() => useFreshUserForKyc(answer, true));
+    expect(refreshUser).toHaveBeenCalledTimes(1);
+    rerender();
+    expect(refreshUser).toHaveBeenCalledTimes(1);
+
+    mockSessionUser = { refreshUser, askAgain: 1 };
+    rerender();
+    expect(refreshUser).toHaveBeenCalledTimes(2);
+    expect(refreshUser).toHaveBeenLastCalledWith('50|Ident:InReview');
+  });
+
   it('asks for nothing outside the provider', () => {
     mockSessionUser = {};
     expect(renderHook(() => useFreshUserForKyc(info(30), true)).result.current).toBe(false);

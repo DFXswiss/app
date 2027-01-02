@@ -62,14 +62,16 @@ function kycReason(info: KycInfo | KycSession): string {
 // whether a load that started after that request has answered. Until it has, what the user grants for this KYC answer is
 // not confirmed: a failed load leaves it unconfirmed (fail closed), a later successful one decides. A change of the session
 // (another address or role of the same account) drops the confirmation, so the same mounted KYC answer asks again for the
-// new session, and the answer of that session's load confirms it.
+// new session, and the answer of that session's load confirms it. So does askAgain of the provider: when the handed-out
+// user changes (a dispute and its answer, an answer that grants otherwise), and when the load of the reason failed and its
+// wait is over, the same mounted KYC answer asks again, without a new visit.
 export function useFreshUserForKyc(info: KycInfo | KycSession | undefined, isNeeded: boolean): boolean {
-  const { refreshUser, confirmedReason, session } = useSessionUser();
+  const { refreshUser, confirmedReason, session, askAgain } = useSessionUser();
   const reason = info && kycReason(info);
 
   useEffect(() => {
     if (reason !== undefined && isNeeded) refreshUser?.(reason);
-  }, [info, isNeeded, session]);
+  }, [info, isNeeded, session, askAgain]);
 
   return reason !== undefined && confirmedReason === reason;
 }

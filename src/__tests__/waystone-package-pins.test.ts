@@ -19,10 +19,15 @@ import { join } from 'path';
 // their `gitHead`): the payment of an OpenCryptoPay link. The versions
 // between these and the ones below also brought the DFX swap a payment names, the cancel of a Lightning send before the
 // yes (`cancelSend` of `useSparkWallet`, DFXswiss/packages#441), the long poll of its status (#434), the direct check
-// of a scanned payment during the confirmation (#435), the signers of own keys (device account, 2-of-3) on
-// @bitboxswiss/bitbox-api (DFXswiss/packages#439) and the EVM signer, which the app does not offer yet.
+// of a scanned payment during the confirmation (#435), the signers of own keys on @bitboxswiss/bitbox-api, and the EVM
+// signer, which the app does not offer yet. The signers of own keys are the device account of /wallet/hardware
+// (DFXswiss/packages#439: the BitBox02 signer, the send of an xpub wallet, the receive address the device derives
+// itself, `walletDeviceChallenge` and `bindWalletDevice`) and the 2-of-3 wallets of own keys under /wallet/ultra
+// (DFXswiss/packages#440: the descriptor, the BitBox02 and the open wallet as signers, the send in the wallet,
+// `ultraDescriptorChallenge` and `ultraDeleteDescriptor`), which the app uses.
 // Core 2.0.0-beta.43 (`gitHead` a60d0915) brought the ids of the six EVM networks (`WALLET_EVM_NETWORK_IDS`,
-// DFXswiss/packages#454), which Receive names.
+// DFXswiss/packages#454), which Receive names. React has the calls of the asset page (`getAssetPrice`,
+// `getAssetPriceHistory`, `getAssetPosition`, DFXswiss/packages#445) since 2.0.0-beta.23 (`gitHead` e6e34b2a).
 // Before them, wallet 2.0.0-beta.14 was the release of DFXswiss/packages#410 (merge
 // 94366d2b, release commit 2bb56c59, its `gitHead`): a sign-in may start without a click when the caller asks for it
 // (`withoutUserActivation`, the prompt /wallet opens by itself). Since 2.0.0-beta.5 it also has the check between the
@@ -32,7 +37,7 @@ import { join } from 'path';
 // `gitHead` 1db70e23): the portfolio by asset (`WalletPortfolioHolding`, the optional `WalletPortfolio.holdings`), the
 // asset of a registry entry (`WalletRegistryAsset.asset`) and the portfolio source `spark`. They differ from core
 // 2.0.0-beta.18 and react 2.0.0-beta.21 before them, built from the base of that pull request (`gitHead` e1110ee7),
-// only in these type declarations. The releases between the earlier pins and these add calls and types for wallets of
+// only in these type declarations. The releases between the earlier pins and these added calls and types for wallets of
 // own keys and BitBox02 accounts (the key proof that binds an xpub wallet or a key set to the account,
 // `getWalletDeviceChallenge`, `bindWalletDevice`, `getUltraDescriptorChallenge`, `deleteUltraDescriptor`, a prepare
 // request of a device), the next receive address of a wallet (`WalletReceive`) and a long poll of a Spark send that an

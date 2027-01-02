@@ -20,6 +20,7 @@ import PasskeyDesk, {
   type WalletKycSlot,
   type WalletReferralSlot,
   type WalletSupportSlot,
+  type WalletSwapSlot,
   type WalletTradeFitSlot,
   type WalletTradeFrameSlot,
   type WalletTradeSlot,
@@ -133,6 +134,7 @@ import {
   WALLET_IDLE_MINUTES,
 } from './passkey-guard';
 import {
+  getEndedPayment,
   getWalletLockReason,
   lockOfflineView,
   lockOpenPasskey,
@@ -143,6 +145,7 @@ import {
 } from './passkey-lock';
 import PasskeyNewEntry, { type NewEntryExisting } from './passkey-new-entry';
 import { isWalletArea, isWalletNewPath, isWalletRootPath, WALLET_ROOT } from './passkey-wallet-routes';
+import PasskeyAssetDetails from './passkey-asset-details';
 import { walletTxPath } from './passkey-bitcoin';
 
 type EmailEntry = 'email-login' | 'email-create';
@@ -323,7 +326,8 @@ const FLOW_COPY = 'text-center text-base leading-[1.5] text-dfxGray-800';
 // `referral`: the referral link and invitations of /wallet/referral, handed on the same way (see WalletReferralSlot).
 // `tradeFrame`: the frame of the sign-in states of a trade page, handed on the same way (see WalletTradeFrameSlot).
 // `fitsTrade`: which page is the fitted bank purchase, handed on the same way (see WalletTradeFitSlot).
-// `support`: the support pages of /wallet/support, handed on to the desk the same way (see WalletSupportSlot), and
+// `swap`: the swap of /wallet/swap, handed on the same way (see WalletSwapSlot), and `swapCode`, which requests its code
+// (see PasskeyDeskProps).// `support`: the support pages of /wallet/support, handed on to the desk the same way (see WalletSupportSlot), and
 // `supportCode`, which requests their code (see PasskeyDeskProps).
 // `kyc`: the KYC flow of /wallet/kyc, handed on the same way (see WalletKycSlot), and `kycCode`, which requests its code
 // (see PasskeyDeskProps). `kycLevel`: the KYC level the app already holds, only shown in the settings.
@@ -335,6 +339,8 @@ export default function ConnectPasskey(
     trade?: WalletTradeSlot;
     tradeFrame?: WalletTradeFrameSlot;
     fitsTrade?: WalletTradeFitSlot;
+    swap?: WalletSwapSlot;
+    swapCode?: () => void;
     referral?: WalletReferralSlot;
     support?: WalletSupportSlot;
     supportCode?: () => void;
@@ -352,6 +358,8 @@ export default function ConnectPasskey(
     trade,
     tradeFrame,
     fitsTrade,
+    swap,
+    swapCode,
     referral,
     support,
     supportCode,
@@ -363,7 +371,7 @@ export default function ConnectPasskey(
   const { translate } = useSettingsContext();
   const glass = useContext(GlassDesignContext);
   const { navigate } = useNavigation();
-  const { txid } = useParams();
+  const { txid, asset } = useParams();
   const location = useLocation();
   const onWalletPage = isWalletArea(location.pathname);
   // /login/passkey, the passkey sign-in to the DFX account (home.screen.tsx hands down where that login leads): the
@@ -462,6 +470,8 @@ export default function ConnectPasskey(
   // While the wallet is open (unlocked), its screens follow wallet-api's events (switch walletLiveUpdates).
   usePasskeyLiveUpdates(open?.token);
   const lockReason = useSyncExternalStore(subscribeWalletLockReason, getWalletLockReason, getWalletLockReason);
+  // How a payment ended that this lock stopped, for a page that is gone with the session.
+  const endedPayment = useSyncExternalStore(subscribeWalletLockReason, getEndedPayment, getEndedPayment);
   const [report, setReport] = useState<PlatformReport | undefined>();
   const [busy, setBusy] = useState(false);
   // The check of the session the last load kept (startRestore) runs: no ceremony the visitor started.
@@ -1548,6 +1558,9 @@ export default function ConnectPasskey(
             body={translate('screens/home', LOCK_NOTICE[lockReason], { minutes: WALLET_IDLE_MINUTES })}
           />
         ) : null}
+        {notices && endedPayment !== undefined ? (
+          <PasskeyFlowNotice tone="danger" body={translate('screens/home', endedPayment)} />
+        ) : null}
         <h2 className={FLOW_TITLE}>{translate('screens/home', PASSKEY_LOGIN_HEADING)}</h2>
         {notices && notice ? <p className={FLOW_COPY}>{translate('screens/home', notice)}</p> : null}
       </PasskeyFlowFrame>
@@ -1610,6 +1623,31 @@ export default function ConnectPasskey(
     );
   }
 
+  // /wallet/asset/:asset, opened like a transaction page. The asset list shows on Mainnet only, and so does this page:
+  // it is the gate's child, but starts its reads beside those of the gate. Keyed by the session and the asset.
+  if (open && asset) {
+    return (
+      <StyledVerticalStack gap={2} center full>
+        <PasskeyAssetDetails
+          key={`${open.token}:${asset}`}
+          asset={asset}
+          token={open.token}
+          onBack={() => navigate(WALLET_ROOT)}
+          gate={(page) => (
+            <PasskeyMainnetOnly
+              token={open.token}
+              network={open.bitcoinNetwork}
+              read={() => createWalletClient().walletSettings(open)}
+              onLeave={() => navigate(WALLET_ROOT, { replace: true })}
+            >
+              {page}
+            </PasskeyMainnetOnly>
+          )}
+        />
+      </StyledVerticalStack>
+    );
+  }
+
   if (open && loginTo !== undefined) {
     return (
       <PasskeyLoginAccount
@@ -1638,6 +1676,8 @@ export default function ConnectPasskey(
           trade={trade}
           tradeFrame={tradeFrame}
           fitsTrade={fitsTrade}
+          swap={swap}
+          swapCode={swapCode}
           referral={referral}
           support={support}
           supportCode={supportCode}
@@ -1706,6 +1746,7 @@ export default function ConnectPasskey(
             ? { key: LOCK_NOTICE[lockReason], values: { minutes: String(WALLET_IDLE_MINUTES) } }
             : undefined
         }
+        endedPayment={endedPayment}
         initialAddress={lockedEmail?.address ?? emailAddress}
         initialName={emailName}
         rememberDays={PASSWORD_DEVICE_UNLOCK_DAYS}
