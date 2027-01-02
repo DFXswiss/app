@@ -45,6 +45,10 @@ class MiniCssExtractPlugin {
   options = { chunkFilename: 'static/css/[name].chunk.css' };
 }
 
+class ForkTsCheckerWebpackPlugin {
+  options = { async: false, typescript: { mode: 'write-references' } };
+}
+
 interface Plugin {
   constructor: { name: string };
   apply?: (compiler: unknown) => void;
@@ -241,6 +245,20 @@ describe('config-overrides', () => {
       const result: TestConfig = overrides.webpack(config, 'development');
 
       expect(result.plugins).toHaveLength(1);
+    });
+
+    it.each([
+      ['app', 'production', false],
+      ['widget', 'production', true],
+      ['app', 'development', false],
+      ['widget', 'development', true],
+    ])('gives the type checker 4 GB in the %s build (%s)', (_, env, isWidget) => {
+      setWidgetEnv(isWidget);
+      const checker = new ForkTsCheckerWebpackPlugin();
+
+      overrides.webpack(makeConfig([new InjectManifest(), new HtmlWebpackPlugin(), checker]), env);
+
+      expect(checker.options).toEqual({ async: false, typescript: { mode: 'write-references', memoryLimit: 4096 } });
     });
   });
 
