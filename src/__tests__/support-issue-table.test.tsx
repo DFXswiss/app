@@ -182,8 +182,8 @@ describe('IssueTable', () => {
     expect(origins).toHaveAccessibleName('Origin: Orchid');
     // The star stands on the line of the name, the origins on the next one.
     const nameLine = screen.getByText('VIP with origin');
-    expect(nameLine.firstElementChild).toBe(star);
-    expect(nameLine.textContent).toBe('VIP with origin');
+    expect(star.parentElement).toBe(nameLine);
+    expect(star.nextSibling?.textContent).toBe('VIP with origin');
     expect(nameLine.nextElementSibling).toBe(origins);
   });
 

@@ -78,10 +78,15 @@ New among the pages over their maximum on 2027-01-02: `/realunit/referral`, 623.
 run tr-b3042c1415d4, DFXswiss/app#2856). Its load before, on 2026-12-30, took 44.5 ms. The cause is not traced, and there
 is no repair yet.
 
-New since a measurement at a volume on 2027-01-02: `/support/dashboard/all` with 600 open tickets, 459.5 to 978.9 ms, 19
-of 20 loads over 500 ms. The cause: the page waits the 300 ms of its search field before it asks for the open tickets,
-also when it opens, and then shows all of them at once. There is no repair yet. Figures and method:
-"[Support ticket pages at a volume](#support-ticket-pages-at-a-volume)".
+New since a measurement at a volume on 2027-01-02, both without a repair yet; figures and method in
+"[Support ticket pages at a volume](#support-ticket-pages-at-a-volume)":
+
+- `/support/dashboard/all` with 600 open tickets that await a reply: 459.5 to 978.9 ms, 19 of 20 loads over 500 ms. The
+  cause: the page waits the 300 ms of its search field before it asks for the open tickets, also when it opens, and then
+  draws every ticket that awaits a reply at once.
+- `GET /v1/support/issue/list` for the open limit requests, which the page asks for when it opens: 626.7 ms in the
+  browser in one of 10 visits, 27.9 to 39.6 ms in the others. The cause is not traced; the call for the open tickets was
+  slow in the same visit (394.4 ms), which is the slowest one of the page (978.9 ms).
 
 ### Within the maximum since 2026-12-30
 
@@ -902,9 +907,13 @@ What makes `/support/dashboard/all` slow, from two more measurements of the seco
 - Without the setting, so without an origin on the page: 450.8, 581.2 and 937.1 ms. The origins are not the cause.
 - With 150 open tickets: 381.7, 408.1 and 479.3 ms.
 - The call for the open tickets (`GET /v1/support/issue/list`, time in the browser) had a median of 54.1 ms with 600 and
-  28.2 ms with 150 open tickets. In the slowest visit it took 394.4 ms, and the call for the limit requests 626.7 ms.
-- The page starts that call only after the 300 ms of its search field (`src/screens/support-dashboard.screen.tsx`), also
-  when it opens without a search. Then it shows every open ticket; only the tabs of the closed ones are paged.
+  28.2 ms with 150 open tickets. In the slowest visit it took 394.4 ms, and the same route for the open limit requests
+  626.7 ms, over its maximum of 500 ms. Why both were slow in that visit is not traced.
+- The page starts the call for the open tickets only after the 300 ms of its search field
+  (`src/screens/support-dashboard.screen.tsx`), also when it opens without a search. Then it draws every open ticket that
+  awaits a reply; the answered ones stay folded while there is such a ticket, and the tabs of the tickets on hold, canceled
+  and completed are paged. Here every open ticket awaited a reply, so the page drew all 600, or all 150. With answered
+  tickets among them it draws fewer.
 
 These figures are not in [response-times.csv](response-times.csv), whose rows are of the small stack without this volume.
 
