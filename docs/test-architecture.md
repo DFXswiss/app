@@ -744,7 +744,10 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   `e2e/standalone-trade-design.spec.ts` uses a fictional authenticated user and session and fulfils
   the language, fiat, asset, bank-account, Buy personal-IBAN, country, info-banner, wallet-config,
   user and Sell address-check reads with synthetic fixtures and accepts client-error logging with
-  HTTP 204. It answers the selected Buy, Sell or Swap `PUT /v1/:mode/paymentInfos` with a synthetic
+  HTTP 204. The user carries the `capabilities` the API derives from its KYC level (`screeningNoticeRequired`,
+  `requestLimitIncrease` and `canLinkVerifiedAccount`, the last one true at level 0), so the existing-customer link of
+  the KYC-required Sell state follows `canLinkVerifiedAccount`, not the level; a green run does not prove that the API
+  sends that capability. It answers the selected Buy, Sell or Swap `PUT /v1/:mode/paymentInfos` with a synthetic
   quote, records those quote requests, fails unmatched API requests closed with HTTP 501 and blocks
   every non-loopback request. A green run proves the standalone trade shell, amount cards, grouped
   fee disclosure, KYC-required disclosure and responsive screenshot states render those fixtures;
@@ -2320,9 +2323,11 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   `https://dev.api.dfx.swiss`; for the DEV build `tls-edge` writes the deployed name into those answers
   (`e2e-stack/images/tls-edge/nginx.conf`), so a green run does not prove which name the deployed DFX API writes. It does
   not prove the offer with merchant, amount,
-  time left and methods, nor a payment by either method: case 1 asserts the offer and cases 2 and 3 pay only once the
-  services offer a method, and until then cases 2 and 3 are skipped with that reason. The DFX API's `loc` environment
-  offers a payment link neither Bitcoin (no fee for it on `loc`) nor Lightning (no payout over Lightning and no stand-in
+  time left and methods, nor a payment by either method, nor the payment opened again from its transaction (case 4) or
+  its bitcoin taken back (case 5): case 1 asserts the offer and cases 2 to 5 pay only once the services offer a method,
+  and until then cases 2 to 5 are skipped with that reason. Case 5 then makes the regtest node refuse the transaction and
+  moves the time of its hand-over back by SQL, so it does not prove the hour wallet-api waits. The DFX API's `loc`
+  environment offers a payment link neither Bitcoin (no fee for it on `loc`) nor Lightning (no payout over Lightning and no stand-in
   for the wallet that issues the invoice), and wallet-api serves the Bitcoin method on mainnet only, not on
   BitcoinRegtest; the head of the spec names the files. Once case 2 runs, it proves the payment as far as the Spark
   simulator, which settles an invoice inside its own ledger: that the DFX API sees the invoice paid and completes the
@@ -2691,13 +2696,17 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   Custom 1 sat/vB is chosen; Back keeps that choice, and the payment of 300 sats is paid by the confirmed coin alone,
   confirmed coins being selected first, with a fee of 150 as its remainder under the dust limit goes to the fee; its
   replacement costs at least the fee plus 0.1 sat/vB of its size, so the refund is under the dust limit at any market
-  rate, and the page refuses with nothing replaced) and a cancellation shown longer than wallet-api's 10 minutes. For
-  the ended cancellation of two devices and the expired one it follows `transactionPasskeyConfirmation`: on, the begin
-  of the passkey confirmation answers 410 `PrepareExpired`, the review shows the gate's «Your passkey could not confirm
-  this. Nothing was sent. Please try again.» and nothing is submitted; off, wallet-api refuses the submit with 410
-  `PrepareExpired` and the review says that the cancellation has expired; either way the cancellation stays unsubmitted.
-  The expired one stays out of the mempool; the ended one of two devices can be the same transaction as the one the
-  other device sent (same inputs, output and fee), so there the outbox holds that one replacement only. It asserts nothing
+  rate, and the page refuses with nothing replaced) and a cancellation confirmed after more than 10 minutes: a
+  wallet-api without a time limit takes it, one that still has it answers 410 `PrepareExpired`, and the page prepares it
+  again and sends it only after a new confirmation. For the ended cancellation of two devices it follows
+  `transactionPasskeyConfirmation`: on, the begin of the passkey confirmation answers 410 `PrepareExpired` and nothing is
+  submitted; off, the wallet package's question before the signature (`POST prepare/:prepareId/check`) gets that answer and
+  nothing is submitted, or, where wallet-api does not answer it so (no such route, or busy), the one submit is refused
+  with 410 `PrepareExpired`; in every case the page prepares the cancellation again, wallet-api refuses that one, as the payment is being cancelled already, and the ended one stays unsubmitted.
+  The ended one of two devices can be the same transaction as the one the
+  other device sent (same inputs, output and fee), so there the outbox holds that one replacement only, and wallet-api
+  answers at the same places 409 `PrepareAlreadySubmitted` (one before DFXswiss/wallet-api#430: 410 as above), whose
+  sentence the page shows without preparing again, or accepts the one submit as its repeat. It asserts nothing
   of the row «Network fee paid so far». They do not prove 409 `CancelPending` on the screen (a Cancel payment tapped on a
   page that still offers it while another device's cancellation is being sent: the page reads wallet-api again by
   itself and after Close, and that re-read cannot be held back without a mock; DFXswiss/app#2093, covered by
@@ -2897,13 +2906,13 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   the update and sends wallet-api no account key; and one to `bitbox02-a` that is left by a page load while the relay
   holds a request of the connect, after which the page opened again connects the same device and sends its account key.
   `e2e-stack/specs/bitbox02-simulator.spec.ts` shows on a page of the harness
-  (`e2e-stack/specs/fixtures/bitbox02-page.ts`) what the device and the maker's library do where the app has no code
-  yet, as `docs/own-key-wallets.md`, section 8.2, asks.
-  - _Library._ `/wallet/hardware` uses `@bitboxswiss/bitbox-api` 0.4.0, and the page of the harness runs the proofs on
-    the same version, bundled in the test process. The BitBox02 sign-in of the main app uses `bitbox-api` 0.13.0. One case, "limit of bitbox-api
-    0.13.0", loads the older library there: it shows that a page cannot close the connection while a request waits, and
-    turns red once that library can. It proves nothing of proof 11. Every proof but proof 6 has passed; the results,
-    apart for the two libraries, are in `docs/own-key-wallets.md`, section 8.2.
+  (`e2e-stack/specs/fixtures/bitbox02-page.ts`) what the device and the maker's library do by themselves, without the
+  app's code, as `docs/own-key-wallets.md`, section 8.2, asks.
+  - _Library._ The app's page uses `@bitboxswiss/bitbox-api` 0.4.0, and the page of the harness runs the proofs on the
+    same version, bundled in the test process. One case, "limit of bitbox-api 0.13.0", loads its predecessor there, which
+    only the BitBox02 sign-in of the main app still uses: it shows that a page cannot close the connection while a
+    request waits, and turns red once that library can. It proves nothing of proof 11. Every proof but proof 6 has
+    passed; the results, apart for the two libraries, are in `docs/own-key-wallets.md`, section 8.2.
   - _Simulators._ A simulator is the device's firmware with a TCP socket in place of USB, published by the maker for
     linux/amd64; `e2e-stack/compose.yml` pins each by address and SHA-256. Four instances (`bitbox02-a` to `-d`) run
     9.29.0, the lowest firmware the wallet supports and the newest one with a published simulator, and `bitbox02-old`
@@ -2916,7 +2925,8 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   - _Connection._ `e2e-stack/specs/fixtures/bitbox02-hid.ts` replaces `navigator.hid`, and
     `e2e-stack/specs/fixtures/bitbox02-relay.ts` passes its 64-byte reports between the page and one instance. The test
     plugs an instance in and out, and the relay holds a request back on its order, which stands for a device that waits
-    for its user. On the app's page, the maker's library, the signer and the page above them are the product.
+    for its user. On the app's page, `@bitboxswiss/bitbox-api`, the signer and the page above them are the
+    product.
   - _Display._ The simulator writes each screen to its output, and the tests read it there
     (`e2e-stack/specs/fixtures/bitbox02-screens.ts`, `bitbox02-simulators.ts`); a screen the reader does not know fails
     the case.
@@ -3550,13 +3560,24 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   sell form shows its normal exchange rate and payment information. A green run proves how the sell page renders
   the banner and its absence for those answers. It does not prove production auth, that the API answers
   `LikelyReturn` for a real address, or that the API returns that quote.
-- **The sell KYC-0 link visual answers the API itself.** `e2e/sell-process.spec.ts` (`Sell Process - KYC level 0
-without bank account`) passes a synthetic unsigned JWT as `session` and fulfils the bootstrap GETs (`/v1/language`,
+- **The sell KYC-0 link visual answers the API itself.** `e2e/sell-kyc0-link.spec.ts`
+  (`Sell - KYC level 0 without bank account`) passes a synthetic unsigned JWT as `session` and fulfils the bootstrap
+  GETs (`/v1/language`,
   `/v1/fiat`, `/v1/asset`, `/v1/country`, `/v1/setting/infoBanner`), `GET /v1/bankAccount` with an empty list,
-  `GET /v1/sell/address-check` with `Ok`, `GET /v2/user` with KYC level 0 and `POST /v1/log/clientError`. Unmatched
+  `GET /v1/sell/address-check` with `Ok`, `GET /v2/user` with KYC level 0 and the capability
+  `canLinkVerifiedAccount` the API derives from it (the link follows only an explicit `true` of the capability; a
+  missing or malformed field hides it, whatever the level) and `POST /v1/log/clientError`. Unmatched
   `/v1/**` and `/v2/**` calls get `501`. A green run proves how `/sell` renders the "I am already verified with DFX"
   link below the IBAN selection for those answers. It does not prove production auth, that the API returns them, or
   that the link works; the full-stack case in `e2e-stack/specs/sell-swap.spec.ts` follows it.
+- **The tax residence trade visuals answer the API themselves.** The quote-hint cases of
+  `e2e/kyc-tax-residence.spec.ts` (`installTradeApi`) fulfil the trade bootstrap GETs, `GET /v1/sell/address-check`
+  with `Ok`, `GET /v1/buy/personalIban` with an empty list and `GET /v2/user` with a synthetic customer at KYC level
+  50 whose `capabilities` are the API's answer for that level (`requestLimitIncrease` available,
+  `canLinkVerifiedAccount` false), and they answer every quote with `TaxResidenceRequired`. Unmatched `/v1/**` and
+  `/v2/**` calls get `501`. A green run proves how buy, sell and swap render the tax residence hint for those answers,
+  without the link to an already verified account. It does not prove production auth or that the API returns those
+  capabilities or that quote error.
 - **The full-stack `/sell` link case ends at "No matching account was found."** The case in
   `e2e-stack/specs/sell-swap.spec.ts` that follows "I am already verified with DFX" from `/sell` sets the KYC level
   to 0 by SQL through `createUser`, which also sets a mail, so ContactData is already complete and `/link` shows "No matching account was found." instead of the mail form (the same finding as
@@ -3673,6 +3694,13 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `/v2/**` call outside `/v1/wallet/` gets `404` and fails the test. A green run proves how `/wallet/sell` and
   `/wallet/buy` render their notice instead of the form. It does not prove what the real API reports for a chain;
   the closed-chain case of `e2e-stack/specs/passkey-wallet.spec.ts` drives both notices against the real API.
+- **The visuals of a changed offer on the other sale pages answer the DFX API themselves.** Three cases of
+  `e2e/wallet-sell-flow.spec.ts` pay from the same fixture wallet on the app's sell form (`switchSellFlowOff`), on
+  `/sell/info` with the link parameters the wallet was opened with, and on the sale into a fiat balance. They answer
+  `PUT /v1/sell/paymentInfos` or `PUT /v1/fiatBalance/sell` with an offer and with a lower one at the confirmation, and
+  the question of `/sell/info` whether the sale arrived with `404`. A green run proves that each page shows the new
+  offer with its notice and that no payment is prepared. It does not prove a quote, a balance or a payment of the real
+  APIs.
 - **The wallet sell flow visuals answer the DFX API and wallet-api themselves.** `e2e/wallet-sell-flow.spec.ts` opens
   the fixture wallet of `e2e/helpers/passkey-wallet.ts` and answers the DFX API of `/wallet/sell` with the synthetic
   fixtures of `e2e/helpers/wallet-sell-fixtures.ts`: the DFX sign-in as for the wallet buy (or a `503` for the sign-in
@@ -3684,7 +3712,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   fixture wallet's payment destination (or `AmountTooLow`, `KycRequired`, `LimitExceeded`, a `400`, a `503`, or no
   answer at all) and `POST /v1/log/clientError`; any other call outside `/v1/wallet/` gets `404` and fails the test.
   wallet-api is the fixture wallet's: it prepares a payment of 0.0005 BTC the device verifies, confirms it with the
-  desk passkey and accepts its submit (or refuses it, or leaves it without a definite answer for the kept payment), and
+  desk passkey and accepts its submit (or refuses it, answers that the payment can no longer be sent, or leaves it
+  without a definite answer for the kept payment; one case answers the confirmation with a lower offer), and
   after the submit its account answer names the payment as broadcast. A green run proves that every step and state of
   the sale fits the ten sizes of the wallet buy without scrolling, that on its eleven low sizes the content area may
   scroll and nothing is cut off, that the open account menu lies inside the window, and how the screens look. It does
@@ -3719,8 +3748,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `/wallet/buy` with the synthetic fixtures of `e2e/helpers/wallet-buy-fixtures.ts`: the DFX sign-in as above (for the
   two sign-in cases its signature request without an answer, or a `503`),
   `GET /v2/user` (KYC level 50, or 20 for the unverified case, 10 for the verification case, with the `capabilities`
-  `canRequestPersonalIban` and `screeningNoticeRequired` the API derives from that level, which the wallet reads
-  instead of the level), one BitcoinRegtest BTC,
+  `canRequestPersonalIban`, `screeningNoticeRequired`, `requestLimitIncrease` and `canLinkVerifiedAccount` the API
+  derives from that level, which the wallet reads instead of the level), one BitcoinRegtest BTC,
   `GET /v1/fiat` (CHF and EUR with `personalIbanAvailable`, CHF marked `false` for the case of the link's selector that does
   not apply), `GET /v1/asset` (or no answer at all for the case of the catalog that does not come),
   `GET /v1/bankAccount`, `GET /v1/buy/personalIban` (empty, one Yapeal IBAN for the personal IBAN cases, or no answer
@@ -4286,6 +4315,20 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   stubbed `@dfx.swiss/react` hooks, components, app parameters, transaction helper and app-handling context, with
   fake timers. A green run proves which quote the screen passes to `closeServices` and when it asks for a new one.
   It also proves that an amount or KYC error in a quote replaces the payment view and that the amount error cancels.
+  The wallet's events are replaced too (`passkey-live.ts`: the stream the page opens and the version an announcement
+  raises). A green run proves that a payment of the DFX Web Wallet that is or may be on its way opens that stream and
+  is followed by wallet-api's row of its transaction. Next to that row, and alone where the page cannot read it (no
+  known transaction, a locked wallet), it asks the DFX API for its sale once and again only at an announcement, a return
+  or a click, never by a timer, and a known transaction stays the one it shows and follows; an
+  answer for an order the page no longer follows, or after the completion, changes nothing. It also proves that such a
+  page without any announcement (a stream that stays silent, a locked wallet) asks once when the window gets the focus, the
+  network is back or the tab shows again and on the customer's "Check again", which stands in the place of the
+  payment button, and so finds a sale that arrived after the first `404`; and that nothing asks in between. Three of
+  these cases run the page on the real `passkey-live.ts`, over a replaced wallet-api config and stream: with an open
+  wallet the live updates announce a return themselves, with and without the stream, and one return or event is
+  exactly one question. It does
+  not prove that wallet-api sends an announcement when the sale arrives. That a wallet-api config which cannot be
+  read opens the stream all the same and is read again until it answers is the proof of `src/__tests__/passkey-live.test.tsx`.
   It does not prove that the API returns or expires such a quote, that a wallet sends, or that a redirect happens.
 - **The account-changing link parameter cases write their starting state and log in through the injected
   MetaMask.** `e2e-stack/specs/url-params-account.spec.ts` (SEC-082, SEC-075) clears `user_data.mail` and sets the
@@ -4357,8 +4400,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   proves that the balances are read dEURO first, wherever the pay request lists dEURO, and which asset is chosen. It
   does not prove what a wallet reports or that a payment is sent.
 - **The staff hardware-key handbook spec answers the API and the local signing helper itself.**
-  `e2e/staff-hardware-key.spec.ts` opens `/compliance`, `/sitemap`, `/hardware-key/add` and `/admin/hardware-keys`
-  with synthetic unsigned JWTs (a pending account token and a proven Admin token), fulfils `auth/hardwareKey/*`,
+  `e2e/staff-hardware-key.spec.ts` opens `/compliance`, `/sitemap`, `/hardware-key/add`, `/hardware-key/approve` and
+  `/admin/hardware-keys` with synthetic unsigned JWTs (a pending account token and a proven Admin token), fulfils `auth/hardwareKey/*`,
   `hardwareKey`, `/v2/user` and the boot lists with fixtures, and answers `http://127.0.0.1:48217` (status, sign,
   attestation) or refuses the connection. A green run proves that each state of the gate and the admin lists and
   dialogs render those fixtures, also the renewal over `/sitemap` shortly before the proof runs out, both on its
@@ -4384,6 +4427,16 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   them. `src/__tests__/hardware-key-helper.test.ts` runs the real helper client against a stubbed `fetch`, including
   answers whose body never arrives; it does not prove how a browser's `fetch` ends such a read.
   `src/__tests__/hardware-key-add-screen.test.tsx` runs the real page for a further YubiKey and its hook the same way.
+  `src/__tests__/hardware-key-approve-screen.test.tsx` does so for the page that approves a YubiKey registered on the
+  dashboard, with a stubbed signal `keySelfApproval`, stubbed approval routes, helper, browser prompt and open connection
+  of the list; a green run proves which screen each answer, refusal code and new list leads to and that nothing of a
+  session stays or arrives late once the test's auth state holds another token. The other tab of its cases is a token
+  written to or removed from `localStorage` by the test: they prove that the page's own sign-in and "Sign in again" leave
+  that change as it is, not how a real second tab behaves. They do not prove that the API offers the routes, that
+  a helper signs the namespace of the approval or that the approved key opens the dashboard.
+  `src/__tests__/hardware-key-approval-stream.test.ts` runs the real reader of that connection against a stubbed `fetch`
+  in the API's format: the reconnect, its delays, the refusals and the stop. It does not prove that the API sends a list
+  with each change.
   The staff sign-in has no switch of this app; it follows the API's switch `hardwareKeyLogin` through the status
   answer `required` and the pending session the API mints only while that switch is on. `hardware-key-gate.test.tsx`
   covers both answers of `required` with a stubbed status, and `pending-hardware-key-redirect.hook.test.tsx` a session
@@ -4718,6 +4771,17 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   entries "Hardware keys" (proven admin) and "Add a further YubiKey" (proven session) are clicked, not opened by URL;
   the entry "Staff sign-in" of a pending session has no full-stack case, since every page sends that session to
   `/hardware-key` before the menu can be opened (`navigation.test.tsx` covers it).
+  `/hardware-key/approve` (wallet 9440) proves the session through the helper, stays on the page and follows the signal
+  `keySelfApproval` the run's API answers: without it the page says it is not available and calls no approval route,
+  with it the list is empty. Three cases on `api-approval` (wallets 9441 to 9443) register a YubiKey with the requests
+  the dashboard sends (`fixtures/hardware-key-dashboard.ts`, origin `http://localhost:3002`) and approve it on the page:
+  with two touches after a helper that cannot sign the approval, with one touch in a session proven in the browser and
+  through a helper that signs it; the database then names the owner as the approver, the list is empty and the key signs
+  in. In the second one the key is registered while the page is open and appears there without a reload, over the open
+  connection of the list. They skip while the API of the run does not send `keySelfApproval: true`, so such a run does not prove an
+  approval; every case records the position as `api:keySelfApproval=on|off`, and the others run in both. The case of the
+  unproven role token (`api-switch-off`, wallet 9444) proves the way to the staff sign-in and back, or without the
+  signal that nothing is offered. No case opens the real dashboard.
   The admin page approves and rejects a Pending key and revokes an active key on `api` (which runs `hardwareKeyLogin`
   as backend `src/config/environments/loc.ts` sets it). The admin role check for a non-admin role runs on `api` only:
   the gate proves first (by itself), then the page's role check refuses.

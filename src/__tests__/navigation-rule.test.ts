@@ -50,6 +50,8 @@ const CLOSE_EXCEPTIONS: Record<string, string> = {
     'Completes the deposit or withdrawal of the Safe: sends the result to the partner app or opens the account page.',
   'components/home/wallet/passkey-cancel-payment.tsx':
     'Folds the Cancel payment panel inside the transaction page after a failure; the way back at the top left leaves the page.',
+  'components/home/wallet/passkey-imports-sheet.tsx':
+    'Gives up a refused payment that is or may be out and empties the form for a new one; the ways back at the top left keep that payment, and it is shown again when the wallet is opened.',
 };
 
 // A screen whose header has no way back, with the reason. Every other `backButton` that is not `true`, and every

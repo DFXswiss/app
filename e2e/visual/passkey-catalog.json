@@ -4,6 +4,7 @@
     "passkey-login.spec.ts",
     "passkey-wallet.spec.ts",
     "passkey-wallet-states.spec.ts",
+    "passkey-own-keys.spec.ts",
     "passkey-offline.spec.ts",
     "passkey-pull-refresh.spec.ts",
     "passkey-spark-live.spec.ts",
@@ -1018,7 +1019,7 @@
       "id": "desk-registry-off",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-home-registry-off",
-      "description": "Registry off in wallet-api: no asset list, the expanded wallet keeps the account's own rows"
+      "description": "Registry off in wallet-api: no asset list, the expanded wallet says Assets not available and names no amount of the Bitcoin account; the total and the addresses stay"
     },
     {
       "id": "desk-offline-assets",
@@ -1042,7 +1043,7 @@
       "id": "desk-offline-bitcoin",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-offline.spec.ts-passkey-offline-bitcoin",
-      "description": "Offline with the portfolio and Lightning off: the last synced state with the account's Bitcoin row, read-only"
+      "description": "Offline with the portfolio and Lightning off: the last synced state with its total, the asset list says that it is not available, no amount of the Bitcoin account"
     },
     {
       "id": "balance-chart-loading",
@@ -1495,10 +1496,16 @@
       "description": "The code of the send pages did not load: DFX could not be reached, with Try again"
     },
     {
+      "id": "send-prepared-again",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-send-prepared-again",
+      "description": "The confirmed payment could no longer be sent (410 PrepareExpired) and was prepared again: This payment had to be prepared again. Nothing was sent. Check it and confirm again."
+    },
+    {
       "id": "send-prepare-expired",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-send-prepare-expired",
-      "description": "The device refused to sign a payment whose prepare expired after the review (prepare-expired of @dfx.swiss/wallet 2.0.0-beta.10): This payment has expired. Nothing was sent. Please start it again., no Try again"
+      "description": "A payment that was prepared again and still can no longer be sent: This payment can no longer be sent. Nothing was sent. Please start it again., with Try again"
     },
     {
       "id": "send-prepare-changed",
@@ -2833,6 +2840,216 @@
       "description": "The address check on the device: comparing, same address, another address"
     },
     {
+      "id": "own-keys-list",
+      "source": "src/components/home/wallet/passkey-ultra.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-list",
+      "description": "The explanation of DFX Ultra with the multisig wallets of the account, one of them not confirmed (phone)"
+    },
+    {
+      "id": "own-keys-list-desktop",
+      "source": "src/components/home/wallet/passkey-ultra.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-list-desktop",
+      "description": "The explanation of DFX Ultra with the multisig wallets of the account, one of them not confirmed (desktop)"
+    },
+    {
+      "id": "own-keys-setups",
+      "source": "src/components/home/wallet/passkey-ultra.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-setups",
+      "description": "The setup choice with the three setups of own keys, the one with three BitBox02 chosen (phone)"
+    },
+    {
+      "id": "own-keys-setups-desktop",
+      "source": "src/components/home/wallet/passkey-ultra.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-setups-desktop",
+      "description": "The setup choice with the three setups of own keys, the one with three BitBox02 chosen (desktop)"
+    },
+    {
+      "id": "own-keys-setup-three",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-setup.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-setup-three",
+      "description": "A new wallet of three BitBox02 before the first one is read"
+    },
+    {
+      "id": "own-keys-setup-shared",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-setup.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-setup-shared",
+      "description": "A new wallet of two BitBox02 and this wallet, whose key is listed, before the first BitBox02 is read"
+    },
+    {
+      "id": "own-keys-unsupported",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-parts.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-unsupported",
+      "description": "A new wallet in Firefox: the reason in place of the connect button"
+    },
+    {
+      "id": "own-keys-connecting",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-parts.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-connecting",
+      "description": "A new wallet while the browser asks for the BitBox02"
+    },
+    {
+      "id": "own-keys-connect-error",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-setup.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-connect-error",
+      "description": "A new wallet after the visitor closed the device chooser"
+    },
+    {
+      "id": "own-keys-setup-register",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-setup.tsx",
+      "unreachable": "Needs a connected BitBox02, which the visual run has none of. src/__tests__/passkey-hardware-multisig-*.test.tsx cover it.",
+      "description": "A new wallet whose three keys are read: compare them and add the wallet to each BitBox02"
+    },
+    {
+      "id": "own-keys-setup-proof",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-setup.tsx",
+      "unreachable": "Needs a connected BitBox02, which the visual run has none of. src/__tests__/passkey-hardware-multisig-*.test.tsx cover it.",
+      "description": "A new wallet that every BitBox02 holds: its confirmation with one of its keys, or «Not now»"
+    },
+    {
+      "id": "own-keys-setup-sheet",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-setup.tsx",
+      "unreachable": "Needs a connected BitBox02, which the visual run has none of. src/__tests__/passkey-hardware-multisig-*.test.tsx cover it.",
+      "description": "The end of a setup: the wallet sheet to copy or save, with the note where the wallet is not confirmed"
+    },
+    {
+      "id": "own-keys-add",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-add.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-add",
+      "description": "An existing multisig wallet by its descriptor, and the key of this wallet for another coordinator (phone)"
+    },
+    {
+      "id": "own-keys-add-desktop",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-add.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-add-desktop",
+      "description": "An existing multisig wallet by its descriptor, and the key of this wallet for another coordinator (desktop)"
+    },
+    {
+      "id": "own-keys-add-refused",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-add.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-add-refused",
+      "description": "A descriptor the page does not take, with the reason"
+    },
+    {
+      "id": "own-keys-add-keys",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-add.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-add-keys",
+      "description": "The three keys of an existing wallet before it is added"
+    },
+    {
+      "id": "own-keys-second-proof",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-proof.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-second-proof",
+      "description": "The confirmation with a second key of a wallet another wallet account uses"
+    },
+    {
+      "id": "own-keys-proof",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-proof.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-wallet-unconfirmed",
+      "description": "The confirmation with this wallet or with a BitBox02 (shown in own-keys-wallet-unconfirmed)"
+    },
+    {
+      "id": "own-keys-wallet",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-wallet.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-wallet",
+      "description": "A multisig wallet that can send: balance, history, Receive, Send, sheet and removal (phone)"
+    },
+    {
+      "id": "own-keys-wallet-desktop",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-wallet.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-wallet-desktop",
+      "description": "A multisig wallet that can send: balance, history, Receive, Send, sheet and removal (desktop)"
+    },
+    {
+      "id": "own-keys-wallet-unconfirmed",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-wallet.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-wallet-unconfirmed",
+      "description": "A multisig wallet that is not confirmed for this account: the confirmation in place of Send"
+    },
+    {
+      "id": "own-keys-wallet-prepared",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-wallet.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-wallet-prepared",
+      "description": "A multisig wallet with a prepared payment: Discard in place of Send"
+    },
+    {
+      "id": "own-keys-wallet-unconfirmed-coins",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-wallet.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-wallet-unconfirmed-coins",
+      "description": "A multisig wallet whose coins are not confirmed: why nothing can be sent"
+    },
+    {
+      "id": "own-keys-wallet-older",
+      "source": "src/components/home/wallet/passkey-hardware-multisig.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-wallet-older",
+      "description": "A multisig wallet that could not be loaded again: the data shown is older"
+    },
+    {
+      "id": "own-keys-wallet-not-loaded",
+      "source": "src/components/home/wallet/passkey-hardware-multisig.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-wallet-not-loaded",
+      "description": "A multisig wallet just added whose data could not be loaded, with «Try again»"
+    },
+    {
+      "id": "own-keys-offline",
+      "source": "src/components/home/wallet/passkey-hardware-multisig.tsx",
+      "unreachable": "The gate builds with walletOfflineView on (test.json), whose offline view of the desk takes the place of the page; src/__tests__/passkey-hardware-multisig.test.tsx covers it.",
+      "description": "A multisig wallet without the internet: own-key wallets are not available offline"
+    },
+    {
+      "id": "own-keys-receive",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-receive.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-receive",
+      "description": "The next receive address of a multisig wallet, with its check on a BitBox02"
+    },
+    {
+      "id": "own-keys-sheet",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-wallet.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-sheet",
+      "description": "The wallet sheet of a multisig wallet with its three keys"
+    },
+    {
+      "id": "own-keys-remove",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-wallet.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-remove",
+      "description": "The question before a multisig wallet is removed"
+    },
+    {
+      "id": "own-keys-remove-pending",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-wallet.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-remove-pending",
+      "description": "The removal wallet-api refuses while a payment of the wallet is not final"
+    },
+    {
+      "id": "own-keys-send-review",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-send.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-send-review",
+      "description": "The payment of a multisig wallet before any key signs: fee rate, change, and which keys sign (phone)"
+    },
+    {
+      "id": "own-keys-send-review-desktop",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-send.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-send-review-desktop",
+      "description": "The payment of a multisig wallet before any key signs: fee rate, change, and which keys sign (desktop)"
+    },
+    {
+      "id": "own-keys-send-second-key",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-send.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-send-second-key",
+      "description": "The payment this wallet has signed, waiting for a BitBox02: 1 of 2 signatures"
+    },
+    {
+      "id": "own-keys-send-device",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-send.tsx",
+      "unreachable": "Needs a connected BitBox02, which the visual run has none of. src/__tests__/passkey-hardware-multisig-*.test.tsx cover it.",
+      "description": "The payment of a multisig wallet at a BitBox02: check recipient, amount and fee there"
+    },
+    {
+      "id": "own-keys-send-again",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-send.tsx",
+      "unreachable": "Needs a payment signed by a BitBox02, which the visual run has none of. src/__tests__/passkey-hardware-multisig-*.test.tsx cover it.",
+      "description": "A payment with two signatures whose confirmation was not given: confirm again or cancel"
+    },
+    {
       "id": "home-outgoing",
       "source": "src/components/home/wallet/passkey-outgoing.tsx",
       "baseline": "passkey-payment-open.spec.ts-passkey-home-outgoing",
@@ -2911,10 +3128,16 @@
       "description": "wallet-api refused the signed speed-up with a final refusal (the node's BroadcastRejected): the review ends, the page says it was not sent, and as Speed up is offered again the sentence stands below the line that names it the answer to the last attempt"
     },
     {
+      "id": "tx-speed-up-prepared-again",
+      "source": "src/components/home/wallet/passkey-speed-up.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-prepared-again",
+      "description": "The confirmed speed-up could no longer be sent and was prepared again for a new confirmation"
+    },
+    {
       "id": "tx-speed-up-expired",
       "source": "src/components/home/wallet/passkey-speed-up.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-expired",
-      "description": "The prepared speed-up expired before its submit: the review ends, the page says nothing was sent, and as Speed up is offered again the sentence stands below the line that names it the answer to the last attempt, with the line that Speed up prepares a new one below it, shown only while the button is"
+      "description": "A speed-up that was prepared again and still can no longer be sent: the review ends, the page says nothing was sent, and as Speed up is offered again the sentence stands below the line that names it the answer to the last attempt, with the line that Speed up prepares a new one below it, shown only while the button is"
     },
     {
       "id": "tx-speed-up-sign-check-refused",
@@ -3079,10 +3302,16 @@
       "description": "wallet-api refused the signed cancellation for now (retryable): not sent, with Try again"
     },
     {
+      "id": "tx-cancel-prepared-again",
+      "source": "src/components/home/wallet/passkey-cancel-payment.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-cancel-prepared-again",
+      "description": "The confirmed cancellation could no longer be sent and was prepared again for a new confirmation"
+    },
+    {
       "id": "tx-cancel-expired",
       "source": "src/components/home/wallet/passkey-cancel-payment.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-tx-cancel-expired",
-      "description": "The prepared cancellation expired before its submit: nothing was sent"
+      "description": "A cancellation that was prepared again and still can no longer be sent: nothing was sent"
     },
     {
       "id": "tx-cancel-changed",
@@ -4003,10 +4232,34 @@
       "description": "OpenCryptoPay: the signed payment that wallet-api did not take for now; Try again submits this same payment again"
     },
     {
+      "id": "ocp-prepared-again",
+      "source": "src/components/home/wallet/passkey-open-crypto-pay.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-ocp-prepared-again",
+      "description": "OpenCryptoPay: the payment that could no longer be sent, prepared again for a new confirmation"
+    },
+    {
+      "id": "ocp-out",
+      "source": "src/components/home/wallet/passkey-open-crypto-pay.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-ocp-out",
+      "description": "OpenCryptoPay: the payment that may still be confirmed, with wallet-api's sentence and only Back"
+    },
+    {
       "id": "ocp-recover-review",
       "source": "src/components/home/wallet/passkey-open-crypto-pay.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-ocp-recover-review",
       "description": "OpenCryptoPay: the review of taking the bitcoin of a payment back to an address of the own wallet"
+    },
+    {
+      "id": "ocp-recover-failed",
+      "source": "src/components/home/wallet/passkey-open-crypto-pay.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-ocp-recover-failed",
+      "description": "OpenCryptoPay: the bitcoin could not be taken back, with wallet-api's reason and Try again"
+    },
+    {
+      "id": "ocp-recover-unsent",
+      "source": "src/components/home/wallet/passkey-open-crypto-pay.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-ocp-recover-unsent",
+      "description": "OpenCryptoPay: the signed transaction that takes the bitcoin back was not taken, with Try again that hands the same one in"
     },
     {
       "id": "tx-ocp-reopen",
@@ -4055,6 +4308,12 @@
       "source": "src/components/home/wallet/passkey-open-crypto-pay.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-ocp-paid",
       "description": "OpenCryptoPay: the paid on-chain payment with its transaction ID"
+    },
+    {
+      "id": "ocp-missing",
+      "source": "src/components/home/wallet/passkey-open-crypto-pay.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-ocp-missing",
+      "description": "OpenCryptoPay: an accepted payment that has not reached the Bitcoin network, with Take the bitcoin back"
     },
     {
       "id": "ocp-recovered",
@@ -4711,10 +4970,16 @@
       "description": "The passkey could not confirm a payment from an import: nothing was sent (wallet-api transactionPasskeyConfirmation; PRF and password wallet alike)"
     },
     {
+      "id": "imports-prepared-again",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-imports.spec.ts-passkey-imports-prepared-again",
+      "description": "The confirmed payment from an import could no longer be sent and was prepared again: This payment had to be prepared again. Nothing was sent. Check it and confirm again."
+    },
+    {
       "id": "imports-prepare-expired",
       "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
       "baseline": "passkey-imports.spec.ts-passkey-imports-prepare-expired",
-      "description": "The device refused to sign a payment from an import whose prepare expired after the review (prepare-expired of @dfx.swiss/wallet 2.0.0-beta.10): This payment has expired. Nothing was sent. Please start it again., no Try again"
+      "description": "A payment from an import that was prepared again and still can no longer be sent: This payment can no longer be sent. Nothing was sent. Please start it again., no Try again"
     },
     {
       "id": "imports-prepare-changed",
@@ -6027,13 +6292,13 @@
     {
       "id": "expert-mainnet-unavailable",
       "source": "src/components/home/wallet/passkey-desk.tsx",
-      "unreachable": "Needs a hosted build whose Bitcoin network is a test chain (hostedTestChain in passkey-network-mode.ts): the switch walletExpertMode on, FEATURE_ENVIRONMENT neither loc nor test, and a session network other than mainnet. With the pinned @dfx.swiss/wallet 2.0.0-beta.37 walletApiBitcoinNetwork is mainnet for every environment but loc, which only a loc or test build uses, so no deployed build reaches it; passkey-desk.test.tsx and passkey-offline.test.tsx cover it.",
+      "unreachable": "Needs a hosted build whose Bitcoin network is a test chain (hostedTestChain in passkey-network-mode.ts): the switch walletExpertMode on, FEATURE_ENVIRONMENT neither loc nor test, and a session network other than mainnet. With the pinned @dfx.swiss/wallet 2.0.0-beta.48 walletApiBitcoinNetwork is mainnet for every environment but loc, which only a loc or test build uses, so no deployed build reaches it; passkey-desk.test.tsx and passkey-offline.test.tsx cover it.",
       "description": "/wallet on Mainnet of a hosted build on a test chain: the Bitcoin Onchain row saying it is not available for this wallet right now"
     },
     {
       "id": "expert-trade-unavailable",
       "source": "src/components/home/wallet/passkey-desk.tsx",
-      "unreachable": "Needs a hosted build whose Bitcoin network is a test chain (hostedTestChain in passkey-network-mode.ts): the switch walletExpertMode on, FEATURE_ENVIRONMENT neither loc nor test, and a session network other than mainnet. With the pinned @dfx.swiss/wallet 2.0.0-beta.37 walletApiBitcoinNetwork is mainnet for every environment but loc, which only a loc or test build uses, so no deployed build reaches it; passkey-desk.test.tsx and passkey-offline.test.tsx cover it.",
+      "unreachable": "Needs a hosted build whose Bitcoin network is a test chain (hostedTestChain in passkey-network-mode.ts): the switch walletExpertMode on, FEATURE_ENVIRONMENT neither loc nor test, and a session network other than mainnet. With the pinned @dfx.swiss/wallet 2.0.0-beta.48 walletApiBitcoinNetwork is mainnet for every environment but loc, which only a loc or test build uses, so no deployed build reaches it; passkey-desk.test.tsx and passkey-offline.test.tsx cover it.",
       "description": "/wallet/buy and /wallet/sell of a hosted build on a test chain: Bitcoin Onchain is not available for this wallet right now, no form"
     },
     {
