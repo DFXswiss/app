@@ -4,6 +4,7 @@ import { Api } from 'src/config/api';
 import { usePaymentLinkContext } from 'src/contexts/payment-link.context';
 import { WalletInfo } from 'src/dto/payment-link.dto';
 import { Wallet } from 'src/util/payment-link-wallet';
+import { retriedRead } from 'src/util/retried-read.util';
 import { fetchJson, url } from 'src/util/utils';
 
 async function fetchWalletApps(): Promise<WalletInfo[]> {
@@ -12,8 +13,14 @@ async function fetchWalletApps(): Promise<WalletInfo[]> {
     path: `/${Api.version}/paymentLink/walletApp`,
   });
 
-  const response = await fetch(apiUrl);
-  if (!response.ok) throw new Error(`Failed to fetch wallet apps: HTTP ${response.status}`);
+  // a failure carries its status (0 without an answer, as in the API client), which decides whether it is asked again
+  const response = await fetch(apiUrl).catch((cause) => {
+    throw cause instanceof Error ? Object.assign(cause, { statusCode: 0 }) : cause;
+  });
+  if (!response.ok)
+    throw Object.assign(new Error(`Failed to fetch wallet apps: HTTP ${response.status}`), {
+      statusCode: response.status,
+    });
 
   return response.json();
 }
@@ -36,11 +43,17 @@ export const usePaymentLinkWallets = (): PaymentLinkWalletsProps => {
   const [error, setError] = useState<string | undefined>();
 
   useEffect(() => {
+    // asked again after a failed answer that can pass, while the page is shown
+    let isCurrent = true;
     setIsLoading(true);
-    fetchWalletApps()
-      .then((apps) => setWalletApps(apps))
-      .catch((err: Error) => setError(err.message ?? 'Failed to load wallet apps'))
-      .finally(() => setIsLoading(false));
+    retriedRead(() => fetchWalletApps(), { isCurrent: () => isCurrent })
+      .then((apps) => isCurrent && setWalletApps(apps))
+      .catch((err: Error) => isCurrent && setError(err.message ?? 'Failed to load wallet apps'))
+      .finally(() => isCurrent && setIsLoading(false));
+
+    return () => {
+      isCurrent = false;
+    };
   }, []);
 
   const getDeeplinkByCategory = (wallet: WalletInfo, paymentIdentifier: string) => {
