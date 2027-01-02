@@ -2,11 +2,8 @@ import { Asset } from '@dfx.swiss/react';
 import { StyledButton, StyledButtonWidth, StyledLink, StyledVerticalStack } from '@dfx.swiss/react-components';
 import { useState } from 'react';
 import { Trans } from 'react-i18next';
+import { PrivateAssets } from '../config/private-assets';
 import { useSettingsContext } from '../contexts/settings.context';
-
-const PrivateAssets: { [symbol: string]: { name: string; urlText: string; url: string } } = {
-  EDLC: { name: 'Edelcoin', urlText: 'edelcoin.com', url: 'https://edelcoin.com' },
-};
 
 export function PrivateAssetHint({ asset }: { asset: Asset }): JSX.Element {
   const { translate } = useSettingsContext();

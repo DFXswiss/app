@@ -36,6 +36,10 @@ const NO_CURRENCY_PERSONAL_IBAN_ERROR = 'Bank Frick personal IBANs are currently
 const NO_CURRENCY_PERSONAL_IBAN_MISMATCH =
   'Your requested personal IBAN is currently not available, so it was not used for this offer.';
 
+/** The account does not hold the personal IBAN that was asked for; the buy page then offers the one it has. */
+export const PERSONAL_IBAN_NOT_AVAILABLE_ERROR =
+  'The requested personal IBAN is not available for your account. Please switch back or contact support.';
+
 /**
  * Names of the currencies of the fiat list (GET /fiat) for which the API offers a personal IBAN, in the order of the
  * list. Undefined while the list has not loaded: nothing is offered until the API has answered. A currency without
@@ -273,7 +277,7 @@ export function getPersonalIbanErrorMessage(
     return 'We could not issue your personal IBAN. Please try again later or contact support if the problem persists.';
   }
   if (message.includes('PersonalIbanProviderNotAvailable')) {
-    return 'The requested personal IBAN is not available for your account. Please switch back or contact support.';
+    return PERSONAL_IBAN_NOT_AVAILABLE_ERROR;
   }
   if (message.includes('PersonalIbanProviderUnsupported')) {
     return 'The requested personal IBAN provider is not recognized.';

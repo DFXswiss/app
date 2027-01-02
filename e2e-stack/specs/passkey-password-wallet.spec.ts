@@ -114,6 +114,7 @@ import { deskAfterReload, walletBuyCases, walletBuyFlowOn } from './fixtures/wal
 import { setPriceMockMode, setWalletApiReachable, walletAccountOfCredential, walletDb } from './fixtures/wallet-api';
 import { NO_RECORDING } from './fixtures/no-recording';
 import { WALLET_NAME } from './fixtures/wallet-texts';
+import { spendAmountInput } from './fixtures/buy-form';
 
 // The STG and DEV builds call stg.api.dfx.swiss and dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
@@ -168,7 +169,7 @@ async function expectBuyWithoutOwnSteps(page: Page): Promise<void> {
     await expect(walletPage(page, 'Buy').getByRole('heading', { name: 'You spend' })).toBeVisible({ timeout: 60_000 });
   } else {
     await expect.poll(() => new URL(page.url()).pathname, { timeout: 60_000 }).toBe('/buy');
-    await expect(page.getByRole('heading', { name: 'You spend', exact: true })).toBeVisible({ timeout: 60_000 });
+    await expect(spendAmountInput(page)).toBeVisible({ timeout: 60_000 });
   }
   await expect(page.getByTestId('wallet-buy-form')).toHaveCount(0);
   await expect(page.getByTestId('wallet-buy-primary')).toHaveCount(0);

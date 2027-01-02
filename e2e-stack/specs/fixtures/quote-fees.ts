@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page } from '@playwright/test';
+import { rateDetails } from './buy-form';
 
 type Decimal = number | string;
 
@@ -58,9 +59,7 @@ function decimalParts(value: Decimal): DecimalParts {
   const scale = fraction.length - exponent;
   const unsigned = BigInt(`${whole}${fraction}`);
 
-  return scale < 0
-    ? { digits: sign * unsigned * 10n ** BigInt(-scale), scale: 0 }
-    : { digits: sign * unsigned, scale };
+  return scale < 0 ? { digits: sign * unsigned * 10n ** BigInt(-scale), scale: 0 } : { digits: sign * unsigned, scale };
 }
 
 function formatDecimal({ digits, scale }: DecimalParts): string {
@@ -120,11 +119,33 @@ export function matchesQuoteRequest(body: unknown, expected: QuoteRequestExpecta
   return true;
 }
 
-function valueForLabel(rows: Locator, label: string): Locator {
-  return rows
-    .locator('.dfx-wallet-rate-fee-label')
-    .filter({ hasText: new RegExp(`^${label}$`) })
-    .locator('xpath=following-sibling::*[1]');
+// The opened rate of a page: its line, what it unfolds, the block of the fees in it and their names.
+interface FeeDisclosure {
+  line: Locator;
+  content: Locator;
+  rows: Locator;
+  labels: Locator;
+}
+
+async function openBuyDisclosure(page: Page): Promise<FeeDisclosure> {
+  const line = rateDetails(page);
+  // An offer puts its rate into the line.
+  await expect(line).toHaveText(/\d/, { timeout: 15000 });
+  if ((await line.getAttribute('aria-expanded')) !== 'true') await line.click();
+  const content = line.locator('xpath=following-sibling::*[1]');
+  const rows = content.locator('dl');
+  return { line, content, rows, labels: rows.locator('dt') };
+}
+
+async function openTradeDisclosure(page: Page): Promise<FeeDisclosure> {
+  const details = page.locator('details.dfx-wallet-rate-details');
+  await expect(details).toHaveCount(1, { timeout: 15000 });
+  await expect(details).toBeVisible({ timeout: 15000 });
+  const line = details.locator('summary');
+  if ((await details.getAttribute('open')) === null) await line.click();
+  const content = details.locator('.dfx-wallet-rate-content');
+  const rows = content.locator('.dfx-wallet-rate-fees');
+  return { line, content, rows, labels: rows.locator('.dfx-wallet-rate-fee-label') };
 }
 
 export async function expectQuoteFeeDisclosure(
@@ -139,23 +160,20 @@ export async function expectQuoteFeeDisclosure(
   const currency = mode === 'swap' ? quote.sourceAsset?.name : quote.currency?.name;
   if (currency === undefined) throw new Error(`successful quote is missing the ${feeField} display currency`);
 
-  const details = page.locator('details.dfx-wallet-rate-details');
-  await expect(details).toHaveCount(1, { timeout: 15000 });
-  await expect(details).toBeVisible({ timeout: 15000 });
-  if ((await details.getAttribute('open')) === null) await details.locator('summary').click();
-
-  const rows = details.locator('.dfx-wallet-rate-fees');
+  const { line, content, rows, labels } = await (mode === 'buy' ? openBuyDisclosure(page) : openTradeDisclosure(page));
+  const valueForLabel = (label: string) =>
+    labels.filter({ hasText: new RegExp(`^${label}$`) }).locator('xpath=following-sibling::*[1]');
   await expect(rows).toBeVisible({ timeout: 15000 });
 
   const expectedLabels = ['DFX fee'];
   const dfx = canonicalDecimal(requiredDecimal(fees.dfx, `${feeField}.dfx`));
   const rate = Number(requiredDecimal(fees.rate, `${feeField}.rate`)) * 100;
   const minimum = fees.min ? `, min. ${canonicalDecimal(fees.min)} ${currency}` : '';
-  await expect(valueForLabel(rows, 'DFX fee')).toHaveText(`${dfx} ${currency} (${rate.toFixed(2)}%${minimum})`);
+  await expect(valueForLabel('DFX fee')).toHaveText(`${dfx} ${currency} (${rate.toFixed(2)}%${minimum})`);
 
   if (fees.platform != null) {
     expectedLabels.push('Platform fee');
-    await expect(valueForLabel(rows, 'Platform fee')).toHaveText(`${canonicalDecimal(fees.platform)} ${currency}`);
+    await expect(valueForLabel('Platform fee')).toHaveText(`${canonicalDecimal(fees.platform)} ${currency}`);
   }
 
   if (mode !== 'swap') {
@@ -163,26 +181,25 @@ export async function expectQuoteFeeDisclosure(
     if (!hasBankFee) throw new Error(`successful ${mode} quote is missing bank fee fields`);
     expectedLabels.push('Bank fee');
     const bank = fees.bank ?? addDecimals(fees.bankFixed ?? 0, fees.bankVariable ?? 0);
-    await expect(valueForLabel(rows, 'Bank fee')).toHaveText(`${canonicalDecimal(bank)} ${currency}`);
+    await expect(valueForLabel('Bank fee')).toHaveText(`${canonicalDecimal(bank)} ${currency}`);
   }
 
   expectedLabels.push('Network fee');
   const network = addDecimals(requiredDecimal(fees.network, `${feeField}.network`), fees.networkStart ?? 0);
-  await expect(valueForLabel(rows, 'Network fee')).toHaveText(`${network} ${currency}`);
+  await expect(valueForLabel('Network fee')).toHaveText(`${network} ${currency}`);
 
   expectedLabels.push('Total fee');
   const total = canonicalDecimal(requiredDecimal(fees.total, `${feeField}.total`));
-  await expect(valueForLabel(rows, 'Total fee')).toHaveText(`${total} ${currency}`);
-  await expect(details.locator('summary').getByText('Exchange rate', { exact: true })).toBeVisible();
-  await expect(details.locator('summary').getByText('Total fee', { exact: true })).toHaveCount(0);
-  await expect(details.getByText('Total fee', { exact: true })).toHaveCount(1);
+  await expect(valueForLabel('Total fee')).toHaveText(`${total} ${currency}`);
+  await expect(line.getByText('Exchange rate', { exact: true })).toBeVisible();
+  await expect(line.getByText('Total fee', { exact: true })).toHaveCount(0);
+  await expect(content.getByText('Total fee', { exact: true })).toHaveCount(1);
 
-  expect(await rows.locator('.dfx-wallet-rate-fee-label').allTextContents()).toEqual(expectedLabels);
+  expect(await labels.allTextContents()).toEqual(expectedLabels);
   await expect(rows.getByText('Bank fee (fixed)', { exact: true })).toHaveCount(0);
   await expect(rows.getByText('Bank fee (percent)', { exact: true })).toHaveCount(0);
   await expect(rows.getByText('Network start fee', { exact: true })).toHaveCount(0);
 
-  const content = details.locator('.dfx-wallet-rate-content');
   await expect(content.locator('.dfx-wallet-rate-quote-block')).toHaveCount(0);
   for (const removedLabel of ['You spend', 'You get about', 'Base rate']) {
     await expect(content.getByText(removedLabel, { exact: true })).toHaveCount(0);
@@ -195,11 +212,7 @@ export async function expectQuoteFeeDisclosure(
 
   const targetBlockchain = mode === 'swap' ? quote.targetAsset?.blockchain : quote.asset?.blockchain;
   const layerTwoReplacement =
-    targetBlockchain === 'Bitcoin'
-      ? 'Lightning'
-      : targetBlockchain === 'Ethereum'
-        ? 'Arbitrum / Optimism'
-        : undefined;
+    targetBlockchain === 'Bitcoin' ? 'Lightning' : targetBlockchain === 'Ethereum' ? 'Arbitrum / Optimism' : undefined;
   const firstAfterFees = rows.locator('xpath=following-sibling::*[1]');
   if (layerTwoReplacement !== undefined) {
     const layerTwoText = `Use ${layerTwoReplacement} as a Layer 2 solution to benefit from lower transaction fees`;

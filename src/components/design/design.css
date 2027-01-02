@@ -157,6 +157,11 @@
       var(--ds-font-body-strong);
   }
 
+  /* The sign of a copy button ends where the rows of the cards below it end. */
+  .ds-amount-unit > .ds-icon-button {
+    margin-inline-end: calc(-1 * var(--ds-space-group));
+  }
+
   .ds-amount-detail {
     color: var(--ds-color-secondary);
     font: var(--ds-weight-detail) var(--ds-text-detail) / var(--ds-leading-detail) var(--ds-font-detail);
@@ -1529,6 +1534,7 @@
       padding-inline-end: var(--ds-space-tight);
     }
 
+    .ds-amount-unit > .ds-icon-button,
     .ds-row-value-end > .ds-icon-button {
       margin-inline: var(--ds-space-close) 0;
     }

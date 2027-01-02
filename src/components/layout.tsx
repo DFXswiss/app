@@ -170,7 +170,9 @@ export function Layout({ children }: PropsWithChildren): JSX.Element {
             <ServiceNoticeBanner />
             <SpecialCodeConfirmation />
             {usesWalletDesign && title && !hasPageHeading && <h1 className="dfx-wallet-page-heading">{title}</h1>}
-            {usesWalletDesign && isTradeStart && <TradeNavigation currentPath={currentPath} title={title} />}
+            {usesWalletDesign && isTradeStart && !hasPageHeading && (
+              <TradeNavigation currentPath={currentPath} title={title} />
+            )}
             {pathname.startsWith('/support') && <InfoBannerComponent />}
             <WalletDesignProvider enabled={usesWalletDesign}>
               <GlassDesignContext.Provider value={usesGlassDesign ? scanOrigin : null}>

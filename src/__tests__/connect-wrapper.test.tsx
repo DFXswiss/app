@@ -357,10 +357,10 @@ require(path);`,
     expect(files.filter((file) => /wallet-trade-kit\/|passkey-send-glass/.test(file))).toEqual([]);
   });
 
-  it('pins ConnectWrapper as the only source entry point for connect-passkey', () => {
+  // The source files outside the tests that load a module whose specifier matches.
+  function importersOf(module: RegExp): string[] {
     const srcDirectory = join(__dirname, '..');
     const sourceExtension = /\.(?:ts|tsx|js|jsx)$/;
-    const connectPasskey = /(?:^|\/)connect-passkey(?:\.(?:ts|tsx|js|jsx))?$/;
 
     function sourceFiles(directory: string): string[] {
       return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
@@ -371,14 +371,34 @@ require(path);`,
       });
     }
 
-    const importers = sourceFiles(srcDirectory)
-      .filter((file) => {
-        const source = readFileSync(file, 'utf8');
-        return moduleSpecifiers(file, source).some((specifier) => connectPasskey.test(specifier));
-      })
+    return sourceFiles(srcDirectory)
+      .filter((file) => moduleSpecifiers(file, readFileSync(file, 'utf8')).some((specifier) => module.test(specifier)))
       .map((file) => `src/${relative(srcDirectory, file).split(sep).join('/')}`);
+  }
 
-    expect(importers).toEqual(['src/components/home/connect-wrapper.tsx']);
+  it('pins ConnectWrapper as the only source entry point for connect-passkey', () => {
+    expect(importersOf(/(?:^|\/)connect-passkey(?:\.(?:ts|tsx|js|jsx))?$/)).toEqual([
+      'src/components/home/connect-wrapper.tsx',
+    ]);
+  });
+
+  // /wallet/buy shows buy.screen.tsx while the switch walletBuyFlow is off (wallet-trade.test.tsx). That screen has the
+  // earlier look alone: the look of DESIGN.md is in buy-page.screen.tsx, and nothing but the route /buy loads it.
+  it('has no way from the wallet page /wallet/buy to the look of /buy', () => {
+    expect(importersOf(/(?:^|\/)buy-page\.screen$/)).toEqual(['src/App.tsx']);
+    expect(importersOf(/(?:^|\/)components\/buy\//)).toEqual(['src/screens/buy-page.screen.tsx']);
+    expect(importersOf(/(?:^|\/)buy\.screen$/).sort()).toEqual([
+      'src/components/home/wallet-trade.tsx',
+      'src/screens/buy-page.screen.tsx',
+    ]);
+
+    const app = readFileSync(join(__dirname, '../App.tsx'), 'utf8');
+    const name = /const (\w+) = lazyScreen\(\(\) => import\('\.\/screens\/buy-page\.screen'\)\)/.exec(app)?.[1];
+    const routes = app.match(/path: '[^']*',\s+element: [^\n]*/g) ?? [];
+    expect(name && routes.filter((route) => route.includes(`<${name} `)).map((route) => route.split("'")[1])).toEqual([
+      'buy',
+    ]);
+    expect(app.split(`<${name} `)).toHaveLength(2);
   });
 
   it.each((Object.values(WalletType) as WalletType[]).map((wallet) => [wallet, CONNECTOR[wallet]]))(

@@ -81,9 +81,9 @@ async function loginWithCommandLine(page: Page, openCryptoWallet: boolean): Prom
 function runDataMasks(page: Page, address: string): Locator[] {
   const tail = address.slice(-4);
   return [
-    page.locator('#dropDownButton').filter({ hasText: tail }),
+    page.getByRole('combobox', { name: 'Target address' }).filter({ hasText: tail }),
     page.locator('input[name="targetAmount"]'),
-    page.locator('label').filter({ hasText: 'Exchange rate' }).locator('..'),
+    page.getByRole('button', { name: /^Exchange rate/ }),
   ];
 }
 
@@ -107,7 +107,7 @@ test.describe('login redirect against the local API', () => {
     await page.goto('/login?blockchain=Ethereum&lang=en');
     const address = await loginWithCommandLine(page, true);
     await expectStaysOn(page, '/buy', 'You spend');
-    const addressMenu = page.locator('#dropDownButton').filter({ hasText: address.slice(-4) });
+    const addressMenu = page.getByRole('combobox', { name: 'Target address' }).filter({ hasText: address.slice(-4) });
     await expect(addressMenu).toBeVisible({ timeout: 15_000 });
     // The local stack has no rate source. Below this menu the quote is a spinner or
     // INTERNAL_SERVER_ERROR, depending on timing, so the shot stops here.

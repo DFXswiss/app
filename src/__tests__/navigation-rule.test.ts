@@ -40,6 +40,8 @@ const CLOSE_EXCEPTIONS: Record<string, string> = {
     'Shown only in a frame, a widget or with a redirect of a partner: it hands the customer back to the partner app (closeServices CANCEL), which the way back of the app cannot.',
   'screens/sell-info.screen.tsx':
     'Shown only in a frame, a widget or with a redirect of a partner: it hands the customer back to the partner app (closeServices CANCEL), which the way back of the app cannot.',
+  'components/buy/buy-done.tsx':
+    'Completes the purchase: opens the account page, as the button of the embedded page does; a "Done" of a finished action.',
   'components/payment/buy-completion.tsx':
     'Completes the purchase: sends the result to the partner app or opens the account page; a "Done" of a finished action.',
   'components/payment/sell-completion.tsx':

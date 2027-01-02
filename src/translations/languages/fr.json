@@ -2642,6 +2642,7 @@
     "The output amount is computed as the input amount minus the DFX fee and the network fee over the base rate. That is, {{output}} {{outputSymbol}} = ({{input}} {{inputSymbol}} - {{dfxFee}} {{feeSymbol}} - {{networkFee}} {{feeSymbol}}) ÷ {{baseRate}}.": "Le montant de sortie est calculé comme le montant d'entrée moins les frais DFX et les frais de réseau sur le taux de base. C'est-à-dire, {{output}} {{outputSymbol}} = ({{input}} {{inputSymbol}} - {{dfxFee}} {{feeSymbol}} - {{networkFee}} {{feeSymbol}}) ÷ {{baseRate}}."
   },
   "screens/payment": {
+    "Copy {{name}}": "Copier {{name}}",
     "Payment Information": "Informations sur le paiement",
     "Test environment only": "Uniquement dans l’environnement de test",
     "Simulate payment": "Simuler le paiement",

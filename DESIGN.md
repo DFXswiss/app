@@ -482,7 +482,9 @@ Use a colour by its role, never by its value. A component names one token, and t
 **Dark mode (derived).** The class `dark` on `html` selects `colors.dark`, and `data-dfx-theme="light"` on an element
 keeps that part light. Every colour has an explicit dark value, so a migrated page needs no remapped class and no
 `dark:` variant. The ground is the navy the app already uses. Depth comes from lighter surfaces, not from shadows. The
-wallet stays light, and the widget has no dark mode.
+wallet stays light, and the widget has no dark mode. Only the root of a page that stays light carries the attribute:
+`src/styles/dark-mode.css` leaves the whole page, with its app bar, light as soon as one element on it has it. That file
+also gives a QR code its white ground.
 
 **More contrast.** With `prefers-contrast: more` the values of `colors.light-contrast` and `colors.dark-contrast`
 replace those of the same name. Every card, field and button then gets a 1px `edge` border.
@@ -654,6 +656,9 @@ The header is one line: the way back at the far left as a round button (44px, `s
 - At most one further round button stands at the far right.
 - **Hover/pressed:** fill `control` / `control-pressed`, because `hover` and `pressed` belong to what lies on `surface`.
   **Disabled:** does not occur on a page. In an overlay it stays visible but inert while an action must not be left.
+- While the standalone app still shows its app bar, the way back of the bar is that one way. The page then shows its
+  title alone (`Page` without `onBack`) and no second arrow.
+- `ground` fills the whole screen below the app bar, not only the column. The layout sees to that.
 - Staff pages put actions of the whole page (export, create) at the right of the header as small buttons.
 
 ### Card
@@ -945,7 +950,9 @@ values survive an error, a step back and a reload of the session.
 
 **Quote.** While a quote loads, the old one stays and is marked as not current. If it fails, one notice stands in its
 place with one action: the step that solves it ("Verify your identity", "Change the amount"), or "Try again". While
-there is no valid quote, the main action is off.
+there is no valid quote, the main action is off. Where the step that solves it is a page of its own (verification,
+limit, e-mail), it is the one primary button of the page for as long as there is nothing to confirm, and the notice
+only says why. Repeating the request and every other way on stay text buttons in the notice.
 
 **Review before submit.** A page "Check the …": amount card, receiver in `code` in full, one card with all fees and the
 total, then what happens when pressing, then a primary that names the act ("Confirm and send"). A value that is

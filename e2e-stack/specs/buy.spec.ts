@@ -20,6 +20,18 @@ import {
   withDb,
 } from './fixtures';
 import { apiGet, apiPut } from './fixtures/api-client';
+import {
+  addressSelect,
+  amountToTransfer,
+  chooseAsset,
+  chooseCurrency,
+  getAmountInput,
+  offeredAssets,
+  offeredCurrencies,
+  paymentValue,
+  rateDetails,
+  spendAmountInput,
+} from './fixtures/buy-form';
 import { startEmbedder } from './fixtures/embedder';
 import { cleanupCreatedData, createBuy, createTransaction, createUser, trackRow } from './fixtures/factories';
 import { followSwitch } from './fixtures/follow-switch';
@@ -89,150 +101,11 @@ async function expectAtMostOneIbanSwitch(page: Page): Promise<void> {
 }
 
 /**
- * Read a StyledDataTableRow value: label is a <p> in a flex-none wrapper;
+ * Read a StyledDataTableRow value of /buy/info: label is a <p> in a flex-none wrapper;
  * value is the following sibling <div>.
  */
 function dataTableValue(page: Page, label: string | RegExp): Locator {
   return page.locator('p', { hasText: label }).first().locator('xpath=../following-sibling::div[1]');
-}
-
-/** Spend-side container (currency dropdown + amount). */
-function spendSection(page: Page): Locator {
-  return page.locator('h2', { hasText: 'You spend' }).locator('..');
-}
-
-/** Get-side container (asset dropdown + target amount). Heading is "You get" or "You get about". */
-function getSection(page: Page): Locator {
-  return page.locator('h2', { hasText: /You get/ }).locator('..');
-}
-
-/**
- * Close an open StyledDropdown / StyledSearchDropdown panel.
- * These components ignore Escape; they only close on mousedown outside trigger+panel.
- * The section heading is outside every trigger/panel ref on this screen.
- */
-async function closeSectionDropdown(page: Page, section: ReturnType<typeof spendSection>): Promise<void> {
-  await section.locator('h2').first().click();
-  await page.waitForTimeout(150);
-}
-
-/** Open a button-style StyledDropdown under a section and return option labels (first line). */
-async function readOpenDropdownOptions(page: Page, section: ReturnType<typeof spendSection>): Promise<string[]> {
-  const trigger = section.locator('button#dropDownButton').first();
-  await trigger.click();
-  // Panel is the absolute sibling of the trigger button (StyledDropdown).
-  const panel = trigger.locator('xpath=following-sibling::div[1]');
-  await panel.waitFor({ state: 'visible', timeout: 5000 }).catch(() => undefined);
-
-  const buttons = panel.locator('button');
-  const count = await buttons.count();
-  const names: string[] = [];
-  for (let i = 0; i < count; i++) {
-    const text = (await buttons.nth(i).innerText()).trim().split('\n')[0]?.trim();
-    if (text) names.push(text);
-  }
-
-  await closeSectionDropdown(page, section);
-  return names;
-}
-
-/**
- * Open the asset StyledSearchDropdown (trigger is <input type="text">, not button#dropDownButton)
- * and return option labels. Excludes the wallet-address StyledDropdown trigger via :not(#dropDownButton).
- */
-async function readOpenSearchDropdownOptions(page: Page, section: ReturnType<typeof getSection>): Promise<string[]> {
-  const trigger = section.locator('input[type="text"]').first();
-  await trigger.click();
-  // Panel option buttons have no id; the address control's always-present trigger is button#dropDownButton.
-  const optionButtons = section.locator('button:not(#dropDownButton)');
-  await optionButtons
-    .first()
-    .waitFor({ state: 'visible', timeout: 5000 })
-    .catch(() => undefined);
-
-  const count = await optionButtons.count();
-  const names: string[] = [];
-  for (let i = 0; i < count; i++) {
-    const text = (await optionButtons.nth(i).innerText()).trim().split('\n')[0]?.trim();
-    if (text) names.push(text);
-  }
-
-  await closeSectionDropdown(page, section);
-  return names;
-}
-
-async function chooseFromSectionDropdown(
-  page: Page,
-  section: ReturnType<typeof spendSection>,
-  optionName: string,
-): Promise<void> {
-  const trigger = section.locator('button#dropDownButton').first();
-  await trigger.click();
-  // Panel is the absolute sibling of the trigger button (StyledDropdown).
-  const panel = trigger.locator('xpath=following-sibling::div[1]');
-  await panel.waitFor({ state: 'visible', timeout: 5000 }).catch(() => undefined);
-
-  // Option buttons render label + description as separate lines (e.g. "CHF\nSwiss Franc");
-  // match on the first line only — hasText: /^Name$/ never matches multi-line content.
-  const optionButtons = panel.locator('button');
-  const count = await optionButtons.count();
-  for (let i = 0; i < count; i++) {
-    const text = (await optionButtons.nth(i).innerText()).trim().split('\n')[0]?.trim();
-    if (text === optionName) {
-      await optionButtons.nth(i).click();
-      return;
-    }
-  }
-
-  // Fallback: same first-line comparison anywhere on the page (panel restructure).
-  const pageButtons = page.locator('button');
-  const pageCount = await pageButtons.count();
-  for (let i = 0; i < pageCount; i++) {
-    const text = (await pageButtons.nth(i).innerText()).trim().split('\n')[0]?.trim();
-    if (text === optionName) {
-      await pageButtons.nth(i).click();
-      return;
-    }
-  }
-
-  throw new Error(`chooseFromSectionDropdown: option "${optionName}" not found in dropdown panel`);
-}
-
-/** Pick an option from the asset StyledSearchDropdown (input trigger + panel buttons without #dropDownButton). */
-async function chooseFromSectionSearchDropdown(
-  page: Page,
-  section: ReturnType<typeof getSection>,
-  optionName: string,
-): Promise<void> {
-  const trigger = section.locator('input[type="text"]').first();
-  await trigger.click();
-  const optionButtons = section.locator('button:not(#dropDownButton)');
-  await optionButtons
-    .first()
-    .waitFor({ state: 'visible', timeout: 5000 })
-    .catch(() => undefined);
-
-  const count = await optionButtons.count();
-  for (let i = 0; i < count; i++) {
-    const text = (await optionButtons.nth(i).innerText()).trim().split('\n')[0]?.trim();
-    if (text === optionName) {
-      await optionButtons.nth(i).click();
-      return;
-    }
-  }
-  // Fallback: match by accessible/full text anywhere on the page.
-  await page
-    .locator('button', { hasText: new RegExp(`^${optionName}$`) })
-    .last()
-    .click();
-}
-
-function spendAmountInput(page: Page): Locator {
-  return spendSection(page).locator('input[type="number"]').first();
-}
-
-function getAmountInput(page: Page): Locator {
-  return getSection(page).locator('input[type="number"]').first();
 }
 
 async function setSpendAmount(page: Page, amount: string): Promise<void> {
@@ -254,7 +127,7 @@ async function openQuoteCapableBuy(page: Page, tag: string) {
   const user = await createUser({ tag, kycLevel: 50, completePersonalData: true });
   await queryRows(`UPDATE user_data SET "depositLimit" = 1000000 WHERE id = $1`, [user.userDataId]);
   await openScreen(page, '/buy', user.jwt);
-  await expect(page.getByRole('heading', { name: 'You spend' })).toBeVisible();
+  await expect(spendAmountInput(page)).toBeVisible();
   return user;
 }
 
@@ -437,11 +310,9 @@ test.describe('Buy flow', () => {
 
     await openScreen(page, '/buy', user.jwt);
 
-    // Title is a <div> in navigation, not a heading.
-    await expect(page.getByText('Buy', { exact: true }).first()).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'You spend' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: /You get/ })).toBeVisible();
-    await expect(spendSection(page).locator('input[type="number"]').first()).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Buy', exact: true, level: 1 })).toBeVisible();
+    await expect(spendAmountInput(page)).toBeVisible();
+    await expect(getAmountInput(page)).toBeVisible();
   });
 
   test('/buy: only sellable fiats and buyable assets are offered', async ({ page }) => {
@@ -456,34 +327,15 @@ test.describe('Buy flow', () => {
     expect(buyableAssetNames.size, 'seed must include buyable assets').toBeGreaterThan(0);
 
     await openScreen(page, '/buy', user.jwt);
-    await expect(page.getByRole('heading', { name: 'You spend' })).toBeVisible();
-    // Wait until both dropdowns have hydrated with seed data.
-    await expect
-      .poll(async () => spendSection(page).locator('button#dropDownButton').count(), { timeout: 20000 })
-      .toBeGreaterThan(0);
-
-    const currencyNames = await readOpenDropdownOptions(page, spendSection(page));
-    // When only one sellable fiat exists the dropdown is disabled and shows no open panel —
-    // fall back to the closed button's visible name.
-    if (currencyNames.length === 0) {
-      const closed = (await spendSection(page).locator('button#dropDownButton').first().innerText())
-        .trim()
-        .split('\n')[0]
-        ?.trim();
-      if (closed && closed !== 'Select...') currencyNames.push(closed);
-    }
-    expect(currencyNames.length, 'currency dropdown should expose at least one name').toBeGreaterThan(0);
+    await expect(spendAmountInput(page)).toBeVisible();
+    const currencyNames = await offeredCurrencies(page);
+    expect(currencyNames.length, 'the currency choice should offer at least one name').toBeGreaterThan(0);
     for (const name of currencyNames) {
       expect(sellableFiatNames.has(name), `offered currency "${name}" must be sellable per GET /v1/fiat`).toBe(true);
     }
 
-    const assetNames = await readOpenSearchDropdownOptions(page, getSection(page));
-    if (assetNames.length === 0) {
-      // Closed search control shows the selected asset name in the text input value.
-      const closed = (await getSection(page).locator('input[type="text"]').first().inputValue()).trim();
-      if (closed && closed !== 'Select...') assetNames.push(closed);
-    }
-    expect(assetNames.length, 'asset dropdown should expose at least one name').toBeGreaterThan(0);
+    const assetNames = await offeredAssets(page);
+    expect(assetNames.length, 'the asset choice should offer at least one name').toBeGreaterThan(0);
     for (const name of assetNames) {
       // Frontend filters to available blockchains + PUBLIC category; every offered name must still be buyable.
       expect(buyableAssetNames.has(name), `offered asset "${name}" must be buyable per GET /v1/asset`).toBe(true);
@@ -515,7 +367,7 @@ test.describe('Buy flow', () => {
 
     // amount-in=0.001 already set via URL; do not re-fill (would bump quote generation and race the
     // personal-IBAN attempt-and-fallback on PUT /buy/paymentInfos).
-    await expect(spendSection(page).locator('input[type="number"]').first()).toHaveValue('0.001');
+    await expect(spendAmountInput(page)).toHaveValue('0.001');
     const state = await waitForQuoteUi(page, 45000);
 
     expect(state, 'quote must resolve to an error path, not payment info').not.toBe('payment');
@@ -546,11 +398,11 @@ test.describe('Buy flow', () => {
     const capture = attachPaymentInfoCapture(page, chfEthQuoteRequest(100, true));
 
     await openScreen(page, '/buy', user.jwt);
-    await expect(page.getByRole('heading', { name: 'You spend' })).toBeVisible();
+    await expect(spendAmountInput(page)).toBeVisible();
 
     // Drive selection through the real UI.
-    await chooseFromSectionDropdown(page, spendSection(page), 'CHF');
-    await chooseFromSectionSearchDropdown(page, getSection(page), 'ETH');
+    await chooseCurrency(page, 'CHF');
+    await chooseAsset(page, 'ETH');
     await setSpendAmount(page, '100');
 
     const state = await waitForQuoteUi(page, 45000);
@@ -563,7 +415,7 @@ test.describe('Buy flow', () => {
     await expectQuoteFeeDisclosure(page, apiBuy, 'buy');
 
     // Displayed values must match the API response (not hardcoded seed IBANs).
-    const ibanCell = dataTableValue(page, 'IBAN');
+    const ibanCell = paymentValue(page, 'IBAN');
     await expect(ibanCell).toBeVisible();
     await expectAtMostOneIbanSwitch(page);
     const displayedIban = stripIban(await ibanCell.innerText());
@@ -571,8 +423,7 @@ test.describe('Buy flow', () => {
       expect(displayedIban).toContain(stripIban(apiBuy.iban).slice(0, 8));
     }
 
-    const amountLabel = apiBuy.currency?.name ? new RegExp(`^Amount in ${apiBuy.currency.name}$`) : /^Amount in /;
-    const amountCell = dataTableValue(page, amountLabel);
+    const amountCell = amountToTransfer(page, required(apiBuy.currency?.name, 'currency of the offer'));
     await expect(amountCell).toBeVisible();
     const amountText = (await amountCell.innerText()).replace(/[^\d.,-]/g, '');
     if (apiBuy.amount != null) {
@@ -580,7 +431,7 @@ test.describe('Buy flow', () => {
     }
 
     if (apiBuy.remittanceInfo) {
-      const remCell = dataTableValue(page, 'Remittance info');
+      const remCell = paymentValue(page, 'Remittance info');
       await expect(remCell).toContainText(apiBuy.remittanceInfo);
     }
 
@@ -775,7 +626,7 @@ test.describe('Buy flow', () => {
     expect(buyPaymentInfo?.isValid).toBe(false);
     expect(PROVISIONAL_ONBOARDING_ERRORS).toContain(buyPaymentInfo?.error);
     expect(buyPaymentInfo?.iban).toBeTruthy();
-    const buyIban = dataTableValue(page, 'IBAN');
+    const buyIban = paymentValue(page, 'IBAN');
     await expect(buyIban).toBeVisible();
     expect(stripIban(await buyIban.innerText())).toContain(stripIban(buyPaymentInfo!.iban!).slice(0, 8));
     await expect(page.getByText(PROVISIONAL_NOTICE, { exact: true })).toBeVisible();
@@ -862,7 +713,7 @@ test.describe('Buy flow', () => {
       .click();
 
     await page.waitForURL((url) => normPath(url.pathname) === '/buy', { timeout: 15000 });
-    await expect(page.getByRole('heading', { name: 'You spend', exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(spendAmountInput(page)).toBeVisible({ timeout: 15000 });
     await expect(spendAmountInput(page)).toHaveValue('100');
   });
 
@@ -959,7 +810,7 @@ test.describe('Buy flow', () => {
       // With the switch on, the page asks the public quote at the moment it shows the notice.
       await page.waitForLoadState('networkidle');
       expect(publicQuotes, 'public quotes asked while buyPriceEstimate is off').toEqual([]);
-      await expect(page.locator('details.dfx-wallet-rate-details')).toHaveCount(0);
+      await expect(rateDetails(page)).toHaveText(/^Exchange rate\s*—$/);
       await expect(page.getByRole('heading', { name: 'Payment Information' })).toHaveCount(0);
       return;
     }
@@ -986,7 +837,7 @@ test.describe('Buy flow', () => {
     const estimate = (await estimateResponse.json()) as PaymentInfoPayload & { estimatedAmount: number };
 
     await expect(getAmountInput(page)).toHaveValue(String(estimate.estimatedAmount));
-    await expect(page.getByRole('heading', { name: 'You get about', exact: true })).toBeVisible();
+    await expect(page.getByText('You get about', { exact: true })).toBeVisible();
     await expectQuoteFeeDisclosure(page, { ...estimate, currency: { name: 'CHF' } }, 'buy');
 
     // the notice and its action stay, the purchase cannot start
@@ -1133,7 +984,7 @@ test.describe('Buy flow', () => {
     await clearNumberInput(spendAmountInput(page));
     await expect.poll(async () => spendAmountInput(page).inputValue(), { timeout: 8000 }).toBe('');
 
-    await chooseFromSectionDropdown(page, spendSection(page), 'EUR');
+    await chooseCurrency(page, 'EUR');
 
     await expect
       .poll(async () => spendAmountInput(page).inputValue(), {
@@ -1202,7 +1053,7 @@ test.describe('Buy flow', () => {
     expect(await waitForQuoteUi(page, 45000)).toBe('payment');
     await expect(page.getByRole('heading', { name: 'Payment Information' })).toBeVisible();
 
-    await chooseFromSectionDropdown(page, spendSection(page), 'EUR');
+    await chooseCurrency(page, 'EUR');
 
     await expect(page.getByRole('heading', { name: 'Payment Information' })).toHaveCount(0);
   });
@@ -1225,7 +1076,7 @@ test.describe('Buy flow', () => {
     expect(capture.get()?.iban, 'PUT /buy/paymentInfos must have answered for the route of the link').toBeTruthy();
 
     // The address selection stays, showing the address of the session the link brought.
-    const addressSelection = getSection(page).locator('button#dropDownButton');
+    const addressSelection = addressSelect(page);
     await expect(addressSelection).toBeVisible();
     await expect(addressSelection).toContainText(new RegExp(author.address.slice(0, 8), 'i'));
     await expect(page.getByTestId('receiving-address')).toHaveCount(0);
@@ -1237,7 +1088,7 @@ test.describe('Buy flow', () => {
 
     await page.reload();
     await page.waitForLoadState('networkidle');
-    await expect(getSection(page).locator('button#dropDownButton')).toBeVisible({ timeout: 20000 });
+    await expect(addressSelect(page)).toBeVisible({ timeout: 20000 });
   });
 
   test('/buy framed by a partner with hide-target-selection shows the receiving address read-only', async ({
