@@ -1150,8 +1150,9 @@ E2E_RUN_ENVIRONMENT=stg npx playwright test -c playwright.environments.config.ts
   - An answer of the guard the browser refused (`fulfils_refused` of the file and a `fulfil-refused` line of the log,
     each with the time and one of `invalid header`, `unknown request`, `other`): Playwright drops such a refusal, so
     the guard's answer counts as given although the request never ends. The guard reads it where Playwright sends its
-    DevTools commands, a file of `playwright-core` outside the package's exports; where another Playwright has no
-    such file, the evidence says `fulfils_unwatched` instead, and `specs/environment-run.spec.ts` fails.
+    DevTools commands, which is the same process: the session class of the browser at hand, which the package does
+    not export. Where another Playwright has no such part, the evidence says `fulfils_unwatched` instead, and
+    `specs/environment-run.spec.ts` fails.
   - The name of the test (`test`): the path of its spec file and each title that stands in that file as it is written; a title made at run time leaves `[title]`. Its `status`: one of the runner's five.
   - An error (`state_error`, `screenshot_error`): one of the fixed reasons `the page is closed`,
     `no answer within <n> ms`, `the page or the browser went away` and `failed`, never the text of the error. The name of an error a

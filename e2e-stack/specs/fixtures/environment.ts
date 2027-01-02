@@ -851,19 +851,19 @@ const browserDevToolsOf = new WeakMap<Browser, () => Promise<CDPSession>>();
 const refusedFulfils = new RefusedFulfils();
 
 /**
- * Watches the answers the browser refuses, once per worker: the class that sends Playwright's DevTools commands in
- * this process is a file of playwright-core that its package does not export, so it is loaded by its path. Where that
- * file or the class is not found (another Playwright), nothing is watched and the evidence says so (fulfils_unwatched).
+ * Watches the answers the browser refuses, once per worker. Playwright sends its DevTools commands from this same
+ * process; the package exports nothing of that side, so the class of its sessions is taken from the browser at hand:
+ * the object behind `browser` in this process (the connection's `toImpl`) holds the browser's own session, and every
+ * session of a page is of the same class. Where one of these parts is missing (a browser of another process, another
+ * Playwright), nothing is watched and the evidence says so (fulfils_unwatched).
  */
-function watchRefusedFulfils(): void {
+function watchRefusedFulfils(browser: Browser): void {
   if (refusedFulfils.watched) return;
   try {
-    const core = path.dirname(require.resolve('playwright-core/package.json'));
-    // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-var-requires
-    const connection = require(path.join(core, 'lib/server/chromium/crConnection.js')) as {
-      CRSession?: { prototype?: unknown };
-    };
-    watchFulfils(connection.CRSession?.prototype, refusedFulfils);
+    const client = browser as unknown as { _connection?: { toImpl?: (object: unknown) => unknown } };
+    const behind = client._connection?.toImpl?.(browser) as { _session?: object } | undefined;
+    const session = behind?._session;
+    watchFulfils(session ? Object.getPrototypeOf(session) : undefined, refusedFulfils);
   } catch {
     // Not watched.
   }
@@ -1264,7 +1264,7 @@ function guardBrowser(browser: Browser, run: EnvironmentRun): Browser {
     },
   });
   browserDevToolsOf.set(browser, browser.newBrowserCDPSession.bind(browser));
-  watchRefusedFulfils();
+  watchRefusedFulfils(browser);
   lock(browser, ['newPage', 'newBrowserCDPSession'], run, 'browser');
   return browser;
 }
