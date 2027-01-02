@@ -11,11 +11,14 @@
 // of its target branch, beside what a push of that branch starts. `Total` is the sum of the counting times of a column;
 // it carries `≥` when a cell of the column is not measured, and says `not measured` when no cell is.
 // The line below the table names the workflows that start nothing by themselves: started by hand, disabled on GitHub,
-// or a canceller (every job skipped, no runner). The shape is that of rule 8 in docs/a38.md of DFXswiss/agent.
+// or a canceller (every job skipped, no runner). DFXswiss/agent#5757 writes this shape into rule 8 of
+// docs/a38.md there, with the two limits: RUN_LIMIT per run and TOTAL_LIMIT per column, for the times without brackets.
+// A value over a limit is an open defect; overLimits() names them, and the test prints them without failing.
 //
 // WORKFLOWS holds for every file its name, what starts it on each branch, its times and the digest of its triggers and
 // job conditions. renderLines() makes the document from it. checkTable() fails when
-// - the document differs from that in anything but the padding of the cells;
+// - the document differs from that in anything but the padding of the cells and the colons of the line below the header,
+//   an indented row, a blank line inside the table or a missing one below it included;
 // - a workflow file has no entry or an entry no file (a one-to-one match);
 // - the digest of a file's `on` and the `if` of each of its jobs (digestOf) differs from WORKFLOWS: any change of an
 //   event, activity type, branch, path, cron, input or job condition, that is of the startup logic, fails until its
@@ -30,8 +33,10 @@
 //   - `schedule`, `comment`, `CI run`: schedule, issue_comment and workflow_run, which GitHub takes from the default
 //     branch's file only, so they belong to develop;
 // - a time is missing for a place where the workflow runs, or given for one where it does not;
-// - a time in brackets belongs to a workflow without a deployment job, a deployment job lints, tests or checks types, or
-//   a workflow whose every job is a deployment job has a time without brackets.
+// - a time has neither its number of runs nor the reason why that is unknown;
+// - a time in brackets belongs to a workflow without a deployment job, a deployment job has a step that checks something
+//   (CHECK_COMMAND, CHECK_STEP), a workflow whose every job is a deployment job has a time without brackets, or one with
+//   another job as well has only a time in brackets.
 //
 // The live settings below are no part of the repository and were read from the GitHub API on 2026-12-17:
 // GET /repos/DFXswiss/app (default_branch) and GET /repos/DFXswiss/app/actions/workflows (state). Registrations of
@@ -45,15 +50,27 @@ export const COLUMNS = ['PR', 'develop', 'staging', 'main'];
 export const HEADER = ['Workflow', ...COLUMNS];
 export const DISABLED = new Set(['handbook-deploy.yaml', 'prd.yml']);
 
+export const RUN_LIMIT = 3;
+export const TOTAL_LIMIT = 10;
+
 // The jobs that carry out a deployment: the build of what is deployed, its publication and the rollout. A job that also
-// lints, tests or checks types is none.
+// checks something is none. So the jobs that deploy STG, PRD and the handbook are missing here: each ends with a smoke
+// test.
 export const DEPLOY_JOBS = {
   'dev.yml': ['deploy'],
-  'handbook-deploy.yaml': ['build-and-deploy'],
-  'prd.yml': ['build-app', 'build-widget', 'deploy'],
-  'stg.yml': ['deploy'],
+  'prd.yml': ['build-app', 'build-widget'],
 };
-const CHECK_COMMAND = /\b(?:npm|npx)\s+(?:run\s+)?(?:lint|test)\b|\b(?:eslint|jest|tsc)\b|type-check/;
+// What a step that checks something runs, and how it is named.
+const CHECK_COMMAND = new RegExp(
+  [
+    String.raw`\b(?:npm|npx)\s+(?:-\S+\s+)*(?:run\s+(?:-\S+\s+)*)?(?:lint|test|format|type)`,
+    String.raw`\b(?:eslint|jest|tsc|playwright\s+test)\b`,
+    String.raw`\bprettier\b.*--check\b`,
+    String.raw`\bnode\b.*\s--test\b`,
+    'type-check',
+  ].join('|'),
+);
+const CHECK_STEP = /\b(?:verify|smoke|test|tests|lint|linter|check|checks)\b/i;
 
 const NONE = '–';
 const NOT_MEASURED = 'not measured';
@@ -64,10 +81,12 @@ const starts = (main, staging, develop) => ({ main, staging, develop });
 const OFF = starts('', '', '');
 
 // The entries in the order of the rows. `times`: per column `{ checks, deploy, n }`, the means in minutes with one
-// decimal and the number of runs where it was recorded, or null where no recorded run gave a time. The means were read on
-// 2027-01-02 from the newest successful runs on GitHub, from the start of a run to its end, waiting for a runner
-// included. dev.yml lints and builds in one job, so its whole time counts.
+// decimal and the number of runs, or null where no recorded run gave a time. Where that number is unknown, `n` is null and
+// `unknown` says what is not known about the time. The means were read on 2027-01-02 from the newest successful runs on
+// GitHub, from the start of a run to its end, waiting for a runner included. For dev.yml the reading gave only the whole
+// run: 5.8 also holds its job `deploy`, and the job before it lints and builds, so the whole time counts.
 // A new measurement replaces the time here; the document then follows from renderLines().
+const ONE_READING = 'one reading for the whole workflow: its branch is assumed, its number of runs was not given';
 export const WORKFLOWS = {
   'pr.yml': {
     name: 'PR CI',
@@ -97,14 +116,14 @@ export const WORKFLOWS = {
   'auto-release-pr.yaml': {
     name: 'Auto Release PR',
     ...starts('', 'push', 'push'),
-    times: { develop: { checks: 0.7 }, staging: null },
+    times: { develop: { checks: 0.7, n: null, unknown: ONE_READING }, staging: null },
     digest: '1752b9f8c6e0f52b',
   },
   'release-source-branch.yml': {
     name: 'Release source branch',
     note: 'release PR only',
     ...starts('release PR', 'release PR', ''),
-    times: { staging: { checks: 0.8 }, main: null },
+    times: { staging: { checks: 0.8, n: null, unknown: ONE_READING }, main: null },
     digest: '3072d6a8cdfbb813',
   },
   'release-gate-main.yml': {
@@ -253,8 +272,10 @@ export function checkTimes(file, doc, entry, deployJobs = []) {
   for (const id of deployJobs) {
     const job = doc.jobs[id];
     if (!job) errors.push(`${file}: the deployment job ${id} does not exist`);
-    else if ((job.steps ?? []).some((step) => CHECK_COMMAND.test(String(step.run)))) {
-      errors.push(`${file}: the job ${id} lints, tests or checks types, so it is no deployment job`);
+    else if (
+      (job.steps ?? []).some(({ run, name }) => CHECK_COMMAND.test(String(run)) || CHECK_STEP.test(String(name)))
+    ) {
+      errors.push(`${file}: the job ${id} checks something, so it is no deployment job`);
     }
   }
   const onlyDeploys = deployJobs.length > 0 && Object.keys(doc.jobs).every((id) => deployJobs.includes(id));
@@ -265,9 +286,14 @@ export function checkTimes(file, doc, entry, deployJobs = []) {
     if (values.length === 0 || !values.every(isMinutes)) {
       errors.push(`${file} ${column}: a time is a number of minutes over 0 with one decimal`);
     }
-    if (time.n !== undefined && !(Number.isInteger(time.n) && time.n > 0)) errors.push(`${file} ${column}: invalid n`);
+    if (!(Number.isInteger(time.n) && time.n > 0) && !(time.n === null && time.unknown)) {
+      errors.push(`${file} ${column}: a time needs its number of runs n, or n: null and what is unknown about it`);
+    }
     if (time.deploy !== undefined && deployJobs.length === 0) {
       errors.push(`${file} ${column}: brackets, but no deployment job`);
+    }
+    if (time.deploy !== undefined && time.checks === undefined && !onlyDeploys) {
+      errors.push(`${file} ${column}: only a time in brackets, but a job that is no deployment job`);
     }
     if (time.checks !== undefined && onlyDeploys) {
       errors.push(`${file} ${column}: every job is a deployment job, so its time stands in brackets`);
@@ -293,11 +319,28 @@ export function formatTime(time) {
 // nothing and is no missing time either.
 export function formatTotal(times) {
   const cells = times.filter((time) => time !== undefined);
-  const counted = cells.filter((time) => time?.checks !== undefined);
   const isPartial = cells.includes(null);
-  if (counted.length === 0) return isPartial ? NOT_MEASURED : NONE;
-  const sum = counted.reduce((all, time) => all + time.checks, 0);
-  return `${isPartial ? '≥ ' : ''}${minutes(Math.round(sum * 10) / 10)}`;
+  if (!cells.some((time) => time?.checks !== undefined)) return isPartial ? NOT_MEASURED : NONE;
+  return `${isPartial ? '≥ ' : ''}${minutes(sumOf(cells))}`;
+}
+
+// The sum of the times without brackets, in minutes with one decimal.
+function sumOf(times) {
+  return Math.round(times.reduce((all, time) => all + (time?.checks ?? 0), 0) * 10) / 10;
+}
+
+// The values over a limit, each an open defect. A time in brackets has no limit.
+export function overLimits(workflows = WORKFLOWS) {
+  const entries = Object.values(workflows);
+  return COLUMNS.flatMap((column) => {
+    const total = sumOf(entries.map((entry) => entry.times?.[column]));
+    return [
+      ...entries
+        .filter((entry) => entry.times?.[column]?.checks > RUN_LIMIT)
+        .map(({ name, times }) => `${name}, ${column}: ${minutes(times[column].checks)}, at most ${RUN_LIMIT}`),
+      ...(total > TOTAL_LIMIT ? [`Total, ${column}: ${minutes(total)}, at most ${TOTAL_LIMIT}`] : []),
+    ];
+  });
 }
 
 const label = (file, { name, note }) =>
@@ -315,18 +358,18 @@ export function renderLines(workflows = WORKFLOWS) {
     ['Total', ...COLUMNS.map((c) => formatTotal(rows.map(([, entry]) => entry.times?.[c])))],
   ]
     .map((cells) => cells.join(' | '))
-    .concat(off.length > 0 ? `${OFF_LINE}${off.map(([file]) => `\`${file}\``).join(', ')}.` : []);
+    .concat(off.length > 0 ? ['', `${OFF_LINE}${off.map(([file]) => `\`${file}\``).join(', ')}.`] : []);
 }
 
-// The lines of a document in the form of renderLines(): without blank lines and the padding of the cells.
+// The lines of a document in the form of renderLines(): a table line without the padding of its cells, every other line
+// as it stands. A line that does not begin and end with a pipe is no table line, so an indented row stays different.
 export function readLines(md) {
   return md
+    .replace(/\n$/, '')
     .split('\n')
-    .map((line) => line.trim())
-    .filter((line) => line !== '')
     .map((line) => {
-      if (!line.startsWith('|')) return line;
-      const cells = line.slice(1, line.endsWith('|') ? -1 : undefined).split('|');
+      if (!/^\|.*\|$/.test(line)) return line;
+      const cells = line.slice(1, -1).split('|');
       return cells.map((cell) => cell.trim().replace(/^:?-+:?$/, '---')).join(' | ');
     });
 }

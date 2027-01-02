@@ -145,6 +145,9 @@ so none counts here.
   ([source of the times](../scripts/checks/ci-workflows.mjs)). `not measured` means that it runs there but no recorded run
   gave its time. A time in round brackets is that of the jobs that carry out a deployment; it is exempt from the
   limits and does not count in `Total`.
+- Two limits hold for the times without brackets: at most 3 minutes for a run and at most 10 for the `Total` of a column
+  (rule 8 of [A38](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md)). A value over a limit is an open defect;
+  the check of the table prints each one and does not fail for it.
 - `Total` adds the times of a column that stand without brackets. It is no runner time and cannot establish budget
   compliance: parallel jobs count once in it, waits for runners count as well. The DEV run of 239daaf took 05:12 from
   creation to completion and consumed 04:48 of runner time in two jobs one after the other.

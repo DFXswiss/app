@@ -23,6 +23,7 @@ import {
   formatTotal,
   isCanceller,
   isManualOnly,
+  overLimits,
   parseStarts,
   readLines,
   renderLines,
@@ -40,7 +41,7 @@ function repoFiles() {
   return files;
 }
 
-test('docs/ci-workflows.md matches every workflow file of the repository', () => {
+test('docs/ci-workflows.md matches every workflow file of the repository', (t) => {
   const md = fs.readFileSync(new URL('docs/ci-workflows.md', root), 'utf8');
   const files = repoFiles();
   assert.ok(Object.keys(files).length > 0);
@@ -51,6 +52,7 @@ test('docs/ci-workflows.md matches every workflow file of the repository', () =>
   assert.deepEqual(BRANCHES, ['main', 'staging', 'develop']);
   assert.deepEqual(COLUMNS, ['PR', 'develop', 'staging', 'main']);
   assert.equal(DEFAULT_BRANCH, 'develop');
+  for (const line of overLimits()) t.diagnostic(`over the limit: ${line}`);
 });
 
 test('the retired workflows stay gone, and every workflow the Hub starts after Review 1 takes the input head', () => {
@@ -104,16 +106,16 @@ const ENTRIES = {
     main: 'push + release PR',
     staging: '',
     develop: 'push + PR after Review 1',
-    times: { PR: { checks: 2.1, n: 3 }, develop: { checks: 1.1 }, main: null },
+    times: { PR: { checks: 2.1, n: 3 }, develop: { checks: 1.1, n: 2 }, main: null },
   },
   'gate.yml': {
     name: 'Gate',
     note: 'seconds',
     ...NO,
     develop: 'PR after Review 1 + schedule',
-    times: { PR: { checks: 0.2 }, develop: { checks: 0.2 } },
+    times: { PR: { checks: 0.2, n: null, unknown: 'the number of runs' }, develop: { checks: 0.2, n: 9 } },
   },
-  'ship.yml': { name: 'Ship', ...NO, staging: 'push', times: { staging: { checks: 0.9, deploy: 4.1 } } },
+  'ship.yml': { name: 'Ship', ...NO, staging: 'push', times: { staging: { checks: 0.9, deploy: 4.1, n: 5 } } },
   'dynamic/q': { name: 'Q (GitHub-managed)', ...NO, develop: 'PR', times: { PR: null } },
   'hand.yaml': { name: 'Hand', ...NO },
   'cancel.yml': { name: 'Cancel', ...NO },
@@ -148,10 +150,19 @@ const has = (errors, part) =>
   );
 const entry = (file, cells, doc = FILES[file]) => checkEntry(file, doc, { ...cells, digest: digestOf(doc) });
 
-test('a correct document passes, also with padded cells or without the closing pipe', () => {
+test('a correct document passes, also with padded cells', () => {
   assert.deepEqual(check(), []);
   assert.deepEqual(check(MD.replace('| 2.1 min |', '|   2.1 min     |')), []);
-  assert.deepEqual(check(MD.replace('| not measured |\n| [Gate]', '| not measured\n| [Gate]')), []);
+});
+
+test('a document that does not show one table fails: indented, with a blank line, without a pipe or the line between', () => {
+  has(check(MD.replace(/^\|/gm, '    |')), 'missing line: Workflow | PR | develop | staging | main');
+  has(check(MD.replace('| [Gate]', '    | [Gate]')), 'unexpected line:     | [Gate]');
+  has(check(MD.replace('| [Gate]', '\n| [Gate]')), 'a line repeats or is out of order');
+  has(check(MD.replace('\n\nStarts', '\nStarts')), 'missing line: ');
+  has(check(MD.replace('\n\nStarts', '\n\n    Starts')), 'unexpected line:     Starts');
+  has(check(`\n${MD}`), 'a line repeats or is out of order');
+  has(check(MD.replace('| not measured |\n| [Gate]', '| not measured\n| [Gate]')), 'unexpected line: | [Build]');
 });
 
 test('a changed time, bracket, total, name, link, header or order, a missing row and added text fail', () => {
@@ -214,33 +225,53 @@ test('starts that contradict the YAML fail', () => {
 });
 
 test('every place a workflow runs in has a time, and no other', () => {
-  has(check(MD, FILES, withEntry('build.yml', { times: { PR: { checks: 2.1 } } })), 'build.yml develop: no time');
+  has(check(MD, FILES, withEntry('build.yml', { times: { PR: { checks: 2.1, n: 3 } } })), 'build.yml develop: no time');
   has(check(MD, FILES, withEntry('hand.yaml', { times: { main: null } })), 'hand.yaml main: a time, but nothing');
   has(check(MD, FILES, withEntry('dynamic/q', { times: undefined })), 'dynamic/q PR: no time');
 });
 
-test('a time is a positive number of minutes with one decimal, and n a positive integer', () => {
+test('a time is a positive number of minutes with one decimal, and has its number of runs or why it is unknown', () => {
   const times = (PR) => checkTimes('gate.yml', FILES['gate.yml'], { ...NO, develop: 'PR', times: { PR } });
   assert.deepEqual(times({ checks: 0.3, n: 4 }), []);
   for (const bad of [{}, { checks: 0 }, { checks: -1 }, { checks: 1.25 }, { checks: '1' + 'x' }]) {
     has(times(bad), 'a time is a number of minutes');
   }
-  for (const n of [0, 1.5]) has(times({ checks: 1, n }), 'invalid n');
+  assert.deepEqual(times({ checks: 1, n: null, unknown: 'the number of runs' }), []);
+  for (const n of [undefined, null, 0, 1.5]) has(times({ checks: 1, n }), 'a time needs its number of runs');
+  has(times({ checks: 1, unknown: 'the number of runs' }), 'a time needs its number of runs');
+  has(times({ checks: 1, n: null, unknown: '' }), 'a time needs its number of runs');
 });
 
 test('brackets belong to deployment jobs alone, and a deployment job checks nothing', () => {
   const ship = (jobs, time, ids = ['ship']) =>
-    checkTimes('ship.yml', { jobs }, { ...NO, staging: 'push', times: { staging: time } }, ids);
+    checkTimes('ship.yml', { jobs }, { ...NO, staging: 'push', times: { staging: time && { n: 1, ...time } } }, ids);
   const { check: lint, ship: publish } = FILES['ship.yml'].jobs;
   assert.deepEqual(ship({ lint, ship: publish }, { checks: 1, deploy: 2 }), []);
   assert.deepEqual(ship({ ship: publish }, { deploy: 2 }), []);
   assert.deepEqual(ship({ ship: {} }, null), []);
   has(ship({ lint }, { deploy: 2 }, []), 'brackets, but no deployment job');
   has(ship({ ship: publish }, { checks: 1, deploy: 2 }), 'every job is a deployment job');
+  has(ship({ lint, ship: publish }, { deploy: 2 }), 'only a time in brackets, but a job that is no deployment job');
   has(ship({ lint }, { deploy: 2 }), 'the deployment job ship does not exist');
-  for (const run of ['npm run lint', 'npm test', 'npx eslint .', 'npx tsc --noEmit', 'bash x/type-check.sh']) {
+  for (const run of [
+    'npm run lint',
+    'npm run -s lint',
+    'npm run format:md:check',
+    'npm test',
+    'npx eslint .',
+    'npx tsc --noEmit',
+    'npx playwright test e2e',
+    'npx prettier . --check',
+    'node --experimental-test-coverage --test x.mjs',
+    'bash x/type-check.sh',
+  ]) {
     has(ship({ ship: { steps: [{ run }] } }, { deploy: 2 }), 'so it is no deployment job');
   }
+  for (const name of ['Smoke test', 'Verify the deployment', 'Lint', 'Check the links']) {
+    has(ship({ ship: { steps: [{ name, run: 'x' }] } }, { deploy: 2 }), 'so it is no deployment job');
+  }
+  const plain = [{ name: 'Checkout', uses: 'x@v1' }, { run: 'npm ci' }, { run: 'npm run build:dev' }];
+  assert.deepEqual(ship({ ship: { steps: plain } }, { deploy: 2 }), []);
   assert.deepEqual(checkTimes('none.yml', undefined, { ...NO }), []);
 });
 
@@ -250,6 +281,16 @@ test('the total adds what counts, leaves brackets out and says when a time is mi
   assert.equal(formatTotal([{ checks: 1 }, null]), '≥ 1.0 min');
   assert.equal(formatTotal([null, { deploy: 2 }]), 'not measured');
   assert.equal(formatTotal([undefined, { deploy: 2 }]), '–');
+});
+
+test('overLimits names each run over 3 and each column over 10 minutes, brackets left out', () => {
+  const at = (name, checks, deploy) => ({ name, times: { PR: { checks, deploy }, main: null } });
+  assert.deepEqual(overLimits({ a: at('A', 3), b: at('B', 3), c: at('C', 3), d: at('D', 1, 9), e: { name: 'E' } }), []);
+  assert.deepEqual(overLimits({ a: at('A', 3.1), b: at('B', 7) }), [
+    'A, PR: 3.1 min, at most 3',
+    'B, PR: 7.0 min, at most 3',
+    'Total, PR: 10.1 min, at most 10',
+  ]);
 });
 
 test('a cell shows its time, a deployment in brackets, a missing time or a dash', () => {
