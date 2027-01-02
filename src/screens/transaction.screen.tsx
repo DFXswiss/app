@@ -769,7 +769,10 @@ export function TransactionList({ isSupport, setError, onSelectTransaction }: Tr
   const { translate } = useSettingsContext();
   const { getDetailTransactions, getUnassignedTransactions, getTransactionTargets, setTransactionTarget } =
     useTransaction();
-  const retriedRead = useRetriedRead();
+  // The reads of the list are bound to the session: the list is asked again for another session, and what was asked
+  // for the session before is dropped.
+  const { session } = useSessionUser();
+  const retriedRead = useRetriedRead(session);
   const { isLoggedIn } = useSessionContext();
   const { user } = useUserContext();
   const { id } = useParams();
@@ -803,7 +806,7 @@ export function TransactionList({ isSupport, setError, onSelectTransaction }: Tr
       loadTransactions().then(() => {
         if (id && pathname.includes('/assign')) assignTransaction(+id);
       });
-  }, [isLoggedIn]);
+  }, [isLoggedIn, session]);
 
   function loadTransactions(): Promise<void> {
     setTransactions(undefined);

@@ -49,8 +49,15 @@ jest.mock('@dfx.swiss/react', () => ({
   }),
 }));
 
+// the identity of the session as the app hands it out
+let mockSessionIdentity: string | undefined;
+
 jest.mock('src/contexts/session-user.context', () => ({
-  useSessionUser: () => ({ user: mockSessionUser?.user, isSettled: mockSessionUser !== undefined }),
+  useSessionUser: () => ({
+    user: mockSessionUser?.user,
+    isSettled: mockSessionUser !== undefined,
+    session: mockSessionIdentity,
+  }),
 }));
 
 jest.mock('@dfx.swiss/react-components', () => {
@@ -299,6 +306,7 @@ beforeEach(() => {
   mockUserState = { user: makeUser(), isUserLoading: false, userAddresses: [] };
   mockSessionAccount = 1;
   mockSessionUser = undefined;
+  mockSessionIdentity = undefined;
   mockLastLayoutOptions = undefined;
   mockGetRef.mockResolvedValue(undefined);
   mockGetProfile.mockResolvedValue(undefined);
@@ -725,6 +733,40 @@ describe('a failed answer that can pass', () => {
     left.unmount();
     await pass(600_000);
     expect(mockGetRef).toHaveBeenCalledTimes(1);
+  });
+});
+
+// The reads of the page are bound to the session: what was asked for the session before reaches no page of the next.
+describe('a switch of the session while a read waits', () => {
+  it('drops the late answers of the session before and shows the data of the session shown now', async () => {
+    let answerProfile: (profile: unknown) => void = () => undefined;
+    let answerTransactions: (list: unknown[]) => void = () => undefined;
+    mockGetProfile.mockReturnValueOnce(new Promise((resolve) => (answerProfile = resolve)));
+    mockGetDetailTransactions.mockReturnValueOnce(new Promise((resolve) => (answerTransactions = resolve)));
+    mockSessionIdentity = 'first session';
+    const view = render(<AccountScreen />);
+    await waitFor(() => expect(mockGetProfile).toHaveBeenCalledTimes(1));
+    expect(mockGetDetailTransactions).toHaveBeenCalledTimes(1);
+
+    mockGetProfile.mockResolvedValue({ mail: 'second@example.test' });
+    mockGetDetailTransactions.mockResolvedValue([
+      { id: 2, uid: 'T2', date: '2026-01-02T00:00:00.000Z', inputAsset: 'SECOND', inputAmount: 1, outputAmount: 2 },
+    ]);
+    mockSessionIdentity = 'second session';
+    view.rerender(<AccountScreen />);
+    expect(await screen.findByText('second@example.test')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /SECOND/ })).toBeInTheDocument();
+
+    await act(async () => {
+      answerProfile({ mail: 'first@example.test' });
+      answerTransactions([
+        { id: 1, uid: 'T1', date: '2026-01-03T00:00:00.000Z', inputAsset: 'FIRST', inputAmount: 1, outputAmount: 2 },
+      ]);
+    });
+    expect(screen.getByText('second@example.test')).toBeInTheDocument();
+    expect(screen.queryByText('first@example.test')).toBeNull();
+    expect(screen.getByRole('button', { name: /SECOND/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /FIRST/ })).toBeNull();
   });
 });
 

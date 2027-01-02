@@ -42,6 +42,7 @@ import { Modal } from 'src/components/modal';
 import { addressLabel } from 'src/config/labels';
 import { Urls } from 'src/config/urls';
 import { useLayoutContext } from 'src/contexts/layout.context';
+import { useSessionUser } from 'src/contexts/session-user.context';
 import { useWindowContext } from 'src/contexts/window.context';
 import { useAnchor } from 'src/hooks/anchor.hook';
 import { useCustomerUser } from 'src/hooks/customer-user.hook';
@@ -100,7 +101,10 @@ export default function AccountScreen(): JSX.Element {
   const { startStep } = useKycHelper();
   const { rootRef } = useLayoutContext();
   const { call } = useApi();
-  const retriedRead = useRetriedRead();
+  // The reads of the page are bound to the session: they are asked again for another session, and what was asked for
+  // the session before is dropped.
+  const { session } = useSessionUser();
+  const retriedRead = useRetriedRead(session);
   const [transactions, setTransactions] = useState<Partial<DetailTransaction>[]>();
   const [referral, setReferral] = useState<Referral | undefined>();
   const [profile, setProfile] = useState<UserProfile | undefined>();
@@ -151,15 +155,15 @@ export default function AccountScreen(): JSX.Element {
         setValue('address', user.activeAddress);
       }
     }
-  }, [user?.activeAddress, isUserLoading, isLoggedIn]);
+  }, [user?.activeAddress, isUserLoading, isLoggedIn, session]);
 
   useEffect(() => {
     if (isLoggedIn) loadTransactions();
-  }, [isLoggedIn]);
+  }, [isLoggedIn, session]);
 
   useEffect(() => {
     loadPdfBlockchains();
-  }, []);
+  }, [session]);
 
   useEffect(() => {
     const nextAddress = selectedAddress?.address;

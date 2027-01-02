@@ -462,6 +462,12 @@ jest.mock('../hooks/navigation.hook', () => ({
   useNavigation: () => ({ navigate: mockNavigate }),
 }));
 
+// the identity of the session as the app hands it out, undefined while logged out
+let mockSessionIdentity: string | undefined;
+jest.mock('../contexts/session-user.context', () => ({
+  useSessionUser: () => ({ session: mockSessionIdentity }),
+}));
+
 jest.mock('src/components/cointracking', () => () => <div data-testid="cointracking" />);
 
 jest.mock('src/components/payment/add-bank-account', () => ({
@@ -633,6 +639,7 @@ beforeEach(() => {
   mockBankAccounts = [{ iban: BANK_IBAN_DE, label: 'Main' }];
   mockAllowedCountries = [COUNTRY_CH, COUNTRY_DE];
   mockIsLoggedIn = true;
+  mockSessionIdentity = undefined;
   mockWidth = 800;
   mockGetTransactionByUid.mockReset();
   mockGetTransactionRefund.mockReset();
@@ -792,6 +799,31 @@ describe('TransactionList loadTransactions errors', () => {
       // and the failure of a list that is gone reaches no page
       expect(left.setError).not.toHaveBeenCalled();
     });
+  });
+
+  // The reads of the list are bound to the session: what was asked for the session before reaches no list of the next.
+  it('drops the late answer of the session before and shows the transactions of the session shown now', async () => {
+    let answerFirst: (list: unknown[]) => void = () => undefined;
+    mockGetDetailTransactions.mockReset();
+    mockGetDetailTransactions
+      .mockReturnValueOnce(new Promise((resolve) => (answerFirst = resolve)))
+      .mockResolvedValue([makeListTx({ id: 2, uid: 'second', date: '2026-02-15T00:00:00.000Z' })]);
+    mockSessionIdentity = 'first session';
+    const view = renderList();
+    await waitFor(() => expect(mockGetDetailTransactions).toHaveBeenCalledTimes(1));
+
+    mockSessionIdentity = 'second session';
+    view.rerender(
+      <MemoryRouter>
+        <TransactionList isSupport={false} setError={view.setError} onSelectTransaction={undefined} />
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(document.body.textContent).toContain('2026 - 2'));
+
+    await act(async () => answerFirst([makeListTx({ id: 1, uid: 'first', date: '2026-01-01T00:00:00.000Z' })]));
+    expect(document.body.textContent).toContain('2026 - 2');
+    expect(document.body.textContent).not.toContain('2026 - 1');
+    expect(view.setError).not.toHaveBeenCalled();
   });
 
   it('calls setError with Unknown error when load rejects without message', async () => {
