@@ -61,17 +61,33 @@ function mockUseFormControl(): unknown {
 // user context is transpiled here and wired to the replaced HTTP and session hooks.
 let mockUserContextModule: MockUserContextModule | undefined;
 
+// The session the SDK's user context reads its token from: the one of the newest render.
+let mockSdkSession: MockSessionState['session'] = {};
+const mockSdkGetAuthToken = (): string | undefined => mockSdkSession.address;
+
+// Transpiles one file of the SDK's build and runs it with the given modules in place of its imports.
+function mockRunSdkFile<T>(path: string, modules: Record<string, unknown>): T {
+  const fs = jest.requireActual('fs');
+  const babel = jest.requireActual('@babel/core');
+  const { code } = babel.transformSync(fs.readFileSync(require.resolve(path), 'utf8'), {
+    babelrc: false,
+    configFile: false,
+    plugins: ['@babel/plugin-transform-modules-commonjs'],
+  });
+  const module = { exports: {} as T };
+  new Function('require', 'module', 'exports', code)(
+    (id: string) => modules[id] ?? jest.requireActual(id),
+    module,
+    module.exports,
+  );
+  return module.exports;
+}
+
 function mockLoadUserContext(): MockUserContextModule {
   if (!mockUserContextModule) {
-    const fs = jest.requireActual('fs');
-    const babel = jest.requireActual('@babel/core');
-    const file = require.resolve('@dfx.swiss/react/dist/contexts/user.context.js');
-    const { code } = babel.transformSync(fs.readFileSync(file, 'utf8'), {
-      babelrc: false,
-      configFile: false,
-      plugins: ['@babel/plugin-transform-modules-commonjs'],
-    });
     const hooks: Record<string, unknown> = {
+      // The real repeat of the user load (since @dfx.swiss/react 2.0.0-beta.76); it imports nothing.
+      '../load-retry': mockRunSdkFile('@dfx.swiss/react/dist/load-retry.js', {}),
       '../hooks/user.hook': { useUser: () => mockUserApi },
       '../hooks/api-session.hook': {
         useApiSession: () => {
@@ -84,20 +100,16 @@ function mockLoadUserContext(): MockUserContextModule {
         },
       },
       '../definitions/user': { UserStatus: { NA: 'NA', ACTIVE: 'Active', BLOCKED: 'Blocked', DELETED: 'Deleted' } },
+      // One function for the whole run, as the real auth context hands out (a `useCallback` without dependencies): the
+      // user context loads the user again whenever it gets another `getAuthToken`.
       './auth.context': {
         useAuthContext: () => {
-          const { session } = mockUseSession();
-          return { getAuthToken: () => session.address };
+          mockSdkSession = mockUseSession().session;
+          return { getAuthToken: mockSdkGetAuthToken };
         },
       },
     };
-    const module = { exports: {} as MockUserContextModule };
-    new Function('require', 'module', 'exports', code)(
-      (id: string) => hooks[id] ?? jest.requireActual(id),
-      module,
-      module.exports,
-    );
-    mockUserContextModule = module.exports;
+    mockUserContextModule = mockRunSdkFile<MockUserContextModule>('@dfx.swiss/react/dist/contexts/user.context.js', hooks);
   }
   return mockUserContextModule;
 }

@@ -2806,7 +2806,9 @@ wrap the DFX API; `wallet-client.ts` may also import what it builds its `WalletA
 `EmailPasswordWallet` for the e-mail account of wallet-api's feature `emailPasswordLogin`, both on the same `WalletApi`), the device store of a password wallet (`createDefaultKeyValueStore`), the Spark session of the device on that same `WalletApi` and the check of the Spark network wallet-api names
 (`SparkDeviceSession`, `sparkNetworkOf`; wallet-api's spark family), the passkey confirmation of its
 sends (`sparkSendConfirmer` of `WalletApiAuth`), `passkey-spark.tsx` the screen state of that session
-(`useSparkWallet` of `@dfx.swiss/react`), the key ring of the words a reload
+(`useSparkWallet` of `@dfx.swiss/react`), `passkey-spark-live.ts` and `passkey-spark-refresh.ts` the package's readers
+of what wallet-api answers about a comparison with the Spark network (`readWalletSparkIncoming` and
+`readWalletSparkRefresh` of `@dfx.swiss/core`: pure functions over an answer, no service), the key ring of the words a reload
 kept (`KeyRing`, see [Reload of the DFX Web Wallet](#reload-of-the-dfx-web-wallet)), `passkey-guard.ts` the guards of
 the open wallet (`IdleLock`, `TabLock`: a timer, activity and visibility events and a Web Lock of this browser, no
 service), the name of the environment the build chose (`FEATURE_ENVIRONMENT`, for the runtime switch-offs of

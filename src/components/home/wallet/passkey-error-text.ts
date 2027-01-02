@@ -768,6 +768,10 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   // The price, chart and position of one asset: it has no price source. The page of an asset (passkey-asset-details.tsx)
   // reads AssetNotFound, which stands above, itself and shows its own sentence.
   AssetWithoutPrice: null,
+  // Listed by @dfx.swiss/core 2.0.0-beta.76 (DFXswiss/packages#490): the account asked for a comparison with the Spark
+  // network too often (429). The reload that asked for it says so itself, with the seconds to wait
+  // (passkey-spark-refresh.ts); anywhere else the general sentence of a limit shows.
+  SparkRefreshRateLimited: PASSKEY_ERROR_RATE_LIMITED,
 };
 
 // Every `WalletError.code` of @dfx.swiss/wallet (DFXswiss/packages, packages/wallet/src/util/errors.ts and its
