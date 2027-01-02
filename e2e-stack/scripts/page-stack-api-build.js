@@ -146,7 +146,7 @@ function build(root) {
   const sources = [...fileNames, ...unlisted];
   // A declaration file as well: a column can take its type from there.
   for (const file of sources) {
-    assert(!path.relative(root, file).startsWith('..'), `${file} is imported, but outside the API`);
+    assert(path.relative(root, file).split(path.sep)[0] !== '..', `${file} is imported, but outside the API`);
   }
   // JavaScript comes from .ts, .tsx, .mts and .cts, and none from a declaration file.
   const extension = /(?<!\.d)\.([cm]?)tsx?$/;

@@ -393,11 +393,15 @@ test('a file the configuration does not list is built when another one imports i
     'outside/outer.ts': `
       import { Column } from '../src/column';
       import type { Text } from '../src/types';
+      import type { Key } from '../..types/key';
       import { inner } from './inner';
-      export class Outer { static inner = inner; @Column() text: Text; }`,
+      export class Outer { static inner = inner; @Column() text: Text; @Column() key: Key; }`,
     'outside/inner.ts': 'export const inner = 1;',
+    // Inside the API, although its path begins with two dots.
+    '..types/key.d.ts': 'export type Key = string;',
   });
-  assert.equal(load('main.js').text, String);
+  const { text, key } = load('main.js');
+  assert.deepEqual([text, key], [String, String]);
 
   // The same with the other extensions of TypeScript.
   const nodenext = { module: 'nodenext', moduleResolution: 'nodenext' };
