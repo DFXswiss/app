@@ -7,6 +7,7 @@ import {
   keepSavedMessage,
   menuEntry,
   openSettings,
+  OPTIONAL_MAILS,
   option,
   optionalMails,
   rowMenu,

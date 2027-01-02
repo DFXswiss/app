@@ -49,6 +49,12 @@
     text-align: start;
   }
 
+  /* The ground fills the screen below the app bar, not only the column. The shell look paints the same element from a
+     later layer, so it takes `!important` here as well. */
+  .dfx-wallet-scroll:has(.ds-page) {
+    background: var(--ds-color-ground) !important;
+  }
+
   .ds-page-wide {
     max-inline-size: var(--ds-space-column-wide);
     font: var(--ds-weight-detail) var(--ds-text-detail) / var(--ds-leading-detail) var(--ds-font-detail);
@@ -104,6 +110,7 @@
     margin-block-end: calc(var(--ds-space-close) - var(--ds-space-group));
 
     & > .ds-section-title {
+      flex: 1;
       margin: 0;
     }
   }

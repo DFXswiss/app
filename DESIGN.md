@@ -649,6 +649,7 @@ The header is one line: the way back at the far left as a round button (44px, `s
   `src/__tests__/navigation-rule.test.ts` enforces it.
 - While the standalone app still shows its app bar, the way back of the bar is that one way. The page then shows its
   title alone (`Page` without `onBack`) and no second arrow.
+- `ground` fills the whole screen below the app bar, not only the column. `Page` sees to that.
 - On a sheet, dialog or other overlay the same place holds the close button (cross), before the title.
 - There is no second "Close" at the bottom. A button with an effect of its own may stand there: "Done" that completes an
   action, or "Cancel" and "Back" as the second choice of a decision.
