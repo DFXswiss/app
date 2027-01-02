@@ -58,7 +58,7 @@ export const RULES = {
   radius: '"Shapes": use a radius of the table, as `rounded-ds-card`',
   shadow: '"Elevation & Depth": use `raised`, `menu` or `sheet`',
   'font-size': '"Typography": use a level of the table, as `text-ds-label`',
-  opacity: '"Colors": use the tokens without an opacity modifier',
+  opacity: '"Colors": use the tokens without an opacity modifier, and `opacity` only as 0 or 1',
   dark: '"Colors", dark mode: a token needs no `dark:` variant',
   'old-look': '"Where this design applies": use no class the shell look, the dark mode or the wallet matches',
   'home-made': '"Components": take the shared component of src/components/design',
@@ -68,7 +68,7 @@ export const RULES = {
 const COLOR_UTILITY =
   /^(?:bg|text|border|ring|outline|fill|stroke|from|via|to|divide|accent|caret|decoration|shadow|placeholder)(?:-(?:[trblxyse]|offset))?-(.+)$/;
 const COLOR_VALUE =
-  /#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})(?![\w-])|\b(?:(?:rgb|hsl)a?|hwb|(?:ok)?(?:lab|lch)|color)\(/i;
+  /#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})(?![\w-])|\b(?:(?:rgb|hsl)a?|hwb|(?:ok)?(?:lab|lch)|color(?:-mix)?)\(/i;
 // The named colours of CSS. `transparent` and the system colours are none.
 const COLOR_NAME = new RegExp(
   `(?<![\\w-])(?:${[
@@ -112,7 +112,11 @@ const STYLES = {
   radius: /^border-(?:[a-z]+-){0,2}radius$/,
   shadow: /^(?:(?:box|text)-shadow|(?:-webkit-)?(?:backdrop-)?filter)$/,
   'font-size': /^font(?:-size)?$/,
+  opacity: /^(?:(?:fill|stroke)-)?opacity$/,
 };
+// Hidden and shown, the two ends of an opacity; 0 as the class `opacity-0` and 1 as `opacity-100`.
+const OPACITY_END = /^(?:0|1|0%|100%)(?:\s*!important)?$/;
+const OPACITY_CLASS_END = /^(?:0|100|\[(?:0|1|0%|100%)\])$/;
 // Properties whose value may hold a colour among other things, and variables of any name.
 const WITH_COLOR = /^(?:background(?:-image)?|border(?:-[a-z]+){0,2}|outline|column-rule|text-decoration|--[\w-]+)$/;
 // No value of its own, or a system colour DESIGN.md names for forced colours.
@@ -151,6 +155,7 @@ export function ruleOfStyle(property, value) {
   const rest = value.replace(TOKEN, ' ');
   if (COLOR_VALUE.test(rest)) return 'color';
   const rule = Object.keys(STYLES).find((name) => STYLES[name].test(property));
+  if (rule === 'opacity' && OPACITY_END.test(value)) return undefined;
   if (rule && rest === value) return rule;
   return (['color', 'shadow'].includes(rule) || WITH_COLOR.test(property)) && namesColor(rest) ? 'color' : undefined;
 }
@@ -173,11 +178,12 @@ export function ruleOfClass(name, names, inClass = true) {
   const textValue = /^text-(.+)$/.exec(utility)?.[1].replace(/\/[^/]*$/, '');
   const radius = /^rounded(?:-(?:[trblse]|[trblse]{2}))?(?:-(.+))?$/.exec(utility);
   const shadow = /^(?:(?:inset-|drop-|text-)?shadow|(?:backdrop-)?blur)(?:-(.+))?$/.exec(utility);
+  const opacity = /^opacity-(\d.*|[[(].+)$/.exec(utility)?.[1];
   const own = ownValueOf(color);
   const [, property, value] = /^\[([a-z-]+):(.+)\]$/.exec(utility) ?? [];
 
   if (variants.slice(0, -1).includes('dark')) return 'dark';
-  if (/-ds-[\w-]+\/(?:\d|\[)/.test(utility)) return 'opacity';
+  if (/-ds-[\w-]+\/[\d[(]/.test(utility) || (opacity && !OPACITY_CLASS_END.test(opacity))) return 'opacity';
   if (property) return ruleOfStyle(property, value.replace(/_/g, ' '));
   if (radius && (!radius[1] || ownValueOf(radius[1]) || names.borderRadius.has(radius[1]))) return 'radius';
   if (shadow && (!shadow[1] || ownValueOf(shadow[1]) || names.boxShadow.has(shadow[1]))) return 'shadow';
@@ -194,6 +200,9 @@ function isClassList(text) {
   const words = text.split(/\s+/).filter(Boolean);
   return words.length > 1 && words.every((word) => CLASS_WORD.test(word)) && words.some((word) => UTILITY.test(word));
 }
+
+// The words of a text. A call is one of them with its spaces, as `rgba(0, 0, 0, 0.5)`.
+const WORD = /(?:(?<=[\w-])\((?:[^()]|\([^()]*\))*\)|\S)+/g;
 
 // "#1234" is a number in a text. As the whole text, digits in the length of a colour are one, as '#000'.
 const isNumber = (word, text) => /^\W*#\d+\W*$/.test(word) && !/^#(?:\d{3}|\d{6}|\d{8})$/.test(text);
@@ -250,6 +259,8 @@ export function scanCode(file, text, names) {
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const classes = classDeclarations(source);
   const findings = [];
+  // The values of an inline style that are named with their property, and not once more as a text.
+  const named = new Set();
   const add = (node, rule, found) =>
     findings.push({
       file,
@@ -260,7 +271,7 @@ export function scanCode(file, text, names) {
 
   function scanText(node, inClass) {
     const isClass = inClass || isClassList(node.text);
-    for (const word of node.text.split(/\s+/).filter(Boolean)) {
+    for (const [word] of node.text.matchAll(WORD)) {
       const rule = !isClass && isNumber(word, node.text) ? undefined : ruleOfClass(word, names, isClass);
       if (rule) add(node, rule, word);
     }
@@ -281,8 +292,9 @@ export function scanCode(file, text, names) {
       const name = property.name.getText(source).replace(/['"]/g, '');
       const kebab = name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
       const rule = ruleOfStyle(kebab, value.text);
-      // A colour by its value is found as any other text.
-      if (rule && !COLOR_VALUE.test(value.text)) add(property, rule, property.getText(source));
+      if (!rule) continue;
+      add(property, rule, property.getText(source));
+      named.add(value);
     }
   }
 
@@ -298,6 +310,7 @@ export function scanCode(file, text, names) {
 
   function visit(node, inClass) {
     if (ts.isImportDeclaration(node)) return scanImport(node);
+    if (named.has(node)) return undefined;
     if (ts.isStringLiteralLike(node) || ts.isTemplateHead(node) || ts.isTemplateMiddleOrTemplateTail(node)) {
       scanText(node, inClass);
     }

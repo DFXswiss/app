@@ -91,7 +91,7 @@ const TICKETS: Ticket[] = [
   { id: 1040, name: 'Change of address', date: '28.12.2026', amount: '75.50' },
 ];
 const COLUMNS = [
-  { key: 'id', head: 'Ticket', cell: (row: Ticket) => row.id, sortable: true },
+  { key: 'id', head: 'Ticket', cell: (row: Ticket) => row.id, sortable: true, numeric: true },
   { key: 'state', head: 'State', cell: (row: Ticket) => row.state && <Badge tone={row.tone}>{row.state}</Badge> },
   { key: 'date', head: 'Date', cell: (row: Ticket) => row.date, sortable: true },
   { key: 'amount', head: 'Amount (CHF)', cell: (row: Ticket) => row.amount, numeric: true },

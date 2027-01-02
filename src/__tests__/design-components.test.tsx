@@ -708,6 +708,18 @@ describe('overflow menu', () => {
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
   });
 
+  it('acts also where a pressed button takes no focus, as in Safari', () => {
+    const open = jest.fn();
+    render(<OverflowMenu label="Actions for CH93" actions={[{ label: 'Open', icon: ICONS.next, onPress: open }]} />);
+    fireEvent.click(button());
+    const action = item('Open');
+    // What Safari does with a press that is not held back: the menu loses the focus to nothing.
+    if (fireEvent.mouseDown(action)) fireEvent.blur(action);
+    fireEvent.click(action);
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+  });
+
   it('shows a spinner in place of the button while an action runs', () => {
     render(<OverflowMenu loading label="Actions for CH93" actions={ACTIONS} />);
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
