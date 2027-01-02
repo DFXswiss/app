@@ -1714,6 +1714,12 @@ describe('PasskeyDesk', () => {
       'bitcoin',
     ]);
     expect(enabledFamilies(config(on, { ...all, Ethereum: false }), 'mainnet')).toEqual(['bitcoin', 'spark']);
+    // The EVM address is offered for Ethereum only: the other EVM networks of the packages do not turn the family on.
+    const others = { BinanceSmartChain: true, Polygon: true, Arbitrum: true, Optimism: true, Base: true };
+    expect(enabledFamilies(config(on, { ...all, ...others, Ethereum: false }), 'mainnet')).toEqual([
+      'bitcoin',
+      'spark',
+    ]);
     // Bitcoin by the chain the session runs on: a regtest session needs BitcoinRegtest, not Bitcoin.
     expect(enabledFamilies(config(on, { ...all, BitcoinRegtest: false }), 'regtest')).toEqual(['evm', 'spark']);
     expect(enabledFamilies(config(on, { ...all, Bitcoin: false }), 'regtest')).toEqual(['evm', 'bitcoin', 'spark']);

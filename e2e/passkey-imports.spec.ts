@@ -107,12 +107,11 @@ interface ImportRouteState {
   account: 'ok' | 'empty' | 'syncing';
   // The import's BIP-84 addresses, receive before change; its coins lie on the first one.
   addresses: string[];
-  // `expired`: wallet-api answers right before the signature that the prepared payment can no longer be sent (410
-  // PrepareExpired of `POST prepare/:prepareId/check`), so the device refuses to sign it (`prepare-expired`).
-  prepare: 'ok' | 'insufficient' | 'expired';
-  // `refused`: wallet-api never took the payment (its prepare expired). `network-refused`: it took the payment and the
-  // Bitcoin network refused the last attempt (with a rejected `sentRow` in the account answer).
-  submit: 'ok' | 'hold' | 'unknown' | 'unresolved' | 'refused' | 'network-refused';
+  prepare: 'ok' | 'insufficient';
+  // `refused`: wallet-api never took the payment. `ended`: wallet-api answers that the prepared payment can no longer be
+  // sent (410 PrepareExpired). `network-refused`: it took the payment and the Bitcoin network refused the last attempt
+  // (with a rejected `sentRow` in the account answer).
+  submit: 'ok' | 'hold' | 'unknown' | 'unresolved' | 'refused' | 'ended' | 'network-refused';
   // The row of the prepared payment in the import's account answer, once wallet-api has taken it.
   sentRow?: Record<string, unknown>;
   // The begin of the passkey confirmation of the payment (wallet-api transactionPasskeyConfirmation, on in the desk's
@@ -296,18 +295,6 @@ async function installImportRoutes(page: Page, options: ImportRouteOptions = {})
       preparedTxid = String(prepared.txid);
       return fulfillJson(route, prepared);
     }
-    if (
-      method === 'POST' &&
-      state.prepare === 'expired' &&
-      /\/bitcoin\/BitcoinRegtest\/prepare\/[^/]+\/check$/.test(path)
-    ) {
-      const ended = {
-        ...refusal(410, 'PrepareExpired'),
-        userMessage: 'This payment has expired.',
-        retryable: false,
-      };
-      return fulfillJson(route, ended, 410);
-    }
     // The passkey confirmation of the import's payment: the desk routes bind their challenge to the desk's own prepared
     // payment, so the import answers it here, bound to the payment it prepared.
     const confirmBegin = /\/bitcoin\/BitcoinRegtest\/prepare\/([^/]+)\/confirm\/begin$/.exec(path);
@@ -348,6 +335,7 @@ async function installImportRoutes(page: Page, options: ImportRouteOptions = {})
         };
         return fulfillJson(route, final, 422);
       }
+      if (state.submit === 'ended') return fulfillJson(route, refusal(410, 'PrepareExpired'), 410);
       return fulfillJson(route, { txid: preparedTxid });
     }
     return route.fallback();
@@ -628,16 +616,21 @@ test.describe('imported wallets (M-03 part B)', () => {
     await shotOfRefusal(page, 'passkey-imports-confirmation-failed.png');
   });
 
-  // wallet-api's answer right before the signature: the prepared payment can no longer be sent, so nothing was
-  // signed or sent, and the sheet says so without Try again.
-  test('shows a payment the device refused to sign because it expired', async ({ page }) => {
+  // wallet-api answers that the confirmed payment can no longer be sent: nothing was sent, and the sheet prepares it
+  // again once for a new confirmation. When that one ends the same way, the sheet says so without Try again.
+  test('prepares a payment again that can no longer be sent, and says so when that one ends too', async ({ page }) => {
     const state = await openImports(page);
     await openSavings(page);
-    state.prepare = 'expired';
+    state.submit = 'ended';
     await reviewPayment(page);
     await page.getByRole('button', { name: 'Confirm and send' }).click();
-    await expect(page.getByRole('alert')).toHaveText(
-      'This payment has expired. Nothing was sent. Please start it again.',
+    await expect(
+      page.getByText('This payment had to be prepared again. Nothing was sent. Check it and confirm again.'),
+    ).toBeVisible();
+    await shot(page, 'passkey-imports-prepared-again.png');
+    await page.getByRole('button', { name: 'Confirm and send' }).click();
+    await expect(page.getByRole('alert')).toContainText(
+      'This payment can no longer be sent. Nothing was sent. Please start it again.',
     );
     await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
     await shotOfRefusal(page, 'passkey-imports-prepare-expired.png');

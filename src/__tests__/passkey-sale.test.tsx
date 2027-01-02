@@ -329,8 +329,18 @@ describe('the transaction page of a sale', () => {
     await settle();
     fireEvent.click(screen.getByRole('button', { name: SALE_CANCEL }));
     await settle();
+    if (text === SALE_CANCEL_EXPIRED) await confirmPreparedAgain();
     expect(screen.getByRole('alert')).toHaveTextContent(text);
   });
+
+  // A cancellation that can no longer be sent is prepared again once and confirmed anew; here it ends the same way.
+  async function confirmPreparedAgain(): Promise<void> {
+    await settle();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByTestId('passkey-cancel-prepared-again')).toHaveTextContent('Nothing was sent.');
+    fireEvent.click(screen.getByRole('button', { name: SALE_CANCEL }));
+    await settle();
+  }
 
   // The device's refusals before the signature (@dfx.swiss/wallet 2.0.0-beta.10, DFXswiss/packages#405): nothing was
   // signed, and the cancellation of a sale is named in the words of a sale.
@@ -350,6 +360,7 @@ describe('the transaction page of a sale', () => {
     await settle();
     fireEvent.click(screen.getByRole('button', { name: SALE_CANCEL }));
     await settle();
+    if (text === SALE_CANCEL_EXPIRED) await confirmPreparedAgain();
     expect(screen.getByRole('alert')).toHaveTextContent(text);
     expect(SALE_CANCEL_CHANGED).toBe(
       'This cancellation no longer matches what you confirmed. Nothing was sent. Cancel sale prepares a new one.',

@@ -44,7 +44,7 @@ jest.mock('@dfx.swiss/react', () => ({
 // account or not (mockIsComplete): the sale's notice must not follow it.
 jest.mock('../hooks/kyc-helper.hook', () => ({
   useKycHelper: () => ({
-    isComplete: mockIsComplete,
+    canRequestLimitIncrease: mockIsComplete,
     limit: '50 000 CHF',
     defaultLimit: '1 000 CHF',
     limitToString: (limit: string) => limit,
@@ -77,6 +77,15 @@ jest.mock('../hooks/sell-shared.hook', () => ({
   SELL_FORM_LOAD_FAILED: 'The sell form could not be loaded. Please try again.',
   WALLET_SELL_UNAVAILABLE: 'Selling from this wallet is not available yet.',
   useSellPayment: (...args: unknown[]) => mockPayment(...args),
+  // Its cases are in sell-shared.test.tsx.
+  sellQuoteFailure: (error: { statusCode?: number; message: string }) =>
+    error.statusCode === 401
+      ? { kind: 'expired' }
+      : {
+          kind: 'error',
+          message: error.message,
+          unreachable: error.statusCode === undefined || error.statusCode >= 500,
+        },
 }));
 jest.mock('../hooks/sell-address-check.hook', () => ({
   ...jest.requireActual('../hooks/sell-address-check.hook'),
@@ -107,12 +116,29 @@ jest.mock('../components/payment/add-bank-account', () => ({
   ),
 }));
 jest.mock('../components/home/wallet-sell/wallet-sell-quote.hook', () => ({
+  judgeSellAnswer: (sell: { error?: string }) => (sell.error ? { kind: 'kyc', error: sell.error } : undefined),
+  judgeEvmSellAnswer: (...args: unknown[]) => mockJudgeEvm(...args),
   useWalletSellQuote: (...args: unknown[]) => mockQuote(...args),
 }));
 // The wallet's EVM side has its own test (evm-orders.hook.test.tsx).
-const mockTrade = { networks: [], payments: { status: jest.fn() }, pay: jest.fn(), resubmit: jest.fn() };
+const mockTrade = {
+  networks: [],
+  address: '0xown',
+  payments: { status: jest.fn() },
+  receiveSell: jest.fn(),
+  pay: jest.fn(),
+  resubmit: jest.fn(),
+};
 const mockUseEvmTrade = jest.fn();
+const mockJudgeEvm = jest.fn();
 jest.mock('../components/home/wallet-trade-kit/evm-orders.hook', () => ({
+  EvmLoginError: class extends Error {
+    fault: string;
+    constructor(mockFault: string) {
+      super(mockFault);
+      this.fault = mockFault;
+    }
+  },
   useEvmTrade: (evm: unknown) => {
     mockUseEvmTrade(evm);
     return mockTrade;
@@ -122,12 +148,15 @@ jest.mock('../components/home/wallet-trade-kit/evm-orders.hook', () => ({
 import WalletSellFlow, {
   ibanFit,
   saleQuoteErrorAction,
-  sameIban,
   textWidth,
   TradeSignInFrame,
   WALLET_SALE_KYC_TEXTS,
 } from '../components/home/wallet-sell/wallet-sell-flow';
 import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
+import { EvmLoginError } from '../components/home/wallet-trade-kit/evm-orders.hook';
+import { EVM_LOGIN_TEXTS } from '../components/home/wallet-trade-kit/evm-trade';
+import { SALE_CHANGES } from '../__fixtures__/sale-changes';
+import { compareSale, shownSale, type ShownSale } from '../util/sell-failure';
 
 const CHF = { name: 'CHF' };
 const EUR = { name: 'EUR' };
@@ -203,6 +232,7 @@ function payment(overrides: Record<string, unknown> = {}) {
     keptPayment: undefined,
     keptError: undefined,
     walletError: undefined,
+    alreadyOut: false,
     setWalletError: jest.fn(),
     isTxDone: false,
     confirmedPaymentInfo: undefined,
@@ -716,7 +746,8 @@ describe('WalletSellFlow', () => {
     fireEvent.click(screen.getByTestId('wallet-sell-confirm'));
     fireEvent.click(screen.getByTestId('wallet-sell-confirm'));
     expect(pay.pay).toHaveBeenCalledTimes(1);
-    expect(pay.pay).toHaveBeenCalledWith(sale(), ACCOUNT, CHF);
+    const shown = shownSale(sale(), { account: ACCOUNT.iban });
+    expect(pay.pay).toHaveBeenCalledWith(sale(), ACCOUNT, CHF, { amount: 0.001 }, shown);
     await act(async () => finish('failed'));
     fireEvent.click(screen.getByTestId('wallet-sell-confirm'));
     expect(pay.pay).toHaveBeenCalledTimes(2);
@@ -734,7 +765,8 @@ describe('WalletSellFlow', () => {
     expect(screen.getByTestId('wallet-sell-payout')).toHaveTextContent('CH00 0000 0000 0000 0000 1Main account');
     fireEvent.click(screen.getByTestId('wallet-sell-confirm'));
     expect(pay.pay).toHaveBeenCalledTimes(1);
-    expect(pay.pay).toHaveBeenCalledWith(sale(), ACCOUNT, CHF);
+    const shown = shownSale(sale(), { account: ACCOUNT.iban });
+    expect(pay.pay).toHaveBeenCalledWith(sale(), ACCOUNT, CHF, { amount: 0.001 }, shown);
   });
 
   it('opens no review for an offer in another currency than the chosen one', () => {
@@ -761,8 +793,6 @@ describe('WalletSellFlow', () => {
   });
 
   it('opens the review for an offer whose IBAN is the chosen account in another spelling, or that names none', () => {
-    expect(sameIban('ch00 0000 0000 0000 0000 1', 'CH0000000000000000001')).toBe(true);
-    expect(sameIban('CH0000000000000000001', 'DE00000000000000000002')).toBe(false);
     const spelled = sale({ beneficiary: { iban: 'ch00 0000 0000 0000 0000 1', name: 'Test' } });
     const first = show(quote({ state: { kind: 'quote', sell: spelled, final: true } }));
     expect(primary()).toBeEnabled();
@@ -798,6 +828,49 @@ describe('WalletSellFlow', () => {
     expect(screen.getByTestId('wallet-sell-send-error')).toHaveTextContent('The payment was refused.');
     await act(async () => fireEvent.click(screen.getByTestId('wallet-sell-confirm')));
     expect(pay.pay).toHaveBeenCalledTimes(2);
+  });
+
+  it('pays no order a second time whose payment is out already', () => {
+    const pay = payment();
+    mockQuote.mockReturnValue(quote());
+    mockPayment.mockReturnValue(pay);
+    const flow = () => <WalletSellFlow blockchain={'BitcoinRegtest' as never} onDone={jest.fn()} onBusy={jest.fn()} />;
+    const { rerender } = render(flow());
+    fireEvent.click(primary());
+    expect(screen.getByTestId('wallet-sell-confirm')).toBeEnabled();
+    const walletError = 'Another version of this payment takes its place.';
+    mockPayment.mockReturnValue({ ...pay, walletError, alreadyOut: true });
+    rerender(flow());
+    expect(screen.getByTestId('wallet-sell-send-error')).toHaveTextContent(walletError);
+    expect(screen.getByTestId('wallet-sell-confirm')).toBeDisabled();
+  });
+
+  it('keeps the sale that is out already unpayable after Back: the sentence stays and the amount goes', () => {
+    const pay = payment();
+    const value = quote();
+    mockQuote.mockReturnValue(value);
+    mockPayment.mockReturnValue(pay);
+    const flow = () => <WalletSellFlow blockchain={'BitcoinRegtest' as never} onDone={jest.fn()} onBusy={jest.fn()} />;
+    const { rerender } = render(flow());
+    fireEvent.click(primary());
+    const walletError = 'Another version of this payment takes its place.';
+    mockPayment.mockReturnValue({ ...pay, walletError, alreadyOut: true });
+    rerender(flow());
+    pay.setWalletError.mockClear();
+    expect(value.setAmount).not.toHaveBeenCalled();
+
+    act(() => lastBack()?.());
+    expect(pay.setWalletError).not.toHaveBeenCalled();
+    expect(value.setAmount).toHaveBeenCalledTimes(1);
+    expect(value.setAmount).toHaveBeenCalledWith('');
+    mockQuote.mockReturnValue({ ...value, amount: '', state: { kind: 'idle' } });
+    rerender(flow());
+    expect(screen.getByTestId('wallet-sell-send-error')).toHaveTextContent(walletError);
+    expect(primary()).toBeDisabled();
+
+    // A new amount is a new sale.
+    fireEvent.change(screen.getByRole('textbox', { name: 'You sell' }), { target: { value: '0.002' } });
+    expect(pay.setWalletError).toHaveBeenCalledWith(undefined);
   });
 
   it('keeps the quote unpayable after a kept payment went through on Try again', async () => {
@@ -869,6 +942,135 @@ describe('WalletSellFlow', () => {
     return waitFor(() =>
       expect(screen.getByTestId('wallet-sell-send-error')).toHaveTextContent('The payment from your wallet failed.'),
     );
+  });
+
+  it.each([
+    ['refused the login', () => ({ statusCode: 401, message: 'x' }), 'Your login has expired. Please sign in again.'],
+    [
+      'could not be reached',
+      () => ({ statusCode: 503, message: 'x' }),
+      'DFX cannot be reached right now. Please try again in a moment.',
+    ],
+    ['refused the request', () => ({ statusCode: 400, message: 'Asset not sellable' }), 'Asset not sellable'],
+    ['did not take the EVM address', () => new EvmLoginError('taken'), EVM_LOGIN_TEXTS.taken],
+  ])('names why on the review when DFX %s at the confirmation, and can be tried again', async (_case, error, text) => {
+    mockQuote.mockReturnValue(quote());
+    const pay = jest.fn();
+    mockPayment.mockImplementation(({ onQuoteFailed }: { onQuoteFailed: (error: unknown) => void }) => ({
+      ...payment(),
+      pay: pay.mockImplementation(async () => {
+        onQuoteFailed(error());
+        return 'failed';
+      }),
+    }));
+    render(<WalletSellFlow blockchain={'BitcoinRegtest' as never} onDone={jest.fn()} onBusy={jest.fn()} />);
+    fireEvent.click(primary());
+    await act(async () => fireEvent.click(screen.getByTestId('wallet-sell-confirm')));
+    expect(screen.getByTestId('wallet-sell-send-error')).toHaveTextContent(text);
+    await act(async () => fireEvent.click(screen.getByTestId('wallet-sell-confirm')));
+    expect(pay).toHaveBeenCalledTimes(2);
+  });
+
+  // The payment as useSellPayment makes it, with the DFX API answering `newest` at every confirmation: `sent` gets the
+  // order only when it is what the page showed.
+  function requote(newest: ReturnType<typeof sale>, sent = jest.fn()): jest.Mock {
+    const pay = jest.fn();
+    mockPayment.mockImplementation(({ onRequote }: { onRequote: (order: unknown, answer: string) => void }) => ({
+      ...payment(),
+      pay: pay.mockImplementation(async (...args: unknown[]) => {
+        const answer = compareSale(newest, args[4] as ShownSale);
+        if (answer === 'same') {
+          sent(newest);
+          return 'done';
+        }
+        onRequote(newest, answer);
+        return 'requoted';
+      }),
+    }));
+    return pay;
+  }
+
+  it.each(SALE_CHANGES)('sends no offer with %s (%s) before the review shows it', async (_name, kind, change) => {
+    const value = quote();
+    mockQuote.mockReturnValue(value);
+    const newest = sale({ id: 816, ...change(sale()) });
+    const sent = jest.fn();
+    requote(newest, sent);
+    render(<WalletSellFlow blockchain={'BitcoinRegtest' as never} onDone={jest.fn()} onBusy={jest.fn()} />);
+    fireEvent.click(primary());
+    await act(async () => fireEvent.click(screen.getByTestId('wallet-sell-confirm')));
+    expect(sent).not.toHaveBeenCalled();
+    if (kind === 'changed') {
+      // Both the summary and, where a low screen hides it, the rows name the amount to sell and the payout.
+      const payout = `≈ ${newest.estimatedAmount.toFixed(2)} CHF`;
+      expect(screen.getByTestId('wallet-sell-summary')).toHaveTextContent(`${newest.amount} BTCfor ${payout}`);
+      expect(screen.getByTestId('wallet-sell-send')).toHaveTextContent(`${newest.amount} BTC`);
+      expect(screen.getByTestId('wallet-sell-payout')).toHaveTextContent(payout);
+      await act(async () => fireEvent.click(screen.getByTestId('wallet-sell-confirm')));
+      expect(sent).toHaveBeenCalledTimes(1);
+      expect(sent).toHaveBeenCalledWith(newest);
+      return;
+    }
+    expect(screen.getByTestId('wallet-sell-form')).toBeInTheDocument();
+    expect(value.retry).toHaveBeenCalledTimes(1);
+    // The form still has its own offer here: reviewed and confirmed again, the same answer sends nothing either.
+    fireEvent.click(primary());
+    await act(async () => fireEvent.click(screen.getByTestId('wallet-sell-confirm')));
+    expect(sent).not.toHaveBeenCalled();
+    expect(screen.getByTestId('wallet-sell-form')).toBeInTheDocument();
+  });
+
+  it('shows the new offer when the confirmed one no longer holds, and pays it only after a new confirmation', async () => {
+    mockQuote.mockReturnValue(quote());
+    const newest = sale({ id: 816, estimatedAmount: 83.1 });
+    const pay = requote(newest);
+    render(<WalletSellFlow blockchain={'BitcoinRegtest' as never} onDone={jest.fn()} onBusy={jest.fn()} />);
+    fireEvent.click(primary());
+    await act(async () => fireEvent.click(screen.getByTestId('wallet-sell-confirm')));
+    expect(pay).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('wallet-sell-summary')).toHaveTextContent('for ≈ 83.10 CHF to your account');
+    expect(screen.getByTestId('wallet-sell-send-error')).toHaveTextContent(
+      'The offer for this sale changed. Nothing was sent. Check it and confirm again.',
+    );
+    await act(async () => fireEvent.click(screen.getByTestId('wallet-sell-confirm')));
+    expect(pay).toHaveBeenCalledTimes(2);
+    const shown = shownSale(newest, { account: ACCOUNT.iban });
+    expect(pay).toHaveBeenLastCalledWith(newest, ACCOUNT, CHF, { amount: 0.001 }, shown);
+  });
+
+  it('asks by the entered amount at each confirmation, never by the rounded one of the new offer', async () => {
+    const entered = 0.00123456;
+    mockQuote.mockReturnValue(
+      quote({ amount: String(entered), state: { kind: 'quote', sell: sale({ amount: entered }), final: true } }),
+    );
+    const newest = sale({ id: 816, amount: 0.0012345 });
+    const pay = requote(newest);
+    render(<WalletSellFlow blockchain={'BitcoinRegtest' as never} onDone={jest.fn()} onBusy={jest.fn()} />);
+    fireEvent.click(primary());
+    await act(async () => fireEvent.click(screen.getByTestId('wallet-sell-confirm')));
+    const asked = { amount: entered };
+    expect(pay).toHaveBeenLastCalledWith(sale(asked), ACCOUNT, CHF, asked, expect.objectContaining(asked));
+    await act(async () => fireEvent.click(screen.getByTestId('wallet-sell-confirm')));
+    expect(pay).toHaveBeenCalledTimes(2);
+    const shown = expect.objectContaining({ amount: 0.0012345 });
+    expect(pay).toHaveBeenLastCalledWith(newest, ACCOUNT, CHF, asked, shown);
+  });
+
+  it.each([
+    ['may not be sold', { isValid: false, error: 'KycRequired' }],
+    ['is for another asset', { asset: { ...BTC, id: 335, name: 'OTHER' } }],
+    ['pays out in another currency', { currency: EUR, estimatedAmount: 90 }],
+    ['pays out to another account', { beneficiary: { iban: SECOND.iban, name: 'Test' } }],
+  ])('leads back to the form, which asks again, when the new offer %s', async (_case, change) => {
+    const value = quote();
+    mockQuote.mockReturnValue(value);
+    const pay = requote(sale({ id: 816, ...change }));
+    render(<WalletSellFlow blockchain={'BitcoinRegtest' as never} onDone={jest.fn()} onBusy={jest.fn()} />);
+    fireEvent.click(primary());
+    await act(async () => fireEvent.click(screen.getByTestId('wallet-sell-confirm')));
+    expect(pay).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('wallet-sell-form')).toBeInTheDocument();
+    expect(value.retry).toHaveBeenCalledTimes(1);
   });
 
   it('shows only a kept payment and its Try again, which submits exactly it again', () => {
@@ -1340,6 +1542,36 @@ describe('WalletSellFlow for an EVM asset', () => {
     await expect(route().pay(order())).resolves.toBe('0xhash');
     expect(mockTrade.pay).toHaveBeenLastCalledWith(order(), USDC, 300);
     expect(route().resubmit).toBe(mockTrade.resubmit);
+    // The quote asked for again at the confirmation comes with the wallet's EVM address too.
+    expect(route().receive).toBe(mockTrade.receiveSell);
+  });
+
+  it.each([
+    ['shows a new offer that may be paid for a new confirmation', undefined],
+    ['leads back to the form for one that may not', { kind: 'rounded', amount: '299' }],
+  ])('%s, judged against the asset and amount reviewed', async (_case, problem) => {
+    const newest = order({ id: 816, estimatedAmount: 80 });
+    mockJudgeEvm.mockReturnValue(problem);
+    mockPayment.mockImplementation(({ onRequote }: { onRequote: (next: unknown, answer: string) => void }) => ({
+      ...payment(),
+      pay: async () => {
+        onRequote(newest, 'changed');
+        return 'requoted';
+      },
+    }));
+    const value = evmQuote();
+    mockQuote.mockReturnValue(value);
+    render(<WalletSellFlow blockchain={'BitcoinRegtest' as never} onDone={jest.fn()} onBusy={jest.fn()} />);
+    fireEvent.click(primary());
+    await act(async () => fireEvent.click(screen.getByTestId('wallet-sell-confirm')));
+    expect(mockJudgeEvm).toHaveBeenLastCalledWith(newest, 300, USDC, '0xown');
+    if (problem) {
+      expect(screen.getByTestId('wallet-sell-form')).toBeInTheDocument();
+      expect(value.retry).toHaveBeenCalledTimes(1);
+    } else {
+      expect(screen.getByTestId('wallet-sell-summary')).toHaveTextContent('80');
+      expect(screen.getByTestId('wallet-sell-send-error')).toHaveTextContent('The offer for this sale changed.');
+    }
   });
 
   it('checks the order against the amount entered, not against the amount the order names', async () => {

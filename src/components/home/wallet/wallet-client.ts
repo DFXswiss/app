@@ -420,11 +420,15 @@ function unconfirmedPrepareId(error: unknown): string | undefined {
 
 type PreparedReview = { prepare: { prepareId: string } };
 
-// The package also keeps a payment that wallet-api refused before the signature with 409 `PaymentUnresolved`: another
-// payment of the account is still being sent. `shown` is the payment the review showed: the refusal's own `prepareId`
-// names the other payment, which must never be released.
-function unresolvedPrepareId(error: unknown, shown: PreparedReview | undefined): string | undefined {
-  return (error as { code?: unknown } | null | undefined)?.code === 'PaymentUnresolved'
+// The package also keeps a payment that wallet-api refused before the signature with a refusal that passes: 409
+// `PaymentUnresolved` (another payment of the account is still being sent) and 409 `AccountSyncPending` (an address of
+// this payment is not synced yet). A submit that failed has a code of its own, so nothing signed is released here.
+// `shown` is the payment the review showed: the `prepareId` of `PaymentUnresolved` names the other payment, which must
+// never be released.
+const KEPT_BEFORE_SIGNATURE: unknown[] = ['PaymentUnresolved', 'AccountSyncPending'];
+
+function keptPrepareId(error: unknown, shown: PreparedReview | undefined): string | undefined {
+  return KEPT_BEFORE_SIGNATURE.includes((error as { code?: unknown } | null | undefined)?.code)
     ? shown?.prepare.prepareId
     : undefined;
 }
@@ -460,7 +464,7 @@ function giveUpUnsent(send: WalletBitcoinSend): void {
       try {
         return await run.call(send, what, review, ...options);
       } catch (error) {
-        await giveUp(unconfirmedPrepareId(error) ?? unresolvedPrepareId(error, shown));
+        await giveUp(unconfirmedPrepareId(error) ?? keptPrepareId(error, shown));
         throw error;
       } finally {
         paying -= 1;

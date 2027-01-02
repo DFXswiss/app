@@ -37,11 +37,26 @@ export const PASSKEY_ERROR_TOO_MANY_INPUTS =
 // More than 25 unconfirmed transactions or 101 kvB with them (mempool policy): only a confirmation helps.
 export const PASSKEY_ERROR_UNCONFIRMED_CHAIN =
   'This payment would depend on too many unconfirmed payments. Please wait for a confirmation and try again.';
+// A Lightning payment, whose offer has a time limit.
 export const PASSKEY_ERROR_EXPIRED = 'This payment has expired. Nothing was sent. Please start it again.';
+// A prepared Bitcoin payment that can no longer be sent. It has no time limit, so the text names none.
+export const PASSKEY_ERROR_PREPARE_ENDED =
+  'This payment can no longer be sent. Nothing was sent. Please start it again.';
 export const PASSKEY_ERROR_REQUEST_EXPIRED = 'This request has expired. Please start again.';
 export const PASSKEY_ERROR_NOT_SENT = 'The payment was not sent. Please start it again.';
 export const PASSKEY_ERROR_OUTCOME_UNKNOWN =
   'It is not clear whether the payment was sent. Check the history before you send it again.';
+// wallet-api's own sentence of the code (DFXswiss/wallet-api#430): the payment is out, so the text never asks to try again.
+export const PASSKEY_ERROR_ALREADY_SUBMITTED =
+  'This payment was already submitted. Please check its status before you pay again.';
+// wallet-api's own sentence of 409 PaymentUnresolved with `reason` `alreadySent` (DFXswiss/wallet-api#430): the prepare
+// built exactly a transaction that was sent already. Waiting, as the code's own text asks, may never end for it.
+export const PASSKEY_ERROR_ALREADY_SENT =
+  'This payment is already on its way, so it is not sent a second time. If it is not confirmed yet, you can speed it up or cancel it where the wallet offers this.';
+// wallet-api's own sentence of 422 BroadcastRejected with `reason` `refusedAfterSent` (DFXswiss/wallet-api#430): the
+// network had taken the payment before, so it may still be confirmed, and the code's own text would be wrong.
+export const PASSKEY_ERROR_REFUSED_AFTER_SENT =
+  'The Bitcoin network had accepted this payment and now refuses it. It may still be confirmed. Please check your history and your balance before you pay again.';
 export const PASSKEY_ERROR_CANCELLED = 'The payment was cancelled. Nothing was sent.';
 export const PASSKEY_ERROR_INVOICE_OPEN = 'This invoice is already being paid.';
 // A custom fee rate (switch walletCustomFee) that the device refuses before wallet-api is asked (no multiple of 0.1
@@ -160,12 +175,13 @@ export const PASSKEY_ERROR_SPEED_UP_ANCESTRY =
 // or cancellation), so the sentence names neither.
 export const PASSKEY_ERROR_SPEED_UP_OWN_PAYMENT =
   'This transaction is a payment your account sent. It cannot be sped up as an incoming transaction here.';
-// TooManyAddresses (409) of a speed-up, for either of its causes in wallet-api (src/bitcoin/bitcoin-limits.ts): the
+// TooManyAddresses (409), for either of its causes in wallet-api (src/bitcoin/bitcoin-limits.ts): the
 // account asked for more than 1,000 addresses within 30 days (an address leaves the count 30 days after its last
 // request), or new addresses of an account with a waiting request would take the requests of all accounts that wait for
 // their first sync over their cap (they leave it once synced). Either ends by itself, so the sentence asks to try again
-// later and names no cause. Only the speed-up names it (SPEED_UP_ERROR_TEXTS); send, sell and cancel keep their general
-// sentence, as before the speed-up.
+// later and names no cause. wallet-api answers it to a prepare and, since DFXswiss/wallet-api#430, also to the check, the
+// begin of the confirmation and the submit of a prepared payment; without a text a second confirmation it stops would
+// read as a failure of the passkey.
 export const PASSKEY_ERROR_TOO_MANY_ADDRESSES =
   'The service cannot follow more addresses for this wallet right now. Please try again later.';
 // PsbtTooLarge of a speed-up: the coins it would add (outgoing) or the transaction it pays for (incoming) do not fit
@@ -454,12 +470,12 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   PayloadTooLarge: null,
   PeriodInvalid: null,
   // A cancel of a prepared payment that was already submitted (409; the wallet's release() swallows it), and wallet-api's
-  // check before the signature (DFXswiss/wallet-api#430): the payment may be on its way, so the text never asks to
-  // simply try again.
-  PrepareAlreadySubmitted: PASSKEY_ERROR_OUTCOME_UNKNOWN,
-  PrepareExpired: PASSKEY_ERROR_EXPIRED,
-  // Also a prepared payment deleted a day after it expired, whose transaction may have gone out.
-  PrepareNotFound: PASSKEY_ERROR_OUTCOME_UNKNOWN,
+  // check before the signature (DFXswiss/wallet-api#430).
+  PrepareAlreadySubmitted: PASSKEY_ERROR_ALREADY_SUBMITTED,
+  PrepareExpired: PASSKEY_ERROR_PREPARE_ENDED,
+  // wallet-api deletes only prepared payments that were never submitted; a submitted one keeps its outcome. A lost
+  // answer to a submit is `submit-unknown` with its own text.
+  PrepareNotFound: PASSKEY_ERROR_PREPARE_ENDED,
   PrepareRateLimited: PASSKEY_ERROR_RATE_LIMITED,
   PrfResultsRefused: null,
   PricesNotSynced: PASSKEY_ERROR_SYNCING,
@@ -490,7 +506,7 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   SubmitPayloadInvalid: null,
   // Too many submits in a short time (429); BitcoinSend retries it and then reports submit-unknown.
   SubmitRateLimited: PASSKEY_ERROR_RATE_LIMITED,
-  TooManyAddresses: null,
+  TooManyAddresses: PASSKEY_ERROR_TOO_MANY_ADDRESSES,
   TooManyDescriptors: null,
   TooManyInputs: PASSKEY_ERROR_TOO_MANY_INPUTS,
   TooManyUnconfirmedAncestors: PASSKEY_ERROR_UNCONFIRMED_CHAIN,
@@ -679,7 +695,8 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   LnurlLookupNotReady: PASSKEY_ERROR_LOOKUP_NOT_READY,
   LnurlLookupFailed: PASSKEY_ERROR_LOOKUP_FAILED,
   SparkLookupConflict: PASSKEY_ERROR_LOOKUP_CONFLICT,
-  // OpenCryptoPay (wallet-api `/v1/wallet/open-crypto-pay`, DFXswiss/packages#446).
+  // OpenCryptoPay (wallet-api `/v1/wallet/open-crypto-pay`, DFXswiss/packages#446). The end of a quote must not read as a
+  // payment to prepare again (passkey-submit.ts).
   OpenCryptoPayNotFound: PASSKEY_ERROR_LOOKUP_NOT_FOUND,
   OpenCryptoPayNotReady: PASSKEY_ERROR_LOOKUP_NOT_READY,
   OpenCryptoPayMethodUnavailable: PASSKEY_ERROR_OPEN_CRYPTO_PAY_METHOD,
@@ -934,9 +951,9 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   'open-crypto-pay-mismatch': PASSKEY_ERROR_PAYMENT_MISMATCH,
   'open-crypto-pay-outcome': PASSKEY_ERROR_OUTCOME_UNKNOWN,
   // Added between @dfx.swiss/wallet 2.0.0-beta.14 and 2.0.0-beta.37. A Lightning send the person cancelled before their
-  // yes, and a payment a device signed whose second confirmation failed: nothing was sent either way. The second names
-  // no passkey, because an e-mail account confirms with its password; a cause that says why wins (DEFERRING_CODES, and
-  // the gate's own texts in passkeyErrorText).
+  // yes, and a signed payment whose second confirmation was declined or failed: nothing was sent either way. The second
+  // names no passkey, because an e-mail account confirms with its password; its cause says more where it can
+  // (DEFERRING_CODES, and the gate's own texts in passkeyErrorText).
   'spark-send-cancelled': PASSKEY_ERROR_CANCELLED,
   'confirmation-failed': PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED,
   // The same versions, for functions the app does not offer yet: the receive address of a device account and the 2-of-3
@@ -1009,7 +1026,7 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   // (`prepare-expired`) has the text of wallet-api's PrepareExpired; one that changed after its
   // review the text of a payment that no longer matches what was confirmed. Cancel payment names the three in the words
   // of the cancellation (passkey-cancel-payment.tsx).
-  'prepare-expired': PASSKEY_ERROR_EXPIRED,
+  'prepare-expired': PASSKEY_ERROR_PREPARE_ENDED,
   'prepare-changed': PASSKEY_ERROR_SWAP_CHANGED,
   'sign-check-refused': PASSKEY_ERROR_SIGN_CHECK_REFUSED,
   // Added in @dfx.swiss/wallet 2.0.0-beta.52, for EvmSend: the device's own check of a payment on an EVM network. Every
@@ -1097,7 +1114,7 @@ const STATUS_TEXTS: Readonly<Record<number, string>> = {
   504: PASSKEY_ERROR_UNREACHABLE,
 };
 
-type ErrorLink = { code?: string; status?: number; message?: string };
+type ErrorLink = { code?: string; reason?: string; status?: number; message?: string };
 
 let lastUnshown: string | undefined;
 
@@ -1114,7 +1131,8 @@ function link(value: Record<string, unknown>): ErrorLink {
   const name = typeof value.name === 'string' && has(WALLET_PACKAGE_ERROR_TEXTS, value.name) ? value.name : undefined;
   const status = typeof value.statusCode === 'number' ? value.statusCode : undefined;
   const message = typeof value.message === 'string' ? value.message : undefined;
-  return { code: code ?? name, status, message };
+  const reason = typeof value.reason === 'string' ? value.reason : undefined;
+  return { code: code ?? name, reason, status, message };
 }
 
 // The error and the errors it wraps, outermost first.
@@ -1167,6 +1185,23 @@ function chosenCode(codes: string[]): string | undefined {
 export function passkeyErrorCode(error: unknown): string | undefined {
   const codes = codesOf(error);
   return chosenCode(codes) ?? codes[0];
+}
+
+// Whether the error is wallet-api's refusal `code` with the `reason`; the reason of another code decides nothing.
+function refusedFor(error: unknown, code: string, reason: string): boolean {
+  return passkeyErrorCode(error) === code && chain(error).some((item) => item.code === code && item.reason === reason);
+}
+
+// Whether wallet-api refused a prepare because it built exactly a transaction that was sent already (409
+// PaymentUnresolved with `reason` `alreadySent`). Without that reason another payment is still being sent.
+export function passkeyAlreadySent(error: unknown): boolean {
+  return refusedFor(error, 'PaymentUnresolved', 'alreadySent');
+}
+
+// Whether the network refuses a transaction it had taken before (422 BroadcastRejected with `reason`
+// `refusedAfterSent`): it may still be confirmed. Without that reason it was never sent.
+export function passkeyRefusedAfterSent(error: unknown): boolean {
+  return refusedFor(error, 'BroadcastRejected', 'refusedAfterSent');
 }
 
 // A password the wallet package could not open the seed with (EncryptedSecretUnreadableError `slot-auth-failed`). Here
@@ -1267,6 +1302,8 @@ export function passkeyErrorText(error: unknown): string | undefined {
   if (chosen !== undefined && PASSKEY_WORDED_CONFIRMATION_CODES.has(chosen) && passwordConfirmationMarked(error)) {
     return PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED;
   }
+  if (passkeyAlreadySent(error)) return PASSKEY_ERROR_ALREADY_SENT;
+  if (passkeyRefusedAfterSent(error)) return PASSKEY_ERROR_REFUSED_AFTER_SENT;
   if (chosen !== undefined) {
     const text = codeText(chosen);
     if (text !== null) return text;
@@ -1306,7 +1343,6 @@ export const SPEED_UP_ERROR_TEXTS: Readonly<Record<string, string>> = {
   InsufficientFunds: PASSKEY_ERROR_SPEED_UP_FUNDS,
   TooManyUnconfirmedAncestors: PASSKEY_ERROR_SPEED_UP_CHAIN,
   PaymentNotFound: PASSKEY_ERROR_SPEED_UP_NOT_FOUND,
-  TooManyAddresses: PASSKEY_ERROR_TOO_MANY_ADDRESSES,
 };
 
 // The text of an error of the speed-up: its own text where the code means something else there, else the common one.

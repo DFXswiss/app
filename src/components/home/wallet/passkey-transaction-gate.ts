@@ -1,6 +1,6 @@
 import type { WalletConfig, WalletTransactionConfirmation } from '@dfx.swiss/core';
 import type { ConfirmableBitcoinPayment, ConfirmableEvmPayment } from '@dfx.swiss/wallet';
-import { passkeyErrorCode } from './passkey-error-text';
+import { PASSKEY_ERROR_PREPARE_ENDED, passkeyErrorCode } from './passkey-error-text';
 import { isWalletFeatureEnabled } from './passkey-wallet-features';
 
 // The passkey confirmation of every transaction of the passkey wallet, the owner's order of 2026-12-15: "wenn ich eine
@@ -83,6 +83,21 @@ const CANCELLED = new Set([
 // refusal from a package that passes it on).
 const FEATURE_OFF = new Set(['confirmation-unavailable', 'WalletFeatureDisabled']);
 
+// wallet-api refused the begin for a reason that has nothing to do with the passkey (DFXswiss/wallet-api#430): an
+// earlier payment is not decided, this one was submitted already (its text must not say "Nothing was sent"), an address
+// of the payment is not synced yet or cannot be followed, the chain data is not current, or another request of the wallet
+// holds the spend lock for a moment.
+const NOT_THE_PASSKEY = new Set([
+  'PaymentUnresolved',
+  'PrepareAlreadySubmitted',
+  'OpenCryptoPayUnresolved',
+  'OpenCryptoPayNotRecoverable',
+  'AccountSyncPending',
+  'TooManyAddresses',
+  'ChainSyncStale',
+  'SpendLockBusy',
+]);
+
 /** Whether a failed confirmation says wallet-api's feature is off now; the kept state is then forgotten. */
 export function transactionGateFeatureOff(error: unknown): boolean {
   return FEATURE_OFF.has(passkeyErrorCode(error) ?? '');
@@ -136,6 +151,19 @@ async function passGate<P>(
 function gateError(error: unknown): Error {
   const code = passkeyErrorCode(error) ?? (error as { name?: unknown } | null)?.name;
   if (code === 'credential-required') return new Error(PASSKEY_CONFIRMATION_NO_PASSKEY);
+  // wallet-api's check before the signature: the prepared payment can no longer be sent. The code and wallet-api's reason
+  // go on, so the page prepares the payment again (prepareEnded of passkey-submit.ts) and says why (endedNote) instead
+  // of blaming the passkey.
+  if (code === 'PrepareExpired' || code === 'PrepareNotFound') {
+    const reason = (error as { reason?: unknown }).reason;
+    return Object.assign(new Error(PASSKEY_ERROR_PREPARE_ENDED), {
+      code,
+      ...(typeof reason === 'string' ? { reason } : {}),
+    });
+  }
+  // wallet-api's refusal goes on as it is, so the page shows its sentence as it does when the check before the signature
+  // answers it. This payment is released, and none of these codes prepares it again.
+  if (typeof code === 'string' && NOT_THE_PASSKEY.has(code)) return error as Error;
   return new Error(
     typeof code === 'string' && CANCELLED.has(code) ? PASSKEY_CONFIRMATION_CANCELLED : PASSKEY_CONFIRMATION_FAILED,
   );

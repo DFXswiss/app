@@ -15,7 +15,7 @@ import {
   PASSKEY_ERROR_EVM_FEE_FUNDS,
   PASSKEY_ERROR_EVM_REFUSED,
   PASSKEY_ERROR_EVM_WOULD_REVERT,
-  PASSKEY_ERROR_EXPIRED,
+  PASSKEY_ERROR_PREPARE_ENDED,
   PASSKEY_ERROR_FALLBACK,
   PASSKEY_ERROR_FRAMED,
   PASSKEY_ERROR_FUNDS,
@@ -261,7 +261,7 @@ describe('the codes of the passkey confirmation and of core 1.0.0-beta.30 and wa
 // nothing was sent, written out here: a change of the table fails.
 describe('the refusals of the re-check before the signature (wallet 2.0.0-beta.10)', () => {
   it.each<[string, string]>([
-    ['prepare-expired', 'This payment has expired. Nothing was sent. Please start it again.'],
+    ['prepare-expired', 'This payment can no longer be sent. Nothing was sent. Please start it again.'],
     [
       'prepare-changed',
       'The payment no longer matches what you confirmed. Nothing was sent. Please start the payment again.',
@@ -473,7 +473,7 @@ describe('the confirmation of an e-mail session', () => {
     expect(withoutSentence).toHaveProperty('passwordConfirmation', true);
     expect(passkeyErrorText(withoutSentence)).toBe(PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED);
     // A marked error whose code speaks of no passkey keeps its text.
-    expect(passkeyErrorText(other)).toBe(PASSKEY_ERROR_EXPIRED);
+    expect(passkeyErrorText(other)).toBe(PASSKEY_ERROR_PREPARE_ENDED);
   });
 
   it('marks nothing that is no object', () => {
@@ -634,7 +634,7 @@ describe('wrapped errors', () => {
     const refused = new BitcoinSubmitError('submit-refused', 'refused', signed, signed, {
       cause: apiError('PrepareExpired', 410),
     });
-    expect(passkeyMessage(refused)).toBe(PASSKEY_ERROR_EXPIRED);
+    expect(passkeyMessage(refused)).toBe(PASSKEY_ERROR_PREPARE_ENDED);
     const plain = new BitcoinSubmitError('submit-refused', 'refused', signed, signed, {
       cause: apiError('BadRequest'),
     });
@@ -686,7 +686,16 @@ describe('wrapped errors', () => {
     }
     // wallet-api's or the package's code below it wins when it has a text.
     expect(passkeyErrorMessage(failed(apiError('SessionInvalid', 401)))).toBe(PASSKEY_ERROR_SESSION);
-    expect(passkeyErrorMessage(failed(apiError('PrepareAlreadySubmitted', 409)))).toBe(PASSKEY_ERROR_OUTCOME_UNKNOWN);
+    expect(passkeyErrorMessage(failed(apiError('PrepareAlreadySubmitted', 409)))).toBe(
+      'This payment was already submitted. Please check its status before you pay again.',
+    );
+    // An address of the payment is not synced, or the chain data is not current (DFXswiss/wallet-api#430): never a
+    // failure of the passkey.
+    expect(passkeyErrorMessage(failed(apiError('AccountSyncPending', 409)))).toBe(PASSKEY_ERROR_SYNCING);
+    expect(passkeyErrorMessage(failed(apiError('ChainSyncStale', 503)))).toBe(PASSKEY_ERROR_SYNCING);
+    expect(passkeyErrorMessage(failed(apiError('TooManyAddresses', 409)))).toBe(
+      'The service cannot follow more addresses for this wallet right now. Please try again later.',
+    );
     // The closed password prompt of an e-mail session: never that a payment was cancelled.
     for (const code of ['confirmation-cancelled', 'send-cancelled']) {
       expect(passkeyErrorMessage(failed(new WalletError(code)))).toBe(PASSKEY_ERROR_PASSWORD_CONFIRMATION_CANCELLED);
@@ -694,12 +703,46 @@ describe('wrapped errors', () => {
     expect(passkeyErrorMessage(new WalletError('send-cancelled'))).not.toBe(
       PASSKEY_ERROR_PASSWORD_CONFIRMATION_CANCELLED,
     );
-    // Nothing known below it: the general text of a failed confirmation, which names no passkey.
+    // Nothing known below it: the general text of a failed confirmation, which names no passkey for any session.
     const unknown = failed(new Error('internal detail'));
     expect(passkeyErrorMessage(unknown)).toBe(PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED);
     markPasswordConfirmation(unknown);
     expect(passkeyErrorMessage(unknown)).toBe(PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED);
     expect(lastUnshownErrorCode()).toBeUndefined();
+  });
+
+  // DFXswiss/wallet-api#430, src/common/wallet-error-catalog.ts: the reason decides between waiting and the ways on.
+  it('says that exactly this payment was already sent, only with the reason alreadySent', () => {
+    const sentence =
+      'This payment is already on its way, so it is not sent a second time. If it is not confirmed yet, you can speed it up or cancel it where the wallet offers this.';
+    const sent = Object.assign(apiError('PaymentUnresolved', 409), { reason: 'alreadySent' });
+    for (const error of [sent, { cause: sent }, new WalletError('confirmation-failed', 'x', { cause: sent })]) {
+      expect(passkeyErrorMessage(error)).toBe(sentence);
+      expect(speedUpErrorMessage(error)).toBe(sentence);
+      expect(passkeyErrorCode(error)).toBe('PaymentUnresolved');
+    }
+    const waiting =
+      'Another payment from your account is still being sent. Please wait until it is sent or has failed.';
+    expect(passkeyErrorMessage(apiError('PaymentUnresolved', 409))).toBe(waiting);
+    // The reason of another code decides nothing.
+    const other = Object.assign(apiError('InsufficientFunds', 422), { reason: 'alreadySent' });
+    expect(passkeyErrorMessage(other)).toBe(passkeyErrorMessage(apiError('InsufficientFunds', 422)));
+  });
+
+  it('says that the network refuses a payment it had taken, only with the reason refusedAfterSent', () => {
+    const sentence =
+      'The Bitcoin network had accepted this payment and now refuses it. It may still be confirmed. Please check your history and your balance before you pay again.';
+    const sent = Object.assign(apiError('BroadcastRejected', 422), { reason: 'refusedAfterSent' });
+    for (const error of [sent, new WalletError('confirmation-failed', 'x', { cause: sent })]) {
+      expect(passkeyErrorMessage(error)).toBe(sentence);
+      expect(passkeyErrorCode(error)).toBe('BroadcastRejected');
+    }
+    expect(passkeyErrorMessage(apiError('BroadcastRejected', 422))).toBe(
+      'The payment was not sent. Please start it again.',
+    );
+    // The reason of another code decides nothing.
+    const other = Object.assign(apiError('InsufficientFunds', 422), { reason: 'refusedAfterSent' });
+    expect(passkeyErrorMessage(other)).toBe(passkeyErrorMessage(apiError('InsufficientFunds', 422)));
   });
 
   it("takes wallet-api's answer under passkey-refused", () => {

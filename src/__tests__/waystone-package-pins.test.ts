@@ -4,22 +4,28 @@ import { join } from 'path';
 // The Waystone network of the wallet (passkey-waystone.tsx, src/util/waystone-wallet.ts), the wallet's Bitcoin networks
 // and its Lightning on Spark run the published package bytes of @dfx.swiss/wallet 2.0.0-beta.52, @dfx.swiss/core
 // 2.0.0-beta.63 and @dfx.swiss/react 2.0.0-beta.63, and of @dfx.swiss/waystone 1.0.0-beta.0 (DFXswiss/packages#459).
-// Core and react 2.0.0-beta.63 (their `gitHead` cd5790b8) bring the support ticket type
+// Wallet 2.0.0-beta.52 (`gitHead` 161d92ad, one version with core and react since DFXswiss/packages#448) brings the
+// payments on the EVM networks (`EvmSend`: send, speed up and cancel, with DFXswiss/packages#465 and #466). Waystone
+// follows the published BIP drafts (`WAYSTONE_SPECS`) on the DFX test network v3: the triple identity with the key
+// type 0x43. Wallet 2.0.0-beta.48 (`gitHead` 5e5bfa80) before it asks wallet-api before
+// the signature whether a prepared Bitcoin payment can still be sent and no longer reads this device's clock for it
+// (DFXswiss/packages#451). Core and react 2.0.0-beta.63 (their `gitHead` cd5790b8) bring the support ticket type
 // `SupportIssueType.SECURITY_ISSUE` (DFXswiss/packages#472). Core and react 2.0.0-beta.56 before them were the release
 // of DFXswiss/packages#471 (their `gitHead` ea2236d8): `AuthWalletType.WEB_WALLET`, the wallet type the passkey wallet
-// names at its DFX sign-in (wallet-type-capability.util.ts). Core and
-// react 2.0.0-beta.54 before them are the release of DFXswiss/packages#468 (their `gitHead` 27114649): the status of a
-// login address and the sign-in that adds one to exactly one account (`addressStatus`, `accountId` and `token` of
-// `authenticate`). Wallet 2.0.0-beta.52 (`gitHead` 161d92ad, one version with core and react since
-// DFXswiss/packages#448) brings the payments on the EVM networks (`EvmSend`: send, speed up and cancel, with
-// DFXswiss/packages#465 and #466); the ranges of wallet (core ^2.0.0-beta.52) and react (core ^2.0.0-beta.63) take core
-// 2.0.0-beta.63 as the one copy. Waystone follows the published BIP drafts (`WAYSTONE_SPECS`) on the DFX test network
-// v3: the triple identity with the key type 0x43. The wallet asks wallet-api before the signature whether a prepared
-// Bitcoin payment can still be sent and no longer reads this device's clock (DFXswiss/packages#451), and its BitBox02
-// signer uses @bitboxswiss/bitbox-api 0.4.0 (DFXswiss/packages#439).
-// Wallet 2.0.0-beta.37 and react 2.0.0-beta.26 (core ^2.0.0-beta.23) before them were the release of
-// DFXswiss/packages#446 (release commit bd627712, their `gitHead`): the payment of an OpenCryptoPay link. Core
-// 2.0.0-beta.43 (`gitHead` a60d0915) brought the ids of the six EVM networks (`WALLET_EVM_NETWORK_IDS`,
+// names at its DFX sign-in (wallet-type-capability.util.ts). Core and react 2.0.0-beta.54 before them are the release
+// of DFXswiss/packages#468 (their `gitHead` 27114649): the status of a login address and the sign-in that adds one to
+// exactly one account (`addressStatus`, `accountId` and `token` of `authenticate`); they keep what core and react
+// 2.0.0-beta.48 had for that question (`bitcoinCheckPrepare`, `checkBitcoinSend`, `reason` of a refusal), and so do
+// 2.0.0-beta.63. Core 2.0.0-beta.43 (`gitHead` a60d0915) before them has the ids of the six EVM networks
+// (`WALLET_EVM_NETWORK_IDS`, DFXswiss/packages#454), which Receive names; the ranges of wallet (core ^2.0.0-beta.52)
+// and react (core ^2.0.0-beta.63) take core 2.0.0-beta.63 as the one copy. Wallet 2.0.0-beta.37 and react
+// 2.0.0-beta.26 (core ^2.0.0-beta.23) before them were the release of DFXswiss/packages#446 (release commit bd627712,
+// their `gitHead`): the payment of an OpenCryptoPay link. The versions
+// between these and the ones below also brought the DFX swap a payment names, the cancel of a Lightning send before the
+// yes (`cancelSend` of `useSparkWallet`, DFXswiss/packages#441), the long poll of its status (#434), the direct check
+// of a scanned payment during the confirmation (#435), the signers of own keys (device account, 2-of-3) on
+// @bitboxswiss/bitbox-api (DFXswiss/packages#439) and the EVM signer.
+// Core 2.0.0-beta.43 (`gitHead` a60d0915) brought the ids of the six EVM networks (`WALLET_EVM_NETWORK_IDS`,
 // DFXswiss/packages#454), which Receive names.
 // Before them, wallet 2.0.0-beta.14 was the release of DFXswiss/packages#410 (merge
 // 94366d2b, release commit 2bb56c59, its `gitHead`): a sign-in may start without a click when the caller asks for it
