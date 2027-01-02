@@ -20,7 +20,7 @@ export function SwitchRow({
 }): JSX.Element {
   const id = useId();
   return (
-    <label className="ds-row ds-row-switch">
+    <label className="ds-row">
       <span className="ds-row-text">
         <span id={id} className="ds-row-title">
           {title}

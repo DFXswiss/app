@@ -1,4 +1,4 @@
-import { useEffect, useRef, type JSX, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type JSX, type ReactNode } from 'react';
 import { Modal } from '../modal';
 
 interface SheetProps {
@@ -28,18 +28,23 @@ export function Sheet({ isOpen, onClose, title, busy = false, children }: SheetP
   );
 }
 
-const STOPS = ':is(a[href], button, input, select, textarea, [tabindex="0"]):not([disabled], [tabindex="-1"])';
+// Every element the Tab key stops at.
+const stopsOf = (dialog: HTMLElement) =>
+  Array.from(dialog.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, [tabindex]')).filter(
+    (element) => element.tabIndex >= 0 && !element.matches(':disabled'),
+  );
 
-// Keeps the focus: on the close button when the sheet opens, unless a field of it has the cursor already, inside while
+// Keeps the focus: on the close button when the sheet opens, unless a field of it takes the cursor itself, inside while
 // it is open, and back where it was when it closes.
 function SheetContent({ children }: { children: ReactNode }): JSX.Element {
   const content = useRef<HTMLDivElement>(null);
+  // Read before the sheet is in the page, where a field of it may take the focus at once.
+  const [before] = useState(() => document.activeElement as HTMLElement);
 
   useEffect(() => {
-    const before = document.activeElement as HTMLElement;
     const dialog = (content.current as HTMLElement).closest('[role="dialog"]') as HTMLElement;
-    const stops = () => Array.from(dialog.querySelectorAll<HTMLElement>(STOPS));
-    if (!dialog.contains(before)) stops()[0]?.focus();
+    const stops = () => stopsOf(dialog);
+    if (!dialog.contains(document.activeElement)) stops()[0]?.focus();
 
     function keydown(event: KeyboardEvent) {
       if (event.key !== 'Tab') return;
@@ -54,7 +59,7 @@ function SheetContent({ children }: { children: ReactNode }): JSX.Element {
       document.removeEventListener('keydown', keydown);
       if (before.isConnected) before.focus();
     };
-  }, []);
+  }, [before]);
 
   return (
     <div ref={content} className="ds-sheet-content">

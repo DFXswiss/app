@@ -761,12 +761,20 @@ describe('sheet', () => {
   const close = jest.fn();
   beforeEach(() => close.mockReset());
 
-  function Around({ children, busy }: { children: ReactNode; busy?: boolean }): JSX.Element {
+  function Around({
+    children,
+    busy,
+    withoutOpener,
+  }: {
+    children: ReactNode;
+    busy?: boolean;
+    withoutOpener?: boolean;
+  }): JSX.Element {
     const [root] = useState(() => ({ current: document.body as HTMLDivElement }));
     const [open, setOpen] = useState(false);
     return (
       <LayoutContextProvider rootRef={root} modalRootRef={root} scrollRef={root}>
-        <button onClick={() => setOpen(true)}>Open</button>
+        {!withoutOpener && <button onClick={() => setOpen(true)}>Open</button>}
         <Sheet
           isOpen={open}
           busy={busy}
@@ -817,15 +825,25 @@ describe('sheet', () => {
     expect(opener).toHaveFocus();
   });
 
-  it('leaves the focus in a field that has it, and nothing behind when its opener is gone', () => {
-    const { unmount } = render(<Around>{<input autoFocus aria-label="Code" />}</Around>);
+  it('leaves the focus in a field that takes it, and returns it to the opener all the same', () => {
+    render(
+      <Around>
+        <input autoFocus aria-label="Code" />
+      </Around>,
+    );
     const opener = open();
     expect(screen.getByRole('textbox', { name: 'Code' })).toHaveFocus();
-    opener.remove();
     key(document.body, 'Escape');
+    expect(opener).toHaveFocus();
+  });
+
+  it('returns the focus nowhere when its opener is gone', () => {
+    const { rerender } = render(<Around>Text</Around>);
+    open();
+    rerender(<Around withoutOpener>Text</Around>);
+    key(document.body, 'Escape');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(document.body).toHaveFocus();
-    document.body.prepend(opener);
-    expect(() => unmount()).toThrow();
   });
 
   it('cannot be left while it is busy, also where nothing in it takes the focus', () => {
@@ -994,7 +1012,7 @@ describe('filters, tabs and pagination', () => {
     const { rerender } = render(inRouter(<TabLine label="Ticket" tabs={tabs.slice(0, 4)} />));
     const nav = screen.getByRole('navigation', { name: 'Ticket' });
     expect(nav).toHaveClass('ds-segmented');
-    expect(nav).toHaveStyle({ '--ds-segments': 4, '--ds-segment': 1 });
+    expect(nav).toHaveStyle({ '--ds-segments': '4', '--ds-segment': '1' });
     expect(screen.getByRole('link', { name: 'b' })).toHaveClass('ds-segment');
 
     rerender(inRouter(<TabLine label="Ticket" tabs={tabs} />));
