@@ -112,6 +112,7 @@ import {
   setOpenPasskey,
   type OpenPasskey,
 } from '../components/home/wallet/passkey-session';
+import { retryKeptPayment } from '../components/home/wallet/passkey-submit';
 import FiatBalanceScreen, {
   fiatErrorCode,
   fiatNotAvailable,
@@ -1047,6 +1048,72 @@ describe('FiatBalanceScreen', () => {
       await press('[home] Try again');
       expect(mockResubmitSellPayment).toHaveBeenLastCalledWith(again);
       expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+    });
+
+    // The order of events: the submit got no answer and wallet-api had queued the payment; it was sped up (on another
+    // device) and the faster version is in a block, so DFX is paid. Try again asks wallet-api, which answers 409
+    // PaymentSpedUp (from the outcome after a refused confirmation, or from the repeated submit). With the wallet's
+    // real retry (retryKeptPayment; only the package's sender is scripted) the sale ends as paid, and the page offers
+    // no second transfer for it.
+    describe('a kept payment that paid as its faster version', () => {
+      const OWN = 'cd'.repeat(32);
+      const FASTER = 'ab'.repeat(32);
+      const paid = Object.assign(new Error('PaymentSpedUp'), {
+        statusCode: 409,
+        code: 'PaymentSpedUp',
+        userMessage: 'This payment was confirmed as its faster version.',
+        retryable: false,
+        replacedBy: FASTER,
+      });
+      const lost = (refusal?: unknown) =>
+        Object.assign(submitError('submit-unknown'), {
+          prepared: { prepare: { prepareId: 'p-1', txid: OWN } },
+          ...(refusal === undefined ? {} : { refusal }),
+        });
+
+      it.each([
+        [
+          'the outcome names it',
+          lost({ code: 'TransactionConfirmationInvalid', userMessage: 'Not valid.', retryable: false }),
+          { submit: () => Promise.reject(new Error('not submitted again')), outcome: () => Promise.reject(paid) },
+        ],
+        [
+          'the repeated submit names it',
+          lost(),
+          {
+            submit: () =>
+              Promise.reject(
+                Object.assign(submitError('submit-refused'), {
+                  refusal: { code: 'PaymentSpedUp', userMessage: paid.userMessage, retryable: false },
+                  cause: paid,
+                }),
+              ),
+            outcome: () => Promise.reject(new Error('not asked')),
+          },
+        ],
+      ])('ends the sale as paid when %s, and offers no second transfer', async (_, failure, sender) => {
+        setOpenPasskey(WALLET);
+        await failAfterSigning(failure);
+        expect(screen.getByTestId('error-hint')).toHaveTextContent('[home] The payment may have been sent.');
+
+        const resubmitted: string[] = [];
+        mockResubmitSellPayment.mockImplementationOnce(async (kept: unknown) => {
+          const { txid } = await retryKeptPayment(sender as never, kept as never);
+          resubmitted.push(txid);
+          return txid;
+        });
+        await press('[home] Try again');
+
+        expect(resubmitted).toEqual([FASTER]);
+        expect(screen.getByRole('status')).toHaveTextContent(
+          'Your payment was sent. The proceeds are credited to your CHF balance.',
+        );
+        expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Pay from wallet' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: '[home] Try again' })).not.toBeInTheDocument();
+        expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+        expect(keptSellPayment(WALLET)).toBeUndefined();
+      });
     });
 
     it('keeps no payment that wallet-api refused for good, so the sale can be paid anew', async () => {

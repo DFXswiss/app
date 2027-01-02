@@ -20,6 +20,7 @@ import PasskeyDesk, {
   type WalletKycSlot,
   type WalletReferralSlot,
   type WalletSupportSlot,
+  type WalletSwapSlot,
   type WalletTradeFitSlot,
   type WalletTradeFrameSlot,
   type WalletTradeSlot,
@@ -325,7 +326,8 @@ const FLOW_COPY = 'text-center text-base leading-[1.5] text-dfxGray-800';
 // `referral`: the referral link and invitations of /wallet/referral, handed on the same way (see WalletReferralSlot).
 // `tradeFrame`: the frame of the sign-in states of a trade page, handed on the same way (see WalletTradeFrameSlot).
 // `fitsTrade`: which page is the fitted bank purchase, handed on the same way (see WalletTradeFitSlot).
-// `support`: the support pages of /wallet/support, handed on to the desk the same way (see WalletSupportSlot), and
+// `swap`: the swap of /wallet/swap, handed on the same way (see WalletSwapSlot), and `swapCode`, which requests its code
+// (see PasskeyDeskProps).// `support`: the support pages of /wallet/support, handed on to the desk the same way (see WalletSupportSlot), and
 // `supportCode`, which requests their code (see PasskeyDeskProps).
 // `kyc`: the KYC flow of /wallet/kyc, handed on the same way (see WalletKycSlot), and `kycCode`, which requests its code
 // (see PasskeyDeskProps). `kycLevel`: the KYC level the app already holds, only shown in the settings.
@@ -337,6 +339,8 @@ export default function ConnectPasskey(
     trade?: WalletTradeSlot;
     tradeFrame?: WalletTradeFrameSlot;
     fitsTrade?: WalletTradeFitSlot;
+    swap?: WalletSwapSlot;
+    swapCode?: () => void;
     referral?: WalletReferralSlot;
     support?: WalletSupportSlot;
     supportCode?: () => void;
@@ -354,6 +358,8 @@ export default function ConnectPasskey(
     trade,
     tradeFrame,
     fitsTrade,
+    swap,
+    swapCode,
     referral,
     support,
     supportCode,
@@ -1670,6 +1676,8 @@ export default function ConnectPasskey(
           trade={trade}
           tradeFrame={tradeFrame}
           fitsTrade={fitsTrade}
+          swap={swap}
+          swapCode={swapCode}
           referral={referral}
           support={support}
           supportCode={supportCode}

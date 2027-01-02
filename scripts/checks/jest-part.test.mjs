@@ -3,7 +3,10 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
+import SlowestFirst from '../jest/slowest-first.js';
+import { SLOW, weightOf } from '../jest/test-weight.js';
 import { dealOut, parsePart, runPart } from './jest-part.mjs';
 
 const SUITE = Array.from({ length: 40 }, (_, k) => `/app/src/t${k}.test.ts`);
@@ -105,6 +108,34 @@ test('a red test, a signal and every doubt about the list fail the part', () => 
   assert.throws(() => go('1/3', changed, fakeJest({ related: ['/app/src/x1.test.ts'] })), /outside the suite/);
   assert.throws(() => go('1/3', { MODE: 'changed' }, fakeJest()), /without a changed file/);
   assert.throws(() => go('1/3', { MODE: 'other' }, fakeJest()), /Unknown scope mode/);
+});
+
+test('a file that waits for real time has its own weight, and Jest starts the heaviest first', () => {
+  const root = fileURLToPath(new URL('../../', import.meta.url));
+  const [password, prf] = Object.keys(SLOW).map((file) => root + file);
+  const other = `${root}src/__tests__/passkey-reload-idle.test.ts`;
+  assert.equal(weightOf(other), fs.statSync(other).size);
+  const heaviest = fs
+    .readdirSync(`${root}src/__tests__`)
+    .filter((name) => /\.test\.tsx?$/.test(name))
+    .map((name) => fs.statSync(`${root}src/__tests__/${name}`).size);
+  for (const file of [password, prf]) {
+    assert.ok(fs.existsSync(file), file);
+    assert.ok(weightOf(file) > Math.max(...heaviest), file);
+  }
+  for (const order of [
+    [other, prf, password],
+    [password, prf, other],
+  ]) {
+    const sorted = new SlowestFirst().sort(order.map((path) => ({ path })));
+    assert.deepEqual(
+      sorted.map(({ path }) => path),
+      [password, prf, other],
+    );
+  }
+  // The parts deal the two out to different runners.
+  const files = [password, prf, other].map((file) => ({ file, size: weightOf(file) }));
+  for (const part of dealOut(files, 3)) assert.equal(part.length, 1);
 });
 
 test('PR CI runs every part, and Build and test needs each of them and the type check', () => {

@@ -26,7 +26,8 @@ interface PaymentInformationContentProps {
   info: Sell | Swap;
   infoText?: string;
   showAmount?: boolean;
-  // The kind of order, when the wallet's answer depends on it (the passkey wallet pays no swap).
+  // The kind of order, when the wallet's answer depends on it (the passkey wallet pays no swap here,
+  // only on its own page /wallet/swap).
   order?: 'swap';
 }
 
