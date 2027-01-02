@@ -253,7 +253,8 @@
   },
   "/hardware-key/approve": {
     "as": "Admin",
-    "text": "Approve your YubiKey for the dashboard"
+    "data": "dashboardKeys",
+    "text": "Which registration do you want to approve?"
   },
   "/invoice": {
     "as": "guest",

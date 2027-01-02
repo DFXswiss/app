@@ -14,12 +14,19 @@
  * It fails, and writes nothing, when the page does not show its content, leads elsewhere or gets a refused or failed
  * answer, unless its entry names that.
  *
+ * The last case times what no page visit reaches: the calls of /hardware-key/approve and the way of a new registration to
+ * the open page. Its figures are no rows of the list, which holds pages only; they belong into
+ * docs/response-time-inventory.md.
+ *
  * Owns no route: every page belongs to the spec file its registry entry names (registry/).
  */
 
-import type { Page, Request } from '@playwright/test';
+import type { Page, Request, Response as PageResponse } from '@playwright/test';
 import { cleanupCreatedData, expect, gotoWithSession, loginAs, normPath, test, type TestRole } from './fixtures';
-import { createCustomer, PAGE_DATA } from './fixtures/page-visit-data';
+import { deterministicHardwareKey, serveFakeHelper } from './fixtures/hardware-key';
+import { registerOnDashboard } from './fixtures/hardware-key-dashboard';
+import { FakeYubiKey } from './fixtures/hardware-key-webauthn';
+import { adminWithDashboardKeys, createCustomer, PAGE_DATA, WAITING_DASHBOARD_KEYS } from './fixtures/page-visit-data';
 import { openPageVisitWallet, walletOrigin } from './fixtures/page-visit-wallet';
 import pageVisits from './fixtures/page-visits.json';
 import { staffPagesOn } from './fixtures/staff-pages';
@@ -58,7 +65,7 @@ interface PageVisit {
 const VISITS = Object.entries(pageVisits as Record<string, PageVisit>);
 
 /** The pages a staff role opens that are no staff pages of the switch `internalPages`. */
-const OPEN_TO_STAFF = ['/hardware-key/add', '/partner/onboarding-fee'];
+const OPEN_TO_STAFF = ['/hardware-key/add', '/hardware-key/approve', '/partner/onboarding-fee'];
 
 /**
  * Whether the visit needs a staff page: as the page itself or, for `/hardware-key`, as the page it lands on. While the
@@ -71,10 +78,15 @@ function isStaffPage(name: string, { as }: PageVisit): boolean {
 const SETTLED_MS = 1000;
 const LIMIT_MS = 30_000;
 /**
- * Requests that stay open and no page waits for: wallet-api keeps two for as long as the wallet is open, and an open
- * payment is waited for as long as it takes.
+ * Requests that stay open and no page waits for: wallet-api keeps two for as long as the wallet is open, an open
+ * payment is waited for as long as it takes, and the list of the keys to approve is followed after it was read.
  */
-const LONG_LIVED = ['/v1/wallet/events', '/v1/wallet/spark/sign-requests', '/v1/lnurlp/wait/'];
+const LONG_LIVED = [
+  '/v1/wallet/events',
+  '/v1/wallet/spark/sign-requests',
+  '/v1/lnurlp/wait/',
+  '/v1/auth/hardwareKey/selfApproval/wait',
+];
 
 interface Watched {
   /** The path to open through the router; without one the document that starts is watched. */
@@ -181,6 +193,61 @@ async function visitAndLoad(page: Page, path: string, loads: string, text: strin
   return shownAt - start;
 }
 
+/** front-api, the address the app sends its requests to (page-stack.sh). */
+const FRONT_API = 'http://localhost:3000';
+const SELF_APPROVAL = '/v1/auth/hardwareKey/selfApproval';
+const READS = 20;
+const REGISTRATIONS = 10;
+
+/** One line per figure: every single value counts, in the order of the requests, and the highest is named. */
+function report(what: string, values: number[]): void {
+  const highest = Math.max(...values).toFixed(1);
+  const all = values.map((value) => value.toFixed(1)).join(' ');
+  console.log(`call-time ${what}: highest ${highest} ms of ${values.length}: ${all}`);
+}
+
+/** Reads the list through front-api: from before the request until the last byte of the answer. */
+async function listMs(jwt: string): Promise<number> {
+  const start = performance.now();
+  const response = await fetch(`${FRONT_API}${SELF_APPROVAL}`, { headers: { Authorization: `Bearer ${jwt}` } });
+  const body = await response.text();
+  const elapsed = performance.now() - start;
+  expect(response.status, body).toBe(200);
+  expect(JSON.parse(body)).toHaveLength(WAITING_DASHBOARD_KEYS);
+  return elapsed;
+}
+
+/** Opens the stream of the list through front-api: from before the request until its first event is there whole. */
+async function firstEventMs(jwt: string): Promise<number> {
+  const start = performance.now();
+  const response = await fetch(`${FRONT_API}${SELF_APPROVAL}/wait`, { headers: { Authorization: `Bearer ${jwt}` } });
+  if (!response.ok || !response.body) throw new Error(`the stream was refused: ${response.status}`);
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let text = '';
+  let event: RegExpExecArray | null = null;
+  while (!event) {
+    const { done, value } = await reader.read();
+    if (done) throw new Error('the stream ended before its first event');
+    text += decoder.decode(value, { stream: true });
+    event = /^data: (.*)\n\n/m.exec(text);
+  }
+  const elapsed = performance.now() - start;
+  await reader.cancel();
+  expect(JSON.parse(event[1])).toHaveLength(WAITING_DASHBOARD_KEYS);
+  return elapsed;
+}
+
+/** The time of a call of the page as the browser took it: from sending the request until the last byte of the answer. */
+async function callMs(response: PageResponse): Promise<number> {
+  const error = await response.finished();
+  if (error) throw error;
+  expect(response.ok(), `${response.status()} ${response.url()}`).toBe(true);
+  const { requestStart, responseEnd } = response.request().timing();
+  if (requestStart < 0 || responseEnd < 0) throw new Error(`the browser timed no call ${response.url()}`);
+  return responseEnd - requestStart;
+}
+
 // Both work during the measured time. An option of the worker, so it stands outside the describe block.
 test.use({ trace: 'off', video: 'off' });
 
@@ -263,4 +330,80 @@ test.describe('Response times', () => {
       console.log(`response-time ${new Date().toISOString()} ${elapsed.toFixed(3)}ms 200 ${name}`);
     });
   }
+
+  // Not "response time of": measure.js picks the case of a page by that title.
+  test('response times of the calls of /hardware-key/approve', async ({ page }) => {
+    test.setTimeout(10 * LIMIT_MS);
+    const { jwt, account } = await adminWithDashboardKeys(await createCustomer());
+
+    const lists: number[] = [];
+    const streams: number[] = [];
+    for (let read = 0; read < READS; read++) lists.push(await listMs(jwt));
+    for (let read = 0; read < READS; read++) streams.push(await firstEventMs(jwt));
+    report(`GET ${SELF_APPROVAL}`, lists);
+    report(`GET ${SELF_APPROVAL}/wait to its first event`, streams);
+
+    // The helper signs with the key that proved the session of the admin.
+    await serveFakeHelper(page, {
+      key: deterministicHardwareKey(`account-${account}`),
+      mode: 'ok',
+      namespaces: ['login@api.dfx.swiss', 'enrollment@api.dfx.swiss', 'approval@api.dfx.swiss'],
+    });
+    const answerOf = (path: string, method: string) =>
+      page.waitForResponse(
+        (response) =>
+          response.request().method() === method && new URL(response.url()).pathname === `${SELF_APPROVAL}${path}`,
+      );
+    const radios = page.getByRole('radio');
+    const registrations: number[] = [];
+    const appearances: number[] = [];
+    const appearancesAfterAnswer: number[] = [];
+    const challenges: number[] = [];
+    const verifications: number[] = [];
+
+    for (let index = 0; index < REGISTRATIONS; index++) {
+      const connected = answerOf('/wait', 'GET');
+      if (index) await page.reload();
+      else await gotoWithSession(page, '/hardware-key/approve', jwt);
+      expect((await connected).status()).toBe(200);
+      // The key of the round before is approved, so the list always starts with the same number.
+      await expect(radios).toHaveCount(WAITING_DASHBOARD_KEYS, { timeout: LIMIT_MS });
+
+      // The first frame that holds one more registration, in the time of the clock the test reads too.
+      const appeared = page.evaluate(
+        ([count, limitMs]) =>
+          new Promise<number>((resolve, reject) => {
+            const start = Date.now();
+            const check = () => {
+              if (document.querySelectorAll('input[type="radio"]').length > count) return resolve(Date.now());
+              if (Date.now() - start > limitMs) return reject(new Error('the new registration did not appear'));
+              requestAnimationFrame(check);
+            };
+            check();
+          }),
+        [WAITING_DASHBOARD_KEYS, LIMIT_MS],
+      );
+      const [appearedAt, { key, sentAt, answeredAt }] = await Promise.all([
+        appeared,
+        registerOnDashboard(jwt, new FakeYubiKey(), FRONT_API),
+      ]);
+      registrations.push(answeredAt - sentAt);
+      appearances.push(appearedAt - sentAt);
+      appearancesAfterAnswer.push(appearedAt - answeredAt);
+
+      const challenge = answerOf('/challenge', 'POST');
+      const verification = answerOf('/verify', 'POST');
+      await page.getByRole('radio', { name: new RegExp(key.comparisonCode) }).check();
+      await page.getByRole('button', { name: 'Approve this YubiKey' }).click();
+      challenges.push(await callMs(await challenge));
+      verifications.push(await callMs(await verification));
+      await expect(page.getByRole('heading', { name: 'Your YubiKey is approved' })).toBeVisible();
+    }
+
+    report(`POST ${SELF_APPROVAL}/challenge`, challenges);
+    report(`POST ${SELF_APPROVAL}/verify`, verifications);
+    report('POST /v1/auth/hardwareKey/webAuthn/registration', registrations);
+    report('a registration on the open page, from sending it', appearances);
+    report('a registration on the open page, from its answer', appearancesAfterAnswer);
+  });
 });
