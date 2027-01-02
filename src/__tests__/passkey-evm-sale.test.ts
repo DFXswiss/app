@@ -23,10 +23,15 @@ import type { WalletAssetRegistry, WalletEvmPayment as EvmPaid } from '@dfx.swis
 import type { EvmPaymentReview, EvmReviewer, EvmSendParams } from '@dfx.swiss/wallet';
 import { renderHook, waitFor } from '@testing-library/react';
 import type { WalletEvmPayment } from '../components/home/wallet/passkey-desk';
-import { PASSKEY_ERROR_NOT_SENT, PASSKEY_ERROR_PAYMENT_IN_FLIGHT } from '../components/home/wallet/passkey-error-text';
+import {
+  PASSKEY_ERROR_EVM_WOULD_REVERT,
+  PASSKEY_ERROR_NOT_SENT,
+  PASSKEY_ERROR_PAYMENT_IN_FLIGHT,
+} from '../components/home/wallet/passkey-error-text';
 import { evmAssets, type EvmAsset } from '../components/home/wallet/passkey-evm-assets';
 import { EVM_ERROR_FEE_FUNDS } from '../components/home/wallet/passkey-evm-error-text';
 import { getEvmProgress, payEvm, type EvmResult } from '../components/home/wallet/passkey-evm-payment';
+import { EVM_PAYMENTS } from '../components/home/wallet/passkey-evm-records';
 import { evmSalePayments, useEvmSaleAssets } from '../components/home/wallet/passkey-evm-sale';
 import { PASSKEY_LOCKED } from '../components/home/wallet/passkey-payment';
 import { EvmSaleFailure } from '../components/home/wallet/passkey-sale';
@@ -65,6 +70,8 @@ function prepares(review: EvmPaymentReview = evmReview(), end: () => Promise<Evm
   };
 }
 
+// The payments without an outcome this device keeps.
+const records = () => store.keys(EVM_PAYMENTS);
 const sale = () => evmSalePayments(session, assets);
 const caught = (promise: Promise<unknown>) =>
   promise.then(
@@ -187,7 +194,7 @@ describe('check', () => {
       expect.any(Function),
     );
     expect(getEvmProgress()).toBeUndefined();
-    expect(store.data.size).toBe(0);
+    expect(await records()).toEqual([]);
   });
 
   it.each([
@@ -249,7 +256,7 @@ describe('send', () => {
     mockSend.send.mockImplementation(prepares());
     await expect(sale().send(ETH_SALE)).resolves.toBe(HASH);
     expect(getEvmProgress()).toBeUndefined();
-    expect(store.data.size).toBe(0);
+    expect(await records()).toEqual([]);
   });
 
   it('pays a token on another network by its contract', async () => {
@@ -279,7 +286,7 @@ describe('send', () => {
     const error = await caught(sale().send(ETH_SALE));
     expect(error).toBeInstanceOf(EvmSaleFailure);
     expect(error).toMatchObject({ code: 'prepare-mismatch' });
-    expect(store.data.size).toBe(0);
+    expect(await records()).toEqual([]);
     expect(getEvmProgress()).toBeUndefined();
   });
 
@@ -311,7 +318,7 @@ describe('send', () => {
       return prepares()(params, confirm);
     });
     await expect(sale().send(ETH_SALE)).rejects.toMatchObject({ code: 'prepare-mismatch' });
-    expect(store.data.size).toBe(0);
+    expect(await records()).toEqual([]);
   });
 
   it('refuses an amount the asset cannot carry, and an asset wallet-api does not list', async () => {
@@ -346,6 +353,11 @@ describe('send', () => {
       'refused at the submit',
       () => Promise.reject(failure('submit-refused', { signed, refusal: { retryable: true } })),
     ],
+    // A sentence with values of its own gives way to the general one: the sale shows the text as it is.
+    [
+      'refused for its funds',
+      () => Promise.reject(failure('submit-refused', { signed, refusal: refusedFor('InsufficientFunds').refusal })),
+    ],
     ['rejected by the network', async () => evmPayment({ state: 'rejected' })],
   ])('ends a payment that is %s: nothing was sent, and it is never submitted again', async (_case, end) => {
     mockSend.send.mockImplementation(prepares(undefined, end));
@@ -353,7 +365,14 @@ describe('send', () => {
     expect(error).toMatchObject({ code: 'submit-refused' });
     expect(paymentFailure(error)).toEqual({ text: PASSKEY_ERROR_NOT_SENT, retry: false });
     expect(getEvmProgress()).toBeUndefined();
-    expect(store.data.size).toBe(0);
+    expect(await records()).toEqual([]);
+  });
+
+  it('names the reason of a refused submit where it has a sentence of its own', async () => {
+    const refused = failure('submit-refused', { signed, cause: failure('WouldRevert') });
+    mockSend.send.mockImplementation(prepares(undefined, () => Promise.reject(refused)));
+    const error = await caught(sale().send(ETH_SALE));
+    expect(paymentFailure(error)).toEqual({ text: PASSKEY_ERROR_EVM_WOULD_REVERT, retry: false });
   });
 
   it('shows the same open payment here and on Send, and starts no second one', async () => {
@@ -361,7 +380,7 @@ describe('send', () => {
     expect(kept).toMatchObject({ code: 'submit-unknown', record: { review: { prepareId: 'p-1' }, signed } });
     expect(paymentFailure(kept).retry).toBe(true);
     expect(getEvmProgress()).toMatchObject({ status: 'unknown', review: { prepareId: 'p-1' } });
-    expect(store.data.size).toBe(1);
+    expect(await records()).toHaveLength(1);
     mockSend.send.mockClear();
     await expect(sale().send(ETH_SALE)).rejects.toMatchObject({ shown: { text: PASSKEY_ERROR_PAYMENT_IN_FLIGHT } });
     await expect(payEvm(prepares() as never, async () => true)).rejects.toThrow();
@@ -378,7 +397,7 @@ describe('resubmit', () => {
     expect(mockSend.submit).toHaveBeenCalledWith(signed, { outcomeUnknown: true });
     expect(mockSend.send).not.toHaveBeenCalled();
     expect(getEvmProgress()).toBeUndefined();
-    expect(store.data.size).toBe(0);
+    expect(await records()).toEqual([]);
   });
 
   it('stays kept while wallet-api gives no answer, and ends with a final refusal', async () => {
@@ -421,7 +440,7 @@ describe('outcome', () => {
     mockSend.outcome.mockResolvedValue(evmPayment());
     await expect(sale().outcome(kept)).resolves.toEqual({ txId: HASH });
     expect(getEvmProgress()).toBeUndefined();
-    expect(store.data.size).toBe(0);
+    expect(await records()).toEqual([]);
     expect(mockSend.submit).not.toHaveBeenCalled();
   });
 

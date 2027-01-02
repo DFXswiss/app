@@ -91,7 +91,7 @@ jest.mock('../components/home/wallet/passkey-submit', () => ({
   endedNote: () => undefined,
   paymentAlreadyOut: (error: { out?: boolean }) => !!error?.out,
   prepareEnded: (error: { ended?: boolean }) => !!error?.ended,
-  submitFailureCode: (error: { code?: string }) => error?.code,
+  submitFailureCode: (error: { code?: string }) => (error?.code?.startsWith('submit-') ? error.code : undefined),
   keptPaymentTxid: (error?: { code?: string; prepared?: { prepare?: { txid?: string } } }) =>
     error?.code === 'submit-unknown' ? error.prepared?.prepare?.txid : undefined,
   paymentFailure: (error: { retry?: boolean; text?: string }) => ({

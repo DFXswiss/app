@@ -754,6 +754,8 @@ describe('PasskeyDesk', () => {
       getBitcoinBalanceHistory: (...args: unknown[]) => mockGetBalanceHistory(...args),
       getBtcPriceHistory: (...args: unknown[]) => mockGetPriceHistory(...args),
       getFiatBalances: () => mockGetFiatBalances(),
+      // The registry the sale of EVM assets reads; a case that needs its assets answers it.
+      getAssets: () => new Promise(() => undefined),
     }));
     // wallet-api has the fiat balances switched off unless a case says otherwise, so the section stays away.
     mockGetFiatBalances.mockReset();

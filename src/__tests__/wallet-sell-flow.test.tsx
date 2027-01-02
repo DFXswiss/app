@@ -32,6 +32,8 @@ jest.mock('@dfx.swiss/react', () => ({
   KycStepName: { RECOMMENDATION: 'Recommendation', CONTACT_DATA: 'ContactData', IDENT: 'Ident' },
   KycStepType: { SUMSUB_VIDEO: 'SumsubVideo' },
   TransactionType: { BUY: 'Buy', SELL: 'Sell', SWAP: 'Swap' },
+  // The live updates of a kept payment (useFollowedPayment) hold it; the sessions here name no token, so none run.
+  useWalletApi: () => ({}),
   Utils: {
     formatAmount: (value: number) => value.toFixed(2),
     formatAmountCrypto: (value: number) => String(value),
