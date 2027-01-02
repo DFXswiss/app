@@ -157,6 +157,7 @@ async function installSyntheticApi(page: Page): Promise<{ unexpectedRequests: st
         withStaffCapabilities(
           {
             id: 1,
+            accountId: STAFF_ID,
             activeAddress: { address: '0x0000000000000000000000000000000000000001' },
             addresses: [],
             kyc: { level: 50, status: 'Completed' },
