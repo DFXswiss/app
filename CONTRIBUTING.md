@@ -35,11 +35,13 @@ to display what arrives without delay, restore a broken stream and fetch what it
 wallet-api's `GET /v1/wallet/events` for the DFX Web Wallet, the third named exception of the
 [Wallet client rule](#wallet-client-rule). On a reload the app has to order a fresh comparison from the API and show
 that it is running; the API has to accept the order and answer immediately, compare with the source outside the
-request, and deliver the result over the stream. The details page of an asset does so for the prices
-(`POST` and `GET /v1/wallet/prices/reload`, `usePriceComparison` of `passkey-asset-details.tsx`): opening the page and
-every "Try again" order the comparison, and the page says that it runs until wallet-api reports its end. While
-wallet-api does not serve the route the page shows what is stored and says nothing. Every other reload still reads only
-what the API stored last, which is a defect. This section loosens no other rule: the response times, the
+request, and deliver the result over the stream. The details page of an asset does so for the prices and for the
+balances behind the position (`POST` and `GET /v1/wallet/prices/reload` and `/v1/wallet/balances/reload`,
+`useComparison` of `passkey-asset-details.tsx`): opening the page orders both comparisons, a "Try again" orders the one
+its part or its line stands on, and the page says that each runs until wallet-api reports its end. While wallet-api does
+not serve a route the page shows what is stored and says nothing about that comparison. Where no such call is made, a
+reload still reads only what the API stored last, which is a defect. This section loosens no other rule: the response
+times, the
 [authority of the app](#the-app-holds-no-authority) and the list of allowed connections keep applying. That the stream
 stays open is required here; its response time is bound as the response-time rule of this repository defines it. Where
 another text of this repository describes an event that reaches the user through a timer or a poll, this section comes
@@ -965,25 +967,33 @@ build with the switch off has it.
   that runs without the stream is a defect. The load every 60 seconds is a safety net that no page may depend on, and a
   change it finds before an event did is logged as a defect of the event path (point 6, `noteNews`). The background
   loads on focus and on the tab's return start before the config answers; its answer only opens or ends the stream and
-  drops no pending load. The page of an asset (`/wallet/asset/:asset`) loads with these events like the other
-  screens, but takes no part in that load every 60 seconds: while the stream is down, or cannot start because the config
-  could not be read, it says that live updates are interrupted, and the `ready` of the next stream loads everything it
-  missed. Unlike the other screens it also shows a background load that failed or takes longer than one second: the
-  price, the chart or the position it concerns is marked as not current, with Try again, until a load succeeds, and
-  after a 401 the page shows no figure, only that the session has ended, with Log in. A stream refused with 401 makes the
-  screens load once, so the page learns of that end at once. The page has no reload control. Opening
-  it, a reload in the browser and every Try again order a fresh comparison of the prices with their source
-  (`POST /v1/wallet/prices/reload` of DFXswiss/wallet-api#476, `usePriceComparison`): wallet-api answers at once, the
-  page says "Checking the prices against their source …" and reads the progress (`GET` of the same route) with every
-  event of the stream until wallet-api reports the end of this or a later comparison; a 429 follows the comparison
-  that runs, any other failure says that the prices could not be checked. A wallet-api without the route (404) or with
-  it switched off (403) leaves the page as it is, without a note: it then reads only what is stored, which stays a
-  defect under point 4 until that wallet-api is deployed. The balances behind the position are not part of this
-  comparison, which is a defect under point 4 as well: wallet-api has no route that orders it. The event `assets`
-  (DFXswiss/wallet-api#422) names the assets with a new price
-  or a new history; on it only the page of such an asset loads, the price with the position or the chart, and at once.
-  While wallet-api does not send it, a new price reaches the open page only with its next load, which is a defect under
-  points 1 to 3.
+  drops no pending load. The page of an asset (`/wallet/asset/:asset`) loads with these events like the other screens,
+  but takes no part in that load every 60 seconds: while the stream has been down for longer than
+  `LIVE_INTERRUPTED_AFTER_MS` or is refused for the session, it says that live updates are interrupted, and the `ready`
+  of the next stream loads everything it missed. A config that cannot be read starts the stream all the same and
+  interrupts nothing by itself. Unlike the other screens the page also shows a background load that failed or takes
+  longer than one second: the price, the chart or the position it concerns is marked as not current, with Try again,
+  until a load succeeds, and after a 401 the page shows no figure, only that the session has ended, with Log in. A
+  stream refused with 401 makes the screens load once, so the page learns of that end at once. The page has no reload
+  control. Opening it, which a reload in the browser does as well, orders a fresh comparison of the prices and one of
+  the balances behind the position with their source (`POST /v1/wallet/prices/reload` of DFXswiss/wallet-api#476 and
+  `POST /v1/wallet/balances/reload` of DFXswiss/wallet-api#480, both through `useComparison` of
+  `passkey-asset-details.tsx`). Try again of the price, of the chart and of the position orders the comparison of the
+  prices, and that of the position the comparison of the balances as well. wallet-api answers an order at once, the page
+  says "Checking the prices against their source …" or "Checking the balance against its source …" and reads the
+  progress (`GET` of the same route) when the order is answered and with every refresh (an event of the stream, focus, a
+  connection that is back) until wallet-api reports the end of this or a later comparison; no timer asks, and only a
+  progress read that failed is repeated by itself. After the end of the comparison of the balances the page reads the
+  position again. That end does not say that every balance is fresh: wallet-api leaves out a source it cannot ask, and
+  only the answer of the position says what is current. A 429 follows the comparison that runs. A wallet-api without the
+  route (404) or with it switched off (403) leaves the page as it is, without a note: it then reads only what is stored,
+  which stays a defect under point 4 until a wallet-api with the route is deployed. A 401 shows no note in that line
+  either; the reads of the page show the end of the session. Any other failure of an order says that the prices, or the
+  balance, could not be checked against their source, with a Try again in that line which orders this comparison alone.
+  Offline the page orders nothing. The event `assets` (DFXswiss/wallet-api#422) names the assets with a new price or a
+  new history; on it only the page of such an asset loads, the price with the position or the chart, and at once. While
+  wallet-api does not send it, a new price reaches the open page only with its next load, which is a defect under points
+  1 to 3.
 - `buyPriceEstimate` (price on the buy page while verification is required): when it is on and the account's quote is
   refused with a quote error that verification, personal data, a limit request, a recommendation or an email lifts
   (`ESTIMATE_QUOTE_ERRORS` in `src/hooks/buy-estimate.hook.ts`), the buy page still shows "You get about", the rate and
