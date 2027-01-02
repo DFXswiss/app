@@ -6,7 +6,7 @@ import type {
   WalletSparkReceive,
   WalletSparkState,
 } from '@dfx.swiss/core';
-import type { SparkWalletInterface } from '@dfx.swiss/react';
+import { SPARK_WALLET_PAYMENTS_LIMIT, type SparkWalletInterface } from '@dfx.swiss/react';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   isLiveStreamOpen,
@@ -149,9 +149,16 @@ export function linkSparkSession(session: SparkWalletSession, eventDriven: () =>
   const paymentsListeners = new Set<() => void>();
   const paymentsChanged = (): void => [...paymentsListeners].forEach((listener) => listener());
 
-  function keep(offset: number, limit: number, page: WalletSparkPayment[]): void {
-    // A page behind a gap has no place among the known ones.
-    if (offset > known.length) return;
+  // Where a page asked for now belongs once it answers: behind the payment it follows, which a read of the newest page
+  // may have moved meanwhile. A page behind a gap has no place among the known ones.
+  function placeOf(offset: number): () => number | undefined {
+    if (offset === 0) return () => 0;
+    const before = known[offset - 1]?.id;
+    return () => known.findIndex(({ id }) => id === before) + 1 || undefined;
+  }
+
+  function keep(offset: number | undefined, limit: number, page: WalletSparkPayment[]): void {
+    if (offset === undefined) return;
     const read = new Set(page.map(({ id }) => id));
     const unread = ({ id }: WalletSparkPayment): boolean => !read.has(id);
     const full = page.length >= limit;
@@ -164,8 +171,9 @@ export function linkSparkSession(session: SparkWalletSession, eventDriven: () =>
   }
 
   async function readPage(offset: number, limit: number): Promise<WalletSparkPayment[]> {
+    const place = placeOf(offset);
     const answer = await bounded(session.payments({ offset, limit }));
-    keep(offset, limit, answer.payments);
+    keep(place(), limit, answer.payments);
     return answer.payments;
   }
 
@@ -175,11 +183,12 @@ export function linkSparkSession(session: SparkWalletSession, eventDriven: () =>
     if (rereads.has(key)) return;
     rereads.add(key);
     const since = newest;
+    const place = placeOf(offset);
     void bounded(session.payments({ offset, limit }))
       .then((answer) => {
         // The newest page was read meanwhile: this answer is of the list before it, so the wallet asks once more.
         if (since !== newest) return paymentsChanged();
-        keep(offset, limit, answer.payments);
+        keep(place(), limit, answer.payments);
         if (JSON.stringify(answer.payments) !== JSON.stringify(served)) paymentsChanged();
       })
       // A read that did not arrive changes nothing; the next read of the wallet asks again.
@@ -193,8 +202,10 @@ export function linkSparkSession(session: SparkWalletSession, eventDriven: () =>
     if (limit === undefined) return bounded(session.payments(query));
     if (offset === 0) return { payments: await readPage(0, limit) };
     const served = known.slice(offset, offset + limit);
-    // Not read before, or not to its end: there is nothing to answer with yet.
-    if (served.length === 0 || (served.length < limit && !ended)) return { payments: await readPage(offset, limit) };
+    // Not read before, or not to its end: there is nothing to answer with yet. Right behind a list known to its end the
+    // answer is known too: an empty page.
+    const nothing = served.length === 0 && offset !== known.length;
+    if (nothing || (served.length < limit && !ended)) return { payments: await readPage(offset, limit) };
     reread(offset, limit, served);
     return { payments: served };
   };
@@ -411,10 +422,11 @@ export function useQuietSparkWallet(wallet: SparkWalletInterface): SparkWalletIn
   }, [wallet]);
 }
 
-// What wallet-api answered for the page behind the payments the list shows; undefined while it answered nothing.
+// What wallet-api answered for the page behind the payments the list shows; undefined while it answered nothing. One
+// page, as the package adds it: more would go again once the package has that page.
 function answeredPage(link: SparkLink | undefined, items: WalletSparkPayment[]): WalletSparkPayment[] | undefined {
   const last = items[items.length - 1];
-  return link && last && link.paymentsAfter(last);
+  return link && last && link.paymentsAfter(last)?.slice(0, SPARK_WALLET_PAYMENTS_LIMIT);
 }
 
 /**

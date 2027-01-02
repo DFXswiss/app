@@ -95,7 +95,7 @@
  * 19. "Show more" of the Lightning payments, clicked while the list is being read: the button says "Loading…" at once and
  *    the next page is asked for once that read ended. Before that page answers, a new invoice starts another read, which
  *    overtakes it: the page is asked for again and then shows. The wallet holds 21 payments of the faucet, one more than
- *    the first page; the reads are real ones, which only go on to wallet-api later. The desk lists the Lightning payments by
+ *    the first page, and is opened anew with them, so that its session knows the first page only; the reads are real ones, which only go on to wallet-api later. The desk lists the Lightning payments by
  *    themselves only without the merged history, so the load of that history does not get through on this page;
  * 20. the same for a password session, an e-mail account; while `passwordWallet` or `emailPasswordLogin` is off, the case
  *    ends with the proof that the build offers no such account.
@@ -1590,37 +1590,61 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
       await installPrfAuthenticator(page);
       await openSparkWallet(page);
       await registerWallet(page, 'Lightning pages');
-      return true;
+      // The reload keeps the open wallet where the build keeps one; else the passkey opens it again.
+      return async () => {
+        const login = page.getByRole('button', { name: 'Log in' });
+        await page.reload();
+        await expect(page.getByRole('button', { name: 'Settings' }).or(login).first()).toBeVisible({ timeout: 60_000 });
+        if (await login.isVisible()) await loginWallet(page);
+      };
     });
   });
 
   test('20. the same Show more click for a password session (an e-mail account)', async () => {
     test.setTimeout(900_000);
     await keepsShowMoreClick(async (page) => {
-      if (!(await emailLoginOn(page, SPARK_ENV))) return false;
+      if (!(await emailLoginOn(page, SPARK_ENV))) return undefined;
       const password = 'correct horse battery';
+      const address = `spark-pages-${Date.now()}-${Math.floor(Math.random() * 1e6)}@example.com`;
       await page.goto(`${await sparkOrigin()}/wallet?lang=en`);
       await page.getByRole('button', { name: USE_EMAIL }).click({ timeout: 30_000 });
       await page.getByRole('button', { name: 'Create a new wallet' }).last().click();
-      await page
-        .getByLabel('E-mail address')
-        .fill(`spark-pages-${Date.now()}-${Math.floor(Math.random() * 1e6)}@example.com`);
+      await page.getByLabel('E-mail address').fill(address);
       await page.getByLabel('Password', { exact: true }).fill(password);
       await page.getByLabel('Confirm password').fill(password);
       await page.getByLabel('Wallet name').fill('Lightning pages e-mail');
       await page.getByRole('button', { name: 'Create wallet' }).click();
       await expectDesk(page);
-      return true;
+      // The reload opens the wallet by itself, asks for its password, or, where the build keeps nothing, for both.
+      return async () => {
+        const unlock = page.getByRole('button', { name: 'Unlock', exact: true });
+        const useEmail = page.getByRole('button', { name: USE_EMAIL });
+        await page.reload();
+        const settings = page.getByRole('button', { name: 'Settings' });
+        await expect(settings.or(unlock).or(useEmail).first()).toBeVisible({ timeout: 60_000 });
+        if (await unlock.isVisible()) {
+          await page.getByLabel('Password', { exact: true }).fill(password);
+          await unlock.click();
+        } else if (await useEmail.isVisible()) {
+          await useEmail.click();
+          await page.getByLabel('E-mail address').fill(address);
+          await page.getByLabel('Password', { exact: true }).fill(password);
+          await page.getByRole('button', { name: 'Log in', exact: true }).last().click();
+        }
+      };
     });
   });
 
   /**
    * A click on "Show more" while the wallet reads its Lightning payments is kept: the button says "Loading…" at once, and
    * the next page is asked for once the read ended. A read that starts before this page answers overtakes it; the page is
-   * asked for again and shows. `openAccount` opens a new wallet on the page; it answers false where it proved that the
-   * build offers no such account, and the case ends there.
+   * asked for again and shows. `openAccount` opens a new wallet on the page and answers how the page opens that wallet
+   * again after a reload; it answers nothing where it proved that the build offers no such account, and the case ends
+   * there.
    */
-  async function keepsShowMoreClick(openAccount: (page: Page) => Promise<boolean>): Promise<void> {
+  async function keepsShowMoreClick(
+    openAccount: (page: Page) => Promise<(() => Promise<void>) | undefined>,
+  ): Promise<void> {
     await followLightningNetwork();
     // The look without glass, which has the form of the faucet's invoices.
     const { context, page } = await sparkPage(browser, true);
@@ -1638,7 +1662,8 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
       const url = new URL(request.url());
       if (PAYMENTS.test(url.pathname) && isNextPage(url.searchParams)) nextPages += 1;
     });
-    if (!(await openAccount(page))) return;
+    const reopen = await openAccount(page);
+    if (!reopen) return;
     await expect(sparkBalanceShown(page)).toBeVisible({ timeout: 120_000 });
     // One payment more than the first page of 20. The faucet pays every open invoice at the wallet's next sync.
     for (let count = 0; count < 21; count += 1) {
@@ -1653,6 +1678,11 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
       .or(page.getByTestId('passkey-spark-sats').filter({ hasText: '2100 sats' }))
       .first();
     await reloadUntilShown(page, balance, 300_000);
+    // This session read every payment as it came and would answer the next page from its memory. A new one read only the
+    // first page.
+    await reopen();
+    await expectDesk(page);
+    nextPages = 0;
     const list = page.getByTestId('passkey-spark-history');
     const payments = list.getByTestId('passkey-spark-payment');
     const more = list.getByTestId('passkey-spark-history-more');
