@@ -153,7 +153,9 @@ export function Select(props: SelectProps): JSX.Element {
           <div className="ds-menu">
             {search && (
               <input
-                type="search"
+                // No `type="search"`: the browser would draw a clear cross of its own, small and in its own colours.
+                type="text"
+                inputMode="search"
                 id={focusId}
                 role="combobox"
                 className="ds-input ds-menu-search"

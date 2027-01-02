@@ -141,7 +141,7 @@ async function installSettingsRoutes(page: Page, kycOverride: KycOverride = {}):
  */
 async function expectAnchorScrolled(page: Page): Promise<void> {
   await expect(page.getByRole('heading', { name: 'Verification Call' })).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByRole('checkbox', { name: /^Optional emails/ })).toBeVisible();
+  await expect(page.getByRole('switch', { name: /^Optional emails/ })).toBeVisible();
   await expect(page).not.toHaveURL(/[?&]a=call\b/);
   await page.waitForTimeout(1000);
 }
@@ -149,16 +149,16 @@ async function expectAnchorScrolled(page: Page): Promise<void> {
 test.describe('Settings Verification Call - Visual Regression Tests', () => {
   const token = jwt();
 
-  test('unset consent shows placeholder Auswählen', async ({ page }) => {
+  test('unset consent has no chosen answer', async ({ page }) => {
     await installSettingsRoutes(page);
 
     await page.goto(`/settings?session=${encodeURIComponent(token)}&lang=en&a=call`);
     await expectAnchorScrolled(page);
 
     await expect(page.getByText('Verification may require a phone call. Should we call you?')).toBeVisible();
-    await expect(
-      page.locator('form').filter({ hasText: 'Phone verification' }).getByRole('button', { name: 'Select...' }),
-    ).toBeVisible();
+    const answers = page.getByRole('radiogroup', { name: 'Phone verification' });
+    await expect(answers.getByRole('radio')).toHaveCount(2);
+    await expect(answers.getByRole('radio', { checked: true })).toHaveCount(0);
 
     await expect(page).toHaveScreenshot('settings-verification-call-01-unset.png', {
       fullPage: true,
@@ -176,7 +176,7 @@ test.describe('Settings Verification Call - Visual Regression Tests', () => {
     await expectAnchorScrolled(page);
 
     await expect(page.getByText('Verification may require a phone call. Should we call you?')).toBeVisible();
-    await expect(page.getByText('Yes, call me')).toBeVisible();
+    await expect(page.getByRole('radio', { name: 'Yes, call me' })).toBeChecked();
     await expect(page.getByText('Preferred call time')).toBeVisible();
     await expect(page.getByText('09:00 - 10:00')).toBeVisible();
 
@@ -195,7 +195,7 @@ test.describe('Settings Verification Call - Visual Regression Tests', () => {
     await expectAnchorScrolled(page);
 
     await expect(page.getByText('Verification may require a phone call. Should we call you?')).toBeVisible();
-    await expect(page.getByText("No, don't call me")).toBeVisible();
+    await expect(page.getByRole('radio', { name: "No, don't call me" })).toBeChecked();
     await expect(page.getByText('Preferred call time')).toHaveCount(0);
 
     await expect(page).toHaveScreenshot('settings-verification-call-03-no.png', {

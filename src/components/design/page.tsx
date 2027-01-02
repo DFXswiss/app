@@ -19,7 +19,8 @@ interface PageProps {
 export function Page({ title, onBack, end, wide = false, action, children }: PageProps): JSX.Element {
   const text = useDesignText();
   return (
-    <div className={wide ? 'ds-page ds-page-wide' : 'ds-page'}>
+    // The attribute tells the shell to fill the whole screen with the ground (src/wallet-design.css).
+    <div className={wide ? 'ds-page ds-page-wide' : 'ds-page'} data-dfx-page="design">
       <header className="ds-page-header">
         {onBack && <IconButton raised label={text('Back')} icon={ICONS.back} onClick={onBack} />}
         <h1 className="ds-page-title">{title}</h1>
@@ -35,15 +36,26 @@ export function Page({ title, onBack, end, wide = false, action, children }: Pag
 export function Section({
   title,
   main = false,
+  end,
   children,
 }: {
   title: ReactNode;
   main?: boolean;
+  // At the right of the heading: the round button that adds to the list below it, or a state of the whole section.
+  end?: ReactNode;
   children: ReactNode;
 }): JSX.Element {
+  const heading = <h2 className={main ? 'ds-section-title ds-section-title-main' : 'ds-section-title'}>{title}</h2>;
   return (
     <section className="ds-section">
-      <h2 className={main ? 'ds-section-title ds-section-title-main' : 'ds-section-title'}>{title}</h2>
+      {end ? (
+        <div className="ds-section-head">
+          {heading}
+          {end}
+        </div>
+      ) : (
+        heading
+      )}
       {children}
     </section>
   );

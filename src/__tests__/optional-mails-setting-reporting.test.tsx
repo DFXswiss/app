@@ -38,12 +38,8 @@ jest.mock('src/util/client-error', () => ({
 
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import {
-  LOAD_ERROR,
-  OPTIONAL_MAILS_LABEL,
-  OptionalMailsSetting,
-  SAVE_ERROR,
-} from 'src/components/settings/optional-mails-setting';
+import { OptionalMailsSetting } from 'src/components/settings/optional-mails-setting';
+import { LOAD_ERROR, OPTIONAL_MAILS_LABEL, SAVE_ERROR } from 'src/hooks/optional-mails.hook';
 
 const GENERIC = 'Something went wrong. Please try again. If the issue persists please reach out to our support.';
 

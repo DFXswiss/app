@@ -95,18 +95,26 @@ async function completeMail2faOnPage(page: Page, userDataId: number): Promise<vo
   );
 }
 
-/**
- * Open a StyledDropdown by its field label, then pick an option by visible label text.
- * The field label is a bare <label> not ARIA-linked to the trigger; the button's accessible
- * name is its own value text (e.g. "English English"), so getByRole/getByLabel on the field
- * name fails. The button is also not a descendant of the label's immediate parent — use
- * following::button[1] (document order after the label), not parent hop or following-sibling.
- */
-async function selectStyledDropdown(page: Page, fieldLabel: string, optionLabel: string): Promise<void> {
-  // .first() if nav/header also exposes the same literal (e.g. "Language").
-  const openBtn = page.getByText(fieldLabel, { exact: true }).first().locator('xpath=following::button[1]');
-  await openBtn.click();
-  await page.getByRole('button', { name: optionLabel }).click();
+/** Picks an option of a select of the standalone settings page by its visible text. */
+async function selectOption(page: Page, label: string, option: string): Promise<void> {
+  await page.getByRole('combobox', { name: label }).click();
+  await page.getByRole('option', { name: option }).click();
+}
+
+/** Confirms a deletion in the sheet over the standalone settings page. */
+async function confirmDeletion(page: Page): Promise<void> {
+  const sheet = page.getByRole('dialog');
+  await expect(sheet.getByRole('button', { name: 'Cancel', exact: true })).toBeVisible({ timeout: 15000 });
+  await sheet.getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(sheet).toHaveCount(0, { timeout: 15000 });
+}
+
+/** Opens the sheet that adds a bank account and sends the IBAN. */
+async function addBankAccount(page: Page, iban: string): Promise<void> {
+  await page.getByRole('button', { name: 'Add bank account' }).click();
+  const sheet = page.getByRole('dialog');
+  await sheet.getByPlaceholder('XX XXXX XXXX XXXX XXXX X').fill(iban);
+  await sheet.getByRole('button', { name: 'Add bank account' }).click();
 }
 
 /**
@@ -330,8 +338,8 @@ test.describe('Account area e2e', () => {
     await expect(page.getByText('Language', { exact: true })).toBeVisible();
     await expect(page.getByText('Currency', { exact: true })).toBeVisible();
 
-    // labelFunc uses language.name → "German" for DE (seed language.csv).
-    await selectStyledDropdown(page, 'Language', 'German');
+    // The option shows language.name → "German" for DE (seed language.csv).
+    await selectOption(page, 'Language', 'German');
 
     await waitForRow<{ languageId: number }>(
       `SELECT "languageId" AS "languageId" FROM user_data WHERE id = $1 AND "languageId" = $2`,
@@ -355,7 +363,7 @@ test.describe('Account area e2e', () => {
     const optionalMailsOn = followSwitch('optionalMails');
     const preferenceRequests = recordRequests(page, ['/v1/mailPreference']);
     await openScreen(page, '/settings', user.jwt);
-    const checkbox = page.getByRole('checkbox', {
+    const checkbox = page.getByRole('switch', {
       name: 'Optional emails (newsletters, marketing, announcements, community invitations)',
     });
     if (!optionalMailsOn) {
@@ -373,7 +381,7 @@ test.describe('Account area e2e', () => {
 
     await checkbox.click();
     await expect(checkbox).not.toBeChecked();
-    await expect(checkbox).toHaveAttribute('aria-busy', 'false');
+    await expect(checkbox).not.toHaveAttribute('aria-busy', 'true');
     await expect.poll(stored, { timeout: 15000 }).toBe(false);
 
     await openScreen(page, '/settings', user.jwt);
@@ -381,7 +389,7 @@ test.describe('Account area e2e', () => {
 
     await checkbox.click();
     await expect(checkbox).toBeChecked();
-    await expect(checkbox).toHaveAttribute('aria-busy', 'false');
+    await expect(checkbox).not.toHaveAttribute('aria-busy', 'true');
     await expect.poll(stored, { timeout: 15000 }).toBe(true);
   });
 
@@ -403,7 +411,7 @@ test.describe('Account area e2e', () => {
     // Without the switch there is no Emails section to wait for, and the screen scrolls all the same.
     if (optionalMailsOn) {
       await expect(
-        page.getByRole('checkbox', {
+        page.getByRole('switch', {
           name: 'Optional emails (newsletters, marketing, announcements, community invitations)',
         }),
       ).toBeVisible({ timeout: 15000 });
@@ -826,9 +834,7 @@ test.describe('Account area e2e', () => {
     expect(userData.status).toBe('KycOnly');
 
     await openScreen(page, '/settings', jwt);
-    await page.getByRole('heading', { name: 'Your Bank Accounts' }).getByRole('button').click();
-    await page.getByPlaceholder('XX XXXX XXXX XXXX XXXX X').fill(TEST_IBAN);
-    await page.getByRole('button', { name: 'Add bank account' }).click();
+    await addBankAccount(page, TEST_IBAN);
 
     await expect(
       page.getByText('A bank account can only be added once a wallet is linked to this account.'),
@@ -840,7 +846,7 @@ test.describe('Account area e2e', () => {
     );
     expect(Number(required(bankData, 'bank_data count').count)).toBe(0);
 
-    await page.getByText('Connect your wallet', { exact: true }).click();
+    await page.getByRole('dialog').getByRole('link', { name: 'Connect your wallet' }).click();
     await expect
       .poll(() => normPath(new URL(page.url()).pathname), { message: 'hint link should open /connect', timeout: 15000 })
       .toBe('/connect');
@@ -858,9 +864,7 @@ test.describe('Account area e2e', () => {
 
     const user = await createUser({ tag: 'acct-multi-iban', language: 'EN' });
     await openScreen(page, '/settings', user.jwt);
-    await page.getByRole('heading', { name: 'Your Bank Accounts' }).getByRole('button').click();
-    await page.getByPlaceholder('XX XXXX XXXX XXXX XXXX X').fill(iban);
-    await page.getByRole('button', { name: 'Add bank account' }).click();
+    await addBankAccount(page, iban);
 
     await expect(
       page.getByText('This is a multi-account IBAN and cannot be added as a personal account.', { exact: false }),
@@ -884,11 +888,9 @@ test.describe('Account area e2e', () => {
 
     await openScreen(page, '/settings', user.jwt);
 
-    await rowMenu(page, 'E2E delete bank').click();
-    await page.getByRole('button', { name: 'Delete', exact: true }).click();
-    // The confirmation replaces the screen; its confirm button carries the same label.
-    await expect(page.getByRole('button', { name: 'Cancel', exact: true })).toBeVisible({ timeout: 15000 });
-    await page.getByRole('button', { name: 'Delete', exact: true }).click();
+    await page.getByRole('button', { name: 'Actions for E2E delete bank' }).click();
+    await page.getByRole('menuitem', { name: 'Delete' }).click();
+    await confirmDeletion(page);
     await waitForRow<{ id: number }>(
       `SELECT id FROM bank_data WHERE id = $1 AND active = false`,
       [bank.bankAccountId],
@@ -897,9 +899,9 @@ test.describe('Account area e2e', () => {
 
     await page.getByRole('button', { name: /Danger Zone/ }).click();
     await expect(page.getByRole('link', { name: SETTINGS_FRAMED_LINK })).toHaveCount(0);
-    await page.getByRole('button', { name: 'Delete account', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'Cancel', exact: true })).toBeVisible({ timeout: 15000 });
-    await page.getByRole('button', { name: 'Delete', exact: true }).click();
+    // the legal note is part of the row
+    await page.getByRole('button', { name: /^Delete account/ }).click();
+    await confirmDeletion(page);
     await waitForRow<{ id: number }>(
       `SELECT id FROM user_data WHERE id = $1 AND status = 'Deactivated'`,
       [user.userDataId],
@@ -913,11 +915,10 @@ test.describe('Account area e2e', () => {
     const user = await createUser({ tag: 'settings-del-addr', language: 'EN' });
     await openScreen(page, '/settings', user.jwt);
 
-    // The logged-in address carries the ACTIVE tag.
-    await rowMenu(page, 'ACTIVE').click();
-    await page.getByRole('button', { name: 'Delete', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'Cancel', exact: true })).toBeVisible({ timeout: 15000 });
-    await page.getByRole('button', { name: 'Delete', exact: true }).click();
+    // The logged-in address carries the badge "Active".
+    await rowMenu(page, 'Active').click();
+    await page.getByRole('menuitem', { name: 'Delete' }).click();
+    await confirmDeletion(page);
     await waitForRow<{ id: number }>(
       `SELECT id FROM "user" WHERE id = $1 AND status = 'Deleted'`,
       [user.userId],

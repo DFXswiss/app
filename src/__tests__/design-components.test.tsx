@@ -37,6 +37,7 @@ import {
   SegmentedChoice,
   SegmentedTabs,
   Select,
+  Setting,
   Sheet,
   Skeleton,
   SwitchRow,
@@ -119,6 +120,17 @@ describe('page frame', () => {
     );
     expect(screen.getByRole('heading', { level: 2, name: 'Display' })).not.toHaveClass('ds-section-title-main');
     expect(screen.getByRole('heading', { level: 2, name: 'Main' })).toHaveClass('ds-section-title-main');
+  });
+
+  it('has the button that adds to a section beside its heading, not in it', () => {
+    render(
+      <Section title="Accounts" end={<IconButton raised label="Add account" icon={ICONS.add} />}>
+        content
+      </Section>,
+    );
+    const button = screen.getByRole('button', { name: 'Add account' });
+    expect(button.parentElement).toHaveClass('ds-section-head');
+    expect(screen.getByRole('heading', { level: 2, name: 'Accounts' })).not.toContainElement(button);
   });
 
   it('is wide for staff, and has no way back where none is given', () => {
@@ -459,6 +471,8 @@ describe('select', () => {
     fireEvent.click(field());
     const search = screen.getByRole('combobox', { name: 'Search' });
     expect(search).toHaveFocus();
+    // Not `search`, for which the browser draws a clear cross of its own.
+    expect(search).toHaveAttribute('type', 'text');
     expect(list()).toHaveAttribute('tabindex', '-1');
     fireEvent.change(search, { target: { value: ' european ' } });
     expect(screen.getAllByRole('option')).toHaveLength(2);
@@ -543,6 +557,13 @@ describe('segmented choice', () => {
     for (const radio of screen.getAllByRole('radio')) expect(radio).toBeDisabled();
   });
 
+  it('shows its label where it stands among fields, and may have no value yet', () => {
+    render(<SegmentedChoice labelled label="Period" options={OPTIONS} onChange={jest.fn()} />);
+    expect(screen.getByText('Period')).toHaveClass('ds-field-label');
+    expect(screen.getByRole('radiogroup', { name: 'Period' })).toBeInTheDocument();
+    expect(screen.queryByRole('radio', { checked: true })).not.toBeInTheDocument();
+  });
+
   it('is a tab list with its panel where it switches views', () => {
     function Views(): JSX.Element {
       const [value, setValue] = useState('Day');
@@ -575,6 +596,24 @@ describe('segmented choice', () => {
     expect(screen.getByRole('tab', { name: 'Day' })).toHaveAttribute('tabindex', '0');
     key(screen.getByRole('tab', { name: 'Day' }), 'ArrowRight');
     expect(change).toHaveBeenCalledWith('Week');
+  });
+});
+
+describe('setting', () => {
+  it('says "Saved" in a region that is there before', () => {
+    const setting = (saved: boolean) => (
+      <Setting saved={saved} data-testid="saved">
+        The field
+      </Setting>
+    );
+    const { rerender } = render(setting(false));
+    const region = screen.getByRole('status');
+    expect(region).toBe(screen.getByTestId('saved'));
+    expect(region).toBeEmptyDOMElement();
+    expect(screen.getByText('The field')).toContainElement(region);
+    rerender(setting(true));
+    expect(region).toHaveTextContent('Saved');
+    expect(pathOf(region)).toBe(ICONS.check);
   });
 });
 
@@ -1025,6 +1064,46 @@ describe('sheet', () => {
     expect(screen.getByRole('radio', { name: 'Day' })).toHaveFocus();
     screen.getByRole('radio', { name: 'Alone' }).focus();
     expect(tab()).toBe(true);
+  });
+
+  it.each<[string, ReactNode]>([
+    [
+      'the summary of a closed part, not what it hides',
+      <details key="stop">
+        <summary data-testid="stop">More</summary>
+        <summary>Only the first one opens it</summary>
+        <button>Hidden</button>
+      </details>,
+    ],
+    [
+      'what an open part shows',
+      <details key="stop" open>
+        <summary>More</summary>
+        <button data-testid="stop">Shown</button>
+      </details>,
+    ],
+    ['text that can be edited', <div key="stop" data-testid="stop" contentEditable suppressContentEditableWarning />],
+    ['a frame', <iframe key="stop" data-testid="stop" title="Frame" />],
+    ['a video with controls', <video key="stop" data-testid="stop" controls />],
+    ['a sound with controls', <audio key="stop" data-testid="stop" controls />],
+  ])('has %s as a stop of the Tab key', (_what, stop) => {
+    render(
+      <Around>
+        <button>Before</button>
+        {stop}
+        <div contentEditable={false}>Fixed</div>
+        <video />
+        <iframe tabIndex={-1} title="Not in the order" />
+      </Around>,
+    );
+    open();
+    const first = screen.getByRole('button', { name: 'Close' });
+    const focused = jest.spyOn(screen.getByTestId('stop'), 'focus');
+    expect(key(first, 'Tab', { shiftKey: true })).toBe(false);
+    expect(focused).toHaveBeenCalledTimes(1);
+    // From the one before it the browser moves the focus there.
+    screen.getByRole('button', { name: 'Before' }).focus();
+    expect(key(document.activeElement as HTMLElement, 'Tab')).toBe(true);
   });
 
   it.each(['dialog', 'fullscreen'] as const)('leaves the focus to a %s that lies over it', (variant) => {

@@ -113,7 +113,7 @@ jest.mock('../screens/account.screen', () => ({
 
 // The settings screen stays suspended until the test releases it, like a chunk still downloading.
 const mockSettingsLoad: { promise?: Promise<void>; release?: () => void; done: boolean } = { done: false };
-jest.mock('../screens/settings.screen', () => ({
+jest.mock('../screens/settings-page.screen', () => ({
   __esModule: true,
   default: function SettingsScreenStub() {
     if (!mockSettingsLoad.done) throw mockSettingsLoad.promise;

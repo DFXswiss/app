@@ -71,6 +71,11 @@
     background: var(--wallet-canvas);
   }
 
+  /* A page of the design system: its ground fills the screen below the app bar, not only the column. */
+  .dfx-wallet-shell .dfx-wallet-scroll:has([data-dfx-page='design']) {
+    background: var(--ds-color-ground);
+  }
+
   .dfx-wallet-shell .dfx-wallet-content[data-dfx-width='default'] {
     max-width: 680px;
   }

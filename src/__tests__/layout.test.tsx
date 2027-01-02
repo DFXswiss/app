@@ -112,7 +112,7 @@ import { Layout } from 'src/components/layout';
 import { FeatureFlags } from 'src/config/feature-flags';
 import { LayoutConfig, LayoutConfigProvider, useLayoutConfigContext } from 'src/contexts/layout-config.context';
 import { LayoutContextProvider } from 'src/contexts/layout.context';
-import { useWalletDesign } from 'src/contexts/wallet-design.context';
+import { useAppDesign, useWalletDesign } from 'src/contexts/wallet-design.context';
 import { TRADE_RESET } from 'src/util/app-param-names';
 import { Routes } from '../App';
 
@@ -132,6 +132,10 @@ function WalletDesignProbe(): JSX.Element {
       page
     </div>
   );
+}
+
+function AppDesignProbe(): JSX.Element {
+  return <div data-testid="app-design">{useAppDesign() ? 'on' : 'off'}</div>;
 }
 
 function contentColumn(): HTMLElement {
@@ -414,6 +418,26 @@ describe('Layout', () => {
     renderLayout({ path: '/buy', children: <WalletDesignProbe /> });
     expect(appRoot()).not.toHaveAttribute('data-dfx-wallet');
     expect(screen.getByTestId('page-content')).toHaveAttribute('data-wallet-design-context', 'disabled');
+  });
+
+  it.each([
+    ['on', 'on a page of the standalone app', '/settings', () => undefined],
+    ['off', 'in the wallet area', '/wallet/buy', () => undefined],
+    ['off', 'in a frame', '/settings', () => (mockIsEmbedded = true)],
+    ['off', 'in the widget', '/settings', () => (mockWebComponent = true)],
+    ['off', 'where the page leads back to another site', '/settings', () => (mockCanClose = true)],
+    ['off', 'on a borderless page', '/settings', () => (mockAppParams.borderless = true)],
+    ['off', 'on a headless page', '/settings', () => (mockAppParams.headless = 'true')],
+    ['off', 'for a brand of its own', '/settings', () => (mockAppParams.wallet = 'RealUnit')],
+  ])('has the look of a migrated page %s %s', (look, _where, path, arrange) => {
+    arrange();
+    renderLayout({ path, children: <AppDesignProbe /> });
+    expect(screen.getByTestId('app-design')).toHaveTextContent(look);
+  });
+
+  it('has no look of a migrated page outside the layout', () => {
+    render(<AppDesignProbe />);
+    expect(screen.getByTestId('app-design')).toHaveTextContent('off');
   });
 
   it.each(['/wallet', '/wallet/receive', '/Wallet/send/address/'])(

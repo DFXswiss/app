@@ -27,10 +27,12 @@ import {
   Pagination,
   Reveal,
   Rows,
+  Saved,
   Section,
   SegmentedChoice,
   SegmentedTabs,
   Select,
+  Setting,
   Sheet,
   Skeleton,
   SwitchRow,
@@ -507,6 +509,39 @@ function SheetPart(): JSX.Element {
   );
 }
 
+function SettingPart(): JSX.Element {
+  const choice = <SegmentedChoice labelled label="Period" options={PERIODS} value="Week" onChange={idle} />;
+  return (
+    <Part name="setting" title="Setting">
+      <State name="At rest">
+        <Setting saved={false}>{choice}</Setting>
+      </State>
+      <State name="Saved, a choice">
+        <Setting saved>{choice}</Setting>
+      </State>
+      <State name="Saved, a select">
+        <Setting saved>
+          <Select label="Country" options={COUNTRIES} value="CH" onChange={idle} />
+        </Setting>
+      </State>
+      <State name="Saved, a switch in its section">
+        <Section title="Mails" end={<Saved shown />}>
+          <Rows>
+            <SwitchRow title="Newsletter" checked onChange={idle} />
+          </Rows>
+        </Section>
+      </State>
+      <State name="Section to which one more can be added">
+        <Section title="Bank accounts" end={<IconButton raised label="Add bank account" icon={ICONS.add} />}>
+          <Rows>
+            <ListRow title="Main account" detail={IBAN} />
+          </Rows>
+        </Section>
+      </State>
+    </Part>
+  );
+}
+
 export function DesignGallery(): JSX.Element {
   const root = useRef<HTMLDivElement>(null);
   return (
@@ -659,6 +694,7 @@ export function DesignGallery(): JSX.Element {
           </Part>
           <StaffParts />
           <SheetPart />
+          <SettingPart />
         </div>
       </LayoutContextProvider>
     </MemoryRouter>

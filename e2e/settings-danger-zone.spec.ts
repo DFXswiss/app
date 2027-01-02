@@ -184,9 +184,10 @@ test.describe('Settings Danger Zone - Visual Regression Tests', () => {
     await expect(page.getByRole('button', { name: 'Delete account' })).toBeVisible();
     await page.getByRole('button', { name: 'Delete account' }).click();
 
-    await expect(page.getByText(LEGAL_NOTICE)).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Cancel' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Delete' })).toBeVisible();
+    const sheet = page.getByRole('dialog', { name: 'Delete account?' });
+    await expect(sheet.getByText(LEGAL_NOTICE)).toBeVisible();
+    await expect(sheet.getByRole('button', { name: 'Cancel' })).toBeVisible();
+    await expect(sheet.getByRole('button', { name: 'Delete' })).toBeVisible();
 
     await expect(page).toHaveScreenshot('settings-danger-zone-03-overlay.png', {
       fullPage: true,

@@ -24,6 +24,7 @@ const PARTS = [
   'filters',
   'tabs',
   'table',
+  'setting',
 ];
 // What takes the focus: a control and not the label around it, and in a radio group only the chosen one.
 const CONTROLS = ':is(button, a, input:not([type="radio"]:not(:checked)))';

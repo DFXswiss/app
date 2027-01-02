@@ -19,17 +19,23 @@ interface SegmentedProps<T extends Segment> {
 export const thumb = (parts: number, at: number): CSSProperties =>
   ({ '--ds-segments': parts, '--ds-segment': at }) as CSSProperties;
 
-// Two to four short options that apply at once.
+// Two to four short options that apply at once. `labelled` shows the label above, as a field has it.
 export function SegmentedChoice({
   label,
   options,
   value,
   onChange,
   disabled = false,
-}: SegmentedProps<Segment> & { disabled?: boolean }): JSX.Element {
+  labelled = false,
+}: Omit<SegmentedProps<Segment>, 'value'> & {
+  // None is chosen while there is no value.
+  value?: string;
+  disabled?: boolean;
+  labelled?: boolean;
+}): JSX.Element {
   const name = useId();
   const at = options.findIndex((option) => option.value === value);
-  return (
+  const choice = (
     <div
       role="radiogroup"
       aria-label={label}
@@ -50,6 +56,15 @@ export function SegmentedChoice({
           <span>{option.label}</span>
         </label>
       ))}
+    </div>
+  );
+  if (!labelled) return choice;
+  return (
+    <div>
+      <span className="ds-field-label" aria-hidden="true">
+        {label}
+      </span>
+      {choice}
     </div>
   );
 }

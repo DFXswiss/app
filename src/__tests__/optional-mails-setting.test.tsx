@@ -40,14 +40,14 @@ jest.mock('src/hooks/report-displayed-error.hook', () => ({
 }));
 
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { OptionalMailsSetting } from 'src/components/settings/optional-mails-setting';
 import {
   LOAD_ERROR,
   MANDATORY_MAILS_NOTE,
   OPTIONAL_MAILS_LABEL,
   OPTIONAL_MAILS_TITLE,
-  OptionalMailsSetting,
   SAVE_ERROR,
-} from 'src/components/settings/optional-mails-setting';
+} from 'src/hooks/optional-mails.hook';
 import de from 'src/translations/languages/de.json';
 import fr from 'src/translations/languages/fr.json';
 import itLang from 'src/translations/languages/it.json';
