@@ -1,8 +1,10 @@
 // The open Spark wallet on wallet-api's events (passkey-spark-live.ts). The stream itself is passkey-live.test.tsx's;
-// here its two facts, an event and whether it is open, are set by the case.
+// here its facts, an event, a new live version and whether the stream is open, are set by the case.
 const mockEvents = new Set<() => void>();
 const mockStreams = new Set<() => void>();
+const mockVersions = new Set<() => void>();
 let mockOpen = true;
+let mockPolled = false;
 jest.mock('../components/home/wallet/passkey-live', () => {
   const { useSyncExternalStore } = jest.requireActual('react');
   // The sets are read at each call: the imports below run this before the constants above have their value.
@@ -16,20 +18,25 @@ jest.mock('../components/home/wallet/passkey-live', () => {
     subscribeLiveStream,
     isLiveStreamOpen: () => mockOpen,
     useLiveStreamOpen: () => useSyncExternalStore(subscribeLiveStream, () => mockOpen),
+    subscribeLiveVersion: subscribe(() => mockVersions),
+    liveVersionPolled: () => mockPolled,
   };
 });
 
 import type { SparkWalletSession } from '@dfx.swiss/core';
-import type { SparkWalletInterface } from '@dfx.swiss/react';
+import { SPARK_WALLET_PAYMENTS_LIMIT, SparkWalletStore, type SparkWalletInterface } from '@dfx.swiss/react';
 import { act, renderHook } from '@testing-library/react';
+import { useMemo, useSyncExternalStore } from 'react';
 import {
   linkSparkSession,
   singleFlight,
   SPARK_COMPARE_READ_MS,
   SPARK_FALLBACK_READ_MS,
   SPARK_FALLBACK_RECEIVE_MS,
+  SPARK_PAGE_SIZE,
   SPARK_READ_DEADLINE_MS,
   SPARK_RETRY_READ_MS,
+  useKeptShowMore,
   useQuietSparkWallet,
   useSparkLink,
   useSparkLive,
@@ -51,6 +58,11 @@ function setStream(open: boolean): void {
   mockOpen = open;
   [...mockStreams].forEach((listener) => listener());
 }
+// Every other reason to load the open wallet: an event of another kind, the return to the page, or the load by the clock.
+function raiseVersion(polled = false): void {
+  mockPolled = polled;
+  [...mockVersions].forEach((listener) => listener());
+}
 
 async function flush(): Promise<void> {
   for (let round = 0; round < 10; round++) await Promise.resolve();
@@ -66,7 +78,9 @@ beforeEach(() => {
   jest.useFakeTimers();
   mockEvents.clear();
   mockStreams.clear();
+  mockVersions.clear();
   mockOpen = true;
+  mockPolled = false;
   forgetSparkStarts();
 });
 afterEach(() => {
@@ -547,6 +561,63 @@ describe('linkSparkSession', () => {
       await settled(link.session.payments({ offset: 5, limit: 2 }), 1);
       expect(server.calls).toEqual(['0:2', '1:2', '5:2', '5:2']);
     });
+
+    it('names the payments behind one it read, and nothing while no read said what follows', async () => {
+      const { link } = api(many(4));
+      const after = (id: string, count = 2) => link.paymentsAfter(pay(id) as never, count);
+      expect(after('p2')).toBeUndefined();
+      await settled(link.session.payments({ offset: 0, limit: 2 }), 1);
+      expect(after('p1', 1)).toEqual([pay('p2')]);
+      // One payment where two are asked for, and the end of the list is not known: no answer.
+      expect(after('p1')).toBeUndefined();
+      expect(after('p2')).toBeUndefined();
+      await settled(link.session.payments({ offset: 2, limit: 2 }), 1);
+      expect(after('p2')).toEqual([pay('p3'), pay('p4')]);
+      expect(after('p1')).toEqual([pay('p2'), pay('p3')]);
+      expect(after('p4')).toBeUndefined();
+      // The page behind the last payment is empty: the list ends there.
+      await settled(link.session.payments({ offset: 4, limit: 2 }), 1);
+      expect(after('p3')).toEqual([pay('p4')]);
+      expect(after('p4')).toEqual([]);
+      expect(after('other')).toBeUndefined();
+    });
+
+    it('puts an older page behind the payment it follows, whatever moved the list while it was on its way', async () => {
+      const ids = (link: SparkLink, count: number) =>
+        link.paymentsAfter(pay('p1') as never, count)?.map(({ id }) => id);
+      // The newest page moves the known payments before the older page, which wallet-api read before that, arrives.
+      const first = api(many(4));
+      await settled(first.link.session.payments({ offset: 0, limit: 2 }), 1);
+      first.server.list = [pay('new'), ...many(4)];
+      void first.link.session.payments({ offset: 0, limit: 2 });
+      first.server.list = many(4);
+      await advance(100);
+      void first.link.session.payments({ offset: 2, limit: 2 });
+      await advance(READ_MS);
+      expect(ids(first.link, 3)).toEqual(['p2', 'p3', 'p4']);
+
+      // wallet-api has the new payment already, and no read of the newest page told it yet.
+      const second = api(many(4));
+      await settled(second.link.session.payments({ offset: 0, limit: 2 }), 1);
+      second.server.list = [pay('new'), ...many(4)];
+      await settled(second.link.session.payments({ offset: 2, limit: 2 }), 1);
+      expect(ids(second.link, 2)).toEqual(['p2', 'p3']);
+      expect(ids(second.link, 3)).toBeUndefined();
+    });
+
+    it('remembers the end of a list of exactly one page, until a page brings none of it', async () => {
+      const { server, link } = api(many(2));
+      const newest = () => settled(link.session.payments({ offset: 0, limit: 2 }), 1);
+      await newest();
+      expect(link.paymentsAfter(pay('p2') as never, 2)).toBeUndefined();
+      await settled(link.session.payments({ offset: 2, limit: 2 }), 1);
+      await newest();
+      expect(link.paymentsAfter(pay('p2') as never, 2)).toEqual([]);
+      // The list grew by more than a page: the page behind the known ones is full and does not reach its old end.
+      server.list = [pay('a'), pay('b'), pay('c'), pay('d'), ...many(2)];
+      await settled(link.session.payments({ offset: 2, limit: 2 }), 1);
+      expect(link.paymentsAfter(pay('d') as never, 2)).toBeUndefined();
+    });
   });
 });
 
@@ -612,6 +683,260 @@ describe('useQuietSparkWallet', () => {
       expect(codes(view.result.current)).toEqual([undefined, undefined, undefined]);
     },
   );
+});
+
+// With the wallet store of the package, which ignores a page asked for during a read and drops one a read overtakes.
+describe('useKeptShowMore', () => {
+  const all = Array.from({ length: 25 }, (_, index) => `p${index + 1}`);
+
+  async function show(ids = all) {
+    const asked: number[] = [];
+    let held: (() => void)[] | undefined;
+    let failing = false;
+    let hanging = false;
+    let delay = 0;
+    let pageDelay = 0;
+    const session = {
+      sessionState: { status: 'running', attempt: 0 },
+      on: () => () => undefined,
+      state: () => Promise.resolve({ wallet: { balanceSats: 1, status: 'idle', errorCode: null, syncedAt: null } }),
+      sends: () => Promise.resolve({ sends: [] }),
+      payments: ({ offset, limit }: { offset: number; limit: number }) => {
+        asked.push(offset);
+        if (hanging && offset > 0) return new Promise(() => undefined);
+        return new Promise((resolve, reject) => {
+          const page = ids.slice(offset, offset + limit).map((id) => ({ id }));
+          const answer = () => (failing ? reject({ code: 'lost' }) : resolve({ payments: page }));
+          const wait = offset > 0 ? pageDelay : delay;
+          if (held) held.push(answer);
+          else if (wait) setTimeout(answer, wait);
+          else answer();
+        });
+      },
+    } as unknown as SparkWalletSession;
+    // The state names no comparison, so the wallet is read by the clock.
+    const link = linkSparkSession(session, () => false);
+    const store = new SparkWalletStore({
+      session: link.session,
+      checkDestination: () => Promise.reject(new Error()),
+      refreshMs: 0,
+    });
+    store.start();
+    const view = renderHook(() => {
+      const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
+      const { refresh, loadMorePayments, declineOpenSend } = store;
+      const wallet = useMemo(
+        () => ({ ...state, refresh, loadMorePayments, declineOpenSend }) as unknown as SparkWalletInterface,
+        [state],
+      );
+      useSparkLive(link, wallet, false, 'a1', () => Promise.resolve());
+      return useKeptShowMore(useQuietSparkWallet(wallet), link);
+    });
+    await act(flush);
+    const payments = () => view.result.current.payments;
+    expect(payments().items).toHaveLength(20);
+    asked.length = 0;
+    return {
+      asked,
+      payments,
+      click: () => act(() => void view.result.current.loadMorePayments()),
+      retry: () => act(() => void view.result.current.refresh()),
+      read: () => act(() => void store.refresh()),
+      slow: (ms: number, page = ms) => {
+        delay = ms;
+        pageDelay = page;
+      },
+      hold: () => void (held = []),
+      fail: (now: boolean) => void (failing = now),
+      hang: (now: boolean) => void (hanging = now),
+      release: async () => {
+        const waiting = held ?? [];
+        held = undefined;
+        await act(async () => {
+          waiting.forEach((answer) => answer());
+          await flush();
+        });
+        await act(flush);
+      },
+    };
+  }
+
+  it('keeps a click during a read: the list says at once that it loads, and the page is asked for after the read', async () => {
+    const list = await show();
+    list.hold();
+    list.read();
+    expect(list.payments().loadingMore).toBe(false);
+    list.click();
+    expect(list.payments().loadingMore).toBe(true);
+    await act(flush);
+    expect(list.asked).toEqual([0]);
+
+    await list.release();
+    expect(list.asked).toEqual([0, 20]);
+    expect(list.payments().items.map(({ id }) => id)).toEqual(all);
+    expect(list.payments().loadingMore).toBe(false);
+  });
+
+  it('asks again for a page that a read overtakes, and lets no read wait for it', async () => {
+    const list = await show();
+    list.hold();
+    list.click();
+    await act(flush);
+    list.read();
+    expect(list.asked).toEqual([20, 0]);
+    expect(list.payments().loadingMore).toBe(true);
+    await list.release();
+    expect(list.asked).toEqual([20, 0, 20]);
+    expect(list.payments().items.map(({ id }) => id)).toEqual(all);
+    expect(list.payments().loadingMore).toBe(false);
+  });
+
+  // Each read takes a second and an event comes every half second, so the next read starts as soon as one ends. The page
+  // takes 3 s, which no gap between two reads gives it.
+  it.each([
+    ['a further page', all],
+    ['an empty page behind exactly 20 payments', all.slice(0, 20)],
+  ])('shows a page that answered while events keep the wallet reading, and never as failed: %s', async (_name, ids) => {
+    const list = await show(ids);
+    list.slow(1_000, 3_000);
+    act(event);
+    list.click();
+    const shown: number[] = [];
+    for (let half = 0; half < 50; half += 1) {
+      await advance(500);
+      act(event);
+      expect(list.payments().errorCode).toBeUndefined();
+      expect(list.payments().loadingMore).toBe(true);
+      shown.push(list.payments().items.length);
+    }
+    // Shown with the end of a read once it answered, and not taken away again: here well before the deadline of 15 s.
+    expect(shown.slice(12)).toEqual(shown.slice(12).map(() => ids.length));
+    expect(shown).toEqual([...shown].sort((a, b) => a - b));
+
+    // The events pause: the package gets the page too.
+    for (let second = 0; second < 6; second += 1) await advance(1_000);
+    expect(list.payments().loadingMore).toBe(false);
+    expect(list.payments().errorCode).toBeUndefined();
+    expect(list.payments().items.map(({ id }) => id)).toEqual(ids);
+  });
+
+  it('shows no more than the package gets when a payment arrives after a further page answered', async () => {
+    const ids = Array.from({ length: 60 }, (_, index) => `p${index + 1}`);
+    const list = await show(ids);
+    list.slow(1_000, 1_500);
+    act(event);
+    list.click();
+    for (let half = 0; half < 12; half += 1) {
+      if (half === 8) ids.unshift('new');
+      await advance(500);
+      act(event);
+    }
+    expect(list.payments().items.map(({ id }) => id)).toEqual(ids.slice(0, 40));
+    for (let second = 0; second < 6; second += 1) await advance(1_000);
+    expect(list.payments().loadingMore).toBe(false);
+    expect(list.payments().items.map(({ id }) => id)).toEqual(ids.slice(0, 40));
+  });
+
+  it('gives up a page that never answers also when a payment arrives meanwhile', async () => {
+    const ids = [...all];
+    const list = await show(ids);
+    list.slow(100);
+    list.hang(true);
+    list.click();
+    await act(flush);
+    // The new payment pushes one out of the newest page: it is known, and no answer for the page behind the list.
+    ids.unshift('new');
+    for (let read = 0; read < 3; read += 1) {
+      await advance(SPARK_FALLBACK_READ_MS);
+      await advance(100);
+    }
+    expect(list.payments()).toMatchObject({ loadingMore: false, errorCode: 'page_timeout' });
+    expect(list.payments().items.map(({ id }) => id)).toEqual(ids.slice(0, 20));
+  });
+
+  it('counts a page as the package does', () => {
+    expect(SPARK_PAGE_SIZE).toBe(SPARK_WALLET_PAYMENTS_LIMIT);
+  });
+
+  it('ends the loading at the known end of the list, also when that page never answers again', async () => {
+    const list = await show(all.slice(0, 20));
+    list.click();
+    await act(flush);
+    await advance(SPARK_FALLBACK_READ_MS);
+    list.hang(true);
+    list.click();
+    await act(flush);
+    await act(flush);
+    expect(list.payments().loadingMore).toBe(false);
+    expect(list.payments().errorCode).toBeUndefined();
+    expect(list.payments().items).toHaveLength(20);
+  });
+
+  // The timers run as in the app: the wallet is read by the clock every 15 s, each read takes 100 ms, and the page that
+  // does not answer has its own deadline of 15 s, which each read comes just before.
+  it.each([
+    ['Show more', 'click'],
+    ['Try again', 'retry'],
+  ] as const)(
+    'gives up a page that never answers although every read by the clock overtakes it, says so, and loads it on %s',
+    async (_button, again) => {
+      const list = await show();
+      const says = () => [list.payments().loadingMore, list.payments().errorCode];
+      list.slow(100);
+      list.hang(true);
+      await advance(5_000);
+      list.click();
+      await act(flush);
+      expect(list.asked).toEqual([20]);
+      await advance(SPARK_FALLBACK_READ_MS - 5_000);
+      await advance(100);
+      expect(list.asked).toEqual([20, 0, 20]);
+      await advance(SPARK_FALLBACK_READ_MS - 1);
+      expect(says()).toEqual([true, undefined]);
+
+      // The next read and the deadline of the page asked for again fall on the same moment.
+      await advance(1);
+      await advance(100);
+      expect(says()).toEqual([false, 'page_timeout']);
+      // Reads that succeed bring no page, so the failure stays, and nothing asks for the page again.
+      for (let read = 0; read < 3; read += 1) {
+        await advance(SPARK_FALLBACK_READ_MS);
+        await advance(100);
+      }
+      expect(list.asked).toEqual([20, 0, 20, 0, 0, 0, 0]);
+      expect(says()).toEqual([false, 'page_timeout']);
+      expect(list.payments().items).toHaveLength(20);
+
+      list.hang(false);
+      list[again]();
+      expect(says()).toEqual([true, undefined]);
+      await advance(100);
+      await advance(100);
+      expect(says()).toEqual([false, undefined]);
+      expect(list.payments().items.map(({ id }) => id)).toEqual(all);
+    },
+  );
+
+  it('drops the failure with the wallet it belongs to', () => {
+    const walletWith = (loadedAt: number | null, loadingMore: boolean) =>
+      ({ payments: { items: [], loadedAt, loading: true, loadingMore } }) as unknown as SparkWalletInterface;
+    const view = renderHook((props: { wallet: SparkWalletInterface }) => useKeptShowMore(props.wallet, undefined), {
+      initialProps: { wallet: walletWith(1, true) },
+    });
+    expect(view.result.current.payments.errorCode).toBe('page_timeout');
+    view.rerender({ wallet: walletWith(null, false) });
+    expect(view.result.current.payments.errorCode).toBeUndefined();
+  });
+
+  it('asks once for a page without a read, and says that it failed without asking again', async () => {
+    const list = await show();
+    list.fail(true);
+    list.click();
+    await act(flush);
+    expect(list.asked).toEqual([20]);
+    expect(list.payments()).toMatchObject({ loadingMore: false, errorCode: 'lost' });
+    expect(list.payments().items).toHaveLength(20);
+  });
 });
 
 describe('useSparkLive', () => {
@@ -747,6 +1072,38 @@ describe('useSparkLive', () => {
     await advance(SPARK_FALLBACK_READ_MS);
     expect(refresh).toHaveBeenCalledTimes(2);
     expect(view.result.current.compare !== undefined).toBe(offered);
+  });
+
+  it('reads with every other live event too with an older wallet-api, and not with the load by the clock', async () => {
+    const view = show(false);
+    await act(flush);
+    act(() => raiseVersion());
+    expect(refresh).toHaveBeenCalledTimes(1);
+    await report(view, false);
+    act(() => raiseVersion(true));
+    expect(refresh).toHaveBeenCalledTimes(1);
+
+    // wallet-api was updated and sends the events of the Spark wallet: the other ones are no reason to read it.
+    view.rerender({ offered: true, session });
+    await act(flush);
+    act(() => raiseVersion());
+    expect(refresh).toHaveBeenCalledTimes(1);
+    act(event);
+    expect(refresh).toHaveBeenCalledTimes(2);
+    view.unmount();
+    expect(mockVersions.size).toBe(0);
+  });
+
+  it('reads with every other live event once wallet-api turns out to be an older one', async () => {
+    const view = show(true);
+    await act(flush);
+    act(() => raiseVersion());
+    expect(refresh).not.toHaveBeenCalled();
+    act(() => link?.markOlder());
+    act(() => raiseVersion());
+    expect(refresh).toHaveBeenCalledTimes(1);
+    view.unmount();
+    expect(mockVersions.size).toBe(0);
   });
 
   it('reads by the clock again once the route is missing (404), with the stream open: the wallet and the invoice', async () => {

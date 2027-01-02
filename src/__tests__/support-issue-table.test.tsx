@@ -140,6 +140,50 @@ describe('IssueTable', () => {
     expect(within(rowOf('Without source')).queryByText('-')).not.toBeInTheDocument();
   });
 
+  it('shows at most two origins below the name, counts the rest and names all of them', () => {
+    render(
+      <IssueTable
+        issues={[
+          issue({ id: 1, name: 'One origin', customerOrigins: ['Orchid'] }),
+          issue({ id: 2, name: 'Two origins', customerOrigins: ['Orchid', 'Tulip'] }),
+          issue({ id: 3, name: 'Four origins', customerOrigins: ['Orchid', 'Tulip', 'Acacia', 'Birch'] }),
+        ]}
+        showDepartment={false}
+        showCustomerOrigins
+        onRowClick={jest.fn()}
+      />,
+    );
+
+    const originsOf = (name: string): HTMLElement => within(rowOf(name)).getByRole('img');
+    expect(originsOf('One origin').textContent).toBe('Orchid');
+    expect(originsOf('One origin')).toHaveAccessibleName('Origin: Orchid');
+    expect(originsOf('Two origins').textContent).toBe('OrchidTulip');
+    expect(originsOf('Four origins').textContent).toBe('OrchidTulip+2');
+    expect(originsOf('Four origins')).toHaveAccessibleName('Origin: Orchid, Tulip, Acacia, Birch');
+    expect(originsOf('Four origins')).toHaveAttribute('title', 'Origin: Orchid, Tulip, Acacia, Birch');
+    // The name keeps an element of its own, so it is found by its exact text beside the origins.
+    expect(screen.getByText('Four origins').textContent).toBe('Four origins');
+    expect(originsOf('Four origins').closest('td')).toBe(screen.getByText('Four origins').closest('td'));
+  });
+
+  it('shows the name alone without origins and while not asked to show them', () => {
+    const issues = [
+      issue({ id: 1, name: 'Without field' }),
+      issue({ id: 2, name: 'Empty field', customerOrigins: [] }),
+      issue({ id: 3, name: 'With origin', customerOrigins: ['Orchid'] }),
+    ];
+    const { rerender } = render(
+      <IssueTable issues={issues} showDepartment={false} showCustomerOrigins onRowClick={jest.fn()} />,
+    );
+
+    expect(screen.getAllByRole('img')).toHaveLength(1);
+    expect(screen.getByText('Without field').innerHTML).toBe('Without field');
+    expect(screen.getByText('Empty field').innerHTML).toBe('Empty field');
+
+    rerender(<IssueTable issues={issues} showDepartment={false} onRowClick={jest.fn()} />);
+    expect(screen.getByText('With origin').innerHTML).toBe('With origin');
+  });
+
   it('shows the type label, hides the Other reason and keeps specific reasons as subtitle', () => {
     render(
       <IssueTable
@@ -250,6 +294,33 @@ describe('IssueTable', () => {
   });
 });
 
+describe('VIP customer', () => {
+  const issues = [
+    issue({ id: 1, name: 'From VIP', isVipCustomer: true }),
+    issue({ id: 2, name: 'Not VIP', isVipCustomer: false }),
+    issue({ id: 3, name: 'Older API' }),
+  ];
+
+  function expectStarOnlyForVip(): void {
+    const star = within(rowOf('From VIP')).getByRole('img', { name: 'VIP customer' });
+    expect(star.nextSibling?.textContent).toBe('From VIP');
+    expect(within(rowOf('Not VIP')).queryByRole('img')).not.toBeInTheDocument();
+    expect(within(rowOf('Older API')).queryByRole('img')).not.toBeInTheDocument();
+  }
+
+  it('puts the star before the name in the paged table', () => {
+    render(<IssueTable issues={issues} showDepartment onRowClick={jest.fn()} />);
+    expectStarOnlyForVip();
+  });
+
+  it('puts the star before the name in the grouped table', () => {
+    render(
+      <GroupedIssueTable groups={{ needsReply: issues, answered: [] }} showDepartment={false} onRowClick={jest.fn()} />,
+    );
+    expectStarOnlyForVip();
+  });
+});
+
 describe('GroupedIssueTable', () => {
   it('shows the empty hint when both groups are empty', () => {
     render(<GroupedIssueTable groups={{ needsReply: [], answered: [] }} showDepartment onRowClick={jest.fn()} />);
@@ -346,6 +417,23 @@ describe('GroupedIssueTable', () => {
     expect(screen.queryByRole('columnheader', { name: 'App' })).not.toBeInTheDocument();
     expect(headerCells()).toBe(6);
     expect(header()).toHaveAttribute('colspan', '6');
+  });
+
+  it('shows the origins of a customer in both sections only when asked to', () => {
+    const groups = {
+      needsReply: [issue({ id: 1, name: 'Needs reply', customerOrigins: ['Orchid'] })],
+      answered: [issue({ id: 2, name: 'Answered ticket', customerOrigins: ['Tulip'] })],
+    };
+    const { rerender } = render(
+      <GroupedIssueTable groups={groups} showDepartment={false} showCustomerOrigins onRowClick={jest.fn()} />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Answered \(1\)/ }));
+
+    expect(within(rowOf('Needs reply')).getByRole('img', { name: 'Origin: Orchid' })).toBeInTheDocument();
+    expect(within(rowOf('Answered ticket')).getByRole('img', { name: 'Origin: Tulip' })).toBeInTheDocument();
+
+    rerender(<GroupedIssueTable groups={groups} showDepartment={false} onRowClick={jest.fn()} />);
+    expect(screen.queryByRole('img')).not.toBeInTheDocument();
   });
 
   it('renders the Awaiting header without toggle semantics', () => {

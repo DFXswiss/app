@@ -354,8 +354,8 @@ export function webAuthnApiUrl(pageUrl: string): string {
 
 /**
  * Sends the API requests of this page to the API process with the WebAuthn origin (api-webauthn) instead of front-api,
- * whose API (the api service) has no WebAuthn origin. Both processes share the database. /v1/wallet stays on
- * front-api (wallet-api).
+ * whose API (the api service) takes WebAuthn from the staff dashboard only. Both processes share the database.
+ * /v1/wallet stays on front-api (wallet-api).
  */
 export async function useWebAuthnApi(page: Page): Promise<void> {
   await page.route(`${PAGE_API_ORIGIN}/**`, async (route: Route) => {

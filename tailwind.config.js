@@ -1,3 +1,5 @@
+const designTokens = require('./tailwind.design-tokens');
+
 /** @type {import('tailwindcss').Config} */
 module.exports = {
   content: ['./src/**/*.{js,jsx,ts,tsx}', './node_modules/@dfx.swiss/react-components/**/*.{vue,js,ts,jsx,tsx}'],
@@ -77,7 +79,9 @@ module.exports = {
       full: '9999px',
     },
     extend: {
+      ...designTokens,
       boxShadow: {
+        ...designTokens.boxShadow,
         dfx: '0 3px 20px -10px rgba(0, 0, 0, 0.25)',
       },
       zIndex: {

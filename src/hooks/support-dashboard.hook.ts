@@ -30,6 +30,7 @@ export interface SupportIssueListItem {
   clerk?: string;
   department?: string;
   source?: SupportIssueSource; // missing from an API that predates the field
+  isVipCustomer?: boolean; // missing from the RealUnit routes and from an API that predates the field
   created: string;
   updated?: string;
   messageCount: number;
@@ -41,6 +42,7 @@ export interface SupportIssueListItem {
   customerWaitingSince?: string;
   waitTiers: SupportWaitTierKey[]; // every tier the waiting time falls into, ascending severity
   escalated: boolean;
+  customerOrigins?: string[]; // through whom the customer came to DFX; missing if directly or from an API without the field
 }
 
 export interface SupportIssueListPage {
@@ -58,9 +60,11 @@ export interface SupportIssueInternalAccountData {
   kycLevel: string;
   depositLimit?: number;
   annualVolume: number;
+  isVipCustomer?: boolean; // missing from the RealUnit routes and from an API that predates the field
   kycHash: string;
   country?: { name: string };
   language?: { name?: string; symbol?: string };
+  customerOrigins?: string[]; // as in SupportIssueListItem
 }
 
 export interface SupportIssueInternalTransactionData {
