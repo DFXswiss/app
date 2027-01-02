@@ -2972,7 +2972,7 @@
     }
   }
 
-  .dfx-wallet-glass .passkey-camera-surface .passkey-send-tiles {
+  .dfx-wallet-glass :is(.passkey-camera-surface, .passkey-camera-panel) .passkey-send-tiles {
     --glass-tile-fill: var(--glass-clear);
     --glass-lens-ground: var(--glass-home-ground);
     margin: 8px var(--glass-gutter) calc(var(--glass-gutter) + env(safe-area-inset-bottom));
@@ -3002,7 +3002,7 @@
     color: var(--glass-ink);
   }
 
-  .dfx-wallet-glass .passkey-camera-surface {
+  .dfx-wallet-glass :is(.passkey-camera-surface, .passkey-camera-panel) {
     font-family: var(--passkey-font);
   }
 
