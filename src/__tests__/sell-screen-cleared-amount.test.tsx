@@ -2680,7 +2680,10 @@ describe('SellScreen', () => {
         screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
         await Promise.resolve();
       });
-      expect(mockSendTransaction).toHaveBeenCalledWith(expect.objectContaining({ depositAddress: DEPOSIT }));
+      expect(mockSendTransaction).toHaveBeenCalledWith(
+        expect.objectContaining({ depositAddress: DEPOSIT }),
+        expect.objectContaining({ review: expect.anything() }),
+      );
       expect(mockHandOff).not.toHaveBeenCalled();
       expect(screen.getByTestId('sell-completion')).toBeInTheDocument();
       expect(screen.queryByText(DEPOSIT)).not.toBeInTheDocument();
@@ -2710,7 +2713,7 @@ describe('SellScreen', () => {
 
       await confirm();
       expect(mockSendTransaction).toHaveBeenCalledTimes(1);
-      expect(mockSendTransaction).toHaveBeenCalledWith(expect.objectContaining({ id: 11, estimatedAmount: 240 }));
+      expect(mockSendTransaction.mock.calls[0][0]).toMatchObject({ id: 11, estimatedAmount: 240 });
     });
 
     describe('when the confirmed offer no longer holds', () => {
@@ -2761,9 +2764,7 @@ describe('SellScreen', () => {
         if (kind === 'changed' || name === 'another deposit address') {
           const { amount, estimatedAmount, depositAddress } = newest;
           expect(mockSendTransaction).toHaveBeenCalledTimes(1);
-          expect(mockSendTransaction).toHaveBeenCalledWith(
-            expect.objectContaining({ amount, estimatedAmount, depositAddress }),
-          );
+          expect(mockSendTransaction.mock.calls[0][0]).toMatchObject({ amount, estimatedAmount, depositAddress });
           // Asked every time by the customer's own entry.
           for (const [request] of mockReceiveFor.mock.calls) expect(request.amount).toBe(0.001);
         } else {
@@ -2914,7 +2915,7 @@ describe('SellScreen', () => {
         }
         await confirm();
         expect(mockSendTransaction).toHaveBeenCalledTimes(1);
-        expect(mockSendTransaction).toHaveBeenCalledWith(expect.objectContaining({ amount, estimatedAmount: 1000 }));
+        expect(mockSendTransaction.mock.calls[0][0]).toMatchObject({ amount, estimatedAmount: 1000 });
       });
     });
 
@@ -3419,7 +3420,7 @@ describe('SellScreen', () => {
         screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
         await Promise.resolve();
       });
-      expect(mockSendTransaction).toHaveBeenCalledWith(expect.objectContaining({ amount: 0.0003 }));
+      expect(mockSendTransaction.mock.calls.map(([order]) => order.amount)).toContain(0.0003);
     });
 
     it('checks the shown quote again when the wallet balance arrives after it', async () => {
@@ -3558,7 +3559,7 @@ describe('SellScreen', () => {
           confirm.click();
           await Promise.resolve();
         });
-        expect(mockSendTransaction).toHaveBeenCalledWith(expect.objectContaining({ amount: 0.0035 }));
+        expect(mockSendTransaction.mock.calls.map(([order]) => order.amount)).toContain(0.0035);
       });
 
       it('blocks nothing when the balance answer does not name the asset: no balance is no balance of 0', async () => {
@@ -3591,7 +3592,7 @@ describe('SellScreen', () => {
           confirm.click();
           await Promise.resolve();
         });
-        expect(mockSendTransaction).toHaveBeenCalledWith(expect.objectContaining({ amount: 0.0003 }));
+        expect(mockSendTransaction.mock.calls.map(([order]) => order.amount)).toContain(0.0003);
       });
     });
 

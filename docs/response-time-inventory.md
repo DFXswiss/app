@@ -538,7 +538,8 @@ page visits and never sends it. Both calls have the default maximum of 500 ms.
   like production's can only come from a full-stack E2E run with such a volume, and those runs are held. Run that
   delivers the figure: a full-stack run outside the CI on `develop` of the app and of the API at a volume like
   production's, through a confirmed sale that records this time, once the owner releases the heavy runs. Entered by
-  DFXswiss/app#2703.
+  DFXswiss/app#2703. Since DFXswiss/app#2913 a sale whose payment had to be prepared again asks it once more at the new
+  confirmation.
 - **`PUT /v1/fiatBalance/sell`, at the confirmation of a sale into the EUR or CHF balance ("Pay from wallet").**
   Reason and run: as above, through a confirmed sale into the balance. Entered by DFXswiss/app#2703.
 
@@ -1162,8 +1163,12 @@ wallet-api issues still ask for is wallet-api's to decide, and `bitcoinSpeedUp` 
   `transactionPasskeyConfirmation` is on.
 - `POST prepare/:prepareId/check` (since DFXswiss/app#2703): the package's question before the device signs, whether
   wallet-api would still take the payment; every prepared Bitcoin payment of the wallet asks it, not only a speed-up.
+  Maximum: 500 ms. Not measured: only a confirmed payment of an open DFX Web Wallet sends it, and
+  `scripts/response-times/measure.js` times page visits. A full-stack run on `develop` of the app and of wallet-api at a
+  volume like production's, through a confirmed payment, delivers the figure once the heavy runs are released.
 - `POST submit`: the confirmation, after the signature, and Try again (also as the outcome of a kept payment, the same
-  route with the `prepareId` alone).
+  route with the `prepareId` alone). Since DFXswiss/app#2913 `/sell/info` asks that outcome as well for a payment that
+  was open when the page was loaded again: once, and at every live event, return and click, never by a timer.
 - `POST account`: the page at every visit and after every end of the review, and the review when it opens.
 - `GET fees`: the review when it opens.
 - `GET settings`: the review when it opens, only while the app's switches `walletFiatValues` and `walletDataCentral`

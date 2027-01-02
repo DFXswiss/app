@@ -122,6 +122,86 @@ describe('a sale the device refused before the signature', () => {
     );
   });
 
+  // The payment ended after the first confirmation and was prepared again (sendPasskeyPayment with its review).
+  describe('whose payment was prepared again', () => {
+    const PREPARED_AGAIN = 'This payment had to be prepared again. Nothing was sent. Check it and confirm again.';
+    const signed = jest.fn();
+    const decided = jest.fn();
+
+    // Each payment asks for its review and signs only after a yes.
+    function asks(): void {
+      mockSend.mockImplementation(async (_order, { review }) => {
+        const yes = await review.confirm({ fee: '400', before: '282' });
+        decided(yes);
+        if (!yes) throw Object.assign(new Error('declined'), { code: 'send-cancelled' });
+        signed();
+        return 'txid';
+      });
+    }
+
+    function sale(wallet: boolean) {
+      const setErrorMessage = jest.fn();
+      const view = renderHook(() => useSellPayment({ wallet, setErrorMessage, onRequote, onQuoteFailed }));
+      return { ...view, setErrorMessage };
+    }
+
+    it.each([true, false])('shows the new fee and signs only after a new click (wallet page %p)', async (wallet) => {
+      asks();
+      const { result } = sale(wallet);
+      await act(async () => expect(await result.current.pay(mockOrder, ACCOUNT, CHF)).toBe('review'));
+      expect(result.current.walletError).toContain(PREPARED_AGAIN);
+      expect(result.current.walletError).toContain('The network fee changed from {{from}} to {{to}}.');
+      expect(result.current.reviewedFee).toBe('400');
+      expect(result.current.isProcessing).toBe(false);
+      expect(result.current.isTxDone).toBe(false);
+      expect(decided).not.toHaveBeenCalled();
+
+      await act(async () => expect(await result.current.pay(mockOrder, ACCOUNT, CHF)).toBe('done'));
+      // The very payment that was shown, no other one.
+      expect(mockSend).toHaveBeenCalledTimes(1);
+      expect(signed).toHaveBeenCalledTimes(1);
+      expect(result.current.walletError).toBeUndefined();
+      expect(result.current.reviewedFee).toBeUndefined();
+      expect(result.current.sellTxId).toBe('txid');
+    });
+
+    it('signs nothing when the page moves on', async () => {
+      asks();
+      const { result } = sale(true);
+      await act(async () => expect(await result.current.pay(mockOrder, ACCOUNT, CHF)).toBe('review'));
+      await act(async () => result.current.setWalletError(undefined));
+      expect(decided).toHaveBeenCalledWith(false);
+      expect(result.current.walletError).toBeUndefined();
+      expect(signed).not.toHaveBeenCalled();
+    });
+
+    it('signs nothing when the offer changed meanwhile', async () => {
+      asks();
+      const { result } = sale(true);
+      await act(async () => expect(await result.current.pay(mockOrder, ACCOUNT, CHF)).toBe('review'));
+      const shown = { ...(mockOrder as object), estimatedAmount: 81 } as never;
+      await act(async () => expect(await result.current.pay(shown, ACCOUNT, CHF)).toBe('requoted'));
+      expect(decided).toHaveBeenCalledWith(false);
+      expect(signed).not.toHaveBeenCalled();
+    });
+
+    it('reviews the next payment after a kept one that ended as well', async () => {
+      mockResubmit.mockRejectedValueOnce(
+        Object.assign(new Error('x'), { code: 'submit-refused', refusal: { code: 'PrepareExpired' } }),
+      );
+      const { result } = sale(true);
+      const kept = { failure: {}, paymentInfo: mockOrder } as never;
+      await act(async () => expect(await result.current.resubmitKept(kept)).toBe('failed'));
+      let ended: unknown;
+      mockSend.mockImplementation(async (_order, { review }) => {
+        ended = review.memory.ended;
+        return 'txid';
+      });
+      await act(async () => expect(await result.current.pay(mockOrder, ACCOUNT, CHF)).toBe('done'));
+      expect(ended).toEqual({ note: undefined });
+    });
+  });
+
   it("offers the manual transfer on the app's /sell, without the wallet's sentence", async () => {
     mockSend.mockRejectedValueOnce(Object.assign(new Error('internal detail'), { code: 'prepare-expired' }));
     const setErrorMessage = jest.fn();

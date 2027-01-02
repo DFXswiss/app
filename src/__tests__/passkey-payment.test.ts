@@ -24,6 +24,7 @@ jest.mock('@dfx.swiss/wallet', () => ({ RP_IDS: {} }));
 import {
   PASSKEY_LOCKED,
   PASSKEY_PAYMENT_IN_FLIGHT,
+  passkeyPaymentOutcome,
   passkeyResubmit,
   passkeySend,
   resubmitSellPayment,
@@ -471,6 +472,158 @@ describe('passkey payment', () => {
     });
 
     await expect(sendPasskeyPayment(DEPOSIT, 0.00012345, loadFees)).resolves.toBe('sent-normal');
+  });
+
+  // A sale page shows no fee before its first confirmation. Once the prepared payment ended, the fee of the next one is
+  // shown and confirmed before anything is signed.
+  describe('with the review of a sale page', () => {
+    const ended = (reason: string) =>
+      Object.assign(new Error('ended'), { code: 'PrepareExpired', statusCode: 410, reason });
+    const loadFees = jest.fn();
+    const signed: string[] = [];
+    const confirm = jest.fn();
+
+    // Each payment has the fee of its turn (the last one from then on) and ends after its confirmation, or is sent.
+    function prepares(...turns: { fee: number; fails?: unknown }[]): void {
+      let turn = 0;
+      mockSend.mockImplementation(async (_params: unknown, confirmed: Confirm) => {
+        const { fee, fails } = turns[Math.min(turn++, turns.length - 1)];
+        const sample = prepared([20000], fee, 3) as { prepare: object };
+        sample.prepare = { ...sample.prepare, prepareId: `p-${turn}`, txid: `tx-${turn}` };
+        if (!(await confirmed(sample))) throw Object.assign(new Error('declined'), { code: 'send-cancelled' });
+        if (fails) throw fails;
+        signed.push(`tx-${turn}`);
+        return { txid: `tx-${turn}` };
+      });
+    }
+
+    const pay = (memory: { ended?: object } = {}, onSigning?: jest.Mock) =>
+      sendPasskeyPayment(DEPOSIT, 0.00012345, loadFees, undefined, undefined, undefined, undefined, {
+        review: { memory, confirm },
+        onSigning,
+      });
+
+    beforeEach(() => {
+      signed.length = 0;
+      confirm.mockReset();
+      loadFees.mockReset();
+      loadFees.mockResolvedValue({ rates: { fast: 5, normal: 3, slow: 1 } });
+      setOpenPasskey(session);
+    });
+
+    it('asks nothing for a payment that did not end', async () => {
+      prepares({ fee: 282 });
+      await expect(pay()).resolves.toBe('tx-1');
+      expect(confirm).not.toHaveBeenCalled();
+    });
+
+    it('prepares an ended payment again once and signs it only after its new fee was confirmed', async () => {
+      prepares({ fee: 282, fails: ended('feeTooLow') }, { fee: 400 });
+      const memory = {};
+      confirm.mockImplementation(async () => {
+        // Nothing is signed and no payment slot is taken while the customer reads the new fee.
+        expect(signed).toEqual([]);
+        expect(getDeskSend()).toBeUndefined();
+        return true;
+      });
+      await expect(pay(memory)).resolves.toBe('tx-2');
+      expect(confirm).toHaveBeenCalledTimes(1);
+      expect(confirm).toHaveBeenCalledWith({
+        fee: '400',
+        before: '282',
+        note: 'The Bitcoin network no longer accepts the previous network fee.',
+      });
+      expect(signed).toEqual(['tx-2']);
+      expect(memory).toEqual({ ended: undefined });
+    });
+
+    it('signs nothing when the customer does not confirm the new fee', async () => {
+      prepares({ fee: 282, fails: ended('superseded') }, { fee: 400 });
+      confirm.mockResolvedValue(false);
+      await expect(pay()).rejects.toMatchObject({ code: 'send-cancelled' });
+      expect(signed).toEqual([]);
+      expect(getDeskSend()).toBeUndefined();
+    });
+
+    it('prepares a payment no third time by itself, and reviews the one of the next click', async () => {
+      const second = ended('inputsSpent');
+      prepares({ fee: 282, fails: ended('superseded') }, { fee: 400, fails: second }, { fee: 410 });
+      confirm.mockResolvedValue(true);
+      const memory = {};
+      await expect(pay(memory)).rejects.toBe(second);
+      expect(mockSend).toHaveBeenCalledTimes(2);
+
+      await expect(pay(memory)).resolves.toBe('tx-3');
+      expect(confirm).toHaveBeenCalledTimes(2);
+      expect(confirm.mock.calls[1][0]).toMatchObject({ fee: '410', before: '400' });
+    });
+
+    it('compares no fee with the one of another amount', async () => {
+      prepares({ fee: 400 });
+      confirm.mockResolvedValue(true);
+      await pay({ ended: { amount: '999', fee: '282' } });
+      expect(confirm).toHaveBeenCalledWith({ fee: '400', before: undefined, note: undefined });
+    });
+
+    it('keeps the cap of the fee for a payment that was prepared again', async () => {
+      prepares({ fee: 282, fails: ended('feeTooLow') }, { fee: 1000 });
+      await expect(pay()).rejects.toThrow(FEE_RATE_TOO_HIGH);
+      expect(confirm).not.toHaveBeenCalled();
+      expect(signed).toEqual([]);
+    });
+
+    it.each([
+      ['an unknown outcome', Object.assign(new Error('lost'), { code: 'submit-unknown' })],
+      ['a payment that is out already', Object.assign(new Error('out'), { code: 'PrepareAlreadySubmitted' })],
+    ])('prepares nothing again after %s', async (_name, failure) => {
+      prepares({ fee: 282, fails: failure }, { fee: 400 });
+      await expect(pay()).rejects.toBe(failure);
+      expect(mockSend).toHaveBeenCalledTimes(1);
+    });
+
+    it('names the ids of the confirmed payment before it is signed', async () => {
+      prepares({ fee: 282 });
+      const onSigning = jest.fn(() => expect(signed).toEqual([]));
+      await pay({}, onSigning);
+      expect(onSigning).toHaveBeenCalledTimes(1);
+      expect(onSigning).toHaveBeenCalledWith({ prepareId: 'p-1', txid: 'tx-1' });
+    });
+  });
+
+  // A page that was loaded again knows only the id of the prepare.
+  describe('the outcome of a payment by its id', () => {
+    const coded = (code: string, fields: object = {}) => Object.assign(new Error(code), { code, ...fields });
+    const faster = 'ab'.repeat(32);
+
+    it('names the transaction of a payment that was sent', async () => {
+      setOpenPasskey(session);
+      mockOutcome.mockResolvedValue({ txid: 'tx-1' });
+      await expect(passkeyPaymentOutcome('p-1')).resolves.toEqual({ txid: 'tx-1' });
+      expect(mockOutcome).toHaveBeenCalledWith('p-1');
+    });
+
+    it.each([
+      ['PaymentNotSubmitted', coded('PaymentNotSubmitted'), { unsent: true }],
+      ['PrepareExpired', coded('PrepareExpired'), { unsent: true }],
+      ['PrepareNotFound', coded('PrepareNotFound'), { unsent: true }],
+      ['PaymentSpedUp', coded('PaymentSpedUp', { replacedBy: faster }), { txid: faster }],
+      ['BroadcastRejected', coded('BroadcastRejected'), {}],
+      ['no answer', new Error('offline'), {}],
+    ])('reads %s', async (_name, error, expected) => {
+      setOpenPasskey(session);
+      mockOutcome.mockRejectedValue(error);
+      await expect(passkeyPaymentOutcome('p-1')).resolves.toEqual(expected);
+    });
+
+    it('asks nothing without an open wallet or while a payment of this tab runs', async () => {
+      await expect(passkeyPaymentOutcome('p-1')).resolves.toEqual({});
+      setOpenPasskey(session);
+      const operation = new Promise(() => undefined);
+      reserveDeskSend(session, operation, 'submitting');
+      await expect(passkeyPaymentOutcome('p-1')).resolves.toEqual({});
+      expect(mockOutcome).not.toHaveBeenCalled();
+      settleDeskSend(session, operation, undefined);
+    });
   });
 
   it("offers wallet-api's watched addresses, changes to the answered receive index and hands it to confirm", async () => {

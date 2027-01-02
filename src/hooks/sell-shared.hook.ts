@@ -46,6 +46,7 @@ import {
   shownSale,
   WALLET_SELL_FAILED,
 } from '../util/sell-failure';
+import { preparedAgainText, useReviewedPayment } from './reviewed-payment.hook';
 import { useTxHelper } from './tx-helper.hook';
 import { isWalletChoiceRequiredError, WALLET_CHOICE_REQUIRED } from './wallets/injected-provider';
 
@@ -274,9 +275,10 @@ export function useSellLists(ownAccounts: boolean): SellLists {
 }
 
 // How a payment ended: it went through, it is kept for a resubmit, nothing was sent (a failure or the customer's
-// refusal), the confirmed quote no longer holds and nothing was sent (onRequote), or the order was handed to the
-// integrator's wallet.
-export type SellPaymentResult = 'done' | 'kept' | 'failed' | 'requoted' | 'handoff';
+// refusal), the confirmed quote no longer holds and nothing was sent (onRequote), the payment had to be prepared again
+// and nothing of it is signed until the next pay() confirms the fee that is shown now (walletError, reviewedFee), or the
+// order was handed to the integrator's wallet.
+export type SellPaymentResult = 'done' | 'kept' | 'failed' | 'requoted' | 'review' | 'handoff';
 
 export interface SellPayment {
   // A payment runs (from the click on, also a resubmit).
@@ -286,9 +288,12 @@ export interface SellPayment {
   // A resubmit of the kept payment that failed without a submit code; the payment stays kept.
   keptError?: string;
   // Why the wallet sent nothing, when the cause is known: on the wallet's page wallet-api's sentence or the text of
-  // its code, on every page the browser wallet that must be chosen again and a payment that is out already.
+  // its code, on every page the browser wallet that must be chosen again and a payment that is out already. Also what a
+  // payment that was prepared again changed, while it waits for its confirmation (preparedAgainText).
   walletError?: string;
   setWalletError: (error: string | undefined) => void;
+  // The network fee in sats of the payment that waits for its confirmation.
+  reviewedFee?: string;
   // While walletError says that the payment of this order is out already (paymentAlreadyOut): the page offers neither a
   // second payment of it nor a transfer by hand. pay() refuses that order also after the page cleared walletError.
   alreadyOut: boolean;
@@ -378,6 +383,8 @@ export function useSellPayment({
   const saleOrders = useRef(new Set<number>());
   const outOrders = useRef(new Map<number, string>());
   const resubmitting = useRef(false);
+  // A Bitcoin payment that had to be prepared again waits here for the customer's confirmation of its fee.
+  const reviewed = useReviewedPayment();
 
   function followSale(orderId: number): void {
     if (!saleOrders.current.has(orderId)) saleOrders.current = new Set([orderId]);
@@ -419,6 +426,7 @@ export function useSellPayment({
   // A payment wallet-api refused for good: its sentence on the wallet's page (walletError), the manual transfer on the
   // app's /sell.
   function showFinalFailure(error: unknown): void {
+    reviewed.noteEnded(error);
     if (paymentAlreadyOut(error)) showAlreadyOut(error);
     else if (wallet && prepareEnded(error)) setWalletError(salePrepareEnded(translate, endedNote(error)));
     else if (wallet) setWalletError(translate('screens/home', paymentFailure(error).text));
@@ -565,6 +573,8 @@ export function useSellPayment({
         saleOrders.current.add(newest.id);
         const answer = compareSale(newest, shown);
         if (answer !== 'same') {
+          // A payment that waits for its confirmation was prepared for the sale shown before.
+          reviewed.drop();
           onRequote(newest, answer);
           return 'requoted';
         }
@@ -572,7 +582,15 @@ export function useSellPayment({
       }
 
       if (canSendTransaction()) {
-        await (evmOrder(paymentInfo) ? evmRoute().pay : sendTransaction)(paymentInfo).then(setSellTxId);
+        const order = paymentInfo;
+        const txId = evmOrder(order)
+          ? await evmRoute().pay(order)
+          : activeWallet === WalletType.PASSKEY
+            ? await reviewed.pay(order, (review) => sendTransaction(order, { review }))
+            : await sendTransaction(order);
+        // The payment had to be prepared again: the page shows its fee, and the next pay() confirms exactly it.
+        if (txId === undefined && activeWallet === WalletType.PASSKEY) return 'review';
+        setSellTxId(txId);
       }
       setConfirmedPaymentInfo(paymentInfo);
       setTxDone(true);
@@ -607,8 +625,13 @@ export function useSellPayment({
     isProcessing,
     keptPayment,
     keptError,
-    walletError,
-    setWalletError,
+    walletError: walletError ?? (reviewed.again && preparedAgainText(translate, reviewed.again)),
+    // A page that clears the sentence has moved on (another sale, Back): a payment that waits is given up with it.
+    setWalletError: (error) => {
+      reviewed.drop();
+      setWalletError(error);
+    },
+    reviewedFee: reviewed.again?.fee,
     alreadyOut: outSentence !== undefined && walletError === outSentence,
     isTxDone,
     confirmedPaymentInfo,

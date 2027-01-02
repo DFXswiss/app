@@ -2040,7 +2040,18 @@ Netz, Betrag, Einzahlungsadresse, Auszahlung mit Währung und Empfängerkonto. �
 auch zu deinen Gunsten, wird nichts gesendet, und das neue Angebot steht zur Bestätigung da: **The offer for this
 sale changed. Nothing was sent. Check it and confirm again.** Weicht es in etwas anderem ab, übernimmt die Seite es
 nicht: es wird nichts gesendet, und du beginnst wieder bei der Eingabe. Kann die Zahlung eines Verkaufs nicht mehr gesendet
-werden, steht **The payment for this sale had to be stopped. Nothing was sent. Check the sale and confirm it again.**
+werden, bereitet die Wallet sie ebenfalls einmal neu vor und zeigt ihre Netzwerkgebühr, auf jeder Seite, die einen Verkauf
+bezahlt: **This payment had to be prepared again. Nothing was sent. Check it and confirm again.** Signiert wird erst nach
+deiner neuen Bestätigung, und nur genau diese Zahlung. Auch bei diesem Klick fragt die Wallet DFX nach dem aktuellen
+Angebot; weicht es ab, wird die neu vorbereitete Zahlung nicht signiert und aufgegeben. Endet auch die neue Zahlung so,
+steht **The payment for this sale had to be stopped. Nothing was sent. Check the sale and confirm it again.**
+
+Wird **/sell/info** neu geladen, während eine Zahlung unterwegs ist oder es sein kann, bietet die Seite weder die
+Einzahlungsadresse noch den Zahlungsknopf an, sondern zeigt diese Zahlung mit **Check again**. Ist die Wallet dann
+gesperrt, steht dabei **Please do not pay again. Open your DFX Web Wallet to see whether this payment was sent, then come
+back to this page.** Dafür hält der Tab (sessionStorage) den Auftrag ohne Einzahlungsadresse, IBAN und Schlüssel fest, dazu
+die Kennungen der Zahlung und die Adresse der Wallet. Mit der offenen Wallet, die bezahlt hat, fragt die Seite wallet-api
+nach dem Ausgang: Wurde nichts gesendet, steht der Verkauf wieder zur Bestätigung da. Keine Uhr beendet diesen Zustand.
 
 Der Satz von `@dfx.swiss/wallet` selbst erscheint nie: Desk, **/wallet/sell**, **/sell-info**, die importierte Wallet
 und die Aufträge der EUR- und CHF-Guthaben zeigen den übersetzten Satz der App (die Aufträge der Guthaben für eine in der

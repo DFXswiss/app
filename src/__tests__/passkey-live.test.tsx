@@ -1086,15 +1086,25 @@ describe('usePasskeyLiveUpdates', () => {
   it.each([
     ['a config that fails, with the stream', { getConfig: () => Promise.reject(new Error('down')) }, 1],
     ['a client without the call, without a stream', {}, 0],
+    ['no client at all, without a stream', undefined, 0],
   ])('loads on focus after %s', async (_case, api, streams) => {
-    mockUseWalletApi.mockReturnValue(api);
-    const view = render(<Probe token="t" />);
-    await act(flush);
-    expect(calls).toHaveLength(streams);
-    window.dispatchEvent(new Event('focus'));
-    await advance(LIVE_DEBOUNCE_MS);
-    expect(refreshes).toHaveBeenCalledTimes(1);
-    view.unmount();
+    const unhandled = jest.fn();
+    process.on('unhandledRejection', unhandled);
+    try {
+      mockUseWalletApi.mockReturnValue(api);
+      const view = render(<Probe token="t" />);
+      await act(flush);
+      expect(calls).toHaveLength(streams);
+      window.dispatchEvent(new Event('focus'));
+      await advance(LIVE_DEBOUNCE_MS);
+      expect(refreshes).toHaveBeenCalledTimes(1);
+      view.unmount();
+      // Node names an unhandled rejection only after the microtasks: one real turn of its event loop.
+      await new Promise((resolve) => jest.requireActual('timers').setImmediate(resolve));
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off('unhandledRejection', unhandled);
+    }
   });
 
   // A failed read of the config never leaves the page without events: the stream itself says whether it is offered.

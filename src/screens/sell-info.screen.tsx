@@ -11,6 +11,7 @@ import {
   Validations,
   useAsset,
   useAssetContext,
+  useAuthContext,
   useBankAccount,
   useBankAccountContext,
   useFiat,
@@ -61,6 +62,7 @@ import {
 import { WalletType, useWalletContext } from 'src/contexts/wallet.context';
 import {
   compareSale,
+  OPEN_SALE_WALLET_HINT,
   SALE_QUOTE_CHANGED,
   type SaleAsked,
   salePrepareEnded,
@@ -69,8 +71,10 @@ import {
   shownSale,
   WALLET_SELL_FAILED,
 } from 'src/util/sell-failure';
+import { forgetOpenSale, noteOpenSale, type OpenSale, openSaleKey, readOpenSale } from 'src/util/open-sale';
 import { hasUserRejectedCode } from 'src/util/user-rejection';
 import { useCountdown } from 'src/hooks/countdown.hook';
+import { preparedAgainText, useReviewedPayment } from 'src/hooks/reviewed-payment.hook';
 import { useTxHelper } from 'src/hooks/tx-helper.hook';
 import { ErrorHint } from '../components/error-hint';
 import { SellCompletion } from '../components/payment/sell-completion';
@@ -80,6 +84,9 @@ import { useSettingsContext } from '../contexts/settings.context';
 import { useAppParams } from '../hooks/app-params.hook';
 import { useAddressGuard } from '../hooks/guard.hook';
 import { useLayoutOptions } from '../hooks/layout-config.hook';
+
+// The tab is hidden or the browser offline: the page asks nothing then.
+const awayFromPage = (): boolean => document.visibilityState === 'hidden' || navigator.onLine === false;
 
 export default function SellInfoScreen(): JSX.Element {
   useAddressGuard();
@@ -104,7 +111,8 @@ export default function SellInfoScreen(): JSX.Element {
   // Close hands the customer back to the partner (frame, widget or redirect); the app alone has nothing to close, and
   // its way back is the arrow at the top left (CONTRIBUTING.md, "Navigation: the way back").
   const partnerClose = isEmbedded || canClose;
-  const { sendTransaction, canSendTransaction } = useTxHelper();
+  const { session } = useAuthContext();
+  const { sendTransaction, canSendTransaction, paymentOutcome } = useTxHelper();
   const { activeWallet } = useWalletContext();
   const { getTransactionByRequestId } = useTransaction();
   const { timer, remainingSeconds, startTimer } = useCountdown();
@@ -124,10 +132,37 @@ export default function SellInfoScreen(): JSX.Element {
   // The cause of a failed passkey payment, under the button (showPaymentFailure), and the payment that may be on its way:
   // the order it pays and its failure. It hides the button, and the page follows it (below).
   const [paymentError, setPaymentError] = useState<string>();
-  const [openPayment, setOpenPayment] = useState<{ order: Sell; failure: unknown }>();
+  // `restored`: found again after a reload or a return to the page (open-sale.ts), with the order as it was noted.
+  const [openPayment, setOpenPayment] = useState<{ order: Sell; failure?: unknown; restored?: OpenSale }>();
   const paymentMayBeSent = openPayment !== undefined;
+  const restored = openPayment?.restored;
+  const saleKey = openSaleKey(session?.account, { assetIn, assetOut, amountIn, amountOut, externalTransactionId });
+  // A Bitcoin payment that had to be prepared again waits here for the customer's confirmation of its fee.
+  const reviewed = useReviewedPayment();
+  // The order the running payment pays: the newest one, also for a payment that was prepared for an earlier click.
+  const payingOrder = useRef<Sell | undefined>(undefined);
   // The questions for the sale of that order that have no answer yet.
   const [saleQuestions, setSaleQuestions] = useState(0);
+
+  // The payment of this sale that is or may be out, from before the page was loaded: a sent one opens its completion, any
+  // other is followed like one of this page, and no new order is asked for meanwhile (fetchData).
+  useEffect(() => {
+    const note = readOpenSale(saleKey);
+    if (note?.sent) complete(note.order as Sell, note.txid);
+    else if (note) setOpenPayment({ order: note.order as Sell, restored: note });
+    // Another sale than the one that was found again.
+    else if (restored) setOpenPayment(undefined);
+  }, [saleKey]);
+
+  // The page shows the completion of `order`, and a reload does the same for a payment that was noted.
+  function complete(order: Sell, txid: string | undefined): void {
+    const note = readOpenSale(saleKey);
+    if (note) noteOpenSale(saleKey, { ...note, txid, sent: true });
+    setSellTxId(txid);
+    setConfirmedPaymentInfo(order);
+    setPaymentError(undefined);
+    setShowsCompletion(true);
+  }
 
   // default params
   useEffect(() => {
@@ -207,7 +242,7 @@ export default function SellInfoScreen(): JSX.Element {
   // transaction, or the wallet is locked and has no session to read with): whichever says first that the payment arrived
   // opens the completion. The order never names the transaction of the payment where it is known.
   const passkey = useSyncExternalStore(subscribeOpenPasskey, getOpenPasskey, getOpenPasskey);
-  const preparedTxid = keptPaymentTxid(openPayment?.failure);
+  const preparedTxid = keptPaymentTxid(openPayment?.failure) ?? restored?.txid;
   const rowTxid = activeWallet === WalletType.PASSKEY ? (showsCompletion ? sellTxId : preparedTxid) : undefined;
   const waits = paymentMayBeSent && !showsCompletion;
   const readsRow = waits && rowTxid !== undefined && passkey?.keys !== undefined;
@@ -251,24 +286,39 @@ export default function SellInfoScreen(): JSX.Element {
         clearTimeout(saleRetry.current);
         saleRetry.current = undefined;
         // A known transaction stays the one the page shows and follows.
-        setSellTxId(preparedTxid ?? tx.inputTxId);
-        setConfirmedPaymentInfo(order);
-        setPaymentError(undefined);
-        setShowsCompletion(true);
+        complete(order, preparedTxid ?? tx.inputTxId);
       })
       .catch((error: unknown) => {
         if (askedOrder.current !== order.id) return;
         const status = (error as { statusCode?: unknown } | undefined)?.statusCode;
         if (status === 404 || status === 401 || status === 403) return;
-        if (document.visibilityState === 'hidden' || navigator.onLine === false) return;
+        if (awayFromPage()) return;
         clearTimeout(saleRetry.current);
         saleRetry.current = setTimeout(() => {
           saleRetry.current = undefined;
-          askSale(failures + 1);
+          // Asked at the moment it fires: the tab may have been hidden or gone offline since it was scheduled.
+          if (!awayFromPage()) askSale(failures + 1);
         }, liveRetryDelay(failures));
       })
       .finally(() => setSaleQuestions((count) => count - 1));
   }
+
+  // A hidden tab and a lost network end a waiting repetition: the return of either asks at once, and a repetition left
+  // over from before would be a second question for it.
+  useEffect(() => {
+    if (!waits) return;
+    const left = () => {
+      if (!awayFromPage()) return;
+      clearTimeout(saleRetry.current);
+      saleRetry.current = undefined;
+    };
+    window.addEventListener('offline', left);
+    document.addEventListener('visibilitychange', left);
+    return () => {
+      window.removeEventListener('offline', left);
+      document.removeEventListener('visibilitychange', left);
+    };
+  }, [waits]);
 
   function askForSale(): void {
     askSale(0);
@@ -301,6 +351,27 @@ export default function SellInfoScreen(): JSX.Element {
     };
   }, [openPayment, listens]);
 
+  // A payment found again has no signed transaction to submit again, so wallet-api is asked what became of it, with the
+  // same questions as the order: once, and for every announcement, return and click. Only the wallet that paid can ask.
+  // Its word that nothing was sent ends the payment for good, and the sale is offered anew.
+  const wallet = restored?.wallet;
+  const asksWallet = Boolean(waits && passkey?.keys && wallet && wallet === session?.address && canSendTransaction());
+  useEffect(() => {
+    if (!asksWallet || !openPayment || !restored?.prepareId) return;
+    let ended = false;
+    void paymentOutcome(restored.prepareId).then(({ txid, unsent }) => {
+      if (ended) return;
+      if (txid) complete(openPayment.order, txid);
+      if (!unsent) return;
+      forgetOpenSale(saleKey);
+      setOpenPayment(undefined);
+      fetchData();
+    });
+    return () => {
+      ended = true;
+    };
+  }, [openPayment, asksWallet, live]);
+
   // A payment that may be on its way keeps its order: the page follows it, and a new quote would be another order.
   useEffect(() => {
     if (remainingSeconds <= 1 && !isProcessing && !showsCompletion && !paymentMayBeSent) fetchData();
@@ -312,6 +383,8 @@ export default function SellInfoScreen(): JSX.Element {
   const asked: SaleAsked = amountIn ? { amount: +amountIn } : { targetAmount: Number(amountOut) };
 
   function fetchData() {
+    // A new order would be another sale next to the payment that is or may be out.
+    if (readOpenSale(saleKey)) return;
     if (!(asset && currency && bankAccount && (amountIn || amountOut))) {
       const inputIsComplete = (amountIn || amountOut) && assetIn && assetOut && bankAccountParam;
       !inputIsComplete && setErrorMessage('Missing required information');
@@ -404,7 +477,10 @@ export default function SellInfoScreen(): JSX.Element {
       setErrorMessage((error as ApiError).message ?? 'Unknown error');
       return undefined;
     }
-    switch (compareSale(newest, shownSale(shown, { account: iban }))) {
+    const answer = compareSale(newest, shownSale(shown, { account: iban }));
+    // A payment that waits for its confirmation was prepared for the order shown before.
+    if (answer !== 'same') reviewed.drop();
+    switch (answer) {
       case 'same':
         return newest;
 
@@ -443,6 +519,13 @@ export default function SellInfoScreen(): JSX.Element {
         // The page shows and follows the order that is paid.
         order = newest;
         setPaymentInfo(newest);
+        payingOrder.current = newest;
+        const txid = await reviewed.pay(newest, (review) => sendTransaction(newest, { review, onSigning }));
+        // The payment had to be prepared again: the page shows its fee, and the next click confirms exactly it.
+        if (txid === undefined) return;
+        noteOpenSale(saleKey, { ...readOpenSale(saleKey), order, wallet: session?.address, txid, sent: true });
+        complete(order, txid);
+        return;
       }
       if (canSendTransaction()) await sendTransaction(order).then(setSellTxId);
       setConfirmedPaymentInfo(order);
@@ -452,6 +535,12 @@ export default function SellInfoScreen(): JSX.Element {
     } finally {
       setIsProcessing(false);
     }
+  }
+
+  // From the customer's confirmation on the payment may go out, so it is noted before it is signed: a page that is loaded
+  // again in the middle of it finds it.
+  function onSigning(ids: { prepareId: string; txid: string }): void {
+    if (payingOrder.current) noteOpenSale(saleKey, { order: payingOrder.current, wallet: session?.address, ...ids });
   }
 
   // The network can refuse a passkey payment after its submit: the completion then shows its open outcome, and the order
@@ -467,11 +556,18 @@ export default function SellInfoScreen(): JSX.Element {
 
   useEffect(() => {
     if (arrivedTxid === undefined || !openPayment) return;
-    setSellTxId(arrivedTxid);
-    setConfirmedPaymentInfo(openPayment.order);
-    setPaymentError(undefined);
-    setShowsCompletion(true);
+    complete(openPayment.order, arrivedTxid);
   }, [arrivedTxid]);
+
+  // The note of a payment ends with its completion: the customer closed it or left the page for another one of the app.
+  // One whose outcome is open stays noted, as it can still be confirmed.
+  const notFinal = !cancelled && sentNotFinal(sentPayment);
+  const completed = useRef<string | undefined>(undefined);
+  completed.current = showsCompletion && !notFinal ? saleKey : undefined;
+  function forgetCompleted(): void {
+    if (completed.current) forgetOpenSale(completed.current);
+  }
+  useEffect(() => forgetCompleted, []);
 
   // A failed wallet payment, as /sell shows it (sell.screen.tsx showPaymentFailure and showFinalFailure). A rejection
   // in the wallet keeps the customer on the order. The passkey wallet names the cause under the button and keeps the
@@ -483,6 +579,14 @@ export default function SellInfoScreen(): JSX.Element {
   // (openPayment), and shows the completion once wallet-api names it or its sale arrived. Another wallet shows the manual
   // transfer, whose Retry loads the order again.
   function showPaymentFailure(error: unknown, order: Sell): void {
+    if (activeWallet === WalletType.PASSKEY) {
+      // Only a payment that is or may be out outlives a reload; any other failure sent nothing.
+      const mayBeOut = submitFailureCode(error) === 'submit-unknown' || paymentAlreadyOut(error);
+      if (!mayBeOut) forgetOpenSale(saleKey);
+      else if (!readOpenSale(saleKey)) {
+        noteOpenSale(saleKey, { order, wallet: session?.address, txid: keptPaymentTxid(error) });
+      }
+    }
     if (hasUserRejectedCode(error)) return;
     if (activeWallet !== WalletType.PASSKEY) {
       setErrorMessage(translate('screens/sell', SELL_FAILED_MANUAL));
@@ -517,6 +621,25 @@ export default function SellInfoScreen(): JSX.Element {
 
   useLayoutOptions({ textStart: true });
 
+  const paymentNotice = paymentError ?? (reviewed.again && preparedAgainText(translate, reviewed.again));
+
+  // In the place of the payment button while the payment may be on its way: it sends nothing. One click asks the DFX API
+  // once whether the sale arrived and, where wallet-api's row of the payment can be read, reads that row once: the live
+  // version it raises is the question of both.
+  const checkAgain = (
+    <div className="pt-2 w-full leading-none">
+      <StyledButton
+        width={StyledButtonWidth.FULL}
+        label={translate('screens/home', 'Check again')}
+        onClick={() => (readsRow ? publishLiveVersion() : askForSale())}
+        caps={false}
+        className="mt-4"
+        color={StyledButtonColor.STURDY_WHITE}
+        isLoading={saleQuestions > 0}
+      />
+    </div>
+  );
+
   return (
     <>
       {showsCompletion && confirmedPaymentInfo ? (
@@ -524,9 +647,24 @@ export default function SellInfoScreen(): JSX.Element {
           paymentInfo={confirmedPaymentInfo}
           navigateOnClose={false}
           txId={sellTxId}
-          notFinal={!cancelled && sentNotFinal(sentPayment)}
+          notFinal={notFinal}
           cancelled={cancelled}
+          onClosed={forgetCompleted}
         />
+      ) : restored ? (
+        // No address and no payment button: the payment noted before the page was loaded may be out.
+        <StyledVerticalStack gap={4} full>
+          <div role="alert" className="text-left text-dfxBlue-800" data-testid="sell-info-open-payment">
+            <p className="text-base font-bold">{translate('screens/home', PAYMENT_MAY_HAVE_BEEN_SENT)}</p>
+            <p>
+              {`${Utils.formatAmountCrypto(restored.order.amount)} ${restored.order.asset.name} → ${Utils.formatAmount(
+                restored.order.estimatedAmount,
+              )} ${restored.order.currency.name}`}
+            </p>
+            {!passkey?.keys && <p>{translate('screens/sell', OPEN_SALE_WALLET_HINT)}</p>}
+          </div>
+          {checkAgain}
+        </StyledVerticalStack>
       ) : errorMessage ? (
         <StyledVerticalStack center className="text-center">
           <ErrorHint message={errorMessage} />
@@ -644,29 +782,14 @@ export default function SellInfoScreen(): JSX.Element {
                     />
                   </div>
                 )}
-                {/* In the place of the payment button while the payment may be on its way: it sends nothing. One
-                    click asks the DFX API once whether the sale arrived and, where wallet-api's row of the payment can be
-                    read, reads that row once: the live version it raises is the question of both. */}
-                {paymentMayBeSent && (
-                  <div className="pt-2 w-full leading-none">
-                    <StyledButton
-                      width={StyledButtonWidth.FULL}
-                      label={translate('screens/home', 'Check again')}
-                      onClick={() => (readsRow ? publishLiveVersion() : askForSale())}
-                      caps={false}
-                      className="mt-4"
-                      color={StyledButtonColor.STURDY_WHITE}
-                      isLoading={saleQuestions > 0}
-                    />
-                  </div>
-                )}
-                {paymentError && (
+                {paymentMayBeSent && checkAgain}
+                {paymentNotice && (
                   <p
                     role="alert"
                     className="pt-2 w-full text-left text-dfxRed-150"
                     data-testid="sell-info-payment-error"
                   >
-                    {paymentError}
+                    {paymentNotice}
                   </p>
                 )}
               </>

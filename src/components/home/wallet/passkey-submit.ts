@@ -241,6 +241,26 @@ function paidTxid(answer: unknown, prepare: { txid?: unknown }): string {
   return (named?.replacedBy as string | undefined) ?? (typeof prepare.txid === 'string' ? prepare.txid : '');
 }
 
+// What wallet-api's outcome of a prepared payment says: its transaction once it was sent, or that nothing was ever sent
+// and nothing can be any more. Neither while that is not known: no answer, or a state that leaves it open.
+export interface PreparedOutcome {
+  txid?: string;
+  unsent?: boolean;
+}
+
+export async function preparedOutcome(
+  sender: Pick<KeptPaymentSender<never, never>, 'outcome'>,
+  prepareId: string,
+): Promise<PreparedOutcome> {
+  try {
+    return { txid: (await sender.outcome(prepareId)).txid };
+  } catch (error) {
+    const code = (error as { code?: unknown } | null)?.code;
+    if (code === PAID_OUTCOME) return { txid: paidTxid(error, {}) || undefined };
+    return typeof code === 'string' && NOT_SENT_OUTCOMES.has(code) ? { unsent: true } : {};
+  }
+}
+
 // The final refusal of a kept payment whose outcome names its end: `submit-refused` with wallet-api's refusal (its code,
 // its sentence, never retryable) and the answer as its cause, as BitcoinSend reports a final refusal, so every page
 // ends the payment. A wallet-api that sends no sentence gets the app's "The payment was not sent. Please start it

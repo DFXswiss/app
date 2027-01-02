@@ -2560,6 +2560,7 @@
     "Transaction failed. Click Retry to see the deposit address for manual transfer.": "Échec de la transaction. Cliquez sur Réessayer pour voir l'adresse de dépôt pour un transfert manuel.",
     "The payment from your wallet failed. Please try again.": "Le paiement depuis votre wallet a échoué. Veuillez réessayer.",
     "The payment for this sale had to be stopped. Nothing was sent. Check the sale and confirm it again.": "Le paiement de cette vente a dû être arrêté. Rien n’a été envoyé. Vérifiez la vente et confirmez-la à nouveau.",
+    "Please do not pay again. Open your DFX Web Wallet to see whether this payment was sent, then come back to this page.": "Veuillez ne pas payer à nouveau. Ouvrez votre DFX Web Wallet pour voir si ce paiement a été envoyé, puis revenez sur cette page.",
     "The offer for this sale changed. Nothing was sent. Check it and confirm again.": "L’offre pour cette vente a changé. Rien n’a été envoyé. Vérifiez-la et confirmez à nouveau.",
     "Selling from this wallet is not available yet.": "La vente depuis ce wallet n'est pas encore disponible.",
     "Your wallet sends {{amount}} {{asset}} to DFX when you confirm. DFX pays the proceeds out to your IBAN {{iban}} in {{currency}}.": "Votre wallet envoie {{amount}} {{asset}} à DFX dès que vous confirmez. DFX verse le produit sur votre IBAN {{iban}} en {{currency}}.",

@@ -54,6 +54,7 @@ import {
 } from '../hooks/fiat-balance.hook';
 import { useLayoutOptions } from '../hooks/layout-config.hook';
 import { useNavigation } from '../hooks/navigation.hook';
+import { preparedAgainText, useReviewedPayment } from '../hooks/reviewed-payment.hook';
 import { useTxHelper } from '../hooks/tx-helper.hook';
 import { mapWalletErrorMessage, PENDING_WALLET_REQUEST_HINT } from '../util/pending-wallet-request';
 import { compareSale, SALE_QUOTE_CHANGED, salePrepareEnded, shownSale } from '../util/sell-failure';
@@ -674,7 +675,11 @@ function SellPanel({ currency }: PanelProps): JSX.Element {
   const saleCurrency = restored?.currency ?? currency;
   const shownError = paymentError ?? kept?.failure;
 
+  // A payment that had to be prepared again waits here for the customer's confirmation of its fee.
+  const reviewed = useReviewedPayment();
+
   function backToForm(): void {
+    reviewed.drop();
     order.reset();
     setRestored(undefined);
     setPaymentError(undefined);
@@ -704,6 +709,8 @@ function SellPanel({ currency }: PanelProps): JSX.Element {
         const compared = compareSale(newest, shownSale(sale, { account: undefined }));
         const answer = compared === 'same' && newest.currency.name !== saleCurrency ? 'other' : compared;
         if (answer !== 'same') {
+          // A payment that waits for its confirmation was prepared for the sale shown before.
+          reviewed.drop();
           if (answer === 'other') {
             backToForm();
           } else {
@@ -714,7 +721,16 @@ function SellPanel({ currency }: PanelProps): JSX.Element {
           return;
         }
       }
-      const txid = kept ? await resubmitSellPayment(kept.failure) : await sendTransaction(transfer);
+      const txid = kept
+        ? await resubmitSellPayment(kept.failure)
+        : activeWallet === WalletType.PASSKEY
+          ? await reviewed.pay(sale, (review) => sendTransaction(transfer, { review }))
+          : await sendTransaction(transfer);
+      // The payment had to be prepared again: the page shows its fee, and the next click confirms exactly it.
+      if (txid === undefined) {
+        setPaymentError(undefined);
+        return;
+      }
       setKept(undefined);
       setPaymentError(undefined);
       setPaid(txid);
@@ -731,6 +747,7 @@ function SellPanel({ currency }: PanelProps): JSX.Element {
         );
         setPaymentError(undefined);
       } else {
+        reviewed.noteEnded(caught);
         // A payment wallet-api refused for good sent nothing: it is no longer kept. Without a submit code nothing was
         // signed, or the kept payment got no answer and stays kept.
         if (submitFailureCode(caught)) setKept(undefined);
@@ -857,6 +874,11 @@ function SellPanel({ currency }: PanelProps): JSX.Element {
         </div>
         {changedNote}
         {quoteFailure && <FailureView failure={quoteFailure} />}
+        {reviewed.again && (
+          <p role="alert" className="text-dfxBlue-800" data-testid="fiat-sell-prepared-again">
+            {preparedAgainText(translate, reviewed.again)}
+          </p>
+        )}
         {shownError !== undefined && (
           <StyledVerticalStack gap={2} full>
             <ErrorHint message={walletPaymentText(shownError, translate)} />

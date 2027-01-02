@@ -376,7 +376,7 @@ describe('useSellPayment', () => {
       externalTransactionId: 'ext-1',
       exactPrice: true,
     });
-    expect(mockSend).toHaveBeenCalledWith(newest);
+    expect(mockSend).toHaveBeenCalledWith(newest, { review: expect.anything() });
     expect(result.current.confirmedPaymentInfo).toBe(newest);
     expect(onRequote).not.toHaveBeenCalled();
   });
@@ -496,7 +496,7 @@ describe('useSellPayment', () => {
       running = result.current.pay(ORDER, ACCOUNT as never, CHF as never);
     });
     expect(mockUpdateAccount).toHaveBeenCalledWith(5, { preferredCurrency: CHF });
-    expect(mockSend).toHaveBeenCalledWith(ORDER);
+    expect(mockSend).toHaveBeenCalledWith(ORDER, { review: expect.anything() });
     expect(result.current.isProcessing).toBe(true);
     expect(onBusy).toHaveBeenLastCalledWith(true);
     let outcome: unknown;
@@ -594,7 +594,7 @@ describe('useSellPayment', () => {
 
       await act(async () => void (await result.current.pay(ORDER, ACCOUNT as never, CHF as never)));
       expect(mockFollowed.txid).toBe('txid');
-      expect(mockSend).toHaveBeenCalledWith(ORDER);
+      expect(mockSend).toHaveBeenCalledWith(ORDER, { review: expect.anything() });
       expect(evmPay).toHaveBeenCalledTimes(1);
     });
 
