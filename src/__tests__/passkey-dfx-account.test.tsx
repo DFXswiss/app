@@ -70,6 +70,7 @@ const mockReplacesStored = jest.fn();
 import { LoginMessageMismatchError } from '@dfx.swiss/wallet';
 import { renderHook } from '@testing-library/react';
 import { AddToAccountRefused, type AddToAccountRefusal } from '../util/login-address.util';
+import { StoredSessionChanged } from '../util/stored-session';
 import { forgetFailedAdd } from '../components/home/wallet/passkey-account-question';
 import {
   DFX_LOGIN_INDEX,
@@ -658,6 +659,28 @@ describe('usePasskeyDfxAccount', () => {
     expect(mockLogin).toHaveBeenCalledTimes(1);
     expect(mockLogin.mock.calls[0][6]).toBe(true);
     expect(mockLogin.mock.calls[0][8]).toBe(true);
+  });
+
+  // The wallet context sent nothing, because another account signed in on this device while the sign-in was prepared.
+  it.each([false, true])(
+    'ends as not confirmed when the stored session changed during the sign-in (replacing confirmed: %s)',
+    async (confirmed) => {
+      mockReplacesStored.mockReturnValue(confirmed);
+      mockLogin.mockRejectedValue(new StoredSessionChanged());
+      const { result } = renderHook(() => usePasskeyDfxAccount(true));
+
+      await expect(result.current.connect(keys, confirmed)).rejects.toBeInstanceOf(DfxReplaceNotConfirmed);
+      expect(mockLogin).toHaveBeenCalledTimes(1);
+      // no sign-in carried the invitation, so it stays due
+      expect(result.current.invitationPending).toBe(true);
+    },
+  );
+
+  it('passes every other failure of the sign-in on as it is', async () => {
+    const failure = new Error('offline');
+    mockLogin.mockRejectedValue(failure);
+    const { result } = renderHook(() => usePasskeyDfxAccount());
+    await expect(result.current.connect(keys, false)).rejects.toBe(failure);
   });
 
   it("does not ask over the wallet's own session in this tab unless an invitation is due", async () => {

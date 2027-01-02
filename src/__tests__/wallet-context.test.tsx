@@ -153,6 +153,7 @@ import { setOpenPasskey } from '../components/home/wallet/passkey-session';
 import { FeatureFlags } from '../config/feature-flags';
 import { setInviteSwitches } from '../util/invite-switches';
 import { supportsBlockchain, useWalletContext, WalletContextProvider, WalletType } from '../contexts/wallet.context';
+import { StoredSessionChanged } from '../util/stored-session';
 import { prepareUrlLogin, takeReplacedSession } from '../util/url-login';
 
 const router = { navigate: mockNavigate } as unknown as Router;
@@ -1628,6 +1629,84 @@ describe('WalletContextProvider public API', () => {
         await expect(sent(passkeyWithoutSession)).resolves.toEqual({ wallet: 'Partner', walletType: 'WebWallet' });
         expect(mockRequestLoginProof).toHaveBeenCalledTimes(1);
         expect(sentSignature()).toBeUndefined();
+      });
+
+      describe('while another tab signs in', () => {
+        const ACTIVE_WALLET_KEY = 'dfx.srv.activeWallet';
+        const store = (token: string, wallet: string) => {
+          localStorage.setItem(SESSION_KEY, token);
+          localStorage.setItem(ACTIVE_WALLET_KEY, wallet);
+        };
+        // the waits of a sign-in before its request: each runs `change` and then answers as before
+        const WAITS: [string, (change: () => void) => void][] = [
+          ['the login text', (change) => mockGetSignInfo.mockImplementation(async () => (change(), SIGNAL))],
+          [
+            'the confirmation',
+            (change) => mockRequestLoginProof.mockImplementation(async () => (change(), { signature: SIGNATURE })),
+          ],
+          [
+            'the key of an invite',
+            (change) => {
+              setInviteSwitches({ invitation: true, pendingInvite: true });
+              mockInviteKeyForSignIn.mockImplementation(async () => (change(), undefined));
+            },
+          ],
+        ];
+
+        beforeEach(() => {
+          mockJwtDecode.mockImplementation((token: string) =>
+            token.startsWith('own') ? { address: 'bc1q-login' } : { account: 7 },
+          );
+        });
+
+        afterEach(() => {
+          localStorage.removeItem(SESSION_KEY);
+          localStorage.removeItem(ACTIVE_WALLET_KEY);
+        });
+
+        describe.each(WAITS)('during the wait for %s', (_wait, during) => {
+          it.each([
+            ['the first sign-in', passkey, undefined],
+            ['a sign-in that replaces a session', passkeyWithoutSession, 'replaced-session'],
+          ])("%s sends nothing and leaves the other account's session", async (_login, login, started) => {
+            if (started) store(started, 'Mail');
+            during(() => store('other-session', 'Mail'));
+            const { result } = await ready();
+            mockStoredWalletRemove.mockClear();
+
+            await act(async () => {
+              await expect(login(result.current.login)).rejects.toBeInstanceOf(StoredSessionChanged);
+            });
+
+            expect(mockAuthenticate).not.toHaveBeenCalled();
+            expect(mockAuthenticateWithChallenge).not.toHaveBeenCalled();
+            expect(mockUpdateSession).not.toHaveBeenCalled();
+            expect(mockLogout).not.toHaveBeenCalled();
+            expect(mockStoredWalletSet).not.toHaveBeenCalled();
+            expect(mockStoredWalletRemove).not.toHaveBeenCalled();
+            expect(localStorage.getItem(SESSION_KEY)).toBe('other-session');
+          });
+
+          it("goes on over the wallet's own session", async () => {
+            during(() => store('own-session', 'Passkey'));
+            await sent(passkey);
+            expect(mockAuthenticate).toHaveBeenCalledTimes(1);
+          });
+        });
+
+        it('a request that fails restores no older session over the newer one', async () => {
+          store('own-session', 'Passkey');
+          mockAuthenticate.mockImplementation(async () => {
+            store('other-session', 'Mail');
+            throw new Error('offline');
+          });
+          const { result } = await ready();
+
+          await act(async () => {
+            await expect(passkey(result.current.login)).rejects.toThrow('offline');
+          });
+          expect(mockUpdateSession).not.toHaveBeenCalled();
+        });
       });
 
       it.each([

@@ -2403,6 +2403,10 @@ einem Testnetz, bietet sie kein EVM-Asset an, denn die angebotenen EVM-Netze sin
   (`passkey-address-proof.ts`). Das gilt für jede Anmeldung mit der Bitcoin-Adresse: die erste, die gewöhnliche, die, die
   die Adresse einem Konto hinzufügt, und die, die eine Sitzung ersetzt oder die eigene erneuert. Einen Anmeldetext mit
   dem Titel dieses Textes oder dem des Spark-Nachweises signiert die Wallet nicht.
+- **Die Sitzung bleibt die vom Anfang:** Unmittelbar vor `POST /v1/auth` prüft die Wallet, ob auf dem Gerät noch die
+  DFX-Sitzung gespeichert ist, mit der die Anmeldung begann. Hat sich inzwischen ein anderes Konto angemeldet, etwa in
+  einem zweiten Tab, schickt sie nichts und lässt dessen Sitzung stehen; die nächste Anmeldung fragt wie gewohnt, ob sie
+  sie ersetzen soll (`keepsStoredSession` in `src/util/stored-session.ts`).
 - **Die EVM-Adresse gehört schon zu einem anderen DFX-Konto:** Die DFX API lehnt mit 409 ab und führt nichts zusammen. Die
   Seite zeigt **The EVM address of this wallet already belongs to another DFX account. Nothing was changed. Choose
   Bitcoin, or contact DFX support.** Bitcoin lässt sich weiter handeln. Die Wallet meldet sich nie von selbst am

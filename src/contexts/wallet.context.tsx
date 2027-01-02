@@ -18,7 +18,7 @@ import { markInviteDelivered } from '../util/invite-delivery';
 import { isPendingInviteOn } from '../util/invite-switches';
 import { AddToAccount } from '../util/login-address.util';
 import { storageGet } from '../util/safe-storage';
-import { storedSessionReplacedBy } from '../util/stored-session';
+import { keepsStoredSession, storedSessionReplacedBy, storedSessionToken } from '../util/stored-session';
 import { ReplacedSession, checkLinkSession, installLinkSessionCheck, takeReplacedSession } from '../util/url-login';
 import { takesWalletProof, webWalletType } from '../util/wallet-type-capability.util';
 import { type SignInParams, useAppHandlingContext } from './app-handling.context';
@@ -440,7 +440,11 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
     withoutSession?: boolean,
     addTo?: AddToAccount,
   ): Promise<void> {
-    const previousSession = wallet === WalletType.PASSKEY ? storageGet('localStorage', SESSION_KEY) : undefined;
+    const previousSession = wallet === WalletType.PASSKEY ? storedSessionToken() : undefined;
+    // The passkey wallet asked the customer about the session stored at this moment: its request goes out only while no
+    // other account signed in on this device since. A sign-in with `addTo` checks its account itself at that point.
+    const checkSession =
+      wallet === WalletType.PASSKEY && !addTo ? () => keepsStoredSession(previousSession, wallet, address) : undefined;
     const step = <T,>(phase: WalletLoginPhase, task: () => Promise<T>): Promise<T> =>
       steps ? steps.run(phase, task) : task();
     try {
@@ -472,6 +476,7 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
           addTo,
           webWallet,
           walletSignature,
+          checkSession,
         ),
       );
     } catch (e) {
@@ -485,11 +490,11 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
       // The SDK drops the current token itself when /auth answers 401 for it; restoring it in the same tick
       // keeps the session (React applies both updates together), so the wallet does not lock either.
       // A sign-in with `addTo` never drops the session, and it may have failed because the customer changed it: nothing
-      // is restored over the newer state.
+      // is restored over the newer state, nor over a session another tab stored since the sign-in started.
       if (wallet !== WalletType.PASSKEY) {
         api.logout();
         setWallet();
-      } else if (previousSession && !addTo) {
+      } else if (previousSession && !addTo && (storedSessionToken() ?? previousSession) === previousSession) {
         updateSession(previousSession);
       }
 
@@ -523,6 +528,7 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
     addTo?: AddToAccount,
     webWallet?: AuthWalletType,
     walletSignature?: string,
+    checkSession?: () => void,
   ): Promise<string> {
     let authWallet = webWallet ?? (wallet && WalletTypeMap[wallet]);
 
@@ -567,6 +573,8 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
     // that ended before the API answered is never written. A sign-in `withoutSession` takes it too: the SDK's sign-in
     // always sends the current session. One with `addTo` takes it as well: the SDK's sign-in cannot name the account.
     let session: string;
+    // After the last wait: both calls below read the session they send in the same turn, so none can come in between.
+    checkSession?.();
     if (!challenge && !sentInviteKey && !steps && !withoutSession && !addTo) {
       session = await api.authenticate(
         address,

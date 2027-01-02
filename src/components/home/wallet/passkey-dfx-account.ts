@@ -4,6 +4,7 @@ import { useRef } from 'react';
 import { WalletType, useWalletContext } from '../../../contexts/wallet.context';
 import { useLoginAddress, type OpenAccount } from '../../../hooks/login-address.hook';
 import { AddToAccountRefused, type AddToAccountRefusal } from '../../../util/login-address.util';
+import { StoredSessionChanged } from '../../../util/stored-session';
 import {
   ADD_SESSION_CHANGED,
   failedAdd,
@@ -52,8 +53,8 @@ export const LOGIN_PATH = 'auth';
 
 // connect() refused to replace the DFX session of another account without the customer's yes. The wallet asks before
 // every such sign-in (passkey-desk.tsx: connectDfx, and renewDfx of the support pages), so it meets this only when
-// another tab signed in between the question and the sign-in: connectDfx then stops quietly, and the support's step
-// shows its failure, as after Cancel.
+// another tab signed in between the question and the request of the sign-in: connectDfx then stops quietly, and the
+// support's step shows its failure, as after Cancel.
 export class DfxReplaceNotConfirmed extends Error {
   constructor() {
     super('The DFX session of another account was not replaced: the customer did not confirm it.');
@@ -281,20 +282,26 @@ export function usePasskeyDfxAccount(invitation = false): PasskeyDfxAccount {
     // the caller stops (fails closed) instead of going on as after a sign-in.
     if (replaces && !replaceConfirmed) throw new DfxReplaceNotConfirmed();
     const sign = loginSigner(keys, address);
-    await login(
-      WalletType.PASSKEY,
-      address,
-      Blockchain.BITCOIN,
-      // the login text of this address, whatever address the callback names
-      (_address, message) => sign(message),
-      undefined,
-      undefined,
-      replaces,
-      undefined,
-      // A sign-in that replaces a session or renews the wallet's own goes without the session the SDK holds: with it, the
-      // DFX API adds a new address to that session's account (another person's, or the merged one).
-      replaces || renew,
-    );
+    try {
+      await login(
+        WalletType.PASSKEY,
+        address,
+        Blockchain.BITCOIN,
+        // the login text of this address, whatever address the callback names
+        (_address, message) => sign(message),
+        undefined,
+        undefined,
+        replaces,
+        undefined,
+        // A sign-in that replaces a session or renews the wallet's own goes without the session the SDK holds: with it,
+        // the DFX API adds a new address to that session's account (another person's, or the merged one).
+        replaces || renew,
+      );
+    } catch (error) {
+      // Another account signed in on this device meanwhile: nothing was sent, and the customer was not asked about it.
+      if (error instanceof StoredSessionChanged) throw new DfxReplaceNotConfirmed();
+      throw error;
+    }
     if (due) invitationCarried.current = true;
     forgetFailedAdd(address);
   }
