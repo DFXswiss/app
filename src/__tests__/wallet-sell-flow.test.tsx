@@ -7,7 +7,7 @@ const mockSetBack = jest.fn();
 let mockPageStep: { report: jest.Mock; setBack: jest.Mock } | undefined;
 let mockIsComplete = false;
 let mockLikelyReturn = false;
-let mockOpenPasskey: { email?: { address?: string }; token?: string } | undefined;
+let mockOpenPasskey: { email?: { address?: string }; token?: string; keys?: object; password?: object } | undefined;
 
 jest.mock('@dfx.swiss/react', () => ({
   Blockchain: { BITCOIN: 'Bitcoin', ETHEREUM: 'Ethereum', BASE: 'Base' },
@@ -1956,10 +1956,16 @@ describe('WalletSellFlow for an EVM asset', () => {
 
   // The state is matched by the payment's transaction alone: it needs no key, so an account with a passkey (PRF) and
   // one with e-mail and password get the same.
-  it.each([
-    ['a passkey (PRF)', { token: 'session' }],
-    ['e-mail and password', { token: 'session', email: { address: 'person@example.com' } }],
-  ])(
+  // Both sessions hold the key ring of their words; the password session holds its password wallet beside it.
+  const keys = { wipe: jest.fn() };
+  const SESSIONS: [string, NonNullable<typeof mockOpenPasskey>][] = [
+    ['a passkey (PRF)', { token: 'session', keys }],
+    [
+      'e-mail and password',
+      { token: 'session', keys, password: { unlocked: true }, email: { address: 'person@example.com' } },
+    ],
+  ];
+  it.each(SESSIONS)(
     'shows the state of one payment never for another, in a session of %s: a new payment starts with the general title',
     async (_name, session) => {
       mockOpenPasskey = session;
@@ -1992,7 +1998,7 @@ describe('WalletSellFlow for an EVM asset', () => {
 
   // The same return with the live updates of the open wallet and their event stream running beside the confirmation,
   // as in the wallet.
-  describe('with the live updates of the open wallet and their event stream', () => {
+  describe.each(SESSIONS)('with the live updates and the event stream of a session of %s', (_name, session) => {
     interface Handlers {
       signal: AbortSignal;
       onOpen: () => void;
@@ -2007,13 +2013,10 @@ describe('WalletSellFlow for an EVM asset', () => {
       act(async () => {
         jest.advanceTimersByTime(ms);
       });
+    // wallet-api answered the newest stream: it is open, and no event has come yet.
+    const opened = () => act(async () => streams[streams.length - 1].onOpen());
     // wallet-api's first event of every stream, also of the one the returned network opens.
-    const ready = () =>
-      act(async () => {
-        const stream = streams[streams.length - 1];
-        stream.onOpen();
-        stream.onEvent({ event: 'ready', data: '{}' });
-      });
+    const ready = () => act(async () => streams[streams.length - 1].onEvent({ event: 'ready', data: '{}' }));
 
     beforeEach(() => {
       jest.useFakeTimers();
@@ -2024,7 +2027,7 @@ describe('WalletSellFlow for an EVM asset', () => {
         return new Promise<void>((resolve) => handlers.signal.addEventListener('abort', () => resolve()));
       });
       FeatureFlags.walletLiveUpdates = true;
-      mockOpenPasskey = { token: 'session' };
+      mockOpenPasskey = session;
       stop = startLiveUpdates('session', true);
     });
     afterEach(() => {
@@ -2063,6 +2066,7 @@ describe('WalletSellFlow for an EVM asset', () => {
         window.dispatchEvent(new Event('pageshow'));
       });
       expect(streams).toHaveLength(2);
+      await opened();
       await ready();
       expect(mockTrade.payments.status).toHaveBeenCalledTimes(1);
       await advance(LIVE_DEBOUNCE_MS - 1);
@@ -2084,11 +2088,17 @@ describe('WalletSellFlow for an EVM asset', () => {
         window.dispatchEvent(new Event('online'));
       });
       expect(streams).toHaveLength(2);
+      // The stream is open before the read of the return, and its first event has not come.
+      await opened();
+      expect(mockTrade.payments.status).toHaveBeenCalledTimes(1);
       await advance(LIVE_DEBOUNCE_MS);
       expect(mockTrade.payments.status).toHaveBeenCalledTimes(2);
       await returned.answer('broadcast');
       expect(doneTitle()).toHaveTextContent('Sale waits for confirmation');
-      // The stream opens late: what it missed until then comes with a load of its own.
+      // No further read follows while the first event has not come.
+      await advance(LIVE_DEBOUNCE_MS * 2);
+      expect(mockTrade.payments.status).toHaveBeenCalledTimes(2);
+      // The first event comes late: what the stream missed until then comes with a load of its own.
       const caughtUp = heldRead();
       await ready();
       await advance(LIVE_DEBOUNCE_MS - 1);
