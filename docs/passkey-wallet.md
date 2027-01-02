@@ -1106,15 +1106,24 @@ zurück, solange die Spark-Sitzung nicht läuft oder die Seite verborgen oder of
 Sitzung läuft und die Seite wieder sichtbar und online ist. Die Wiederholung endet, sobald ein neueres Lesen derselben
 Seite geantwortet hat oder die Wallet geschlossen ist; bei geschlossener Wallet beginnt auch keine. Pause und
 Zurückhalten gelten nur für die Wiederholung nach der Uhr: Liest die Wallet währenddessen neu, etwa auf ein Ereignis,
-fragt sie die ältere Seite sofort mit einer eigenen Anfrage an. Diese ersetzt alles, was für die Seite noch aussteht:
-eine wartende oder zurückgehaltene Wiederholung ebenso wie eine Anfrage, die noch unterwegs ist. So wartet ein
-geänderter Status einer älteren Zahlung weder auf die Pause noch auf eine früher gestellte Anfrage, auch nicht auf eine,
-die nie antwortet. Je Seite zählt nur die neueste Anfrage: Was eine ältere antwortet oder wie sie scheitert, erreicht
-niemanden, beginnt keine Wiederholung und lässt die Wallet nicht neu lesen. Abbrechen lässt sich eine ältere Anfrage
-nicht, sie läuft von selbst aus. Die Antwort der neuesten Anfrage vergleicht die Wallet mit dem, was sie für die Seite
-zuletzt zeigte, und liest nur dann einmal mehr, wenn die Antwort etwas anderes sagt oder inzwischen die neueste Seite
-neu gelesen wurde. Schlägt die neueste Anfrage fehl, folgt die nächste Wiederholung nach der nächsten, verdoppelten
-Pause; die Fehlschläge der Seite zählen weiter, bis eine Anfrage antwortet.
+und ist für die Seite keine Anfrage unterwegs, fragt sie die ältere Seite sofort an; diese Anfrage ersetzt eine wartende
+oder zurückgehaltene Wiederholung. So wartet ein geänderter Status einer älteren Zahlung nie auf die Pause.
+
+Je ältere Seite sind höchstens zwei Anfragen unterwegs. Eine Anfrage lässt sich nicht abbrechen, darum ersetzt die Wallet
+keine. Liest die Wallet neu, während eine Anfrage unterwegs ist, stellt sie keine zweite daneben und merkt sich nur, dass
+nach dieser Anfrage gelesen wurde: Die Anfrage wurde vor dem Lesen gestellt und kann den Stand davor melden. Sobald sie
+geantwortet hat oder gescheitert ist, fragt die Wallet die Seite darum sofort noch einmal an, einmal je gemerktem Lesen,
+wie oft auch immer inzwischen gelesen wurde. Ist eine Anfrage eine Sekunde nach ihrem Absenden noch unterwegs und wurde
+seither gelesen, stellt die Wallet eine zweite daneben: So wartet ein Ereignis nicht auf eine Anfrage, die nicht
+antwortet. Sind zwei unterwegs, merkt sich die Wallet ein weiteres Lesen nur.
+
+Eine Antwort zählt, solange keine später gestellte Anfrage derselben Seite schon geantwortet hat. Die Wallet vergleicht
+sie mit dem, was sie für die Seite zuletzt zeigte, und liest nur dann einmal mehr, wenn die Antwort etwas anderes sagt.
+Eine Antwort, die zeigt, was schon steht, löst nichts aus; so nährt keine Reihe von Lesevorgängen sich selbst. Wurde
+inzwischen die neueste Seite neu gelesen, stammt die Antwort aus der Liste davor und wird nicht übernommen: Folgte
+darauf ein Lesen dieser Seite oder ist eine später gestellte Anfrage unterwegs, meldet deren Antwort den Stand; sonst
+liest die Wallet einmal mehr. Scheitert eine Anfrage, ohne dass eine andere für die Seite unterwegs ist oder ein Lesen
+gemerkt wurde, folgt die Wiederholung nach der nächsten, verdoppelten Pause; nach einer Antwort beginnt die Zählung neu.
 
 Bekannter Mangel: Dieses Lesen nach Zeitplan verletzt die
 [harte Regel zu Ereignissen](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based).
