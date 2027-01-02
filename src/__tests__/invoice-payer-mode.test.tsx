@@ -1,7 +1,8 @@
-// Unit tests of /invoice for the person who pays (switch invoicePayerMode, `?pay=1`), in both positions of the switch.
+// Unit tests of /invoice for the person who pays (switch invoicePayerMode, `?pay=1`), in both positions of the switch,
+// and of the code and the link of the merchant's page when answers arrive late.
 // The page, its form, its fields, the debounce, the router and useNavigation are the real ones; the answers of the API
-// are made here. They do not claim to cover the website function: its real test, from /invoice to /pl against the API,
-// is in e2e-stack/specs/payment-links.spec.ts.
+// are made here, and the QR code is written as the text it holds. They do not claim to cover the website function: its
+// real tests, from /invoice to /pl and for Copy Link against the API, are in e2e-stack/specs/payment-links.spec.ts.
 
 const mockGetPaymentRecipient = jest.fn();
 const mockGetInvoicePayment = jest.fn();
@@ -26,6 +27,13 @@ const mockTitles: (string | undefined)[] = [];
 jest.mock('src/hooks/layout-config.hook', () => ({
   useLayoutOptions: ({ title }: { title?: string }) => mockTitles.push(title),
 }));
+jest.mock('src/components/payment/qr-code', () => ({
+  QrBasic: ({ data, isLoading }: { data: string; isLoading?: boolean }) => (
+    <p data-testid="code">{isLoading ? 'waiting' : data}</p>
+  ),
+}));
+const mockCopy = jest.fn();
+jest.mock('copy-to-clipboard', () => ({ __esModule: true, default: (text: string) => mockCopy(text) }));
 
 import { PaymentLinksUrl } from '@dfx.swiss/core';
 import { act, fireEvent, render, screen } from '@testing-library/react';
@@ -105,6 +113,7 @@ beforeEach(() => {
   process.env.REACT_APP_PUBLIC_URL = 'https://app.example.com';
   FeatureFlags.invoicePayerMode = true;
   mockTitles.length = 0;
+  mockCopy.mockReset();
   mockGetPaymentRecipient.mockReset().mockResolvedValue({ currency: { name: 'CHF' } });
   mockGetInvoicePayment.mockReset().mockResolvedValue({ quote: {} });
 });
@@ -555,13 +564,6 @@ describe('answers that no longer match the form', () => {
     await settle();
   });
 
-  it('keeps the check mark, the currency and the fields of the merchant page while another recipient is typed', async () => {
-    await openChecked('?recipient=shop');
-    type('John Doe', 'other');
-    expect(screen.getByText('CHF')).toBeInTheDocument();
-    expect(screen.getByPlaceholderText('Invoice ID')).toBeEnabled();
-  });
-
   it('starts over when another printed code opens on the same page', async () => {
     const { router } = await openChecked('?recipient=first&pay=1');
     await fillInvoice();
@@ -592,14 +594,12 @@ describe('answers that no longer match the form', () => {
     expect(mockGetInvoicePayment).toHaveBeenCalledTimes(1);
   });
 
-  it('leaves the link of the merchant open while a new value is typed, as before', async () => {
+  it('checks values again for the merchant who returns to them after other ones were checked, as before', async () => {
     await openChecked('?recipient=shop');
     type('Invoice ID', 'INV-1');
     type('Amount', '12.5');
     await settle();
-
     type('Amount', '13');
-    expect(screen.getByRole('button', { name: 'Open invoice' })).toBeEnabled();
     await settle();
     expect(mockGetInvoicePayment).toHaveBeenCalledTimes(2);
 
@@ -677,14 +677,17 @@ describe('answers that no longer match the form', () => {
     expect(spinner(container)).not.toBeInTheDocument();
   });
 
-  it('stops the spinner of the merchant once the field is empty', async () => {
-    const { container } = await openChecked('?pay=1');
+  it.each([
+    ['payer', '?pay=1', 'Merchant'],
+    ['merchant', '', 'John Doe'],
+  ])('stops the spinner of the lookup on the page of the %s once the field is empty', async (_name, search, field) => {
+    const { container } = await openChecked(search);
     openAnswer(mockGetPaymentRecipient);
-    type('Merchant', 'first');
+    type(field, 'first');
     await settle();
     expect(spinner(container)).toBeInTheDocument();
 
-    type('Merchant', '');
+    type(field, '');
     await settle();
     expect(spinner(container)).not.toBeInTheDocument();
   });
@@ -847,5 +850,166 @@ describe('answers that no longer match the form', () => {
 
     expect(screen.queryByRole('img', { name: 'Merchant found' })).not.toBeInTheDocument();
     expect(screen.getByPlaceholderText('Invoice number')).toBeDisabled();
+  });
+});
+
+describe('the code and the link of the merchant belong to the entries shown', () => {
+  const copyButton = () => screen.getByRole('button', { name: 'Copy Link' });
+  const openButton = () => screen.getByRole('button', { name: 'Open invoice' });
+  const code = () => screen.getByTestId('code').textContent ?? '';
+
+  function valuesOf(link: string): (string | null)[] {
+    const params = new URL(link).searchParams;
+    return [params.get('route'), params.get('message'), params.get('amount')];
+  }
+
+  async function fillEntries(invoiceId: string, amount: string): Promise<void> {
+    type('Invoice ID', invoiceId);
+    type('Amount', amount);
+    await settle();
+  }
+
+  function expectLinkOf(...values: string[]): void {
+    expect(valuesOf(code())).toEqual(values);
+    mockCopy.mockClear();
+    fireEvent.click(copyButton());
+    expect(mockCopy.mock.calls.map(([link]) => valuesOf(link))).toEqual([values]);
+    expect(openButton()).toBeEnabled();
+  }
+
+  function expectWaiting(): void {
+    expect(code()).toBe('waiting');
+    expect(copyButton()).toBeDisabled();
+    mockCopy.mockClear();
+    fireEvent.click(copyButton());
+    expect(mockCopy).not.toHaveBeenCalled();
+    expect(openButton()).toBeDisabled();
+  }
+
+  const CHANGES: [string, string, string[]][] = [
+    ['John Doe', 'other', ['other', 'INV-2', '3']],
+    ['Invoice ID', 'INV-2', ['shop', 'INV-2', '12.5']],
+    ['Amount', '13', ['shop', 'INV-1', '13']],
+  ];
+
+  it.each([
+    ['a quote', (answer: Answer) => answer.resolve({ quote: {} })],
+    ['an answer without a quote', (answer: Answer) => answer.resolve({ message: 'No quote' })],
+    ['a failure', (answer: Answer) => answer.reject({ statusCode: 503, message: 'No answer' })],
+  ])('keeps the newest link when %s for older entries arrives last', async (_name, arrive) => {
+    await openChecked('?recipient=shop');
+    const older = openAnswer(mockGetInvoicePayment);
+    await fillEntries('INV-1', '1');
+    const newest = openAnswer(mockGetInvoicePayment);
+    await fillEntries('INV-1', '2');
+
+    await newest.resolve({ quote: {} });
+    expectLinkOf('shop', 'INV-1', '2');
+    await arrive(older);
+    expectLinkOf('shop', 'INV-1', '2');
+    expect(screen.queryByText(TECHNICAL)).not.toBeInTheDocument();
+  });
+
+  it.each(CHANGES)('drops the running answer when %s changes and waits for the next', async (field, value, shown) => {
+    await openChecked('?recipient=shop');
+    const older = openAnswer(mockGetInvoicePayment);
+    await fillEntries('INV-1', '12.5');
+
+    type(field, value);
+    await older.resolve({ quote: {} });
+    expectWaiting();
+
+    const newest = openAnswer(mockGetInvoicePayment);
+    await settle();
+    expectWaiting();
+    // a new recipient starts with empty fields
+    if (field === 'John Doe') await fillEntries('INV-2', '3');
+    expectWaiting();
+    await newest.resolve({ quote: {} });
+    expectLinkOf(...shown);
+  });
+
+  it.each(CHANGES)('copies no link right after a change of %s', async (field, value) => {
+    await openChecked('?recipient=shop');
+    await fillEntries('INV-1', '12.5');
+    expectLinkOf('shop', 'INV-1', '12.5');
+
+    // no timer runs in between
+    type(field, value);
+    expectWaiting();
+  });
+
+  it.each(CHANGES)('shows no failure of the entries before a change of %s', async (field, value) => {
+    await openChecked('?recipient=shop');
+    const older = openAnswer(mockGetInvoicePayment);
+    await fillEntries('INV-1', '12.5');
+
+    type(field, value);
+    await older.reject({ statusCode: 409, message: 'Payment complete' });
+    expect(screen.queryByText('Payment complete')).not.toBeInTheDocument();
+    expectWaiting();
+  });
+
+  it('asks once for entries that are typed back before the other ones are checked', async () => {
+    await openChecked('?recipient=shop');
+    const answer = openAnswer(mockGetInvoicePayment);
+    await fillEntries('INV-1', '12.5');
+
+    type('Amount', '13');
+    type('Amount', '12.5');
+    await settle();
+    expect(mockGetInvoicePayment).toHaveBeenCalledTimes(1);
+
+    type('Amount', '13');
+    await answer.resolve({ quote: {} });
+    expectWaiting();
+    type('Amount', '12.5');
+    expectLinkOf('shop', 'INV-1', '12.5');
+    await settle();
+    expectLinkOf('shop', 'INV-1', '12.5');
+    expect(mockGetInvoicePayment).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['a found recipient', (answer: Answer) => answer.resolve({ currency: { name: 'EUR' } })],
+    ['an unknown recipient', (answer: Answer) => answer.reject({ statusCode: 404, message: 'Not found' })],
+  ])('keeps the newest recipient and its currency when %s before it arrives last', async (_name, arrive) => {
+    await openChecked('');
+    const older = openAnswer(mockGetPaymentRecipient);
+    type('John Doe', 'first');
+    await settle();
+    type('John Doe', 'second');
+    await settle();
+
+    await arrive(older);
+    expect(screen.getByText('CHF')).toBeInTheDocument();
+    expect(screen.queryByText('EUR')).not.toBeInTheDocument();
+    expect(screen.queryByText('first')).not.toBeInTheDocument();
+
+    await fillEntries('INV-1', '12.5');
+    expectLinkOf('second', 'INV-1', '12.5');
+  });
+
+  it('takes back the currency and the fields of a recipient as soon as another one is typed', async () => {
+    await openChecked('?recipient=shop');
+    expect(screen.getByText('CHF')).toBeInTheDocument();
+
+    type('John Doe', 'other');
+    expect(screen.queryByText('CHF')).not.toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Invoice ID')).toBeDisabled();
+    expect(screen.getByPlaceholderText('Amount')).toBeDisabled();
+  });
+
+  // the check of an invoice opens it at the API
+  it('opens no invoice of a new recipient with the entries typed for the one before', async () => {
+    await openChecked('?recipient=shop');
+    await fillEntries('INV-1', '12.5');
+
+    type('John Doe', 'other');
+    await settle();
+    await settle();
+    expect(mockGetPaymentRecipient).toHaveBeenLastCalledWith('other');
+    expect(mockGetInvoicePayment).toHaveBeenCalledTimes(1);
+    expectWaiting();
   });
 });
