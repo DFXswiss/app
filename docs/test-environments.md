@@ -91,7 +91,7 @@ ci-only spec may change an answer or a request.
 | `GET /v1/asset?includePrivate=true`                 | the DFX API, forwarded: no header        | yes (`master-data`)                      | signed in only, once the key is set: the asset selection of `/buy` (`test-customer`)                       | once its key is set  | once its key is set  |
 | `GET /version`                                      | front-api (`x-front-api: local`)         | yes (`shared/front-api-version.spec.ts`) | the page of front-api itself, no page of the app                                                           | yes                  | yes                  |
 | `GET /v1/asset` without `includePrivate=true`       | front-api                                | no: no page sends it without a session   | no                                                                                                         | no                   | no                   |
-| `GET /v1/setting/infoBanner`                        | the DFX API, forwarded: no header        | no                                       | no                                                                                                         | no                   | no                   |
+| `GET /v1/setting/infoBanner`                        | the DFX API, forwarded: no header        | yes, a banner or nothing (`master-data`) | yes, dev and prd: a support page shows the banner's text exactly when the answer has one (`master-data`)   | in part              | in part              |
 | `GET /v1/statistic`, `GET /v1/coin`, `GET /v1/bank` | front-api (`/v1/coin`: 503 `not served`) | no: the app does not call them           | no                                                                                                         | no                   | no                   |
 
 The key is `E2E_TEST_CUSTOMER_KEY_DEV` on dev and `E2E_TEST_CUSTOMER_KEY_PRD` on prd. While it is unset,
@@ -110,10 +110,17 @@ What each display check proves:
   must show exactly the sellable currencies of the answer the page received, its asset selection exactly the public,
   buyable assets of that blockchain that are not only announced: the page's own rule (`src/screens/buy.screen.tsx`). A 503,
   an empty list or a missing entry fails the test.
-- **Which answer is shown.** The signed-in app asks for the currencies and the languages with an `Authorization` header,
-  and for the assets with `includePrivate=true`. front-api forwards all three, so the signed-in checks prove that the app
-  shows the lists of a forwarded answer. The answer front-api gives itself, with its header, is checked without a session
-  only. No test sees both in one page, because no page shows the currencies without a session.
+- **Info banner.** The app loads it at every start and shows it on the support pages only. The DFX API answers 200 both
+  times: the object `{ id, de, en, fr, it }` while a banner is set or on a bank holiday, and no body at all otherwise.
+  The test opens the ticket form of a quote link in English and demands the status, one of these two forms and nothing
+  else (a list, `null`, a text, a banner without its `id` or one of its four texts fail), and that the page shows the
+  English text of the banner, or no banner where the answer has none. It is "in part", because an empty answer is a
+  correct one: a banner wrongly missing is not noticed. On 2027-01-02, a bank holiday, dev answered a banner and the
+  page showed it.
+- **Which answer is shown.** The signed-in app asks for the currencies, the languages and the countries with an
+  `Authorization` header, and for the assets with `includePrivate=true`. front-api forwards all four, so the signed-in
+  checks prove that the app shows the lists of a forwarded answer. The answer front-api gives itself, with its header, is
+  checked without a session only. No test sees both in one page, because no page shows the currencies without a session.
 
 The signed-in reads, all by `shared/test-customer.spec.ts` as [the dedicated test
 customer](#the-dedicated-test-customer). The DFX API answers every one of them today, so the test demands no
@@ -127,6 +134,7 @@ the tests are skipped and cover nothing.
 | `GET /v2/user`                                             | the account is the customer's own; `/account` shows its address and volume, `/settings` and `/buy` its currency                 | yes     | yes     |
 | `GET /v1/transaction/detail`, `/v1/transaction/unassigned` | `/tx` lists the answered transactions by month, or says that there are none; the customer has none, so an empty list passes     | in part | in part |
 | `GET /v2/kyc`                                              | `/kyc` and `/account` show the answered level and limit and the button the steps lead to                                        | yes     | yes     |
+| `GET /v1/country`                                          | sent with the customer's session on `/settings`; status and a filled list with Switzerland open for KYC; no display signed in   | in part | in part |
 | `GET /v1/bankAccount`                                      | `/settings` says that there is no bank account exactly when the answer has none; the customer has none, so an empty list passes | in part | in part |
 | `GET /v2/user/ref`                                         | status and numbers on `/account`; the page shows them only for an account with a referral code                                  | in part | in part |
 | `GET /v2/user/profile`                                     | status and form on `/account`; the profile of an account without personal data is empty, so no content can be demanded          | in part | in part |
@@ -156,11 +164,100 @@ and refuses an answer without the header.
   (`src/App.tsx`), which front-api forwards. Only the retry of the wallet's purchase form asks without the private
   assets (`wallet-buy-quote.hook.ts`), after a failure of the first list.
 - **`GET /v1/setting/infoBanner`.** The app loads it at every start, but an empty answer is a valid one: no banner. So
-  no test can demand content while none is set. Of the paths below `/v1/setting`, the app calls only this one.
+  the test demands a banner with its texts or the empty answer, and the page that belongs to it, and cannot notice a
+  banner that is wrongly missing. Of the paths below `/v1/setting`, the app calls only this one.
+- **The countries, signed in.** Signed in, the countries are used only in forms that lead to a write: a new bank
+  account, the KYC steps, a refund. So the signed-in test checks that the request carries the session, its status and
+  its list, and not what a page does with it; that is checked without a session, with the same code of the app.
+- **A browser's own preflight.** No page test sees one, and the preflight tests send theirs from the test process
+  ([The preflight of a list](#the-preflight-of-a-list)).
 - **`GET /v1/statistic` and `GET /v1/coin`.** Neither the app nor a DFX package it uses calls them
   (`@dfx.swiss/react`, `@dfx.swiss/core`, `@dfx.swiss/react-components`, `@dfx.swiss/wallet`).
 - **`GET /v1/bank`.** `@dfx.swiss/react` has a function for it (`useBank().getBanks`), which the app never calls. The
   app uses only `PUT /v1/bank/receiveIban` of the same hook, the check of a receiver IBAN in the ticket form.
+
+### The preflight of a list
+
+The app sends `Authorization` (empty without a session) and `Content-Type: application/json` with every GET
+(`buildInit` of the API hook of `@dfx.swiss/react`). Neither is a CORS-safelisted header, so a browser sends a preflight
+before each of these GETs: an `OPTIONS` request to the same address that asks whether the origin of the app may send
+that method and those headers. Only after an answer that allows them does it send the GET. A wrong answer to the
+preflight breaks the app for every visitor, whatever the GET would have answered.
+
+**Why no page test sees it.** The request log of a run holds no `OPTIONS` of a page, and not because none is needed.
+Every page of a run is behind the route of the request guard, and while a route is set Playwright answers each preflight
+of Chromium itself, with a 204 that allows everything, and hands it to no route and no request event (`playwright-core`
+1.56.0, the version `e2e-stack/package.json` pins: `lib/server/chromium/crNetworkManager.js`, where a request that is
+an intercepted `OPTIONS` preflight is fulfilled at once; the API documentation in its `types.d.ts` does not mention
+preflights). Measured on dev on 2027-01-02 with Chromium and that version, on the ticket form of a quote link, with the
+DevTools protocol beside Playwright's own events:
+
+| Page                    | Preflights in the browser's network log                     | `request` events for `OPTIONS` | `OPTIONS` seen by the route |
+| ----------------------- | ----------------------------------------------------------- | ------------------------------ | --------------------------- |
+| without a route         | 7, one per GET of the app, sent with their headers, 204     | 0                              | no route                    |
+| with a route for `**/*` | 7, none with sent headers: each fulfilled before it is sent | 0                              | 0                           |
+
+So in a run the real preflight never leaves the browser, and a page test stays green while the API refuses it.
+
+**How the preflight tests see it.** `shared/preflight.spec.ts` sends the preflight itself, with the `request` fixture of
+the test: the guard checks it against the list like every request and logs it as a line of its own (`OPTIONS`, with
+status and time). It goes to the API of the run, directly, without a redirect, with the headers Chromium sent on dev
+on 2027-01-02 without a route (read over the DevTools protocol): `Origin` of the app, `Referer`,
+`Access-Control-Request-Method: GET`, `Access-Control-Request-Headers: authorization,content-type`, `Accept: */*`,
+`Sec-Fetch-Dest: empty`, `Sec-Fetch-Mode: cors`, `Sec-Fetch-Site: same-site`. Each test demands what a browser demands
+before it sends the GET, and that the answer names GET:
+
+- a status of 200 to 299;
+- `Access-Control-Allow-Origin` is `*` or the origin of the app;
+- `Access-Control-Allow-Headers` names `authorization` and `content-type` (`*` stands for `content-type`, never for
+  `authorization`);
+- `Access-Control-Allow-Methods` names `GET` or `*`.
+
+`preflight.unit.spec.ts` (light checks) proves on the same check that a 503, a redirect and an answer with one of these
+faults fail it. This is the one check that is a request the test sends itself, against point 1 above, because the real
+one cannot be seen; it is no coverage of a GET, which `master-data` and `test-customer` check in the app. Not proven: a
+difference between this request and a browser's own that no header shows.
+
+| Preflight of                            | Covered | Why                                                                                   |
+| --------------------------------------- | ------- | ------------------------------------------------------------------------------------- |
+| `GET /v1/language`                      | yes     | the app asks at every start                                                           |
+| `GET /v1/country`                       | yes     | the app asks at every start                                                           |
+| `GET /v1/fiat`                          | yes     | the app asks at every start                                                           |
+| `GET /v1/asset?includePrivate=true`     | yes     | the app asks at every start, with this query, so the preflight goes to this address   |
+| `GET /v1/setting/infoBanner`            | yes     | the app asks at every start                                                           |
+| `GET /v1/asset` without the query       | no      | the app sends it only in the retry of the wallet's purchase form                      |
+| `GET /v1/statistic`, `/v1/coin`, `/v1/bank` | no  | the app does not call them                                                            |
+| `GET /version`, `GET /`                 | no      | opened as a page, which needs no preflight                                            |
+
+On 2027-01-02 the DFX API answered all five on dev, forwarded by front-api: 204, `access-control-allow-origin: *`,
+`access-control-allow-headers: authorization,content-type`, `access-control-allow-methods:
+GET,HEAD,PUT,PATCH,POST,DELETE`, no `x-front-api`.
+
+`OPTIONS` counts as a read on every list (`REAL_ENVIRONMENT_METHODS`): it asks what is allowed and the API answers it
+before a request reaches a controller. The lists of dev and prd name it for exactly these five paths, and
+`specs/test-environments.unit.spec.ts` pins that set.
+
+### Who answers, and the one step that demands it
+
+Some answers come from the DFX API today and may come from front-api later. Their checks do not demand the header
+`x-front-api` today and do not refuse it either. The reason: the app and front-api are deployed on their own. A check
+that demanded today's origin (no header) would turn red the moment front-api starts to answer, and a check that
+demanded tomorrow's would be red until then; either way the 24 hours of green a move needs would start anew for a
+change that is correct. Every other demand of these checks (status, content, display, the CORS headers) holds before
+and after, so nothing is loosened. Once front-api answers, one step makes the check demand the header, and from then on
+an answer without it is red:
+
+| Check                                            | The one step                                                                       | Then demanded     |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------- | ----------------- |
+| preflight of a list (`shared/preflight.spec.ts`) | `frontApi: true` in the path's line of `PREFLIGHTS` (`fixtures/preflight.ts`)      | `local`           |
+| info banner (`master-data`)                      | `INFO_BANNER_FROM_FRONT_API = true` (`fixtures/master-data.ts`)                    | `hit` or `db`     |
+| signed-in `GET /v1/fiat` (`test-customer`)       | `'/v1/fiat': true` in `SIGNED_IN_FROM_FRONT_API` (`fixtures/test-customer.ts`)     | `hit` or `db`     |
+| signed-in `GET /v1/country` (`test-customer`)    | `'/v1/country': true` in `SIGNED_IN_FROM_FRONT_API`                                | `hit` or `db`     |
+| signed-in `GET /v1/language` (`test-customer`)   | `'/v1/language': true` in `SIGNED_IN_FROM_FRONT_API`                               | `hit` or `db`     |
+
+Until that step each preflight test records who answered as the annotation `answered-by` of the test. The step is taken
+in the change that follows the move, after the environment shows the header; `local` is the value front-api gives an
+answer it builds without its cache or database, and the step's change corrects it if front-api chooses another.
 
 ## Tests on prd
 
@@ -181,7 +278,7 @@ Every shared file was checked on its own, in both positions of the switch it fol
 on prd, and none is skipped there but `test-customer`, while its key is not set:
 
 - **No switch:** `account-signed-out`, `buy-signed-out`, `email-links`, `front-api-version`, `master-data`,
-  `point-of-sale`, `sell-signed-out`, `start-page`, `swap-signed-out`.
+  `point-of-sale`, `preflight`, `sell-signed-out`, `start-page`, `swap-signed-out`.
 - **`rootLoginRedirect`:** `app-start` (`/`), `bank-transfer` (the staff pages), `buy-payment-result` (a result without a
   payment), `invoices` and `stickers` (Back), `login` (the way back to `/`), `payment-link-pages` (a link without its
   details). On, each must lead to the login; off, to `/`, the home screen.
@@ -529,7 +626,8 @@ position × 1000000 + group position × 1000 + position in the group, by file na
 ## Protection
 
 A run on dev, stg or prd may send only the requests its environment's list in `e2e-stack/allowed-requests.json` names,
-and those lists take reads only, except on dev the writes of the passkey wallet and the functions of the DFX Web Wallet,
+and those lists take reads only (`GET`, `HEAD`, and `OPTIONS` for [the preflight of a list](#the-preflight-of-a-list)),
+except on dev the writes of the passkey wallet and the functions of the DFX Web Wallet,
 the key pair login and the company sign-in, and on dev and prd the sign-in of the test customer, all above. Everything else - from the browser, the test or Node - is blocked
 before it leaves and fails the run, naming it. The guard also refuses every redirect of a request that carries a
 credential, such as a session or the KYC code. On stg and prd the browser sends reads only, whatever the list names: the
