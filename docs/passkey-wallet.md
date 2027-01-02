@@ -1108,8 +1108,12 @@ Seite geantwortet hat oder die Wallet geschlossen ist; bei geschlossener Wallet 
 Zurückhalten gelten nur für die Wiederholung nach der Uhr: Liest die Wallet währenddessen neu, etwa auf ein Ereignis,
 fragt sie die ältere Seite sofort wieder an, und diese Anfrage ersetzt die wartende Wiederholung. So wartet ein
 geänderter Status einer älteren Zahlung nie auf die Pause. Nur solange eine Anfrage für die Seite unterwegs ist, beginnt
-keine zweite daneben. Schlägt auch diese Anfrage fehl, folgt die nächste Wiederholung nach der nächsten, verdoppelten
-Pause.
+keine zweite daneben. Eine solche Anfrage wurde aber vor dem neuen Lesen gestellt und steht nicht für es: Schlägt sie
+fehl, fragt die Wallet die Seite sofort noch einmal an, ohne Pause; antwortet sie, liest die Wallet einmal mehr, weil
+die Antwort älter sein kann als das, was das Ereignis meldete. Diese sofortige Anfrage gibt es je Lesen der Wallet
+einmal: Schlägt auch sie fehl und las die Wallet währenddessen nicht erneut, folgt die nächste Wiederholung nach der
+nächsten, verdoppelten Pause. Die Antwort einer Anfrage, deren Wiederholung schon endete, zählt nicht mehr; auf sie
+wartet kein Lesen.
 
 Bekannter Mangel: Dieses Lesen nach Zeitplan verletzt die
 [harte Regel zu Ereignissen](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based).
