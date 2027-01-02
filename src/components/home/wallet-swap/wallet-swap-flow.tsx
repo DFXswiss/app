@@ -102,8 +102,7 @@ export default function WalletSwapFlow({ pairs, client, onDone, onBusy, onVerify
   // is still offered and no longer the same swap (swapOf): the order was made for the ids its assets had at DFX and
   // with the sign-in of its pair, and DFX pays out to the address of that sign-in. A payment that runs decides for
   // itself, and what it leaves (a result, a kept payment) stays.
-  const offered =
-    reviewed !== undefined && pairs.some((candidate) => swapOf(candidate) === swapOf(reviewed.pair));
+  const offered = reviewed !== undefined && pairs.some((candidate) => swapOf(candidate) === swapOf(reviewed.pair));
   const review = reviewed !== undefined && (offered || paying) ? reviewed : undefined;
   useEffect(() => {
     if (reviewed !== undefined && review === undefined) setReviewed(undefined);
