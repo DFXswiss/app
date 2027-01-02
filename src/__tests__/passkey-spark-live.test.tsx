@@ -1685,6 +1685,42 @@ describe('useKeptShowMore', () => {
     expect(list.payments().items).toHaveLength(20);
   });
 
+  // The first request of the earlier click hangs, its repeat answers only after the next click, whose own request hangs.
+  it('counts no answer to an earlier click for the next one', async () => {
+    const ids = Array.from({ length: 60 }, (_, index) => `p${index + 1}`);
+    const list = await show(ids);
+    list.slow(100, SPARK_READ_DEADLINE_MS - 800);
+    list.hang(true);
+    list.click();
+    await act(flush);
+    await advance(SPARK_READ_DEADLINE_MS - 1_000);
+    act(event);
+    await act(flush);
+    list.hang(false);
+    await advance(100);
+    await advance(1_400);
+    act(event);
+    await act(flush);
+    await advance(100);
+    expect(list.payments()).toMatchObject({ loadingMore: false, errorCode: 'page_timeout' });
+    expect(list.asked).toEqual([20, 0, 20, 0]);
+
+    list.hang(true);
+    list.click();
+    await act(flush);
+    expect(list.asked).toEqual([20, 0, 20, 0, 20]);
+    // The repeat answers after a new payment, which leaves one payment too few behind the list to show the page.
+    await advance(12_000);
+    ids.unshift('new');
+    await advance(1_000);
+    expect(list.payments()).toMatchObject({ loadingMore: true });
+    expect(list.payments().items).toHaveLength(20);
+    // The read by the clock comes 15 s after the second click.
+    await advance(SPARK_READ_DEADLINE_MS - 13_000);
+    await advance(100);
+    expect(list.payments()).toMatchObject({ loadingMore: false, errorCode: 'page_timeout' });
+  });
+
   it('drops the failure with the wallet it belongs to', () => {
     const walletWith = (loadedAt: number | null, loadingMore: boolean) =>
       ({ payments: { items: [], loadedAt, loading: true, loadingMore } }) as unknown as SparkWalletInterface;

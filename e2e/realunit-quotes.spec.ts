@@ -1,5 +1,5 @@
 import { test, expect, Page, Route } from './visual/fixtures';
-import { staffCapabilitiesForRole } from './helpers/staff-capabilities';
+import { withStaffCapabilities } from './helpers/staff-capabilities';
 import { RealunitStaffRole, realunitStaffCapabilities } from './visual/realunit-staff';
 
 /**
@@ -85,10 +85,13 @@ async function json(route: Route, body: unknown): Promise<void> {
   await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
 }
 
+// The app counts a user only for the account of its session (src/contexts/session-user.context.tsx).
+const STAFF_ACCOUNT = 1;
+
 function jwt(role: RealunitStaffRole): string {
   const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
   return `${encode({ alg: 'none', typ: 'JWT' })}.${encode({
-    account: 1,
+    account: STAFF_ACCOUNT,
     user: 1,
     role,
     hardwareKey: 1, // a proven staff session: the hardware-key gate lets it through
@@ -129,17 +132,24 @@ async function installQuotesRoutesWithStaffMocks(page: Page, role: RealunitStaff
     const path = new URL(request.url()).pathname;
 
     if (request.method() === 'GET' && path === '/v2/user') {
-      return json(route, {
-        id: 1,
-        activeAddress: {
-          address: '0x0000000000000000000000000000000000000001',
-          wallet: 'DFX',
-        },
-        addresses: [],
-        kyc: { level: 50, status: 'Completed' },
-        language: { id: 1, name: 'English', symbol: 'EN' },
-        capabilities: { ...staffCapabilitiesForRole(role), ...realunitStaffCapabilities(role) },
-      });
+      return json(
+        route,
+        withStaffCapabilities(
+          {
+            id: 1,
+            accountId: STAFF_ACCOUNT,
+            activeAddress: {
+              address: '0x0000000000000000000000000000000000000001',
+              wallet: 'DFX',
+            },
+            addresses: [],
+            kyc: { level: 50, status: 'Completed' },
+            language: { id: 1, name: 'English', symbol: 'EN' },
+            capabilities: realunitStaffCapabilities(role),
+          },
+          role,
+        ),
+      );
     }
 
     await route.continue();

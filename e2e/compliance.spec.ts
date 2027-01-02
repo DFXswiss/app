@@ -84,7 +84,7 @@ async function getAdminAuth(request: APIRequestContext): Promise<string> {
 }
 
 type SupportAnswer = { userData: StaffAccount & Record<string, unknown>; permissions?: Record<string, unknown> };
-type UserAnswer = { capabilities?: Record<string, unknown> } & Record<string, unknown>;
+type UserAnswer = { accountId: number; capabilities?: Record<string, unknown> } & Record<string, unknown>;
 
 // The fields of GET support/:id permissions and of GET /v2/user capabilities that the API decides by the session.
 const ACCOUNT_STAFF_FIELDS = Object.keys(accountPermissionsForRole('Admin'));

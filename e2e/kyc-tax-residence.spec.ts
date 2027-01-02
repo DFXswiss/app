@@ -1393,12 +1393,15 @@ const USER_DATA_ID = 322190;
 // The role of the staff session. The staff pages open and offer their actions only for what the API answers this role:
 // the capabilities of GET /v2/user and the permissions of GET support/:id (helpers/staff-capabilities.ts).
 const STAFF_ROLE = 'Compliance';
+// The app counts a user only for the account of its session (src/contexts/session-user.context.tsx).
+const STAFF_ACCOUNT = 1;
 
 // the user of the staff session as the API answers GET /v2/user, in the language of the case
 function staffUser(language: { id: number; name: string; symbol: string }): object {
   return withStaffCapabilities(
     {
       id: 1,
+      accountId: STAFF_ACCOUNT,
       activeAddress: { address: '0x0000000000000000000000000000000000000001' },
       addresses: [],
       kyc: { level: 50, status: 'Completed' },
@@ -1411,7 +1414,7 @@ function staffUser(language: { id: number; name: string; symbol: string }): obje
 function staffJwt(): string {
   const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
   return `${encode({ alg: 'none', typ: 'JWT' })}.${encode({
-    account: 1,
+    account: STAFF_ACCOUNT,
     user: 1,
     role: STAFF_ROLE,
     hardwareKey: 1, // a proven staff session: the hardware-key gate lets it through
