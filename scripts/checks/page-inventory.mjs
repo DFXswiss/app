@@ -57,7 +57,7 @@ export function screensOfRouter(text) {
 }
 
 export function readRows(text) {
-  const [head, ...lines] = text.trimEnd().split('\n');
+  const [head, ...lines] = text.replace(/\n+$/, '').split('\n');
   if (head !== COLUMNS.join(',')) throw new Error(`${LIST}: the first line is not ${COLUMNS.join(',')}`);
   return lines.map((line) => {
     const values = line.split(',');
