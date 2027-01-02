@@ -1133,7 +1133,8 @@ E2E_RUN_ENVIRONMENT=stg npx playwright test -c playwright.environments.config.ts
   - A page that no longer answers (`silent`, only when reading the page got no answer within its 3 s): first whether
     its main thread answers when asked directly (`main_thread`: the constant `1`, evaluated through the DevTools
     session within 2 s; of the answer nothing else is kept), and the navigation whose document has not come
-    (`document_waiting`: its address by the rule above and for how long). While a page waits for its next document
+    (`document_waiting`: its address by the rule above and for how long; it can be a document of a frame inside the
+    page, which does not keep the page from answering). While a page waits for its next document
     the browser passes no DevTools command on to it, although its script runs on
     (`tools/page-freeze/pending-navigation.mjs` measures it), so `no answer` alone does not say that a script is
     stuck: a `document_waiting` with next to no processor time and no stack is a page that waits; stacks with

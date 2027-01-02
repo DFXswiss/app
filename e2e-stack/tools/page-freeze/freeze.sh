@@ -39,7 +39,7 @@ for lane in $(seq 1 "$LANES"); do
     APP_PORT=$APP_PORT node $T/make-config.mjs . "/tmp/out-$lane" $SPECS > "/tmp/stand-in-$lane.json"
     export E2E_RUN_ENVIRONMENT=stand-in E2E_ENVIRONMENT_TEST_CONFIG="/tmp/stand-in-$lane.json"
     export HANG_DIR="$OUT/hang" NODE_OPTIONS="--require $T/preload.cjs"
-    # Even lanes run without the debugger, as the run that froze did.
+    # Even lanes run without a debugger in any page (hang.cjs), so a freeze the debugger itself causes or hides shows.
     [ $(( lane % 2 )) = 0 ] && export HANG_NO_DEBUGGER=1
     if [ "$lane" -gt 1 ] && [ -n "$GREP" ]; then
       exec timeout "$LIMIT" npx playwright test -c playwright.environments.config.ts --repeat-each="$REPEAT" -g "$GREP" > "/tmp/run-$lane.jsonl" 2> "/tmp/run-$lane.err"

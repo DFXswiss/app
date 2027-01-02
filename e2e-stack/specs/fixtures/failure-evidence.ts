@@ -798,7 +798,10 @@ interface FollowedRequest {
   started: number;
 }
 
-/** A navigation whose document has not come: its address (evidenceUrl) and for how long it has been waited for. */
+/**
+ * A navigation whose document has not come: its address (evidenceUrl) and for how long it has been waited for. It can be
+ * the document of a frame inside the page, which does not keep the page from answering; the address tells.
+ */
 export interface DocumentWaiting {
   url: string;
   waiting_ms: number;

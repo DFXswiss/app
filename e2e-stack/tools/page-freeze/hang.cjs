@@ -267,8 +267,9 @@ function watchPage(page, open, label) {
   counts.pages += 1;
   // The debugger is enabled with the page: a page whose script loops answers Debugger.pause only when it was enabled
   // before (pause-busy.mjs: enabled before, the pause answers within milliseconds; enabled in the loop, never).
-  // HANG_NO_DEBUGGER=1 leaves the page as a run without this watch has it (no DevTools session, no debugger): the proof
-  // is then the CPU time and the native stack alone.
+  // HANG_NO_DEBUGGER=1 leaves the page without a debugger: this watch opens no DevTools session, and the one the guard
+  // opens for its evidence does not enable its debugger (install). The proof is then the CPU time and the native stack
+  // alone.
   const session = Promise.resolve()
     .then(() => (process.env.HANG_NO_DEBUGGER ? Promise.reject(new Error('off')) : open()))
     .then((opened) => opened.send('Debugger.enable').then(() => opened))
@@ -318,6 +319,15 @@ function install(coreDirectory) {
     watchPage(page, () => newCDPSession.call(this, page), 'test page');
     return page;
   };
+  if (process.env.HANG_NO_DEBUGGER) {
+    // The guard enables the debugger of every page for its own evidence (PageProbe of fixtures/failure-evidence.ts). Its
+    // session stays, only this one command is answered here and not sent, so a stop then gets no stack.
+    const { CDPSession } = require(path.join(coreDirectory, 'lib/client/cdpSession.js'));
+    const send = CDPSession.prototype.send;
+    CDPSession.prototype.send = function (method, ...args) {
+      return method === 'Debugger.enable' ? Promise.resolve({}) : send.call(this, method, ...args);
+    };
+  }
   countsTimer = setInterval(writeCounts, 5000);
   countsTimer.unref();
   process.on('exit', writeCounts);
