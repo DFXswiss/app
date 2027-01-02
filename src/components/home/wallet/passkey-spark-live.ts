@@ -72,8 +72,8 @@ export interface SparkLink {
   subscribePayments: (listener: () => void) => () => void;
   /** The `count` payments read so far that follow `payment`, fewer only at the end of the list; undefined while unread. */
   paymentsAfter: (payment: WalletSparkPayment, count: number) => WalletSparkPayment[] | undefined;
-  /** When the wallet last waited for the page that follows `payment` and got it; 0 while it never did. */
-  answeredAt: (payment: WalletSparkPayment) => number;
+  /** When the wallet last waited for the page behind its first `count` payments and got it; 0 while it never did. */
+  answeredAt: (count: number) => number;
 }
 
 function pageReads(): boolean {
@@ -174,14 +174,13 @@ export function linkSparkSession(session: SparkWalletSession, eventDriven: () =>
     if (offset === 0) newest += 1;
   }
 
-  // When a page the wallet waited for answered last, by the payment it follows ('' for the newest page).
-  const answers = new Map<string, number>();
+  // When a page the wallet waited for answered last, by its offset: a new payment changes what it follows, not that.
+  const answers = new Map<number, number>();
 
   async function readPage(offset: number, limit: number): Promise<WalletSparkPayment[]> {
     const place = placeOf(offset);
-    const before = known[offset - 1]?.id ?? '';
     const answer = await bounded(session.payments({ offset, limit }));
-    answers.set(before, Date.now());
+    answers.set(offset, Date.now());
     keep(place(), limit, answer.payments);
     return answer.payments;
   }
@@ -341,7 +340,7 @@ export function linkSparkSession(session: SparkWalletSession, eventDriven: () =>
       // Fewer may be what a new payment pushed out of the newest page: no answer for the page behind it.
       return place >= 0 && (ended || after.length === count) ? after : undefined;
     },
-    answeredAt: ({ id }) => answers.get(id) ?? 0,
+    answeredAt: (count) => answers.get(count) ?? 0,
   };
 }
 
@@ -462,8 +461,7 @@ export function useKeptShowMore(wallet: SparkWalletInterface, link: SparkLink | 
     if (payments.loading) {
       // The read under way started while a page loaded: the package drops that page.
       if (!payments.loadingMore || asked) return;
-      const last = payments.items[payments.items.length - 1];
-      const since = Math.max(firstAsk.current, (link && last && link.answeredAt(last)) ?? 0);
+      const since = Math.max(firstAsk.current, link?.answeredAt(payments.items.length) ?? 0);
       const waiting = Date.now() - since < SPARK_READ_DEADLINE_MS;
       if (waiting || answeredPage(link, payments.items)) setAsked(true);
       else setFailed(true);
