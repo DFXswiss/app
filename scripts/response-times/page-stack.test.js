@@ -90,6 +90,7 @@ function buildColumns(t, files) {
     emitDecoratorMetadata: true,
     experimentalDecorators: true,
     isolatedModules: true,
+    strict: false,
   };
   const root = directoryWith(t, {
     'package.json': '{}',
@@ -184,7 +185,23 @@ test('a column gets the type of the full type check when its type is imported wi
       import 'declared';
       export type Key = keyof Names;
       export type { Foreign as Passed } from 'foreign';`,
-    'src/declared.d.ts': "declare module 'declared';",
+    'src/declared.d.ts': `
+      declare module 'declared';
+      declare module 'virtual:*' { export type Id = string; }`,
+    // Columns in a file no entity imports, beside an import the type check is told to pass over.
+    'src/ledger.ts': `
+      import { Column } from './column';
+      import type { Level } from './types';
+      import type { Id } from 'virtual:ids';
+      // @ts-ignore
+      import type { Extra } from 'optional';
+      export class Ledger {
+        @Column() id: Id;
+        @Column() ledgerLevel: Level;
+        @Column() get both(): Id { return ''; }
+        set both(value: Id) {}
+        extra: Extra;
+      }`,
     'node_modules/foreign/package.json': '{"name":"foreign","version":"1.0.0","types":"index.d.ts"}',
     'node_modules/foreign/index.d.ts': "export * from './kinds';",
     'node_modules/foreign/kinds.d.ts': `
@@ -192,7 +209,7 @@ test('a column gets the type of the full type check when its type is imported wi
       export interface Names { first: string; last: string }`,
   });
 
-  for (const name of ['thing.entity', 'address']) {
+  for (const name of ['thing.entity', 'address', 'ledger']) {
     const [built, full] = fieldTypes(root, name);
     assert.ok(full.length);
     assert.deepEqual(built, full);
@@ -221,27 +238,41 @@ test('a column gets the type of the full type check when its type is imported wi
     read: String,
     written: Number,
   });
+  const { id, ledgerLevel, both } = load('ledger.js');
+  assert.deepEqual([id, ledgerLevel, both], [String, Number, String]);
 });
 
-test('a column whose type cannot be determined stops the build and is named', (t) => {
-  const buildWith = (from, field) =>
+test('a column whose type cannot be determined stops the build, which names what is missing', (t) => {
+  const buildWith = (field, lost) =>
     buildColumns(t, {
+      'src/lost.ts': lost,
       'src/thing.entity.ts': `
         import { Column } from './column';
-        import type { Lost } from '${from}';
-        type Local = Lost;
+        import type { Lost } from './lost';
+        type Keys = keyof Lost;
         export class Thing {
           @Column() ${field}
         }`,
     });
 
-  for (const from of ['./missing', 'missing', './types']) {
-    for (const field of ['lost: Lost;', 'lost: Lost | null;', 'lost: Local;', 'set lost(value: Lost) {}']) {
-      assert.throws(() => buildWith(from, field), /thing\.entity\.ts: cannot determine the type of lost/);
-    }
+  const fields = [
+    'lost: Lost;',
+    'lost: Lost | null;',
+    'lost: Keys;',
+    'set lost(value: Lost) {}',
+    "get lost(): string { return ''; } set lost(value: Lost) {}",
+  ];
+  for (const field of fields) {
+    assert.throws(() => buildWith(field, 'export type Other = string;'), /thing\.entity\.ts.*no exported member.*Lost/);
   }
-  // The checker knows a type here, but not from what is missing.
-  assert.throws(() => buildWith('./missing', 'lost: keyof Lost;'), /thing\.entity\.ts: cannot find \.\/missing/);
+  // The name is there, but leads nowhere in the file it comes from.
+  for (const [lost, message] of [
+    ["export type { Lost } from './missing';", /lost\.ts.*Cannot find module '\.\/missing'/],
+    ["export type { Lost } from 'missing';", /lost\.ts.*Cannot find module 'missing'/],
+    ['export type Lost = keyof Nowhere;', /lost\.ts.*Cannot find name 'Nowhere'/],
+  ]) {
+    assert.throws(() => buildWith('lost: Lost;', lost), message);
+  }
 });
 
 test('the type of an imported name is read from what is there at run time', () => {

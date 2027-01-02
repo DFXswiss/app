@@ -2,17 +2,17 @@
 
 // Builds the DFX API for page-stack.sh: file by file without the type check, whose memory a test VM of 2 GiB does not
 // have (the API's own CI checks the types), with the assets nest-cli.json names. The output is that of `nest build`.
-// Only the entities are translated together with what they import: a database column takes its type from there.
+// Only files with decorated fields are translated with the type check: a database column takes its type from there.
 //   node page-stack-api-build.js <checkout of the API with its packages>
 
 const fs = require('node:fs');
 const path = require('node:path');
 const { createRequire } = require('node:module');
 
-// How a file translated alone names the type of a decorated field from another file: a class, or else Object.
+// How a file translated alone names the type of a decorated parameter from another file: a class, or else Object.
 const IMPORTED_TYPE = /typeof \((_\w+) = typeof ([\w$.]+) !== "undefined" && \2\) === "function" \? \1 : Object/g;
 
-// The type check knows an enum there and names the type of its values, which the database columns need.
+// The type check knows an enum there and names the type of its values.
 function typeOf(value) {
   if (typeof value === 'function') return value;
   // An enum of numbers also holds the way back, from each number to its name.
@@ -26,43 +26,27 @@ function withTypes(code) {
   return next === code ? code : `${next}\n${typeOf}\n`;
 }
 
-// Translates the entities, and of the files they import each one with a decorated field (a class whose columns an entity
-// embeds is among them), as the full type check does: TypeScript reads all they import and names the type of each field
-// itself, also of one imported with `import type`, of which nothing is left at run time. Gives the code of each file.
-// `declarations` are the files that declare what no import brings.
-function translateWithTypes(ts, entities, declarations, options) {
-  const host = ts.createCompilerHost(options);
-  const unresolved = [];
-  host.resolveModuleNameLiterals = (names, from) =>
-    names.map(({ text }) => {
-      const result = ts.resolveModuleName(text, from, options, host);
-      if (!result.resolvedModule && !from.includes('/node_modules/')) unresolved.push({ from, text });
-      return result;
-    });
-  const program = ts.createProgram([...entities, ...declarations], options, host);
-  const checker = program.getTypeChecker();
+// Translates the files with a decorated field, as every database column is, the way the full type check does: TypeScript
+// reads all they import and names the type of each field itself, also of one imported with `import type`, of which
+// nothing is left at run time. It checks these files and what they import of the API, because a type it does not find
+// would otherwise pass as `any`. Gives the code of each file with a decorated field.
+function translateWithTypes(ts, fileNames, options) {
+  const hasField = (node) =>
+    ((ts.isPropertyDeclaration(node) || ts.isAccessor(node)) && !!ts.getDecorators(node)?.length) ||
+    !!ts.forEachChild(node, hasField);
+  const parse = (file) => ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), options.target);
+  // A declaration file also holds what no import brings.
+  const isNeeded = (file) => file.endsWith('.d.ts') || hasField(parse(file));
+  const program = ts.createProgram(fileNames.filter(isNeeded), options);
 
-  const fieldsOf = (node) => {
-    const isField = ts.isPropertyDeclaration(node) || ts.isAccessor(node);
-    const fields = isField && ts.getDecorators(node)?.length ? [node] : [];
-    ts.forEachChild(node, (child) => void fields.push(...fieldsOf(child)));
-    return fields;
-  };
+  const sources = program.getSourceFiles().filter(({ isDeclarationFile }) => !isDeclarationFile);
+  const errors = sources.flatMap((source) => program.getSemanticDiagnostics(source));
+  assert(!errors.length, ts.formatDiagnostics(errors, ts.createCompilerHost(options)));
+
   const codes = new Map();
-  for (const source of program.getSourceFiles()) {
-    const fields = source.isDeclarationFile ? [] : fieldsOf(source);
-    for (const field of fields) {
-      // The type of a name the checker does not find; one that is `any` on purpose has another name.
-      const isKnown = checker.getTypeAtLocation(field).intrinsicName !== 'error';
-      assert(isKnown, `${source.fileName}: cannot determine the type of ${field.name.getText()}`);
-    }
-    if (fields.length) program.emit(source, (_, text) => codes.set(source.fileName, text));
+  for (const source of sources.filter(hasField)) {
+    program.emit(source, (_, text) => codes.set(source.fileName, text));
   }
-  // A type made of one that is not found, such as its keys, looks like any other, so no import may lead nowhere. Modules
-  // like those of Node.js have no file but a declaration.
-  const declared = new Set(checker.getAmbientModules().map(({ name }) => name.slice(1, -1)));
-  const missing = unresolved.filter(({ text }) => !declared.has(text));
-  assert(!missing.length, missing.map(({ from, text }) => `${from}: cannot find ${text}`).join(', '));
   return codes;
 }
 
@@ -80,9 +64,7 @@ function build(root) {
   };
 
   const files = fileNames.filter((name) => /(?<!\.d)\.ts$/.test(name));
-  const entities = files.filter((name) => name.endsWith('.entity.ts'));
-  const declarations = fileNames.filter((name) => name.endsWith('.d.ts'));
-  const codes = translateWithTypes(ts, entities, declarations, options);
+  const codes = translateWithTypes(ts, fileNames, options);
   const translateAlone = (file) =>
     ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: options, fileName: file }).outputText;
   for (const file of files) {

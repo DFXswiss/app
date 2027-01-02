@@ -49,7 +49,7 @@ prepare() {
 
   echo "page-stack: building the DFX API"
   copy "$api_repo" "$dir/api"
-  # The types of the entities take about 1 GB; by default Node.js gives a test VM of 2 GiB hardly more.
+  # The types of the columns take about 1.2 GB; by default Node.js gives a test VM of 2 GiB hardly more.
   (cd "$dir/api" && install_packages && node --max-old-space-size=1400 "$STACK_DIR/scripts/page-stack-api-build.js" .)
 
   echo "page-stack: building wallet-api"
