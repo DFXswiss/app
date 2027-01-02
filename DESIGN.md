@@ -16,12 +16,12 @@ colors:
     pressed: '#e3e3e9'
     selected: '#e8f0fe'
     control: '#e3e3e9'
-    control-pressed: '#d2d2da'
+    control-pressed: '#d4d4da'
     track: '#dedee4'
     segment: '#ffffff'
     disabled: '#e3e3e9'
-    line: '#dcdcde'
-    edge: '#7a8392'
+    line: '#dcdcdd'
+    edge: '#747d8c'
     veil: 'rgba(0, 0, 0, 0.18)'
     danger-ink: '#92334e'
     danger-tint: '#f4e5e9'
@@ -56,7 +56,7 @@ colors:
     segment: '#1f5a91'
     disabled: '#124370'
     line: '#1f5180'
-    edge: '#8299b8'
+    edge: '#8fa5c2'
     veil: 'rgba(0, 0, 0, 0.55)'
     danger-ink: '#ffb3c0'
     danger-tint: '#4a2a44'
@@ -130,6 +130,9 @@ spacing:
     check: 24px
     segment: 36px
     tile: 40px
+    switch: 32px
+    spinner: 32px
+    circle: 80px
     touch: 44px
     control: 52px
     row: 52px
@@ -203,12 +206,13 @@ contrast-pairs:
     secondary: [ground, surface, hover, pressed, selected, disabled]
     on-primary: [primary, primary-strong]
     on-brand: [brand, brand-strong]
-    danger-ink: [ground, surface, hover, danger-tint]
-    warning-ink: [surface, hover, warning-tint]
-    success-ink: [surface, hover, success-tint]
+    danger-ink: [ground, surface, hover, pressed, selected, danger-tint]
+    warning-ink: [ground, surface, hover, pressed, selected, warning-tint]
+    success-ink: [ground, surface, hover, pressed, selected, success-tint]
   mark:
-    accent: [ground, surface]
-    edge: [ground, surface]
+    surface: [accent, edge]
+    accent: [ground, surface, hover, pressed, selected]
+    edge: [ground, surface, hover, pressed, selected]
     chart-1: [surface]
     chart-2: [surface]
     chart-3: [surface]
@@ -390,7 +394,7 @@ decision as `usesWalletDesign`; no page or component makes one of its own.
 | Standalone app, page not migrated yet                                                 | The shell look, unchanged                       |
 | Wallet area (`/wallet` and below)                                                     | Its own, by its own switch                      |
 | Widget, iframe, `borderless`, `headless=true`, redirect partner, a `mode` without DFX | What it has today                               |
-| RealUnit, `/partner`, WalletPartner dashboard, merchant payment links                 | What it has today: a brand or a tool of its own |
+| RealUnit, `/partner/onboarding-fee`, WalletPartner dashboard, `/pl` with `?merchant=` | What it has today: a brand or a tool of its own |
 
 - A screen that is shown in several of them keeps its present look in all but the first. `/buy` is one: the widget and
   iframes show it, and so does `/wallet/buy`, where `usesWalletDesign` is true as well. So the condition is
@@ -399,8 +403,8 @@ decision as `usesWalletDesign`; no page or component makes one of its own.
 - **The shell look** (`src/wallet-design.css`, `.dfx-wallet-shell`, `data-dfx-wallet="standalone"`) is what a page has
   until it is migrated. Most of its rules, and those of `src/styles/dark-mode.css`, match exact Tailwind classes such as
   `.text-dfxBlue-800`.
-- **A migrated page** is built from tokens and shared components only. It uses none of the classes those two files match,
-  and its look does not depend on a rule of them. Nothing is added to either file for it.
+- **A migrated page** is built from tokens and shared components only. It uses none of the classes those two files
+  match, and its look does not depend on a rule of them. Nothing is added to either file for it.
 
 ## Colors
 
@@ -431,8 +435,8 @@ Use a colour by its role, never by its value. A component names one token, and t
 
 **Dark mode (derived).** The class `dark` on `html` selects `colors.dark`, and `data-dfx-theme="light"` on an element
 keeps that part light. Every colour has an explicit dark value, so a migrated page needs no remapped class and no
-`dark:` variant. The ground is the navy the app already uses. Depth comes from lighter surfaces,
-not from shadows. The wallet stays light, and the widget has no dark mode.
+`dark:` variant. The ground is the navy the app already uses. Depth comes from lighter surfaces, not from shadows. The
+wallet stays light, and the widget has no dark mode.
 
 **More contrast.** With `prefers-contrast: more` the values of `colors.light-contrast` and `colors.dark-contrast`
 replace those of the same name. Every card, field and button then gets a 1px `edge` border.
@@ -487,7 +491,8 @@ the safe area, 16px from the edge, and the page scrolls behind it; the page keep
 nothing ends up hidden. On desktop it follows the same place in the column. A form inside a sheet has it right below the
 last field.
 
-**Spacing.** Use the scale, no value between.
+**Spacing.** Use the scale, no value between. Sizes come from `spacing.size` in the same way. Only the width of a line
+or ring (1 to 3px) and the widths of the screen at which the layout changes have no token.
 
 | Token           | Use                                                                   |
 | --------------- | --------------------------------------------------------------------- |
@@ -498,7 +503,8 @@ last field.
 | `section`       | Between sections with a heading of their own                          |
 
 **Sizes.** Everything that can be pressed has an area of at least 44 × 44px (`size.touch`), also where it looks smaller:
-enlarge the area, not the look. Areas do not overlap.
+enlarge the area, not the look. Areas do not overlap. `size.switch` is the height of a switch, `size.spinner` the
+spinner of a whole page, `size.circle` the circle of a success page.
 
 **Staff page (derived).** Up to `column.wide` (1440px), with 24px at the sides from 1024px on and the gutter below it.
 The order is: header, tabs if any, filter bar, notices, table. A detail page uses a grid of cards, two columns from
@@ -550,6 +556,10 @@ height. Never delay an action until an animation ends.
 
 Precise, calm and short, in the language the user chose. Every text goes through the translation catalogs.
 
+These rules hold for every new or changed text, and the examples in this file show the target. **Moving a page to this
+design keeps its texts as they are:** some have a legal or safety meaning, tests find elements by them, and four
+catalogs translate them. They are brought to these rules in a change of their own.
+
 - **Sentence case** everywhere: "Your bank accounts", not "Your Bank Accounts". No capitals for emphasis, no
   exclamation marks.
 - **Titles** name the page in one to three words: "Settings", "Check the payment".
@@ -574,17 +584,26 @@ Each component lists its states. Three hold for all of them and are not repeated
   with rows in a card, 2px inside. On `hero` and on a `primary` fill the ring lies outside, so it is seen on
   the ground. With more contrast it is 3px.
 - **Forced colours:** the browser's system colours replace the tokens (`forced-colors`). Every control then has a 1px
-  border. The selected part of a choice uses `Highlight` with `HighlightText`, and a disabled one `GrayText`.
+  border. Three values depend on the state and not on a token, so the component sets them itself in
+  `@media (forced-colors: active)`: `Highlight` with `HighlightText` for the selected part of a choice, and `GrayText`
+  for the text and border of a disabled control.
 - **Hover** applies only with a mouse (`@media (hover: hover)`) and never reveals something otherwise unreachable.
 
 ### Page frame and header
 
-The header is one line: the way back at the far left as a round button (44px, `surface`, `raised`, chevron icon), then
-12px, then the page title. A page reached from the menu and not from another page has no way back.
+The header is one line: the way back at the far left as a round button (44px, `surface`, `raised`, arrow icon), then
+12px, then the page title.
 
-- On a sheet or dialog the same place holds the close button (cross). There is no second "Close" at the bottom.
+- **Every page has exactly one way back,** and it is the first element at the very top left. It returns to the page
+  before, or to the step before within a flow. Without a page before it, as after a direct link or a reload, it leads to
+  the nearest parent page. "Navigation: the way back" in `CONTRIBUTING.md` is binding and names the only exceptions;
+  `src/__tests__/navigation-rule.test.ts` enforces it.
+- On a sheet, dialog or other overlay the same place holds the close button (cross), before the title.
+- There is no second "Close" at the bottom. A button with an effect of its own may stand there: "Done" that completes an
+  action, or "Cancel" and "Back" as the second choice of a decision.
 - At most one further round button stands at the far right.
-- **Hover/pressed:** fill `hover` / `pressed`. **Disabled:** does not occur; the way out always works.
+- **Hover/pressed:** fill `hover` / `pressed`. **Disabled:** does not occur on a page. In an overlay it stays visible
+  but inert while an action must not be left.
 - Staff pages put actions of the whole page (export, create) at the right of the header as small buttons.
 
 ### Card
@@ -615,8 +634,8 @@ White block for one subject: `surface`, radius `card`, padding `gutter`. A headi
   and underline the label; an icon button gets a round `control` fill.
 - **Disabled:** `disabled` fill, `secondary` label, `disabled` attribute. Never by opacity. Say nearby what is missing;
   when that is not obvious, leave the button active and show the field errors on press.
-- **Loading:** keeps its size and colour and its label, shows a 20px spinner at the left, has `aria-busy="true"` and
-  ignores further presses.
+- **Loading:** keeps its size and colour and its label, shows a 20px spinner in the colour of the label at the left, has
+  `aria-busy="true"` and ignores further presses.
 - **Error:** the button returns to rest and a notice above it says what went wrong. When repeating is the next step, the
   primary says "Try again".
 - **Success of a small action:** the icon becomes a check for 2 seconds and a live region says "Copied".
@@ -624,8 +643,9 @@ White block for one subject: `surface`, radius `card`, padding `gutter`. A headi
 ### Text field
 
 Label above (`label`, `secondary`, 4px), linked to its field with `htmlFor` and `id`; field 52px high, radius `field`,
-16px at the sides, `surface`. The value is `body` in `ink`; the placeholder is `secondary` and only an example, never the
-label. On a white card its fill is `ground` instead. The amount of an amount card is a bare field: no fill, `amount`.
+16px at the sides, `surface`. The value is `body` in `ink`; the placeholder is `secondary` and only an example, never
+the label. On a white card its fill is `ground` instead. The amount of an amount card is a bare field: no fill,
+`amount`.
 
 - **Hover:** unchanged. **Focus:** 2px `accent` line at the bottom edge inside the field, as well as the caret; with the
   keyboard also the ring.
@@ -645,7 +665,8 @@ choice. Long lists (countries, assets) have a search field at the top.
 
 - The list is a menu: `surface`, radius `card`, shadow `menu`, 8px padding, 8px below the field and as wide. Options are
   at least 52px high with radius `inner`; the second line is `detail` in `secondary`.
-- **Option states:** hover and keyboard position `hover`, pressed `pressed`, selected `hover` with a check at the right.
+- **Option states:** hover and keyboard position `hover`, pressed `pressed`, selected `hover` with an `ink` check at
+  the right.
 - **Open:** the chevron is turned; arrow keys move, Enter selects, Escape closes and returns the focus.
 - **Disabled, error, loading:** as the text field. **Empty:** one line "No results".
 - An action at the end of the list ("Add bank account") has a plus icon.
@@ -654,19 +675,26 @@ choice. Long lists (countries, assets) have a search field at the top.
 ### Segmented choice
 
 Groove of `track` 36px high with 2px padding; the selected part is `segment` with `label`, the others `detail`. Use it
-for two to four short options that apply at once: currency, period, view. All parts are equally wide.
+for two to four short options that apply at once: currency, period, view. All parts are equally wide and the pressing
+area is 44px high. The look is one, the markup follows what it does:
 
-- **Pressed:** the thumb moves at once (`fold`). **Hover:** underlined label on an unselected part.
+| It changes                                                     | Markup                                                                                             |
+| -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| A value: currency, period                                      | Radio group                                                                                        |
+| The view inside one page, without an address: "Text / QR code" | `tablist`, `tab` with `aria-selected` and `aria-controls`, `tabpanel`, arrow keys between the tabs |
+| The page or the address: Buy, Sell, Swap; tabs of a staff page | `nav` with a name, links, `aria-current="page"` on the current one                                 |
+
+- **Pressed:** the choice counts at once, and the thumb slides to it with `fold`; nothing waits for the slide.
+- **Hover:** underlined label on an unselected part.
 - **Disabled:** whole choice: `disabled` groove, `secondary` labels.
-- It is a radio group. When it switches views, as "Text / QR code" does, it is a tab list: `tablist`, `tab` with
-  `aria-selected` and `aria-controls`, `tabpanel`, and arrow keys between the tabs. The pressing area is 44px high.
 - **Loading/error** belong to what the choice changes, not to the choice.
 
 ### Switch and check box
 
-A **switch** turns one setting on or off and acts at once. It is at the right end of a row, 52 × 32px, pill; off: `edge`
-track, on: `accent` track, `surface` thumb; the whole row is its area. **Loading:** the thumb moves and the switch is
-locked. **Error:** it goes back and a notice says so. **Disabled:** `disabled` track, and the row says why.
+A **switch** turns one setting on or off and acts at once. It is at the right end of a row, `size.control` wide and
+`size.switch` high, pill; off: `edge` track, on: `accent` track, `surface` thumb; the whole row is its area.
+**Loading:** the thumb moves and the switch is locked. **Error:** it goes back and a notice says so. **Disabled:**
+`disabled` track, and the row says why.
 
 A **check box** confirms or selects and acts only with a button. 24px, radius `check`, 1px `edge` border; checked:
 `accent` fill with a check in `surface`. **Error:** text below it. **Disabled:** `disabled` fill. Its label is part of
@@ -702,8 +730,9 @@ button of its own. The button's name says whose menu it is ("Actions for CH93 �
 
 ### Unfolding row
 
-Row with a chevron that points down and turns when open. Use it for details most people do not need ("Details", "Display")
-and not for anything required. It is a button with `aria-expanded`; the content follows in the same card below a `line`.
+Row with a chevron that points down and turns when open. Use it for details most people do not need ("Details",
+"Display") and not for anything required. It is a button with `aria-expanded`; the content follows in the same card
+below a `line`.
 
 - Opens with `fold`. Opening one does not close another. A page opens with all of them closed, unless a link leads to
   one.
@@ -726,9 +755,13 @@ what matters must not disappear.
 
 ### Badge
 
-One or two words for a state: `badge`, pill, 24px high, 8px at the sides. Neutral `ground` with `secondary`; otherwise
-the tint and ink of warning, danger or success. On a `hover` row a neutral badge uses `control` with `ink`. A badge cannot
-be pressed and always has words.
+One or two words for a state: `badge`, pill, 24px high, 8px at the sides. A badge cannot be pressed and always has
+words.
+
+- **Warning, danger, success:** the tint and ink of the state, wherever it lies.
+- **Neutral on `surface`:** `ground` with `secondary`.
+- **Neutral on `ground`** (as in the header of a staff page) **or on a `hover`, `pressed` or `selected` row:** `control`
+  with `ink`.
 
 ### Dialog and sheet
 
@@ -745,17 +778,20 @@ Never by hand: `src/__tests__/overlay-contract.test.ts` refuses a layer, a porta
 - Phone: sheet from the bottom, 8px from the edges. From 640px: centred, `column.page` wide. Ground `ground`, radius
   `sheet`, shadow `sheet`, page behind under `veil`. The height follows the content and ends 24px below the top edge of
   the screen; then the content scrolls and the header stays.
-- It uses `Modal` (`src/components/modal.tsx`): close at the top left, Escape closes, focus stays inside and returns.
+- It uses `Modal` (`src/components/modal.tsx`), which brings the opaque surface, the close button at the top left before
+  the title, and closing by Escape and by a press on the veil. The focus stays inside and returns. "Overlays" in
+  `CONTRIBUTING.md` is binding, with its screenshot of the open overlay on both widths.
 - **Confirmation of a deletion:** title as a question ("Delete the address?"), what is lost, the danger button, then
   "Cancel". The focus starts on the close button.
-- **Loading:** the button shows it and the sheet cannot be closed while money or data is on its way. **Error:** the
-  sheet stays open with a notice above the button.
+- **Loading:** the button shows it, and while money or data is on its way the sheet cannot be closed
+  (`closable={false}`). **Error:** the sheet stays open with a notice above the button.
 - One sheet at a time, never a sheet over a sheet.
 
 ### Loading
 
 - **First load of a part:** its card with one line "Loading …" in `secondary`, so the page does not jump.
-- **Whole page:** a 32px spinner in `secondary`, centred, with a text. Only when nothing of the page is known yet.
+- **Whole page:** a spinner of `size.spinner` in `secondary`, centred, with a text. Only when nothing of the page is
+  known yet.
 - **Reload:** old content stays visible and readable; the control that started it shows the spinner.
 - **Skeletons** only where the number of lines is known: bars in `track`, radius `check`, without shimmer.
 - Show a spinner only after 300ms, and say after 10 seconds that it takes longer than usual. Loading text stands in a
@@ -779,9 +815,10 @@ For staff pages, when columns are compared. On customer pages use rows.
 - Numbers, amounts and IDs align right with tabular digits; text and dates left. The unit is in the head. An empty value
   is "–".
 - Cells do not wrap, except names and comments, which take at most two lines and have the full text in the detail page.
-- Order of columns: what identifies the row, its state, date, amount, the rest. Every value is plain text, also a type, a
-  country or yes and no. A badge is only for a real status of the row, one that tells whether somebody has to act.
-  Moving a page to this design adds no emphasis it did not have.
+- Order of columns: what identifies the row, its state, date, amount, the rest. Every value is plain text, also a type,
+  a country or yes and no. A badge is only for a real status of the row, one that tells whether somebody has to act.
+  Moving a page to this design adds no emphasis it did not have, and keeps the names of its columns and its values as
+  they are (see Voice & Content Strategy).
 - **Sorting:** the head is a button with an arrow, and `aria-sort` names the order.
 - **Hover:** `hover`, only if the row opens something. **Pressed:** `pressed`. **Selected:** `selected` and a checked
   box. **Focus:** ring inside. The row opens by a link in its first cell, so the keyboard and a new tab work; a press
@@ -804,10 +841,12 @@ button); at the right the number of results.
 
 ### Tabs (derived)
 
-To switch between parts of one subject on a staff page. Up to four short names are a segmented choice; more are a line of
-text tabs, 44px high, `detail`, the current one `label` with a 2px `ink` line below; the line scrolls sideways if needed.
-**Hover:** underlined. **Disabled:** leave it out instead. **Loading/error:** in the part below. Each tab is a link, so
-it survives a reload. Customer pages use tabs only to switch Buy, Sell and Swap.
+To switch between parts of one subject on a staff page, each with an address of its own. So they are always links with
+`aria-current="page"`, never a `tablist`: a part survives a reload and opens in a new tab. Up to four short names look
+like a segmented choice; more are a line of text tabs, 44px high, `detail`, the current one `label` with a 2px `ink`
+line below; the line scrolls sideways if needed. **Hover:** underlined. **Disabled:** leave it out instead.
+**Loading/error:** in the part below. Customer pages use them only to switch Buy, Sell and Swap, in the look of the
+segmented choice.
 
 ### Pagination (derived)
 
@@ -820,8 +859,8 @@ scrolling alone.
 
 - Show one statement per chart, and the current value as text above it. Card as any other; `caption` in `secondary` for
   axes, `line` for the grid, horizontal only.
-- A single series is `chart-1`, in the hero card `on-brand`. More take `chart-1` to `chart-6` in order; beyond six, group
-  the rest as "Other". The same thing keeps its colour on all charts of a page.
+- A single series is `chart-1`, in the hero card `on-brand`. More take `chart-1` to `chart-6` in order; beyond six,
+  group the rest as "Other". The same thing keeps its colour on all charts of a page.
 - Name a series at its line or in a legend above, and differ by dash or marker too, not by colour alone.
 - Lines 2px, no dots, no shadow, no 3D. Bars start at zero. Do not cut an axis without saying so.
 - **Hover/focus:** one vertical line and a tooltip (menu look) with date and values. **Loading:** the card keeps its
@@ -836,16 +875,16 @@ values survive an error, a step back and a reload of the session.
 
 **Settings.** Groups of rows under `label` headings.
 
-- **Saved by itself:** a setting that applies at once says "Saved" beside it for 2 seconds, `detail` in `success-ink` with
-  a check, in a `role="status"` region that is there before the text comes. Never in the colour of an error. If saving
-  fails, the value goes back and a field error stays until the next try.
-- **Danger zone:** what is destructive is the last group, closed, in an unfolding row with a neutral heading. Inside, each
-  action is a row with a word on what is lost; it opens the confirmation with the danger button. Embedded in another
-  page, these actions are not offered, as today: a link opens the settings in a tab of their own.
+- **Saved by itself:** a setting that applies at once says "Saved" beside it for 2 seconds, `detail` in `success-ink`
+  with a check, in a `role="status"` region that is there before the text comes. Never in the colour of an error. If
+  saving fails, the value goes back and a field error stays until the next try.
+- **Danger zone:** what is destructive is the last group, closed, in an unfolding row with a neutral heading. Inside,
+  each action is a row with a word on what is lost; it opens the confirmation with the danger button. Embedded in
+  another page, these actions are not offered, as today: a link opens the settings in a tab of their own.
 
 **Quote.** While a quote loads, the old one stays and is marked as not current. If it fails, one notice stands in its
-place with one action: the step that solves it ("Verify your identity", "Change the amount"), or "Try again". While there
-is no valid quote, the main action is off.
+place with one action: the step that solves it ("Verify your identity", "Change the amount"), or "Try again". While
+there is no valid quote, the main action is off.
 
 **Review before submit.** A page "Check the …": amount card, receiver in `code` in full, one card with all fees and the
 total, then what happens when pressing, then a primary that names the act ("Confirm and send"). A value that is
@@ -854,8 +893,8 @@ not final says so ("≈", and when it is set); if a final one changes, say so an
 **Payment information.** Amount on top, segmented choice "Text / QR code", an info notice with the one thing to do,
 value rows with copy buttons, the reference in the highlighted row, then the primary "I have transferred".
 
-**Success.** Centred: 80px circle `success-tint` with a `success-ink` check, what happened in `body-strong`, the amount,
-then a card with the details, primary "Done". No confetti and no automatic forwarding.
+**Success.** Centred: circle of `size.circle` in `success-tint` with a `success-ink` check, what happened in
+`body-strong`, the amount, then a card with the details, primary "Done". No confetti and no automatic forwarding.
 
 **Error of a whole page.** Header with the way back, error notice, secondary "Try again". If repeating cannot help, a
 way to support.
@@ -888,5 +927,6 @@ badge, tabs, cards with value rows, history as a table.
 - **Do** put "Close" at the top left of a sheet. **Don't** add a second one at the bottom.
 - **Do** take `gutter` and `group`. **Don't** use 10px, 15px or 18px because it looks better here.
 - **Do** confirm a deletion in a dialog that names what is lost. **Don't** place a red button openly on a page.
-- **Don't** add a border, a shadow or a gradient to a card, a second typeface, or an icon without a meaning.
+- **Don't** add a border, a shadow or a gradient to a card, a second typeface, or an icon without a meaning. The one
+  exception is the gradient of the hero card.
 - **Don't** copy classes from `src/wallet-glass.css` (`.passkey-*`, `--glass-*`) into other pages; use the tokens.

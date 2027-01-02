@@ -37,13 +37,21 @@ const COLUMNS = [
 const AUDIENCES = ['customer', 'staff', 'vip-partner', 'own brand'];
 const STATUSES = ['open', 'pilot', 'done', 'excluded'];
 
-// Every route with the file it shows; a route that only redirects shows none.
+// Every route with the file it shows; a route that only redirects shows none. What the parser would leave out, and a path
+// that is both a page and a redirect, is an error: no row could describe it.
 export function screensOfRouter(text) {
-  const pages = [...routes.screensOfSource(text)].map(([route, screens]) => [
-    route,
-    screens.map(({ module }) => `${join('src', module)}.tsx`),
-  ]);
-  return new Map([...pages, ...routes.redirectsOfSource(text).map((route) => [route, ['']])]);
+  const [empty] = routes.emptyRoutesOfSource(text);
+  if (empty) throw new Error(`${ROUTER}: ${empty} has neither an element nor children nor a loader`);
+  const pages = new Map(
+    [...routes.screensOfSource(text)].map(([route, screens]) => [
+      route,
+      screens.map(({ module }) => `${join('src', module)}.tsx`),
+    ]),
+  );
+  const redirects = routes.redirectsOfSource(text);
+  const both = redirects.find((route) => pages.has(route));
+  if (both) throw new Error(`${ROUTER}: ${both} is a page and a redirect`);
+  return new Map([...pages, ...redirects.map((route) => [route, ['']])]);
 }
 
 export function readRows(text) {

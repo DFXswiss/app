@@ -59,6 +59,9 @@
   --ds-space-size-check: 24px;
   --ds-space-size-segment: 36px;
   --ds-space-size-tile: 40px;
+  --ds-space-size-switch: 32px;
+  --ds-space-size-spinner: 32px;
+  --ds-space-size-circle: 80px;
   --ds-space-size-touch: 44px;
   --ds-space-size-control: 52px;
   --ds-space-size-row: 52px;
@@ -94,12 +97,12 @@
   --ds-color-pressed: #e3e3e9;
   --ds-color-selected: #e8f0fe;
   --ds-color-control: #e3e3e9;
-  --ds-color-control-pressed: #d2d2da;
+  --ds-color-control-pressed: #d4d4da;
   --ds-color-track: #dedee4;
   --ds-color-segment: #ffffff;
   --ds-color-disabled: #e3e3e9;
-  --ds-color-line: #dcdcde;
-  --ds-color-edge: #7a8392;
+  --ds-color-line: #dcdcdd;
+  --ds-color-edge: #747d8c;
   --ds-color-veil: rgba(0, 0, 0, 0.18);
   --ds-color-danger-ink: #92334e;
   --ds-color-danger-tint: #f4e5e9;
@@ -139,7 +142,7 @@
   --ds-color-segment: #1f5a91;
   --ds-color-disabled: #124370;
   --ds-color-line: #1f5180;
-  --ds-color-edge: #8299b8;
+  --ds-color-edge: #8fa5c2;
   --ds-color-veil: rgba(0, 0, 0, 0.55);
   --ds-color-danger-ink: #ffb3c0;
   --ds-color-danger-tint: #4a2a44;
