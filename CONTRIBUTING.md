@@ -708,7 +708,8 @@ build with the switch off has it.
   another site asks for the passkey as well. It has no route, menu entry or backend request of its own (the session it ends is ended with
   `POST /v1/wallet/logout`, as every lock does; a sign-out wallet-api did not take is held in the page's memory and
   sent again once the browser is online or a session opens on the page). `src/__tests__/passkey-opening.test.ts`,
-  `src/__tests__/passkey-reload.test.ts`, `src/__tests__/passkey-guard.test.ts` and
+  `src/__tests__/passkey-reload-cases.ts` (run by `passkey-reload-password.test.ts`, `passkey-reload-prf.test.ts` and
+  `passkey-reload-idle.test.ts` beside it), `src/__tests__/passkey-guard.test.ts` and
   `src/__tests__/connect-passkey.test.tsx` test both positions, and `e2e-stack/specs/passkey-open.spec.ts` runs every
   way of opening with it on (the back/forward cache cases in `e2e-stack/specs/passkey-open-bfcache.spec.ts`), also while wallet-api cannot be reached, and a reopened tab and Back from
   another site with it off (as the switch set of the run has it, or by `window.__dfxWalletPasskeyOnOpenOff`). `e2e-stack/specs/passkey-reload.spec.ts`,
@@ -1997,7 +1998,7 @@ person started by hand.
   ownership gate `--project=coverage-gate --no-deps` alone), or builds the app or the widget; a job of any workflow,
   a deploy included, installs packages with npm without `--no-audit` (npm asks for a dependency audit otherwise, which
   is a heavy test run); a light job uses any action but exactly
-  `actions/checkout@v7`, `actions/setup-node@v7`, `actions/cache@v6` and `actions/cache/restore@v6` (local actions and `docker://` images included: an action's `pre:`
+  `actions/checkout@v7`, `actions/setup-node@v7`, `actions/cache/restore@v6` and `actions/cache/save@v6` (local actions and `docker://` images included: an action's `pre:`
   hook runs before the fail-closed first step and could write `BASH_ENV` or `PATH` through `$GITHUB_ENV` or
   `$GITHUB_PATH`, or start a container); another workflow outside the control list has `schedule` or
   `workflow_run`; a condition reacts to a label other than `ci`; a deploy or serialized control workflow changes its
@@ -4445,7 +4446,8 @@ shows with the address the tab knows; the password step of an e-mail session a r
 leaves when it goes into the back/forward cache, leaves to the e-mail step without an address (`rememberEmailAccount` of
 the session's `email`). Its tests:
 
-- `src/__tests__/passkey-reload.test.ts`, "switch walletPasskeyOnOpen": an opening removes the entry of an e-mail session
+- `src/__tests__/passkey-reload-cases.ts`, "switch walletPasskeyOnOpen" (run by `passkey-reload-password.test.ts` and
+  `passkey-reload-prf.test.ts`): an opening removes the entry of an e-mail session
   and ends its session without a token check, and the restore of an opening returns no session for it; the reload of
   the tab that held it returns it locked with `email` set, as for every other reload.
 - `src/__tests__/connect-passkey-email.test.tsx`, "the passkey on every opening": after an opening of an e-mail account
