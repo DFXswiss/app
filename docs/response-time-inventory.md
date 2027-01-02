@@ -78,6 +78,11 @@ New among the pages over their maximum on 2027-01-02: `/realunit/referral`, 623.
 run tr-b3042c1415d4, DFXswiss/app#2856). Its load before, on 2026-12-30, took 44.5 ms. The cause is not traced, and there
 is no repair yet.
 
+New since a measurement at a volume on 2027-01-02: `/support/dashboard/all` with 600 open tickets, 459.5 to 978.9 ms, 19
+of 20 loads over 500 ms. The cause: the page waits the 300 ms of its search field before it asks for the open tickets,
+also when it opens, and then shows all of them at once. There is no repair yet. Figures and method:
+"[Support ticket pages at a volume](#support-ticket-pages-at-a-volume)".
+
 ### Within the maximum since 2026-12-30
 
 Values that broke the earlier bounds and hold the maximum of 500 ms, each with the slowest figure recorded for it.
@@ -251,10 +256,10 @@ The pages of DFXswiss/app#2447 (the glass design of the DFX Web Wallet) stand in
 | Pages `/wallet`, `/wallet/receive`, `/wallet/receive/choice`, `/wallet/receive/address`, `/wallet/send`, `/wallet/send/choice`, `/wallet/send/address`, `/wallet/buy`, `/wallet/sell`, `/wallet/ultra`, `/wallet/referral`, `/wallet/fiat-balance`, `/wallet/hardware`, `/wallet/new`, `/wallet/support`, `/wallet/support/new`, `/wallet/support/ticket`, `/wallet/kyc`, `/wallet/wallets`, `/wallet/words`, `/wallet/other-app`, `/wallet/block-passkey` and `/wallet/tx/:txid` with the glass design (switch `walletGlassDesign`: the shared wallet surfaces, the dock and the choice pages) | the change adds no backend route and changes none; Send everything also asks the existing value route for the balance; the timing cases of the full-stack harness need a stack with production-like row counts, and the stack `node scripts/response-times/measure.js` starts today holds too few rows to supply that figure | a heavy run with the page measurement of DFXswiss/app#2363 | DFXswiss/app#2447 |        500 |
 | Pages `/connect`, `/login`, `/login/key-pair`, `/login/mail` and `/login/wallet`, which import the list of the wallet's routes (`passkey-wallet-routes.ts`)                                                                                                                                                                                                                                                                                                                                                                                                                                     | the change adds names of wallet pages to that list and changes neither a view nor a request of these pages; the stack holds too few rows as above                                                                                                                                                                            | a heavy run with the page measurement of DFXswiss/app#2363 | DFXswiss/app#2532 |        500 |
 
-The pages `/support/dashboard`, `/support/dashboard/all` and `/support/dashboard/issue/:id` with the star of
-DFXswiss/app#2740 (each with the maximum of 500 ms) are not measured at a volume like production's. The reason: the
-change adds no request to them, and the stack `node scripts/response-times/measure.js` starts holds too few rows to supply
-that figure. A full-stack run at a volume like production's that records these times will deliver the figures.
+The star of DFXswiss/app#2740 on the pages `/support/dashboard`, `/support/dashboard/all` and
+`/support/dashboard/issue/:id` (each with the maximum of 500 ms) is not timed by itself: the pages are measured in
+"[Support ticket pages at a volume](#support-ticket-pages-at-a-volume)", but no customer of that volume is a VIP. The
+change adds no request to them. A run at such a volume with VIP customers will deliver the figures.
 
 Not measured either for DFXswiss/app#2704 (the new default of the glass design), each page with the maximum of 500 ms:
 
@@ -264,15 +269,6 @@ Not measured either for DFXswiss/app#2704 (the new default of the glass design),
 - Reason: the change adds no backend route and changes none; `node scripts/response-times/measure.js` needs the DFX API
   beside the app, and the environment that built the change could not check that repository out.
 - Run that will deliver the figures: a heavy run with the page measurement of DFXswiss/app#2363.
-
-Not measured at a volume like production's for DFXswiss/app#2744 (the origin of the customer in the support tickets),
-each page with the maximum of 500 ms:
-
-- Pages: `/support/dashboard/all` and `/support/dashboard/issue/:id`.
-- Reason: the stack `node scripts/response-times/measure.js` starts holds too few rows. The times recorded there on
-  2026-12-31, 39.0 ms and 61.6 ms, are no proof for production's volume. The change adds no request to either page.
-- Run that will deliver the figures: a full-stack run at a volume like production's that records the times of these
-  pages.
 
 The page of DFXswiss/app#2607 (the steady payment screen of a Lightning or Spark payment) stands in a table of its own:
 
@@ -873,6 +869,44 @@ transactions, and front-api's own time. Figures of these pages on the app's `dev
 so whether DFXswiss/app#2197 makes any of them slower than `develop` is not known. The pages and calls over the
 bounds of then are within their maximum and listed under "Within the maximum since 2026-12-30"; nothing was built for
 speed.
+
+## Support ticket pages at a volume
+
+The pages `/support/dashboard`, `/support/dashboard/all` and `/support/dashboard/issue/:id` with the origins of the
+customer (DFXswiss/app#2744), each with the maximum of 500 ms.
+
+Measured 2027-01-02 on `develop` of this repository at 2933c6a4 and of DFXswiss/backend at d256160b (with
+DFXswiss/backend#7634), test runs tr-c344290afacd and tr-6fcbdde119fa. The stack was the one of
+`node scripts/response-times/measure.js` (`e2e-stack/scripts/page-stack.sh`) in a test VM of 2 ARM cores and 4 GiB, with
+Node.js 24.24.0 and PostgreSQL 16.16, and its test measured the visits (`e2e-stack/specs/response-times.spec.ts`, role
+Support, in-app navigation, one visit before), repeated to 10 visits per page. It differed in these points:
+
+- Rows added by SQL, all synthetic: 100,000 tickets, 600 of them open and visible to the role, 600,094 messages, 60,000
+  accounts, 80,020 users, 300 wallets, 300,300 transactions and a setting of 40 origins. The ticket of the detail page
+  has 100 messages, and its customer 21 users and 304 transactions. The other tables hold the few rows of the stack. The
+  counts are an assumption: production's own were not available.
+- A pass-through that only forwards stood in place of front-api, whose repository the task could not read. So front-api's
+  own time is missing.
+- The API had a heap of 1,536 MB instead of 480 MB, and the setup waited for the staff clearance with `GET /v1/setting`
+  instead of the list of all accounts, which ended the API at this volume.
+
+Times of the 10 visits, fastest, median and slowest:
+
+- `/support/dashboard`: 66.6, 78.0 and 111.5 ms.
+- `/support/dashboard/issue/:id`: 48.2, 62.7 and 67.3 ms.
+- `/support/dashboard/all`, 600 open tickets, 242 origins shown: 511.0, 606.6 and 750.4 ms in the first run, 459.5, 598.7
+  and 978.9 ms in the second. 19 of the 20 visits are over the maximum.
+
+What makes `/support/dashboard/all` slow, from two more measurements of the second run:
+
+- Without the setting, so without an origin on the page: 450.8, 581.2 and 937.1 ms. The origins are not the cause.
+- With 150 open tickets: 381.7, 408.1 and 479.3 ms.
+- The call for the open tickets (`GET /v1/support/issue/list`, time in the browser) had a median of 54.1 ms with 600 and
+  28.2 ms with 150 open tickets. In the slowest visit it took 394.4 ms, and the call for the limit requests 626.7 ms.
+- The page starts that call only after the 300 ms of its search field (`src/screens/support-dashboard.screen.tsx`), also
+  when it opens without a search. Then it shows every open ticket; only the tabs of the closed ones are paged.
+
+These figures are not in [response-times.csv](response-times.csv), whose rows are of the small stack without this volume.
 
 ## Support template calls
 
