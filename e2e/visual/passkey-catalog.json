@@ -1910,6 +1910,18 @@
       "description": "Details page of an asset while the event stream of wallet-api is down, which it says above the price"
     },
     {
+      "id": "asset-comparing",
+      "source": "src/components/home/wallet/passkey-asset-details.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-asset-comparing",
+      "description": "Details page of an asset while wallet-api checks the prices and the balance against their source: one status line for each above the stored figures"
+    },
+    {
+      "id": "asset-compare-failed",
+      "source": "src/components/home/wallet/passkey-asset-details.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-asset-compare-failed",
+      "description": "Details page of an asset whose two comparisons with the source could not be ordered: one sentence for each with its own Try again, above the stored figures"
+    },
+    {
       "id": "asset-missing",
       "source": "src/components/home/wallet/passkey-asset-details.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-asset-missing",

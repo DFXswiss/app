@@ -169,3 +169,16 @@ export async function installAssetRoutes(page: Page, fixture: AssetFixture): Pro
     await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
   });
 }
+
+// From now on, answers the reloads of the prices and of the balances (POST and GET wallet/prices/reload and
+// wallet/balances/reload), which the desk routes leave unserved (404: the page then says nothing about a comparison).
+// `running`: both comparisons are accepted and have not ended. `fail`: neither could be asked for (500).
+export async function installReloadRoutes(page: Page, reloads: 'running' | 'fail'): Promise<void> {
+  await page.route(/\/v1\/wallet\/(prices|balances)\/reload$/, async (route) => {
+    const [status, body] =
+      reloads === 'fail'
+        ? [500, { statusCode: 500, message: 'Internal server error' }]
+        : [route.request().method() === 'POST' ? 202 : 200, { requestedAt: ASSET_SOURCE_TIME, doneAt: null }];
+    await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+  });
+}

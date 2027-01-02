@@ -48,7 +48,7 @@ import {
   openSettingsAtRest,
   waitForGlassRest,
 } from './helpers/passkey-spec';
-import { installAssetRoutes, type AssetFixture } from './helpers/passkey-asset';
+import { installAssetRoutes, installReloadRoutes, type AssetFixture } from './helpers/passkey-asset';
 import { installPortfolioRoutes } from './helpers/passkey-portfolio';
 import { switchSellFlowOff } from './helpers/wallet-sell-fixtures';
 import { installDeskAuthenticator } from './passkey-desk-authenticator';
@@ -1661,6 +1661,42 @@ test.describe('Passkey asset page', () => {
     await expect(page.getByTestId('passkey-asset-chart')).toBeVisible();
     await expect(page.getByTestId('passkey-asset-network')).toHaveCount(2);
     await shot(page, 'passkey-asset-interrupted.png');
+  });
+
+  // The page of a wallet-api that serves the two reloads, which the desk routes do not: opening it orders both.
+  async function openCompared(page: Page, reloads: 'running' | 'fail'): Promise<void> {
+    await openLoadedWallet(page);
+    await installAssetRoutes(page, 'known');
+    await installReloadRoutes(page, reloads);
+    await navigateInApp(page, '/wallet/asset/BTC?feature=Passkey');
+    await expect(page.getByTestId('passkey-asset-chart')).toBeVisible();
+    await expect(page.getByTestId('passkey-asset-network')).toHaveCount(2);
+  }
+
+  test('says that prices and balance are checked against their source while that runs', async ({ page }) => {
+    await openCompared(page, 'running');
+    await expect(page.getByTestId('passkey-asset-comparison')).toHaveText('Checking the prices against their source …');
+    await expect(page.getByTestId('passkey-asset-balance-comparison')).toHaveText(
+      'Checking the balance against its source …',
+    );
+    await expect(page.getByTestId('passkey-asset-comparison-retry')).toHaveCount(0);
+    await expect(page.getByTestId('passkey-asset-balance-comparison-retry')).toHaveCount(0);
+    await shot(page, 'passkey-asset-comparing.png');
+  });
+
+  test('says that prices and balance could not be checked, each with its own Try again', async ({ page }) => {
+    await openCompared(page, 'fail');
+    await expect(page.getByTestId('passkey-asset-comparison')).toHaveText(
+      'The prices could not be checked against their source.',
+    );
+    await expect(page.getByTestId('passkey-asset-balance-comparison')).toHaveText(
+      'The balance could not be checked against its source.',
+    );
+    await expect(page.getByTestId('passkey-asset-comparison-retry')).toBeVisible();
+    await expect(page.getByTestId('passkey-asset-balance-comparison-retry')).toBeVisible();
+    // The stored figures stay beside the two sentences.
+    await expect(page.getByTestId('passkey-asset-price')).toHaveText('CHF 80,000.00');
+    await shot(page, 'passkey-asset-compare-failed.png');
   });
 
   test('says that the wallet does not know an asset', async ({ page }) => {
