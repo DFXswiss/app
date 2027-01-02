@@ -221,10 +221,17 @@ test('the light checks run the design checks', () => {
     'node scripts/design/generate.mjs --check\n',
     'node scripts/checks/design-md.mjs\n',
     'node scripts/checks/page-inventory.mjs\n',
+    'node scripts/checks/design-rules.mjs\n',
+    'node scripts/checks/design-rules.mjs --base-ref "$fork_point"\n',
   ]) {
     assert.ok(step.includes(part), part);
   }
-  for (const script of ['scripts/design/generate', 'scripts/checks/design-md', 'scripts/checks/page-inventory']) {
+  for (const script of [
+    'scripts/design/generate',
+    'scripts/checks/design-md',
+    'scripts/checks/page-inventory',
+    'scripts/checks/design-rules',
+  ]) {
     assert.ok(step.includes(`--test-coverage-include='${script}.mjs'`), script);
     assert.ok(step.includes(` ${script}.test.mjs`), script);
   }

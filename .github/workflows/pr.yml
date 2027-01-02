@@ -203,13 +203,23 @@ jobs:
 
       # DESIGN.md is the source of the app's design: it passes the linter of its format and its colours reach their
       # contrast, the CSS variables and Tailwind values generated from it are current, and docs/page-inventory.csv names
-      # every route of src/App.tsx.
+      # every route of src/App.tsx. The shared components and every migrated page are built from its tokens and
+      # components; what is not migrated yet is listed in scripts/checks/design-rules-open.json, which only shrinks: with
+      # a base it is compared with the list of the commit the branch forked from, fetched by the authority check above.
       - name: Check the design system
+        env:
+          BASE: ${{ github.base_ref || inputs.base }}
         run: |
-          node --test --experimental-test-coverage --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-coverage-include='scripts/design/generate.mjs' --test-coverage-include='scripts/checks/design-md.mjs' --test-coverage-include='scripts/checks/page-inventory.mjs' scripts/design/generate.test.mjs scripts/checks/design-md.test.mjs scripts/checks/page-inventory.test.mjs
+          node --test --experimental-test-coverage --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-coverage-include='scripts/design/generate.mjs' --test-coverage-include='scripts/checks/design-md.mjs' --test-coverage-include='scripts/checks/page-inventory.mjs' --test-coverage-include='scripts/checks/design-rules.mjs' scripts/design/generate.test.mjs scripts/checks/design-md.test.mjs scripts/checks/page-inventory.test.mjs scripts/checks/design-rules.test.mjs
           node scripts/checks/design-md.mjs
           node scripts/design/generate.mjs --check
           node scripts/checks/page-inventory.mjs
+          if [ -n "$BASE" ]; then
+            fork_point=$(git merge-base HEAD "refs/remotes/origin/$BASE")
+            node scripts/checks/design-rules.mjs --base-ref "$fork_point"
+          else
+            node scripts/checks/design-rules.mjs
+          fi
 
       # In a job with `container:` a `run` step defaults to sh, not Bash: Bash-only syntax there needs the Bash shell.
       - name: Check the shell of container jobs

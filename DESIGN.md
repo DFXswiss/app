@@ -348,8 +348,16 @@ values, which the wallet does not have, and components the wallet does not need,
 `src/styles/design-tokens.css` and the Tailwind theme values `tailwind.design-tokens.js`. Change a value here, run it,
 and commit all three. Never edit the generated files.
 
-No page loads the two files yet. The first page built from them imports the CSS file in `src/index.css` and adds the
-theme values to `theme.extend` of `tailwind.config.js`, where the `boxShadow` of both must be merged.
+`src/index.css` loads the variables and `tailwind.config.js` the theme values, so every page can use them. The shared
+components are in `src/components/design`; a page imports them from that folder (`src/components/design`), not from a
+file in it. A development build shows all of them in every state: see `e2e/design-components.spec.ts`, whose pictures
+are in the handbook.
+
+`node scripts/checks/design-rules.mjs` (`npm run design:check`) reads the shared components and every migrated page with
+what it imports, and names each value outside the tokens, each class of the old looks and each home-made control. What
+is not migrated yet stands in `scripts/checks/design-rules-open.json`. That list only shrinks: take the screen and the
+components of a page off it when you migrate the page. A component that an old page or the widget still shows stays on
+it, and the migrated page gets its own from the shared ones.
 
 Each page's state and its turn in the move to this design stand in `docs/page-inventory.csv`.
 
@@ -396,6 +404,8 @@ decision as `usesWalletDesign`; no page or component makes one of its own.
   iframes show it, and so does `/wallet/buy`, where `usesWalletDesign` is true as well. So the condition is
   `usesWalletDesign` **and** not the wallet area.
 - **The glass design** (`src/wallet-glass.css`, `.dfx-wallet-glass`) is the source of this file. It stays in the wallet.
+  Where the wallet and the app share a component, as the rows and the unfolding row, the component holds the elements
+  and the behaviour, and the wallet hands it its own class names (`look`). So neither look depends on the other.
 - **The shell look** (`src/wallet-design.css`, `.dfx-wallet-shell`, `data-dfx-wallet="standalone"`) is what a page has
   until it is migrated. Most of its rules, and those of `src/styles/dark-mode.css`, match exact Tailwind classes such as
   `.text-dfxBlue-800`.
@@ -526,8 +536,8 @@ Depth is ground, card, sheet: three layers, never a card with a shadow inside a 
 | `check` | Check boxes                                                |
 | `pill`  | Buttons, segmented choices, switches, badges, filter chips |
 
-A card clips its rows, so a pressed row follows the corner. Cards, fields and buttons have
-no border, except with more contrast.
+The first and last row of a card take its corners, so a pressed row follows them. The card does not clip, because the
+menu of a select or a row lies over its edge. Cards, fields and buttons have no border, except with more contrast.
 
 ## Motion & Micro-interaction
 
@@ -570,8 +580,8 @@ Precise, calm and short, in the language the user chose. Every text goes through
 
 Each component lists its states. Three hold for all of them and are not repeated:
 
-- **Focus:** with the keyboard (`:focus-visible`) a 2px `ink` ring, 2px outside the element. Where a parent clips it, as
-  with rows in a card, 2px inside. On `hero` and on a `primary` fill the ring lies outside, so it is seen on
+- **Focus:** with the keyboard (`:focus-visible`) a 2px `ink` ring, 2px outside the element. Where it would
+  lie over a neighbour, as with rows in a card, 2px inside. On `hero` and on a `primary` fill the ring lies outside, so it is seen on
   the ground. With more contrast it is 3px.
 - **Forced colours:** the browser's system colours replace the tokens (`forced-colors`). Every control then has a 1px
   border. The selected part of a choice uses `Highlight` with `HighlightText`, and a disabled one `GrayText`.
@@ -616,7 +626,7 @@ White block for one subject: `surface`, radius `card`, padding `gutter`. A headi
 - **Disabled:** `disabled` fill, `secondary` label, `disabled` attribute. Never by opacity. Say nearby what is missing;
   when that is not obvious, leave the button active and show the field errors on press.
 - **Loading:** keeps its size and colour and its label, shows a 20px spinner at the left, has `aria-busy="true"` and
-  ignores further presses.
+  ignores further presses. In a small button the spinner stands in the padding, in a text button in front of the label.
 - **Error:** the button returns to rest and a notice above it says what went wrong. When repeating is the next step, the
   primary says "Try again".
 - **Success of a small action:** the icon becomes a check for 2 seconds and a live region says "Copied".
@@ -627,8 +637,8 @@ Label above (`label`, `secondary`, 4px), linked to its field with `htmlFor` and 
 16px at the sides, `surface`. The value is `body` in `ink`; the placeholder is `secondary` and only an example, never the
 label. On a white card its fill is `ground` instead. The amount of an amount card is a bare field: no fill, `amount`.
 
-- **Hover:** unchanged. **Focus:** 2px `accent` line at the bottom edge inside the field, as well as the caret; with the
-  keyboard also the ring.
+- **Hover:** unchanged. **Focus:** 2px `accent` line at the bottom edge inside the field, as well as the caret, and the
+  ring. Browsers treat every focus of a text field as one of the keyboard, so the ring shows after a press too.
 - **Disabled:** `disabled` fill, `secondary` value. **Read only:** no field; show a row with a value.
 - **Error:** the text in `danger-ink`, `detail`, 4px below the field (in an amount card beside the label), with
   `aria-invalid` and `aria-describedby`. The field keeps its colours. It appears when leaving the field or on submit,
@@ -708,6 +718,8 @@ and not for anything required. It is a button with `aria-expanded`; the content 
 - Opens with `fold`. Opening one does not close another. A page opens with all of them closed, unless a link leads to
   one.
 - **Hover/pressed/disabled:** as the row. **Loading:** open with a loading line. **Error:** open with a notice.
+- **Fold line:** a list or text too long for its card ends with a centred text button "Show all", which becomes "Show
+  less". Use it when the first lines are enough for most people.
 
 ### Notice
 
@@ -745,7 +757,8 @@ Never by hand: `src/__tests__/overlay-contract.test.ts` refuses a layer, a porta
 - Phone: sheet from the bottom, 8px from the edges. From 640px: centred, `column.page` wide. Ground `ground`, radius
   `sheet`, shadow `sheet`, page behind under `veil`. The height follows the content and ends 24px below the top edge of
   the screen; then the content scrolls and the header stays.
-- It uses `Modal` (`src/components/modal.tsx`): close at the top left, Escape closes, focus stays inside and returns.
+- It uses `Modal` (`src/components/modal.tsx`) for the layer and Escape. The shared `Sheet` adds the close button at the
+  top left, keeps the focus inside and returns it. `Modal` removes it at once, so `surface-exit` is not shown yet.
 - **Confirmation of a deletion:** title as a question ("Delete the address?"), what is lost, the danger button, then
   "Cancel". The focus starts on the close button.
 - **Loading:** the button shows it and the sheet cannot be closed while money or data is on its way. **Error:** the

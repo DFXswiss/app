@@ -1,0 +1,47 @@
+/* The frame of the gallery (gallery.tsx), which only a test sees. */
+@layer components {
+  .ds-gallery {
+    flex-shrink: 0;
+    block-size: max-content;
+    background: var(--ds-color-ground);
+    color: var(--ds-color-ink);
+    font: var(--ds-weight-body) var(--ds-text-body) / var(--ds-leading-body) var(--ds-font-body);
+  }
+
+  .ds-gallery-part {
+    padding: var(--ds-space-page-top-wide);
+  }
+
+  .ds-gallery-title {
+    margin-block-end: var(--ds-space-gutter);
+    font: var(--ds-weight-title) var(--ds-text-title) / var(--ds-leading-title) var(--ds-font-title);
+  }
+
+  .ds-gallery-states {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+    gap: var(--ds-space-section);
+    align-items: start;
+  }
+
+  .ds-gallery-state {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ds-space-group);
+    min-inline-size: 0;
+  }
+
+  .ds-gallery-state > :is(.ds-button-small, .ds-button-text, .ds-icon-button, .ds-overflow) {
+    align-self: flex-start;
+  }
+
+  .ds-gallery-name {
+    color: var(--ds-color-secondary);
+    font: var(--ds-weight-caption) var(--ds-text-caption) / var(--ds-leading-caption) var(--ds-font-caption);
+  }
+
+  [data-testid='design-table'] .ds-gallery-states,
+  [data-testid='design-filters'] .ds-gallery-states {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

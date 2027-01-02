@@ -106,6 +106,7 @@
     "design:tokens:check": "node scripts/design/generate.mjs --check",
     "design:lint": "node scripts/checks/design-md.mjs",
     "design:pages": "node scripts/checks/page-inventory.mjs",
+    "design:check": "node scripts/checks/design-rules.mjs",
     "test": "react-app-rewired test --watchAll=false",
     "test:e2e": "./scripts/e2e-test.sh",
     "test:e2e:local": "npx playwright test --project=local",

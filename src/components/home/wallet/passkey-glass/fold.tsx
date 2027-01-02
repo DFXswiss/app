@@ -1,7 +1,10 @@
 import type { JSX } from 'react';
 import { useSettingsContext } from '../../../../contexts/settings.context';
+import { Icon, ICONS } from '../../../design/icon';
+import { FoldLine } from '../../../design/unfolding';
 
-// The last line of a folded card on the glass home page (assets, history): Show all, then Show less.
+// The last line of a folded card on the glass home page (assets, history): Show all, then Show less. The shared line
+// with the texts and the look of the wallet, whose arrow has sharp ends.
 export function GlassFold({
   expanded,
   controls,
@@ -12,19 +15,24 @@ export function GlassFold({
   onToggle: () => void;
 }): JSX.Element {
   const { translate } = useSettingsContext();
+  const arrow = (
+    <Icon
+      path={ICONS.down}
+      className={expanded ? 'h-5 w-5 rotate-180' : 'h-5 w-5'}
+      strokeLinecap={undefined}
+      strokeLinejoin={undefined}
+    />
+  );
   return (
-    <button type="button" data-glass="fold" aria-expanded={expanded} aria-controls={controls} onClick={onToggle}>
+    <FoldLine
+      expanded={expanded}
+      controls={controls}
+      onToggle={onToggle}
+      className={undefined}
+      data-glass="fold"
+      icon={arrow}
+    >
       {translate('screens/home', expanded ? 'Show less' : 'Show all')}
-      <svg
-        viewBox="0 0 24 24"
-        className={expanded ? 'h-5 w-5 rotate-180' : 'h-5 w-5'}
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.75"
-        aria-hidden="true"
-      >
-        <path d="M6 9l6 6 6-6" />
-      </svg>
-    </button>
+    </FoldLine>
   );
 }
