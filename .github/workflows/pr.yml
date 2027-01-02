@@ -430,8 +430,9 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
 
       # This job also saves the packages for the other jobs and the later runs: those of a push of develop serve every
-      # branch, those of another branch only itself. No deployment uses them. It saves them right after the installation,
-      # before the type check and the tests below run code of the repository, which could change them.
+      # branch, those of another branch only itself. Of the deploy workflows only the job `lint` uses them; nothing that is
+      # deployed is built from them. It saves them right after the installation, before the type check and the tests below
+      # run code of the repository, which could change them.
       - name: Restore the installed packages
         id: packages
         uses: actions/cache/restore@v6
