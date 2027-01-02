@@ -36,8 +36,8 @@ import {
  * (passkey-transaction-gate.ts), a ceremony the virtual authenticator answers. The helpers: a funded wallet of a PRF
  * account or of a password account (a passkey without PRF), the review of a payment, the rows wallet-api keeps of
  * prepared and sent payments, and the way to Cancel payment. Used by passkey-btc-amount.spec.ts,
- * passkey-fiat-values-cases.spec.ts, passkey-custom-fee-cases.spec.ts, passkey-custom-fee-entry.spec.ts and
- * passkey-cancel-cases.spec.ts.
+ * passkey-fiat-values-cases.spec.ts, passkey-custom-fee-cases.spec.ts, passkey-custom-fee-entry.spec.ts,
+ * passkey-cancel-cases.spec.ts and passkey-contacts.spec.ts.
  *
  * What the helpers plant: a payment from the funding wallet of the regtest chain to the wallet's receive address and the
  * block that confirms it. Everything else runs through the screen.

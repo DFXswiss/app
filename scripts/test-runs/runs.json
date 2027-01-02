@@ -49,6 +49,7 @@
     "partner": ["src/components/partner/"],
     "partner dashboard": ["src/wallet-partner-dashboard/", "partner-dashboard", "payment-summary-capability"],
     "passkey cancel": ["passkey-cancel"],
+    "passkey contacts": ["passkey-contact"],
     "passkey email": ["passkey-email"],
     "passkey exit": ["passkey-exit"],
     "passkey imports": ["passkey-imports"],
@@ -338,9 +339,11 @@
     { "name": "jest/passkey password", "tests": ["passkey-confirm-password", "passkey-password"] },
     {
       "name": "jest/passkey send",
+      "topics": ["passkey contacts"],
       "tests": [
         "passkey-bitcoin",
         "passkey-confirm-host",
+        "passkey-contacts",
         "passkey-lnurl",
         "passkey-outgoing",
         "passkey-payment",
@@ -708,8 +711,9 @@
     },
     {
       "name": "e2e/passkey contacts and invitation",
-      "topics": ["passkey email", "wallet referral"],
+      "topics": ["passkey contacts", "passkey email", "wallet referral"],
       "files": [
+        "passkey-contacts.spec.ts",
         "passkey-email.spec.ts",
         "passkey-invitation.spec.ts",
         "passkey-referral.spec.ts",
@@ -954,8 +958,9 @@
     },
     {
       "name": "visual/passkey wallet",
-      "topics": ["passkey wallet", "shared blocks"],
+      "topics": ["passkey contacts", "passkey wallet", "shared blocks"],
       "files": [
+        "passkey-contacts.spec.ts",
         "passkey-offline.spec.ts",
         "passkey-payment-open.spec.ts",
         "passkey-pull-refresh.spec.ts",

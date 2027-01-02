@@ -17,6 +17,7 @@
     "passkey-payment-open.spec.ts",
     "passkey-expert-mode.spec.ts",
     "passkey-wallet-support.spec.ts",
+    "passkey-contacts.spec.ts",
     "passkey-evm-receive.spec.ts",
     "passkey-account-choice.spec.ts"
   ],
@@ -43,9 +44,172 @@
     "/wallet/support": "support-list",
     "/wallet/support/new": "support-new",
     "/wallet/support/ticket": "support-chat",
-    "/wallet/kyc": "kyc-overview"
+    "/wallet/kyc": "kyc-overview",
+    "/wallet/contacts": "contacts-phone-list"
   },
   "states": [
+    {
+      "id": "contacts-settings",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-contacts.spec.ts-passkey-contacts-settings",
+      "description": "Settings with the entry Contacts (wallet-api names features.contactEvents)"
+    },
+    {
+      "id": "contacts-desk-choice",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-contacts.spec.ts-passkey-contacts-desk-choice",
+      "description": "The selection behind Send with Send to a contact active, 1280×720"
+    },
+    {
+      "id": "contacts-phone-choice",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-contacts.spec.ts-passkey-contacts-phone-choice",
+      "description": "The selection behind Send with Send to a contact active, 390×844"
+    },
+    {
+      "id": "contacts-desk-list",
+      "source": "src/components/home/wallet/passkey-contacts.tsx",
+      "baseline": "passkey-contacts.spec.ts-passkey-contacts-desk-list",
+      "description": "/wallet/contacts: the search and two contacts, one with several addresses, 1280×720"
+    },
+    {
+      "id": "contacts-phone-list",
+      "source": "src/components/home/wallet/passkey-contacts.tsx",
+      "baseline": "passkey-contacts.spec.ts-passkey-contacts-phone-list",
+      "description": "/wallet/contacts: the search and two contacts, one with several addresses, 390×844"
+    },
+    {
+      "id": "contacts-empty",
+      "source": "src/components/home/wallet/passkey-contacts.tsx",
+      "baseline": "passkey-contacts.spec.ts-passkey-contacts-empty",
+      "description": "/wallet/contacts without a contact: No contacts yet and Add contact"
+    },
+    {
+      "id": "contacts-error",
+      "source": "src/components/home/wallet/passkey-contacts.tsx",
+      "baseline": "passkey-contacts.spec.ts-passkey-contacts-error",
+      "description": "/wallet/contacts when the list cannot be read, with Try again"
+    },
+    {
+      "id": "contacts-no-hit",
+      "source": "src/components/home/wallet/passkey-contacts.tsx",
+      "baseline": "passkey-contacts.spec.ts-passkey-contacts-no-hit",
+      "description": "/wallet/contacts: a search without a hit"
+    },
+    {
+      "id": "contacts-add",
+      "source": "src/components/home/wallet/passkey-contacts.tsx",
+      "baseline": "passkey-contacts.spec.ts-passkey-contacts-add",
+      "description": "Add contact: the empty form, Save disabled"
+    },
+    {
+      "id": "contacts-add-refused",
+      "source": "src/components/home/wallet/passkey-contacts.tsx",
+      "baseline": "passkey-contacts.spec.ts-passkey-contacts-add-refused",
+      "description": "Add contact: wallet-api refuses the address, its field is marked and has the focus"
+    },
+    {
+      "id": "contacts-saved",
+      "source": "src/components/home/wallet/passkey-contacts.tsx",
+      "baseline": "passkey-contacts.spec.ts-passkey-contacts-saved",
+      "description": "/wallet/contacts after a contact was added: Contact saved."
+    },
+    {
+      "id": "contacts-addresses",
+      "source": "src/components/home/wallet/passkey-contacts.tsx",
+      "baseline": "passkey-contacts.spec.ts-passkey-contacts-addresses",
+      "description": "Choose an address: one that can be paid, one of another network and one that is not supported, each with its reason"
+    },
+    {
+      "id": "contacts-edit",
+      "source": "src/components/home/wallet/passkey-contacts.tsx",
+      "baseline": "passkey-contacts.spec.ts-passkey-contacts-edit",
+      "description": "Edit contact with three addresses, each with Remove"
+    },
+    {
+      "id": "contacts-delete",
+      "source": "src/components/home/wallet/passkey-contacts.tsx",
+      "baseline": "passkey-contacts.spec.ts-passkey-contacts-delete",
+      "description": "Delete contact asks for the confirmation in the page"
+    },
+    {
+      "id": "contacts-desk-send",
+      "source": "src/components/home/wallet/passkey-contact-save.tsx",
+      "baseline": "passkey-contacts.spec.ts-passkey-contacts-desk-send",
+      "description": "The send form for a chosen contact: its name with its address, 1280×720"
+    },
+    {
+      "id": "contacts-phone-send",
+      "source": "src/components/home/wallet/passkey-contact-save.tsx",
+      "baseline": "passkey-contacts.spec.ts-passkey-contacts-phone-send",
+      "description": "The send form for a chosen contact: its name with its address, 390×844"
+    },
+    {
+      "id": "contacts-desk-review",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-contacts.spec.ts-passkey-contacts-desk-review",
+      "description": "Check the payment to a contact: its name with the whole address, 1280×720"
+    },
+    {
+      "id": "contacts-phone-review",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-contacts.spec.ts-passkey-contacts-phone-review",
+      "description": "Check the payment to a contact: its name with the whole address, 390×844"
+    },
+    {
+      "id": "contacts-desk-done",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-contacts.spec.ts-passkey-contacts-desk-done",
+      "description": "Payment sent to a contact: its name with the address, nothing to save, 1280×720"
+    },
+    {
+      "id": "contacts-phone-done",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-contacts.spec.ts-passkey-contacts-phone-done",
+      "description": "Payment sent to a contact: its name with the address, nothing to save, 390×844"
+    },
+    {
+      "id": "contacts-desk-offer",
+      "source": "src/components/home/wallet/passkey-contact-save.tsx",
+      "baseline": "passkey-contacts.spec.ts-passkey-contacts-desk-offer",
+      "description": "Payment sent to an address of no contact: Save as contact, 1280×720"
+    },
+    {
+      "id": "contacts-phone-offer",
+      "source": "src/components/home/wallet/passkey-contact-save.tsx",
+      "baseline": "passkey-contacts.spec.ts-passkey-contacts-phone-offer",
+      "description": "Payment sent to an address of no contact: Save as contact, 390×844"
+    },
+    {
+      "id": "contacts-desk-offer-form",
+      "source": "src/components/home/wallet/passkey-contact-save.tsx",
+      "baseline": "passkey-contacts.spec.ts-passkey-contacts-desk-offer-form",
+      "description": "Save as contact: the form over the result with the address already filled in, 1280×720"
+    },
+    {
+      "id": "contacts-phone-offer-form",
+      "source": "src/components/home/wallet/passkey-contact-save.tsx",
+      "baseline": "passkey-contacts.spec.ts-passkey-contacts-phone-offer-form",
+      "description": "Save as contact: the form over the result with the address already filled in, 390×844"
+    },
+    {
+      "id": "contacts-desk-offer-saved",
+      "source": "src/components/home/wallet/passkey-contact-save.tsx",
+      "baseline": "passkey-contacts.spec.ts-passkey-contacts-desk-offer-saved",
+      "description": "Payment sent after the address was saved: Contact saved. in the place of the offer, 1280×720"
+    },
+    {
+      "id": "contacts-phone-offer-saved",
+      "source": "src/components/home/wallet/passkey-contact-save.tsx",
+      "baseline": "passkey-contacts.spec.ts-passkey-contacts-phone-offer-saved",
+      "description": "Payment sent after the address was saved: Contact saved. in the place of the offer, 390×844"
+    },
+    {
+      "id": "contacts-offer-lightning",
+      "source": "src/components/home/wallet/passkey-contact-spark.tsx",
+      "baseline": "passkey-contacts.spec.ts-passkey-contacts-offer-lightning",
+      "description": "Lightning payment sent to a Spark address of no contact: Save as contact"
+    },
     {
       "id": "new-entry-welcome",
       "source": "src/components/home/wallet/passkey-welcome.tsx",

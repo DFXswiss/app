@@ -6,7 +6,6 @@ const { applyTailwind4 } = require('./scripts/tailwind-postcss');
 const { applyMapLibreUrlRule } = require('./scripts/maplibre-url');
 const version = require('./package.json').version;
 const widgetVersion = version.split('.').slice(0, 2).join('.');
-
 function publishMapWorker() {
   const source = path.join(__dirname, 'node_modules/maplibre-gl/dist/maplibre-gl-worker.mjs');
   const target = path.join(__dirname, 'public/maplibre-gl-worker.mjs');

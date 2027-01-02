@@ -579,6 +579,15 @@
     "as": "wallet",
     "text": "You spend"
   },
+  "/wallet/contacts": {
+    "as": "wallet",
+    "text": "No contacts yet",
+    "closed": {
+      "unless": ["contactEvents", "liveUpdates"],
+      "lands": "/wallet",
+      "text": "Your assets"
+    }
+  },
   "/wallet/fiat-balance": {
     "as": "customer",
     "path": "/wallet/fiat-balance?action=deposit&currency=EUR",

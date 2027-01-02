@@ -35,6 +35,7 @@ describe('passkey wallet routes', () => {
       send: '/wallet/send',
       'send-address': '/wallet/send/address',
       sell: '/wallet/sell',
+      contacts: '/wallet/contacts',
       swap: '/wallet/swap',
       ultra: '/wallet/ultra',
       wallets: '/wallet/wallets',
@@ -60,6 +61,7 @@ describe('passkey wallet routes', () => {
       send: 'home',
       'send-address': 'send',
       sell: 'send',
+      contacts: 'home',
       swap: 'home',
       ultra: 'home',
       // The settings pages of the glass design: the desk opens the settings again on the way back.
@@ -334,6 +336,17 @@ describe('passkey wallet routes', () => {
     expect(walletParent('kyc', '?return=ultra', on([]))).toBe('home');
     expect(openedFromParent({ walletParent: '/wallet' }, 'kyc', '?return=ultra', on([]))).toBe(true);
     expect(openedFromParent({ walletParent: '/wallet/ultra' }, 'kyc', '?return=ultra', on([]))).toBe(false);
+  });
+
+  it('walks back from the contact book to the home, the selection behind Send and the send pages', () => {
+    for (const glass of [true, false]) {
+      for (const walletParent of ['/wallet', '/wallet/send', '/wallet/send/address', '/wallet/send/choice']) {
+        expect(openedFromParent({ walletParent }, 'contacts', '', undefined, glass)).toBe(true);
+      }
+      expect(openedFromParent({ walletParent: '/wallet/buy' }, 'contacts', '', undefined, glass)).toBe(false);
+      expect(openedFromParent({}, 'contacts', '', undefined, glass)).toBe(false);
+    }
+    expect(WALLET_TITLES.contacts).toBe('Contacts');
   });
 
   it('returns the KYC page to its return target and every other page to its parent', () => {

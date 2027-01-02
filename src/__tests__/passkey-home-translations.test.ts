@@ -712,6 +712,70 @@ it('translates the texts of the passkey confirmation of a Lightning payment in G
   }
 });
 
+// The texts of the contact book (passkey-contacts.tsx, passkey-contacts-api.ts, passkey-contact-save.tsx) and its entries.
+const contactKeys = [
+  'Addresses you pay often',
+  'Choose from your contacts',
+  'Address',
+  'Address {{number}}',
+  'Remove address {{number}}',
+  'Add another address',
+  'Bitcoin, Spark or Lightning address',
+  'Open {{name}}',
+  'Saving…',
+  'Save',
+  'Delete contact',
+  'Edit contact',
+  'Add contact',
+  'Delete {{name}}?',
+  'Only the contact is deleted. Your payments stay as they are.',
+  'Deleting…',
+  'Delete',
+  'Choose an address',
+  'Contacts found: {{count}}',
+  'No contacts yet',
+  'Save the addresses you pay often and choose them when you send.',
+  'Search contacts',
+  'No contact found',
+  'Edit {{name}}',
+  'Contact saved.',
+  'Contact deleted.',
+  'Save as contact',
+  'Lightning address',
+  'Belongs to a network that is not in use now.',
+  'Cannot be paid from this wallet at the moment.',
+  'This contact no longer exists.',
+  'This address is no longer saved in this contact. Choose an address.',
+  'This contact was changed in the meantime. If you save, your entry replaces what is saved now:',
+  'This contact was changed on another device. Nothing was saved. Check it and save again.',
+  'This contact was changed on another device. It was not deleted. Check it and delete again.',
+  'Your contacts cannot be changed at the moment. Please try again later.',
+  'This name is too long or not valid. Enter another name.',
+  'Enter at least one address.',
+  'This contact has too many addresses.',
+  'This is not a Bitcoin, Spark or Lightning address.',
+  'This can be paid only once, so it cannot be saved. Enter an address instead.',
+  'This kind of address cannot be saved.',
+  'This address is entered twice or already saved.',
+  'This address is already saved in another contact.',
+  'Your contact book is full. Delete a contact to add another.',
+  'Too many changes in a short time. Please wait a moment and try again.',
+  'This looks like a private key or recovery words. It was not saved.',
+];
+
+it('translates the texts of the contact book in German, French and Italian', () => {
+  for (const messages of [de['screens/home'], fr['screens/home'], italian['screens/home']]) {
+    const home = messages as Record<string, string>;
+    for (const key of contactKeys) {
+      expect([key, typeof home[key]]).toEqual([key, 'string']);
+      expect(home[key].trim()).not.toBe('');
+      expect(home[key]).toBe(home[key].trim());
+      expect(home[key]).not.toBe(key);
+      for (const value of key.match(/{{\w+}}/g) ?? []) expect(home[key]).toContain(value);
+    }
+  }
+});
+
 // Network names, the fee unit and the name of the Ultra fee read the same in every language.
 const sameEverywhere = ['Bitcoin Regtest', 'Bitcoin Testnet4', '{{rate}} sat/vB', 'sats', 'Ultra', 'On-Chain'];
 

@@ -316,7 +316,20 @@ describe('the measuring tests', () => {
       'wallet',
       ...Array.from(roles.matchAll(/^ {2}['"]?([\w ]+?)['"]?:/gm), (it) => it[1]),
     ];
-    const known = ['as', 'before', 'data', 'first', 'found', 'keeps', 'lands', 'loads', 'path', 'refused', 'text'];
+    const known = [
+      'as',
+      'before',
+      'closed',
+      'data',
+      'first',
+      'found',
+      'keeps',
+      'lands',
+      'loads',
+      'path',
+      'refused',
+      'text',
+    ];
     for (const [name, visit] of Object.entries(JSON.parse(fs.readFileSync(VISITS, 'utf8')))) {
       assert.deepEqual(
         Object.keys(visit).filter((key) => !known.includes(key)),
@@ -324,6 +337,13 @@ describe('the measuring tests', () => {
         `${name} has a field nobody reads`,
       );
       if (visit.first) assert.deepEqual(Object.keys(visit.first).sort(), ['path', 'text'], `first of ${name}`);
+      // A page the wallet has only with features of wallet-api: where it leads without them, and what shows there.
+      if (visit.closed) {
+        assert.deepEqual(Object.keys(visit.closed).sort(), ['lands', 'text', 'unless'], `closed of ${name}`);
+        assert.equal(visit.as, 'wallet', `closed of ${name} is for a wallet page`);
+        assert.ok(visit.closed.unless.length > 0 && visit.closed.text, `closed of ${name} is empty`);
+        assert.ok(pages.includes(visit.closed.lands), `closed of ${name} lands on no page of the router`);
+      }
       assert.ok(pages.includes(name), `${name} is no page of the router`);
       assert.ok(visit.text, `${name} has no text`);
       assert.ok(people.includes(visit.as), `${name} is opened as ${visit.as}`);

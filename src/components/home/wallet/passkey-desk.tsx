@@ -75,6 +75,12 @@ import {
   type WalletChart,
   type WalletPeriod,
 } from './passkey-chart';
+import { chooseContact, forgetChosenContact, type ChosenContact } from './passkey-contact-choice';
+import { PasskeyContactSaving } from './passkey-contact-save';
+import PasskeySaveSparkContact from './passkey-contact-spark';
+import PasskeyContacts from './passkey-contacts';
+import { contactBookOffered } from './passkey-contacts-api';
+import { useShownContact } from './passkey-contacts-reading';
 import { accountQuestion, needsAccountQuestion, type AccountQuestion } from './passkey-account-question';
 import PasskeyAccountQuestionSheet from './passkey-account-question-sheet';
 import {
@@ -700,9 +706,9 @@ function failureRecord(errorCode: string): DiagnosticPayload {
   return passkeyDiagnostic({ stage: 'Error', outcome: 'failed', errorName: errorCode }) as DiagnosticPayload;
 }
 
-// The wallet session (its wallet-api token) whose support pages were opened from the settings, in page memory only:
-// Back from the support list opens the settings again. It lives outside the desk: the DFX sign-in of the support page
-// remounts the desk.
+// The wallet session (its wallet-api token) whose support pages or contact book were opened from the settings, in page
+// memory only: Back from the support list and from the contact book opens the settings again. It lives outside the desk:
+// the DFX sign-in of the support page remounts the desk.
 let supportFromSettings: string | undefined;
 
 // The wallet session whose history row opened a transaction page, in page memory only: the desk leaves the page for it,
@@ -847,6 +853,17 @@ export default function PasskeyDesk({
   const [opaqueIds, setOpaqueIds] = useState(false);
   // wallet-api's config of the open session: the Spark scope reads its spark family and its Spark network.
   const [walletConfig, setWalletConfig] = useState<WalletConfig>();
+  // The contact book exists only where every change of a contact reaches the open wallets as an event: wallet-api
+  // names `features.contactEvents` and offers the stream the event travels on (contactBookOffered); the app has no
+  // switch of its own for it. The routes alone (`features.contacts`) are not enough: without the event another device
+  // would show an old list, and without the version a change could write over one it has not seen. Without that answer
+  // the entries stay the disabled ones and its page leads to the wallet home.
+  const contactsOn = walletConfig !== undefined && contactBookOffered(walletConfig);
+  useEffect(() => {
+    if (page === 'contacts' && walletConfig !== undefined && !contactsOn) {
+      navigate(WALLET_PATHS.home, { replace: true });
+    }
+  }, [page, walletConfig, contactsOn]);
   // The hint of the wallet home ("a Lightning payment is unfinished") was followed: the send page opens on the list
   // of wallet-api's unfinished payments. Only the memory of the running page (the desk mounts anew with the send
   // page, so it is not a state of this component); it ends when the wallet is back on its home.
@@ -1108,7 +1125,7 @@ export default function PasskeyDesk({
     closeSheet();
     setTradeRun(undefined);
     setEndedOn(undefined);
-    if (!isSupportPage(page)) supportFromSettings = undefined;
+    if (!isSupportPage(page) && page !== 'contacts') supportFromSettings = undefined;
     if (glass && opensFromSettings(left)) reopenSettings.current = !settingsRefused.current;
     settingsRefused.current = false;
     // Only a render past the early return without a passkey (below) has declared openSheet.
@@ -2146,6 +2163,16 @@ export default function PasskeyDesk({
     scrollRef,
   );
 
+  // The mode the wallet shows (deskMode).
+  const mode = open && deskMode(open);
+  // The send page a contact is chosen for: the form of Bitcoin on Mainnet, the one Send page of Testnet. The chosen
+  // contact belongs to that page only.
+  const contactSendPage = mode === 'testnet' ? 'send' : 'send-address';
+  useEffect(() => {
+    if (mode !== undefined && page !== contactSendPage) forgetChosenContact();
+  }, [page, mode, contactSendPage]);
+  const contactShown = useShownContact(contactsOn && page === contactSendPage ? open?.token : undefined);
+
   // Without a pair there is no swap page: a link to it leads to the wallet home. A payment of this session that the page
   // holds, kept or just made stays in sight, as on a trade page.
   const swapHeld = tradeBusy || tradeOutcomeShown;
@@ -2166,8 +2193,6 @@ export default function PasskeyDesk({
     family === 'evm' ? evmOffered : families?.includes(family),
   );
   const evmNetworks = evmNetworksOn ?? [];
-  // The mode the wallet shows (deskMode).
-  const mode = deskMode(open);
   const mainnetShown = mode === 'mainnet';
   // Receive and Send as the pages of the networks wallet-api offers (networkPage): always in Expert mode; without it
   // wherever wallet-api's networks decide the page - Testnet, or a Mainnet with one network or none and no EVM address
@@ -2463,8 +2488,13 @@ export default function PasskeyDesk({
     else navigate(WALLET_PATHS[next], { state });
   };
   const leavePage = (current: WalletSubpage) => {
-    // The support list opened from the settings leads back to the settings, open again over the wallet home.
-    if (current === 'support' && supportFromSettings !== undefined && supportFromSettings === getOpenPasskey()?.token) {
+    // The support list and the contact book opened from the settings lead back to the settings, open again over the
+    // wallet home.
+    if (
+      (current === 'support' || current === 'contacts') &&
+      supportFromSettings !== undefined &&
+      supportFromSettings === getOpenPasskey()?.token
+    ) {
       reopenSettings.current = true;
     }
     // The KYC page returns to the page named in its URL (walletKycReturn) the same way; its return parameter stays behind.
@@ -2491,6 +2521,23 @@ export default function PasskeyDesk({
   const openSupport = () => {
     openPage('support');
     supportFromSettings = getOpenPasskey()?.token;
+  };
+  // The contact book. `fromSettings`: it was opened from the settings, which Back opens again (supportFromSettings).
+  // Opened from the selection behind Send or from the send page, nothing is remembered: Back leads to the page
+  // walletParent names, and a memory of the settings left by an earlier opening is dropped.
+  const openContacts = (fromSettings: boolean) => {
+    openPage('contacts');
+    supportFromSettings = fromSettings ? getOpenPasskey()?.token : undefined;
+  };
+  // A payment to an address of a contact: the send page takes the place of the contact book, so its Back leads where the
+  // contact book was opened. The address goes through the send page's own check like a pasted one.
+  const sendToContact = (session: OpenPasskey, contact: ChosenContact): void => {
+    clearDeskSendProgress(session);
+    chooseContact(session.token, contact);
+    navigate(
+      { pathname: WALLET_PATHS[contactSendPage] },
+      { state: location.state, replace: true, clearParams: ['network'] },
+    );
   };
 
   // `fromChoice`: from a selection or the welcome view of the glass design, whose Send opens the form with the amount and
@@ -2961,7 +3008,12 @@ export default function PasskeyDesk({
               subtitle: 'With the camera',
               onChoose: free ? () => onAction('Send') : undefined,
             },
-            { icon: GLASS_CONTACT_ICON, label: 'Send to a contact', subtitle: 'Available soon' },
+            {
+              icon: GLASS_CONTACT_ICON,
+              label: 'Send to a contact',
+              subtitle: contactsOn ? 'Choose from your contacts' : 'Available soon',
+              onChoose: contactsOn && free ? () => openContacts(false) : undefined,
+            },
           ];
     return (
       <>
@@ -3016,6 +3068,7 @@ export default function PasskeyDesk({
         linked={linked}
         sources={networkSources}
         bitcoin={sendPanel}
+        contact={contactShown}
         onDone={() => navigate(WALLET_PATHS.home)}
       />
     );
@@ -3093,6 +3146,22 @@ export default function PasskeyDesk({
     );
   }
 
+  function contactsPage(session: OpenPasskey): JSX.Element {
+    if (!contactsOn || mode === undefined) return waitingView;
+    // Which address can be chosen is wallet-api's answer (`usable`); the send page of the mode then checks it like a
+    // pasted one.
+    const canSend = !busy && !submissionPending && canUseKeys(session);
+    return (
+      <SheetPageContext.Provider value>
+        <PasskeyContacts
+          key={session.token}
+          token={session.token}
+          onChoose={canSend ? (contact) => sendToContact(session, contact) : undefined}
+        />
+      </SheetPageContext.Provider>
+    );
+  }
+
   function subpage(current: WalletSubpage): JSX.Element {
     if (isSettingsPage(current)) {
       return (
@@ -3101,6 +3170,7 @@ export default function PasskeyDesk({
         </SheetPageContext.Provider>
       );
     }
+    if (current === 'contacts') return contactsPage(open as OpenPasskey);
     if (current === 'ultra') {
       const session = open as OpenPasskey;
       return <PasskeyUltra key={session.token} session={session} onHeld={setUltraHeld} />;
@@ -3223,7 +3293,7 @@ export default function PasskeyDesk({
       return (
         <>
           {pageAlert()}
-          {networkPage(current, bitcoinEnabled ? bitcoinSendPanel() : notSending)}
+          {networkPage(current, bitcoinEnabled ? sendPanel() : notSending)}
         </>
       );
     }
@@ -3238,8 +3308,16 @@ export default function PasskeyDesk({
     return (
       <>
         {pageAlert()}
-        {bitcoinSendPanel()}
+        {sendPanel()}
       </>
+    );
+  }
+
+  // The send panel with "Save as contact" after a payment, while wallet-api offers the contact book. A config read again
+  // may switch the contact book on or off under an open payment: the panel stays the same one.
+  function sendPanel(): JSX.Element {
+    return (
+      <PasskeyContactSaving token={contactsOn ? open?.token : undefined}>{bitcoinSendPanel()}</PasskeyContactSaving>
     );
   }
 
@@ -3247,6 +3325,8 @@ export default function PasskeyDesk({
     return (
       <PasskeySendPanel
         form={page === 'send-address'}
+        contact={contactShown}
+        onContacts={contactsOn ? () => openContacts(false) : undefined}
         onFit={setSendFit}
         scrollRef={scrollRef}
         loadFees={() => walletApiRef.current.getBitcoinFees(bitcoinBlockchain(network))}
@@ -3284,14 +3364,19 @@ export default function PasskeyDesk({
           sparkOn(walletConfig)
             ? (target, back) =>
                 target === undefined || networkPolicy?.[sparkNetworkFor(target)] === true ? (
-                  <PasskeySparkSend
-                    destination={target}
-                    currency={currentSymbol}
-                    fiat={sendFiat}
-                    networks={{ Spark: networkPolicy?.Spark === true, Lightning: networkPolicy?.Lightning === true }}
-                    onBack={back}
-                    onDone={() => navigate(WALLET_PATHS.home)}
-                  />
+                  <>
+                    <PasskeySparkSend
+                      destination={target}
+                      currency={currentSymbol}
+                      fiat={sendFiat}
+                      networks={{ Spark: networkPolicy?.Spark === true, Lightning: networkPolicy?.Lightning === true }}
+                      onBack={back}
+                      onDone={() => navigate(WALLET_PATHS.home)}
+                    />
+                    {/* It follows the payment from its start, so it stands here also while there is no contact book:
+                        PasskeyContactSaving then offers nothing. */}
+                    {target ? <PasskeySaveSparkContact destination={target} /> : null}
+                  </>
                 ) : (
                   <div className="grid gap-3 px-4 pt-4" data-testid="passkey-spark-destination-unavailable">
                     <p role="status" className="text-base text-dfxGray-800">
@@ -3396,7 +3481,10 @@ export default function PasskeyDesk({
     // The referral page is in the wallet font like the desk itself, its sheet and its sign-in states included, and on a
     // phone its title bar keeps the distance from the top edge of passkey-page-top (wallet-transfer.css) in every state.
     const choice = current === 'receive-choice' || current === 'send-choice';
-    const step = isSettingsPage(current) || (glass !== null && (current === 'referral' || current === 'kyc'));
+    const step =
+      isSettingsPage(current) ||
+      current === 'contacts' ||
+      (glass !== null && (current === 'referral' || current === 'kyc'));
     const pageFont = `${current === 'referral' && !glass ? ' passkey-page-top' : ''}${choice ? ' passkey-choice-main' : ''}${
       step ? ' passkey-step-main' : ''
     }${current === 'referral' || choice || step ? ' [font-family:var(--passkey-font)]' : ''}`;
@@ -3848,6 +3936,7 @@ export default function PasskeyDesk({
               : undefined
           }
           onWallets={open.wallets ? () => openSettingsEntry('wallets') : undefined}
+          onContacts={contactsOn ? () => openContacts(true) : undefined}
           onPassword={open.password ? () => openSheet('password') : undefined}
           onRefresh={reloadData}
           onStatus={() =>

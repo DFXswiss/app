@@ -331,6 +331,16 @@ export function walletDataRoutes() {
   };
 }
 
+// One request of wallet-api's contact book (passkey-contacts-api.ts names its routes and answers), the same way: the
+// pinned @dfx.swiss/core has no WalletApi method for `wallet/contacts` yet (a declared deviation of the wallet client
+// rule in the pull request).
+export function walletContactRequest<T>(
+  token: string,
+  request: WalletDataRequest & { url: `wallet/contacts${string}` },
+): Promise<T> {
+  return walletHttp().request<T>({ ...request, token });
+}
+
 // The comparison of the Spark wallet with the Spark network (DFXswiss/wallet-api#444), for which @dfx.swiss/core has no
 // WalletApi method yet; DFXswiss/packages has to add `sparkRefresh`, and the fields `refresh` and `wallet.incoming` to
 // WalletSparkState and to useSparkWallet. Until a release with them is pinned it goes through the same DfxHttpClient on

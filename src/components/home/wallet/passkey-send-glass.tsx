@@ -45,6 +45,8 @@ export interface SendAddressField {
   label: string;
   // The address the payment goes to; empty until one was recognised.
   recognised: string;
+  // The name of the contact the address belongs to, shown above it.
+  contact?: ReactNode;
   // Takes a pasted or typed text over; the answer is `recognised`, or `error` (already translated).
   onEnter: (value: string) => void;
   // Whether a text is a whole address already: it is taken over while it is typed.
@@ -208,6 +210,7 @@ export function PasskeySendForm({
             note={<CardNote id="passkey-send-address-note" text={addressNote} />}
             testId="passkey-send-to"
           >
+            {open ? null : address.contact}
             {open ? (
               <>
                 <input
@@ -281,9 +284,13 @@ export function PasskeySendForm({
                   role="group"
                   aria-label={address.recognised}
                   className="wtk-mono"
+                  data-whole={address.contact ? true : undefined}
                   data-testid="passkey-send-recipient"
                 >
-                  {shortMiddle(address.recognised, 8, 8)}
+                  {/* Beside a contact's name the address stands in full. */}
+                  {address.contact
+                    ? addressGroups(address.recognised).join(' ')
+                    : shortMiddle(address.recognised, 8, 8)}
                 </span>
                 <button
                   type="button"
@@ -326,10 +333,13 @@ export function SendReviewCards({
   amount,
   counter,
   address,
+  contact,
 }: {
   amount?: string;
   counter?: ReactNode;
   address: string;
+  // The name of the contact the address belongs to, shown above it.
+  contact?: ReactNode;
 }): JSX.Element {
   const { translate } = useSettingsContext();
   return (
@@ -343,6 +353,7 @@ export function SendReviewCards({
         </AmountCard>
       ) : null}
       <AmountCard label={translate('screens/home', 'To')} labelId="passkey-review-to-label">
+        {contact}
         <p role="group" aria-label={address} className="passkey-send-address wtk-mono" data-testid="passkey-review-to">
           {addressGroups(address).join(' ')}
         </p>

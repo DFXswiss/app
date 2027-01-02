@@ -347,8 +347,8 @@ so:
   `specs/passkey-business-history-cases.spec.ts`, `specs/passkey-offline-kept.spec.ts`,
   `specs/passkey-offline-password.spec.ts`, the link case of `specs/passkey-fiat-balances.spec.ts`,
   `specs/offline-start.spec.ts`, `specs/passkey-email.spec.ts`, `specs/passkey-transaction-confirmation.spec.ts`,
-  `specs/passkey-btc-amount.spec.ts`, `specs/passkey-fiat-values-cases.spec.ts`, `specs/passkey-custom-fee-cases.spec.ts`
-  and `specs/passkey-cancel-cases.spec.ts` (their send flow is `specs/fixtures/passkey-send-flow.ts`), the password
+  `specs/passkey-btc-amount.spec.ts`, `specs/passkey-fiat-values-cases.spec.ts`, `specs/passkey-custom-fee-cases.spec.ts`,
+  `specs/passkey-contacts.spec.ts` and `specs/passkey-cancel-cases.spec.ts` (their send flow is `specs/fixtures/passkey-send-flow.ts`), the password
   case of `specs/passkey-spark-identity-proof.spec.ts`, the password wallet cases of
   `specs/passkey-last-passkey.spec.ts` and `specs/passkey-exit.spec.ts`, and the password wallet case of
   `specs/wallet-entry-points.spec.ts` (the password wallet's helpers are in `specs/fixtures/password-wallet.ts`),
@@ -853,6 +853,9 @@ without one cannot be measured, and the command names it:
 - `as`: who opens the page: a new `customer`, a `guest` (signed out), a new open passkey `wallet` or a staff role;
 - `text`: the exact text of an element of the page, such as its title, that does not show on the page before; the time
   ends once it shows, no answer is open and nothing on the page says that it still loads;
+- `closed`: for a wallet page the wallet has only while wallet-api names every feature of its `unless` in
+  `GET /v1/wallet/config`: without them the wallet leads from the page to `lands`, where `text` shows, and the visit
+  measures that way, starting from another page than `lands`;
 - `data`: the function of `specs/fixtures/page-visit-data.ts` that makes the synthetic starting state and gives the
   values of the placeholders, for a page that needs one;
 - `path`: the address to open, where it is more than the pattern of the page with those values;

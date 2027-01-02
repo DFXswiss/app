@@ -1,6 +1,7 @@
 import type { WalletBitcoinOutgoing } from '@dfx.swiss/core';
 import type { ImportedWallets, KeyRing, PasswordWallet } from '@dfx.swiss/wallet';
 import type { PasskeyBitcoinNetwork } from './passkey-bitcoin';
+import { forgetChosenContact } from './passkey-contact-choice';
 import { dropKnownWalletCurrency } from './passkey-price';
 import { forgetTransactionConfirmationState } from './passkey-transaction-gate';
 import type { WalletManagement } from './passkey-wallet-management';
@@ -106,9 +107,10 @@ export function setOpenPasskey(next: OpenPasskey | undefined): void {
   current = next;
   // The state of wallet-api's transactionPasskeyConfirmation the tab kept for a session ends with it (sign-out, lock,
   // another sign-in): a later session with a reused token reads the config again, and the kept states do not grow.
-  // So does the display currency known for it.
+  // So do the contact chosen for a payment and the display currency known for it.
   if (previous && previous.token !== next?.token) {
     forgetTransactionConfirmationState(previous.token);
+    forgetChosenContact();
     dropKnownWalletCurrency();
   }
   // A finished outcome belongs to the session that produced it. An in-flight send keeps its lock

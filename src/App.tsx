@@ -278,6 +278,12 @@ export const Routes = [
         element: <HomeScreen />,
       },
       {
+        // The contact book of the wallet, in both designs. The app has no switch for it: the wallet follows wallet-api's
+        // `features.contactEvents` and leads to its home while wallet-api does not offer it.
+        path: 'wallet/contacts',
+        element: <HomeScreen />,
+      },
+      {
         // The swap through DFX. wallet-api alone says whether it exists (feature `dfxSwap`): without a pair the page
         // leads to /wallet (passkey-desk.tsx).
         path: 'wallet/swap',
@@ -953,35 +959,35 @@ function App({ routerFactory, params }: AppProps) {
   return (
     <LanguageGate fallback={<SuspenseFallback />}>
       <WindowContextProvider>
-      <DfxContextProvider api={{}} data={{}} includePrivateAssets={true}>
-        <SessionUserProvider>
-          <BalanceContextProvider>
-            <OrderUIContextProvider>
-              <AppHandlingContextProvider
-                isWidget={params != null}
-                service={params?.service}
-                closeCallback={params?.onClose}
-                params={params}
-                router={router}
-              >
-                <SettingsContextProvider>
-                  <WalletContextProvider router={router}>
-                    <DeletedAddressGate router={router}>
-                      {/* React Router 7 wraps every navigation in startTransition by default, which keeps the
+        <DfxContextProvider api={{}} data={{}} includePrivateAssets={true}>
+          <SessionUserProvider>
+            <BalanceContextProvider>
+              <OrderUIContextProvider>
+                <AppHandlingContextProvider
+                  isWidget={params != null}
+                  service={params?.service}
+                  closeCallback={params?.onClose}
+                  params={params}
+                  router={router}
+                >
+                  <SettingsContextProvider>
+                    <WalletContextProvider router={router}>
+                      <DeletedAddressGate router={router}>
+                        {/* React Router 7 wraps every navigation in startTransition by default, which keeps the
                         previous screen visible while a lazy screen loads instead of showing its spinner;
                         false keeps the behaviour of version 6. */}
-                      <RouterProvider router={router} useTransitions={false} />
-                    </DeletedAddressGate>
-                    {/* The password prompt of an e-mail wallet's payment confirmation, once for every screen that pays
+                        <RouterProvider router={router} useTransitions={false} />
+                      </DeletedAddressGate>
+                      {/* The password prompt of an e-mail wallet's payment confirmation, once for every screen that pays
                       with the open wallet (the wallet and /sell); it shows only while the gate asks. */}
-                    <PasskeyConfirmHost />
-                  </WalletContextProvider>
-                </SettingsContextProvider>
-              </AppHandlingContextProvider>
-            </OrderUIContextProvider>
-          </BalanceContextProvider>
-        </SessionUserProvider>
-      </DfxContextProvider>
+                      <PasskeyConfirmHost />
+                    </WalletContextProvider>
+                  </SettingsContextProvider>
+                </AppHandlingContextProvider>
+              </OrderUIContextProvider>
+            </BalanceContextProvider>
+          </SessionUserProvider>
+        </DfxContextProvider>
       </WindowContextProvider>
     </LanguageGate>
   );

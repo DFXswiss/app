@@ -24,6 +24,8 @@ import {
   type WaystoneWallet,
   type WaystoneWelcomeGrant,
 } from '../../../util/waystone-wallet';
+import type { ChosenContact } from './passkey-contact-choice';
+import { PasskeyContactName } from './passkey-contact-save';
 import { TXID_COPIED, useCopyFeedback } from './passkey-copy';
 import { passkeyErrorMessage } from './passkey-error-text';
 import type { OpenPasskey } from './passkey-session';
@@ -245,8 +247,13 @@ function ErrorLine({ notice, t, id }: { notice: NonNullable<Notice>; t: Translat
   );
 }
 
+// The check of the recipient field: why a text is no address Waystone pays.
+const refusedDestination = (value: string): string | undefined =>
+  WAYSTONE_DESTINATION.test(value) ? undefined : WAYSTONE_ERROR_TEXT['waystone-live-destination-invalid'];
+
 function SendSheet({
   wallet,
+  contact,
   balanceSats,
   registerReview,
   gateText,
@@ -258,6 +265,10 @@ function SendSheet({
   t,
 }: {
   wallet: WaystoneWallet;
+  // The contact the page was opened for: its address goes through the check of the recipient field like a pasted one.
+  // wallet-api saves no address of Waystone (bcrt1z…) as a contact's yet, so that check refuses every contact today and
+  // the page says why.
+  contact?: ChosenContact;
   balanceSats: number;
   registerReview: (handler: ReviewHandler | undefined) => void;
   // The text of the last failed confirmation (passkey or password), read once the package refused the payment.
@@ -269,9 +280,15 @@ function SendSheet({
   onConfirmationRefused: () => void;
   t: Translate;
 }): JSX.Element {
-  const [stage, setStage] = useState<SendStage>({ step: 'recipient' });
+  const contactRefused = contact && refusedDestination(contact.address);
+  const [stage, setStage] = useState<SendStage>(
+    contact && !contactRefused ? { step: 'amount', destination: contact.address } : { step: 'recipient' },
+  );
   const [amount, setAmount] = useState('');
-  const [notice, setNotice] = useState<Notice>();
+  const [notice, setNotice] = useState<Notice>(contactRefused ? { text: contactRefused } : undefined);
+  // The contact's name, always together with its address.
+  const contactLine = (destination: string) =>
+    contact?.address === destination ? <PasskeyContactName name={contact.name} /> : null;
   const [invalidAmount, setInvalidAmount] = useState(false);
   const { copy, feedback } = useCopyFeedback();
   // The steps ignore an answer that comes after the page was left; a review still open is cancelled then.
@@ -407,9 +424,7 @@ function SendSheet({
         <PasskeyRecipientCapture
           contained
           texts={WAYSTONE_RECIPIENT_TEXTS}
-          check={(value) =>
-            WAYSTONE_DESTINATION.test(value) ? undefined : WAYSTONE_ERROR_TEXT['waystone-live-destination-invalid']
-          }
+          check={refusedDestination}
           onSelect={(destination) => {
             setNotice(undefined);
             setStage({ step: 'amount', destination });
@@ -420,6 +435,7 @@ function SendSheet({
         // No <form> in a wallet file (wallet client rule): Enter in the field and the button send alike.
         <div>
           <p className={`${small} font-semibold text-dfxGray-800`}>{t('To')}</p>
+          {contactLine(stage.destination)}
           <p data-testid="waystone-send-destination" className={mono}>
             {stage.destination}
           </p>
@@ -512,7 +528,15 @@ function SendSheet({
           <SendLines
             columns="grid-cols-[auto_auto] justify-between"
             lines={[
-              { label: t('To'), value: <GroupedAddress address={payment.destination} /> },
+              {
+                label: t('To'),
+                value: (
+                  <>
+                    {contactLine(payment.destination)}
+                    <GroupedAddress address={payment.destination} />
+                  </>
+                ),
+              },
               { label: t('Network fee'), value: sats(payment.feeSats), testId: 'waystone-review-fee' },
               { label: t('Total'), value: sats(payment.amountSats + payment.feeSats) },
               {
@@ -549,7 +573,12 @@ function SendSheet({
             ? [
                 {
                   label: t('To'),
-                  value: <SendDoneAddress testId="waystone-sent-to" address={payment.destination} />,
+                  value: (
+                    <>
+                      {contactLine(payment.destination)}
+                      <SendDoneAddress testId="waystone-sent-to" address={payment.destination} />
+                    </>
+                  ),
                 },
               ]
             : []),
@@ -816,34 +845,23 @@ function WaystoneNetworkReader({
  * itself; `unavailable` renders the page's generic unavailable state where Waystone is not ready, with Try again while a
  * start can still end ready.
  */
-export function WaystoneSendPanel({
-  open,
-  walletApi,
-  onDone,
-  unavailable,
-}: {
-  open: OpenPasskey;
-  walletApi: unknown;
-  onDone: () => void;
-  unavailable: (network: Exclude<WaystoneNetwork, { status: 'ready' }>) => JSX.Element;
-}): JSX.Element {
-  if (!waystoneEnvironmentAllowed()) return unavailable({ status: 'unavailable' });
-  return <WaystoneSendReader open={open} walletApi={walletApi} onDone={onDone} unavailable={unavailable} />;
+export function WaystoneSendPanel(props: WaystoneSendPanelProps): JSX.Element {
+  if (!waystoneEnvironmentAllowed()) return props.unavailable({ status: 'unavailable' });
+  return <WaystoneSendReader {...props} />;
 }
 
-function WaystoneSendReader({
-  open,
-  walletApi,
-  onDone,
-  unavailable,
-}: {
+interface WaystoneSendPanelProps {
   open: OpenPasskey;
   walletApi: unknown;
+  // The contact the page was opened for.
+  contact?: ChosenContact;
   onDone: () => void;
   unavailable: (network: Exclude<WaystoneNetwork, { status: 'ready' }>) => JSX.Element;
-}): JSX.Element {
+}
+
+function WaystoneSendReader({ open, walletApi, ...view }: WaystoneSendPanelProps): JSX.Element {
   const state = useWaystone(open, walletApi, { step: 'loading' });
-  return <WaystoneSendView state={state} onDone={onDone} unavailable={unavailable} />;
+  return <WaystoneSendView state={state} {...view} />;
 }
 
 /**
@@ -852,10 +870,12 @@ function WaystoneSendReader({
  */
 export function WaystoneSendView({
   state,
+  contact,
   onDone,
   unavailable,
 }: {
   state: WaystoneState;
+  contact?: ChosenContact;
   onDone: () => void;
   unavailable: (network: Exclude<WaystoneNetwork, { status: 'ready' }>) => JSX.Element;
 }): JSX.Element {
@@ -868,7 +888,7 @@ export function WaystoneSendView({
   const shownFor = useRef<WaystoneWallet | undefined>(undefined);
   if (ready && (shownFor.current === ready.wallet || !state.nodeDown)) {
     shownFor.current = ready.wallet;
-    return sendSheetOf(state, ready, onDone, t);
+    return sendSheetOf(state, ready, contact, onDone, t);
   }
   // Before the steps start, a send needs the network: while it does not answer the page says so as for every other
   // refusal (a ready wallet comes here only with its network down).
@@ -1212,12 +1232,14 @@ export function readyWaystone(
 function sendSheetOf(
   state: WaystoneState,
   ready: { wallet: WaystoneWallet; account: WaystoneAccount },
+  contact: ChosenContact | undefined,
   onClose: () => void,
   t: Translate,
 ): JSX.Element {
   return (
     <SendSheet
       wallet={ready.wallet}
+      contact={contact}
       balanceSats={waystoneBalance(ready.account).confirmedSats}
       registerReview={state.registerReview}
       gateText={state.gateText}

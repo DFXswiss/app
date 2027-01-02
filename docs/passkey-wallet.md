@@ -13,7 +13,8 @@ its page directly.
 
 - `/wallet/receive/choice`: Receive (address and QR code) and Buy (by bank transfer).
 - `/wallet/send/choice`: Send (the form for amount and address), Sell (to the bank account), Scan QR code (the camera)
-  and Send to a contact, which is disabled.
+  and Send to a contact, which opens the contact book (`/wallet/contacts`) while wallet-api names it and is disabled
+  otherwise.
 
 Receive opens with the first network of the wallet. The other available networks stay selectable. Send has one form for
 the amount and the address. Continue to review stays disabled until both can be used. A wallet that is known to be empty
@@ -27,7 +28,7 @@ referral rewards, transfers to yourself, Waystone change and welcome grants show
 Speed up and Cancel payment open their review as a full page over the transaction.
 
 The settings stay a sheet; their entries open as pages: `/wallet/wallets`, `/wallet/words`, `/wallet/other-app` and
-`/wallet/block-passkey`, besides the pages of the recommendations, support, DFX Ultra and hardware wallets. Back returns
+`/wallet/block-passkey`, besides the pages of the contacts, recommendations, support, DFX Ultra and hardware wallets. Back returns
 to the settings. A page this wallet does not have leads to the wallet home. Add wallet starts with a choice (scan, paste,
 enter or by kind); the camera starts only after Scan QR code. The address of a hardware wallet account unfolds in the row
 of the account, together with its check on the device.
@@ -1183,7 +1184,8 @@ Bietet die Wallet den Bankverkauf an, öffnet **Send** die Auswahlseite `/wallet
 - **Send** (**Enter amount and address**) öffnet das Formular mit Betrag und Adresse.
 - **Sell** (**To your bank account**) öffnet nach der DFX-Anmeldung den Verkauf.
 - **Scan QR code** (**With the camera**) öffnet die Kamera.
-- **Send to a contact** (**Available soon**) ist deaktiviert.
+- **Send to a contact** öffnet deine [Kontakte](#kontakte), sobald wallet-api das Kontaktbuch meldet; bis dahin ist der
+  Eintrag deaktiviert (**Available soon**).
 
 Sonst öffnet **Send** die Sendeseite direkt. Ist die Kamera aus, führt **Enter address** von dort zum Formular; bei
 laufender Kamera führen **Back** und **Send** dorthin.
@@ -1201,7 +1203,7 @@ die Wallet nicht an; auf dem Tausch-Bildschirm bietet sie keine Zahlung an, dort
 wenn die DFX API eine Zahlungsanforderung liefert, deren QR-Code für die manuelle Überweisung.
 
 Ohne `walletGlassDesign` öffnet **Send** die Kamera mit den Kacheln **Paste**, **Enter**, gegebenenfalls **Contacts**
-(deaktiviert) und bei angebotenem Bankverkauf **To bank**. Nach dem Empfänger folgt der Betrag als eigener Schritt.
+(deaktiviert, bis wallet-api das Kontaktbuch meldet) und bei angebotenem Bankverkauf **To bank**. Nach dem Empfänger folgt der Betrag als eigener Schritt.
 **To bank** öffnet den Verkauf. Während die DFX-Anmeldung läuft, zeigt die Kachel **Opening…**, **Paste** und **Enter**
 sind deaktiviert, und ein gescannter QR-Code wird nicht übernommen. Schlägt die Anmeldung fehl, steht der Hinweis
 zwischen Kamera und Kacheln.
@@ -1270,6 +1272,136 @@ bleibt darunter:
 Ohne `walletGlassDesign` stehen **Paste** und **Enter** als Kacheln unter der Kamera. **Enter** öffnet das Blatt **Enter
 address**. Eine leere Zwischenablage zeigt **No Bitcoin address to paste**, eine nicht erreichbare **Paste is not
 available in this browser.**
+
+### Kontakte
+
+Meldet wallet-api in seiner Konfiguration das Kontaktbuch für mehrere Geräte (`features.contactEvents` zusammen mit
+dem Ereignisstrom `features.liveUpdates`: jede Änderung kommt als Ereignis, jeder Kontakt hat eine Version, und Löschen
+prüft sie; DFXswiss/wallet-api#477), speicherst du Adressen, die du oft
+bezahlst, unter einem Namen. Eine wallet-api, die nur die Routen meldet (`features.contacts`), hat für die Wallet kein
+Kontaktbuch. Du öffnest deine Kontakte (`/wallet/contacts`) mit **Send to a contact** beim Senden (ohne
+`walletGlassDesign` mit der Kachel **Contacts**) oder in den Einstellungen mit **Contacts**. Meldet wallet-api es nicht,
+gibt es die Zeile in den Einstellungen nicht, und die Einträge beim Senden bleiben deaktiviert. Das Kontaktbuch braucht
+keinen Schlüssel deiner Wallet: Es ist für eine Wallet mit Passkey und eine mit Passwort gleich.
+
+![Kontakte am Desktop mit Suche und zwei Kontakten](../screenshots/baseline/passkey-contacts.spec.ts-passkey-contacts-desk-list-chromium-linux.png)
+
+![Kontakte auf dem Telefon mit Suche und zwei Kontakten](../screenshots/baseline/passkey-contacts.spec.ts-passkey-contacts-phone-list-chromium-linux.png)
+
+Ein Kontakt hat einen Namen und eine oder mehrere Adressen: Bitcoin, Spark oder Lightning. **Add contact** legt ihn an,
+der Stift neben dem Namen öffnet ihn zum Ändern. wallet-api prüft Namen und Adressen; nimmt es eine Adresse nicht an,
+steht der Grund im Formular, und ihr Feld ist markiert. Gehört die Adresse schon einem Kontakt, öffnest du diesen
+Kontakt von dort. **Save** sendet nur, was du geändert hast. Hat inzwischen ein anderes Gerät dasselbe Feld geändert,
+nennt das Formular den Stand, den dein Speichern ersetzen würde. Hat es den Kontakt gelöscht, führt die Wallet zur Liste
+zurück und sagt, dass es ihn nicht mehr gibt. **Delete contact** fragt auf der Seite nach, bevor der Kontakt gelöscht
+ist, und zeigt dabei den Namen und alle Adressen des Kontakts ganz; deine Zahlungen bleiben, wie sie sind. Auch die
+Liste zeigt die eine Adresse eines Kontakts ganz, nicht gekürzt.
+
+**Zwei Geräte ändern denselben Kontakt:** wallet-api gibt jedem Kontakt eine `version`, und **Save** nennt die Version
+des Stands, von dem deine Eingabe ausging. Hat ein anderes Gerät inzwischen gespeichert und ist das hier noch nicht
+angekommen, speichert wallet-api nichts (`ContactChanged`). Deine Eingabe bleibt im Formular stehen, die Wallet sagt,
+dass der Kontakt auf einem anderen Gerät geändert wurde, und liest die Liste sofort neu. Das Formular zeigt dann den
+gespeicherten Stand in den Feldern, die du nicht geändert hast, und nennt für die anderen, was dein Speichern ersetzen
+würde. Du entscheidest: Du übernimmst die fremde Änderung in deine Eingabe oder speicherst noch einmal. Geht die Antwort
+auf ein Speichern verloren, sendet **Save** dasselbe mit derselben Version erneut; wallet-api antwortet dann mit dem
+Kontakt, wenn das erste Speichern angekommen ist. Die Wallet sendet keine Änderung ohne Version. Antwortet während eines
+Updates eine wallet-api, die das Feld noch nicht kennt, lehnt sie die Anfrage ab und speichert nichts; die Wallet sagt,
+dass die Kontakte im Moment nicht geändert werden können, und sendet nichts ohne Version nach.
+
+**Löschen** nennt die Version genauso: die des Kontakts, den die Frage gezeigt hat. Hat ein anderes Gerät ihn inzwischen
+geändert, löscht wallet-api nichts. Die Wallet sagt, dass der Kontakt geändert und nicht gelöscht wurde, liest die Liste
+sofort neu, zeigt in der Frage die Adressen, die jetzt gespeichert sind, und fragt noch einmal. Geht die Antwort auf ein
+Löschen verloren und ist der Kontakt beim zweiten Versuch schon weg, gilt er als gelöscht. Die Wallet löscht nur über
+die Route mit Version (`POST /v1/wallet/contacts/:id/delete-unchanged`). Eine wallet-api, die sie noch nicht hat, kennt die
+Adresse nicht und löscht nichts; die Wallet sagt dann, dass die Kontakte im Moment nicht geändert werden können. Das
+Löschen ohne Version (`POST /v1/wallet/contacts/:id/delete`) ruft sie nie auf, auch nicht nach einer Ablehnung.
+
+Eine Antwort, deren Inhalt unterwegs abgeschnitten wurde oder nicht zur Route passt, gilt als verlorene Antwort: Die
+Wallet zeigt und behält nichts davon und liest die Liste neu.
+
+![Add contact mit einer abgelehnten Adresse und markiertem Feld](../screenshots/baseline/passkey-contacts.spec.ts-passkey-contacts-add-refused-chromium-linux.png)
+
+Tippst du beim Senden auf einen Kontakt, öffnet sich das Formular mit seiner Adresse. Hat er mehrere Adressen, wählst du
+eine. Eine Adresse, die deine Wallet jetzt nicht bezahlen kann, bleibt sichtbar und nennt den Grund. Die gewählte
+Adresse durchläuft dieselbe Prüfung wie eine eingefügte. Formular, Prüfung und Ergebnis zeigen den Namen immer zusammen
+mit der ganzen Adresse. Lehnt die Prüfung sie ab, stehen Name und ganze Adresse in einem eigenen Hinweis; die
+Fehlermeldung nennt nur den Grund. Im Netzwerk Testnet (Expert mode) öffnet ein Kontakt die Senden-Seite von Testnet. Sie sendet
+nur mit Waystone und nimmt nur dessen Adressen (`bcrt1z…`) an; solche speichert das Kontaktbuch noch nicht. Darum lehnt
+sie die Adresse eines Kontakts heute mit diesem Grund ab.
+
+![Auswahl zwischen mehreren Adressen eines Kontakts mit dem Grund, warum eine nicht bezahlt werden kann](../screenshots/baseline/passkey-contacts.spec.ts-passkey-contacts-addresses-chromium-linux.png)
+
+![Prüfung einer Zahlung an einen Kontakt mit Name und ganzer Adresse](../screenshots/baseline/passkey-contacts.spec.ts-passkey-contacts-phone-review-chromium-linux.png)
+
+Nach einer Zahlung an eine Adresse, die noch in keinem Kontakt steht, bietet die Wallet **Save as contact** an: Die
+Adresse ist schon ausgefüllt, du gibst nur den Namen ein. Für eine Rechnung oder einen Zahlungslink gibt es das nicht.
+Steht die Adresse inzwischen doch in einem Kontakt, öffnest du ihn von dort; das Formular verhält sich dann wie im
+Kontaktbuch.
+
+![Ergebnis einer Zahlung mit Save as contact](../screenshots/baseline/passkey-contacts.spec.ts-passkey-contacts-phone-offer-chromium-linux.png)
+
+wallet-api speichert die Kontakte bei deinem Wallet-Konto. Der Browser speichert keinen: Er liest die Liste jedes Mal
+neu, und weder Name noch Adresse stehen in der Adresszeile oder in einem Protokoll der App.
+
+**Änderungen kommen als Ereignis** (`CONTRIBUTING.md`, «Hard rule: every event reaches the user in under one second»):
+Legst du auf einem anderen Gerät einen Kontakt an, änderst oder löschst ihn, meldet wallet-api das sofort jeder offenen
+Wallet deines Kontos, und jede Stelle, die Kontakte zeigt, liest die Liste neu. Eine Ausnahme von der Regel gibt es
+nicht. Das sind alle Stellen der Wallet mit Kontakten:
+
+1. das Kontaktbuch (`/wallet/contacts`) mit Liste, Suche, Auswahl der Adressen, Formular und Löschen,
+2. **Save as contact** nach einer Zahlung, mit dem Blatt und dem Kontakt, den du darin öffnest,
+3. der Name neben der Adresse einer Zahlung an einen Kontakt: in Formular, Prüfung und Ergebnis, über der
+   Lightning-Ansicht, im Hinweis auf eine abgelehnte Adresse und auf der Senden-Seite von Testnet.
+
+Die Zeile **Contacts** in den Einstellungen und die Einträge beim Senden zeigen keinen Kontakt. Sie folgen nur
+`features.contactEvents` und `features.liveUpdates` aus der Konfiguration von wallet-api.
+
+- **Quelle:** der Kontaktspeicher von wallet-api (Routen `/v1/wallet/contacts`, DFXswiss/wallet-api#416). Jede
+  Änderung eines Kontakts oder einer seiner Adressen sendet in derselben Datenbanktransaktion das Ereignis `contacts` an
+  die offenen Ströme des Kontos (DFXswiss/wallet-api#474, Migration `1799561300000-ContactLiveEvents`). Es nennt nur das
+  Konto, keinen Namen, keine Adresse und keine Kennung eines Kontakts.
+- **Weg zur App:** Die Wallet nimmt das Ereignis aus dem Strom, den sie ohnehin offen hält (`GET /v1/wallet/events`,
+  Schalter `walletLiveUpdates`): Auf `changed` mit der Art `contacts` lesen alle drei Stellen die Liste neu
+  (`passkey-contacts-reading.ts` über `passkey-live.ts`). Ein Ereignis einer anderen Art, etwa eine Zahlung auf der
+  Chain, liest die Kontakte nicht. Kein Timer liest sie, auch nicht die Sicherheitsabfrage der Wallet.
+- **Nachholen:** Wo ein Ereignis verpasst worden sein kann, lesen die drei Stellen ebenfalls neu: wenn der Strom neu
+  beginnt (`ready`, auch nach einer Unterbrechung), die Seite wieder sichtbar ist oder den Fokus erhält und der Browser
+  wieder online ist. Nur das jüngste Lesen zählt, und keines einer früheren Sitzung.
+- **Ein angekündigtes Lesen bleibt offen, bis eines antwortet:** Das Ereignis kommt nur einmal. Schlägt das Lesen fehl,
+  das es auslöst, gilt das Ereignis darum nicht als erledigt. Geht ein Fehler vorüber (keine Antwort, eine abgelaufene
+  Anfrage, ein Fehler des Servers, zu viele Anfragen, eine Instanz ohne die Route während einer Auslieferung), liest
+  die Stelle nach 2, 4, 8, 16 und 32 Sekunden neu und von da
+  an alle 32 Sekunden, solange sie Kontakte dieser Sitzung zeigt und bis ein Lesen antwortet. Das sind Wiederholungen
+  dieses einen Lesens und keine wiederkehrende Abfrage: Ohne offenes Lesen und nach der Antwort liest nichts. Ist der
+  Browser offline, wird nicht wiederholt; wieder online ist ein eigener Anlass. Nach einem Fehler, der beim nächsten
+  Mal gleich lautet (etwa eine beendete Sitzung), bleibt das Lesen offen, und der nächste Anlass holt es nach. So
+  bleibt neben einer Zahlung kein alter Name stehen, nur weil eine Anfrage fehlschlug.
+- **Nach jedem Speichern und für das Formular wird gelesen:** Die Antwort auf ein Speichern kann älter sein als eine
+  Liste, die schon gezeigt wird, etwa wenn ein anderes Gerät den Kontakt inzwischen gelöscht hat. Das Kontaktbuch und
+  **Save as contact** lesen die Liste darum nach jedem Speichern neu, und dieses Lesen bleibt offen wie ein
+  angekündigtes, bis eines antwortet. Das Formular eines Kontakts fragt keine eigene Liste ab: Welcher Kontakt eine
+  abgelehnte Adresse schon hat und was **Open** öffnet, liest es über seine Stelle, in der Reihenfolge ihrer Lesungen.
+  Ein Schritt des Formulars, der in einer anderen Sitzung endet als er begann, liest und zeigt nichts.
+- **Der Strom beginnt auch nach einem fehlgeschlagenen Start:** Die Wallet liest die Konfiguration von wallet-api für
+  den Strom getrennt von der Ansicht. Schlägt dieses Lesen fehl, öffnet sie den Strom derselben Sitzung trotzdem und
+  versucht es, bis wallet-api antwortet; eine wallet-api ohne den Strom lehnt ihn mit 403 ab. Sein `ready` liest die
+  Kontakte neu. Ein offenes Kontaktbuch bleibt so nicht ohne Ereignisse, weil ein einzelnes Lesen fehlschlug
+  (`holdLiveUpdates` in `passkey-live.ts`).
+- **Ältere wallet-api:** Eine wallet-api, die das Ereignis, die Version oder das Löschen mit Version nicht hat, meldet
+  `features.contactEvents` nicht; ohne `features.liveUpdates` gibt es keinen Strom, auf dem das Ereignis käme. In
+  beiden Fällen hat die Wallet kein Kontaktbuch: keine Zeile in den Einstellungen, deaktivierte
+  Einträge beim Senden, keine Anfrage an die Kontakt-Routen; alles andere bleibt, wie es ist. Die App kann darum vor
+  oder nach wallet-api ausgeliefert werden (`CONTRIBUTING.md`, «No app pull request waits for the backend»).
+- **Was die drei Stellen zeigen:**
+  - **Kontaktbuch:** Es liest die Liste auch unmittelbar, bevor eine gewählte Adresse zum Senden geht. Fehlt die Adresse
+    dann, sagt die Wallet das und zahlt nicht. Schlägt ein Lesen fehl, bleibt die Liste stehen, und die Seite nennt den
+    Grund. **Try again** liest neu und zeigt bis zur Antwort **Loading…**.
+  - **Save as contact:** Das Angebot verschwindet, sobald ein Kontakt die Adresse hat, und kommt zurück, sobald keiner
+    sie mehr hat. Ein im Blatt geöffneter Kontakt bleibt aktuell wie im Kontaktbuch, mit derselben Warnung. Gibt es ihn
+    nicht mehr, schliesst das Blatt, und die Wallet sagt das. Schlägt ein Lesen fehl, bleibt das Gezeigte stehen.
+  - **Name neben der Adresse:** Er folgt dem Kontakt, der die Adresse jetzt hat. Hat sie keiner mehr, steht sie allein,
+    und die Zahlung geht unverändert an dieselbe Adresse. Schlägt ein Lesen fehl, bleibt der Name stehen, bis das
+    offene Lesen antwortet.
 
 ### Zielprüfung und Lightning
 
@@ -2477,7 +2609,8 @@ fragt nichts zusätzlich ab. Darunter stehen die Einträge in diesen Gruppen:
 - **Advanced**: die Zeile **Expert mode** (Schalter `walletExpertMode`). Darunter steht, was gilt: **Off**,
   **On · Mainnet** oder **On · Testnet**. Aufgeklappt zeigt sie die Wahl **Additional features** und, solange sie auf
   **On** steht, **Network**.
-- **Wallet and support**: **Manage wallets** (**Add addresses and keys**) und **Contact support**.
+- **Wallet and support**: **Manage wallets** (**Add addresses and keys**), **Contacts**, sobald wallet-api das
+  Kontaktbuch meldet, und **Contact support**.
 - **Security and help**: die Zeilen **Security**, **Export** und **Help**, die du einzeln aufklappst. Unter jeder steht,
   was sie enthält.
 - **Danger zone**: eine eigene Karte mit **Block passkey**. Eine Wallet mit E-Mail und Passwort hat sie nicht.

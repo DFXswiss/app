@@ -1,3 +1,4 @@
+import { chooseContact, chosenContact, forgetChosenContact } from '../components/home/wallet/passkey-contact-choice';
 import { knownWalletCurrency, noteWalletCurrency } from '../components/home/wallet/passkey-price';
 import {
   clearDeskSendProgress,
@@ -98,7 +99,35 @@ describe('the kept state of the passkey confirmation', () => {
   });
 });
 
-// So does the display currency known for it (passkey-price.ts).
+// The contact chosen for a payment (passkey-contact-choice.ts) ends with the session that chose it.
+describe('the contact chosen for a payment', () => {
+  const anna = { name: 'Anna', address: 'bc1q' };
+
+  beforeEach(() => {
+    setOpenPasskey(session);
+    chooseContact('token', anna);
+  });
+  afterEach(() => {
+    setOpenPasskey(undefined);
+    forgetChosenContact();
+  });
+
+  it('is forgotten when the session ends (sign-out, lock), also for a later session with the same token', () => {
+    setOpenPasskey(undefined);
+    expect(chosenContact('token')).toBeUndefined();
+    setOpenPasskey(session);
+    expect(chosenContact('token')).toBeUndefined();
+  });
+
+  it('is forgotten when another session opens, and stays while the same session changes', () => {
+    updateOpenPasskey(session, { receiveIndex: 3 });
+    expect(chosenContact('token')).toBe(anna);
+    setOpenPasskey({ ...session, token: 'next-token' });
+    expect(chosenContact('token')).toBeUndefined();
+  });
+});
+
+// So does the display currency known for a session (passkey-price.ts).
 it('forgets the known display currency with the session, and keeps it while the same session changes', () => {
   setOpenPasskey(session);
   noteWalletCurrency('token', 'EUR');

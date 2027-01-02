@@ -464,10 +464,6 @@
     font-family: 'Source Code Pro', ui-monospace, monospace;
   }
 
-  .passkey-review-to .addr-short {
-    display: none;
-  }
-
   :is(.passkey-send-review[data-send-desk], [data-standalone-layout] .passkey-send-review)
     :is(button, .passkey-review-speeds button span) {
     font-size: 16px;
@@ -530,7 +526,7 @@
     }
   }
 
-  /* Short viewports keep one page: tighter rhythm, a shorter amount field, and the short address. */
+  /* Short viewports: tighter rhythm and a shorter amount field. A review keeps the whole address and scrolls. */
   @media (max-height: 700px) {
     .passkey-amount-field {
       height: 80px;
@@ -560,14 +556,6 @@
       min-height: 0;
       padding-top: 8px;
       padding-bottom: 8px;
-    }
-
-    .passkey-review-to .addr-long {
-      display: none;
-    }
-
-    .passkey-review-to .addr-short {
-      display: inline;
     }
   }
 

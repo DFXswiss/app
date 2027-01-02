@@ -46,7 +46,16 @@ export const LIVE_STABLE_MS = 30_000;
 // A stream wallet-api ends at its age limit is open again within about a second: only a longer gap is an interruption.
 export const LIVE_INTERRUPTED_AFTER_MS = 3_000;
 
+// The contact book has an event of its own: wallet-api names the kind `contacts` in `changed` whenever a contact of the
+// account was created, changed or deleted (DFXswiss/wallet-api#474), on this device or another one. A wallet-api that
+// sends it says so in `features.contactEvents` of its config, and the wallet has a contact book only then
+// (passkey-contacts-api.ts, CONTACTS_FEATURE): the routes of an instance without the event open nothing. The contacts
+// version below rises on that event alone, not on an event of another kind, and on every occasion on which events may
+// have been missed: each `ready`, the focus, the tab visible again, the browser online again. The safety poll never
+// raises it.
+
 let liveVersion = 0;
+let contactsVersion = 0;
 // How many of these versions only the 60 s load raised.
 let pollLoads = 0;
 const liveListeners = new Set<() => void>();
@@ -71,13 +80,16 @@ let safetyVersion: number | undefined;
 /**
  * Raises the live version at once: every screen of the open wallet loads its data again. `polled`: only the safety poll,
  * the 60 s load, asked for it (the stream is down): the screens of `usePushedVersion` leave it out, and a change a
- * screen finds with it is one the event path did not deliver.
+ * screen finds with it is one the event path did not deliver. `contacts`: the contacts may have changed too (their
+ * event, or an occasion on which events may have been missed), so the contacts version rises as well; never for the
+ * 60 s load.
  */
-export function publishLiveVersion(polled = false): void {
+export function publishLiveVersion(polled = false, contacts = true): void {
   livePolled = polled;
   liveVersion += 1;
   safetyVersion = polled ? liveVersion : undefined;
   if (polled) pollLoads += 1;
+  if (!polled && contacts) contactsVersion += 1;
   liveListeners.forEach((listener) => listener());
 }
 
@@ -146,6 +158,30 @@ export function accountNews(answer: object): string {
 /** The live version, for a screen that loads its data again when it changes. */
 export function useLiveVersion(): number {
   return useSyncExternalStore(subscribeLiveVersion, getLiveVersion, getLiveVersion);
+}
+
+const getContactsVersion = (): number => contactsVersion;
+
+/**
+ * The version of the contact book, for every place that shows contacts: it changes when wallet-api's stream names the
+ * kind `contacts`, on each `ready`, on focus, when the tab shows again and when the browser is online again. No timer
+ * and no event of another kind changes it.
+ */
+export function useContactsVersion(): number {
+  return useSyncExternalStore(subscribeLiveVersion, getContactsVersion, getContactsVersion);
+}
+
+/**
+ * Whether a `changed` of the stream concerns the contacts: its `kinds` name `contacts`. Data that cannot be read, or
+ * that names no list of kinds, counts as every kind, so no change is lost to a payload this version does not know.
+ */
+export function namesContacts(data: string): boolean {
+  try {
+    const kinds: unknown = (JSON.parse(data) as { kinds?: unknown }).kinds;
+    return !Array.isArray(kinds) || kinds.includes('contacts');
+  } catch {
+    return true;
+  }
 }
 
 const getPushedVersion = () => liveVersion - pollLoads;
@@ -352,17 +388,24 @@ function createLiveUpdates(token: string, stream: boolean): LiveUpdates {
   const online = () => navigator.onLine !== false;
 
   // `polledOnly`: only the safety poll asked for the pending load, no event, focus or return of the tab.
+  // `contactsDue`: the pending load concerns the contacts too.
   let polledOnly = false;
-  function load(polled: boolean): void {
+  let contactsDue = false;
+  function load(polled: boolean, contacts = false): void {
     if (stopped || !online()) return;
     polledOnly = polled && (refreshTimer === undefined || polledOnly);
+    if (contacts) contactsDue = true;
     if (refreshTimer !== undefined) return;
     refreshTimer = setTimeout(() => {
       refreshTimer = undefined;
-      if (online()) publishLiveVersion(polledOnly);
+      const contacts = contactsDue;
+      contactsDue = false;
+      if (online()) publishLiveVersion(polledOnly, contacts);
     }, LIVE_DEBOUNCE_MS);
   }
-  const refresh = () => load(false);
+  // `contacts`: false only for an event of the stream that names other kinds than the contacts.
+  const refresh = (contacts = true): void => load(false, contacts);
+  const onFocus = (): void => refresh();
 
   function armInterrupted(): void {
     interruptedTimer ??= setTimeout(() => setInterrupted(true), LIVE_INTERRUPTED_AFTER_MS);
@@ -466,9 +509,12 @@ function createLiveUpdates(token: string, stream: boolean): LiveUpdates {
           return;
         }
         if (event !== 'ready' && event !== 'changed') return;
+        // `ready`, and a `changed` whose kinds cannot be read: events may have been missed, so everything loads, the
+        // contacts too. Otherwise the contacts load only when the event names them.
         const kinds = event === 'changed' ? changedKinds(data) : undefined;
         if (kinds === undefined || kinds.includes(SPARK_KIND)) publishSparkEvent();
-        if (kinds === undefined || kinds.some((kind) => kind !== SPARK_KIND)) refresh();
+        if (kinds === undefined || kinds.some((kind) => kind !== SPARK_KIND))
+          refresh(kinds === undefined || namesContacts(data));
       },
     }).then(
       () => ended(current, openedAt, undefined),
@@ -501,7 +547,7 @@ function createLiveUpdates(token: string, stream: boolean): LiveUpdates {
   }
 
   document.addEventListener('visibilitychange', onVisibility);
-  window.addEventListener('focus', refresh);
+  window.addEventListener('focus', onFocus);
   window.addEventListener('offline', onOffline);
   window.addEventListener('online', onOnline);
   connect();
@@ -510,7 +556,7 @@ function createLiveUpdates(token: string, stream: boolean): LiveUpdates {
     stop: () => {
       stopped = true;
       document.removeEventListener('visibilitychange', onVisibility);
-      window.removeEventListener('focus', refresh);
+      window.removeEventListener('focus', onFocus);
       window.removeEventListener('offline', onOffline);
       window.removeEventListener('online', onOnline);
       disconnect();
@@ -649,7 +695,8 @@ function holdLiveUpdates(token: string, loadConfig: LoadConfig): () => void {
  * wallet-api's config offers it, and from the moment a read of the config failed, unless a later answer of the config says
  * that wallet-api does not offer it (readConfig reads it again until it answers). The `ready` of the stream loads once, so
  * that what happened meanwhile is not missed. Several screens of one session share all of it. A config that cannot be
- * read therefore interrupts nothing by itself: the stream it starts says whether live updates run.
+ * read therefore interrupts nothing by itself: the stream it starts says whether live updates run. So the contact book,
+ * which the desk may open from its own reading of the config, does not stay without its events after a read that failed.
  */
 export function usePasskeyLiveUpdates(token: string | undefined): void {
   const walletApi = useWalletApi(token);
