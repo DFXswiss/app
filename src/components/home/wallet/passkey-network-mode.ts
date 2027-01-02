@@ -257,16 +257,6 @@ export function shownMode(current: ModeState | undefined, token: string | undefi
   return modeOfState(current);
 }
 
-// Whether the settings offer Expert mode to the session: only while wallet-api offers a network of Testnet
-// (`testnetOffered`, from `networks` of its config answer), which is all Expert mode chooses. A wallet-api that offers
-// none, whatever the reason (its switch is off, an older version, no config answer yet), gets settings without Expert
-// mode, as a build with the switch off has them, and no note about it. An account that already stored Expert mode keeps
-// the entry, so it can turn it off.
-export function expertModeOffered(current: ModeState | undefined, testnetOffered: boolean): boolean {
-  if (!expertModeOn()) return false;
-  return testnetOffered || (current?.status === 'ready' && current.settings.expertMode);
-}
-
 // A new session starts to read its mode: what another session showed is gone at once.
 export function modeLoading(token: string): void {
   publish({ token, status: 'loading' });

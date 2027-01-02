@@ -11,7 +11,6 @@ import {
   MODE_NETWORKS,
   MODE_SAVE_FAILED,
   ensureModeRead,
-  expertModeOffered,
   expertModeOn,
   hostedTestChain,
   knownNetwork,
@@ -294,37 +293,6 @@ describe('hostedTestChain', () => {
     expect(hostedTestChain('regtest')).toBe(false);
     FeatureFlags.walletExpertMode = false;
     expect(hostedTestChain('regtest', 'dev')).toBe(false);
-  });
-});
-
-describe('expertModeOffered', () => {
-  const testnetOffered = (policy: ReturnType<typeof only> | undefined) =>
-    networksOf('testnet', policy, 'mainnet').length > 0;
-
-  it('follows the networks of Testnet wallet-api offers, for every state of the account', () => {
-    modeLoading('a');
-    modeLoaded('a', { expertMode: false, networkMode: 'mainnet' });
-    // wallet-api offers Waystone or Mutinynet.
-    expect(expertModeOffered(getModeState(), testnetOffered(only('Bitcoin', 'Waystone')))).toBe(true);
-    expect(expertModeOffered(getModeState(), testnetOffered(only('Bitcoin', 'BitcoinMutinynet')))).toBe(true);
-    expect(expertModeOffered(undefined, testnetOffered(only('Waystone')))).toBe(true);
-    // wallet-api offers none: its switch is off, it names no networks (an older version), or no config answered yet.
-    expect(expertModeOffered(getModeState(), testnetOffered(only('Bitcoin', 'Spark', 'Lightning')))).toBe(false);
-    expect(expertModeOffered(getModeState(), testnetOffered(policyOf({})))).toBe(false);
-    expect(expertModeOffered(getModeState(), testnetOffered(undefined))).toBe(false);
-    expect(expertModeOffered(undefined, false)).toBe(false);
-  });
-
-  it('stays for an account that stored Expert mode, and never shows with the switch off', () => {
-    modeLoading('a');
-    expect(expertModeOffered(getModeState(), false)).toBe(false);
-    modeLoaded('a', { expertMode: true, networkMode: 'testnet' });
-    expect(expertModeOffered(getModeState(), false)).toBe(true);
-    modeLoading('a');
-    modeReadFailed('a', disabled());
-    expect(expertModeOffered(getModeState(), false)).toBe(false);
-    FeatureFlags.walletExpertMode = false;
-    expect(expertModeOffered(getModeState(), true)).toBe(false);
   });
 });
 

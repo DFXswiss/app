@@ -277,23 +277,6 @@ export async function walletApiFeature(request: APIRequestContext, name: string)
   return value;
 }
 
-/**
- * Whether the wallet-api the app of this run uses offers a network of Testnet (BitcoinMutinynet or Waystone), as it names
- * them in `networks` of its GET /v1/wallet/config, asked like walletApiFeature. The settings of the wallet offer Expert
- * mode only then (expertModeOffered of passkey-network-mode.ts). An answer without `networks` (an older wallet-api)
- * offers none. Recorded on the case as `wallet-api:testnet=on|off`.
- */
-export async function walletApiOffersTestnet(request: APIRequestContext): Promise<boolean> {
-  const response = await request.get(`${CURRENT.info.apiUrl}/v1/wallet/config`);
-  if (!response.ok()) {
-    throw new Error(`wallet-api of ${CURRENT.info.name} answers GET /v1/wallet/config with HTTP ${response.status()}`);
-  }
-  const body = (await response.json().catch(() => null)) as { networks?: Record<string, unknown> } | null;
-  const offered = body?.networks?.BitcoinMutinynet === true || body?.networks?.Waystone === true;
-  base.info().annotations.push({ type: 'switch', description: `wallet-api:testnet=${offered ? 'on' : 'off'}` });
-  return offered;
-}
-
 // ---------------------------------------------------------------------------------------------------------------------
 // The log of one test
 // ---------------------------------------------------------------------------------------------------------------------

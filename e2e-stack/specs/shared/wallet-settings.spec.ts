@@ -12,10 +12,8 @@
  *   choice; the test stack's `loc` wallet-api), the test is skipped with that reason; a save answered
  *   WalletFeatureDisabled all the same skips it too;
  * - Expert mode: on, then off again (POST /v1/wallet/settings, twice; each choice shows only once wallet-api stored it).
- *   The settings offer it only while the switch walletExpertMode is on and wallet-api offers a network of Testnet
- *   (`networks` of its GET /v1/wallet/config, read before the sheet opens); where it offers none, the test checks that
- *   the sheet has no such row and is skipped with that reason. Where wallet-api cannot store it (the line "Expert mode
- *   cannot be saved for this wallet yet") the test is skipped with that reason, read from the screen;
+ *   Where wallet-api cannot store it (the line "Expert mode cannot be saved for this wallet yet") the test is skipped
+ *   with that reason, read from the screen;
  * - a diagnostic of the device's passkey support (POST /v1/wallet/diagnostics), one row at wallet-api per run, for the
  *   run's own wallet.
  * The glass effect is a choice of this browser only (local storage): off and on again.
@@ -31,7 +29,7 @@
  */
 
 import type { Locator, Page, Response } from '@playwright/test';
-import { expect, featureSwitch, test, walletApiFeature, walletApiOffersTestnet } from '../fixtures/environment';
+import { expect, featureSwitch, test, walletApiFeature } from '../fixtures/environment';
 
 /** Opens Settings from the desk; returns the sheet. */
 async function openSettings(page: Page): Promise<Locator> {
@@ -199,20 +197,11 @@ test.describe('DFX Web Wallet: settings', () => {
         { type: 'topic-label', description: 'Expert mode turns on and off again' },
       ],
     },
-    async ({ runWallet, request }) => {
+    async ({ runWallet }) => {
       test.skip(!featureSwitch('walletExpertMode'), 'walletExpertMode is off in this environment: no Expert mode');
       const { page } = runWallet;
-      // The settings offer Expert mode only while wallet-api offers a network of Testnet: without one the sheet has no
-      // such row, which is proven here before the test is skipped with that reason.
-      if (!(await walletApiOffersTestnet(request))) {
-        const plain = await openSettings(page);
-        await expect(plain.getByTestId('passkey-settings-expert')).toHaveCount(0);
-        await closeSettings(page, plain);
-        test.skip(true, "this environment's wallet-api offers no network of Testnet: no Expert mode");
-      }
       const sheet = await openSettings(page);
       const expert = sheet.getByTestId('passkey-settings-expert');
-      await expect(expert).toHaveCount(1, { timeout: 30_000 });
       await expect(expert.getByText('Loading your network setting …')).toHaveCount(0, { timeout: 30_000 });
       if ((await expert.getByTestId('passkey-settings-expert-unavailable').count()) > 0) {
         await closeSettings(page, sheet);

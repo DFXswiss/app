@@ -61,7 +61,7 @@ export const FEATURE_FLAG_NAMES = [
   'walletLoginMetrics', // with walletLoginResilience: one privacy-safe outcome record per login attempt to POST /v1/telemetry/wallet-login; off means no request
   'walletNewEntry', // passkey wallet: /wallet/new (optionally ?invite=) opens the welcome step of a new wallet without a login first; off means no route
   'agentWalletLogin', // Standalone DFX login with an Ed25519 key pair (/login/key-pair), DEV only (agent-environment.ts)
-  'walletExpertMode', // passkey wallet settings: Expert mode with a Mainnet/Testnet choice (wallet-api settings; offered only while wallet-api offers a network of Testnet), one receive flow for every network; off means the wallet as before
+  'walletExpertMode', // passkey wallet settings: Expert mode with a Mainnet/Testnet choice (wallet-api settings), one receive flow for every network; off means the wallet as before
   'walletReferral', // passkey wallet: the DFX referral link and invitations on /wallet/referral with its Settings row; off means no row, no route and no request
   'complianceBankDataReReview', // compliance BankData Review: "Erneut prüfen" sends a rejected bank data row back to ManualReview; off means no list of rejected rows and no request
   'walletSupport', // passkey wallet: support tickets on /wallet/support (list, new ticket, chat) from Settings; off means 404, no entry and no request

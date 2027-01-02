@@ -12718,49 +12718,6 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       expect(within(settingsDialog()).queryByRole('group', { name: 'Expert mode' })).toBeNull();
     });
 
-    // Both states of wallet-api with the switch walletExpertMode on (CONTRIBUTING.md, "No app pull request waits for the
-    // backend"): the settings offer Expert mode only while wallet-api offers a network of Testnet.
-    it('wallet-api offers no network of Testnet: the settings have no Expert mode and the wallet is on Mainnet', async () => {
-      offer('Bitcoin');
-      await home(OFF);
-      await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
-      expect(screen.queryByTestId('passkey-testnet')).toBeNull();
-      expect(screen.queryByText(/Waystone/)).toBeNull();
-      await click('Settings');
-      expect(within(settingsDialog()).queryByTestId('passkey-settings-expert')).toBeNull();
-      expect(within(settingsDialog()).queryByRole('group', { name: 'Expert mode' })).toBeNull();
-      expect(within(settingsDialog()).queryByText(/Expert mode|Testnet/)).toBeNull();
-      expect(mockSaveWalletMode).not.toHaveBeenCalled();
-    });
-
-    it('wallet-api offers Waystone: the settings offer Expert mode, and Testnet opens Waystone', async () => {
-      offer('Bitcoin', 'Waystone');
-      await home(OFF);
-      await click('Settings');
-      const expert = await waitFor(() => within(settingsDialog()).getByRole('group', { name: 'Expert mode' }));
-      mockSaveWalletMode.mockResolvedValueOnce(MAINNET);
-      await click('On', expert);
-      const network = await waitFor(() => within(settingsDialog()).getByRole('group', { name: 'Network' }));
-      mockSaveWalletMode.mockResolvedValueOnce(TESTNET);
-      await click('Testnet', network);
-      await waitFor(() => expect(screen.getByTestId('passkey-testnet')).toBeInTheDocument());
-    });
-
-    it('an account that stored Testnet while wallet-api offers none: Mainnet shows, and the settings still turn it off', async () => {
-      offer('Bitcoin');
-      await home(TESTNET);
-      await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
-      expect(screen.queryByTestId('passkey-testnet')).toBeNull();
-      await click('Settings');
-      const expert = within(settingsDialog()).getByRole('group', { name: 'Expert mode' });
-      mockSaveWalletMode.mockResolvedValueOnce(OFF);
-      await click('Off', expert);
-      await waitFor(() =>
-        expect(within(settingsDialog()).queryByRole('group', { name: 'Expert mode' })).toBeNull(),
-      );
-      expect(mockSaveWalletMode.mock.calls).toEqual([[{ expertMode: false }]]);
-    });
-
     it('with the switch walletExpertMode off: a sole Lightning without Spark opens at once, no picker', async () => {
       FeatureFlags.walletExpertMode = false;
       offer('Lightning');

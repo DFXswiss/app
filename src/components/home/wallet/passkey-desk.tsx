@@ -251,7 +251,6 @@ import PasskeyImportsSheet, {
 import type { LightningAddressState } from './passkey-lightning-address';
 import { createWalletClient, forgetSparkPayments, type MutinynetAccount, type WalletClient } from './wallet-client';
 import {
-  expertModeOffered,
   expertModeOn,
   hostedTestChain,
   MODE_LOADING,
@@ -3806,7 +3805,7 @@ export default function PasskeyDesk({
           emailAccount={open.email !== undefined}
           kycLevel={ownDfx ? kycLevel : undefined}
           expert={
-            expertModeOffered(modeStateOf(modeState, open.token), modeNetworks('testnet').length > 0)
+            expertModeOn()
               ? {
                   state: modeStateOf(modeState, open.token),
                   onExpertMode: (on) => chooseMode(open, { expertMode: on }),

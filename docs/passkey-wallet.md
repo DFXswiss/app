@@ -2471,8 +2471,7 @@ DFX-Sitzung dieser Wallet, zeigt sie auch das **KYC level** oder **Not verified 
 fragt nichts zusätzlich ab. Darunter stehen die Einträge in diesen Gruppen:
 
 - **Display**: Währung, Sprache und **Glass effect**, in einer Zeile, die du aufklappst.
-- **Advanced**: die Zeile **Expert mode** (Schalter `walletExpertMode`, und nur solange wallet-api ein Netz von
-  Testnet anbietet; Abschnitt Expertenmodus). Darunter steht, was gilt: **Off**,
+- **Advanced**: die Zeile **Expert mode** (Schalter `walletExpertMode`). Darunter steht, was gilt: **Off**,
   **On · Mainnet** oder **On · Testnet**. Aufgeklappt zeigt sie die Wahl **Additional features** und, solange sie auf
   **On** steht, **Network**.
 - **Wallet and support**: **Manage wallets** (**Add addresses and keys**) und **Contact support**.
@@ -2745,11 +2744,7 @@ die nichts hält, macht der Offline-Ansicht Platz.
 ## Expertenmodus: Mainnet und Testnet
 
 Mit dem Schalter `walletExpertMode` (Wert je Umgebung in `src/config/features/`) zeigt **Settings** unter **Advanced**
-die Zeile **Expert mode** (deutsch **Expertenmodus**), die sich aufklappen lässt, solange wallet-api ein Netz von
-Testnet anbietet (`BitcoinMutinynet` oder `Waystone` in `networks` von `GET /v1/wallet/config`, unten «Welche Netze
-angeboten werden»). Bietet wallet-api keines an oder nennt es `networks` nicht, fehlt die Zeile: der Expertenmodus
-hätte dort nichts zu wählen. Ein Konto, das den Expertenmodus schon gespeichert hat, behält die Zeile, damit es ihn
-ausschalten kann (`expertModeOffered` in `passkey-network-mode.ts`). Unter ihrem Titel steht, was gilt:
+die Zeile **Expert mode** (deutsch **Expertenmodus**), die sich aufklappen lässt. Unter ihrem Titel steht, was gilt:
 **Off**, **On · Mainnet** oder **On · Testnet**; solange der Modus geladen wird oder nicht geladen werden konnte, steht
 das dort. Aufgeklappt zeigt sie zuerst **Additional features** mit **Off** und **On** (**For experienced users**).
 Nur solange der Expertenmodus an ist, folgen seine Funktionen, jede als eigener Block mit Name, Wahl und einer kurzen
@@ -2811,7 +2806,7 @@ bietet nur im anderen Modus Netze an (unten, «Welche Netze angeboten werden»).
   Kontos bleibt dabei unverändert, und bieten beide Modi Netze an, gilt er. Ein Link (`?network=`, die
   Bitcoin-Adressseiten) auf ein Netz, das nicht angeboten wird, sagt, dass es nicht verfügbar ist, und öffnet nie ein
   anderes Netz an seiner Stelle. Der Schalter `walletExpertMode` entscheidet nur, ob das Konto in den Einstellungen
-  einen Modus wählen kann, und das auch mit ihm nur, solange wallet-api ein Netz von Testnet anbietet: auch ohne ihn zeigt die Wallet ein einziges angebotenes Netz sofort und ohne Wahl (etwa nur
+  einen Modus wählen kann: auch ohne ihn zeigt die Wallet ein einziges angebotenes Netz sofort und ohne Wahl (etwa nur
   Waystone, nur Lightning ohne Spark), und Receive und Send sind die Netzseiten, sobald wallet-api dem gezeigten Modus
   höchstens ein Netz lässt oder Testnet zeigt; Receive ist es mit `walletGlassDesign` oder mit der EVM-Adresse auch bei
   mehreren Netzen. Wird Bitcoin Onchain nicht (mehr) angeboten, auch bei einem Neuladen

@@ -21,9 +21,7 @@ export async function switchExpertModeOff(context: BrowserContext): Promise<void
 /**
  * Lifts the runtime switch-off of the page fixture (registered after it, so it runs after it on every load of the
  * context): Expert mode then follows the switch walletExpertMode of the build's switch set (src/config/features/*.json,
- * the set of the run). It never switches it on where that set has it off. With the switch on, the settings offer Expert
- * mode only while wallet-api offers a network of Testnet (`networks` of its config answer, testnetNetworks;
- * expertModeOffered of passkey-network-mode.ts).
+ * the set of the run). It never switches it on where that set has it off.
  */
 export async function switchExpertModeOn(page: Page): Promise<void> {
   await page.context().addInitScript(() => {
@@ -44,8 +42,7 @@ export async function expertModeChoice(sheet: Locator): Promise<Locator> {
 /**
  * Settings -> Expert mode -> Testnet, as a visitor does (DFXswiss/app#2315): each choice shows as made only once
  * wallet-api stored it (POST /v1/wallet/settings, DFXswiss/wallet-api#232); the desk then shows Testnet's one notice and
- * the asset list of Testnet's networks. Returns those networks, as wallet-api in DEV offers them. Call it only where
- * wallet-api offers one: without any the settings have no Expert mode.
+ * the asset list of Testnet's networks. Returns those networks, as wallet-api in DEV offers them.
  */
 export async function enterTestnet(page: Page): Promise<readonly TestnetNetwork[]> {
   await page.getByRole('button', { name: 'Settings' }).click();
