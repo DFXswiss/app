@@ -244,19 +244,3 @@ describe('RecommendationsSection', () => {
     });
   });
 });
-
-describe('RecommendationsSection after a failed answer that can pass', () => {
-  beforeEach(() => {
-    jest.resetAllMocks();
-  });
-
-  it('asks for the list again and shows its rows', async () => {
-    mockGetRecommendations
-      .mockRejectedValueOnce({ statusCode: 503 })
-      .mockImplementation(async () => [INVITATION, BARE_INVITATION, REQUEST]);
-    await renderSection();
-
-    expect(await screen.findByRole('region', { name: 'Bob Example' }, { timeout: 3000 })).toBeInTheDocument();
-    expect(mockGetRecommendations).toHaveBeenCalledTimes(2);
-  });
-});

@@ -65,6 +65,7 @@ import { useNavigation } from '../hooks/navigation.hook';
 import { useReportDisplayedError } from '../hooks/report-displayed-error.hook';
 import { useRetriedRead } from '../hooks/retried-load.hook';
 import { useTransactionGuest } from '../hooks/transaction-guest.hook';
+import { READ_RETRY_DELAYS_MS, isTransientFailure } from '../util/retried-read.util';
 import {
   BankAccountRejectionCode,
   BlockedBankRejection,
@@ -246,21 +247,30 @@ function TransactionStatus({ setError }: TransactionStatusProps): JSX.Element {
   const isRealUnit = user?.activeAddress?.wallet?.startsWith('RealUnit') ?? false;
 
   const [transaction, setTransaction] = useState<Transaction>();
-  const retriedRead = useRetriedRead();
+  // After a failed answer that can pass the state read before is no longer shown as current: the page loads until the
+  // interval has asked again.
+  const [isAskingAgain, setIsAskingAgain] = useState(false);
+  const failedReads = useRef(0);
 
   useEffect(() => {
-    // An error ends this page and with it the interval below, so a failed answer that can pass is asked again first
-    // (retried-read.util.ts); the interval starts no second read beside one that is still asked.
-    let isAsking = false;
+    // The interval is the one repeat of this read, so it gets none of retriedRead beside it. By the same rule
+    // (retried-read.util.ts) a network failure or a 5xx no longer ends the page: the next tick asks again, at most as
+    // often in a row as the rule repeats a read. Every other failure ends the page at once, as before.
     const fetchTransaction = () => {
-      if (isAsking) return;
       if (id && transaction?.state !== TransactionState.COMPLETED && transaction?.state !== TransactionState.RETURNED) {
-        isAsking = true;
-        retriedRead(() => getTransactionByUid(id))
-          .then(setTransaction)
-          .catch((error: ApiError) => setError(error.message ?? 'Unknown error'))
-          .finally(() => {
-            isAsking = false;
+        getTransactionByUid(id)
+          .then((tx) => {
+            failedReads.current = 0;
+            setIsAskingAgain(false);
+            setTransaction(tx);
+          })
+          .catch((error: ApiError) => {
+            if (isTransientFailure(error) && failedReads.current < READ_RETRY_DELAYS_MS.length) {
+              failedReads.current += 1;
+              setIsAskingAgain(true);
+              return;
+            }
+            setError(error.message ?? 'Unknown error');
           });
       }
     };
@@ -275,7 +285,7 @@ function TransactionStatus({ setError }: TransactionStatusProps): JSX.Element {
     navigate(path);
   }
 
-  return transaction ? (
+  return transaction && !isAskingAgain ? (
     <StyledVerticalStack gap={6} full>
       <TxInfo tx={transaction} showUserDetails={false} />
 
@@ -385,11 +395,10 @@ function TransactionRefund({ id, secret, setError }: TransactionRefundProps): JS
   useEffect(() => {
     async function fetchRefund(refundId: string, tx: Transaction) {
       // Guest money APIs require a valid action secret; do not fall through without one.
-      const txId = tx.id;
       const loadRefund = secret
-        ? retriedRead(() => getRefund(refundId, secret))
-        : isLoggedIn && typeof txId === 'number'
-          ? retriedRead(() => getTransactionRefund(txId))
+        ? getRefund(refundId, secret)
+        : isLoggedIn && typeof tx.id === 'number'
+          ? getTransactionRefund(tx.id)
           : undefined;
 
       if (!loadRefund) return;
@@ -818,7 +827,7 @@ export function TransactionList({ isSupport, setError, onSelectTransaction }: Tr
     if (!targets) {
       setIsTargetsLoading(true);
       try {
-        targets = await retriedRead(() => getTransactionTargets());
+        targets = await getTransactionTargets();
         setTransactionTargets(targets);
       } catch (error) {
         setError((error as ApiError).message ?? 'Unknown error');

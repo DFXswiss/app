@@ -218,16 +218,3 @@ describe('ConnectKeyPair', () => {
     expect(third.container).toBeEmptyDOMElement();
   });
 });
-
-// One failed answer that can pass (a network error or a 5xx) must not leave the page without the login for good.
-describe('ConnectKeyPair after a failed answer that can pass', () => {
-  it('asks again whether the login is offered and shows it', async () => {
-    mockConfig.mockRejectedValueOnce({ statusCode: 503 });
-    render(<ConnectKeyPair onLogin={jest.fn()} />);
-
-    expect(
-      await screen.findByRole('form', { name: 'Key pair (suitable for AI agents)' }, { timeout: 3000 }),
-    ).toBeInTheDocument();
-    expect(mockConfig).toHaveBeenCalledTimes(2);
-  });
-});

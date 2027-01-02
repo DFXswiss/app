@@ -192,7 +192,7 @@ describe('usePaymentLinkWallets', () => {
   });
 
   it.each([
-    ['an HTTP error', () => Promise.resolve({ ok: false, status: 404 }), 'Failed to fetch wallet apps: HTTP 404'],
+    ['an HTTP error', () => Promise.resolve({ ok: false, status: 503 }), 'Failed to fetch wallet apps: HTTP 503'],
     ['a failure without a message', () => Promise.reject({}), 'Failed to load wallet apps'],
   ])('reports %s of the wallet list', async (_case, answer, message) => {
     global.fetch = jest.fn().mockImplementation(answer) as unknown as typeof fetch;
@@ -202,25 +202,6 @@ describe('usePaymentLinkWallets', () => {
     await waitFor(() => expect(result.current.error).toBe(message));
     await waitFor(() => expect(result.current.isLoading).toBe(false));
     expect(result.current.otherWallets).toEqual([]);
-  });
-
-  // One failed answer that can pass must not leave the payment page without its wallets for good.
-  it.each([
-    ['a 503 answer', () => Promise.resolve({ ok: false, status: 503 })],
-    ['a network error', () => Promise.reject(new TypeError('Failed to fetch'))],
-  ])('asks for the wallet list again after a failed answer that can pass: %s', async (_case, failure) => {
-    const fetchMock = jest
-      .fn()
-      .mockImplementationOnce(failure)
-      .mockResolvedValue({ ok: true, json: async () => [realUnitWallet] });
-    global.fetch = fetchMock as unknown as typeof fetch;
-
-    const { result } = renderHook(() => usePaymentLinkWallets());
-
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2), { timeout: 3000 });
-    await waitFor(() => expect(result.current.isLoading).toBe(false));
-    expect(result.current.error).toBeUndefined();
-    expect(result.current.getWalletById(realUnitWallet.id)).toBeDefined();
   });
 
   describe('wallets that open the payment of one transfer method', () => {

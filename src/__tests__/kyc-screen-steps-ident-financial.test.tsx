@@ -958,37 +958,3 @@ describe('KycScreen financial data', () => {
     expect(mockSetFinancialData).not.toHaveBeenCalled();
   });
 });
-
-// One failed answer that can pass (a network error or a 5xx) must not leave a step with an error for good.
-describe('KycScreen after a failed answer that can pass', () => {
-  it('asks for the financial questions again and shows no error', async () => {
-    mockGetFinancialData.mockReset();
-    mockGetFinancialData
-      .mockRejectedValueOnce({ statusCode: 503, message: 'Service Unavailable' })
-      .mockResolvedValue({ questions: [], responses: [] });
-    await renderStep('FinancialData');
-
-    await waitFor(() => expect(mockGetFinancialData.mock.calls.length).toBeGreaterThanOrEqual(2), {
-      timeout: 10000,
-    });
-    expect(screen.queryByText('Service Unavailable')).not.toBeInTheDocument();
-  });
-
-  it('asks for the KYC state again when a step is left, and shows no error', async () => {
-    mockGetFinancialData.mockRejectedValue({ message: 'Question loading failed' });
-    await renderStep('FinancialData');
-    expect(await screen.findByRole('alert', undefined, { timeout: 10000 })).toHaveTextContent(
-      'Question loading failed',
-    );
-    mockGetKycInfo.mockReset();
-    mockGetKycInfo
-      .mockRejectedValueOnce({ statusCode: 503, message: 'Service Unavailable' })
-      .mockResolvedValue(kycInfo());
-
-    fireEvent.click(screen.getByRole('button', { name: 'Error back' }));
-
-    await waitFor(() => expect(mockGetKycInfo.mock.calls.length).toBeGreaterThanOrEqual(2), { timeout: 10000 });
-    expect(mockGetKycInfo).toHaveBeenNthCalledWith(2, 'TESTCODE');
-    expect(screen.queryByText('Service Unavailable')).not.toBeInTheDocument();
-  });
-});

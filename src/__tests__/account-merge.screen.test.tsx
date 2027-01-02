@@ -959,6 +959,13 @@ describe('AccountMerge after a failed answer that can pass', () => {
 
     render(<AccountMergeScreen />);
 
+    // while it waits to ask again the page loads: no request, no error
+    await act(async () => undefined);
+    expect(mockGetMergePreview).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('progressbar')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Account merge request' })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+
     expect(
       await screen.findByRole('heading', { name: 'Account merge request' }, { timeout: 3000 }),
     ).toBeInTheDocument();

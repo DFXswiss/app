@@ -598,13 +598,7 @@ function KycContent({ kycCode, canStartStep, isOwnKyc }: KycContentProps): JSX.E
       setError(undefined);
       setShowLinkHint(false);
       setConsentClient(undefined);
-      // only the read is asked again after a failed answer that can pass, never the step forward
-      const isCurrent = () => isMounted.current && gen === loadGen.current;
-      return (
-        next
-          ? callKyc(() => continueKyc(kycCode))
-          : callKyc(() => retriedRead(() => getKycInfo(kycCode), { isCurrent }))
-      )
+      return (next ? callKyc(() => continueKyc(kycCode)) : callKyc(() => getKycInfo(kycCode)))
         .then((info) => {
           if (gen !== loadGen.current) return;
           return handleReload(info);
@@ -2442,13 +2436,9 @@ function FinancialData({ rootRef, code, step, onDone, onBack }: EditProps): JSX.
   useEffect(() => {
     if (!step.session) return;
 
-    // an answer for a code or a language that is no longer shown is dropped, and not asked again
-    let isCurrent = true;
-    const sessionUrl = step.session.url;
     setIsLoading(true);
-    retriedRead(() => getFinancialData(code, sessionUrl, language?.symbol), { isCurrent: () => isCurrent })
+    getFinancialData(code, step.session.url, language?.symbol)
       .then(({ questions, responses }) => {
-        if (!isCurrent) return;
         setQuestions(questions);
         setResponses(responses);
 
@@ -2457,16 +2447,8 @@ function FinancialData({ rootRef, code, step, onDone, onBack }: EditProps): JSX.
 
         currentQuestion && setIndex(visibleQuestions.indexOf(currentQuestion) + 1);
       })
-      .catch((error: ApiError) => {
-        if (isCurrent) setError(error.message ?? 'Unknown error');
-      })
-      .finally(() => {
-        if (isCurrent) setIsLoading(false);
-      });
-
-    return () => {
-      isCurrent = false;
-    };
+      .catch((error: ApiError) => setError(error.message ?? 'Unknown error'))
+      .finally(() => setIsLoading(false));
   }, [code, language]);
 
   useEffect(() => {

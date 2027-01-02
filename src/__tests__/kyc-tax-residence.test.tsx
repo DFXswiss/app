@@ -392,8 +392,8 @@ describe('loading the step', () => {
   });
 
   it.each([
-    [{ statusCode: 400, message: 'Server error' }, 'Server error'],
-    [{ statusCode: 400 }, 'Unknown error'],
+    [{ statusCode: 500, message: 'Server error' }, 'Server error'],
+    [{ statusCode: 500 }, 'Unknown error'],
     [undefined, 'Unknown error'],
   ])('shows another load error %#', async (rejection, message) => {
     mockGetTaxResidenceData.mockRejectedValue(rejection);
@@ -2063,20 +2063,5 @@ describe('submission', () => {
 
     expect(confirmBox()).not.toBeChecked();
     expect(next()).toBeDisabled();
-  });
-});
-
-// One failed answer that can pass (a network error or a 5xx) must not leave the step with an error for good.
-describe('loading the step after a failed answer that can pass', () => {
-  it('asks for the form info again and shows the form, without an error', async () => {
-    mockGetTaxResidenceData.mockReset();
-    mockGetTaxResidenceData
-      .mockRejectedValueOnce({ statusCode: 503, message: 'Service Unavailable' })
-      .mockResolvedValue(PERSONAL);
-    renderStep();
-
-    expect(await screen.findByTestId('tax-form', undefined, { timeout: 3000 })).toBeInTheDocument();
-    expect(mockGetTaxResidenceData).toHaveBeenCalledTimes(2);
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });

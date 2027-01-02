@@ -601,6 +601,12 @@ describe('LinkScreen after a failed answer that can pass', () => {
 
     render(<LinkScreen />);
 
+    // while it waits to ask again the page loads
+    await act(async () => undefined);
+    expect(mockGetKycInfo).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('progressbar')).toBeInTheDocument();
+    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+
     await waitFor(() => expect(mockGetKycInfo).toHaveBeenCalledTimes(2), { timeout: 3000 });
     await waitFor(() => expect(mockContinueKyc).toHaveBeenCalledTimes(1));
     expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();

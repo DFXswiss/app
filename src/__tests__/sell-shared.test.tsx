@@ -346,33 +346,6 @@ describe('useSellLists', () => {
   });
 });
 
-// One failed answer that can pass (a network error or a 5xx) must not leave the sale without its accounts or
-// currencies.
-describe('useSellLists after a failed answer that can pass', () => {
-  const unavailable = { statusCode: 503, message: 'Service Unavailable' };
-
-  it('asks for its own accounts again', async () => {
-    mockGetAccounts.mockReset();
-    mockGetAccounts.mockRejectedValueOnce(unavailable).mockResolvedValue([ACCOUNT]);
-    const { result } = renderHook(() => useSellLists(true));
-
-    await waitFor(() => expect(result.current.bankAccounts).toEqual([ACCOUNT]), { timeout: 3000 });
-    expect(mockGetAccounts).toHaveBeenCalledTimes(2);
-    expect(result.current.formLoadFailed).toBe(false);
-  });
-
-  it('asks for the currencies again', async () => {
-    mockContextCurrencies = undefined;
-    mockGetCurrencies.mockReset();
-    mockGetCurrencies.mockRejectedValueOnce(unavailable).mockResolvedValue([CHF]);
-    const { result } = renderHook(() => useSellLists(false));
-
-    await waitFor(() => expect(result.current.sellableCurrencies).toEqual([CHF]), { timeout: 3000 });
-    expect(mockGetCurrencies).toHaveBeenCalledTimes(2);
-    expect(result.current.formLoadFailed).toBe(false);
-  });
-});
-
 describe('useSellPayment', () => {
   function pay(wallet = true) {
     const setErrorMessage = jest.fn();

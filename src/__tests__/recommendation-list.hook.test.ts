@@ -157,6 +157,32 @@ describe('useRecommendationList after a failed answer that can pass', () => {
     expect(result.current.recommendations).toEqual([REQUEST]);
   });
 
+  // While the list is asked again after a confirm, its request stays in work: the state it had before never shows as
+  // the current one.
+  it('keeps a confirmed request in work until the list that is asked again has answered', async () => {
+    const { result } = renderHook(() => useRecommendationList());
+    mockGetRecommendations.mockReset();
+    let answer: (list: unknown[]) => void = () => undefined;
+    mockGetRecommendations
+      .mockRejectedValueOnce({ statusCode: 503 })
+      .mockReturnValue(new Promise((resolve) => (answer = resolve)));
+
+    let confirmed: Promise<void> = Promise.resolve();
+    await act(async () => {
+      confirmed = result.current.act(REQUEST, true);
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+    });
+    expect(mockGetRecommendations).toHaveBeenCalledTimes(2);
+    expect(result.current.processingId).toBe(REQUEST.id);
+
+    await act(async () => {
+      answer([]);
+      await confirmed;
+    });
+    expect(result.current.processingId).toBeUndefined();
+    expect(result.current.recommendations).toEqual([]);
+  });
+
   it('asks once after a refusal', async () => {
     const { result } = renderHook(() => useRecommendationList());
     mockGetRecommendations.mockReset();

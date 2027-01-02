@@ -970,17 +970,74 @@ describe('TransactionAssign via TransactionScreen', () => {
 });
 
 // An error ends the status page and its interval, so one failed answer that can pass (a network error or a 5xx) must
-// not be shown at once: the page of a transaction link asks again.
+// not end the page of a transaction link. Its interval is the repeat: no second one runs beside it, and until it has
+// asked again the page shows that it loads, never the state it read before.
 describe('TransactionStatus after a failed answer that can pass', () => {
-  it('asks for the transaction of the link again and shows it, without an error', async () => {
-    mockGetTransactionByUid
-      .mockRejectedValueOnce({ statusCode: 503, message: 'Service Unavailable' })
-      .mockResolvedValue(makeTx({ state: 'Completed' }));
+  const unavailable = { statusCode: 503, message: 'Service Unavailable' };
+  const tick = () =>
+    act(async () => {
+      jest.advanceTimersByTime(10000);
+    });
+
+  it('shows no error after a failed first answer and the transaction after the next tick of its interval', async () => {
+    jest.useFakeTimers();
+    mockGetTransactionByUid.mockRejectedValueOnce(unavailable).mockResolvedValue(makeTx({ state: 'Unassigned' }));
+    renderScreen(GUEST_STATUS_PATH);
+
+    // nothing asks beside the interval, and the page loads until its tick
+    await act(async () => {
+      jest.advanceTimersByTime(9000);
+    });
+    expect(mockGetTransactionByUid).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('loading-spinner')).toBeInTheDocument();
+    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+
+    await act(async () => {
+      jest.advanceTimersByTime(1000);
+    });
+    expect(await screen.findByRole('button', { name: 'Assign transaction' })).toBeInTheDocument();
+    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+  });
+
+  it('shows that it loads instead of the state read before, until a failed tick is answered by the next one', async () => {
+    jest.useFakeTimers();
+    mockGetTransactionByUid.mockResolvedValue(makeTx({ state: 'Unassigned' }));
+    renderScreen(GUEST_STATUS_PATH);
+    expect(await screen.findByRole('button', { name: 'Assign transaction' })).toBeInTheDocument();
+    await act(async () => undefined);
+
+    mockGetTransactionByUid.mockRejectedValueOnce(unavailable);
+    await tick();
+    expect(screen.getByTestId('loading-spinner')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Assign transaction' })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+
+    await tick();
+    expect(await screen.findByRole('button', { name: 'Assign transaction' })).toBeInTheDocument();
+    expect(screen.queryByTestId('loading-spinner')).not.toBeInTheDocument();
+  });
+
+  it('ends with the error after as many failed ticks in a row as the rule repeats a read', async () => {
+    jest.useFakeTimers();
+    mockGetTransactionByUid.mockRejectedValue(unavailable);
     renderScreen('/tx/T123');
 
-    await waitFor(() => expect(mockGetTransactionByUid).toHaveBeenCalledTimes(2), { timeout: 3000 });
-    await waitFor(() => expect(screen.queryByTestId('loading-spinner')).not.toBeInTheDocument());
-    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+    for (let repeat = 0; repeat < 5; repeat++) {
+      await act(async () => undefined);
+      expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+      await tick();
+    }
+
+    expect(screen.getByTestId('error-hint')).toHaveTextContent('Service Unavailable');
+    expect(mockGetTransactionByUid).toHaveBeenCalledTimes(6);
+  });
+
+  it('ends at once after a refusal', async () => {
+    mockGetTransactionByUid.mockRejectedValue({ statusCode: 403, message: 'Forbidden' });
+    renderScreen('/tx/T123');
+
+    expect(await screen.findByTestId('error-hint')).toHaveTextContent('Forbidden');
+    expect(mockGetTransactionByUid).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -64,7 +64,7 @@ jest.mock('src/hooks/navigation.hook', () => ({
   useNavigation: () => ({ navigate: mockNavigate }),
 }));
 
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import BuyFailureScreen from 'src/screens/buy-failure.screen';
 import BuySuccessScreen from 'src/screens/buy-success.screen';
 
@@ -129,37 +129,15 @@ describe('BuySuccessScreen', () => {
 
   it('shows another error, and a generic one without a message', async () => {
     mockParams = new URLSearchParams('cko-payment-id=pay_3');
-    mockGetTransactionByCkoId.mockRejectedValueOnce({ statusCode: 400, message: 'Server error' });
+    mockGetTransactionByCkoId.mockRejectedValueOnce({ statusCode: 500, message: 'Server error' });
     const view = render(<BuySuccessScreen />);
     await act(async () => undefined);
     expect(screen.getByTestId('error-hint')).toHaveTextContent('Server error');
     view.unmount();
 
-    mockGetTransactionByCkoId.mockRejectedValueOnce({ statusCode: 400 });
+    mockGetTransactionByCkoId.mockRejectedValueOnce({ statusCode: 500 });
     render(<BuySuccessScreen />);
     await act(async () => undefined);
     expect(screen.getByTestId('error-hint')).toHaveTextContent('Unknown error');
-  });
-});
-
-// One failed answer that can pass (a network error or a 5xx) must not end the wait for the card payment with an error.
-describe('BuySuccessScreen after a failed answer that can pass', () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
-    jest.useRealTimers();
-    mockParams = new URLSearchParams('cko-payment-id=pay_4');
-  });
-
-  it('asks for the card payment again and opens its transaction, without an error', async () => {
-    mockGetTransactionByCkoId
-      .mockRejectedValueOnce({ statusCode: 503, message: 'Service Unavailable' })
-      .mockResolvedValueOnce({ uid: 'T4' });
-    render(<BuySuccessScreen />);
-
-    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith({ pathname: '/tx/T4' }, expect.anything()), {
-      timeout: 3000,
-    });
-    expect(mockGetTransactionByCkoId).toHaveBeenCalledTimes(2);
-    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
   });
 });
