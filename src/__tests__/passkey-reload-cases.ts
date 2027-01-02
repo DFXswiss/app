@@ -4385,7 +4385,9 @@ export function onOpenCases(kind: 'password' | 'PRF'): void {
             await locked;
             expect(mockStore.set).not.toHaveBeenCalled();
             expect(stored()).toBeUndefined();
-            expect([marker(), active()]).toEqual([null, null]);
+            expect(marker()).toBeNull();
+            // With the switch off a lock that finds no entry leaves the time, as before (clearMarker): it opens nothing.
+            expect(active() === null).toBe(switchOn);
             expect(mockLogout.mock.calls).toEqual([[session.token]]);
           },
         );
