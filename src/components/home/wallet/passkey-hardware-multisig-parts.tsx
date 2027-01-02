@@ -10,6 +10,7 @@ import { DEVICE_ERROR_TEXT } from '../../../hardware/device-transport';
 import type { MultisigDeviceKey } from '../../../hardware/multisig-transport';
 import { type KeySet, originKey } from './passkey-hardware-multisig-api';
 import type { MultisigDevice } from './passkey-hardware-multisig-device';
+import { useStartAtTop } from './passkey-wallet-page';
 
 // What the own-key views of /wallet/ultra are built of.
 
@@ -34,10 +35,14 @@ export const HARDWARE_SECONDARY = `${BUTTON} border border-dfxGray-500 bg-white`
 export const HARDWARE_TEXT = 'text-sm leading-[1.43] text-dfxGray-800';
 export const HARDWARE_ALERT = 'text-sm leading-[1.43] text-dfxRed-100';
 
-/** The heading of a step. It takes the focus when the step opens, so a screen reader announces it. */
+/**
+ * The heading of a step. It takes the focus when the step opens, so a screen reader announces it, and the step shows from
+ * its top.
+ */
 export function StepTitle({ children }: PropsWithChildren): JSX.Element {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), []);
+  useStartAtTop();
   return (
     <h2 ref={heading} tabIndex={-1} className="mt-2 text-[20px] font-bold leading-[1.3] focus:outline-none">
       {children}

@@ -196,10 +196,21 @@ async function shotBoth(page: Page, name: string): Promise<void> {
 test.describe('Multisig wallets of own keys', () => {
   test('lists the wallets of the account on the explanation of DFX Ultra', async ({ page }) => {
     const ultra = await openUltra(page, { wallets: [THREE, { ...SHARED, ...UNBOUND }] });
-    const listed = ultra.getByRole('region', { name: 'Your multisig wallets' }).getByRole('listitem');
+    const section = ultra.getByRole('region', { name: 'Your multisig wallets' });
+    const listed = section.getByRole('listitem');
     await expect(listed).toHaveCount(2);
     await expect(listed.nth(1)).toContainText('Not confirmed yet');
-    await shotBoth(page, 'passkey-own-keys-list');
+    // The wallets stand below the explanation, and the page scrolls inside its own container, which a full-page picture
+    // does not unroll: without this the pictures would show the title of the section and no wallet.
+    const showWallets = async () => {
+      await section.evaluate((element) => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
+      for (const wallet of await listed.all()) await expect(wallet).toBeInViewport({ ratio: 1 });
+    };
+    await showWallets();
+    await shot(page, 'passkey-own-keys-list.png');
+    await page.setViewportSize(DESKTOP);
+    await showWallets();
+    await shot(page, 'passkey-own-keys-list-desktop.png');
   });
 
   test('offers the setups of own keys beside those with a key of DFX', async ({ page }) => {

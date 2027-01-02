@@ -16,7 +16,9 @@ jest.mock('../contexts/settings.context', () => ({
       text.replace(/{{(\w+)}}/g, (_match, name: string) => values[name]),
   }),
 }));
-jest.mock('../contexts/layout.context', () => ({ useLayoutContext: () => undefined }));
+const mockScrollTo = jest.fn();
+const mockScrollRef = { current: { scrollTo: mockScrollTo } };
+jest.mock('../contexts/layout.context', () => ({ useLayoutContext: () => ({ scrollRef: mockScrollRef }) }));
 jest.mock('@dfx.swiss/react', () => ({ useWalletApi: () => mockApi }));
 jest.mock('@dfx.swiss/wallet', () => ({
   ...jest.requireActual('@dfx.swiss/wallet'),
@@ -351,6 +353,20 @@ describe('a payment signed by two BitBox02', () => {
     act(() => step().report('Send', { inset: true }));
     expect(onHeld).toHaveBeenLastCalledWith(false);
     expect(outer.report).toHaveBeenLastCalledWith('Send', { inset: true });
+  });
+
+  it('shows from its top when it opens and at each step the panel names, and keeps its place within one', async () => {
+    await open(THREE_DEVICES);
+    expect(mockScrollTo.mock.calls).toEqual([[0, 0]]);
+    act(() => step().report('Send', { inset: true }));
+    expect(mockScrollTo).toHaveBeenCalledTimes(2);
+    act(() => step().report('Send', { inset: false }));
+    expect(mockScrollTo).toHaveBeenCalledTimes(2);
+    act(() => step().report('Check the payment', { inset: true }));
+    expect(mockScrollTo).toHaveBeenCalledTimes(3);
+    act(() => step().report(null));
+    expect(mockScrollTo).toHaveBeenCalledTimes(4);
+    expect(mockScrollTo).toHaveBeenLastCalledWith(0, 0);
   });
 
   it('shows fee rate, change and signatures with the review, and no other signer to choose', async () => {

@@ -24,7 +24,7 @@ import {
   type SendReview,
 } from './passkey-transfer';
 import { useWalletFeature } from './passkey-wallet-features';
-import { SendPageStepContext, useSendPageStep } from './passkey-wallet-page';
+import { SendPageStepContext, useSendPageStep, useStartAtTop } from './passkey-wallet-page';
 import { createWalletClient } from './wallet-client';
 import type { MultisigDeviceKey } from '../../../hardware/multisig-transport';
 import { coded, errorCode, type KeySet, secondSignerText } from './passkey-hardware-multisig-api';
@@ -420,6 +420,9 @@ export default function PasskeyHardwareMultisigSend({
   const onHeldRef = useRef(onHeld);
   onHeldRef.current = onHeld;
   const outer = useSendPageStep();
+  // The step the panel names: the view and each of its steps show from their top.
+  const [panelStep, setPanelStep] = useState<string | null>();
+  useStartAtTop(panelStep);
   // Both stay the same functions while the page around changes its frame, as those of the page do.
   const steps = useMemo(
     () =>
@@ -428,6 +431,7 @@ export default function PasskeyHardwareMultisigSend({
           outer.setBack(handler && (() => (busySend.current ? giveUpRef.current() : handler()))),
         report: (heading: string | null | undefined, options?: { inset?: boolean }) => {
           if (heading && heading !== 'Check the payment') onHeldRef.current(false);
+          setPanelStep(heading);
           outer.report(heading, options);
         },
       },
