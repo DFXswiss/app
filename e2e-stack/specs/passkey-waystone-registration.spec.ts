@@ -56,7 +56,8 @@
  * Waystone is not ready; "names the official public test network" -> Waystone is ready (data-networks of the Testnet home); the grant row
  * (data-status, its sentence, data-retired, its link) -> the welcome grant's row of the common history (data-kind
  * welcomeGrant, data-status pending / retired, its sentence, no explorer link); the balance -> wallet-api's holdings alone; no
- * coins and nothing received -> no received or change row in the history and no word about missing test coins; the Receive sheet's
+ * coins and nothing received -> no coin in wallet-api's account answer for the triple address, no received or change row in
+ * the history and no word about missing test coins; the Receive sheet's
  * address -> the deposit view of Waystone in the one Receive flow; "no section" during the unlock step -> no Waystone
  * network. Database, request and no-payment checks are unchanged.
  *
@@ -169,6 +170,28 @@ function recordLive(page: Page): { path: string; method: string; status: () => n
     calls.push({ path: pathname.slice(LIVE.length), method: request.method(), status: () => status });
   });
   return calls;
+}
+
+/** wallet-api's answer to a read of the live account, as far as these cases check it. */
+type LiveAccount = { address: string | null; utxos: { amountSats: number; confirmations: number }[] };
+
+/** The answers of wallet-api's live account route the page gets from now on, the oldest first. */
+function recordAccounts(page: Page): LiveAccount[] {
+  const accounts: LiveAccount[] = [];
+  page.on('response', async (response) => {
+    if (new URL(response.url()).pathname !== `${LIVE}account` || response.status() !== 200) return;
+    // A page that is left meanwhile drops the body of its answer; the next read brings another one.
+    const account = (await response.json().catch(() => undefined)) as LiveAccount | undefined;
+    if (account) accounts.push(account);
+  });
+  return accounts;
+}
+
+/** The coins of an account answer in sats, confirmed and not yet confirmed apart, as waystoneBalance counts them. */
+function coinsOf({ utxos }: LiveAccount): { confirmed: number; unconfirmed: number } {
+  const sum = (confirmed: boolean) =>
+    utxos.reduce((sats, utxo) => (utxo.confirmations > 0 === confirmed ? sats + utxo.amountSats : sats), 0);
+  return { confirmed: sum(true), unconfirmed: sum(false) };
 }
 
 /** A new e-mail address per run: wallet-api keeps one account per address. */
@@ -554,6 +577,7 @@ test.describe('Passkey wallet: the stable Waystone address registers on the firs
 
       // The starting state: the earlier stable address of the account and its grant, paid and confirmed there.
       const earlier = await withEarlierWaystoneAddress(accountId);
+      const accounts = recordAccounts(page);
 
       await whileWalletApiDevWaystone(() =>
         withWaystoneNetworkUp(async () => {
@@ -590,6 +614,12 @@ test.describe('Passkey wallet: the stable Waystone address registers on the firs
             key_type: TRIPLE_KEY_TYPE,
           });
           expect(stored.address).not.toBe(earlier.address);
+
+          // The balance starts at zero: wallet-api's answer for the triple address names no coin, confirmed or not. The
+          // home shows no amount of Waystone, and its missing word about test coins alone would not prove it.
+          const own = () => accounts.filter((account) => account.address === stored.address);
+          await expect.poll(() => own().length, { timeout: 30_000 }).toBeGreaterThan(0);
+          for (const account of own()) expect(coinsOf(account)).toEqual({ confirmed: 0, unconfirmed: 0 });
           expect(await waystoneRetiredAddresses(accountId)).toEqual([
             { address: earlier.address, key_type: 'secp521r1', stable: true, funded: true },
           ]);

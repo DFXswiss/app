@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Whether the job Build and test of PR CI (.github/workflows/pr.yml) has something to test. CONTRIBUTING.md, "Default CI
-# budget":
+# Whether the jobs behind Build and test of PR CI (.github/workflows/pr.yml) have something to test. CONTRIBUTING.md,
+# "Default CI budget":
 # - evidence=false: the light checks the Hub dispatches after Review 1 (a dispatch with base), and a push of develop: the
 #   type check and Jest in its scope;
 # - a push of main tests nothing again: evidence=true when scripts/checks/release-evidence.sh proves that the release gate

@@ -319,7 +319,7 @@
         "wallet-api-planners"
       ]
     },
-    { "name": "jest/passkey lightning", "tests": ["passkey-lightning", "passkey-spark"] },
+    { "name": "jest/passkey lightning", "tests": ["passkey-lightning", "passkey-open-crypto-pay", "passkey-spark"] },
     {
       "name": "jest/passkey networks",
       "tests": [
@@ -339,7 +339,6 @@
         "passkey-bitcoin",
         "passkey-confirm-host",
         "passkey-lnurl",
-        "passkey-open-crypto-pay",
         "passkey-outgoing",
         "passkey-payment",
         "passkey-qr-decoder",
@@ -385,7 +384,9 @@
     {
       "name": "jest/passkey values",
       "tests": [
+        "passkey-asset-details",
         "passkey-asset-list",
+        "passkey-asset-price",
         "passkey-balance",
         "passkey-chart",
         "passkey-fiat",
@@ -406,12 +407,15 @@
         "passkey-live",
         "passkey-offline",
         "passkey-pull-refresh",
+        "passkey-read-again",
         "passkey-receive-ask",
         "passkey-receive-code",
+        "passkey-swap",
         "passkey-tx-detail",
         "passkey-wallet",
         "wallet-buy",
-        "wallet-sell"
+        "wallet-sell",
+        "wallet-swap"
       ]
     },
     {
@@ -479,7 +483,8 @@
         "support",
         "template-",
         "ticket-note",
-        "transaction-document-error"
+        "transaction-document-error",
+        "vip-star"
       ]
     },
     {
@@ -580,9 +585,22 @@
     {
       "name": "e2e/lightning",
       "topics": ["passkey lightning"],
-      "files": ["passkey-open-crypto-pay.spec.ts", "pl-lightning-address.spec.ts", "spark-lightning.spec.ts"]
+      "files": [
+        "passkey-open-crypto-pay.spec.ts",
+        "passkey-swap.spec.ts",
+        "pl-lightning-address.spec.ts",
+        "spark-lightning.spec.ts"
+      ]
     },
-    { "name": "e2e/master data", "files": ["master-data-proof.spec.ts", "shared/master-data.spec.ts"] },
+    {
+      "name": "e2e/master data",
+      "files": [
+        "master-data-browser-preflight.spec.ts",
+        "master-data-proof.spec.ts",
+        "shared/master-data.spec.ts",
+        "shared/preflight.spec.ts"
+      ]
+    },
     {
       "name": "e2e/navigation",
       "topics": ["navigation and layout", "home"],
@@ -709,6 +727,7 @@
       "name": "e2e/passkey fiat values",
       "topics": ["passkey values"],
       "files": [
+        "passkey-asset-details.spec.ts",
         "passkey-fiat-balances.spec.ts",
         "passkey-fiat-values-bound.spec.ts",
         "passkey-fiat-values-cases.spec.ts",
@@ -937,8 +956,14 @@
         "wallet-buy-flow.spec.ts",
         "wallet-cancel.spec.ts",
         "wallet-glass-look.spec.ts",
-        "wallet-sell-flow.spec.ts"
+        "wallet-sell-flow.spec.ts",
+        "wallet-swap-flow.spec.ts"
       ]
+    },
+    {
+      "name": "visual/passkey own keys",
+      "topics": ["wallet connections"],
+      "files": ["passkey-own-keys.spec.ts"]
     },
     {
       "name": "visual/passkey wallet states",
@@ -991,7 +1016,8 @@
         "support-issue-security-type.spec.ts",
         "support-issue-ticket-closed.spec.ts",
         "support-message-origin.spec.ts",
-        "support-staff-security-type.spec.ts"
+        "support-staff-security-type.spec.ts",
+        "support-vip-customer.spec.ts"
       ]
     },
     { "name": "visual/wallet support", "topics": ["wallet support"], "files": ["passkey-wallet-support.spec.ts"] }

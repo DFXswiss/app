@@ -15,8 +15,14 @@
  * and proves that a 503, an answer without content and an empty list of languages, currencies, assets or the PDF's
  * blockchains fail them.
  *
+ * The countries are loaded by every page of the app. Signed in, that request carries the session, which decides who
+ * answers it, so one test follows it on the settings page: sent with the session, its status and its list. What a page
+ * does with the list is checked without a session (master-data.spec.ts); signed in, only forms that lead to a write use
+ * it.
+ *
  * The reads are the ground for moving signed-in endpoints to front-api later. Today the DFX API answers all of them, so
- * no test here demands the header `x-front-api` (fixtures/test-customer.ts).
+ * no test here demands the header `x-front-api`; for the currencies, the countries and the languages one line each of
+ * SIGNED_IN_FROM_FRONT_API turns that demand on (fixtures/test-customer.ts).
  *
  * Not opened, because the page writes or may write by itself: /sell (GET /v1/sell/address-check can start a screening of
  * the address and store it), /swap (requests payment information for its default amount), /profile and /contact (send
@@ -40,6 +46,7 @@ import {
   checkBuyForm,
   checkKyc,
   checkSettings,
+  checkSignedInCountries,
   checkTransactions,
   noTestCustomer,
   testCustomer,
@@ -106,6 +113,19 @@ test.describe('The signed-in test customer', () => {
     },
     async ({ page, request }) => {
       await checkSettings(page, await testCustomer(request, testCustomerKey()));
+    },
+  );
+
+  test(
+    'a signed-in page asks for the countries with the session of the account, and the API answers the list',
+    {
+      annotation: [
+        { type: 'topic-group', description: 'Account / Test customer' },
+        { type: 'topic-label', description: 'Countries load for the signed-in customer' },
+      ],
+    },
+    async ({ page, request }) => {
+      await checkSignedInCountries(page, await testCustomer(request, testCustomerKey()));
     },
   );
 

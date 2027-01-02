@@ -37,9 +37,9 @@ jest.mock('@dfx.swiss/react', () => ({
 }));
 
 import { act, render, renderHook, screen } from '@testing-library/react';
-import { useEffect, useLayoutEffect } from 'react';
+import { StrictMode, useEffect, useLayoutEffect } from 'react';
 import {
-  DISPUTE_RETRY_DELAYS_MS,
+  RETRY_DELAYS_MS,
   SessionUserProvider,
   sessionIdentity,
   useSessionUser,
@@ -290,7 +290,10 @@ describe('SessionUserProvider', () => {
 
     const refresh = (reason: string) => act(async () => current.refreshUser?.(reason));
 
-    afterEach(() => jest.useRealTimers());
+    afterEach(() => {
+      jest.useRealTimers();
+      jest.restoreAllMocks();
+    });
 
     it('once per reason, keeps the user meanwhile and names it the newest', async () => {
       mockSdkUser = undefined;
@@ -524,16 +527,16 @@ describe('SessionUserProvider', () => {
       expect(shown()).toBe('partner user');
       expect(current.isDisputed).toBe(true);
 
-      await act(async () => jest.advanceTimersByTime(DISPUTE_RETRY_DELAYS_MS[0]));
+      await act(async () => jest.advanceTimersByTime(RETRY_DELAYS_MS[0]));
       expect(mockGetUser).toHaveBeenCalledTimes(3);
       await answer(2, { name: 'fresh' });
       expect(shown()).toBe('fresh');
       expect(current.isDisputed).toBe(false);
     });
 
-    // A failed load of a dispute is tried again after each wait of DISPUTE_RETRY_DELAYS_MS, so a reader does not wait
-    // forever; after the last try the dispute stays until the next request loads, and nothing loads in a loop.
-    it('tries a failed load of a dispute again a bounded number of times, then loads with the next request', async () => {
+    // A failed load of a dispute is tried again after each wait of RETRY_DELAYS_MS and then after its last wait every
+    // time, so a reader never waits for a try nobody plans; a request in between loads at once and can end the dispute.
+    it('keeps trying a failed load of a dispute on a capped backoff, and loads at once with a request', async () => {
       jest.useFakeTimers();
       const view = render(refreshTree());
       await answer(0, partnerUser);
@@ -541,23 +544,198 @@ describe('SessionUserProvider', () => {
       view.rerender(refreshTree());
       expect(mockGetUser).toHaveBeenCalledTimes(2);
 
-      for (let i = 0; i < DISPUTE_RETRY_DELAYS_MS.length; i++) {
+      const last = RETRY_DELAYS_MS[RETRY_DELAYS_MS.length - 1];
+      const waits = [...RETRY_DELAYS_MS, last, last, last];
+      for (let i = 0; i < waits.length; i++) {
         await fail(i + 1);
-        await act(async () => jest.advanceTimersByTime(DISPUTE_RETRY_DELAYS_MS[i] - 1));
+        await act(async () => jest.advanceTimersByTime(waits[i] - 1));
         expect(mockGetUser).toHaveBeenCalledTimes(i + 2);
         await act(async () => jest.advanceTimersByTime(1));
         expect(mockGetUser).toHaveBeenCalledTimes(i + 3);
       }
-      await fail(DISPUTE_RETRY_DELAYS_MS.length + 1);
-      await act(async () => jest.advanceTimersByTime(600000));
-      expect(mockGetUser).toHaveBeenCalledTimes(DISPUTE_RETRY_DELAYS_MS.length + 2);
       expect(current.isDisputed).toBe(true);
 
       await refresh('next');
-      expect(mockGetUser).toHaveBeenCalledTimes(DISPUTE_RETRY_DELAYS_MS.length + 3);
-      await answer(DISPUTE_RETRY_DELAYS_MS.length + 2, { name: 'fresh' });
+      expect(mockGetUser).toHaveBeenCalledTimes(waits.length + 3);
+      await answer(waits.length + 2, { name: 'fresh' });
       expect(shown()).toBe('fresh');
+      expect(current).toMatchObject({ isDisputed: false, confirmedReason: 'next' });
+    });
+
+    it('tries a failed load of a dispute again at once when the browser is online again or the page visible', async () => {
+      jest.useFakeTimers();
+      const view = render(refreshTree());
+      await answer(0, partnerUser);
+      mockSdkUser = { name: 'sdk of unknown age', accountId: 1 };
+      view.rerender(refreshTree());
+      await fail(1);
+      await act(async () => window.dispatchEvent(new Event('online')));
+      expect(mockGetUser).toHaveBeenCalledTimes(3);
+
+      await fail(2);
+      const visibility = jest.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+      await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+      expect(mockGetUser).toHaveBeenCalledTimes(3);
+      visibility.mockReturnValue('visible');
+      await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+      expect(mockGetUser).toHaveBeenCalledTimes(4);
+
+      // nothing waits while that try runs, and the try planned before it was taken along
+      await act(async () => window.dispatchEvent(new Event('online')));
+      await act(async () => jest.advanceTimersByTime(600000));
+      expect(mockGetUser).toHaveBeenCalledTimes(4);
+      await answer(3, { name: 'fresh' });
       expect(current.isDisputed).toBe(false);
+    });
+
+    // The load of the reason asked for last failed: the provider loads nothing itself for it, a reader that still shows
+    // the reason asks again when askAgain changes, after the wait or at once when the browser is online again.
+    it('changes askAgain after a failed load of the reason asked last, once the wait is over or at once online', async () => {
+      jest.useFakeTimers();
+      render(refreshTree());
+      await answer(0, partnerUser);
+      await refresh('first');
+      const before = current.askAgain as number;
+      await fail(1);
+      await act(async () => jest.advanceTimersByTime(RETRY_DELAYS_MS[0] - 1));
+      expect(current.askAgain).toBe(before);
+      await act(async () => jest.advanceTimersByTime(1));
+      expect(current.askAgain).toBe(before + 1);
+      expect(mockGetUser).toHaveBeenCalledTimes(2);
+
+      await refresh('first');
+      await fail(2);
+      await act(async () => window.dispatchEvent(new Event('online')));
+      expect(current.askAgain).toBe(before + 2);
+
+      // the reader asked again itself before the wait was over: the planned try asks for nothing more
+      await refresh('first');
+      await fail(3);
+      await refresh('first');
+      expect(mockGetUser).toHaveBeenCalledTimes(5);
+      await act(async () => jest.advanceTimersByTime(600000));
+      expect(current.askAgain).toBe(before + 2);
+
+      // the failed load of a reason asked before the last one plans no try
+      await refresh('second');
+      await fail(4);
+      await act(async () => jest.advanceTimersByTime(600000));
+      expect(current.askAgain).toBe(before + 2);
+    });
+
+    // A load of a dispute that fails after the provider is gone no longer counts: it plans no try, and neither does the
+    // browser coming back online.
+    it('plans no try when the load of a dispute fails after the provider is gone', async () => {
+      jest.useFakeTimers();
+      const view = render(refreshTree());
+      await answer(0, partnerUser);
+      mockSdkUser = { name: 'sdk of unknown age', accountId: 1 };
+      view.rerender(refreshTree());
+      expect(mockGetUser).toHaveBeenCalledTimes(2);
+
+      view.unmount();
+      await fail(1);
+      await act(async () => window.dispatchEvent(new Event('online')));
+      await act(async () => jest.advanceTimersByTime(600000));
+      expect(mockGetUser).toHaveBeenCalledTimes(2);
+    });
+
+    // React's StrictMode ends the first mount and mounts again: the load of the first mount no longer counts, the second
+    // mount loads the user again and hands out that answer.
+    it('loads again on the second mount of StrictMode and hands out its answer', async () => {
+      render(<StrictMode>{refreshTree()}</StrictMode>);
+      expect(mockGetUser).toHaveBeenCalledTimes(2);
+      await answer(0, partnerUser);
+      expect(shown()).toBe('none');
+      await answer(1, { name: 'second mount' });
+      expect(shown()).toBe('second mount');
+    });
+
+    // A login without a user of the SDK: the provider's first load started before the SDK had one, so the SDK's first user
+    // of the account and that load's answer are of unknown order. When they grant alike the SDK's user is the baseline;
+    // when they grant otherwise, in either order, the answer is disputed until a load started then answers. Every later
+    // replacement of the SDK's user disputes it too, also one back to an earlier object.
+    describe('after a login without a user of the SDK', () => {
+      const grant = { capabilities: { requestLimitIncrease: { available: true } } };
+      const denial = { capabilities: { requestLimitIncrease: { available: false } } };
+
+      beforeEach(() => {
+        mockSdkUser = undefined;
+      });
+
+      it("disputes the SDK's first user that grants otherwise than the answer before it", async () => {
+        const view = render(refreshTree());
+        await answer(0, { name: 'denied', ...denial });
+        expect(current).toMatchObject({ isNewest: false, isDisputed: false });
+
+        mockSdkUser = { name: 'older sdk grant', accountId: 1, ...grant };
+        view.rerender(refreshTree());
+        expect(current).toMatchObject({ isNewest: false, isDisputed: true });
+        expect(mockGetUser).toHaveBeenCalledTimes(2);
+
+        await answer(1, { name: 'fresh denial', ...denial });
+        expect(shown()).toBe('fresh denial');
+        expect(current).toMatchObject({ isNewest: true, isDisputed: false });
+      });
+
+      it("disputes the answer that grants otherwise than the SDK's first user before it", async () => {
+        const view = render(refreshTree());
+        mockSdkUser = { name: 'older sdk grant', accountId: 1, ...grant };
+        view.rerender(refreshTree());
+        expect(current.isDisputed).toBe(false);
+        expect(mockGetUser).toHaveBeenCalledTimes(1);
+
+        await answer(0, { name: 'denied', ...denial });
+        expect(current).toMatchObject({ isNewest: false, isDisputed: true });
+        expect(mockGetUser).toHaveBeenCalledTimes(2);
+
+        await answer(1, { name: 'fresh grant', ...grant });
+        expect(current).toMatchObject({ isNewest: true, isDisputed: false });
+      });
+
+      it("takes the SDK's first user that grants alike as the baseline, in either order", async () => {
+        const view = render(refreshTree());
+        mockSdkUser = { name: 'sdk', accountId: 1, ...denial };
+        view.rerender(refreshTree());
+        await answer(0, { name: 'denied', ...denial });
+        expect(current).toMatchObject({ isNewest: false, isDisputed: false });
+
+        mockSession = userSession;
+        mockSdkUser = undefined;
+        view.rerender(refreshTree());
+        await answer(1, { name: 'denied', ...denial });
+        mockSdkUser = { name: 'sdk', accountId: 1, ...denial };
+        view.rerender(refreshTree());
+        expect(current).toMatchObject({ isNewest: false, isDisputed: false });
+        expect(mockGetUser).toHaveBeenCalledTimes(2);
+      });
+
+      it.each([
+        ['an answer', () => answer(0, { name: 'denied', ...denial })],
+        ['a failed load', () => fail(0)],
+      ])('disputes every later replacement of the SDK user, also back to the first, after %s', async (_, end) => {
+        const view = render(refreshTree());
+        await end();
+        const first = { name: 'sdk', accountId: 1, ...denial };
+        mockSdkUser = first;
+        view.rerender(refreshTree());
+        expect(mockGetUser).toHaveBeenCalledTimes(1);
+
+        mockSdkUser = { name: 'older sdk grant', accountId: 1, ...grant };
+        view.rerender(refreshTree());
+        expect(current.isDisputed).toBe(true);
+        expect(mockGetUser).toHaveBeenCalledTimes(2);
+
+        mockSdkUser = first;
+        view.rerender(refreshTree());
+        expect(mockGetUser).toHaveBeenCalledTimes(3);
+        await answer(1, { name: 'started before', ...grant });
+        expect(current).toMatchObject({ isNewest: false, isDisputed: true });
+
+        await answer(2, { name: 'fresh', ...denial });
+        expect(shown()).toBe('fresh');
+        expect(current).toMatchObject({ isNewest: true, isDisputed: false });
+      });
     });
 
     it('ends the dispute with a try that answers, and plans no try for a session left or a provider gone', async () => {
@@ -567,7 +745,7 @@ describe('SessionUserProvider', () => {
       mockSdkUser = { name: 'sdk of unknown age', accountId: 1 };
       view.rerender(refreshTree());
       await fail(1);
-      await act(async () => jest.advanceTimersByTime(DISPUTE_RETRY_DELAYS_MS[0]));
+      await act(async () => jest.advanceTimersByTime(RETRY_DELAYS_MS[0]));
       expect(mockGetUser).toHaveBeenCalledTimes(3);
       await answer(2, { name: 'fresh' });
       expect(current.isDisputed).toBe(false);

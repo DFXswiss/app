@@ -251,6 +251,10 @@
     "refused": "net::ERR_CONNECTION_REFUSED",
     "text": "Add a further YubiKey"
   },
+  "/hardware-key/approve": {
+    "as": "Admin",
+    "text": "Approve your YubiKey for the dashboard"
+  },
   "/invoice": {
     "as": "guest",
     "text": "Create Invoice"
@@ -631,9 +635,18 @@
     "as": "wallet",
     "text": "To your bank account"
   },
+  "/wallet/swap": {
+    "as": "wallet",
+    "lands": "/wallet",
+    "text": "Your assets"
+  },
   "/wallet/tx/{txid}": {
     "as": "wallet",
     "text": "Chain transactions"
+  },
+  "/wallet/asset/{asset}": {
+    "as": "wallet",
+    "text": "Your position"
   },
   "/wallet/support": {
     "as": "wallet",
@@ -650,7 +663,8 @@
   },
   "/wallet/ultra": {
     "as": "wallet",
-    "text": "Choose your setup"
+    "text": "Choose your setup",
+    "refused": 404
   },
   "/wallet/wallets": {
     "as": "wallet",

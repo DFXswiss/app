@@ -27,6 +27,7 @@ import { useSessionUser } from '../contexts/session-user.context';
 import { useSettingsContext } from '../contexts/settings.context';
 import { useBackNavigation } from '../hooks/back-navigation.hook';
 import { PASSKEY_FLAG, useFeatureFlags } from '../hooks/feature-flag.hook';
+import { useSelfApprovalOffered } from '../hooks/hardware-key.hook';
 import { useNavigation } from '../hooks/navigation.hook';
 import { useTradeNavigation } from '../hooks/trade-navigation.hook';
 import { readHardwareKeySession } from '../util/hardware-key-session';
@@ -210,6 +211,13 @@ function NavigationMenu({ setIsNavigationOpen, small, walletDesign }: Navigation
   const staffAreas = staffSessionCapabilities(user);
   const { isLoggedIn, logout: apiLogout } = useSessionContext();
   const { session, getAuthToken } = useAuthContext();
+  // The API's status decides whether the menu names /hardware-key/approve. Only a session the API marked with a hardware
+  // key (the claims of its token: proven, or waiting for the proof) asks for it, so a customer's menu sends no request
+  const token = session && getAuthToken();
+  const keySession = readHardwareKeySession(token);
+  const isSelfApprovalOffered = useSelfApprovalOffered(
+    !small && (keySession?.proven || keySession?.pending) ? token : undefined,
+  );
   const { rootRef } = useLayoutContext();
   const { isEnabled } = useFeatureFlags();
   const { isEmbedded, canClose } = useAppHandlingContext();
@@ -388,6 +396,15 @@ function NavigationMenu({ setIsNavigationOpen, small, walletDesign }: Navigation
                   icon={IconVariant.SETTINGS}
                   label={translate('screens/hardware-key', 'Add a further YubiKey')}
                   url="/hardware-key/add"
+                  target="_self"
+                  onClose={() => setIsNavigationOpen(false)}
+                />
+              )}
+              {isSelfApprovalOffered && (
+                <NavigationLink
+                  icon={IconVariant.SETTINGS}
+                  label={translate('screens/hardware-key', 'Approve your YubiKey for the dashboard')}
+                  url="/hardware-key/approve"
                   target="_self"
                   onClose={() => setIsNavigationOpen(false)}
                 />

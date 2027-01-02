@@ -10,6 +10,10 @@
  * The assets are asked for with `includePrivate=true`. A page whose request lost that query must fail the check, whatever
  * the answer holds.
  *
+ * The info banner has two correct answers, a banner and no body at all. Both must pass, each with the page that belongs
+ * to it; a 503 and every body that is neither must fail, and so must a page that shows another banner than the answer
+ * holds, none where there is one, or one where there is none.
+ *
  * The languages and the countries are also checked on the page. Those checks run on their own as well, so a list that is
  * missing or empty is caught by what the page shows, not only by the answer.
  *
@@ -26,12 +30,29 @@ import {
   checkAssets,
   checkCountries,
   checkCurrencies,
+  checkInfoBanner,
   checkLanguages,
   expectGermanLogin,
   expectIbanCheckedByCountry,
+  expectInfoBannerShown,
   openOrderTicket,
+  UNKNOWN_ORDER,
 } from './fixtures/master-data';
-import { endPlantedAnswers, type Fault, loseAssetQuery, NOT_SERVED, plant, UNCHANGED } from './fixtures/planted-answer';
+import {
+  endPlantedAnswers,
+  type Fault,
+  loseAssetQuery,
+  NOT_SERVED,
+  plant,
+  plantBody,
+  UNCHANGED,
+} from './fixtures/planted-answer';
+
+const INFO_BANNER = '/v1/setting/infoBanner';
+/** A banner as the DFX API answers one, with a text per language of the app. */
+const BANNER = { id: 'proof', de: 'Hinweis der Probe', en: 'Notice of the proof', fr: 'Avis', it: 'Avviso' };
+/** The support page of the check, as checkInfoBanner opens it. */
+const TICKET = `/support/issue?quote=${UNKNOWN_ORDER}&lang=en`;
 
 const EMPTY: Fault = (real) => ({ ...real, json: [] });
 const NO_HEADER: Fault = (real) => {
@@ -78,6 +99,68 @@ test.describe('The live tests of the master data turn red', () => {
   test('GET /v1/asset: a request of the app without includePrivate=true fails', async ({ page }) => {
     await loseAssetQuery(page);
     await expect(checkAssets(page)).rejects.toThrow("GET /v1/asset: the app's request carries includePrivate=true");
+  });
+
+  test('GET /v1/setting/infoBanner: the real answer, a banner and an empty answer pass, each with its page', async ({
+    page,
+  }) => {
+    const control = await plantBody(page, INFO_BANNER, {});
+    await checkInfoBanner(page);
+    expect(control.answers, 'the control went through the interception').toBeGreaterThan(0);
+    await endPlantedAnswers(page);
+
+    const set = await plantBody(page, INFO_BANNER, { body: JSON.stringify(BANNER) });
+    await checkInfoBanner(page);
+    await expect(page.getByTestId('info-banner')).toHaveText(BANNER.en);
+    expect(set.answers).toBeGreaterThan(0);
+    await endPlantedAnswers(page);
+
+    const none = await plantBody(page, INFO_BANNER, { body: '' });
+    await checkInfoBanner(page);
+    await expect(page.getByTestId('info-banner')).toHaveCount(0);
+    expect(none.answers).toBeGreaterThan(0);
+  });
+
+  test('GET /v1/setting/infoBanner: a 503 fails', async ({ page }) => {
+    const refused = await plantBody(page, INFO_BANNER, { status: 503, body: JSON.stringify(BANNER) });
+    await expect(checkInfoBanner(page)).rejects.toThrow(`GET ${INFO_BANNER}: status`);
+    expect(refused.answers).toBeGreaterThan(0);
+  });
+
+  for (const [name, body] of [
+    ['a list', '[]'],
+    ['null', 'null'],
+    ['a text that is no JSON', 'not served'],
+    ['a banner without its English text', JSON.stringify({ ...BANNER, en: undefined })],
+    ['a banner with an empty text', JSON.stringify({ ...BANNER, it: ' ' })],
+    ['a banner without its id', JSON.stringify({ ...BANNER, id: undefined })],
+    ['an object of another form', JSON.stringify({ statusCode: 200, message: 'ok' })],
+  ] as const) {
+    test(`GET /v1/setting/infoBanner: ${name} fails`, async ({ page }) => {
+      const planted = await plantBody(page, INFO_BANNER, { body });
+      await expect(checkInfoBanner(page)).rejects.toThrow(`GET ${INFO_BANNER}: a banner without its fields`);
+      expect(planted.answers).toBeGreaterThan(0);
+    });
+  }
+
+  test('the page alone got no banner: a banner the API is said to have answered is missed', async ({ page }) => {
+    const none = await plantBody(page, INFO_BANNER, { body: '' });
+    await page.goto(TICKET);
+    await expect(expectInfoBannerShown(page, BANNER)).rejects.toThrow('the banner on the page');
+    expect(none.answers).toBeGreaterThan(0);
+  });
+
+  test('the page alone got a banner: another text and no banner at all are not what it shows', async ({ page }) => {
+    const set = await plantBody(page, INFO_BANNER, { body: JSON.stringify(BANNER) });
+    await page.goto(TICKET);
+    await expectInfoBannerShown(page, BANNER);
+    await expect(expectInfoBannerShown(page, { ...BANNER, en: 'Another text' })).rejects.toThrow(
+      'the text of the banner in English',
+    );
+    await expect(expectInfoBannerShown(page, undefined)).rejects.toThrow(
+      'no banner on the page while the API answers none',
+    );
+    expect(set.answers).toBeGreaterThan(0);
   });
 
   for (const [name, fault] of [

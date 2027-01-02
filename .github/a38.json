@@ -36,8 +36,28 @@
   "exclusions": [
     {
       "workflow": ".github/workflows/pr.yml",
+      "job": "types",
+      "reason": "GitHub-hosted part of Build and test on public runners: the type check and the route ownership. This public repository does not measure that work locally."
+    },
+    {
+      "workflow": ".github/workflows/pr.yml",
+      "job": "tests-1",
+      "reason": "GitHub-hosted part 1 of 3 of Jest in its scope on public runners. This public repository does not measure that work locally."
+    },
+    {
+      "workflow": ".github/workflows/pr.yml",
+      "job": "tests-2",
+      "reason": "GitHub-hosted part 2 of 3 of Jest in its scope on public runners. This public repository does not measure that work locally."
+    },
+    {
+      "workflow": ".github/workflows/pr.yml",
+      "job": "tests-3",
+      "reason": "GitHub-hosted part 3 of 3 of Jest in its scope on public runners. This public repository does not measure that work locally."
+    },
+    {
+      "workflow": ".github/workflows/pr.yml",
       "job": "build",
-      "reason": "GitHub-hosted Build and test of the PR suite on public runners: the type check and Jest in its scope. This public repository does not measure that work locally."
+      "reason": "Build and test, the summary of the type check and the three parts of Jest: fails unless each of them passed. Checks out nothing; not a code or test suite."
     },
     {
       "workflow": ".github/workflows/pr.yml",
@@ -71,8 +91,13 @@
     },
     {
       "workflow": ".github/workflows/dev.yml",
+      "job": "lint",
+      "reason": "ESLint before the DEV deploy, on push to develop. The same command is the local job lint; here it only guards the deploy."
+    },
+    {
+      "workflow": ".github/workflows/dev.yml",
       "job": "build",
-      "reason": "Lint and both DEV builds (app and widget) for the deploy, on push to develop. Deploy pipeline, not local author CI."
+      "reason": "Both DEV builds (app and widget) for the deploy, on push to develop. Deploy pipeline, not local author CI."
     },
     {
       "workflow": ".github/workflows/dev.yml",
@@ -81,13 +106,23 @@
     },
     {
       "workflow": ".github/workflows/stg.yml",
+      "job": "lint",
+      "reason": "ESLint before the STG deploy, on push to staging. The same command is the local job lint; here it only guards the deploy."
+    },
+    {
+      "workflow": ".github/workflows/stg.yml",
       "job": "build",
-      "reason": "Lint and both STG builds (app and widget) for the deploy, on push to staging. Deploy pipeline, not local author CI."
+      "reason": "Both STG builds (app and widget) for the deploy, on push to staging. Deploy pipeline, not local author CI."
     },
     {
       "workflow": ".github/workflows/stg.yml",
       "job": "deploy",
       "reason": "Deploy to STG (Cloudflare Pages). Production/credentials path; not local author CI."
+    },
+    {
+      "workflow": ".github/workflows/stg.yml",
+      "job": "verify",
+      "reason": "Smoke test of the deployed staging site: a missing asset answers 404. It needs the deploy of the same run; not local author CI."
     },
     {
       "workflow": ".github/workflows/prd.yml",
