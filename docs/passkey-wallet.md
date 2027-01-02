@@ -1161,7 +1161,7 @@ Vor der ersten Antwort steht **Loading the Lightning payments…**, ohne Zahlung
 das erste Lesen fehl, steht **The Lightning payments could not be updated.** mit **Try again**; schlägt **Show more**
 fehl, steht dasselbe über den zuletzt gelesenen Einträgen. Ein späteres Lesen im Hintergrund, das fehlschlägt, meldet
 nichts: Die Einträge bleiben, und die Wallet liest von selbst erneut. Kann wallet-api ältere Zahlungen haben, lädt **Show more** die nächste Seite (**Loading…**, solange sie
-lädt). Läuft die Spark-Sitzung nicht und wurde noch nichts gelesen, fehlt der Abschnitt; **Lightning
+lädt oder auf ein laufendes Lesen wartet; ein Ereignis in dieser Zeit verwirft den Klick nicht). Läuft die Spark-Sitzung nicht und wurde noch nichts gelesen, fehlt der Abschnitt; **Lightning
 (Spark)** nennt dann den Grund, ausser beim Start und während einer Pause. Die Bilder heissen `passkey-spark-history-*`.
 
 Die Bilder dieser Zustände (`passkey-spark-home-*`, `passkey-spark-notice-*`, `passkey-spark-receive-*` unter «DFX Web

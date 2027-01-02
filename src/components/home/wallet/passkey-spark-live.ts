@@ -394,6 +394,57 @@ export function useQuietSparkWallet(wallet: SparkWalletInterface): SparkWalletIn
   }, [wallet]);
 }
 
+/**
+ * Keeps a click on "Show more" over the reads of the wallet, which every event starts at once. The package ignores
+ * loadMorePayments() while it reads the list, and a read that starts while a page loads drops that page. So the page is
+ * asked for once the read ended, and the list says that it loads until then. No read waits for a page. A page that does
+ * not answer is asked for again only until SPARK_READ_DEADLINE_MS after the first request of the click: the reads by the
+ * clock overtake it each time before its own deadline. Then the list says that it failed, until the user asks again.
+ */
+export function useKeptShowMore(wallet: SparkWalletInterface): SparkWalletInterface {
+  const [asked, setAsked] = useState(false);
+  const [failed, setFailed] = useState(false);
+  // When the page of the last click was asked for first; 0 until then.
+  const firstAsk = useRef(0);
+  const { payments, loadMorePayments } = wallet;
+  useEffect(() => {
+    // Another wallet, of which nothing was read yet: the failure was not its own.
+    if (payments.loadedAt === null) setFailed(false);
+    if (payments.loading) {
+      // The read under way started while a page loaded: the package drops that page.
+      if (!payments.loadingMore || asked) return;
+      if (Date.now() - firstAsk.current < SPARK_READ_DEADLINE_MS) setAsked(true);
+      else setFailed(true);
+      return;
+    }
+    if (!asked || payments.loadingMore) return;
+    setAsked(false);
+    firstAsk.current = firstAsk.current || Date.now();
+    void loadMorePayments();
+  }, [payments, asked]);
+
+  return useMemo(() => {
+    const ask = async (): Promise<void> => {
+      firstAsk.current = 0;
+      setFailed(false);
+      setAsked(true);
+    };
+    const shown = failed ? { ...wallet.payments, errorCode: 'page_timeout' } : wallet.payments;
+    return {
+      ...wallet,
+      payments: asked ? { ...shown, loadingMore: true } : shown,
+      loadMorePayments: ask,
+      // "Try again" of the list reads the wallet: after such a failure it asks for the page too, behind that read.
+      refresh: failed
+        ? () => {
+            void ask();
+            return wallet.refresh();
+          }
+        : wallet.refresh,
+    };
+  }, [wallet, asked, failed]);
+}
+
 export interface SparkLive {
   /** A comparison with the Spark network runs. */
   comparing: boolean;
