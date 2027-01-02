@@ -115,7 +115,7 @@ const ENTRIES = {
   },
   'ship.yml': { name: 'Ship', ...NO, staging: 'push', times: { staging: { checks: 0.9, deploy: 4.1 } } },
   'dynamic/q': { name: 'Q (GitHub-managed)', ...NO, develop: 'PR', times: { PR: null } },
-  'hand.yaml': { name: 'Hand', note: 'by hand', ...NO },
+  'hand.yaml': { name: 'Hand', ...NO },
   'cancel.yml': { name: 'Cancel', ...NO },
   'prd.yml': { name: 'PRD', ...NO },
 };
@@ -132,9 +132,9 @@ const MD = `| Workflow | PR | develop | staging | main |
 | [Gate](../.github/workflows/gate.yml) (seconds) | 0.2 min | 0.2 min | – | – |
 | [Ship](../.github/workflows/ship.yml) | – | – | 0.9 min (4.1 min) | – |
 | Q (GitHub-managed) | not measured | – | – | – |
-| **Total** | **at least 2.3 min** | **1.3 min** | **0.9 min** | **not measured** |
+| Total | ≥ 2.3 min | 1.3 min | 0.9 min | not measured |
 
-Not started by themselves: [Hand](../.github/workflows/hand.yaml) (by hand), [Cancel](../.github/workflows/cancel.yml), [PRD](../.github/workflows/prd.yml).
+Starts nothing by itself: \`hand.yaml\`, \`cancel.yml\`, \`prd.yml\`.
 `;
 const check = (text = MD, files = FILES, opts = OPTS) => checkTable(text, files, opts);
 const withEntry = (file, change) => ({
@@ -159,13 +159,13 @@ test('a changed time, bracket, total, name, link, header or order, a missing row
     ['| 2.1 min |', '| 2.0 min |'],
     ['(4.1 min)', '4.1 min'],
     ['| 2.1 min |', '| (2.1 min) |'],
-    ['**at least 2.3 min**', '**2.3 min**'],
-    ['**0.9 min**', '**5.0 min**'],
+    ['≥ 2.3 min', '2.3 min'],
+    ['| 1.3 min | 0.9 min |', '| 1.3 min | 5.0 min |'],
     ['[Build](', '[Other]('],
     ['workflows/build.yml', 'workflows/gone.yml'],
     ['| staging | main |', '| main | staging |'],
     ['| [Gate](../.github/workflows/gate.yml) (seconds) | 0.2 min | 0.2 min | – | – |\n', ''],
-    [', [Cancel](../.github/workflows/cancel.yml)', ''],
+    [', `cancel.yml`', ''],
   ]) {
     assert.ok(MD.includes(from), from);
     assert.notDeepEqual(check(MD.replace(from, to)), [], `${from} -> ${to}`);
@@ -247,7 +247,7 @@ test('brackets belong to deployment jobs alone, and a deployment job checks noth
 test('the total adds what counts, leaves brackets out and says when a time is missing', () => {
   assert.equal(formatTotal([{ checks: 0.1 }, { checks: 0.2 }, undefined]), '0.3 min');
   assert.equal(formatTotal([{ checks: 1, deploy: 5.8 }, { deploy: 9 }]), '1.0 min');
-  assert.equal(formatTotal([{ checks: 1 }, null]), 'at least 1.0 min');
+  assert.equal(formatTotal([{ checks: 1 }, null]), '≥ 1.0 min');
   assert.equal(formatTotal([null, { deploy: 2 }]), 'not measured');
   assert.equal(formatTotal([undefined, { deploy: 2 }]), '–');
 });

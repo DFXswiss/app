@@ -9,9 +9,9 @@
 // - `–`: nothing runs there by itself.
 // The PR column holds what a pull request into develop starts. What a release pull request starts stands in the column
 // of its target branch, beside what a push of that branch starts. `Total` is the sum of the counting times of a column;
-// it says `at least` when a cell of the column is not measured, and `not measured` when no cell is.
-// The line below the table links the workflows that start nowhere by themselves: started by hand, disabled on GitHub,
-// or a canceller (every job skipped, no runner).
+// it carries `≥` when a cell of the column is not measured, and says `not measured` when no cell is.
+// The line below the table names the workflows that start nothing by themselves: started by hand, disabled on GitHub,
+// or a canceller (every job skipped, no runner). The shape is that of rule 8 in docs/a38.md of DFXswiss/agent.
 //
 // WORKFLOWS holds for every file its name, what starts it on each branch, its times and the digest of its triggers and
 // job conditions. renderLines() makes the document from it. checkTable() fails when
@@ -57,7 +57,7 @@ const CHECK_COMMAND = /\b(?:npm|npx)\s+(?:run\s+)?(?:lint|test)\b|\b(?:eslint|je
 
 const NONE = '–';
 const NOT_MEASURED = 'not measured';
-const OFF_LINE = 'Not started by themselves: ';
+const OFF_LINE = 'Starts nothing by itself: ';
 const LABELS = ['push', 'PR', 'release PR', 'PR after Review 1', 'schedule', 'comment', 'CI run'];
 
 const starts = (main, staging, develop) => ({ main, staging, develop });
@@ -114,19 +114,11 @@ export const WORKFLOWS = {
     times: { main: null },
     digest: '8b5d80b540a2d5a8',
   },
-  'prd.yml': { name: 'PRD CI/CD', note: 'disabled on GitHub', ...OFF, digest: '33fd63b22ec94cbd' },
-  'handbook-deploy.yaml': {
-    name: 'Handbook Deploy',
-    note: 'disabled on GitHub',
-    ...OFF,
-    digest: '91fb264ddce55baa',
-  },
-  'light-cancel-pr-ci.yml': {
-    name: 'cancel light PR CI',
-    note: 'every job skipped, no runner',
-    ...OFF,
-    digest: 'c3a733b550af8b5e',
-  },
+  // Disabled on GitHub (DISABLED).
+  'prd.yml': { name: 'PRD CI/CD', ...OFF, digest: '33fd63b22ec94cbd' },
+  'handbook-deploy.yaml': { name: 'Handbook Deploy', ...OFF, digest: '91fb264ddce55baa' },
+  // Every job skipped, no runner.
+  'light-cancel-pr-ci.yml': { name: 'cancel light PR CI', ...OFF, digest: 'c3a733b550af8b5e' },
 };
 
 const isDynamic = (file) => file.startsWith('dynamic/');
@@ -305,7 +297,7 @@ export function formatTotal(times) {
   const isPartial = cells.includes(null);
   if (counted.length === 0) return isPartial ? NOT_MEASURED : NONE;
   const sum = counted.reduce((all, time) => all + time.checks, 0);
-  return `${isPartial ? 'at least ' : ''}${minutes(Math.round(sum * 10) / 10)}`;
+  return `${isPartial ? '≥ ' : ''}${minutes(Math.round(sum * 10) / 10)}`;
 }
 
 const label = (file, { name, note }) =>
@@ -320,10 +312,10 @@ export function renderLines(workflows = WORKFLOWS) {
     HEADER,
     HEADER.map(() => '---'),
     ...rows.map(([file, entry]) => [label(file, entry), ...COLUMNS.map((c) => formatTime(entry.times?.[c]))]),
-    ['**Total**', ...COLUMNS.map((c) => `**${formatTotal(rows.map(([, entry]) => entry.times?.[c]))}**`)],
+    ['Total', ...COLUMNS.map((c) => formatTotal(rows.map(([, entry]) => entry.times?.[c])))],
   ]
     .map((cells) => cells.join(' | '))
-    .concat(off.length > 0 ? `${OFF_LINE}${off.map(([file, entry]) => label(file, entry)).join(', ')}.` : []);
+    .concat(off.length > 0 ? `${OFF_LINE}${off.map(([file]) => `\`${file}\``).join(', ')}.` : []);
 }
 
 // The lines of a document in the form of renderLines(): without blank lines and the padding of the cells.
