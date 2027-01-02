@@ -1124,6 +1124,49 @@ describe('a payment that comes in while Receive is open', () => {
     expect(screen.getByTestId('passkey-send-done')).toHaveTextContent('Tea');
   });
 
+  it('shows the note again also when the answer it comes back in names no receive address', async () => {
+    const { again } = await show('bitcoin', { history: [old] });
+    await ask('0.0005', 'Tea');
+    await again('bitcoin', { history: [fresh, old], receiveIndex: 1 });
+    await again('bitcoin', { history: [old] });
+    await again('bitcoin', { history: [fresh, old], unnamed: true });
+    expect(screen.getByTestId('passkey-send-done')).toHaveTextContent('Tea');
+  });
+
+  it('shows no note when a raised fee comes back in an answer that names the address as unused', async () => {
+    const raised: IncomingRow = { ...fresh, txid: 'fresh raised' };
+    const { again } = await show('bitcoin', { history: [old] });
+    await ask('0.0005', 'Tea');
+    await again('bitcoin', { history: [fresh, old], receiveIndex: 1 });
+    await again('bitcoin', { history: [raised, old], receiveIndex: 1 });
+    expect(screen.getByTestId('passkey-send-done')).toHaveTextContent('Tea');
+    await again('bitcoin', { history: [old] });
+    await again('bitcoin', { history: [raised, old] });
+    expect(screen.getByTestId('passkey-send-done')).toHaveTextContent('+0.0005 BTC');
+    expect(screen.getByTestId('passkey-send-done')).not.toHaveTextContent('Tea');
+  });
+
+  it('shows no note with a payment that can be a raised fee when a known third one came back before it', async () => {
+    const third: IncomingRow = { ...fresh, txid: 'third', netAmount: 7000 };
+    const { again } = await show('bitcoin', { history: [third, old] });
+    await ask('0.0005', 'Tea');
+    await again('bitcoin', { history: [fresh, third, old], receiveIndex: 1 });
+    await again('bitcoin', { history: [fresh, old], receiveIndex: 1 });
+    await again('bitcoin', { history: [fresh, third, old], receiveIndex: 1 });
+    expect(screen.getByTestId('passkey-send-done')).toHaveTextContent('Tea');
+    await again('bitcoin', { history: [{ ...fresh, txid: 'other' }, third, old], receiveIndex: 1 });
+    expect(screen.getByTestId('passkey-send-done')).toHaveTextContent('+0.0005 BTC');
+    expect(screen.getByTestId('passkey-send-done')).not.toHaveTextContent('Tea');
+  });
+
+  it('shows no note in the answer in which an own payment lost its block', async () => {
+    const { again } = await show('bitcoin', { history: [{ ...sent, confirmed: true }, old] });
+    await ask('0.0005', 'Tea');
+    await again('bitcoin', { history: [fresh, sent, old], receiveIndex: 1 });
+    expect(screen.getByTestId('passkey-send-done')).toHaveTextContent('+0.0005 BTC');
+    expect(screen.getByTestId('passkey-send-done')).not.toHaveTextContent('Tea');
+  });
+
   it('shows the note of a request made before the history, also after an answer that names no receive address', async () => {
     const { again } = await show('bitcoin');
     await ask('0.0005', 'Tea');
