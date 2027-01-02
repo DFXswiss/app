@@ -19,6 +19,8 @@ jest.mock('../components/home/wallet/passkey-live', () => {
     subscribeLiveStream,
     isLiveStreamOpen: () => mockOpen,
     useLiveStreamOpen: () => useSyncExternalStore(subscribeLiveStream, () => mockOpen),
+    // No other event in these cases.
+    subscribeLiveVersion: () => () => undefined,
   };
 });
 
