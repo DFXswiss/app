@@ -50,6 +50,8 @@ function page(
     historyComplete?: boolean;
     read?: () => string;
     receiveIndex?: number;
+    // An answer of wallet-api that names no receive index.
+    unnamed?: boolean;
     onDone?: () => void;
   } = {},
 ): ReactNode {
@@ -62,6 +64,7 @@ function page(
       history: patch.history,
       complete: patch.complete,
       historyComplete: patch.historyComplete,
+      historyIndex: patch.history && !patch.unnamed ? (patch.receiveIndex ?? 0) : undefined,
     },
     fiat: patch.fiat,
     spark: { view: <p>{SPARK}</p> },
@@ -805,6 +808,38 @@ describe('a payment that comes in while Receive is open', () => {
     expect(screen.queryByTestId('passkey-send-done')).toBeNull();
   });
 
+  it('takes no older payment for a known one when one that moved in with it is pushed out again', async () => {
+    const cut = { complete: true, historyComplete: false };
+    const older: IncomingRow = { ...fresh, txid: 'older', confirmed: true };
+    const { again } = await show('bitcoin', { history: [fresh, sent, old], ...cut });
+    await again('bitcoin', { history: [old, older, { ...old, txid: 'oldest' }], ...cut });
+    // The oldest one tells nothing about the older one: both moved in together.
+    await again('bitcoin', { history: [{ ...fresh, txid: 'fresh raised' }, old, older], ...cut });
+    expect(screen.queryByTestId('passkey-send-done')).toBeNull();
+  });
+
+  it('takes no older payment for the one that was on screen when one that moved in with it is pushed out', async () => {
+    const cut = { complete: true, historyComplete: false };
+    const older: IncomingRow = { ...fresh, txid: 'older', confirmed: true };
+    const sentToo: IncomingRow = { ...sent, txid: 'sent too' };
+    const { again } = await show('bitcoin', { history: [sent, sentToo, old], ...cut });
+    await again('bitcoin', { history: [fresh, sent, sentToo], ...cut });
+    expect(screen.getByTestId('passkey-send-done')).toHaveTextContent(PAYMENT_INCOMING);
+    await again('bitcoin', { history: [old, older, { ...old, txid: 'oldest' }], ...cut });
+    await again('bitcoin', { history: [{ ...sent, txid: 'sent later' }, old, older], ...cut });
+    expect(screen.queryByTestId('passkey-send-done')).toBeNull();
+  });
+
+  it('takes no older payment for a known one when an incomplete answer held one below it alone', async () => {
+    const cut = { complete: true, historyComplete: false };
+    const older: IncomingRow = { ...fresh, txid: 'older', confirmed: true };
+    const { again } = await show('bitcoin', { history: [fresh, old], ...cut });
+    await again('bitcoin', { history: [{ ...old, txid: 'oldest' }], ...cut, complete: false });
+    await again('bitcoin', { history: [old, older], ...cut });
+    await again('bitcoin', { history: [{ ...fresh, txid: 'fresh raised' }, old], ...cut });
+    expect(screen.queryByTestId('passkey-send-done')).toBeNull();
+  });
+
   it('announces a payment it saw waiting in a cut history also when it has its block by then', async () => {
     const cut = { complete: true, historyComplete: false };
     const later: IncomingRow = { ...fresh, txid: 'later', netAmount: 7000 };
@@ -982,6 +1017,48 @@ describe('a payment that comes in while Receive is open', () => {
     await ask('0.0005', 'Tea');
     await again('bitcoin', { history: [fresh, old], receiveIndex: 1, complete: false });
     expect(code()).toBe(`bitcoin:${NEXT_BITCOIN}?amount=0.0005&label=Tea`);
+    await again('bitcoin', { history: [fresh, old], receiveIndex: 1 });
+    expect(screen.getByTestId('passkey-send-done')).toHaveTextContent('Tea');
+  });
+
+  it('shows no note once the address of the request is used after the payment on screen', async () => {
+    const { again } = await show('bitcoin', { history: [old] });
+    await ask('0.0005', 'Tea');
+    await again('bitcoin', { history: [fresh, old] });
+    await again('bitcoin', { history: [{ ...fresh, txid: 'later', netAmount: 7000 }, fresh, old], receiveIndex: 1 });
+    expect(screen.getByTestId('passkey-send-done')).toHaveTextContent('+0.0005 BTC');
+    expect(screen.getByTestId('passkey-send-done')).not.toHaveTextContent('Tea');
+  });
+
+  it('shows no note when an own payment beside it can have used the address for its change', async () => {
+    const { again } = await show('bitcoin', { history: [old] });
+    await ask('0.0005', 'Tea');
+    await again('bitcoin', { history: [fresh, sent, old], receiveIndex: 1 });
+    expect(screen.getByTestId('passkey-send-done')).not.toHaveTextContent('Tea');
+  });
+
+  it('shows no note of a request that was made after the payment came', async () => {
+    const { again } = await show('bitcoin', { history: [old] });
+    await again('bitcoin', { history: [fresh, old], receiveIndex: 1, complete: false });
+    await ask('0.0005', 'Tea');
+    await again('bitcoin', { history: [fresh, old], receiveIndex: 1 });
+    expect(screen.getByTestId('passkey-send-done')).toHaveTextContent('+0.0005 BTC');
+    expect(screen.getByTestId('passkey-send-done')).not.toHaveTextContent('Tea');
+  });
+
+  it('keeps the note when the fee of the payment is raised', async () => {
+    const { again } = await show('bitcoin', { history: [old] });
+    await ask('0.0005', 'Tea');
+    await again('bitcoin', { history: [fresh, old], receiveIndex: 1 });
+    await again('bitcoin', { history: [{ ...fresh, txid: 'fresh raised' }, old], receiveIndex: 1 });
+    expect(screen.getByTestId('passkey-send-done')).toHaveTextContent('Tea');
+  });
+
+  it('shows the note of a request made before the history, also after an answer that names no receive address', async () => {
+    const { again } = await show('bitcoin');
+    await ask('0.0005', 'Tea');
+    await again('bitcoin', { history: [old] });
+    await again('bitcoin', { history: [old], unnamed: true });
     await again('bitcoin', { history: [fresh, old], receiveIndex: 1 });
     expect(screen.getByTestId('passkey-send-done')).toHaveTextContent('Tea');
   });

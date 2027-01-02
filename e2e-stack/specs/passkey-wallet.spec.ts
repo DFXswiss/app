@@ -1661,6 +1661,8 @@ test.describe('Passkey wallet with wallet-api', () => {
       await payTo(address, 200_000);
       await expectIncomingAfterFocus(page, 'Payment on its way');
       await expect(page.getByTestId('passkey-send-done-amount')).toHaveText('+0.002 BTC');
+      // wallet-api named the next receive address with this payment, so it answers the request and its note stands here.
+      await expect(page.getByTestId('passkey-send-done')).toContainText('Stack run');
       await mineBlocks(1);
       await waitForChainTip(await blockCount());
       await expectIncomingAfterFocus(page, 'Payment received');

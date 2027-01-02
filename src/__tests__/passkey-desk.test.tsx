@@ -13480,9 +13480,14 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       await renderDesk({}, '/wallet/receive', true);
       expect(await screen.findByTestId('passkey-receive-address')).toBeInTheDocument();
       expect(screen.queryByText('Payment on its way')).toBeNull();
+      await click('Set an amount');
+      fireEvent.change(screen.getByLabelText('Amount', { selector: 'input' }), { target: { value: '0.00005' } });
+      fireEvent.change(screen.getByLabelText(/^Note for the payer/), { target: { value: 'Tea' } });
+      await click('Apply');
       const answerWithPayment = (complete: boolean) =>
         mockGetAccount.mockImplementation(async (_blockchain: string, body: { receiveAddresses?: string[] }) => {
-          const answer = await account(2)(body);
+          // The payment used the address on screen, so wallet-api names the next one in the same answer.
+          const answer = await account(3)(body);
           const incoming = { txid: 't2', confirmed: false, time: null, netAmount: 5000, direction: 'incoming' };
           return { ...answer, complete, history: [incoming, ...answer.history] };
         });
@@ -13496,6 +13501,7 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       answerWithPayment(true);
       await act(async () => publishLiveVersion());
       expect(await screen.findByText('Payment on its way')).toBeInTheDocument();
+      expect(screen.getByTestId('passkey-send-done')).toHaveTextContent('Tea');
       expect(screen.queryByTestId('passkey-receive-address')).toBeNull();
       await click('Done');
       expect(pathname()).toBe('/wallet');
