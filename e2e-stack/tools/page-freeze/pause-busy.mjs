@@ -45,7 +45,9 @@ for (const variant of ['enabled before', 'session before', 'session after']) {
     if (variant !== 'enabled before') lines.push(`Debugger.enable: ${await timed(session.send('Debugger.enable'))}`);
     lines.push(`Debugger.pause: ${await timed(session.send('Debugger.pause'))}`);
     await new Promise((resolve) => setTimeout(resolve, 1000));
-    lines.push(`paused event: ${frames ? frames.map((frame) => `${frame.functionName}:${frame.location.lineNumber + 1}`).join(' < ') : 'none'}`);
+    lines.push(
+      `paused event: ${frames ? frames.map((frame) => `${frame.functionName}:${frame.location.lineNumber + 1}`).join(' < ') : 'none'}`,
+    );
   }
   process.stdout.write(`${variant}: ${lines.join('; ')}\n`);
   await Promise.race([context.close(), new Promise((resolve) => setTimeout(resolve, 3000))]);
