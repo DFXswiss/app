@@ -204,7 +204,7 @@ jest.mock('src/hooks/tx-helper.hook', () => ({
 import { act, cleanup, render, screen } from '@testing-library/react';
 import SellInfoScreen from 'src/screens/sell-info.screen';
 import { FeatureFlags } from 'src/config/feature-flags';
-import { LIVE_DEBOUNCE_MS } from 'src/components/home/wallet/passkey-live';
+import { LIVE_BACKOFF_MAX_MS, LIVE_BACKOFF_MIN_MS, LIVE_DEBOUNCE_MS } from 'src/components/home/wallet/passkey-live';
 import {
   PASSKEY_ERROR_SIGN_CHECK_REFUSED,
   PASSKEY_ERROR_SWAP_CHANGED,
@@ -222,6 +222,10 @@ import {
 // An error of the wallet package with its code (the device's refusals before the signature, a failed submit).
 function coded(code: string, fields: Record<string, unknown> = {}): Error {
   return Object.assign(new Error(code), { code, ...fields });
+}
+
+function notFound(): Error {
+  return Object.assign(new Error('Not Found'), { statusCode: 404 });
 }
 
 const completionText = 'Nice! You are all set! Give us a minute to handle your transaction.';
@@ -354,7 +358,8 @@ describe('SellInfoScreen', () => {
     );
     mockCanSendTransaction.mockReturnValue(true);
     mockValidateIban.mockReturnValue(true);
-    mockGetTransactionByRequestId.mockRejectedValue(new Error('Not Found'));
+    // The DFX API's answer while it has no sale of the order: 404, as @dfx.swiss/core hands it on (statusCode).
+    mockGetTransactionByRequestId.mockRejectedValue(notFound());
     let quotes = 0;
     mockReceiveFor.mockImplementation(() => {
       quotes += 1;
@@ -930,6 +935,105 @@ describe('SellInfoScreen', () => {
       expect(screen.getByText('0xin')).toBeInTheDocument();
     });
 
+    // A question that fails (no network, a 5xx) is no answer: the sale it was asked for may be there, and without a known
+    // transaction nothing else would find it until another event, return or click. The page repeats the question with
+    // the growing delay of the live updates until it is answered; a 404 is an answer and is not repeated, and neither
+    // is a refusal of the session.
+    it.each([
+      ['a failed request', new Error('Failed to fetch')],
+      ['a 503', Object.assign(new Error('Service Unavailable'), { statusCode: 503 })],
+    ])(
+      'repeats a question that ended with %s until it is answered, and none that was answered',
+      async (_name, failure) => {
+        // A locked wallet and no transaction: nothing but the order says that the payment arrived.
+        mockOpenPasskey = undefined;
+        mockSendTransaction.mockRejectedValueOnce(coded('submit-unknown'));
+        const questions = () => mockGetTransactionByRequestId.mock.calls.length;
+        mockGetTransactionByRequestId.mockRejectedValue(failure);
+        await renderScreen();
+        await advance(1000);
+        await clickButton(confirmLabel);
+        expect(questions()).toBe(1);
+        expect(screen.getByRole('button', { name: 'Check again' })).toHaveAttribute('aria-busy', 'false');
+
+        // Repeated with a growing delay, one question at a time.
+        await advance(LIVE_BACKOFF_MIN_MS);
+        expect(questions()).toBe(2);
+        await advance(LIVE_BACKOFF_MIN_MS * 2);
+        expect(questions()).toBe(3);
+        await advance(LIVE_BACKOFF_MIN_MS * 4);
+        expect(questions()).toBe(4);
+        expect(screen.queryByRole('button', { name: confirmLabel })).not.toBeInTheDocument();
+        expect(screen.queryByText(completionText)).not.toBeInTheDocument();
+
+        // An answer ends the repetitions: 404 says that there is no sale yet, and nothing asks at an interval.
+        mockGetTransactionByRequestId.mockRejectedValue(notFound());
+        await advance(LIVE_BACKOFF_MIN_MS * 8);
+        expect(questions()).toBe(5);
+        await advance(LIVE_BACKOFF_MAX_MS * 4);
+        expect(questions()).toBe(5);
+
+        // A refusal of the session is not repeated either.
+        mockGetTransactionByRequestId.mockRejectedValueOnce(
+          Object.assign(new Error('Unauthorized'), { statusCode: 401 }),
+        );
+        await clickButton('Check again');
+        expect(questions()).toBe(6);
+        await advance(LIVE_BACKOFF_MAX_MS * 4);
+        expect(questions()).toBe(6);
+
+        // The question fails again, and its repetition finds the sale that arrived meanwhile: no event, return or click.
+        mockGetTransactionByRequestId.mockRejectedValueOnce(failure);
+        await clickButton('Check again');
+        expect(questions()).toBe(7);
+        mockGetTransactionByRequestId.mockResolvedValue({ inputTxId: '0xlate' });
+        await advance(LIVE_BACKOFF_MIN_MS);
+        expect(questions()).toBe(8);
+        expect(screen.getByText(completionText)).toBeInTheDocument();
+        expect(screen.getByText('0xlate')).toBeInTheDocument();
+        expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+
+        // Completed: nothing is repeated any more.
+        await advance(LIVE_BACKOFF_MAX_MS * 4);
+        expect(questions()).toBe(8);
+      },
+    );
+
+    // The repetition does not run in a hidden tab or offline (the return asks anyway), and it ends with the page.
+    it('repeats no failed question while the tab is hidden, and none after the page is gone', async () => {
+      mockOpenPasskey = undefined;
+      mockSendTransaction.mockRejectedValueOnce(coded('submit-unknown'));
+      const questions = () => mockGetTransactionByRequestId.mock.calls.length;
+      let visibility = 'visible';
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => visibility });
+      try {
+        mockGetTransactionByRequestId.mockRejectedValue(new Error('Failed to fetch'));
+        await renderScreen();
+        await advance(1000);
+        visibility = 'hidden';
+        await clickButton(confirmLabel);
+        expect(questions()).toBe(1);
+        await advance(LIVE_BACKOFF_MAX_MS * 4);
+        expect(questions()).toBe(1);
+
+        // The tab shows again: the return asks, and its failure is repeated now.
+        await act(async () => {
+          visibility = 'visible';
+          document.dispatchEvent(new Event('visibilitychange'));
+        });
+        await flush();
+        expect(questions()).toBe(2);
+        await advance(LIVE_BACKOFF_MIN_MS);
+        expect(questions()).toBe(3);
+
+        cleanup();
+        await advance(LIVE_BACKOFF_MAX_MS * 4);
+        expect(questions()).toBe(3);
+      } finally {
+        delete (document as unknown as Record<string, unknown>).visibilityState;
+      }
+    });
+
     // A quote with the same terms can be a new order: the question for the order shown before may be answered late.
     it('keeps the paid order and its transaction when a question for the order shown before is answered late', async () => {
       const late = deferred<{ inputTxId: string }>();
@@ -1048,7 +1152,7 @@ describe('SellInfoScreen', () => {
       await advance(5000);
       expect(mockGetTransactionByRequestId).toHaveBeenCalled();
 
-      mockGetTransactionByRequestId.mockRejectedValue(new Error('404 Not Found'));
+      mockGetTransactionByRequestId.mockRejectedValue(notFound());
       mockSendTransaction.mockRejectedValueOnce(unknownWithTxid());
       const earlier = mockGetTransactionByRequestId.mock.calls.length;
       await clickButton(confirmLabel);

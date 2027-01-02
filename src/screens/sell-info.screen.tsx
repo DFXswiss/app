@@ -37,7 +37,12 @@ import {
 import { useEffect, useRef, useState, useSyncExternalStore, type JSX } from 'react';
 import { BankAccountParamConfirmation } from 'src/components/payment/bank-account-param-confirmation';
 import { PaymentInformationContent } from 'src/components/payment/payment-info-sell';
-import { publishLiveVersion, useLiveVersion, usePasskeyLiveUpdates } from 'src/components/home/wallet/passkey-live';
+import {
+  liveRetryDelay,
+  publishLiveVersion,
+  useLiveVersion,
+  usePasskeyLiveUpdates,
+} from 'src/components/home/wallet/passkey-live';
 import { saleCancellationTitle } from 'src/components/home/wallet/passkey-outgoing';
 import { useSubmittedPayment } from 'src/components/home/wallet/passkey-payment-status';
 import { getOpenPasskey, subscribeOpenPasskey } from 'src/components/home/wallet/passkey-session';
@@ -216,31 +221,57 @@ export default function SellInfoScreen(): JSX.Element {
   // The order that is asked for; none once its sale arrived, the completion opened or the page is gone. Only an answer
   // for it counts.
   const askedOrder = useRef<number | undefined>(undefined);
+  // The repetition of a question that got no answer (below); a newer question takes its place.
+  const saleRetry = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => {
     askedOrder.current = waits ? openPayment?.order.id : undefined;
     return () => {
       askedOrder.current = undefined;
+      clearTimeout(saleRetry.current);
+      saleRetry.current = undefined;
     };
   }, [openPayment, waits]);
 
-  function askForSale(): void {
+  // 404 Not Found is the DFX API's answer that it has no sale of the order yet: the next announcement, return or click
+  // asks again. A question that failed otherwise (no network, a 5xx) is no answer: a sale that was announced by exactly
+  // that event would stay unseen until something else happens, so the question is repeated like a failed read of the
+  // live updates (liveRetryDelay: a growing delay up to its maximum), until it is answered, while the tab is visible and
+  // the browser online; the return of either asks anyway. A refusal of the session (401, 403) ends it: no repetition
+  // changes that answer.
+  function askSale(failures: number): void {
     const order = openPayment?.order;
     if (!order || askedOrder.current !== order.id) return;
+    clearTimeout(saleRetry.current);
+    saleRetry.current = undefined;
     setSaleQuestions((count) => count + 1);
     getTransactionByRequestId(order.id)
       .then((tx) => {
         if (askedOrder.current !== order.id) return;
         askedOrder.current = undefined;
+        clearTimeout(saleRetry.current);
+        saleRetry.current = undefined;
         // A known transaction stays the one the page shows and follows.
         setSellTxId(preparedTxid ?? tx.inputTxId);
         setConfirmedPaymentInfo(order);
         setPaymentError(undefined);
         setShowsCompletion(true);
       })
-      .catch(() => {
-        // 404 Not Found: the DFX API has no sale of this order yet; the next announcement asks again.
+      .catch((error: unknown) => {
+        if (askedOrder.current !== order.id) return;
+        const status = (error as { statusCode?: unknown } | undefined)?.statusCode;
+        if (status === 404 || status === 401 || status === 403) return;
+        if (document.visibilityState === 'hidden' || navigator.onLine === false) return;
+        clearTimeout(saleRetry.current);
+        saleRetry.current = setTimeout(() => {
+          saleRetry.current = undefined;
+          askSale(failures + 1);
+        }, liveRetryDelay(failures));
       })
       .finally(() => setSaleQuestions((count) => count - 1));
+  }
+
+  function askForSale(): void {
+    askSale(0);
   }
 
   useEffect(() => {

@@ -6,15 +6,17 @@ import { join } from 'path';
 // 2.0.0-beta.63 and @dfx.swiss/react 2.0.0-beta.63. Wallet 2.0.0-beta.48 (`gitHead` 5e5bfa80) asks wallet-api before
 // the signature whether a prepared Bitcoin payment can still be sent and no longer reads this device's clock for it
 // (DFXswiss/packages#451). Core and react 2.0.0-beta.63 (their `gitHead` cd5790b8) bring the support ticket type
-// `SupportIssueType.SECURITY_ISSUE` (DFXswiss/packages#472); the code of react is the one of 2.0.0-beta.54. Core and
-// react 2.0.0-beta.54 before them are the release of DFXswiss/packages#468 (their `gitHead` 27114649): the status of a
-// login address and the sign-in that adds one to exactly one account (`addressStatus`, `accountId` and `token` of
-// `authenticate`); they keep what core and react 2.0.0-beta.48 had for that question (`bitcoinCheckPrepare`,
-// `checkBitcoinSend`, `reason` of a refusal), and so do 2.0.0-beta.63. Core 2.0.0-beta.43 (`gitHead` a60d0915) before
-// them has the ids of the six EVM networks (`WALLET_EVM_NETWORK_IDS`, DFXswiss/packages#454), which Receive names; the
-// ranges of wallet (core ^2.0.0-beta.48) and react (core ^2.0.0-beta.63) take core 2.0.0-beta.63 as the one copy.
-// Wallet 2.0.0-beta.37 and react 2.0.0-beta.26 (core ^2.0.0-beta.23) before them were the release of
-// DFXswiss/packages#446 (release commit bd627712, their `gitHead`): the payment of an OpenCryptoPay link. The versions
+// `SupportIssueType.SECURITY_ISSUE` (DFXswiss/packages#472). Core and react 2.0.0-beta.56 before them were the release
+// of DFXswiss/packages#471 (their `gitHead` ea2236d8): `AuthWalletType.WEB_WALLET`, the wallet type the passkey wallet
+// names at its DFX sign-in (wallet-type-capability.util.ts). Core and react 2.0.0-beta.54 before them are the release
+// of DFXswiss/packages#468 (their `gitHead` 27114649): the status of a login address and the sign-in that adds one to
+// exactly one account (`addressStatus`, `accountId` and `token` of `authenticate`); they keep what core and react
+// 2.0.0-beta.48 had for that question (`bitcoinCheckPrepare`, `checkBitcoinSend`, `reason` of a refusal), and so do
+// 2.0.0-beta.63. Core 2.0.0-beta.43 (`gitHead` a60d0915) before them has the ids of the six EVM networks
+// (`WALLET_EVM_NETWORK_IDS`, DFXswiss/packages#454), which Receive names; the ranges of wallet (core ^2.0.0-beta.48)
+// and react (core ^2.0.0-beta.63) take core 2.0.0-beta.63 as the one copy. Wallet 2.0.0-beta.37 and react
+// 2.0.0-beta.26 (core ^2.0.0-beta.23) before them were the release of DFXswiss/packages#446 (release commit bd627712,
+// their `gitHead`): the payment of an OpenCryptoPay link. The versions
 // between these and the ones below also brought the DFX swap a payment names, the cancel of a Lightning send before the
 // yes (`cancelSend` of `useSparkWallet`, DFXswiss/packages#441), the long poll of its status (#434), the direct check
 // of a scanned payment during the confirmation (#435), the signers of own keys (device account, 2-of-3) on
@@ -57,7 +59,7 @@ import { join } from 'path';
 // Wallet of Satoshi answers on walletofsatoshi.com with a callback on livingroomofsatoshi.com). React 2.0.0-beta.9
 // (core ^2.0.0-beta.7) before it was the release of
 // DFXswiss/packages#404 (release commit 2da17a7a, its `gitHead`): a call refused with 401 goes out again only with a
-// refreshed session of the same account (sdk-api-resend-account.test.ts), which react 2.0.0-beta.54 keeps; its code
+// refreshed session of the same account (sdk-api-resend-account.test.ts), which react 2.0.0-beta.56 keeps; its code
 // differs from 2.0.0-beta.3 only in hooks/api.hook. Core 2.0.0-beta.7 (`gitHead` f7595fac) had the code of
 // 2.0.0-beta.4 and differed only in its version; core moves with react and stays one copy for wallet and react. React
 // 2.0.0-beta.3 before it was the release of
@@ -69,8 +71,9 @@ import { join } from 'path';
 // @dfx.swiss/waystone 0.2.0-beta.4 is the release of 48e96ee. Waystone keeps the triple identity of DFX test network v2
 // (WaystoneTripleWallet, DFXswiss/packages#392). The lock file pins each to its registry tarball by its SHA-512 (npm ci
 // refuses a tarball with other bytes). The values below are the registry's `dist.integrity` of these versions, as npm
-// wrote them into the lock file (waystone on 2026-12-21, wallet on 2026-12-31, core and react on 2027-01-01) and as the SHA-512 of the downloaded archives confirms; a change of a pin
-// or of its bytes shows here as a failing test, never silently.
+// wrote them into the lock file (waystone on 2026-12-21, wallet on 2026-12-31, core and react on 2026-12-31 with
+// DFXswiss/packages#471) and as the SHA-512 of the downloaded archives confirms; a change of a pin or of its bytes
+// shows here as a failing test, never silently.
 
 const ROOT = join(__dirname, '..', '..');
 
