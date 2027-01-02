@@ -9,6 +9,7 @@ import {
   SEND_DESTINATION,
   type DeskRouteOptions,
 } from './passkey-wallet';
+import { readRepeats } from './read-repeats';
 import type { TradeHold } from './wallet-buy-fixtures';
 
 /**
@@ -266,7 +267,10 @@ export async function enterWalletSell(
   await registerThroughGuidance(page);
   await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
   const unexpected = await installSellRoutes(page, scenario, options);
+  // A sign-in that fails every time: the page's clock passes the waits of its repeated read (read-repeats.ts).
+  const passRepeats = scenario === 'signinFailed' ? await readRepeats(page, '/v1/auth/signMessage') : undefined;
   await navigateInApp(page, '/wallet/sell');
+  await passRepeats?.(page.getByTestId('passkey-trade-dfx'));
   return unexpected;
 }
 

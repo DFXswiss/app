@@ -569,7 +569,7 @@ describe('WalletContextProvider', () => {
     expect(mockUpdateSession).not.toHaveBeenCalled();
   });
 
-  it('restores the session the SDK dropped on a 401 of the passkey hand-off sign-in', async () => {
+  it('keeps the session and the open passkey wallet when the passkey hand-off sign-in is answered 401', async () => {
     mockSession.isInitialized = true;
     mockSession.isLoggedIn = true;
     mockParams.isInitialized = false;
@@ -583,7 +583,9 @@ describe('WalletContextProvider', () => {
         ).rejects.toThrow('Unauthorized');
       });
 
-      expect(mockUpdateSession).toHaveBeenCalledWith('mail-session');
+      // the sign-in left the stored session as it is: nothing removed it and nothing wrote it again
+      expect(window.localStorage.getItem('dfx.authenticationToken')).toBe('mail-session');
+      expect(mockUpdateSession).not.toHaveBeenCalled();
       expect(mockLogout).not.toHaveBeenCalled();
       expect(mockLockOpenPasskey).not.toHaveBeenCalled();
 

@@ -80,6 +80,20 @@ describe('retriedRead', () => {
     expect(read).toHaveBeenCalledTimes(1);
   });
 
+  it('tells every failed try, also the ones after which it asks again', async () => {
+    const first = { statusCode: 503 };
+    const last = { statusCode: 401 };
+    const read = jest.fn().mockRejectedValueOnce(first).mockRejectedValueOnce(last);
+    const onFailure = jest.fn();
+    const asked = retriedRead(read, { onFailure });
+    const failed = expect(asked).rejects.toBe(last);
+    await pass(0);
+    expect(onFailure.mock.calls).toEqual([[first]]);
+    await pass(1_000);
+    await failed;
+    expect(onFailure.mock.calls).toEqual([[first], [last]]);
+  });
+
   it('asks again after each wait until the read answers', async () => {
     const read = jest
       .fn()

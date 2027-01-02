@@ -1,3 +1,4 @@
+import { readRepeats } from './helpers/read-repeats';
 import { expect, Page, Route, test } from './visual/fixtures';
 
 /**
@@ -638,9 +639,13 @@ test.describe('Cancel in the wallet', () => {
     await installRoutes(page, []);
     await page.route('**/v1/auth/signMessage*', (route: Route) => route.abort('connectionfailed'));
     await injectWalletLeavingOpen(page, 'personal_sign', '0x1');
+    // The read fails every time: the page's clock passes the waits of its repeats, and with them the deadline of the
+    // step that reads the sign message, which ends the sign-in with the failure of the read.
+    const passRepeats = await readRepeats(page, '/v1/auth/signMessage');
 
     await openMetaMask(page);
 
+    await passRepeats(page.getByText('DFX cannot be reached right now. Please try again in a moment.'));
     await expect(page.getByText('DFX cannot be reached right now. Please try again in a moment.')).toBeVisible({
       timeout: 15_000,
     });

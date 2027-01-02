@@ -72,7 +72,7 @@ jest.mock('../hooks/sign-in-challenge.hook', () => ({
     // The app's own call sends every sign-in. One without a challenge and an invite key sends the plain sign-in: the
     // tests name that one mockAuthenticate, with its nine arguments.
     authenticate: (...args: unknown[]) =>
-      args.slice(9).some(Boolean) ? mockAuthenticateWithChallenge(...args) : mockAuthenticate(...args.slice(0, 9)),
+      args.slice(9, 13).some(Boolean) ? mockAuthenticateWithChallenge(...args) : mockAuthenticate(...args.slice(0, 9)),
   }),
 }));
 

@@ -50,9 +50,17 @@ interface SignInRequest {
 export interface SignInChallengeInterface {
   /**
    * `withoutSession` leaves the open session out of the request. `isCurrent` is the caller's check of its sign-in: once
-   * it says no, the read is not asked again and ends with its last failure.
+   * it says no, the read is not asked again and ends with its last failure. `leavesSession` sends the read with the open
+   * session and leaves the stored session as it is, whatever the answer. `onFailure` is told every failed try, also the
+   * ones after which the read is asked again.
    */
-  getSignInfo: (address: string, withoutSession?: boolean, isCurrent?: () => boolean) => Promise<SignInfo>;
+  getSignInfo: (
+    address: string,
+    withoutSession?: boolean,
+    isCurrent?: () => boolean,
+    leavesSession?: boolean,
+    onFailure?: (error: unknown) => void,
+  ) => Promise<SignInfo>;
   /**
    * Whether the DFX API knows the address, proven by the signature over its login message. It leaves the open session out,
    * opens none, and rejects when the API gives no clear answer.
@@ -72,6 +80,7 @@ export interface SignInChallengeInterface {
     inviteKey?: string,
     withoutSession?: boolean,
     addTo?: AddToAccount,
+    leavesSession?: boolean,
   ) => Promise<string>;
 }
 
@@ -96,13 +105,19 @@ async function addToAccount(send: () => Promise<SignIn>, { accountId, isCurrent 
 // Leaves the open session out; a 401 neither clears nor repeats it (the wallet locks when the DFX session ends).
 const WITHOUT_SESSION = { token: false, skipAuthHandling: true } as const;
 
+// A request of a sign-in goes with the open session and leaves the stored session as it is, whatever the answer: a 401
+// neither clears it nor sends the request again with a session that was renewed meanwhile.
+const LEAVES_SESSION = { skipAuthHandling: true } as const;
+
 // The one bridge of the app's sign-in calls. What `useAuth()` of @dfx.swiss/react covers goes through it: the status of an
 // address (`addressStatus`) and `POST auth` with the open session or with `accountId` and the token of that account
-// (`authenticate`, both of DFXswiss/packages#468). Three requests the SDK has no parameter for stay here, over its `call`:
+// (`authenticate`, both of DFXswiss/packages#468). Four requests the SDK has no parameter for stay here, over its `call`:
 // - `GET auth/signMessage`: `getSignInfo` of the SDK cannot leave the open session out, and it puts the address into the URL
 //   without encoding it;
 // - `POST auth` without the open session from the start (`withoutSession`);
-// - `POST auth` with the key of a pending invite (`inviteKey`, DFXswiss/backend#6886).
+// - `POST auth` with the key of a pending invite (`inviteKey`, DFXswiss/backend#6886);
+// - `POST auth` that leaves the stored session as it is (`leavesSession`): the SDK's sign-in takes that option only
+//   together with an account.
 export function useSignInChallenge(): SignInChallengeInterface {
   const { call } = useApi();
   const { addressStatus, authenticate: sdkAuthenticate } = useAuth();
@@ -112,15 +127,21 @@ export function useSignInChallenge(): SignInChallengeInterface {
   // since the SDK writes the session's token into the one it is given. The repeats end as soon as the caller's sign-in
   // is no longer the current one (`isCurrent`).
   const getSignInfo = useCallback(
-    (address: string, withoutSession?: boolean, isCurrent?: () => boolean): Promise<SignInfo> =>
+    (
+      address: string,
+      withoutSession?: boolean,
+      isCurrent?: () => boolean,
+      leavesSession?: boolean,
+      onFailure?: (error: unknown) => void,
+    ): Promise<SignInfo> =>
       retriedRead(
         () =>
           call<SignInfo>({
             url: `auth/signMessage?address=${encodeURIComponent(address)}`,
             method: 'GET',
-            ...(withoutSession && WITHOUT_SESSION),
+            ...(withoutSession ? WITHOUT_SESSION : leavesSession ? LEAVES_SESSION : undefined),
           }),
-        { isCurrent },
+        { isCurrent, onFailure },
       ),
     [call],
   );
@@ -138,6 +159,8 @@ export function useSignInChallenge(): SignInChallengeInterface {
   // `addTo` adds the address to exactly the account the customer was shown, or fails (AddToAccountRefused): it goes with
   // that account's own token and id, only while that session is still open, and is never repeated without the session,
   // which would open a separate account.
+  // `leavesSession` sends the request of the SDK's own sign-in (the same address, body, session and repeat after a 409)
+  // and leaves the stored session as it is, whatever the answer.
   const authenticate = useCallback(
     (
       address: string,
@@ -153,8 +176,9 @@ export function useSignInChallenge(): SignInChallengeInterface {
       inviteKey?: string,
       withoutSession?: boolean,
       addTo?: AddToAccount,
+      leavesSession?: boolean,
     ): Promise<string> => {
-      if (!inviteKey && (addTo || !withoutSession)) {
+      if (!inviteKey && (addTo || !(withoutSession || leavesSession))) {
         const signIn = () =>
           sdkAuthenticate(
             address,
@@ -182,9 +206,7 @@ export function useSignInChallenge(): SignInChallengeInterface {
         walletType,
         recommendationCode,
         language,
-        challenge,
       };
-      if (inviteKey) data.inviteKey = inviteKey;
 
       // a numeric wallet is the wallet's id, any other one its name (as in the SDK)
       if (wallet) {
@@ -192,6 +214,10 @@ export function useSignInChallenge(): SignInChallengeInterface {
         if (isNaN(walletId)) data.wallet = wallet;
         else data.walletId = walletId;
       }
+
+      // as in the SDK: a challenge is sent only when there is one
+      if (challenge) data.challenge = challenge;
+      if (inviteKey) data.inviteKey = inviteKey;
 
       if (addTo) {
         const { accountId, token } = addTo;
@@ -202,9 +228,9 @@ export function useSignInChallenge(): SignInChallengeInterface {
         );
       }
 
-      const config: CallConfig = withoutSession
-        ? { url: 'auth', method: 'POST', data, token: false }
-        : { url: 'auth', method: 'POST', data };
+      const config: CallConfig = { url: 'auth', method: 'POST', data };
+      if (withoutSession) config.token = false;
+      if (leavesSession) config.skipAuthHandling = true;
 
       // like the SDK: a 409 for the current session is answered by a sign-in without it
       return call<SignIn>(config)

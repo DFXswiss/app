@@ -33,6 +33,8 @@ export interface RetriedReadOptions {
   // false once the answer is no longer wanted (the page was left, a newer request replaced this one): nothing is asked
   // again, and the read ends with its last failure
   isCurrent?: () => boolean;
+  // told every failure of a try, also the ones after which the read is asked again
+  onFailure?: (error: unknown) => void;
 }
 
 // What was asked for a page, an input or a session that is gone reaches nobody: this promise stays open.
@@ -60,6 +62,7 @@ export async function retriedRead<T>(read: () => Promise<T>, options: RetriedRea
     try {
       return await read();
     } catch (error) {
+      options.onFailure?.(error);
       const delay = delays[attempt];
       if (delay === undefined || !isTransientFailure(error) || !wanted()) throw error;
       await wait(delay);

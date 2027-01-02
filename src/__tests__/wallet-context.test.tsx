@@ -124,13 +124,29 @@ jest.mock('../contexts/balance.context', () => ({
 jest.mock('../hooks/sign-in-challenge.hook', () => ({
   signsStaticMessage: jest.requireActual('../hooks/sign-in-challenge.hook').signsStaticMessage,
   useSignInChallenge: () => ({
-    getSignInfo: mockGetSignInfo,
+    getSignInfo: (...args: unknown[]) =>
+      Promise.resolve(mockGetSignInfo(...args)).catch(mockAnswered(!!args[1] || !!args[3])),
     // The app's own call sends every sign-in. One without a challenge, an invite key, "without the session" and an
     // account to add to sends the plain sign-in: the tests name that one mockAuthenticate, with its nine arguments.
     authenticate: (...args: unknown[]) =>
-      args.slice(9).some(Boolean) ? mockAuthenticateWithChallenge(...args) : mockAuthenticate(...args.slice(0, 9)),
+      Promise.resolve(
+        args.slice(9, 13).some(Boolean)
+          ? mockAuthenticateWithChallenge(...args)
+          : mockAuthenticate(...args.slice(0, 9)),
+      ).catch(mockAnswered(!!args[11] || !!args[12] || !!args[13])),
   }),
 }));
+
+// Like the `call` of the package: a request that was sent with the open session and answered 401 clears the stored
+// session, unless it was sent to leave the session as it is (or without a session, or for a named account).
+function mockAnswered(leavesSession: boolean): (error: unknown) => never {
+  return (error) => {
+    if (!leavesSession && (error as { statusCode?: number } | undefined)?.statusCode === 401) {
+      localStorage.removeItem('dfx.authenticationToken');
+    }
+    throw error;
+  };
+}
 
 // The restore of the chosen browser wallet has its own tests (injected-wallet-restore.hook.test.ts).
 const mockUseInjectedWalletRestore = jest.fn();
@@ -151,7 +167,8 @@ import { setInviteSwitches } from '../util/invite-switches';
 import { supportsBlockchain, useWalletContext, WalletContextProvider, WalletType } from '../contexts/wallet.context';
 import { prepareUrlLogin, takeReplacedSession } from '../util/url-login';
 import { leaveSignIn } from '../util/wallet-login/left-sign-in';
-import { WalletLoginErrorKind } from '../util/wallet-login/wallet-login-error';
+import { WalletLoginError, WalletLoginErrorKind } from '../util/wallet-login/wallet-login-error';
+import { WalletLoginPhase } from '../util/wallet-login/wallet-login-phase';
 
 const router = { navigate: mockNavigate } as unknown as Router;
 const SESSION_KEY = 'dfx.authenticationToken';
@@ -956,6 +973,9 @@ describe('WalletContextProvider public API', () => {
         KEY,
         // a sign-in that replaces no session sends the current one
         undefined,
+        undefined,
+        // and leaves the stored session as it is
+        true,
       );
       expect(mockUpdateSession).toHaveBeenCalledWith('challenge-session');
       expect(mockInviteRedeemed).toHaveBeenCalledWith(KEY);
@@ -1028,8 +1048,10 @@ describe('WalletContextProvider public API', () => {
       });
 
       expect(mockInviteRedeemed).not.toHaveBeenCalled();
-      // the passkey wallet keeps the DFX session that existed before the failed sign-in
-      expect(mockUpdateSession).toHaveBeenCalledWith('earlier-session');
+      // the passkey wallet keeps the DFX session that existed before the failed sign-in: nothing wrote or removed it
+      expect(mockUpdateSession).not.toHaveBeenCalled();
+      expect(mockLogout).not.toHaveBeenCalled();
+      expect(localStorage.getItem(SESSION_KEY)).toBe('earlier-session');
       localStorage.removeItem(SESSION_KEY);
     });
 
@@ -1084,7 +1106,13 @@ describe('WalletContextProvider public API', () => {
       await result.current.login(WalletType.LEDGER_BTC, 'address', Blockchain.BITCOIN, onSignMessage, 'key');
     });
 
-    expect(mockGetSignInfo).toHaveBeenCalledWith('address', undefined, expect.any(Function));
+    expect(mockGetSignInfo).toHaveBeenCalledWith(
+      'address',
+      undefined,
+      expect.any(Function),
+      true,
+      expect.any(Function),
+    );
     expect(onSignMessage).toHaveBeenCalledWith('address', 'sign this');
     expect(mockAuthenticateWithChallenge).not.toHaveBeenCalled();
     expect(mockAuthenticate).toHaveBeenCalledWith(
@@ -1259,6 +1287,9 @@ describe('WalletContextProvider public API', () => {
       undefined,
       // a sign-in that replaces no session sends the current one
       undefined,
+      undefined,
+      // and leaves the stored session as it is
+      true,
     );
     expect(mockAuthenticate).not.toHaveBeenCalled();
     expect(mockUpdateSession).toHaveBeenCalledWith('challenge-session');
@@ -1387,7 +1418,7 @@ describe('WalletContextProvider public API', () => {
 
       expect(mockAuthenticate).not.toHaveBeenCalled();
       expect(mockAuthenticateWithChallenge).toHaveBeenCalledTimes(1);
-      expect(mockAuthenticateWithChallenge.mock.calls[0].slice(11)).toEqual([false, addTo]);
+      expect(mockAuthenticateWithChallenge.mock.calls[0].slice(11)).toEqual([false, addTo, true]);
       expect(mockUpdateSession.mock.calls).toEqual([['challenge-session']]);
       expect(result.current.activeWallet).toBe(WalletType.PASSKEY);
     });
@@ -1717,7 +1748,7 @@ describe('a sign-in that is no longer the current one', () => {
     expect(mockReloadUser).toHaveBeenCalled();
   });
 
-  // The passkey wallet puts the session it began with back after a failure: not over a newer one.
+  // A failed sign-in of the passkey wallet writes no session: a newer one stays.
   it('puts no earlier session back over a newer one when the passkey wallet fails late', async () => {
     localStorage.setItem(SESSION_KEY, 'earlier-session');
     const { info, ended } = await begun(WalletType.PASSKEY);
@@ -1852,22 +1883,92 @@ describe('a sign-in that is no longer the current one', () => {
     expect(mockReloadUser).toHaveBeenCalled();
   });
 
-  // The SDK drops the session itself when the request of this very sign-in is answered 401 for it.
-  it('puts the earlier session back when its own request is answered 401', async () => {
-    localStorage.setItem(SESSION_KEY, 'earlier-session');
-    const { info, ended } = await begun(WalletType.PASSKEY);
+  // The session ended in another tab: only what the device stores changes, this tab shows nothing of it yet.
+  describe('once the session ended in another tab after it began', () => {
     const refused = Object.assign(new Error('Unauthorized'), { statusCode: 401 });
-    mockAuthenticate.mockImplementationOnce(async () => {
+
+    beforeEach(() => localStorage.setItem(SESSION_KEY, 'earlier-session'));
+
+    it('puts nothing back when the read of the sign message is then answered 401', async () => {
+      const { sign, info, ended, isCurrent } = await begun(WalletType.PASSKEY);
       localStorage.removeItem(SESSION_KEY);
-      throw refused;
+      expect(isCurrent()).toBe(false);
+
+      await act(async () => {
+        info.reject(refused);
+        expect(await ended).toBe(refused);
+      });
+
+      expect(sign).not.toHaveBeenCalled();
+      expect(mockUpdateSession).not.toHaveBeenCalled();
+      expect(mockLogout).not.toHaveBeenCalled();
+      expect(localStorage.getItem(SESSION_KEY)).toBeNull();
     });
 
-    await act(async () => {
-      info.resolve({ message: 'sign this' });
-      expect(await ended).toBe(refused);
+    it('puts nothing back when the sign-in is then answered 401', async () => {
+      const { info, ended } = await begun(WalletType.PASSKEY);
+      const session = later<string>();
+      mockAuthenticate.mockReturnValueOnce(session.promise);
+      await act(async () => info.resolve({ message: 'sign this' }));
+      await waitFor(() => expect(mockAuthenticate).toHaveBeenCalledTimes(1));
+      localStorage.removeItem(SESSION_KEY);
+
+      await act(async () => {
+        session.reject(refused);
+        expect(await ended).toBe(refused);
+      });
+
+      expect(mockUpdateSession).not.toHaveBeenCalled();
+      expect(mockLogout).not.toHaveBeenCalled();
+      expect(localStorage.getItem(SESSION_KEY)).toBeNull();
+    });
+  });
+
+  // The requests of a sign-in leave the stored session as it is: a 401 of one of them removes nothing, so the passkey
+  // wallet keeps its session and stays open.
+  describe('of the passkey wallet whose request is answered 401', () => {
+    const refused = Object.assign(new Error('Unauthorized'), { statusCode: 401 });
+    let removed: jest.SpyInstance;
+
+    beforeEach(() => {
+      localStorage.setItem(SESSION_KEY, 'earlier-session');
+      removed = jest.spyOn(Storage.prototype, 'removeItem');
+    });
+    afterEach(() => removed.mockRestore());
+
+    function expectSessionLeft(): void {
+      expect(removed).not.toHaveBeenCalledWith(SESSION_KEY);
+      expect(localStorage.getItem(SESSION_KEY)).toBe('earlier-session');
+      expect(mockUpdateSession).not.toHaveBeenCalled();
+      expect(mockLogout).not.toHaveBeenCalled();
+      expect(mockStoredWalletRemove).not.toHaveBeenCalled();
+    }
+
+    it('keeps the stored session at every moment when the read of the sign message is answered 401', async () => {
+      const { sign, info, ended } = await begun(WalletType.PASSKEY);
+      expect(mockGetSignInfo.mock.calls[0][3]).toBe(true);
+
+      await act(async () => {
+        info.reject(refused);
+        expect(await ended).toBe(refused);
+      });
+
+      expect(sign).not.toHaveBeenCalled();
+      expectSessionLeft();
     });
 
-    expect(mockUpdateSession.mock.calls).toEqual([['earlier-session']]);
+    it('keeps the stored session at every moment when the sign-in is answered 401', async () => {
+      const { sign, info, ended } = await begun(WalletType.PASSKEY);
+      mockAuthenticate.mockRejectedValueOnce(refused);
+
+      await act(async () => {
+        info.resolve({ message: 'sign this' });
+        expect(await ended).toBe(refused);
+      });
+
+      expect(sign).toHaveBeenCalledTimes(1);
+      expectSessionLeft();
+    });
   });
 
   it('logs out as before when the current sign-in fails', async () => {
@@ -2044,6 +2145,62 @@ describe('WalletContextProvider login guarded by steps', () => {
 
     expect(mockLogout).toHaveBeenCalledTimes(1);
     expect(mockStoredWalletRemove).toHaveBeenCalled();
+  });
+
+  describe('whose deadline ends the read of the sign message', () => {
+    function endedByDeadline(guard: ReturnType<typeof steps>) {
+      guard.value.run.mockImplementation(<T,>(_phase: string, task: () => Promise<T>) => {
+        task();
+        guard.end();
+        return Promise.reject(new WalletLoginError(WalletLoginErrorKind.TIMEOUT, WalletLoginPhase.CHALLENGE));
+      });
+    }
+
+    function signIn(login: unknown, guard: ReturnType<typeof steps>) {
+      return (login as (...args: unknown[]) => Promise<void>)(
+        WalletType.META_MASK,
+        '0xabc',
+        Blockchain.ETHEREUM,
+        jest.fn(),
+        undefined,
+        undefined,
+        false,
+        guard.value,
+      );
+    }
+
+    it('shows the failure of the read when a try of it failed before', async () => {
+      const guard = steps();
+      endedByDeadline(guard);
+      mockGetSignInfo.mockImplementation((...args: unknown[]) => {
+        (args[4] as (error: unknown) => void)({ statusCode: 0, message: 'no answer' });
+        return new Promise(() => undefined);
+      });
+      const { result } = await ready();
+
+      await act(async () => {
+        await expect(signIn(result.current.login, guard)).rejects.toMatchObject({
+          kind: WalletLoginErrorKind.UNREACHABLE,
+          phase: WalletLoginPhase.CHALLENGE,
+        });
+      });
+
+      expect(mockLogout).not.toHaveBeenCalled();
+    });
+
+    it('shows the deadline when no try of the read failed', async () => {
+      const guard = steps();
+      endedByDeadline(guard);
+      mockGetSignInfo.mockReturnValue(new Promise(() => undefined));
+      const { result } = await ready();
+
+      await act(async () => {
+        await expect(signIn(result.current.login, guard)).rejects.toMatchObject({
+          kind: WalletLoginErrorKind.TIMEOUT,
+          phase: WalletLoginPhase.CHALLENGE,
+        });
+      });
+    });
   });
 
   it('sets no wallet when the attempt ended right as its last step succeeded', async () => {

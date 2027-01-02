@@ -395,6 +395,9 @@ const FILE_EXCEPTIONS: Record<string, Record<string, Set<string>>> = {
     // whether DFX knows it (GET auth/signMessage and POST auth/addressStatus of the DFX API). No wallet data.
     'hooks/login-address.hook': new Set(['useLoginAddress']),
     'util/login-address.util': new Set(['AddToAccountRefused']),
+    // How that DFX login ended: the error of a sign-in that was no longer the current one, and its kind. A class and an
+    // enum; no request and no wallet data.
+    'util/wallet-login/wallet-login-error': new Set(['WalletLoginError', 'WalletLoginErrorKind']),
   },
 };
 

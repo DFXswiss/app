@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page, type Route } from './visual/fixt
 import { BTC, CHF, EUR } from './helpers/handbook-api-fixtures';
 import { expectPrimaryLook } from './helpers/passkey-spec';
 import { fulfillJson, openDesk, registerThroughGuidance } from './helpers/passkey-wallet';
+import { readRepeats } from './helpers/read-repeats';
 
 // Baselines of the passkey wallet's support pages (switch walletSupport, on in test.json, which this gate builds with):
 // the entry in the settings (and the FAQ row that a build with the switch off keeps), the list (loading, empty, failed,
@@ -583,11 +584,13 @@ test.describe('Passkey wallet support', () => {
     await page.route('**/v1/auth/signMessage*', (route) =>
       fulfillJson(route, { statusCode: 503, message: 'Service Unavailable' }, 503),
     );
+    // the fixed time of openWallet stays; the page's clock passes the waits of the repeated read
+    const passRepeats = await readRepeats(page, '/v1/auth/signMessage', true);
     await page.getByRole('button', { name: 'Settings' }).click();
     await page.getByRole('button', { name: /Contact support/ }).click();
-    await expect(region(page, 'Support').getByTestId('passkey-trade-dfx').getByRole('alert')).toContainText(
-      'DFX could not be reached',
-    );
+    const failure = region(page, 'Support').getByTestId('passkey-trade-dfx').getByRole('alert');
+    await passRepeats(failure);
+    await expect(failure).toContainText('DFX could not be reached');
     await shot(page, 'passkey-support-dfx-error.png');
   });
 });

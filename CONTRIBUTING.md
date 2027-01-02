@@ -2772,7 +2772,8 @@ in `passkey-support-switch.ts`, for the hosted test chain of
 `passkey-network-mode.ts`, and for the Bitcoin Onchain label of a local chain in `passkey-desk.tsx`), and
 `passkey-dfx-account.ts` what the DFX login and its history grant need (`useAuthContext`, `useSessionContext`,
 `WalletType`, `useWalletContext`, `useApi`, and for the account of a new wallet `useLoginAddress` and
-`AddToAccountRefused`). The hardware wallet screens (`passkey-hardware-*`) may also import the named exports of the
+`AddToAccountRefused`, and for a sign-in that ended because it was no longer the current one `WalletLoginError` and
+`WalletLoginErrorKind`). The hardware wallet screens (`passkey-hardware-*`) may also import the named exports of the
 device transport module `src/hardware/` (`openDeviceTransport`, `closeDeviceTransport`, `deviceError`,
 `DeviceTransportError`, `DEVICE_ERROR_TEXT`, `accountKey` and the platform check of `platform-support.ts`), and the
 wallet files read a feature switch through `FeatureFlags`. That module is device transport only: its signers open the
