@@ -253,19 +253,19 @@ export function checkEntry(file, doc, entry) {
 const isMinutes = (value) => value > 0 && Math.abs(value * 10 - Math.round(value * 10)) < 1e-9;
 
 // The errors of an entry's times: one per column it runs in, brackets only for deployment jobs.
-export function checkTimes(file, doc, entry, deployJobs = DEPLOY_JOBS[file] ?? []) {
+export function checkTimes(file, doc, entry, deployJobs = []) {
   const errors = [];
   const times = entry.times ?? {};
   const columns = columnsOf(entry);
   for (const column of columns) if (!(column in times)) errors.push(`${file} ${column}: no time`);
   for (const id of deployJobs) {
-    const job = doc?.jobs?.[id];
+    const job = doc.jobs[id];
     if (!job) errors.push(`${file}: the deployment job ${id} does not exist`);
     else if ((job.steps ?? []).some((step) => CHECK_COMMAND.test(String(step.run)))) {
       errors.push(`${file}: the job ${id} lints, tests or checks types, so it is no deployment job`);
     }
   }
-  const onlyDeploys = deployJobs.length > 0 && Object.keys(doc?.jobs ?? {}).every((id) => deployJobs.includes(id));
+  const onlyDeploys = deployJobs.length > 0 && Object.keys(doc.jobs).every((id) => deployJobs.includes(id));
   for (const [column, time] of Object.entries(times)) {
     if (!columns.includes(column)) errors.push(`${file} ${column}: a time, but nothing starts there`);
     if (time === null) continue;
