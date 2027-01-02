@@ -1773,6 +1773,8 @@ test.describe('Passkey wallet with wallet-api', () => {
 
     const done = page.getByTestId('passkey-send-done');
     await expect(done.getByRole('status')).toHaveText('Payment sent', { timeout: 60_000 });
+    // The browser title names the same outcome as the page.
+    await expect(page).toHaveTitle('Payment sent · DFX Web Wallet');
     await expect(done.getByText(shownAmount, { exact: true })).toBeVisible();
     await done.getByRole('button', { name: 'Copy transaction ID' }).click();
     await expect(done.getByTestId('passkey-send-copy-status')).toHaveText('Transaction ID copied');
@@ -2045,6 +2047,8 @@ test.describe('Passkey wallet with wallet-api', () => {
     await review.getByRole('button', { name: 'Confirm and send' }).click();
     const done = page.getByTestId('passkey-send-done');
     await expect(done.getByText('Payment sent, outcome open', { exact: true })).toBeVisible({ timeout: 90_000 });
+    // The browser title follows the page: it does not call an open outcome a sent payment.
+    await expect(page).toHaveTitle('Payment sent, outcome open · DFX Web Wallet');
     await expect(done.getByRole('alert')).toContainText('please do not pay again');
     await expect(page.getByText(/Nothing left your wallet|BroadcastRejected/)).toHaveCount(0);
     await expect(page.getByTestId('passkey-send-confirmed-error')).toHaveCount(0);

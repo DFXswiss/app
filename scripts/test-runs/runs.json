@@ -407,12 +407,15 @@
         "passkey-live",
         "passkey-offline",
         "passkey-pull-refresh",
+        "passkey-read-again",
         "passkey-receive-ask",
         "passkey-receive-code",
+        "passkey-swap",
         "passkey-tx-detail",
         "passkey-wallet",
         "wallet-buy",
-        "wallet-sell"
+        "wallet-sell",
+        "wallet-swap"
       ]
     },
     {
@@ -480,7 +483,8 @@
         "support",
         "template-",
         "ticket-note",
-        "transaction-document-error"
+        "transaction-document-error",
+        "vip-star"
       ]
     },
     {
@@ -581,11 +585,21 @@
     {
       "name": "e2e/lightning",
       "topics": ["passkey lightning"],
-      "files": ["passkey-open-crypto-pay.spec.ts", "pl-lightning-address.spec.ts", "spark-lightning.spec.ts"]
+      "files": [
+        "passkey-open-crypto-pay.spec.ts",
+        "passkey-swap.spec.ts",
+        "pl-lightning-address.spec.ts",
+        "spark-lightning.spec.ts"
+      ]
     },
     {
       "name": "e2e/master data",
-      "files": ["master-data-proof.spec.ts", "shared/master-data.spec.ts", "shared/preflight.spec.ts"]
+      "files": [
+        "master-data-browser-preflight.spec.ts",
+        "master-data-proof.spec.ts",
+        "shared/master-data.spec.ts",
+        "shared/preflight.spec.ts"
+      ]
     },
     {
       "name": "e2e/navigation",
@@ -942,7 +956,8 @@
         "wallet-buy-flow.spec.ts",
         "wallet-cancel.spec.ts",
         "wallet-glass-look.spec.ts",
-        "wallet-sell-flow.spec.ts"
+        "wallet-sell-flow.spec.ts",
+        "wallet-swap-flow.spec.ts"
       ]
     },
     {
@@ -1001,7 +1016,8 @@
         "support-issue-security-type.spec.ts",
         "support-issue-ticket-closed.spec.ts",
         "support-message-origin.spec.ts",
-        "support-staff-security-type.spec.ts"
+        "support-staff-security-type.spec.ts",
+        "support-vip-customer.spec.ts"
       ]
     },
     { "name": "visual/wallet support", "topics": ["wallet support"], "files": ["passkey-wallet-support.spec.ts"] }

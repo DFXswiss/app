@@ -35,8 +35,10 @@ to display what arrives without delay, restore a broken stream and fetch what it
 wallet-api's `GET /v1/wallet/events` for the DFX Web Wallet, the third named exception of the
 [Wallet client rule](#wallet-client-rule). On a reload the app has to order a fresh comparison from the API and show
 that it is running; the API has to accept the order and answer immediately, compare with the source outside the
-request, and deliver the result over the stream. No such call exists yet: today a reload reads only what the API stored
-last, which is a defect. This section loosens no other rule: the response times, the
+request, and deliver the result over the stream. The app does this for the Spark wallet only, and only with a
+wallet-api that has the call (`POST /v1/wallet/spark/refresh`, DFXswiss/wallet-api#444, named by
+`features.sparkRefresh` of its config). With an older wallet-api, and for everything else, a reload reads only what the
+API stored last, which is a defect. This section loosens no other rule: the response times, the
 [authority of the app](#the-app-holds-no-authority) and the list of allowed connections keep applying. That the stream
 stays open is required here; its response time is bound as the response-time rule of this repository defines it. Where
 another text of this repository describes an event that reaches the user through a timer or a poll, this section comes
@@ -939,30 +941,68 @@ build with the switch off has it.
   show the DFX Web Wallet tile in either position; every other wallet selection whose tile list holds `dfx-passkey-wallet` shows it as this switch says
   (`src/__tests__/home-screen.test.tsx`).
 - `walletLiveUpdates` (live updates of the open DFX Web Wallet): when it is off, the wallet sends no request to
-  `GET /v1/wallet/events` and loads nothing by itself on an event, on focus or when the tab shows again; it shows what it
-  loaded until the visitor reloads, as before. When it is on, the open wallet loads its data again in the background
-  when the window gets the focus or the tab becomes visible, and, while wallet-api's `GET /v1/wallet/config` answers
-  `features.liveUpdates: true` (DFXswiss/wallet-api#171), it reads wallet-api's event stream while the tab is visible
-  and loads on every event (`ready`, `changed`), with a load every 60 seconds only while the stream is down
+  `GET /v1/wallet/events`, and no event, no focus and no return of the tab starts the shared loads of the wallet (the
+  account with its outgoing payments, the history, the portfolio and the transaction pages). When it is on, the open
+  wallet runs these loads again in the background when the window gets the focus or the tab becomes visible, and, while
+  wallet-api's `GET /v1/wallet/config` answers `features.liveUpdates: true` (DFXswiss/wallet-api#171), it reads
+  wallet-api's event stream while the tab is visible and runs them on every event (`ready`, `changed`) except a `changed`
+  that names only the kind `spark`, with a load every 60 seconds only while the stream is down
   (`passkey-live.ts`, `src/util/wallet-event-stream.ts`, the third named exception of the
-  [Wallet client rule](#wallet-client-rule)). A background load keeps what the screens show until its answer is in and
-  shows no failure: one that cannot reach wallet-api does not start the offline view of `walletOfflineView` either,
-  so a sheet open on the desk stays (a load the visitor starts, such as Reload data, does), and one that succeeds ends
-  it. While the browser is offline none of this runs, so the offline view sends nothing: the stream
-  closes, no retry, poll or load starts, and back online the stream opens again and the screens load once. A config
+  [Wallet client rule](#wallet-client-rule)). A stream that worked for more than 30 seconds is opened again at once when
+  it ends. A shared background load keeps what the screens show until its answer is in and shows no failure: one that
+  cannot reach wallet-api does not start the offline view of `walletOfflineView` either, so a sheet open on the desk
+  stays (a load the visitor starts, such as Reload data, does), and one that succeeds ends it. While the browser is
+  offline the stream is closed and this switch starts no retry, poll or shared load; back online the stream opens again
+  and the screens load once. A config
   that cannot be read opens the stream at once, so that the page is never without events (a wallet-api with the feature
   off refuses it with 403), and is read again like a stream that failed (1 s, 2 s, 4 s ... up to 30 s, with jitter, only
   while the tab is visible and the browser online); its answer keeps the stream or, without `features.liveUpdates`, ends
   it. A config refused with 401 or 403 is not read again and opens no stream.
-  It has no route and no menu entry; `src/__tests__/passkey-live.test.tsx` tests both positions, and
+  The switch has no route and no menu entry; `src/__tests__/passkey-live.test.tsx` tests both positions, and
   `src/__tests__/passkey-desk.test.tsx`, `src/__tests__/passkey-tx-detail.test.tsx`,
   `src/__tests__/passkey-business-detail.test.tsx` and `src/__tests__/passkey-business-history.test.tsx` the background
-  loads. `e2e-stack/specs/passkey-wallet.spec.ts` shows a payment unconfirmed and then confirmed without a page reload.
+  loads, `src/__tests__/passkey-spark-live.test.tsx`, `src/__tests__/passkey-spark-package.test.tsx` and
+  `src/__tests__/passkey-spark-refresh.test.ts` the Spark part, and
+  `e2e/passkey-spark-live.spec.ts` records its time from the event to the screen.
+  `e2e-stack/specs/passkey-wallet.spec.ts` shows a payment unconfirmed and then confirmed without a page reload.
   Under the [hard rule on events](#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based) an open wallet
   that runs without the stream is a defect. The load every 60 seconds is a safety net that no page may depend on, and a
   change it finds before an event did is logged as a defect of the event path (point 6, `noteNews`). The background
   loads on focus and on the tab's return start before the config answers; its answer only opens or ends the stream and
-  drops no pending load.
+  drops no pending load. The timed reads of the Spark wallet that stand in for events do not yet meet point 6 of that
+  rule and are a defect under point 8: they run in place of the stream while there is none, so the user depends on them,
+  and no event they find is logged. These are the wallet every 15 seconds, an open invoice every 5 seconds, and the
+  state every second while a comparison runs.
+  The Spark wallet (`passkey-spark-live.ts`, `passkey-spark-refresh.ts`) follows the stream where there is one, and works
+  without it, so also with this switch off:
+  - Events: one that names the kind `spark` reads the Spark data without the debounce of the other kinds; so do `ready`
+    and a `changed` whose kinds cannot be read. One that names only `spark` reads nothing else.
+  - Periodic fallback: without an open stream (this switch off included), or with a wallet-api that does not answer
+    `features.sparkRefresh: true`, the wallet is read every 15 seconds while its Spark session runs, and an open invoice
+    every 5 seconds. The same holds, whatever the config said before, once the route of the comparison is missing (404)
+    or the state names no `refresh` (wallet-api was rolled back). With an open stream and a wallet-api that offers the
+    comparison, neither of these periodic reads runs.
+  - Timed reads that remain with an open stream: while the Spark session runs, a failed read of the wallet is repeated
+    after 1 second, then after twice the time before, up to 15 seconds, until one succeeds; the read of an open invoice
+    that did not arrive is repeated after 5 seconds; and an open invoice is read by the clock after its end, which no
+    event announces.
+  - Pages of the payments: a read of the wallet waits for the newest page only. An older page that was read to its end
+    before is answered at once from the memory of the open Spark session, moved by what the newest page brought, and
+    read again behind that answer, one request per page at a time; where it then says something else, the wallet is
+    read once more. A page never read to its end is waited for. Nothing of this is stored on the device.
+  - Failures: a read without an answer counts as failed after 15 seconds. A failed background read is not said; a first
+    read that failed and a failed action of the visitor are.
+  - Comparison with the Spark network (`POST /v1/wallet/spark/refresh`): it is there in both positions of this switch,
+    whenever the wallet has its Spark session and wallet-api offers it. It starts by itself when the Spark session starts
+    to run, and when the tab becomes visible or online while the session runs. Without an open stream the state alone is
+    read every second while the session runs, until the comparison has ended or is given up, except while the page is
+    hidden or offline; what the comparison brought is then read.
+  - Starts of a comparison: one the visitor asks for shares the comparison that runs or is already being asked for, and
+    is sent otherwise, however recent the last one is. Automatic starts are at least 10 seconds apart per account and
+    page, and with an open stream there is none while a comparison runs or within 10 seconds of the end of one the page
+    followed. This floor counts starts, not requests: a request answered with 409 is sent once more after 1 second. It
+    does not by itself keep the account within the limit wallet-api sets for all its devices, since every page has a
+    floor of its own and a comparison the visitor asks for has none.
 - `buyPriceEstimate` (price on the buy page while verification is required): when it is on and the account's quote is
   refused with a quote error that verification, personal data, a limit request, a recommendation or an email lifts
   (`ESTIMATE_QUOTE_ERRORS` in `src/hooks/buy-estimate.hook.ts`), the buy page still shows "You get about", the rate and
@@ -1545,9 +1585,10 @@ How the API signals availability today:
   switch the answer names as `true` is on; an absent `features` or switch (an older wallet-api), a config not loaded yet
   and a failed load are off.
 - DFX API: it has no general list of features. It signals availability through fields of the answers the app loads
-  anyway, and these are the forms that count: the `capabilities` of every UserV2 answer (`GET /v2/user`) and the
-  `permissions` of `GET support/:id`, read by fail-closed readers such as `src/util/realunit-capability.util.ts` and
-  `src/util/staff-action-capability.util.ts`, where a missing or malformed field grants nothing; and the data itself (a
+  anyway, and these are the forms that count: the `capabilities` of every UserV2 answer (`GET /v2/user`), the
+  `permissions` of `GET support/:id` and the `walletTypes` of `GET auth/signMessage`, read by fail-closed readers such
+  as `src/util/realunit-capability.util.ts`, `src/util/staff-action-capability.util.ts` and
+  `src/util/wallet-type-capability.util.ts`, where a missing or malformed field grants nothing; and the data itself (a
   KYC step the API hands out, an error code of a quote answer, review entries), where the app shows the feature only
   where the data carries it. A new feature of the DFX API that the app uses comes with such a field. A 404 is no signal:
   a route the API does not have or has switched off answers 404 (`e2e-stack/README.md`, "Switches"), which a call cannot
@@ -4773,6 +4814,35 @@ Enforced by tests:
   (with `walletReload` and `passwordWallet` on, `walletPasskeyOnOpen` off), and the unlock step of a fresh sign-in and the set
   step after a registration do not.
 
+## DESIGN.md is binding for every UI change
+
+[DESIGN.md](DESIGN.md) is the one source of the app's design: its values, its
+components with their states, its page patterns and its wording. This section
+says only what it binds; the design rules themselves stand there.
+
+- **A migrated page or component** follows it entirely. Which pages are migrated
+  says the column `status` of `docs/page-inventory.csv`: `done`, and `pilot` from
+  the pull request on that moves the page.
+- **Every other UI change** follows it for what it adds or changes, as far as the
+  present look of the page allows. It need not move the page, and it never takes
+  a migrated page or a shared component away from `DESIGN.md`.
+- **Renderings and pages with a look of their own** keep it: the widget, iframes,
+  RealUnit, the VipPartner and the WalletPartner dashboard and the others in
+  "Where this design applies" of `DESIGN.md`.
+- **A rule that is missing or does not fit** is changed in `DESIGN.md` first, in
+  the same pull request or an earlier one, and never solved in the page alone.
+- **Tokens are generated.** Change the value in `DESIGN.md`, run
+  `npm run design:tokens` and commit the result; never edit
+  `src/styles/design-tokens.css` or `tailwind.design-tokens.js` by hand.
+- **A new, moved or removed route** changes its row in
+  `docs/page-inventory.csv`, and a pull request that migrates a page changes its
+  status.
+
+The lint job enforces what a script can see: `npm run design:lint` (the format of
+`DESIGN.md` and the contrast of its colours), `npm run design:tokens:check` (the
+generated files are current) and `npm run design:pages` (every route has its
+row). Whether a page follows `DESIGN.md` is checked in review.
+
 ## Colours come from the Tailwind theme
 
 `tailwind.config.js` sets `theme.colors`, not `theme.extend.colors`, so it
@@ -4811,6 +4881,10 @@ its own.
   component `/wallet` shows as well takes a rule in that file instead, because a
   `dark:` variant would reach the light wallet.
 - A new light surface, dark text or line class needs its rule in that file.
+- Exception: a migrated page (see
+  [DESIGN.md is binding for every UI change](#designmd-is-binding-for-every-ui-change))
+  uses the generated tokens, whose dark values come from `DESIGN.md`. It needs
+  and gets no rule in that file and no `dark:` variant.
 - A design that stays light carries `data-dfx-theme="light"` on its root, as
   `/wallet` and the WalletPartner dashboard do; a chart there takes `alwaysLight`.
 - The widget is always light. Light mode never changes through these rules.

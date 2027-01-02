@@ -262,6 +262,7 @@ describe('PasskeyTxDetail', () => {
     it('has no bar without the glass design', async () => {
       await show(paying());
       await act(async () => void fireEvent.click(screen.getByRole('button', REOPEN)));
+      expect(mockReopened).toHaveBeenLastCalledWith(expect.objectContaining({ backAtTop: false }));
       expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Back' })).not.toBeInTheDocument();
       expect(screen.getByRole('main')).not.toHaveClass('passkey-tx-main');
@@ -287,6 +288,7 @@ describe('PasskeyTxDetail', () => {
       expect(reopen).toHaveFocus();
       await act(async () => void fireEvent.click(reopen));
       expect(screen.getByTestId('ocp')).toBeInTheDocument();
+      expect(mockReopened).toHaveBeenLastCalledWith(expect.objectContaining({ backAtTop: true }));
       expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(/^Send$/);
       // The pressed button is gone, so the focus is on the title.
       expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();

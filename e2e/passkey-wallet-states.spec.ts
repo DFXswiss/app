@@ -6987,6 +6987,8 @@ test.describe('Passkey OpenCryptoPay states', () => {
     await reopen.click();
     await expect(page.getByTestId('passkey-ocp-working')).toContainText('Its outcome is not known yet.');
     await expect(page.getByTestId('passkey-ocp-progress')).toHaveText('Checking the state of your payment…');
+    // One way back, at the top left.
+    await expect(page.getByRole('button', { name: 'Back', exact: true })).toHaveCount(1);
     await shot(page, 'passkey-tx-ocp-reading.png');
   });
 
