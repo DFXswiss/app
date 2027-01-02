@@ -251,6 +251,10 @@
     "refused": "net::ERR_CONNECTION_REFUSED",
     "text": "Add a further YubiKey"
   },
+  "/hardware-key/approve": {
+    "as": "Admin",
+    "text": "Approve your YubiKey for the dashboard"
+  },
   "/invoice": {
     "as": "guest",
     "text": "Create Invoice"
@@ -650,7 +654,8 @@
   },
   "/wallet/ultra": {
     "as": "wallet",
-    "text": "Choose your setup"
+    "text": "Choose your setup",
+    "refused": 404
   },
   "/wallet/wallets": {
     "as": "wallet",

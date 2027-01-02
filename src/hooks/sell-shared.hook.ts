@@ -24,16 +24,28 @@ import {
 } from '../components/home/wallet/passkey-session';
 import { isEvmAsset } from '../components/home/wallet-trade-kit/evm-trade';
 import {
+  endedNote,
   keptPaymentTxid,
+  paymentAlreadyOut,
   paymentCause,
   paymentFailure,
+  prepareEnded,
   submitFailureCode,
 } from '../components/home/wallet/passkey-submit';
 import { CloseType, useAppHandlingContext } from '../contexts/app-handling.context';
 import { AssetBalance } from '../contexts/balance.context';
 import { useSettingsContext } from '../contexts/settings.context';
 import { useWalletContext, WalletType } from '../contexts/wallet.context';
-import { SELL_FAILED_MANUAL, WALLET_SELL_FAILED } from '../util/sell-failure';
+import {
+  compareSale,
+  type SaleAnswer,
+  type SaleAsked,
+  salePrepareEnded,
+  SELL_FAILED_MANUAL,
+  type ShownSale,
+  shownSale,
+  WALLET_SELL_FAILED,
+} from '../util/sell-failure';
 import { useTxHelper } from './tx-helper.hook';
 import { isWalletChoiceRequiredError, WALLET_CHOICE_REQUIRED } from './wallets/injected-provider';
 
@@ -262,8 +274,9 @@ export function useSellLists(ownAccounts: boolean): SellLists {
 }
 
 // How a payment ended: it went through, it is kept for a resubmit, nothing was sent (a failure or the customer's
-// refusal), or the order was handed to the integrator's wallet.
-export type SellPaymentResult = 'done' | 'kept' | 'failed' | 'handoff';
+// refusal), the confirmed quote no longer holds and nothing was sent (onRequote), or the order was handed to the
+// integrator's wallet.
+export type SellPaymentResult = 'done' | 'kept' | 'failed' | 'requoted' | 'handoff';
 
 export interface SellPayment {
   // A payment runs (from the click on, also a resubmit).
@@ -273,9 +286,12 @@ export interface SellPayment {
   // A resubmit of the kept payment that failed without a submit code; the payment stays kept.
   keptError?: string;
   // Why the wallet sent nothing, when the cause is known: on the wallet's page wallet-api's sentence or the text of
-  // its code, on every page the browser wallet that must be chosen again.
+  // its code, on every page the browser wallet that must be chosen again and a payment that is out already.
   walletError?: string;
   setWalletError: (error: string | undefined) => void;
+  // While walletError says that the payment of this order is out already (paymentAlreadyOut): the page offers neither a
+  // second payment of it nor a transfer by hand. pay() refuses that order also after the page cleared walletError.
+  alreadyOut: boolean;
   // The sell went through: the order it paid and the payment's transaction.
   isTxDone: boolean;
   confirmedPaymentInfo?: Sell;
@@ -284,32 +300,56 @@ export interface SellPayment {
   // after its submit: the sale then stays done with an open outcome (sentNotFinal), and the form does not come back.
   sentPayment: ReturnType<typeof useSubmittedPayment>;
   // Pays the quote: keeps the payout currency on the bank account, then the wallet pays (or the integrator's wallet
-  // gets the order handed off, or the customer transfers by hand on the app's /sell).
-  pay: (paymentInfo: Sell, account: BankAccount | undefined, currency: Fiat | undefined) => Promise<SellPaymentResult>;
+  // gets the order handed off, or the customer transfers by hand on the app's /sell). `asked`: the side the quote was
+  // asked by, the quote's own amount when absent. `shown`: what the page shows at the click (shownSale); when absent the
+  // quote's own figures with this account and currency. The passkey wallet pays only an order that is exactly that.
+  pay: (
+    paymentInfo: Sell,
+    account: BankAccount | undefined,
+    currency: Fiat | undefined,
+    asked?: SaleAsked,
+    shown?: ShownSale,
+  ) => Promise<SellPaymentResult>;
   // Undefined while another resubmit runs.
   resubmitKept: (kept: KeptSellPayment) => Promise<SellPaymentResult | undefined>;
 }
 
 // The payment of a sell from the paying wallet. `wallet`: the passkey wallet's own page /wallet/sell, which never ends
 // in a manual transfer; its `onBusy` holds the wallet's Back while a payment runs or waits to be submitted again.
-// `setErrorMessage` shows the general failure on the screen.
-// `evm`: how the wallet's page pays an order of an EVM asset. Such an order never takes the way of the wallet's Bitcoin,
-// also without `evm`: it is refused then.
+// `setErrorMessage` shows the general failure on the screen. `onRequote`: the newest quote is not what the customer of the
+// passkey wallet was shown, and nothing was sent; `answer` says whether the screen shows it for a new confirmation or goes
+// back to its entry (compareSale). `onQuoteFailed`: the request for that quote failed and nothing was sent; the screen
+// shows the error as one of its own quote requests.
+// `externalTransactionId` goes with that quote as with the screen's own.
+// `evm`: how the wallet's page asks again for the quote of an order of an EVM asset (with the wallet's EVM address, to
+// which the DFX API binds such an order) and pays it. Such an order never takes the way of the wallet's Bitcoin, also
+// without `evm`: it is refused then.
 export function useSellPayment({
   wallet,
   onBusy,
   setErrorMessage,
+  onRequote,
+  onQuoteFailed,
+  externalTransactionId,
   evm,
 }: {
   wallet: boolean;
   onBusy?: (busy: boolean) => void;
   setErrorMessage: (message: string | undefined) => void;
-  evm?: { pay: (order: Sell) => Promise<string>; resubmit: (failure: unknown) => Promise<string> };
+  onRequote: (quote: Sell, answer: Exclude<SaleAnswer, 'same'>) => void;
+  onQuoteFailed: (error: ApiError) => void;
+  externalTransactionId?: string;
+  evm?: {
+    receive: (info: SellPaymentInfo) => Promise<Sell>;
+    pay: (order: Sell) => Promise<string>;
+    resubmit: (failure: unknown) => Promise<string>;
+  };
 }): SellPayment {
   const { translate } = useSettingsContext();
   const { handOff } = useAppHandlingContext();
   const { updateAccount } = useBankAccountContext();
   const { activeWallet } = useWalletContext();
+  const { receiveFor } = useSell();
   const { sendTransaction, resubmitTransaction, canSendTransaction } = useTxHelper();
 
   const [isProcessing, setIsProcessing] = useState(false);
@@ -330,7 +370,18 @@ export function useSellPayment({
   }
   const [keptError, setKeptError] = useState<string>();
   const [walletError, setWalletError] = useState<string>();
+  // The sentence of a payment that is out already; it counts only while the page shows it.
+  const [outSentence, setOutSentence] = useState<string>();
+  // The orders of the sale paid last: the confirmed one and each newer quote asked for at its confirmations. Once its
+  // payment is out, all of them are kept with the sentence for as long as the page is open: pay() refuses them, also when
+  // the page cleared the sentence meanwhile (Back and Continue with the same offer).
+  const saleOrders = useRef(new Set<number>());
+  const outOrders = useRef(new Map<number, string>());
   const resubmitting = useRef(false);
+
+  function followSale(orderId: number): void {
+    if (!saleOrders.current.has(orderId)) saleOrders.current = new Set([orderId]);
+  }
 
   // The wallet holds its Back while a payment runs, from the click on, and while a payment that may already be on its
   // way waits to be submitted again: leaving would drop it.
@@ -346,10 +397,31 @@ export function useSellPayment({
     return evm;
   }
 
+  // The payment of this order is out already (paymentAlreadyOut): the sentence on every page, never a manual transfer.
+  function showAlreadyOut(error: unknown): void {
+    const sentence = translate('screens/home', paymentFailure(error).text);
+    saleOrders.current.forEach((id) => outOrders.current.set(id, sentence));
+    showOutSentence(sentence);
+  }
+
+  function showOutSentence(sentence: string): void {
+    setOutSentence(sentence);
+    setWalletError(sentence);
+  }
+
+  // Whether the payment of this order is out already; then its sentence shows again and nothing may be sent.
+  function refusedAsOut(order: Sell): boolean {
+    const sentence = outOrders.current.get(order.id);
+    if (sentence !== undefined) showOutSentence(sentence);
+    return sentence !== undefined;
+  }
+
   // A payment wallet-api refused for good: its sentence on the wallet's page (walletError), the manual transfer on the
   // app's /sell.
   function showFinalFailure(error: unknown): void {
-    if (wallet) setWalletError(translate('screens/home', paymentFailure(error).text));
+    if (paymentAlreadyOut(error)) showAlreadyOut(error);
+    else if (wallet && prepareEnded(error)) setWalletError(salePrepareEnded(translate, endedNote(error)));
+    else if (wallet) setWalletError(translate('screens/home', paymentFailure(error).text));
     else setErrorMessage(translate('screens/sell', SELL_FAILED_MANUAL));
   }
 
@@ -358,6 +430,14 @@ export function useSellPayment({
   // text of the error's code; only an error without a known cause shows the general failure, which offers to try the
   // payment again. The app's /sell offers the manual transfer.
   function showPaymentFailure(error: unknown): void {
+    if (paymentAlreadyOut(error)) {
+      showAlreadyOut(error);
+      return;
+    }
+    if (wallet && prepareEnded(error)) {
+      setWalletError(salePrepareEnded(translate, endedNote(error)));
+      return;
+    }
     const cause = wallet ? paymentCause(error) : undefined;
     if (cause) setWalletError(translate('screens/home', cause));
     else setErrorMessage(translate('screens/sell', wallet ? WALLET_SELL_FAILED : SELL_FAILED_MANUAL));
@@ -376,6 +456,7 @@ export function useSellPayment({
     resubmitting.current = true;
     setIsProcessing(true);
     setKeptError(undefined);
+    followSale(kept.paymentInfo.id);
     try {
       const txId = await (evmOrder(kept.paymentInfo) ? evmRoute().resubmit : resubmitTransaction)(kept.failure);
       setKeptPayment(undefined);
@@ -392,7 +473,8 @@ export function useSellPayment({
         setKeptPayment({ ...kept, failure: error });
         return 'kept';
       } else {
-        // wallet-api refused it for good: nothing was sent, so the form comes back with wallet-api's sentence.
+        // wallet-api refused it for good: nothing was sent, or the payment was made by another version of it
+        // (alreadyOut). The form comes back with wallet-api's sentence.
         setKeptPayment(undefined);
         showFinalFailure(error);
         return 'failed';
@@ -430,12 +512,18 @@ export function useSellPayment({
   }, [arrivedTxid, isProcessing]);
 
   async function pay(
-    paymentInfo: Sell,
+    confirmed: Sell,
     account: BankAccount | undefined,
     currency: Fiat | undefined,
+    asked: SaleAsked = { amount: confirmed.amount },
+    shown: ShownSale = shownSale(confirmed, { account: account?.iban, currency: currency?.name }),
   ): Promise<SellPaymentResult> {
-    setIsProcessing(true);
+    // The order that is paid: the confirmed one, or for the passkey wallet the DFX API's newest quote of the same sale.
+    let paymentInfo = confirmed;
     setErrorMessage(undefined);
+    if (refusedAsOut(confirmed)) return 'failed';
+    followSale(confirmed.id);
+    setIsProcessing(true);
     setWalletError(undefined);
 
     try {
@@ -452,6 +540,35 @@ export function useSellPayment({
       if (canSendTransaction() && !activeWallet) {
         handOff({ type: CloseType.SELL, isComplete: false, sell: paymentInfo });
         return 'handoff';
+      }
+
+      if (activeWallet === WalletType.PASSKEY && canSendTransaction()) {
+        const { asset, currency: payout } = confirmed;
+        const iban = (account as BankAccount).iban;
+        const receive = evmOrder(confirmed) ? evmRoute().receive : receiveFor;
+        let newest: Sell;
+        try {
+          newest = await receive({
+            ...asked,
+            asset,
+            currency: payout,
+            iban,
+            externalTransactionId,
+            exactPrice: true,
+          });
+        } catch (error) {
+          // No payment was started: the DFX API's answer to the quote, never a failure of the wallet's payment.
+          onQuoteFailed(error as ApiError);
+          return 'failed';
+        }
+        if (refusedAsOut(newest)) return 'failed';
+        saleOrders.current.add(newest.id);
+        const answer = compareSale(newest, shown);
+        if (answer !== 'same') {
+          onRequote(newest, answer);
+          return 'requoted';
+        }
+        paymentInfo = newest;
       }
 
       if (canSendTransaction()) {
@@ -492,6 +609,7 @@ export function useSellPayment({
     keptError,
     walletError,
     setWalletError,
+    alreadyOut: outSentence !== undefined && walletError === outSentence,
     isTxDone,
     confirmedPaymentInfo,
     sellTxId,
