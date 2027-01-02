@@ -4586,9 +4586,10 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   `app-routes.test.tsx` checks the admin route's key.
 
   No case of the spec skips but the four approvals of a key registered on the dashboard (see `/hardware-key/approve`
-  below). Outside describe 'approval by an admin' the cases run on processes that force the API
-  switch `hardwareKeyAdminApproval` off (`LOC_HARDWARE_KEY_ADMIN_APPROVAL=off` in `e2e-stack/env/api.env`), so no
-  registration there waits for an approval;
+  below). Those four run on `api-approval`, where an approval is required: the key registered on the dashboard signs in
+  only after its owner approved it. Outside them and describe 'approval by an admin' the cases run on processes that
+  force the API switch `hardwareKeyAdminApproval` off (`LOC_HARDWARE_KEY_ADMIN_APPROVAL=off` in
+  `e2e-stack/env/api.env`), so no registration there waits for an approval;
   an Active key the harness plants is approved by default (`approvedAt` set, no admin of the run gave it), so it counts
   in both positions of the switch; a case that needs a planted Active key without approval plants it so (`approved`
   false); keys planted Pending, Revoked or Rejected carry none. Describe 'approval by an admin' covers the switch, on
@@ -4851,8 +4852,8 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
       that screen without offering a touch or asking a WebAuthn route, and the gate signs in by itself once the helper
       answers;
     - with the `api` service behind the page, the registration options answer, the registration from this page's origin
-      is refused with `HardwareKeyClientDataInvalid` (401) and stores nothing, the page says that it did not go through,
-      and the page opened again signs in through the helper once it runs. "Try again" on that screen offers the touch
+      is refused with `HardwareKeyClientDataInvalid` (401), whose message names the two origins that differ, and stores
+      nothing, the page says that it did not go through, and the page opened again signs in through the helper once it runs. "Try again" on that screen offers the touch
       again and does not ask the helper; the case does not press it.
 
   A pending session goes to the staff sign-in by itself (describe "pending session"): from the home page to the
@@ -4882,12 +4883,12 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   them need an API that serves the hardware-key routes. A green run does not prove:
   - the switch-off position as an environment file of the API would configure it: `api-switch-off` runs the `loc`
     file with only this switch turned off, so every other setting of those files is not exercised;
-  - the cases outside describe 'approval by an admin' with the API switch `hardwareKeyAdminApproval` as backend
+  - the cases outside describe 'approval by an admin' and the four approvals by the owner with the API switch `hardwareKeyAdminApproval` as backend
     `src/config/environments/loc.ts` sets it: every API process but `api-approval` turns it off
     (`LOC_HARDWARE_KEY_ADMIN_APPROVAL=off` in `e2e-stack/env/api.env`), and an Active key the harness plants is
     approved by default (`approvedAt` set, no admin of the run gave it), so the approval of those keys is a starting
     state, not a tested outcome (a case that needs a planted Active key without approval plants it so (`approved`
-    false); keys planted Pending, Revoked or Rejected carry none); only the approval cases on `api-approval` (the one
+    false); keys planted Pending, Revoked or Rejected carry none); only the approval cases on `api-approval`, by an admin and by the owner (the one
     process without that override) exercise the switch without the override, and none exercises it as the `dev`,
     `stg` or `prd` environment file of the API sets it;
   - which refusal a real API sends for a key that disappears: the case for the general refusal text of the admin page
