@@ -3639,6 +3639,8 @@
     "Which registration do you want to approve?": "Welche Registrierung möchtest du freigeben?",
     "Comparison code": "Vergleichscode",
     "Registered on {{created}}": "Registriert am {{created}}",
+    "You are signed in with this account:": "Du bist mit diesem Konto angemeldet:",
+    "DFX account {{account}}": "DFX-Konto {{account}}",
     "Back to the list": "Zurück zur Liste",
     "This is not available at the moment": "Das ist im Moment nicht verfügbar",
     "You cannot approve a YubiKey here yourself at the moment. If your new YubiKey waits for approval, ask a DFX administrator.": "Du kannst hier im Moment keinen YubiKey selbst freigeben. Wenn dein neuer YubiKey auf die Freigabe wartet, wende dich an einen DFX-Administrator.",

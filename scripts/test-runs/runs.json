@@ -586,7 +586,12 @@
     },
     {
       "name": "e2e/master data",
-      "files": ["master-data-proof.spec.ts", "shared/master-data.spec.ts", "shared/preflight.spec.ts"]
+      "files": [
+        "master-data-browser-preflight.spec.ts",
+        "master-data-proof.spec.ts",
+        "shared/master-data.spec.ts",
+        "shared/preflight.spec.ts"
+      ]
     },
     {
       "name": "e2e/navigation",

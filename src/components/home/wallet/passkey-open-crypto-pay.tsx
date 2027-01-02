@@ -235,6 +235,8 @@ type OpenCryptoPayProps = OpenCryptoPayTarget & {
   onSent: () => void;
   onBack: () => void;
   onDone: () => void;
+  // The page has its way back at the top left, so a step repeats it only as the second choice next to its confirmation.
+  backAtTop?: boolean;
 };
 
 // The frame of every step but the Lightning send, which has its own Back.
@@ -264,6 +266,7 @@ export default function PasskeyOpenCryptoPay({
   onSent,
   onBack,
   onDone,
+  backAtTop = false,
 }: OpenCryptoPayProps): JSX.Element {
   const { translate, locale } = useSettingsContext();
   const t = (key: string, values?: Record<string, string | number>) => translate('screens/home', key, values);
@@ -586,11 +589,12 @@ export default function PasskeyOpenCryptoPay({
     decide(false);
     onBack();
   };
-  const back = (
+  const declineReview = (
     <button type="button" className={QUIET} onClick={leave}>
       {t('Back')}
     </button>
   );
+  const back = backAtTop ? null : declineReview;
   const done = (
     <button type="button" className={PRIMARY} onClick={onDone}>
       {t('Done')}
@@ -782,7 +786,7 @@ export default function PasskeyOpenCryptoPay({
             {t('Confirm and send')}
           </button>
         )}
-        {back}
+        {declineReview}
       </Step>
     );
   }
