@@ -37,11 +37,15 @@ function translateWithTypes(ts, fileNames, options) {
     ts.forEachChild(node, (child) => void fields.push(...fieldsOf(child)));
     return fields;
   };
-  // What a file declares for others without an import: it is no module, or holds `declare global` or `declare module`.
+  // Others see what such a file declares without an import: it is no module, names one in `/// <reference>`, or holds
+  // `declare global`, `declare module` or `export as namespace`.
   const isGlobal = (source) =>
     !ts.isExternalModule(source) ||
+    source.typeReferenceDirectives.length + source.referencedFiles.length > 0 ||
     source.statements.some(
-      (node) => ts.isModuleDeclaration(node) && (ts.isStringLiteral(node.name) || node.name.text === 'global'),
+      (node) =>
+        ts.isNamespaceExportDeclaration(node) ||
+        (ts.isModuleDeclaration(node) && (ts.isStringLiteral(node.name) || node.name.text === 'global')),
     );
   const packages = new Set();
   const isNeeded = (file) => {
@@ -63,10 +67,14 @@ function translateWithTypes(ts, fileNames, options) {
   const checker = program.getTypeChecker();
 
   const sources = program.getSourceFiles().filter(({ fileName }) => !fileName.includes('/node_modules/'));
-  const errors = sources.flatMap((source) => [
-    ...program.getSyntacticDiagnostics(source),
-    ...program.getSemanticDiagnostics(source),
-  ]);
+  const errors = [
+    ...program.getOptionsDiagnostics(),
+    ...sources.flatMap((source) => [
+      ...program.getSyntacticDiagnostics(source),
+      ...program.getSemanticDiagnostics(source),
+    ]),
+    ...program.getGlobalDiagnostics(),
+  ];
   assert(!errors.length, ts.formatDiagnostics(errors, ts.createCompilerHost(options)));
 
   const codes = new Map();
@@ -77,7 +85,9 @@ function translateWithTypes(ts, fileNames, options) {
       const isKnown = checker.getTypeAtLocation(field).intrinsicName !== 'error';
       assert(isKnown, `${source.fileName}: cannot determine the type of ${field.name.getText()}`);
     }
-    if (fields.length) program.emit(source, (_, text) => codes.set(source.fileName, text));
+    if (!fields.length) continue;
+    program.emit(source, (_, text) => codes.set(source.fileName, text));
+    assert(codes.has(source.fileName), `${source.fileName}: TypeScript gives no code`);
   }
   return codes;
 }

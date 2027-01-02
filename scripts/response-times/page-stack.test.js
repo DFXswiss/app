@@ -92,7 +92,7 @@ test('the API is built with its assets and the types its decorated fields need',
 });
 
 // A backend whose classes note the types of their columns; `files` come in addition.
-function buildColumns(t, files) {
+function buildColumns(t, files, options = {}) {
   const compilerOptions = {
     module: 'commonjs',
     moduleResolution: 'node10',
@@ -103,6 +103,7 @@ function buildColumns(t, files) {
     isolatedModules: true,
     strict: false,
     skipLibCheck: true,
+    ...options,
   };
   const root = directoryWith(t, {
     'package.json': '{}',
@@ -205,10 +206,16 @@ test('a column gets the type of the full type check when its type is imported wi
       export {};
       declare global { interface HasId { id: string } interface Shared { a: string } type Flag = 1 | 2; }`,
     'src/main.ts': "import 'extension';",
-    'node_modules/extension/index.d.ts': 'export {}; declare global { type PackageText = string; }',
-    'src/script.ts': 'type GlobalText = string; interface Shared {}',
+    'node_modules/extension/index.d.ts': `
+      export {};
+      declare global { type PackageText = string; interface PackageShared { a: string } }`,
+    'src/reference.ts': '/// <reference types="referenced" />\nexport {};',
+    'node_modules/referenced/index.d.ts': 'type Referenced = string;',
+    'src/lib.d.ts': 'export as namespace Lib; export type Kind = string;',
+    'src/script.ts': 'type GlobalText = string; interface Shared {} interface PackageShared {}',
     'src/registry.ts': `
       export interface Registry {}
+      export type PackageKey = keyof PackageShared;
       export type RegistryKey = keyof Registry;
       export type SharedKey = keyof Shared;`,
     'src/extension.ts': `
@@ -217,7 +224,7 @@ test('a column gets the type of the full type check when its type is imported wi
     // Columns in a file no entity imports, beside an import the type check is told to pass over.
     'src/ledger.ts': `
       import { Column } from './column';
-      import type { RegistryKey, SharedKey } from './registry';
+      import type { PackageKey, RegistryKey, SharedKey } from './registry';
       import type { Level } from './types';
       import type { Id } from 'virtual:ids';
       // @ts-ignore
@@ -227,6 +234,9 @@ test('a column gets the type of the full type check when its type is imported wi
         @Column() flag: Flag;
         @Column() globalText: GlobalText;
         @Column() packageText: PackageText;
+        @Column() packageKey: PackageKey;
+        @Column() referenced: Referenced;
+        @Column() namespaced: Lib.Kind;
         @Column() registryKey: RegistryKey;
         @Column() sharedKey: SharedKey;
         @Column() ledgerLevel: Level;
@@ -270,14 +280,26 @@ test('a column gets the type of the full type check when its type is imported wi
     read: String,
     written: Number,
   });
-  const { id, flag, globalText, packageText, registryKey, sharedKey, ledgerLevel, both } = load('ledger.js');
-  assert.deepEqual([id, globalText, packageText, registryKey, sharedKey, both], Array(6).fill(String));
-  assert.deepEqual([flag, ledgerLevel], [Number, Number]);
+  const all = load('ledger.js');
+  const added = Object.fromEntries(Object.entries(all).filter(([name]) => name !== 'address' && !(name in types)));
+  assert.deepEqual(added, {
+    id: String,
+    flag: Number,
+    globalText: String,
+    packageText: String,
+    packageKey: String,
+    referenced: String,
+    namespaced: String,
+    registryKey: String,
+    sharedKey: String,
+    ledgerLevel: Number,
+    both: String,
+  });
 });
 
 test('a column whose type cannot be determined stops the build, which names what is missing', (t) => {
-  const buildWith = (field, lost, name = 'lost.ts', broken = '') =>
-    buildColumns(t, {
+  const buildWith = (field, lost, name = 'lost.ts', broken = '', options = {}) => {
+    const files = {
       'node_modules/broken/index.d.ts': broken,
       [`src/${name}`]: lost,
       'src/thing.entity.ts': `
@@ -287,7 +309,9 @@ test('a column whose type cannot be determined stops the build, which names what
         export class Thing {
           @Column() ${field}
         }`,
-    });
+    };
+    return buildColumns(t, files, options);
+  };
 
   const fields = [
     'lost: Lost;',
@@ -313,7 +337,12 @@ test('a column whose type cannot be determined stops the build, which names what
     () => buildWith('lost: Lost;', "export type { Lost } from 'broken';", 'lost.ts', declared),
     /thing\.entity\.ts: cannot determine the type of lost/,
   );
-  assert.throws(() => buildWith('lost: ;', 'export type Lost = string;'), /thing\.entity\.ts.*Type expected/);
+  const found = 'export type Lost = string;';
+  assert.throws(() => buildWith('lost: ;', found), /thing\.entity\.ts.*Type expected/);
+  assert.throws(
+    () => buildWith('lost: Lost;', found, 'lost.ts', '', { types: ['absent'], noEmitOnError: true }),
+    /Cannot find type definition file for 'absent'/,
+  );
 });
 
 test('the type of an imported name is read from what is there at run time', () => {
