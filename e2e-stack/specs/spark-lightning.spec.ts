@@ -23,7 +23,8 @@
  * the spark family or the network Lightning off it accepts the amount screen or a refusal. While the account of case 13
  * or 15 is off, that case scans nothing and proves only that this build offers no such account. Only the pinned wallet
  * package skips one of them: it can cancel (`CANCEL_SEND` below), so case 12 is skipped and cases 11 and 13 to 16 run.
- * Case 18 needs the spark family and runs in both positions of `sparkRefresh`. Cases 19 and 20 need the spark family only.
+ * Case 18 needs the spark family and runs in both positions of `sparkRefresh`. Cases 19 and 20 need the spark family and
+ * the network Lightning, whose invoices bring their payments, and are skipped without one of them.
  *
  * Owns no route: everything happens on /wallet, which auth.spec.ts claims (registry/auth-account.ts).
  *
@@ -92,8 +93,9 @@
  *    list). Against a wallet-api without the constant a timed read may show the payment, the reload says Data reloaded after it read what is stored, and the wallet never asks for a
  *    comparison. The case runs in both positions;
  * 19. "Show more" of the Lightning payments, clicked while the list is being read: the button says "Loading…" at once and
- *    the next page shows once that read ended. The wallet holds 21 payments of the faucet, one more than the first page;
- *    the reads are real ones, which go on to wallet-api only after the click. The desk lists the Lightning payments by
+ *    the next page is asked for once that read ended. Before that page answers, a new invoice starts another read, which
+ *    overtakes it: the page is asked for again and then shows. The wallet holds 21 payments of the faucet, one more than
+ *    the first page; the reads are real ones, which only go on to wallet-api later. The desk lists the Lightning payments by
  *    themselves only without the merged history, so the load of that history does not get through on this page;
  * 20. the same for a password session, an e-mail account; while `passwordWallet` or `emailPasswordLogin` is off, the case
  *    ends with the proof that the build offers no such account.
@@ -198,20 +200,22 @@ const SEND = /^\/v1\/wallet\/spark\/send\/[^/]+$/;
 const REFUSAL = /^\/v1\/wallet\/spark\/send\/[^/]+\/refusal$/;
 
 /**
- * Holds the `method` requests of `page` to the DEV build's API host whose path matches `path`, until `release` lets
- * them go on to wallet-api unchanged.
+ * Holds the `method` requests of `page` to the DEV build's API host whose path matches `path`, with `which` only those
+ * whose query it takes, until `release` lets them go on to wallet-api unchanged.
  */
 async function holdRequests(
   page: Page,
   method: string,
   path: RegExp,
+  which: (query: URLSearchParams) => boolean = () => true,
 ): Promise<{ held: () => number; release: () => Promise<void> }> {
   let held = 0;
   let open: () => void = () => undefined;
   const gate = new Promise<void>((resolve) => {
     open = resolve;
   });
-  const matches = (url: URL): boolean => url.hostname === HOSTED[SPARK_ENV].apiHost && path.test(url.pathname);
+  const matches = (url: URL): boolean =>
+    url.hostname === HOSTED[SPARK_ENV].apiHost && path.test(url.pathname) && which(url.searchParams);
   const hold = async (route: Route): Promise<void> => {
     if (route.request().method() === method) {
       held += 1;
@@ -310,6 +314,13 @@ async function featureOn(feature: string): Promise<boolean> {
 async function followFeature(feature: string): Promise<void> {
   const on = await featureOn(feature);
   test.skip(!on, `wallet-api in ${SPARK_ENV} has ${feature} off`);
+}
+
+/** Skips the case while wallet-api in DEV has the network Lightning off: it issues no invoice. Records the position. */
+async function followLightningNetwork(): Promise<void> {
+  const on = (await sparkConfig()).networks?.Lightning === true;
+  test.info().annotations.push({ type: 'switch', description: `wallet-api:networks.Lightning=${on ? 'on' : 'off'}` });
+  test.skip(!on, `wallet-api in ${SPARK_ENV} has the network Lightning off: there is no invoice to get payments by`);
 }
 
 /**
@@ -1605,10 +1616,12 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
 
   /**
    * A click on "Show more" while the wallet reads its Lightning payments is kept: the button says "Loading…" at once, and
-   * the next page is asked for and shows once the read ended. `openAccount` opens a new wallet on the page; it answers
-   * false where it proved that the build offers no such account, and the case ends there.
+   * the next page is asked for once the read ended. A read that starts before this page answers overtakes it; the page is
+   * asked for again and shows. `openAccount` opens a new wallet on the page; it answers false where it proved that the
+   * build offers no such account, and the case ends there.
    */
   async function keepsShowMoreClick(openAccount: (page: Page) => Promise<boolean>): Promise<void> {
+    await followLightningNetwork();
     // The look without glass, which has the form of the faucet's invoices.
     const { context, page } = await sparkPage(browser, true);
     extra.push(context);
@@ -1618,10 +1631,12 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
       (route) => route.abort(),
     );
     // The reads of the next page, counted when they start.
+    const PAYMENTS = /^\/v1\/wallet\/spark\/payments$/;
+    const isNextPage = (query: URLSearchParams): boolean => query.get('offset') === '20';
     let nextPages = 0;
     page.on('request', (request) => {
       const url = new URL(request.url());
-      if (url.pathname === '/v1/wallet/spark/payments' && url.searchParams.get('offset') === '20') nextPages += 1;
+      if (PAYMENTS.test(url.pathname) && isNextPage(url.searchParams)) nextPages += 1;
     });
     if (!(await openAccount(page))) return;
     await expect(sparkBalanceShown(page)).toBeVisible({ timeout: 120_000 });
@@ -1645,7 +1660,8 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     await expect(more).toHaveText('Show more');
 
     // Every wallet reads its payments when it gets an invoice. This one nobody pays; its reads wait for the click.
-    const reads = await holdRequests(page, 'GET', /^\/v1\/wallet\/spark\/payments$/);
+    const reads = await holdRequests(page, 'GET', PAYMENTS, (query) => !isNextPage(query));
+    const pages = await holdRequests(page, 'GET', PAYMENTS, isNextPage);
     await createSparkInvoice(page, '100', 'sats', 'not paid');
     await expect.poll(reads.held, { timeout: 30_000, intervals: [100] }).toBeGreaterThan(0);
     await leaveReceive(page);
@@ -1656,8 +1672,17 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     // The click waits for the read: a page asked for now would mean that the list was not being read any more.
     expect(nextPages).toBe(0);
     await reads.release();
+    await expect.poll(pages.held, { timeout: 30_000, intervals: [100] }).toBeGreaterThan(0);
+
+    // Before that page answers, another invoice starts a read of the list, which overtakes it: asked for again after it.
+    const overtaken = nextPages;
+    await createSparkInvoice(page, '100', 'sats', 'not paid either');
+    await expect.poll(() => nextPages, { timeout: 30_000, intervals: [100] }).toBeGreaterThan(overtaken);
+    await leaveReceive(page);
+    await expect(more).toHaveText('Loading…');
+    await expect(payments).toHaveCount(20);
+    await pages.release();
     await expect(payments).toHaveCount(21, { timeout: 30_000 });
-    expect(nextPages).toBeGreaterThan(0);
     // A read of exactly these 21 payments offers "Show more" again, so only the loading must have ended.
     await expect(more.filter({ hasText: 'Loading…' })).toHaveCount(0);
   }

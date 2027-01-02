@@ -8,7 +8,14 @@ import type {
 } from '@dfx.swiss/core';
 import type { SparkWalletInterface } from '@dfx.swiss/react';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { isLiveStreamOpen, subscribeLiveStream, subscribeSparkEvents, useLiveStreamOpen } from './passkey-live';
+import {
+  isLiveStreamOpen,
+  liveVersionPolled,
+  subscribeLiveStream,
+  subscribeLiveVersion,
+  subscribeSparkEvents,
+  useLiveStreamOpen,
+} from './passkey-live';
 import {
   readSparkIncoming,
   readSparkRefresh,
@@ -21,8 +28,9 @@ import {
 // The open Spark wallet follows wallet-api's events (passkey-live.ts, kind `spark`): each one is read at once, one read at
 // a time and one more after it for whatever arrived meanwhile. While the stream is open and wallet-api sends those events
 // (its constant `sparkRefresh`), no timer stands between an event and the screen. The timers here are the fallback only:
-// for a wallet-api without the events, while the stream is down, and to repeat a read that failed. The constant may be
-// from before wallet-api was rolled back: a missing route (404), or a state that names no `refresh`, tells that too.
+// for a wallet-api without the events, while the stream is down, and to repeat a read that failed. A wallet-api without
+// the events may still announce the same change by another kind (the portfolio, the history), so the wallet then reads
+// with every other live event as well. The constant may be from before wallet-api was rolled back: a missing route (404), or a state that names no `refresh`, tells that too.
 
 /** How often the wallet reads without events (an older wallet-api, or the stream is down), as before. */
 export const SPARK_FALLBACK_READ_MS = 15_000;
@@ -60,6 +68,8 @@ export interface SparkLink {
   subscribeOlder: (listener: () => void) => () => void;
   /** An older page of payments turned out to be another than the one the wallet was answered with: read it again. */
   subscribePayments: (listener: () => void) => () => void;
+  /** The payments read so far that follow `payment` in the list; undefined while no read said what follows it. */
+  paymentsAfter: (payment: WalletSparkPayment) => WalletSparkPayment[] | undefined;
 }
 
 function pageReads(): boolean {
@@ -303,6 +313,11 @@ export function linkSparkSession(session: SparkWalletSession, eventDriven: () =>
         paymentsListeners.delete(listener);
       };
     },
+    paymentsAfter: ({ id }) => {
+      const place = known.findIndex((payment) => payment.id === id);
+      const after = known.slice(place + 1);
+      return place >= 0 && (ended || after.length > 0) ? after : undefined;
+    },
   };
 }
 
@@ -394,14 +409,22 @@ export function useQuietSparkWallet(wallet: SparkWalletInterface): SparkWalletIn
   }, [wallet]);
 }
 
+// What wallet-api answered for the page behind the payments the list shows; undefined while it answered nothing.
+function answeredPage(link: SparkLink | undefined, items: WalletSparkPayment[]): WalletSparkPayment[] | undefined {
+  const last = items[items.length - 1];
+  return link && last && link.paymentsAfter(last);
+}
+
 /**
  * Keeps a click on "Show more" over the reads of the wallet, which every event starts at once. The package ignores
  * loadMorePayments() while it reads the list, and a read that starts while a page loads drops that page. So the page is
  * asked for once the read ended, and the list says that it loads until then. No read waits for a page. A page that does
  * not answer is asked for again only until SPARK_READ_DEADLINE_MS after the first request of the click: the reads by the
- * clock overtake it each time before its own deadline. Then the list says that it failed, until the user asks again.
+ * clock overtake it each time before its own deadline. Then the list says that it failed, until the user asks again. A
+ * page that did answer did not fail, however long the reads go on without a gap: `link` keeps it, the list shows it with
+ * the next end of a read, and it is asked for until the package has it too.
  */
-export function useKeptShowMore(wallet: SparkWalletInterface): SparkWalletInterface {
+export function useKeptShowMore(wallet: SparkWalletInterface, link: SparkLink | undefined): SparkWalletInterface {
   const [asked, setAsked] = useState(false);
   const [failed, setFailed] = useState(false);
   // When the page of the last click was asked for first; 0 until then.
@@ -413,7 +436,8 @@ export function useKeptShowMore(wallet: SparkWalletInterface): SparkWalletInterf
     if (payments.loading) {
       // The read under way started while a page loaded: the package drops that page.
       if (!payments.loadingMore || asked) return;
-      if (Date.now() - firstAsk.current < SPARK_READ_DEADLINE_MS) setAsked(true);
+      const waiting = Date.now() - firstAsk.current < SPARK_READ_DEADLINE_MS;
+      if (waiting || answeredPage(link, payments.items)) setAsked(true);
       else setFailed(true);
       return;
     }
@@ -421,7 +445,7 @@ export function useKeptShowMore(wallet: SparkWalletInterface): SparkWalletInterf
     setAsked(false);
     firstAsk.current = firstAsk.current || Date.now();
     void loadMorePayments();
-  }, [payments, asked]);
+  }, [link, payments, asked]);
 
   return useMemo(() => {
     const ask = async (): Promise<void> => {
@@ -430,9 +454,11 @@ export function useKeptShowMore(wallet: SparkWalletInterface): SparkWalletInterf
       setAsked(true);
     };
     const shown = failed ? { ...wallet.payments, errorCode: 'page_timeout' } : wallet.payments;
+    const loadingMore = asked || shown.loadingMore;
+    const items = loadingMore ? [...shown.items, ...(answeredPage(link, shown.items) ?? [])] : shown.items;
     return {
       ...wallet,
-      payments: asked ? { ...shown, loadingMore: true } : shown,
+      payments: { ...shown, items, loadingMore },
       loadMorePayments: ask,
       // "Try again" of the list reads the wallet: after such a failure it asks for the page too, behind that read.
       refresh: failed
@@ -442,7 +468,7 @@ export function useKeptShowMore(wallet: SparkWalletInterface): SparkWalletInterf
           }
         : wallet.refresh,
     };
-  }, [wallet, asked, failed]);
+  }, [wallet, link, asked, failed]);
 }
 
 export interface SparkLive {
@@ -482,6 +508,14 @@ export function useSparkLive(
 
   useEffect(() => (link ? subscribeSparkEvents(read) : undefined), [link, read]);
   useEffect(() => link?.subscribePayments(read), [link, read]);
+  // Without events of the kind `spark`, every other reason to load the open wallet is one to read this one too. The load
+  // by the clock while the stream is down is none: the read by the clock below comes more often.
+  useEffect(() => {
+    if (!link || offered) return undefined;
+    return subscribeLiveVersion(() => {
+      if (!liveVersionPolled()) read();
+    });
+  }, [link, offered, read]);
 
   useEffect(() => {
     if (!link || !offered) return undefined;

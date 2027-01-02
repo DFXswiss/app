@@ -1083,7 +1083,9 @@ wallet-api meldet jede Änderung der Spark-Wallet über den Ereignis-Stream der 
 Wartezeit und ohne die übrigen Daten der Wallet. Reisst der Stream ab, verbindet sie sich neu (nach einem Stream, der
 länger als 30 Sekunden lief, sofort) und liest beim ersten Ereignis des neuen Streams alles nach. Solange der Stream
 steht, liest kein Takt mit. Nur ohne Stream oder mit einer älteren wallet-api, die keine Spark-Ereignisse kennt, liest
-die Wallet alle 15 Sekunden und eine offene Rechnung alle 5 Sekunden. Eine ältere wallet-api erkennt sie an der
+die Wallet alle 15 Sekunden und eine offene Rechnung alle 5 Sekunden. Mit einer älteren wallet-api liest sie die
+Spark-Daten ausserdem bei jedem anderen Live-Ereignis und bei der Rückkehr in die App, denn eine Zahlung ändert dort
+auch das Portfolio oder den Verlauf. Eine ältere wallet-api erkennt sie an der
 Konfiguration, an der fehlenden Route des Abgleichs (404) und an einem Stand ohne `refresh`, also auch, wenn wallet-api
 bei offener Wallet auf eine ältere Version zurückgeht. Schlägt ein Lesen fehl, wiederholt sie es nach 1, 2, 4 bis 15
 Sekunden, ohne es zu melden; was sie zuletzt las, bleibt stehen. Ein Lesen ohne Antwort gilt nach 15 Sekunden als
@@ -1161,7 +1163,8 @@ Vor der ersten Antwort steht **Loading the Lightning payments…**, ohne Zahlung
 das erste Lesen fehl, steht **The Lightning payments could not be updated.** mit **Try again**; schlägt **Show more**
 fehl, steht dasselbe über den zuletzt gelesenen Einträgen. Ein späteres Lesen im Hintergrund, das fehlschlägt, meldet
 nichts: Die Einträge bleiben, und die Wallet liest von selbst erneut. Kann wallet-api ältere Zahlungen haben, lädt **Show more** die nächste Seite (**Loading…**, solange sie
-lädt oder auf ein laufendes Lesen wartet; ein Ereignis in dieser Zeit verwirft den Klick nicht). Läuft die Spark-Sitzung nicht und wurde noch nichts gelesen, fehlt der Abschnitt; **Lightning
+lädt oder auf ein laufendes Lesen wartet; ein Ereignis in dieser Zeit verwirft den Klick nicht, und eine Seite, die währenddessen ankam, zeigt
+sie nach dem nächsten Lesen). Läuft die Spark-Sitzung nicht und wurde noch nichts gelesen, fehlt der Abschnitt; **Lightning
 (Spark)** nennt dann den Grund, ausser beim Start und während einer Pause. Die Bilder heissen `passkey-spark-history-*`.
 
 Die Bilder dieser Zustände (`passkey-spark-home-*`, `passkey-spark-notice-*`, `passkey-spark-receive-*` unter «DFX Web
