@@ -23,10 +23,15 @@ export function followSwitch(name: string): boolean {
 
 /**
  * The same for a feature of wallet-api, recorded as `wallet-api:<name>`. `features` is what the wallet-api of the case
- * answers in GET /v1/wallet/config, never a copy; a feature it does not name is an error.
+ * answers in GET /v1/wallet/config, never a copy; a feature it does not name is an error, except with `absentIsOff`: for
+ * a constant that an older wallet-api does not name yet, and that the app then takes as off.
  */
-export function followWalletApiFeature(features: Readonly<Record<string, unknown>>, name: string): boolean {
-  const value = features[name];
+export function followWalletApiFeature(
+  features: Readonly<Record<string, unknown>>,
+  name: string,
+  { absentIsOff = false }: { absentIsOff?: boolean } = {},
+): boolean {
+  const value = features[name] ?? (absentIsOff ? false : undefined);
   if (typeof value !== 'boolean') throw new Error(`wallet-api names no feature ${name} in GET /v1/wallet/config`);
   return record(`wallet-api:${name}`, value);
 }
@@ -72,6 +77,29 @@ export async function followInviteSwitches(): Promise<{
   const invitation = read('invitation');
   const pendingInvite = read('pendingInvite');
   return { invitation, pending: invitation && pendingInvite, pendingInvite };
+}
+
+/**
+ * Whether the API process of the case lets staff approve a YubiKey they registered on the dashboard themselves:
+ * `keySelfApproval` of its GET /v1/auth/hardwareKey/status, read as the app reads it (only a literal true counts, an API
+ * without the field is off). Recorded as `api:keySelfApproval=on|off`.
+ */
+export function followSelfApproval(status: { keySelfApproval?: unknown }): boolean {
+  return record('api:keySelfApproval', status.keySelfApproval === true);
+}
+
+/**
+ * The wallet type the sign-in of the passkey wallet sends: `WebWallet` while the DFX API names it in `walletTypes` of
+ * GET /v1/auth/signMessage, else none, read as the app reads it (src/util/wallet-type-capability.util.ts: an API
+ * without the field names none). Recorded as `api:webWalletType=on|off`.
+ */
+export async function followWebWalletType(address: string): Promise<'WebWallet' | undefined> {
+  const base = (process.env.E2E_API_URL ?? 'http://api:3000').replace(/\/$/, '');
+  const response = await fetch(`${base}/v1/auth/signMessage?address=${encodeURIComponent(address)}`);
+  if (response.status !== 200) throw new Error(`GET /v1/auth/signMessage of the DFX API: HTTP ${response.status}`);
+  const { walletTypes } = (await response.json()) as { walletTypes?: unknown };
+  const named = Array.isArray(walletTypes) && walletTypes.includes('WebWallet');
+  return record('api:webWalletType', named) ? 'WebWallet' : undefined;
 }
 
 /**

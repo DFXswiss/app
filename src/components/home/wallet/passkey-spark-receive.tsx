@@ -16,8 +16,9 @@ import { DangerNotice, RECEIVE_TILE, ReceiveDeposit, TILE_ICON } from './passkey
 // shows it. Nothing is derived or decoded on the device: the Spark address is the one of wallet-api's answer, on the
 // network wallet-api runs on, and an amount or a description goes to wallet-api as the user typed it. The package
 // follows an invoice until wallet-api has stored its payment or it ran out (`paid`, `paidAt`, `invoiceExpiresAt`,
-// `expired` of `receiving`); this screen shows that. A payment to the Spark address shows in the Lightning balance
-// above the request, which the package reads again by itself.
+// `expired` of `receiving`); this screen shows that. A payment to the Spark address shows as incoming and then in the
+// Lightning balance above the request, both read on wallet-api's events (passkey-spark-live.ts); the glass design shows
+// no balance here, so the desk shows what is incoming below the page.
 
 export type SparkReceiveMethod = 'bolt11' | 'sparkAddress';
 const METHODS: SparkReceiveMethod[] = ['bolt11', 'sparkAddress'];

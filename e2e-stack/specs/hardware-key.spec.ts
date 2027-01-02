@@ -38,6 +38,15 @@
  * /hardware-key/add. A blocked staff user gets the blocked screen, and a signature the API refuses gets
  * its own screen.
  *
+ * /hardware-key/approve (the approval of a YubiKey registered on the dashboard) proves the session and then follows the
+ * signal keySelfApproval of this run's API, recorded on each case (api:keySelfApproval). Where the API offers the
+ * approval, three cases against api-approval register a YubiKey as the dashboard does
+ * (fixtures/hardware-key-dashboard.ts) and approve it on the page: with two touches after a helper that cannot sign the
+ * approval, with one touch in a session proven in the browser (this key is registered while the page is open and appears
+ * without a reload), and through a helper that signs it. The key is then approved by its owner, off the list and signs
+ * in. Where the API does not offer it, these three skip. The unproven role
+ * token of api-switch-off is led to the staff sign-in and back, or told that nothing is offered.
+ *
  * A pending session goes from every page to the staff sign-in by itself - from the home page, from /buy and from
  * /account - and the staff sign-in opens the page it wanted after the proof, or the staff home from the home page; no
  * page asks the API for another token with the pending one (POST /v1/user/change), which looped on DEV before
@@ -97,7 +106,7 @@
  * cancelled touch of an account with an approved WebAuthn credential only gets the plain cancelled screen with "Try
  * again" and that link, without that sentence, and a new browser credential next to an approved helper key waits and is not offered for a second registration; without the
  * helper, an account whose only key is revoked is offered the registration at once (no connection problem) and its new
- * YubiKey waits; with the switch off, a key without approval signs in at once. No case skips. See
+ * YubiKey waits; with the switch off, a key without approval signs in at once. No case but the three above skips. See
  * docs/test-architecture.md.
  *
  * The app's switch internalPages, in the position of the set of the run: while it is off, the sign-in cases run and land
@@ -118,7 +127,7 @@ import {
   test,
 } from './fixtures';
 import { cleanupCreatedData, createUser } from './fixtures/factories';
-import { followSwitch } from './fixtures/follow-switch';
+import { followSelfApproval, followSwitch } from './fixtures/follow-switch';
 import {
   createFakeHardwareKey,
   FakeHelperState,
@@ -136,6 +145,7 @@ import {
   useApprovalApi,
 } from './fixtures/hardware-key-approval';
 import { testChainAttestation } from './fixtures/hardware-key-attestation';
+import { registerOnDashboard, signInOnDashboard } from './fixtures/hardware-key-dashboard';
 import {
   controlPageFront,
   FakeYubiKey,
@@ -1932,6 +1942,185 @@ test.describe('Staff hardware-key login', () => {
       await expect(page.getByRole('heading', { name: 'Active keys' })).toBeVisible();
       await expect(page.locator(GATE_SCREEN)).toHaveCount(0);
     });
+  });
+
+  // The page follows the API's signal keySelfApproval in the position this API answers: without the signal it says so and
+  // calls none of the approval routes; with it, it lists the waiting keys of the account, here none
+  test('/hardware-key/approve proves the session first, then follows the signal of the API', async ({ page }) => {
+    const staff = await staffWithKey(page, 9440);
+    const approvalRequests: string[] = [];
+    page.on('request', (request) => {
+      const { pathname } = new URL(request.url());
+      if (request.method() !== 'OPTIONS' && pathname.includes('/auth/hardwareKey/selfApproval')) {
+        approvalRequests.push(`${request.method()} ${pathname}`);
+      }
+    });
+
+    await gotoWithSession(page, '/hardware-key/approve', staff.jwt);
+
+    await provenByHelper(page);
+    expect(staff.signed).toEqual(['login@api.dfx.swiss']);
+    await waitForPath(page, '/hardware-key/approve', 'the page stays after the proof');
+    const status = await apiGet<{ keySelfApproval?: unknown }>('auth/hardwareKey/status', {
+      jwt: (await authToken(page)) as string,
+    });
+    if (followSelfApproval(status)) {
+      await expect(page.getByRole('heading', { name: 'No registration waits for you' })).toBeVisible();
+      // one read of the list, then the open connection that keeps it current
+      await expect
+        .poll(() => approvalRequests)
+        .toEqual([
+          expect.stringMatching(/^GET .*\/auth\/hardwareKey\/selfApproval$/),
+          expect.stringMatching(/^GET .*\/auth\/hardwareKey\/selfApproval\/wait$/),
+        ]);
+    } else {
+      await expect(page.getByRole('heading', { name: 'This is not available at the moment' })).toBeVisible();
+      expect(approvalRequests).toEqual([]);
+    }
+  });
+
+  // A key registered on the dashboard (fixtures/hardware-key-dashboard.ts) counts only after its owner approved it here.
+  // Only an API that offers the approval can take one, so these cases skip on an API without it; the case above and the
+  // one of the unproven session below run in both positions
+  test.describe('approval of a YubiKey registered on the dashboard', () => {
+    const SECURE_APPROVE = `${PASSKEY_PAGE_ORIGIN}/hardware-key/approve?lang=en`;
+
+    /** Skips the case on an API that does not offer the approval, and records the position either way. */
+    async function needSelfApproval(jwt: string): Promise<void> {
+      const offered = followSelfApproval(await approvalStatus(jwt));
+      test.skip(!offered, 'the API of this run does not offer the approval by the owner (keySelfApproval)');
+    }
+
+    /** Chooses the registration by the code the dashboard showed, and starts the approval. */
+    async function approveByCode(page: Page, comparisonCode: string): Promise<void> {
+      await page.getByRole('radio', { name: new RegExp(comparisonCode) }).check({ timeout: 15000 });
+      await page.getByRole('button', { name: 'Approve this YubiKey' }).click();
+    }
+
+    /** The result on the page and at the API: approved by its owner, off the list, and good for a sign-in. */
+    async function expectApproved(page: Page, staff: { jwt: string; account: number }, id: number, key: FakeYubiKey) {
+      await expect(page.getByRole('heading', { name: 'Your YubiKey is approved' })).toBeVisible({ timeout: 15000 });
+      const stored = await queryOne<{ approvedAt: Date | null; approvedBy: number | null }>(
+        'SELECT "approvedAt" AS "approvedAt", "approvedBy" AS "approvedBy" FROM hardware_key WHERE id = $1',
+        [id],
+      );
+      expect(stored?.approvedAt).not.toBeNull();
+      expect(stored?.approvedBy).toBe(staff.account);
+
+      await page.reload();
+      await expect(page.getByRole('heading', { name: 'No registration waits for you' })).toBeVisible({
+        timeout: 15000,
+      });
+
+      const token = await signInOnDashboard(staff.jwt, key);
+      expect(tokenClaims(token)).toEqual(expect.objectContaining({ role: 'Compliance', hardwareKey: id }));
+    }
+
+    test('a session proven by a helper that cannot sign the approval approves with two touches', async ({ page }) => {
+      const staff = await staffWithKey(page, 9441);
+      await needSelfApproval(staff.jwt);
+      const own = new FakeYubiKey();
+      const ownId = await plantWebAuthnKey(staff.account, own);
+      const webAuthn = await serveFakeWebAuthn(page, own);
+      await useApprovalApi(page);
+      await ensurePasskeyPage();
+      const dashboardKey = new FakeYubiKey();
+      const { key, accessToken } = await registerOnDashboard(staff.jwt, dashboardKey);
+      expect(accessToken).toBeUndefined();
+
+      await gotoWithSession(page, SECURE_APPROVE, staff.jwt);
+      await approveByCode(page, key.comparisonCode);
+      await page.getByRole('button', { name: 'Confirm with two touches' }).click();
+
+      await expectApproved(page, staff, key.id, dashboardKey);
+      expect(staff.signed).toEqual(['login@api.dfx.swiss']);
+      expect(webAuthn.asserted).toEqual([own.id, own.id]);
+      expect(tokenClaims((await authToken(page)) as string).hardwareKey).toBe(ownId);
+    });
+
+    test('a key registered while the page is open appears by itself, and a session proven in the browser approves it with one touch', async ({
+      page,
+    }) => {
+      const staff = await loginStaff(9442);
+      await needSelfApproval(staff.jwt);
+      const own = new FakeYubiKey();
+      await plantWebAuthnKey(staff.account, own);
+      await serveFakeHelper(page, { key: createFakeHardwareKey(), mode: 'down' });
+      const webAuthn = await serveFakeWebAuthn(page, own);
+      await useApprovalApi(page);
+      await ensurePasskeyPage();
+
+      // the gate proves the session with the first touch, the approval takes one more
+      const connected = page.waitForResponse((response) => response.url().endsWith('/selfApproval/wait'));
+      await gotoWithSession(page, SECURE_APPROVE, staff.jwt);
+      await expect(page.getByRole('heading', { name: 'No registration waits for you' })).toBeVisible({
+        timeout: 15000,
+      });
+      expect((await connected).status()).toBe(200);
+      let listReads = 0;
+      page.on('request', (request) => {
+        if (request.method() === 'GET' && request.url().endsWith('/auth/hardwareKey/selfApproval')) listReads++;
+      });
+
+      // the open connection brings the key: no reload, no click and no further read of the list
+      const dashboardKey = new FakeYubiKey();
+      const { key } = await registerOnDashboard(staff.jwt, dashboardKey);
+      await expect(page.getByRole('radio', { name: new RegExp(key.comparisonCode) })).toBeVisible();
+      expect(listReads).toBe(0);
+      await approveByCode(page, key.comparisonCode);
+
+      await expectApproved(page, staff, key.id, dashboardKey);
+      expect(webAuthn.asserted).toEqual([own.id, own.id]);
+    });
+
+    test('a helper that signs the approval approves without a touch', async ({ page }) => {
+      const staff = await loginStaff(9443);
+      await needSelfApproval(staff.jwt);
+      const helperKey = createFakeHardwareKey();
+      await plantHardwareKey(staff.account, helperKey, 'Active');
+      const signed = await serveFakeHelper(page, {
+        key: helperKey,
+        mode: 'ok',
+        namespaces: ['login@api.dfx.swiss', 'enrollment@api.dfx.swiss', 'approval@api.dfx.swiss'],
+      });
+      await useApprovalApi(page);
+      const dashboardKey = new FakeYubiKey();
+      const { key } = await registerOnDashboard(staff.jwt, dashboardKey);
+
+      await gotoWithSession(page, '/hardware-key/approve', staff.jwt);
+      await approveByCode(page, key.comparisonCode);
+
+      await expectApproved(page, staff, key.id, dashboardKey);
+      expect(signed).toEqual(['login@api.dfx.swiss', 'approval@api.dfx.swiss']);
+    });
+  });
+
+  // api-switch-off asks no session for the proof, so the gate opens; the approval still takes a proven session only
+  test('/hardware-key/approve leads an unproven session to the staff sign-in and back', async ({ page }) => {
+    const { jwt, account } = await loginStaffSwitchOff(9444);
+    const key = createFakeHardwareKey();
+    const keyId = await plantHardwareKey(account, key, 'Active');
+    const signed = await serveFakeHelper(page, key);
+    await useSwitchOffApi(page);
+    const status = await switchOffStatus(jwt);
+    expect(status).toEqual(expect.objectContaining({ required: false, proven: false }));
+
+    await gotoWithSession(page, '/hardware-key/approve', jwt);
+
+    if (followSelfApproval(status)) {
+      await page.getByRole('button', { name: 'Sign in with your YubiKey' }).click({ timeout: 15000 });
+      await expect(page.getByRole('heading', { name: 'No registration waits for you' })).toBeVisible({
+        timeout: 15000,
+      });
+      await waitForPath(page, '/hardware-key/approve', 'the staff sign-in leads back to the approval');
+      expect(signed).toEqual(['login@api.dfx.swiss']);
+      expect(tokenClaims((await authToken(page)) as string).hardwareKey).toBe(keyId);
+    } else {
+      await expect(page.getByRole('heading', { name: 'This is not available at the moment' })).toBeVisible({
+        timeout: 15000,
+      });
+      expect(signed).toEqual([]);
+    }
   });
 
   test('/admin/hardware-keys is denied to a non-admin role', async ({ page }) => {
