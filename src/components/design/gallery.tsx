@@ -54,6 +54,10 @@ const COUNTRIES = [
   { value: 'IT', label: 'Italy', detail: 'European Union' },
   { value: 'LI', label: 'Liechtenstein' },
 ];
+const ACCOUNTS = [
+  { value: 'CHF', label: 'Main account', detail: IBAN },
+  { value: 'EUR', label: 'Second account', detail: 'DE89 3704 0044 0532 0130 00' },
+];
 const ACTIONS = [
   { label: 'Open', icon: ICONS.next, onPress: idle },
   { label: 'Copy', icon: ICONS.copy, onPress: idle },
@@ -89,7 +93,7 @@ const TICKETS: Ticket[] = [
   { id: 1040, name: 'Change of address', date: '28.12.2026', amount: '75.50' },
 ];
 const COLUMNS = [
-  { key: 'id', head: 'Ticket', cell: (row: Ticket) => row.id, sortable: true },
+  { key: 'id', head: 'Ticket', cell: (row: Ticket) => row.id, sortable: true, numeric: true },
   { key: 'state', head: 'State', cell: (row: Ticket) => row.state && <Badge tone={row.tone}>{row.state}</Badge> },
   { key: 'date', head: 'Date', cell: (row: Ticket) => row.date, sortable: true },
   { key: 'amount', head: 'Amount (CHF)', cell: (row: Ticket) => row.amount, numeric: true },
@@ -347,6 +351,13 @@ function RowParts(): JSX.Element {
             </UnfoldingRow>
           </Rows>
         </State>
+        <State name="With a select at its end">
+          <Rows>
+            <UnfoldingRow open title="Pay out">
+              <Select onCard label="Account" options={ACCOUNTS} value="CHF" onChange={idle} />
+            </UnfoldingRow>
+          </Rows>
+        </State>
         {forced(
           <Rows>
             <UnfoldingRow title="Details">
@@ -568,6 +579,7 @@ export function DesignGallery(): JSX.Element {
               <Button small kind="secondary">
                 Small
               </Button>
+              <Button kind="text">OK</Button>
               <IconButton label="Delete" icon={BIN} />
               <CopyButton name="Copy IBAN" text={IBAN} />
             </State>

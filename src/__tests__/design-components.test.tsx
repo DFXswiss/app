@@ -47,6 +47,7 @@ import {
   ValueRow,
   type Column,
 } from '../components/design';
+import { Modal } from '../components/modal';
 import { LayoutContextProvider } from '../contexts/layout.context';
 
 const pathOf = (element: Element) => element.querySelector('path')?.getAttribute('d');
@@ -197,6 +198,26 @@ describe('buttons', () => {
     expect(pathOf(button)).toBe(ICONS.add);
     fireEvent.click(button);
     expect(submit).toHaveBeenCalledTimes(1);
+  });
+
+  it('makes room for the spinner of a small button without an icon to replace', () => {
+    render(
+      <>
+        <Button small loading>
+          Search
+        </Button>
+        <Button small loading icon={ICONS.add}>
+          Add
+        </Button>
+        <Button small loading kind="text">
+          Reset
+        </Button>
+        <Button loading>Save</Button>
+        <Button small>Close</Button>
+      </>,
+    );
+    const withRoom = screen.getAllByRole('button').filter((button) => button.classList.contains('ds-button-room'));
+    expect(withRoom).toEqual([screen.getByRole('button', { name: 'Search' })]);
   });
 
   it('does nothing while it is disabled', () => {
@@ -388,6 +409,35 @@ describe('select', () => {
       expect(list()).toBeInTheDocument();
       fireEvent.blur(list(), { relatedTarget: screen.getByRole('button', { name: 'Elsewhere' }) });
       expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    } finally {
+      document.removeEventListener('keydown', outside);
+    }
+  });
+
+  it('closes alone with Escape from everywhere in it: its field, its list and its last entry', () => {
+    const outside = jest.fn();
+    document.addEventListener('keydown', outside);
+    try {
+      render(
+        <Select
+          label="Country"
+          options={OPTIONS}
+          onChange={jest.fn()}
+          action={{ label: 'Add country', onPress: jest.fn() }}
+        />,
+      );
+      for (const from of [field, list, () => screen.getByRole('button', { name: 'Add country' })]) {
+        fireEvent.click(field());
+        from().focus();
+        expect(list()).toBeInTheDocument();
+        key(from(), 'Escape');
+        expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+        expect(field()).toHaveFocus();
+      }
+      expect(outside).not.toHaveBeenCalled();
+      // Closed, the key belongs to the dialog around it.
+      key(field(), 'Escape');
+      expect(outside).toHaveBeenCalledTimes(1);
     } finally {
       document.removeEventListener('keydown', outside);
     }
@@ -649,6 +699,12 @@ describe('overflow menu', () => {
       expect(outside).toHaveBeenCalledTimes(1);
       expect(screen.queryByRole('menu')).not.toBeInTheDocument();
       expect(button()).toHaveFocus();
+      // Also from its button, where Shift and Tab lead.
+      fireEvent.click(button());
+      button().focus();
+      key(button(), 'Escape');
+      expect(outside).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     } finally {
       document.removeEventListener('keydown', outside);
     }
@@ -668,6 +724,18 @@ describe('overflow menu', () => {
     fireEvent.blur(item('Open'), { relatedTarget: item('Delete') });
     expect(screen.getByRole('menu')).toBeInTheDocument();
     fireEvent.blur(item('Open'));
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+  });
+
+  it('acts also where a pressed button takes no focus, as in Safari', () => {
+    const open = jest.fn();
+    render(<OverflowMenu label="Actions for CH93" actions={[{ label: 'Open', icon: ICONS.next, onPress: open }]} />);
+    fireEvent.click(button());
+    const action = item('Open');
+    // What Safari does with a press that is not held back: the menu loses the focus to nothing.
+    if (fireEvent.mouseDown(action)) fireEvent.blur(action);
+    fireEvent.click(action);
+    expect(open).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
   });
 
@@ -881,14 +949,109 @@ describe('sheet', () => {
     expect(document.body).toHaveFocus();
   });
 
-  it('cannot be left while it is busy, also where nothing in it takes the focus', () => {
+  it('cannot be left while it is busy, and has the focus also where nothing in it can be used', () => {
     render(<Around busy>It runs</Around>);
     const opener = open();
+    const content = screen.getByText('It runs');
     expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled();
-    expect(key(opener, 'Tab')).toBe(false);
-    key(opener, 'Escape');
+    // Not on the button behind it, which Enter would press.
+    expect(content).toHaveFocus();
+    expect(key(content, 'Tab')).toBe(false);
+    expect(content).toHaveFocus();
+    opener.focus();
+    expect(key(opener, 'Tab', { shiftKey: true })).toBe(false);
+    expect(content).toHaveFocus();
+    key(content, 'Escape');
     expect(close).not.toHaveBeenCalled();
     expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('names its layer and its surface for its look, has the close button first, and closes beside its surface', () => {
+    render(<Around>Text</Around>);
+    open();
+    const surface = screen.getByRole('dialog', { name: 'Delete it?' });
+    const layer = screen.getByTestId('modal-backdrop');
+    expect(layer).toHaveClass('ds-sheet');
+    expect(surface).toHaveClass('ds-sheet-surface');
+    expect(surface).toHaveAttribute('aria-modal', 'true');
+    // What design.css finds the header and the place of the surface by.
+    expect(layer.firstElementChild?.firstElementChild).toBe(surface);
+    const header = surface.firstElementChild?.firstElementChild as HTMLElement;
+    expect(header.firstElementChild).toBe(screen.getByRole('button', { name: 'Close' }));
+    expect(header.lastElementChild).toContainElement(screen.getByRole('heading', { name: 'Delete it?' }));
+    fireEvent.mouseDown(layer);
+    fireEvent.click(layer);
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the focus inside where its last elements take none', () => {
+    const radio = (name: string, label: string, more = {}) => (
+      <input type="radio" name={name} aria-label={label} onChange={jest.fn()} {...more} />
+    );
+    const form = (chosen: boolean) => (
+      <Around>
+        <input aria-label="Name" />
+        {radio('', 'Alone')}
+        {radio('period', 'Day')}
+        {radio('period', 'Week', { checked: chosen })}
+        {radio('period', 'Month')}
+        <div hidden>
+          <button>In a closed panel</button>
+        </div>
+        <button style={{ visibility: 'hidden' }}>Not visible</button>
+        <button disabled>Off</button>
+        <p tabIndex={-1}>After the last stop</p>
+      </Around>
+    );
+    const { rerender } = render(form(true));
+    open();
+    const first = screen.getByRole('button', { name: 'Close' });
+    const tab = (shiftKey = false) => key(document.activeElement as HTMLElement, 'Tab', { shiftKey });
+    expect(first).toHaveFocus();
+    expect(tab()).toBe(true);
+    expect(tab(true)).toBe(false);
+    expect(screen.getByRole('radio', { name: 'Week' })).toHaveFocus();
+    expect(tab(true)).toBe(true);
+    expect(tab()).toBe(false);
+    expect(first).toHaveFocus();
+    // From behind the last stop the way on leads to the first one, and the way back stays with the browser.
+    screen.getByText('After the last stop').focus();
+    expect(tab(true)).toBe(true);
+    expect(tab()).toBe(false);
+    expect(first).toHaveFocus();
+    // A group without a choice is entered at its first one, and a radio without a name is a group of its own.
+    rerender(form(false));
+    tab(true);
+    expect(screen.getByRole('radio', { name: 'Day' })).toHaveFocus();
+    screen.getByRole('radio', { name: 'Alone' }).focus();
+    expect(tab()).toBe(true);
+  });
+
+  it.each(['dialog', 'fullscreen'] as const)('leaves the focus to a %s that lies over it', (variant) => {
+    const root = { current: document.body as HTMLDivElement };
+    const tree = (second: boolean) => (
+      <LayoutContextProvider rootRef={root} modalRootRef={root} scrollRef={root}>
+        <Sheet isOpen title="Sheet" onClose={jest.fn()}>
+          Text
+        </Sheet>
+        <Modal isOpen={second} onClose={jest.fn()} variant={variant} label="Above" />
+      </LayoutContextProvider>
+    );
+    const observer = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = jest.fn(() => ({ observe: jest.fn(), disconnect: jest.fn() })) as never;
+    try {
+      const { rerender } = render(tree(false));
+      rerender(tree(true));
+      const above = within(screen.getByRole('dialog', { name: 'Above' })).getByRole('button', { name: 'Close' });
+      above.focus();
+      expect(key(above, 'Tab')).toBe(true);
+      expect(above).toHaveFocus();
+      rerender(tree(false));
+      expect(key(document.body, 'Tab')).toBe(false);
+      expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus();
+    } finally {
+      globalThis.ResizeObserver = observer;
+    }
   });
 });
 

@@ -1,12 +1,9 @@
 import type { JSX, ReactNode } from 'react';
-import { Icon } from '../../../design/icon';
-import { Pressable } from '../../../design/pressable';
-import { ListRow, type RowLook } from '../../../design/row';
-import { UnfoldingRow, type UnfoldingLook } from '../../../design/unfolding';
+import { LineIcon, Pressable, RowBlock, UnfoldingBlock, type RowLook, type UnfoldingLook } from './blocks';
 import { CopyGlyph } from './copy-glyph';
 
 // The parts of the glass wallet's pages: rows with an icon tile, folds and values with a copy control. Their markup and
-// their behaviour are those of src/components/design; here they get the class names of wallet-glass.css.
+// their behaviour are the blocks shared with src/components/design; here they get the class names of wallet-glass.css.
 
 const ROW: RowLook = {
   row: 'passkey-row',
@@ -28,7 +25,7 @@ const UNFOLDING: UnfoldingLook = {
 };
 
 export function GlassIcon({ path, className = 'h-6 w-6' }: { path: string; className?: string }): JSX.Element {
-  return <Icon path={path} className={className} />;
+  return <LineIcon path={path} className={className} />;
 }
 
 // One row of a white card: icon tile, title and a gray line. With onOpen the whole row is a button with a chevron; `end`
@@ -49,9 +46,9 @@ export function GlassRow({
   children?: ReactNode;
 }): JSX.Element {
   return (
-    <ListRow icon={icon} title={title} detail={sub} end={onOpen ? undefined : end} onPress={onOpen} look={ROW}>
+    <RowBlock icon={icon} title={title} detail={sub} end={onOpen ? undefined : end} onPress={onOpen} look={ROW}>
       {children}
-    </ListRow>
+    </RowBlock>
   );
 }
 
@@ -69,9 +66,9 @@ export function GlassDisclosure({
   children: ReactNode;
 }): JSX.Element {
   return (
-    <UnfoldingRow title={title} detail={sub} open={open} look={UNFOLDING}>
+    <UnfoldingBlock title={title} detail={sub} open={open} look={UNFOLDING}>
       {children}
-    </UnfoldingRow>
+    </UnfoldingBlock>
   );
 }
 
