@@ -11,7 +11,7 @@ interface HarnessProps {
   isOpen: boolean;
   onClose?: () => void;
   closable?: boolean;
-  variant?: 'fullscreen' | 'dialog';
+  variant?: 'fullscreen' | 'dialog' | 'sheet';
   attachRoot?: boolean;
   attachModalRoot?: boolean;
   className?: string;
@@ -142,15 +142,7 @@ describe('Modal', () => {
 
   it('renders a custom dialog, ignores surface clicks and closes from its backdrop', () => {
     const onClose = jest.fn();
-    render(
-      <Harness
-        isOpen
-        onClose={onClose}
-        variant="dialog"
-        className="custom-backdrop"
-        maxWidthClass="max-w-sm"
-      />,
-    );
+    render(<Harness isOpen onClose={onClose} variant="dialog" className="custom-backdrop" maxWidthClass="max-w-sm" />);
 
     const inside = screen.getByRole('button', { name: 'Inside' });
     const backdrop = inside.closest('.dfx-wallet-modal-backdrop');
@@ -310,6 +302,117 @@ describe('Modal', () => {
     view.rerender(<Tree second />);
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(outerClose).not.toHaveBeenCalled();
+  });
+
+  it('gives the sheet of DESIGN.md its own look, with the close control first, and closes it beside its surface', () => {
+    const onClose = jest.fn();
+    render(<Harness isOpen onClose={onClose} variant="sheet" label="Delete it?" title={<h2>Delete it?</h2>} />);
+    const surface = screen.getByRole('dialog', { name: 'Delete it?' });
+    const layer = screen.getByTestId('modal-backdrop');
+    expect(surface).toHaveAttribute('aria-modal', 'true');
+    expect(surface).toHaveAttribute('class', 'ds-sheet-surface');
+    expect(layer).toHaveAttribute('class', 'ds-sheet');
+    // No class of the other variants, which the shell look and the dark mode match.
+    expect(layer.innerHTML).not.toMatch(/dfx-|dfxBlue|bg-white/);
+    expect(surface.firstElementChild?.firstElementChild).toBe(screen.getByRole('button', { name: 'Close' }));
+    fireEvent.mouseDown(layer);
+    fireEvent.click(layer);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('moves the focus only for the sheet: into it, around in it, and back', () => {
+    const opener = document.body.appendChild(document.createElement('button'));
+    for (const variant of ['dialog', 'fullscreen'] as const) {
+      opener.focus();
+      const { unmount } = render(<Harness isOpen variant={variant} />);
+      expect(opener).toHaveFocus();
+      expect(fireEvent.keyDown(opener, { key: 'Tab' })).toBe(true);
+      unmount();
+    }
+
+    const { unmount } = render(<Harness isOpen variant="sheet" />);
+    const close = screen.getByRole('button', { name: 'Close' });
+    expect(close).toHaveFocus();
+    expect(fireEvent.keyDown(close, { key: 'Tab', shiftKey: true })).toBe(false);
+    expect(screen.getByRole('button', { name: 'Inside' })).toHaveFocus();
+    unmount();
+    expect(opener).toHaveFocus();
+    opener.remove();
+  });
+
+  it('keeps the focus in the sheet where its last elements take none', () => {
+    const rootRef: MutableRefObject<HTMLDivElement | null> = { current: null };
+    const radio = (name: string, label: string, more = {}) => (
+      <input type="radio" name={name} aria-label={label} onChange={jest.fn()} {...more} />
+    );
+    function Form({ chosen }: { chosen: boolean }): JSX.Element {
+      return (
+        <>
+          <div ref={rootRef} />
+          <LayoutContextProvider modalRootRef={rootRef} scrollRef={rootRef} rootRef={rootRef}>
+            <Modal isOpen onClose={jest.fn()} variant="sheet" label="Form">
+              <input aria-label="Name" />
+              {radio('', 'Alone')}
+              {radio('period', 'Day')}
+              {radio('period', 'Week', { checked: chosen })}
+              {radio('period', 'Month')}
+              <div hidden>
+                <button>In a closed panel</button>
+              </div>
+              <button style={{ visibility: 'hidden' }}>Not visible</button>
+              <button disabled>Off</button>
+              <p tabIndex={-1}>After the last stop</p>
+            </Modal>
+          </LayoutContextProvider>
+        </>
+      );
+    }
+    const view = render(<Form chosen />);
+    view.rerender(<Form chosen />);
+    const close = screen.getByRole('button', { name: 'Close' });
+    const tab = (shiftKey = false) =>
+      fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'Tab', shiftKey });
+    expect(close).toHaveFocus();
+    expect(tab()).toBe(true);
+    expect(tab(true)).toBe(false);
+    expect(screen.getByRole('radio', { name: 'Week' })).toHaveFocus();
+    expect(tab(true)).toBe(true);
+    expect(tab()).toBe(false);
+    expect(close).toHaveFocus();
+    // From behind the last stop the way on leads to the first one, and the way back stays with the browser.
+    const after = screen.getByText('After the last stop');
+    after.focus();
+    expect(tab(true)).toBe(true);
+    expect(tab()).toBe(false);
+    expect(close).toHaveFocus();
+    // A group without a choice is entered at its first one, and a radio without a name is a group of its own.
+    view.rerender(<Form chosen={false} />);
+    tab(true);
+    expect(screen.getByRole('radio', { name: 'Day' })).toHaveFocus();
+    screen.getByRole('radio', { name: 'Alone' }).focus();
+    expect(tab()).toBe(true);
+  });
+
+  it('leaves the focus to an overlay that lies over the sheet', () => {
+    const rootRef: MutableRefObject<HTMLDivElement | null> = { current: null };
+    const empty: MutableRefObject<HTMLDivElement | null> = { current: null };
+    function Tree({ second }: { second: boolean }): JSX.Element {
+      return (
+        <>
+          <div ref={rootRef} />
+          <LayoutContextProvider modalRootRef={empty} scrollRef={empty} rootRef={rootRef}>
+            <Modal isOpen onClose={jest.fn()} variant="sheet" label="Sheet" />
+            <Modal isOpen={second} onClose={jest.fn()} variant="dialog" label="Above" />
+          </LayoutContextProvider>
+        </>
+      );
+    }
+    const view = render(<Tree second={false} />);
+    view.rerender(<Tree second />);
+    const above = screen.getAllByRole('button', { name: 'Close' })[1];
+    above.focus();
+    expect(fireEvent.keyDown(above, { key: 'Tab' })).toBe(true);
+    expect(above).toHaveFocus();
   });
 
   it('keeps an open fullscreen modal at zero without an embedded modal root', () => {

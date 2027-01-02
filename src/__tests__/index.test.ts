@@ -24,6 +24,9 @@ jest.mock('@fontsource-variable/inter', () => {
   return {};
 });
 
+const mockShowDesignGallery = jest.fn();
+jest.mock('../util/design-gallery', () => ({ showDesignGallery: () => mockShowDesignGallery() }));
+
 describe('index', () => {
   beforeEach(() => {
     mockStartStandaloneApp.mockClear();
@@ -57,6 +60,36 @@ describe('index', () => {
     expect(mockStartStandaloneApp.mock.invocationCallOrder[0]).toBeLessThan(
       mockReportWebVitals.mock.invocationCallOrder[0],
     );
+  });
+
+  it('shows the gallery of the shared components only in a development build whose test asks for it', async () => {
+    const environment = process.env.NODE_ENV;
+    const start = async (mode: string) => {
+      Object.assign(process.env, { NODE_ENV: mode });
+      jest.isolateModules(() => {
+        require('../index');
+      });
+      await Promise.resolve();
+      await new Promise((resolve) => setTimeout(resolve));
+    };
+    Object.assign(window, { __dfxDesignGallery: true });
+    try {
+      await start('production');
+      expect(mockShowDesignGallery).not.toHaveBeenCalled();
+      expect(mockStartStandaloneApp).toHaveBeenCalledTimes(1);
+
+      await start('development');
+      expect(mockShowDesignGallery).toHaveBeenCalledTimes(1);
+      expect(mockStartStandaloneApp).toHaveBeenCalledTimes(1);
+
+      delete (window as { __dfxDesignGallery?: boolean }).__dfxDesignGallery;
+      await start('development');
+      expect(mockShowDesignGallery).toHaveBeenCalledTimes(1);
+      expect(mockStartStandaloneApp).toHaveBeenCalledTimes(2);
+    } finally {
+      delete (window as { __dfxDesignGallery?: boolean }).__dfxDesignGallery;
+      Object.assign(process.env, { NODE_ENV: environment });
+    }
   });
 
   it('loads the self-hosted Inter before the app starts', () => {
