@@ -377,8 +377,30 @@ one blue button is the next step. Nothing decorates.
 5. **Use what exists.** Take a component from this file. A new look needs a rule here first.
 
 Two kinds of pages exist. **Customer pages** have one narrow column. **Staff pages** (compliance, support, dashboard)
-use the width of the screen and a smaller base size, with the same colours, controls and states. Pages in a brand of
-their own (RealUnit, the WalletPartner dashboard) keep their look and do not follow this file.
+use the width of the screen and a smaller base size, with the same colours, controls and states.
+
+### Where this design applies
+
+Only in the standalone DFX app, and there on the pages that are migrated. `src/components/layout.tsx` already makes that
+decision as `usesWalletDesign`; no page or component makes one of its own.
+
+| Rendering                                                                             | Look                                            |
+| ------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| Standalone app, page migrated                                                         | This file                                       |
+| Standalone app, page not migrated yet                                                 | The shell look, unchanged                       |
+| Wallet area (`/wallet` and below)                                                     | Its own, by its own switch                      |
+| Widget, iframe, `borderless`, `headless=true`, redirect partner, a `mode` without DFX | What it has today                               |
+| RealUnit, `/partner`, WalletPartner dashboard, merchant payment links                 | What it has today: a brand or a tool of its own |
+
+- A screen that is shown in several of them keeps its present look in all but the first. `/buy` is one: the widget and
+  iframes show it, and so does `/wallet/buy`, where `usesWalletDesign` is true as well. So the condition is
+  `usesWalletDesign` **and** not the wallet area.
+- **The glass design** (`src/wallet-glass.css`, `.dfx-wallet-glass`) is the source of this file. It stays in the wallet.
+- **The shell look** (`src/wallet-design.css`, `.dfx-wallet-shell`, `data-dfx-wallet="standalone"`) is what a page has
+  until it is migrated. Most of its rules, and those of `src/styles/dark-mode.css`, match exact Tailwind classes such as
+  `.text-dfxBlue-800`.
+- **A migrated page** is built from tokens and shared components only. It uses none of the classes those two files match,
+  and its look does not depend on a rule of them. Nothing is added to either file for it.
 
 ## Colors
 
@@ -408,8 +430,9 @@ Use a colour by its role, never by its value. A component names one token, and t
 - Logos and coin or flag icons keep their own colours. A QR code is always black on white with a white margin.
 
 **Dark mode (derived).** The class `dark` on `html` selects `colors.dark`, and `data-dfx-theme="light"` on an element
-keeps that part light. The ground is the navy the app already uses. Depth comes from lighter surfaces, not from
-shadows. The wallet and the widget stay light.
+keeps that part light. Every colour has an explicit dark value, so a migrated page needs no remapped class and no
+`dark:` variant. The ground is the navy the app already uses. Depth comes from lighter surfaces,
+not from shadows. The wallet stays light, and the widget has no dark mode.
 
 **More contrast.** With `prefers-contrast: more` the values of `colors.light-contrast` and `colors.dark-contrast`
 replace those of the same name. Every card, field and button then gets a 1px `edge` border.
@@ -417,6 +440,17 @@ replace those of the same name. Every card, field and button then gets a 1px `ed
 **Contrast.** `contrast-pairs` lists every permitted pair of text or mark and ground, by its WCAG AA minimum: `text`
 4.5, `mark` 3. The check computes each pair in all four modes. A pair that is not listed is not used: add it there
 first.
+
+The look of today fails in these places. A migrated page does not take them over:
+
+| Today                                     | On white  | Instead                                                 |
+| ----------------------------------------- | --------- | ------------------------------------------------------- |
+| Secondary text `#9aa5b8`                  | about 2.5 | `secondary`                                             |
+| Error text `#f5516c`                      | about 3.3 | `danger-ink`                                            |
+| Line around a field `#dde5f0`             | about 1.3 | No line; the fill, and a label that is always visible   |
+| Focus ring `rgba(30, 110, 247, 0.3)`      | about 1.5 | `ink`, opaque                                           |
+| White on `#1e6ef7`                        | 4.5       | Allowed as `on-primary` on `primary`; never any lighter |
+| Plus and three-dots buttons of 20 to 22px | –         | 44px area                                               |
 
 ## Typography
 
@@ -589,9 +623,9 @@ White block for one subject: `surface`, radius `card`, padding `gutter`. A headi
 
 ### Text field
 
-Label above (`label`, `secondary`, 4px), field 52px high, radius `field`, 16px at the sides, `surface`. The value is
-`body` in `ink`; the placeholder is `secondary` and only an example, never the label. On a white
-card its fill is `ground` instead. The amount of an amount card is a bare field: no fill, `amount`.
+Label above (`label`, `secondary`, 4px), linked to its field with `htmlFor` and `id`; field 52px high, radius `field`,
+16px at the sides, `surface`. The value is `body` in `ink`; the placeholder is `secondary` and only an example, never the
+label. On a white card its fill is `ground` instead. The amount of an amount card is a bare field: no fill, `amount`.
 
 - **Hover:** unchanged. **Focus:** 2px `accent` line at the bottom edge inside the field, as well as the caret; with the
   keyboard also the ring.
@@ -624,7 +658,8 @@ for two to four short options that apply at once: currency, period, view. All pa
 
 - **Pressed:** the thumb moves at once (`fold`). **Hover:** underlined label on an unselected part.
 - **Disabled:** whole choice: `disabled` groove, `secondary` labels.
-- It is a radio group, or a tab list when it switches views. The pressing area is 44px high.
+- It is a radio group. When it switches views, as "Text / QR code" does, it is a tab list: `tablist`, `tab` with
+  `aria-selected` and `aria-controls`, `tabpanel`, and arrow keys between the tabs. The pressing area is 44px high.
 - **Loading/error** belong to what the choice changes, not to the choice.
 
 ### Switch and check box
@@ -645,12 +680,25 @@ Rows of one kind form one card. Row: 16px at the sides, at least 52px high, 72px
 - **Navigation row:** icon tile (40px, radius `field`, `ground`, 20px icon), 12px, title (`body`) and second line
   (`detail`, `secondary`), chevron at the right. The whole row is one link or button.
 - **Value row:** name at the left (`label`, `secondary`), value at the right (`body-strong`, or `code`), then a copy
-  button if it is to be used elsewhere. The value wraps under the name when both do not fit.
+  button if it is to be used elsewhere. Its accessible name says what it copies ("Copy IBAN"), and a live region says
+  "Copied". The value wraps under the name when both do not fit.
 - **Entry row** (transaction): icon tile, title, details, state in its colour with a word; amount at the right.
 - The one value the user must not miss gets a `ground` block with radius `inner` behind its row. At most one per card.
 - **Hover:** `hover`. **Pressed:** `pressed`. **Selected:** check at the right. **Disabled:** title in `secondary`, no
   chevron, and the second line says why. Rows without an action have no hover.
 - **Loading:** see Loading. **Error:** a notice in the card in place of the rows.
+
+### Overflow menu (derived)
+
+Three-dots icon button at the right end of a row, for two or more small actions on that row. One action alone is an icon
+button of its own. The button's name says whose menu it is ("Actions for CH93 …"), with `aria-haspopup="menu"` and
+`aria-expanded`.
+
+- It opens the menu of Select, aligned right, each action an icon and a verb; the destructive one is last, in
+  `danger-ink`, and leads to its confirmation.
+- Arrow keys move, Enter chooses, Escape or a press outside closes and returns the focus to the button.
+- **Hover/pressed:** options as in Select. **Disabled:** leave the action out. **Loading:** the menu closes and the row
+  shows the spinner in place of the button. **Error:** a notice in the card, below the row.
 
 ### Unfolding row
 
@@ -686,6 +734,14 @@ be pressed and always has words.
 
 For one short task or a confirmation that belongs to the page. What takes several steps is a page.
 
+| It is                                            | Build it as                                                                  |
+| ------------------------------------------------ | ---------------------------------------------------------------------------- |
+| A question or a short form over the page         | `Modal`, variant `dialog`, with a `label`                                    |
+| A list or form that takes the whole page's place | `Modal`, variant `fullscreen`, or a page with an address if it can be linked |
+| A list of options or actions at a control        | A menu (Select, Overflow menu), no dialog                                    |
+
+Never by hand: `src/__tests__/overlay-contract.test.ts` refuses a layer, a portal or `aria-modal` outside `Modal`.
+
 - Phone: sheet from the bottom, 8px from the edges. From 640px: centred, `column.page` wide. Ground `ground`, radius
   `sheet`, shadow `sheet`, page behind under `veil`. The height follows the content and ends 24px below the top edge of
   the screen; then the content scrolls and the header stays.
@@ -714,19 +770,25 @@ filled here. No picture. After a filter it says so and offers "Reset filters". E
 
 For staff pages, when columns are compared. On customer pages use rows.
 
-- Container `surface`, radius `inner`, scrolls sideways itself (`overflow-x: auto`, focusable, with a name).
-- Head: `label` in `secondary` on `surface`, 44px, a `line` below; it stays visible while scrolling. Cells: `detail`,
-  44px high, 12px at the sides. No zebra stripes and no vertical lines; a `line` between rows.
+- One shared component, no copied class string. Real elements: `table` with a name, `thead`, `tbody`, `th` with `scope`.
+- Container `surface`, radius `inner`, scrolls sideways itself: `overflow-x: auto`, `role="region"`, a name and
+  `tabindex="0"`, so the keyboard can scroll it.
+- Head: `label` in `secondary` on `surface`, 44px, a `line` below. It sticks only where the container has a limited
+  height and scrolls itself; otherwise it scrolls with the page. Cells: `detail`, 44px high, 12px at the sides. No zebra
+  stripes and no vertical lines; a `line` between rows.
 - Numbers, amounts and IDs align right with tabular digits; text and dates left. The unit is in the head. An empty value
   is "–".
 - Cells do not wrap, except names and comments, which take at most two lines and have the full text in the detail page.
-- Order of columns: what identifies the row, its state, date, amount, the rest. States are badges, yes and no are words.
+- Order of columns: what identifies the row, its state, date, amount, the rest. Every value is plain text, also a type, a
+  country or yes and no. A badge is only for a real status of the row, one that tells whether somebody has to act.
+  Moving a page to this design adds no emphasis it did not have.
 - **Sorting:** the head is a button with an arrow, and `aria-sort` names the order.
 - **Hover:** `hover`, only if the row opens something. **Pressed:** `pressed`. **Selected:** `selected` and a checked
   box. **Focus:** ring inside. The row opens by a link in its first cell, so the keyboard and a new tab work; a press
   elsewhere in the row does the same.
 - **Loading:** first time: head and one line "Loading …" over all columns; reload: rows stay, `aria-busy="true"`.
-  **Empty:** one line over all columns. **Error:** a notice above the table; old rows stay with their time.
+  **Empty:** one line over all columns. **Error:** a notice inside the container, between head and rows, with "Try
+  again"; old rows stay with their time. The container never disappears in any of them.
 - **Row action:** at most two icon buttons at the right end. More go to the detail page.
 
 ### Filters (derived)
@@ -772,14 +834,24 @@ scrolling alone.
 is marked. Groups get a heading. Errors stand at their fields; after submit the focus goes to the first one. Entered
 values survive an error, a step back and a reload of the session.
 
-**Settings.** Groups of rows under `label` headings. A setting that applies at once says "Saved" for 2 seconds in a live
-region beside it. What is destructive is the last group, closed, in an unfolding row.
+**Settings.** Groups of rows under `label` headings.
+
+- **Saved by itself:** a setting that applies at once says "Saved" beside it for 2 seconds, `detail` in `success-ink` with
+  a check, in a `role="status"` region that is there before the text comes. Never in the colour of an error. If saving
+  fails, the value goes back and a field error stays until the next try.
+- **Danger zone:** what is destructive is the last group, closed, in an unfolding row with a neutral heading. Inside, each
+  action is a row with a word on what is lost; it opens the confirmation with the danger button. Embedded in another
+  page, these actions are not offered, as today: a link opens the settings in a tab of their own.
+
+**Quote.** While a quote loads, the old one stays and is marked as not current. If it fails, one notice stands in its
+place with one action: the step that solves it ("Verify your identity", "Change the amount"), or "Try again". While there
+is no valid quote, the main action is off.
 
 **Review before submit.** A page "Check the …": amount card, receiver in `code` in full, one card with all fees and the
 total, then what happens when pressing, then a primary that names the act ("Confirm and send"). A value that is
 not final says so ("≈", and when it is set); if a final one changes, say so and ask again. Going back keeps the entries.
 
-**Payment information.** Amount on top, segmented choice "Details / QR code", an info notice with the one thing to do,
+**Payment information.** Amount on top, segmented choice "Text / QR code", an info notice with the one thing to do,
 value rows with copy buttons, the reference in the highlighted row, then the primary "I have transferred".
 
 **Success.** Centred: 80px circle `success-tint` with a `success-ink` check, what happened in `body-strong`, the amount,
