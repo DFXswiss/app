@@ -25,6 +25,7 @@ import {
   liveUpdatesOffered,
   liveVersionPolled,
   LOST_LIVE_EVENT,
+  noteLiveChange,
   noteNews,
   paymentNews,
   publishAssetChange,
@@ -510,6 +511,71 @@ describe('startLiveUpdates with the stream', () => {
     }
     expect(calls).toHaveLength(8);
     expect(refreshes).toHaveBeenCalledTimes(1);
+  });
+
+  // CONTRIBUTING.md, hard rule on events, point 6: the poll is only a safety net, and a change a screen finds with it
+  // is an event the stream lost. The version the poll raises alone is marked, so that such a change is logged.
+  describe('the version the safety poll raises', () => {
+    const lostEvents = (logged: jest.SpyInstance) =>
+      logged.mock.calls.filter(([text]) => String(text).includes('safety poll'));
+    // The stream fails, and the poll fires 60 s later.
+    async function pollOnce(): Promise<void> {
+      stop = startLiveUpdates('token', true);
+      await act(async () => {
+        lastCall().reject(new WalletStreamRefused(502, undefined));
+        await flush();
+      });
+      // The retries of the stream fail as well: it stays down.
+      mockOpenStream.mockImplementation(() => Promise.reject(new WalletStreamRefused(502, undefined)));
+      await advance(LIVE_FALLBACK_POLL_MS + LIVE_DEBOUNCE_MS);
+    }
+
+    it('is marked: a change found with it is logged as a lost event, naming the kind of data only', async () => {
+      const logged = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+      await pollOnce();
+      expect(refreshes).toHaveBeenCalledTimes(1);
+      noteLiveChange(getLiveVersion(), 'the balance');
+      expect(lostEvents(logged)).toEqual([
+        ['The safety poll of the open wallet found a change its event stream did not deliver: the balance.'],
+      ]);
+      // An older version is not the poll's.
+      noteLiveChange(getLiveVersion() - 1, 'the balance');
+      expect(lostEvents(logged)).toHaveLength(1);
+    });
+
+    it('is not marked when an event, a focus or a direct refresh raised the version', async () => {
+      const logged = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+      stop = startLiveUpdates('token', true);
+      lastCall().handlers.onOpen();
+      lastCall().handlers.onEvent({ event: 'changed' } as WalletStreamEvent);
+      await advance(LIVE_DEBOUNCE_MS);
+      noteLiveChange(getLiveVersion(), 'the balance');
+      window.dispatchEvent(new Event('focus'));
+      await advance(LIVE_DEBOUNCE_MS);
+      noteLiveChange(getLiveVersion(), 'the balance');
+      act(() => publishLiveVersion());
+      noteLiveChange(getLiveVersion(), 'the balance');
+      expect(refreshes).toHaveBeenCalledTimes(3);
+      expect(lostEvents(logged)).toHaveLength(0);
+    });
+
+    it('loses its mark with the next version, and when the focus asks during its debounce', async () => {
+      const logged = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+      await pollOnce();
+      const polled = getLiveVersion();
+      act(() => publishLiveVersion());
+      noteLiveChange(polled, 'the balance');
+      noteLiveChange(getLiveVersion(), 'the balance');
+      expect(lostEvents(logged)).toHaveLength(0);
+
+      // The next poll waits in its debounce when the window gets the focus: the person asked as well.
+      await advance(LIVE_FALLBACK_POLL_MS - LIVE_DEBOUNCE_MS);
+      window.dispatchEvent(new Event('focus'));
+      await advance(LIVE_DEBOUNCE_MS);
+      expect(getLiveVersion()).toBe(polled + 2);
+      noteLiveChange(getLiveVersion(), 'the balance');
+      expect(lostEvents(logged)).toHaveLength(0);
+    });
   });
 
   it('leaves the load every 60 s out of the pushed version, unless an event asks for the same load', async () => {

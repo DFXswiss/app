@@ -91,8 +91,13 @@
     },
     {
       "workflow": ".github/workflows/dev.yml",
+      "job": "lint",
+      "reason": "ESLint before the DEV deploy, on push to develop. The same command is the local job lint; here it only guards the deploy."
+    },
+    {
+      "workflow": ".github/workflows/dev.yml",
       "job": "build",
-      "reason": "Lint and both DEV builds (app and widget) for the deploy, on push to develop. Deploy pipeline, not local author CI."
+      "reason": "Both DEV builds (app and widget) for the deploy, on push to develop. Deploy pipeline, not local author CI."
     },
     {
       "workflow": ".github/workflows/dev.yml",
@@ -101,13 +106,23 @@
     },
     {
       "workflow": ".github/workflows/stg.yml",
+      "job": "lint",
+      "reason": "ESLint before the STG deploy, on push to staging. The same command is the local job lint; here it only guards the deploy."
+    },
+    {
+      "workflow": ".github/workflows/stg.yml",
       "job": "build",
-      "reason": "Lint and both STG builds (app and widget) for the deploy, on push to staging. Deploy pipeline, not local author CI."
+      "reason": "Both STG builds (app and widget) for the deploy, on push to staging. Deploy pipeline, not local author CI."
     },
     {
       "workflow": ".github/workflows/stg.yml",
       "job": "deploy",
       "reason": "Deploy to STG (Cloudflare Pages). Production/credentials path; not local author CI."
+    },
+    {
+      "workflow": ".github/workflows/stg.yml",
+      "job": "verify",
+      "reason": "Smoke test of the deployed staging site: a missing asset answers 404. It needs the deploy of the same run; not local author CI."
     },
     {
       "workflow": ".github/workflows/prd.yml",

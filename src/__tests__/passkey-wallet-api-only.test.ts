@@ -33,8 +33,11 @@ import { Api } from '../config/api';
 // the DFX API (`useApi`, POST historyGrant) for the read-only history credential, which it hands only to wallet-api
 // (the owner's order of 2026-12-08, wallet-api's docs/architecture-rule.md). The owner's order for the fiat balances
 // extends it to the orders of the EUR and CHF balances, which the page /wallet/fiat-balance places outside the wallet
-// files. Wallet data (balances, history, prices, fees, the blocklist), the EUR and CHF balances included, never comes
-// through the DFX API. Spark has no exception besides scan to pay: the Breez SDK is reported like any SDK with its own
+// files. The owner's decision of 2026-12-30 extends it to the swap through DFX: with that same login exactly
+// `PUT swap/paymentInfos`, without `includeTx`, and no other swap route of the DFX API (checked below, "the swap
+// through DFX"); for a swap into its Lightning balance the wallet signs in its Spark address at that login. Wallet data
+// (balances, history, prices, fees, the blocklist), the EUR and CHF balances included, never comes through the DFX API.
+// Spark has no exception besides scan to pay: the Breez SDK is reported like any SDK with its own
 // connections. The exception of scan to pay (owner decisions D1 and D2 of 2026-12-17, CONTRIBUTING.md "Wallet client
 // rule"): passkey-lnurl-direct.ts sends the device's own GETs of scan to pay with `fetch` (GLOBAL_EXCEPTIONS).
 
@@ -313,7 +316,7 @@ const ALLOWED_PACKAGES = new Set(['react', 'react-router-dom', 'bignumber.js', '
  * Per file: imports beyond ALLOWED_IMPORTS. `wallet-client.ts` builds the one WalletApi (with its DfxHttpClient on the
  * versioned API URL, checked below). `passkey-dfx-account.ts` is the named exception above: only the DFX login for buy
  * and sell, with the DFX session contexts and the app's wallet context for it, and `useApi` for the history credential
- * at that login. These names stay in their file: they may
+ * and the order of a swap at that login (DFX_API_CALLS below names every request). These names stay in their file: they may
  * not be re-exported, and in the file they may only be called, constructed or have a member read.
  */
 /**
@@ -413,6 +416,8 @@ const FILE_EXCEPTIONS: Record<string, Record<string, Set<string>>> = {
   'passkey-dfx-account.ts': {
     '@dfx.swiss/react': new Set(['useApi', 'useAuthContext', 'useSessionContext']),
     'contexts/wallet.context': new Set(['WalletType', 'useWalletContext']),
+    // The Spark address the DFX login knows the wallet by: a pure encoding of its public identity key, no connection.
+    '@dfx.swiss/wallet': new Set(['encodeSparkAddress']),
     // The same DFX login, for a wallet DFX does not know: whether the signed-in DFX account may take its address, and
     // whether DFX knows it (GET auth/signMessage and POST auth/addressStatus of the DFX API). No wallet data.
     'hooks/login-address.hook': new Set(['useLoginAddress']),
@@ -1336,6 +1341,208 @@ describe('wallet client rule: the adapter of the Waystone network', () => {
         '@dfx.swiss/waystone',
       );
     }
+  });
+});
+
+/** The page of the swap, outside the wallet files: it gets its one DFX call from the desk and makes none itself. */
+const SWAP_DIR = join(__dirname, '../components/home/wallet-swap');
+
+/** Every request the wallet may send to the DFX API, all in passkey-dfx-account.ts: method, URL and the body's fields. */
+const DFX_API_CALLS = [
+  'DELETE historyGrant/${id}',
+  // The two routes of the existing DFX login (the SDK's sign-in calls the same), beside the session of buy and sell: for
+  // a swap into the Lightning balance the wallet's Spark address signs in to the same DFX account.
+  'GET auth/signMessage?address=${encodeURIComponent(address)}',
+  'POST auth {address, signature}',
+  'POST historyGrant',
+  'PUT swap/paymentInfos {sourceAsset, targetAsset, amount, exactPrice}',
+];
+
+/** The values the page of the swap may import from the DFX packages: pure formatting and the codes of an answer. */
+const SWAP_PAGE_IMPORTS = new Set(['Utils', 'TransactionError', 'TransactionType']);
+
+/**
+ * The only texts of the wallet that name a swap route: the order at the DFX API and the wallet's own page. wallet-api's
+ * list of the assets is a method of WalletApi (`swapAssets`), so the app names no route for it.
+ */
+const SWAP_ROUTE_TEXTS: Record<string, string> = {
+  'passkey-dfx-account.ts': 'swap/paymentInfos',
+  // The wallet's own page.
+  'passkey-wallet-routes.ts': '${WALLET_ROOT}/swap',
+};
+
+function walk(node: ts.Node, visit: (node: ts.Node) => void): void {
+  visit(node);
+  ts.forEachChild(node, (child) => walk(child, visit));
+}
+
+const parse = (name: string, source: string): ts.SourceFile =>
+  ts.createSourceFile(name, source, ts.ScriptTarget.Latest, true, scriptKind(name));
+
+/** The text of a string or template, constants of the file written out; undefined for anything else. */
+function writtenText(node: ts.Expression, constants: ReadonlyMap<string, string>): string | undefined {
+  if (ts.isStringLiteralLike(node)) return node.text;
+  if (ts.isIdentifier(node)) return constants.get(node.text);
+  if (!ts.isTemplateExpression(node)) return undefined;
+  return node.templateSpans.reduce((text, { expression, literal }) => {
+    const known = writtenText(expression, constants);
+    return `${text}${known ?? `\${${expression.getText()}}`}${literal.text}`;
+  }, node.head.text);
+}
+
+/** Every use of `call` of useApi as `METHOD url {fields of the body}`; one the check cannot read is reported as such. */
+export function dfxApiCalls(name: string, source: string): string[] {
+  const file = parse(name, source);
+  const constants = new Map<string, string>();
+  const calls: string[] = [];
+  walk(file, (node) => {
+    if (!ts.isVariableDeclaration(node) || !ts.isIdentifier(node.name) || !node.initializer) return;
+    if (ts.isStringLiteralLike(node.initializer)) constants.set(node.name.text, node.initializer.text);
+  });
+  walk(file, (node) => {
+    if (!ts.isIdentifier(node) || node.text !== 'call' || ts.isBindingElement(node.parent)) return;
+    const { parent } = node;
+    const options = ts.isCallExpression(parent) && parent.expression === node ? parent.arguments[0] : undefined;
+    if (!options || !ts.isObjectLiteralExpression(options) || !options.properties.every(ts.isPropertyAssignment)) {
+      calls.push(`unreadable: ${parent.getText()}`);
+      return;
+    }
+    const field = (key: string) =>
+      options.properties.filter(ts.isPropertyAssignment).find((property) => property.name.getText() === key)
+        ?.initializer;
+    const url = field('url');
+    const method = field('method');
+    const data = field('data');
+    const body = !data
+      ? ''
+      : ts.isObjectLiteralExpression(data)
+        ? ` {${data.properties.map((property) => property.name?.getText() ?? property.getText()).join(', ')}}`
+        : ` ${data.getText()}`;
+    calls.push(
+      `${(method && writtenText(method, constants)) ?? 'unreadable'} ${(url && writtenText(url, constants)) ?? 'unreadable'}${body}`,
+    );
+  });
+  return calls.sort();
+}
+
+/** Texts that name a route with a segment `swap` (also inside a longer URL), beyond SWAP_ROUTE_TEXTS of the file. */
+export function swapRouteTexts(name: string, source: string): string[] {
+  const found: string[] = [];
+  walk(parse(name, source), (node) => {
+    if (!ts.isStringLiteralLike(node) && !ts.isTemplateExpression(node)) return;
+    const text = writtenText(node, new Map()) as string;
+    // `swap` alone is the name of the page or of an order's kind, `Swap` its label and `screens/swap` the scope of its
+    // translations; as a URL only `call` could use them (dfxApiCalls).
+    if (['swap', 'Swap', 'screens/swap'].includes(text) || !/(^|\/)swap([/?#]|$)/i.test(text)) return;
+    if (SWAP_ROUTE_TEXTS[name] !== text) found.push(`${name}: ${text}`);
+  });
+  return found;
+}
+
+/** What a file of the page of the swap may not do: load a client, a hook or another value of a DFX package, or send. */
+export function swapPageViolations(name: string, source: string): string[] {
+  const found: string[] = [];
+  walk(parse(name, source), (node) => {
+    if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
+      const from = node.moduleSpecifier.text;
+      const clause = node.importClause;
+      if (clause?.isTypeOnly || from.startsWith('.')) return;
+      if (!GOVERNED_PACKAGE.test(from)) {
+        if (!ALLOWED_PACKAGES.has(from)) found.push(`${name}: imports '${from}'`);
+        return;
+      }
+      const names = clause?.namedBindings;
+      if (!names || !ts.isNamedImports(names) || clause.name) {
+        found.push(`${name}: imports '${from}' as a whole`);
+        return;
+      }
+      for (const { isTypeOnly, propertyName, name: local } of names.elements) {
+        const imported = (propertyName ?? local).text;
+        if (!isTypeOnly && !SWAP_PAGE_IMPORTS.has(imported)) found.push(`${name}: uses ${imported} of '${from}'`);
+      }
+    } else if (ts.isIdentifier(node) && (NETWORK_GLOBALS.has(node.text) || node.text === 'includeTx')) {
+      found.push(`${name}: uses ${node.text}`);
+    }
+  });
+  return found;
+}
+
+describe('wallet client rule: the swap through DFX', () => {
+  const walletSource = (name: string) => readFileSync(join(WALLET_DIR, name), 'utf8');
+  const swapFiles = () => readdirSync(SWAP_DIR);
+  const swapSource = (name: string) => readFileSync(join(SWAP_DIR, name), 'utf8');
+
+  it('sends exactly the named requests to the DFX API', () => {
+    expect(dfxApiCalls('passkey-dfx-account.ts', walletSource('passkey-dfx-account.ts'))).toEqual(DFX_API_CALLS);
+  });
+
+  it('names no other swap route in the wallet files and in the page of the swap', () => {
+    expect(walletFiles().flatMap((name) => swapRouteTexts(name, walletSource(name)))).toEqual([]);
+    expect(swapFiles().flatMap((name) => swapRouteTexts(name, swapSource(name)))).toEqual([]);
+    // The named texts are there: the check reads them where it allows them.
+    for (const [name, text] of Object.entries(SWAP_ROUTE_TEXTS)) expect(walletSource(name)).toContain(text);
+  });
+
+  it('gives the page of the swap no DFX client, no hook of the DFX API and no request of its own', () => {
+    expect(swapFiles()).toEqual(expect.arrayContaining(['wallet-swap-page.tsx', 'wallet-swap-flow.tsx']));
+    expect(swapFiles().flatMap((name) => swapPageViolations(name, swapSource(name)))).toEqual([]);
+  });
+
+  it.each([
+    ["call({ url: 'auth/signUp', method: 'POST', data: { address } });", 'POST auth/signUp {address}'],
+    ["call({ url: 'auth', method: 'POST', data: { address, wallet } });", 'POST auth {address, wallet}'],
+    ["call({ url: 'swap/quote', method: 'PUT', data: { amount } });", 'PUT swap/quote {amount}'],
+    ["call({ url: 'swap/paymentInfos', method: 'PUT', data: request });", 'PUT swap/paymentInfos request'],
+    [
+      "const PATH = 'swap'; call({ url: `${PATH}/paymentInfos/${id}/confirm`, method: 'PUT' });",
+      'PUT swap/paymentInfos/${id}/confirm',
+    ],
+    ["call({ url: `swap/paymentInfos/${id}/tx`, method: 'GET' });", 'GET swap/paymentInfos/${id}/tx'],
+    ["call({ url: 'swap', method: 'GET' });", 'GET swap'],
+    ["call({ url: `swap/${id}/history`, method: 'GET' });", 'GET swap/${id}/history'],
+    [
+      "call({ url: 'swap/paymentInfos', method: 'PUT', data: { includeTx: true } });",
+      'PUT swap/paymentInfos {includeTx}',
+    ],
+    ["call({ url: 'swap/paymentInfos?includeTx=true', method: 'PUT' });", 'PUT swap/paymentInfos?includeTx=true'],
+    ['call({ url: path, method: verb });', 'unreadable unreadable'],
+    ['call({ ...options });', 'unreadable: call({ ...options })'],
+    ['call(options);', 'unreadable: call(options)'],
+    ['const send = call;', 'unreadable: send = call'],
+  ])('fails for another request of the DFX API: %s', (source, request) => {
+    expect(dfxApiCalls('a.ts', source)).toEqual([request]);
+    expect(DFX_API_CALLS).not.toContain(request);
+  });
+
+  it.each([
+    ["url: 'swap/quote'", 'swap/quote'],
+    ["url: 'swap/paymentInfos'", 'swap/paymentInfos'],
+    ["url: 'https://api.dfx.swiss/v1/swap'", 'https://api.dfx.swiss/v1/swap'],
+    ["url: 'v1/swap?id=1'", 'v1/swap?id=1'],
+    ['url: `swap/paymentInfos/${id}/confirm`', 'swap/paymentInfos/${id}/confirm'],
+    ['url: `${base}/swap/${id}`', '${base}/swap/${id}'],
+  ])('fails for another swap route in a wallet file: %s', (field, text) => {
+    expect(swapRouteTexts('passkey-swap.ts', `request({ ${field} });`)).toEqual([`passkey-swap.ts: ${text}`]);
+  });
+
+  it('allows a route text only in its own file, and the name of the page anywhere', () => {
+    expect(swapRouteTexts('passkey-dfx-account.ts', "const a = 'swap/paymentInfos';")).toEqual([]);
+    expect(swapRouteTexts('passkey-dfx-account.ts', "const a = 'wallet/swap/assets';")).toHaveLength(1);
+    expect(swapRouteTexts('passkey-desk.tsx', "openPage('swap'); import('./wallet-swap/wallet-swap-page');")).toEqual(
+      [],
+    );
+  });
+
+  it.each([
+    ["import { useSwap } from '@dfx.swiss/react';", "a.ts: uses useSwap of '@dfx.swiss/react'"],
+    ["import { useApi as api } from '@dfx.swiss/react';", "a.ts: uses useApi of '@dfx.swiss/react'"],
+    ["import * as dfx from '@dfx.swiss/react';", "a.ts: imports '@dfx.swiss/react' as a whole"],
+    ["import '@dfx.swiss/core';", "a.ts: imports '@dfx.swiss/core' as a whole"],
+    ["import axios from 'axios';", "a.ts: imports 'axios'"],
+    ['fetch(url);', 'a.ts: uses fetch'],
+    ['order({ includeTx: true });', 'a.ts: uses includeTx'],
+  ])('fails for a request of the page of the swap: %s', (source, violation) => {
+    expect(swapPageViolations('a.ts', source)).toEqual([violation]);
   });
 });
 

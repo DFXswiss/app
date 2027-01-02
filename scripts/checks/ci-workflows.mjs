@@ -54,10 +54,10 @@ export const RUN_LIMIT = 3;
 export const TOTAL_LIMIT = 10;
 
 // The jobs that carry out a deployment: the build of what is deployed, its publication and the rollout. A job that also
-// checks something is none. So the jobs that deploy STG, PRD and the handbook are missing here: each ends with a smoke
-// test.
+// checks something is none. So the jobs that deploy PRD and the handbook are missing here: each ends with a smoke test.
 export const DEPLOY_JOBS = {
-  'dev.yml': ['deploy'],
+  'dev.yml': ['build', 'deploy'],
+  'stg.yml': ['build', 'deploy'],
   'prd.yml': ['build-app', 'build-widget'],
 };
 // What a step that checks something runs, and how it is named.
@@ -83,8 +83,9 @@ const OFF = starts('', '', '');
 // The entries in the order of the rows. `times`: per column `{ checks, deploy, n }`, the means in minutes with one
 // decimal and the number of runs, or null where no recorded run gave a time. Where that number is unknown, `n` is null and
 // `unknown` says what is not known about the time. The means were read on 2027-01-02 from the newest successful runs on
-// GitHub, from the start of a run to its end, waiting for a runner included. For dev.yml the reading gave only the whole
-// run: 5.8 also holds its job `deploy`, and the job before it lints and builds, so the whole time counts. The times of
+// GitHub, from the start of a run to its end, waiting for a runner included. The 5.8 of
+// dev.yml is a whole run from before its checks and its deployment became jobs of their own: lint, build and deploy
+// together. Only part of it is checks, but no run gave the two parts, so all of it counts until one does. The times of
 // pr.yml are from before its work was split into jobs that run side by side.
 // A new measurement replaces the time here; the document then follows from renderLines().
 const ONE_READING = 'one reading for the whole workflow: its branch is assumed, its number of runs was not given';
@@ -106,13 +107,13 @@ export const WORKFLOWS = {
     name: 'DEV CI/CD',
     ...starts('', '', 'push'),
     times: { develop: { checks: 5.8, n: 30 } },
-    digest: '98af066b5012525d',
+    digest: 'ae4f06c45b679ff6',
   },
   'stg.yml': {
     name: 'STG CI/CD',
     ...starts('', 'push', ''),
     times: { staging: null },
-    digest: 'ec4acf581509ea06',
+    digest: 'ea4c82b35823db0f',
   },
   'auto-release-pr.yaml': {
     name: 'Auto Release PR',

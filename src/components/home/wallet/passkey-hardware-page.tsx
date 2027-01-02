@@ -55,7 +55,7 @@ import { accountNews, liveVersionPolled, noteNews, useLiveVersion, usePasskeyLiv
 import { newestAnswers } from './passkey-newest';
 import { useOnline } from './passkey-offline';
 import { accountPayment, shownByChain, type SubmittedPayment } from './passkey-outgoing';
-import { readUntilAnswered } from './passkey-read-again';
+import { readUntilAnswered, sessionOver } from './passkey-read-again';
 import { preloadSendGlass } from './passkey-send-views';
 import { getOpenPasskey, sameSession, subscribeOpenPasskey, type OpenPasskey } from './passkey-session';
 import { askSettings } from './passkey-settings-return';
@@ -362,8 +362,10 @@ function SessionPage({ platform, policy, open, online, ended, onEnded }: Session
     const answered = wanted.current.list;
     return readUntilAnswered(
       () => readList(open, newest, polled),
-      () => {
+      () => undefined,
+      (error) => {
         if (newest()) setList(({ items }) => ({ items, failed: true, answered }));
+        return sessionOver(error);
       },
     );
   }, [loads, live, reloads, receives]);
@@ -417,7 +419,11 @@ function SessionPage({ platform, policy, open, online, ended, onEnded }: Session
           },
         );
       },
-      (error) => show((before) => ({ account: before?.account, error: passkeyMessage(error) })),
+      () => undefined,
+      (error) => {
+        show((before) => ({ account: before?.account, error: passkeyMessage(error) }));
+        return sessionOver(error);
+      },
     );
   }, [loads, live, reloads, openedId]);
 

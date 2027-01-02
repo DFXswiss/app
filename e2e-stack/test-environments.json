@@ -77,6 +77,7 @@
   "passkey-speed-up-races.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "passkey-speed-up-switch.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "passkey-speed-up.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
+  "passkey-swap.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "passkey-transaction-confirmation.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "passkey-tx-links.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "passkey-unconfirmed-forward.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
