@@ -58,6 +58,7 @@ import {
   EVM_ERROR_REPLACEMENT_NOT_SENT,
   EVM_ERROR_REPLACEMENT_TAKEN,
 } from '../components/home/wallet/passkey-evm-error-text';
+import { estimatedEvmPayment } from '../components/home/wallet/passkey-evm-estimate';
 import {
   EVM_CANCEL_OPEN,
   EVM_CANCELLED,
@@ -589,6 +590,38 @@ describe('the review', () => {
     await act(async () => first());
     expect(answered).toHaveBeenCalledWith(false);
     expect(screen.getByTestId('passkey-evm-preparing')).toBeInTheDocument();
+  });
+
+  it('shows the review when an event ends the estimate, never that of a payment the user left', async () => {
+    const answers: boolean[] = [];
+    const prepareIds = ['p-1', 'p-2'];
+    mockSend.send.mockImplementation(async (_params: unknown, confirm: EvmReviewer) => {
+      const change = { prepareId: prepareIds.shift() as string, hash: null };
+      const { prepareId } = await estimatedEvmPayment(
+        {
+          prepare: async () => evmPayment({ ...change, state: 'estimating' }),
+          read: async () => evmPayment({ ...change, state: 'prepared' }),
+          release: async () => undefined,
+        },
+        new AbortController().signal,
+      );
+      const amount = BigInt(prepareId === 'p-1' ? '1500000000000000000' : '2000000000000000000');
+      const { summary } = evmReview();
+      const confirmed = await confirm(evmReview({ prepareId, summary: { ...summary, amount } }));
+      answers.push(confirmed === true);
+      throw failure('send-cancelled');
+    });
+    await open();
+    await fill();
+    await press('Continue');
+    await act(async () => back()?.());
+    await fill('2');
+    await press('Continue');
+    expect(screen.getByTestId('passkey-evm-preparing')).toBeInTheDocument();
+    await act(async () => publishLiveVersion());
+    await tick();
+    expect(answers).toEqual([false]);
+    expect(screen.getByTestId('passkey-evm-amount')).toHaveTextContent('2 ETH');
   });
 
   it('declines the review when the page is left, and shows a confirmed payment again on return', async () => {

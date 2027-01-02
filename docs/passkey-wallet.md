@@ -1932,6 +1932,14 @@ Gerät prüft sie gegen das Eingegebene, die Wallet zeigt sie zur Prüfung, die 
 E-Mail-Konto mit dem Wallet-Passwort folgt wie bei Bitcoin (`transactionPasskeyConfirmation`), dann signiert das Gerät
 und sendet die Transaktion an wallet-api. Sperrt die Wallet vorher oder meldet sie sich ab, wird nichts signiert.
 
+Meldet wallet-api die Zahlung zuerst als `estimating`, weil Gas und Gebühr noch geschätzt werden, steht dort **Preparing
+the payment…**. Das Ende der Schätzung kommt als Ereignis `chain` über `GET /v1/wallet/events`: Die Wallet liest die
+Zahlung dann einmal und zeigt die Prüfung (`passkey-evm-estimate.ts`). Ist der Ereignisstrom unterbrochen, liest sie die
+Zahlung, sobald er wieder steht, und mit dem Laden alle 60 Sekunden. Nach 35 Sekunden vergleicht sie die Zahlung ein
+letztes Mal mit wallet-api; ist die Schätzung dann nicht fertig, sagt die Seite das, und nichts wurde gesendet. Eine
+fertige Schätzung, die kein Ereignis gemeldet hat, wird als verlorenes Ereignis protokolliert (`noteNews`). Das gilt für
+**Speed up** und **Cancel payment** ebenso.
+
 ![Prüfung einer Zahlung auf einem EVM-Netz auf dem Telefon](../screenshots/baseline/passkey-evm.spec.ts-passkey-evm-review-phone-chromium-linux.png)
 
 Bleibt die Antwort auf das Senden aus, zeigt die Seite **The payment may have been sent.** an der Stelle des Formulars.

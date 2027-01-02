@@ -3,6 +3,8 @@ import {
   isConfirmationKeyMissing,
   WalletApi,
   type WalletDisplayCurrency,
+  type WalletEvmNetworkId,
+  type WalletEvmPayment,
   type WalletNetworkMode,
   type WalletOpenCryptoPayPayment,
   type WalletSessionReloadSecret,
@@ -72,6 +74,7 @@ import {
   dropLegacyCredentialEntries,
   moveCredentialEntries,
 } from './passkey-cache-legacy';
+import { estimatedEvmPayment } from './passkey-evm-estimate';
 import { PASSKEY_SEED_MISMATCH, walletEnvForHost } from './passkey-host';
 import {
   readLightningAddress,
@@ -679,16 +682,40 @@ export function createWalletClient() {
     if (session.email) markPasswordConfirmation(error);
   }
 
+  // The wallet-api of EvmSend: a payment, a speed-up and a cancellation that wallet-api answers as `estimating` are
+  // answered here once wallet-api's live event has ended the estimate (passkey-evm-estimate.ts), so EvmSend never asks for
+  // it in a loop. Everything else is the same WalletApi.
+  function estimatedEvmApi(token: string, ended: AbortSignal): WalletApi {
+    const estimated = (network: WalletEvmNetworkId, prepare: () => Promise<WalletEvmPayment>) =>
+      estimatedEvmPayment(
+        {
+          prepare,
+          read: (prepareId) => api.evmPayment(network, prepareId, token),
+          release: (prepareId) => api.evmCancelPrepare(network, prepareId, token),
+        },
+        ended,
+      );
+    const evmApi = Object.create(api) as WalletApi;
+    evmApi.evmPrepare = (network, request) => estimated(network, () => api.evmPrepare(network, request, token));
+    evmApi.evmPrepareSpeedUp = (network, prepareId, request) =>
+      estimated(network, () => api.evmPrepareSpeedUp(network, prepareId, request, token));
+    evmApi.evmPrepareCancel = (network, prepareId) =>
+      estimated(network, () => api.evmPrepareCancel(network, prepareId, token));
+    return evmApi;
+  }
+
   // The EVM payments of an open wallet, whose address the page has confirmed before it asks for an account or a payment
   // (passkey-evm-registration.ts). EvmSend carries the gate like every BitcoinSend. It has no check before the
   // signature of its own; instead it ends the calls that have not started their submit (`end`), at once and with their
   // prepared payment released, when the session is no longer the open one of this tab or its keys are wiped (the lock, the
-  // sign-out, another sign-in): what openSessionCheck asks for a Bitcoin payment.
+  // sign-out, another sign-in): what openSessionCheck asks for a Bitcoin payment. Its prepares answer once wallet-api has
+  // ended the estimate (estimatedEvmApi).
   function openEvmSend(session: OpenPasskey, keys: KeyRing): WalletEvmSend {
     const known = evmSends.get(keys);
     if (known) return known;
+    const ended = new AbortController();
     const evm = new EvmSend<WalletSubmitConfirmation>({
-      api,
+      api: estimatedEvmApi(session.token, ended.signal),
       keys,
       env,
       token: session.token,
@@ -707,6 +734,8 @@ export function createWalletClient() {
       unsubscribe();
       evmSends.delete(keys);
       evm.end();
+      // After `end`: EvmSend releases what a prepare still answers.
+      ended.abort();
     });
     const send: WalletEvmSend = {
       account: (network) => evm.account(network),
