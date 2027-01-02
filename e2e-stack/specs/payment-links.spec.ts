@@ -2377,7 +2377,14 @@ test.describe('Payment links / routes / invoice', () => {
 
     await changeRecipient(other);
     await changeRecipient(pl);
+    // only a check sent after the entries are typed again counts, for exactly these entries
+    const secondCheck = page.waitForRequest((request) => {
+      const sent = new URL(request.url()).searchParams;
+      const isOfEntries = sent.get('routeId') === String(pl.routeId) && sent.get('amount') === '21';
+      return request.method() === 'GET' && isCheck(request.url()) && isOfEntries;
+    });
     await fillEntries();
+    await secondCheck;
     await expect.poll(() => releases.length, { timeout: 15000 }).toBe(2);
 
     await deliver(0);

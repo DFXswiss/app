@@ -74,6 +74,10 @@ after it.
 | `POST /v1/wallet/ultra/:blockchain/submit` of a payment of a 2-of-3 wallet of own keys (`/wallet/ultra`, DFXswiss/app#2686)         | 627.3 to 1,316.4 ms with 200 inputs, the most a payment has, in 15 of 15 runs; 8.2 to 19.1 ms with 1 input (wallet-api `docs/response-time-rule.md` at `875a3a6`, "Known violations")                                                                                                                                            | the PSBT library validates the public keys of every input at each step of the combining (same document); the wait for the broadcaster ended with DFXswiss/wallet-api#401                                                                               | none yet                                             |        500 |
 | Pages over their maximum in [response-times.csv](response-times.csv)                                                                | the time in their rows, one load each with the code of the page already there; 19 pages on 2026-12-30, slowest `/buy/personal-iban` (8,062.6 ms), `/realunit/insights` (2,652.1 ms), `/account` (1,862.1 ms), `/buy` (1,459.6 ms) and `/wallet/send/address` (1,394.1 ms); `node scripts/response-times/check.js` names each one | not traced; the database, the backends and the browser of the small stack share one core                                                                                                                                                               | none yet                                             |        500 |
 
+New among the pages over their maximum on 2027-01-02: `/realunit/referral`, 623.0 ms in one load (small page stack, test
+run tr-b3042c1415d4, DFXswiss/app#2856). Its load before, on 2026-12-30, took 44.5 ms. The cause is not traced, and there
+is no repair yet.
+
 ### Within the maximum since 2026-12-30
 
 Values that broke the earlier bounds and hold the maximum of 500 ms, each with the slowest figure recorded for it.

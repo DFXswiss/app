@@ -44,6 +44,15 @@ jest.mock('../components/home/wallet-sell/wallet-sell-flow', () => ({
   },
   TradeSignInFrame: jest.requireActual('../components/home/wallet-trade-kit/sign-in-frame').TradeSignInFrame,
 }));
+const mockSwapPageProps = jest.fn();
+jest.mock('../components/home/wallet-swap/wallet-swap-page', () => ({
+  __esModule: true,
+  default: (props: unknown) => {
+    mockSwapPageProps(props);
+    return <div data-testid="wallet-swap-page" />;
+  },
+  TradeSignInFrame: jest.requireActual('../components/home/wallet-trade-kit/sign-in-frame').TradeSignInFrame,
+}));
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -51,6 +60,7 @@ import {
   WalletBuyPreload,
   walletBuyFlowCode,
   walletSellFlowCode,
+  WalletSwap,
   WalletTrade,
   walletTradeFits,
   walletTradeFrame,
@@ -402,6 +412,39 @@ describe('walletTradeFits', () => {
       delete window.__dfxWalletBuyFlowOff;
       load.mockRestore();
     }
+  });
+});
+
+// The swap page of the wallet has no switch of the app: its frame and its page come with its own code, whatever the
+// switches of buy and sell say.
+describe('WalletSwap', () => {
+  const actions = { pairs: [], order: jest.fn(), onDone: jest.fn(), onBusy: jest.fn(), onVerify: jest.fn() };
+
+  // First of the cases that load the code: React.lazy keeps the module once it has it.
+  it('shows the spinner until its code is there, and the status alone in the glass design', async () => {
+    const plain = render(<WalletSwap {...actions} />);
+    expect(screen.getByTestId('trade-loading')).toBeInTheDocument();
+    plain.unmount();
+    render(
+      <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+        <WalletSwap {...actions} />
+      </GlassDesignContext.Provider>,
+    );
+    expect(screen.queryByTestId('trade-loading')).not.toBeInTheDocument();
+    expect(await screen.findByTestId('wallet-swap-page')).toBeInTheDocument();
+    expect(mockSwapPageProps).toHaveBeenLastCalledWith(actions);
+  });
+
+  it.each([true, false])('fits the screen and frames its sign-in with buy and sell %p', async (on) => {
+    setSwitches(on, on, on);
+    const buy = jest.spyOn(walletBuyFlowCode, 'load');
+    expect(walletTradeFits('swap')).toBe(true);
+    render(<>{walletTradeFrame('swap', { content: <p>Connecting</p>, testId: 'pending' })}</>);
+    const fit = await screen.findByTestId('pending');
+    expect(fit).toHaveClass('wtk-fit');
+    expect(fit).toContainElement(screen.getByText('Connecting'));
+    expect(buy).not.toHaveBeenCalled();
+    buy.mockRestore();
   });
 });
 

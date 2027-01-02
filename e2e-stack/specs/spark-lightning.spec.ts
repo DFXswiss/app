@@ -23,7 +23,7 @@
  * the spark family or the network Lightning off it accepts the amount screen or a refusal. While the account of case 13
  * or 15 is off, that case scans nothing and proves only that this build offers no such account. Only the pinned wallet
  * package skips one of them: it can cancel (`CANCEL_SEND` below), so case 12 is skipped and cases 11 and 13 to 16 run.
- * Case 18 needs the spark family and runs in both positions of `sparkRefresh`.
+ * Case 18 needs the spark family and runs in both positions of `sparkRefresh`. Cases 19 and 20 need the spark family only.
  *
  * Owns no route: everything happens on /wallet, which auth.spec.ts claims (registry/auth-account.ts).
  *
@@ -90,7 +90,13 @@
  *    once that has ended; and where its live events reach the wallet too, the page runs none of the desk's timed reads
  *    while the payment arrives, so only an event can show it (of the kind `portfolio` where the desk has the asset
  *    list). Against a wallet-api without the constant a timed read may show the payment, the reload says Data reloaded after it read what is stored, and the wallet never asks for a
- *    comparison. The case runs in both positions.
+ *    comparison. The case runs in both positions;
+ * 19. "Show more" of the Lightning payments, clicked while the list is being read: the button says "Loading…" at once and
+ *    the next page shows once that read ended. The wallet holds 21 payments of the faucet, one more than the first page;
+ *    the reads are real ones, which go on to wallet-api only after the click. The desk lists the Lightning payments by
+ *    themselves only without the merged history, so the load of that history does not get through on this page;
+ * 20. the same for a password session, an e-mail account; while `passwordWallet` or `emailPasswordLogin` is off, the case
+ *    ends with the proof that the build offers no such account.
  *
  * Not here, each for its reason (docs/test-architecture.md, the reality declaration of this file):
  * - a DFX payment link paid over Lightning: passkey-open-crypto-pay.spec.ts, once the DFX API of the harness offers it;
@@ -156,7 +162,7 @@ import {
   SPARK_ENV,
   type SparkWalletPage,
 } from './fixtures/spark';
-import { expectNoEmailLogin } from './fixtures/email-login';
+import { emailLoginOn, expectNoEmailLogin, USE_EMAIL } from './fixtures/email-login';
 import { followSwitch, followWalletApiFeature } from './fixtures/follow-switch';
 import { expectNoPasswordWallet } from './fixtures/password-wallet';
 import { lnurlEncode, MERCHANT_HOST, mainnetInvoice, standInLnurlServer } from './fixtures/third-party';
@@ -685,8 +691,9 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     await backToDesk(page);
 
     // The Spark address of R: R's balance grows by exactly the amount, A's falls by the total of the offer. A desk reads
-    // its balance only every few seconds, so both first show the two payments above, and only the desk shows it: A leaves
-    // the send page before its balance is read.
+    // its balance with a live event, and every 15 seconds while the stream is down or wallet-api sends no such event, so
+    // both first show the two payments above, and only the desk shows it: A leaves the send page before its balance is
+    // read.
     const rBefore = rStart + 1_000 + 1_300;
     const aBefore = aStart + 20_000 - b.offer.total - bipOffer.total;
     await expectSparkBalance(r.page, rBefore);
@@ -1565,6 +1572,95 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     await page.keyboard.press('Escape');
     await expectSparkBalance(page, before + 1_900);
   });
+
+  test('19. Show more of the Lightning payments, clicked while the list is being read, loads the next page', async () => {
+    test.setTimeout(900_000);
+    await keepsShowMoreClick(async (page) => {
+      await installPrfAuthenticator(page);
+      await openSparkWallet(page);
+      await registerWallet(page, 'Lightning pages');
+      return true;
+    });
+  });
+
+  test('20. the same Show more click for a password session (an e-mail account)', async () => {
+    test.setTimeout(900_000);
+    await keepsShowMoreClick(async (page) => {
+      if (!(await emailLoginOn(page, SPARK_ENV))) return false;
+      const password = 'correct horse battery';
+      await page.goto(`${await sparkOrigin()}/wallet?lang=en`);
+      await page.getByRole('button', { name: USE_EMAIL }).click({ timeout: 30_000 });
+      await page.getByRole('button', { name: 'Create a new wallet' }).last().click();
+      await page
+        .getByLabel('E-mail address')
+        .fill(`spark-pages-${Date.now()}-${Math.floor(Math.random() * 1e6)}@example.com`);
+      await page.getByLabel('Password', { exact: true }).fill(password);
+      await page.getByLabel('Confirm password').fill(password);
+      await page.getByLabel('Wallet name').fill('Lightning pages e-mail');
+      await page.getByRole('button', { name: 'Create wallet' }).click();
+      await expectDesk(page);
+      return true;
+    });
+  });
+
+  /**
+   * A click on "Show more" while the wallet reads its Lightning payments is kept: the button says "Loading…" at once, and
+   * the next page is asked for and shows once the read ended. `openAccount` opens a new wallet on the page; it answers
+   * false where it proved that the build offers no such account, and the case ends there.
+   */
+  async function keepsShowMoreClick(openAccount: (page: Page) => Promise<boolean>): Promise<void> {
+    // The look without glass, which has the form of the faucet's invoices.
+    const { context, page } = await sparkPage(browser, true);
+    extra.push(context);
+    // While the merged history shows, it lists the Lightning payments itself; without it the desk shows their own list.
+    await page.route(
+      (url) => url.pathname === '/v1/wallet/history',
+      (route) => route.abort(),
+    );
+    // The reads of the next page, counted when they start.
+    let nextPages = 0;
+    page.on('request', (request) => {
+      const url = new URL(request.url());
+      if (url.pathname === '/v1/wallet/spark/payments' && url.searchParams.get('offset') === '20') nextPages += 1;
+    });
+    if (!(await openAccount(page))) return;
+    await expect(sparkBalanceShown(page)).toBeVisible({ timeout: 120_000 });
+    // One payment more than the first page of 20. The faucet pays every open invoice at the wallet's next sync.
+    for (let count = 0; count < 21; count += 1) {
+      await createSparkInvoice(page, '100', 'sats', FAUCET);
+      await leaveReceive(page);
+    }
+    // All of them are in: the row of the asset Bitcoin, or the Lightning card on a desk without the asset list.
+    const balance = page
+      .locator('[data-testid="passkey-asset-row"][data-asset="BTC"]')
+      .getByTestId('passkey-asset-value')
+      .filter({ hasText: `${btc(2_100)} BTC` })
+      .or(page.getByTestId('passkey-spark-sats').filter({ hasText: '2100 sats' }))
+      .first();
+    await reloadUntilShown(page, balance, 300_000);
+    const list = page.getByTestId('passkey-spark-history');
+    const payments = list.getByTestId('passkey-spark-payment');
+    const more = list.getByTestId('passkey-spark-history-more');
+    await expect(payments).toHaveCount(20, { timeout: 60_000 });
+    await expect(more).toHaveText('Show more');
+
+    // Every wallet reads its payments when it gets an invoice. This one nobody pays; its reads wait for the click.
+    const reads = await holdRequests(page, 'GET', /^\/v1\/wallet\/spark\/payments$/);
+    await createSparkInvoice(page, '100', 'sats', 'not paid');
+    await expect.poll(reads.held, { timeout: 30_000, intervals: [100] }).toBeGreaterThan(0);
+    await leaveReceive(page);
+    await more.click();
+    await expect(more).toHaveText('Loading…');
+    await expect(more).toBeDisabled();
+    await expect(payments).toHaveCount(20);
+    // The click waits for the read: a page asked for now would mean that the list was not being read any more.
+    expect(nextPages).toBe(0);
+    await reads.release();
+    await expect(payments).toHaveCount(21, { timeout: 30_000 });
+    expect(nextPages).toBeGreaterThan(0);
+    // A read of exactly these 21 payments offers "Show more" again, so only the loading must have ended.
+    await expect(more.filter({ hasText: 'Loading…' })).toHaveCount(0);
+  }
 });
 
 /**
