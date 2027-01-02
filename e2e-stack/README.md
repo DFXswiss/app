@@ -1140,9 +1140,9 @@ E2E_RUN_ENVIRONMENT=stg npx playwright test -c playwright.environments.config.ts
     stuck: a `document_waiting` with next to no processor time and no stack is a page that waits; stacks with
     processor time near the sample are a script that does not return. Then the stack of
     the page's script, read three times by stopping it in DevTools' debugger and letting it go on (`stacks`, each frame
-    as `<script address>:<line>:<column>` by the rule above, with the name of the function behind it only where the
-    script is such a delivered file of the build, so the name is a text of that file; never a scope, a variable or a
-    value), and the processor time of each renderer process of the browser over one second, the busiest first
+    as `<script address>:<line>:<column>` by the rule above, `[other script]` also for a script that names its own
+    address with a `sourceURL` comment; never the name of the function, which a script can compute or set at run time,
+    nor a scope, a variable or a value), and the processor time of each renderer process of the browser over one second, the busiest first
     (`renderer_cpu_ms`). A stack means the page's script is running and names where; no stack (`null`) with processor
     time means the browser itself computes; no stack and no processor time means the page waits. The guard enables the
     debugger with every page for this, because a page whose script no longer returns takes neither a new DevTools

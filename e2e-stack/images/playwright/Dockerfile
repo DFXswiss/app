@@ -36,6 +36,8 @@ COPY e2e-stack/test-environments.json e2e-stack/allowed-requests.json e2e-stack/
 COPY e2e-stack/specs ./specs
 # The link's script, which specs/wallet-link.unit.spec.ts starts (../images/wallet-link from specs, as in the checkout).
 COPY e2e-stack/images/wallet-link/wallet-link.mjs ./images/wallet-link/wallet-link.mjs
+# The tools specs/page-freeze-tools.unit.spec.ts and specs/environment-run.spec.ts start.
+COPY e2e-stack/tools/page-freeze ./tools/page-freeze
 # Frontend source for the route-coverage gate (App.tsx) and human debugging (guard.hook.ts).
 COPY src/App.tsx src/hooks/guard.hook.ts ./app-source/
 # The feature files, so a case follows the switch set of the run (test.json or prd.json) every app build of the harness

@@ -24,9 +24,9 @@
  *   this address to the page in this run as a script file of the build (an ok answer with a script's content type,
  *   BUILD_SCRIPT, at most MAX_SCRIPTS per page), else OTHER_SCRIPT, with line and column as numbers; never the name of
  *   the function, which nothing here can compare with anything known.
- * - A stack frame of a page that no longer answers (PageProbe.stacks): the script's address by the same rule, line and
- *   column, and the name of the function only where the script is such a delivered file of the build, so the name is a
- *   text of that file; never a scope, a variable or a value.
+ * - A stack frame of a page that no longer answers (PageProbe.stacks): the script's address by the same rule, and
+ *   OTHER_SCRIPT also for a script that names its own address (`sourceURL`), with line and column; never the name of the
+ *   function, a scope, a variable or a value.
  * - A request without an end, or one that failed (PageProbe): its method out of a fixed list, its address as every
  *   address, and of each event of the browser its name, the time, the status and the browser's own name of a network
  *   error; never a header, a body, a cookie or what started it.
@@ -766,8 +766,6 @@ const METHODS: readonly string[] = ['DELETE', 'GET', 'HEAD', 'OPTIONS', 'PATCH',
 export const OTHER_METHOD = 'OTHER';
 /** The browser's own name of a network error (`net::ERR_ABORTED`): a name of its fixed list, never a text of a page. */
 const NET_ERROR = /^net::ERR_[A-Z0-9_]{1,60}$/;
-/** A function's name as a script file of the build writes it (an identifier, also `a.b`). */
-const FUNCTION_NAME = /^[A-Za-z_$][\w$.]{0,63}$/;
 
 /** One event of the browser about a request, as the evidence may hold it. */
 export interface RequestEvent {
@@ -830,8 +828,8 @@ export interface SilentPage {
   document_waiting: DocumentWaiting | null;
   /**
    * The stack of the page's script, read STACK_SAMPLES times by stopping it (nearest frame first, each
-   * `<script address>:<line>:<column>` with the function's name behind it where the script is a file of the build); null
-   * for a stop that got no answer: then no script was running. A stack means the page's script runs, and names where.
+   * `<script address>:<line>:<column>`); null for a stop that got no answer: then no script was running. A stack means
+   * the page's script runs, and names where.
    */
   stacks: Array<string[] | null>;
   /**
@@ -859,8 +857,8 @@ function record(value: unknown): Record<string, unknown> {
  *   body, no cookie, no initiator; the address stays in memory as it was and is written only reduced (evidenceUrl);
  * - the page's script, which it can stop to read its stack (`stacks`). The debugger is enabled with the page, because a
  *   page whose script no longer returns answers a stop only when the debugger was enabled before: enabled while the
- *   script loops, neither the enabling nor the stop gets an answer. Of a frame the script's address, line and column
- *   are read and the function's name; never a scope, a variable or a value (the frames are not asked for them).
+ *   script loops, neither the enabling nor the stop gets an answer. Of a frame only the script's address, line and
+ *   column are read; never the function's name, a scope, a variable or a value.
  *
  * A stop nobody asked for here (a `debugger` statement of a page) is resumed at once, so the probe never holds a page,
  * unless the guard itself stops the page (keepPauses). It never throws.
@@ -903,8 +901,10 @@ export class PageProbe {
   }
 
   private scriptParsed(payload: Record<string, unknown>): void {
-    const { scriptId, url } = payload;
+    const { scriptId, url, hasSourceURL } = payload;
     if (typeof scriptId !== 'string' || this.scriptsById.size >= MAX_SCRIPTS) return;
+    // A script that names its own address (a `sourceURL` comment) is not known to be the file at that address.
+    if (hasSourceURL === true) return;
     const script = buildScript(url);
     if (script !== null) this.scriptsById.set(scriptId, script);
   }
@@ -1000,11 +1000,9 @@ export class PageProbe {
       const address = script === undefined ? OTHER_SCRIPT : scriptAddress(script, app, delivered);
       const line = (wholeNumber(location.lineNumber) ?? 0) + 1;
       const column = (wholeNumber(location.columnNumber) ?? 0) + 1;
-      // The name of a function is written only for a script file of the build the run delivered: there it is a text
-      // of that file. A script of another origin, or one made at run time, can name a function after anything.
-      const name = frame.functionName;
-      const named = address !== OTHER_SCRIPT && typeof name === 'string' && FUNCTION_NAME.test(name) ? ` ${name}` : '';
-      frames.push(`${address}:${line}:${column}${named}`);
+      // The name of the function is never written: a script can compute it or set it at run time, also in a delivered
+      // file, and nothing here can tell such a name from one that stands in the file. Line and column find the code.
+      frames.push(`${address}:${line}:${column}`);
     }
     return frames;
   }

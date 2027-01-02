@@ -2,7 +2,7 @@
  * Stand-in check (fixtures/environment-stand-in.ts), never a spec of an environment: a test whose page starts a read
  * and then runs a function of a script file of the build that never returns, so the page answers nothing any more,
  * and that fails. The run must keep, besides what every failed test keeps, what that page is doing
- * (fixtures/failure-evidence.ts): the stack of its script, which names that function and its place in the file, the
+ * (fixtures/failure-evidence.ts): the stack of its script, which gives the place of that function in the file, the
  * processor time of its renderer, and the read that never got its end (environment-run.spec.ts looks for them).
  */
 

@@ -3,7 +3,7 @@
 # repeated in LANES runs side by side (one worker each), every page watched by hang.cjs, which takes the proof of a
 # silent page by itself. Ends after LIMIT seconds or once STOP_AFTER proofs exist.
 #   BUILD=/tmp/build.tgz LANES=2 LIMIT=4200 SPECS="shared/a.spec.ts shared/b.spec.ts" bash tools/page-freeze/freeze.sh
-# Lane 2 and later run only the tests that match GREP (when set). Writes its results to OUT (default: /tmp/page-freeze-out).
+# Every lane runs only the tests that match GREP (when set). Writes its results to OUT (default: /tmp/page-freeze-out).
 # BUILD is an archive of the app built as the frontend image builds it, with the
 # addresses of the stand-in: REACT_APP_API_URL=http://127.0.0.1:3900 and REACT_APP_PUBLIC_URL=http://127.0.0.1:3901.
 set -u
@@ -34,14 +34,16 @@ START=$(date +%s)
 PIDS=""
 for lane in $(seq 1 "$LANES"); do
   (
-    APP_PORT=$(( 3901 + 2 * (lane % 2) ))
+    # Lanes come in pairs that differ in the debugger alone: lanes 1 and 2 use the app address that sets a cookie, lanes
+    # 3 and 4 the plain one, and so on.
+    APP_PORT=$(( 3901 + 2 * (((lane + 1) / 2) % 2) ))
     # shellcheck disable=SC2086
     APP_PORT=$APP_PORT node $T/make-config.mjs . "/tmp/out-$lane" $SPECS > "/tmp/stand-in-$lane.json"
     export E2E_RUN_ENVIRONMENT=stand-in E2E_ENVIRONMENT_TEST_CONFIG="/tmp/stand-in-$lane.json"
     export HANG_DIR="$OUT/hang" NODE_OPTIONS="--require $T/preload.cjs"
     # Even lanes run without a debugger in any page (hang.cjs), so a freeze the debugger itself causes or hides shows.
     [ $(( lane % 2 )) = 0 ] && export HANG_NO_DEBUGGER=1
-    if [ "$lane" -gt 1 ] && [ -n "$GREP" ]; then
+    if [ -n "$GREP" ]; then
       exec timeout "$LIMIT" npx playwright test -c playwright.environments.config.ts --repeat-each="$REPEAT" -g "$GREP" > "/tmp/run-$lane.jsonl" 2> "/tmp/run-$lane.err"
     fi
     exec timeout "$LIMIT" npx playwright test -c playwright.environments.config.ts --repeat-each="$REPEAT" > "/tmp/run-$lane.jsonl" 2> "/tmp/run-$lane.err"
@@ -83,8 +85,8 @@ for(const f of files){if(!f.startsWith("counts-"))continue;try{const c=JSON.pars
 console.log("watch",JSON.stringify(watch),"proof files",files.filter(f=>f.startsWith("hang-")).length);
 for(const f of files.filter(f=>f.startsWith("hang-")).slice(0,2)){const p=JSON.parse(fs.readFileSync(out+"/hang/"+f,"utf8"));
   console.log("PROOF",f,p.url,"silent",p.silent_ms,"cpu",JSON.stringify((p.cpu_first_second||[]).slice(0,2)).slice(0,600));
-  for(const s of (p.javascript.stacks||[]).slice(0,3))console.log(" stack",s.paused?s.frames.slice(0,14).map(x=>x.function+"@"+x.url.split("/").pop()+":"+x.line+":"+x.column).join(" < "):JSON.stringify(s));
-  if(p.javascript.error)console.log(" javascript",p.javascript.error)}
+  console.log(" main thread",p.javascript.main_thread,"document waited for",JSON.stringify(p.javascript.document_waiting));
+  for(const s of p.javascript.stacks.slice(0,3))console.log(" stack",s?s.slice(0,14).join(" < "):"none")}
 ' "$OUT" "$LANES"
 n=0
 for lane in $(seq 1 "$LANES"); do

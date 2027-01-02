@@ -17,7 +17,7 @@
  * picture, and says why for a page that is closed or does not answer; the file stays within its limit; and the log
  * lines carry the same. And of the probe of a page (a stand-in DevTools session): a request without an end is listed
  * with the browser's events and nothing else of them, one that ended is not; a page that does not answer gets the
- * stack of its script (address, line, column, and a name only for a delivered file of the build) and the processor
+ * stack of its script (address, line and column, never the name of a function) and the processor
  * time of the renderers, an answering page neither; a stop nobody asked for is resumed; and an answer the browser
  * refused is kept with a fixed reason while the command, its result and its error pass unchanged.
  */
@@ -1179,7 +1179,7 @@ test.describe('the probe of a page', () => {
     ];
     const stacks = await probe.stacks(APP, new Set([MAIN]), 2, 200);
     const expected = [
-      `${MAIN}:2:649105 resolveNested`,
+      `${MAIN}:2:649105`,
       `${MAIN}:2:13`,
       `${OTHER_SCRIPT}:5:3`,
       `${OTHER_SCRIPT}:1:1`,
@@ -1191,6 +1191,28 @@ test.describe('the probe of a page', () => {
 
     // A script the run did not deliver to the page is no script of the build, whatever its address looks like.
     expect((await probe.stacks(APP, new Set(), 1, 200))[0]?.[0]).toBe(`${OTHER_SCRIPT}:2:649105`);
+  });
+
+  test('writes no name of a function, whether computed, set at run time or under an address a script gives itself', async () => {
+    const { probe, session } = await probed();
+    // Values in the form of an identifier, as a script can put them into the name of a function.
+    const computed = 'plantedSecretValue';
+    const [viaComputedKey, atRunTime] = [
+      { [computed]: () => undefined }[computed],
+      Object.defineProperty(() => undefined, 'name', { value: `$${computed}.atRunTime` }),
+    ];
+    expect([viaComputedKey.name, atRunTime.name]).toEqual([computed, `$${computed}.atRunTime`]);
+    session.emit('Debugger.scriptParsed', { scriptId: '7', url: MAIN, hasSourceURL: false });
+    // A script made at run time that gives itself the address of the delivered file (`//# sourceURL=`).
+    session.emit('Debugger.scriptParsed', { scriptId: '8', url: MAIN, hasSourceURL: true });
+    session.frames = [
+      frame(viaComputedKey.name, '7', 1, 10),
+      frame(atRunTime.name, '7', 2, 20),
+      frame(computed, '8', 3, 30),
+    ];
+    const stacks = await probe.stacks(APP, new Set([MAIN]), 1, 200);
+    expect(stacks).toEqual([[`${MAIN}:2:11`, `${MAIN}:3:21`, `${OTHER_SCRIPT}:4:31`]]);
+    expect(JSON.stringify(stacks)).not.toContain(computed);
   });
 
   test('a stop without an answer is no stack, and a stop nobody asked for is resumed', async () => {
@@ -1255,7 +1277,7 @@ test.describe('the probe of a page', () => {
     const silent = standInPage({ evaluate: () => new Promise(() => undefined) });
     session.threadAnswers = false;
     const evidence = await pageEvidence(silent.page, recorder, 1, '/tmp/out/p.png', KNOWS, limits, probes);
-    const stack = [`${MAIN}:2:649105 resolveNested`];
+    const stack = [`${MAIN}:2:649105`];
     expect(evidence.state_error).toBe('no answer within 50 ms');
     expect(evidence.silent).toEqual({
       main_thread: 'no answer',

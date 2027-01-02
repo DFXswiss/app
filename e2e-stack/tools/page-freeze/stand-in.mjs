@@ -8,7 +8,8 @@ import * as http from 'node:http';
 import * as path from 'node:path';
 import { randomBytes } from 'node:crypto';
 
-const BUILD = path.resolve(process.argv[2]);
+const LOOPBACK = '127.0.0.1';
+const BUILD = fs.realpathSync(process.argv[2]);
 const APP_PORT = Number(process.env.APP_PORT ?? 3901);
 const COOKIE_APP_PORT = APP_PORT + 2;
 const API_PORT = Number(process.env.API_PORT ?? 3900);
@@ -56,6 +57,33 @@ const read = (file) => {
   if (!files.has(file)) files.set(file, fs.readFileSync(file));
   return files.get(file);
 };
+const OUTSIDE = Symbol('outside the build');
+/**
+ * The file of the build at this path, links followed; undefined when there is none, OUTSIDE when the path or a link
+ * leads out of the build directory (compared by path segments, so a directory beside it with a longer name is outside).
+ */
+const buildFile = (pathname) => {
+  try {
+    const wanted = path.join(BUILD, pathname);
+    const inside = (file) => {
+      const below = path.relative(BUILD, file);
+      return !path.isAbsolute(below) && below.split(path.sep)[0] !== '..';
+    };
+    if (!inside(wanted)) return OUTSIDE;
+    const file = fs.realpathSync(wanted);
+    if (!inside(file)) return OUTSIDE;
+    return fs.statSync(file).isFile() ? file : undefined;
+  } catch {
+    return undefined;
+  }
+};
+const decoded = (pathname) => {
+  try {
+    return decodeURIComponent(pathname);
+  } catch {
+    return pathname;
+  }
+};
 const COOKIE = '__cdn_bm';
 const cookieOf = () =>
   `${COOKIE}=${randomBytes(48).toString('base64url')}; path=/; expires=${new Date(Date.now() + 30 * 60_000).toUTCString()}; HttpOnly; SameSite=Lax`;
@@ -73,14 +101,16 @@ const SITE_HEADERS = {
 
 const appHandler = (cookies) => async (request, response) => {
   const url = new URL(request.url ?? '/', 'http://x');
-  let file = path.join(BUILD, decodeURIComponent(url.pathname));
-  if (!file.startsWith(BUILD)) file = path.join(BUILD, 'index.html');
-  let fallback = false;
-  if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) {
+  let file = buildFile(decoded(url.pathname));
+  const fallback = file === undefined;
+  if (fallback) {
     // As public/_redirects: /wallet documents come from wallet.html, every other path from index.html.
-    const wallet = path.join(BUILD, 'wallet.html');
-    file = /^\/wallet(\/|$)/.test(url.pathname) && fs.existsSync(wallet) ? wallet : path.join(BUILD, 'index.html');
-    fallback = true;
+    file = (/^\/wallet(\/|$)/.test(url.pathname) ? buildFile('wallet.html') : undefined) ?? buildFile('index.html');
+  }
+  if (file === undefined || file === OUTSIDE) {
+    response.writeHead(404, { ...SITE_HEADERS, 'content-type': 'text/plain' });
+    response.end('Not Found');
+    return;
   }
   const body = read(file);
   await delay();
@@ -213,8 +243,8 @@ const api = http.createServer(async (request, response) => {
   }
 });
 
-http.createServer(appHandler(false)).listen(APP_PORT, '127.0.0.1', () => process.stdout.write(`app on ${APP_PORT}\n`));
+http.createServer(appHandler(false)).listen(APP_PORT, LOOPBACK, () => process.stdout.write(`app on ${APP_PORT}\n`));
 http
   .createServer(appHandler(true))
-  .listen(COOKIE_APP_PORT, '127.0.0.1', () => process.stdout.write(`app with cookies on ${COOKIE_APP_PORT}\n`));
-api.listen(API_PORT, '127.0.0.1', () => process.stdout.write(`api on ${API_PORT}\n`));
+  .listen(COOKIE_APP_PORT, LOOPBACK, () => process.stdout.write(`app with cookies on ${COOKIE_APP_PORT}\n`));
+api.listen(API_PORT, LOOPBACK, () => process.stdout.write(`api on ${API_PORT}\n`));

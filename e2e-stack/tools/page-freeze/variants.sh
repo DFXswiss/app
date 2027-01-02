@@ -61,7 +61,7 @@ for (const f of files.filter((f) => f.startsWith("probe-"))) {
     const pw = row.playwright === "answered", direct = row.direct === "answered";
     if (row.playwright === "failed" || row.direct === "failed") sum.failed += 1;
     else if (pw && direct) sum.both += 1; else if (direct) sum.direct_only += 1; else if (pw) sum.playwright_only += 1; else sum.neither += 1;
-    if (!(pw && direct) && notable.length < 12) notable.push(`${row.age} ms ${row.path}: playwright ${row.playwright}, direct ${row.direct}`);
+    if (!(pw && direct) && notable.length < 12) notable.push(`${row.age} ms ${row.url}: playwright ${row.playwright}, direct ${row.direct}`);
   }
   if (p.stack) { sum.stacks_asked += 1; if (p.stack.stopped) { sum.stopped += 1; if (notable.length < 16) notable.push(`stack at ${p.stack.age} ms: ${p.stack.frames.slice(0, 6).join(" < ")}`); } }
 }
