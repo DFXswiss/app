@@ -5078,6 +5078,6 @@ receives inside its own ledger, with the shapes of mainnet, and the harness runs
 Breez key of its own. Each case follows wallet-api's switches in DEV: cases 1, 3 to 6 and 8 to 10 are skipped with their
 reason while one they need is off, cases 2, 7 and 11 to 17 prove the off position instead (12 only for a wallet
 package without `cancelSend`; it is skipped, as the app pins one that has it; the reality declaration names what each
-proves in which position), and cases 18 to 20 are skipped for the spark family only. What the cases leave out, and what a green run does not prove, is in the reality declaration of
+proves in which position). What the cases leave out, and what a green run does not prove, is in the reality declaration of
 `docs/test-architecture.md`. The OpenCryptoPay view of a payment link has its own spec on the same pair and on the
 isolated loc builds, `e2e-stack/specs/passkey-open-crypto-pay.spec.ts`.
