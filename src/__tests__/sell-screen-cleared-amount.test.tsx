@@ -45,11 +45,22 @@ const bankAccount = { id: 1, iban: 'CH9300762011623852957', preferredCurrency: {
 const bankAccountAlt = { id: 2, iban: 'DE89370400440532013000', preferredCurrency: { name: 'CHF', sellable: true } };
 let mockAssets = [eth];
 let mockSession: { address: string; account?: number } | undefined;
+// a signed-in session of account 7: AlreadyVerifiedLink reads the user of the session's account (useCustomerUser)
+const SIGNED_IN = { address: '0xabc', account: 7 };
 let mockActiveWallet: string | undefined;
 let mockFlags: string | undefined;
 let mockHideTarget = true;
-let mockUser: { accountId?: number; kyc: { level: number } } | undefined;
+let mockUser: { accountId?: number; kyc: { level: number }; capabilities?: object } | undefined;
+// as AlreadyVerifiedLink reads the context user: only an explicit true of canLinkVerifiedAccount
+function mockCanLink(): boolean {
+  return (mockUser?.capabilities as { canLinkVerifiedAccount?: unknown } | undefined)?.canLinkVerifiedAccount === true;
+}
 let mockIsLoggedIn = false;
+// What SessionUserProvider hands out: nothing by default, so useCustomerUser reads the SDK's user of the session's
+// account; after a switch of the account it is the user loaded for the new session.
+let mockSessionUser: { user?: object; isSettled?: boolean; isNewest?: boolean } = {};
+// true: the mocked quote hint renders the real AlreadyVerifiedLink instead of its stand-in
+let mockRealLink = false;
 let mockIsUserLoading = false;
 let mockHasBankAccount = true;
 const mockGetAsset = (list: any[], name?: string) =>
@@ -396,16 +407,18 @@ jest.mock('../components/private-asset-hint', () => ({
 jest.mock('../components/quote-error-hint', () => ({
   QuoteErrorHint: (props: any) => {
     mockQuoteErrorProps(props);
+    const { AlreadyVerifiedLink } = jest.requireActual('../components/already-verified-link');
     return (
       <div data-testid="quote-error">
         {props.error}
-        {props.showAlreadyVerifiedLink && props.alreadyVerifiedKycLevel === 0 && (
-          <span>I am already verified with DFX</span>
-        )}
+        {mockRealLink && props.showAlreadyVerifiedLink && <AlreadyVerifiedLink />}
+        {/* as AlreadyVerifiedLink: the capability of the context user decides, without the field level 0 */}
+        {!mockRealLink && props.showAlreadyVerifiedLink && mockCanLink() && <span>I am already verified with DFX</span>}
       </div>
     );
   },
 }));
+jest.mock('../contexts/session-user.context', () => ({ useSessionUser: () => mockSessionUser }));
 jest.mock('../components/sanction-hint', () => ({ SanctionHint: () => <div data-testid="sanction-hint" /> }));
 jest.mock('../config/labels', () => ({ addressLabel: (wallet: any) => wallet?.address ?? '' }));
 jest.mock('../contexts/app-handling.context', () => ({
@@ -461,6 +474,8 @@ jest.mock('../components/home/wallet/passkey-host', () => ({
   PASSKEY_GENERIC_ERROR: 'Something went wrong. Please try again.',
   passkeyMessage: (error: unknown) => (error instanceof Error ? error.message : 'Something went wrong.'),
 }));
+let mockSentRow: Record<string, unknown> | undefined;
+jest.mock('../components/home/wallet/passkey-payment-status', () => ({ useSubmittedPayment: () => mockSentRow }));
 jest.mock('../hooks/tx-helper.hook', () => ({
   useTxHelper: () => ({
     getBalances: (...args: unknown[]) => mockGetBalances(...args),
@@ -480,7 +495,14 @@ import SellScreen, {
 import { setOpenPasskey, type OpenPasskey } from 'src/components/home/wallet/passkey-session';
 import { PASSKEY_ERROR_FUNDS } from 'src/components/home/wallet/passkey-error-text';
 import { retryKeptPayment } from 'src/components/home/wallet/passkey-submit';
+import { SALE_CHANGES } from 'src/__fixtures__/sale-changes';
+import { SALE_PREPARE_ENDED, SALE_QUOTE_CHANGED, SELL_OFFER_INVALID } from 'src/util/sell-failure';
 import { WALLET_CHOICE_REQUIRED, WalletChoiceRequiredError } from 'src/hooks/wallets/injected-provider';
+
+afterEach(() => {
+  mockSessionUser = {};
+  mockRealLink = false;
+});
 
 function baseAppParams(overrides: Record<string, unknown> = {}) {
   return {
@@ -961,7 +983,8 @@ describe('SellScreen', () => {
   it('does not show the existing-customer action for the standalone sell customer at KYC level 20', async () => {
     mockSession = { address: '0xabc', account: 7 };
     mockIsLoggedIn = true;
-    mockUser = { accountId: 7, kyc: { level: 20 } };
+    // the API derives canLinkVerifiedAccount from the KYC level: true exactly at level 0
+    mockUser = { accountId: 7, kyc: { level: 20 }, capabilities: { canLinkVerifiedAccount: false } };
     mockReceiveFor.mockImplementation((req: any) => Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }));
 
     render(
@@ -975,16 +998,40 @@ describe('SellScreen', () => {
       expect.objectContaining({
         error: 'KycRequired',
         showAlreadyVerifiedLink: false,
-        alreadyVerifiedKycLevel: 20,
       }),
     );
     expect(screen.queryByText('I am already verified with DFX')).not.toBeInTheDocument();
   });
 
+  // canLinkVerifiedAccount of the API alone decides, whatever the level: only an explicit true offers the action, and a
+  // missing or malformed field counts as false.
+  it.each([
+    ['the field is true above level 0', 20, { canLinkVerifiedAccount: true }, true],
+    ['the field is false at level 0', 0, { canLinkVerifiedAccount: false }, false],
+    ['the field is missing at level 0', 0, undefined, false],
+    ['the field is missing from the capabilities at level 0', 0, {}, false],
+    ['the field is malformed at level 0', 0, { canLinkVerifiedAccount: 'true' }, false],
+  ])('offers the standalone existing-customer action when %s', async (_, level, capabilities, shows) => {
+    mockSession = { address: '0xabc', account: 7 };
+    mockIsLoggedIn = true;
+    mockUser = { accountId: 7, kyc: { level }, capabilities };
+    mockReceiveFor.mockImplementation((req: any) => Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }));
+
+    render(
+      <WalletDesignProvider enabled>
+        <SellScreen />
+      </WalletDesignProvider>,
+    );
+    await flushQuote();
+
+    expect(mockQuoteErrorProps).toHaveBeenLastCalledWith(expect.objectContaining({ showAlreadyVerifiedLink: shows }));
+    expect(screen.queryAllByText('I am already verified with DFX')).toHaveLength(shows ? 1 : 0);
+  });
+
   it('shows the existing-customer action for the standalone sell customer at KYC level 0', async () => {
     mockSession = { address: '0xabc', account: 7 };
     mockIsLoggedIn = true;
-    mockUser = { accountId: 7, kyc: { level: 0 } };
+    mockUser = { accountId: 7, kyc: { level: 0 }, capabilities: { canLinkVerifiedAccount: true } };
     mockReceiveFor.mockImplementation((req: any) => Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }));
 
     render(
@@ -998,22 +1045,25 @@ describe('SellScreen', () => {
       expect.objectContaining({
         error: 'KycRequired',
         showAlreadyVerifiedLink: true,
-        alreadyVerifiedKycLevel: 0,
       }),
     );
     expect(screen.getByText('I am already verified with DFX')).toBeInTheDocument();
   });
 
   it.each([
-    { reason: 'the loaded user belongs to another account', accountId: 8, level: 10, loading: false, loggedIn: true },
-    { reason: 'the matching user is still loading', accountId: 7, level: 10, loading: true, loggedIn: true },
-    { reason: 'the matching session is expired', accountId: 7, level: 10, loading: false, loggedIn: false },
+    { reason: 'the loaded user belongs to another account', accountId: 8, level: 0, loading: false, loggedIn: true },
+    { reason: 'the matching user is still loading', accountId: 7, level: 0, loading: true, loggedIn: true },
+    { reason: 'the matching session is expired', accountId: 7, level: 0, loading: false, loggedIn: false },
     { reason: 'the matching customer completed KYC', accountId: 7, level: 50, loading: false, loggedIn: true },
   ])('does not offer standalone sell account switching when $reason', async (state) => {
     mockSession = { address: '0xabc', account: 7 };
     mockIsLoggedIn = state.loggedIn;
     mockIsUserLoading = state.loading;
-    mockUser = { accountId: state.accountId, kyc: { level: state.level } };
+    mockUser = {
+      accountId: state.accountId,
+      kyc: { level: state.level },
+      capabilities: { canLinkVerifiedAccount: state.level === 0 },
+    };
     mockReceiveFor.mockImplementation((req: any) => Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }));
 
     render(
@@ -1025,6 +1075,37 @@ describe('SellScreen', () => {
 
     expect(mockQuoteErrorProps).toHaveBeenLastCalledWith(expect.objectContaining({ showAlreadyVerifiedLink: false }));
   });
+
+  // After a switch of the account the SDK still holds the previous account's user, and SessionUserProvider has the one of
+  // the session. The real AlreadyVerifiedLink inside the hint and the screen's own condition both follow the session's
+  // account: the previous account's user neither hides nor shows the link.
+  it.each([
+    ['allows it while the previous one did not', false, { canLinkVerifiedAccount: true }, true, true],
+    ['denies it while the previous one allowed it', true, { canLinkVerifiedAccount: false }, true, false],
+    ['is not known yet while the previous one allowed it', true, undefined, false, false],
+  ])(
+    'follows the account of the session after a switch when it %s',
+    async (_, previousCanLink, capabilities, isSettled, shows) => {
+      mockRealLink = true;
+      mockSession = { address: '0xabc', account: 7 };
+      mockIsLoggedIn = true;
+      mockUser = { accountId: 8, kyc: { level: 50 }, capabilities: { canLinkVerifiedAccount: previousCanLink } };
+      mockSessionUser = isSettled
+        ? { user: { accountId: 7, kyc: { level: 0 }, capabilities }, isSettled: true }
+        : { isSettled: false };
+      mockReceiveFor.mockImplementation((req: any) => Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }));
+
+      render(
+        <WalletDesignProvider enabled>
+          <SellScreen />
+        </WalletDesignProvider>,
+      );
+      await flushQuote();
+
+      expect(mockQuoteErrorProps).toHaveBeenLastCalledWith(expect.objectContaining({ showAlreadyVerifiedLink: shows }));
+      expect(screen.queryAllByText('I am already verified with DFX')).toHaveLength(shows ? 1 : 0);
+    },
+  );
 
   it.each(['LimitExceeded', 'EmailRequired', 'BankTransactionMissing', 'BankTransactionOrVideoMissing'])(
     'routes %s quote errors through QuoteErrorHint',
@@ -2095,7 +2176,8 @@ describe('SellScreen', () => {
   });
 
   it('shows the already-verified link at KYC level 0 without a bank account', async () => {
-    mockUser = { kyc: { level: 0 } };
+    mockSession = SIGNED_IN;
+    mockUser = { accountId: 7, kyc: { level: 0 }, capabilities: { canLinkVerifiedAccount: true } };
     mockHasBankAccount = false;
     render(<SellScreen />);
     await flushQuote();
@@ -2105,7 +2187,8 @@ describe('SellScreen', () => {
   });
 
   it('navigates to /link with the redirect set when the already-verified link is clicked', async () => {
-    mockUser = { kyc: { level: 0 } };
+    mockSession = SIGNED_IN;
+    mockUser = { accountId: 7, kyc: { level: 0 }, capabilities: { canLinkVerifiedAccount: true } };
     mockHasBankAccount = false;
     render(<SellScreen />);
     await flushQuote();
@@ -2116,7 +2199,8 @@ describe('SellScreen', () => {
   });
 
   it('shows the already-verified link once in standalone layout', async () => {
-    mockUser = { kyc: { level: 0 } };
+    mockSession = SIGNED_IN;
+    mockUser = { accountId: 7, kyc: { level: 0 }, capabilities: { canLinkVerifiedAccount: true } };
     mockHasBankAccount = false;
     render(
       <WalletDesignProvider enabled>
@@ -2128,8 +2212,28 @@ describe('SellScreen', () => {
     expect(screen.getAllByText('I am already verified with DFX')).toHaveLength(1);
   });
 
-  it('does not show the already-verified link above KYC level 0', async () => {
-    mockUser = { kyc: { level: 10 } };
+  // only an explicit true of canLinkVerifiedAccount shows the link; a missing or malformed field counts as false
+  it.each([
+    ['with the field true above level 0', { kyc: { level: 10 }, capabilities: { canLinkVerifiedAccount: true } }],
+    ['with the field true at level 0', { kyc: { level: 0 }, capabilities: { canLinkVerifiedAccount: true } }],
+  ])('shows the already-verified link below the IBAN selection %s', async (_, user) => {
+    mockSession = SIGNED_IN;
+    mockUser = { accountId: 7, ...user };
+    mockHasBankAccount = false;
+    render(<SellScreen />);
+    await flushQuote();
+    expect(screen.getByRole('button', { name: 'I am already verified with DFX' })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['above KYC level 0', { kyc: { level: 10 }, capabilities: { canLinkVerifiedAccount: false } }],
+    ['at KYC level 0 when the API denies it', { kyc: { level: 0 }, capabilities: { canLinkVerifiedAccount: false } }],
+    ['without the field at level 0', { kyc: { level: 0 } }],
+    ['without the field in the capabilities at level 0', { kyc: { level: 0 }, capabilities: {} }],
+    ['with a malformed field at level 0', { kyc: { level: 0 }, capabilities: { canLinkVerifiedAccount: 'true' } }],
+  ])('does not show the already-verified link %s', async (_, user) => {
+    mockSession = SIGNED_IN;
+    mockUser = { accountId: 7, ...user };
     mockHasBankAccount = false;
     render(<SellScreen />);
     await flushQuote();
@@ -2137,8 +2241,21 @@ describe('SellScreen', () => {
     expect(screen.queryByText('I am already verified with DFX')).not.toBeInTheDocument();
   });
 
+  it.each([
+    ['the loaded user belongs to another account', SIGNED_IN, 8],
+    ['no session account is known', { address: '0xabc' }, 7],
+  ])('does not show the already-verified link when %s', async (_, session, accountId) => {
+    mockSession = session;
+    mockUser = { accountId, kyc: { level: 0 }, capabilities: { canLinkVerifiedAccount: true } };
+    mockHasBankAccount = false;
+    render(<SellScreen />);
+    await flushQuote();
+    expect(screen.queryByRole('button', { name: 'I am already verified with DFX' })).not.toBeInTheDocument();
+  });
+
   it('does not show the already-verified link once a quote is shown', async () => {
-    mockUser = { kyc: { level: 0 } };
+    mockSession = SIGNED_IN;
+    mockUser = { accountId: 7, kyc: { level: 0 }, capabilities: { canLinkVerifiedAccount: true } };
     render(<SellScreen />);
     await flushQuote();
     expect(screen.getByTestId('payment-info')).toBeInTheDocument();
@@ -2146,21 +2263,25 @@ describe('SellScreen', () => {
   });
 
   it('does not show the already-verified link once a quote error is shown', async () => {
-    mockUser = { kyc: { level: 0 } };
+    mockSession = SIGNED_IN;
+    mockUser = { accountId: 7, kyc: { level: 0 }, capabilities: { canLinkVerifiedAccount: true } };
     mockReceiveFor.mockImplementation((req: any) => Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }));
     render(<SellScreen />);
     await flushQuote();
     expect(screen.getByTestId('quote-error')).toHaveTextContent('KycRequired');
-    expect(screen.queryByText('I am already verified with DFX')).not.toBeInTheDocument();
+    // the standalone link is gone; the quote error hint carries its own
+    expect(screen.queryByRole('button', { name: 'I am already verified with DFX' })).not.toBeInTheDocument();
+    expect(screen.getByTestId('quote-error')).toHaveTextContent('I am already verified with DFX');
   });
 
   it('does not show the already-verified link once a quote request error is shown', async () => {
-    mockUser = { kyc: { level: 0 } };
+    mockSession = SIGNED_IN;
+    mockUser = { accountId: 7, kyc: { level: 0 }, capabilities: { canLinkVerifiedAccount: true } };
     mockReceiveFor.mockRejectedValue({ statusCode: 500, message: 'boom' });
     render(<SellScreen />);
     await flushQuote();
     expect(screen.getByTestId('error-hint')).toHaveTextContent('boom');
-    expect(screen.queryByText('I am already verified with DFX')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'I am already verified with DFX' })).not.toBeInTheDocument();
   });
 
   it('keeps the address choice, the deposit address and its own layout and guard on the app page', async () => {
@@ -2570,6 +2691,303 @@ describe('SellScreen', () => {
       expect(mockCloseServices).not.toHaveBeenCalled();
     });
 
+    it('shows a changed offer for a new confirmation before the wallet pays anything', async () => {
+      mockCanSendTransaction.mockReturnValue(true);
+      mockSendTransaction.mockResolvedValue('wallet-txid');
+      renderWallet();
+      await flushQuote();
+      const lower = (req: any) =>
+        Promise.resolve({ ...quoteFor(req), id: 11, estimatedAmount: 240, asset: btc, depositAddress: DEPOSIT });
+      mockReceiveFor.mockImplementation(lower);
+      const confirm = () =>
+        act(async () => {
+          screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+          for (let i = 0; i < 20; i += 1) await Promise.resolve();
+        });
+      await confirm();
+      expect(screen.getByTestId('sell-quote-changed')).toHaveTextContent(SALE_QUOTE_CHANGED);
+      expect(mockSendTransaction).not.toHaveBeenCalled();
+
+      await confirm();
+      expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+      expect(mockSendTransaction).toHaveBeenCalledWith(expect.objectContaining({ id: 11, estimatedAmount: 240 }));
+    });
+
+    describe('when the confirmed offer no longer holds', () => {
+      const confirm = () =>
+        act(async () => {
+          screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+          for (let i = 0; i < 20; i += 1) await Promise.resolve();
+        });
+      const answer = (req: any, change: Record<string, unknown>) => ({
+        ...quoteFor(req),
+        asset: btc,
+        depositAddress: DEPOSIT,
+        ...change,
+      });
+
+      beforeEach(async () => {
+        mockCanSendTransaction.mockReturnValue(true);
+        mockSendTransaction.mockResolvedValue('wallet-txid');
+        renderWallet();
+        await flushQuote();
+        mockReceiveFor.mockClear();
+      });
+
+      // The same changed answer to every request: at the first click, and again after the form showed it.
+      it.each(SALE_CHANGES)('sends no offer with %s (%s) the form does not show', async (name, kind, change) => {
+        const changed = (req: any) => {
+          const same = answer(req, {});
+          return { ...same, ...change(same) };
+        };
+        mockReceiveFor.mockImplementation((req: any) => Promise.resolve(changed(req)));
+        await confirm();
+        await flushQuote();
+        expect(mockSendTransaction).not.toHaveBeenCalled();
+        if (kind === 'refused') {
+          expect(screen.getByTestId('error-hint')).toHaveTextContent(SELL_OFFER_INVALID);
+          expect(screen.queryByTestId('sell-quote-changed')).not.toBeInTheDocument();
+          expect(screen.queryByRole('button', { name: 'Complete transaction in your wallet' })).not.toBeInTheDocument();
+          return;
+        }
+        expect(screen.getByTestId('sell-quote-changed')).toHaveTextContent(SALE_QUOTE_CHANGED);
+        const newest = changed({ amount: 0.001 });
+        // The form shows the quote's own amounts; what else differs is not taken over from it.
+        expect(screen.getByTestId('input-amount')).toHaveValue(String(newest.amount));
+        expect(screen.getByTestId('input-targetAmount')).toHaveValue(String(newest.estimatedAmount));
+
+        await confirm();
+        await flushQuote();
+        if (kind === 'changed' || name === 'another deposit address') {
+          const { amount, estimatedAmount, depositAddress } = newest;
+          expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+          expect(mockSendTransaction).toHaveBeenCalledWith(
+            expect.objectContaining({ amount, estimatedAmount, depositAddress }),
+          );
+          // Asked every time by the customer's own entry.
+          for (const [request] of mockReceiveFor.mock.calls) expect(request.amount).toBe(0.001);
+        } else {
+          expect(mockSendTransaction).not.toHaveBeenCalled();
+        }
+      });
+
+      it('shows exactly the offer it was compared with, without asking for a third one', async () => {
+        // Every answer pays out less than the one before: only the compared one may show.
+        let payout = 241;
+        mockReceiveFor.mockImplementation((req: any) => {
+          payout -= 1;
+          return Promise.resolve(answer(req, { estimatedAmount: payout }));
+        });
+        await confirm();
+        await flushQuote();
+        expect(mockReceiveFor).toHaveBeenCalledTimes(1);
+        expect(screen.getByTestId('sell-quote-changed')).toHaveTextContent(SALE_QUOTE_CHANGED);
+        expect(screen.getByTestId('input-targetAmount')).toHaveValue('240');
+        expect(mockSendTransaction).not.toHaveBeenCalled();
+      });
+
+      it('names what stands before the sale when that offer says it', async () => {
+        mockReceiveFor.mockImplementation((req: any) =>
+          Promise.resolve(answer(req, { isValid: false, error: 'KycRequired' })),
+        );
+        await confirm();
+        expect(mockReceiveFor).toHaveBeenCalledTimes(1);
+        expect(screen.getByTestId('quote-error')).toHaveTextContent('KycRequired');
+        expect(screen.queryByRole('button', { name: 'Complete transaction in your wallet' })).not.toBeInTheDocument();
+      });
+
+      it('asks again for an offer of another asset than the one chosen', async () => {
+        mockReceiveFor.mockImplementationOnce((req: any) => Promise.resolve(answer(req, { asset: eth })));
+        mockReceiveFor.mockImplementation((req: any) => Promise.resolve(answer(req, { estimatedAmount: 239 })));
+        await confirm();
+        await flushQuote();
+        expect(mockReceiveFor.mock.calls.length).toBeGreaterThan(1);
+        expect(screen.getByTestId('input-targetAmount')).toHaveValue('239');
+        expect(mockSendTransaction).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ['in another currency', { currency: eur, estimatedAmount: 300 }],
+        ['to another account', { beneficiary: { iban: bankAccountAlt.iban } }],
+      ])('asks again for an offer that pays out %s than the one chosen', async (_case, change) => {
+        mockReceiveFor.mockImplementationOnce((req: any) => Promise.resolve(answer(req, change)));
+        mockReceiveFor.mockImplementation((req: any) => Promise.resolve(answer(req, { estimatedAmount: 239 })));
+        await confirm();
+        await flushQuote();
+        expect(mockReceiveFor.mock.calls.length).toBeGreaterThan(1);
+        expect(screen.getByTestId('input-targetAmount')).toHaveValue('239');
+        expect(mockSendTransaction).not.toHaveBeenCalled();
+      });
+
+      it('keeps an amount entered while that offer was asked for', async () => {
+        let resolve: (value: unknown) => void = () => undefined;
+        mockReceiveFor.mockImplementationOnce(() => new Promise((done) => (resolve = done)));
+        mockReceiveFor.mockImplementation((req: any) => Promise.resolve(answer(req, { estimatedAmount: 500 })));
+        await confirm();
+        await act(async () => {
+          fireEvent.change(screen.getByTestId('input-amount'), { target: { value: '0.002' } });
+        });
+        await act(async () => {
+          resolve(answer({ amount: 0.001 }, { estimatedAmount: 240 }));
+          for (let i = 0; i < 20; i += 1) await Promise.resolve();
+        });
+        await flushQuote();
+        expect(screen.getByTestId('input-amount')).toHaveValue('0.002');
+        expect(screen.getByTestId('input-targetAmount')).toHaveValue('500');
+        expect(mockReceiveFor).toHaveBeenLastCalledWith(expect.objectContaining({ amount: 0.002 }));
+        expect(mockSendTransaction).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        [{ statusCode: 500, message: 'Price service down' }, 'Price service down', 'Retry'],
+        [{ statusCode: 401, message: 'Unauthorized' }, 'Your login has expired. Please sign in again.', 'Login'],
+      ])('shows the error of the offer request itself: %p', async (error, text, button) => {
+        mockReceiveFor.mockRejectedValue(error);
+        await confirm();
+        expect(screen.getByText(text)).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: button })).toBeInTheDocument();
+        expect(screen.queryByText(WALLET_SELL_FAILED)).not.toBeInTheDocument();
+        expect(mockSendTransaction).not.toHaveBeenCalled();
+      });
+    });
+
+    // The DFX API answers the amount to sell rounded down to five significant digits and the payout to the cent, so the
+    // answered amount asked again would pay out less at the same price.
+    describe('with the rounding of the DFX API', () => {
+      const pricedAt = (price: number) => (req: any) => {
+        const amount = req.amount ?? req.targetAmount / price;
+        const step = 10 ** (Math.floor(Math.log10(amount)) - 4);
+        return Promise.resolve({
+          ...quoteFor(req),
+          amount: Number((Math.floor(amount / step) * step).toPrecision(5)),
+          estimatedAmount: req.targetAmount ?? Math.round(amount * price * 100) / 100,
+          asset: btc,
+          depositAddress: DEPOSIT,
+        });
+      };
+      const confirm = () =>
+        act(async () => {
+          screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+          for (let i = 0; i < 20; i += 1) await Promise.resolve();
+        });
+
+      beforeEach(() => {
+        mockCanSendTransaction.mockReturnValue(true);
+        mockSendTransaction.mockResolvedValue('wallet-txid');
+        mockReceiveFor.mockImplementation(pricedAt(63521.37));
+      });
+
+      it.each([
+        ['the payout', { amountOut: '1000' }, { targetAmount: 1000 }],
+        ['the amount to sell', { amountIn: '0.0123456789' }, { amount: 0.0123456789 }],
+      ])('pays a sale entered by %s on the first click while the price is the same', async (_side, params, asked) => {
+        mockUseAppParams.mockReturnValue(baseAppParams({ assetIn: 'BTC', hideTargetSelection: false, ...params }));
+        renderWallet();
+        await flushQuote();
+        const shownAmounts = ['input-amount', 'input-targetAmount'].map(
+          (field) => (screen.getByTestId(field) as HTMLInputElement).value,
+        );
+        await confirm();
+        expect(mockReceiveFor).toHaveBeenLastCalledWith(expect.objectContaining({ ...asked, exactPrice: true }));
+        expect(screen.queryByTestId('sell-quote-changed')).not.toBeInTheDocument();
+        expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+        // The form showed the amounts the DFX API answered, also on the side the customer entered.
+        const [sent] = mockSendTransaction.mock.calls[0];
+        expect(shownAmounts).toEqual([String(sent.amount), String(sent.estimatedAmount)]);
+      });
+
+      // A lower price sells more for the entered payout, a higher one less: neither amount is the confirmed one.
+      it.each([
+        ['lower', [63000, 62500], 0.016],
+        ['higher', [64000, 65000], 0.015384],
+      ])('asks once for each %s price and pays as soon as the price stays', async (_case, prices, amount) => {
+        mockUseAppParams.mockReturnValue(
+          baseAppParams({ assetIn: 'BTC', amountOut: '1000', hideTargetSelection: false }),
+        );
+        renderWallet();
+        await flushQuote();
+        for (const price of prices) {
+          mockReceiveFor.mockImplementation(pricedAt(price));
+          await confirm();
+          expect(screen.getByTestId('sell-quote-changed')).toHaveTextContent(SALE_QUOTE_CHANGED);
+          expect(mockSendTransaction).not.toHaveBeenCalled();
+        }
+        await confirm();
+        expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+        expect(mockSendTransaction).toHaveBeenCalledWith(expect.objectContaining({ amount, estimatedAmount: 1000 }));
+      });
+    });
+
+    it.each([
+      ['rejected', '2026-12-30T10:00:00.000Z'],
+      ['rejected', null],
+      ['failed', null],
+    ])('names the open outcome of a %s payment (broadcast at %s), without a new sale', async (status, broadcastAt) => {
+      mockCanSendTransaction.mockReturnValue(true);
+      mockSendTransaction.mockResolvedValue('wallet-txid');
+      mockSentRow = { txid: 'wallet-txid', status, broadcastAt };
+      try {
+        renderWallet();
+        await flushQuote();
+        await act(async () => {
+          screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+          await Promise.resolve();
+        });
+        expect(screen.getByTestId('sell-not-final')).toHaveTextContent('Sale sent, outcome open');
+        expect(mockLayoutOptions).toHaveBeenLastCalledWith(expect.objectContaining({ title: 'Sell' }));
+        expect(screen.queryByRole('button', { name: 'Complete transaction in your wallet' })).not.toBeInTheDocument();
+        expect(screen.queryByTestId('input-amount')).not.toBeInTheDocument();
+      } finally {
+        mockSentRow = undefined;
+      }
+    });
+
+    // Review 2 at b82aa665: a lost submit is completed from wallet-api's row of the prepared transaction. That row can
+    // say that the payment is being or was cancelled: DFX receives nothing, so the page shows that state, not a success.
+    it.each([
+      ['replaced', 'cancelled', 'Sale cancelled'],
+      ['broadcast', 'cancelled', 'Sale cancelled'],
+      ['rejected', 'cancelled', 'Sale cancelled'],
+      ['broadcast', 'pending', 'Sale is being cancelled…'],
+    ])(
+      'shows the cancellation, not a success, when the row of a lost submit is %s with a cancellation %s',
+      async (status, state, title) => {
+        mockCanSendTransaction.mockReturnValue(true);
+        mockSendTransaction.mockRejectedValue({
+          code: 'submit-unknown',
+          prepared: { prepare: { prepareId: 'p-1', txid: 'lost-txid' } },
+          signed: {},
+        });
+        mockSentRow = {
+          txid: 'lost-txid',
+          status,
+          broadcastAt: '2026-12-30T10:00:00.000Z',
+          cancellation: { state },
+        };
+        try {
+          renderWallet();
+          await flushQuote();
+          await act(async () => {
+            screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+            await Promise.resolve();
+          });
+          await act(async () => undefined);
+          expect(screen.getByTestId('sell-cancelled')).toHaveTextContent(title);
+          expect(screen.getByText('lost-txid')).toBeInTheDocument();
+          expect(screen.queryByText(/You are all set/)).not.toBeInTheDocument();
+          expect(screen.queryByText(/We will inform you by email/)).not.toBeInTheDocument();
+          expect(screen.queryByTestId('sell-not-final')).not.toBeInTheDocument();
+          expect(screen.queryByTestId('sell-kept-payment')).not.toBeInTheDocument();
+          expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+          expect(mockLayoutOptions).toHaveBeenLastCalledWith(expect.objectContaining({ title: 'Sell' }));
+          expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+          expect(mockResubmitTransaction).not.toHaveBeenCalled();
+        } finally {
+          mockSentRow = undefined;
+        }
+      },
+    );
+
     it('never ends in a manual transfer when the wallet cannot pay', async () => {
       mockCanSendTransaction.mockReturnValue(false);
       renderWallet();
@@ -2692,6 +3110,31 @@ describe('SellScreen', () => {
       expect(mockResubmitTransaction).not.toHaveBeenCalled();
     });
 
+    // DFXswiss/wallet-api#430: a faster version of the payment is in a block, or the network had taken the payment and now
+    // refuses it, so that it may still be confirmed: the order is not offered a second time.
+    it.each([
+      ['PaymentSpedUp', undefined],
+      ['BroadcastRejected', 'refusedAfterSent'],
+    ])('offers no second payment of an order that is or may be paid already (%s)', async (code, reason) => {
+      const text = `wallet-api says ${code}`;
+      mockCanSendTransaction.mockReturnValue(true);
+      mockSendTransaction.mockRejectedValue({
+        code: 'submit-refused',
+        prepared: {},
+        signed: {},
+        refusal: { code, reason, userMessage: text, retryable: false },
+      });
+      renderWallet();
+      await flushQuote();
+      await act(async () => {
+        screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+        await Promise.resolve();
+      });
+      expect(screen.getByTestId('wallet-sell-error')).toHaveTextContent(text);
+      expect(screen.queryByRole('button', { name: 'Complete transaction in your wallet' })).not.toBeInTheDocument();
+      expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+    });
+
     it('shows the wallet sentence and the kept order without an IBAN the formatter cannot read', async () => {
       mockFormatIban.mockReturnValue(undefined);
       mockCanSendTransaction.mockReturnValue(true);
@@ -2781,14 +3224,11 @@ describe('SellScreen', () => {
 
       it.each([
         [409, 'PaymentNotSubmitted', 'This payment was not sent. Nothing left your wallet.'],
-        [
-          410,
-          'PrepareExpired',
-          'This payment expired before it was sent. Nothing left your wallet. Please start a new payment.',
-        ],
-        [404, 'PrepareNotFound', 'This payment is not known. Nothing left your wallet. Please start a new payment.'],
+        // The prepared payment is over, the order is not: the next confirmation prepares it again.
+        [410, 'PrepareExpired', SALE_PREPARE_ENDED],
+        [404, 'PrepareNotFound', SALE_PREPARE_ENDED],
       ])(
-        'drops the sale and shows wallet-api sentence when the outcome answers %s %s',
+        'drops the kept payment and says that nothing was sent when the outcome answers %s %s',
         async (statusCode, code, text) => {
           const sender = runRetry(async () =>
             Promise.reject(Object.assign(new Error(code), { statusCode, code, userMessage: text, retryable: false })),
@@ -3175,9 +3615,9 @@ describe('SellScreen', () => {
       // The device's refusals before the signature (@dfx.swiss/wallet 2.0.0-beta.10, DFXswiss/packages#405): nothing
       // was signed, and the sale names each in its own words.
       [
-        'the text of the expired prepare the device refused',
-        Object.assign(new Error('internal detail'), { code: 'prepare-expired' }),
-        'This payment has expired. Nothing was sent. Please start it again.',
+        'the text of a prepared payment that can no longer be sent',
+        Object.assign(new Error('internal detail'), { code: 'PrepareExpired' }),
+        SALE_PREPARE_ENDED,
       ],
       [
         'the text of the changed prepare the device refused',

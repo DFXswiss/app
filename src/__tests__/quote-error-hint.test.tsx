@@ -44,6 +44,10 @@ jest.mock('@dfx.swiss/react', () => ({
   }),
 }));
 
+jest.mock('../hooks/customer-user.hook', () => ({
+  useCustomerUser: () => ({ user: { kyc: { level: 0 } }, isSettled: true }),
+}));
+
 // Mock @dfx.swiss/react-components
 jest.mock('@dfx.swiss/react-components', () => ({
   StyledButton: ({ label, onClick }: { label: string; onClick: () => void }) => (
@@ -88,7 +92,7 @@ jest.mock('../hooks/kyc-helper.hook', () => ({
     limit: '100,000 CHF',
     defaultLimit: '1,000 CHF',
     limitToString: (limit: string) => limit,
-    isComplete: false,
+    canRequestLimitIncrease: false,
   }),
 }));
 

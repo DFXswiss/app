@@ -355,8 +355,8 @@ test.describe('Passkey wallet home states', () => {
   });
 
   test('shows the portfolio chart also when Bitcoin is off', async ({ page }) => {
-    // Bitcoin off with another family on (EVM). Not Spark: with Spark on, the home would also show the Lightning row
-    // (see "Passkey Spark states"), and the desk's address sync proves the Spark identity, which needs the session's
+    // Bitcoin off with another family on (EVM). Not Spark: with Spark on, the home could also show the Lightning
+    // notice (see "Passkey Spark states"), and the desk's address sync proves the Spark identity, which needs the session's
     // wallet account id and wallet-api's identity challenge. These fixtures answer neither (DESK_SESSION has no
     // accountId), so the sync failed with `spark-account-missing` and its toast covered History whenever it came
     // before the shot (the baseline of run 50620334006 of DFXswiss/app#2314).
@@ -1112,17 +1112,27 @@ test.describe('Passkey receive and send states', () => {
     await expect(failed).toHaveCount(0);
   });
 
-  // The device's re-check right before the signature (@dfx.swiss/wallet 2.0.0-beta.10, DFXswiss/packages#405): the
-  // prepared payment expired after the review, so the device signs nothing and releases it, and the page says so without
-  // Try again. The prepare-changed and sign-check-refused texts of the send have no state of their own: no visitor
-  // reaches them (e2e/visual/passkey-catalog.json names why).
-  test('shows a payment the device refused to sign because it expired', async ({ page }) => {
-    await openLoadedWallet(page, { prepare: true, prepareExpired: true, submit: 'ok' });
+  // wallet-api answers that the confirmed payment can no longer be sent (410 PrepareExpired): nothing was sent, and the
+  // page prepares the same payment again and shows it for a new confirmation. When that one ends the same way, the page
+  // says so and the person decides. The prepare-changed and sign-check-refused texts of the send have no state of their
+  // own: no visitor reaches them (e2e/visual/passkey-catalog.json names why).
+  test('prepares a payment again that can no longer be sent, and says so when that one ends too', async ({ page }) => {
+    await openLoadedWallet(page, { prepare: true, submit: 'expired' });
     await preparePayment(page);
-    await page.getByTestId('passkey-send-review').getByRole('button', { name: 'Confirm and send' }).click();
-    await expect(page.getByText('This payment has expired. Nothing was sent. Please start it again.')).toBeVisible();
+    const review = page.getByTestId('passkey-send-review');
+    await review.getByRole('button', { name: 'Confirm and send' }).click();
+    await expect(page.getByTestId('passkey-send-prepared-again')).toContainText(
+      'This payment had to be prepared again. Nothing was sent. Check it and confirm again.',
+    );
     await expect(page.getByText('Payment sent', { exact: true })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+    await shot(page, 'passkey-send-prepared-again.png');
+
+    await review.getByRole('button', { name: 'Confirm and send' }).click();
+    await expect(
+      page.getByText('This payment can no longer be sent. Nothing was sent. Please start it again.'),
+    ).toBeVisible();
+    await expect(page.getByText('Payment sent', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
     await shot(page, 'passkey-send-prepare-expired.png');
   });
 });
@@ -1532,31 +1542,6 @@ test.describe('Passkey transaction page', () => {
     await navigateInApp(page, `/wallet/tx/${'9'.repeat(64)}?feature=Passkey`);
     await expect(page.getByRole('heading', { level: 1, name: 'Being sent' })).toBeVisible();
     await shot(page, 'passkey-tx-sending.png');
-  });
-});
-
-test.describe('Passkey payments in the history', () => {
-  test('shows the payments wallet-api still sends or could not send as rows of the history', async ({ page }) => {
-    const queued = deskOutgoing('9'.repeat(64), 'queued');
-    await openWallet(page, {
-      account: { unresolvedPayment: queued, outgoing: [queued, deskOutgoing('8'.repeat(64), 'rejected')] },
-    });
-    // There is no list of its own: each payment is a row of the history with wallet-api's status.
-    await expect(page.getByTestId('passkey-outgoing')).toHaveCount(0);
-    const history = page.getByRole('region', { name: 'History' });
-    const rows = history.getByRole('button').and(history.getByTestId('passkey-history-row'));
-    await expect(history.getByTestId('passkey-history-row')).toHaveCount(3);
-    await openHistory(page);
-    await expect(rows).toHaveCount(3);
-    await expect(rows.nth(0)).toHaveAccessibleName(/Being sent/);
-    await expect(rows.nth(1)).toHaveAccessibleName(/Refused by the Bitcoin network/);
-    await expect(rows.nth(2)).toHaveAccessibleName(/Received Bitcoin/);
-    await expect(rows.nth(0)).toBeVisible();
-    await expect(rows.nth(1)).toBeVisible();
-    await shot(page, 'passkey-home-outgoing.png');
-    // A tap on the row opens the payment's transaction page.
-    await history.getByRole('button', { name: /Being sent/ }).click();
-    await expect(page.getByRole('heading', { level: 1, name: 'Being sent' })).toBeVisible();
   });
 });
 
@@ -2720,7 +2705,7 @@ test.describe('Passkey cancel payment', () => {
     [
       'expired',
       'passkey-tx-cancel-expired.png',
-      'This cancellation has expired. Nothing was sent. Cancel payment prepares a new one.',
+      'This cancellation can no longer be sent. Nothing was sent. Cancel payment prepares a new one.',
     ],
   ] as const) {
     test(`shows a cancellation whose submit ended as ${submit}`, async ({ page }) => {
@@ -2729,6 +2714,15 @@ test.describe('Passkey cancel payment', () => {
       await page.getByRole('button', { name: 'Cancel payment' }).click();
       const review = page.getByTestId('passkey-cancel-payment');
       await review.getByRole('button', { name: 'Cancel payment' }).click();
+      if (submit === 'expired') {
+        // The confirmed cancellation can no longer be sent: it is prepared again once and confirmed anew.
+        await expect(page.getByTestId('passkey-cancel-prepared-again')).toContainText(
+          'This cancellation had to be prepared again. Nothing was sent. Check it and confirm again.',
+        );
+        await showCancelCard(page);
+        await shot(page, 'passkey-tx-cancel-prepared-again.png');
+        await review.getByRole('button', { name: 'Cancel payment' }).click();
+      }
       await expect(review.getByRole('alert')).toHaveText(text);
       await expect(review.getByRole('button', { name: 'Try again' })).toHaveCount(submit === 'expired' ? 0 : 1);
       await showCancelCard(page);
@@ -3027,12 +3021,21 @@ test.describe('Passkey speed up', () => {
       'passkey-tx-speed-up-submit-refused.png',
       'The speed-up was not sent. Nothing changed for this transaction.',
     ],
-    ['expired', 'passkey-tx-speed-up-expired.png', 'This speed-up has expired. Nothing was sent.'],
+    ['expired', 'passkey-tx-speed-up-expired.png', 'This speed-up can no longer be sent. Nothing was sent.'],
   ] as const) {
     test(`shows a speed-up whose submit ended as ${submit}`, async ({ page }) => {
       await openPayment(page, { speedUp: 'ok', submit });
       await page.getByRole('button', { name: 'Speed up', exact: true }).click();
       await review(page).getByRole('button', { name: 'Speed up', exact: true }).click();
+      if (submit === 'expired') {
+        // The confirmed speed-up can no longer be sent: it is prepared again once and confirmed anew.
+        await expect(review(page).getByRole('status')).toContainText(
+          'This speed-up had to be prepared again. Nothing was sent. Check it and confirm again.',
+        );
+        await showReview(page);
+        await shot(page, 'passkey-tx-speed-up-prepared-again.png');
+        await review(page).getByRole('button', { name: 'Speed up', exact: true }).click();
+      }
       const end = page.getByTestId('passkey-speed-up-end');
       await expect(end).toHaveText(text);
       await expect(review(page)).toHaveCount(0);
@@ -3045,7 +3048,7 @@ test.describe('Passkey speed up', () => {
       await end.scrollIntoViewIfNeeded();
       await expectWholeInViewport(lead);
       await expectWholeInViewport(end);
-      // The expiry names the button that prepares a new speed-up only while it is shown, as here.
+      // The sentence names the button that prepares a new speed-up only while it is shown, as here.
       const again = page.getByTestId('passkey-speed-up-end-new');
       if (submit === 'expired') {
         await expect(again).toHaveText('Speed up prepares a new one.');
@@ -4695,8 +4698,8 @@ async function installSpark(page: Page, fixture: SparkFixture): Promise<void> {
 }
 
 // `bitcoin` false: wallet-api offers no Bitcoin Onchain, so the home has no Bitcoin history to wait for.
-// The Lightning balance is part of the asset BTC of the asset list. It has a card of its own only on a home without
-// that list (`registryOff`), which this returns; beside the list it returns the place of the Lightning notice.
+// The Lightning balance is part of the asset BTC of the asset list and shows nowhere else on the home, also without that
+// list (`registryOff`); this returns the place of the Lightning notice.
 async function openSparkWallet(
   page: Page,
   fixture: SparkFixture,
@@ -4713,14 +4716,14 @@ async function openSparkWallet(
     if ((request.postData() ?? '').includes('"spark"')) sparkAddressStored += 1;
   });
   await (bitcoin ? openLoadedWallet : openWallet)(page, { config: SPARK_FAMILIES, sparkAccount: true, ...options });
-  const card = page.getByTestId('passkey-spark-balance');
-  const alone = options.portfolio === 'registryOff';
-  await expect(alone ? card : region(page, 'Your assets')).toBeVisible();
-  await expect(card).toHaveCount(alone ? 1 : 0);
+  const listed = options.portfolio !== 'registryOff';
+  if (listed) await expect(region(page, 'Your assets')).toBeVisible();
+  else await expect(page.getByTestId('passkey-portfolio-chart')).toBeVisible();
+  await expect(page.getByTestId('passkey-spark-balance')).toHaveCount(0);
   // Once by the sign-in of the package, once by the desk's own address sync.
   await expect.poll(() => sparkAddressStored, { timeout: 30000 }).toBeGreaterThanOrEqual(2);
   await expect(page.getByRole('status').filter({ hasText: 'wallet account' })).toHaveCount(0);
-  return alone ? card : page.getByTestId('passkey-spark-notice');
+  return page.getByTestId('passkey-spark-notice');
 }
 
 // Receive, then the network Spark, which shows the Spark address of wallet-api's answer.
@@ -4734,64 +4737,39 @@ async function openSparkReceive(page: Page, fixture: SparkFixture): Promise<Loca
 }
 
 test.describe('Passkey Spark states', () => {
-  // A home without the asset list: wallet-api has its registry off.
-  const NO_LIST: DeskRouteOptions = { portfolio: 'registryOff' };
-
-  test('shows the Lightning balance with the time of its last sync', async ({ page }) => {
-    const balance = await openSparkWallet(page, SPARK_RUNNING, NO_LIST);
-    await expect(balance.getByTestId('passkey-spark-sats')).toHaveText('21000 sats');
-    await expect(balance.getByRole('status')).toContainText('Updated');
-    await shot(page, 'passkey-spark-home-balance.png');
+  // A home without the asset list (wallet-api has its registry off) has no balance per asset: the account's Bitcoin and
+  // its Lightning balance would be two balances of one asset, so neither shows. The total stays wallet-api's.
+  test('shows no balance of the Bitcoin account and none of Lightning without the asset list', async ({ page }) => {
+    const notice = await openSparkWallet(page, SPARK_RUNNING, { portfolio: 'registryOff' });
+    await expandWallet(page);
+    await expect(page.getByTestId('passkey-assets-error')).toHaveText('Assets not available');
+    await expect(page.locator('#passkey-wallet-details')).not.toContainText('BTC');
+    await expect(page.getByText('21000 sats')).toHaveCount(0);
+    await expect(notice).toHaveCount(0);
+    await shot(page, 'passkey-spark-home-no-list.png');
   });
 
   test('counts the Lightning wallet in the one row of Bitcoin, without a balance of its own', async ({ page }) => {
     const notice = await openSparkWallet(page, SPARK_RUNNING, { portfolio: 'lightning' });
-    // 150 000 sats on Bitcoin and 21 000 on Spark: wallet-api's sum and total, and no word about a session that runs.
+    // wallet-api's holding, which is not the sum of its parts in the fixture (150 000 and 21 000 sats), its total, and no
+    // word about a session that runs.
     await expect(page.getByTestId('passkey-asset-row')).toHaveCount(1);
-    await expect(page.getByTestId('passkey-asset-value')).toContainText('0.00171 BTC');
+    await expect(page.getByTestId('passkey-asset-value')).toContainText('0.001715 BTC');
     await expect(notice).toHaveCount(0);
     await shot(page, 'passkey-spark-home-portfolio.png');
   });
 
-  const SPARK_FIAT = { chf: '15.23', eur: '16.31', usd: '19.08', priceTime: '2026-12-01T09:59:30.000Z', stale: false };
+  // The sessions that need no word on the home: its screen is the one of a running session.
+  for (const [name, fixture] of [
+    ['connecting', { status: 'starting' }],
+    ['paused', { ...SPARK_RUNNING, status: 'paused' }],
+  ] as [string, SparkFixture][]) {
+    test(`says nothing of the Lightning session state ${name} on the home`, async ({ page }) => {
+      await expect(await openSparkWallet(page, fixture, { portfolio: 'lightning' })).toHaveCount(0);
+    });
+  }
 
-  test("shows wallet-api's value of the Lightning balance in the display currency", async ({ page }) => {
-    const balance = await openSparkWallet(page, { ...SPARK_RUNNING, fiat: SPARK_FIAT }, NO_LIST);
-    await expect(balance.getByTestId('passkey-spark-fiat')).toHaveText('CHF 15.23');
-    await expect(balance.getByTestId('passkey-spark-fiat-stale')).toHaveCount(0);
-    await shot(page, 'passkey-spark-home-balance-fiat.png');
-  });
-
-  test('marks the value of the Lightning balance while not every price is current', async ({ page }) => {
-    const balance = await openSparkWallet(
-      page,
-      { ...SPARK_RUNNING, fiat: { ...SPARK_FIAT, usd: null, stale: true } },
-      NO_LIST,
-    );
-    await expect(balance.getByTestId('passkey-spark-fiat')).toHaveText('CHF 15.23');
-    await expect(balance.getByTestId('passkey-spark-fiat-stale')).toHaveText('Not every price is current.');
-    await shot(page, 'passkey-spark-home-balance-fiat-stale.png');
-  });
-
-  test('says syncing until wallet-api names a Lightning balance', async ({ page }) => {
-    const balance = await openSparkWallet(page, { status: 'running', sats: null, syncedAt: null }, NO_LIST);
-    await expect(balance.getByRole('status')).toHaveText('Syncing…');
-    await shot(page, 'passkey-spark-home-syncing.png');
-  });
-
-  test('says that the Lightning balance could not be updated', async ({ page }) => {
-    const balance = await openSparkWallet(page, { status: 'running', stateFails: true }, NO_LIST);
-    await expect(balance.getByRole('status')).toHaveText('The Lightning balance could not be updated.');
-    await shot(page, 'passkey-spark-home-balance-failed.png');
-  });
-
-  const sessionStates: [string, SparkFixture, string][] = [
-    ['connecting', { status: 'starting' }, 'Connecting to Lightning…'],
-    [
-      'paused',
-      { ...SPARK_RUNNING, status: 'paused' },
-      'Lightning is paused while this page is in the background or offline.',
-    ],
+  const noticeStates: [string, SparkFixture, string][] = [
     ['retrying', { ...SPARK_RUNNING, status: 'retrying' }, 'Lightning is not reachable right now. Trying again…'],
     [
       'stopped-in-use',
@@ -4815,29 +4793,40 @@ test.describe('Passkey Spark states', () => {
       'Lightning could not be started for this wallet.',
     ],
   ];
-  for (const [name, fixture, sentence] of sessionStates) {
-    test(`shows the Lightning session state ${name}`, async ({ page }) => {
-      const balance = await openSparkWallet(page, fixture, NO_LIST);
-      await expect(balance.getByRole('status')).toHaveText(sentence);
-      await shot(page, `passkey-spark-home-${name}.png`);
-    });
-  }
-
-  // Beside the asset list Lightning names no balance: only a session the visitor has to know about has a word there.
-  for (const [name, fixture, sentence] of sessionStates) {
-    const silent = name === 'connecting' || name === 'paused';
-    if (!silent && name !== 'retrying' && name !== 'stopped-in-use') continue;
-    test(`${silent ? 'says nothing of' : 'shows'} the Lightning session state ${name} beside the asset list`, async ({
-      page,
-    }) => {
+  for (const [name, fixture, sentence] of noticeStates) {
+    test(`shows the Lightning session state ${name} on the home without a balance`, async ({ page }) => {
       const notice = await openSparkWallet(page, fixture, { portfolio: 'lightning' });
-      if (silent) {
-        await expect(notice).toHaveCount(0);
-        return;
-      }
       await expect(notice.getByRole('status')).toHaveText(sentence);
       await expect(notice).not.toContainText('sats');
       await shot(page, `passkey-spark-notice-${name}.png`);
+    });
+  }
+
+  // Receive on Spark while the session does not run: why, beside the last Lightning balance with wallet-api's value.
+  const SPARK_FIAT = { chf: '15.23', eur: '16.31', usd: '19.08', priceTime: '2026-12-01T09:59:30.000Z', stale: false };
+  const receiveStates: [string, SparkFixture, string, string | undefined][] = [
+    ['connecting', { status: 'starting' }, 'Connecting to Lightning…', undefined],
+    [
+      'paused',
+      { ...SPARK_RUNNING, status: 'paused', fiat: SPARK_FIAT },
+      'Lightning is paused while this page is in the background or offline.',
+      'CHF 15.23',
+    ],
+    [
+      'paused-stale',
+      { ...SPARK_RUNNING, status: 'paused', fiat: { ...SPARK_FIAT, usd: null, stale: true } },
+      'Lightning is paused while this page is in the background or offline.',
+      'CHF 15.23',
+    ],
+  ];
+  for (const [name, fixture, sentence, fiat] of receiveStates) {
+    test(`shows the Lightning session state ${name} on Receive`, async ({ page }) => {
+      const balance = (await openSparkReceive(page, fixture)).getByTestId('passkey-spark-balance');
+      await expect(balance.getByRole('status')).toHaveText(sentence);
+      await expect(balance.getByTestId('passkey-spark-sats')).toHaveCount(fiat ? 1 : 0);
+      if (fiat) await expect(balance.getByTestId('passkey-spark-fiat')).toHaveText(fiat);
+      await expect(balance.getByTestId('passkey-spark-fiat-stale')).toHaveCount(name === 'paused-stale' ? 1 : 0);
+      await shot(page, `passkey-spark-receive-${name}.png`);
     });
   }
 
@@ -5305,12 +5294,16 @@ test.describe('Passkey Lightning payment states', () => {
   // The payment of a scan starts by itself once. When it is gone while the page stays open, a new one waits for Continue:
   // here wallet-api switches Lightning off, which ends the payment, and on again; the refresh on focus of the live updates
   // (switch walletLiveUpdates, passkey-live.ts) reads the config each time. Without Expert mode, as in Staging and
-  // Production: with it the send page starts anew whenever the offered networks change, and the code is gone.
+  // Production, on a Mainnet that keeps two or more networks, and opened without a network in the link: with Expert mode, on
+  // Testnet, on a Mainnet with fewer than two networks and no EVM address (networkPages in passkey-desk.tsx), or opened by
+  // a link that names a network (`?network=`, linkedNetwork there) the scan page starts anew as well whenever the offered
+  // networks change, and the code is gone.
   test('waits for Continue after Lightning was switched off and on again during a payment with a fixed amount', async ({
     page,
   }) => {
-    // The camera reads the invoice: the scan page keeps its payment view while the offered networks change. The page with
-    // the address field starts anew then (networkPage in passkey-desk.tsx), so nothing of the code would be left there.
+    // The camera reads the invoice: here the scan page keeps its payment view while the offered networks change. The page
+    // with the address field always starts anew then (networkPage in passkey-desk.tsx), so nothing of the code would be
+    // left there.
     await openCameraFixture(page);
     await page.addInitScript((invoice) => {
       type Detector = { prototype: { detect: () => Promise<{ rawValue: string }[]> } };
@@ -6680,6 +6673,45 @@ test.describe('Passkey OpenCryptoPay states', () => {
     await view.getByRole('button', { name: 'Confirm and send', exact: true }).click();
     await expect(view.getByTestId('passkey-ocp-unsent')).toContainText('Try again submits this same payment again.');
     await shot(page, 'passkey-ocp-unsent.png');
+  });
+
+  test('prepares a payment again that can no longer be sent', async ({ page }) => {
+    const view = await openOcp(page, onChain('ready'));
+    const answer = { statusCode: 410, code: 'PrepareExpired', message: 'PrepareExpired', retryable: false };
+    await page.route('**/v1/wallet/open-crypto-pay/payments/*/submit', (route) =>
+      fulfillJson(route, { ...answer, userMessage: 'This payment can no longer be sent.' }, 410),
+    );
+    await view.getByRole('button', { name: 'Confirm and send', exact: true }).click();
+    await expect(view.getByTestId('passkey-ocp-prepared-again')).toContainText(
+      'This payment had to be prepared again. Nothing was sent. Check it and confirm again.',
+    );
+    await expect(view.getByRole('button', { name: 'Confirm and send', exact: true })).toBeEnabled();
+    await shot(page, 'passkey-ocp-prepared-again.png');
+  });
+
+  // The network had taken the transaction and now refuses it: it may still be confirmed, so nothing here pays again.
+  test('offers no second payment for one that may still be confirmed', async ({ page }) => {
+    const view = await openOcp(page, onChain('ready'));
+    await page.route('**/v1/wallet/open-crypto-pay/payments/*/submit', (route) =>
+      fulfillJson(
+        route,
+        {
+          statusCode: 422,
+          code: 'BroadcastRejected',
+          reason: 'refusedAfterSent',
+          message: 'BroadcastRejected',
+          userMessage:
+            'The Bitcoin network had accepted this payment and now refuses it. It may still be confirmed. Please check the status in the history.',
+          retryable: false,
+        },
+        422,
+      ),
+    );
+    await view.getByRole('button', { name: 'Confirm and send', exact: true }).click();
+    await expect(view.getByTestId('passkey-ocp-out')).toContainText('It may still be confirmed.');
+    await expect(view.getByRole('button', { name: 'Try again', exact: true })).toHaveCount(0);
+    await expect(view.getByRole('button', { name: 'Choose another way to pay', exact: true })).toHaveCount(0);
+    await shot(page, 'passkey-ocp-out.png');
   });
 
   test('shows the review of taking the bitcoin back', async ({ page }) => {
