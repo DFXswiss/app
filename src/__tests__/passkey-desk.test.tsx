@@ -13973,10 +13973,11 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       });
 
       describe('the sale', () => {
-        const eth = { id: 'Ethereum/ETH', asset: 'ETH', network: 'Ethereum', family: 'evm', symbol: 'ETH', name: 'Ether' };
+        const eth = { id: 'Ethereum/ETH', asset: 'ETH', network: 'Ethereum', family: 'evm', symbol: 'ETH' };
+        const coin = { name: 'Ether', decimals: 18, type: 'native', contractAddress: null, send: true, receive: true };
         const registry = {
           networks: [{ id: 'Ethereum', name: 'Ethereum' }],
-          assets: [{ ...eth, decimals: 18, type: 'native', contractAddress: null, send: true, receive: true }],
+          assets: [{ ...eth, ...coin }],
           updatedAt: '',
         };
         const getAssets = jest.fn();
@@ -14017,6 +14018,7 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
         it('gets no EVM side on Testnet', async () => {
           evmConfig(true, 'Ethereum', 'Waystone');
           await openOn('/wallet/sell', false, TESTNET);
+          expect(pathname()).toBe('/wallet/sell');
           expect(mockTradeCalls.mock.calls.every(([, actions]) => actions.evm === undefined)).toBe(true);
         });
       });
