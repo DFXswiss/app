@@ -3469,6 +3469,27 @@
     "On-chain": "Su blockchain",
     "Card": "Carta"
   },
+  "components/design": {
+    "Actions": "Azioni",
+    "Back": "Indietro",
+    "Copied": "Copiato",
+    "Filters": "Filtri",
+    "Filters ({{number}})": "Filtri ({{number}})",
+    "Loading …": "Caricamento …",
+    "Next": "Avanti",
+    "No results": "Nessun risultato",
+    "Not copied": "Non copiato",
+    "Previous": "Precedente",
+    "Reset filters": "Reimposta i filtri",
+    "Search": "Cerca",
+    "Select": "Selezionare",
+    "Show all": "Mostra tutto",
+    "Show less": "Mostra meno",
+    "This is taking longer than usual.": "Ci vuole più tempo del solito.",
+    "{{from}}–{{to}} of {{total}}": "{{from}}–{{to}} di {{total}}",
+    "{{name}}, scrollable area": "{{name}}, area scorrevole",
+    "(optional)": "(facoltativo)"
+  },
   "components/service-notice": {
     "All DFX core features are available again. Do not send crypto tokens to deposit addresses you received from DFX before 18 November 2026.": "Tutte le funzionalità principali di DFX sono di nuovo disponibili. Non inviare token crypto agli indirizzi di deposito ricevuti da DFX prima del 18 novembre 2026.",
     "More": "Scopri di più"

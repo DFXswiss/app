@@ -204,6 +204,12 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
     'FixedUnit',
     'Segment',
   ]),
+  // The shared design components the wallet's parts are built on: they only show what they are given, no request and no
+  // DFX API data (checked below by DESIGN_IMPORTS).
+  'components/design/icon': new Set(['Icon', 'ICONS']),
+  'components/design/pressable': new Set(['Pressable']),
+  'components/design/row': new Set(['ListRow']),
+  'components/design/unfolding': new Set(['FoldLine', 'Reveal', 'UnfoldingRow']),
   'config/api': new Set(['Api']),
   // The QR value of the wallet's Lightning address on Receive (Lnurl.addressToPaymentLink): pure bech32 encoding of
   // `https://<domain>/.well-known/lnurlp/<name>` into the app's own `/pl?lightning=` link; no request, no storage.
@@ -269,6 +275,10 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
     'UNSUPPORTED_TEXT',
   ]),
 };
+
+/** All that the shared design components below the wallet's own may import besides each other: nothing that loads data. */
+const DESIGN_DIR = join(__dirname, '../components/design');
+const DESIGN_IMPORTS = new Set(['react', 'react-router-dom', 'copy-to-clipboard', '../../contexts/settings.context']);
 
 /**
  * The device transport module of the hardware wallets (`src/hardware/`). It is not wallet code: it may import exactly
@@ -1351,6 +1361,31 @@ describe('wallet client rule: the passkey wallet of this app talks to wallet-api
     expect(violations).toEqual([]);
   });
 
+  it('uses only shared design components that load nothing themselves', () => {
+    const prefix = 'components/design/';
+    const open = Object.keys(ALLOWED_IMPORTS)
+      .filter((module) => module.startsWith(prefix))
+      .map((module) => module.slice(prefix.length));
+    const files = readdirSync(DESIGN_DIR);
+    const seen = new Set<string>();
+    const foreign: string[] = [];
+    for (let name = open.pop(); name; name = open.pop()) {
+      if (seen.has(name)) continue;
+      seen.add(name);
+      const file = files.find((entry) => entry === `${name}.tsx` || entry === `${name}.ts`) ?? `${name}.tsx`;
+      const text = readFileSync(join(DESIGN_DIR, file), 'utf8');
+      foreign.push(
+        ...findViolations(file, text).filter((finding) => / (network global|at runtime|computed)/.test(finding)),
+      );
+      for (const [, specifier] of text.matchAll(/^(?:import|export|\}) [^;]*?from '([^']+)'/gm)) {
+        if (specifier.startsWith('./')) open.push(specifier.slice(2));
+        else if (!DESIGN_IMPORTS.has(specifier)) foreign.push(`${file}: imports '${specifier}'`);
+      }
+    }
+    expect(seen.size).toBeGreaterThan(4);
+    expect(foreign).toEqual([]);
+  });
+
   it('lets only passkey-lnurl-direct.ts use fetch, by its bare name, and no other network global', () => {
     expect(findViolations('passkey-lnurl-direct.ts', 'await fetch(url);')).toEqual([]);
     expect(findViolations('passkey-lnurl-direct.ts', 'window.fetch(url);')).toEqual([
@@ -1930,11 +1965,18 @@ describe('wallet client rule: the passkey wallet of this app talks to wallet-api
       "import { useApi } from '../../../../hooks/api.hook';",
       "passkey-net/index.ts:1: imports '../../../../hooks/api.hook', which is not an allowed module for the wallet",
     ],
+    // Of the shared design components only the listed ones.
+    [
+      'passkey-glass/fold.tsx',
+      "import { Sheet } from '../../../design/sheet';",
+      "passkey-glass/fold.tsx:1: imports '../../../design/sheet', which is not an allowed module for the wallet",
+    ],
   ])('reports %s %s', (file, text, violation) => {
     expect(findViolations(file, text)).toContain(violation);
   });
 
   it.each([
+    ['passkey-glass/fold.tsx', "import { Icon, ICONS } from '../../../design/icon';"],
     ['a.ts', "import { useWalletApi } from '@dfx.swiss/react';"],
     ['wallet-client.ts', "import { DfxHttpClient, WalletApi } from '@dfx.swiss/core';"],
     ['a.ts', "import type { DfxApiClient } from '@dfx.swiss/core';"],

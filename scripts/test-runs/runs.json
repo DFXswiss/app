@@ -24,6 +24,7 @@
     "buy": ["asset-input", "buy.", "payment-info", "provisional-approval"],
     "code scanning": [".github/codeql/", "scripts/checks/codeql-scan"],
     "compliance": ["collapsible", "detail-tabs", "mros", "src/components/compliance/"],
+    "design components": ["src/components/design/"],
     "download": ["download."],
     "e2e stack": [
       "e2e-stack/compose",
@@ -261,6 +262,7 @@
         "validation-rules"
       ]
     },
+    { "name": "jest/design components", "topics": ["design components"], "tests": ["design-"] },
     {
       "name": "jest/errors",
       "tests": [
@@ -876,6 +878,11 @@
         "compliance-transaction-list.spec.ts",
         "compliance-user-files.spec.ts"
       ]
+    },
+    {
+      "name": "visual/design components",
+      "topics": ["design components"],
+      "files": ["design-components.spec.ts"]
     },
     {
       "name": "visual/financial dashboard",

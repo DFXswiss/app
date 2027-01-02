@@ -12,8 +12,8 @@ colors:
     secondary: '#566278'
     ground: '#f2f2f7'
     surface: '#ffffff'
-    hover: '#f2f2f7'
-    pressed: '#e3e3e9'
+    hover: '#e3e3e9'
+    pressed: '#dedee4'
     selected: '#e8f0fe'
     control: '#e3e3e9'
     control-pressed: '#d4d4da'
@@ -24,11 +24,11 @@ colors:
     edge: '#747d8c'
     veil: 'rgba(0, 0, 0, 0.18)'
     danger-ink: '#92334e'
-    danger-tint: '#f4e5e9'
-    warning-ink: '#8a5a00'
-    warning-tint: '#fcf6e1'
+    danger-tint: '#f3e2e7'
+    warning-ink: '#855700'
+    warning-tint: '#f6e5b3'
     success-ink: '#1c6b40'
-    success-tint: '#e9f7ef'
+    success-tint: '#d3ecdd'
     brand: '#124370'
     brand-strong: '#072440'
     on-brand: '#ffffff'
@@ -52,16 +52,16 @@ colors:
     selected: '#17508a'
     control: '#164a7a'
     control-pressed: '#1f5a91'
-    track: '#06203a'
+    track: '#041a30'
     segment: '#1f5a91'
     disabled: '#124370'
     line: '#1f5180'
     edge: '#8fa5c2'
     veil: 'rgba(0, 0, 0, 0.55)'
     danger-ink: '#ffb3c0'
-    danger-tint: '#4a2a44'
+    danger-tint: '#55304c'
     warning-ink: '#f5d06b'
-    warning-tint: '#3d3a2c'
+    warning-tint: '#423f2f'
     success-ink: '#86e3ad'
     success-tint: '#0f4a45'
     brand: '#16508a'
@@ -219,6 +219,21 @@ contrast-pairs:
     chart-4: [surface]
     chart-5: [surface]
     chart-6: [surface]
+  fill:
+    ground: [surface, hover, pressed, control, control-pressed]
+    surface: [hover, pressed, selected, disabled]
+    control: [surface, selected]
+    control-pressed: [surface, hover, pressed, selected]
+    primary: [ground, surface]
+    primary-strong: [ground, surface]
+    track: [ground, surface]
+    segment: [track]
+    disabled: [ground, surface]
+    danger-tint: [ground, surface]
+    warning-tint: [ground, surface]
+    success-tint: [ground, surface]
+    brand: [ground]
+    brand-strong: [ground]
 components:
   page:
     backgroundColor: '{colors.light.ground}'
@@ -352,8 +367,26 @@ values, which the wallet does not have, and components the wallet does not need,
 `src/styles/design-tokens.css` and the Tailwind theme values `tailwind.design-tokens.js`. Change a value here, run it,
 and commit all three. Never edit the generated files.
 
-No page loads the two files yet. The first page built from them imports the CSS file in `src/index.css` and adds the
-theme values to `theme.extend` of `tailwind.config.js`, where the `boxShadow` of both must be merged.
+`src/index.css` loads the variables and `tailwind.config.js` the theme values, so every page can use them. The shared
+components are in `src/components/design`; a page imports them from that folder (`src/components/design`), not from a
+file in it. A development build shows all of them in every state: see `e2e/design-components.spec.ts`, whose pictures
+are in the handbook.
+
+`node scripts/checks/design-rules.mjs` (`npm run design:check`) reads the shared components and every migrated page with
+what it imports, and names each value outside the tokens, each class of the old looks and each home-made control. What
+is not migrated yet stands in `scripts/checks/design-rules-open.json`. That list only shrinks, and a page is migrated in
+one of two ways:
+
+- **Every rendering gets the new look:** change the screen, and take it and the components only it shows off the list.
+- **Some renderings keep the old look** (see "Where this design applies"): the old screen stays as it is and on the list.
+  The page gets a new screen file, `….screen.tsx`, which the router and the inventory then name. It holds the new look or
+  imports it, decides which look applies, and loads the old screen on demand:
+  `lazy(() => import('./settings.screen'))`.
+
+A page that is `done` shows nothing else of the list. So its screen may have that one `import()` of one old screen;
+every other import of a listed file, by any file of the page, is an error. A component that an old page or the widget
+still shows stays on the list, and the migrated page gets its own from the shared ones. For a `pilot` the check only
+names what is left.
 
 Each page's state and its turn in the move to this design stand in `docs/page-inventory.csv`.
 
@@ -388,23 +421,29 @@ use the width of the screen and a smaller base size, with the same colours, cont
 Only in the standalone DFX app, and there on the pages that are migrated. `src/components/layout.tsx` already makes that
 decision as `usesWalletDesign`; no page or component makes one of its own.
 
-| Rendering                                                                             | Look                                            |
-| ------------------------------------------------------------------------------------- | ----------------------------------------------- |
-| Standalone app, page migrated                                                         | This file                                       |
-| Standalone app, page not migrated yet                                                 | The shell look, unchanged                       |
-| Wallet area (`/wallet` and below)                                                     | Its own, by its own switch                      |
-| Widget, iframe, `borderless`, `headless=true`, redirect partner, a `mode` without DFX | What it has today                               |
-| RealUnit, `/partner/onboarding-fee`, WalletPartner dashboard, `/pl` with `?merchant=` | What it has today: a brand or a tool of its own |
+| Rendering                                                                                                           | Look                                            |
+| ------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| Standalone app, page migrated                                                                                       | This file                                       |
+| Standalone app, page not migrated yet                                                                               | The shell look, unchanged                       |
+| Wallet area (`/wallet` and below)                                                                                   | Its own, by its own switch                      |
+| Widget, iframe, `borderless`, `headless=true`, an embedding site that passes a `redirect-uri`, a `mode` without DFX | What it has today                               |
+| RealUnit, `/partner/onboarding-fee`, WalletPartner dashboard, `/pl` with `?merchant=`                               | What it has today: a brand or a tool of its own |
 
 - A screen that is shown in several of them keeps its present look in all but the first. `/buy` is one: the widget and
   iframes show it, and so does `/wallet/buy`, where `usesWalletDesign` is true as well. So the condition is
   `usesWalletDesign` **and** not the wallet area.
 - **The glass design** (`src/wallet-glass.css`, `.dfx-wallet-glass`) is the source of this file. It stays in the wallet.
+  Where the wallet and the app share a component, as the rows and the unfolding row, the component holds the elements
+  and the behaviour, and the wallet hands it its own class names (`look`). So neither look depends on the other. Most
+  of the wallet still has markup of its own beside the shared components.
 - **The shell look** (`src/wallet-design.css`, `.dfx-wallet-shell`, `data-dfx-wallet="standalone"`) is what a page has
   until it is migrated. Most of its rules, and those of `src/styles/dark-mode.css`, match exact Tailwind classes such as
   `.text-dfxBlue-800`.
 - **A migrated page** is built from tokens and shared components only. It uses none of the classes those two files
-  match, and its look does not depend on a rule of them. Nothing is added to either file for it.
+  match, and its look does not depend on a rule of them. "Dark mode" in `CONTRIBUTING.md` asks for a rule in
+  `dark-mode.css` for every new class of a light surface, dark text or a line. A migrated page brings no such class: it
+  uses those of the tokens, whose variables already have their dark value. A page or component that does need a class of
+  its own is not migrated, and follows that section.
 
 ## Colors
 
@@ -416,8 +455,8 @@ Use a colour by its role, never by its value. A component names one token, and t
 | `accent`                                  | Marks without text: line of a focused field, checked box, switch that is on                        |
 | `ink`, `secondary`                        | Text and icons; `secondary` for labels, hints and less important values                            |
 | `ground`, `surface`                       | Page and sheet; cards, fields, menus and table bodies on it                                        |
-| `hover`, `pressed`, `selected`            | States of rows and table rows on `surface`                                                         |
-| `control`, `control-pressed`              | Fill of secondary buttons, at rest and pressed                                                     |
+| `hover`, `pressed`, `selected`            | States of rows, options and table rows on `surface`                                                |
+| `control`, `control-pressed`              | Fill of secondary buttons, at rest and pressed; of round and icon buttons, pointed at and pressed  |
 | `track`, `segment`                        | Groove of a segmented choice, and its selected part                                                |
 | `disabled`                                | Fill of a control that cannot be used, always with `secondary` text                                |
 | `line`, `edge`                            | Hairline between rows (decoration); border a control needs to be seen                              |
@@ -442,8 +481,11 @@ wallet stays light, and the widget has no dark mode.
 replace those of the same name. Every card, field and button then gets a 1px `edge` border.
 
 **Contrast.** `contrast-pairs` lists every permitted pair of text or mark and ground, by its WCAG AA minimum: `text`
-4.5, `mark` 3. The check computes each pair in all four modes. A pair that is not listed is not used: add it there
-first.
+4.5, `mark` 3. `fill` lists the fills that lie on each other; WCAG asks nothing of them, but at least 1.1 keeps a state
+or a block from vanishing in the colour behind it. The check computes each pair in all four modes. A pair that is not
+listed is not used: add it there first. One case is left out on purpose: the tint of a badge in a row that is pointed at,
+pressed or selected. It may come close to the fill of the row there, because a badge always has words, and these keep
+their 4.5 on the tint.
 
 The look of today fails in these places. A migrated page does not take them over:
 
@@ -532,8 +574,8 @@ Depth is ground, card, sheet: three layers, never a card with a shadow inside a 
 | `check` | Check boxes                                                |
 | `pill`  | Buttons, segmented choices, switches, badges, filter chips |
 
-A card clips its rows, so a pressed row follows the corner. Cards, fields and buttons have
-no border, except with more contrast.
+The first and last row of a card take its corners, so a pressed row follows them. The card does not clip, because the
+menu of a select or a row lies over its edge. Cards, fields and buttons have no border, except with more contrast.
 
 ## Motion & Micro-interaction
 
@@ -557,8 +599,9 @@ height. Never delay an action until an animation ends.
 Precise, calm and short, in the language the user chose. Every text goes through the translation catalogs.
 
 These rules hold for every new or changed text, and the examples in this file show the target. **Moving a page to this
-design keeps its texts as they are:** some have a legal or safety meaning, tests find elements by them, and four
-catalogs translate them. They are brought to these rules in a change of their own.
+design keeps its texts as they are:** some have a legal or safety meaning, tests find elements by them, and
+three catalogs (de, fr, it) translate them with the English text as the key. They are brought to these rules in a change
+of their own.
 
 - **Sentence case** everywhere: "Your bank accounts", not "Your Bank Accounts". No capitals for emphasis, no
   exclamation marks.
@@ -580,9 +623,9 @@ catalogs translate them. They are brought to these rules in a change of their ow
 
 Each component lists its states. Three hold for all of them and are not repeated:
 
-- **Focus:** with the keyboard (`:focus-visible`) a 2px `ink` ring, 2px outside the element. Where a parent clips it, as
-  with rows in a card, 2px inside. On `hero` and on a `primary` fill the ring lies outside, so it is seen on
-  the ground. With more contrast it is 3px.
+- **Focus:** with the keyboard (`:focus-visible`) a 2px `ink` ring, 2px outside the element. Where it would
+  lie over a neighbour, as with rows in a card, 2px inside. On `hero` and on a `primary` fill the ring lies
+  outside, so it is seen on the ground. With more contrast it is 3px.
 - **Forced colours:** the browser's system colours replace the tokens (`forced-colors`). Every control then has a 1px
   border. Three values depend on the state and not on a token, so the component sets them itself in
   `@media (forced-colors: active)`: `Highlight` with `HighlightText` for the selected part of a choice, and `GrayText`
@@ -602,8 +645,8 @@ The header is one line: the way back at the far left as a round button (44px, `s
 - There is no second "Close" at the bottom. A button with an effect of its own may stand there: "Done" that completes an
   action, or "Cancel" and "Back" as the second choice of a decision.
 - At most one further round button stands at the far right.
-- **Hover/pressed:** fill `hover` / `pressed`. **Disabled:** does not occur on a page. In an overlay it stays visible
-  but inert while an action must not be left.
+- **Hover/pressed:** fill `control` / `control-pressed`, because `hover` and `pressed` belong to what lies on `surface`.
+  **Disabled:** does not occur on a page. In an overlay it stays visible but inert while an action must not be left.
 - Staff pages put actions of the whole page (export, create) at the right of the header as small buttons.
 
 ### Card
@@ -631,11 +674,13 @@ White block for one subject: `surface`, radius `card`, padding `gutter`. A headi
 - Full-height buttons are as wide as the column. Two buttons stand below each other, the primary first; two small ones
   stand side by side with the primary at the right.
 - **Hover and pressed:** primary `primary-strong`, secondary `control-pressed`; danger and text buttons keep their fill
-  and underline the label; an icon button gets a round `control` fill.
+  and underline the label; an icon button gets a round `control` fill, in a table row that
+  opens something `control-pressed`, because the row is filled then too.
 - **Disabled:** `disabled` fill, `secondary` label, `disabled` attribute. Never by opacity. Say nearby what is missing;
   when that is not obvious, leave the button active and show the field errors on press.
 - **Loading:** keeps its size and colour and its label, shows a 20px spinner in the colour of the label at the left, has
-  `aria-busy="true"` and ignores further presses.
+  `aria-busy="true"` and ignores further presses. In a small button the spinner stands in the padding, in a text button
+  in front of the label.
 - **Error:** the button returns to rest and a notice above it says what went wrong. When repeating is the next step, the
   primary says "Try again".
 - **Success of a small action:** the icon becomes a check for 2 seconds and a live region says "Copied".
@@ -647,8 +692,8 @@ Label above (`label`, `secondary`, 4px), linked to its field with `htmlFor` and 
 the label. On a white card its fill is `ground` instead. The amount of an amount card is a bare field: no fill,
 `amount`.
 
-- **Hover:** unchanged. **Focus:** 2px `accent` line at the bottom edge inside the field, as well as the caret; with the
-  keyboard also the ring.
+- **Hover:** unchanged. **Focus:** 2px `accent` line at the bottom edge inside the field, as well as the caret, and the
+  ring. Browsers treat every focus of a text field as one of the keyboard, so the ring shows after a press too.
 - **Disabled:** `disabled` fill, `secondary` value. **Read only:** no field; show a row with a value.
 - **Error:** the text in `danger-ink`, `detail`, 4px below the field (in an amount card beside the label), with
   `aria-invalid` and `aria-describedby`. The field keeps its colours. It appears when leaving the field or on submit,
@@ -712,8 +757,9 @@ Rows of one kind form one card. Row: 16px at the sides, at least 52px high, 72px
   "Copied". The value wraps under the name when both do not fit.
 - **Entry row** (transaction): icon tile, title, details, state in its colour with a word; amount at the right.
 - The one value the user must not miss gets a `ground` block with radius `inner` behind its row. At most one per card.
-- **Hover:** `hover`. **Pressed:** `pressed`. **Selected:** check at the right. **Disabled:** title in `secondary`, no
-  chevron, and the second line says why. Rows without an action have no hover.
+- **Hover:** `hover`. **Pressed:** `pressed`. The icon tile and a highlighted block keep `ground`, which both states
+  differ from. **Selected:** check at the right. **Disabled:** title in `secondary`, no chevron,
+  and the second line says why. Rows without an action have no hover.
 - **Loading:** see Loading. **Error:** a notice in the card in place of the rows.
 
 ### Overflow menu (derived)
@@ -736,7 +782,9 @@ below a `line`.
 
 - Opens with `fold`. Opening one does not close another. A page opens with all of them closed, unless a link leads to
   one.
-- **Hover/pressed/disabled:** as the row. **Loading:** open with a loading line. **Error:** open with a notice.
+- **Hover/pressed/disabled:** as the row; disabled it has no chevron. **Loading:** open with a loading line. **Error:** open with a notice.
+- **Fold line:** a list or text too long for its card ends with a centred text button "Show all", which becomes "Show
+  less". Use it when the first lines are enough for most people.
 
 ### Notice
 
@@ -759,32 +807,36 @@ One or two words for a state: `badge`, pill, 24px high, 8px at the sides. A badg
 words.
 
 - **Warning, danger, success:** the tint and ink of the state, wherever it lies.
-- **Neutral on `surface`:** `ground` with `secondary`.
-- **Neutral on `ground`** (as in the header of a staff page) **or on a `hover`, `pressed` or `selected` row:** `control`
-  with `ink`.
+- **Neutral on `surface`, also while its row is `hover` or `pressed`:** `ground` with `secondary`.
+- **Neutral on `ground`** (as in the header of a staff page) **or on a `selected` row:** `control` with `ink`.
 
 ### Dialog and sheet
 
 For one short task or a confirmation that belongs to the page. What takes several steps is a page.
 
-| It is                                            | Build it as                                                                  |
-| ------------------------------------------------ | ---------------------------------------------------------------------------- |
-| A question or a short form over the page         | `Modal`, variant `dialog`, with a `label`                                    |
-| A list or form that takes the whole page's place | `Modal`, variant `fullscreen`, or a page with an address if it can be linked |
-| A list of options or actions at a control        | A menu (Select, Overflow menu), no dialog                                    |
+| It is                                            | Build it as                                                           |
+| ------------------------------------------------ | --------------------------------------------------------------------- |
+| A question or a short form over the page         | The shared `Sheet`, which is `Modal` with the variant `sheet`         |
+| A list or form that takes the whole page's place | A page with an address; `Modal`'s `fullscreen` still has the old look |
+| A list of options or actions at a control        | A menu (Select, Overflow menu), no dialog                             |
 
 Never by hand: `src/__tests__/overlay-contract.test.ts` refuses a layer, a portal or `aria-modal` outside `Modal`.
+"Overlays" in `CONTRIBUTING.md` is binding, with its screenshot of the open overlay on both widths.
 
-- Phone: sheet from the bottom, 8px from the edges. From 640px: centred, `column.page` wide. Ground `ground`, radius
-  `sheet`, shadow `sheet`, page behind under `veil`. The height follows the content and ends 24px below the top edge of
-  the screen; then the content scrolls and the header stays.
-- It uses `Modal` (`src/components/modal.tsx`), which brings the opaque surface, the close button at the top left before
-  the title, and closing by Escape and by a press on the veil. The focus stays inside and returns. "Overlays" in
-  `CONTRIBUTING.md` is binding, with its screenshot of the open overlay on both widths.
+- **What `Modal` (`src/components/modal.tsx`) does for everybody:** an opaque surface, the close button at the top left
+  before the title, and closing by Escape. The variants `dialog` and `sheet` also close by a press beside the surface.
+  `closable={false}` turns all of these ways off.
+- **What only the sheet adds:** the focus starts on the close button, or in a field with `autoFocus`; the Tab key stays
+  inside; on closing, the focus returns to where it was. And the look below. The other variants have neither: they are
+  what pages that are not migrated show, and a migrated page does not use them.
+- **Look:** on a phone from the bottom, 8px from the edges. From 640px on centred, `column.page` wide. Ground `ground`,
+  radius `sheet`, shadow `sheet`, page behind under `veil`. The height follows the content and ends 24px below the top
+  edge of the screen; then the content scrolls and the header stays. It comes with `surface-enter` and goes at once:
+  `surface-exit` is not shown yet.
 - **Confirmation of a deletion:** title as a question ("Delete the address?"), what is lost, the danger button, then
   "Cancel". The focus starts on the close button.
 - **Loading:** the button shows it, and while money or data is on its way the sheet cannot be closed
-  (`closable={false}`). **Error:** the sheet stays open with a notice above the button.
+  (`busy`, which hands `Modal` its `closable={false}`). **Error:** the sheet stays open with a notice above the button.
 - One sheet at a time, never a sheet over a sheet.
 
 ### Loading
@@ -807,8 +859,8 @@ filled here. No picture. After a filter it says so and offers "Reset filters". E
 For staff pages, when columns are compared. On customer pages use rows.
 
 - One shared component, no copied class string. Real elements: `table` with a name, `thead`, `tbody`, `th` with `scope`.
-- Container `surface`, radius `inner`, scrolls sideways itself: `overflow-x: auto`, `role="region"`, a name and
-  `tabindex="0"`, so the keyboard can scroll it.
+- Container `surface`, radius `inner`, scrolls sideways itself: `overflow-x: auto`, `role="region"`, `tabindex="0"`, so
+  the keyboard can scroll it, and a name that differs from the table's ("Tickets, scrollable area").
 - Head: `label` in `secondary` on `surface`, 44px, a `line` below. It sticks only where the container has a limited
   height and scrolls itself; otherwise it scrolls with the page. Cells: `detail`, 44px high, 12px at the sides. No zebra
   stripes and no vertical lines; a `line` between rows.
