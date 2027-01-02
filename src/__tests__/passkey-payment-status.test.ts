@@ -65,7 +65,7 @@ const setOnline = (next: boolean) =>
 // wallet-api announces a change of the account (the trigger of its outbox table).
 const announce = async () => {
   await act(async () => stream().handlers.onEvent({ event: 'changed', data: '{"kinds":["chain"]}' }));
-  await advance(LIVE_DEBOUNCE_MS);
+  await advance(0);
 };
 
 beforeEach(() => {
@@ -115,7 +115,7 @@ describe('useSubmittedPayment', () => {
   });
 
   it.each(['queued', 'broadcast', 'rejected', 'failed'])(
-    'reads a payment that is %s on an event within a second, and never on a timer',
+    'reads a payment that is %s at once on an event, and never on a timer',
     async (status) => {
       mockGetConfig.mockResolvedValue({ features: { liveUpdates: false } });
       mockLoad.mockResolvedValue(row(status));
@@ -130,7 +130,6 @@ describe('useSubmittedPayment', () => {
       await advance(0);
       mockLoad.mockResolvedValue(row('confirmed', SENT_AT));
       await announce();
-      expect(LIVE_DEBOUNCE_MS).toBeLessThan(1_000);
       expect(result.current).toEqual(row('confirmed', SENT_AT));
     },
   );
@@ -175,7 +174,7 @@ describe('useSubmittedPayment', () => {
     await advance(500);
     expect(streams).toHaveLength(2);
     await act(async () => stream().handlers.onEvent({ event: 'ready', data: '{}' }));
-    await advance(LIVE_DEBOUNCE_MS);
+    await advance(0);
     expect(sentNotFinal(result.current)).toBe(true);
   });
 

@@ -945,8 +945,8 @@ build with the switch off has it.
   account with its outgoing payments, the history, the portfolio and the transaction pages). When it is on, the open
   wallet runs these loads again in the background when the window gets the focus or the tab becomes visible, and, while
   wallet-api's `GET /v1/wallet/config` answers `features.liveUpdates: true` (DFXswiss/wallet-api#171), it reads
-  wallet-api's event stream while the tab is visible and runs them on every event (`ready`, `changed`) except a `changed`
-  that names only the kind `spark`, with a load every 60 seconds only while the stream is down
+  wallet-api's event stream while the tab is visible and runs them at once on every event (`ready`, `changed`) except a
+  `changed` that names only the kind `spark`, with a load every 60 seconds only while the stream is down
   (`passkey-live.ts`, `src/util/wallet-event-stream.ts`, the third named exception of the
   [Wallet client rule](#wallet-client-rule)). A stream that worked for more than 30 seconds is opened again at once when
   it ends. A shared background load keeps what the screens show until its answer is in and shows no failure: one that
@@ -975,8 +975,8 @@ build with the switch off has it.
   state every second while a comparison runs.
   The Spark wallet (`passkey-spark-live.ts`, `passkey-spark-refresh.ts`) follows the stream where there is one, and works
   without it, so also with this switch off:
-  - Events: one that names the kind `spark` reads the Spark data without the debounce of the other kinds; so do `ready`
-    and a `changed` whose kinds cannot be read. One that names only `spark` reads nothing else.
+  - Events: one that names the kind `spark` reads the Spark data at once; so do `ready` and a `changed` whose kinds
+    cannot be read. One that names only `spark` reads nothing else.
   - Periodic fallback: without an open stream (this switch off included), or with a wallet-api that does not answer
     `features.sparkRefresh: true`, the wallet is read every 15 seconds while its Spark session runs, and an open invoice
     every 5 seconds. The same holds, whatever the config said before, once the route of the comparison is missing (404)

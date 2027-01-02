@@ -14,9 +14,9 @@ import { isWalletFeatureEnabled } from './passkey-wallet-features';
 //
 // An event names what changed (`{"kinds":["spark"]}`). The kind `spark` (the Spark wallet: an incoming transfer, the
 // balance, a payment, a send, an invoice, a comparison with the Spark network) does not raise the live version: it tells
-// the listeners of subscribeSparkEvents at once, without the debounce, and they read only the Spark data
-// (passkey-spark-live.ts). Every other kind raises the live version. `ready`, and a `changed` whose kinds cannot be read,
-// do both.
+// the listeners of subscribeSparkEvents, and they read only the Spark data (passkey-spark-live.ts). Every other kind
+// raises the live version. `ready`, and a `changed` whose kinds cannot be read, do both. All of it happens at once:
+// wallet-api has already merged the changes of 100 ms into one event.
 //
 // The stream runs while the wallet is open, and on the pages outside the wallet that follow a submitted payment
 // (passkey-payment-status.ts), while the tab is visible: a hidden tab closes it, a visible one opens it again
@@ -37,6 +37,8 @@ import { isWalletFeatureEnabled } from './passkey-wallet-features';
 // nothing): the `offline` event closes the stream and stops the poll, no retry or load starts, and the `online` event
 // opens the stream again with its first delay and loads once.
 
+// The focus, the tab and the network return together, and often with the `ready` of the new stream: one load for all. No
+// event of the stream waits for this (CONTRIBUTING.md, hard rule on events, point 3).
 export const LIVE_DEBOUNCE_MS = 250;
 export const LIVE_HEARTBEAT_TIMEOUT_MS = 45_000;
 export const LIVE_FALLBACK_POLL_MS = 60_000;
@@ -51,7 +53,7 @@ let liveVersion = 0;
 let pollLoads = 0;
 const liveListeners = new Set<() => void>();
 
-/** Raised by every (debounced) refresh of the open wallet; screens load their data again when it changes. */
+/** Raised by every event and every refresh of the open wallet; screens load their data again when it changes. */
 export function getLiveVersion(): number {
   return liveVersion;
 }
@@ -364,6 +366,14 @@ function createLiveUpdates(token: string, stream: boolean): LiveUpdates {
   }
   const refresh = () => load(false);
 
+  // What the stream says loads at once, and takes a load with it that still waits above.
+  function loadNow(): void {
+    if (!online()) return;
+    clearTimeout(refreshTimer);
+    refreshTimer = undefined;
+    publishLiveVersion();
+  }
+
   function armInterrupted(): void {
     interruptedTimer ??= setTimeout(() => setInterrupted(true), LIVE_INTERRUPTED_AFTER_MS);
   }
@@ -422,7 +432,7 @@ function createLiveUpdates(token: string, stream: boolean): LiveUpdates {
       disarmInterrupted();
       setInterrupted(true);
       // No event will tell the screens that the session ended: their own reads have to find out now.
-      if (error.status === 401) refresh();
+      if (error.status === 401) loadNow();
       return;
     }
     const stable = openedAt !== undefined && Date.now() - openedAt > LIVE_STABLE_MS;
@@ -468,7 +478,7 @@ function createLiveUpdates(token: string, stream: boolean): LiveUpdates {
         if (event !== 'ready' && event !== 'changed') return;
         const kinds = event === 'changed' ? changedKinds(data) : undefined;
         if (kinds === undefined || kinds.includes(SPARK_KIND)) publishSparkEvent();
-        if (kinds === undefined || kinds.some((kind) => kind !== SPARK_KIND)) refresh();
+        if (kinds === undefined || kinds.some((kind) => kind !== SPARK_KIND)) loadNow();
       },
     }).then(
       () => ended(current, openedAt, undefined),

@@ -89,8 +89,8 @@ export function useSubmittedPayment(
     last.current = { txid, online };
     if (txid === undefined || !online) return undefined;
     if (!polled) undelivered.current = true;
-    // The network is back: the live updates of the open session raise the version for it within their debounce, and that
-    // is the one read of this return. Without them it is read here.
+    // The network is back: the live updates of the open session raise the version for it, with the first event of their
+    // stream or after LIVE_DEBOUNCE_MS, and that is the one read of this return. Without them it is read here.
     if (returned && !announced && token !== undefined && FeatureFlags.walletLiveUpdates) return undefined;
     // A newer read (the next event) ends the repetitions of this one, but not its answer: with events that follow each
     // other faster than a read answers, every answer would be dropped until the events stop. So an answer is shown
