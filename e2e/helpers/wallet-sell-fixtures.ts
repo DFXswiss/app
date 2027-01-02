@@ -92,8 +92,14 @@ function dfxUser(address: string, kycLevel: number): Record<string, unknown> {
     language: { id: 2, name: 'English', symbol: 'EN', foreignName: 'English', enable: true },
     kyc: { level: kycLevel, status: 'Completed', hash: '', dataComplete: true },
     // The capabilities the wallet reads instead of the KYC level, as the API derives them (customer-kyc-access.ts of
-    // DFXswiss/backend: the screening notice below level 30), as the fixtures of the wallet's bank purchase.
-    capabilities: { canRequestPersonalIban: kycLevel >= 50, screeningNoticeRequired: kycLevel < 30 },
+    // DFXswiss/backend: the screening notice below level 30, the limit request from level 50 and the link to a verified
+    // account exactly at level 0), as the fixtures of the wallet's bank purchase.
+    capabilities: {
+      canRequestPersonalIban: kycLevel >= 50,
+      screeningNoticeRequired: kycLevel < 30,
+      requestLimitIncrease: kycLevel >= 50 ? { available: true } : { available: false, missingPrerequisite: 'Kyc' },
+      canLinkVerifiedAccount: kycLevel === 0,
+    },
     tradingLimit: { limit: 50000, period: 'Month' },
     disabledAddresses: [],
   };
