@@ -6,6 +6,8 @@ const mockCanClose = true;
 const mockSendTransaction = jest.fn();
 const mockCanSendTransaction = jest.fn();
 const mockGetTransactionByRequestId = jest.fn();
+const mockPaymentOutcome = jest.fn();
+let mockSession: { account: number; address: string };
 // wallet-api's config and event stream, which only the tests with the real live updates (mockRealLive) reach.
 const mockGetConfig = jest.fn();
 const mockOpenStream = jest.fn();
@@ -73,6 +75,7 @@ jest.mock('@dfx.swiss/react', () => ({
   useTransaction: () => ({
     getTransactionByRequestId: (...args: unknown[]) => mockGetTransactionByRequestId(...args),
   }),
+  useAuthContext: () => ({ session: mockSession }),
   useWalletApi: () => ({ getConfig: () => mockGetConfig() }),
 }));
 
@@ -198,6 +201,7 @@ jest.mock('src/hooks/tx-helper.hook', () => ({
   useTxHelper: () => ({
     sendTransaction: (...args: unknown[]) => mockSendTransaction(...args),
     canSendTransaction: () => mockCanSendTransaction(),
+    paymentOutcome: (...args: unknown[]) => mockPaymentOutcome(...args),
   }),
 }));
 
@@ -339,6 +343,10 @@ describe('SellInfoScreen', () => {
   beforeEach(() => {
     jest.useFakeTimers();
     jest.clearAllMocks();
+    sessionStorage.clear();
+    mockSession = { account: 7, address: 'bcrt1qlogin' };
+    mockPaymentOutcome.mockReset();
+    mockPaymentOutcome.mockResolvedValue({});
     mockBankAccounts = [mockBankAccount];
     mockAppParams = baseAppParams();
     mockActiveWallet = 'mm';
@@ -461,13 +469,16 @@ describe('SellInfoScreen', () => {
       expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
       // The confirmation asked the DFX API for the quote again; the page follows the order that is paid.
       expect(screen.getByTestId('payment-info')).toHaveTextContent('uid-2');
-      expect(mockSendTransaction).toHaveBeenLastCalledWith(expect.objectContaining({ uid: 'uid-2' }));
+      expect(mockSendTransaction).toHaveBeenLastCalledWith(
+        expect.objectContaining({ uid: 'uid-2' }),
+        expect.objectContaining({ review: expect.anything() }),
+      );
       expect(mockReceiveFor).toHaveBeenCalledTimes(2);
 
       // The next click prepares a new payment of the same sale and clears the text.
       await clickButton(confirmLabel);
       expect(mockSendTransaction).toHaveBeenCalledTimes(2);
-      expect(mockSendTransaction).toHaveBeenLastCalledWith(expect.objectContaining({ uid: 'uid-3' }));
+      expect(mockSendTransaction.mock.calls[1][0]).toMatchObject({ uid: 'uid-3' });
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
       expect(screen.getByText(completionText)).toBeInTheDocument();
     });
@@ -511,7 +522,7 @@ describe('SellInfoScreen', () => {
       } else {
         const { id: _id, uid: _uid, timestamp: _timestamp, ...terms } = shown;
         expect(mockSendTransaction).toHaveBeenCalledTimes(1);
-        expect(mockSendTransaction).toHaveBeenCalledWith(expect.objectContaining(terms));
+        expect(mockSendTransaction.mock.calls[0][0]).toMatchObject(terms);
         expect(screen.getByText(completionText)).toBeInTheDocument();
       }
     });
@@ -1034,6 +1045,71 @@ describe('SellInfoScreen', () => {
       }
     });
 
+    // The question failed while the page was shown and online, and the customer leaves during the delay: the repetition
+    // is checked and ended then, not only when it was scheduled.
+    it.each([
+      ['the tab is hidden', 'visibilityState', 'visible', 'hidden', document, 'visibilitychange', 'visibilitychange'],
+      ['the network is lost', 'onLine', true, false, navigator, 'offline', 'online'],
+    ] as const)(
+      'ends a waiting repetition when %s during the delay, and the return asks once',
+      async (_name, property, there, away, target, leaves, returns) => {
+        mockOpenPasskey = undefined;
+        mockSendTransaction.mockRejectedValueOnce(coded('submit-unknown'));
+        const questions = () => mockGetTransactionByRequestId.mock.calls.length;
+        let state: unknown = there;
+        Object.defineProperty(target, property, { configurable: true, get: () => state });
+        const tell = async (next: unknown, event: string) => {
+          await act(async () => {
+            state = next;
+            (property === 'onLine' ? window : document).dispatchEvent(new Event(event));
+          });
+          await flush();
+        };
+        try {
+          mockGetTransactionByRequestId.mockRejectedValue(new Error('Failed to fetch'));
+          await renderRunningQuote();
+          await clickButton(confirmLabel);
+          expect(questions()).toBe(1);
+
+          // Away at the time the repetition is due: it does not ask.
+          await tell(away, leaves);
+          await advance(LIVE_BACKOFF_MAX_MS * 4);
+          expect(questions()).toBe(1);
+
+          // The return asks once; a repetition that was left over from before would ask a second time.
+          await tell(there, returns);
+          expect(questions()).toBe(2);
+          const answer = deferred<never>();
+          mockGetTransactionByRequestId.mockReturnValue(answer.promise);
+          await tell(away, leaves);
+          await tell(there, returns);
+          expect(questions()).toBe(3);
+          await advance(LIVE_BACKOFF_MAX_MS * 4);
+          expect(questions()).toBe(3);
+        } finally {
+          delete (target as unknown as Record<string, unknown>)[property];
+        }
+      },
+    );
+
+    // Without an event of the browser the state itself counts at the moment the repetition is due.
+    it('asks nothing when the repetition is due in a tab that is hidden by then', async () => {
+      mockOpenPasskey = undefined;
+      mockSendTransaction.mockRejectedValueOnce(coded('submit-unknown'));
+      let visibility = 'visible';
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => visibility });
+      try {
+        mockGetTransactionByRequestId.mockRejectedValue(new Error('Failed to fetch'));
+        await renderRunningQuote();
+        await clickButton(confirmLabel);
+        visibility = 'hidden';
+        await advance(LIVE_BACKOFF_MAX_MS * 4);
+        expect(mockGetTransactionByRequestId).toHaveBeenCalledTimes(1);
+      } finally {
+        delete (document as unknown as Record<string, unknown>).visibilityState;
+      }
+    });
+
     // A quote with the same terms can be a new order: the question for the order shown before may be answered late.
     it('keeps the paid order and its transaction when a question for the order shown before is answered late', async () => {
       const late = deferred<{ inputTxId: string }>();
@@ -1044,7 +1120,7 @@ describe('SellInfoScreen', () => {
       expect(mockGetTransactionByRequestId.mock.calls).toEqual([[1]]);
 
       await clickButton(confirmLabel);
-      expect(mockSendTransaction).toHaveBeenCalledWith(expect.objectContaining({ uid: 'uid-2' }));
+      expect(mockSendTransaction.mock.calls[0][0]).toMatchObject({ uid: 'uid-2' });
       expect(screen.getByText(completionText)).toBeInTheDocument();
       expect(screen.getByText('txid-2')).toBeInTheDocument();
 
@@ -1387,6 +1463,253 @@ describe('SellInfoScreen', () => {
         expect(mockSendTransaction).toHaveBeenCalledTimes(1);
       },
     );
+  });
+
+  describe('a passkey payment that was prepared again', () => {
+    beforeEach(() => {
+      mockActiveWallet = 'Passkey';
+      mockOpenPasskey = { token: 'wallet-session', keys: {} };
+    });
+
+    it('shows the new fee with the order and pays only after a new confirmation', async () => {
+      const signed = jest.fn();
+      mockSendTransaction.mockImplementation(async (_order, { review }) => {
+        if (!(await review.confirm({ fee: '400', before: '282' }))) throw coded('send-cancelled');
+        signed();
+        return 'txid-1';
+      });
+      await renderRunningQuote();
+      await clickButton(confirmLabel);
+      expect(screen.getByTestId('sell-info-payment-error')).toHaveTextContent(
+        /This payment had to be prepared again\..*The network fee changed from/,
+      );
+      expect(screen.getByTestId('payment-info')).toHaveTextContent('uid-2');
+      expect(signed).not.toHaveBeenCalled();
+
+      await clickButton(confirmLabel);
+      expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+      expect(signed).toHaveBeenCalledTimes(1);
+      expect(screen.getByText(completionText)).toBeInTheDocument();
+      // The newest order is the one that was paid.
+      await clickButton('Close');
+      expect(mockCloseServices.mock.calls[0][0].sell).toMatchObject({ uid: 'uid-3' });
+    });
+
+    it('signs nothing for an order that changed meanwhile', async () => {
+      const decided = jest.fn();
+      mockSendTransaction.mockImplementation(async (_order, { review }) => {
+        decided(await review.confirm({ fee: '400' }));
+        throw coded('send-cancelled');
+      });
+      await renderRunningQuote();
+      await clickButton(confirmLabel);
+      mockReceiveFor.mockResolvedValue(quote(3, { estimatedAmount: 249 }));
+      await clickButton(confirmLabel);
+      expect(decided).toHaveBeenCalledWith(false);
+      expect(screen.getByTestId('sell-info-payment-error')).toHaveTextContent(SALE_QUOTE_CHANGED);
+    });
+  });
+
+  // The page is loaded again: everything in memory is gone, the tab's sessionStorage is not.
+  describe('a passkey payment after a reload', () => {
+    const IDS = { prepareId: 'p-1', txid: 'txid-9' };
+
+    beforeEach(() => {
+      mockActiveWallet = 'Passkey';
+      mockOpenPasskey = { token: 'wallet-session', keys: {} };
+    });
+
+    // A reload runs no cleanup of React: the page just goes, and the note stays as it was at that moment.
+    async function reload(): Promise<void> {
+      const stored = { ...sessionStorage };
+      cleanup();
+      sessionStorage.clear();
+      Object.entries(stored).forEach(([key, value]) => sessionStorage.setItem(key, value as string));
+      mockReceiveFor.mockClear();
+      mockGetTransactionByRequestId.mockClear();
+      // The wallet is closed after a reload, so the page would offer the transfer by hand.
+      mockOpenPasskey = undefined;
+      mockCanSendTransaction.mockReturnValue(false);
+      await renderScreen();
+    }
+
+    function expectNoSecondPayment(): void {
+      expect(screen.queryByTestId('payment-info')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: confirmLabel })).not.toBeInTheDocument();
+      expect(mockReceiveFor).not.toHaveBeenCalled();
+    }
+
+    async function payThenReload(end: 'unknown' | 'running' | 'sent'): Promise<void> {
+      mockSendTransaction.mockImplementation(async (_order, { onSigning }) => {
+        onSigning(IDS);
+        if (end === 'sent') return 'txid-9';
+        if (end === 'running') return new Promise(() => undefined);
+        throw coded('submit-unknown', { prepared: { prepare: IDS }, signed: {} });
+      });
+      await renderRunningQuote();
+      await clickButton(confirmLabel);
+      await reload();
+    }
+
+    it.each(['unknown', 'running'] as const)(
+      'offers neither the address nor the button again when its outcome was %s',
+      async (end) => {
+        await payThenReload(end);
+        expect(screen.getByTestId('sell-info-open-payment')).toHaveTextContent(PAYMENT_MAY_HAVE_BEEN_SENT);
+        expect(screen.getByTestId('sell-info-open-payment')).toHaveTextContent('0.1 ETH → 250 CHF');
+        expect(screen.getByTestId('sell-info-open-payment')).toHaveTextContent('Please do not pay again.');
+        expectNoSecondPayment();
+        expect(mockFollowed.txid).toBe('txid-9');
+        // The order that was paid is asked for its sale.
+        expect(mockGetTransactionByRequestId.mock.calls).toEqual([[2]]);
+        // No clock ends the note.
+        await advance(60 * 60 * 1000);
+        expectNoSecondPayment();
+      },
+    );
+
+    it('completes once the sale arrived, and keeps the completion over another reload until it is closed', async () => {
+      await payThenReload('unknown');
+      mockGetTransactionByRequestId.mockResolvedValue({ inputTxId: '0xin' });
+      await clickButton('Check again');
+      expect(screen.getByText(completionText)).toBeInTheDocument();
+      expect(screen.getByText('txid-9')).toBeInTheDocument();
+
+      await reload();
+      expect(screen.getByText(completionText)).toBeInTheDocument();
+      expectNoSecondPayment();
+      await clickButton('Close');
+      expect(mockCloseServices).toHaveBeenCalledWith(
+        { type: 'sell', isComplete: true, sell: expect.objectContaining({ uid: 'uid-2', amount: 0.1 }) },
+        false,
+      );
+
+      // Closed: the link is a new sale.
+      await reload();
+      expect(screen.getByTestId('payment-info')).toBeInTheDocument();
+    });
+
+    it('shows the completion of a payment that was sent', async () => {
+      await payThenReload('sent');
+      expect(screen.getByText(completionText)).toBeInTheDocument();
+      expect(screen.getByText('txid-9')).toBeInTheDocument();
+      expectNoSecondPayment();
+    });
+
+    it('ends with the page when its completion was seen', async () => {
+      mockSendTransaction.mockResolvedValue('txid-9');
+      await renderRunningQuote();
+      await clickButton(confirmLabel);
+      cleanup();
+      expect(sessionStorage).toHaveLength(0);
+    });
+
+    it('stays noted while the network can still confirm a payment it refused', async () => {
+      mockSendTransaction.mockResolvedValue('txid-9');
+      mockRow = { txid: 'txid-9', status: 'rejected', broadcastAt: null };
+      try {
+        await renderRunningQuote();
+        await clickButton(confirmLabel);
+        await clickButton('Close');
+        await reload();
+        expect(screen.getByTestId('sell-not-final')).toBeInTheDocument();
+        expectNoSecondPayment();
+      } finally {
+        mockRow = undefined;
+      }
+    });
+
+    it.each([
+      ['PaymentUnresolved', coded('PaymentUnresolved', { reason: 'alreadySent' })],
+      ['PrepareAlreadySubmitted', coded('PrepareAlreadySubmitted')],
+    ])('keeps a payment that is out already (%s)', async (_name, failure) => {
+      mockSendTransaction.mockRejectedValue(failure);
+      await renderRunningQuote();
+      await clickButton(confirmLabel);
+      await reload();
+      expect(screen.getByTestId('sell-info-open-payment')).toBeInTheDocument();
+      expectNoSecondPayment();
+    });
+
+    it.each([
+      ['a rejection in the wallet', { code: 4001 }],
+      ['a payment that ended', coded('PrepareExpired')],
+      ['a refused submit', coded('submit-refused')],
+    ])('offers the sale again after %s, which sent nothing', async (_name, failure) => {
+      mockSendTransaction.mockImplementation(async (_order, { onSigning }) => {
+        onSigning(IDS);
+        throw failure;
+      });
+      await renderRunningQuote();
+      await clickButton(confirmLabel);
+      expect(sessionStorage).toHaveLength(0);
+      await reload();
+      expect(screen.getByTestId('payment-info')).toBeInTheDocument();
+    });
+
+    it('holds up neither another sale nor another account', async () => {
+      await payThenReload('unknown');
+      mockAppParams = baseAppParams({ amountIn: '0.2' });
+      await reload();
+      expect(screen.getByTestId('payment-info')).toBeInTheDocument();
+      mockAppParams = baseAppParams();
+      mockSession = { account: 8, address: 'bcrt1qother' };
+      await reload();
+      expect(screen.getByTestId('payment-info')).toBeInTheDocument();
+      mockSession = { account: 7, address: 'bcrt1qlogin' };
+      await reload();
+      expect(screen.getByTestId('sell-info-open-payment')).toBeInTheDocument();
+    });
+
+    describe('in an open wallet', () => {
+      async function openedAgain(outcome: object): Promise<void> {
+        await payThenReload('unknown');
+        cleanup();
+        mockOpenPasskey = { token: 'wallet-session', keys: {} };
+        mockCanSendTransaction.mockReturnValue(true);
+        mockPaymentOutcome.mockResolvedValue(outcome);
+        await renderScreen();
+      }
+
+      it('offers the sale again once wallet-api says that nothing was sent', async () => {
+        await openedAgain({ unsent: true });
+        expect(mockPaymentOutcome).toHaveBeenCalledWith('p-1');
+        expect(screen.queryByTestId('sell-info-open-payment')).not.toBeInTheDocument();
+        expect(screen.getByTestId('payment-info')).toBeInTheDocument();
+        expect(sessionStorage).toHaveLength(0);
+      });
+
+      it('completes with the transaction wallet-api names', async () => {
+        await openedAgain({ txid: 'txid-faster' });
+        expect(screen.getByText(completionText)).toBeInTheDocument();
+        expect(screen.getByText('txid-faster')).toBeInTheDocument();
+      });
+
+      it('stays without an answer and asks again with every event, never by a timer', async () => {
+        await openedAgain({});
+        expect(screen.getByTestId('sell-info-open-payment')).toBeInTheDocument();
+        expect(screen.queryByText(/Please do not pay again/)).not.toBeInTheDocument();
+        expect(mockPaymentOutcome).toHaveBeenCalledTimes(1);
+        await advance(60 * 60 * 1000);
+        expect(mockPaymentOutcome).toHaveBeenCalledTimes(1);
+        await announce();
+        expect(mockPaymentOutcome).toHaveBeenCalledTimes(2);
+        expectNoSecondPayment();
+      });
+
+      // Another wallet of the same DFX account does not know the payment: its "not found" would prove nothing.
+      it('asks no other wallet than the one that paid', async () => {
+        mockSession = { account: 7, address: 'bcrt1qlogin' };
+        await payThenReload('unknown');
+        cleanup();
+        mockSession = { account: 7, address: 'bcrt1qsecond' };
+        mockOpenPasskey = { token: 'wallet-session', keys: {} };
+        mockCanSendTransaction.mockReturnValue(true);
+        await renderScreen();
+        expect(mockPaymentOutcome).not.toHaveBeenCalled();
+        expect(screen.getByTestId('sell-info-open-payment')).toBeInTheDocument();
+      });
+    });
   });
 
   it('asks no more once a wallet payment completed the order', async () => {

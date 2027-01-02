@@ -12,7 +12,15 @@ import type { PasskeySale } from './passkey-sale';
 import { checkPaymentFee } from './passkey-send-review';
 import { getDeskSend, getOpenPasskey, reserveSellPayment, settleSellPayment } from './passkey-session';
 import { loadPasskeyPayment } from './passkey-spendable';
-import { checkedSubmit, retryKeptPayment, submitFailureCode } from './passkey-submit';
+import {
+  checkedSubmit,
+  endedNote,
+  prepareEnded,
+  preparedOutcome,
+  type PreparedOutcome,
+  retryKeptPayment,
+  submitFailureCode,
+} from './passkey-submit';
 import type { SendFees, SendInput, SendReview } from './passkey-transfer';
 import {
   createWalletClient,
@@ -98,6 +106,9 @@ export type LoadBitcoinFees = (blockchain: PasskeyBitcoinBlockchain) => Promise<
 // `beforeSign`: a check of the caller after the confirmation (the passkey prompt or the password sheet, which can stay
 // open for any time) and directly before the signature; anything but `true` signs nothing and releases the prepared
 // payment (`sign-check-refused` of BitcoinSend). `check` runs before the confirmation and cannot know how long it takes.
+// `options`: what a sale page adds (SalePaymentOptions). With its `review`, a payment that ended before it was sent
+// (prepareEnded) is prepared again once by itself, and neither that one nor any later one is signed before the customer
+// saw its fee and confirmed it; when the confirmed one ends too, the failure is thrown and the person decides.
 export async function sendPasskeyPayment(
   depositAddress: string,
   amountBtc: number | string,
@@ -106,6 +117,90 @@ export async function sendPasskeyPayment(
   check?: (read: SendReview, prepared: PreparedBitcoinSend) => void,
   swap?: WalletPaymentSwap,
   beforeSign?: BitcoinSignCheck,
+  options: SalePaymentOptions = {},
+): Promise<string> {
+  const { review, onSigning } = options;
+  const send = (confirm: SaleConfirm) =>
+    sendPreparedPayment(depositAddress, amountBtc, loadFees, sale, check, swap, beforeSign, confirm, onSigning);
+  if (!review) return send(async () => true);
+
+  const { memory } = review;
+  const amount = satsFromBtc(amountBtc);
+  for (let preparesAgain = memory.ended === undefined; ; preparesAgain = false) {
+    const { ended } = memory;
+    let fee: string | undefined;
+    try {
+      const txid = await send(async (read) => {
+        fee = read.fee;
+        if (!ended) return true;
+        // The fee before is compared only for the same amount: another amount has another fee anyway.
+        return review.confirm({
+          fee: read.fee,
+          before: ended.amount === amount ? ended.fee : undefined,
+          note: ended.note,
+        });
+      });
+      memory.ended = undefined;
+      return txid;
+    } catch (error) {
+      if (!prepareEnded(error)) throw error;
+      memory.ended = { amount, fee, note: endedNote(error) };
+      if (!preparesAgain) throw error;
+    }
+  }
+}
+
+// Whether the prepared payment may be signed, given what the device read from its PSBT; false signs nothing.
+type SaleConfirm = (read: SendReview) => Promise<boolean>;
+
+// A payment that was prepared again, for the customer's new confirmation: its fee in sats, the one of the payment before
+// where it is known for the same amount, and the sentence on what ended that one (endedNote).
+export interface PreparedAgain {
+  fee: string;
+  before?: string;
+  note?: string;
+}
+
+// The last payment of a sale that ended before it was sent.
+export interface EndedPayment {
+  amount?: string;
+  fee?: string;
+  note?: string;
+}
+
+// The review of a payment that was prepared again. `memory` outlives the single payment: the page keeps it, so the next
+// click after an ended payment is reviewed as well, until one went through.
+export interface FeeReview {
+  memory: { ended?: EndedPayment };
+  confirm: (again: PreparedAgain) => Promise<boolean>;
+}
+
+export interface SalePaymentOptions {
+  review?: FeeReview;
+  // Told the ids of the payment once it is confirmed and before it is signed: from here on it may go out.
+  onSigning?: (ids: { prepareId: string; txid: string }) => void;
+}
+
+// wallet-api's word on a payment of which only the id of its prepare is known, after the page that made it was loaded
+// again: its transaction once it was sent, `unsent` when it ended without (asking ends a payment wallet-api never
+// received, so it cannot go out later), and neither while that is not known. Not asked while a payment of this tab runs:
+// it may be this very one.
+export async function passkeyPaymentOutcome(prepareId: string): Promise<PreparedOutcome> {
+  const session = getOpenPasskey();
+  if (!session?.keys || getDeskSend()?.operation) return {};
+  return preparedOutcome(createWalletClient().bitcoinSend(session, session.keys), prepareId);
+}
+
+async function sendPreparedPayment(
+  depositAddress: string,
+  amountBtc: number | string,
+  loadFees: LoadBitcoinFees,
+  sale: PasskeySale | undefined,
+  check: ((read: SendReview, prepared: PreparedBitcoinSend) => void) | undefined,
+  swap: WalletPaymentSwap | undefined,
+  beforeSign: BitcoinSignCheck | undefined,
+  confirm: SaleConfirm,
+  onSigning: SalePaymentOptions['onSigning'],
 ): Promise<string> {
   const session = getOpenPasskey();
   if (!session?.keys) throw new Error(PASSKEY_LOCKED);
@@ -119,12 +214,14 @@ export async function sendPasskeyPayment(
     async (prepared, changeAddress) => {
       const read = checkPaymentFee(prepared, { ...input, changeAddress }, fees);
       check?.(read, prepared);
-      // Let sendPasskeyPayment store the promise before the confirmation reserves it. No signing or
+      if (!(await confirm(read))) return false;
+      // Let this function store the promise before the confirmation reserves it. No signing or
       // submission follows when another payment or a revoke took the slot in the meantime.
       await Promise.resolve();
       const reserved = slot.operation as Promise<{ txid: string; alreadySubmitted?: boolean }>;
       if (!reserveSellPayment(session, reserved)) throw new Error(PASSKEY_PAYMENT_IN_FLIGHT);
       held = true;
+      onSigning?.({ prepareId: prepared.prepare.prepareId, txid: prepared.prepare.txid });
       return true;
     },
     beforeSign,

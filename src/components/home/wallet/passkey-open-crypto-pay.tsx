@@ -379,8 +379,9 @@ export default function PasskeyOpenCryptoPay({
       // A recovery that ended before it was signed handed nothing in, so it is prepared again without a read.
       // `undefined` is a read that failed, or none.
       const handedIn = step === 'recover' && signed;
+      const asks = step === 'pay' || handedIn;
       const [current, recovery] = await Promise.all([
-        step === 'pay' || handedIn ? client.read(of.id, 0).catch(() => undefined) : undefined,
+        asks ? client.read(of.id, 0).catch(() => undefined) : undefined,
         handedIn ? client.recovering(of.id).catch(() => undefined) : undefined,
       ]);
       if (own !== generation.current) return;
@@ -396,6 +397,10 @@ export default function PasskeyOpenCryptoPay({
       } else if (recovery === 'returning' || (current && !BEFORE[step].includes(current.status))) {
         setPayment(current ?? of);
         setView({ step: 'payment' });
+      } else if (again && asks && !current) {
+        // Whether wallet-api still waits for a transaction is not known: nothing is prepared on a guess. Nothing was sent,
+        // and Try again reads the payment first.
+        setView({ step: 'error', text, of: step });
       } else if (again) {
         await pay(current ?? of, step, { review, note: endedNote(caught) });
       } else if (refused && (step === 'recover' ? recovery === 'none' : current)) {

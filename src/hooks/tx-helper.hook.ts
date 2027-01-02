@@ -13,11 +13,15 @@ import BigNumber from 'bignumber.js';
 import { useMemo, useSyncExternalStore } from 'react';
 import { DFX_SESSION_MISMATCH, dfxLoginAddress } from '../components/home/wallet/passkey-dfx-account';
 import {
+  type LoadBitcoinFees,
   PASSKEY_LOCKED,
   PASSKEY_PAYMENT_IN_FLIGHT,
+  passkeyPaymentOutcome,
   passkeyResubmit,
+  type SalePaymentOptions,
   sendPasskeyPayment,
 } from '../components/home/wallet/passkey-payment';
+import type { PreparedOutcome } from '../components/home/wallet/passkey-submit';
 import {
   getOpenPasskey,
   reserveSellPayment,
@@ -54,7 +58,10 @@ export interface TxHelperInterface {
     address: string | undefined,
     blockchain?: Blockchain,
   ) => Promise<AssetBalance[] | undefined>;
-  sendTransaction: (tx: Sell | Swap) => Promise<string>;
+  // `options` count for a payment of the passkey wallet only (SalePaymentOptions); any other wallet ignores them.
+  sendTransaction: (tx: Sell | Swap, options?: SalePaymentOptions) => Promise<string>;
+  // What wallet-api says of a passkey payment of which only the id of its prepare is known (passkeyPaymentOutcome).
+  paymentOutcome: (prepareId: string) => Promise<PreparedOutcome>;
   // A passkey payment that failed after signing (submit-unknown or submit-refused) is submitted again as the same
   // signed payment, never prepared anew (BitcoinSend's contract); it holds the wallet's payment slot meanwhile.
   resubmitTransaction: (failure: unknown) => Promise<string>;
@@ -138,7 +145,7 @@ export function useTxHelper(): TxHelperInterface {
     return balances.length ? balances : undefined;
   }
 
-  async function sendTransaction(tx: Sell | Swap): Promise<string> {
+  async function sendTransaction(tx: Sell | Swap, options?: SalePaymentOptions): Promise<string> {
     if (!activeWallet) throw new Error('No wallet connected');
 
     const asset = 'asset' in tx ? tx.asset : tx.sourceAsset;
@@ -228,16 +235,15 @@ export function useTxHelper(): TxHelperInterface {
         // wallet-api's current rates (see passkey-payment.ts). The payment names the sale it pays (payout currency,
         // quoted proceeds, payout account masked on this device), so the wallet shows it as a sale from the first second.
         const sell = tx as Sell;
-        return sendPasskeyPayment(
-          tx.depositAddress,
-          tx.amount,
-          (blockchain) => walletApi.getBitcoinFees(blockchain),
-          saleRequest({
-            currency: sell.currency?.name,
-            estimatedAmount: sell.estimatedAmount,
-            iban: sell.beneficiary?.iban,
-          }),
-        );
+        const loadFees: LoadBitcoinFees = (blockchain) => walletApi.getBitcoinFees(blockchain);
+        const sale = saleRequest({
+          currency: sell.currency?.name,
+          estimatedAmount: sell.estimatedAmount,
+          iban: sell.beneficiary?.iban,
+        });
+        return options
+          ? sendPasskeyPayment(tx.depositAddress, tx.amount, loadFees, sale, undefined, undefined, undefined, options)
+          : sendPasskeyPayment(tx.depositAddress, tx.amount, loadFees, sale);
       }
 
       default:
@@ -290,7 +296,13 @@ export function useTxHelper(): TxHelperInterface {
     }
   }
   return useMemo(
-    () => ({ getBalances, sendTransaction, resubmitTransaction, canSendTransaction }),
+    () => ({
+      getBalances,
+      sendTransaction,
+      paymentOutcome: passkeyPaymentOutcome,
+      resubmitTransaction,
+      canSendTransaction,
+    }),
     [
       createTransactionMetaMask,
       createTransactionWalletConnect,

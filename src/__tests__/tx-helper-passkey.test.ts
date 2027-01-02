@@ -143,6 +143,15 @@ describe('useTxHelper with the passkey wallet', () => {
     expect(JSON.stringify(mockSendPasskeyPayment.mock.calls)).not.toContain('0076');
   });
 
+  it('hands the review of a sale page to the payment', async () => {
+    setOpenPasskey(wallet);
+    mockSendPasskeyPayment.mockResolvedValue('txid-3');
+    const { result } = renderHook(() => useTxHelper());
+    const options = { onSigning: jest.fn() };
+    await expect(result.current.sendTransaction(sell, options)).resolves.toBe('txid-3');
+    expect(mockSendPasskeyPayment.mock.calls[0][7]).toBe(options);
+  });
+
   it('never pays an order of an EVM asset in Bitcoin', async () => {
     setOpenPasskey(wallet);
     const { result } = renderHook(() => useTxHelper());

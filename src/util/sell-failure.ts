@@ -22,6 +22,11 @@ export function salePrepareEnded(
   return why ? `${text} ${translate('screens/home', why)}` : text;
 }
 
+// Beside a payment of a sale that may have been sent and was found again after a reload, while the wallet is closed: only
+// the open wallet can ask what became of it.
+export const OPEN_SALE_WALLET_HINT =
+  'Please do not pay again. Open your DFX Web Wallet to see whether this payment was sent, then come back to this page.';
+
 // Shown with the new quote of a sale whose newest quote is not what the customer was shown (compareSale).
 export const SALE_QUOTE_CHANGED = 'The offer for this sale changed. Nothing was sent. Check it and confirm again.';
 

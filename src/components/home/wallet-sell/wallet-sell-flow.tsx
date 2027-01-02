@@ -242,8 +242,9 @@ export default function WalletSellFlow({ blockchain, onDone, onBusy, evm }: Wall
     // What the review shows: its order, and the account it was opened for.
     const shown = shownSale(order, { account: account?.iban });
     const result = await payment.pay(order, account, currency, amount === undefined ? undefined : { amount }, shown);
-    // A payment that sent nothing may be tried again for the same quote; one that went through or is kept may not.
-    if (result === 'failed' || result === 'requoted') started.current = undefined;
+    // A payment that sent nothing may be tried again for the same quote, and one that was prepared again waits for the
+    // next click; one that went through or is kept may not.
+    if (result === 'failed' || result === 'requoted' || result === 'review') started.current = undefined;
   }
 
   // Try again of a kept payment submits exactly it again. When wallet-api then refuses it for good, nothing was sent
@@ -283,6 +284,7 @@ export default function WalletSellFlow({ blockchain, onDone, onBusy, evm }: Wall
         screeningNotice={quote.screeningNotice}
         error={payment.walletError ?? payError}
         alreadyOut={payment.alreadyOut}
+        reviewedFee={payment.reviewedFee}
         onSell={() => void sell(reviewed)}
       />
     );
@@ -982,6 +984,7 @@ function SellReview({
   screeningNotice,
   error,
   alreadyOut,
+  reviewedFee,
   onSell,
 }: {
   order: Sell;
@@ -992,6 +995,8 @@ function SellReview({
   // The notice of the name screening, where the DFX API asks for it (WalletSellQuote).
   screeningNotice: boolean;
   error?: string;
+  // The network fee in sats of a payment that was prepared again: the next click confirms exactly this one.
+  reviewedFee?: string;
   onSell: () => void;
 }): JSX.Element {
   const { translate } = useSettingsContext();
@@ -1078,7 +1083,14 @@ function SellReview({
               feeParts.map((part) => `${translate('screens/payment', part.label)} ${part.value}`).join(' · '),
             )}
             {/* The fee of the wallet's own payment to DFX is not among them: the wallet pays it on top. */}
-            {row('network', s('Network fee of your wallet'), s('Set when sending'), s('paid by your wallet'))}
+            {row(
+              'network',
+              s('Network fee of your wallet'),
+              reviewedFee === undefined
+                ? s('Set when sending')
+                : `${reviewedFee} ${translate('screens/home', 'sats')}`,
+              s('paid by your wallet'),
+            )}
           </dl>
           <p className={`wtk-micro ${glass ? '' : 'wtk-optional '}wsf-left`}>
             {s('The effective rate is set when DFX has received the {{asset}}.', { asset })}

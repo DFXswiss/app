@@ -27,6 +27,8 @@ interface SellCompletionProps {
   txId?: string;
   // Close on the passkey wallet's own sell page: back into the wallet, never to the app's account screen.
   onClose?: () => void;
+  // Told that the customer closed the completion, beside the close of the service.
+  onClosed?: () => void;
   // The payment was sent and refused later, and may still be confirmed (sentNotFinal): no check mark and no promise.
   notFinal?: boolean;
   // The payment is being or was cancelled (saleCancellationTitle): this title of its state alone. DFX receives nothing
@@ -39,6 +41,7 @@ export function SellCompletion({
   navigateOnClose,
   txId,
   onClose,
+  onClosed,
   notFinal,
   cancelled,
 }: SellCompletionProps): JSX.Element {
@@ -63,6 +66,7 @@ export function SellCompletion({
       navigateOnClose,
     );
     setIsClosed(true);
+    onClosed?.();
   }
 
   return isClosed ? (

@@ -727,11 +727,10 @@ describe('FiatBalanceScreen', () => {
 
       await press('Pay from wallet');
       // Only the plain transfer: the session asset, the amount and the address; no id of the order.
-      expect(mockSendTransaction).toHaveBeenCalledWith({
-        asset: ASSETS[0],
-        amount: 0.001,
-        depositAddress: 'bcrt1qdeposit',
-      });
+      expect(mockSendTransaction).toHaveBeenCalledWith(
+        { asset: ASSETS[0], amount: 0.001, depositAddress: 'bcrt1qdeposit' },
+        { review: expect.anything() },
+      );
       expect(screen.getByRole('status')).toHaveTextContent(
         'Your payment was sent. The proceeds are credited to your CHF balance.',
       );
@@ -795,11 +794,49 @@ describe('FiatBalanceScreen', () => {
       if (kind === 'changed' || name === 'another deposit address') {
         expect(mockSendTransaction).toHaveBeenCalledTimes(1);
         const { amount, depositAddress } = newest;
-        expect(mockSendTransaction).toHaveBeenCalledWith({ asset: ASSETS[0], amount, depositAddress });
+        expect(mockSendTransaction.mock.calls[0][0]).toEqual({ asset: ASSETS[0], amount, depositAddress });
       } else {
         // An asset or network this session cannot send, a payout account the page does not show, or another balance.
         expect(mockSendTransaction).not.toHaveBeenCalled();
       }
+    });
+
+    // The payment ended before it was sent and was prepared again: its fee stands on the page before anything is signed.
+    it('shows the fee of a payment that was prepared again, and sends it only after a new confirmation', async () => {
+      await quotedSale();
+      mockSell.mockResolvedValue(SELL);
+      const signed = jest.fn();
+      mockSendTransaction.mockImplementation(async (_transfer, { review }) => {
+        if (!(await review.confirm({ fee: '400', before: '282' }))) throw new Error('declined');
+        signed();
+        return 'txid';
+      });
+      await press('Pay from wallet');
+      expect(screen.getByTestId('fiat-sell-prepared-again')).toHaveTextContent(
+        'The network fee changed from 282 [home] sats to 400 [home] sats.',
+      );
+      expect(signed).not.toHaveBeenCalled();
+
+      await press('Pay from wallet');
+      expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+      expect(signed).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole('status')).toHaveTextContent('Your payment was sent.');
+    });
+
+    it('gives up a payment that was prepared again when the offer changed meanwhile', async () => {
+      await quotedSale();
+      mockSell.mockResolvedValue(SELL);
+      const decided = jest.fn();
+      mockSendTransaction.mockImplementation(async (_transfer, { review }) => {
+        decided(await review.confirm({ fee: '400' }));
+        throw new Error('declined');
+      });
+      await press('Pay from wallet');
+      mockSell.mockResolvedValue({ ...SELL, id: 10, estimatedAmount: 79.5 });
+      await press('Pay from wallet');
+      expect(decided).toHaveBeenCalledWith(false);
+      expect(screen.queryByTestId('fiat-sell-prepared-again')).not.toBeInTheDocument();
+      expect(screen.getByRole('status')).toHaveTextContent('The offer for this sale changed.');
     });
 
     it('goes back to the entry for a kept sale whose payment was refused and whose offer is another one', async () => {

@@ -906,6 +906,24 @@ describe('WalletSellFlow', () => {
     expect(pay.pay).toHaveBeenCalledTimes(1);
   });
 
+  it('shows the fee of a payment that was prepared again in its row, and the next click confirms it', async () => {
+    const pay = payment({ pay: jest.fn().mockResolvedValueOnce('review').mockResolvedValue('done') });
+    mockQuote.mockReturnValue(quote());
+    mockPayment.mockReturnValue(pay);
+    const flow = () => <WalletSellFlow blockchain={'BitcoinRegtest' as never} onDone={jest.fn()} onBusy={jest.fn()} />;
+    const { rerender } = render(flow());
+    fireEvent.click(primary());
+    expect(screen.getByTestId('wallet-sell-network')).toHaveTextContent('Set when sending');
+    await act(async () => fireEvent.click(screen.getByTestId('wallet-sell-confirm')));
+
+    mockPayment.mockReturnValue({ ...pay, walletError: 'prepared again', reviewedFee: '400' });
+    rerender(flow());
+    expect(screen.getByTestId('wallet-sell-network')).toHaveTextContent('400 sats');
+    expect(screen.getByTestId('wallet-sell-send-error')).toHaveTextContent('prepared again');
+    await act(async () => fireEvent.click(screen.getByTestId('wallet-sell-confirm')));
+    expect(pay.pay).toHaveBeenCalledTimes(2);
+  });
+
   it('pays a quote reviewed anew, also the same one', async () => {
     const pay = payment({ pay: jest.fn().mockResolvedValue('kept') });
     show(quote(), pay);
