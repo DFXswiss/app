@@ -2451,16 +2451,21 @@ describe('PasskeySparkSend: scan to pay', () => {
       expect(mockLookupView).not.toHaveBeenCalled();
     });
 
-    it('names the receiver while its payment is prepared, and ends that payment when the view is left', async () => {
+    it('names the receiver of the link from the start and while the payment is prepared, and ends it when left', async () => {
       const view = render(viewOf(spark()));
+      // A scan to pay from its first picture: the merchant of the invoice is not checked yet.
+      expect(screen.getByTestId('passkey-spark-merchant-unknown')).toBeInTheDocument();
+      expect(row('To')).toHaveTextContent(LINK);
       await act(async () => undefined);
       const request = { lookupId: 'lookup-1', scanned: 'scanned text' };
-      view.rerender(viewOf(spark({ stage: 'preparing', request } as Sending)));
-      expect(row('To')).toHaveTextContent(String(payLink.normalized));
+      view.rerender(viewOf(spark({ stage: 'preparing', request } as unknown as Sending)));
+      expect(screen.getByTestId('passkey-spark-send-preparing')).toBeInTheDocument();
+      expect(row('To')).toHaveTextContent(LINK);
       expect(actions.cancelSend).not.toHaveBeenCalled();
       view.unmount();
       await act(async () => undefined);
       expect(actions.cancelSend).toHaveBeenCalledTimes(1);
+      expect(actions.send).toHaveBeenCalledTimes(1);
     });
 
     it('asks for a new offer, not for a new lookup, once the invoice ran out at the confirm step', async () => {

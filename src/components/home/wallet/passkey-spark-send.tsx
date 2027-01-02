@@ -976,7 +976,8 @@ function SparkSendFlow({
   // request (Check again) the receiver of its confirm step.
   const requestTo = sentRequest?.destination ?? confirmed?.receiver ?? null;
   // The code of this view while the payment shown is the one of its scan, also right before it starts by itself.
-  const scan = ofScan.current || prepares ? destination : undefined;
+  const startsNow = prepares || (given !== undefined && sending.stage === 'idle');
+  const scan = ofScan.current || startsNow ? destination : undefined;
   // A send of a scan to pay: it pays the invoice of a lookup or one the device fetched itself.
   const scanToPay =
     sentRequest?.lookupId !== undefined ||
