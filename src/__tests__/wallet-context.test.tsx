@@ -1593,7 +1593,7 @@ describe('a sign-in that is no longer the current one', () => {
   // begins a sign-in whose read of the sign message the test answers
   async function begun(wallet = WalletType.META_MASK) {
     mockLoggedIn = true;
-    const { result } = await ready();
+    const { result, rerender } = await ready();
     const info = later<{ message: string; challenge?: string }>();
     mockGetSignInfo.mockReturnValueOnce(info.promise);
     const sign = jest.fn().mockResolvedValue('signature');
@@ -1606,7 +1606,14 @@ describe('a sign-in that is no longer the current one', () => {
     mockLogout.mockClear();
     mockUpdateSession.mockClear();
     mockStoredWalletRemove.mockClear();
-    return { login, sign, info, ended, isCurrent };
+    return { login, sign, info, ended, isCurrent, rerender };
+  }
+
+  // The customer logs out, or the session ends: the device stores no session any more, and the app shows it.
+  async function logOut(rerender: () => void): Promise<void> {
+    localStorage.removeItem(SESSION_KEY);
+    mockLoggedIn = false;
+    await act(async () => rerender());
   }
 
   afterEach(() => localStorage.removeItem(SESSION_KEY));
@@ -1741,18 +1748,126 @@ describe('a sign-in that is no longer the current one', () => {
     expect(mockReloadUser).toHaveBeenCalled();
   });
 
-  it('goes on as before after the session it began with was logged out', async () => {
+  // A logout of the customer, or a session that ended, after the sign-in began: the customer stays logged out.
+  describe('once the customer logged out after it began', () => {
+    beforeEach(() => localStorage.setItem(SESSION_KEY, 'earlier-session'));
+
+    it('fails without putting a session back after a logout during the repeats', async () => {
+      const { sign, info, ended, isCurrent, rerender } = await begun(WalletType.PASSKEY);
+      await logOut(rerender);
+      expect(isCurrent()).toBe(false);
+
+      await act(async () => {
+        info.reject(new Error('sign message failed'));
+        expect(await ended).toEqual(new Error('sign message failed'));
+      });
+
+      expect(sign).not.toHaveBeenCalled();
+      expect(mockUpdateSession).not.toHaveBeenCalled();
+      expect(localStorage.getItem(SESSION_KEY)).toBeNull();
+    });
+
+    it('takes no session and asks the wallet for nothing after a logout during the repeats', async () => {
+      const { sign, info, ended, rerender } = await begun();
+      await logOut(rerender);
+
+      await act(async () => {
+        info.resolve({ message: 'sign this', challenge: CHALLENGE });
+        expect(await ended).toMatchObject({ kind: WalletLoginErrorKind.CANCELLED });
+      });
+
+      expect(sign).not.toHaveBeenCalled();
+      expect(mockAuthenticate).not.toHaveBeenCalled();
+      expect(mockAuthenticateWithChallenge).not.toHaveBeenCalled();
+      expect(mockUpdateSession).not.toHaveBeenCalled();
+      expect(mockStoredWalletSet).not.toHaveBeenCalled();
+      expect(mockReloadUser).not.toHaveBeenCalled();
+      expect(localStorage.getItem(SESSION_KEY)).toBeNull();
+    });
+
+    it.each([401, 503])(
+      'puts no session back when it fails with %s after a logout while the sign-in was sent',
+      async (statusCode) => {
+        const { sign, info, ended, rerender } = await begun(WalletType.PASSKEY);
+        const session = later<string>();
+        mockAuthenticate.mockReturnValueOnce(session.promise);
+        await act(async () => info.resolve({ message: 'sign this' }));
+        await waitFor(() => expect(mockAuthenticate).toHaveBeenCalledTimes(1));
+        await logOut(rerender);
+        const refused = Object.assign(new Error('refused'), { statusCode });
+
+        await act(async () => {
+          session.reject(refused);
+          expect(await ended).toBe(refused);
+        });
+
+        expect(sign).toHaveBeenCalledTimes(1);
+        expect(mockUpdateSession).not.toHaveBeenCalled();
+        expect(localStorage.getItem(SESSION_KEY)).toBeNull();
+      },
+    );
+
+    it('takes no session when its answer comes after a logout while the sign-in was sent', async () => {
+      const { sign, info, ended, rerender } = await begun();
+      const session = later<string>();
+      mockAuthenticate.mockReturnValueOnce(session.promise);
+      await act(async () => info.resolve({ message: 'sign this' }));
+      await waitFor(() => expect(mockAuthenticate).toHaveBeenCalledTimes(1));
+      await logOut(rerender);
+
+      await act(async () => {
+        session.resolve('late-session');
+        expect(await ended).toMatchObject({ kind: WalletLoginErrorKind.CANCELLED });
+      });
+
+      expect(sign).toHaveBeenCalledTimes(1);
+      expect(mockUpdateSession).not.toHaveBeenCalled();
+      expect(mockStoredWalletSet).not.toHaveBeenCalled();
+      expect(mockReloadUser).not.toHaveBeenCalled();
+      expect(localStorage.getItem(SESSION_KEY)).toBeNull();
+    });
+  });
+
+  // The connect screen logs out right before it signs in: that logout belongs to the sign-in.
+  it('signs in after the logout of its own screen, also when the app shows that logout only later', async () => {
     localStorage.setItem(SESSION_KEY, 'earlier-session');
-    const { info, ended } = await begun();
+    mockLoggedIn = true;
+    const { result, rerender } = await ready();
     localStorage.removeItem(SESSION_KEY);
+    const info = later<{ message: string; challenge?: string }>();
+    mockGetSignInfo.mockReturnValueOnce(info.promise);
+    const sign = jest.fn().mockResolvedValue('signature');
+    const done = result.current.login(WalletType.META_MASK, 'address', Blockchain.ETHEREUM, sign);
+    mockLoggedIn = false;
+    await act(async () => rerender());
 
     await act(async () => {
       info.resolve({ message: 'sign this', challenge: CHALLENGE });
-      expect(await ended).toBeUndefined();
+      await done;
     });
 
+    expect(sign).toHaveBeenCalledWith('address', CHALLENGE);
     expect(mockUpdateSession).toHaveBeenCalledWith('challenge-session');
+    expect(mockStoredWalletSet).toHaveBeenCalledWith(WalletType.META_MASK);
     expect(mockReloadUser).toHaveBeenCalled();
+  });
+
+  // The SDK drops the session itself when the request of this very sign-in is answered 401 for it.
+  it('puts the earlier session back when its own request is answered 401', async () => {
+    localStorage.setItem(SESSION_KEY, 'earlier-session');
+    const { info, ended } = await begun(WalletType.PASSKEY);
+    const refused = Object.assign(new Error('Unauthorized'), { statusCode: 401 });
+    mockAuthenticate.mockImplementationOnce(async () => {
+      localStorage.removeItem(SESSION_KEY);
+      throw refused;
+    });
+
+    await act(async () => {
+      info.resolve({ message: 'sign this' });
+      expect(await ended).toBe(refused);
+    });
+
+    expect(mockUpdateSession.mock.calls).toEqual([['earlier-session']]);
   });
 
   it('logs out as before when the current sign-in fails', async () => {

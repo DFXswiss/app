@@ -295,6 +295,13 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
   const wasLoggedIn = useRef(false);
   // the number of the newest sign-in: an earlier one is no longer the current one
   const signInSeq = useRef(0);
+  // how often the app has shown the end of a session (signed in, then no longer): a logout, or a session that ended
+  const sessionEnds = useRef(0);
+  const isShownSignedIn = useRef(isLoggedIn);
+  if (isShownSignedIn.current !== isLoggedIn) {
+    if (!isLoggedIn) sessionEnds.current += 1;
+    isShownSignedIn.current = isLoggedIn;
+  }
   const restoreSession = useRef(restoreReplacedSession);
   restoreSession.current = restoreReplacedSession;
 
@@ -442,16 +449,28 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
     const previousSession = wallet === WalletType.PASSKEY ? storageGet('localStorage', SESSION_KEY) : undefined;
     const step = <T,>(phase: WalletLoginPhase, task: () => Promise<T>): Promise<T> =>
       steps ? steps.run(phase, task) : task();
-    // A sign-in is the current one until another sign-in begins, its steps end, its page is gone, or the device stores
-    // another session than the one it began with. One that is no longer current asks nothing again, asks the wallet
-    // for nothing, and leaves the session as it is now: it neither ends it nor replaces it.
+    // A sign-in is the current one until another sign-in begins, its steps end, its page is gone, or the device no
+    // longer stores what it stored when the sign-in began: another session, or none after a logout or a session that
+    // ended. One that is no longer current asks nothing again, asks the wallet for nothing, and leaves the session as
+    // it is now: it neither ends it, nor replaces it, nor puts an earlier one back. A screen that logs out right before
+    // it signs in has done so by the time the sign-in begins, so that logout does not end it.
     const seq = ++signInSeq.current;
-    const sessionAtStart = storageGet('localStorage', SESSION_KEY);
+    const stored = () => storageGet('localStorage', SESSION_KEY) || undefined;
+    const sessionAtStart = stored();
+    const endsAtStart = sessionEnds.current;
     const isNewest = () => seq === signInSeq.current && (!steps || steps.isCurrent()) && !isSignInLeft(onSignMessage);
-    const isCurrent = () => {
-      const stored = storageGet('localStorage', SESSION_KEY);
-      return isNewest() && (!stored || stored === sessionAtStart);
-    };
+    const isCurrent = () => isNewest() && stored() === sessionAtStart;
+    // The SDK drops the session itself when the request of this very sign-in is answered 401 for it. That alone does
+    // not end the sign-in: it fails as the current one. The drop comes in the same tick as the failure, so the app has
+    // not shown a logout since the sign-in began; a logout that it has shown ended the sign-in before.
+    let isRequestSent = false;
+    const isDroppedByOwnRequest = (e: unknown) =>
+      isRequestSent &&
+      (e as { statusCode?: number } | undefined)?.statusCode === 401 &&
+      isNewest() &&
+      !!sessionAtStart &&
+      !stored() &&
+      sessionEnds.current === endsAtStart;
     const ended = (phase: WalletLoginPhase) => new WalletLoginError(WalletLoginErrorKind.CANCELLED, phase);
     // false once this sign-in got its session but did not take it, because it was no longer the current one
     let isTaken = true;
@@ -469,6 +488,7 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
       const signature = await step(WalletLoginPhase.SIGNING, () => onSignMessage(address, challenge ?? info.message));
       if (!isCurrent()) throw ended(WalletLoginPhase.SIGNING);
       const webWallet = wallet === WalletType.PASSKEY ? webWalletType(info) : undefined;
+      isRequestSent = true;
       await step(WalletLoginPhase.AUTH, () =>
         createSession(
           address,
@@ -484,9 +504,10 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
         ),
       );
     } catch (e) {
-      // A sign-in that is no longer the current one (a cancel, a retry, a deadline, a newer sign-in or session, a page
-      // that is gone) leaves the session as it is now: a logout here could end the session that replaced it.
-      if (!isCurrent()) throw e;
+      // A sign-in that is no longer the current one (a cancel, a retry, a deadline, a newer sign-in or session, a
+      // logout, a page that is gone) leaves the session as it is now: a logout here could end the session that replaced
+      // it, and putting the earlier session back would undo a logout.
+      if (!isCurrent() && !isDroppedByOwnRequest(e)) throw e;
 
       // A failed sign-in of the passkey wallet (the Bank purchase or To bank tile, or the wallet's own /wallet/buy or
       // /wallet/sell page) keeps the session that existed: a logout here would lock the open wallet, and
