@@ -267,7 +267,12 @@ export default function PasskeyWordsSheet({
           </p>
           <CoveredWords words={shown} covered={covered} onUncover={() => setCovered(false)} />
           <div className="passkey-step-actions grid gap-2">
-            <button className={`${button} bg-dfxBlue-800 text-white`} disabled={busy} onClick={() => startCheck(shown)}>
+            {/* Its choices are words of the wallet, so it opens only once the words are uncovered. */}
+            <button
+              className={`${button} bg-dfxBlue-800 text-white`}
+              disabled={busy || covered}
+              onClick={() => startCheck(shown)}
+            >
               {t('Check my words')}
             </button>
             <button className={`${button} border border-dfxGray-500 bg-white`} disabled={busy} onClick={onDone}>

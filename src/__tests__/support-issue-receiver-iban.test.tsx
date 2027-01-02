@@ -73,13 +73,16 @@ const mockUseSessionContext = jest.fn(() => ({
 // real provider it does not follow the SDK's updates within a session; it is not in until a test names it
 // (setMockSessionAnswer). The screen reads it only while the SDK holds no user of the session's account
 // (useCustomerUser).
-let mockSessionAnswer: { user?: object } | undefined;
+// isDisputed: the SDK replaced its user after that answer and no load since has answered (the provider's own rule).
+// isNewest: that answer is newer than the SDK's user (the provider's own rule).
+type MockSessionAnswer = { user?: object; isDisputed?: boolean; isNewest?: boolean };
+let mockSessionAnswer: MockSessionAnswer | undefined;
 const mockSessionAnswerListeners = new Set<() => void>();
-function setMockSessionAnswer(answer: { user?: object } | undefined) {
+function setMockSessionAnswer(answer: MockSessionAnswer | undefined) {
   mockSessionAnswer = answer;
   mockSessionAnswerListeners.forEach((listener) => listener());
 }
-function mockUseSessionUser(): { user?: object; isSettled: boolean } {
+function mockUseSessionUser(): { user?: object; isSettled: boolean; isDisputed?: boolean; isNewest?: boolean } {
   // called only while a component renders, after the imports below are loaded
   const named = useSyncExternalStore(
     (listener: () => void) => {
@@ -88,7 +91,12 @@ function mockUseSessionUser(): { user?: object; isSettled: boolean } {
     },
     () => mockSessionAnswer,
   );
-  return { user: named?.user, isSettled: named !== undefined && mockUseSessionContext().isLoggedIn };
+  return {
+    user: named?.user,
+    isSettled: named !== undefined && mockUseSessionContext().isLoggedIn,
+    isDisputed: named?.isDisputed,
+    isNewest: named?.isNewest,
+  };
 }
 
 jest.mock('src/contexts/session-user.context', () => ({
@@ -105,6 +113,7 @@ jest.mock('@dfx.swiss/react', () => {
     PARTNERSHIP_REQUEST: 'PartnershipRequest',
     NOTIFICATION_OF_CHANGES: 'NotificationOfChanges',
     BUG_REPORT: 'BugReport',
+    SECURITY_ISSUE: 'SecurityIssue',
   };
 
   const SupportIssueReason = {
@@ -1617,6 +1626,25 @@ describe('SupportIssueScreen limit increase gate', () => {
     expect(mockLimitFieldsRendered).toHaveBeenCalled();
   });
 
+  // While SessionUserProvider names its answer disputed (the SDK replaced its user with one of unknown age and no load
+  // since has answered, also after that load failed), no user of the session is known to be the newest. The screen waits
+  // as while the user loads: it neither refuses the ticket nor drops the limit request the link selected, and the answer
+  // that ends the dispute decides.
+  it('neither refuses the ticket nor drops a limit request draft while the user is disputed', () => {
+    withLimitIncrease({ available: true }, 50);
+    setMockSessionAnswer({ user: { accountId: MOCK_USER_ACCOUNT, kyc: { level: 50 } }, isDisputed: true });
+    renderScreen(`?issue-type=${SupportIssueType.LIMIT_REQUEST}`);
+
+    expect(screen.queryByText('A support ticket cannot be created for this account.')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Set limit' })).not.toBeInTheDocument();
+    expect(mockNavigate).not.toHaveBeenCalledWith('/kyc');
+
+    act(() => setMockSessionAnswer(undefined));
+    expect(screen.queryByText('A support ticket cannot be created for this account.')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Limit increase request' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Set limit' })).toBeInTheDocument();
+  });
+
   // A user context the test changes while the screen stays mounted, as a reload of the user changes the API's answer.
   function liveUserContext(initial: ReturnType<typeof mockUseUserContext>) {
     let current = initial;
@@ -1853,6 +1881,31 @@ describe('SupportIssueScreen limit increase gate', () => {
     await finishRead();
 
     expect(mockCreateSupportIssue).not.toHaveBeenCalled();
+  });
+
+  // The provider's answer is newer than the SDK's user, and the SDK then loads the user of the account again: while that
+  // load runs the user is not settled, so a ticket whose file is read meanwhile is not sent; once the load has answered
+  // the same form is sent.
+  it('sends no account ticket while the SDK reloads the user of the account, also after a newer answer of the provider, and sends it once the reload answered', async () => {
+    const changeUser = liveUserContext(limitUser({ available: true }));
+    setMockSessionAnswer({
+      user: { accountId: MOCK_USER_ACCOUNT, ...limitUser({ available: true }).user },
+      isNewest: true,
+    });
+    const finishRead = await submitWithPendingFileRead(fillGenericIssue);
+
+    changeUser({ ...limitUser({ available: true }), isUserLoading: true });
+    await finishRead();
+    expect(mockCreateSupportIssue).not.toHaveBeenCalled();
+
+    changeUser(limitUser({ available: true }));
+    await settle();
+    await act(async () => {
+      fireEvent.click(getNextButton());
+    });
+    await settle();
+    expect(mockCreateSupportIssue).toHaveBeenCalledTimes(1);
+    expect(mockCreateSupportIssue.mock.calls[0][0]).toMatchObject({ type: SupportIssueType.GENERIC_ISSUE });
   });
 
   // The SDK's user context keeps the user of the previous session when another account signs in; its capabilities

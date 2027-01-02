@@ -1,15 +1,19 @@
-// The two sign-in calls of SEC-084 until the SDK release of DFXswiss/packages#294: the sign info with the single-use
-// challenge, and the sign-in that sends the signed challenge back unchanged.
+// The sign-in calls of the app: the sign info with the single-use challenge, the status of an address, and the sign-in that
+// sends the signed challenge back unchanged. Those the SDK covers run the published `useAuth` of @dfx.swiss/react; only the
+// request function below it is replaced (sign-in-challenge-requests.test.ts checks what leaves the device).
 
 const mockCall = jest.fn();
 
+jest.mock('@dfx.swiss/react/dist/hooks/api.hook', () => ({ useApi: () => ({ call: mockCall }) }));
 jest.mock('@dfx.swiss/react', () => ({
   useApi: () => ({ call: mockCall }),
+  useAuth: jest.requireActual('@dfx.swiss/react/dist/hooks/auth.hook').useAuth,
 }));
 
 import type { AuthWalletType } from '@dfx.swiss/react/dist/definitions/auth';
 import { renderHook } from '@testing-library/react';
 import { signsStaticMessage, useSignInChallenge } from '../hooks/sign-in-challenge.hook';
+import type { AddToAccount } from '../util/login-address.util';
 
 const CHALLENGE = 'sign this_Valid_until:_2026-12-04T10:05:00.000Z_Nonce:_abc';
 const METAMASK = 'MetaMask' as AuthWalletType;
@@ -54,13 +58,12 @@ describe('useSignInChallenge', () => {
 
   it('reads the sign message and the status of an address without the current session', async () => {
     mockCall.mockResolvedValueOnce({ message: 'sign this' }).mockResolvedValueOnce({ known: false });
-    const without = { token: false, skipAuthHandling: true };
 
     await expect(hook().getSignInfo('bc1q', true)).resolves.toEqual({ message: 'sign this' });
     await expect(hook().addressKnown('bc1q', 'sig')).resolves.toBe(false);
     expect(mockCall.mock.calls).toEqual([
-      [{ url: 'auth/signMessage?address=bc1q', method: 'GET', ...without }],
-      [{ url: 'auth/addressStatus', method: 'POST', data: { address: 'bc1q', signature: 'sig' }, ...without }],
+      [{ url: 'auth/signMessage?address=bc1q', method: 'GET', token: false, skipAuthHandling: true }],
+      [{ url: 'auth/addressStatus', method: 'POST', data: { address: 'bc1q', signature: 'sig' }, token: false }],
     ]);
   });
 
@@ -127,6 +130,63 @@ describe('useSignInChallenge', () => {
         inviteKey: key,
         wallet: 'Partner',
       },
+    });
+  });
+
+  // The SDK's sign-in cannot carry the key, so this request is the app's own and has to behave like the SDK's.
+  describe('with the key of a pending invite', () => {
+    const invited = (wallet?: string, addTo?: AddToAccount) =>
+      hook().authenticate(
+        'bc1qlogin',
+        'sig',
+        undefined,
+        undefined,
+        wallet,
+        undefined,
+        undefined,
+        undefined,
+        'EN',
+        undefined,
+        'invite-key',
+        false,
+        addTo,
+      );
+
+    it('sends a numeric wallet as the wallet id', async () => {
+      mockCall.mockResolvedValue({ accessToken: 'session' });
+      await invited('42');
+      expect(mockCall.mock.calls[0][0].data).toMatchObject({ walletId: 42, inviteKey: 'invite-key' });
+      expect(mockCall.mock.calls[0][0].data).not.toHaveProperty('wallet');
+    });
+
+    it('signs in again without the current session after a 409 and passes every other error on', async () => {
+      mockCall.mockRejectedValueOnce({ statusCode: 409 }).mockResolvedValueOnce({ accessToken: 'other-account' });
+      await expect(invited()).resolves.toBe('other-account');
+      expect(mockCall.mock.calls[1][0]).toEqual({ ...mockCall.mock.calls[0][0], token: false });
+
+      const refused = { statusCode: 400 };
+      mockCall.mockReset().mockRejectedValueOnce(refused);
+      await expect(invited()).rejects.toBe(refused);
+      expect(mockCall).toHaveBeenCalledTimes(1);
+    });
+
+    it('adds to the account shown with its session and the key, in one request', async () => {
+      const accessToken = `x.${Buffer.from(JSON.stringify({ account: 7 })).toString('base64url')}.x`;
+      mockCall.mockResolvedValue({ accessToken });
+      const addTo = { accountId: 7, token: 'shown-session', isCurrent: () => true };
+
+      await expect(invited(undefined, addTo)).resolves.toBe(accessToken);
+      expect(mockCall.mock.calls).toEqual([
+        [
+          {
+            url: 'auth',
+            method: 'POST',
+            data: expect.objectContaining({ address: 'bc1qlogin', accountId: 7, inviteKey: 'invite-key' }),
+            token: 'shown-session',
+            skipAuthHandling: true,
+          },
+        ],
+      ]);
     });
   });
 

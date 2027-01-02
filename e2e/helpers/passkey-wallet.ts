@@ -152,16 +152,18 @@ export function walletNetworks(...on: WalletNetworkFixtureId[]): Record<WalletNe
 
 // The launch configuration: Bitcoin on-chain only. The app renders what GET /v1/wallet/config enables. wallet-api's
 // transactionPasskeyConfirmation is on, so every payment state passes the passkey gate (its only switch is wallet-api's).
+// Testnet4, Mutinynet and Waystone are off: they carry Regtest's test asset too, and while wallet-api offers one of them
+// beside Regtest, the home shows no amount of the Regtest account alone (sharesTestAsset in passkey-network-mode.ts).
 export const BITCOIN_ONLY: WalletConfigFixture = {
   networks: {
     Bitcoin: true,
-    BitcoinMutinynet: true,
-    BitcoinTestnet4: true,
+    BitcoinMutinynet: false,
+    BitcoinTestnet4: false,
     BitcoinRegtest: true,
     Spark: true,
     Lightning: true,
     Ethereum: true,
-    Waystone: true,
+    Waystone: false,
   },
   families: { bitcoin: true, evm: false, spark: false },
   features: { transactionPasskeyConfirmation: true },
@@ -736,13 +738,9 @@ export interface DeskRouteOptions {
   prepareError?: Record<string, unknown>;
   // Answer prepare with a payment the SDK accepts (see preparedPayment).
   prepare?: boolean;
-  // With `prepare`: the prepared payment's `expiresAt` has passed. The review shows it as always, and after "Confirm and
-  // send" @dfx.swiss/wallet (2.0.0-beta.10, DFXswiss/packages#405) refuses to sign it (`prepare-expired`), as when the
-  // review or the passkey took longer than the prepare lives or the device clock runs ahead of wallet-api.
-  prepareExpired?: boolean;
   // How submit answers: the txid of the signed payment, the same marked as already submitted, a refusal,
   // or no answer at all (the payment stays at "Sending…"); for a cancellation also another txid (the outcome stays
-  // unknown), a refusal wallet-api calls retryable, and the refusal of an expired prepared cancellation; and wallet-api's
+  // unknown), a refusal wallet-api calls retryable, and the refusal of a prepare that can no longer be sent; and wallet-api's
   // refusals of the passkey confirmation: a confirmation it refused, and a submit without one while its feature is on.
   submit?:
     | 'ok'
@@ -806,6 +804,9 @@ export interface DeskRouteOptions {
   // The origin the page is opened on (default the dev server, `localhost`). A passkey challenge names the page host as
   // its RP ID, as wallet-api does for its relying party (helpers/passkey-waystone.ts opens the DEV host this way).
   origin?: string;
+  // Parameters added to the address the wallet is opened with (`&name=value`), which the app keeps for this visit, as
+  // those of a partner's link (wallet-sell-flow.spec.ts opens /sell/info with them later).
+  search?: string;
   // The account's settings of GET and POST /v1/wallet/settings with Expert mode and the network mode (switch
   // walletExpertMode, DFXswiss/wallet-api#232): a POST changes only the fields it names and answers the settings after
   // it. Without it the route is not answered, as before (passkey-expert-mode.spec.ts names it).
@@ -858,6 +859,8 @@ function walletConfig(options: DeskRouteOptions): WalletConfigFixture {
 // passkey route prefix of the SDK. The answers follow the wallet-api HTTP contract.
 export async function installDeskRoutes(page: Page, options: DeskRouteOptions = {}): Promise<void> {
   let preparedTxid = '';
+  // The EVM address PUT /v1/wallet/addresses stored, as GET lists it from then on.
+  let storedEvm: { chain: unknown; address: unknown } | undefined;
   // The wallet's first receive address, as the device sent it with the account request.
   let firstReceive = '';
   // The prepared cancellation, and the same once its submit was answered.
@@ -1005,9 +1008,17 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
       ]);
     }
     if (path.endsWith('/addresses')) {
-      if (method !== 'GET') return fulfillJson(route, {});
+      if (method !== 'GET') {
+        // wallet-api stores the EVM address and answers the stored record; the desk shows it only once GET lists it. The
+        // other families are answered without being stored: no page depends on their list.
+        const { chain, address } = parseBody(request.postData());
+        if (method !== 'PUT' || chain !== 'ethereum') return fulfillJson(route, {});
+        storedEvm = { chain, address };
+        return fulfillJson(route, storedEvm);
+      }
       // An address of another seed on the account: the SDK refuses the login as a seed mismatch.
-      return fulfillJson(route, options.foreignAddress ? [{ chain: 'bitcoin', address: SEND_DESTINATION }] : []);
+      const foreign = options.foreignAddress ? [{ chain: 'bitcoin', address: SEND_DESTINATION }] : [];
+      return fulfillJson(route, storedEvm ? [...foreign, storedEvm] : foreign);
     }
     if (method === 'POST' && path.endsWith('/diagnostics')) return fulfillJson(route, {});
     if (method === 'POST' && path.endsWith('/bitcoin/BitcoinMutinynet/account')) {
@@ -1142,7 +1153,6 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
     if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/prepare') && options.prepare) {
       const prepared: Record<string, unknown> = {
         ...preparedPayment(request.postData()),
-        ...(options.prepareExpired ? { expiresAt: '2020-01-01T00:00:00.000Z' } : {}),
       };
       preparedTxid = String(prepared.txid);
       const fiat = { ...SEND_PREPARE_FIAT, stale: options.fiatStale === true };
@@ -1190,7 +1200,7 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
       }
       if (options.submit === 'expired') {
         const body = { statusCode: 410, code: 'PrepareExpired', message: 'PrepareExpired' };
-        return fulfillJson(route, { ...body, userMessage: 'This payment has expired.', retryable: false }, 410);
+        return fulfillJson(route, { ...body, userMessage: 'Please prepare it again.', retryable: false }, 410);
       }
       return fulfillJson(route, {
         txid: preparedTxid,
@@ -1238,29 +1248,68 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
 export type SettingsGroup = 'Display' | 'Security' | 'Export' | 'Help';
 
 /**
+ * Waits until every row that unfolds has its full height (`passkey-reveal` of src/wallet-glass.css) and every sheet has
+ * slid up. Before that, a click or a scroll in it ends at a place that depends on the speed of the machine.
+ */
+export async function waitForFolds(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    const moving = Array.from(document.querySelectorAll('[role="dialog"], .passkey-reveal'));
+    await Promise.allSettled(moving.flatMap((node) => node.getAnimations().map((animation) => animation.finished)));
+  });
+}
+
+/**
  * Opens a group of the open Settings sheet, as a visitor does before using one of its entries. A group that is open
  * already, or that is an open group because the switch walletSettingsGroups is off, stays as it is.
  */
 export async function openSettingsGroup(page: Page, group: SettingsGroup): Promise<void> {
   const sheet = page.getByRole('dialog', { name: 'Settings' });
   await expect(sheet).toBeVisible();
+  await waitForFolds(page);
   const toggle = sheet.getByRole('button', { name: group, exact: true });
   if ((await toggle.count()) === 0) return;
   if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await waitForFolds(page);
+}
+
+// How long the page follows a history that unfolds (FOLLOW_MS of passkey-history-fold.tsx).
+const HISTORY_FOLLOW_MS = 500;
+
+/** Scrolls the home page to its end, where the open history stands above the dock. */
+export async function scrollToHistoryEnd(page: Page): Promise<void> {
+  await page.locator('.dfx-wallet-scroll').evaluate((box) => {
+    box.scrollTop = box.scrollHeight;
+  });
 }
 
 /**
- * Unfolds the history of the home page, as a visitor does before reading or opening an entry. The glass design folds it
- * behind one line; without that line (the look with walletGlassDesign off), or when it is open already, nothing happens.
+ * Waits until the page no longer follows the open history, then scrolls to its end. The page follows in leaps, so where
+ * it stops, a few pixels before the end, depends on the frames of the machine.
+ */
+export async function settleHistory(page: Page): Promise<void> {
+  await waitForFolds(page);
+  await page.evaluate(async (follow) => {
+    const start = performance.now();
+    while (performance.now() - start < follow) await new Promise((frame) => requestAnimationFrame(frame));
+  }, HISTORY_FOLLOW_MS);
+  await scrollToHistoryEnd(page);
+}
+
+/**
+ * Unfolds the history of the home page, as a visitor does before reading or opening an entry, and leaves the page at its
+ * end. The glass design folds it behind one line; without that line (the look with walletGlassDesign off) nothing happens.
+ * A case that needs its entries in the picture waits for them first: a row that grows later moves the end.
  */
 export async function openHistory(page: Page): Promise<void> {
   const history = page.getByRole('region', { name: 'History' });
   await expect(history).toBeVisible();
   const line = history.getByRole('button', { name: 'History', exact: true });
   if ((await line.count()) === 0) return;
+  await waitForFolds(page);
   if ((await line.getAttribute('aria-expanded')) !== 'true') await line.click();
   await expect(line).toHaveAttribute('aria-expanded', 'true');
+  await settleHistory(page);
 }
 
 export async function openDesk(
@@ -1282,7 +1331,7 @@ export async function openDesk(
   // /wallet opened directly opens the passkey prompt by itself, which the in-page authenticator refuses before the first
   // click: the wallet rests on the choice, whose Log in with existing wallet the cases press themselves. The prompt that
   // opens by itself is the subject of passkey-login.spec.ts ("/wallet opened directly").
-  await page.goto(`${options.origin ?? ''}/wallet?feature=Passkey&lang=en`);
+  await page.goto(`${options.origin ?? ''}/wallet?feature=Passkey&lang=en${options.search ?? ''}`);
   await waitForPlatform(page);
 }
 
@@ -1299,6 +1348,43 @@ export async function registerThroughGuidance(page: Page): Promise<void> {
 // The first line of the Spark identity proof (SPARK_IDENTITY_PROOF_TITLE of @dfx.swiss/wallet, which Playwright's Node
 // cannot import); a device that finds another title refuses the challenge, so a change of the package shows here.
 const SPARK_IDENTITY_PROOF_TITLE = 'DFX wallet: prove Spark identity';
+
+// The Spark session of the handbook (window.__dfxHandbookSpark, passkey-spark.tsx): running, with a balance, as the
+// package's hook takes it; no device session runs. Spark's receive on the network page is then the Spark
+// address of wallet-api's receive answer.
+export async function installSparkSession(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    (window as unknown as { __dfxHandbookSpark?: unknown }).__dfxHandbookSpark = {
+      sessionState: { status: 'running', attempt: 0 },
+      on: () => () => undefined,
+      state: () =>
+        Promise.resolve({
+          session: null,
+          wallet: { status: 'idle', errorCode: null, balanceSats: 21000, syncedAt: '2026-12-01T10:00:00.000Z' },
+        }),
+      payments: () => Promise.resolve({ payments: [] }),
+      sends: () => Promise.resolve({ sends: [] }),
+      receive: (request: { method: string }) =>
+        Promise.resolve({
+          id: '5d0c7a52-7a0f-4a0e-9c53-2f1d8e3b6a11',
+          method: request.method,
+          amountSats: null,
+          amountFiat: null,
+          rate: null,
+          description: null,
+          status: 'ready',
+          paymentRequest: `sparkrt1pgss${'9qxpqysgqumsaedlu'.repeat(3)}xk7sz8`,
+          errorCode: null,
+          invoiceExpiresAt: null,
+          paid: null,
+          paidAt: null,
+          paymentId: null,
+          createdAt: '2026-12-01T10:00:00.000Z',
+          updatedAt: '2026-12-01T10:00:01.000Z',
+        }),
+    };
+  });
+}
 
 /**
  * wallet-api's challenge of the Spark identity proof (`POST /v1/wallet/spark/identity-challenge`), which the device

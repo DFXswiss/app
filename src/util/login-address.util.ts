@@ -1,24 +1,11 @@
 import type { ApiError, User } from '@dfx.swiss/react';
 import { jwtDecode } from 'jwt-decode';
 
-// Everything the app knows of the DFX API's way to add a login address to the signed-in account, in one place: the
-// capability, the route that tells whether an address is known, the field of the sign-in and its refusals. The API
-// decides who may add an address (`capabilities.canAddLoginAddress` of GET /v2/user) and enforces it again at the
-// sign-in. The SDK's types do not declare any of it yet, and an older API leaves it out: a missing or malformed
-// capability means "not available", and the app then behaves as before (fail closed).
-
-export const ADDRESS_STATUS_PATH = 'auth/addressStatus';
-
-/** The request of ADDRESS_STATUS_PATH: the signature is the one over the address's login message. */
-export interface AddressStatusRequest {
-  address: string;
-  signature: string;
-}
-
-/** The field of `POST auth` that adds the address to exactly this account or fails; it never opens another account. */
-export interface AddToAccountField {
-  accountId?: number;
-}
+// How the app reads the DFX API's way to add a login address to the signed-in account, in one place: the capability, the
+// answer that tells whether an address is known, and the refusals of the sign-in. The SDK sends the requests
+// (sign-in-challenge.hook.ts). The API decides who may add an address (`capabilities.canAddLoginAddress` of GET
+// /v2/user) and enforces it again at the sign-in. The SDK's types do not declare the capability yet, and an older API
+// leaves it out: a missing or malformed one means "not available", and the app then behaves as before (fail closed).
 
 /** The account an address is added to: the session shown to the customer, whether or not it is still the open one. */
 export interface AddToAccount {
@@ -46,25 +33,38 @@ export function canAddLoginAddress(user: object | undefined): boolean {
   return (user as { capabilities?: Record<string, unknown> } | undefined)?.capabilities?.canAddLoginAddress === true;
 }
 
-/** The answer of ADDRESS_STATUS_PATH. Anything but a clear yes or no is a failure, never a "no". */
+/** The answer of `POST auth/addressStatus`. Anything but a clear yes or no is a failure, never a "no". */
 export function readAddressKnown(answer: unknown): boolean {
   const known = (answer as { known?: unknown } | null | undefined)?.known;
   if (typeof known !== 'boolean') throw new Error('The DFX API did not say whether it knows the address.');
   return known;
 }
 
+/** The codes of a refused `POST auth` that adds an address (SignInErrorCode of DFXswiss/backend, sign-in-error.ts). */
+export const SIGN_IN_CODES = {
+  sessionMismatch: 'SESSION_ACCOUNT_MISMATCH',
+  accountMerged: 'ACCOUNT_MERGED',
+  cannotAddAddress: 'ACCOUNT_CANNOT_ADD_ADDRESS',
+  linkedToOther: 'ADDRESS_LINKED_TO_OTHER_ACCOUNT',
+  updateInProgress: 'ACCOUNT_UPDATE_IN_PROGRESS',
+  invalidSignature: 'INVALID_SIGNATURE',
+  invalidCredentials: 'INVALID_CREDENTIALS',
+  countryNotAllowed: 'IP_COUNTRY_NOT_ALLOWED',
+  loginDenied: 'LOGIN_DENIED',
+} as const;
+
 /** The refusal a failed sign-in with `accountId` stands for; undefined for a failure that says nothing about it. */
 export function addToAccountRefusal(error: Partial<ApiError>): AddToAccountRefusal | undefined {
   switch (error.statusCode) {
     // SESSION_ACCOUNT_MISMATCH, an expired session, and ACCOUNT_MERGED
     case 401:
-      return error.code === 'ACCOUNT_MERGED' ? 'account-merged' : 'session-changed';
+      return error.code === SIGN_IN_CODES.accountMerged ? 'account-merged' : 'session-changed';
     // ACCOUNT_CANNOT_ADD_ADDRESS, and TFA_REQUIRED of a session whose second factor is pending: this session may not add
     case 403:
       return 'not-allowed';
     // any other one, as ACCOUNT_UPDATE_IN_PROGRESS, says nothing about the address: the customer may try again
     case 409:
-      return error.code === 'ADDRESS_LINKED_TO_OTHER_ACCOUNT' ? 'address-linked' : undefined;
+      return error.code === SIGN_IN_CODES.linkedToOther ? 'address-linked' : undefined;
     default:
       return undefined;
   }

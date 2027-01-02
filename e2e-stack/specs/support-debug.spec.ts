@@ -26,6 +26,7 @@ import { cleanupCreatedData } from './fixtures/factories';
 import { testSwitch } from './fixtures/feature-switches';
 import type { TestRole } from './fixtures/auth';
 import { followSwitch } from './fixtures/follow-switch';
+import { staffPagesOn } from './fixtures/staff-pages';
 import { expectUnknownPage } from './fixtures/switch-off';
 
 const PATH = '/support/debug';
@@ -63,7 +64,7 @@ async function debugStatus(jwt: string): Promise<number> {
 
 test.describe.configure({ mode: 'serial' });
 
-/** The switch debugQuery off: the page is unreachable, no page links to it, and nothing sends a query. */
+/** The switch debugQuery or internalPages off: the page is unreachable, no page links to it, and nothing sends a query. */
 async function expectNoDebugQuery(page: Page): Promise<void> {
   const { jwt } = await loginAs('Debug');
   const queries: string[] = [];
@@ -74,20 +75,34 @@ async function expectNoDebugQuery(page: Page): Promise<void> {
   await expectUnknownPage(page, process.env.E2E_FRONTEND_URL ?? 'http://frontend.e2e.test', PATH, '/e2e-no-such-page');
   await expect(page.getByRole('button', { name: 'Run' })).toHaveCount(0);
   // Only an Admin may open the sitemap; the entry beside the debug query shows that its support group has rendered.
-  const { jwt: adminJwt } = await loginAs('Admin');
-  await openScreen(page, '/sitemap', adminJwt);
-  await expect(page.locator('a[href$="/templates"]')).toBeVisible({ timeout: 15000 });
-  await expect(page.locator(`a[href$="${PATH}"]`)).toHaveCount(0);
+  // The sitemap is a staff page itself: with internalPages off there is none that could link to the page.
+  if (await staffPagesOn(page, 'Admin', '/sitemap')) {
+    const { jwt: adminJwt } = await loginAs('Admin');
+    await openScreen(page, '/sitemap', adminJwt);
+    await expect(page.locator('a[href$="/templates"]')).toBeVisible({ timeout: 15000 });
+    await expect(page.locator(`a[href$="${PATH}"]`)).toHaveCount(0);
+  }
   expect(queries, 'queries sent to POST /v1/support/debug').toEqual([]);
 }
 
 test.describe('Support debug query', () => {
-  // Every case of this file is a function of the switch debugQuery in the switch set of the run, recorded on each. While
-  // it is off, one case proves the page unreachable in place of the others, which are then not declared, never skipped.
-  test.beforeEach(() => void followSwitch('debugQuery'));
+  // Every case of this file is a function of the switches debugQuery and internalPages (a staff page) in the switch set of
+  // the run, recorded on each. While one is off, one case proves the page unreachable in place of the others, which are
+  // then not declared, never skipped.
+  test.beforeEach(() => {
+    followSwitch('debugQuery');
+    followSwitch('internalPages');
+  });
 
   if (!testSwitch('debugQuery')) {
     test('/support/debug is no page of the app while the switch debugQuery is off', async ({ page }) => {
+      await expectNoDebugQuery(page);
+    });
+    return;
+  }
+
+  if (!testSwitch('internalPages')) {
+    test('/support/debug is no page of the app while the switch internalPages is off', async ({ page }) => {
       await expectNoDebugQuery(page);
     });
     return;

@@ -75,6 +75,7 @@ jest.mock('@dfx.swiss/react/dist/definitions/auth', () => ({
     PHANTOM: 'Phantom',
     TRUST: 'Trust',
     TRON_LINK: 'TronLink',
+    WEB_WALLET: 'WebWallet',
   },
 }));
 
@@ -132,8 +133,8 @@ jest.mock('../components/url-login-gate', () => ({
 }));
 
 import { Blockchain } from '@dfx.swiss/react';
-import { createMemoryRouter } from 'react-router-dom';
-import type { DataRouter as Router } from 'react-router-dom';
+import { createBrowserRouter, createMemoryRouter } from 'react-router-dom';
+import type { DataRouter as Router, RouteObject } from 'react-router-dom';
 import { FeatureFlags } from '../config/feature-flags';
 import { setInviteSwitches } from '../util/invite-switches';
 import { supportsBlockchain, useWalletContext, WalletContextProvider, WalletType } from '../contexts/wallet.context';
@@ -435,6 +436,8 @@ describe('WalletContextProvider param sessions', () => {
   });
 
   describe('a link of the account that was signed in (SEC-083)', () => {
+    const originalLocation = window.location;
+
     // The boot step (url-login.ts) cleared the stored login of the same account and kept it in memory.
     function launchSameAccount(search: string): void {
       localStorage.setItem(SESSION_KEY, 'visitor-session');
@@ -448,6 +451,7 @@ describe('WalletContextProvider param sessions', () => {
     }
 
     afterEach(() => {
+      Object.defineProperty(window, 'location', { configurable: true, writable: true, value: originalLocation });
       takeReplacedSession();
       localStorage.clear();
     });
@@ -619,10 +623,24 @@ describe('WalletContextProvider redirect parameter with the real router', () => 
     process.off('unhandledRejection', onUnhandled);
   });
 
+  const memoryRouter = (routes: RouteObject[], address: string): Router =>
+    createMemoryRouter(routes, { initialEntries: [address] }) as unknown as Router;
+
+  // the router of the app; it takes every address through the URL parser, the memory router does not
+  const browserRouter = (routes: RouteObject[], address: string): Router => {
+    window.history.replaceState(null, '', address);
+    return createBrowserRouter(routes) as unknown as Router;
+  };
+
   // A param session starts on the page of the link, with the session in its query.
-  async function startWithRedirect(redirect: string): Promise<Router> {
-    const realRouter = createMemoryRouter(
-      [
+  async function startWithRedirect(
+    redirect: string,
+    page = '/buy',
+    routes?: RouteObject[],
+    createRouter = memoryRouter,
+  ): Promise<Router> {
+    const realRouter = createRouter(
+      routes ?? [
         { path: '/', element: null },
         { path: '/account', element: null },
         { path: '/buy', element: null },
@@ -630,8 +648,9 @@ describe('WalletContextProvider redirect parameter with the real router', () => 
         { path: '/sell', element: null },
         { path: '/compliance', element: null },
       ],
-      { initialEntries: ['/buy?session=x'] },
-    ) as unknown as Router;
+      `${page}?session=x`,
+    );
+    expect(realRouter.state.location.pathname).toBe(page);
     mockAppParams = { session: 'jwt.token', type: 'MetaMask', redirect };
     renderHook(() => useWalletContext(), {
       wrapper: ({ children }: PropsWithChildren) => (
@@ -682,6 +701,134 @@ describe('WalletContextProvider redirect parameter with the real router', () => 
 
       expect(realRouter.state.location.pathname).toBe(pathname);
       expect(unhandled).toEqual([]);
+    });
+
+    // The shape of the app's route table: every page below the layout, a section with an index page and pages below it.
+    const APP_ROUTES: RouteObject[] = [
+      {
+        path: '/',
+        element: null,
+        children: [
+          { index: true, element: null },
+          ...['account', 'buy', 'buy/info', 'sell', 'compliance', 'compliance/*', 'support/user/:id'].map((path) => ({
+            path,
+            element: null,
+          })),
+          {
+            path: 'support',
+            element: null,
+            children: [
+              { index: true, element: null },
+              { path: 'tickets', element: null },
+            ],
+          },
+        ],
+      },
+    ];
+
+    // A relative target is resolved the way the router resolves it before it is checked: `opened` is where the router
+    // itself leads with the switch on.
+    it.each([
+      ['/buy', '../compliance', '/compliance'],
+      ['/support', 'user/7', '/support/user/7'],
+      ['/support', './user/7?tab=kyc#files', '/support/user/7'],
+      ['/support/tickets', '../user/7', '/support/user/7'],
+      ['/support/tickets', '../%75ser/7', '/support/%75ser/7'],
+      ['/buy/info', '../compliance/user/7', '/compliance/user/7'],
+      ['/buy', '../../../compliance', '/compliance'],
+      ['/', 'compliance', '/compliance'],
+      ['/buy', '/%63ompliance', '/%63ompliance'],
+      ['/buy', 'https://dfx.swiss/%63ompliance', '/%63ompliance'],
+    ])('from %s, the target %s opens %s only while the switch is on', async (page, redirect, opened) => {
+      FeatureFlags.internalPages = true;
+      const on = await startWithRedirect(redirect, page, APP_ROUTES);
+      expect(on.state.location.pathname).toBe(opened);
+      expect(on.state.errors).toBeNull();
+      cleanup();
+
+      FeatureFlags.internalPages = false;
+      const off = await startWithRedirect(redirect, page, APP_ROUTES);
+      expect(off.state.location.pathname).toBe('/account');
+      expect(off.state.location.search).toBe('');
+      expect(unhandled).toEqual([]);
+    });
+
+    it.each([
+      ['/buy', '../sell?x=1', '/sell', '?x=1'],
+      ['/buy/info', '../sell', '/sell', ''],
+      ['/buy', '..', '/', ''],
+      ['/buy', '?tab=1', '/buy', '?tab=1'],
+      ['/support', 'tickets', '/support/tickets', ''],
+      ['/buy', 'compliance', '/buy/compliance', ''],
+      ['/buy', '../%zz', '/%zz', ''],
+    ])('from %s, the target %s opens %s%s in both positions', async (page, redirect, pathname, search) => {
+      const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+      for (const on of [true, false]) {
+        FeatureFlags.internalPages = on;
+        const realRouter = await startWithRedirect(redirect, page, APP_ROUTES);
+        expect(realRouter.state.location.pathname).toBe(pathname);
+        expect(realRouter.state.location.search).toBe(search);
+        cleanup();
+      }
+      expect(unhandled).toEqual([]);
+      warn.mockRestore();
+    });
+
+    // Encoded dot segments: the router resolves the literal ones first, each taking the segment before it away, and
+    // only the router of the app resolves the encoded ones that are left. `inApp` and `inWidget` are where the two lead
+    // with the switch on; with it off the target gives way as soon as one of them is a staff page.
+    describe('with encoded dot segments', () => {
+      const originalUrl = window.location.href;
+
+      afterEach(() => {
+        window.history.replaceState(null, '', originalUrl);
+      });
+
+      async function open(redirect: string, page: string, createRouter: typeof memoryRouter): Promise<string> {
+        const router = await startWithRedirect(redirect, page, APP_ROUTES, createRouter);
+        const { pathname } = router.state.location;
+        router.dispose();
+        cleanup();
+        return pathname;
+      }
+
+      it.each([
+        ['/buy', '/compliance/%2e/..', '/compliance', '/compliance'],
+        ['/buy', '../compliance/%2E/..', '/compliance', '/compliance'],
+        ['/buy', '../compliance/user/%2e%2e/..', '/compliance/user', '/compliance/user'],
+        ['/', 'compliance/%2e./..', '/compliance', '/compliance'],
+        ['/support', '.%2e/../user/7', '/support/user/7', '/support/user/7'],
+        ['/support/tickets', '../%2e/../user/7', '/support/user/7', '/support/user/7'],
+        ['/buy', '%2e%2e/compliance', '/compliance', '/buy/%2e%2e/compliance'],
+        ['/buy/info', './%2E./.%2e/compliance', '/compliance', '/buy/info/%2E./.%2e/compliance'],
+        ['/buy', '/compliance/%2e%2e', '/', '/compliance/%2e%2e'],
+        ['/buy', '../compliance/.%2E/sell', '/sell', '/compliance/.%2E/sell'],
+      ])(
+        'from %s, the target %s opens %s (widget: %s) only while the switch is on',
+        async (page, redirect, inApp, inWidget) => {
+          FeatureFlags.internalPages = true;
+          expect(await open(redirect, page, browserRouter)).toBe(inApp);
+          expect(await open(redirect, page, memoryRouter)).toBe(inWidget);
+
+          FeatureFlags.internalPages = false;
+          expect(await open(redirect, page, browserRouter)).toBe('/account');
+          expect(await open(redirect, page, memoryRouter)).toBe('/account');
+          expect(unhandled).toEqual([]);
+        },
+      );
+
+      it.each([
+        ['/buy', '../sell/%2e/..', '/sell'],
+        ['/buy', '/compliance/%2e/../../sell', '/sell'],
+        ['/buy', '%2e%2e/../compliance', '/buy/compliance'],
+      ])('from %s, the target %s opens %s in both positions', async (page, redirect, pathname) => {
+        for (const on of [true, false]) {
+          FeatureFlags.internalPages = on;
+          expect(await open(redirect, page, browserRouter)).toBe(pathname);
+          expect(await open(redirect, page, memoryRouter)).toBe(pathname);
+        }
+        expect(unhandled).toEqual([]);
+      });
     });
   });
 
@@ -762,7 +909,11 @@ describe('WalletContextProvider public API', () => {
       mockInviteKey = KEY;
     });
 
-    it('sends the key with the passkey sign-in through the app call and deletes it afterwards', async () => {
+    it.each([
+      ['WebWallet', ['WebWallet']],
+      [undefined, undefined],
+    ])('sends the key with the passkey sign-in through the app call (wallet type %s)', async (type, walletTypes) => {
+      mockGetSignInfo.mockResolvedValue({ message: 'sign this', walletTypes });
       mockAppParams = { invite: 'Partner' };
       const { result } = await ready();
 
@@ -783,7 +934,7 @@ describe('WalletContextProvider public API', () => {
         undefined,
         'Partner',
         undefined,
-        undefined,
+        type,
         undefined,
         'EN',
         undefined,
@@ -1240,6 +1391,86 @@ describe('WalletContextProvider public API', () => {
       expect(mockUpdateSession).not.toHaveBeenCalled();
       expect(mockLogout).not.toHaveBeenCalled();
       localStorage.removeItem('dfx.authenticationToken');
+    });
+  });
+
+  // The DFX API tells the users of the passkey wallet apart by the wallet name and the wallet type of their sign-in.
+  describe('the wallet name and type a sign-in sends', () => {
+    type Login = ReturnType<typeof useWalletContext>['login'];
+    const sign = () => jest.fn().mockResolvedValue('signature');
+    const passkey = (login: Login) => login(WalletType.PASSKEY, 'bc1q-login', Blockchain.BITCOIN, sign());
+    // over the session of another account, without that session (passkey-dfx-account.ts, connect)
+    const passkeyWithoutSession = (login: Login) =>
+      login(WalletType.PASSKEY, 'bc1q-login', Blockchain.BITCOIN, sign(), undefined, undefined, true, undefined, true);
+    // added to the account the customer chose (passkey-dfx-account.ts, addToAccount)
+    const passkeyAddTo = (login: Login) =>
+      login(
+        WalletType.PASSKEY,
+        'bc1q-login',
+        Blockchain.BITCOIN,
+        sign(),
+        undefined,
+        undefined,
+        true,
+        undefined,
+        false,
+        { accountId: 7, token: 'mail-session', isCurrent: () => true },
+      );
+
+    async function sent(login: (login: Login) => Promise<void>) {
+      mockLoggedIn = true;
+      const { result } = await ready();
+      await act(async () => login(result.current.login));
+      const calls = [...mockAuthenticate.mock.calls, ...mockAuthenticateWithChallenge.mock.calls];
+      expect(calls).toHaveLength(1);
+      return { wallet: calls[0][4], walletType: calls[0][6] };
+    }
+
+    describe.each([
+      ['with the session', passkey],
+      ['without the session', passkeyWithoutSession],
+      ['into a chosen account', passkeyAddTo],
+    ])('of the passkey wallet %s', (_name, login) => {
+      it.each([
+        ['no link', {}, 'WebWallet'],
+        ['an empty wallet', { wallet: '' }, 'WebWallet'],
+        ['a wallet link', { wallet: 'partner-wallet' }, 'partner-wallet'],
+        ['an invitation link', { invite: 'Partner' }, 'Partner'],
+        ['an invitation and a wallet', { invite: 'Partner', wallet: 'partner-wallet' }, 'Partner'],
+      ])('with %s', async (_link, params, wallet) => {
+        mockAppParams = params;
+        mockGetSignInfo.mockResolvedValue({ message: 'sign this', walletTypes: ['MetaMask', 'WebWallet'] });
+        await expect(sent(login)).resolves.toEqual({ wallet, walletType: 'WebWallet' });
+        expect(mockGetSignInfo).toHaveBeenCalledTimes(1);
+
+        // An API that does not name the wallet type refuses it, and may already have a wallet named WebWallet that it
+        // would store with the address: the sign-in goes without the type and names only the wallet of a link.
+        const linked = wallet === 'WebWallet' ? undefined : wallet;
+        for (const signInfo of [{ message: 'sign this', walletTypes: ['MetaMask'] }, { message: 'sign this' }]) {
+          mockAuthenticate.mockClear();
+          mockAuthenticateWithChallenge.mockClear();
+          mockGetSignInfo.mockResolvedValue(signInfo);
+          await expect(sent(login)).resolves.toEqual({ wallet: linked, walletType: undefined });
+        }
+      });
+    });
+
+    // The signal is for the web wallet alone: the other sign-ins neither wait for it nor take its type.
+    describe.each([
+      ['names the web wallet', { walletTypes: ['WebWallet'] }],
+      ['names no wallet types', {}],
+    ])('while the API %s', (_state, signal) => {
+      beforeEach(() => mockGetSignInfo.mockResolvedValue({ message: 'sign this', ...signal }));
+
+      it.each([
+        [WalletType.LEDGER_BTC, 'Ledger'],
+        [WalletType.DFX_TARO, 'DfxTaro'],
+        [WalletType.MAIL, undefined],
+        [WalletType.ADDRESS, undefined],
+      ])('a sign-in of %s names no wallet without a link', async (type, walletType) => {
+        const login = (walletLogin: Login) => walletLogin(type, 'address', Blockchain.BITCOIN, sign());
+        await expect(sent(login)).resolves.toEqual({ wallet: undefined, walletType });
+      });
     });
   });
 

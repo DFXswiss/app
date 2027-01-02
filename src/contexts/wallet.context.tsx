@@ -1,6 +1,6 @@
 import { Blockchain, Utils, useApiSession, useSessionContext, useUserContext } from '@dfx.swiss/react';
 import { AuthWalletType } from '@dfx.swiss/react/dist/definitions/auth';
-import type { DataRouter as Router } from 'react-router-dom';
+import { parsePath, resolvePath, type DataRouter as Router } from 'react-router-dom';
 import browserLang from 'browser-lang';
 import { jwtDecode } from 'jwt-decode';
 import { PropsWithChildren, createContext, useContext, useEffect, useMemo, useRef, useState, type JSX } from 'react';
@@ -19,6 +19,7 @@ import { AddToAccount } from '../util/login-address.util';
 import { storageGet } from '../util/safe-storage';
 import { storedSessionReplacedBy } from '../util/stored-session';
 import { ReplacedSession, checkLinkSession, installLinkSessionCheck, takeReplacedSession } from '../util/url-login';
+import { webWalletType } from '../util/wallet-type-capability.util';
 import { useAppHandlingContext } from './app-handling.context';
 import { useBalanceContext } from './balance.context';
 
@@ -144,6 +145,22 @@ function redirectTarget(redirect: string): string {
   }
 }
 
+// The address router.navigate opens for a target. The router resolves a relative one against the matched routes of the
+// current page, not against its segments: each leading `..` leaves one route (on /buy/info, `../sell` is /sell), and one
+// above the first route is the root.
+function resolvedPathname({ state: { location, matches } }: Router, target: string): string {
+  const { pathname } = parsePath(target);
+  if (!pathname) return location.pathname;
+
+  const segments = pathname.split('/');
+  const up = segments.findIndex((segment) => segment !== '..');
+  const above = up === -1 ? segments.length : up;
+  const routes = matches.filter((match, index) => index === 0 || match.route.path);
+  const from = routes[routes.length - 1 - above];
+  const base = above === 0 ? from.pathname : (from?.pathnameBase ?? '/');
+  return resolvePath(segments.slice(above).join('/'), base).pathname;
+}
+
 const WalletTypeMap: { [k in WalletType]: AuthWalletType | undefined } = {
   [WalletType.META_MASK]: AuthWalletType.METAMASK,
   [WalletType.LEDGER_BTC]: AuthWalletType.LEDGER,
@@ -174,8 +191,14 @@ const WalletTypeMap: { [k in WalletType]: AuthWalletType | undefined } = {
   [WalletType.MONERO]: undefined,
   [WalletType.MAIL]: undefined,
   [WalletType.ADDRESS]: undefined,
+  // only while the DFX API names it (webWalletType, login)
   [WalletType.PASSKEY]: undefined,
 };
+
+// The wallet a new address of the passkey wallet belongs to on the DFX API, unless its link names another one. It is sent
+// only together with the wallet type (webWalletType): an API that does not name the type may still have a wallet of this
+// name, and would store it with the address. Without the name it takes its default wallet, as before.
+const WEB_WALLET_NAME = 'WebWallet';
 
 /**
  * How the browser wallet screen bounds and guards the steps of its login (switch walletLoginResilience): each step runs
@@ -312,9 +335,16 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
         if (hasSession) {
           setWallet(appParams.type as WalletType);
           // The router refuses an external target (a scheme such as javascript:) with a rejection; the
-          // customer then stays on the current page. A closed staff page (switch `internalPages`) gives way to /account.
+          // customer then stays on the current page. A closed staff page (switch `internalPages`) gives way to /account,
+          // also for a relative target that leads there.
           appParams.redirect &&
-            props.router.navigate(openPageOrAccount(redirectTarget(appParams.redirect))).catch(() => undefined);
+            props.router
+              .navigate(
+                openPageOrAccount(redirectTarget(appParams.redirect), (target) =>
+                  resolvedPathname(props.router, target),
+                ),
+              )
+              .catch(() => undefined);
         }
         setIsInitialized(true);
       });
@@ -418,8 +448,20 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
       // so it signs that message and sends no challenge either.
       const challenge = wallet === WalletType.PASSKEY || signsStaticMessage(address) ? undefined : info.challenge;
       const signature = await step(WalletLoginPhase.SIGNING, () => onSignMessage(address, challenge ?? info.message));
+      const webWallet = wallet === WalletType.PASSKEY ? webWalletType(info) : undefined;
       await step(WalletLoginPhase.AUTH, () =>
-        createSession(address, signature, key, wallet, challenge, replacesSession, steps, withoutSession, addTo),
+        createSession(
+          address,
+          signature,
+          key,
+          wallet,
+          challenge,
+          replacesSession,
+          steps,
+          withoutSession,
+          addTo,
+          webWallet,
+        ),
       );
     } catch (e) {
       // An attempt that already ended (a cancel, a retry, a deadline) leaves the session as it is now: a logout here
@@ -468,8 +510,9 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
     steps?: LoginSteps,
     withoutSession?: boolean,
     addTo?: AddToAccount,
+    webWallet?: AuthWalletType,
   ): Promise<string> {
-    let authWallet = wallet && WalletTypeMap[wallet];
+    let authWallet = webWallet ?? (wallet && WalletTypeMap[wallet]);
 
     if (wallet === WalletType.META_MASK) {
       const detectedWallet = getWalletType();
@@ -500,7 +543,9 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
     // render before a logout that ended them; a sign-in that replaces a live session sends only what this page load's
     // own link or widget brought.
     const sent = signInParams(replacesSession);
-    const sentWallet = walletParam(sent);
+    // Next to the key of a pending invite the name of the web wallet is only the fallback: the API replaces it with the
+    // invitation's wallet, and uses it when the invite can no longer be redeemed.
+    const sentWallet = walletParam(sent) || (webWallet ? WEB_WALLET_NAME : undefined);
 
     // The API adds a special code sent with the login to the account, also to an existing one: the special code of
     // a link waits for the customer's confirmation after the login instead (special-code-confirmation.tsx, SEC-082).

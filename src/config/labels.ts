@@ -139,6 +139,7 @@ export const IssueTypeLabels = {
   [SupportIssueType.NOTIFICATION_OF_CHANGES]: 'Notification of changes',
   [SupportIssueType.BUG_REPORT]: 'Bug report',
   [SupportIssueType.VERIFICATION_CALL]: 'Verification call',
+  [SupportIssueType.SECURITY_ISSUE]: 'Security',
 };
 
 export const IssueReasonLabels = {
