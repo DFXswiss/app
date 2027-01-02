@@ -434,17 +434,18 @@ describe('linkSparkSession', () => {
     const many = (count: number): Payment[] => Array.from({ length: count }, (_, index) => pay(`p${index + 1}`));
 
     // wallet-api as the package asks it: a page of the list as it is when the request arrives, answered READ_MS later,
-    // or not at all while `lost`.
+    // or not at all while `lost`. `fate` says another time, or that it is lost, for the request of one page.
     function api(list: Payment[]) {
-      const server = { list, lost: false, calls: [] as string[] };
+      const fate = undefined as ((offset: number) => { wait?: number; lost?: boolean }) | undefined;
+      const server = { list, lost: false, calls: [] as string[], fate };
       const payments = jest.fn(({ offset, limit }: { offset: number; limit: number }) => {
         server.calls.push(`${offset}:${limit}`);
         const page = server.list.slice(offset, offset + limit);
-        const lost = server.lost;
+        const { wait = READ_MS, lost = server.lost } = server.fate?.(offset) ?? {};
         return new Promise((resolve, reject) =>
           setTimeout(
             () => (lost ? reject(Object.assign(new Error('lost'), { statusCode: 0 })) : resolve({ payments: page })),
-            READ_MS,
+            wait,
           ),
         );
       });
@@ -548,7 +549,7 @@ describe('linkSparkSession', () => {
     }
     const OLDER = ['0:2', '2:2', '2:2'];
 
-    it('asks for an older page once at a time, and repeats a read that did not arrive after 1, 2, 4 up to 15 s', async () => {
+    it('repeats a read of an older page that did not arrive after 1, 2, 4 up to 15 s, one request at a time', async () => {
       const { server, changed } = await olderPageLost();
       await advance(READ_MS);
       // Each repeat starts its pause after the answer of the read before did not arrive.
@@ -566,71 +567,140 @@ describe('linkSparkSession', () => {
       expect(changed).not.toHaveBeenCalled();
     });
 
-    it('asks once more at once when the wallet read during a repeat on its way that then fails, and shows the change', async () => {
+    it('gives a read of the wallet its own request while a repeat is on its way, and drops what that one says late', async () => {
       const { server, link, changed } = await olderPageLost();
       await advance(READ_MS);
-      // wallet-api answers again and an older payment changed: the event has the wallet read, first the newest page.
-      await advance(SPARK_RETRY_READ_MS - 300);
-      server.list = [...many(3), pay('p4', 'failed')];
+      // The repeat by the clock reaches wallet-api, which answers it only after 5 s, with the page as it is now.
       server.lost = false;
-      const newest = link.session.payments({ offset: 0, limit: 2 });
-      // The repeat by the clock is sent meanwhile, and that request alone is lost.
-      server.lost = true;
-      await advance(300);
-      server.lost = false;
-      expect(server.calls).toEqual([...OLDER, '0:2', '2:2']);
-      await advance(100);
-      await newest;
-      // The wallet reads the older page while the repeat is on its way: no second request beside it.
-      expect((await link.session.payments({ offset: 2, limit: 2 })).payments).toEqual([pay('p3'), pay('p4')]);
-      expect(server.calls).toEqual([...OLDER, '0:2', '2:2']);
-      // The repeat fails: the read of the wallet gets its own request now, without a pause.
-      await advance(300);
-      expect(server.calls).toEqual([...OLDER, '0:2', '2:2', '2:2']);
-      expect(changed).not.toHaveBeenCalled();
-      await advance(READ_MS);
-      expect(changed).toHaveBeenCalledTimes(1);
-      expect((await link.session.payments({ offset: 2, limit: 2 })).payments).toEqual([pay('p3'), pay('p4', 'failed')]);
-      // That read asked behind its answer once more; nothing else follows.
-      await advance(4 * SPARK_FALLBACK_READ_MS);
-      expect(server.calls).toEqual([...OLDER, '0:2', '2:2', '2:2', '2:2']);
-      expect(changed).toHaveBeenCalledTimes(1);
-    });
-
-    it('asks once more at once only once: where that request fails too, the doubled pause follows', async () => {
-      const { server, link, changed } = await olderPageLost();
-      await advance(READ_MS);
+      server.fate = () => ({ wait: 5_000 });
       await advance(SPARK_RETRY_READ_MS);
-      expect(server.calls).toHaveLength(OLDER.length + 1);
-      // The wallet reads while the repeat is on its way: no second request beside it.
-      await link.session.payments({ offset: 2, limit: 2 });
-      expect(server.calls).toHaveLength(OLDER.length + 1);
-      // The repeat fails, and the request that follows at once fails too.
+      expect(server.calls).toEqual([...OLDER, '2:2']);
+      // An older payment changes and the event has the wallet read: the page is asked for now, beside the repeat.
+      server.fate = undefined;
+      server.list = [...many(3), pay('p4', 'failed')];
+      await settled(link.session.payments({ offset: 0, limit: 2 }), 1);
+      expect((await link.session.payments({ offset: 2, limit: 2 })).payments).toEqual([pay('p3'), pay('p4')]);
+      expect(server.calls).toEqual([...OLDER, '2:2', '0:2', '2:2']);
       await advance(READ_MS);
-      expect(server.calls).toHaveLength(OLDER.length + 2);
-      await advance(READ_MS);
-      expect(server.calls).toHaveLength(OLDER.length + 2);
-      // No read of the wallet came during that one: the next request waits for the pause after the second failure.
-      await advance(2 * SPARK_RETRY_READ_MS - 1);
-      expect(server.calls).toHaveLength(OLDER.length + 2);
-      await advance(1);
+      expect(changed).toHaveBeenCalledTimes(1);
+      // The answer of the repeat arrives, with the page from before the change: nobody is told, and it is not kept.
+      await advance(5_000);
+      expect(changed).toHaveBeenCalledTimes(1);
+      expect(link.paymentsAfter(pay('p2') as never, 2)).toEqual([pay('p3'), pay('p4', 'failed')]);
+      await advance(4 * SPARK_FALLBACK_READ_MS);
       expect(server.calls).toHaveLength(OLDER.length + 3);
+    });
+
+    it('asks afresh at once when the wallet reads while a repeat never settles, and repeats nothing when that runs out', async () => {
+      const { server, link, changed } = await olderPageLost();
+      await advance(READ_MS);
+      // The repeat by the clock gets no answer and no failure from wallet-api.
+      server.fate = () => ({ wait: 10 * SPARK_READ_DEADLINE_MS });
+      await advance(SPARK_RETRY_READ_MS);
+      expect(server.calls).toEqual([...OLDER, '2:2']);
+      // wallet-api answers again and an older payment changed: the event has the wallet read, long before the deadline.
+      server.fate = undefined;
+      server.lost = false;
+      server.list = [...many(3), pay('p4', 'failed')];
+      await settled(link.session.payments({ offset: 0, limit: 2 }), 1);
+      expect((await link.session.payments({ offset: 2, limit: 2 })).payments).toEqual([pay('p3'), pay('p4')]);
+      expect(server.calls).toEqual([...OLDER, '2:2', '0:2', '2:2']);
+      await advance(READ_MS);
+      expect(changed).toHaveBeenCalledTimes(1);
+      expect(link.paymentsAfter(pay('p2') as never, 2)).toEqual([pay('p3'), pay('p4', 'failed')]);
+      // The repeat runs out after its 15 s: that failure counts no more, and no repeat follows it.
+      await advance(SPARK_READ_DEADLINE_MS);
+      await advance(4 * SPARK_FALLBACK_READ_MS);
+      expect(server.calls).toHaveLength(OLDER.length + 3);
+      expect(changed).toHaveBeenCalledTimes(1);
+    });
+
+    it('counts only the newest request of a page when the wallet reads many times in a row: one repeat follows', async () => {
+      const { server, link, changed } = await olderPageLost();
+      // Five more reads of the wallet, 50 ms apart, while the requests before them are on their way: each asks.
+      for (let read = 0; read < 5; read++) {
+        await advance(50);
+        await link.session.payments({ offset: 2, limit: 2 });
+      }
+      expect(server.calls).toHaveLength(OLDER.length + 5);
+      // All six requests fail. Only the last one starts a repeat, after the pause of one failure.
+      await advance(READ_MS);
+      await advance(SPARK_RETRY_READ_MS - 1);
+      expect(server.calls).toHaveLength(OLDER.length + 5);
+      await advance(1);
+      expect(server.calls).toHaveLength(OLDER.length + 6);
+      // That repeat fails too: one more follows, after the doubled pause.
+      await advance(READ_MS);
+      await advance(2 * SPARK_RETRY_READ_MS - 1);
+      expect(server.calls).toHaveLength(OLDER.length + 6);
+      await advance(1);
+      expect(server.calls).toHaveLength(OLDER.length + 7);
       expect(changed).not.toHaveBeenCalled();
     });
 
-    it('has the wallet read once more when it read an older page again while the request for it was on its way', async () => {
+    it('says nothing for the same page, however many requests for it were on their way', async () => {
       const { server, link, changed } = api(many(4));
       await settled(link.session.payments({ offset: 0, limit: 2 }), 1);
       await settled(link.session.payments({ offset: 2, limit: 2 }), 1);
       await link.session.payments({ offset: 2, limit: 2 });
-      // The request was sent before this read, so its answer may say what was before it: no second one beside it.
+      await advance(100);
       await link.session.payments({ offset: 2, limit: 2 });
-      expect(server.calls).toEqual(OLDER);
-      // It answers what the wallet was answered, and still the wallet is told to read again.
+      expect(server.calls).toEqual([...OLDER, '2:2']);
+      // Both answer what the wallet was answered: no read of the wallet follows, and no request.
       await advance(READ_MS);
-      expect(changed).toHaveBeenCalledTimes(1);
       await advance(4 * SPARK_FALLBACK_READ_MS);
-      expect(server.calls).toEqual(OLDER);
+      expect(changed).not.toHaveBeenCalled();
+      expect(server.calls).toEqual([...OLDER, '2:2']);
+    });
+
+    it('comes to rest with two older pages that answer apart, the wallet read by its listener as the store reads', async () => {
+      const { server, link, changed } = api(many(6));
+      // The wallet: one read at a time, page after page, told to read by the link as useSparkLive does.
+      const shown: unknown[] = [];
+      let reads = 0;
+      const wallet = singleFlight(async () => {
+        reads += 1;
+        const list: unknown[] = [];
+        for (const offset of [0, 2, 4]) list.push(...(await link.session.payments({ offset, limit: 2 })).payments);
+        shown.splice(0, shown.length, ...list);
+      });
+      link.subscribePayments(wallet);
+      // Time in steps of 50 ms, so that every answer is taken before the next one arrives.
+      const run = async (ms: number): Promise<void> => {
+        for (let passed = 0; passed < ms; passed += 50) {
+          await advance(50);
+          await act(flush);
+        }
+      };
+      wallet();
+      await run(3 * READ_MS);
+      expect(shown).toEqual(many(6));
+
+      // The newest page answers after 50 ms, the page behind it after 250 ms and the last after 400 ms.
+      let lost = true;
+      server.fate = (offset) => ({ wait: [50, 0, 250, 0, 400][offset], lost: offset === 2 && lost });
+      // A read of the wallet whose request for the middle page is lost: its repeat is due 1 s after that.
+      wallet();
+      await run(450);
+      expect(reads).toBe(2);
+      // A payment of each older page changes. The repeat of the middle page is sent, and 100 ms later the event has
+      // the wallet read: the newest page arrives 150 ms after the repeat started, and both pages are asked for.
+      lost = false;
+      server.list = [pay('p1'), pay('p2'), pay('p3', 'failed'), pay('p4'), pay('p5', 'failed'), pay('p6')];
+      await run(850);
+      expect(server.calls.slice(-1)).toEqual(['2:2']);
+      await run(100);
+      wallet();
+      await run(4_000);
+      // The event's read, one read for the change of the middle page and one for that of the last page: then rest.
+      expect(reads).toBe(5);
+      expect(changed).toHaveBeenCalledTimes(2);
+      expect(shown).toEqual(server.list);
+      const calls = server.calls.length;
+      await run(SPARK_FALLBACK_READ_MS + 1_000);
+      expect(server.calls).toHaveLength(calls);
+      expect(reads).toBe(5);
+      expect(changed).toHaveBeenCalledTimes(2);
     });
 
     it('shows what the repeat of a failed read of an older page says, without an event, and repeats no more', async () => {

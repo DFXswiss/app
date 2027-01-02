@@ -1106,14 +1106,15 @@ zurück, solange die Spark-Sitzung nicht läuft oder die Seite verborgen oder of
 Sitzung läuft und die Seite wieder sichtbar und online ist. Die Wiederholung endet, sobald ein neueres Lesen derselben
 Seite geantwortet hat oder die Wallet geschlossen ist; bei geschlossener Wallet beginnt auch keine. Pause und
 Zurückhalten gelten nur für die Wiederholung nach der Uhr: Liest die Wallet währenddessen neu, etwa auf ein Ereignis,
-fragt sie die ältere Seite sofort wieder an, und diese Anfrage ersetzt die wartende Wiederholung. So wartet ein
-geänderter Status einer älteren Zahlung nie auf die Pause. Nur solange eine Anfrage für die Seite unterwegs ist, beginnt
-keine zweite daneben. Eine solche Anfrage wurde aber vor dem neuen Lesen gestellt und steht nicht für es: Schlägt sie
-fehl, fragt die Wallet die Seite sofort noch einmal an, ohne Pause; antwortet sie, liest die Wallet einmal mehr, weil
-die Antwort älter sein kann als das, was das Ereignis meldete. Diese sofortige Anfrage gibt es je Lesen der Wallet
-einmal: Schlägt auch sie fehl und las die Wallet währenddessen nicht erneut, folgt die nächste Wiederholung nach der
-nächsten, verdoppelten Pause. Die Antwort einer Anfrage, deren Wiederholung schon endete, zählt nicht mehr; auf sie
-wartet kein Lesen.
+fragt sie die ältere Seite sofort mit einer eigenen Anfrage an. Diese ersetzt alles, was für die Seite noch aussteht:
+eine wartende oder zurückgehaltene Wiederholung ebenso wie eine Anfrage, die noch unterwegs ist. So wartet ein
+geänderter Status einer älteren Zahlung weder auf die Pause noch auf eine früher gestellte Anfrage, auch nicht auf eine,
+die nie antwortet. Je Seite zählt nur die neueste Anfrage: Was eine ältere antwortet oder wie sie scheitert, erreicht
+niemanden, beginnt keine Wiederholung und lässt die Wallet nicht neu lesen. Abbrechen lässt sich eine ältere Anfrage
+nicht, sie läuft von selbst aus. Die Antwort der neuesten Anfrage vergleicht die Wallet mit dem, was sie für die Seite
+zuletzt zeigte, und liest nur dann einmal mehr, wenn die Antwort etwas anderes sagt oder inzwischen die neueste Seite
+neu gelesen wurde. Schlägt die neueste Anfrage fehl, folgt die nächste Wiederholung nach der nächsten, verdoppelten
+Pause; die Fehlschläge der Seite zählen weiter, bis eine Anfrage antwortet.
 
 Bekannter Mangel: Dieses Lesen nach Zeitplan verletzt die
 [harte Regel zu Ereignissen](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based).

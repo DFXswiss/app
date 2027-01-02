@@ -156,17 +156,15 @@ export function linkSparkSession(session: SparkWalletSession, eventDriven: () =>
   // Counts the reads of the newest page that arrived: each may have moved every older page.
   let newest = 0;
   // The older pages that are read behind an answer, or wait for the repeat of such a read that failed, with what the
-  // wallet was answered for each last. One request per page counts at a time: a read of the wallet starts none beside
-  // the request of its entry. A request of an entry that was ended (`endReread`) may still be on its way beside a new
-  // one; its answer counts no more, and no read of the wallet waits for it.
+  // wallet was answered for each last. Only the newest request of a page counts: every read of the wallet and every
+  // repeat sends one of its own, and what an older request of the page says or how it fails reaches nobody. The
+  // session's reads take no signal, so an older request is not ended; it runs out by itself.
   interface Reread {
     served: WalletSparkPayment[];
+    // The requests of the page in a row that failed, whichever read or repeat sent them.
     failures: number;
-    // A request for the page is under way.
-    asking: boolean;
-    // The wallet read again during that request, which was sent before that read and may say what was before it.
-    readSince: boolean;
-    ask: () => void;
+    // Counts the requests sent for the page: the newest one is the one that counts.
+    request: number;
     timer?: ReturnType<typeof setTimeout>;
   }
   const rereads = new Map<string, Reread>();
@@ -243,49 +241,39 @@ export function linkSparkSession(session: SparkWalletSession, eventDriven: () =>
   // would ask again before the next event. Like that one it holds back while the session does not run, and like every
   // read by the clock while the page is hidden or offline, and is made at once when both allow it again. It ends when
   // a newer read of the page answered or the wallet closed; a read that fails with the wallet closed starts none.
-  // The pause and the holding back are those of the repeat by the clock alone: a read of the wallet, which an event
-  // starts, asks for the page at once, so what an event tells never waits for the timer. Only a request under way is
-  // not doubled, and it does not stand for a read of the wallet that came after it was sent: where it fails, the page
-  // is asked for once more at once, before any pause, and where it answers, the wallet reads once more.
+  // The pause and the holding back are those of the repeat by the clock alone. A read of the wallet, which an event
+  // starts, always gets a request of its own, sent now: it takes the place of whatever is pending for the page, a
+  // repeat that waits or holds back and a request on its way alike, so what an event tells waits neither for a timer
+  // nor for a request sent before it. The answer of the newest request is compared with what the wallet was answered
+  // last, and the wallet reads once more only where it says something else, or is of the list before a read of the
+  // newest page. That request was sent after the read it belongs to, so no read of the wallet is a reason by itself.
   function reread(offset: number, limit: number, served: WalletSparkPayment[]): void {
     const key = `${offset}:${limit}`;
-    const running = rereads.get(key);
-    if (running) {
-      // The request under way, or the one that follows now, answers for what the wallet shows now.
-      running.served = served;
-      if (running.asking) {
-        running.readSince = true;
-        return;
-      }
-      // The repeat waits for its pause or holds back: this read of the wallet takes its place, and asks now.
-      clearTimeout(running.timer);
-      held.delete(key);
-      watch();
-      return running.ask();
-    }
+    const mine: Reread = rereads.get(key) ?? { served, failures: 0, request: 0 };
+    rereads.set(key, mine);
+    mine.served = served;
+    clearTimeout(mine.timer);
+    held.delete(key);
+    watch();
     const ask = (): void => {
+      const request = ++mine.request;
       const since = newest;
       const place = placeOf(offset);
-      mine.asking = true;
-      mine.readSince = false;
+      // Not ended meanwhile, and no request for the page was sent after this one.
+      const counts = (): boolean => rereads.get(key) === mine && mine.request === request;
       void bounded(session.payments({ offset, limit })).then(
         (answer) => {
-          if (rereads.get(key) !== mine) return;
+          if (!counts()) return;
           rereads.delete(key);
-          // The newest page was read meanwhile, or the wallet read this page again: the answer may be of the list
-          // before that read, so the wallet asks once more.
-          if (since !== newest || mine.readSince) return paymentsChanged();
+          // The newest page was read meanwhile: this answer is of the list before it, so the wallet asks once more.
+          if (since !== newest) return paymentsChanged();
           keep(place(), limit, answer.payments);
           if (JSON.stringify(answer.payments) !== JSON.stringify(mine.served)) paymentsChanged();
         },
         () => {
-          if (rereads.get(key) !== mine) return;
+          if (!counts()) return;
           // The wallet closed before this read started: nobody is left to repeat it for.
           if (paymentsListeners.size === 0) return endReread(key);
-          mine.asking = false;
-          // The wallet read again while this request was on its way: that read gets its own request now, once. Where
-          // that one fails too and no read came during it, the pause follows.
-          if (mine.readSince) return ask();
           mine.failures += 1;
           mine.timer = setTimeout(
             again,
@@ -294,8 +282,6 @@ export function linkSparkSession(session: SparkWalletSession, eventDriven: () =>
         },
       );
     };
-    const mine: Reread = { served, failures: 0, asking: false, readSince: false, ask };
-    rereads.set(key, mine);
     const again = (): void => {
       if (runs && pageReads()) return ask();
       held.set(key, ask);
