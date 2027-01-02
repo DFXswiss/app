@@ -910,6 +910,9 @@ export default function PasskeyDesk({
   const [tradeBusy, setTradeBusy] = useState(false);
   // The trade form holds a transfer (onHolding of WalletTradeActions): its page stays in place of the offline view.
   const [tradeHolding, setTradeHolding] = useState(false);
+  // The DFX Ultra page sends a payment of an own-key wallet, or shows its outcome: only that page says how the payment
+  // ended and submits it again, so it stays in place of the offline view.
+  const [ultraHeld, setUltraHeld] = useState(false);
   // The trade or support page that held during this visit of it: it shows that result until it is left.
   const [tradeRun, setTradeRun] = useState<WalletPage>();
   // The page that was open when DFX refused the wallet's session as ended (WalletTradeEvm.sessionEnded): it keeps its
@@ -2066,6 +2069,9 @@ export default function PasskeyDesk({
     if (tradeBusy) setTradeRun(currentPage.current);
     else if (online && unreachable && FeatureFlags.walletOfflineView) reloadOpenWallet();
   }, [tradeBusy]);
+  useEffect(() => {
+    if (!ultraHeld && online && unreachable && FeatureFlags.walletOfflineView) reloadOpenWallet();
+  }, [ultraHeld]);
 
   const submissionPending = deskSend?.operation !== undefined;
   // A payment of an imported wallet that is still being sent after a page change closed its sheet; the desk renders
@@ -2130,6 +2136,7 @@ export default function PasskeyDesk({
     !tradeBusy &&
     !sendOutcomeShown &&
     !tradeOutcomeShown &&
+    !(page === 'ultra' && ultraHeld) &&
     // The display copy holds Mainnet's state: it never shows while the wallet shows Testnet (also where only Testnet is
     // offered, deskMode) or reads its mode.
     deskMode(open, evmSynced) === 'mainnet' &&
@@ -3113,7 +3120,10 @@ export default function PasskeyDesk({
         </SheetPageContext.Provider>
       );
     }
-    if (current === 'ultra') return <PasskeyUltra />;
+    if (current === 'ultra') {
+      const session = open as OpenPasskey;
+      return <PasskeyUltra key={session.token} session={session} onHeld={setUltraHeld} />;
+    }
     if (current === 'receive-choice' || current === 'send-choice') return choicePage(current);
     // The referral, support and KYC pages hold DFX account data, not the wallet's chain: they show in every mode.
     if (current === 'referral' || current === 'kyc') return dfxPage(current);

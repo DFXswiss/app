@@ -4,6 +4,7 @@
     "passkey-login.spec.ts",
     "passkey-wallet.spec.ts",
     "passkey-wallet-states.spec.ts",
+    "passkey-own-keys.spec.ts",
     "passkey-offline.spec.ts",
     "passkey-pull-refresh.spec.ts",
     "passkey-spark-live.spec.ts",
@@ -2839,6 +2840,216 @@
       "source": "src/components/home/wallet/passkey-hardware-page.tsx",
       "unreachable": "Needs a connected device (or a device emulator) to show the address on, which the visual run has none of.",
       "description": "The address check on the device: comparing, same address, another address"
+    },
+    {
+      "id": "own-keys-list",
+      "source": "src/components/home/wallet/passkey-ultra.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-list",
+      "description": "The explanation of DFX Ultra with the multisig wallets of the account, one of them not confirmed (phone)"
+    },
+    {
+      "id": "own-keys-list-desktop",
+      "source": "src/components/home/wallet/passkey-ultra.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-list-desktop",
+      "description": "The explanation of DFX Ultra with the multisig wallets of the account, one of them not confirmed (desktop)"
+    },
+    {
+      "id": "own-keys-setups",
+      "source": "src/components/home/wallet/passkey-ultra.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-setups",
+      "description": "The setup choice with the three setups of own keys, the one with three BitBox02 chosen (phone)"
+    },
+    {
+      "id": "own-keys-setups-desktop",
+      "source": "src/components/home/wallet/passkey-ultra.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-setups-desktop",
+      "description": "The setup choice with the three setups of own keys, the one with three BitBox02 chosen (desktop)"
+    },
+    {
+      "id": "own-keys-setup-three",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-setup.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-setup-three",
+      "description": "A new wallet of three BitBox02 before the first one is read"
+    },
+    {
+      "id": "own-keys-setup-shared",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-setup.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-setup-shared",
+      "description": "A new wallet of two BitBox02 and this wallet, whose key is listed, before the first BitBox02 is read"
+    },
+    {
+      "id": "own-keys-unsupported",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-parts.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-unsupported",
+      "description": "A new wallet in Firefox: the reason in place of the connect button"
+    },
+    {
+      "id": "own-keys-connecting",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-parts.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-connecting",
+      "description": "A new wallet while the browser asks for the BitBox02"
+    },
+    {
+      "id": "own-keys-connect-error",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-setup.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-connect-error",
+      "description": "A new wallet after the visitor closed the device chooser"
+    },
+    {
+      "id": "own-keys-setup-register",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-setup.tsx",
+      "unreachable": "Needs a connected BitBox02, which the visual run has none of. src/__tests__/passkey-hardware-multisig-*.test.tsx cover it.",
+      "description": "A new wallet whose three keys are read: compare them and add the wallet to each BitBox02"
+    },
+    {
+      "id": "own-keys-setup-proof",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-setup.tsx",
+      "unreachable": "Needs a connected BitBox02, which the visual run has none of. src/__tests__/passkey-hardware-multisig-*.test.tsx cover it.",
+      "description": "A new wallet that every BitBox02 holds: its confirmation with one of its keys, or «Not now»"
+    },
+    {
+      "id": "own-keys-setup-sheet",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-setup.tsx",
+      "unreachable": "Needs a connected BitBox02, which the visual run has none of. src/__tests__/passkey-hardware-multisig-*.test.tsx cover it.",
+      "description": "The end of a setup: the wallet sheet to copy or save, with the note where the wallet is not confirmed"
+    },
+    {
+      "id": "own-keys-add",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-add.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-add",
+      "description": "An existing multisig wallet by its descriptor, and the key of this wallet for another coordinator (phone)"
+    },
+    {
+      "id": "own-keys-add-desktop",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-add.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-add-desktop",
+      "description": "An existing multisig wallet by its descriptor, and the key of this wallet for another coordinator (desktop)"
+    },
+    {
+      "id": "own-keys-add-refused",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-add.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-add-refused",
+      "description": "A descriptor the page does not take, with the reason"
+    },
+    {
+      "id": "own-keys-add-keys",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-add.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-add-keys",
+      "description": "The three keys of an existing wallet before it is added"
+    },
+    {
+      "id": "own-keys-second-proof",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-proof.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-second-proof",
+      "description": "The confirmation with a second key of a wallet another wallet account uses"
+    },
+    {
+      "id": "own-keys-proof",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-proof.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-wallet-unconfirmed",
+      "description": "The confirmation with this wallet or with a BitBox02 (shown in own-keys-wallet-unconfirmed)"
+    },
+    {
+      "id": "own-keys-wallet",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-wallet.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-wallet",
+      "description": "A multisig wallet that can send: balance, history, Receive, Send, sheet and removal (phone)"
+    },
+    {
+      "id": "own-keys-wallet-desktop",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-wallet.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-wallet-desktop",
+      "description": "A multisig wallet that can send: balance, history, Receive, Send, sheet and removal (desktop)"
+    },
+    {
+      "id": "own-keys-wallet-unconfirmed",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-wallet.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-wallet-unconfirmed",
+      "description": "A multisig wallet that is not confirmed for this account: the confirmation in place of Send"
+    },
+    {
+      "id": "own-keys-wallet-prepared",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-wallet.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-wallet-prepared",
+      "description": "A multisig wallet with a prepared payment: Discard in place of Send"
+    },
+    {
+      "id": "own-keys-wallet-unconfirmed-coins",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-wallet.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-wallet-unconfirmed-coins",
+      "description": "A multisig wallet whose coins are not confirmed: why nothing can be sent"
+    },
+    {
+      "id": "own-keys-wallet-older",
+      "source": "src/components/home/wallet/passkey-hardware-multisig.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-wallet-older",
+      "description": "A multisig wallet that could not be loaded again: the data shown is older"
+    },
+    {
+      "id": "own-keys-wallet-not-loaded",
+      "source": "src/components/home/wallet/passkey-hardware-multisig.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-wallet-not-loaded",
+      "description": "A multisig wallet just added whose data could not be loaded, with «Try again»"
+    },
+    {
+      "id": "own-keys-offline",
+      "source": "src/components/home/wallet/passkey-hardware-multisig.tsx",
+      "unreachable": "The gate builds with walletOfflineView on (test.json), whose offline view of the desk takes the place of the page; src/__tests__/passkey-hardware-multisig.test.tsx covers it.",
+      "description": "A multisig wallet without the internet: own-key wallets are not available offline"
+    },
+    {
+      "id": "own-keys-receive",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-receive.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-receive",
+      "description": "The next receive address of a multisig wallet, with its check on a BitBox02"
+    },
+    {
+      "id": "own-keys-sheet",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-wallet.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-sheet",
+      "description": "The wallet sheet of a multisig wallet with its three keys"
+    },
+    {
+      "id": "own-keys-remove",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-wallet.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-remove",
+      "description": "The question before a multisig wallet is removed"
+    },
+    {
+      "id": "own-keys-remove-pending",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-wallet.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-remove-pending",
+      "description": "The removal wallet-api refuses while a payment of the wallet is not final"
+    },
+    {
+      "id": "own-keys-send-review",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-send.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-send-review",
+      "description": "The payment of a multisig wallet before any key signs: fee rate, change, and which keys sign (phone)"
+    },
+    {
+      "id": "own-keys-send-review-desktop",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-send.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-send-review-desktop",
+      "description": "The payment of a multisig wallet before any key signs: fee rate, change, and which keys sign (desktop)"
+    },
+    {
+      "id": "own-keys-send-second-key",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-send.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-send-second-key",
+      "description": "The payment this wallet has signed, waiting for a BitBox02: 1 of 2 signatures"
+    },
+    {
+      "id": "own-keys-send-device",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-send.tsx",
+      "unreachable": "Needs a connected BitBox02, which the visual run has none of. src/__tests__/passkey-hardware-multisig-*.test.tsx cover it.",
+      "description": "The payment of a multisig wallet at a BitBox02: check recipient, amount and fee there"
+    },
+    {
+      "id": "own-keys-send-again",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-send.tsx",
+      "unreachable": "Needs a payment signed by a BitBox02, which the visual run has none of. src/__tests__/passkey-hardware-multisig-*.test.tsx cover it.",
+      "description": "A payment with two signatures whose confirmation was not given: confirm again or cancel"
     },
     {
       "id": "home-outgoing",

@@ -181,6 +181,13 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
     // address itself comes only from wallet-api through WalletApi.
     'LIGHTNING_ADDRESS_DOMAINS',
     'lightningAddressOf',
+    // The 2-of-3 wallets of own keys: their descriptor and its checksum read and written on this device, the receive
+    // address derived from it and returned only when wallet-api names the same one, and the two signatures of the open key
+    // ring for them (the proof for wallet-api and one of a payment); no connection, no storage.
+    'MultisigWallet',
+    'walletReceiveAddress',
+    'KeyRingMultisigSigner',
+    'signMultisigKeyProof',
   ]),
   'contexts/settings.context': new Set(['useSettingsContext']), // translation and locale
   // The app's scroll container (a wallet page opens at the top); a DOM ref, no request and no DFX API data.
@@ -237,6 +244,7 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
   // device transport: wallet data still comes from wallet-api alone.
   'hardware/device-transport': new Set([
     'openDeviceTransport',
+    'openMultisigTransport',
     'closeDeviceTransport',
     'deviceError',
     'DeviceTransportError',
@@ -244,6 +252,14 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
   ]),
   // The check that only a public account key with its origin goes to wallet-api.
   'hardware/hardware-signer': new Set(['accountKey']),
+  // The connection to a BitBox02 as one key of a 2-of-3 wallet, and the same check for the key it adds.
+  'hardware/multisig-transport': new Set([
+    'openMultisigTransport',
+    'closeMultisigTransport',
+    'multisigAccountKey',
+    'MultisigDeviceSigner',
+    'MultisigDeviceKey',
+  ]),
   'hardware/platform-support': new Set([
     'readPlatform',
     // Reads the page's own Permissions-Policy (whether Bluetooth may be used); no request.
@@ -319,6 +335,8 @@ const FILE_EXCEPTIONS: Record<string, Record<string, Set<string>>> = {
     // the words a reload kept (passkey-reload.ts), on the device and without a request, as the sign-in derives them.
     '@dfx.swiss/wallet': new Set([
       'BitcoinSend',
+      // The send of a 2-of-3 wallet of own keys, on the same WalletApi.
+      'MultisigSend',
       'createDefaultKeyValueStore',
       'CredentialCache',
       'KeyRing',
