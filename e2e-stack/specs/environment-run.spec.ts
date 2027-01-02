@@ -63,6 +63,7 @@ import * as path from 'path';
 import { expect, test } from '@playwright/test';
 import {
   runStandIn,
+  STAND_IN_ACCOUNT_ID,
   STAND_IN_COMMIT,
   STAND_IN_SECRET,
   standInReads,
@@ -93,9 +94,7 @@ function pathsBelow(dir: string): string[] {
   if (!fs.existsSync(dir)) return [];
   return fs
     .readdirSync(dir, { withFileTypes: true })
-    .flatMap((entry) =>
-      entry.isDirectory() ? pathsBelow(path.join(dir, entry.name)) : [path.join(dir, entry.name)],
-    );
+    .flatMap((entry) => (entry.isDirectory() ? pathsBelow(path.join(dir, entry.name)) : [path.join(dir, entry.name)]));
 }
 
 function filesBelow(dir: string): string[] {
@@ -138,7 +137,9 @@ test.describe('Run mode in the browser (local stand-in)', () => {
     expect(report).toContain(
       '; the app reported StandInError on /swap (build stand-in-build): stand-in failure for [removed] token=[removed]',
     );
-    expect(report).not.toContain('4242');
+    // The account in no problem of the run at all. Its ten digits are in no address: a port has at most five.
+    expect(report).not.toContain(String(STAND_IN_ACCOUNT_ID));
+    expect(problems).not.toContain(String(STAND_IN_ACCOUNT_ID));
     expect(report).not.toContain('stand-in stack line');
     expect(report).not.toContain('example.com');
     expect(standIn.hits).not.toContain('POST /v1/log/clientError');
@@ -362,7 +363,8 @@ test.describe('Run mode in the browser (local stand-in)', () => {
       // Neither the log nor the output of the run holds the value or the address the redirect named.
       for (const text of [refused.stdout, refused.stderr]) {
         expect(text).not.toContain(STAND_IN_SECRET);
-        expect(text).not.toContain(outsideHost);
+        // The second server's own address: a longer port that only begins with its digits is another address.
+        expect(text).not.toMatch(new RegExp(`${outsideHost.replace(/\./g, '\\.')}(?!\\d)`));
       }
     }
 
@@ -559,7 +561,9 @@ test.describe('Run mode in the browser (local stand-in)', () => {
     // answered as a page, so only the marker stands there. The frames of the test's own script have no address.
     const calls = page.navigations.filter((entry) => entry.source === 'pushState' || entry.source === 'replaceState');
     expect(calls[0].stack).toEqual([
-      expect.stringMatching(new RegExp(`^${standIn.url.replace(/\./g, '\\.')}/static/js/main\\.0a1b2c3d\\.js:\\d+:\\d+$`)),
+      expect.stringMatching(
+        new RegExp(`^${standIn.url.replace(/\./g, '\\.')}/static/js/main\\.0a1b2c3d\\.js:\\d+:\\d+$`),
+      ),
     ]);
     expect(calls[1].stack).toEqual([expect.stringMatching(/^\[other script\]:\d+:\d+$/)]);
     expect(text).not.toContain('7.0a1b2c3d.chunk.js');

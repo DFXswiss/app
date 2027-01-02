@@ -27,6 +27,11 @@ import { SLOW_MS, type AllowedRequest, type EnvironmentAddresses } from './test-
 export const STAND_IN_NAME = 'stand-in';
 export const STAND_IN_COMMIT = '0123456789abcdef0123456789abcdef01234567';
 export const STAND_IN_SECRET = 'stand-in-secret-value';
+/**
+ * The account the stand-in page names in its error report. Ten digits, so a search for it in a text of the run finds
+ * the account alone: a port has at most five digits.
+ */
+export const STAND_IN_ACCOUNT_ID = 4242424242;
 const HARNESS_DIR = path.join(__dirname, '..', '..');
 export const CHECKS_DIR = path.join(__dirname, '..', 'environment-checks');
 
@@ -61,7 +66,7 @@ const page = (outside: string): string => `<!doctype html>
         stack: 'stand-in stack line',
         route: '/swap',
         version: 'stand-in-build',
-        accountId: 4242,
+        accountId: ${STAND_IN_ACCOUNT_ID},
       }),
     }).then((r) => r.status, () => 'blocked');
     const outside = await fetch('${outside}/elsewhere').then((r) => r.status, () => 'blocked');
