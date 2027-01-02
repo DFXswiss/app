@@ -231,7 +231,7 @@ jest.mock('copy-to-clipboard', () => jest.fn());
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
-import TransactionScreen from '../screens/transaction.screen';
+import TransactionScreen, { STATUS_FIRST_LOAD_RETRY_DELAYS_MS } from '../screens/transaction.screen';
 
 const originalCreateObjectURL = (global.URL as any).createObjectURL;
 
@@ -867,6 +867,115 @@ describe('TransactionStatus via TransactionScreen', () => {
     await userEvent.click(support);
 
     expect(mockNavigate).toHaveBeenCalledWith('/support/issue?issue-type=TransactionIssue&tx=T123');
+  });
+});
+
+// The first load of the status page is asked again after a failed answer that can pass (a network error or a 5xx);
+// every later read of the status keeps its one attempt.
+describe('TransactionStatus first load after a failed answer', () => {
+  const unavailable = { statusCode: 503, message: 'Service Unavailable' };
+
+  beforeEach(() => jest.useFakeTimers());
+
+  // Lets the answers so far arrive, then the time pass, then the answers of what the time started.
+  async function pass(ms: number): Promise<void> {
+    await act(async () => {
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+      jest.advanceTimersByTime(ms);
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+    });
+  }
+
+  it('waits 1, 2, 4, 8 and 15 seconds between the tries', () => {
+    expect(STATUS_FIRST_LOAD_RETRY_DELAYS_MS).toEqual([1_000, 2_000, 4_000, 8_000, 15_000]);
+  });
+
+  it.each([503, 0])(
+    'asks again after the status %s and shows the transaction, without an error',
+    async (statusCode) => {
+      mockGetTransactionByUid
+        .mockRejectedValueOnce({ statusCode, message: 'failed' })
+        .mockResolvedValue(makeTx({ state: 'Completed' }));
+      renderScreen(GUEST_STATUS_PATH);
+
+      // while it waits to ask again the page loads: no request, no error
+      await pass(999);
+      expect(mockGetTransactionByUid).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('loading-spinner')).toBeInTheDocument();
+      expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+
+      await pass(1);
+      await pass(0);
+      expect(mockGetTransactionByUid).toHaveBeenCalledTimes(2);
+      expect(screen.queryByTestId('loading-spinner')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+
+      await pass(600_000);
+      expect(mockGetTransactionByUid).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it('asks once per wait and shows the last failure after the last one', async () => {
+    mockGetTransactionByUid.mockRejectedValue(unavailable);
+    renderScreen('/tx/T123');
+
+    for (const delay of STATUS_FIRST_LOAD_RETRY_DELAYS_MS) {
+      await pass(0);
+      expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+      expect(screen.getByTestId('loading-spinner')).toBeInTheDocument();
+      await pass(delay);
+    }
+    await pass(0);
+
+    expect(screen.getByTestId('error-hint')).toHaveTextContent('Service Unavailable');
+    expect(mockGetTransactionByUid).toHaveBeenCalledTimes(STATUS_FIRST_LOAD_RETRY_DELAYS_MS.length + 1);
+
+    await pass(600_000);
+    expect(mockGetTransactionByUid).toHaveBeenCalledTimes(STATUS_FIRST_LOAD_RETRY_DELAYS_MS.length + 1);
+  });
+
+  it.each([400, 401, 403, 404])(
+    'shows the error at once and never asks again after the answer %s',
+    async (statusCode) => {
+      mockGetTransactionByUid.mockRejectedValue({ statusCode, message: 'refused' });
+      renderScreen('/tx/T123');
+
+      await pass(0);
+      expect(screen.getByTestId('error-hint')).toHaveTextContent('refused');
+
+      await pass(600_000);
+      expect(mockGetTransactionByUid).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('keeps the one attempt of every later read of the status', async () => {
+    const tx = makeTx({ state: 'Unassigned' });
+    // the first load, the read that follows it, then the read after 10 seconds
+    mockGetTransactionByUid.mockResolvedValueOnce(tx).mockResolvedValueOnce(tx).mockRejectedValue(unavailable);
+    renderScreen('/tx/T123');
+    await pass(0);
+    await pass(0);
+    expect(screen.queryByTestId('loading-spinner')).not.toBeInTheDocument();
+    expect(mockGetTransactionByUid).toHaveBeenCalledTimes(2);
+
+    await pass(10_000);
+    await pass(0);
+    expect(screen.getByTestId('error-hint')).toHaveTextContent('Service Unavailable');
+    expect(mockGetTransactionByUid).toHaveBeenCalledTimes(3);
+
+    await pass(600_000);
+    expect(mockGetTransactionByUid).toHaveBeenCalledTimes(3);
+  });
+
+  it('asks no more once the page is gone', async () => {
+    mockGetTransactionByUid.mockRejectedValue(unavailable);
+    const { unmount } = renderScreen('/tx/T123');
+    await pass(0);
+    expect(mockGetTransactionByUid).toHaveBeenCalledTimes(1);
+
+    unmount();
+    await pass(600_000);
+    expect(mockGetTransactionByUid).toHaveBeenCalledTimes(1);
   });
 });
 

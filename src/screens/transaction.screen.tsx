@@ -234,6 +234,35 @@ interface TransactionStatusProps {
   setError: (error: string) => void;
 }
 
+// The first load of the status page is asked again by itself after a failed answer that can pass (a network error or a
+// 5xx): once after each of these waits, never after another answer, and no more once the page is gone or shows another
+// transaction. Every later read of the status keeps its one attempt.
+export const STATUS_FIRST_LOAD_RETRY_DELAYS_MS: readonly number[] = [1_000, 2_000, 4_000, 8_000, 15_000];
+
+function canPass(error: unknown): boolean {
+  const status = (error as { statusCode?: unknown } | undefined)?.statusCode;
+  return status === 0 || (typeof status === 'number' && status >= 500 && status < 600);
+}
+
+// Resolves with the first answer of `read` and rejects with its last failure while `isWanted` says so. Afterwards it
+// asks no more and stays open: neither an answer nor a failure reaches a page that is gone.
+async function firstLoad<T>(read: () => Promise<T>, isWanted: () => boolean): Promise<T> {
+  const dropped = new Promise<never>(() => undefined);
+
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const answer = await read();
+      return isWanted() ? answer : dropped;
+    } catch (error) {
+      if (!isWanted()) return dropped;
+      const delay = STATUS_FIRST_LOAD_RETRY_DELAYS_MS[attempt];
+      if (delay === undefined || !canPass(error)) throw error;
+      await new Promise((resolve) => setTimeout(resolve, delay));
+      if (!isWanted()) return dropped;
+    }
+  }
+}
+
 function TransactionStatus({ setError }: TransactionStatusProps): JSX.Element {
   const { navigate } = useNavigation();
   const { translate } = useSettingsContext();
@@ -245,11 +274,38 @@ function TransactionStatus({ setError }: TransactionStatusProps): JSX.Element {
   const isRealUnit = user?.activeAddress?.wallet?.startsWith('RealUnit') ?? false;
 
   const [transaction, setTransaction] = useState<Transaction>();
+  // the first load of the transaction shown: every read shares it until it has answered
+  const first = useRef<{ id: string; load: Promise<Transaction> } | undefined>(undefined);
+  // the transaction whose first load has answered
+  const loaded = useRef<string | undefined>(undefined);
+  const shown = useRef(id);
+  shown.current = id;
+  const isThere = useRef(true);
+  useEffect(() => {
+    isThere.current = true;
+    return () => {
+      isThere.current = false;
+    };
+  }, []);
+
+  function readStatus(uid: string): Promise<Transaction> {
+    if (loaded.current === uid) return getTransactionByUid(uid);
+
+    if (first.current?.id !== uid) {
+      const isWanted = () => isThere.current && shown.current === uid;
+      const load = firstLoad(() => getTransactionByUid(uid), isWanted).then((answer) => {
+        loaded.current = uid;
+        return answer;
+      });
+      first.current = { id: uid, load };
+    }
+    return first.current.load;
+  }
 
   useEffect(() => {
     const fetchTransaction = () => {
       if (id && transaction?.state !== TransactionState.COMPLETED && transaction?.state !== TransactionState.RETURNED) {
-        getTransactionByUid(id)
+        readStatus(id)
           .then(setTransaction)
           .catch((error: ApiError) => setError(error.message ?? 'Unknown error'));
       }
