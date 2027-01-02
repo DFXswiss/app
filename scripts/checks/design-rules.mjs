@@ -4,9 +4,9 @@
  *
  *   node scripts/checks/design-rules.mjs [--base-ref <commit>]   (npm run design:check)
  *
- * Checked are src/components/design, always, and every file a migrated page reaches by its imports. A page is migrated
- * once docs/page-inventory.csv calls it `pilot` or `done` and its screen no longer stands in LIST. That list names every
- * file that is not migrated yet: the screens of the open pages and the components they show. A file of it is not read, so
+ * Checked are src/components/design and BLOCKS, always, and every file a migrated page reaches by its imports. A page is
+ * migrated once docs/page-inventory.csv calls it `pilot` or `done` and its screen no longer stands in LIST. That list
+ * names every file that is not migrated yet: the screens of the open pages and the components they show. A file of it is not read, so
  * the old look of a page that lives on in the widget stays where it is, and the new look gets a file of its own.
  *
  * The list only shrinks. A file leaves it with its migration; what is not in it, as a new file, is checked as soon as a
@@ -38,6 +38,8 @@ import { LIST as INVENTORY, readRows } from './page-inventory.mjs';
 
 export const LIST = 'scripts/checks/design-rules-open.json';
 export const SHARED = 'src/components/design/';
+// The blocks without a look which the shared components and the wallet are built on: read as the shared components are.
+export const BLOCKS = 'src/components/home/wallet/passkey-glass/blocks.tsx';
 // The router holds every page; what a page takes from it is no part of the page.
 const ROUTER = 'src/App.tsx';
 // The one overlay of both looks. Only the shared sheet may open it: its variant `sheet` has classes of design.css alone,
@@ -288,7 +290,7 @@ export function scanCode(file, text, names) {
     }
     if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
       const tag = node.tagName.getText(source);
-      if (CONTROLS.has(tag) && !file.startsWith(SHARED)) add(node, 'home-made', `<${tag}>`);
+      if (CONTROLS.has(tag) && !file.startsWith(SHARED) && file !== BLOCKS) add(node, 'home-made', `<${tag}>`);
     }
     if (ts.isJsxAttribute(node) && node.name.getText(source) === 'style') {
       const value = node.initializer?.expression;
@@ -477,7 +479,10 @@ export function main(
 
   const open = new Set(list);
   const migrated = rows.filter(isMigrated(open));
-  const shared = listFiles(root, SHARED.slice(0, -1)).filter((file) => file.endsWith('.css') || isScanned(file));
+  const shared = [
+    ...listFiles(root, SHARED.slice(0, -1)).filter((file) => file.endsWith('.css') || isScanned(file)),
+    ...[BLOCKS].filter(files.exists),
+  ];
   const screensOf = (pages) => new Set(pages.map(({ screen }) => screen));
   const { files: reached, left } = reachedFrom(screensOf(migrated), open, files);
   const done = screensOf(migrated.filter(({ status }) => status === 'done'));

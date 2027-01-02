@@ -1,5 +1,6 @@
-// The shared components of DESIGN.md. A page imports them from here, which brings their styles. The wallet takes single
-// blocks from their own files and dresses them with its class names, so it loads no style of this folder.
+// The shared components of DESIGN.md. A page imports them from here, which brings their styles. What
+// they share with the wallet is in src/components/home/wallet/passkey-glass/blocks.tsx, so the wallet loads nothing of
+// this folder.
 import './design.css';
 
 export { Button, IconButton } from './button';

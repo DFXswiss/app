@@ -433,9 +433,10 @@ decision as `usesWalletDesign`; no page or component makes one of its own.
   iframes show it, and so does `/wallet/buy`, where `usesWalletDesign` is true as well. So the condition is
   `usesWalletDesign` **and** not the wallet area.
 - **The glass design** (`src/wallet-glass.css`, `.dfx-wallet-glass`) is the source of this file. It stays in the wallet.
-  Where the wallet and the app share a component, as the rows and the unfolding row, the component holds the elements
-  and the behaviour, and the wallet hands it its own class names (`look`). So neither look depends on the other. Most
-  of the wallet still has markup of its own beside the shared components.
+  Where the wallet and the app share a component, as the rows and the unfolding row, a block without a look holds the
+  elements and the behaviour (`src/components/home/wallet/passkey-glass/blocks.tsx`), and each side hands it its own
+  class names (`look`). So neither look depends on the other. The blocks are in the wallet folder because wallet code
+  may not import the components of the app. Most of the wallet still has markup of its own beside them.
 - **The shell look** (`src/wallet-design.css`, `.dfx-wallet-shell`, `data-dfx-wallet="standalone"`) is what a page has
   until it is migrated. Most of its rules, and those of `src/styles/dark-mode.css`, match exact Tailwind classes such as
   `.text-dfxBlue-800`.

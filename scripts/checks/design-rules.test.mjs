@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { REPO_ROOT } from '../design/generate.mjs';
 import {
+  BLOCKS,
   LIST,
   RULES,
   argsOfWorkflow,
@@ -243,10 +244,11 @@ import { Button } from 'src/components/design';
 export const A = () => <div><Button kind="primary">Go on</Button></div>;`),
     [],
   );
-  assert.deepEqual(code('const a = <button type="button" />;', 'src/components/design/button.tsx'), []);
-  assert.deepEqual(code('const a = <p className="bg-white" />;', 'src/components/design/button.tsx'), [
-    '1 color bg-white',
-  ]);
+  for (const file of ['src/components/design/button.tsx', BLOCKS]) {
+    assert.deepEqual(code('const a = <button type="button" />;', file), []);
+    assert.deepEqual(code('const a = <p className="bg-white" />;', file), ['1 color bg-white']);
+  }
+  assert.deepEqual(code('const a = <button />;', BLOCKS.replace('blocks', 'switch')), ['1 home-made <button>']);
 });
 
 test('finds the values of an inline style, and lets tokens and sizes pass', () => {

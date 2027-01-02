@@ -1,19 +1,6 @@
 import type { JSX, ReactNode } from 'react';
+import { RowBlock, type RowLook, type RowProps } from '../home/wallet/passkey-glass/blocks';
 import { CopyButton } from './copy-button';
-import { Icon, ICONS } from './icon';
-import { isPressable, Pressable, type PressTarget } from './pressable';
-
-// The class names of a row's parts. The wallet passes its own (passkey-glass/page-parts.tsx), so one markup and one
-// behaviour serve both looks.
-export interface RowLook {
-  row: string;
-  tile: string;
-  icon: string;
-  text: string;
-  title: string;
-  detail: string;
-  end: string;
-}
 
 const LOOK: RowLook = {
   row: 'ds-row',
@@ -25,54 +12,9 @@ const LOOK: RowLook = {
   end: 'ds-icon ds-row-end',
 };
 
-interface ListRowProps extends PressTarget {
-  icon?: string;
-  title: ReactNode;
-  detail?: ReactNode;
-  // At the right: a text, a state, or in a row without a press a control.
-  end?: ReactNode;
-  // The chosen entry of a list: a check at the right.
-  selected?: boolean;
-  // The second line then says why.
-  disabled?: boolean;
-  children?: ReactNode;
-  look?: RowLook;
-}
-
-// One row of a card. With a target the whole row is one link or button. Its parts are inline, as a button holds them.
-export function ListRow({
-  icon,
-  title,
-  detail,
-  end,
-  selected = false,
-  disabled = false,
-  children,
-  look = LOOK,
-  ...target
-}: ListRowProps): JSX.Element {
-  const content = (
-    <>
-      {icon && (
-        <span className={look.tile}>
-          <Icon path={icon} className={look.icon} />
-        </span>
-      )}
-      <span className={look.text}>
-        <span className={look.title}>{title}</span>
-        {detail && <span className={look.detail}>{detail}</span>}
-        {children}
-      </span>
-      {end}
-    </>
-  );
-  if (!isPressable(target)) return <div className={look.row}>{content}</div>;
-  return (
-    <Pressable {...target} className={look.row} disabled={disabled} aria-current={selected || undefined}>
-      {content}
-      {!disabled && <Icon path={selected ? ICONS.check : ICONS.next} className={look.end} />}
-    </Pressable>
-  );
+// One row of a card. With a target the whole row is one link or button.
+export function ListRow(row: RowProps): JSX.Element {
+  return <RowBlock {...row} look={LOOK} />;
 }
 
 // A name with its value. `copy` adds the button for a value that is used elsewhere: its name says what it copies, and
@@ -109,7 +51,7 @@ export function EntryRow({
   tone = 'neutral',
   amount,
   ...row
-}: Omit<ListRowProps, 'detail' | 'end' | 'children' | 'look'> & {
+}: Omit<RowProps, 'detail' | 'end' | 'children'> & {
   details?: ReactNode;
   state: ReactNode;
   tone?: 'neutral' | 'warning' | 'danger' | 'success';
