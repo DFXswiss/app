@@ -189,8 +189,8 @@
   Cache-Control: no-cache, must-revalidate
 
 # The app shell loads /boot-recovery.js ahead of the build's main script (public/index.html): it loads the page again
-# when the main script or style does not load, which happens when a page is handed out a moment before its files are
-# reachable after a deployment. The file has the same address in every deployment, so the browser asks on every load
+# when the main script does not load and requests a failed main style again in place, which happens when a page is
+# handed out a moment before its files are reachable after a deployment. The file has the same address in every deployment, so the browser asks on every load
 # whether it changed. It is listed in public/_routes.json include: a missing one is answered 404 with no-store by
 # functions/[[path]].js instead of the app shell, exactly like a missing /static/* file, so neither answer is stored.
 /boot-recovery.js

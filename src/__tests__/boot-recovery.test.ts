@@ -5,15 +5,20 @@ import routes from '../../public/_routes.json';
 import { SHELL_FILES } from '../pwa/app-shell-worker';
 
 // public/boot-recovery.js is loaded by the app shell (public/index.html) ahead of the build's main script and is part
-// of no bundle, so nothing else in the suite reaches it. These cases run the deployed file itself in jsdom: a page whose
-// main script or main style does not load (right after a deployment the new page can be served a moment before its
-// files are) loads itself again a bounded number of times with a growing pause, and ends with a plain message and a
-// reload link instead of an endless loop. They also pin how the shell loads the file and how the host serves it.
+// of no bundle, so nothing else in the suite reaches it. These cases run the deployed file itself in jsdom. A page
+// whose main script does not load (right after a deployment the new page can be served a moment before its files are)
+// asks for the script again with a growing pause and loads itself again once, and ends with a plain message and a
+// reload link instead of an endless loop. A page whose main style alone does not load runs its app: it is never
+// loaded again, the style is requested again in place. They also pin how the shell loads the file and how the host
+// serves it.
 
 const ROOT = path.join(__dirname, '..', '..');
 const FILE = 'public/boot-recovery.js';
-const KEY = 'dfx.bootReloads';
+// The one place that outlives the page: the time of the last reload, shared with src/util/client-error.ts.
+const KEY = 'dfx.chunkReloadAt';
 const DELAYS = [1000, 2000, 4000, 8000];
+const ALL_DELAYS = DELAYS.reduce((sum, delay) => sum + delay, 0);
+const WINDOW = 30000;
 const ORIGIN = window.location.origin;
 const MAIN_SCRIPT = `${ORIGIN}/static/js/main.2384e08f.js`;
 const MAIN_STYLE = `${ORIGIN}/static/css/main.0a1b2c3d.css`;
@@ -25,7 +30,9 @@ function read(file: string): string {
 
 describe('boot recovery of the app shell', () => {
   const originalLocation = window.location;
+  const originalFetch = window.fetch;
   let reload: jest.Mock;
+  let fetchMock: jest.Mock;
   let listeners: [string, EventListenerOrEventListenerObject, boolean | AddEventListenerOptions | undefined][];
 
   // Runs the file the way the shell does: as a classic script against the page's own window.
@@ -55,8 +62,23 @@ describe('boot recovery of the app shell', () => {
     element.dispatchEvent(new Event('error'));
   }
 
+  // Lets the time pass and the answers of the requests made in it arrive.
+  async function pass(ms: number): Promise<void> {
+    jest.advanceTimersByTime(ms);
+    for (let turn = 0; turn < 10; turn++) await Promise.resolve();
+  }
+
+  // Lets every pause pass, one after the other, each with the answer of its request.
+  async function passAll(): Promise<void> {
+    for (const delay of DELAYS) await pass(delay);
+  }
+
   function stored(): string | null {
     return localStorage.getItem(KEY);
+  }
+
+  function styles(): HTMLLinkElement[] {
+    return Array.from(document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]'));
   }
 
   beforeEach(() => {
@@ -69,6 +91,10 @@ describe('boot recovery of the app shell', () => {
 
     reload = jest.fn();
     Object.defineProperty(window, 'location', { value: { ...originalLocation, reload }, writable: true });
+
+    // The file is missing until a case says otherwise.
+    fetchMock = jest.fn(async () => ({ ok: false, status: 404 }));
+    Object.defineProperty(window, 'fetch', { value: fetchMock, writable: true, configurable: true });
 
     // Every case boots the file anew; its listeners are taken off the shared window afterwards.
     listeners = [];
@@ -83,214 +109,346 @@ describe('boot recovery of the app shell', () => {
     jest.restoreAllMocks();
     for (const [type, listener, options] of listeners) window.removeEventListener(type, listener, options);
     Object.defineProperty(window, 'location', { value: originalLocation, writable: true });
+    Object.defineProperty(window, 'fetch', { value: originalFetch, writable: true, configurable: true });
     jest.useRealTimers();
   });
 
-  it('loads the page again after a pause when the main script does not load', () => {
-    boot();
-
-    fail(script(MAIN_SCRIPT));
-
-    expect(reload).not.toHaveBeenCalled();
-    jest.advanceTimersByTime(DELAYS[0] - 1);
-    expect(reload).not.toHaveBeenCalled();
-    jest.advanceTimersByTime(1);
-    expect(reload).toHaveBeenCalledTimes(1);
-    expect(document.getElementById('root')?.textContent).toBe('Loading ...');
-  });
-
-  it('loads the page again when the main style does not load', () => {
-    boot();
-
-    fail(style(MAIN_STYLE));
-    jest.advanceTimersByTime(DELAYS[0]);
-
-    expect(reload).toHaveBeenCalledTimes(1);
-  });
-
-  it('loads the page again once when both main files fail', () => {
-    boot();
-
-    fail(style(MAIN_STYLE));
-    fail(script(MAIN_SCRIPT));
-    jest.advanceTimersByTime(DELAYS[DELAYS.length - 1]);
-
-    expect(reload).toHaveBeenCalledTimes(1);
-    expect(stored()).toBe(`1:${Date.now() - DELAYS[DELAYS.length - 1]}`);
-  });
-
-  it('waits longer before every further attempt and counts across the reloads', () => {
-    DELAYS.forEach((delay, index) => {
-      // Each reload is a new document: the count is all that is left of the one before.
-      boot();
-      fail(script(MAIN_SCRIPT));
-
-      expect(stored()?.split(':')[0]).toBe(String(index + 1));
-      jest.advanceTimersByTime(delay - 1);
-      expect(reload).toHaveBeenCalledTimes(index);
-      jest.advanceTimersByTime(1);
-      expect(reload).toHaveBeenCalledTimes(index + 1);
-    });
-  });
-
-  it('stops at the bound and shows a message with a reload link', () => {
-    localStorage.setItem(KEY, `${DELAYS.length}:${Date.now()}`);
-    boot();
-
-    fail(script(MAIN_SCRIPT));
-    jest.advanceTimersByTime(60000);
-
-    expect(reload).not.toHaveBeenCalled();
-    expect(stored()).toBe(`${DELAYS.length}:${Date.now() - 60000}`);
-
-    const root = document.getElementById('root') as HTMLElement;
-    expect(root.textContent).toBe('The app could not be loaded. Reload the page');
-    expect(root.querySelector('.loader-container .loader')).not.toBeNull();
-
-    const link = root.querySelector('a') as HTMLAnchorElement;
-    expect(link.getAttribute('href')).toBe(window.location.href);
-
-    const click = new MouseEvent('click', { bubbles: true, cancelable: true });
-    link.dispatchEvent(click);
-
-    expect(click.defaultPrevented).toBe(true);
-    expect(reload).toHaveBeenCalledTimes(1);
-  });
-
-  it('shows the message once when further files fail at the bound', () => {
-    localStorage.setItem(KEY, `${DELAYS.length}:${Date.now()}`);
-    boot();
-
-    fail(script(MAIN_SCRIPT));
-    fail(script(MAIN_SCRIPT));
-
-    expect(document.querySelectorAll('#root a')).toHaveLength(1);
-  });
-
-  it('leaves a running app alone when only the main style fails at the bound', () => {
-    localStorage.setItem(KEY, `${DELAYS.length}:${Date.now()}`);
-    boot();
-    const root = document.getElementById('root') as HTMLElement;
-    root.innerHTML = '<main>app</main>';
-
-    fail(style(MAIN_STYLE));
-    jest.advanceTimersByTime(60000);
-
-    expect(reload).not.toHaveBeenCalled();
-    expect(root.innerHTML).toBe('<main>app</main>');
-
-    // The main script of the same page failing afterwards still gets its message.
-    fail(script(MAIN_SCRIPT));
-    expect(root.querySelector('a')).not.toBeNull();
-  });
-
-  it('shows the message without a page to put it in', () => {
-    localStorage.setItem(KEY, `${DELAYS.length}:${Date.now()}`);
-    document.body.innerHTML = '';
-    boot();
-
-    expect(() => fail(script(MAIN_SCRIPT))).not.toThrow();
-    expect(reload).not.toHaveBeenCalled();
-  });
-
-  it('starts a new count when the last attempt is older than the window', () => {
-    localStorage.setItem(KEY, `${DELAYS.length}:${Date.now() - 5 * 60 * 1000}`);
-    boot();
-
-    fail(script(MAIN_SCRIPT));
-    jest.advanceTimersByTime(DELAYS[0]);
-
-    expect(reload).toHaveBeenCalledTimes(1);
-  });
-
-  it('keeps the bound while the last attempt is inside the window', () => {
-    localStorage.setItem(KEY, `${DELAYS.length}:${Date.now() - 5 * 60 * 1000 + 1}`);
-    boot();
-
-    fail(script(MAIN_SCRIPT));
-    jest.advanceTimersByTime(60000);
-
-    expect(reload).not.toHaveBeenCalled();
-  });
-
-  it.each(['', 'x', '2', '2:', ':5', '-1:5', '1.5:5', '9:9:9', '2:later'])(
-    'reads the unusable count %p as none',
-    (value) => {
-      localStorage.setItem(KEY, value);
+  describe('a main script that does not load', () => {
+    it('asks for the script again after a pause and loads the page again once it answers', async () => {
+      fetchMock.mockResolvedValueOnce({ ok: true, status: 200 });
       boot();
 
       fail(script(MAIN_SCRIPT));
 
-      expect(stored()).toBe(`1:${Date.now()}`);
-      jest.advanceTimersByTime(DELAYS[0]);
+      expect(fetchMock).not.toHaveBeenCalled();
+      await pass(DELAYS[0] - 1);
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(reload).not.toHaveBeenCalled();
+
+      await pass(1);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(fetchMock).toHaveBeenCalledWith(MAIN_SCRIPT, { cache: 'reload', credentials: 'omit' });
       expect(reload).toHaveBeenCalledTimes(1);
-    },
-  );
-
-  it('forgets the count once a page has loaded completely', () => {
-    localStorage.setItem(KEY, `2:${Date.now()}`);
-    boot();
-
-    window.dispatchEvent(new Event('load'));
-
-    expect(stored()).toBeNull();
-  });
-
-  it('keeps the count when the page finished loading with a failed main file', () => {
-    boot();
-
-    fail(script(MAIN_SCRIPT));
-    window.dispatchEvent(new Event('load'));
-
-    expect(stored()).toBe(`1:${Date.now()}`);
-    jest.advanceTimersByTime(DELAYS[0]);
-    expect(reload).toHaveBeenCalledTimes(1);
-  });
-
-  it('keeps the count when the page finished loading at the bound', () => {
-    localStorage.setItem(KEY, `${DELAYS.length}:${Date.now()}`);
-    boot();
-
-    fail(style(MAIN_STYLE));
-    window.dispatchEvent(new Event('load'));
-
-    expect(stored()).toBe(`${DELAYS.length}:${Date.now()}`);
-  });
-
-  // Without a count that survives the reload nothing bounds the attempts, so none is made.
-  it('does not reload when the count cannot be read, and shows the message', () => {
-    jest.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
-      throw new Error('blocked');
+      expect(document.getElementById('root')?.textContent).toBe('Loading ...');
     });
-    boot();
 
-    fail(script(MAIN_SCRIPT));
-    jest.advanceTimersByTime(60000);
+    it('waits longer before every further attempt while the script stays away', async () => {
+      boot();
+      fail(script(MAIN_SCRIPT));
 
-    expect(reload).not.toHaveBeenCalled();
-    expect(document.querySelector('#root a')).not.toBeNull();
+      for (let index = 0; index < DELAYS.length - 1; index++) {
+        await pass(DELAYS[index] - 1);
+        expect(fetchMock).toHaveBeenCalledTimes(index);
+        await pass(1);
+        expect(fetchMock).toHaveBeenCalledTimes(index + 1);
+        expect(reload).not.toHaveBeenCalled();
+      }
+    });
+
+    it('loads the page again at the attempt that finds the script', async () => {
+      fetchMock
+        .mockResolvedValueOnce({ ok: false, status: 404 })
+        .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+        .mockResolvedValueOnce({ ok: true, status: 200 });
+      boot();
+      fail(script(MAIN_SCRIPT));
+
+      await pass(DELAYS[0]);
+      await pass(DELAYS[1]);
+      expect(reload).not.toHaveBeenCalled();
+      await pass(DELAYS[2]);
+      expect(reload).toHaveBeenCalledTimes(1);
+
+      await pass(60000);
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+      expect(reload).toHaveBeenCalledTimes(1);
+    });
+
+    // The page itself may be an old one whose files are gone for good: only a new page names files that exist.
+    it('loads the page again after the last attempt when the script never answers', async () => {
+      boot();
+      fail(script(MAIN_SCRIPT));
+
+      await passAll();
+
+      expect(fetchMock).toHaveBeenCalledTimes(DELAYS.length);
+      expect(reload).toHaveBeenCalledTimes(1);
+      await pass(60000);
+      expect(fetchMock).toHaveBeenCalledTimes(DELAYS.length);
+      expect(reload).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps only the time of the reload, in the place the app has for it', async () => {
+      fetchMock.mockResolvedValueOnce({ ok: true, status: 200 });
+      boot();
+      fail(script(MAIN_SCRIPT));
+
+      expect(localStorage.length).toBe(0);
+      await pass(DELAYS[0]);
+
+      expect(stored()).toBe(String(Date.now()));
+      expect(localStorage.length).toBe(1);
+      expect(sessionStorage.length).toBe(0);
+    });
+
+    it('writes nothing while it only asks for the script', async () => {
+      boot();
+      fail(script(MAIN_SCRIPT));
+
+      await pass(ALL_DELAYS - DELAYS[DELAYS.length - 1]);
+
+      expect(localStorage.length).toBe(0);
+    });
+
+    it('asks once for a script that fails twice', async () => {
+      boot();
+
+      fail(script(MAIN_SCRIPT));
+      fail(script(MAIN_SCRIPT));
+      await pass(DELAYS[0]);
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not reload inside the window after a reload, and shows a message with a reload link', async () => {
+      localStorage.setItem(KEY, String(Date.now() - 1000));
+      const before = stored();
+      fetchMock.mockResolvedValue({ ok: true, status: 200 });
+      boot();
+
+      fail(script(MAIN_SCRIPT));
+      await pass(60000);
+
+      expect(reload).not.toHaveBeenCalled();
+      expect(stored()).toBe(before);
+
+      const root = document.getElementById('root') as HTMLElement;
+      expect(root.textContent).toBe('The app could not be loaded. Reload the page');
+      expect(root.querySelector('.loader-container .loader')).not.toBeNull();
+
+      const link = root.querySelector('a') as HTMLAnchorElement;
+      expect(link.getAttribute('href')).toBe(window.location.href);
+
+      const click = new MouseEvent('click', { bubbles: true, cancelable: true });
+      link.dispatchEvent(click);
+
+      expect(click.defaultPrevented).toBe(true);
+      expect(reload).toHaveBeenCalledTimes(1);
+    });
+
+    it('ends with the message when the script stays away after the reload', async () => {
+      // The first page: every attempt fails, then the one reload.
+      boot();
+      fail(script(MAIN_SCRIPT));
+      await passAll();
+      expect(reload).toHaveBeenCalledTimes(1);
+
+      // The page after the reload is a new document; the time is all that is left of the one before.
+      for (const [type, listener, options] of listeners) window.removeEventListener(type, listener, options);
+      listeners = [];
+      boot();
+      fail(script(MAIN_SCRIPT));
+      await passAll();
+
+      expect(reload).toHaveBeenCalledTimes(1);
+      expect(document.querySelector('#root a')).not.toBeNull();
+    });
+
+    it('loads the page again when the last reload is as old as the window', async () => {
+      localStorage.setItem(KEY, String(Date.now() + DELAYS[0] - WINDOW));
+      fetchMock.mockResolvedValueOnce({ ok: true, status: 200 });
+      boot();
+
+      fail(script(MAIN_SCRIPT));
+      await pass(DELAYS[0]);
+
+      expect(reload).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the bound while the last reload is inside the window', async () => {
+      localStorage.setItem(KEY, String(Date.now() + DELAYS[0] - WINDOW + 1));
+      fetchMock.mockResolvedValueOnce({ ok: true, status: 200 });
+      boot();
+
+      fail(script(MAIN_SCRIPT));
+      await pass(DELAYS[0]);
+
+      expect(reload).not.toHaveBeenCalled();
+      expect(document.querySelector('#root a')).not.toBeNull();
+    });
+
+    it.each(['', 'x', 'later', '1:2'])('reads the unusable time %p as none', async (value) => {
+      localStorage.setItem(KEY, value);
+      fetchMock.mockResolvedValueOnce({ ok: true, status: 200 });
+      boot();
+
+      fail(script(MAIN_SCRIPT));
+      await pass(DELAYS[0]);
+
+      expect(reload).toHaveBeenCalledTimes(1);
+      expect(stored()).toBe(String(Date.now()));
+    });
+
+    // Without a time that survives the reload nothing bounds the reloads, so none is made.
+    it('does not reload when the time cannot be read, and shows the message', async () => {
+      jest.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+        throw new Error('blocked');
+      });
+      fetchMock.mockResolvedValue({ ok: true, status: 200 });
+      boot();
+
+      fail(script(MAIN_SCRIPT));
+      await pass(60000);
+
+      expect(reload).not.toHaveBeenCalled();
+      expect(document.querySelector('#root a')).not.toBeNull();
+    });
+
+    it('does not reload when the time cannot be written, and shows the message', async () => {
+      jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+        throw new Error('blocked');
+      });
+      fetchMock.mockResolvedValue({ ok: true, status: 200 });
+      boot();
+
+      fail(script(MAIN_SCRIPT));
+      await pass(60000);
+
+      expect(reload).not.toHaveBeenCalled();
+      expect(document.querySelector('#root a')).not.toBeNull();
+    });
+
+    it('goes on to the one reload in a browser without fetch', async () => {
+      Object.defineProperty(window, 'fetch', { value: undefined, writable: true, configurable: true });
+      boot();
+
+      fail(script(MAIN_SCRIPT));
+      await pass(ALL_DELAYS - 1);
+      expect(reload).not.toHaveBeenCalled();
+      await pass(1);
+
+      expect(reload).toHaveBeenCalledTimes(1);
+    });
+
+    it('goes on when fetch throws', async () => {
+      fetchMock.mockImplementation(() => {
+        throw new Error('refused');
+      });
+      boot();
+
+      fail(script(MAIN_SCRIPT));
+      await passAll();
+
+      expect(reload).toHaveBeenCalledTimes(1);
+    });
+
+    it('shows no message without a page to put it in', async () => {
+      localStorage.setItem(KEY, String(Date.now()));
+      document.body.innerHTML = '';
+      boot();
+
+      fail(script(MAIN_SCRIPT));
+      await expect(passAll()).resolves.toBeUndefined();
+
+      expect(reload).not.toHaveBeenCalled();
+    });
+
+    it('shows the message once', async () => {
+      localStorage.setItem(KEY, String(Date.now()));
+      boot();
+
+      fail(script(MAIN_SCRIPT));
+      await passAll();
+      fail(script(MAIN_SCRIPT));
+      await pass(60000);
+
+      expect(document.querySelectorAll('#root a')).toHaveLength(1);
+    });
   });
 
-  it('does not reload when the count cannot be written, and shows the message', () => {
-    jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
-      throw new Error('blocked');
+  describe('a main style that does not load', () => {
+    // The app runs without its style: the user may be entering data or signing, so the page must stay.
+    it('never loads the page again under an app the user is working in', async () => {
+      boot();
+      const root = document.getElementById('root') as HTMLElement;
+      root.innerHTML = '<main><form><input id="amount" /><button type="button">Sign</button></form></main>';
+      const input = root.querySelector('#amount') as HTMLInputElement;
+      input.value = '100';
+      input.focus();
+
+      fail(style(MAIN_STYLE));
+      for (let attempt = 0; attempt < DELAYS.length + 2; attempt++) {
+        await pass(DELAYS[DELAYS.length - 1]);
+        styles().forEach(fail);
+      }
+      await pass(10 * 60 * 1000);
+
+      expect(reload).not.toHaveBeenCalled();
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(localStorage.length).toBe(0);
+      expect(root.querySelector('#amount')).toBe(input);
+      expect(input.value).toBe('100');
+      expect(document.activeElement).toBe(input);
+      expect(root.querySelector('a')).toBeNull();
     });
-    boot();
 
-    fail(script(MAIN_SCRIPT));
-    jest.advanceTimersByTime(60000);
+    it('requests the style again in place after a pause', async () => {
+      boot();
+      const failed = style(MAIN_STYLE);
 
-    expect(reload).not.toHaveBeenCalled();
-    expect(document.querySelector('#root a')).not.toBeNull();
-  });
+      fail(failed);
+      await pass(DELAYS[0] - 1);
+      expect(styles()).toEqual([failed]);
 
-  it('survives a blocked storage when the page has loaded', () => {
-    jest.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => {
-      throw new Error('blocked');
+      await pass(1);
+      const [fresh] = styles();
+      expect(styles()).toHaveLength(1);
+      expect(fresh).not.toBe(failed);
+      expect(fresh.href).toBe(MAIN_STYLE);
+      expect(fresh.parentNode).toBe(document.head);
     });
-    boot();
 
-    expect(() => window.dispatchEvent(new Event('load'))).not.toThrow();
+    it('waits longer before every further request and stops at the bound', async () => {
+      boot();
+      let current = style(MAIN_STYLE);
+
+      for (const delay of DELAYS) {
+        fail(current);
+        await pass(delay - 1);
+        expect(styles()).toEqual([current]);
+        await pass(1);
+        expect(styles()[0]).not.toBe(current);
+        current = styles()[0];
+      }
+
+      fail(current);
+      await pass(60000);
+
+      expect(styles()).toEqual([current]);
+      expect(reload).not.toHaveBeenCalled();
+    });
+
+    it('leaves a style alone that was taken off the page meanwhile', async () => {
+      boot();
+      const failed = style(MAIN_STYLE);
+
+      fail(failed);
+      failed.remove();
+      await pass(DELAYS[0]);
+
+      expect(styles()).toHaveLength(0);
+    });
+
+    it('still recovers the main script of the same page', async () => {
+      fetchMock.mockResolvedValueOnce({ ok: true, status: 200 });
+      boot();
+
+      fail(style(MAIN_STYLE));
+      fail(script(MAIN_SCRIPT));
+      await pass(DELAYS[0]);
+
+      expect(reload).toHaveBeenCalledTimes(1);
+    });
   });
 
   // A lazy chunk is repaired by src/util/client-error.ts, where the running app decides; a script or an image
@@ -318,24 +476,40 @@ describe('boot recovery of the app shell', () => {
         return link;
       },
     ],
-  ])('ignores %s that fails', (_name, element) => {
+  ])('ignores %s that fails', async (_name, element) => {
     boot();
+    const target = element();
+    const parent = target.parentNode;
 
-    fail(element());
-    jest.advanceTimersByTime(60000);
+    fail(target);
+    await pass(60000);
 
     expect(reload).not.toHaveBeenCalled();
-    expect(stored()).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(target.parentNode).toBe(parent);
+    expect(localStorage.length).toBe(0);
   });
 
-  it('ignores an error thrown by a script', () => {
+  it('ignores an error thrown by a script', async () => {
     boot();
 
     window.dispatchEvent(new ErrorEvent('error', { message: 'boom', error: new Error('boom') }));
-    jest.advanceTimersByTime(60000);
+    await pass(60000);
 
     expect(reload).not.toHaveBeenCalled();
-    expect(stored()).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(localStorage.length).toBe(0);
+  });
+
+  // The page load itself writes nothing and removes nothing: the time belongs to the guard alone.
+  it('keeps nothing on a page that loads', () => {
+    localStorage.setItem(KEY, '5');
+    boot();
+
+    window.dispatchEvent(new Event('load'));
+
+    expect(stored()).toBe('5');
+    expect(localStorage.length).toBe(1);
   });
 });
 
@@ -356,6 +530,16 @@ describe('how the app shell loads the boot recovery', () => {
 
     expect(code).not.toBe('');
     expect(code).not.toMatch(/=>|\b(let|const|class|import|export|async|await)\b|`/);
+  });
+
+  // The device keeps only what CONTRIBUTING.md names: the file uses the one place of the reload time and no other.
+  it('names no place of the device but the time of the reload', () => {
+    const code = read(FILE).replace(/^\s*\/\/.*$/gm, '');
+
+    expect(code.match(/'dfx\.[^']*'/g)).toEqual(["'dfx.chunkReloadAt'"]);
+    expect(code).not.toMatch(/sessionStorage|indexedDB|document\.cookie|caches\b|history\./);
+    expect(read('src/util/client-error.ts')).toContain("const CHUNK_RELOAD_KEY = 'dfx.chunkReloadAt';");
+    expect(read('CONTRIBUTING.md')).toContain('`public/boot-recovery.js`');
   });
 });
 
