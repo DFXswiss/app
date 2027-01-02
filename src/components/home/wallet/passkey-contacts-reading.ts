@@ -43,6 +43,8 @@ export function useContactReading(
   // The repetitions of the owed reading made so far, and the one that waits.
   const tries = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout>>();
+  // The place was left: nothing is read for it any more.
+  const left = useRef(false);
   const session = useRef(live);
   session.current = live;
   // The session the place last read for: a pause (undefined) is none, another session is.
@@ -57,8 +59,10 @@ export function useContactReading(
   }
 
   // Reads the owed list once more after the next delay; after the last delay of the list, after that one each time.
+  // Never for a place that was left: a part of it may end its reading while it leaves (the offer of "Save as contact"
+  // does, after this place's own end), and nothing would end that wait.
   function repeat(): void {
-    if (navigator.onLine === false) return;
+    if (left.current || navigator.onLine === false) return;
     const delay = CONTACT_RETRY_MS[Math.min(tries.current, CONTACT_RETRY_MS.length - 1)];
     timer.current = setTimeout(() => {
       timer.current = undefined;
@@ -99,12 +103,13 @@ export function useContactReading(
   const reader = useRef(read);
   reader.current = read;
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    left.current = false;
+    return () => {
+      left.current = true;
       start();
-    },
-    [],
-  );
+    };
+  }, []);
 
   // Another session: what is being read or was announced for the one before counts no longer; a reading the place has
   // begun for the new one goes on. Back from a pause: the reading an occasion announced meanwhile is made up, unless

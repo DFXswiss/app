@@ -6,6 +6,7 @@ jest.mock('../components/home/wallet/wallet-client', () => ({
 }));
 
 import { act, render, screen } from '@testing-library/react';
+import { useEffect } from 'react';
 import { chooseContact, forgetChosenContact } from '../components/home/wallet/passkey-contact-choice';
 import type { Contact, ContactBook } from '../components/home/wallet/passkey-contacts-api';
 import {
@@ -302,6 +303,28 @@ describe('the reading of a place', () => {
     expect(isNewest()).toBe(false);
     expect(readings()).toBe(2);
     expect(take).toHaveBeenCalledWith(book('Anna'));
+  });
+
+  // The offer of "Save as contact" ends the reading of its place when it leaves, which React runs after the end of the
+  // place itself: the owed reading must not start a wait then that nothing ends.
+  it('reads nothing after it was left, also when a part of it ends the owed reading while leaving', async () => {
+    function Part({ end }: { end: () => void }): null {
+      useEffect(() => end, []);
+      return null;
+    }
+    function Holder(): JSX.Element {
+      const { begin } = useContactReading('one', take, fail);
+      return <Part end={() => void begin()} />;
+    }
+    const view = render(<Holder />);
+    await act(async () => undefined);
+    // A refusal that is not repeated: the reading of the event stays owed, and no wait runs.
+    mockRequest.mockRejectedValueOnce(failure(400));
+    await event();
+    expect(readings()).toBe(1);
+    view.unmount();
+    await pass(10 * ALL_DELAYS);
+    expect(readings()).toBe(1);
   });
 
   it('repeats nothing for a reading no occasion announced', async () => {

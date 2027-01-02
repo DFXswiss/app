@@ -403,7 +403,14 @@ test.describe('Passkey wallet: the contact book with wallet-api', () => {
       await context.setOffline(true);
       await renameContact(page, 'Anna M.', 'Anna Meier');
       expect((await storedContacts(accountId)).map((row) => row.name)).toEqual(['Anna Meier']);
-      await expect(otherList.getByRole('button', { name: 'Edit Anna M.' })).toBeVisible();
+      // Offline the desk shows its offline view in place of every wallet page (switch walletOfflineView), so the list
+      // is not in sight then; without the switch the list stays as it was read last.
+      if (switchOn('walletOfflineView')) {
+        await expect(other.getByTestId('passkey-offline')).toBeVisible({ timeout: 30_000 });
+        await expect(otherList.getByRole('button', { name: 'Edit Anna Meier' })).toHaveCount(0);
+      } else {
+        await expect(otherList.getByRole('button', { name: 'Edit Anna M.' })).toBeVisible();
+      }
       await context.setOffline(false);
       await expect(otherList.getByRole('button', { name: 'Edit Anna Meier' })).toBeVisible();
 
