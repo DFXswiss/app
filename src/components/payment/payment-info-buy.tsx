@@ -1,4 +1,4 @@
-import { Buy, PersonalIbanProvider, Utils } from '@dfx.swiss/react';
+import { Buy, Utils } from '@dfx.swiss/react';
 import {
   AlignContent,
   CopyButton,
@@ -14,8 +14,21 @@ import {
 import { useState, type JSX } from 'react';
 import { useSettingsContext } from '../../contexts/settings.context';
 import { useClipboard } from '../../hooks/clipboard.hook';
+import {
+  applyIbanSwitchTarget,
+  ibanSwitchLabelKey,
+  nextIbanSwitchTarget,
+  type PersonalIbanProviderSwitch,
+} from '../../util/iban-switch';
 import { getOfferableCollectionAccount, OfferedCollectionAccount } from '../../util/personal-iban';
 import { PaymentQrCode } from './payment-qr-code';
+
+export {
+  applyIbanSwitchTarget,
+  ibanSwitchLabelKey,
+  nextIbanSwitchTarget,
+  type IbanSwitchTarget,
+} from '../../util/iban-switch';
 
 interface PaymentInformationContentProps {
   info: Buy;
@@ -26,69 +39,7 @@ interface PaymentInformationContentProps {
    */
   showBank?: boolean;
   /** Renders a provider toggle and requests a fresh quote pinned to its target. */
-  personalIbanProviderSwitch?: {
-    target: PersonalIbanProvider;
-    onSwitch: (provider: PersonalIbanProvider) => void;
-  };
-}
-
-export type IbanSwitchTarget =
-  | { kind: 'personal' }
-  | { kind: 'collection' }
-  | {
-      kind: 'provider';
-      provider: PersonalIbanProvider;
-      onSwitch: (provider: PersonalIbanProvider) => void;
-    };
-
-/**
- * The next target of the IBAN switch, or undefined when there is nothing to switch to. Cycle: personal →
- * collection (if offered) → provider (if offered) → wrap to personal.
- */
-export function nextIbanSwitchTarget(
-  collectionAccount: OfferedCollectionAccount | undefined,
-  showCollectionIban: boolean,
-  personalIbanProviderSwitch: PaymentInformationContentProps['personalIbanProviderSwitch'],
-): IbanSwitchTarget | undefined {
-  const switchTargets: IbanSwitchTarget[] = [{ kind: 'personal' }];
-  if (collectionAccount !== undefined) {
-    switchTargets.push({ kind: 'collection' });
-  }
-  if (personalIbanProviderSwitch !== undefined) {
-    switchTargets.push({
-      kind: 'provider',
-      provider: personalIbanProviderSwitch.target,
-      onSwitch: personalIbanProviderSwitch.onSwitch,
-    });
-  }
-  if (switchTargets.length < 2) return undefined;
-  // Collection is always at index 1 when offered; provider is never the "current" local state.
-  const currentIndex = showCollectionIban && collectionAccount !== undefined ? 1 : 0;
-  return switchTargets[(currentIndex + 1) % switchTargets.length];
-}
-
-/** Applies the next IBAN-switch target; provider targets carry their own callback. */
-export function applyIbanSwitchTarget(next: IbanSwitchTarget, setShowCollectionIban: (value: boolean) => void): void {
-  if (next.kind === 'personal') {
-    setShowCollectionIban(false);
-    return;
-  }
-  if (next.kind === 'collection') {
-    setShowCollectionIban(true);
-    return;
-  }
-
-  next.onSwitch(next.provider);
-}
-
-export function ibanSwitchLabelKey(target: IbanSwitchTarget): string {
-  if (target.kind === 'personal') {
-    return 'Show personal IBAN';
-  }
-  if (target.kind === 'collection') {
-    return 'Show collection IBAN';
-  }
-  return target.provider === PersonalIbanProvider.YAPEAL ? 'Show legacy Yapeal IBAN' : 'Show Bank Frick IBAN';
+  personalIbanProviderSwitch?: PersonalIbanProviderSwitch;
 }
 
 interface PaymentInformationTextProps {

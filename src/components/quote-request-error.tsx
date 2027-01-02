@@ -3,11 +3,10 @@ import { StyledButton, StyledButtonColor, StyledButtonWidth, StyledVerticalStack
 import { PropsWithChildren } from 'react';
 import { useSettingsContext } from '../contexts/settings.context';
 import { useNavigation } from '../hooks/navigation.hook';
+import { SESSION_EXPIRED_ERROR } from '../util/session-expired';
 import { ErrorHint } from './error-hint';
 
-// Stored in a screen's error state in place of the raw API message when a quote request is
-// rejected with 401: a retry would resend the rejected request, so the customer signs in again.
-export const SESSION_EXPIRED_ERROR = 'quote-request-error/session-expired';
+export { SESSION_EXPIRED_ERROR };
 
 interface QuoteRequestErrorProps extends PropsWithChildren {
   message: string;

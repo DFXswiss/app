@@ -48,11 +48,6 @@
         ".message?.includes('PersonalIbanProviderNotAvailable'": 1
       }
     },
-    "src/screens/buy.screen.tsx": {
-      "error-text-control-flow": {
-        ".message?.includes('PersonalIbanProviderNotAvailable'": 1
-      }
-    },
     "src/screens/kyc.screen.tsx": {
       "kyc-level-threshold": {
         "kycLevel >= KycLevel.Completed": 1

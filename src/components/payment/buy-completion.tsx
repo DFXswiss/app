@@ -11,10 +11,8 @@ import {
   StyledLoadingSpinner,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { useState } from 'react';
-import { CloseType, useAppHandlingContext } from '../../contexts/app-handling.context';
 import { useSettingsContext } from '../../contexts/settings.context';
-import { useNavigation } from '../../hooks/navigation.hook';
+import { useBuyCompletion } from '../../hooks/buy-completion.hook';
 import { MailEdit } from '../edit/mail.edit';
 import { SimulatePayment } from './test-simulation';
 
@@ -28,33 +26,7 @@ interface BuyCompletionProps {
 
 export function BuyCompletion({ user, paymentInfo, navigateOnClose, onClose }: BuyCompletionProps): JSX.Element {
   const { translate } = useSettingsContext();
-  const { closeServices } = useAppHandlingContext();
-  const { navigate } = useNavigation();
-
-  const [isClosed, setIsClosed] = useState(false);
-
-  const isLoading = !user;
-  const hasMail = user?.mail != null;
-
-  function getHeader(): string {
-    return hasMail
-      ? translate('screens/payment', 'Nice! You are all set! Give us a minute to handle your transaction.')
-      : translate(
-          'screens/buy',
-          'As soon as the transfer arrives in our bank account, we will transfer your asset to your wallet.',
-        );
-  }
-
-  function close() {
-    if (onClose) return onClose();
-    const closed = closeServices({ type: CloseType.BUY, isComplete: true, buy: paymentInfo }, navigateOnClose);
-
-    // Blanking the screen would strand the user — the completion suppresses the back button — so fall
-    // back to the account screen whenever no close channel actually fired.
-    if (!closed) return navigate('/account');
-
-    setIsClosed(true);
-  }
+  const { isClosed, isLoading, hasMail, header, close } = useBuyCompletion(user, paymentInfo, navigateOnClose, onClose);
 
   return isClosed ? (
     <></>
@@ -67,7 +39,7 @@ export function BuyCompletion({ user, paymentInfo, navigateOnClose, onClose }: B
       <div className="mx-auto">
         <DfxIcon size={IconSize.XXL} icon={IconVariant.PROCESS_DONE} color={IconColor.BLUE} />
       </div>
-      <p className="text-base font-bold text-center text-dfxBlue-800">{getHeader()}</p>
+      <p className="text-base font-bold text-center text-dfxBlue-800">{header}</p>
 
       {paymentInfo && <SimulatePayment buy={paymentInfo} />}
 
