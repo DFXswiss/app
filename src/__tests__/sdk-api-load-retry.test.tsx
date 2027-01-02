@@ -53,7 +53,9 @@ function loadOf(url: string): Load | undefined {
 let requests: Record<Load, number>;
 // The status of each answer of a load, in order; the last one repeats.
 let statuses: Record<Load, number[]>;
-const fetchMock = jest.fn((url: string) => {
+// The network of a case; set before each case, because the Jest of this app resets every mock before a test.
+const fetchMock = jest.fn();
+function respond(url: unknown) {
   const load = loadOf(String(url));
   if (!load) return Promise.resolve(answer(200, {}));
   // The assets are asked for once before the provider has read the stored session and once with it (their load follows
@@ -62,7 +64,7 @@ const fetchMock = jest.fn((url: string) => {
   const status = statuses[load][Math.min(asked, statuses[load].length - 1)];
   requests[load] += 1;
   return Promise.resolve(answer(status, status === 200 ? BODIES[load] : { statusCode: status, message: 'refused' }));
-});
+}
 
 function answerAll(...order: number[]): void {
   statuses = { user: order, asset: order, fiat: order, language: order, bankAccount: order };
@@ -121,7 +123,8 @@ describe('the repeated loads of the installed DfxContextProvider', () => {
     localStorage.clear();
     localStorage.setItem('dfx.authenticationToken', jwt({ account: 7, exp: Math.floor(Date.now() / 1000) + 3600 }));
     requests = all(0);
-    fetchMock.mockClear();
+    fetchMock.mockReset();
+    fetchMock.mockImplementation(respond);
     global.fetch = fetchMock as unknown as typeof fetch;
     logged = jest.spyOn(console, 'error').mockImplementation(() => undefined);
   });

@@ -100,7 +100,7 @@ function mockLoadUserContext(): MockUserContextModule {
         },
       },
       '../definitions/user': { UserStatus: { NA: 'NA', ACTIVE: 'Active', BLOCKED: 'Blocked', DELETED: 'Deleted' } },
-      // One function for the whole run, as the real auth context hands out (a `useCallback` without dependencies): the
+      // One function for the whole run, as the real auth context hands out (a `useCallback` over a store it makes once): the
       // user context loads the user again whenever it gets another `getAuthToken`.
       './auth.context': {
         useAuthContext: () => {
@@ -109,7 +109,10 @@ function mockLoadUserContext(): MockUserContextModule {
         },
       },
     };
-    mockUserContextModule = mockRunSdkFile<MockUserContextModule>('@dfx.swiss/react/dist/contexts/user.context.js', hooks);
+    mockUserContextModule = mockRunSdkFile<MockUserContextModule>(
+      '@dfx.swiss/react/dist/contexts/user.context.js',
+      hooks,
+    );
   }
   return mockUserContextModule;
 }
