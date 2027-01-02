@@ -235,6 +235,7 @@ jest.mock('src/hooks/navigation.hook', () => ({ useNavigation: () => ({ navigate
 import { KycStepName } from '@dfx.swiss/react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import AccountScreen from '../screens/account.screen';
+import { READ_RETRY_DELAYS_MS } from '../util/retried-read.util';
 
 const VOLUMES = {
   buy: { total: 1, annual: 2 },
@@ -624,6 +625,104 @@ describe('transactions', () => {
     await settle();
 
     expect(screen.queryByText('Latest transactions')).toBeNull();
+  });
+});
+
+// The page does not show a failed load of its parts, so one failed answer (a 503 while the API restarts) left it without
+// the part for good. Each of these reads is asked again by itself.
+describe('a failed answer that can pass', () => {
+  const unavailable = { statusCode: 503, message: 'Service Unavailable' };
+
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  async function pass(ms: number): Promise<void> {
+    await act(async () => {
+      jest.advanceTimersByTime(ms);
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+    });
+  }
+
+  const blockchainReads = () => mockCall.mock.calls.filter(([request]) => request.url === 'balance/pdf/blockchains');
+
+  it.each([
+    ['the referral', mockGetRef],
+    ['the profile', mockGetProfile],
+    ['the transactions', mockGetDetailTransactions],
+    ['the unassigned transactions', mockGetUnassignedTransactions],
+  ])('asks for %s again by itself after a 503, once', async (_name, read) => {
+    read.mockRejectedValueOnce(unavailable);
+    render(<AccountScreen />);
+    await pass(999);
+    expect(read).toHaveBeenCalledTimes(1);
+
+    await pass(1);
+    expect(read).toHaveBeenCalledTimes(2);
+
+    await pass(600_000);
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows the latest transactions that came with the second answer', async () => {
+    mockGetDetailTransactions
+      .mockRejectedValueOnce(unavailable)
+      .mockResolvedValue([{ id: 1, uid: 'T1', date: '2026-01-02T00:00:00.000Z', inputAmount: 1, outputAmount: 2 }]);
+    render(<AccountScreen />);
+    await pass(999);
+    expect(screen.queryByText('Latest transactions')).toBeNull();
+
+    await pass(1);
+    expect(screen.getByText('Latest transactions')).toBeInTheDocument();
+  });
+
+  it('asks for the blockchains of the PDF report again by itself after a 503, once', async () => {
+    let failures = 1;
+    mockCall.mockImplementation(({ url }: { url: string }) => {
+      if (url !== 'balance/pdf/blockchains') return Promise.resolve({ pdfData: 'JVBE' });
+      return failures-- > 0 ? Promise.reject(unavailable) : Promise.resolve([]);
+    });
+    render(<AccountScreen />);
+    await pass(999);
+    expect(blockchainReads()).toHaveLength(1);
+
+    await pass(1);
+    expect(blockchainReads()).toHaveLength(2);
+
+    await pass(600_000);
+    expect(blockchainReads()).toHaveLength(2);
+  });
+
+  it.each([401, 403])('never asks again after the answer %s', async (statusCode) => {
+    const refused = { statusCode, message: 'refused' };
+    mockGetRef.mockRejectedValue(refused);
+    mockGetProfile.mockRejectedValue(refused);
+    mockGetDetailTransactions.mockRejectedValue(refused);
+    mockGetUnassignedTransactions.mockRejectedValue(refused);
+    mockCall.mockRejectedValue(refused);
+    render(<AccountScreen />);
+    await pass(600_000);
+
+    for (const read of [mockGetRef, mockGetProfile, mockGetDetailTransactions, mockGetUnassignedTransactions]) {
+      expect(read).toHaveBeenCalledTimes(1);
+    }
+    expect(blockchainReads()).toHaveLength(1);
+  });
+
+  it('gives up after a bounded number of tries and asks no more once the page is left', async () => {
+    mockGetProfile.mockRejectedValue(unavailable);
+    const view = render(<AccountScreen />);
+    for (const delay of READ_RETRY_DELAYS_MS) await pass(delay);
+    await pass(600_000);
+    expect(mockGetProfile).toHaveBeenCalledTimes(READ_RETRY_DELAYS_MS.length + 1);
+    view.unmount();
+
+    mockGetRef.mockClear();
+    mockGetRef.mockRejectedValue(unavailable);
+    const left = render(<AccountScreen />);
+    await pass(0);
+    left.unmount();
+    await pass(600_000);
+    expect(mockGetRef).toHaveBeenCalledTimes(1);
   });
 });
 

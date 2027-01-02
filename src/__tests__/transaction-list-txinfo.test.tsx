@@ -484,10 +484,11 @@ jest.mock(
       mockCopy(...args),
 );
 
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, MemoryRouter, RouterProvider } from 'react-router-dom';
 import TransactionScreen, { TransactionList, TxInfo } from '../screens/transaction.screen';
+import { READ_RETRY_DELAYS_MS } from '../util/retried-read.util';
 
 const COUNTRY_CH = { symbol: 'CH', name: 'Switzerland' };
 const COUNTRY_DE = { symbol: 'DE', name: 'Germany' };
@@ -726,6 +727,66 @@ describe('TransactionList loadTransactions errors', () => {
 
     await waitFor(() => {
       expect(setError).toHaveBeenCalledWith('detail load failed');
+    });
+  });
+
+  // One failed answer while the API restarts (503) or the network drops must not leave the page without its list.
+  describe('after a failed answer that can pass', () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+
+    async function pass(ms: number): Promise<void> {
+      await act(async () => {
+        jest.advanceTimersByTime(ms);
+        for (let i = 0; i < 10; i++) await Promise.resolve();
+      });
+    }
+
+    it.each([
+      ['the transactions', mockGetDetailTransactions, mockGetUnassignedTransactions],
+      ['the unassigned transactions', mockGetUnassignedTransactions, mockGetDetailTransactions],
+    ])('asks for %s again by itself after a 503 and shows no error', async (_name, failing, other) => {
+      failing.mockReset();
+      failing.mockRejectedValueOnce({ statusCode: 503, message: 'Service Unavailable' }).mockResolvedValue([]);
+      const { setError } = renderList();
+      await pass(999);
+      expect(failing).toHaveBeenCalledTimes(1);
+
+      await pass(1);
+      expect(failing).toHaveBeenCalledTimes(2);
+      // the read that answered is not asked again
+      expect(other).toHaveBeenCalledTimes(1);
+      expect(setError).not.toHaveBeenCalled();
+    });
+
+    it.each([401, 403])('shows the error at once after the answer %s and never asks again', async (statusCode) => {
+      mockGetDetailTransactions.mockReset();
+      mockGetDetailTransactions.mockRejectedValue({ statusCode, message: 'refused' });
+      const { setError } = renderList();
+      await pass(0);
+      expect(setError).toHaveBeenCalledWith('refused');
+
+      await pass(600_000);
+      expect(mockGetDetailTransactions).toHaveBeenCalledTimes(1);
+    });
+
+    it('gives up with the error after a bounded number of tries, and asks no more once the page is left', async () => {
+      mockGetDetailTransactions.mockReset();
+      mockGetDetailTransactions.mockRejectedValue({ statusCode: 503, message: 'Service Unavailable' });
+      const { setError } = renderList();
+      for (const delay of READ_RETRY_DELAYS_MS) {
+        expect(setError).not.toHaveBeenCalled();
+        await pass(delay);
+      }
+      expect(setError).toHaveBeenCalledWith('Service Unavailable');
+      expect(mockGetDetailTransactions).toHaveBeenCalledTimes(READ_RETRY_DELAYS_MS.length + 1);
+
+      mockGetDetailTransactions.mockClear();
+      const left = renderList();
+      await pass(0);
+      left.unmount();
+      await pass(600_000);
+      expect(mockGetDetailTransactions).toHaveBeenCalledTimes(1);
     });
   });
 

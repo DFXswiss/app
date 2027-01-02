@@ -63,6 +63,7 @@ import { useUserGuard } from '../hooks/guard.hook';
 import { useLayoutOptions } from '../hooks/layout-config.hook';
 import { useNavigation } from '../hooks/navigation.hook';
 import { useReportDisplayedError } from '../hooks/report-displayed-error.hook';
+import { useRetriedRead } from '../hooks/retried-load.hook';
 import { useTransactionGuest } from '../hooks/transaction-guest.hook';
 import {
   BankAccountRejectionCode,
@@ -729,6 +730,7 @@ export function TransactionList({ isSupport, setError, onSelectTransaction }: Tr
   const { translate } = useSettingsContext();
   const { getDetailTransactions, getUnassignedTransactions, getTransactionTargets, setTransactionTarget } =
     useTransaction();
+  const retriedRead = useRetriedRead();
   const { isLoggedIn } = useSessionContext();
   const { user } = useUserContext();
   const { id } = useParams();
@@ -767,7 +769,9 @@ export function TransactionList({ isSupport, setError, onSelectTransaction }: Tr
   function loadTransactions(): Promise<void> {
     setTransactions(undefined);
 
-    return Promise.all([getDetailTransactions(), getUnassignedTransactions()])
+    // Both are reads: one failed answer of either (a network error, a 5xx while the API restarts) is asked again a
+    // bounded number of times before the list gives up with the error (retried-read.util.ts).
+    return Promise.all([retriedRead(() => getDetailTransactions()), retriedRead(() => getUnassignedTransactions())])
       .then((tx) => {
         const list = tx.flat().sort((a, b) => (new Date(b.date) > new Date(a.date) ? 1 : -1)) as DetailTransaction[];
         const map = list.reduce(
